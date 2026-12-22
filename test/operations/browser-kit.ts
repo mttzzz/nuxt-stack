@@ -1,7 +1,7 @@
 /* Вход страницы теста: `useOperation` собран, как в приложении. `FormData` и `URLSearchParams` проверяются только в браузере: у Bun
    они, в отличие от движков, раскрываются в JSON сами. */
 
-import { type OperationHeaders, useOperation } from '../../src/operations/client.ts'
+import { type OperationRequestOptions, useOperation } from '../../src/operations/client.ts'
 
 const file = (content: string, name = 'a.txt', lastModified = 1) => new File([content], name, { lastModified })
 
@@ -29,13 +29,13 @@ async function keysOfPairs(): Promise<Record<string, { repeated: boolean; distin
     Object.entries(pairs).map(async ([name, [first, other]]) => {
       const { run } = useOperation()
       const sent: string[] = []
-      const send = async (headers: OperationHeaders) => {
-        sent.push(headers['idempotency-key'])
+      const send = async (_url: string, { headers }: OperationRequestOptions) => {
+        sent.push(headers['idempotency-key']!)
         throw new TypeError('Failed to fetch')
       }
-      for (const input of [first(), first(), other()]) {
+      for (const body of [first(), first(), other()]) {
         // oxlint-disable-next-line no-await-in-loop -- действия идут друг за другом
-        await run(input, send).catch(() => undefined)
+        await run('/api/files', { body }, send).catch(() => undefined)
       }
       return [name, { repeated: sent[1] === sent[0], distinct: sent[2] !== sent[0] }] as const
     }),

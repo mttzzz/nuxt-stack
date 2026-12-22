@@ -7,7 +7,7 @@ import { drizzle as overPostgresJs, type PostgresJsDatabase } from 'drizzle-orm/
 import { type H3Event, HTTPError, mockEvent, setCookie } from 'nitro/h3'
 import postgres from 'postgres'
 
-import { conflictAppError, notFoundAppError } from '../../src/errors/server.ts'
+import { conflictAppError, createAppError, notFoundAppError } from '../../src/errors/server.ts'
 import { createOperations, operationKey, type Operations } from '../../src/operations/index.ts'
 import { operationsSchema } from '../../src/operations/migrate.ts'
 import { until } from '../jobs/until.ts'
@@ -108,8 +108,8 @@ const itemById = async (id: number) => {
   return item
 }
 
-/** Велел ли сервер повторить тем же ключом. */
-const asksSameKey = (event: H3Event) => event.res.errHeaders.get('x-operation-retry') === 'same-key'
+/** Пометил ли сервер отказ исходом ключа: без пометки вкладка повторяет тем же ключом. */
+const isOutcome = (event: H3Event) => event.res.errHeaders.get('x-operation-outcome') === 'final'
 
 /** Ждёт, пока первая попытка займёт ключ. */
 const claimed = () => until('занятый ключ', async () => ((await rows()).length > 0 ? true : undefined))
@@ -471,62 +471,151 @@ async function refusedThrice(reply: (ref: number) => Promise<unknown>, message: 
   await expect(one.runOnce(first, options)).rejects.toThrow(message)
   await expect(two.runOnce(late, options)).rejects.toThrow(message)
   await expect(two.replayOperation(early, { userId: 'u1', reply })).rejects.toThrow(message)
-  return [first, late, early].map(asksSameKey)
+  return [first, late, early].map(isOutcome)
 }
 
 async function goneReply(): Promise<never> {
   throw notFoundAppError('Запись удалена')
 }
 
-describe('сбой, после которого ключ не меняют', () => {
-  test('`reply` упал после работы — тем же ключом, и он получает ответ', async () => {
+async function busyReply(): Promise<never> {
+  throw createAppError({ statusCode: 503, message: 'База занята' })
+}
+
+describe('что отпускает ключ', () => {
+  test.each<[string, () => Error]>([
+    ['отказ', () => conflictAppError('Склад пуст')],
+    ['сбой без отказа — повтор получил бы только тот же 500', () => new Error('чужой API упал')],
+  ])('сорвавшийся `run`, %s: исход ключа на любом пути', async (_name, failure) => {
+    const work = held(0)
+    const run = async () => {
+      await work.run()
+      throw failure()
+    }
+    const [first, samePod, otherPod, late, early] = [post(), post(), post(), post(), post()]
+    const attempts = [one.runOnce(first, { userId: 'u1', run }).catch(() => undefined)]
+    await claimed()
+    attempts.push(one.runOnce(samePod, { userId: 'u1', run }).catch(() => undefined))
+    attempts.push(two.runOnce(otherPod, { userId: 'u1', run }).catch(() => undefined))
+    await repeatsWaiting(2)
+    work.state.release()
+    await Promise.all(attempts)
+    await expect(two.runOnce(late, { userId: 'u1', run })).rejects.toThrow()
+    await expect(two.replayOperation(early, { userId: 'u1' })).rejects.toThrow()
+    expect([first, samePod, otherPod, late, early].map(isOutcome)).toEqual([true, true, true, true, true])
+    expect(work.state.runs).toBe(1)
+  })
+
+  test('нарочный отказ `reply` — исход: работа за ключом сделана, и с ним он повторялся бы', async () => {
+    expect(await refusedThrice(goneReply, 'Запись удалена')).toEqual([true, true, true])
+  })
+
+  test('сбой `reply` — не исход, и тот же ключ потом получает ответ', async () => {
     let broken = true
     const reply = async (id: number) => {
       if (broken) throw new Error('соединение умерло')
       return itemById(id)
     }
-    expect(await refusedThrice(reply, 'соединение умерло')).toEqual([true, true, true])
+    expect(await refusedThrice(reply, 'соединение умерло')).toEqual([false, false, false])
     broken = false
-    expect(await two.runOnce(post(), { userId: 'u1', run: () => insertItem('второй'), reply })).toEqual({
-      id: 1,
-      name: 'заказ',
-    })
+    const options = { userId: 'u1', run: () => insertItem('второй'), reply }
+    expect(await two.runOnce(post(), options)).toEqual({ id: 1, name: 'заказ' })
     expect(await itemNames()).toEqual(['заказ'])
   })
 
-  test('отказ `reply` — ответ: ключ после него не нужен', async () => {
-    expect(await refusedThrice(goneReply, 'Запись удалена')).toEqual([false, false, false])
+  test('нарочный 5xx `reply` — тоже не исход', async () => {
+    expect(await refusedThrice(busyReply, 'База занята')).toEqual([false, false, false])
   })
 
-  test('сбой самого `run` вне транзакции ключ не держит: повтор с ним получил бы только тот же 500', async () => {
-    const options = {
-      userId: 'u1',
-      run: async (): Promise<number> => {
-        throw new Error('чужой API упал')
-      },
-    }
-    const [first, repeat] = [post(), post()]
-    await expect(one.runOnce(first, options)).rejects.toThrow('чужой API упал')
-    await expect(two.runOnce(repeat, options)).rejects.toThrow('Произошла внутренняя ошибка')
-    expect([first, repeat].map(asksSameKey)).toEqual([false, false])
+  test('сделано без `reply` и неизвестный исход мёртвой попытки — исходы: иначе этот `input` не отправить никогда', async () => {
+    const options = { userId: 'u1', run: async () => 'секрет' }
+    await one.runOnce(post(), options)
+    const late = post()
+    expect(await refusalOf(one.runOnce(late, options))).toMatchObject({ data: { code: 'OPERATION_DONE' } })
+    await database.client`
+      update nuxt_stack_operations.operations set state = 'running', heartbeat_at = now() - interval '20 seconds'`
+    const dead = post()
+    expect(await refusalOf(two.runOnce(dead, options))).toMatchObject({ data: { code: 'OPERATION_UNKNOWN' } })
+    expect([late, dead].map(isOutcome)).toEqual([true, true])
   })
 
-  test('ключ занять или прочитать не вышло: первая попытка могла пройти', async () => {
+  test('строки под ждущим повтором не стало — тоже исход', async () => {
+    const work = held(1)
+    const first = one.runOnce(post(), { userId: 'u1', run: work.run })
+    await claimed()
+    const waiting = post()
+    const second = refusalOf(two.runOnce(waiting, { userId: 'u1', run: work.run }))
+    await repeatsWaiting()
+    await database.client`delete from nuxt_stack_operations.operations`
+    expect(await second).toMatchObject({ data: { code: 'OPERATION_UNKNOWN' } })
+    expect(isOutcome(waiting)).toBe(true)
+    work.state.release()
+    await first
+  })
+
+  test('другое тело под ключом — исход, когда первая кончилась или замолчала, а не пока она идёт', async () => {
+    const work = held(1)
+    const send = (pod: Operations<PostgresJsDatabase>, event: H3Event) =>
+      pod.runOnce(event, { userId: 'u1', run: work.run })
+    const other = () => post({ body: { sum: 100 } })
+    const first = send(one, post({ body: { sum: 1 } }))
+    await claimed()
+    const [during, silent, after] = [other(), other(), other()]
+    await expect(send(two, during)).rejects.toThrow('другие данные')
+    work.state.release()
+    await first
+    await expect(send(two, after)).rejects.toThrow('другие данные')
+    await database.client`
+      update nuxt_stack_operations.operations set state = 'running', heartbeat_at = now() - interval '20 seconds'`
+    await expect(send(two, silent)).rejects.toThrow('другие данные')
+    expect([during, after, silent].map(isOutcome)).toEqual([false, true, true])
+  })
+
+  test('негодный ключ — исход', () => {
+    const event = post({ key: 'x'.repeat(201) })
+    expect(() => operationKey(event)).toThrow('Негодный ключ операции')
+    expect(isOutcome(event)).toBe(true)
+  })
+
+  test('«ещё выполняется», занять или прочитать ключ не вышло — не исход', async () => {
+    const work = held(1)
+    const first = one.runOnce(post(), { userId: 'u1', run: work.run })
+    await claimed()
+    const waiting = post()
+    await expect(two.runOnce(waiting, { userId: 'u1', run: work.run, waitMs: 100 })).rejects.toThrow('выполняется')
+    work.state.release()
+    await first
+
     const closed = postgres(database.url, { max: 1, onnotice: () => {} })
     await closed.end()
     const pod = createOperations({ db: overPostgresJs({ client: closed }) })
-    let runs = 0
     const [claim, replay] = [post(), post()]
-    await expect(pod.runOnce(claim, { userId: 'u1', run: async () => (runs += 1) })).rejects.toThrow()
+    await expect(pod.runOnce(claim, { userId: 'u1', run: work.run })).rejects.toThrow()
     await expect(pod.replayOperation(replay, { userId: 'u1' })).rejects.toThrow()
-    expect([claim, replay].map(asksSameKey)).toEqual([true, true])
-    expect(runs).toBe(0)
+    expect([waiting, claim, replay].map(isOutcome)).toEqual([false, false, false])
   })
 
-  test('значение `run`, которое не записать, — работа уже сделана', async () => {
-    const event = post()
-    await expect(one.runOnce(event, { userId: 'u1', run: async () => 1n, reply: String })).rejects.toThrow('BigInt')
-    expect(asksSameKey(event)).toBe(true)
+  test('значение `run`, которое не записать, — не исход: работа уже сделана', async () => {
+    const gate = Promise.withResolvers<void>()
+    let runs = 0
+    const options = {
+      userId: 'u1',
+      run: async () => {
+        runs += 1
+        await gate.promise
+        return 1n
+      },
+      reply: String,
+    }
+    const [first, second] = [post(), post()]
+    const attempts = [expect(one.runOnce(first, options)).rejects.toThrow('BigInt')]
+    await claimed()
+    attempts.push(expect(one.runOnce(second, options)).rejects.toThrow('Произошла внутренняя ошибка'))
+    await repeatsWaiting()
+    gate.resolve()
+    await Promise.all(attempts)
+    expect([first, second].map(isOutcome)).toEqual([false, false])
+    expect(runs).toBe(1)
   })
 })
 
@@ -664,7 +753,7 @@ describe('runOnceInTransaction', () => {
       const first = post()
       cut.arm()
       await expect(pod.runOnceInTransaction(first, options)).rejects.toThrow()
-      expect(asksSameKey(first)).toBe(true)
+      expect(isOutcome(first)).toBe(false)
       expect(await itemNames()).toEqual(['платёж'])
       expect(await two.runOnceInTransaction(post(), options)).toEqual({ id: 1, name: 'платёж' })
       expect(await itemNames()).toEqual(['платёж'])
@@ -674,43 +763,30 @@ describe('runOnceInTransaction', () => {
     }
   })
 
-  test('неожиданный сбой `run` или `reply` — тем же ключом; отказ — ответ', async () => {
-    let failure: Error | undefined = new Error('соединение умерло')
-    const fail = () => {
-      if (failure) throw failure
-    }
-    const inRun = {
+  test('сорвавшийся `run` ключ не отпускает — тот же ключ выполняет заново; нарочный отказ `reply` отпускает', async () => {
+    let failure: Error | undefined = conflictAppError('Недостаточно средств')
+    const options = {
       userId: 'u1',
       run: async (tx: Tx) => {
-        fail()
+        if (failure) throw failure
         return insertIn(tx, 'платёж')
       },
+      reply: itemById,
     }
-    const crashed = post()
-    await expect(one.runOnceInTransaction(crashed, inRun)).rejects.toThrow('соединение умерло')
-    expect(asksSameKey(crashed)).toBe(true)
-    failure = conflictAppError('Недостаточно средств')
     const refused = post()
-    await expect(one.runOnceInTransaction(refused, inRun)).rejects.toThrow('Недостаточно средств')
-    expect(asksSameKey(refused)).toBe(false)
-
+    await expect(one.runOnceInTransaction(refused, options)).rejects.toThrow('Недостаточно средств')
     failure = new Error('соединение умерло')
-    const inReply = {
-      userId: 'u1',
-      run: (tx: Tx) => insertIn(tx, 'платёж'),
-      reply: async (id: number) => {
-        fail()
-        return itemById(id)
-      },
-    }
-    for (const event of [post({ key: 'key-2' }), post({ key: 'key-2' })]) {
-      // oxlint-disable-next-line no-await-in-loop -- первая попытка, затем повтор
-      await expect(two.runOnceInTransaction(event, inReply)).rejects.toThrow('соединение умерло')
-      expect(asksSameKey(event)).toBe(true)
-    }
+    const crashed = post()
+    await expect(one.runOnceInTransaction(crashed, options)).rejects.toThrow('соединение умерло')
+    expect([refused, crashed].map(isOutcome)).toEqual([false, false])
     failure = undefined
-    expect(await one.runOnceInTransaction(post({ key: 'key-2' }), inReply)).toEqual({ id: 1, name: 'платёж' })
-    expect(await itemNames()).toEqual(['платёж'])
+    expect(await one.runOnceInTransaction(post(), options)).toEqual({ id: 1, name: 'платёж' })
+
+    const [first, late] = [post({ key: 'key-2' }), post({ key: 'key-2' })]
+    const gone = { userId: 'u1', run: (tx: Tx) => insertIn(tx, 'удалят'), reply: goneReply }
+    await expect(one.runOnceInTransaction(first, gone)).rejects.toThrow('Запись удалена')
+    await expect(two.runOnceInTransaction(late, gone)).rejects.toThrow('Запись удалена')
+    expect([first, late].map(isOutcome)).toEqual([true, true])
   })
 
   test('без ключа — транзакция и `reply`, строк нет', async () => {

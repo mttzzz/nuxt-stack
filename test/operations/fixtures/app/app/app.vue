@@ -9,7 +9,7 @@ async function order() {
   shown.value = ''
   const input = { name: 'со страницы', delayMs: 1500 }
   try {
-    const answer = await run(input, (headers) => $fetch('/api/orders', { method: 'POST', headers, body: input }))
+    const answer = await run('/api/orders', { body: input })
     shown.value = JSON.stringify(answer)
   } catch {
     shown.value = 'обрыв'

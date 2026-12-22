@@ -122,13 +122,21 @@ describe('два процесса', () => {
   })
 })
 
-/** Одно действие вкладки: `useOperation` и настоящий ofetch. */
-function order(server: RunningServer, path: string, body: { name: string; brokenReply?: boolean }) {
+/** Форма с `useOperation` и транспортом по умолчанию — `$fetch` приложения: вызов — щелчок по её кнопке. */
+function order(server: RunningServer, path: string, body: Record<string, unknown>) {
   const { run } = useOperation()
-  return () => run(body, (headers) => ofetch(server.origin + path, { method: 'POST', headers, body, retry: 0 }))
+  return () => run(server.origin + path, { body })
 }
 
-describe('сбой после записи, `useOperation` и ofetch', () => {
+describe('`useOperation` и ofetch', () => {
+  /* Nuxt кладёт свой `$fetch` в `globalThis`; повторов у него в проекте нет. */
+  beforeAll(() => {
+    Reflect.set(globalThis, '$fetch', ofetch.create({ retry: 0 }))
+  })
+  afterAll(() => {
+    Reflect.deleteProperty(globalThis, '$fetch')
+  })
+
   test('соединение с базой оборвано на COMMIT — тот же ключ получает записанное, второй записи нет', async () => {
     const cut = await openCommitCut(database.url)
     try {
@@ -144,11 +152,25 @@ describe('сбой после записи, `useOperation` и ofetch', () => {
     }
   })
 
-  test('`reply` упал после работы — тот же ключ получает ответ, второй записи нет', async () => {
-    const send = order(a, '/api/orders', { name: 'без ответа', brokenReply: true })
+  test('три щелчка: `reply` упал после работы, затем 503 сессии, затем ответ — заказ один', async () => {
+    const send = order(a, '/api/orders', { name: 'три щелчка', brokenReply: true, sessionDownOnRepeat: true })
     await expect(send()).rejects.toMatchObject({ statusCode: 500 })
-    expect(await send()).toMatchObject({ id: 1, name: 'без ответа', ranBy: 'A' })
+    await expect(send()).rejects.toMatchObject({ statusCode: 503 })
+    expect(await send()).toMatchObject({ id: 1, name: 'три щелчка', ranBy: 'A' })
     expect(await orderCount()).toBe(1)
+  })
+
+  test('после неизвестного исхода форму открыли заново и отправили то же — заказ один', async () => {
+    const body = { name: 'открыли заново', brokenReply: true }
+    await expect(order(a, '/api/orders', body)()).rejects.toMatchObject({ statusCode: 500 })
+    expect(await order(a, '/api/orders', body)()).toMatchObject({ id: 1, name: 'открыли заново' })
+    expect(await orderCount()).toBe(1)
+  })
+
+  test('отказ `run` отпускает ключ: следующий щелчок выполняет действие заново', async () => {
+    const send = order(a, '/api/orders', { name: 'склад', refusedOnce: true })
+    await expect(send()).rejects.toMatchObject({ statusCode: 409 })
+    expect(await send()).toMatchObject({ id: 1, name: 'склад' })
   })
 })
 
@@ -174,6 +196,8 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s, H
       entrypoints: [join(import.meta.dir, 'browser-kit.ts')],
       target: 'browser',
       format: 'iife',
+      /* Как в клиентской сборке Nuxt. */
+      define: { 'import.meta.server': 'false' },
     })
     await page.addScriptTag({ content: await bundle.outputs[0]!.text() })
     const results = await page.evaluate(() => operationKit.keysOfPairs())

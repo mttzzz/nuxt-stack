@@ -12,7 +12,7 @@ import { type H3Event, HTTPError } from 'nitro/h3'
 import { createAppError } from '../errors/server.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { EXPIRED, withDeadline } from '../server/deadline.ts'
-import { KEY_HEADER, SAME_KEY_HEADER } from './headers.ts'
+import { KEY_HEADER, OUTCOME_HEADER } from './headers.ts'
 import { operations, type Refusal } from './schema.ts'
 
 const logger = createLogger('operations')
@@ -72,12 +72,23 @@ export interface Operations<Db extends OperationsDatabase> {
   replayOperation: ReplayOperation
 }
 
+/* Отказ, после которого ключ отработал: с ним повтор получил бы то же самое. Всё без этой пометки вкладка повторяет прежним ключом —
+   503 сессии, лимит, сбой базы: первая попытка могла уже сделать работу. Помечается ответ, а не ошибка: сама ошибка, её группа в
+   Sentry и `cause` остаются как есть. */
+function asOutcome<E>(event: H3Event, error: E): E {
+  event.res.errHeaders.set(OUTCOME_HEADER, 'final')
+  return error
+}
+
 /** Ключ операции запроса: свой сервис, идемпотентный по id, может взять его же. */
 export function operationKey(event: H3Event): string | undefined {
   const key = event.req.headers.get(KEY_HEADER)
   if (!key) return undefined
   if (key.length > MAX_KEY_LENGTH) {
-    throw createAppError({ statusCode: 400, message: 'Негодный ключ операции', code: 'OPERATION_KEY_INVALID' })
+    throw asOutcome(
+      event,
+      createAppError({ statusCode: 400, message: 'Негодный ключ операции', code: 'OPERATION_KEY_INVALID' }),
+    )
   }
   return key
 }
@@ -177,25 +188,13 @@ function isLockTimeout(error: unknown): boolean {
   return false
 }
 
-async function settled(attempt: Promise<unknown>, deadline: number): Promise<unknown> {
-  let value: unknown
+/* Отказ `reply` нарочно («запись удалена») — тоже исход: работа за ключом сделана, и с ним он повторялся бы. Сбой и 5xx — нет:
+   следующая попытка может и прочитать. */
+async function answer(event: H3Event, reply: NonNullable<Call['reply']>, ref: unknown): Promise<unknown> {
   try {
-    value = await withDeadline(attempt, deadline - performance.now())
+    return await reply(ref)
   } catch (error) {
-    throw replayed(refusalOf(error))
-  }
-  if (value === EXPIRED) throw stillRunning()
-  return value
-}
-
-/* Неожиданный сбой там, где тот же ключ безопасен, а новый выполнил бы работу второй раз: вкладке велено ключ не менять. Отказ,
-   брошенный нарочно, — ответ. Заголовком ответа, а не полем ошибки: сама ошибка, её группа в Sentry и `cause` остаются как есть. */
-async function keepingKey<T>(event: H3Event, work: () => T | Promise<T>): Promise<T> {
-  try {
-    return await work()
-  } catch (error) {
-    if (!HTTPError.isError(error) || error.unhandled) event.res.errHeaders.set(SAME_KEY_HEADER, 'same-key')
-    throw error
+    throw HTTPError.isError(error) && !error.unhandled && error.status < 500 ? asOutcome(event, error) : error
   }
 }
 
@@ -249,7 +248,7 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     }
   }
 
-  /* Сбой самого `run` вне транзакции ключ не держит: повтор с ним получил бы только тот же 500. */
+  /* Сорвавшийся `run` вне транзакции — записанный исход ключа, нарочный он или нет: повтор с ним получил бы только его. */
   async function execute(event: H3Event, row: Row, run: () => Promise<unknown>, keepRef: boolean): Promise<unknown> {
     const heartbeat = setInterval(() => {
       void db
@@ -264,9 +263,9 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
         value = await run()
       } catch (error) {
         await save(row, { state: 'failed', failure: refusalOf(error) })
-        throw error
+        throw asOutcome(event, error)
       }
-      const result = keepRef ? await keepingKey(event, () => roundTrip(value)) : undefined
+      const result = keepRef ? roundTrip(value) : undefined
       await save(row, { state: 'done', result })
       return result ? result.ref : value
     } finally {
@@ -274,8 +273,22 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     }
   }
 
+  async function settled(event: H3Event, row: Row, attempt: Promise<unknown>, deadline: number): Promise<unknown> {
+    let value: unknown
+    try {
+      value = await withDeadline(attempt, deadline - performance.now())
+    } catch (error) {
+      /* Исход ключа — только записанный отказ `run`: сбой после него работу не отменил. */
+      const refusal = replayed(refusalOf(error))
+      throw (await read(row))?.state === 'failed' ? asOutcome(event, refusal) : refusal
+    }
+    if (value === EXPIRED) throw stillRunning()
+    return value
+  }
+
   /* Ключ занят: исход решает первая попытка, повтор только дожидается его. */
   async function repeat(
+    event: H3Event,
     row: Row,
     print: Print,
     { reply, waitMs = WAIT_MS }: Pick<Call, 'reply' | 'waitMs'>,
@@ -285,21 +298,23 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     const poll = async (pause: number): Promise<unknown> => {
       const found = await read(row)
       /* Строку могла унести только суточная чистка. */
-      if (!found) throw outcomeUnknown()
+      if (!found) throw asOutcome(event, outcomeUnknown())
       if (isOtherBody(found, print)) {
-        throw conflict('OPERATION_KEY_REUSED', 'Под этим ключом уже отправляли другие данные')
+        const reused = conflict('OPERATION_KEY_REUSED', 'Под этим ключом уже отправляли другие данные')
+        /* Пока первая жива, ключ не отпускаем: с новым рядом с ней пошла бы вторая. */
+        throw found.state === 'running' && !found.stale ? reused : asOutcome(event, reused)
       }
       const attempt = running.get(idOf(row)) ?? sibling
       if (attempt && (found.state === 'running' || !reply)) {
-        const value = await settled(attempt, deadline)
-        return reply ? reply(value) : value
+        const value = await settled(event, row, attempt, deadline)
+        return reply ? answer(event, reply, value) : value
       }
       if (found.state === 'done') {
-        if (!reply) throw conflict('OPERATION_DONE', 'Действие уже выполнено')
-        return reply(found.result?.ref)
+        if (reply) return answer(event, reply, found.result?.ref)
+        throw asOutcome(event, conflict('OPERATION_DONE', 'Действие уже выполнено'))
       }
-      if (found.state === 'failed') throw replayed(found.failure!)
-      if (found.stale) throw outcomeUnknown()
+      if (found.state === 'failed') throw asOutcome(event, replayed(found.failure!))
+      if (found.stale) throw asOutcome(event, outcomeUnknown())
       const left = deadline - performance.now()
       if (left <= 0) throw stillRunning()
       await sleep(Math.min(pause, left))
@@ -322,20 +337,17 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     const id = idOf(row)
     const sibling = running.get(id)
     await sweep()
-    /* Не занявший ключ работу не начинал: сорвись он здесь, первая попытка всё равно могла пройти. */
-    if (!(await keepingKey(event, () => claim(db, row, print)))) {
-      return keepingKey(event, () => repeat(row, print, { reply, waitMs }, sibling))
-    }
+    if (!(await claim(db, row, print))) return repeat(event, row, print, { reply, waitMs }, sibling)
 
     const attempt = execute(event, row, run, reply !== undefined)
     running.set(id, attempt)
     void attempt.finally(() => running.delete(id)).catch(() => undefined)
     const value = await attempt
-    return reply ? keepingKey(event, () => reply(value)) : value
+    return reply ? answer(event, reply, value) : value
   }
 
-  /* Здесь тот же ключ безопасен после любого неожиданного сбоя: откатилась — выполнится, закоммичена — получит ответ. Оборванный
-     COMMIT мог и пройти. */
+  /* Сорвавшийся `run` здесь ключ не отпускает: транзакция откатилась, и повтор с ним выполнит заново, а оборванный COMMIT мог и
+     пройти. */
   async function runOnceInTransaction(
     event: H3Event,
     { userId, body, waitMs = WAIT_MS, run, reply }: Call & { run: (tx: TransactionOf<Db>) => Promise<unknown> },
@@ -351,37 +363,35 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     const sibling = inTransaction.get(id)
     await sweep()
 
-    return keepingKey(event, async () => {
-      const taken = Symbol('taken')
-      const attempt = db.transaction(async (tx) => {
-        /* Первый с этим ключом ещё в своей транзакции — вставка ждёт её конца на уникальном индексе и держит соединение пула.
-           Откатился — ключ наш. */
-        await tx.execute(sql`select set_config('lock_timeout', ${String(waitMs)}, true)`)
-        const claimed = await claim(tx, row, print).catch((error: unknown) => {
-          throw isLockTimeout(error) ? stillRunning() : error
-        })
-        if (!claimed) return taken
-        /* Сроком ограничено только ожидание ключа, а не блокировки самой работы. */
-        await tx.execute(sql`set local lock_timeout to default`)
-        const value = await run(tx)
-        const result = reply ? roundTrip(value) : undefined
-        await tx.update(operations).set({ state: 'done', result }).where(matching(row))
-        return result ? result.ref : value
+    const taken = Symbol('taken')
+    const attempt = db.transaction(async (tx) => {
+      /* Первый с этим ключом ещё в своей транзакции — вставка ждёт её конца на уникальном индексе и держит соединение пула.
+         Откатился — ключ наш. */
+      await tx.execute(sql`select set_config('lock_timeout', ${String(waitMs)}, true)`)
+      const claimed = await claim(tx, row, print).catch((error: unknown) => {
+        throw isLockTimeout(error) ? stillRunning() : error
       })
-      if (!sibling) {
-        inTransaction.set(id, attempt)
-        void attempt.finally(() => inTransaction.delete(id)).catch(() => undefined)
-      }
-      const value = await attempt
-      if (value !== taken) return reply ? reply(value) : value
-
-      if (!reply && sibling) {
-        /* Его транзакция могла откатиться: тогда строка не его. */
-        const first = await sibling.catch(() => taken)
-        if (first !== taken) return first
-      }
-      return repeat(row, print, { reply, waitMs })
+      if (!claimed) return taken
+      /* Сроком ограничено только ожидание ключа, а не блокировки самой работы. */
+      await tx.execute(sql`set local lock_timeout to default`)
+      const value = await run(tx)
+      const result = reply ? roundTrip(value) : undefined
+      await tx.update(operations).set({ state: 'done', result }).where(matching(row))
+      return result ? result.ref : value
     })
+    if (!sibling) {
+      inTransaction.set(id, attempt)
+      void attempt.finally(() => inTransaction.delete(id)).catch(() => undefined)
+    }
+    const value = await attempt
+    if (value !== taken) return reply ? answer(event, reply, value) : value
+
+    if (!reply && sibling) {
+      /* Его транзакция могла откатиться: тогда строка не его. */
+      const first = await sibling.catch(() => taken)
+      if (first !== taken) return first
+    }
+    return repeat(event, row, print, { reply, waitMs })
   }
 
   async function replayOperation(
@@ -392,10 +402,8 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     if (key === undefined) return undefined
     const row = rowOf(event, userId, key)
     const sibling = running.get(idOf(row))
-    return keepingKey(event, async () => {
-      if (!(await read(row))) return undefined
-      return repeat(row, printOf(event, undefined), { reply, waitMs }, sibling)
-    })
+    if (!(await read(row))) return undefined
+    return repeat(event, row, printOf(event, undefined), { reply, waitMs }, sibling)
   }
 
   return { runOnce, runOnceInTransaction, replayOperation }
