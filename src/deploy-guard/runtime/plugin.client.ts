@@ -61,11 +61,12 @@ export default defineNuxtPlugin((nuxtApp) => {
     }
   })
 
-  /* Опрос Nuxt увидел новую сборку: следующий переход — полной загрузкой. Это делал его плагин chunk-reload, выключенный в setup.ts. */
+  /* Опрос Nuxt увидел новую сборку: следующий переход — полной загрузкой. Это делал его плагин chunk-reload, выключенный в setup.ts. Только на
+     другую страницу: поиск, фильтры и панели живут в query, и перезагрузка пришлась бы на середину набора. */
   nuxtApp.hooks.hookOnce('app:manifest:update', () => {
-    router.beforeResolve((to) => {
-      if (!state.leaving) {
-        reloadNuxtApp({ path: router.resolve(to.fullPath).href, persistState: true })
+    router.beforeResolve((to, from) => {
+      if (!state.leaving && to.path !== from.path) {
+        reloadNuxtApp({ path: router.resolve(to.fullPath).href })
       }
     })
   })
