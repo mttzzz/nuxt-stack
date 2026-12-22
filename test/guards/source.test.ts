@@ -35,6 +35,15 @@ describe('разбор исходника', () => {
     const text = `<template>\n  <p @click="a('don\\'t')">a(1)</p>\n</template>\n<script setup lang="ts">\na(2)\n</script>\n`
     expect(findCalls(readVueSource(text), /\ba\(/gu)).toMatchObject([{ line: 5, args: ['2'] }])
   })
+
+  it('скобка в атрибуте generic тег не закрывает', () => {
+    const generic = 'generic="T extends z.ZodObject<any>, R extends Row"'
+    const text = `<script lang="ts">\nimport a from 'a'\n</script>\n<script setup lang="ts" ${generic}>\nimport b from 'b'\n</script>\n`
+    const source = readVueSource(text)
+    expect(specifiersOf(source)).toEqual(['a', 'b'])
+    expect(source.code.indexOf('import b')).toBe(text.indexOf('import b'))
+    expect(source.code).not.toContain('Row')
+  })
 })
 
 describe('вызовы и импорты', () => {
