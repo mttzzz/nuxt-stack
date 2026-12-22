@@ -22,7 +22,8 @@ const READS_REQUEST = /\.waitUntil\(|\.req\.(?:formData|arrayBuffer|blob|bytes|b
  * `event.waitUntil` бросает TypeError, и ручка отвечает 500, а большая загрузка оседает в памяти дважды. Подмена живёт до конца запроса,
  * поэтому middleware с такой обёрткой ломает все ручки после себя. Замена — `defineHandler` из `nitro`.
  *
- * `wrappers` — свои обёртки проекта поверх `defineEventHandler`; `bodyReaders` — свои функции, которые сами читают из запроса файл.
+ * `wrappers` — свои обёртки проекта поверх `defineEventHandler`: одноимённая из этого пакета стоит на `defineHandler` из Nitro и под правило
+ * не попадает. `bodyReaders` — свои функции, которые сами читают из запроса файл.
  */
 export const handlerWrappersGuard = defineGuard(
   'Обёртка обработчиков',
@@ -33,11 +34,17 @@ export const handlerWrappersGuard = defineGuard(
       bodyReaders = [],
     }: { wrappers?: readonly string[]; bodyReaders?: readonly string[] } = {},
   ) => {
-    const buffersBody = (source: Source): boolean =>
-      callsAny(wrappers, source) ||
-      importsOf(source).some(
-        ({ specifier, names }) => specifier === 'nuxt/server' && names.some((name) => HANDLER_DEFINERS.has(name)),
+    const buffersBody = (source: Source): boolean => {
+      const origins = new Map(
+        importsOf(source).flatMap(({ specifier, names }) => names.map((name) => [name, specifier])),
       )
+      return [...HANDLER_DEFINERS, ...wrappers].some((name) => {
+        const origin = origins.get(name)
+        /* Имя без импорта даёт автоимпорт, а он берёт его из `nuxt/server`: и `defineHandler` тоже. */
+        if (origin === undefined) return callsAny([name], source)
+        return HANDLER_DEFINERS.has(name) ? origin === 'nuxt/server' : !origin.startsWith('@mttzzz/nuxt-stack/')
+      })
+    }
 
     return {
       'глобальный middleware не подменяет запрос'() {

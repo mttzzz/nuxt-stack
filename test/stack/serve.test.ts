@@ -90,8 +90,8 @@ describe('nuxt-stack test:server', () => {
     }
     const built = project.readJson('.output/build-env.json')
     const served = await serverEnv(project)
-    expect(built).toMatchObject(expected)
-    expect(served).toMatchObject({ ...expected, PREPARED_FOR: `${DB_BASE}_w1` })
+    expect(built).toMatchObject({ ...expected, NODE_ENV: 'production' })
+    expect(served).toMatchObject({ ...expected, NODE_ENV: 'test', PREPARED_FOR: `${DB_BASE}_w1` })
     /* Ключ, которого в `.env.test` нет: своё значение ему взять неоткуда, а настоящего быть не должно. */
     expect([built.API_KEY, served.API_KEY]).toEqual([undefined, undefined])
 

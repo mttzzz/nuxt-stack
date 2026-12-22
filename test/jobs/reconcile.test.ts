@@ -107,15 +107,16 @@ describe('расписания', () => {
     const written = [...(await scheduleRows())]
     const second = await ensureSchedules(boss, SCHEDULES, OWNER)
 
-    expect(first).toEqual({ written: ['sla.check', 'assets.gc'], removed: [] })
+    expect(first).toEqual({ written: ['sla.check', 'assets.gc'], removed: [], doubled: [] })
     expect(written).toEqual([
       { name: 'assets.gc', key: OWNER, cron: '40 4 * * *', timezone: 'UTC', data: { v: 1 }, missed: 'once' },
       { name: 'sla.check', key: OWNER, cron: '*/10 * * * *', timezone: 'UTC', data: { v: 1 }, missed: 'skip' },
     ])
-    expect(second).toEqual({ written: [], removed: [] })
+    expect(second).toEqual({ written: [], removed: [], doubled: [] })
   })
 
-  it('правка строки руками чинится, снятое из реестра снимается, чужие строки не трогаются', async () => {
+  /* Чужой ключ у нашего имени — чаще всего прежнее имя шины: сказать о нём обязан старт, сам он такие строки не снимает. */
+  it('правка строки руками чинится, снятое из реестра снимается, чужие строки не трогаются, но названы', async () => {
     await ensureSchedules(boss, SCHEDULES, OWNER)
     await client`update pgboss.schedule set cron = '*/5 * * * *' where name = 'sla.check'`
     await boss.schedule('sla.check', '0 0 * * *', { v: 1 }, { tz: 'UTC', key: 'manual' })
@@ -124,6 +125,7 @@ describe('расписания', () => {
     expect(await ensureSchedules(boss, { 'sla.check': SCHEDULES['sla.check'] }, OWNER)).toEqual({
       written: ['sla.check'],
       removed: ['assets.gc'],
+      doubled: ['sla.check (ключ «manual»)'],
     })
 
     expect((await scheduleRows()).map(({ name, key, cron }) => [name, key, cron])).toEqual([

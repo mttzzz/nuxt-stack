@@ -185,7 +185,9 @@ export function defineTestStack(options: TestStackOptions): TestStack {
           throw new Error(`${build.stale}, а порт ${options.port} занят прежним сервером: сначала bun run test:down`)
         }
         log(`собираю: ${build.stale}`)
-        build.run(env)
+        /* Как у выкатки. С `test` Nuxt собрал бы другое: один и тот же `buildId` у всех сборок, без защиты импортов и без правил
+           маршрутов в браузере. */
+        build.run({ ...env, NODE_ENV: 'production' })
       }
 
       log(`БД ${address.dbName}`)

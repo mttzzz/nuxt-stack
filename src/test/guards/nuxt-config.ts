@@ -65,13 +65,18 @@ export const selfHostedFontsGuard = defineGuard('Шрифты', (project) => ({
 const REAL_ERRORS: readonly (readonly [type: string, value: string])[] = [
   ['TypeError', "Cannot read properties of undefined (reading 'id')"],
   ['FetchError', '[GET] "/api/items": 500 Internal Server Error'],
-  ['FetchError', '[GET] "/api/items": <no response> Failed to fetch'],
+  ['FetchError', '[GET] "/api/items": <no response> signal timed out'],
   ['ReferenceError', 'items is not defined'],
 ]
 
-/* К тексту браузера SDK сам дописывает хост запроса, и шаблон с `$` на конце такое событие пропускает. */
+/* К тексту браузера SDK сам дописывает хост запроса, и шаблон с `$` на конце такое событие пропускает. `$fetch` заворачивает тот же обрыв
+   в свою ошибку. */
 const NETWORK_ERRORS = ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.'].flatMap(
-  (text) => [text, `${text} (example.com)`],
+  (text): [type: string, value: string][] => [
+    ['TypeError', text],
+    ['TypeError', `${text} (example.com)`],
+    ['FetchError', `[GET] "/api/items": <no response> ${text}`],
+  ],
 )
 
 /* Как в фильтре SDK: шаблон сверяется и со значением исключения, и с `Тип: значение`. */
@@ -103,7 +108,7 @@ export const sentryIgnoreGuard = defineGuard('Шум в Sentry', (project) => {
     },
     async 'сетевые сбои глушит ignoreNetworkErrors, а не свои шаблоны'() {
       const { additional = [] } = (await readOptions()) ?? {}
-      return NETWORK_ERRORS.some((text) => isDropped(additional, 'TypeError', text))
+      return NETWORK_ERRORS.some(([type, value]) => isDropped(additional, type, value))
         ? [
             'nuxt.config.ts: сетевые сбои в additionalIgnorePatterns — замените на stack.sentry.ignoreNetworkErrors: true',
           ]

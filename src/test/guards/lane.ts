@@ -1,5 +1,5 @@
 import { at, type Checkout, list, record, textAt } from './checkout.ts'
-import { defineGuard } from './guard.ts'
+import { defineGuard, type Exceptions, staleExceptions } from './guard.ts'
 
 const CONTRACT = 'lanes/lane.toml'
 const RUNNER = 'lanes/runner.Dockerfile'
@@ -15,12 +15,14 @@ const laneEnv = (project: Checkout): Record<string, unknown> => record(at(projec
 export interface LaneContractOptions {
   /** Системные пакеты, которых ждут тесты проекта: `['ffmpeg']`. */
   packages?: readonly string[]
+  /** Токены ботов, оставленные дорожке намеренно: имя переменной и чем защищены настоящие люди. */
+  telegram?: Exceptions
 }
 
 /** Контракт дорожки: поды тем же Bun, что и прод, без Node — иначе скрипт молча работает не тем рантаймом. */
 export const laneContractGuard = defineGuard(
   'Контракт дорожки',
-  (project, { packages = [] }: LaneContractOptions = {}) => ({
+  (project, { packages = [], telegram = {} }: LaneContractOptions = {}) => ({
     'поды на своём образе, зависимости ставит Bun'() {
       const contract = project.toml(CONTRACT)
       const problems: string[] = []
@@ -62,9 +64,13 @@ export const laneContractGuard = defineGuard(
       const tokens = project.exists('.env.test')
         ? project.text('.env.test').match(/^NUXT_TELEGRAM_\w*TOKEN(?==)/gmu)
         : null
-      return (tokens ?? [])
-        .filter((key) => laneEnv(project)[key] !== '')
-        .map((key) => `${CONTRACT}: ${key} = "" в [env], иначе dev-сервер напишет настоящим людям`)
+      const live = (tokens ?? []).filter((key) => laneEnv(project)[key] !== '')
+      return [
+        ...live
+          .filter((key) => !(key in telegram))
+          .map((key) => `${CONTRACT}: ${key} = "" в [env], иначе dev-сервер напишет настоящим людям`),
+        ...staleExceptions(telegram, live),
+      ]
     },
     'скрипты зовут nuxt, drizzle-kit и playwright через bun --bun'() {
       return Object.entries(record(at(project.json('package.json'), 'scripts'))).flatMap(([name, script]) => {

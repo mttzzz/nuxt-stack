@@ -97,13 +97,15 @@ function inSync(row: Schedule, cron: string, options: ScheduleOptions): boolean 
 /** Сводит `pgboss.schedule` к реестру и отдаёт имена записанных и снятых. Идемпотентно: совпавшая строка не пишется. Очереди
  *  расписаний уже должны существовать.
  *
- *  Чужое не трогается: строки владельца отличает ключ `owner`, а расписание, заведённое руками, живёт с пустым ключом. Снятое
- *  из реестра расписание снимается и тогда, когда его очереди в реестре уже нет: иначе тики копились бы без потребителя. */
+ *  Чужое не трогается: строки владельца отличает ключ `owner`, а расписание, заведённое руками, живёт с пустым ключом. Но имя,
+ *  занятое и под другим ключом, — почти всегда след прежнего имени шины: такие тики пойдут вдобавок к нашим, и их имена отдаёт
+ *  `doubled`. Снятое из реестра расписание снимается и тогда, когда его очереди в реестре уже нет: иначе тики копились бы без
+ *  потребителя. */
 export async function ensureSchedules(
   boss: Pick<PgBoss, 'getSchedules' | 'schedule' | 'unschedule'>,
   schedules: ScheduleRegistry,
   owner: string,
-): Promise<{ written: string[]; removed: string[] }> {
+): Promise<{ written: string[]; removed: string[]; doubled: string[] }> {
   const rows = await boss.getSchedules(undefined, undefined, { limit: LIST_LIMIT })
   if (rows.length >= LIST_LIMIT)
     throw new Error(`в pgboss.schedule не меньше ${String(LIST_LIMIT)} строк: сверка невозможна`)
@@ -122,5 +124,6 @@ export async function ensureSchedules(
   const removed = [...own.keys()].filter((name) => schedules[name] === undefined)
   writes.push(...removed.map((name) => boss.unschedule(name, owner)))
   await Promise.all(writes)
-  return { written, removed }
+  const doubled = rows.filter((row) => row.key !== owner && schedules[row.name] !== undefined)
+  return { written, removed, doubled: doubled.map((row) => `${row.name} (ключ «${row.key}»)`) }
 }

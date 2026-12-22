@@ -66,6 +66,8 @@ describe('nuxt-stack test:server на проекте Nuxt', () => {
 
     const manifest = Bun.file('.output/public/_nuxt/builds/latest.json')
     const original = await manifest.text()
+    /* В тестовом режиме Nuxt дал бы всем сборкам один идентификатор, и сервер прошлой сборки сошёл бы за нынешний. */
+    expect(original).not.toContain('"id":"test"')
     await manifest.write('{ "id": "another" }')
     await expect(stack.assertReady()).rejects.toThrow('отвечает чужая сборка')
     await manifest.write(original)
