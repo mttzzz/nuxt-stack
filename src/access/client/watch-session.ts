@@ -1,10 +1,7 @@
 import { watch } from 'vue'
 
-import { sessionProblem } from '../session-problem.ts'
+import { sessionProblem, type UnavailableKind, unavailableKind } from '../session-problem.ts'
 import { currentAccess, isReadFailure, isSignedIn, whenAnswered } from './store.ts'
-
-/** `session` — приложение не смогло прочитать сессию, `gateway` — до приложения запрос не дошёл. */
-export type UnavailableKind = 'session' | 'gateway'
 
 export interface SessionHandlers {
   /** Сервис временно недоступен. Сессия, скорее всего, жива: вкладку не уводим, действие можно повторить. */
@@ -16,13 +13,6 @@ export interface SessionHandlers {
    */
   ended: () => void
 }
-
-/* Наш отказ — конверт Nitro с числом статуса; у ответа шлюза (текст, HTML, пустое тело) его нет. */
-const isOurEnvelope = (body: unknown): boolean =>
-  typeof body === 'object' &&
-  body !== null &&
-  (('statusCode' in body && typeof body.statusCode === 'number') ||
-    ('status' in body && typeof body.status === 'number'))
 
 /* Адрес того, кто ответил: после редиректа это может быть хранилище, а не мы. У ответа, собранного руками, его нет. `/api/auth/**` — ручки
    самого Better Auth, их отказы разбирает его клиент. */
@@ -43,7 +33,7 @@ const jsonOf = (response: Response): Promise<unknown> =>
 /**
  * Следит за стором сессии и за ответами нашего API; что узнал из ответа, сообщает раньше, чем его получит вызвавший код. Оборачивает
  * `globalThis.fetch`, а не `$fetch`: автоимпорт `$fetch` захвачен до плагинов, а `fetch` все берут в момент запроса. XMLHttpRequest — мимо:
- * для него `sessionProblem`.
+ * для него `sessionProblem` и `unavailableKind`.
  */
 export function watchSession({ unavailable, ended }: SessionHandlers): void {
   const { session } = currentAccess()
@@ -72,12 +62,10 @@ export function watchSession({ unavailable, ended }: SessionHandlers): void {
 
   async function inspect(response: Response): Promise<void> {
     const body = await jsonOf(response)
-    const problem = sessionProblem(response.status, body)
-    if (problem === 'unavailable') {
-      unavailable('session')
-    } else if (response.status === 503 && !isOurEnvelope(body)) {
-      unavailable('gateway')
-    } else if (problem === 'ended' && isSignedIn(session.value)) {
+    const kind = unavailableKind(response.status, body)
+    if (kind !== undefined) {
+      unavailable(kind)
+    } else if (sessionProblem(response.status, body) === 'ended' && isSignedIn(session.value)) {
       /* Отказ приходит пачкой, а каждое новое чтение отменяло бы предыдущее. Гостю перечитывать нечего: для него 401 — не новость. */
       checking ??= check().finally(() => {
         checking = undefined

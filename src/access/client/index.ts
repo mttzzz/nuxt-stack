@@ -3,7 +3,7 @@ import type { PageAbility } from '../index.ts'
 export { can } from './can.ts'
 export { provideAccess, type SessionStore } from './store.ts'
 export { waitForSession } from './wait-for-session.ts'
-export { type SessionHandlers, type UnavailableKind, watchSession } from './watch-session.ts'
+export { type SessionHandlers, watchSession } from './watch-session.ts'
 
 declare module 'nuxt/app' {
   interface PageMeta {
