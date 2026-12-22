@@ -11,6 +11,8 @@ export interface LoadState {
    * документ остаётся.
    */
   leaving: boolean
+  /** Сколько `waitForSession` ждут ответа прямо сейчас. Счёт, а не флаг: ждать могут и двое, и первый ответ второму ещё не ответ. */
+  waiting: number
   /** Документ открыт автоповтором: второй подряд не поможет. */
   retried: boolean
   /** Адрес, с которым документ открыли (с маркером повтора, если он был). */
@@ -19,4 +21,10 @@ export interface LoadState {
   failedKind?: 'chunk' | 'entry'
   /** Тот же адрес с маркером `sdg-retry=<kind>`. */
   retryUrl: (url: string, kind: string) => string
+}
+
+/** Нет в dev, на сервере и с `stack.deployGuard: false`. */
+export function loadState(): LoadState | undefined {
+  const { __sdg: state } = globalThis as typeof globalThis & { __sdg?: LoadState }
+  return state
 }

@@ -21,6 +21,7 @@ export function buildDeadLoadScript(options: { theme: DeployGuardOptions['theme'
   var state = (window.__sdg = {
     phase: 'loading',
     leaving: false,
+    waiting: 0,
     retried: ${String(RETRY_MARKER_IN_SEARCH)}.test(location.search),
     openedUrl: location.href,
     retryUrl: retryUrl

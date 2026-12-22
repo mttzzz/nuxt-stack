@@ -23,6 +23,17 @@ const NEUTRAL_DARK: ScreenPalette = {
   fieldBg: '#262626',
 }
 
+/** Палитры экранов проекта: незаданный цвет — нейтральный. */
+export function palettesOf(theme: DeployGuardOptions['theme']): { light: ScreenPalette; dark: ScreenPalette } {
+  return { light: { ...NEUTRAL_LIGHT, ...theme?.light }, dark: { ...NEUTRAL_DARK, ...theme?.dark } }
+}
+
+/** Значение CSS-свойства `font`. */
+export function fontOf(theme: DeployGuardOptions['theme']): string {
+  const own = theme?.font === undefined ? '' : `${JSON.stringify(theme.font)},`
+  return `16px/1.5 ${own}system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`
+}
+
 /** Значение литералом внутри `<script>`: `<` не даёт строке закрыть тег. */
 export function toInlineLiteral(value: unknown): string {
   return JSON.stringify(value).replaceAll('<', String.raw`\u003c`)
@@ -45,12 +56,9 @@ export const EMIT_HELPER = `
 /* Экран на всё окно. Стили — через CSSOM: `style-src` в CSP его не запрещает. Тема — класс на <html>, как у @nuxtjs/color-mode, иначе
    системная. Пока парсится <head>, <body> ещё нет, и экран ложится прямо в <html>. */
 export function screenHelpers(theme: DeployGuardOptions['theme']): string {
-  const palettes = { light: { ...NEUTRAL_LIGHT, ...theme?.light }, dark: { ...NEUTRAL_DARK, ...theme?.dark } }
-  const ownFont = theme?.font === undefined ? '' : `${JSON.stringify(theme.font)},`
-  const font = `font:16px/1.5 ${ownFont}system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`
   return String.raw`
-  var PALETTES = ${toInlineLiteral(palettes)};
-  var FONT = ${toInlineLiteral(font)};
+  var PALETTES = ${toInlineLiteral(palettesOf(theme))};
+  var FONT = ${toInlineLiteral(`font:${fontOf(theme)}`)};
 
   function add(parent, tag, css, text) {
     var node = document.createElement(tag);

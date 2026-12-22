@@ -2,12 +2,12 @@ import { addRouteMiddleware, defineNuxtPlugin, reloadNuxtApp, useRouter, useRunt
 
 import { CHUNK_RELOAD_BLOCKED_EVENT } from '../events.ts'
 import { createChunkGuard } from './chunk-guard.ts'
-import type { LoadState } from './load-state.ts'
+import { loadState } from './load-state.ts'
 
 /* Сбои чанков после монтирования; до него их ведёт inline-скрипт (inline/dead-load.ts). Ошибку guard не гасит: импорт падает
    по-настоящему, поэтому Vue и роутер при следующем обращении загрузят чанк заново, а не получат `undefined` вместо модуля. */
 export default defineNuxtPlugin((nuxtApp) => {
-  const { __sdg: state } = window as Window & { __sdg?: LoadState }
+  const state = loadState()
   if (state === undefined) {
     return
   }

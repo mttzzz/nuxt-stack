@@ -343,6 +343,7 @@ async function openTab(person?: Person, { path = '/', at = app } = {}): Promise<
 }
 
 const heading = (page: Page, text: string) => page.getByRole('heading', { name: text, exact: true })
+const loading = (page: Page) => page.getByRole('status', { name: 'Загрузка' })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true })
 
@@ -354,6 +355,21 @@ async function until(isDone: () => Promise<boolean>): Promise<void> {
     // oxlint-disable-next-line no-await-in-loop -- опрос
     await Bun.sleep(50)
   }
+}
+
+/* Часы вкладки идут рывками: настоящих минут тест не ждёт, а ответы между рывками приходят по сети. */
+async function passSeconds(page: Page, seconds: number): Promise<void> {
+  for (let passed = 0; passed < seconds; passed += 5) {
+    // oxlint-disable-next-line no-await-in-loop -- рывок за рывком
+    await page.clock.runFor(5_000)
+  }
+}
+
+/** Файл сборки, в котором есть `text`. */
+async function chunkWith(text: string): Promise<string> {
+  const files = [...new Bun.Glob('*.js').scanSync(join(dir, '.output/public/_nuxt'))]
+  const texts = await Promise.all(files.map((file) => Bun.file(join(dir, '.output/public/_nuxt', file)).text()))
+  return files[texts.findIndex((content) => content.includes(text))]!
 }
 
 describe('вход и выход', () => {
@@ -549,6 +565,47 @@ describe('база пропала посреди работы', () => {
     await page.getByText(`Вошёл: ${person.name}`).waitFor()
 
     expect(visited).toEqual(['/'])
+  })
+
+  test('перезагрузка без базы затянулась: на экране загрузка, а в Sentry не уходит, что приложение не поднялось', async () => {
+    const own = await startOwn()
+    const person = await signUp()
+    const { page, visited, events } = await openTab(person, { at: own })
+    await page.getByText(`Вошёл: ${person.name}`).waitFor()
+
+    await own.database.cut()
+    await page.clock.install()
+    await page.reload()
+    await passSeconds(page, 60)
+    expect(await loading(page).isVisible()).toBe(true)
+
+    await own.database.restore()
+    await until(async () => (await send('/api/auth/get-session', person, own)).ok)
+    await page.clock.runFor(5_000)
+    await page.getByText(`Вошёл: ${person.name}`).waitFor()
+    expect(await loading(page).count()).toBe(0)
+    expect(visited).toEqual(['/'])
+    expect(titlesOf(await events())).toEqual([])
+  })
+
+  test('сессия прочитана, а страница зависла — об этом отчёт есть', async () => {
+    const { page, events } = await openTab(await signUp({ permissions: ['viewReports'] }))
+    const chunk = await chunkWith('Отчёты')
+    const answer = Promise.withResolvers<void>()
+    await page.route(`**/_nuxt/${chunk}`, async (route) => {
+      await answer.promise
+      await route.continue()
+    })
+    await page.clock.install()
+    const session = page.waitForResponse('**/api/auth/get-session')
+    /* Со стартовой страницы проект уводит в раздел, и чанк раздела грузится уже после ответа о сессии. */
+    await page.goto(`${app.origin}/start`)
+    expect((await session).ok()).toBe(true)
+    await passSeconds(page, 60)
+
+    answer.resolve()
+    await heading(page, 'Отчёты').waitFor()
+    expect(titlesOf(await events())).toEqual([expect.stringContaining('Приложение не загрузилось за 45 с')])
   })
 
   test('базы нет дольше двух минут — экран 503, а не вход', async () => {

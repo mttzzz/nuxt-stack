@@ -4,9 +4,9 @@ export interface ScreenPalette {
   bg: string
   /** Текст. */
   fg: string
-  /** Заметка под кнопкой. */
+  /** Заметка под кнопкой, текст долгой загрузки. */
   muted: string
-  /** Заголовок и фон кнопки. */
+  /** Заголовок, фон кнопки, точки загрузки. */
   accent: string
   /** Текст кнопки. */
   onAccent: string
@@ -17,7 +17,10 @@ export interface ScreenPalette {
 }
 
 export interface DeployGuardOptions {
-  /** Вид экранов «Страница не загрузилась» и «Браузер устарел». Незаданный цвет — из нейтральной палитры. */
+  /**
+   * Вид экрана загрузки и экранов «Страница не загрузилась» и «Браузер устарел». Незаданный цвет — из нейтральной палитры; годятся и
+   * переменные CSS: `var(--my-bg, #fff)`.
+   */
   theme?: {
     light?: Partial<ScreenPalette>
     dark?: Partial<ScreenPalette>

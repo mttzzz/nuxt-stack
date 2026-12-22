@@ -79,6 +79,41 @@ test('сервис лежит дольше двух минут — страни�
   expect(waitedMs).toBeWithin(120_000, 125_100)
 })
 
+test.each<[string, AuthServer['session'], (server: AuthServer) => void]>([
+  ['с первого чтения', signedIn(), (server) => void server.hold()],
+  ['после сбоя', 503, (server) => void setTimeout(() => void server.hold(), 1_000)],
+])('сервер принял запрос и молчит, %s — через две минуты страница ошибки 503', async (_name, session, silence) => {
+  silence(start(session).server)
+  const { answer, waitedMs } = await answerOf(true)
+  expect(answer).toMatchObject({ statusCode: 503, fatal: true, message: expect.stringContaining('недоступен') })
+  expect(waitedMs).toBeWithin(120_000, 120_010)
+})
+
+test('открытая всем страница не ждёт молчащий сервер вечно: через две минуты открывается', async () => {
+  start(null).server.hold()
+  const { answer, waitedMs } = await answerOf(false)
+  expect(answer).toBe(false)
+  expect(waitedMs).toBeWithin(120_000, 120_010)
+})
+
+test('пока ждёт хоть один, сторож загрузки об этом знает: ответ открытой странице чужого ожидания не снимает', async () => {
+  const load = { waiting: 0 }
+  Object.assign(globalThis, { __sdg: load })
+  try {
+    const { server } = start(503)
+    const protectedPage = waitForSession({ required: true })
+    expect(await answerOf(false)).toMatchObject({ answer: false })
+    expect(load.waiting).toBe(1)
+
+    server.session = signedIn()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await protectedPage).toBe(true)
+    expect(load.waiting).toBe(0)
+  } finally {
+    Reflect.deleteProperty(globalThis, '__sdg')
+  }
+})
+
 test('перечитать не удалось, но сессия известна — вкладка работает дальше, без ожидания', async () => {
   const { server, session } = start(signedIn())
   await answerOf(true)

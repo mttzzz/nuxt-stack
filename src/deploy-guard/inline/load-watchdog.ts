@@ -7,6 +7,7 @@ import { EMIT_HELPER } from './helpers.ts'
    - Считается ВИДИМОЕ время. У фоновой, замороженной и уснувшей вкладки таймеры стоят, и одного `setTimeout` хватило бы, чтобы сообщать о
      вкладках, которых никто не видел. Тик раз в секунду прибавляет не больше двух: пауза без тиков — это сон, а не ожидание.
    - Автоповтор счёт не останавливает: страница обязана была уйти, а если не ушла — об этом и отчёт.
+   - Пока приложение ждёт сессию (`waiting`), оно живо, и счёт начинается заново: сбой базы — не сбой запуска. Зависло после — отчёт будет.
    - Критичный ресурс — без которого приложение не стартует; завис — нет записи Resource Timing (она появляется по окончании загрузки).
      Обычные `async` и `nomodule` не в счёт: первые старту не нужны, вторые браузер с модулями не грузит вовсе. */
 export function buildLoadWatchdogScript(loadTimeoutMs: number): string {
@@ -29,6 +30,11 @@ export function buildLoadWatchdogScript(loadTimeoutMs: number): string {
       return;
     }
     var now = Date.now();
+    if (state.waiting) {
+      openedAt = lastTickAt = now;
+      visibleMs = 0;
+      return;
+    }
     var gap = now - lastTickAt;
     lastTickAt = now;
     if (gap > 0 && document.visibilityState === 'visible') {

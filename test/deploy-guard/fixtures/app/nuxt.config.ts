@@ -2,15 +2,26 @@ import { setupDeployGuard } from '../../../../src/deploy-guard/setup.ts'
 
 /* Одно приложение в нескольких сборках. У каждой свой каталог: файлы тестов собирают их одновременно. Адреса CDN и бакета сервер получает
    при запуске, порог сторожа — маленький, чтобы тест его дождался. */
-const { FIXTURE_BUILD: build = 'plain', FIXTURE_OLD_CHUNKS: oldChunksFrom } = process.env
+const {
+  FIXTURE_BUILD: build = 'plain',
+  FIXTURE_OLD_CHUNKS: oldChunksFrom,
+  FIXTURE_LAYER: layer,
+  FIXTURE_BLANK: isBlank,
+} = process.env
 
 export default defineNuxtConfig({
+  extends: layer ? [layer] : [],
+  ...(isBlank && { spaLoadingTemplate: false }),
   modules: [
     (_options, nuxt) => {
       setupDeployGuard(
         {
           loadTimeoutMs: 3000,
-          theme: { dark: { bg: '#0b1220' }, font: 'Example Sans' },
+          theme: {
+            light: { accent: 'var(--example-accent, #0067b9)' },
+            dark: { bg: '#0b1220' },
+            font: 'Example Sans',
+          },
           immutablePrefixes: ['/_nuxt/', '/files/'],
           oldChunksFrom,
         },

@@ -77,6 +77,7 @@ export interface LoadTimeoutDetail {
   visibleMs: number
   /** Сколько была скрыта, заморожена или спала. */
   hiddenMs: number
+  /** С открытия документа, а если приложение ждало сессию — с конца ожидания. Предыдущие два — за то же время. */
   elapsedMs: number
   /** Адрес, с которым документ открыли: по `sdg-retry` в нём видно автоповтор. */
   url: string
