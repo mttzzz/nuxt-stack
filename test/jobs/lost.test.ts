@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test'
+import { afterAll, afterEach, beforeEach, describe, expect, it, setDefaultTimeout, spyOn } from 'bun:test'
 import { join } from 'node:path'
 
 import { createBus } from '../../src/jobs/bus.ts'
@@ -10,8 +10,8 @@ import { captureLogs } from './logs.ts'
 import { LOST, type PodQueue, QUEUES, startPod } from './pod.ts'
 import { until } from './until.ts'
 
-/* Итог, который за обработчик записал pg-boss: настоящий Postgres, а убитый под — настоящий процесс. Запись `error` — это событие в
-   Sentry: на потерю оно ровно одно, на обычную неудачу — тоже. */
+/* Что шина сообщает о проваленных задачах: настоящий Postgres, а убитый под — настоящий процесс. Запись `error` — это событие в Sentry:
+   на потерю оно ровно одно, на обычную неудачу — тоже. */
 
 setDefaultTimeout(40_000)
 
@@ -152,12 +152,18 @@ it('итог незнакомого вида — тоже событие, а н�
   expect(logs.of('error')).toEqual([loss('mail.send', id, 1, 'null')])
 })
 
-describe('событие не нужно', () => {
-  /* О неудаче `settle` уже сообщил. */
+const failure = (jobId: string | null, reason: string) => ({
+  message: 'mail.send: попытки исчерпаны, задача провалена',
+  jobId,
+  attempts: 1,
+  reason,
+})
+
+describe('проваленная задача — ровно одно событие', () => {
   it.each([
     ['обработчик отказал', {}, 'mail.send: попытки исчерпаны, задача провалена'],
     ['тело не по схеме', [], 'mail.send: тело задачи не по схеме, задача провалена без повторов'],
-  ])('%s: событие одно, а копия прочитана молча', async (_name, body, message) => {
+  ])('%s', async (_name, body, message) => {
     const live = pod(fail)
 
     const id = await live.send('mail.send', body)
@@ -165,6 +171,55 @@ describe('событие не нужно', () => {
     await readLost(live)
 
     expect(logs.of('error')).toMatchObject([{ message, jobId: id }])
+  })
+
+  it('копию не удалось удалить: второй раз о ней не сообщают', async () => {
+    const live = pod(fail)
+    const boss = await live.get()
+    spyOn(boss, 'deleteJob').mockRejectedValue(new Error('отказ базы'))
+
+    const id = await live.send('mail.send', {})
+    await reaches(database, id, 'failed')
+    await readLost(live)
+    await database.client`update pgboss.job set start_after = now() where name = ${LOST}`
+    await boss.drain(LOST)
+
+    expect(logs.of('error')).toEqual([failure(id, 'отказ сервера')])
+  })
+
+  it('задача поставлена раньше, чем у очереди появились копии: сообщает сам потребитель', async () => {
+    const id = await pod(fail, { consumes: false }).send('mail.send', {})
+    await database.client`update pgboss.job set dead_letter = null where id = ${id}`
+
+    const live = pod(fail)
+    await reaches(database, id, 'failed')
+    await readLost(live)
+
+    expect(logs.of('error')).toEqual([failure(id, 'отказ сервера')])
+  })
+
+  /* `jsonb` не принимает ни нулевого знака, ни половины суррогатной пары. */
+  it('причина с нулевым знаком, а граница обрезки — посреди эмодзи: итог записан', async () => {
+    const live = pod(() => Promise.reject(new Error(`\0${'ж'.repeat(498)}🎄 хвост`)))
+
+    const id = await live.send('mail.send', {})
+    await reaches(database, id, 'failed')
+    await readLost(live)
+
+    expect(logs.of('error')).toEqual([failure(id, 'ж'.repeat(498))])
+  })
+})
+
+describe('событие не нужно', () => {
+  it('о задаче сообщил под на 1.3.0: посреди выкатки его копию читает новый', async () => {
+    const live = pod(waitUntilAborted)
+    const id = await live.send('mail.send', {})
+    await reaches(database, id, 'active')
+
+    await (await live.get()).fail('mail.send', id ?? '', { reason: 'отказ сервера' })
+    await readLost(live)
+
+    expect(logs.of('error')).toEqual([])
   })
 
   it('тик, который не дождалась остановка: следующий придёт сам', async () => {

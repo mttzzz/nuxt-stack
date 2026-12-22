@@ -16,6 +16,9 @@ export interface Gate {
   blackout: () => void
   /** Сеть вернулась: новые соединения работают, а о повисших сервер не знает и сбрасывает их. */
   lift: () => void
+  /** Пулер перезапускается: открытые соединения оборваны, в новых отказано. */
+  down: () => Promise<void>
+  up: () => Promise<void>
   stop: () => Promise<void>
 }
 
@@ -50,9 +53,22 @@ export async function openGate(target: string): Promise<Gate> {
     }
     for (const socket of [client, upstream]) socket.on('error', close).on('close', close)
   })
-  const { promise: listening, resolve } = Promise.withResolvers<void>()
-  server.listen(0, '127.0.0.1', resolve)
-  await listening
+  async function listen(on: number): Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    server.listen(on, '127.0.0.1', resolve)
+    await promise
+  }
+  async function shut(): Promise<void> {
+    if (!server.listening) return
+    const { promise, resolve } = Promise.withResolvers<void>()
+    server.close(() => resolve())
+    for (const { client, upstream } of pairs) {
+      client.destroy()
+      upstream.destroy()
+    }
+    await promise
+  }
+  await listen(0)
 
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('ворота не получили порт')
@@ -80,14 +96,8 @@ export async function openGate(target: string): Promise<Gate> {
       dark = false
       for (const { client, deaf } of pairs) if (deaf) client.destroy()
     },
-    async stop() {
-      const { promise: closed, resolve: done } = Promise.withResolvers<void>()
-      server.close(() => done())
-      for (const { client, upstream } of pairs) {
-        client.destroy()
-        upstream.destroy()
-      }
-      await closed
-    },
+    down: shut,
+    up: () => listen(address.port),
+    stop: shut,
   }
 }

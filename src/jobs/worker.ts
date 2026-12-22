@@ -2,7 +2,9 @@ import type { JobResult, JobWithMetadata, PgBoss } from 'pg-boss'
 import type { output, ZodType } from 'zod'
 
 import { rootCauseMessage } from '../postgres/root-cause.ts'
-import { logger, reportFailedJob } from './logging.ts'
+import { clip } from '../sentry/runtime/utils/clip.ts'
+import { logger } from './logging.ts'
+import { type FailureOutput, reportFailure } from './lost.ts'
 import type { QueueSpec } from './queues.ts'
 
 export interface JobInfo {
@@ -32,8 +34,11 @@ export interface WorkOptions {
    бы. Удар дёшев: UPDATE одной строки по ключу. */
 const BEATS_PER_HEARTBEAT = 10
 
-/* Причина отказа хранится в `pgboss.job` и уходит в Sentry. */
 const REASON_MAX_CHARS = 500
+
+/* Причина отказа хранится в `pgboss.job` и уходит в Sentry. Нулевой знак и половину суррогатной пары `jsonb` не принимает: вместе с ними не
+   записался бы и сам итог. */
+const storable = (text: string): string => clip(text, REASON_MAX_CHARS).toWellFormed().replaceAll('\0', '')
 
 async function settle<S extends ZodType>(
   queue: string,
@@ -43,12 +48,17 @@ async function settle<S extends ZodType>(
   job: JobWithMetadata<unknown>,
 ): Promise<JobResult> {
   const { id, signal } = job
+  /* О проваленной задаче сообщает потребитель потерянных, по записанному итогу (`lost.ts`). Задачу, поставленную раньше, чем у её очереди
+     появилась такая копия, он не увидит. */
+  const failed = (status: 'failed' | 'deadletter', output: FailureOutput, isFinal: boolean): JobResult => {
+    if (isFinal && !job.deadLetter) reportFailure(queue, id, job.retryCount, output)
+    return { id, status, output }
+  }
   const body = schema.safeParse(job.data)
   if (!body.success) {
     const issues = body.error.issues.map(({ path, message }) => `${path.map(String).join('.') || '(тело)'}: ${message}`)
-    reportFailedJob(queue, 'invalid', 'тело задачи не по схеме, задача провалена без повторов', { jobId: id, issues })
     /* Разбираемым тело не станет, а `deadletter` — единственный исход «без повторов». */
-    return { id, status: 'deadletter', output: { reason: 'invalid_payload', issues } }
+    return failed('deadletter', { event: 'invalid', error: storable(issues.join('; ')) }, true)
   }
 
   const attempt = job.retryCount + 1
@@ -58,14 +68,14 @@ async function settle<S extends ZodType>(
     const result = await handler(body.data, { id, attempt, attempts, lastAttempt, signal })
     return { id, status: 'completed', ...(result === undefined ? {} : { output: result }) }
   } catch (error) {
-    const reason = rootCauseMessage(error).slice(0, REASON_MAX_CHARS)
+    const reason = storable(rootCauseMessage(error))
     const fields = { jobId: id, attempt, attempts, reason }
-    /* Итог уже записал pg-boss, и о потерянной задаче скажет очередь потерянных (`lost.ts`): отсюда вышло бы второе событие. */
+    /* Итог прерванной попытки уже записал pg-boss. */
     if (signal.aborted) logger.info(`${queue}: прерванная попытка завершилась ошибкой`, fields)
-    else if (!lastAttempt) logger.info(`${queue}: попытка не удалась, повтор по графику очереди`, fields)
-    else if (lastAttemptLevel === 'info') logger.info(`${queue}: попытки исчерпаны, задача провалена`, fields)
-    else reportFailedJob(queue, 'failed', 'попытки исчерпаны, задача провалена', fields)
-    return { id, status: 'failed', output: { reason } }
+    else if (lastAttempt) logger.info(`${queue}: последняя попытка не удалась`, fields)
+    else logger.info(`${queue}: попытка не удалась, повтор по графику очереди`, fields)
+    const event = lastAttemptLevel === 'info' ? 'none' : 'failed'
+    return failed('failed', { event, error: reason }, lastAttempt && !signal.aborted)
   }
 }
 

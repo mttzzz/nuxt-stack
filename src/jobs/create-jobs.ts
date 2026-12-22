@@ -179,9 +179,12 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
     return registered
   }
 
+  let reporting: Promise<boolean> | undefined
   const work: Jobs<string, string>['work'] = async (queue, schema, handler, workOptions = {}) => {
     const spec = queues[queue]
     if (spec === undefined) throw new Error(`очереди ${queue} нет в реестре`)
+    /* О проваленных задачах сообщает только этот потребитель: он есть у каждого, кто берёт задачи. */
+    reporting ??= attach(lostQueue, (boss) => registerLostWorker(boss, lostQueue, schedules))
     return attach(queue, (boss) => registerWorker(boss, queue, spec, schema, handler, workOptions))
   }
 
@@ -223,7 +226,6 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
       })
       if (!takesJobs()) return
       void whenStarted()
-      void attach(lostQueue, (boss) => registerLostWorker(boss, lostQueue, schedules))
       register()
     },
     stop,

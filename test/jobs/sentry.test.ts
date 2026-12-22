@@ -6,7 +6,6 @@ import { startSdk } from '../sentry/helpers/sdk.ts'
 import { openTestDatabase, reaches, reinstallPgBossSchema } from './database.ts'
 import { captureLogs } from './logs.ts'
 import { LOST, type PodQueue, startPod } from './pod.ts'
-import { until } from './until.ts'
 
 /* Что о проваленных задачах получает Sentry: по отпечатку она решает, новый это issue или ещё одно событие в открытом. */
 
@@ -29,8 +28,11 @@ afterAll(async () => {
   await database.client.end()
 })
 
+const readFailures = async () => (await live.get()).drain(LOST)
+
 async function fails(queue: PodQueue, body: object = {}): Promise<void> {
   await reaches(database, await live.send(queue, body), 'failed')
+  await readFailures()
 }
 
 const fingerprints = async (): Promise<(string[] | undefined)[]> =>
@@ -71,9 +73,8 @@ it('неудача, тело не по схеме и потеря одной о�
   handler = () => Promise.withResolvers<void>().promise
   const id = await live.send('mail.send', {})
   await reaches(database, id, 'active')
-  const boss = await live.get()
-  await boss.fail('mail.send', id ?? '')
-  await boss.drain(LOST)
+  await (await live.get()).fail('mail.send', id ?? '')
+  await readFailures()
 
   expect(await fingerprints()).toEqual([
     ['jobs', 'mail.send', 'failed'],
@@ -85,24 +86,20 @@ it('неудача, тело не по схеме и потеря одной о�
 it('посторонняя запись между двумя неудачами разом и сразу после них отпечатка не получает', async () => {
   const stranger = createLogger('stranger')
   const release = Promise.withResolvers<void>()
-  let waiting = 0
-  handler = async () => {
-    waiting += 1
-    /* Стоит в очереди микрозадач между обработчиками и сразу за ними. */
-    void release.promise.then(() => stranger.error('посторонняя'))
-    await release.promise
-    throw new Error('отказ')
-  }
+  handler = () => Promise.reject(new Error('отказ'))
   const jobs = await Promise.all([live.send('mail.send', {}), live.send('mail.pulse', {})])
-  await until('оба обработчика', async () => (waiting === 2 ? true : undefined))
-
-  release.resolve()
   await Promise.all(jobs.map((id) => reaches(database, id, 'failed')))
+
+  /* Стоит в очереди микрозадач, пока читаются копии. */
+  void release.promise.then(() => stranger.error('посторонняя'))
+  const reading = readFailures()
+  release.resolve()
+  await reading
   stranger.error('посторонняя')
 
   const events = await sdk.take()
   const strangers = events.filter(({ message }) => message === '[stranger] посторонняя')
-  expect(strangers.map(({ fingerprint }) => fingerprint)).toEqual([undefined, undefined, undefined])
+  expect(strangers.map(({ fingerprint }) => fingerprint)).toEqual([undefined, undefined])
   expect(events.flatMap(({ fingerprint = [] }) => fingerprint).toSorted()).toEqual(
     ['jobs', 'mail.send', 'failed', 'jobs', 'mail.pulse', 'failed'].toSorted(),
   )

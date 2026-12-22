@@ -113,6 +113,16 @@ describe('минута тишины', () => {
 })
 
 describe('ответы пулера и сервера во время переключения', () => {
+  test.each(['EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN'])(
+    'узел погиб или DNS не отвечает: %s — обрыв, и под обёрткой drizzle тоже',
+    (code) => {
+      const error = coded('соединения нет', { code })
+
+      expect(isTransientPgError(error)).toBe(true)
+      expect(isTransientPgError(queryError(error))).toBe(true)
+    },
+  )
+
   test.each([
     'server shutting down (Queue: emails.send, Worker: 1)',
     'Connection terminated unexpectedly',

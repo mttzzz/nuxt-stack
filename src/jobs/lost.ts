@@ -5,9 +5,9 @@ import { logger, reportFailedJob } from './logging.ts'
 import type { QueueSpec } from './queues.ts'
 import type { ScheduleRegistry } from './schedules.ts'
 
-/* ПОТЕРЯННЫЕ ЗАДАЧИ. Обработчик не уложился в срок, под убит, остановка не дождалась — итог такой попытки пишет сам pg-boss, и события
-   об этом у него нет: задача без повторов исчезла бы молча. Поэтому копию каждой проваленной задачи pg-boss кладёт в общую очередь
-   (`deadLetter`), а её потребитель сообщает о тех, чей итог писал не `settle`. */
+/* ПРОВАЛЕННЫЕ ЗАДАЧИ. Копию каждой pg-boss кладёт в общую очередь (`deadLetter`), и сообщает о них только её потребитель — по записанному
+   итогу. Из самого обработчика событие ушло бы раньше записи: не удалась она — и о той же задаче позже пришло бы второе, «потеряна». Итог
+   потерянной пишет сам pg-boss: обработчик не уложился в срок, под убит, остановка не дождалась. */
 
 const POLLING_SECONDS = 15
 
@@ -21,8 +21,12 @@ export const LOST_QUEUE: QueueSpec = {
   retryBackoff: false,
 }
 
-/* Итог от `settle`: он о задаче уже сообщил. */
-const settledOutput = z.object({ reason: z.string() })
+/* Итог от `settle`: какое событие причитается задаче. `none` — о ней сообщает обработчик. */
+const failureOutput = z.object({ event: z.enum(['failed', 'invalid', 'none']), error: z.string() })
+export type FailureOutput = z.infer<typeof failureOutput>
+
+/* Итог от пода на 1.3.0 и раньше: он уже сообщил о задаче сам. Такие копии бывают только посреди выкатки. */
+const reportedOutput = z.object({ reason: z.string() })
 
 /* Итог от pg-boss: ошибка целиком, а от остановки и надзора — строка или `{ message }` в `value`. */
 const failure = z.object({ message: z.string() })
@@ -38,11 +42,34 @@ function reasonOf(output: unknown): string {
 /* Процесс ушёл посреди тика: остановка не дождалась или пропала отметка. Текст, которого здесь нет, остаётся ошибкой. */
 const PROCESS_GONE = /^(?:pg-boss shut down|job heartbeat timeout)/u
 
+const MESSAGES = {
+  failed: 'попытки исчерпаны, задача провалена',
+  invalid: 'тело задачи не по схеме, задача провалена без повторов',
+}
+
+/** Событие о задаче, чей итог записал `settle`. */
+export function reportFailure(
+  queue: string,
+  jobId: unknown,
+  retryCount: number,
+  { event, error }: FailureOutput,
+): void {
+  if (event !== 'none') {
+    reportFailedJob(queue, event, MESSAGES[event], { jobId, attempts: retryCount + 1, reason: error })
+  }
+}
+
 function report(copy: JobWithMetadata<unknown>, schedules: ScheduleRegistry): void {
-  if (settledOutput.safeParse(copy.sourceOutput).success) return
   const queue = String(copy.sourceName)
+  const retryCount = Number(copy.sourceRetryCount)
+  const { data: output } = failureOutput.safeParse(copy.sourceOutput)
+  if (output !== undefined) {
+    reportFailure(queue, copy.sourceId, retryCount, output)
+    return
+  }
+  if (reportedOutput.safeParse(copy.sourceOutput).success) return
   const reason = reasonOf(copy.sourceOutput)
-  const fields = { jobId: copy.sourceId, attempts: Number(copy.sourceRetryCount) + 1, reason }
+  const fields = { jobId: copy.sourceId, attempts: retryCount + 1, reason }
   /* Следующий тик придёт сам, а бюджет, которого не хватило, не хватит и ему. */
   if (schedules[queue] !== undefined && PROCESS_GONE.test(reason)) logger.info(`${queue}: задача потеряна`, fields)
   else reportFailedJob(queue, 'lost', 'задача потеряна', fields)
@@ -54,11 +81,19 @@ export function registerLostWorker(
   queue: string,
   schedules: ScheduleRegistry,
 ): Promise<string> {
-  /* Копии обычных неудач идут сюда же: по одной за опрос всплеск разбирался бы часами. */
-  const options = { pollingIntervalSeconds: POLLING_SECONDS, batchSize: 100, includeMetadata: true } as const
+  const options = {
+    pollingIntervalSeconds: POLLING_SECONDS,
+    /* По одной за опрос всплеск разбирался бы часами. */
+    batchSize: 100,
+    includeMetadata: true,
+    /* Итог этой очереди записывается так же упорно, как у остальных (`database.ts`). */
+    perJobResults: true,
+  } as const
   return boss.work(queue, options, async (copies) => {
     for (const copy of copies) report(copy, schedules)
-    /* Сразу, а не по `deleteAfterSeconds`: чистка завершённых идёт у pg-boss раз в сутки. */
-    await boss.deleteJob(queue, copies)
+    /* Сразу, а не по `deleteAfterSeconds`: чистка завершённых идёт у pg-boss раз в сутки. Не удалось — копия доживёт до неё: отказ вернул
+       бы её в очередь, и о задаче сообщили бы снова. */
+    await boss.deleteJob(queue, copies).catch(() => undefined)
+    return copies.map(({ id }) => ({ id, status: 'completed' as const }))
   })
 }

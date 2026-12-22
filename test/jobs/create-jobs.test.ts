@@ -101,6 +101,12 @@ describe('старт', () => {
   })
 })
 
+/* Копии проваленных задач прочитаны: опроса раз в 15 секунд тест не ждёт. */
+async function readFailures(name: string, jobs: ReturnType<typeof createTestJobs>): Promise<void> {
+  await logs.attached([`${name}.lost`])
+  await (await jobs.get()).drain(`${name}.lost`)
+}
+
 describe('исход задачи', () => {
   const jobs = createTestJobs('worker')
   const attempts: JobInfo[] = []
@@ -117,6 +123,7 @@ describe('исход задачи', () => {
       }
       return { subject }
     })
+    await logs.attached(['worker.lost'])
   })
   beforeEach(() => {
     attempts.length = 0
@@ -155,12 +162,16 @@ describe('исход задачи', () => {
 
     const id = await jobs.send('mail.send', { v: 1, subject: 'никогда' })
 
-    expect(await settled(id)).toEqual({ state: 'failed', retry_count: 2, output: { reason: '421 временный отказ' } })
+    expect(await settled(id)).toEqual({
+      state: 'failed',
+      retry_count: 2,
+      output: { event: 'failed', error: '421 временный отказ' },
+    })
+    await (await jobs.get()).drain('worker.lost')
     expect(logs.of('error')).toEqual([
       {
         message: 'mail.send: попытки исчерпаны, задача провалена',
         jobId: id,
-        attempt: 3,
         attempts: 3,
         reason: '421 временный отказ',
       },
@@ -170,11 +181,10 @@ describe('исход задачи', () => {
   it('тело не по схеме: failed без повторов и без вызова обработчика, поля названы', async () => {
     const id = await jobs.send('mail.send', { v: 2 })
 
-    expect(await settled(id)).toMatchObject({ state: 'failed', retry_count: 0, output: { reason: 'invalid_payload' } })
+    expect(await settled(id)).toMatchObject({ state: 'failed', retry_count: 0, output: { event: 'invalid' } })
+    await (await jobs.get()).drain('worker.lost')
     expect(attempts).toEqual([])
-    expect(logs.of('error')).toMatchObject([
-      { jobId: id, issues: [expect.stringContaining('v: '), expect.stringContaining('subject: ')] },
-    ])
+    expect(logs.of('error')).toMatchObject([{ jobId: id, reason: expect.stringMatching(/^v: .+; subject: /u) }])
   })
 
   it('очереди вне реестра нет ни для отправки, ни для потребителя', async () => {
@@ -193,11 +203,12 @@ it('обработчик сам сообщает о последней неуд�
   await jobs.work('mail.send', z.object({}), () => Promise.reject(new Error('отказ')), { lastAttemptLevel: 'info' })
 
   await settled(await jobs.send('mail.send', {}))
+  await readFailures('quiet', jobs)
   await jobs.close(1_000)
 
   expect(logs.of('error')).toEqual([])
   expect(logs.of('info')).toContainEqual(
-    expect.objectContaining({ message: 'mail.send: попытки исчерпаны, задача провалена' }),
+    expect.objectContaining({ message: 'mail.send: последняя попытка не удалась', reason: 'отказ' }),
   )
 })
 

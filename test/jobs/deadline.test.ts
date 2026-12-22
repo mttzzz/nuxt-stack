@@ -303,6 +303,96 @@ describe('соединение живо, а запрос дольше срока
   })
 })
 
+/* Дольше, чем запись итога повторяет сам pg-boss. */
+const RESTART_MS = 5_000
+
+/* Обработчик закончил, а пулера нет: он вернётся через пять секунд. */
+async function restartMidJob(handler: JobHandler<object>) {
+  const { handler: held, seen, release } = heldHandler()
+  const live = await podBehindGate(
+    async (body, job) => {
+      await held()
+      await handler(body, job)
+    },
+    { deadlineMs: 20_000 },
+  )
+  const id = await live.send('mail.send', {})
+  await until('обработчик', async () => (seen.running === 1 ? true : undefined))
+
+  await gate.down()
+  release()
+  await Bun.sleep(RESTART_MS)
+  await gate.up()
+  return { live, id, seen }
+}
+
+describe('пулер перезапускается, когда обработчик уже закончил', () => {
+  it('итог записан, второго запуска нет, Sentry молчит', async () => {
+    const { live, id, seen } = await restartMidJob(succeed)
+
+    await reaches(database, id, 'completed')
+    await (await live.get()).drain(LOST)
+    expect(seen).toEqual({ runs: 1, running: 0, peak: 1 })
+    expect(logs.of('error')).toEqual([])
+  })
+
+  it('обработчик отказал: событие одно, о неудаче, а не ещё и о потере', async () => {
+    const { live, id, seen } = await restartMidJob(() => Promise.reject(new Error('отказ сервера')))
+
+    await reaches(database, id, 'failed')
+    await (await live.get()).drain(LOST)
+    expect(seen.runs).toBe(1)
+    expect(logs.of('error')).toMatchObject([
+      { message: 'mail.send: попытки исчерпаны, задача провалена', jobId: id, reason: 'отказ сервера' },
+    ])
+  })
+
+  it('пропал, когда о неудаче уже сообщили, а копию ещё не удалили: второго события нет', async () => {
+    const live = await podBehindGate(() => Promise.reject(new Error('отказ сервера')), { deadlineMs: 20_000 })
+    const boss = await live.get()
+    const { promise: lost, resolve: lose } = Promise.withResolvers<void>()
+    spyOn(boss, 'deleteJob').mockImplementationOnce(async () => {
+      await gate.down()
+      lose()
+      throw new Error('соединение оборвано')
+    })
+    await reaches(database, await live.send('mail.send', {}), 'failed')
+    const reading = boss.drain(LOST).catch(() => undefined)
+    await lost
+    await Bun.sleep(RESTART_MS)
+    await gate.up()
+    await reading
+
+    await until('копия прочитана', async () => {
+      const [copy] = await client<Array<{ state: string }>>`select state from pgboss.job where name = ${LOST}`
+      return copy === undefined || copy.state === 'completed' ? true : undefined
+    })
+    expect(logs.of('error').filter(({ jobId }) => jobId !== undefined)).toHaveLength(1)
+  })
+
+  it('пулер не вернулся, обработчик отказал: событие одно, о потере', async () => {
+    const { handler: held, seen, release } = heldHandler()
+    const cutOff = await podBehindGate(async () => {
+      await held()
+      throw new Error('отказ сервера')
+    })
+    const id = await cutOff.send('mail.send', {})
+    await until('обработчик', async () => (seen.running === 1 ? true : undefined))
+
+    await gate.down()
+    release()
+    await Bun.sleep(DEADLINE_MS * 4)
+    await client`update pgboss.job set started_on = started_on - interval '1 hour' where id = ${id}`
+    const healthy = await healthyPod(succeed, true).get()
+    await healthy.supervise()
+    await healthy.drain(LOST)
+
+    expect(logs.of('error').filter(({ jobId }) => jobId === id)).toMatchObject([
+      { message: 'mail.send: задача потеряна', reason: 'job timed out' },
+    ])
+  })
+})
+
 /* За сколько прошла фаза выключения. */
 async function took(phase: Promise<void>): Promise<number> {
   const startedAt = performance.now()
