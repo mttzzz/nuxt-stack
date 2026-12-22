@@ -1,0 +1,283 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, setDefaultTimeout, spyOn } from 'bun:test'
+
+import { openBusPool } from '../../src/jobs/connection.ts'
+import { openBusDatabase } from '../../src/jobs/database.ts'
+import type { JobHandler } from '../../src/jobs/index.ts'
+import { openTestDatabase, reaches, reinstallPgBossSchema } from './database.ts'
+import { type Gate, openGate } from './gate.ts'
+import { captureLogs } from './logs.ts'
+import { LOST, type PodOptions, QUEUE_NAMES, startPod } from './pod.ts'
+import { until } from './until.ts'
+
+/* Сеть до базы умерла молча: соединения открыты, ответов нет. Между подом и настоящим Postgres стоят ворота, которые это умеют; срок
+   запроса укорочен. */
+
+setDefaultTimeout(40_000)
+
+const database = await openTestDatabase(77)
+const { client } = database
+const logs = captureLogs()
+
+const succeed = async (): Promise<void> => {}
+
+const DEADLINE_MS = 1_000
+let gate: Gate
+type Pod = ReturnType<typeof startPod>
+const pods: Pod[] = []
+
+beforeEach(async () => {
+  await reinstallPgBossSchema(database)
+  gate = await openGate(database.url)
+  logs.clear()
+})
+afterEach(async () => {
+  await Promise.all(pods.splice(0).map((started) => started.stop(1_000)))
+  await gate.stop()
+  /* Запрос брошенного соединения сервер доводит до конца, и его снимок держал бы следующий тест. */
+  await client`
+    select pg_terminate_backend(pid) from pg_stat_activity
+    where datname = current_database() and application_name = 'pod:pgboss'`
+})
+afterAll(() => client.end())
+
+/* Работают все три соединения пула. Просто открытых мало: старые онемевшие ворота видят ещё мгновение после смены пула. */
+const allConnected = (): Promise<true> => until('три соединения', async () => (gate.alive() === 3 ? true : undefined))
+
+/* Под за воротами; отдан, когда опрашивает все очереди и держит все три соединения. */
+async function podBehindGate(handler: JobHandler<object>, options: PodOptions = { deadlineMs: DEADLINE_MS }) {
+  const started = startPod(gate.url, handler, options)
+  pods.push(started)
+  await logs.attached([...QUEUE_NAMES, LOST])
+  await allConnected()
+  return started
+}
+
+/* Под со здоровой сетью: ставит задачи, а с `consumes` — ещё и ведёт надзор. */
+function healthyPod(handler: JobHandler<object> = succeed, consumes = false): Pod {
+  const started = startPod(database.url, handler, { consumes })
+  pods.push(started)
+  return started
+}
+
+const reopenings = (): number =>
+  logs.of('info').filter(({ message }) => message === 'база не ответила в срок, соединения шины открываются заново')
+    .length
+
+/* Обработчик, который ждёт отмашки и считает, сколько его копий идёт разом. */
+function heldHandler() {
+  const release = Promise.withResolvers<void>()
+  const seen = { runs: 0, running: 0, peak: 0 }
+  const handler = async (): Promise<void> => {
+    seen.runs += 1
+    seen.running += 1
+    seen.peak = Math.max(seen.peak, seen.running)
+    await release.promise
+    seen.running -= 1
+  }
+  return { handler, seen, release: release.resolve }
+}
+
+describe('соединения онемели', () => {
+  it('все три заняты опросом: после срока под берёт задачу на новых, пул сменился раз, Sentry молчит', async () => {
+    await podBehindGate(succeed)
+    const sender = healthyPod()
+    await sender.get()
+
+    gate.silence()
+    await Bun.sleep(DEADLINE_MS / 2)
+    const startedAt = performance.now()
+    await reaches(database, await sender.send('mail.send', {}), 'completed')
+
+    /* Закрытия старого пула никто не ждёт: иначе прибавились бы секунды. */
+    expect(performance.now() - startedAt).toBeLessThan(4_000)
+    expect(reopenings()).toBe(1)
+    expect(logs.of('error')).toEqual([])
+  })
+
+  it.each(['everything', 'answers'] as const)(
+    'посреди обработчика (пропадает: %s): он исполнен один раз, а итог записан на новых соединениях',
+    async (lost) => {
+      const { handler, seen, release } = heldHandler()
+      const live = await podBehindGate(handler)
+      const id = await live.send('mail.send', {})
+      await reaches(database, id, 'active')
+      await until('обработчик', async () => (seen.running === 1 ? true : undefined))
+
+      gate.silence(lost)
+      release()
+
+      await reaches(database, id, 'completed')
+      expect(seen).toEqual({ runs: 1, running: 0, peak: 1 })
+      expect(logs.of('error')).toEqual([])
+    },
+  )
+
+  it('новых соединений тоже нет: итог записать некуда, и о потере сообщает здоровый под', async () => {
+    const { handler, seen, release } = heldHandler()
+    const cutOff = await podBehindGate(handler)
+    const id = await cutOff.send('mail.send', {})
+    await reaches(database, id, 'active')
+    await until('обработчик', async () => (seen.running === 1 ? true : undefined))
+
+    gate.blackout()
+    release()
+    await Bun.sleep(DEADLINE_MS * 2)
+    await client`update pgboss.job set started_on = started_on - interval '1 hour' where id = ${id}`
+    logs.clear()
+    const healthy = healthyPod(succeed, true)
+    await (await healthy.get()).supervise()
+    await logs.attached([LOST])
+    await (await healthy.get()).drain(LOST)
+
+    expect(logs.of('error')).toEqual([
+      { message: 'mail.send: задача потеряна', jobId: id, attempts: 1, reason: 'job timed out' },
+    ])
+    expect(seen).toEqual({ runs: 1, running: 0, peak: 1 })
+  })
+
+  /* Необработанный отказ брошенного запроса bun test засчитывает за падение теста сам. */
+  it('десять раз подряд: соединений не прибавляется, работают все воркеры', async () => {
+    const live = await podBehindGate(succeed, { deadlineMs: 200 })
+
+    for (let round = 1; round <= 10; round += 1) {
+      gate.silence()
+      /* oxlint-disable-next-line no-await-in-loop -- обрывы идут друг за другом */
+      await until(`смена пула ${String(round)}`, async () => (reopenings() >= round ? true : undefined))
+      /* oxlint-disable-next-line no-await-in-loop -- то же */
+      await allConnected()
+    }
+    /* В каждой очереди: воркер, чей запрос не отказал бы вместе с пулом, не проснулся бы уже никогда. */
+    const jobs = await Promise.all(QUEUE_NAMES.map((queue) => live.send(queue, {})))
+    await Promise.all(jobs.map((id) => reaches(database, id, 'completed')))
+
+    expect(gate.connections()).toBeLessThanOrEqual(3)
+    /* Каждый новый пул — не больше трёх соединений. */
+    expect(gate.accepted()).toBeLessThanOrEqual(3 * (reopenings() + 1))
+  })
+})
+
+describe('смена пула', () => {
+  /* Драйвер отказывает запросам брошенного пула сразу; здесь он медлит, и срок второго выходит уже при новом пуле. */
+  it('запоздалый срок старого пула нового не трогает', async () => {
+    const old = openBusPool(gate.url, 'pod')
+    const close = old.close.bind(old)
+    spyOn(old, 'close').mockImplementation(async (options) => {
+      await Bun.sleep(300)
+      await close(options)
+    })
+    const pools = [old, openBusPool(database.url, 'pod')]
+    const db = openBusDatabase(
+      () => pools.shift() ?? openBusPool('postgres://user:password@127.0.0.1:1/db', 'pod'),
+      200,
+    )
+    await db.executeSql('select 1')
+    gate.silence()
+
+    const first = db.executeSql('select 1').catch(() => undefined)
+    await Bun.sleep(100)
+    const second = db.executeSql('select 1').catch(() => undefined)
+    await until('новый пул', async () => (reopenings() === 1 ? true : undefined))
+    expect((await db.executeSql('select 1 as one')).rows).toEqual([{ one: 1 }])
+    await Promise.all([first, second])
+
+    expect((await db.executeSql('select 2 as two')).rows).toEqual([{ two: 2 }])
+    expect(reopenings()).toBe(1)
+    await db.close(5)
+  })
+
+  it('после закрытия новый пул не открывается, даже если старый уже брошен', async () => {
+    const db = openBusDatabase(() => openBusPool(gate.url, 'pod'), 200)
+    await db.executeSql('select 1')
+    gate.silence()
+    await expect(db.executeSql('select 1')).rejects.toMatchObject({ code: 'ERR_POSTGRES_CONNECTION_CLOSED' })
+
+    await db.close(5)
+
+    await expect(db.executeSql('select 1')).rejects.toMatchObject({ code: 'ERR_POSTGRES_CONNECTION_CLOSED' })
+    expect(gate.alive()).toBe(0)
+  })
+})
+
+describe('соединение живо, а запрос дольше срока', () => {
+  /* Последний — обслуживание: свой срок у него вдесятеро больше, но пул с ним один. */
+  it('рвётся весь пул, и один раз, сколько бы запросов ни ждало; следующий запрос идёт по новому', async () => {
+    const live = startPod(gate.url, succeed, { consumes: false, deadlineMs: 300 })
+    pods.push(live)
+    const db = (await live.get()).getDb()
+    const texts = [...Array.from({ length: 4 }, () => 'select pg_sleep(5)'), 'begin; select pg_sleep(5); commit']
+
+    const startedAt = performance.now()
+    const slow = await Promise.allSettled(texts.map((text) => db.executeSql(text)))
+
+    expect(performance.now() - startedAt).toBeLessThan(2_000)
+    expect(slow).toEqual(
+      texts.map(() => ({
+        status: 'rejected',
+        reason: expect.objectContaining({ code: 'ERR_POSTGRES_CONNECTION_CLOSED' }),
+      })),
+    )
+    expect(reopenings()).toBe(1)
+    expect((await db.executeSql('select 1 as one')).rows).toEqual([{ one: 1 }])
+  })
+
+  it('сценарий обслуживания длиннее срока доходит до конца', async () => {
+    const live = startPod(gate.url, succeed, { consumes: false, deadlineMs: 300 })
+    pods.push(live)
+    const db = (await live.get()).getDb()
+
+    await expect(db.executeSql('begin; select pg_sleep(0.9); commit')).resolves.toBeDefined()
+    expect(reopenings()).toBe(0)
+  })
+
+  /* Перестройка индекса ждёт всех, кто держит таблицу: с общим сроком она на живой базе не закончилась бы никогда. */
+  it('перестройка индексов — тоже, хотя ждать чужой транзакции пришлось втрое дольше', async () => {
+    const live = startPod(gate.url, succeed, { consumes: false, deadlineMs: 300 })
+    pods.push(live)
+    const boss = await live.get()
+    const files = async (): Promise<unknown[]> => [
+      ...(await client`select relfilenode from pg_class where relname = 'job_common_pkey'`),
+    ]
+    const before = await files()
+
+    const holder = await client.reserve()
+    await holder`begin`
+    await holder`lock table pgboss.job_common in row exclusive mode`
+    const pass = boss.supervise(undefined, { reindex: { force: true } })
+    await Bun.sleep(900)
+    expect(await files()).toEqual(before)
+    await holder`commit`
+    holder.release()
+    await pass
+
+    expect(await files()).not.toEqual(before)
+    expect(reopenings()).toBe(0)
+  })
+})
+
+/* Обработчик к остановке не закончил. Со сроком запроса короче срока остановки pg-boss и после неё ещё пробует записать итог. */
+describe('остановка на онемевшей сети', () => {
+  it.each([
+    ['silence', 60_000],
+    ['blackout', 60_000],
+    ['blackout', 500],
+  ] as const)(
+    '%s, срок запроса %i мс: укладывается в свой срок, Sentry молчит, новых соединений больше нет',
+    async (outage, deadlineMs) => {
+      const live = await podBehindGate(() => Promise.withResolvers<void>().promise, { deadlineMs })
+      await reaches(database, await live.send('mail.send', {}), 'active')
+
+      gate[outage]()
+      /* Все соединения уже заняты запросами без ответа. */
+      await Bun.sleep(700)
+      const startedAt = performance.now()
+      await live.stop(3_000)
+
+      expect(performance.now() - startedAt).toBeLessThan(3_000)
+      const accepted = gate.accepted()
+      await Bun.sleep(1_000)
+      expect(gate.connections()).toBe(0)
+      expect(gate.accepted()).toBe(accepted)
+      expect(logs.of('error')).toEqual([])
+    },
+  )
+})

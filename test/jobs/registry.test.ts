@@ -32,6 +32,8 @@ describe('реестр очередей', () => {
         'assets.gc': ASSETS_ROTATION,
         'a/b-c_1': { ...MAIL, expireInSeconds: 86_400, retentionSeconds: 1, deleteAfterSeconds: 0 },
         fast: { ...MAIL, retryDelay: 0, retryDelayMax: 0, pollingIntervalSeconds: 0.5 },
+        pulse: { ...MAIL, expireInSeconds: 11, heartbeatSeconds: 10 },
+        short: { ...SCHEDULE_TICK, expireInSeconds: 30, heartbeatSeconds: undefined },
       }),
     ).not.toThrow()
   })
@@ -47,6 +49,9 @@ describe('реестр очередей', () => {
     ['mail', { retentionSeconds: 0 }, 'retentionSeconds меньше секунды'],
     ['mail', { deleteAfterSeconds: -1 }, 'deleteAfterSeconds отрицателен'],
     ['mail', { pollingIntervalSeconds: 0.1 }, 'pollingIntervalSeconds меньше 0.5'],
+    ['mail', { heartbeatSeconds: 9 }, 'heartbeatSeconds 9: нужно целое число не меньше 10'],
+    ['mail', { heartbeatSeconds: 10.5 }, 'heartbeatSeconds 10.5: нужно целое число не меньше 10'],
+    ['mail', { heartbeatSeconds: 120 }, 'heartbeatSeconds 120 не меньше expireInSeconds'],
     ['mail', { retryLimits: 3 }, 'неизвестная опция retryLimits'],
   ])('%s с %p: отказ «%s»', (name, change, problem) => {
     expect(() => defineQueues({ [name]: { ...MAIL, ...change } })).toThrow(`${name}: ${problem}`)

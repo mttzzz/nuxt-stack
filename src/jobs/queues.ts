@@ -22,14 +22,20 @@ export interface QueueSpec {
   retryBackoff: boolean
   /** Потолок паузы между повторами; только с `retryBackoff`. */
   retryDelayMax?: number
+  /** Срок отметки «жив», от 10 с и меньше `expireInSeconds`; обновляет её сам воркер. Задачу умершего пода надзор снимает по
+   *  нему, а не ждёт конца бюджета. Обработчик, занявший цикл событий дольше срока, тоже сочтут умершим. */
+  heartbeatSeconds?: number
   /** Интервал опроса, по умолчанию 5 с. LISTEN/NOTIFY нет: PgBouncer в режиме transaction его не держит. */
   pollingIntervalSeconds?: number
 }
 
 export type QueueRegistry = Readonly<Record<string, QueueSpec>>
 
+/* Пока задача умершего пода числится в работе, `exclusive` отбрасывает каждый следующий тик: без отметки — до конца бюджета. */
+const HEARTBEAT_SECONDS = 60
+
 /** Очередь тика расписания: не больше одного в очереди или в работе, даже при нескольких подах; без повторов — следующий
- *  придёт сам. Бюджет `expireInSeconds` добавляет очередь, и он меньше интервала расписания. */
+ *  придёт сам. Бюджет `expireInSeconds` добавляет очередь: он меньше интервала расписания и больше `heartbeatSeconds`. */
 export const SCHEDULE_TICK = {
   policy: 'exclusive',
   retentionSeconds: DAY_SECONDS,
@@ -37,6 +43,7 @@ export const SCHEDULE_TICK = {
   retryLimit: 0,
   retryDelay: 0,
   retryBackoff: false,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
   pollingIntervalSeconds: 15,
 } as const satisfies Omit<QueueSpec, 'expireInSeconds'>
 
@@ -50,6 +57,7 @@ export const ASSETS_ROTATION = {
   retryDelay: 60,
   retryBackoff: true,
   retryDelayMax: 600,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
   pollingIntervalSeconds: 30,
 } as const satisfies QueueSpec
 
@@ -65,12 +73,13 @@ const SPEC_KEYS: ReadonlySet<string> = new Set(
     retryDelay: true,
     retryBackoff: true,
     retryDelayMax: true,
+    heartbeatSeconds: true,
     pollingIntervalSeconds: true,
   } satisfies Record<keyof QueueSpec, true>),
 )
 
 function specProblems(name: string, spec: QueueSpec): string[] {
-  const { expireInSeconds, retryBackoff, retryDelay, retryDelayMax, pollingIntervalSeconds } = spec
+  const { expireInSeconds, retryBackoff, retryDelay, retryDelayMax, heartbeatSeconds, pollingIntervalSeconds } = spec
   const problems: string[] = []
   if (!OBJECT_NAME.test(name)) problems.push('в имени допустимы латинские буквы, цифры и _ - . /')
   for (const key of Object.keys(spec)) if (!SPEC_KEYS.has(key)) problems.push(`неизвестная опция ${key}`)
@@ -87,6 +96,14 @@ function specProblems(name: string, spec: QueueSpec): string[] {
   if (retryDelayMax !== undefined && retryDelayMax < retryDelay) problems.push('retryDelayMax меньше retryDelay')
   if (spec.retentionSeconds < 1) problems.push('retentionSeconds меньше секунды')
   if (spec.deleteAfterSeconds < 0) problems.push('deleteAfterSeconds отрицателен')
+  if (heartbeatSeconds !== undefined) {
+    if (!Number.isInteger(heartbeatSeconds) || heartbeatSeconds < 10) {
+      problems.push(`heartbeatSeconds ${String(heartbeatSeconds)}: нужно целое число не меньше 10`)
+    }
+    if (heartbeatSeconds >= expireInSeconds) {
+      problems.push(`heartbeatSeconds ${String(heartbeatSeconds)} не меньше expireInSeconds`)
+    }
+  }
   if (pollingIntervalSeconds !== undefined && pollingIntervalSeconds < 0.5) {
     problems.push('pollingIntervalSeconds меньше 0.5')
   }
@@ -101,18 +118,21 @@ export function defineQueues<const R extends QueueRegistry>(registry: R): { read
   return registry
 }
 
-/** Сводит очереди в базе к реестру. Идемпотентно и безопасно на нескольких подах разом. */
+/** Сводит очереди в базе к реестру. Идемпотентно и безопасно на нескольких подах разом. `deadLetter` — уже заведённая очередь, куда
+ *  pg-boss кладёт копию каждой проваленной задачи. */
 export async function ensureQueues(
   boss: Pick<PgBoss, 'createQueue' | 'getQueues' | 'updateQueue'>,
   queues: QueueRegistry,
+  deadLetter?: string,
 ): Promise<void> {
   const entries = Object.entries(queues)
   await Promise.all(
-    entries.map(async ([name, { policy = 'standard', pollingIntervalSeconds: _, retryDelayMax, ...options }]) => {
-      /* Ключ со значением undefined pg-boss отвергает, поэтому необязательный — условным spread. */
-      await boss.createQueue(name, { policy, ...options, ...(retryDelayMax === undefined ? {} : { retryDelayMax }) })
-      /* Потолок, убранный из реестра, сбрасывается явно: иначе он остался бы в базе навсегда. */
-      await boss.updateQueue(name, { ...options, retryDelayMax: retryDelayMax ?? null })
+    entries.map(async ([name, { policy = 'standard', pollingIntervalSeconds: _, ...spec }]) => {
+      const options = { ...spec, deadLetter }
+      await boss.createQueue(name, { policy, ...options })
+      /* Необязательное, убранное из реестра, сбрасывается явно: иначе оно осталось бы в базе навсегда. */
+      const { retryDelayMax = null, heartbeatSeconds = null } = spec
+      await boss.updateQueue(name, { ...options, retryDelayMax, heartbeatSeconds })
     }),
   )
 

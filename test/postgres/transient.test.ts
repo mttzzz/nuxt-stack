@@ -1,12 +1,15 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
 
 import { DrizzleQueryError } from 'drizzle-orm'
 import postgres from 'postgres'
 
-import { isTransientPgError } from '../../src/postgres/transient.ts'
+import { createTransientGate, isTransientPgError } from '../../src/postgres/index.ts'
 
 const coded = (message: string, fields: object): Error => Object.assign(new Error(message), fields)
 const queryError = (cause: Error): Error => new DrizzleQueryError('select 1', [], cause)
+/* Запрос со словами, которые ввёл пользователь. */
+const insertError = (typed: string, cause: Error): Error =>
+  new DrizzleQueryError('insert into notes (text) values ($1)', [typed], cause)
 
 interface Driver {
   /** Запрос на одном соединении; отказ — ошибка драйвера как есть. */
@@ -57,6 +60,55 @@ describe.each(Object.entries(DRIVERS))('настоящие ошибки %s', (_n
 
     expect(isTransientPgError(await failureOf(connect, wrongPassword.href, 'select 1'))).toBe(false)
     expect(isTransientPgError(await failureOf(connect, url, 'select * from missing_table'))).toBe(false)
+  })
+
+  test('ответ сервера цитирует то, что ввёл пользователь: это не обрыв', async () => {
+    const error = await failureOf(connect, url, "select 'connection reset'::uuid")
+
+    expect(String(error)).toContain('connection reset')
+    expect(isTransientPgError(error)).toBe(false)
+    /* Так ту же ошибку пересылает pg-boss: поля скопированы в простой объект. */
+    expect(isTransientPgError({ ...Object(error), message: String(error) })).toBe(false)
+  })
+})
+
+/* В тексте DrizzleQueryError — весь запрос с параметрами, а в них что угодно. */
+describe('текст запроса ничего не решает', () => {
+  test('нарушение ограничения на строке, где написано «connection reset», — не обрыв', () => {
+    const duplicate = coded('duplicate key value violates unique constraint "notes_text"', { code: '23505' })
+
+    expect(isTransientPgError(insertError('connection reset', duplicate))).toBe(false)
+  })
+
+  test('обрыв на строке, где написано «too many clients», — обрыв', () => {
+    expect(isTransientPgError(insertError('too many clients', coded('Connection closed', {})))).toBe(true)
+  })
+})
+
+/* Обрыв на такой-то секунде: молчать ли о нём. */
+function gateAt(): (second: number) => boolean {
+  const isQuiet = createTransientGate()
+  const start = Date.parse('2026-01-15T12:00:00Z')
+  return (second) => {
+    setSystemTime(new Date(start + second * 1_000))
+    return isQuiet()
+  }
+}
+
+describe('минута тишины', () => {
+  afterEach(() => setSystemTime())
+
+  test('отсчитывается от начала эпизода: затяжной сбой не прячется', () => {
+    const quiet = gateAt()
+
+    expect([quiet(0), quiet(30), quiet(59)]).toEqual([true, true, true])
+    expect([quiet(60), quiet(110), quiet(169)]).toEqual([false, false, false])
+  })
+
+  test('минута без обрывов кончает эпизод, следующий снова тих', () => {
+    const quiet = gateAt()
+
+    expect([quiet(0), quiet(70), quiet(129), quiet(130)]).toEqual([true, true, true, false])
   })
 })
 

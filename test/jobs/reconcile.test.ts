@@ -4,6 +4,7 @@ import type { PgBoss } from 'pg-boss'
 
 import { createBus } from '../../src/jobs/bus.ts'
 import { openBusPool } from '../../src/jobs/connection.ts'
+import { openBusDatabase } from '../../src/jobs/database.ts'
 import { ensureQueues, ensureSchedules, type QueueSpec, SCHEDULE_TICK } from '../../src/jobs/index.ts'
 import { openTestDatabase, reinstallPgBossSchema } from './database.ts'
 
@@ -11,18 +12,18 @@ import { openTestDatabase, reinstallPgBossSchema } from './database.ts'
 
 const database = await openTestDatabase(72)
 const { client } = database
-const pool = openBusPool(database.url, 'reconcile')
+const db = openBusDatabase(() => openBusPool(database.url, 'reconcile'))
 
 let boss: PgBoss
 
 beforeAll(async () => {
   await reinstallPgBossSchema(database)
-  boss = createBus({ sql: pool, supervise: false, schedule: false })
+  boss = createBus({ db, supervise: false, schedule: false })
   await boss.start()
 })
 afterAll(async () => {
   await boss.stop({ graceful: false, close: true, timeout: 1_000 })
-  await pool.close({ timeout: 5 })
+  await db.close(5)
   await client.end()
 })
 
@@ -34,6 +35,7 @@ const MAIL: QueueSpec = {
   retryDelay: 2,
   retryBackoff: true,
   retryDelayMax: 30,
+  heartbeatSeconds: 20,
   pollingIntervalSeconds: 1,
 }
 
@@ -50,20 +52,21 @@ describe('очереди', () => {
       retryDelay: 2,
       retryBackoff: true,
       retryDelayMax: 30,
+      heartbeatSeconds: 20,
     })
     expect(await boss.getQueue('tick.new')).toMatchObject({ policy: 'exclusive', retryLimit: 0, expireInSeconds: 300 })
   })
 
   /* `createQueue` существующую очередь не трогает: без обновления правка реестра не доехала бы до базы. */
-  it('правка реестра доезжает до существующей очереди, снятый потолок паузы — тоже', async () => {
+  it('правка реестра доезжает до существующей очереди, снятые потолок паузы и отметка — тоже', async () => {
     await ensureQueues(boss, { 'mail.edited': MAIL })
-    const { retryDelayMax: _, ...withoutMax } = MAIL
+    const { retryDelayMax: _max, heartbeatSeconds: _heartbeat, ...required } = MAIL
 
-    await ensureQueues(boss, { 'mail.edited': { ...withoutMax, retryLimit: 5, expireInSeconds: 60 } })
+    await ensureQueues(boss, { 'mail.edited': { ...required, retryLimit: 5, expireInSeconds: 60 } })
 
     const queue = await boss.getQueue('mail.edited')
     expect(queue).toMatchObject({ retryLimit: 5, expireInSeconds: 60, retryDelay: 2 })
-    expect(queue?.retryDelayMax ?? null).toBeNull()
+    expect([queue?.retryDelayMax ?? null, queue?.heartbeatSeconds ?? null]).toEqual([null, null])
   })
 
   it('другая политика у существующей очереди — отказ старта с её именем', async () => {

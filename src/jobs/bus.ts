@@ -1,7 +1,7 @@
-import type { SQL } from 'bun'
-import { fromBunSql, PgBoss } from 'pg-boss'
+import { PgBoss } from 'pg-boss'
 
 import { PGBOSS_SCHEMA_NAME } from './connection.ts'
+import type { BusDatabase } from './database.ts'
 import { attachBusLogging } from './logging.ts'
 
 /* До 1.4.4 Bun.SQL отдавал `uuid[]` строкой и не кодировал объект-параметр в JSON: `updateQueue` падал, а итог задачи с
@@ -17,16 +17,16 @@ export function assertBunVersion(version = Bun.version): void {
   }
 }
 
-/** Экземпляр pg-boss поверх пула шины, ещё не запущенный. Пул он не закрывает ни при остановке, ни при сорванном старте. */
+/** Экземпляр pg-boss поверх базы шины, ещё не запущенный. Её соединений он не закрывает ни при остановке, ни при сорванном старте. */
 export function createBus(options: {
-  sql: SQL
+  db: BusDatabase
   /** Надзор: срок исполнения, повторы, чистка. Ведёт его тот, кто берёт задачи. */
   supervise: boolean
   /** Порождать тики расписаний. */
   schedule: boolean
 }): PgBoss {
   const boss = new PgBoss({
-    db: fromBunSql(options.sql),
+    db: options.db,
     schema: PGBOSS_SCHEMA_NAME,
     /* Схему ставит мигратор до выкатки: из пода индексы строились бы фоном на каждой реплике. На схеме старее своей pg-boss не
        стартует, и под не станет Ready. */

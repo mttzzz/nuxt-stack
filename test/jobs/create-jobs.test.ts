@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 
 import type { NitroAppPlugin } from 'nitro/types'
 import { z } from 'zod'
@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { createJobs, defineQueues, defineSchedules, type JobInfo, SCHEDULE_TICK } from '../../src/jobs/index.ts'
 import { dropPgBossSchema, openTestDatabase, reinstallPgBossSchema } from './database.ts'
 import { captureLogs } from './logs.ts'
+import { until } from './until.ts'
 
 /* Шина целиком, какой её видит приложение: настоящий pg-boss на настоящем Postgres. */
 
@@ -24,13 +25,14 @@ const FAST = {
 } as const
 const QUEUES = defineQueues({
   'mail.send': FAST,
+  'mail.rare': { ...FAST, pollingIntervalSeconds: 60 },
   'report.daily': { ...SCHEDULE_TICK, expireInSeconds: 300, pollingIntervalSeconds: 0.5 },
 })
 const SCHEDULES = defineSchedules({ 'report.daily': { cron: '15 4 * * *', missed: 'once' } }, QUEUES)
 
 /* Имя — своё на каждый случай: по нему в `pg_stat_activity` видно соединения именно этой шины. */
-const createTestJobs = (name: string) =>
-  createJobs({ name, queues: QUEUES, schedules: SCHEDULES, url: () => database.url })
+const createTestJobs = (name: string, consumes?: () => boolean) =>
+  createJobs({ name, queues: QUEUES, schedules: SCHEDULES, url: () => database.url, consumes })
 
 const FLAGS = ['NUXT_WORKERS', 'NUXT_TEST_MODE', 'NUXT_JOBS_SCHEDULE'] as const
 const saved = { ...process.env }
@@ -42,14 +44,6 @@ afterAll(async () => {
   Object.assign(process.env, saved)
   await client.end()
 })
-
-async function until<T>(what: string, read: () => Promise<T | undefined>, deadline = Date.now() + 15_000): Promise<T> {
-  const value = await read()
-  if (value !== undefined) return value
-  if (Date.now() > deadline) throw new Error(`не дождались: ${what}`)
-  await Bun.sleep(50)
-  return until(what, read, deadline)
-}
 
 interface JobRow {
   state: string
@@ -73,8 +67,8 @@ async function connections(name: string): Promise<number> {
   return rows.length
 }
 
-async function schedulesAfterStart(name: string): Promise<object[]> {
-  const jobs = createTestJobs(name)
+async function schedulesAfterStart(name: string, consumes?: () => boolean): Promise<object[]> {
+  const jobs = createTestJobs(name, consumes)
   await jobs.get()
   await jobs.stop(1_000)
   return [...(await client<object[]>`select name, key from pgboss.schedule`)]
@@ -96,7 +90,7 @@ describe('старт', () => {
     expect(same).toBe(boss)
     expect(jobs.startupBarrier()).toBe(true)
     const queues = await client<Array<{ name: string }>>`select name from pgboss.queue order by name`
-    expect(queues.map(({ name }) => name)).toEqual(['mail.send', 'report.daily'])
+    expect(queues.map(({ name }) => name)).toEqual(['mail.rare', 'mail.send', 'report.daily', 'start.lost'])
     await jobs.stop(1_000)
   })
 
@@ -105,6 +99,7 @@ describe('старт', () => {
 
     expect(await schedulesAfterStart('no-schedules')).toEqual([])
     process.env.NUXT_JOBS_SCHEDULE = '1'
+    expect(await schedulesAfterStart('sender', () => false)).toEqual([])
     expect(await schedulesAfterStart('schedules')).toEqual([{ name: 'report.daily', key: 'schedules' }])
   })
 
@@ -213,6 +208,33 @@ it('обработчик сам сообщает о последней неуд�
   )
 })
 
+/* Опрос `mail.rare` — раз в минуту: видно, кто разбудил воркер. */
+describe('отправка будит воркер очереди в своём процессе', () => {
+  const jobs = createTestJobs('wake')
+
+  beforeAll(async () => {
+    await reinstallPgBossSchema(database)
+    await jobs.work('mail.rare', z.object({}), async () => {})
+    /* После неё воркер точно спит до опроса. */
+    await settled(await jobs.send('mail.rare', {}))
+  })
+  afterAll(() => jobs.stop(1_000))
+
+  it('задача исполнена, не дожидаясь опроса', async () => {
+    expect(await settled(await jobs.send('mail.rare', {}))).toMatchObject({ state: 'completed' })
+  })
+
+  it('кроме задачи, которую он ещё не увидит: отложенной и в чужой транзакции', async () => {
+    const boss = await jobs.get()
+    const wake = spyOn(boss, 'notifyWorker')
+
+    await jobs.send('mail.rare', {}, { startAfter: 60 })
+    await jobs.send('mail.rare', {}, { db: boss.getDb() })
+
+    expect(wake).not.toHaveBeenCalled()
+  })
+})
+
 describe('остановка', () => {
   beforeEach(() => reinstallPgBossSchema(database))
 
@@ -306,20 +328,27 @@ describe('плагин Nitro', () => {
     await until('закрытие соединений', async () => ((await connections('plugin')) === 0 ? true : undefined))
   })
 
-  it('сервер тестов: шина не стартует и готовность не держит, а отправка её поднимает — задача ждёт в очереди', async () => {
-    process.env.NUXT_TEST_MODE = '1'
-    const jobs = createTestJobs('lazy')
+  it.each<[string, Record<string, string>, boolean]>([
+    ['сервер тестов', { NUXT_TEST_MODE: '1' }, true],
+    ['процесс, который задачи только отправляет', {}, false],
+    ['он же с включёнными потребителями', { NUXT_WORKERS: '1' }, false],
+  ])(
+    '%s: шина не стартует и готовность не держит, а отправка её поднимает — задача ждёт в очереди',
+    async (_name, env, consumes) => {
+      Object.assign(process.env, env)
+      const jobs = createTestJobs('lazy', () => consumes)
 
-    load(consume(jobs))
+      load(consume(jobs))
 
-    expect(jobs.startupBarrier()).toBe('off')
-    await Bun.sleep(300)
-    expect(await connections('lazy')).toBe(0)
+      expect(jobs.startupBarrier()).toBe('off')
+      await Bun.sleep(300)
+      expect(await connections('lazy')).toBe(0)
 
-    const id = await jobs.send('report.daily', { v: 1 })
-    await Bun.sleep(1_000)
-    expect(await jobRow(id)).toMatchObject({ state: 'created' })
-    expect(handled).toEqual([])
-    await jobs.stop(1_000)
-  })
+      const id = await jobs.send('report.daily', { v: 1 })
+      await Bun.sleep(1_000)
+      expect(await jobRow(id)).toMatchObject({ state: 'created' })
+      expect(handled).toEqual([])
+      await jobs.stop(1_000)
+    },
+  )
 })

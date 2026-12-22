@@ -1,9 +1,10 @@
 import postgres from 'postgres'
 
 import { pgBossSchema } from '../../src/jobs/migrate.ts'
+import { until } from './until.ts'
 
 /* Своя база на каждый файл тестов: файлы идут параллельно, а схему pgboss каждый ставит и сносит сам. Имя с хвостом `_w<N>` движок
-   дорожек убирает вместе с ней. Занятые номера: 71–73 — `test/jobs`, 75 — `test/migrate`. */
+   дорожек убирает вместе с ней. Занятые номера: 71–74 и 77–79 — `test/jobs`, 75 — `test/migrate`. */
 
 export interface TestDatabase {
   url: string
@@ -34,4 +35,16 @@ export async function dropPgBossSchema({ client }: TestDatabase): Promise<void> 
 export async function reinstallPgBossSchema(database: TestDatabase): Promise<void> {
   await dropPgBossSchema(database)
   await pgBossSchema({ name: 'test' }).run(database.client, () => {})
+}
+
+export async function stateOf({ client }: TestDatabase, id: string | null): Promise<string | undefined> {
+  const [row] = await client<Array<{ state: string }>>`select state from pgboss.job where id = ${id}`
+  return row?.state
+}
+
+/** Ждёт, пока задача не дойдёт до состояния. */
+export function reaches(database: TestDatabase, id: string | null, state: string): Promise<true> {
+  return until(`задача ${String(id)}: ${state}`, async () =>
+    (await stateOf(database, id)) === state ? true : undefined,
+  )
 }

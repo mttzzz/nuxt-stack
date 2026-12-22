@@ -1,11 +1,30 @@
-import { isTransientPgError } from '../postgres/transient.ts'
+import { withScope } from '@sentry/bun'
+
+import { createTransientGate, isTransientPgError } from '../postgres/transient.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
+/* Из своего файла, а не из `/logger`: юниты проектов подменяют тот модуль одним `createLogger`. */
+import { createLogThrottle } from '../sentry/runtime/utils/log-throttle.ts'
 
 /* Запись `error` — это issue в Sentry, а pg-boss при падении базы шлёт одну и ту же ошибку на каждом проходе опроса и надзора,
    десятки раз в минуту. Поэтому одинаковый текст пишется раз в окно, а обрыв соединения первую минуту — строкой info: плановое
    переключение пулера или мастера проходит само. */
 
 export const logger = createLogger('jobs')
+
+/** Запись `error` о проваленной задаче — со своим issue у каждой очереди. Сам логгер различает события по месту вызова, а оно у всех
+ *  очередей одно: пока открыт issue первой, о второй сломанной очереди никто бы не узнал. Id и причины в отпечатке нет: с ними issue
+ *  заводился бы на каждую задачу. */
+export function reportFailedJob(
+  queue: string,
+  kind: 'failed' | 'invalid' | 'lost',
+  message: string,
+  fields: Readonly<Record<string, unknown>>,
+): void {
+  withScope((scope) => {
+    scope.setFingerprint(['jobs', queue, kind])
+    logger.error(`${queue}: ${message}`, fields)
+  })
+}
 
 /* Текст ошибки идёт из драйвера и бывает длинным. */
 const TEXT_MAX_CHARS = 500
@@ -16,45 +35,6 @@ function messageOf(value: unknown): string {
     return String(typeof value === 'object' && value !== null && 'message' in value ? value.message : value)
   } catch {
     return Object.prototype.toString.call(value)
-  }
-}
-
-/* Тексты бывают переменными: без потолка ключи копились бы в памяти. */
-const THROTTLE_MAX_KEYS = 100
-
-/** Ограничитель одинаковых записей: `undefined` — промолчать, число — писать, столько таких же проглочено с прошлой записи. */
-export function createLogThrottle(windowMs: number): (key: string) => number | undefined {
-  const seen = new Map<string, { at: number; suppressed: number }>()
-  return (key) => {
-    const now = Date.now()
-    const last = seen.get(key)
-    if (last !== undefined && now - last.at < windowMs) {
-      last.suppressed += 1
-      return undefined
-    }
-    /* Вставка заново сдвигает ключ в конец: при переполнении уходит тот, что не писался дольше всех. */
-    seen.delete(key)
-    seen.set(key, { at: now, suppressed: 0 })
-    if (seen.size > THROTTLE_MAX_KEYS) {
-      const [oldest = key] = seen.keys()
-      seen.delete(oldest)
-    }
-    return last?.suppressed ?? 0
-  }
-}
-
-const QUIET_MS = 60_000
-
-/** Минута тишины для обрывов соединения. Эпизод открывает обрыв, пришедший через минуту и больше после предыдущего; тишина
- *  отсчитывается от его начала, поэтому затяжной сбой не прячется. Зовётся на каждый обрыв, даже если строку съест ограничитель:
- *  эпизод кончается по тишине, а не по числу записей. */
-export function createTransientGate(): () => boolean {
-  let episode: { start: number; last: number } | undefined
-  return () => {
-    const now = Date.now()
-    if (episode === undefined || now - episode.last >= QUIET_MS) episode = { start: now, last: now }
-    episode.last = now
-    return now - episode.start < QUIET_MS
   }
 }
 

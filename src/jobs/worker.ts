@@ -2,7 +2,7 @@ import type { JobResult, JobWithMetadata, PgBoss } from 'pg-boss'
 import type { output, ZodType } from 'zod'
 
 import { rootCauseMessage } from '../postgres/root-cause.ts'
-import { logger } from './logging.ts'
+import { logger, reportFailedJob } from './logging.ts'
 import type { QueueSpec } from './queues.ts'
 
 export interface JobInfo {
@@ -12,7 +12,8 @@ export interface JobInfo {
   readonly attempts: number
   /** Повторов больше не будет: неудача оставит задачу в `failed`. */
   readonly lastAttempt: boolean
-  /** Срабатывает, когда вышел срок задачи, её сняли или шина останавливается: писать итог такая попытка уже не вправе. */
+  /** Срабатывает, когда вышел срок задачи, её сняли или шина останавливается. Итог такой попытки уже записан без неё, и если
+   *  задача потеряна, в Sentry о ней сообщает шина: обработчику со своим отчётом здесь надо промолчать. */
   readonly signal: AbortSignal
 }
 
@@ -40,8 +41,8 @@ async function settle<S extends ZodType>(
   const body = schema.safeParse(job.data)
   if (!body.success) {
     const issues = body.error.issues.map(({ path, message }) => `${path.map(String).join('.') || '(тело)'}: ${message}`)
-    logger.error(`${queue}: тело задачи не по схеме, задача провалена без повторов`, { jobId: id, issues })
-    /* Разбираемым тело не станет. `deadletter` — единственный исход «без повторов»; без DLQ задача остаётся в `failed`. */
+    reportFailedJob(queue, 'invalid', 'тело задачи не по схеме, задача провалена без повторов', { jobId: id, issues })
+    /* Разбираемым тело не станет, а `deadletter` — единственный исход «без повторов». */
     return { id, status: 'deadletter', output: { reason: 'invalid_payload', issues } }
   }
 
@@ -54,22 +55,25 @@ async function settle<S extends ZodType>(
   } catch (error) {
     const reason = rootCauseMessage(error).slice(0, REASON_MAX_CHARS)
     const fields = { jobId: id, attempt, attempts, reason }
-    if (lastAttempt) logger[lastAttemptLevel](`${queue}: попытки исчерпаны, задача провалена`, fields)
-    else logger.info(`${queue}: попытка не удалась, повтор по графику очереди`, fields)
+    /* Итог уже записал pg-boss, и о потерянной задаче скажет очередь потерянных (`lost.ts`): отсюда вышло бы второе событие. */
+    if (signal.aborted) logger.info(`${queue}: прерванная попытка завершилась ошибкой`, fields)
+    else if (!lastAttempt) logger.info(`${queue}: попытка не удалась, повтор по графику очереди`, fields)
+    else if (lastAttemptLevel === 'info') logger.info(`${queue}: попытки исчерпаны, задача провалена`, fields)
+    else reportFailedJob(queue, 'failed', 'попытки исчерпаны, задача провалена', fields)
     return { id, status: 'failed', output: { reason } }
   }
 }
 
-/** Ставит потребителя очереди на запущенную шину. Каждый потребитель — ещё один опросчик очереди. */
-export async function registerWorker<S extends ZodType>(
+/** Ставит потребителя очереди на запущенную шину и отдаёт id его воркера. Каждый потребитель — ещё один опросчик очереди. */
+export function registerWorker<S extends ZodType>(
   boss: Pick<PgBoss, 'work'>,
   queue: string,
   { pollingIntervalSeconds = 5 }: QueueSpec,
   schema: S,
   handler: JobHandler<output<S>>,
   options: WorkOptions,
-): Promise<void> {
-  await boss.work(
+): Promise<string> {
+  return boss.work(
     queue,
     /* `includeMetadata` даёт номер последней попытки, `perJobResults` — исход «без повторов». */
     { pollingIntervalSeconds, includeMetadata: true, perJobResults: true },

@@ -3,6 +3,8 @@ import { consoleSandbox } from '@sentry/core'
 
 import { type LogMethod, type ReportingSdk, reportProblem } from './utils/logger-report.ts'
 
+export { createLogThrottle } from './utils/log-throttle.ts'
+
 /* Серверный логгер. `debug` в проде молчит, `info` — строка и крошка для следующих событий, `warn` и `error` — ещё и issue. */
 
 export interface Logger {

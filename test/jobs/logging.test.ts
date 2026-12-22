@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
 import { EventEmitter } from 'node:events'
 
-import { attachBusLogging, createLogThrottle, createStartFailureReporter } from '../../src/jobs/logging.ts'
+import { attachBusLogging, createStartFailureReporter } from '../../src/jobs/logging.ts'
 import { captureLogs } from './logs.ts'
 
 /* При падении базы pg-boss шлёт ошибку на каждом проходе опроса, а запись `error` — это issue в Sentry. Время — подменное. */
@@ -129,14 +129,4 @@ it('отчёт о старте: обрыв тих первую минуту, п�
     'Connection closed',
     'password authentication failed',
   ])
-})
-
-it('ограничитель помнит сотню последних текстов: переменные сообщения не раздувают память', () => {
-  const throttle = createLogThrottle(1_000)
-
-  for (let index = 0; index <= 100; index += 1) throttle(`текст ${String(index)}`)
-
-  expect(throttle('текст 100')).toBeUndefined()
-  expect(throttle('текст 1')).toBeUndefined()
-  expect(throttle('текст 0')).toBe(0)
 })
