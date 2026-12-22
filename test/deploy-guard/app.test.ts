@@ -20,7 +20,7 @@ let behindCdn: Upstream
 const cleanups: (() => unknown)[] = []
 
 beforeAll(async () => {
-  await buildFixture()
+  await buildFixture('plain')
   ;[browser, plain, behindCdn] = await Promise.all([engine.launch(), startUpstream(false), startUpstream(true)])
 })
 
