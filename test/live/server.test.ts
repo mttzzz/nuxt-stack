@@ -1,13 +1,10 @@
 import { afterEach, beforeEach, describe, expect, jest, type Mock, spyOn, test } from 'bun:test'
 
-import { getWebSocketHooks } from 'crossws'
-import bunAdapter from 'crossws/adapters/bun'
-import { H3 } from 'nitro/h3'
-
 import { registerReader } from '../../src/access/server/session.ts'
 import { defineLiveSocket, type LiveSocket, type LiveSocketOptions } from '../../src/live/server.ts'
+import { closeSockets, connectSocket as connect, serveSockets, until } from './sockets.ts'
 
-/* Настоящий Bun-сервер с адаптером crossws, как в сборке; сессию читает поддельный читатель вместо Better Auth. */
+/* Настоящий сервер и клиенты (`sockets.ts`); сессию читает поддельный читатель вместо Better Auth. */
 
 let reads = 0
 /** Пока не разрешён, чтение сессии висит. */
@@ -40,8 +37,6 @@ interface Data {
   sessionId: string
 }
 
-const servers: { stop: (force: boolean) => Promise<void> }[] = []
-const sockets: WebSocket[] = []
 let warn: Mock<typeof console.warn>
 
 beforeEach(() => {
@@ -53,8 +48,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   jest.useRealTimers()
-  for (const socket of sockets.splice(0)) socket.close()
-  await Promise.all(servers.splice(0).map((server) => server.stop(true)))
+  await closeSockets()
   jest.restoreAllMocks()
 })
 
@@ -66,56 +60,7 @@ const authorize: LiveSocketOptions<Data>['authorize'] = ({ request, user }) => (
 
 function serve(options: Partial<LiveSocketOptions<Data>> = {}): { live: LiveSocket<Data>; port: number } {
   const live = defineLiveSocket<Data>({ authorize, ...options })
-  const app = new H3().all('/**', live.handler)
-  const adapter = bunAdapter({
-    async resolve(request) {
-      await app.fetch(request)
-      return getWebSocketHooks(request)!
-    },
-  })
-  const server = Bun.serve({
-    port: 0,
-    websocket: adapter.websocket,
-    fetch: (request, bun) => adapter.handleUpgrade(request, bun),
-  })
-  servers.push(server)
-  return { live, port: server.port! }
-}
-
-/* Ждёт настоящего ввода-вывода сокета, поэтому часы тут настоящие (`Date`: `performance.now` тесты подменяют). */
-async function until(done: () => boolean): Promise<void> {
-  const deadline = Date.now() + 4_000
-  while (!done()) {
-    if (Date.now() > deadline) throw new Error('условие не наступило за 4 с')
-    const { promise, resolve } = Promise.withResolvers<void>()
-    setImmediate(resolve)
-    // oxlint-disable-next-line no-await-in-loop -- ожидание события сервера
-    await promise
-  }
-}
-
-function connect(port: number, user: string, options: { session?: string; headers?: Record<string, string> } = {}) {
-  const { session = 's1', headers = {} } = options
-  /* Bun принимает заголовки вторым аргументом, а конструктор из lib.dom — только подпротоколы. */
-  const socket: WebSocket = Reflect.construct(WebSocket, [
-    `ws://127.0.0.1:${port}/api/ws?session=${session}`,
-    { headers: { cookie: `user=${user}`, ...headers } },
-  ])
-  sockets.push(socket)
-  const frames: string[] = []
-  const opened = Promise.withResolvers<boolean>()
-  const closed = Promise.withResolvers<number>()
-  socket.addEventListener('open', () => {
-    opened.resolve(true)
-  })
-  socket.addEventListener('message', ({ data }) => {
-    frames.push(String(data))
-  })
-  socket.addEventListener('close', ({ code }) => {
-    opened.resolve(false)
-    closed.resolve(code)
-  })
-  return { socket, frames, opened: opened.promise, closed: closed.promise }
+  return { live, port: serveSockets(live) }
 }
 
 /* Апгрейд без клиента WebSocket: видно, чем сервер отказал. */
@@ -397,6 +342,35 @@ describe('close и send', () => {
 
     expect(await head).toStartWith(`HTTP/1.1 ${status}`)
     end()
+  })
+
+  test('closeAll закрывает все сокеты, в каких бы каналах они ни сидели, и отказывает апгрейду в работе', async () => {
+    const decided = Promise.withResolvers<void>()
+    let asked = false
+    const { live, port } = serve({
+      authorize: async ({ user }) => {
+        if (user.id === 'late') {
+          asked = true
+          await decided.promise
+        }
+        return { channels: user.id === 'bare' ? [] : [`user:${user.id}`] }
+      },
+    })
+    const alice = connect(port, 'alice')
+    const bare = connect(port, 'bare')
+    await Promise.all([alice.opened, bare.opened])
+    await until(() => live.size() === 2)
+    const late = handshake(port, 'user=late')
+    await until(() => asked)
+
+    live.closeAll(4000)
+    expect(live.size()).toBe(0)
+    decided.resolve()
+    const { head, end } = await late
+
+    expect(await head).toStartWith('HTTP/1.1 401')
+    end()
+    expect(await Promise.all([alice.closed, bare.closed])).toEqual([4000, 4000])
   })
 
   test('peer.close из хука снимает сокет с каналов сразу', async () => {

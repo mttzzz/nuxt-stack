@@ -6,7 +6,7 @@
 // server/utils/sessions.ts
 import { createSessions } from '@mttzzz/nuxt-stack/sessions'
 
-import { closeEverywhere } from './live-pods.ts' // рассылка по всем подам, docs/live.md
+import { pods } from './live-pods.ts' // мост между подами, docs/live.md
 
 export const sessions = createSessions({
   db,
@@ -14,8 +14,8 @@ export const sessions = createSessions({
   /* Строки уже удалены, `sessions` — `{ id, token, userId }`. Сокеты отозванных сессий не вернутся (4401). Остальные сокеты человека
      переподключатся (4000), и сервер решит заново: после `banUser` и удаления список пуст — строки снёс не пакет. */
   onEnded: async ({ userId, sessions }) => {
-    await Promise.all(sessions.map(({ id }) => closeEverywhere(`session:${id}`, 4401)))
-    await closeEverywhere(`user:${userId}`, 4000)
+    await Promise.all(sessions.map(({ id }) => pods.close(`session:${id}`, { code: 4401 })))
+    await pods.close(`user:${userId}`, { code: 4000 })
   },
 })
 
@@ -32,7 +32,7 @@ betterAuth({
     session: {
       delete: {
         after: async ({ id }) => {
-          await closeEverywhere(`session:${id}`, 4401)
+          await pods.close(`session:${id}`, { code: 4401 })
         },
       },
     },
@@ -51,7 +51,8 @@ betterAuth({
 
 - `current` — это `event.context.session` как есть. `onEnded` у `endUser` и `endImpersonated` зовётся и с пустым списком: каскад уже снёс строки или
   сменилась только роль, а сокет сидит в прежних каналах. Поэтому канал `user:<userId>` закрывайте всегда, а не только по списку.
-- `live.close` действует только на своём поде: без рассылки по подам сокет на соседнем остаётся открытым и получает кадры дальше.
+- `live.close` действует только на своём поде: без моста (`createLiveBridge`, [docs/live.md](live.md)) сокет на соседнем остаётся открытым и
+  получает кадры дальше. Под один — зовите `live.close` напрямую.
 - Бан через `auth.api.banUser` кончает сессии человека, но не входы «как», открытые им под чужими именами: после него зовите `endUser`.
 - `revoke` и `revokeOthers` своей сессии кончают **все** входы «как», открытые этим человеком, на всех устройствах: из какой сессии открыт вход,
   Better Auth не хранит — это знает только cookie браузера. `evictOldest` их не трогает, как и входы «как» под самим человеком.

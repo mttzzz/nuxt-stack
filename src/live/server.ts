@@ -59,6 +59,8 @@ export interface LiveSocket<Data> {
   readonly handler: EventHandler
   send: (channel: string, text: string) => void
   close: (channel: string, options: LiveClose<Data>) => void
+  /** Все сокеты процесса, в каких бы каналах ни сидели: например, после разрыва, когда кадры могли пропасть. */
+  closeAll: (code: number) => void
   size: () => number
 }
 
@@ -88,9 +90,10 @@ interface Seat<Data> {
   hasOverflowed: boolean
 }
 
+/* Без `channel` — `closeAll`. */
 interface Closed<Data> {
-  channel: string
-  where: ((data: Data) => boolean) | undefined
+  channel?: string
+  where?: ((data: Data) => boolean) | undefined
 }
 
 const logger = createLogger('live')
@@ -178,7 +181,9 @@ export function defineLiveSocket<Data = unknown>({
         /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- без `data` проект их и не читает */
         const data = access.data as Data
         /* Сессию могли отозвать после того, как мы её прочитали: такой сокет остался бы подписанным. */
-        if (closedMeanwhile.some(({ channel, where }) => channels.has(channel) && (where?.(data) ?? true))) {
+        const isClosed = ({ channel, where }: Closed<Data>): boolean =>
+          (channel === undefined || channels.has(channel)) && (where?.(data) ?? true)
+        if (closedMeanwhile.some(isClosed)) {
           return refuse(401, UNAUTHORIZED, 'Требуется авторизация', cookies)
         }
         const userId = state.user.id
@@ -290,6 +295,13 @@ export function defineLiveSocket<Data = unknown>({
       /* Снимаем сразу, а не по событию закрытия: кадр, отправленный следом, не должен дойти до отозванной сессии. */
       for (const seat of channelSeats.get(channel) ?? []) {
         if (where !== undefined && !where(seat.data)) continue
+        release(seat)
+        seat.socket?.close(code)
+      }
+    },
+    closeAll(code) {
+      for (const closed of upgrading) closed.push({})
+      for (const seat of seats) {
         release(seat)
         seat.socket?.close(code)
       }

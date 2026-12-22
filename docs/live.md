@@ -30,12 +30,14 @@ const queryClient = useQueryClient()
 
 useLiveSocket({
   enabled: () => Boolean(session.value.data),
+  /* Другая сессия — другой адрес: без этого после 4401 клиент не вернётся. */
+  query: () => ({ session: session.value.data?.session.id ?? '' }),
   onMessage: (data) => apply(JSON.parse(data)),
   onReconnect: () => queryClient.invalidateQueries(),
   onRefused: () => session.value.refetch(),
 })
 
-// где что-то поменялось и где сессию отозвали — оба только на этом поде, рассылка по подам ниже
+// где что-то поменялось и где сессию отозвали — оба только на этом поде; подов несколько — мост ниже
 live.send('all', JSON.stringify({ type: 'data', model: 'Order' }))
 live.close(`session:${sessionId}`, { code: 4401 })
 ```
@@ -46,9 +48,36 @@ live.close(`session:${sessionId}`, { code: 4401 })
   много соединений у человека. Браузер статус не видит, поэтому клиент зовёт `onRefused`, и цикл идёт, пока `enabled` истинно.
   `onRefused` бывает и при выключенном сервере: выходить по нему нельзя, только перечитать сессию.
 - `Origin` сверяется только по хосту с `Host`: TLS кончается на шлюзе. Без `Origin` решает сессия.
-- Коды 4401 и 4403 — «не возвращайся»: клиент не переподключается и зовёт `onRefused`; любой другой код — переподключается.
-- `send` и `close` действуют только на сокеты своего процесса. Подов несколько — обе команды раздавайте всем через свой Redis; без этого
-  отозванная сессия на соседнем поде остаётся подключённой. `send` берёт готовую строку.
+- Коды 4401 и 4403 — «не возвращайся»: клиент не переподключается и зовёт `onRefused`; любой другой код — переподключается. Вернётся он,
+  когда изменится адрес или `enabled` выключат и включат. Поэтому в `query` — то, что меняется вместе с сессией: после «вернуться из входа
+  как» и смены пароля с `revokeOtherSessions` сессия у вкладки снова есть, `enabled` всё время был `true`, и без нового адреса сокет не
+  поднимется.
+- `send` берёт готовую строку. `send` и `close` самого сокета действуют только на свой процесс. Подов несколько — берите мост
+  `/live/redis` (нужен `ioredis`); без него отозванная сессия на соседнем поде остаётся подключённой:
+
+  ```ts
+  // server/utils/live-pods.ts
+  import { createLiveBridge } from '@mttzzz/nuxt-stack/live/redis'
+
+  import { live } from './live.ts'
+
+  export const pods = createLiveBridge(live, { redis: { host, port, db }, topic: 'my-app:live' })
+
+  // везде вместо `live.send` и `live.close`
+  await pods.send('all', JSON.stringify({ type: 'data', model: 'Order' }))
+  await pods.close(`session:${sessionId}`, { code: 4401 })
+  ```
+
+  - Свои сокеты получают кадр и закрываются сразу, соседние — через Redis Pub/Sub. Вызов не бросает: не ушедшее пишется в лог, а когда
+    соединение вернётся, соседние поды закроют все свои сокеты.
+  - Pub/Sub ничего не хранит. Поэтому после каждой подписки (старт пода, смена мастера, молча умершее соединение — его находит пинг раз в
+    30 с) под закрывает все свои сокеты кодом 4000: они проходят проверку заново, а `onReconnect` перечитывает экран. Без `onReconnect`
+    пропущенное так и останется пропущенным.
+  - `where` через Redis не передать: называйте сокеты каналом, например `session:<id>`.
+  - `redis` — настройки `ioredis`, как у `createRedisClient`; клиентов моста закрывает ваш шаг `closeRedisClients`. `topic` — свой у каждого
+    приложения, номер базы пакет дописывает сам.
+  - Порядок кадров с разных подов не обещан. Версий и моделей проекта мост не несёт: нужны они — мост ваш.
+
 - **Cookie-кеш Better Auth** (`session.cookieCache`): апгрейд по кешу пускает и отозванную сессию, а открытый сокет её больше не
   перечитывает. С включённым кешем `authorize` обязан проверить строку сессии в базе (и права, от которых зависят каналы, — тоже из базы):
 
@@ -69,30 +98,6 @@ live.close(`session:${sessionId}`, { code: 4401 })
   удалась самая первая попытка.
 - Пинг раз в 30 с, ответ ждут 10 с (ответом считается любой кадр). Пауза между попытками — от 1 до 30 с с разбросом, растёт заново только
   после соединения, прожившего 30 с.
-- Рассылка `close` по подам (так же — `send`). `where` через Redis не передать: называйте сокеты каналом, например `session:<id>`.
-
-  ```ts
-  // server/utils/live-pods.ts
-  import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
-
-  import { live } from './live.ts'
-
-  const TOPIC = 'my-app:live:close'
-  const publisher = createRedisClient('live:publish', redisOptions)
-  const subscriber = createRedisClient('live:subscribe', redisOptions)
-
-  subscriber.on('message', (_topic, message) => {
-    const { channel, code } = JSON.parse(message) as { channel: string; code: number }
-    live.close(channel, { code })
-  })
-  /* Пока подписка лежала, команды терялись: после восстановления каждый сокет проходит проверку заново. */
-  subscriber.on('ready', () => live.close('all', { code: 4000 }))
-  void subscriber.subscribe(TOPIC)
-
-  export const closeEverywhere = (channel: string, code: number): Promise<number> =>
-    publisher.publish(TOPIC, JSON.stringify({ channel, code }))
-  ```
-
 - `path` — тот же, что в `stack.server.websocket`, по умолчанию `/api/ws`; с `app.baseURL` задайте его с префиксом. Параметры адреса —
   `query`: изменились — новое соединение. Сокет закрывается вместе с компонентом, вызвавшим composable.
 - В тестах Playwright безголовый Chromium не шлёт `freeze` и `resume`: шлите события сами. Back/forward cache есть только с

@@ -331,26 +331,30 @@ describe('отказ и выключение', () => {
     expect(await created(page)).toBe(2)
   })
 
-  test.each([4401, 4403])('код %d — без переподключения, но с onRefused; новый вход подключает снова', async (code) => {
-    const { page, user } = await openTab({ prepare: installClock })
-    await holdClock(page)
+  test.each([4401, 4403])(
+    'код %d — без переподключения, но с onRefused; новый адрес подключает снова',
+    async (code) => {
+      const { page, context, user } = await openTab({ prepare: installClock })
+      await holdClock(page)
 
-    await control({ action: 'close', user, code: String(code) })
-    await logged(page, 'session ' + user, 2)
-    await page.clock.runFor(600_000)
-    await emit(page, 'freeze')
-    await emit(page, 'resume')
-    await page.clock.runFor(600_000)
+      await control({ action: 'close', user, code: String(code) })
+      await logged(page, 'session ' + user, 2)
+      await page.clock.runFor(600_000)
+      await emit(page, 'freeze')
+      await emit(page, 'resume')
+      await page.clock.runFor(600_000)
 
-    expect(await frames(page)).toEqual(['hello', 'refused'])
-    expect(await created(page)).toBe(1)
-    expect((await control()).size).toBe(0)
+      expect(await frames(page)).toEqual(['hello', 'refused'])
+      expect(await created(page)).toBe(1)
+      expect((await control()).size).toBe(0)
 
-    await setUser(page, undefined)
-    await setUser(page, user)
-    await page.clock.runFor(1_000)
-    await logged(page, 'hello', 2)
-  })
+      /* «Вернуться из входа как»: сессия снова есть, `enabled` не менялся, и вернуть сокет может только новый адрес в `query`. */
+      await context.addCookies([{ name: 'user', value: `${user}-back`, url: app.origin }])
+      await setUser(page, `${user}-back`)
+      await page.clock.runFor(1_000)
+      await logged(page, 'hello', 2)
+    },
+  )
 
   test('enabled, параметры и конец области: сокет закрывается и открывается вместе с ними', async () => {
     const { page, context } = await openTab({ prepare: installClock })
