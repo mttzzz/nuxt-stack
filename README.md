@@ -9,7 +9,7 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v1.3.0
+bun add github:mttzzz/nuxt-stack#v1.3.1
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
@@ -88,16 +88,19 @@ logger.error('заказ не сохранён', error) // строка и issue
 Пока приложение не смонтировано, вместо пустой страницы — экран загрузки: сразу фон, через 0,6 с точки, через 8 с текст «Загрузка идёт дольше
 обычного» со ссылкой на обновление. Виден он, как только пришёл CSS приложения. Свой экран главнее: `app/spa-loading-template.html` в проекте
 или в слое либо `spaLoadingTemplate` в `nuxt.config.ts`; `spaLoadingTemplate: false` оставит страницу пустой. При строгом `style-src` в CSP
-экрану нужен `'unsafe-inline'` или свой шаблон: без стилей текст о долгой загрузке виден сразу. В свой шаблон добавьте пустой `<canvas>`: без
-него Safari не покажет экран, пока не загрузятся все веб-шрифты из CSS или само приложение.
+экрану нужен `'unsafe-inline'` или свой шаблон: без стилей текст о долгой загрузке виден сразу.
+
+В свой шаблон добавьте `<canvas aria-hidden="true" style="position:absolute;top:0;left:0;pointer-events:none"></canvas>`: без него Safari не
+покажет экран, пока не загрузятся все веб-шрифты из CSS или само приложение. Без `position:absolute` холст занял бы 300×150 и сдвинул экран.
+Стили шаблона ставьте раньше разметки.
 
 Чанков прошлых сборок в новом образе нет. С CDN вкладка берёт их оттуда, без него их отдаёт сам сервер из бакета, куда выкатка публикует
 чанки: `stack.deployGuard.oldChunksFrom: 'https://my-app.fra1.digitaloceanspaces.com'`. Адрес публичный, ключи хранилища поду не нужны; на
 тестовом стенде его меняет `NUXT_DEPLOY_GUARD_OLD_CHUNKS_FROM`. Маршруты, правила кеша и `immutable` для `/_nuxt/` и `/_fonts/` пакет ставит
 сам.
 
-Поду со своей `networkPolicy` откройте `10.135.255.254:443`: внутри сети DigitalOcean Spaces отвечает по этому адресу, и правило «наружу», из
-которого исключены частные сети, его не пускает.
+Поду со своей `networkPolicy` откройте порт 443 адреса, по которому бакет отвечает изнутри сети DigitalOcean: он частный, и правило «наружу»,
+из которого исключены частные сети, туда не пускает. Узнать его можно из пода: `Bun.dns.lookup('my-app.fra1.digitaloceanspaces.com')`.
 
 Сервер ставит `Cache-Control` ответам, у которых его нет, и `x-app-build-id` — всем. Цвета и шрифт экранов — `stack.deployGuard.theme`.
 
@@ -304,7 +307,8 @@ import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
   `isUniqueViolation`, `isForeignKeyViolation`, `isDatabaseQueryFailure`, `isTransientPgError`, `rootCauseMessage`. `createTransientGate`
   говорит, молчать ли об обрыве: первую минуту — да, плановое переключение пулера или мастера проходит само.
 - `createRedisClient(role, options)` пишет обрыв одной строкой и поднимает тревогу, если связи нет минуту. `closeRedisClients` закрывает всех.
-- `retryOnFreshConnection` повторяет запрос ровно раз, когда сервер закрыл keep-alive соединение раньше, чем получил его.
+- `retryOnFreshConnection` повторяет запрос ровно раз, когда сервер закрыл keep-alive соединение, не ответив. Получил ли он запрос, при этом
+  не видно, поэтому запрос обязан переживать повтор.
 - `createMailer(() => gatewayTransport(…))` или `smtpTransport(…)`: настройки читает первая отправка.
 - `clientAddressOptions` берёт адрес клиента из той части `X-Forwarded-For`, которую пишет шлюз, а не клиент.
 
@@ -313,26 +317,31 @@ import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
 ```ts
 import { ASSETS_ROTATION, createJobs, defineQueues, defineSchedules, SCHEDULE_TICK } from '@mttzzz/nuxt-stack/jobs'
 
+const queues = defineQueues({
+  'emails.send': {
+    expireInSeconds: 60,
+    retentionSeconds: 86_400,
+    deleteAfterSeconds: 86_400,
+    retryLimit: 3,
+    retryDelay: 2,
+    retryBackoff: true,
+  },
+  'reports.daily': { ...SCHEDULE_TICK, expireInSeconds: 600 },
+  'assets.mark': ASSETS_ROTATION,
+  'assets.gc': ASSETS_ROTATION,
+})
+
 export const jobs = createJobs({
   name: 'my-app',
-  queues: defineQueues({
-    'emails.send': {
-      expireInSeconds: 60,
-      retentionSeconds: 86_400,
-      deleteAfterSeconds: 86_400,
-      retryLimit: 3,
-      retryDelay: 2,
-      retryBackoff: true,
+  queues,
+  schedules: defineSchedules(
+    {
+      'reports.daily': { cron: '0 3 * * *', missed: 'once' }, // UTC
+      'assets.mark': { cron: '15 4 * * 1', missed: 'once' },
+      'assets.gc': { cron: '40 4 * * *', missed: 'once' },
     },
-    'reports.daily': { ...SCHEDULE_TICK, expireInSeconds: 600 },
-    'assets.mark': ASSETS_ROTATION,
-    'assets.gc': ASSETS_ROTATION,
-  }),
-  schedules: defineSchedules({
-    'reports.daily': { cron: '0 3 * * *', missed: 'once' }, // UTC
-    'assets.mark': { cron: '15 4 * * 1', missed: 'once' },
-    'assets.gc': { cron: '40 4 * * *', missed: 'once' },
-  }),
+    queues,
+  ),
 })
 
 // server/plugins/jobs.ts
@@ -348,11 +357,14 @@ export default jobs.plugin(() => {
 Второе развёртывание того же образа, которое задачи только отправляет, передаёт в `createJobs` ещё `consumes: () => false`: потребителей,
 надзора и расписаний в нём нет, настройки очередей оно не меняет, и готовность его шину не ждёт.
 
-**О каждой проваленной задаче — ровно одно событие.** Исчерпаны попытки — его пишет потребитель. Обработчик не уложился в `expireInSeconds`,
-под убит, остановка не дождалась — такой итог записывает сам pg-boss, поэтому копии проваленных задач собирает служебная очередь
-`<имя шины>.lost`, а пакет её читает и сообщает «задача потеряна». Тик, чей под ушёл, событием не считается: следующий придёт по расписанию.
+**О каждой проваленной задаче — одно событие**, в пределах 15 секунд. Копии проваленных задач собирает служебная очередь `<имя шины>.lost`, а
+пакет её читает и сообщает по записанному итогу: попытки исчерпаны, тело не по схеме или «задача потеряна» — обработчик не уложился в
+`expireInSeconds`, под убит, остановка не дождалась. Тик, чей под ушёл, событием не считается: следующий придёт по расписанию.
 Обработчик, который сообщает о последней неудаче сам (`lastAttemptLevel: 'info'`), должен молчать, если сработал `job.signal`: об этой
 задаче скажет пакет. Issue в Sentry у каждой очереди свой: сбой одной не прячет сбой другой.
+
+Итог выполненной задачи переживает перезапуск пулера: пока соединений нет, запись повторяется до минуты. Не записался и тогда — задача пойдёт
+второй раз, поэтому обработчик обязан быть идемпотентен.
 
 Сеть до пулера умирает и молча: ответа на таком соединении ядро ждёт около 16 минут. Поэтому у запроса шины срок 60 секунд, а у
 обслуживания таблиц — 10 минут: не ответивший в срок рвёт все её соединения, и следующий открывает новые.
