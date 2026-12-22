@@ -7,7 +7,8 @@ import { fatalError } from '../client/fatal-error.ts'
 import { abilityNamed } from '../client/store.ts'
 import { waitForSession } from '../client/wait-for-session.ts'
 
-/* ГЕЙТ СТРАНИЦ по `definePageMeta({ ability })`. Стоит последним из глобальных middleware — после проверки входа проекта. */
+/* ГЕЙТ СТРАНИЦ по `definePageMeta({ ability })`. Стоит последним из глобальных middleware — после проверки входа проекта. Открытая всем
+   (`access: 'public'`) страница права требовать не может. */
 
 /* Переходы, которые гейт уже увёл: нельзя и там — второй раз не уводит, иначе получился бы круг. Ключ — начало цепочки перенаправлений:
    оно у всех её звеньев общее, даже если часть из них сделал проект. */
@@ -24,6 +25,9 @@ const requirementOf = (ability: string | Requirement): Requirement =>
 export default defineNuxtRouteMiddleware(async (to) => {
   /* На сервере гейта нет: сессию знает браузер, и при гидратации Nuxt прогоняет middleware там ещё раз. */
   if (import.meta.server || to.meta.ability === undefined) return
+  if (to.meta.access === 'public') {
+    throw fatalError(500, `[nuxt-stack] у страницы ${to.path} и access: 'public', и ability — оставьте одно`)
+  }
   const { name, params } = requirementOf(to.meta.ability)
   const ability = abilityNamed(name)
   const routeParams = new Map<string, unknown>(Object.entries(to.params))

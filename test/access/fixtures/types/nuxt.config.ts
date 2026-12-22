@@ -6,5 +6,5 @@ export default defineNuxtConfig({
   ssr: false,
   devtools: { enabled: false },
   nitro: { preset: 'bun' },
-  stack: { sentry: false, access: true },
+  stack: { sentry: false, access: { publicPages: ['/'] } },
 })

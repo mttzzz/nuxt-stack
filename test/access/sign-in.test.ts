@@ -3,7 +3,13 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import { effectScope, type EffectScope, ref } from 'vue'
 
-import { provideAccess, returnPath, signInRedirect, useSignInReturn } from '../../src/access/client/index.ts'
+import {
+  provideAccess,
+  returnPath,
+  signInRedirect,
+  type SignInTarget,
+  useSignInReturn,
+} from '../../src/access/client/index.ts'
 import { type Auth, type AuthServer, signedIn, startAuth } from './helpers/auth-store.ts'
 
 /* Настоящий стор Better Auth. Тот же вход в браузере, с роутером и соседней вкладкой, — в app.test.ts. */
@@ -16,9 +22,16 @@ function start(session: AuthServer['session']): Auth {
   return auth
 }
 
-function routeOf(fullPath: string) {
+function routeOf(fullPath: string, meta: { access?: 'public' } = {}) {
   const { pathname, searchParams } = new URL(fullPath, 'https://app.example.com')
-  return { path: pathname, fullPath, query: Object.fromEntries(searchParams) }
+  return { path: pathname, fullPath, query: Object.fromEntries(searchParams), meta }
+}
+
+/** Куда вкладку отправил сам пакет, мимо роутера. */
+function watchAssign() {
+  const assign = mock((_url: string) => {})
+  Object.assign(globalThis.location, { assign })
+  return () => assign.mock.calls.map(([url]) => url)
 }
 
 /** Возврат к вкладке: Better Auth перечитывает сессию. */
@@ -70,6 +83,27 @@ describe('middleware', () => {
     expect(await signInRedirect(routeOf('/auth/signin'))).toEqual(['/', options])
     expect(await signInRedirect(routeOf('/auth/signin?redirect=/orders'))).toEqual(['/orders', options])
     expect(await signInRedirect(routeOf('/auth/signin?redirect=/orders&sig=s1'))).toBeUndefined()
+  })
+})
+
+describe('открытая страница', () => {
+  test("`access: 'public'` — открыта гостю и сессии не ждёт; без него, в том числе по неизвестному адресу, — на вход", async () => {
+    const auth = start(null)
+    auth.server.hold()
+    expect(await signInRedirect(routeOf('/invite/1', { access: 'public' }))).toBeUndefined()
+
+    start(null)
+    expect(await signInRedirect(routeOf('/nowhere'))).toEqual([
+      { path: '/auth/signin', query: { redirect: '/nowhere' } },
+    ])
+  })
+
+  test('`required` говорит сам и главнее `access`', async () => {
+    start(null)
+    expect(await signInRedirect(routeOf('/orders'), { required: false })).toBeUndefined()
+    expect(await signInRedirect(routeOf('/orders', { access: 'public' }), { required: true })).toEqual([
+      { path: '/auth/signin', query: { redirect: '/orders' } },
+    ])
   })
 })
 
@@ -134,5 +168,20 @@ describe('страница входа', () => {
     await readAgain(auth, signedIn())
     await leave()
     expect(visited()).toEqual([])
+  })
+
+  test('возврат на ручку `/api/…`: её открывает браузер, а приложение идёт на главную', async () => {
+    const assigned = watchAssign()
+    start(signedIn())
+    const signIn = routeOf('/auth/signin?redirect=/api/export?year=2026')
+    const home: SignInTarget = ['/', { replace: true }]
+    expect(await signInRedirect(signIn)).toEqual(home)
+    expect(assigned()).toEqual(['/api/export?year=2026'])
+
+    const auth = start(null)
+    const { visited } = open(signIn.fullPath)
+    await readAgain(auth, signedIn())
+    expect(visited()).toEqual(['/'])
+    expect(assigned()).toEqual(['/api/export?year=2026', '/api/export?year=2026'])
   })
 })

@@ -6,7 +6,7 @@ import {
 import { createLogger } from '@mttzzz/nuxt-stack/logger'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { customSession } from 'better-auth/plugins'
+import { customSession, emailOTP } from 'better-auth/plugins'
 import { eq } from 'drizzle-orm'
 
 import { db, profiles, schema } from './db'
@@ -30,6 +30,8 @@ export const auth = betterAuth({
     log: createBetterAuthLogHandler({ logger: createLogger('auth'), publicOrigin: 'http://app.example.test' }),
   },
   plugins: [
+    /* Писать некуда: код тест читает из базы. */
+    emailOTP({ async sendVerificationOTP() {} }),
     customSession(async ({ session, user }) => {
       const profile = await readProfile(user.id).catch(rethrowSessionReadFailure)
       return { session, user: profile ? { ...user, ...profile } : { permissions: [] } }

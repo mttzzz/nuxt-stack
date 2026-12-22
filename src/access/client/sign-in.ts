@@ -1,5 +1,6 @@
 import { type MaybeRefOrGetter, toValue, watch } from 'vue'
 
+import type { PageAccess } from '../types.ts'
 import { currentAccess, isSignedIn } from './store.ts'
 import { waitForSession } from './wait-for-session.ts'
 
@@ -27,21 +28,29 @@ export function returnPath(value: unknown): string {
 /* Подписанный запрос провайдера OAuth из Better Auth: страница входа — шаг чужого подключения, и дальше ведёт ответ сервера. */
 const isOAuthStep = (query: Query): boolean => typeof query.sig === 'string'
 
-const returnTarget = (query: Query): SignInTarget => [returnPath(query.redirect), { replace: true }]
+/* Переход, которым человека отпускают со страницы входа. Ручка `/api/…` может ответить файлом (`Content-Disposition: attachment`): вкладка
+   тогда никуда не уходит, и обновление скачало бы файл снова. Поэтому адрес открывает сам браузер, а приложение идёт на главную —
+   пришедшая вместо файла страница всё равно её сменит. */
+function leaveFor(query: Query): SignInTarget {
+  const path = returnPath(query.redirect)
+  if (!path.startsWith('/api/')) return [path, { replace: true }]
+  globalThis.location.assign(path)
+  return ['/', { replace: true }]
+}
 
 /**
  * Для глобального middleware проекта: куда увести с `to`, или `undefined` — страница открывается. Гостя ведёт на вход с адресом возврата,
- * вошедшего со страницы входа — по этому адресу. `required: false` — страница открыта всем, и сессии она не ждёт; страница входа открыта
- * всегда. На сервере — всегда `undefined`: сессию знает браузер.
+ * вошедшего со страницы входа — по этому адресу. Без входа открыты страница входа и страницы с `definePageMeta({ access: 'public' })`:
+ * они сессии не ждут. `required` говорит это сам и главнее `access`. На сервере — всегда `undefined`: сессию знает браузер.
  */
 export async function signInRedirect(
-  to: { path: string; fullPath: string; query: Query },
-  { required = true }: { required?: boolean } = {},
+  to: { path: string; fullPath: string; query: Query; meta?: { readonly access?: PageAccess | undefined } },
+  { required = to.meta?.access !== 'public' }: { required?: boolean } = {},
 ): Promise<SignInTarget | undefined> {
   if (import.meta.server) return undefined
   if (SIGN_IN_PAGE.test(to.path)) {
     if (isOAuthStep(to.query)) return undefined
-    return (await waitForSession({ required: false })) ? returnTarget(to.query) : undefined
+    return (await waitForSession({ required: false })) ? leaveFor(to.query) : undefined
   }
   if (!required || (await waitForSession({ required: true }))) return undefined
   return [to.fullPath === '/' ? SIGN_IN_PATH : { path: SIGN_IN_PATH, query: { redirect: to.fullPath } }]
@@ -66,7 +75,7 @@ export function useSignInReturn({ route, navigate, busy }: SignInReturn): () => 
   async function leave(): Promise<void> {
     if (isOAuthStep(route.query)) return
     isLeaving = true
-    await navigate(...returnTarget(route.query))
+    await navigate(...leaveFor(route.query))
   }
 
   if (import.meta.server) return leave

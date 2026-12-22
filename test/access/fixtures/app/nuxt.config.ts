@@ -1,4 +1,6 @@
 /* Проект с настоящим Better Auth на Postgres. Собирается копией во временном каталоге с пакетом в node_modules (app.test.ts). */
+import { fileURLToPath } from 'node:url'
+
 const { FIXTURE_DSN, FIXTURE_DENIED_REDIRECT: deniedRedirect, FIXTURE_SSR } = process.env
 
 export default defineNuxtConfig({
@@ -11,6 +13,13 @@ export default defineNuxtConfig({
   nitro: { preset: 'bun' },
   stack: {
     sentry: { dsn: FIXTURE_DSN!, org: 'example-org', project: 'fixture' },
-    access: deniedRedirect ? { deniedRedirect } : true,
+    access: { publicPages: ['/docs'], ...(deniedRedirect && { deniedRedirect }) },
+  },
+  hooks: {
+    /* Страница «модуля»: `definePageMeta` ей поставить негде. */
+    'pages:extend': (pages) => {
+      const file = fileURLToPath(new URL('./app/module-pages/docs.vue', import.meta.url))
+      pages.push({ name: 'docs', path: '/docs/:pathMatch(.*)*', file })
+    },
   },
 })

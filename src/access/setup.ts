@@ -6,6 +6,7 @@ import type { Nitro } from 'nitro/types'
 import type { Nuxt } from 'nuxt/schema'
 
 import { UNKNOWN_API_HANDLER } from '../version/unknown-api.ts'
+import { openPages } from './public-pages.ts'
 import { SERVER_ROUTES_FILE, type ServerRoute } from './server-routes.ts'
 import type { AccessOptions } from './types.ts'
 
@@ -20,7 +21,7 @@ async function writeServerRoutes({ options, routing }: Nitro): Promise<void> {
 }
 
 /** Права в браузере: `<Can>`, `<Cannot>` и гейт страниц. Серверная часть настройки не требует. */
-export function setupAccess({ deniedRedirect }: AccessOptions, nuxt: Nuxt): void {
+export function setupAccess({ deniedRedirect, publicPages }: AccessOptions, nuxt: Nuxt): void {
   const resolver = createResolver(import.meta.url)
 
   const { dst } = addTemplate({
@@ -35,6 +36,12 @@ export function setupAccess({ deniedRedirect }: AccessOptions, nuxt: Nuxt): void
   }
   /* Без `prepend`: в конце списка, после middleware проекта — сначала вход, потом право. */
   addRouteMiddleware({ name: 'nuxt-stack-access', path: resolver.resolve('./runtime/page-guard.ts'), global: true })
+
+  if (publicPages !== undefined) {
+    nuxt.hook('pages:resolved', (pages) => {
+      openPages(pages, publicPages)
+    })
+  }
 
   nuxt.hook('nitro:init', (nitro) => {
     if (!nitro.options.dev) nitro.hooks.hook('compiled', () => writeServerRoutes(nitro))

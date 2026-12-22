@@ -6,9 +6,11 @@ import {
   unavailableKind,
 } from '@mttzzz/nuxt-stack/access'
 import { can, returnPath, signInRedirect, useSignInReturn, waitForSession } from '@mttzzz/nuxt-stack/access/client'
+import { authCall, useOtpSignIn } from '@mttzzz/nuxt-stack/sign-in'
 import { h } from 'vue'
 
 import { Can, Cannot } from '#components'
+import { authClient } from '~/utils/auth-client'
 import { editPartner, movePartner, viewPartner } from '~~/shared/utils/abilities/partners'
 import { viewPeople, viewUsers } from '~~/shared/utils/abilities/users'
 
@@ -74,6 +76,24 @@ definePageMeta({ ability: { name: 'viewUsers', params: ['id'] } })
 
 export const byName: PageAbility = 'viewUsers'
 
+definePageMeta({ access: 'public' })
+// @ts-expect-error -- значение одно: страница без `access` и так закрыта
+definePageMeta({ access: 'private' })
+
+/* Клиент Better Auth подходит формам входа как есть, а `data` сохраняет тип ответа. */
+export const form = useOtpSignIn({
+  send: (email, options) => authClient.emailOtp.sendVerificationOtp({ email, type: 'sign-in' }, options),
+  verify: (email, otp, options) => authClient.signIn.emailOtp({ email, otp }, options),
+  onSignedIn: () => openTarget(),
+  describe: (failure, step) => (step === 'code' ? failure.code : String(failure.retryAfter)),
+})
+export async function leave(): Promise<boolean | undefined> {
+  const { data, failure } = await authCall(() => authClient.signOut())
+  // @ts-expect-error -- без проверки отказа ответа может не быть
+  void data.success
+  return failure === undefined ? data.success : undefined
+}
+
 /* Отправка через XMLHttpRequest: `fetch` она минует, и чей это 503, проект узнаёт сам. */
 export const uploadFailure = (xhr: XMLHttpRequest): UnavailableKind | undefined =>
   unavailableKind(xhr.status, xhr.response)
@@ -82,6 +102,10 @@ export const uploadFailure = (xhr: XMLHttpRequest): UnavailableKind | undefined 
 export const middleware = defineNuxtRouteMiddleware(async (to) => {
   const target = await signInRedirect(to, { required: to.meta.layout !== false })
   if (target !== undefined) return navigateTo(...target)
+})
+export const ownRule = defineNuxtRouteMiddleware(async (to) => {
+  const target = await signInRedirect(to)
+  if (target !== undefined && to.meta.access !== 'public') return navigateTo(...target)
 })
 export const busy = ref(false)
 export const openTarget: () => Promise<void> = useSignInReturn({ route: useRoute(), navigate: navigateTo, busy })

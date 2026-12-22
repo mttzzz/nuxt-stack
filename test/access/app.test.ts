@@ -489,6 +489,175 @@ describe('вход и выход', () => {
   })
 })
 
+/** Код, который сервер сейчас ждёт: писать его фикстуре некуда. */
+async function codeOf(email: string): Promise<string> {
+  const [row] = await database.client<{ value: string }[]>`
+    select value from verification where identifier = ${`sign-in-otp-${email}`}`
+  return row!.value.split(':')[0]!
+}
+
+/** Шаг адреса: попросить код и получить его из базы. */
+async function requestCode(page: Page, email: string): Promise<string> {
+  await page.getByRole('textbox', { name: 'адрес' }).fill(email)
+  await button(page, 'получить код').click()
+  await page.getByRole('textbox', { name: 'код' }).waitFor()
+  return codeOf(email)
+}
+
+const codeField = (page: Page) => page.getByRole('textbox', { name: 'код' })
+const refusalLine = (page: Page, text: string) => page.getByRole('alert').filter({ hasText: text })
+
+async function enterCode(page: Page, code: string): Promise<void> {
+  await codeField(page).fill(code)
+  await button(page, 'войти').click()
+}
+
+const wrongFor = (code: string): string => (code === '111111' ? '222222' : '111111')
+
+/** Что вкладка сделала с выгрузкой: сколько раз её просили и сколько файлов скачали. */
+function watchFile(page: Page) {
+  const seen = { requests: 0, downloads: 0 }
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/file') seen.requests += 1
+  })
+  page.on('download', () => {
+    seen.downloads += 1
+  })
+  return seen
+}
+
+/* Что чего-то не случилось, в браузере можно только выждать: его часы и сеть тесту не остановить. */
+const settle = (): Promise<void> => Bun.sleep(500)
+
+/* Файл скачан и вкладка ушла на главную; второй запрос, будь он, к концу ожидания тоже ушёл бы. */
+async function leftWithFile(page: Page, seen: { downloads: number }): Promise<void> {
+  await until(async () => seen.downloads > 0)
+  await page.getByRole('heading', { name: 'Главная' }).waitFor()
+  await settle()
+}
+
+describe('вход по коду', () => {
+  test('неверный код и обрыв сети: форма жива, код цел, а вход открывает страницу, на которую человек шёл', async () => {
+    const person = await signUp({ permissions: ['viewReports'] })
+    const { page } = await openTab(undefined, { path: '/auth/signin?otp&redirect=/reports' })
+    await page.getByRole('textbox', { name: 'адрес' }).fill(person.email.toUpperCase())
+    expect(await page.getByRole('textbox', { name: 'адрес' }).inputValue()).toBe(person.email)
+    const code = await requestCode(page, person.email)
+
+    await enterCode(page, wrongFor(code))
+    await refusalLine(page, 'Неверный код').waitFor()
+    expect(await codeField(page).inputValue()).toBe('')
+    expect(await codeField(page).getAttribute('aria-invalid')).toBe('true')
+    await codeField(page).fill('1')
+    expect(await codeField(page).getAttribute('aria-invalid')).toBe('false')
+    expect(await refusalLine(page, 'Неверный код').count()).toBe(0)
+
+    await page.route('**/api/auth/sign-in/email-otp', (route) => route.abort('internetdisconnected'))
+    await enterCode(page, code)
+    await refusalLine(page, 'Нет связи, попробуйте ещё раз').waitFor()
+    expect(await codeField(page).inputValue()).toBe(code)
+    expect(await codeField(page).getAttribute('aria-invalid')).toBe('false')
+    expect(await button(page, 'другой адрес').isEnabled()).toBe(true)
+
+    await page.unroute('**/api/auth/sign-in/email-otp')
+    await button(page, 'войти').click()
+    await heading(page, 'Отчёты').waitFor()
+    expect(new URL(page.url()).pathname).toBe('/reports')
+  })
+
+  test('шаг подключения по OAuth: после кода форма остаётся занятой, и никто не уводит', async () => {
+    const person = await signUp()
+    const { page, visited } = await openTab(undefined, { path: '/auth/signin?otp&client_id=c1&sig=s1' })
+    const code = await requestCode(page, person.email)
+
+    const answered = page.waitForResponse('**/api/auth/sign-in/email-otp')
+    await enterCode(page, code)
+    expect((await answered).ok()).toBe(true)
+    await page.evaluate('refetch()')
+    await settle()
+
+    expect(visited).toEqual(['/auth/signin'])
+    expect(await button(page, 'войти').isDisabled()).toBe(true)
+  })
+
+  test('возврат на файл после кода: скачан один раз, а вкладка на главной', async () => {
+    const person = await signUp()
+    const { page } = await openTab(undefined, { path: '/auth/signin?otp&redirect=/api/file' })
+    const seen = watchFile(page)
+    await enterCode(page, await requestCode(page, person.email))
+    await leftWithFile(page, seen)
+
+    expect(seen).toEqual({ requests: 1, downloads: 1 })
+    expect(new URL(page.url()).pathname).toBe('/')
+  })
+
+  test('вошёл в соседней вкладке, а возврат на файл: тоже один раз и на главную', async () => {
+    const person = await signUp()
+    const { page } = await openTab(undefined, { path: '/auth/signin?otp&redirect=/api/file' })
+    const seen = watchFile(page)
+    await requestCode(page, person.email)
+    const neighbour = await page.context().newPage()
+    await neighbour.goto(app.origin)
+    await neighbour.getByRole('textbox').fill(person.email)
+    await button(neighbour, 'войти').click()
+    await neighbour.getByText(`Вошёл: ${person.name}`).waitFor()
+
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await leftWithFile(page, seen)
+    expect(seen).toEqual({ requests: 1, downloads: 1 })
+    expect(new URL(page.url()).pathname).toBe('/')
+  })
+
+  test('вошедший открыл страницу входа с возвратом на файл: один файл, и обновление его не качает', async () => {
+    const { page } = await openTab(await signUp())
+    const seen = watchFile(page)
+    /* Ответ-файл приходит, пока страница грузится: событие `load` её уже не дождётся. */
+    await page.goto(`${app.origin}/auth/signin?redirect=/api/file`, { waitUntil: 'commit' })
+    await leftWithFile(page, seen)
+    expect(seen).toEqual({ requests: 1, downloads: 1 })
+    expect(new URL(page.url()).pathname).toBe('/')
+
+    await page.reload()
+    await page.getByRole('heading', { name: 'Главная' }).waitFor()
+    await settle()
+    expect(seen).toEqual({ requests: 1, downloads: 1 })
+  })
+
+  test('возврат на ручку с обычным ответом после кода: её ответ на экране', async () => {
+    const person = await signUp()
+    const { page } = await openTab(undefined, { path: '/auth/signin?otp&redirect=/api/journal' })
+    await enterCode(page, await requestCode(page, person.email))
+    await page.waitForFunction(() => document.contentType === 'application/json')
+    expect(new URL(page.url()).pathname).toBe('/api/journal')
+  })
+})
+
+describe('открытые страницы', () => {
+  test('гостя с адреса, которого нет, ведёт на вход: открыто только то, что так названо', async () => {
+    const { page, visited } = await openTab(undefined, { path: '/nowhere?x=1' })
+    await heading(page, 'Вход').waitFor()
+    expect(visited).toEqual(['/nowhere', '/auth/signin'])
+    expect(new URL(page.url()).searchParams.get('redirect')).toBe('/nowhere?x=1')
+  })
+
+  test('страница модуля из `publicPages` открыта гостю и сессии не ждёт', async () => {
+    const { page } = await openTab()
+    await page.route('**/api/auth/get-session', () => {})
+    for (const path of ['/docs', '/docs/api/orders']) {
+      // oxlint-disable-next-line no-await-in-loop -- по очереди в одной вкладке
+      await page.goto(app.origin + path)
+      // oxlint-disable-next-line no-await-in-loop -- то же
+      await heading(page, 'Документация').waitFor()
+    }
+  })
+
+  test("`access: 'public'` вместе с `ability` — ошибка, а не открытая страница", async () => {
+    const { page } = await openTab(await signUp({ permissions: ['viewReports'] }), { path: '/broken-public' })
+    await page.getByText("Ошибка 500: [nuxt-stack] у страницы /broken-public и access: 'public', и ability").waitFor()
+    expect(await heading(page, 'Открылась').count()).toBe(0)
+  })
+})
+
 describe('гейт страниц', () => {
   test.each([
     ['по ссылке', true],
