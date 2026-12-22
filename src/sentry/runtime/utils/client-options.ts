@@ -1,6 +1,7 @@
 import { browserSessionIntegration, captureConsoleIntegration, type init, vueIntegration } from '@sentry/vue'
 
 import { DATA_COLLECTION } from './data-collection.ts'
+import { isExpectedRefusal } from './expected-refusal.ts'
 import { isForeignCode } from './foreign-code.ts'
 import { withReadableTitle } from './readable-title.ts'
 
@@ -28,6 +29,10 @@ export function buildClientSentryOptions({
       /* Сессия на каждый переход, а не на загрузку страницы. */
       browserSessionIntegration({ lifecycle: 'route' }),
     ],
-    beforeSend: (event) => (isForeignCode(event, documentUrls()) ? null : withReadableTitle(event)),
+    beforeSend: (event, { originalException }) => {
+      /* Метка `source` — у событий логгера: о такой ошибке код сообщил намеренно, и решать за него нельзя. */
+      const isExpected = event.tags?.source === undefined && isExpectedRefusal(originalException)
+      return isExpected || isForeignCode(event, documentUrls()) ? null : withReadableTitle(event)
+    },
   }
 }

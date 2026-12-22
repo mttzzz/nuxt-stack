@@ -1,5 +1,7 @@
 import { defineNuxtModule, getNitroVersion } from '@nuxt/kit'
 
+import { setupAccess } from './access/setup.ts'
+import type { AccessOptions } from './access/types.ts'
 import { setupDeployGuard } from './deploy-guard/setup.ts'
 import type { DeployGuardOptions } from './deploy-guard/types.ts'
 import { setupSentry } from './sentry/setup.ts'
@@ -7,6 +9,7 @@ import type { PublicSentryConfig, SentryOptions } from './sentry/types.ts'
 import { setupServer } from './server/setup.ts'
 import type { ServerOptions } from './server/types.ts'
 
+export type { AccessOptions } from './access/types.ts'
 export type { DeployGuardOptions } from './deploy-guard/types.ts'
 export type { SentryOptions } from './sentry/types.ts'
 export type { ServerOptions } from './server/types.ts'
@@ -18,6 +21,8 @@ export interface ModuleOptions {
   deployGuard?: DeployGuardOptions | false
   /** Свой вход Bun: простой соединений, лимиты сокета, счёт запросов в работе. Нужен пресет `bun`. */
   server?: ServerOptions | false
+  /** `<Can>`, `<Cannot>` и гейт страниц по `definePageMeta({ ability })`. По умолчанию выключены. */
+  access?: true | AccessOptions | false
 }
 
 export default defineNuxtModule<ModuleOptions>({
@@ -39,6 +44,7 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.sentry !== false) setupSentry(options.sentry, nuxt)
     if (options.deployGuard !== false) setupDeployGuard(options.deployGuard ?? {}, nuxt)
     if (options.server !== false) setupServer(options.server ?? {}, nuxt)
+    if (options.access) setupAccess(options.access === true ? {} : options.access, nuxt)
   },
 })
 

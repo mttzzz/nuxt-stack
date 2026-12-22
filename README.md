@@ -1,7 +1,7 @@
 # @mttzzz/nuxt-stack
 
-Общий стек проектов на Nuxt 4, Nitro 3 и Bun: ошибки в Sentry, вкладки, которые переживают выкатку, сервер и его выключение, задачи
-pg-boss, миграции, хранилище S3, почта, тестовый стенд и гарды.
+Общий стек проектов на Nuxt 4, Nitro 3 и Bun: ошибки в Sentry, вкладки, которые переживают выкатку, сервер и его выключение, права и
+сессия, задачи pg-boss, миграции, хранилище S3, почта, тестовый стенд и гарды.
 
 Пакет — для SPA (`ssr: false`), которое работает в Kubernetes на Bun, ходит в Postgres через PgBouncer в режиме `transaction` и
 выкатывается Helm-чартом. Каждая часть появилась из настоящего сбоя; причина записана рядом с кодом.
@@ -9,7 +9,7 @@ pg-boss, миграции, хранилище S3, почта, тестовый �
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v1.0.0
+bun add github:mttzzz/nuxt-stack#v1.1.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
@@ -38,7 +38,8 @@ export default defineNuxtConfig({
 ```
 
 `stack.sentry` обязателен: настройки или явное `false`. Защита вкладок (`stack.deployGuard`) и свой вход сервера (`stack.server`) включены
-сами. Все поля описаны в `src/sentry/types.ts`, `src/deploy-guard/types.ts` и `src/server/types.ts`.
+сами, права в браузере (`stack.access`) — нет. Все поля описаны в `src/sentry/types.ts`, `src/deploy-guard/types.ts`, `src/server/types.ts`
+и `src/access/types.ts`.
 
 ## Sentry
 
@@ -46,8 +47,10 @@ export default defineNuxtConfig({
 
 - Сервер: SDK поднимается раньше кода приложения. 5xx обработчиков уходят с исходной ошибкой, намеренные 4xx (`createError`) — нет.
   Необработанная ошибка внешнего API со статусом 4xx — это поломка, и она уходит. Свой фильтр — `errorReportFilter`.
-- Браузер: события идут через `/api/sentry-tunnel`, пользователя (`event.context.user`) и IP вписывает сервер. Страницы, чьё окружение не
-  починить, — `client.disabledRoutes`. Шум браузера и фреймворка глушит встроенный список, сетевые сбои — `ignoreNetworkErrors`.
+- Браузер: события идут через `/api/sentry-tunnel`, пользователя и IP вписывает сервер — из сессии, которую читает `/access`, а без него из
+  `event.context.user`. Намеренный 4xx из `createError` и отказы API о сессии сами не уходят, только через логгер; 403 от API и 503 шлюза —
+  события. Страницы, чьё окружение не починить, — `client.disabledRoutes`. Шум браузера и фреймворка глушит встроенный список, сетевые
+  сбои — `ignoreNetworkErrors`.
 - Приложение, которое не поднялось, сообщает о себе само — скриптом из `<head>`, без SDK.
 
 ```ts
@@ -110,6 +113,156 @@ export default defineReadiness({ db: () => db.execute(sql`select 1`), jobs: jobs
 
 Веб-сокеты включает `stack.server.websocket: { path, maxFrameBytes, backpressureLimitBytes }`. Файл `server/server.ts` и свой `nitro.entry`
 с пакетом несовместимы: сборка скажет об этом.
+
+## Права и сессия
+
+Способность — синхронная функция от пользователя и текст отказа. Сессию читает обёртка ручки, а не хук `request`: ошибку хука Nitro глотает и
+пускает запрос дальше без пользователя.
+
+| Подпуть          | Что в нём                                                           |
+| ---------------- | ------------------------------------------------------------------- |
+| `/access`        | способности и права; общее для сервера и браузера                   |
+| `/access/server` | чтение сессии и обёртки ручек                                       |
+| `/access/client` | `can`, ожидание сессии и наблюдение за ней                          |
+| `stack.access`   | `<Can>`, `<Cannot>` и гейт страниц; `true` или `{ deniedRedirect }` |
+| `/test/access`   | вход для юнита ручки и обход API гостем                             |
+
+```ts
+// shared/utils/abilities/users.ts — имя экспорта и есть ключ
+import { anyPermission, defineAbility, permission } from '@mttzzz/nuxt-stack/access'
+
+export const viewUsers = permission('viewUsers') // право: его выдают ролям
+export const viewPeople = anyPermission('viewUsers', 'editUsers') // любое из; само правом не является
+export const editPartner = defineAbility(
+  (user, partnerId: string) => user.partnerIds.includes(partnerId),
+  'Вы не админ этого партнёра',
+)
+
+// shared/utils/abilities.ts — единственный список модулей
+import * as users from './abilities/users'
+
+export const abilities = { users }
+
+// shared/types/access.d.ts — отсюда типы ключей, страниц и event.context.user
+import type { abilities } from '../utils/abilities'
+import type { SessionUser } from './session'
+
+declare module '@mttzzz/nuxt-stack/access' {
+  interface Register {
+    user: SessionUser
+    abilities: typeof abilities
+  }
+}
+```
+
+`permissionCatalog(abilities)` — права с доменами для матрицы ролей и проверки ключей из базы; право, чей ключ не совпал с именем экспорта, —
+ошибка. `allows(ability, user, …args)` — проверка без события.
+
+Роли и базу типизирует `PermissionKey` — только права. **А в типе пользователя `permissions` — это `AbilityKey[]`**: права выводятся из
+способностей, способности — из пользователя, и с `PermissionKey[]` типы замкнулись бы в круг.
+
+### Сервер
+
+```ts
+// server/plugins/session.ts
+import { defineSessionPlugin } from '@mttzzz/nuxt-stack/access/server'
+
+export default defineSessionPlugin({
+  read: (headers) => auth.api.getSession({ headers, returnHeaders: true }),
+  isBanned: (user) => user.banned === true,
+})
+
+// server/api/partners/[id].patch.ts
+import { authorize, defineProtectedEventHandler } from '@mttzzz/nuxt-stack/access/server'
+
+export default defineProtectedEventHandler(viewUsers, async (event) => {
+  const partner = await findPartner(getRouterParam(event, 'id', { decode: true }))
+  authorize(event, editPartner, partner.id) // второй шаг: право зависит от загруженного
+  return updatePartner(partner, await readBody(event), event.context.user)
+})
+```
+
+| Кто пришёл                                 | Ответ                     | `data.code`           |
+| ------------------------------------------ | ------------------------- | --------------------- |
+| вошёл, права нет                           | 403 с текстом способности | `FORBIDDEN`           |
+| гость; сессия истекла; пользователь удалён | 401                       | `UNAUTHORIZED`        |
+| заблокирован                               | 403                       | `ACCOUNT_BANNED`      |
+| сессию не прочитать                        | 503 и `Retry-After`       | `SESSION_UNAVAILABLE` |
+
+- `defineAuthenticatedEventHandler` пускает любого, кто вошёл: доступ решает сам ресурс. Для своей обёртки есть `protect(event, ability)` и
+  `authenticate(event)`, для сокета — `readSession(headers)`: его `unavailable` — не «вы не вошли», закрывают кодом 1013.
+- **Ручка без обёртки не проверяет ни вход, ни блокировку.** Готовому `event.context.user` обёртки не верят.
+- Тело запроса в памяти не копится и читается один раз: второе чтение — ошибка.
+- `isBanned` смотрит на то, что вернул `read`: с `cookieCache` Better Auth блокировка вступала бы в силу с опозданием.
+- Пользователя в `customSession` читают с `.catch(rethrowSessionReadFailure)` из `/better-auth`: иначе сбой базы уходит из
+  `/api/auth/get-session` пустым 500.
+- Не прочитали сессию — одна строка в минуту с числом пропущенных: warn, если дело в базе, и error, если в коде. Свой журнал —
+  `onReadFailure`.
+
+### Браузер
+
+```ts
+// app/plugins/session.client.ts
+import { provideAccess, watchSession } from '@mttzzz/nuxt-stack/access/client'
+
+export default defineNuxtPlugin({
+  name: 'session',
+  setup() {
+    provideAccess({ session: useSession(), abilities })
+    watchSession({
+      unavailable: (kind) => notifyUnavailable(kind), // 503 приложения или шлюза: вкладка остаётся на месте
+      ended: () => {
+        if (!isSigningOut()) endSession() // был вошедшим, а сессии больше нет; свой выход проект отличает сам
+      },
+    })
+  },
+})
+
+// app/middleware/01.auth.global.ts
+export default defineNuxtRouteMiddleware(async (to) => {
+  const isOpen = to.path === '/sign-in'
+  const signedIn = await waitForSession({ required: !isOpen })
+  if (signedIn === isOpen) return navigateTo(isOpen ? '/' : '/sign-in')
+})
+```
+
+```vue
+<script setup lang="ts">
+definePageMeta({ ability: 'viewUsers' }) // с аргументами из адреса — { name: 'editPartner', params: ['id'] }
+</script>
+
+<template>
+  <Can :ability="editUsers"><UserForm /></Can>
+  <UButton v-if="can(editPartner, partner.id)" />
+</template>
+```
+
+- Права в браузере — удобство, а не защита: данные закрывает сервер.
+- `can` принимает и имя способности: меню хранит ключи строками. Способность, которая упала, — «нельзя» и issue; на сервере — 500.
+- Гейт страниц стоит после middleware проекта. Нет права — страница ошибки 403, а с `deniedRedirect` — переход туда; закрыта и она — страница
+  ошибки. На сервере гейта нет: сессию знает только браузер.
+- `waitForSession({ required: true })` не принимает сбой чтения за «не вошёл»: перечитывает раз в 5 секунд до двух минут, потом показывает
+  экран 503.
+- `ended` приходит, когда вошедший перестал им быть, откуда бы вкладка об этом ни узнала: 401 нашего API, выход в соседней вкладке, возврат
+  после сна, удалённый пользователь. **Выход в этой вкладке — тоже потеря**, его отличает флаг проекта. Гостю `ended` не приходит, а сбой
+  чтения сессии — не потеря.
+- `watchSession` видит `fetch` и `$fetch`. Для XMLHttpRequest есть `sessionProblem(status, body)`.
+
+### Тесты
+
+```ts
+import { guestAccess, withSession } from '@mttzzz/nuxt-stack/test/access'
+
+await handler(withSession(event, { user })) // или 'guest', 'banned', 'unavailable'
+
+await guestAccess({
+  host: stack.host,
+  open: { 'GET /api/health/ready': [200, 'проба'], '* /api/internal/**': [404, 'внутренний слушатель'] },
+})
+```
+
+`guestAccess` зовёт гостем каждый маршрут сборки под `/api/**` и требует 401 `UNAUTHORIZED`. Маршруты он берёт из
+`.output/server-routes.json`, который пишет `stack.access`. Всё открытое перечисляют в `open`: статус и причина; лишняя запись — тоже ошибка.
 
 ## Postgres, Redis, сеть, почта, Better Auth
 

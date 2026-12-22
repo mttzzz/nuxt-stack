@@ -1,0 +1,14 @@
+{
+  "name": "nuxt-stack-access-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "@sentry/vue": "*",
+    "better-auth": "*",
+    "drizzle-orm": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "postgres": "*"
+  }
+}

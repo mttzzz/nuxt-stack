@@ -3,7 +3,7 @@ import postgres from 'postgres'
 import { pgBossSchema } from '../../src/jobs/migrate.ts'
 
 /* Своя база на каждый файл тестов: файлы идут параллельно, а схему pgboss каждый ставит и сносит сам. Имя с хвостом `_w<N>` движок
-   дорожек убирает вместе с ней. Занятые номера: 71–73 — `test/jobs`, 75 — `test/migrate`. */
+   дорожек убирает вместе с ней. Занятые номера: 71–73 — `test/jobs`, 75 — `test/migrate`, 76 — `test/access`. */
 
 export interface TestDatabase {
   url: string
