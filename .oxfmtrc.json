@@ -13,32 +13,19 @@
   "htmlWhitespaceSensitivity": "css",
   "sortImports": {
     "newlinesBetween": true,
-    "internalPattern": [
-      "~/",
-      "~~/",
-      "@/",
-      "#"
-    ]
+    "internalPattern": ["~/", "~~/", "@/", "#"]
   },
   "sortPackageJson": {
     "sortScripts": false
   },
   "overrides": [
     {
-      "files": [
-        "*.json",
-        "*.jsonc"
-      ],
+      "files": ["*.json", "*.jsonc"],
       "options": {
         "printWidth": 80,
         "tabWidth": 2
       }
     }
   ],
-  "ignorePatterns": [
-    "node_modules",
-    ".nuxt",
-    ".output",
-    "dist"
-  ]
+  "ignorePatterns": ["node_modules", ".nuxt", ".output", "dist"]
 }

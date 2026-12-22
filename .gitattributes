@@ -1,0 +1,9 @@
+# Потребитель ставит пакет архивом GitHub: тесты с их фикстурами и настройки разработки ему не нужны.
+/.github export-ignore
+/test export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/.oxfmtrc.json export-ignore
+/.oxlintrc.json export-ignore
+/bun.lock export-ignore
+/tsconfig.json export-ignore

@@ -1,0 +1,52 @@
+#!/usr/bin/env bun
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+import type { TestStack } from '../test/stack/index.ts'
+
+const DEFAULT_STACK = 'test/stack.ts'
+
+async function loadStack(file = DEFAULT_STACK): Promise<TestStack> {
+  if (!existsSync(file)) throw new Error(`Нет ${file}: опишите в нём стенд — export default defineTestStack({ … })`)
+  const { default: stack }: { default?: TestStack } = await import(resolve(file))
+  if (stack === undefined) throw new Error(`${file}: нет default-экспорта с defineTestStack({ … })`)
+  return stack
+}
+
+/* Каждая команда грузит только своё: `split-output` и `deps-freshness` работают там, где зависимостей проекта нет. */
+const COMMANDS: Record<string, { usage: string; run: (args: string[]) => Promise<void> }> = {
+  'test:server': {
+    usage: `[${DEFAULT_STACK}] — собрать, накатить миграции и держать сервер для integration и e2e`,
+    run: async ([file]) => (await loadStack(file)).serve(),
+  },
+  'test:down': {
+    usage: `[${DEFAULT_STACK}] — погасить сервер тестов и браузеры`,
+    run: async ([file]) => (await loadStack(file)).down(),
+  },
+  'split-output': {
+    usage: '<каталог .output> <куда> [слоёв] — разложить сборку на слои образа',
+    run: async (args) => (await import('./split-output.ts')).main(args),
+  },
+  'publish-assets': {
+    usage: '— залить чанки сборки в бакет CDN (из каталога .output)',
+    run: async () => (await import('./publish-assets.ts')).publishAssets(),
+  },
+  'deps-freshness': {
+    usage: '[--github-output <файл>] — какие закреплённые версии отстали от релизов',
+    run: async (args) => (await import('./deps-freshness.ts')).main(args),
+  },
+}
+
+const [name = '', ...args] = process.argv.slice(2)
+const command = COMMANDS[name]
+if (command === undefined) {
+  const lines = Object.entries(COMMANDS).map(([key, { usage }]) => `  nuxt-stack ${key} ${usage}`)
+  console.error(`${name === '' ? 'Не указана команда' : `Нет команды ${name}`}\n\n${lines.join('\n')}`)
+  process.exit(1)
+}
+try {
+  await command.run(args)
+} catch (error) {
+  console.error(`nuxt-stack ${name}: ${error instanceof Error ? error.message : String(error)}`)
+  process.exit(1)
+}

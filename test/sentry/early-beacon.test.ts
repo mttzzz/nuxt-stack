@@ -1,0 +1,234 @@
+import { describe, expect, mock, test } from 'bun:test'
+import { createContext, runInContext } from 'node:vm'
+
+import { parse } from 'acorn'
+
+import type { ChunkReloadBlockedEventDetail, LoadTimeoutDetail } from '../../src/deploy-guard/events.ts'
+import { type EarlyBeaconOptions, buildEarlyBeaconScript } from '../../src/sentry/build/early-beacon.ts'
+import type { SentryEvent } from './helpers/fake-sentry.ts'
+
+const OPTIONS: EarlyBeaconOptions = {
+  dsn: 'https://key@sentry.example.com/42',
+  tunnelEndpoint: '/api/sentry-tunnel',
+  release: 'a1b2c3d',
+  disabledRoutes: [],
+  version: '1.0.0',
+}
+const PAGE = 'https://app.example.com/invite/abc?from=mail'
+
+type SendBeacon = (url: string, body: string) => boolean
+
+/* Скрипт исполняется в отдельном глобале, где есть только `window`: обращение к чему-то ещё — ReferenceError, а не чужое значение. */
+function open(
+  options: Partial<EarlyBeaconOptions> = {},
+  { page = PAGE, sendBeacon = () => true }: { page?: string; sendBeacon?: SendBeacon | null } = {},
+) {
+  const listeners = new Map<string, (event: { detail: unknown }) => void>()
+  const beacon = mock(sendBeacon ?? (() => true))
+  const fetchMock = mock((_url: string, _init: { body: string; keepalive: boolean; method: string }) =>
+    Promise.reject(new Error('офлайн')),
+  )
+  const { href, hostname, pathname } = new URL(page)
+  runInContext(
+    buildEarlyBeaconScript({ ...OPTIONS, ...options }),
+    createContext({
+      window: {
+        location: { href, hostname, pathname },
+        navigator: { userAgent: 'Старый браузер', sendBeacon: sendBeacon === null ? undefined : beacon },
+        crypto,
+        fetch: fetchMock,
+        addEventListener: (type: string, listener: (event: { detail: unknown }) => void) =>
+          listeners.set(type, listener),
+      },
+    }),
+  )
+  return {
+    beacon,
+    fetchMock,
+    chunk: (detail: ChunkReloadBlockedEventDetail) => listeners.get('app:chunk-reload-blocked')?.({ detail }),
+    timeout: (detail: LoadTimeoutDetail) => listeners.get('app:load-timeout')?.({ detail }),
+    events: () => beacon.mock.calls.map(([, body]) => eventOf(body)),
+  }
+}
+
+function eventOf(envelope: string): SentryEvent & { event_id: string } {
+  return JSON.parse(envelope.split('\n')[2]!)
+}
+
+const UNSUPPORTED: ChunkReloadBlockedEventDetail = { reason: 'unsupported-browser', missing: 'importmap' }
+const LOAD_TIMEOUT: LoadTimeoutDetail = {
+  reason: 'load-timeout',
+  timeoutMs: 45_000,
+  visibleMs: 45_200,
+  hiddenMs: 800,
+  elapsedMs: 46_000,
+  url: PAGE,
+  stage: 'boot',
+  readyState: 'complete',
+  online: true,
+  pending: [],
+  pendingCount: 0,
+  criticalCount: 3,
+  vueMounted: false,
+  domContentLoaded: false,
+  errors: [{ message: 'сбой старта', source: 'app.example.com/_nuxt/a.js:1:2' }],
+}
+
+test('конверт: DSN в заголовке, событие с релизом, адресом и браузером', () => {
+  const page = open()
+  page.chunk(UNSUPPORTED)
+  const [url, body] = page.beacon.mock.calls[0]!
+  const [header, item] = body.split('\n').map((line): unknown => JSON.parse(line))
+  const event = eventOf(body)
+
+  expect(url).toBe('/api/sentry-tunnel')
+  expect(header).toEqual({ event_id: event.event_id, sent_at: expect.any(String), dsn: OPTIONS.dsn })
+  expect(item).toEqual({ type: 'event' })
+  expect(event.event_id).toMatch(/^[0-9a-f]{32}$/)
+  expect(event).toMatchObject({
+    platform: 'javascript',
+    environment: 'production',
+    release: 'a1b2c3d',
+    request: { url: PAGE, headers: { 'User-Agent': 'Старый браузер' } },
+    sdk: { name: 'nuxt-stack.early-beacon', version: '1.0.0' },
+  })
+})
+
+describe('исходы', () => {
+  /* Заголовок, fingerprint и теги — то, по чему Sentry узнаёт уже заведённые issue. */
+  test('браузер без import maps', () => {
+    const page = open()
+    page.chunk(UNSUPPORTED)
+
+    expect(page.events()).toMatchObject([
+      {
+        message: 'Браузер без import maps',
+        level: 'warning',
+        fingerprint: ['chunk-reload-blocked', 'unsupported-browser'],
+        tags: { 'chunk.reason': 'unsupported-browser', 'chunk.missing': 'importmap' },
+      },
+    ])
+  })
+
+  test('страница не загрузилась и после автоповтора: ошибка — в теге и в контексте', () => {
+    const page = open()
+    const error = new TypeError(`Failed to fetch\n  module ${'x'.repeat(183)}😀`)
+    page.chunk({ reason: 'retry-failed', kind: 'chunk', error })
+    page.chunk({ reason: 'retry-failed', kind: 'entry', url: 'https://cdn.example.com/_nuxt/entry.js' })
+    const [chunk, entry] = page.events()
+
+    expect(chunk).toMatchObject({
+      message: 'Страница не загрузилась и после перезагрузки',
+      level: 'error',
+      fingerprint: ['chunk-reload-blocked', 'retry-failed', 'chunk'],
+      contexts: { chunk: { error: { name: 'TypeError', message: error.message, stack: expect.any(String) } } },
+    })
+    expect(chunk?.tags).toEqual({
+      'chunk.reason': 'retry-failed',
+      'chunk.kind': 'chunk',
+      /* 200 знаков — предел тега; половина эмодзи сделала бы событие нечитаемым для сервера. */
+      'chunk.error': `Failed to fetch module ${'x'.repeat(177)}`,
+    })
+    expect(entry).toMatchObject({
+      fingerprint: ['chunk-reload-blocked', 'retry-failed', 'entry'],
+      contexts: { chunk: { url: 'https://cdn.example.com/_nuxt/entry.js' } },
+    })
+  })
+
+  test('приложение не загрузилось: стадия и хост зависшего ресурса разводят issue', () => {
+    const page = open()
+    page.timeout(LOAD_TIMEOUT)
+    page.timeout({ ...LOAD_TIMEOUT, stage: 'network', host: 'cdn.example.com', kind: 'entry', pendingCount: 1 })
+    const [boot, network] = page.events()
+
+    expect(boot).toMatchObject({
+      message: 'Приложение не загрузилось за 45 с: сбой при старте',
+      level: 'error',
+      fingerprint: ['app-load-timeout', 'boot'],
+      contexts: { load: { ...LOAD_TIMEOUT } },
+    })
+    expect(boot?.tags).toEqual({
+      'load.timeoutMs': '45000',
+      'load.visibleMs': '45200',
+      'load.hiddenMs': '800',
+      'load.elapsedMs': '46000',
+      'load.stage': 'boot',
+      'load.readyState': 'complete',
+      'load.online': 'true',
+      'load.vueMounted': 'false',
+      'load.domContentLoaded': 'false',
+      'load.pendingCount': '0',
+    })
+    expect(network).toMatchObject({
+      message: 'Приложение не загрузилось за 45 с: не пришли ресурсы (cdn.example.com)',
+      fingerprint: ['app-load-timeout', 'network', 'cdn.example.com'],
+      tags: { 'load.host': 'cdn.example.com', 'load.kind': 'entry' },
+    })
+  })
+
+  test('исходы, при которых приложение живо, шлёт клиентский плагин', () => {
+    const page = open()
+    const error = new Error('чанк')
+    page.chunk({ reason: 'not-stale', error, probes: [], buildId: 'b1' })
+    page.chunk({ reason: 'cooldown', error, buildId: 'b1' })
+    page.chunk({ reason: 'circuit-breaker', error, probes: [], buildId: 'b1', attempts: 4, windowMs: 1 })
+
+    expect(page.events()).toEqual([])
+  })
+})
+
+describe('где скрипт молчит', () => {
+  test.each(['http://localhost:3000/', 'http://127.0.0.1/', 'http://[::1]:3000/'])('тестовый стенд %s', (page) => {
+    const tab = open({}, { page })
+    tab.chunk(UNSUPPORTED)
+    tab.timeout(LOAD_TIMEOUT)
+    expect(tab.events()).toEqual([])
+  })
+
+  test('отключённый маршрут — и только он', () => {
+    const disabledRoutes = ['^/check(?:/[\\s\\S]*)?$']
+    const [disabled, enabled] = ['/check/a', '/checkout'].map((path) =>
+      open({ disabledRoutes }, { page: `https://app.example.com${path}` }),
+    )
+    disabled!.chunk(UNSUPPORTED)
+    enabled!.chunk(UNSUPPORTED)
+
+    expect([disabled!.events().length, enabled!.events().length]).toEqual([0, 1])
+  })
+})
+
+test.each<[string, SendBeacon | null]>([
+  ['нет', null],
+  ['отказал: очередь полна', () => false],
+  [
+    'бросил',
+    () => {
+      throw new Error('Illegal invocation')
+    },
+  ],
+])('sendBeacon %s — тот же конверт уходит запросом, который переживёт закрытие вкладки', (_name, sendBeacon) => {
+  const page = open({}, { sendBeacon })
+  page.chunk(UNSUPPORTED)
+  const [url, init] = page.fetchMock.mock.calls[0]!
+
+  expect(url).toBe('/api/sentry-tunnel')
+  expect(init).toMatchObject({ method: 'POST', keepalive: true })
+  expect(eventOf(init.body).message).toBe('Браузер без import maps')
+})
+
+describe('текст скрипта', () => {
+  const hostile = { ...OPTIONS, release: '</script><!--\u2028\u2029"\'\\$&`', disabledRoutes: ['^/a/[^/]+$'] }
+
+  test('разбирается как ES5 при любых значениях из настроек', () => {
+    for (const options of [OPTIONS, { ...OPTIONS, release: undefined }, hostile]) {
+      expect(() => parse(buildEarlyBeaconScript(options), { ecmaVersion: 5, sourceType: 'script' })).not.toThrow()
+    }
+  })
+
+  test('значение из настроек не закрывает тег и доезжает без искажений', () => {
+    expect(buildEarlyBeaconScript(hostile)).not.toMatch(/<\/script|<!--/iu)
+    const page = open(hostile)
+    page.chunk(UNSUPPORTED)
+    expect(page.events()[0]?.release).toBe(hostile.release)
+  })
+})

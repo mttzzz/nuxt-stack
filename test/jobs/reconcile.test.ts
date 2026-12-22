@@ -1,0 +1,144 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+
+import type { PgBoss } from 'pg-boss'
+
+import { createBus } from '../../src/jobs/bus.ts'
+import { openBusPool } from '../../src/jobs/connection.ts'
+import { ensureQueues, ensureSchedules, type QueueSpec, SCHEDULE_TICK } from '../../src/jobs/index.ts'
+import { openTestDatabase, reinstallPgBossSchema } from './database.ts'
+
+/* Сведение базы к реестрам на старте шины — настоящий pg-boss на настоящем Postgres. */
+
+const database = await openTestDatabase(72)
+const { client } = database
+const pool = openBusPool(database.url, 'reconcile')
+
+let boss: PgBoss
+
+beforeAll(async () => {
+  await reinstallPgBossSchema(database)
+  boss = createBus({ sql: pool, supervise: false, schedule: false })
+  await boss.start()
+})
+afterAll(async () => {
+  await boss.stop({ graceful: false, close: true, timeout: 1_000 })
+  await pool.close({ timeout: 5 })
+  await client.end()
+})
+
+const MAIL: QueueSpec = {
+  expireInSeconds: 120,
+  retentionSeconds: 3_600,
+  deleteAfterSeconds: 7_200,
+  retryLimit: 2,
+  retryDelay: 2,
+  retryBackoff: true,
+  retryDelayMax: 30,
+  pollingIntervalSeconds: 1,
+}
+
+describe('очереди', () => {
+  it('новая создаётся со всеми опциями реестра', async () => {
+    await ensureQueues(boss, { 'mail.new': MAIL, 'tick.new': { ...SCHEDULE_TICK, expireInSeconds: 300 } })
+
+    expect(await boss.getQueue('mail.new')).toMatchObject({
+      policy: 'standard',
+      expireInSeconds: 120,
+      retentionSeconds: 3_600,
+      deleteAfterSeconds: 7_200,
+      retryLimit: 2,
+      retryDelay: 2,
+      retryBackoff: true,
+      retryDelayMax: 30,
+    })
+    expect(await boss.getQueue('tick.new')).toMatchObject({ policy: 'exclusive', retryLimit: 0, expireInSeconds: 300 })
+  })
+
+  /* `createQueue` существующую очередь не трогает: без обновления правка реестра не доехала бы до базы. */
+  it('правка реестра доезжает до существующей очереди, снятый потолок паузы — тоже', async () => {
+    await ensureQueues(boss, { 'mail.edited': MAIL })
+    const { retryDelayMax: _, ...withoutMax } = MAIL
+
+    await ensureQueues(boss, { 'mail.edited': { ...withoutMax, retryLimit: 5, expireInSeconds: 60 } })
+
+    const queue = await boss.getQueue('mail.edited')
+    expect(queue).toMatchObject({ retryLimit: 5, expireInSeconds: 60, retryDelay: 2 })
+    expect(queue?.retryDelayMax ?? null).toBeNull()
+  })
+
+  it('другая политика у существующей очереди — отказ старта с её именем', async () => {
+    await ensureQueues(boss, { 'tick.policy': MAIL })
+
+    await expect(
+      ensureQueues(boss, { 'tick.policy': { ...SCHEDULE_TICK, expireInSeconds: 300 }, 'mail.fine': MAIL }),
+    ).rejects.toThrow('очередь tick.policy: политика в базе «standard», в реестре «exclusive»')
+  })
+
+  it('несколько подов стартуют разом: каждая очередь одна', async () => {
+    const queues = { 'race.a': MAIL, 'race.b': MAIL }
+
+    await Promise.all(Array.from({ length: 4 }, () => ensureQueues(boss, queues)))
+
+    const rows = await client<Array<{ name: string }>>`
+      select name from pgboss.queue where name like 'race.%' order by name`
+    expect(rows.map(({ name }) => name)).toEqual(['race.a', 'race.b'])
+  })
+})
+
+const scheduleRows = () => client`
+  select name, key, cron, timezone, data, options->>'missed' as missed from pgboss.schedule
+  order by name collate "C", key`
+
+describe('расписания', () => {
+  const OWNER = 'my-app'
+  const TICK: QueueSpec = { ...SCHEDULE_TICK, expireInSeconds: 300 }
+  const SCHEDULES = {
+    'sla.check': { cron: '*/10 * * * *', missed: 'skip' },
+    'assets.gc': { cron: '40 4 * * *', missed: 'once' },
+  } as const
+
+  beforeEach(async () => {
+    await ensureQueues(boss, { 'sla.check': TICK, 'assets.gc': TICK })
+    await client`delete from pgboss.schedule`
+  })
+
+  it('пустая база: записан весь реестр — время UTC, ключ владельца, тело тика; повторный старт не пишет ничего', async () => {
+    const first = await ensureSchedules(boss, SCHEDULES, OWNER)
+    const written = [...(await scheduleRows())]
+    const second = await ensureSchedules(boss, SCHEDULES, OWNER)
+
+    expect(first).toEqual({ written: ['sla.check', 'assets.gc'], removed: [] })
+    expect(written).toEqual([
+      { name: 'assets.gc', key: OWNER, cron: '40 4 * * *', timezone: 'UTC', data: { v: 1 }, missed: 'once' },
+      { name: 'sla.check', key: OWNER, cron: '*/10 * * * *', timezone: 'UTC', data: { v: 1 }, missed: 'skip' },
+    ])
+    expect(second).toEqual({ written: [], removed: [] })
+  })
+
+  it('правка строки руками чинится, снятое из реестра снимается, чужие строки не трогаются', async () => {
+    await ensureSchedules(boss, SCHEDULES, OWNER)
+    await client`update pgboss.schedule set cron = '*/5 * * * *' where name = 'sla.check'`
+    await boss.schedule('sla.check', '0 0 * * *', { v: 1 }, { tz: 'UTC', key: 'manual' })
+    await boss.schedule('assets.gc', '0 0 * * *', { v: 1 }, { tz: 'UTC' })
+
+    expect(await ensureSchedules(boss, { 'sla.check': SCHEDULES['sla.check'] }, OWNER)).toEqual({
+      written: ['sla.check'],
+      removed: ['assets.gc'],
+    })
+
+    expect((await scheduleRows()).map(({ name, key, cron }) => [name, key, cron])).toEqual([
+      ['assets.gc', '', '0 0 * * *'],
+      ['sla.check', 'manual', '0 0 * * *'],
+      ['sla.check', OWNER, '*/10 * * * *'],
+    ])
+  })
+
+  /* По оборванной странице «лишнее» не посчитать: свои строки могли остаться за её краем. */
+  it('строк больше, чем отдаёт pg-boss за раз, — отказ, а не сведение наугад', async () => {
+    await client`
+      insert into pgboss.schedule (name, key, cron) select 'sla.check', 'other-' || n, '0 0 * * *'
+      from generate_series(1, 1000) n`
+
+    await expect(ensureSchedules(boss, SCHEDULES, OWNER)).rejects.toThrow('сверка невозможна')
+  })
+})

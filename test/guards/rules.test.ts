@@ -1,0 +1,979 @@
+import { afterAll, describe, expect, it } from 'bun:test'
+
+import { checkout } from '../../src/test/guards/checkout.ts'
+import type { Rules } from '../../src/test/guards/guard.ts'
+import { STANDARD_GUARDS, type StackGuardsOptions } from '../../src/test/guards/index.ts'
+import { type Changes, createProject, GREEN, IMGPROXY, OPTIONS, TEMPLATE_SHA } from './project.ts'
+
+type Name = keyof typeof STANDARD_GUARDS
+
+const green = createProject()
+const broken = createProject()
+afterAll(() => {
+  green.remove()
+  broken.remove()
+})
+
+function rulesOf(name: Name, root: string, options: Partial<StackGuardsOptions> = {}): Rules {
+  const setting = { ...OPTIONS, ...options }[name]
+  return Reflect.apply(STANDARD_GUARDS[name].rules, undefined, [
+    checkout(root),
+    ...(setting === undefined ? [] : [setting]),
+  ])
+}
+
+/** Правка файла зелёного проекта. */
+function edit(file: string, from: string, to: string): Changes {
+  const text = GREEN[file]
+  if (!text?.includes(from)) throw new Error(`${file}: нет «${from}»`)
+  return { [file]: text.replace(from, () => to) }
+}
+
+const removed = (file: string): Changes => ({ [file]: undefined })
+const VALUES = 'deploy/values.yaml'
+const DEPLOY = '.github/workflows/deploy.yml'
+const IMGPROXY_VALUES = 'deploy/values-imgproxy.yaml'
+const ORDERS = 'server/modules/orders/orders-list.ts'
+const WHERE = '{ status: status ?? EmptyFilter, createdAt: { gte: since }, items: true }'
+
+interface Red {
+  rule: string
+  changes: Changes
+  /** Часть строки, которую увидит разработчик: место поломки и что исправить. */
+  says: string
+  options?: Partial<StackGuardsOptions>
+}
+
+/* На каждое правило — хотя бы одна поломка, которую оно обязано поймать. */
+const RED: Readonly<Record<Name, readonly Red[]>> = {
+  bunVersion: [
+    {
+      rule: 'каждый образ — точная версия с digest',
+      changes: { 'Dockerfile.host': 'FROM oven/bun:1.5-alpine\n' },
+      says: 'Dockerfile.host: FROM oven/bun:1.5-alpine — нужен вид oven/bun:X.Y.Z',
+    },
+    {
+      rule: 'версия одна на все образы',
+      changes: edit('lanes/runner.Dockerfile', 'oven/bun:1.5.0', 'oven/bun:1.4.9'),
+      says: 'lanes/runner.Dockerfile: Bun 1.4.9, а в остальных образах 1.5.0',
+    },
+    {
+      rule: 'сборка образа проверяет версию Bun',
+      changes: edit('lanes/runner.Dockerfile', 'RUN test "$(bun --version)" = "1.5.0"', ''),
+      says: 'lanes/runner.Dockerfile: нет строки RUN test',
+    },
+    {
+      rule: 'CI собирает и проверяет тем же Bun',
+      changes: edit(DEPLOY, "      bun_version: '1.5.0'\n", ''),
+      says: "deploy.yml: bun_version должен быть '1.5.0'",
+    },
+    {
+      rule: 'CI собирает и проверяет тем же Bun',
+      changes: edit('.github/workflows/pins.yml', "'1.5.0'", "'1.4.9'"),
+      says: 'pins.yml: у oven-sh/setup-bun',
+    },
+  ],
+  clientData: [
+    {
+      rule: 'useFetch, useAsyncData и pinia не используются',
+      changes: edit('app/pages/index.vue', "computed(() => '", "await useFetch<string>('/api') || computed(() => '"),
+      says: 'app/pages/index.vue: данные сервера — через TanStack Query',
+    },
+    {
+      rule: 'useFetch, useAsyncData и pinia не используются',
+      changes: edit('package.json', '"nuxt": ', '"pinia": "^4.0.0",\n    "nuxt": '),
+      says: 'pinia: данные сервера',
+    },
+    {
+      rule: 'исключения ещё нужны',
+      changes: { 'app/pages/share.vue': '<template><p>пусто</p></template>\n' },
+      says: 'app/pages/share.vue: исключение больше не нужно',
+    },
+  ],
+  declaredImports: [
+    {
+      rule: 'ни один пакет не объявлен дважды',
+      changes: edit('package.json', '"@example/tool": "^1.0.0"', '"vue": "^3.4.0"'),
+      says: 'package.json: vue и в dependencies, и в devDependencies',
+    },
+    {
+      rule: 'каждый импортируемый пакет объявлен',
+      changes: { 'scripts/lib/log.ts': "import { x } from '@example/deep/sub'\n\nexport const log = x\n" },
+      says: 'scripts/lib/log.ts: пакет @example/deep не объявлен',
+    },
+    {
+      rule: 'каждый импортируемый пакет объявлен',
+      changes: edit('app/pages/index.vue', "from 'vue'", "from 'vue-demi'"),
+      says: 'app/pages/index.vue: пакет vue-demi не объявлен',
+    },
+  ],
+  deployWorkflows: [
+    {
+      rule: 'шаблон закреплён одним полным SHA',
+      changes: edit(DEPLOY, `@${TEMPLATE_SHA}`, '@main'),
+      says: 'deploy.yml: шаблон @main — нужен полный SHA',
+    },
+    {
+      rule: 'шаблон закреплён одним полным SHA',
+      changes: edit(DEPLOY, `@${TEMPLATE_SHA}`, `@${'f'.repeat(40)}`),
+      says: 'шаблон закреплён на разных коммитах',
+    },
+    {
+      rule: 'упавшая выкатка красная и откатывается',
+      changes: edit(DEPLOY, '      helm_atomic: true\n', ''),
+      says: 'deploy.yml: helm_atomic: true',
+    },
+    {
+      rule: 'катит пуш в main, повторить можно руками',
+      changes: edit(DEPLOY, '  workflow_dispatch:\n', ''),
+      says: 'deploy.yml: нет workflow_dispatch',
+    },
+    {
+      rule: 'катит пуш в main, повторить можно руками',
+      changes: edit(DEPLOY, 'branches: [main]', 'branches: [main, next]'),
+      says: 'deploy.yml: on.push.branches: [main]',
+    },
+    {
+      rule: 'катит пуш в main, повторить можно руками',
+      changes: edit(DEPLOY, '    paths-ignore:', "    paths: ['**']\n    paths-ignore:"),
+      says: 'deploy.yml: paths и paths-ignore вместе GitHub не принимает',
+    },
+    {
+      rule: 'ожидание helm вмещает старт подов и укладывается в срок доступа к кластеру',
+      changes: edit(DEPLOY, 'helm_timeout: 12m', 'helm_timeout: 5m'),
+      says: 'helm_timeout 300 с, а подам нужно до 600 с',
+    },
+    {
+      rule: 'ожидание helm вмещает старт подов и укладывается в срок доступа к кластеру',
+      changes: edit(DEPLOY, 'helm_timeout: 12m', 'helm_timeout: 30m'),
+      says: 'доступ к кластеру живёт 3600 с',
+    },
+    {
+      rule: 'ожидание helm вмещает старт подов и укладывается в срок доступа к кластеру',
+      changes: edit(VALUES, 'Seconds: 60\n', 'Seconds: 200\n  kind: StatefulSet\n  replicas: 3\n'),
+      says: 'helm_timeout 720 с, а подам нужно до 780 с',
+    },
+    {
+      rule: 'версия чарта знает все ключи values',
+      changes: edit(DEPLOY, "'^1.13.0'", "'^1.9.2'"),
+      says: "chart_version '^1.9.2' — values с app.priorityClassName требуют не ниже ^1.13.0",
+    },
+    {
+      rule: 'версия чарта знает все ключи values',
+      changes: edit(DEPLOY, "      chart_version: '^1.13.0'\n", ''),
+      says: "chart_version '' — values с app.migrations",
+    },
+    {
+      rule: 'чанки публикуются в бакет прода',
+      changes: edit(DEPLOY, 'publish_assets_bucket: my-app-files', 'publish_assets_bucket: other'),
+      says: 'publish_assets_bucket other, а бакет прода — my-app-files',
+    },
+    {
+      rule: 'чанки публикуются в бакет прода',
+      changes: edit(DEPLOY, 'build_mode: host', 'build_mode: docker'),
+      says: 'publish_assets_cdn работает только с build_mode: host',
+    },
+    {
+      rule: 'правка того, что едет в прод, запускает выкатку',
+      changes: edit(DEPLOY, "- 'docs/**'", "- 'docs/**'\n      - 'scripts/lib/**'"),
+      says: 'scripts/lib/log.ts не проходит фильтр путей',
+    },
+    {
+      rule: 'правка того, что едет в прод, запускает выкатку',
+      changes: edit(DEPLOY, "- 'docs/**'", "- 'docs/**'\n      - 'drizzle/**'"),
+      says: 'deploy.yml: drizzle/x не проходит фильтр путей',
+    },
+    {
+      rule: 'правка того, что едет в прод, запускает выкатку',
+      changes: edit('.github/workflows/deploy-imgproxy.yml', "'deploy/values-imgproxy.yaml', ", ''),
+      says: 'deploy-imgproxy.yml: deploy/values-imgproxy.yaml не проходит фильтр путей',
+    },
+    {
+      rule: 'правка того, что едет в прод, запускает выкатку',
+      changes: edit('.github/workflows/deploy-imgproxy.yml', "'.github/workflows/deploy-imgproxy.yml', ", ''),
+      says: 'deploy-imgproxy.yml: .github/workflows/deploy-imgproxy.yml не проходит фильтр путей',
+    },
+    {
+      rule: 'правка того, чего в проде нет, выкатку не запускает',
+      changes: edit(DEPLOY, "      - 'deploy/values-*.yaml'\n", ''),
+      says: 'deploy.yml: deploy/values-imgproxy.yaml проходит фильтр путей — исключите его',
+    },
+  ],
+  dockerfiles: [
+    {
+      rule: 'оба файла собирают от одного образа',
+      changes: edit('Dockerfile', 'oven/bun:1.5.0', 'oven/bun:1.4.9'),
+      says: 'а Dockerfile: oven/bun:1.4.9-alpine',
+    },
+    {
+      rule: 'системные пакеты одинаковы',
+      changes: edit('Dockerfile.host', 'RUN apk add --no-cache ffmpeg\n', ''),
+      says: 'Dockerfile.host: нет пакета ffmpeg, который ставит Dockerfile',
+    },
+    {
+      rule: 'директивы рантайма одинаковы',
+      changes: edit('Dockerfile', 'EXPOSE 3000/tcp\n', 'EXPOSE 3000/tcp\nENV MALLOC_ARENA_MAX=2\n'),
+      says: 'Dockerfile.host: нет «ENV MALLOC_ARENA_MAX=2» из Dockerfile',
+    },
+    {
+      rule: 'процесс не под root, в production, с пробой',
+      changes: edit('Dockerfile.host', 'USER bun\n', ''),
+      says: 'Dockerfile.host: в образе нет «USER bun»',
+    },
+    {
+      rule: 'CMD — сам сервер, без оболочки и миграций',
+      changes: edit('Dockerfile.host', 'CMD ["bun", "--bun", "run", "server/index.mjs"]', 'CMD bun server/index.mjs'),
+      says: 'Dockerfile.host: CMD должен быть',
+    },
+    {
+      rule: 'CMD — сам сервер, без оболочки и миграций',
+      changes: edit('Dockerfile', '["bun", "--bun", "run",', '["bun", "run", "migrate.mjs", "&&", "bun",'),
+      says: 'Dockerfile: CMD должен быть',
+    },
+    {
+      rule: 'владельца файлов задаёт COPY',
+      changes: edit('Dockerfile', 'USER bun\n', 'RUN chown -R bun:bun /app\nUSER bun\n'),
+      says: 'Dockerfile: «RUN chown -R bun:bun /app»',
+    },
+    {
+      rule: '.output доезжает целиком, когда разложен на слои',
+      changes: edit('Dockerfile.host', '/bins 2', '/bins 3'),
+      says: 'Dockerfile.host: слой /bins/b2 не скопирован',
+    },
+    {
+      rule: 'в контекст сборки попадает ровно то, что копируется',
+      changes: edit('Dockerfile.host.dockerignore', '!drizzle\n', ''),
+      says: 'Dockerfile.host.dockerignore: нет !drizzle — COPY не найдёт файл',
+    },
+    {
+      rule: 'в контекст сборки попадает ровно то, что копируется',
+      changes: edit('Dockerfile.host.dockerignore', '\n*\n', '\n'),
+      says: 'первым правилом нужна *',
+    },
+  ],
+  drizzleFilters: [
+    ...(
+      [
+        ['OR: []', 'пустой массив в OR/AND'],
+        ['OR: filters', 'массив в OR/AND не литералом'],
+        ['AND: [...filters]', 'массив в OR/AND не литералом'],
+        ['items: {}', 'пустой {} пропускается'],
+        ['RAW: (table) => table.id', 'RAW не видит алиасов'],
+        ['createdAt: new Date()', 'дата значением колонки молча выпадает'],
+        ['status: status as never', 'приведение типа гасит проверку'],
+      ] as const
+    ).map(([filter, says]) => ({
+      rule: 'в where нет форм, которые теряют условие или падают',
+      changes: edit(ORDERS, WHERE, `{ ${filter} }`),
+      says: `${ORDERS}:12: ${says}`,
+    })),
+    {
+      rule: 'в where нет форм, которые теряют условие или падают',
+      changes: edit(ORDERS, "orderBy: { id: 'asc' }", 'orderBy: (table) => table.id'),
+      says: `${ORDERS}:14: orderBy колбэком`,
+    },
+    {
+      rule: 'значение в where не бывает undefined или голой датой',
+      changes: edit(ORDERS, 'status ?? EmptyFilter', 'status'),
+      says: `${ORDERS}:12: TS2322: Type '{ status: string | undefined;`,
+    },
+    {
+      rule: 'значение в where не бывает undefined или голой датой',
+      changes: edit(ORDERS, '{ gte: since }', 'since'),
+      says: `${ORDERS}:12: TS2322`,
+    },
+    {
+      rule: 'значение в where не бывает undefined или голой датой',
+      changes: edit(ORDERS, `where: ${WHERE}`, 'where: status ? { status } : undefined'),
+      says: `${ORDERS}:11: TS2379`,
+    },
+  ],
+  drizzleJson: [
+    {
+      rule: 'параметр не приводится к json напрямую',
+      changes: edit(ORDERS, '}::text::jsonb', '}::jsonb'),
+      says: `${ORDERS}:20: пишите \${JSON.stringify(x)}::text::jsonb`,
+    },
+    {
+      rule: 'исключения ещё нужны',
+      changes: {},
+      options: { drizzleJson: { except: { [ORDERS]: 'уже исправлено' } } },
+      says: `${ORDERS}: исключение больше не нужно`,
+    },
+  ],
+  editorSingletons: [
+    {
+      rule: 'в bun.lock одна версия Tiptap и каждого пакета ядра ProseMirror',
+      changes: edit('bun.lock', '@tiptap/vue-3@3.1.0', '@tiptap/vue-3@3.2.0'),
+      says: 'bun.lock: @tiptap/* сразу в версиях 3.1.0, 3.2.0',
+    },
+    {
+      rule: 'в bun.lock одна версия Tiptap и каждого пакета ядра ProseMirror',
+      changes: edit(
+        'bun.lock',
+        '    "prosemirror-model"',
+        '    "@tiptap/core/prosemirror-model": ["prosemirror-model@1.24.0"],\n    "prosemirror-model"',
+      ),
+      says: 'bun.lock: prosemirror-model сразу в версиях 1.24.0, 1.25.0',
+    },
+  ],
+  envNumbers: [
+    {
+      rule: 'доходят до пода тем же текстом',
+      changes: edit(VALUES, "'67108864'", '67108864'),
+      says: "deploy/values.yaml: env.NUXT_UPLOAD_LIMIT: '67108864' — в кавычках",
+    },
+    {
+      rule: 'доходят до пода тем же текстом',
+      changes: edit(VALUES, 'NUXT_PAGE_SIZE: 500', 'NUXT_SAMPLE_RATE: 0.00001'),
+      says: 'deploy/values.yaml: env.NUXT_SAMPLE_RATE',
+    },
+  ],
+  floatingExpects: [
+    {
+      rule: 'expect(…).rejects и .resolves дождались',
+      changes: edit(
+        'test/unit/server/modules/orders/orders-list.test.ts',
+        "  expect('expect(x).rejects').toBeString()",
+        '  expect(findOrders)\n    .not.resolves.toBeNull()',
+      ),
+      says: 'orders-list.test.ts:8: await expect(…)',
+    },
+  ],
+  handlerWrappers: [
+    {
+      rule: 'глобальный middleware не подменяет запрос',
+      changes: edit(
+        'server/middleware/headers.ts',
+        "import { defineHandler } from 'nitro'",
+        "import { defineHandler } from 'nuxt/server'",
+      ),
+      says: 'server/middleware/headers.ts: обёртка nuxt/server подменит event.req',
+    },
+    {
+      rule: 'глобальный middleware не подменяет запрос',
+      changes: { 'server/middleware/headers.ts': 'export default defineProtectedEventHandler(() => undefined)\n' },
+      says: 'server/middleware/headers.ts',
+    },
+    {
+      rule: 'ручка, которая сама принимает файл или зовёт waitUntil, — без копилки тела',
+      changes: edit('server/modules/files/upload.ts', "from 'nitro'", "from 'nuxt/server'"),
+      says: 'server/modules/files/upload.ts: обработчик на обёртке nuxt/server',
+    },
+    {
+      rule: 'ручка, которая сама принимает файл или зовёт waitUntil, — без копилки тела',
+      changes: edit('server/modules/orders/orders-feed.ts', '() => $fetch(', '(event) => readStream(event, '),
+      options: { handlerWrappers: { bodyReaders: ['readStream'] } },
+      says: 'server/modules/orders/orders-feed.ts: обработчик на обёртке nuxt/server',
+    },
+  ],
+  imgproxy: [
+    {
+      rule: 'образ закреплён тегом и digest, у дорожки тот же',
+      changes: { 'services/imgproxy/Dockerfile': 'FROM ghcr.io/imgproxy/imgproxy:v4\n' },
+      says: 'services/imgproxy/Dockerfile: FROM ghcr.io/imgproxy/imgproxy:v4 — нужен вид',
+    },
+    {
+      rule: 'образ закреплён тегом и digest, у дорожки тот же',
+      changes: edit('lanes/imgproxy.yaml', IMGPROXY, IMGPROXY.replace('v4.0.28', 'v4.0.27')),
+      says: 'lanes/imgproxy.yaml: ghcr.io/imgproxy/imgproxy:v4.0.27',
+    },
+    {
+      rule: 'настройки дорожки те же, что в проде',
+      changes: edit(IMGPROXY_VALUES, 'env:\n', 'env:\n  IMGPROXY_QUALITY: 92\n'),
+      says: 'lanes/imgproxy.yaml: IMGPROXY_QUALITY = не задан, а в проде 92',
+    },
+    {
+      rule: 'фото поворачивается по EXIF и теряет метаданные',
+      changes: edit(IMGPROXY_VALUES, "  IMGPROXY_AUTO_ROTATE: 'true'\n", ''),
+      says: "deploy/values-imgproxy.yaml: IMGPROXY_AUTO_ROTATE: 'true'",
+    },
+    {
+      rule: 'потолки пропускают всё, что принимает приложение',
+      changes: edit(IMGPROXY_VALUES, "'67108864'", "'5000000'"),
+      says: 'IMGPROXY_MAX_SRC_FILE_SIZE 5000000, а приложение принимает файлы до 10000000',
+    },
+    {
+      rule: 'потолки пропускают всё, что принимает приложение',
+      changes: edit(IMGPROXY_VALUES, "RESOLUTION: '64'", "RESOLUTION: '40'"),
+      says: 'снимок iPhone в 48 Мп не пройдёт',
+    },
+    {
+      rule: 'потолки пропускают всё, что принимает приложение',
+      changes: edit(IMGPROXY_VALUES, "DOWNLOAD_TIMEOUT: '20'", "DOWNLOAD_TIMEOUT: '5'"),
+      says: 'файл предельного размера не скачается',
+    },
+    {
+      rule: 'потолки пропускают всё, что принимает приложение',
+      changes: edit(IMGPROXY_VALUES, "  IMGPROXY_MAX_SRC_RESOLUTION: '64'\n", ''),
+      says: 'нет IMGPROXY_MAX_SRC_RESOLUTION',
+    },
+    ...(
+      [
+        ["_DOWNLOAD_TIMEOUT: '20'", "_DOWNLOAD_TIMEOUT: '30'", 'скачивание 30 с не меньше всей обработки 30 с'],
+        ["IMGPROXY_TIMEOUT: '30'", "IMGPROXY_TIMEOUT: '45'", 'клиент ждёт 40 с, а обработка идёт до 45 с'],
+        ['GracePeriodSeconds: 65', 'GracePeriodSeconds: 40', 'грейс пода 40 с не вмещает запрос клиента 40 с'],
+        ["STOP_TIMEOUT: '60'", "STOP_TIMEOUT: '50'", 'IMGPROXY_GRACEFUL_STOP_TIMEOUT 50 с меньше двух обработок'],
+        ["STOP_TIMEOUT: '60'", "STOP_TIMEOUT: '70'", 'грейс пода 65 с меньше IMGPROXY_GRACEFUL_STOP_TIMEOUT 70 с'],
+      ] as const
+    ).map(([from, to, says]) => ({
+      rule: 'сроки вложены: скачивание < обработка < клиент < грейс пода',
+      changes: edit(IMGPROXY_VALUES, from, to),
+      says,
+    })),
+    {
+      rule: 'прод читает только свой бакет, дорожка — не его',
+      changes: edit(
+        IMGPROXY_VALUES,
+        'https://my-app-files.example.com/',
+        'https://my-app-files.example.com/,https://x/',
+      ),
+      says: 'IMGPROXY_ALLOWED_SOURCES: https://my-app-files.example.com/',
+    },
+    {
+      rule: 'прод читает только свой бакет, дорожка — не его',
+      changes: edit(IMGPROXY_VALUES, "ADDRESSES: 'false'", "ADDRESSES: 'true'"),
+      says: 'через imgproxy видна сеть кластера',
+    },
+    {
+      rule: 'прод читает только свой бакет, дорожка — не его',
+      changes: edit('lanes/imgproxy.yaml', 'https://my-app-files-dev.', 'https://my-app-files.'),
+      says: 'только бакеты дорожки, без https://my-app-files.example.com/',
+    },
+    {
+      rule: 'прод читает только свой бакет, дорожка — не его',
+      changes: edit('lanes/imgproxy.yaml', 'https://my-app-files-dev.example.com/', 'https://'),
+      says: 'только бакеты дорожки, без https://my-app-files.example.com/',
+    },
+    {
+      rule: 'ключи подписи: у дорожки из .env.test, у прода только в секрете',
+      changes: edit('.env.test', 'NUXT_IMGPROXY_KEY=aa11', 'NUXT_IMGPROXY_KEY=секрет'),
+      says: '.env.test: NUXT_IMGPROXY_KEY — нужна строка hex',
+    },
+    {
+      rule: 'ключи подписи: у дорожки из .env.test, у прода только в секрете',
+      changes: edit('.env.test', 'NUXT_IMGPROXY_SALT=bb22', 'NUXT_IMGPROXY_SALT=cc33'),
+      says: 'lanes/imgproxy.yaml: IMGPROXY_SALT не равен',
+    },
+    {
+      rule: 'ключи подписи: у дорожки из .env.test, у прода только в секрете',
+      changes: edit(IMGPROXY_VALUES, 'env:\n', "env:\n  IMGPROXY_KEY: 'dd44'\n"),
+      says: 'deploy/values-imgproxy.yaml: IMGPROXY_KEY — место ключа прода в секрете пода',
+    },
+    {
+      rule: 'адрес в .env.test — сервис дорожки',
+      changes: edit('.env.test', 'http://imgproxy:8080', 'http://127.0.0.1:8080'),
+      says: '.env.test: NUXT_IMGPROXY_URL=http://imgproxy:8080',
+    },
+  ],
+  laneBuckets: [
+    {
+      rule: 'выкатка не знает бакета дорожек',
+      changes: edit(DEPLOY, 'publish_assets_bucket: my-app-files', 'publish_assets_bucket: my-app-files-dev'),
+      says: 'deploy.yml: назван бакет дорожек my-app-files-dev',
+    },
+    {
+      rule: 'дорожка не знает бакета прода',
+      changes: edit('lanes/lane.toml', '[env]', '[env]\nNUXT_DO_SPACES_BUCKET = "my-app-files"'),
+      says: 'lanes/lane.toml: назван бакет прода my-app-files',
+    },
+    {
+      rule: 'дорожка не знает бакета прода',
+      changes: edit('lanes/lane.toml', '[env]', '[env]\nNUXT_APP_CDN_URL = "https://cdn.example.com"'),
+      says: 'lanes/lane.toml: назван бакет прода',
+    },
+    {
+      rule: 'dev-сервер стартует через сторожа бакета',
+      changes: edit('lanes/lane.toml', 'bun scripts/assert-dev-bucket.ts NUXT_DO_SPACES_BUCKET && ', ''),
+      says: 'lanes/lane.toml: [dev] cmd должен начинаться сторожем',
+    },
+    {
+      rule: 'dev-сервер стартует через сторожа бакета',
+      changes: removed('scripts/assert-dev-bucket.ts'),
+      says: 'scripts/assert-dev-bucket.ts: сторожа, которого зовёт lanes/lane.toml, нет',
+    },
+    {
+      rule: 'бакет дорожек пускает браузер дорожки и чистит себя сам',
+      changes: edit('lanes/spaces/dev-bucket-cors.xml', '<AllowedHeader>x-amz-acl</AllowedHeader>', ''),
+      says: 'dev-bucket-cors.xml: нет <AllowedHeader>x-amz-acl</AllowedHeader>',
+    },
+    {
+      rule: 'бакет дорожек пускает браузер дорожки и чистит себя сам',
+      changes: edit('lanes/spaces/dev-bucket-cors.xml', 'https://*.lanes', 'https://main.lanes'),
+      says: 'dev-bucket-cors.xml: нет <AllowedOrigin>https://*.',
+    },
+    {
+      rule: 'бакет дорожек пускает браузер дорожки и чистит себя сам',
+      changes: edit('lanes/spaces/dev-bucket-lifecycle.xml', '<Expiration><Days>7</Days></Expiration>', ''),
+      says: 'dev-bucket-lifecycle.xml: нет срока жизни файлов',
+    },
+  ],
+  laneContract: [
+    {
+      rule: 'поды на своём образе, зависимости ставит Bun',
+      changes: edit('lanes/lane.toml', 'build:lanes/runner.Dockerfile', 'lanes/runner:1'),
+      says: 'lanes/lane.toml: [image] ref = "build:lanes/runner.Dockerfile"',
+    },
+    {
+      rule: 'поды на своём образе, зависимости ставит Bun',
+      changes: edit('lanes/lane.toml', '"bun install"', '"npm ci"'),
+      says: 'lanes/lane.toml: [install] cmd = "bun install", marker = "node_modules"',
+    },
+    {
+      rule: 'в раннере нет Node, а пакеты для тестов есть',
+      changes: edit('lanes/runner.Dockerfile', '    ffmpeg \\\n', ''),
+      says: 'lanes/runner.Dockerfile: не ставит ffmpeg',
+    },
+    {
+      rule: 'в раннере нет Node, а пакеты для тестов есть',
+      changes: edit('lanes/runner.Dockerfile', ' && rm -f /usr/local/bin/node /usr/bin/node', ''),
+      says: 'lanes/runner.Dockerfile: нет rm -f /usr/local/bin/node',
+    },
+    {
+      rule: 'dev-сервер идёт под Bun и отдаёт настоящую готовность',
+      changes: edit('lanes/lane.toml', 'bun --bun node_modules/.bin/nuxt', 'nuxt'),
+      says: 'lanes/lane.toml: [dev] cmd должен запускать bun --bun',
+    },
+    {
+      rule: 'dev-сервер идёт под Bun и отдаёт настоящую готовность',
+      changes: edit('lanes/lane.toml', '/api/health/ready', '/api/health'),
+      says: 'lanes/lane.toml: [dev] health = "/api/health/ready"',
+    },
+    {
+      rule: 'режим задач не задан всей дорожке',
+      changes: edit('lanes/lane.toml', '[env]', '[env]\nNUXT_WORKERS = "1"'),
+      says: 'lanes/lane.toml: NUXT_WORKERS в [env] включит задачи и в тестах',
+    },
+    {
+      rule: 'дорожка не пишет в Telegram',
+      changes: edit('lanes/lane.toml', 'NUXT_TELEGRAM_TOKEN = ""', ''),
+      says: 'lanes/lane.toml: NUXT_TELEGRAM_TOKEN = ""',
+    },
+    {
+      rule: 'скрипты зовут nuxt, drizzle-kit и playwright через bun --bun',
+      changes: edit('package.json', 'bun --bun drizzle-kit', 'drizzle-kit'),
+      says: 'package.json: db:generate зовёт drizzle-kit без bun --bun',
+    },
+  ],
+  lintConfig: [
+    {
+      rule: 'категории и строгость — общие',
+      changes: edit('.oxlintrc.json', '"style": "off"', '"style": "warn"'),
+      says: '.oxlintrc.json: categories.style: "off"',
+    },
+    {
+      rule: 'правил из выключенных категорий нет',
+      changes: edit(
+        '.oxlintrc.json',
+        '"rules": { "no-console": "error" }',
+        '"overrides": [{ "files": ["app/**"], "rules": { "typescript/no-explicit-any": "error" } }]',
+      ),
+      says: '.oxlintrc.json: typescript/no-explicit-any — его категория выключена целиком',
+    },
+  ],
+  migrationJob: [
+    {
+      rule: 'бандл собирают оба режима — после Nuxt',
+      changes: edit(
+        'package.json',
+        'bun --bun nuxt build && bun build scripts/migrate.ts --target=bun --outfile=.output/migrate.mjs',
+        'bun build scripts/migrate.ts --target=bun --outfile=.output/migrate.mjs && bun --bun nuxt build',
+      ),
+      says: 'package.json: build:host после nuxt build должен собирать --outfile=.output/migrate.mjs',
+    },
+    {
+      rule: 'бандл собирают оба режима — после Nuxt',
+      changes: edit('Dockerfile', '.output/migrate.mjs', '.output/migrator.mjs'),
+      says: 'Dockerfile: после сборки Nuxt нужен RUN с --outfile=.output/migrate.mjs',
+    },
+    {
+      rule: 'образ проверяет, что бандл приехал, и несёт миграции',
+      changes: edit('Dockerfile.host', ' && test -f ./migrate.mjs', ''),
+      says: 'Dockerfile.host: нет проверки RUN test -f ./migrate.mjs',
+    },
+    {
+      rule: 'образ проверяет, что бандл приехал, и несёт миграции',
+      changes: edit('Dockerfile', 'COPY --from=build --chown=bun:bun /app/drizzle ./drizzle\n', ''),
+      says: 'Dockerfile: каталог drizzle должен лечь в ./drizzle',
+    },
+    {
+      rule: 'берёт секрет, в котором лежит адрес базы',
+      changes: edit(VALUES, 'name: my-app-env-secret', 'name: old-app-env-secret'),
+      says: 'deploy/values.yaml: в app.migrations.envFrom нет secretRef my-app-env-secret',
+    },
+    {
+      rule: 'берёт секрет, в котором лежит адрес базы',
+      changes: {},
+      options: { migrationJob: { secret: 'my-app-migrator-env-secret' } },
+      says: 'deploy/values.yaml: в app.migrations.envFrom нет secretRef my-app-migrator-env-secret',
+    },
+    {
+      rule: 'падает по своему сроку раньше, чем helm перестанет ждать',
+      changes: edit(VALUES, 'activeDeadlineSeconds: 600', 'activeDeadlineSeconds: 700'),
+      says: 'activeDeadlineSeconds 700 и старт пода не помещаются в ожидание helm 720 с',
+    },
+    {
+      rule: 'расписания pg-boss ведёт один релиз',
+      changes: { 'deploy/release.worker.yaml': GREEN[VALUES] },
+      says: 'нужен ровно в одном релизе приложения, сейчас — в 2',
+    },
+    {
+      rule: 'под готов только после проверки базы и шины',
+      changes: edit(VALUES, 'readinessProbePath: /api/health/ready', 'readinessProbePath: /api/health'),
+      says: 'deploy/values.yaml: readinessProbePath: /api/health/ready',
+    },
+  ],
+  nitroEntry: [
+    {
+      rule: 'установлен Nitro, с входом которого сверен nuxt-stack',
+      changes: { 'node_modules/nitro/dist/presets/bun/runtime/bun.mjs': 'serve()\n' },
+      says: 'nitro 3.0.0: вход пресета bun изменился',
+    },
+  ],
+  pgBossOnly: [
+    {
+      rule: 'Bull не установлен',
+      changes: edit('package.json', '"nuxt": ', '"bullmq": "^5.0.0",\n    "nuxt": '),
+      says: 'package.json: bullmq — задачи ставит pg-boss',
+    },
+    {
+      rule: 'cron и задачи Nitro выключены',
+      changes: edit('nuxt.config.ts', '  stack: {', '  $production: { nitro: { scheduledTasks: {} } },\n  stack: {'),
+      says: 'nuxt.config.ts: $production.nitro.scheduledTasks',
+    },
+    {
+      rule: 'cron и задачи Nitro выключены',
+      changes: edit('nuxt.config.ts', 'autoImport: false } }', 'autoImport: false }, experimental: { tasks: true } }'),
+      says: 'nuxt.config.ts: nitro.experimental.tasks',
+    },
+    {
+      rule: 'cron и задачи Nitro выключены',
+      changes: { 'server/tasks/cleanup.ts': 'export default {}\n' },
+      says: 'server/tasks: задачи Nitro',
+    },
+  ],
+  pgBossPin: [
+    {
+      rule: 'версия точная и установлена именно она',
+      changes: edit('package.json', '"pg-boss": "12.43.0"', '"pg-boss": "^12.43.0"'),
+      says: 'package.json: pg-boss ^12.43.0 — нужна точная версия',
+    },
+    {
+      rule: 'версия точная и установлена именно она',
+      changes: { 'node_modules/pg-boss/package.json': '{ "version": "12.40.0" }' },
+      says: 'node_modules: pg-boss 12.40.0, а в package.json 12.43.0',
+    },
+  ],
+  pinnedVersions: [
+    {
+      rule: 'каждый пин на месте, и все его строки сходятся',
+      changes: edit('lanes/imgproxy.yaml', IMGPROXY, IMGPROXY.replace('v4.0.28', 'v4.0.27')),
+      says: 'пин «imgproxy» разошёлся: services/imgproxy/Dockerfile:1 = 4.0.28, lanes/imgproxy.yaml:9 = 4.0.27',
+    },
+    {
+      rule: 'каждый пин на месте, и все его строки сходятся',
+      changes: {
+        'scripts/deps-pins.ts': `export default [{
+  id: 'tool', title: 'tool', latest: async () => '1.0.0',
+  sites: [{ files: 'Dockerfile', pattern: /^ARG TOOL_VERSION=(?<v>.+)$/u }],
+}]\n`,
+      },
+      says: 'Dockerfile: нет строки /^ARG TOOL_VERSION=(?<v>.+)$/u — пин «tool» переехал',
+    },
+    ...(
+      [
+        ['services/tool/Dockerfile', 'FROM redis:8\n', 'services/tool/Dockerfile:1: redis — заведите пин'],
+        ['services/tool/Dockerfile', 'FROM scratch\nARG TOOL_VERSION=1.2.3\n', 'Dockerfile:2: ARG TOOL_VERSION'],
+        ['services/tool/Dockerfile', 'FROM oven/bun:1.5\n', 'services/tool/Dockerfile:1: oven/bun'],
+        [
+          'lanes/db.yaml',
+          'spec:\n  image: example.com:5000/postgres:18\n',
+          'lanes/db.yaml:2: example.com:5000/postgres',
+        ],
+        [
+          '.github/workflows/lint.yml',
+          `jobs:\n  lint:\n    steps:\n      - uses: actions/cache@${TEMPLATE_SHA} # v4\n`,
+          '.github/workflows/lint.yml:4: actions/cache',
+        ],
+      ] as const
+    ).map(([file, text, says]) => ({
+      rule: 'каждая внешняя версия под присмотром пина',
+      changes: { [file]: text },
+      says,
+    })),
+    {
+      rule: 'исключения ещё нужны',
+      changes: {},
+      options: { pinnedVersions: { except: { redis: 'обновляется вместе с кластером' } } },
+      says: 'redis: исключение больше не нужно',
+    },
+  ],
+  prePush: [
+    {
+      rule: 'пути команд существуют',
+      changes: edit('package.json', './test/unit/reload.test.ts', './test/unit/renamed.test.ts'),
+      says: 'test/unit/renamed.test.ts — такого пути нет',
+    },
+    {
+      rule: 'тесты, которых не видит --changed, идут отдельной командой',
+      changes: edit('package.json', ' ./test/unit/reload.test.ts', ''),
+      says: 'test/unit/reload.test.ts: читает файлы проекта',
+    },
+    {
+      rule: 'тесты, которых не видит --changed, идут отдельной командой',
+      changes: edit('lefthook.yml', '    - name: project', '    - name: project\n      skip: true'),
+      says: 'test/unit/infra/guards.test.ts: читает файлы проекта',
+    },
+    {
+      rule: 'команда без --changed не ждёт правок в отдельных каталогах',
+      changes: edit('package.json', "-- . ':(exclude)docs'", '-- deploy lanes'),
+      says: 'package.json: bun test идёт только на правку «deploy lanes»',
+    },
+  ],
+  routerParams: [
+    {
+      rule: 'сегмент читается с { decode: true }',
+      changes: edit(ORDERS, "getRouterParam(event, 'id', { decode: true })", "getRouterParam(event, 'id')"),
+      says: `${ORDERS}:19: getRouterParam(…, { decode: true })`,
+    },
+    {
+      rule: 'сегмент читается с { decode: true }',
+      changes: edit(
+        ORDERS,
+        "getRouterParam(event, 'id', { decode: true })",
+        'getValidatedRouterParams(event, schema.parse)',
+      ),
+      says: `${ORDERS}:19: getValidatedRouterParams(…, { decode: true })`,
+    },
+  ],
+  routeShape: [
+    {
+      rule: 'каждый маршрут — реэкспорт из модуля',
+      changes: edit(
+        'server/routes/feed.get.ts',
+        "'~~/server/modules/orders'",
+        "'~~/server/modules/orders/orders-feed'",
+      ),
+      says: 'server/routes/feed.get.ts: export { <ручка> as default }',
+    },
+    {
+      rule: 'списки glue и pending не устарели',
+      changes: { 'server/api/legacy.get.ts': GREEN['server/routes/feed.get.ts'] },
+      says: 'server/api/legacy.get.ts: уже реэкспорт — уберите из списка',
+    },
+    {
+      rule: 'списки glue и pending не устарели',
+      changes: removed('server/api/health/ready.get.ts'),
+      says: 'server/api/health/ready.get.ts: такого файла нет',
+    },
+  ],
+  selfHostedFonts: [
+    {
+      rule: 'сборка и страница не ходят за шрифтами в сеть',
+      changes: edit('nuxt.config.ts', "href: '/icon.svg'", "href: 'https://fonts.googleapis.com/css2?family=Example'"),
+      says: 'nuxt.config.ts: app.head ссылается на Google Fonts',
+    },
+    {
+      rule: 'сборка и страница не ходят за шрифтами в сеть',
+      changes: edit('nuxt.config.ts', '    npm: { remote: false },\n', ''),
+      says: "nuxt.config.ts: fonts: { provider: 'npm', npm: { remote: false } }",
+    },
+    {
+      rule: 'файлы семейств установлены',
+      changes: edit('package.json', '"@example/font": "5.2.8"', '"@example/font": "^5.2.8"'),
+      says: 'package.json: @example/font ^5.2.8 — нужна точная версия',
+    },
+    {
+      rule: 'файлы семейств установлены',
+      changes: removed('node_modules/@example/font/files/example-cyrillic-wght-normal.woff2'),
+      says: 'нет файла для набора cyrillic',
+    },
+    {
+      rule: 'файлы семейств установлены',
+      changes: edit('nuxt.config.ts', "weights: ['200 800']", 'weights: [400]'),
+      says: 'nuxt.config.ts: шрифт Example: weights «400»',
+    },
+  ],
+  sentryIgnore: [
+    {
+      rule: 'настоящие ошибки доходят',
+      changes: edit('nuxt.config.ts', '/^Widget is not ready$/u', "'no response'"),
+      says: 'глушит «FetchError: [GET] "/api/items": <no response> Failed to fetch»',
+    },
+    {
+      rule: 'сетевые сбои глушит ignoreNetworkErrors, а не свои шаблоны',
+      changes: edit('nuxt.config.ts', '/^Widget is not ready$/u', '/^TypeError: Failed to fetch$/u'),
+      says: 'замените на stack.sentry.ignoreNetworkErrors: true',
+    },
+  ],
+  serverImports: [
+    {
+      rule: 'автоимпорт Nitro выключен',
+      changes: edit('nuxt.config.ts', '  nitro: { imports: { autoImport: false } },\n', ''),
+      says: 'nuxt.config.ts: нет nitro.imports.autoImport: false',
+    },
+    {
+      rule: 'h3, nitropack и #imports сервер не импортирует',
+      changes: edit('server/middleware/headers.ts', "from 'nitro'", "from 'h3'"),
+      says: 'server/middleware/headers.ts: вместо h3, nitropack и #imports',
+    },
+    {
+      rule: 'h3, nitropack и #imports сервер не импортирует',
+      changes: edit('server/middleware/headers.ts', "from 'nitro'", "from 'nitro/h3'"),
+      says: 'server/middleware/headers.ts: nitro/h3 — только там',
+    },
+    {
+      rule: 'h3, nitropack и #imports сервер не импортирует',
+      changes: { 'server/plugins/auth.ts': 'export {}\n' },
+      says: 'server/plugins/auth.ts: исключение больше не нужно',
+    },
+    {
+      rule: 'настройки читают через обёртку',
+      changes: edit('server/modules/orders/orders-feed.ts', '() => $fetch', '() => useRuntimeConfig() && $fetch'),
+      says: 'server/modules/orders/orders-feed.ts: useRuntimeConfig — только в server/runtime-config.ts',
+    },
+    {
+      rule: '$fetch приходит из ofetch',
+      changes: edit('server/modules/orders/orders-feed.ts', "import { $fetch } from 'ofetch'\n", ''),
+      says: "server/modules/orders/orders-feed.ts: import { $fetch } from 'ofetch'",
+    },
+  ],
+  serverModules: [
+    {
+      rule: 'каталоги — ровно модули матрицы',
+      changes: { 'server/modules/billing/index.ts': "export { pay } from './pay'\n" },
+      says: 'server/modules/billing: такого модуля нет в матрице allowed',
+    },
+    {
+      rule: 'каталоги — ровно модули матрицы',
+      changes: {},
+      options: { serverModules: { allowed: { billing: [], files: [], identity: [], orders: ['files'] } } },
+      says: 'allowed: модуля billing нет в server/modules',
+    },
+    {
+      rule: 'матрица без циклов',
+      changes: {},
+      options: { serverModules: { allowed: { files: ['identity'], identity: ['orders'], orders: ['files'] } } },
+      says: 'files → identity → orders → files',
+    },
+    {
+      rule: 'модуль берёт только модули из матрицы',
+      changes: edit(ORDERS, "import { db } from '../../db/client'", "import { currentUser as db } from '../identity'"),
+      says: `${ORDERS}: «../identity» — orders → identity: такой стрелки в матрице нет`,
+    },
+    {
+      rule: 'модуль берёт только модули из матрицы',
+      changes: edit(ORDERS, "import type { StoredFile } from '~~", "import { readUpload as StoredFile } from '~~"),
+      says: `${ORDERS}: «~~/server/modules/files» — orders → files: только import type`,
+    },
+    {
+      rule: 'чужой модуль импортируют только через вход',
+      changes: {
+        'test/integration/orders.test.ts': "export type { StoredFile } from '~~/server/modules/files/upload'\n",
+      },
+      says: 'test/integration/orders.test.ts: «~~/server/modules/files/upload» — внутренности модуля files',
+    },
+    {
+      rule: 'вход только называет, что модуль отдаёт',
+      changes: { 'server/modules/orders/index.ts': "export * from './orders-list'\n" },
+      says: "server/modules/orders/index.ts: кроме export { … } from './…' в нём есть «export * from",
+    },
+    {
+      rule: 'дополнительный вход не тянет за собой сервер',
+      changes: edit('server/modules/identity/registry.ts', "'./hash'", "'./current-user'"),
+      says: 'server/modules/identity/registry.ts: тянет server/db/client.ts',
+    },
+    {
+      rule: 'дополнительный вход не тянет за собой сервер',
+      changes: edit('server/modules/identity/hash.ts', "'node:crypto'", "'better-auth/crypto'"),
+      says: 'registry.ts: тянет better-auth/crypto (через server/modules/identity/hash.ts)',
+    },
+    {
+      rule: 'модуль не импортирует маршруты и плагины',
+      changes: { 'server/modules/orders/orders-feed.ts': "export { Event } from '../../plugins/auth'\n" },
+      says: 'server/modules/orders/orders-feed.ts: «../../plugins/auth»',
+    },
+    {
+      rule: 'исключения ещё нужны',
+      changes: {},
+      options: {
+        serverModules: {
+          allowed: { files: [], identity: [], orders: ['files'] },
+          entries: { identity: { 'registry.ts': 'консольные команды' } },
+          except: { 'server/plugins/auth.ts': 'уже не нужно' },
+        },
+      },
+      says: 'server/plugins/auth.ts: исключение больше не нужно',
+    },
+  ],
+  serviceAccountToken: [
+    {
+      rule: 'не монтируется ни в один релиз',
+      changes: edit(IMGPROXY_VALUES, '  automountServiceAccountToken: false\n', ''),
+      says: 'deploy/values-imgproxy.yaml: app.automountServiceAccountToken: false',
+    },
+  ],
+  sharpMusl: [
+    {
+      rule: 'musl-сборки объявлены прямыми зависимостями нужных версий',
+      changes: edit('package.json', '"@img/sharp-linuxmusl-x64": "0.35.6"', '"@img/sharp-linuxmusl-x64": "0.35.5"'),
+      says: 'package.json: dependencies["@img/sharp-linuxmusl-x64"] = 0.35.5, а sharp ждёт 0.35.6',
+    },
+  ],
+  shutdownBudget: [
+    {
+      rule: 'terminationGracePeriodSeconds вмещает паузу, дренаж и запас',
+      changes: edit(VALUES, 'GracePeriodSeconds: 60', 'GracePeriodSeconds: 59'),
+      says: 'deploy/values.yaml: terminationGracePeriodSeconds 59, а нужно не меньше 60',
+    },
+    {
+      rule: 'под уходит из балансировки раньше, чем получает SIGTERM',
+      changes: edit(VALUES, '  preStopSleepSeconds: 5\n', ''),
+      says: 'deploy/values.yaml: нет app.preStopSleepSeconds',
+    },
+  ],
+  vueSingletons: [
+    {
+      rule: 'в bun.lock одна версия каждой',
+      changes: edit('bun.lock', '    "@ai-sdk/vue"', '    "@nuxt/ui/vue": ["vue@3.5.40"],\n    "@ai-sdk/vue"'),
+      says: 'bun.lock: @nuxt/ui/vue 3.5.40, а vue 3.5.48',
+    },
+    {
+      rule: 'в bun.lock одна версия каждой',
+      changes: edit('bun.lock', '    "@ai-sdk/vue"', '    "radix-vue/vue": ["vue@3.5.40"],\n    "@ai-sdk/vue"'),
+      says: 'bun.lock: radix-vue/vue 3.5.40, а vue 3.5.48',
+    },
+    {
+      rule: 'исключения ещё нужны',
+      changes: edit('bun.lock', '@floating-ui/vue@1.1.11', '@floating-ui/vue@2.0.1'),
+      says: 'radix-vue/@floating-ui/vue: исключение больше не нужно',
+    },
+  ],
+}
+
+const isName = (name: string): name is Name => name in STANDARD_GUARDS
+
+describe.each(Object.keys(STANDARD_GUARDS).filter(isName))('%s', (name) => {
+  const rules = rulesOf(name, green.root)
+
+  it.each(Object.keys(rules))('в исправном проекте молчит: %s', async (rule) => {
+    expect(await rules[rule]?.()).toEqual([])
+  })
+
+  it.each(RED[name].map((red): [string, Red] => [red.says, red]))('ловит: %s', async (_, { rule, ...red }) => {
+    const check = rulesOf(name, broken.change(red.changes), red.options)[rule]
+    if (check === undefined) throw new Error(`у гарда нет правила «${rule}»`)
+    let found: string
+    try {
+      found = (await check()).join('\n')
+    } catch (error) {
+      found = String(error)
+    }
+    expect(found).toContain(red.says)
+  })
+
+  it('у каждого правила есть поломка, которую оно ловит', () => {
+    const covered = new Set(RED[name].map(({ rule }) => rule))
+    expect(Object.keys(rules).filter((rule) => !covered.has(rule))).toEqual([])
+  })
+})

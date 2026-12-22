@@ -28,6 +28,8 @@
     "./migrate": "./src/migrate/index.ts",
     "./storage": "./src/storage/index.ts",
     "./storage/assets": "./src/storage/assets/index.ts",
+    "./cli/pins": "./src/cli/pins.ts",
+    "./cli/publish-assets": "./src/cli/publish-assets.ts",
     "./test/env": "./src/test/env.ts",
     "./test/stack": "./src/test/stack/index.ts",
     "./test/guards": "./src/test/guards/index.ts",
@@ -41,11 +43,9 @@
     "test": "bun test ./test --isolate --parallel=4 --timeout 120000"
   },
   "dependencies": {
-    "@nuxt/kit": "^4.7.1",
-    "defu": "^6.1.4"
+    "@nuxt/kit": "^4.7.1"
   },
   "devDependencies": {
-    "@nuxt/test-utils": "^4.5.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/context-async-hooks": "^3.2.0",
     "@opentelemetry/sdk-trace": "^3.2.0",
@@ -55,11 +55,11 @@
     "@sentry/vue": "^11.29.0",
     "@types/bun": "^1.5.0",
     "acorn": "^8.19.2",
+    "better-auth": "1.7.31",
     "crossws": "^0.4.17",
     "drizzle-kit": "1.0.0-rc.6",
     "drizzle-orm": "1.0.0-rc.6",
     "h3": "^2.1.2",
-    "happy-dom": "^21.0.4",
     "ioredis": "^6.2.0",
     "nitro": "3.0.261211-rc",
     "nodemailer": "^10.6.10",
@@ -90,13 +90,29 @@
     "zod": "^4.6.0"
   },
   "peerDependenciesMeta": {
-    "@opentelemetry/api": { "optional": true },
-    "crossws": { "optional": true },
-    "drizzle-orm": { "optional": true },
-    "ioredis": { "optional": true },
-    "nodemailer": { "optional": true },
-    "pg-boss": { "optional": true },
-    "postgres": { "optional": true },
-    "zod": { "optional": true }
+    "@opentelemetry/api": {
+      "optional": true
+    },
+    "crossws": {
+      "optional": true
+    },
+    "drizzle-orm": {
+      "optional": true
+    },
+    "ioredis": {
+      "optional": true
+    },
+    "nodemailer": {
+      "optional": true
+    },
+    "pg-boss": {
+      "optional": true
+    },
+    "postgres": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
   }
 }

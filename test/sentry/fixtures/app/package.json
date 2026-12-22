@@ -1,0 +1,14 @@
+{
+  "name": "nuxt-stack-sentry-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "@sentry/bun": "*",
+    "@sentry/vue": "*",
+    "native-lib": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "ofetch": "*"
+  }
+}

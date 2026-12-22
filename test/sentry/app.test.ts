@@ -1,0 +1,461 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { type Browser, type Page, chromium } from 'playwright-core'
+
+import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from './helpers/app.ts'
+import { type FakeSentry, type SentryEvent, startFakeSentry } from './helpers/fake-sentry.ts'
+
+/* Прод-сборка потребителя под Bun: что на самом деле приходит в Sentry, когда падает сервер или вкладка. Пакет лежит в node_modules, а
+   `@opentelemetry/api` проекту не виден: без него сборка обязана работать. */
+
+setDefaultTimeout(60_000)
+
+let sentry: FakeSentry
+let upstream: Bun.Server<undefined>
+const upstreamRequests: Headers[] = []
+let dir: string
+let server: ReturnType<typeof spawnServer>
+let url: string
+
+beforeAll(async () => {
+  sentry = startFakeSentry()
+  upstream = Bun.serve({
+    port: 0,
+    fetch(request) {
+      upstreamRequests.push(request.headers)
+      return Response.json({ phone: 'BODY-SECRET' }, { status: 401 })
+    },
+  })
+  dir = await installFixture()
+  await buildFixture(dir, {
+    FIXTURE_DSN: sentry.dsn,
+    SENTRY_RELEASE: 'release-1',
+    SENTRY_AUTH_TOKEN: 'sntrys_test',
+    SENTRY_URL: sentry.url,
+    SENTRY_DEFERRED_UPLOAD_FILE: join(dir, 'upload/sentry.json'),
+  })
+  server = spawnServer(dir, { UPSTREAM_URL: upstream.url.origin, INNER_SECRET: 'INNER-SECRET' })
+  url = await listeningUrl(server)
+})
+
+afterAll(async () => {
+  server?.kill()
+  await Promise.all([server?.exited, upstream?.stop(true), sentry?.stop(), dir && removeFixture(dir)])
+})
+
+beforeEach(() => {
+  sentry.takeEvents()
+})
+
+const get = (scenario: string, headers: Record<string, string> = {}) => fetch(`${url}/api/${scenario}`, { headers })
+
+/** События, которые сервер отправил к этому моменту. */
+async function serverEvents(): Promise<SentryEvent[]> {
+  const flushed = await fetch(`${url}/api/flush`, { method: 'POST' })
+  expect(await flushed.json()).toEqual({ drained: true })
+  return sentry.takeEvents()
+}
+
+const errorsOf = (events: SentryEvent[]) =>
+  events.map((event) => event.exception?.values.map(({ type, value }) => `${type}: ${value}`))
+
+describe('ошибка сервера', () => {
+  test('непойманная — одно событие с её настоящим типом, запросом, пользователем и IP клиента', async () => {
+    const response = await get('boom?token=TOKEN-SECRET&page=2', { 'x-user': 'u1', 'x-forwarded-for': '203.0.113.50' })
+    const events = await serverEvents()
+
+    expect(response.status).toBe(500)
+    expect(errorsOf(events)).toEqual([['TypeError: boom']])
+    expect(events[0]).toMatchObject({
+      release: 'release-1',
+      tags: { source: 'nitro-error-hook' },
+      exception: { values: [{ mechanism: { type: 'nitro', handled: false } }] },
+      user: { id: 'u1', email: 'u1@example.com', username: 'Имя', ip_address: '203.0.113.50' },
+      request: { method: 'GET', url: expect.stringContaining('/api/boom'), query_string: 'token=[Filtered]&page=2' },
+    })
+  })
+
+  test('пользователь одного запроса не попадает в события другого', async () => {
+    await Promise.all([get('boom', { 'x-user': 'u1' }), get('gateway')])
+    const events = await serverEvents()
+
+    expect(events).toHaveLength(2)
+    for (const { exception, user } of events) {
+      expect(user?.id).toBe(exception?.values.at(-1)?.type === 'TypeError' ? 'u1' : undefined)
+    }
+  })
+
+  test('намеренный 5xx — с причиной и данными приложения', async () => {
+    expect((await get('gateway')).status).toBe(502)
+    const events = await serverEvents()
+
+    expect(errorsOf(events)).toEqual([['RangeError: storage is down', 'HTTPError: gateway failed']])
+    expect(events[0]?.extra).toMatchObject({ appData: { code: 'STORAGE' } })
+  })
+
+  test.each(['refuse', 'refuse-h3', 'refuse-cached', 'outage'])(
+    'намеренный отказ и отсеянное фильтром проекта — не событие: %s',
+    async (scenario) => {
+      const response = await get(scenario)
+
+      expect(response.ok).toBe(false)
+      expect(await serverEvents()).toEqual([])
+    },
+  )
+
+  test.each([
+    ['thrown-text', 'Error: thrown text'],
+    ['thrown-nothing', 'HTTPError: HTTPError 500'],
+  ])('брошено не исключение — событие всё равно одно: %s', async (scenario, title) => {
+    await get(scenario)
+    const events = await serverEvents()
+
+    expect(errorsOf(events)).toEqual([[title]])
+    expect(events[0]?.exception?.values[0]?.mechanism).not.toMatchObject({ synthetic: true })
+  })
+
+  test.each([
+    ['rejection', 'RangeError: detached'],
+    ['rejection-text', 'detached text'],
+  ])('отклонённый промис, который никто не ждёт, — одно событие: %s', async (scenario, text) => {
+    await get(scenario)
+    expect(errorsOf(await serverEvents())).toEqual([[expect.stringContaining(text)]])
+  })
+
+  test('одинаковые ошибки не склеиваются: счётчик issue настоящий', async () => {
+    await get('repeated')
+    expect(errorsOf(await serverEvents())).toEqual(Array.from({ length: 3 }, () => ['Error: same']))
+  })
+
+  test('системная ошибка сохраняет путь', async () => {
+    await get('enoent')
+    expect(errorsOf(await serverEvents())).toEqual([[expect.stringContaining('/definitely/missing.txt')]])
+  })
+})
+
+test.each(['upstream', 'upstream-cached', 'upstream-logged', 'upstream-rethrown'])(
+  'чужой 401 от внешнего API — одно событие, без тела ответа и без query: %s',
+  async (scenario) => {
+    const seen = sentry.envelopes.length
+    await get(scenario)
+    const events = await serverEvents()
+
+    expect(errorsOf(events)).toEqual([[`FetchError: [POST] "${upstream.url.origin}/v1/token": 401 Unauthorized`]])
+    expect(sentry.envelopes.slice(seen).join('\n')).not.toMatch(/(?:BODY|QUERY)-SECRET/u)
+  },
+)
+
+test('в Sentry — ни тел, ни секретов, ни сессий запросов, ни спанов; наружу — без заголовков трассировки', async () => {
+  const seen = sentry.envelopes.length
+  upstreamRequests.length = 0
+  await fetch(`${url}/api/echo?token=TOKEN-SECRET`, {
+    method: 'POST',
+    headers: { cookie: 'session=COOKIE-SECRET; theme=dark', authorization: 'Bearer HEADER-SECRET' },
+    body: JSON.stringify({ password: 'BODY-SECRET' }),
+  })
+  const events = await serverEvents()
+  const wire = sentry.envelopes.slice(seen).join('\n')
+  const echo = events.find(({ exception }) => exception?.values[0]?.value === 'echo')
+
+  expect(events).toHaveLength(2)
+  expect(new Set(errorsOf(events).flat())).toEqual(new Set(['Error: echo', 'Error: inner server']))
+  expect(echo?.request).toMatchObject({
+    method: 'POST',
+    headers: { cookie: '[Filtered]', authorization: '[Filtered]' },
+  })
+  expect(wire).not.toMatch(/(?:TOKEN|COOKIE|HEADER|BODY|INNER)-SECRET/u)
+  expect(wire).not.toMatch(/"type":"(?:sessions|transaction|span)"/u)
+  /* Запрос через node:http оставляет крошку, адрес в ней — без query; `fetch` крошек не пишет. */
+  expect(echo?.breadcrumbs).toMatchObject([{ category: 'http', data: { url: `${upstream.url.origin}/orders` } }])
+  expect(upstreamRequests).toHaveLength(2)
+  expect(
+    upstreamRequests.flatMap((headers) =>
+      ['sentry-trace', 'baggage', 'traceparent'].filter((name) => headers.has(name)),
+    ),
+  ).toEqual([])
+})
+
+describe('строки сервера', () => {
+  test('logger.warn — issue с причиной в заголовке и стеком, info — крошка к нему', async () => {
+    await get('log')
+    const events = await serverEvents()
+
+    expect(events).toMatchObject([
+      {
+        message: '[fixture] queue is slow: timeout 5s',
+        level: 'warning',
+        tags: { source: 'fixture' },
+        threads: { values: [{ stacktrace: { frames: expect.any(Array) } }] },
+      },
+    ])
+    expect(events[0]?.exception).toBeUndefined()
+    expect(events[0]?.breadcrumbs?.filter(({ category }) => category === 'fixture')).toMatchObject([
+      { message: 'step', level: 'info', data: { args: [{ id: 7 }] } },
+      { message: '[fixture] queue is slow: timeout 5s', level: 'warning' },
+    ])
+  })
+
+  test('чужая строка консоли — тоже issue', async () => {
+    await get('console')
+    expect(errorsOf(await serverEvents())).toEqual([['console.error: raw line 42']])
+  })
+})
+
+test.each([
+  ['при загрузке библиотеки', 'library', 'RangeError: crash at library'],
+  ['при импорте модуля проекта', 'import', 'RangeError: crash at import'],
+  ['в плагине Nitro', 'plugin', 'RangeError: crash at plugin'],
+])('падение при старте %s доходит до Sentry одним событием, процесс выходит с ошибкой', async (_name, crash, title) => {
+  const crashed = spawnServer(dir, { CRASH: crash })
+
+  expect(await crashed.exited).not.toBe(0)
+  expect(errorsOf(sentry.takeEvents())).toEqual([[title]])
+})
+
+describe('туннель', () => {
+  const ENVELOPE = '{}\n{"type":"event"}\n{"message":"из браузера"}\n'
+  const HEADERS = { 'x-user': 'u7', 'x-forwarded-for': '203.0.113.7' }
+
+  test('пересылает событие и вписывает пользователя и его IP', async () => {
+    const response = await fetch(`${url}/api/sentry-tunnel`, { method: 'POST', body: ENVELOPE, headers: HEADERS })
+
+    expect(await response.json()).toEqual({ status: 200 })
+    expect(sentry.takeEvents()).toEqual([
+      {
+        message: 'из браузера',
+        user: { id: 'u7', email: 'u7@example.com', username: 'Имя', ip_address: '203.0.113.7' },
+      },
+    ])
+  })
+
+  test.each<[string, () => BodyInit]>([
+    ['больше 4 МиБ', () => ENVELOPE.padEnd(4 * 1024 * 1024 + 1)],
+    /* Через TransformStream: длину потока самого Blob клиент Bun знает и объявляет. */
+    ['без объявленной длины', () => new Blob([ENVELOPE]).stream().pipeThrough(new TransformStream())],
+  ])('тело %s — 413, и в Sentry не уходит ничего', async (_name, body) => {
+    const seen = sentry.envelopes.length
+    const response = await fetch(`${url}/api/sentry-tunnel`, { method: 'POST', body: body() })
+
+    expect(response.status).toBe(413)
+    expect(sentry.envelopes).toHaveLength(seen)
+  })
+
+  test('пустое тело — 400', async () => {
+    expect((await fetch(`${url}/api/sentry-tunnel`, { method: 'POST' })).status).toBe(400)
+  })
+
+  test.each<[string, Record<string, string>]>([
+    ['SENTRY_DISABLED=1', { SENTRY_DISABLED: '1' }],
+    ['NODE_ENV=test', { NODE_ENV: 'test' }],
+  ])('тестовый стенд молчит: ни своих событий, ни пересылки — %s', async (_name, env) => {
+    const quiet = spawnServer(dir, env)
+    const origin = await listeningUrl(quiet)
+    const failed = await fetch(`${origin}/api/boom`)
+    const tunnelled = await fetch(`${origin}/api/sentry-tunnel`, { method: 'POST', body: ENVELOPE })
+    quiet.kill()
+    await quiet.exited
+
+    expect([failed.status, tunnelled.status]).toEqual([500, 204])
+    expect(sentry.takeEvents()).toEqual([])
+  })
+})
+
+test('карты исходников загружены отдельным процессом, а в образ и на CDN не попали', async () => {
+  const manifest = join(dir, 'upload/sentry.json')
+  const [exit, log, pid] = await Promise.all(
+    ['exit', 'log', 'pid'].map((name) => Bun.file(`${manifest}.${name}`).text()),
+  )
+
+  expect(exit).toBe('0\n')
+  expect(pid).toMatch(/^\d+\n$/u)
+  expect(log).toMatch(/карт загружено [1-9]/u)
+  expect(await Bun.file(manifest).json()).toEqual({
+    version: 1,
+    org: 'example-org',
+    project: 'fixture',
+    release: { name: 'release-1', setCommits: { auto: true, ignoreMissing: true }, deploy: { env: 'production' } },
+    url: sentry.url,
+    dirs: [join(dir, '.nuxt/dist/client')],
+  })
+  expect(sentry.apiCalls).toContain('POST /api/0/organizations/example-org/artifactbundle/assemble/')
+  const output = await readdir(join(dir, '.output'), { recursive: true })
+  expect(output.filter((file) => file.includes('.map'))).toEqual([])
+})
+
+describe('браузер', () => {
+  /* На localhost браузерный Sentry молчит, поэтому страница открыта под другим именем. */
+  const HOST = 'app.example.test'
+  let browser: Browser
+  let origin: string
+
+  beforeAll(async () => {
+    browser = await chromium.launch({
+      args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`],
+    })
+    origin = `http://${HOST}:${new URL(url).port}`
+  })
+  afterAll(() => browser?.close())
+
+  async function newPage(): Promise<Page> {
+    const extraHTTPHeaders = { 'x-user': 'u9', 'x-forwarded-for': '203.0.113.9' }
+    const context = await browser.newContext({ extraHTTPHeaders })
+    return await context.newPage()
+  }
+
+  async function open(path = '/', base = origin): Promise<Page> {
+    const page = await newPage()
+    await page.goto(base + path)
+    await page.getByRole('button').waitFor()
+    return page
+  }
+
+  test('ошибка обработчика Vue — одно событие с пользователем, IP и релизом', async () => {
+    const page = await open('/?page=2')
+    await page.getByRole('button').click()
+    const events = await eventsOf(page)
+
+    expect(errorsOf(events)).toEqual([['TypeError: click boom']])
+    expect(events[0]).toMatchObject({
+      release: 'release-1',
+      user: { id: 'u9', email: 'u9@example.com', username: 'Имя', ip_address: '203.0.113.9' },
+      request: { url: `${origin}/?page=2` },
+    })
+  })
+
+  test.each([
+    ['detached', 'RangeError: detached boom'],
+    ['console', 'console.warn: raw warning'],
+  ])('%s — одно событие', async (scenario, title) => {
+    const page = await open()
+    await play(page, scenario)
+    expect(errorsOf(await eventsOf(page))).toEqual([[title]])
+  })
+
+  test('logger.error — issue с причиной в заголовке', async () => {
+    const page = await open()
+    await play(page, 'logged')
+    expect(await eventsOf(page)).toMatchObject([
+      { message: '[fixture] save failed: quota exceeded', level: 'error', tags: { source: 'fixture' } },
+    ])
+  })
+
+  test('шум из списков пакета и проекта и чужой скрипт на странице — не события', async () => {
+    const page = await open()
+    await page.route('**/unreachable', (route) => route.abort())
+    await play(page, 'noise')
+    await page.addScriptTag({ content: 'void Promise.reject(new Error("вставлено браузером"))' })
+    expect(await eventsOf(page)).toEqual([])
+  })
+
+  test('текст сетевой ошибки у приложения остаётся нативным: по нему её узнают', async () => {
+    const page = await open()
+    await page.route('**/unreachable', (route) => route.abort())
+    const text = await page.evaluate(() => fetch('/unreachable').catch(String))
+    await page.context().close()
+
+    expect(text).toBe('TypeError: Failed to fetch')
+  })
+
+  test('чанк не загрузился, а вкладка жива: одно событие на причину, рабочая вкладка — только крошка', async () => {
+    const page = await open()
+    await page.evaluate(() => {
+      const error = new TypeError('Failed to fetch dynamically imported module: https://cdn.example.com/x.js')
+      const alive = { reason: 'not-stale', error, probes: ['200'], buildId: 'b1' }
+      const exhausted = { reason: 'circuit-breaker', error, probes: ['404'], buildId: 'b1', attempts: 4, windowMs: 1 }
+      /* Повтор — не подряд: идущие подряд одинаковые события отсеял бы и сам SDK. */
+      for (const detail of [alive, exhausted, { reason: 'cooldown', error, buildId: 'b1' }, exhausted]) {
+        dispatchEvent(new CustomEvent('app:chunk-reload-blocked', { detail }))
+      }
+    })
+    const events = await eventsOf(page)
+    const report = (reason: string) => events.find(({ tags }) => tags?.['chunk.reason'] === reason)
+
+    expect(events).toHaveLength(2)
+    expect(report('cooldown')).toMatchObject({
+      message: 'Чанк не загрузился сразу после перезагрузки',
+      fingerprint: ['chunk-reload-blocked', 'cooldown'],
+    })
+    expect(report('circuit-breaker')).toMatchObject({
+      message: 'Чанк не загрузился, перезагрузки исчерпаны',
+      level: 'error',
+      fingerprint: ['chunk-reload-blocked', 'circuit-breaker'],
+      tags: { 'chunk.error': 'Failed to fetch dynamically imported module: https://cdn.example.com/x.js' },
+      contexts: { chunk: { attempts: 4, probes: ['404'], error: { name: 'TypeError' } } },
+    })
+    const crumbs = report('circuit-breaker')?.breadcrumbs
+    expect(crumbs?.filter(({ category }) => category === 'chunk-reload')).toMatchObject([
+      { level: 'warning', data: { probes: ['200'], buildId: 'b1' } },
+    ])
+  })
+
+  test('приложение не поднялось: отчёт уходит без SDK', async () => {
+    const page = await newPage()
+    await page.route('**/_nuxt/*.js', (route) => route.abort())
+    await page.goto(origin)
+    await page.evaluate(() => {
+      const detail = { reason: 'load-timeout', stage: 'network', host: 'cdn.example.com', timeoutMs: 45_000 }
+      dispatchEvent(new CustomEvent('app:load-timeout', { detail }))
+    })
+    const events = await eventsOf(page)
+
+    expect(events.filter(({ fingerprint }) => fingerprint?.[0] === 'app-load-timeout')).toMatchObject([
+      {
+        message: 'Приложение не загрузилось за 45 с: не пришли ресурсы (cdn.example.com)',
+        release: 'release-1',
+        user: { id: 'u9' },
+      },
+    ])
+  })
+
+  test('отключённый маршрут молчит, и переход внутри приложения этого не меняет', async () => {
+    const page = await open('/check/a')
+    await page.getByRole('link', { name: 'other' }).click()
+    await page.getByRole('button').click()
+    await play(page, 'logged')
+    await page.evaluate(() => {
+      dispatchEvent(new CustomEvent('app:load-timeout', { detail: { stage: 'boot', timeoutMs: 45_000 } }))
+    })
+    expect(await eventsOf(page)).toEqual([])
+  })
+
+  test('документ, открытый на обычном пути, шлёт отчёты и после перехода на отключённый', async () => {
+    const page = await open('/')
+    await page.getByRole('link', { name: 'check' }).click()
+    await page.getByRole('button').click()
+    expect(errorsOf(await eventsOf(page))).toEqual([['TypeError: click boom']])
+  })
+
+  test('на localhost браузер молчит: это тестовый стенд', async () => {
+    const page = await open('/', url)
+    await page.getByRole('button').click()
+    expect(await eventsOf(page)).toEqual([])
+  })
+
+  test('в чанках нет трассировки, replay и виджета отзывов', async () => {
+    const chunks = join(dir, '.output/public/_nuxt')
+    const files = (await readdir(chunks)).filter((name) => name.endsWith('.js'))
+    const code = (await Promise.all(files.map((name) => Bun.file(join(chunks, name)).text()))).join('\n')
+    /* Имена интеграций переживают минификацию: это строки. */
+    const names = ['BrowserTracing', 'Replay', 'ReplayCanvas', 'Feedback', 'BrowserProfiling', 'CaptureConsole']
+
+    expect(names.filter((name) => new RegExp(`["'\`]${name}["'\`]`, 'u').test(code))).toEqual(['CaptureConsole'])
+  })
+})
+
+/** Сценарий из кода приложения (fixtures/app/app/app.vue): кадры ошибки — в его чанке. */
+async function play(page: Page, scenario: string): Promise<void> {
+  await page.evaluate(`void scenarios['${scenario}']()`)
+}
+
+/** Всё, что вкладка отправила. Последним уходит отчёт-метка: пришёл он — пришло и остальное. */
+async function eventsOf(page: Page): Promise<SentryEvent[]> {
+  await page.evaluate('globalThis.flushSentry?.()')
+  await page.evaluate(() => {
+    navigator.sendBeacon('/api/sentry-tunnel', '{}\n{"type":"event"}\n{"message":"end"}\n')
+  })
+  const events = await sentry.eventsBefore('end')
+  await page.context().close()
+  return events
+}

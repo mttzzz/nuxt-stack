@@ -1,0 +1,554 @@
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+
+import type { StackGuardsOptions } from '../../src/test/guards/index.ts'
+
+/* Маленький проект, в котором каждое правило выполнено. Рядом с правильным кодом стоят формы, на которых гард легко ошибся бы: слово из
+   правила в комментарии и строке, вложенный пакет со scope, законное исключение. */
+
+const PACKAGE_MODULES = join(import.meta.dirname, '../../node_modules')
+const NITRO_ENTRY = 'nitro/dist/presets/bun/runtime/bun.mjs'
+
+const BUN = `oven/bun:1.5.0-alpine@sha256:${'a'.repeat(64)}`
+const RUNNER_BUN = `oven/bun:1.5.0-debian@sha256:${'b'.repeat(64)}`
+export const IMGPROXY = `ghcr.io/imgproxy/imgproxy:v4.0.28@sha256:${'c'.repeat(64)}`
+export const TEMPLATE_SHA = '0123456789abcdef0123456789abcdef01234567'
+const TEMPLATE = `mttzzz/github-deploy-template-workflow/.github/workflows/app.yml@${TEMPLATE_SHA}`
+const SPLIT_OUTPUT = 'node_modules/@mttzzz/nuxt-stack/src/cli/split-output.ts'
+const HEALTHCHECK = 'HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://localhost:3000/api/health || exit 1'
+
+const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
+
+const fontFace = (subset: string): string => `@font-face {
+  font-family: 'Example Variable';
+  font-style: normal;
+  font-weight: 200 800;
+  src: url(./files/example-${subset}-wght-normal.woff2) format('woff2-variations');
+}
+`
+
+export const GREEN: Readonly<Record<string, string>> = {
+  'package.json': json({
+    name: 'my-app',
+    scripts: {
+      build: 'bun --bun nuxt build',
+      'build:host':
+        'bun --bun nuxt prepare && bun --bun nuxt build && bun build scripts/migrate.ts --target=bun --outfile=.output/migrate.mjs',
+      'db:generate': 'bun --bun drizzle-kit generate',
+      'test:changed': 'bun test ./test/unit --changed=$(git merge-base origin/main HEAD)',
+      'test:project':
+        "git diff --quiet $(git merge-base origin/main HEAD) -- . ':(exclude)docs' || bun test ./test/unit/infra ./test/unit/reload.test.ts",
+    },
+    dependencies: {
+      '@example/font': '5.2.8',
+      '@img/sharp-libvips-linuxmusl-x64': '1.2.4',
+      '@img/sharp-linuxmusl-x64': '0.35.6',
+      '@mttzzz/nuxt-stack': 'github:mttzzz/nuxt-stack#v1.0.0',
+      'drizzle-orm': '1.0.0-rc.6',
+      nitro: '^3.0.0',
+      nuxt: '^4.7.1',
+      ofetch: '^1.5.1',
+      'pg-boss': '12.43.0',
+      postgres: '^4.3.0',
+      sharp: '^0.35.6',
+      vue: '^3.5.48',
+    },
+    devDependencies: { '@example/tool': '^1.0.0' },
+  }),
+  'bun.lock': `{
+  "lockfileVersion": 1,
+  "packages": {
+    "vue": ["vue@3.5.48", "", {}, "sha512-a"],
+    "@ai-sdk/vue": ["@ai-sdk/vue@4.0.0", "", {}, "sha512-b"],
+    "@floating-ui/vue": ["@floating-ui/vue@2.0.1", "", {}, "sha512-c"],
+    "radix-vue/@floating-ui/vue": ["@floating-ui/vue@1.1.11", "", {}, "sha512-d"],
+    "@tiptap/core": ["@tiptap/core@3.1.0", "", {}, "sha512-e"],
+    "@tiptap/vue-3": ["@tiptap/vue-3@3.1.0", "", {}, "sha512-f"],
+    "@tiptap/y-tiptap": ["@tiptap/y-tiptap@2.0.0", "", {}, "sha512-g"],
+    "prosemirror-model": ["prosemirror-model@1.25.0", "", {}, "sha512-h"],
+  },
+}
+`,
+  'node_modules/sharp/package.json': json({
+    optionalDependencies: {
+      '@img/sharp-libvips-linuxmusl-x64': '1.2.4',
+      '@img/sharp-linux-x64': '0.35.6',
+      '@img/sharp-linuxmusl-x64': '0.35.6',
+    },
+  }),
+  'node_modules/pg-boss/package.json': json({ version: '12.43.0' }),
+  'node_modules/nitro/package.json': json({ version: '3.0.0' }),
+  [`node_modules/${NITRO_ENTRY}`]: readFileSync(join(PACKAGE_MODULES, NITRO_ENTRY), 'utf8'),
+  'node_modules/@example/font/index.css': `${fontFace('cyrillic')}${fontFace('latin')}`,
+  'node_modules/@example/font/files/example-cyrillic-wght-normal.woff2': '',
+  'node_modules/@example/font/files/example-latin-wght-normal.woff2': '',
+
+  'nuxt.config.ts': `/* scheduledTasks и https://fonts.googleapis.com здесь только упомянуты. */
+export default defineNuxtConfig({
+  modules: ['@nuxt/ui', '@mttzzz/nuxt-stack'],
+  app: { head: { link: [{ rel: 'icon', href: '/icon.svg' }] } },
+  fonts: {
+    provider: 'npm',
+    npm: { remote: false },
+    families: [
+      { name: 'Example', providerOptions: { npm: { package: '@example/font' } }, weights: ['200 800'], styles: ['normal'] },
+    ],
+  },
+  nitro: { imports: { autoImport: false } },
+  stack: {
+    sentry: { dsn: '', org: 'my-org', project: 'my-app', additionalIgnorePatterns: [/^Widget is not ready$/u] },
+  },
+})
+`,
+
+  Dockerfile: `FROM ${BUN} AS base
+RUN apk add --no-cache ffmpeg
+
+FROM base AS build
+WORKDIR /app
+COPY . .
+RUN bun --bun run build
+RUN bun build scripts/migrate.ts \\
+  --target=bun \\
+  --outfile=.output/migrate.mjs
+
+FROM base AS production
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build --chown=bun:bun /app/.output ./
+COPY --from=build --chown=bun:bun /app/drizzle ./drizzle
+EXPOSE 3000/tcp
+USER bun
+${HEALTHCHECK}
+CMD ["bun", "--bun", "run", "server/index.mjs"]
+`,
+  'Dockerfile.host': `FROM ${BUN} AS output-split
+WORKDIR /src
+COPY .output ./.output
+COPY ${SPLIT_OUTPUT} ./
+RUN bun split-output.ts .output /bins 2
+
+FROM ${BUN}
+# Тег назвал бы версию и сам, но digest важнее тега.
+RUN test "$(bun --version)" = "1.5.0"
+RUN apk add --no-cache ffmpeg
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=output-split --chown=bun:bun /bins/b0/ ./
+COPY --from=output-split --chown=bun:bun /bins/b1/ ./
+RUN test -f ./server/index.mjs && test -f ./migrate.mjs
+COPY --chown=bun:bun drizzle ./drizzle
+EXPOSE 3000/tcp
+USER bun
+${HEALTHCHECK}
+CMD ["bun", "--bun", "run", "server/index.mjs"]
+`,
+  'Dockerfile.host.dockerignore': `# В контекст — только то, что копируется.
+*
+!.output
+!drizzle
+!${SPLIT_OUTPUT}
+`,
+  'services/imgproxy/Dockerfile': `FROM ${IMGPROXY}\n`,
+
+  '.github/workflows/deploy.yml': `name: Deploy
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '*.md'
+      - '.env.test'
+      - '.github/**'
+      - '.oxfmtrc.json'
+      - '.oxlintrc.json'
+      - 'deploy/values-*.yaml'
+      - 'docs/**'
+      - 'lanes/**'
+      - 'lefthook.yml'
+      - 'playwright.config.ts'
+      - 'services/**'
+      - 'test/**'
+  workflow_dispatch:
+jobs:
+  app:
+    uses: ${TEMPLATE}
+    with:
+      app_name: my-app
+      build_mode: host
+      bun_version: '1.5.0'
+      chart_version: '^1.13.0'
+      helm_atomic: true
+      helm_timeout: 12m
+      publish_assets_cdn: true
+      publish_assets_bucket: my-app-files
+`,
+  '.github/workflows/deploy-imgproxy.yml': `name: Deploy imgproxy
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-imgproxy.yml', 'deploy/values-imgproxy.yaml', 'services/imgproxy/**']
+  workflow_dispatch:
+jobs:
+  imgproxy:
+    uses: ${TEMPLATE}
+    with:
+      app_name: imgproxy
+      image_suffix: -imgproxy
+      docker_context: services/imgproxy
+      dockerfile: services/imgproxy/Dockerfile
+      helm_atomic: true
+      helm_timeout: 12m
+`,
+  '.github/workflows/pins.yml': `name: Pins
+on: { schedule: [{ cron: '0 6 * * *' }] }
+jobs:
+  pins:
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.5.0'
+`,
+  'deploy/values.yaml': `app:
+  name: my-app
+  port: 3000
+  priorityClassName: primary
+  automountServiceAccountToken: false
+  probePath: /api/health
+  readinessProbePath: /api/health/ready
+  preStopSleepSeconds: 5
+  terminationGracePeriodSeconds: 60
+  migrations:
+    enabled: true
+    command: [bun, migrate.mjs]
+    activeDeadlineSeconds: 600
+    envFrom:
+      - secretRef: { name: my-app-env-secret }
+env:
+  NUXT_JOBS_SCHEDULE: '1'
+  NUXT_PAGE_SIZE: 500
+  NUXT_UPLOAD_LIMIT: '67108864'
+`,
+  'deploy/values-imgproxy.yaml': `app:
+  name: imgproxy
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 65
+  useSecret: true
+env:
+  IMGPROXY_ALLOWED_SOURCES: https://my-app-files.example.com/
+  IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES: 'false'
+  IMGPROXY_WORKERS: '2'
+  IMGPROXY_MAX_SRC_RESOLUTION: '64'
+  IMGPROXY_MAX_SRC_FILE_SIZE: '67108864'
+  IMGPROXY_TIMEOUT: '30'
+  IMGPROXY_DOWNLOAD_TIMEOUT: '20'
+  IMGPROXY_GRACEFUL_STOP_TIMEOUT: '60'
+  IMGPROXY_ENABLE_DEBUG_HEADERS: 'true'
+  IMGPROXY_AUTO_ROTATE: 'true'
+  IMGPROXY_STRIP_METADATA: 'true'
+`,
+
+  'lanes/lane.toml': `[image]
+ref = "build:lanes/runner.Dockerfile"
+[install]
+cmd = "bun install"
+marker = "node_modules"
+[dev]
+cmd = ["sh", "-c", "bun scripts/assert-dev-bucket.ts NUXT_DO_SPACES_BUCKET && NUXT_WORKERS=1 exec bun --bun node_modules/.bin/nuxt dev --host"]
+health = "/api/health/ready"
+[env]
+NUXT_TELEGRAM_TOKEN = ""
+`,
+  'lanes/runner.Dockerfile': `FROM ${RUNNER_BUN}
+RUN test "$(bun --version)" = "1.5.0"
+RUN apt-get update && apt-get install -y \\
+    chromium \\
+    ffmpeg \\
+    git \\
+    postgresql-client \\
+ && rm -f /usr/local/bin/node /usr/bin/node
+`,
+  'lanes/imgproxy.yaml': `apiVersion: apps/v1
+kind: Deployment
+metadata: { name: imgproxy }
+spec:
+  template:
+    spec:
+      containers:
+        - name: imgproxy
+          image: ${IMGPROXY}
+          env:
+            - { name: IMGPROXY_KEY, value: 'aa11' }
+            - { name: IMGPROXY_SALT, value: 'bb22' }
+            - { name: IMGPROXY_ALLOWED_SOURCES, value: 'http://rustfs:9000/\${BUCKET}/,https://my-app-files-dev.example.com/' }
+            - { name: IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES, value: 'true' }
+            - { name: IMGPROXY_WORKERS, value: '1' }
+            - { name: IMGPROXY_MAX_SRC_RESOLUTION, value: '64' }
+            - { name: IMGPROXY_MAX_SRC_FILE_SIZE, value: '67108864' }
+            - { name: IMGPROXY_TIMEOUT, value: '30' }
+            - { name: IMGPROXY_DOWNLOAD_TIMEOUT, value: '20' }
+            - { name: IMGPROXY_GRACEFUL_STOP_TIMEOUT, value: '60' }
+            - { name: IMGPROXY_ENABLE_DEBUG_HEADERS, value: 'true' }
+            - { name: IMGPROXY_AUTO_ROTATE, value: 'true' }
+            - { name: IMGPROXY_STRIP_METADATA, value: 'true' }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: imgproxy }
+spec:
+  ports: [{ port: 8080 }]
+`,
+  'lanes/spaces/dev-bucket-cors.xml': `<!-- бакет прода my-app-files сюда не относится -->
+<CORSConfiguration>
+  <CORSRule>
+    <AllowedOrigin>http://*.lanes.example.com</AllowedOrigin>
+    <AllowedOrigin>https://*.lanes.example.com</AllowedOrigin>
+    <AllowedMethod>PUT</AllowedMethod>
+    <AllowedMethod>GET</AllowedMethod>
+    <AllowedMethod>HEAD</AllowedMethod>
+    <AllowedHeader>content-type</AllowedHeader>
+    <AllowedHeader>x-amz-acl</AllowedHeader>
+  </CORSRule>
+</CORSConfiguration>
+`,
+  'lanes/spaces/dev-bucket-lifecycle.xml': `<LifecycleConfiguration>
+  <Rule>
+    <Expiration><Days>7</Days></Expiration>
+    <AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload>
+  </Rule>
+</LifecycleConfiguration>
+`,
+  '.env.test': `NUXT_TELEGRAM_TOKEN=dummy
+NUXT_IMGPROXY_URL=http://imgproxy:8080
+NUXT_IMGPROXY_KEY=aa11
+NUXT_IMGPROXY_SALT=bb22
+`,
+  '.oxlintrc.json': `{
+  // Категории — как у всех проектов.
+  "categories": { "correctness": "error", "suspicious": "error", "perf": "error", "pedantic": "off", "style": "off" },
+  "options": { "denyWarnings": true, "typeAware": true, "reportUnusedDisableDirectives": "error" },
+  "rules": { "no-console": "error" },
+}
+`,
+  'lefthook.yml': `pre-push:
+  jobs:
+    - name: typecheck
+      run: bun run typecheck
+    - name: changed
+      run: bun run test:changed
+    - name: project
+      run: bun run test:project
+`,
+
+  'drizzle/0000_init/migration.sql': 'select 1;\n',
+  'public/icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
+  'scripts/migrate.ts': `import { log } from './lib/log.ts'\n\nlog('миграции')\n`,
+  'scripts/lib/log.ts': `export const log = (line: string): void => console.log(line)\n`,
+  'scripts/assert-dev-bucket.ts': `#!/usr/bin/env bun\nprocess.exit(0)\n`,
+
+  'app/pages/index.vue': `<script setup lang="ts">
+/* useFetch( здесь только в комментарии */
+import { computed } from 'vue'
+
+const title = computed(() => 'useAsyncData(…) — строка, а не вызов')
+</script>
+
+<template>
+  <p>Don't useFetch('/api/orders') here: {{ title }}</p>
+</template>
+`,
+  'app/pages/share.vue': `<script setup lang="ts">
+const { data } = await useFetch('/api/share')
+</script>
+`,
+
+  'server/runtime-config.ts': `import { useRuntimeConfig } from 'nuxt/server'\n\nexport const getRuntimeConfig = (): unknown => useRuntimeConfig()\n`,
+  'server/middleware/headers.ts': `import { defineHandler } from 'nitro'
+
+/* defineEventHandler из nuxt/server подменил бы запрос. */
+export default defineHandler((event) => {
+  event.res.headers.set('x-app', 'my-app')
+})
+`,
+  'server/plugins/auth.ts': `import type { H3Event } from 'nitro/h3'\n\nexport type Event = H3Event\n`,
+  'server/db/client.ts': `import { drizzle } from 'drizzle-orm/postgres-js'
+import postgres from 'postgres'
+
+import { relations } from './schema'
+
+export const db = drizzle({ client: postgres('postgres://localhost/my_app'), relations })
+`,
+  'server/db/schema.ts': `import { defineRelations } from 'drizzle-orm'
+import { integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+
+export const orders = pgTable('orders', {
+  id: integer().primaryKey(),
+  status: text().notNull(),
+  createdAt: timestamp({ mode: 'date' }).notNull(),
+  meta: jsonb(),
+})
+export const items = pgTable('items', { id: integer().primaryKey(), orderId: integer().notNull() })
+export const relations = defineRelations({ orders, items }, (r) => ({
+  orders: { items: r.many.items() },
+  items: { order: r.one.orders({ from: r.items.orderId, to: r.orders.id }) },
+}))
+`,
+  'server/api/health/ready.get.ts': `import { defineHandler } from 'nitro'\n\nexport default defineHandler(() => ({ status: 'ready' }))\n`,
+  'server/api/orders/index.get.ts': `/* Список заказов. */\nexport { ordersList as default } from '~~/server/modules/orders'\n`,
+  'server/api/legacy.get.ts': `import { defineHandler } from 'nitro'\n\nexport default defineHandler(() => 'ещё не в модуле')\n`,
+  'server/routes/feed.get.ts': `export { ordersFeed as default } from '~~/server/modules/orders'\n`,
+  'server/modules/files/index.ts': `export { readUpload } from './upload'\nexport type { StoredFile } from './upload'\n`,
+  'server/modules/files/upload.ts': `import { defineHandler } from 'nitro'
+
+export interface StoredFile {
+  key: string
+}
+
+/* Тело читает сам, поэтому обёртка — из nitro. */
+export const readUpload = defineHandler(async (event) => {
+  const form = await event.req.formData()
+  return form.get('file')
+})
+`,
+  'server/modules/identity/index.ts': `export { currentUser } from './current-user'\n`,
+  'server/modules/identity/current-user.ts': `import { db } from '../../db/client'\n\nexport const currentUser = (): unknown => db\n`,
+  'server/modules/identity/registry.ts': `import type { db } from '~~/server/db/client'\n\nimport { hash } from './hash'\n\nexport const addAdmin = (client: typeof db, email: string): unknown => [client, hash(email)]\n`,
+  'server/modules/identity/hash.ts': `import { createHash } from 'node:crypto'\n\nexport const hash = (text: string): string => createHash('sha256').update(text).digest('hex')\n`,
+  'server/modules/orders/index.ts': `export { ordersList } from './orders-list'\nexport { ordersFeed } from './orders-feed'\n`,
+  'server/modules/orders/orders-list.ts': `import { EmptyFilter, sql } from 'drizzle-orm'
+import { defineEventHandler, getRouterParam } from 'nuxt/server'
+
+import type { StoredFile } from '~~/server/modules/files'
+
+import { db } from '../../db/client'
+
+export const file: StoredFile = { key: '' }
+
+export function findOrders(status: string | undefined, since: Date): unknown {
+  return db.query.orders.findMany({
+    where: { status: status ?? EmptyFilter, createdAt: { gte: since }, items: true },
+    with: { items: { where: { id: { gt: 0 } } } },
+    orderBy: { id: 'asc' },
+  })
+}
+
+export const ordersList = defineEventHandler(async (event) => {
+  const id = getRouterParam(event, 'id', { decode: true })
+  await db.execute(sql\`update orders set meta = \${JSON.stringify({ id })}::text::jsonb where meta = '{}'::jsonb\`)
+  return findOrders(id, new Date())
+})
+`,
+  'server/modules/orders/orders-feed.ts': `import { defineEventHandler } from 'nuxt/server'
+import { $fetch } from 'ofetch'
+
+export const ordersFeed = defineEventHandler(() => $fetch('https://example.com/feed'))
+`,
+
+  'test/unit/infra/guards.test.ts': `import { stackGuards } from '@mttzzz/nuxt-stack/test/guards'\n\nstackGuards({})\n`,
+  'test/unit/reload.test.ts':
+    'const load = (n: number): unknown => import(`~~/server/db/schema?${n}`)\nexport { load }\n',
+  'test/unit/server/modules/orders/orders-list.test.ts': `import { expect, it } from 'bun:test'
+
+import { findOrders } from '~~/server/modules/orders/orders-list'
+
+it('ждёт проверки промисов', async () => {
+  await expect(Promise.resolve(findOrders)).resolves.toBeDefined()
+  await Promise.all([expect(Promise.reject(new Error('нет'))).rejects.toThrow('нет')])
+  expect('expect(x).rejects').toBeString()
+})
+`,
+  'test/integration/orders.test.ts': `import { ordersList } from '~~/server/modules/orders'\n\nexport { ordersList }\n`,
+
+  '.nuxt/tsconfig.server.json': json({
+    compilerOptions: {
+      lib: ['ESNext'],
+      module: 'preserve',
+      moduleResolution: 'bundler',
+      noEmit: true,
+      paths: { '~~/*': ['../*'] },
+      skipLibCheck: true,
+      strict: true,
+      target: 'ESNext',
+      types: [],
+    },
+    include: ['../server/**/*'],
+  }),
+}
+
+export const OPTIONS: StackGuardsOptions = {
+  clientData: { except: { 'app/pages/share.vue': 'страница без скриптов приложения' } },
+  deployWorkflows: { prodBucket: 'my-app-files' },
+  dockerfiles: { packages: ['ffmpeg'] },
+  imgproxy: {
+    clientTimeoutMs: 40_000,
+    laneSource: 'https://my-app-files-dev.example.com/',
+    maxFileBytes: 10_000_000,
+    prodSource: 'https://my-app-files.example.com/',
+  },
+  laneBuckets: { cdn: 'cdn.example.com', dev: 'my-app-files-dev', prod: 'my-app-files' },
+  laneContract: { packages: ['ffmpeg'] },
+  routeShape: {
+    glue: { 'server/api/health/ready.get.ts': 'проба собирает все модули' },
+    pending: ['server/api/legacy.get.ts'],
+  },
+  serverImports: { h3: { 'server/plugins/auth.ts': 'класс события' } },
+  serverModules: {
+    allowed: { files: [], identity: [], orders: [] },
+    entries: { identity: { 'registry.ts': 'консольные команды' } },
+    typesOnly: { orders: ['files'] },
+  },
+  shutdownBudget: { budgetMs: 40_000 },
+  vueSingletons: { except: { 'radix-vue/@floating-ui/vue': 'своя копия внутри пакета' } },
+}
+
+/* Настоящие пакеты нужны только проверке типов. */
+const LINKED = ['drizzle-orm', 'postgres']
+
+/** Новое содержимое файлов: `undefined` удаляет файл. */
+export type Changes = Readonly<Record<string, string | undefined>>
+
+function apply(root: string, changes: Changes): void {
+  for (const [file, text] of Object.entries(changes)) {
+    const path = join(root, file)
+    if (text === undefined) {
+      rmSync(path, { force: true })
+    } else {
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, text)
+    }
+  }
+}
+
+export interface Project {
+  root: string
+  /**
+   * Проект с правками. Гарды и Bun помнят прочитанное по пути, поэтому каталог каждый раз получает новое имя: это дешевле, чем писать
+   * проект заново.
+   */
+  change: (changes: Changes) => string
+  remove: () => void
+}
+
+export function createProject(): Project {
+  const parent = mkdtempSync(join(tmpdir(), 'guards-'))
+  let count = 0
+  let applied: Changes = {}
+  const project: Project = {
+    root: join(parent, 'green'),
+    change(changes) {
+      apply(project.root, Object.fromEntries(Object.keys(applied).map((file) => [file, GREEN[file]])))
+      apply(project.root, changes)
+      applied = changes
+      count += 1
+      const next = join(parent, `change-${count}`)
+      renameSync(project.root, next)
+      project.root = next
+      return next
+    },
+    remove: () => rmSync(parent, { recursive: true, force: true }),
+  }
+  apply(project.root, GREEN)
+  for (const name of LINKED) symlinkSync(join(PACKAGE_MODULES, name), join(project.root, 'node_modules', name))
+  return project
+}

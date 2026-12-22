@@ -1,0 +1,122 @@
+import { describe, it } from 'bun:test'
+
+import {
+  deployWorkflowsGuard,
+  envNumbersGuard,
+  migrationJobGuard,
+  serviceAccountTokenGuard,
+  shutdownBudgetGuard,
+} from './delivery.ts'
+import type { Guard } from './guard.ts'
+import { bunVersionGuard, dockerfilesGuard } from './images.ts'
+import { imgproxyGuard } from './imgproxy.ts'
+import { laneBucketsGuard, laneContractGuard } from './lane.ts'
+import { lintConfigGuard } from './lint-config.ts'
+import { clientDataGuard, routeShapeGuard, serverModulesGuard } from './modules.ts'
+import { pgBossOnlyGuard, selfHostedFontsGuard, sentryIgnoreGuard } from './nuxt-config.ts'
+import {
+  declaredImportsGuard,
+  editorSingletonsGuard,
+  nitroEntryGuard,
+  pgBossPinGuard,
+  sharpMuslGuard,
+  vueSingletonsGuard,
+} from './packages.ts'
+import { pinnedVersionsGuard } from './pins.ts'
+import {
+  drizzleFiltersGuard,
+  drizzleJsonGuard,
+  handlerWrappersGuard,
+  routerParamsGuard,
+  serverImportsGuard,
+} from './server-code.ts'
+import { floatingExpectsGuard, prePushGuard } from './test-code.ts'
+
+export * from './delivery.ts'
+export * from './images.ts'
+export * from './imgproxy.ts'
+export * from './lane.ts'
+export * from './lint-config.ts'
+export * from './modules.ts'
+export * from './nuxt-config.ts'
+export * from './packages.ts'
+export * from './pins.ts'
+export * from './server-code.ts'
+export * from './test-code.ts'
+
+/** Набор, который гоняет `stackGuards`. */
+export const STANDARD_GUARDS = {
+  bunVersion: bunVersionGuard,
+  clientData: clientDataGuard,
+  declaredImports: declaredImportsGuard,
+  deployWorkflows: deployWorkflowsGuard,
+  dockerfiles: dockerfilesGuard,
+  drizzleFilters: drizzleFiltersGuard,
+  drizzleJson: drizzleJsonGuard,
+  editorSingletons: editorSingletonsGuard,
+  envNumbers: envNumbersGuard,
+  floatingExpects: floatingExpectsGuard,
+  handlerWrappers: handlerWrappersGuard,
+  imgproxy: imgproxyGuard,
+  laneBuckets: laneBucketsGuard,
+  laneContract: laneContractGuard,
+  lintConfig: lintConfigGuard,
+  migrationJob: migrationJobGuard,
+  nitroEntry: nitroEntryGuard,
+  pgBossOnly: pgBossOnlyGuard,
+  pgBossPin: pgBossPinGuard,
+  pinnedVersions: pinnedVersionsGuard,
+  prePush: prePushGuard,
+  routerParams: routerParamsGuard,
+  routeShape: routeShapeGuard,
+  selfHostedFonts: selfHostedFontsGuard,
+  sentryIgnore: sentryIgnoreGuard,
+  serverImports: serverImportsGuard,
+  serverModules: serverModulesGuard,
+  serviceAccountToken: serviceAccountTokenGuard,
+  sharpMusl: sharpMuslGuard,
+  shutdownBudget: shutdownBudgetGuard,
+  vueSingletons: vueSingletonsGuard,
+}
+
+/** Гард проекту не подходит, и почему: `{ skip: 'письма ещё идут через Bull' }`. */
+export interface Skip {
+  skip: string
+}
+
+type Standard = typeof STANDARD_GUARDS
+type OptionsOf<Name extends keyof Standard> =
+  Standard[Name] extends Guard<infer Args> ? (Args extends [] ? never : NonNullable<Args[0]>) : never
+type NeedsOptions<Name extends keyof Standard> =
+  Standard[Name] extends Guard<infer Args> ? ([] extends Args ? false : true) : never
+
+export type StackGuardsOptions = {
+  [Name in keyof Standard as NeedsOptions<Name> extends true ? Name : never]: OptionsOf<Name> | Skip
+} & {
+  [Name in keyof Standard as NeedsOptions<Name> extends true ? never : Name]?: OptionsOf<Name> | Skip
+}
+
+/** Весь набор гардов с настройками проекта. Выключить гард можно только причиной — её видно в выводе тестов. */
+export function stackGuards(options: StackGuardsOptions): void {
+  const settings = new Map<string, object>(Object.entries(options))
+  for (const [name, guard] of Object.entries(STANDARD_GUARDS)) {
+    const setting = settings.get(name)
+    /* У обязательных настроек нет значения по умолчанию, поэтому `length` считает и второй параметр. */
+    const isMissing = setting === undefined && guard.rules.length > 1
+    if (setting !== undefined && 'skip' in setting) {
+      describe(guard.title, () => {
+        it.skipIf(Boolean(setting.skip))(`выключен: ${String(setting.skip)}`, () => {
+          throw new Error(`stackGuards: ${name}: { skip } без причины`)
+        })
+      })
+    } else if (isMissing) {
+      describe(guard.title, () => {
+        it('настроен', () => {
+          throw new Error(`stackGuards: передайте настройки ${name} или { skip: 'причина' }`)
+        })
+      })
+    } else {
+      Reflect.apply(guard, undefined, setting === undefined ? [] : [setting])
+    }
+  }
+}

@@ -1,0 +1,76 @@
+import { cp, mkdir, mkdtemp, readdir, rm, symlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const REPO = join(import.meta.dir, '../../..')
+const FIXTURES = join(import.meta.dir, '../fixtures')
+
+/* Проект вне репозитория с изолированной установкой, самой строгой из тех, что есть у потребителей: пакет лежит настоящими файлами в
+   хранилище рядом со своими зависимостями, а в node_modules проекта — только то, что проект объявил сам. */
+const PROJECT_DEPENDENCIES = ['nuxt', 'nitro', 'ofetch', 'vue', '@sentry/bun', '@sentry/vue']
+
+/** Необязательная зависимость (`@opentelemetry`) есть у пакета, только если её объявил проект: `project`. */
+export async function installFixture({ project = [] as string[] } = {}): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'nuxt-stack-sentry-'))
+  const modules = join(dir, 'node_modules')
+  const store = join(modules, '.bun/nuxt-stack/node_modules')
+  const own = join(store, '@mttzzz/nuxt-stack')
+  await Promise.all(
+    [own, join(modules, '@mttzzz'), join(modules, '@sentry')].map((path) => mkdir(path, { recursive: true })),
+  )
+  const installed = await readdir(join(REPO, 'node_modules'))
+  const visible = installed.filter((name) => !name.startsWith('.') && name !== '@mttzzz')
+  await Promise.all([
+    cp(join(FIXTURES, 'app'), dir, { recursive: true }),
+    cp(join(FIXTURES, 'native-lib'), join(modules, 'native-lib'), { recursive: true }),
+    cp(join(REPO, 'package.json'), join(own, 'package.json')),
+    cp(join(REPO, 'src'), join(own, 'src'), { recursive: true }),
+    symlink(own, join(modules, '@mttzzz/nuxt-stack')),
+    ...[...PROJECT_DEPENDENCIES, ...project].map((name) =>
+      symlink(join(REPO, 'node_modules', name), join(modules, name)),
+    ),
+    ...visible
+      .filter((name) => name !== '@opentelemetry' || project.includes(name))
+      .map((name) => symlink(join(REPO, 'node_modules', name), join(store, name))),
+  ])
+  return dir
+}
+
+export const removeFixture = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true })
+
+/** `nuxt build` так, как его запускает потребитель; упавшая сборка — исключение с её выводом. */
+export async function buildFixture(dir: string, env: Record<string, string>): Promise<void> {
+  const build = Bun.spawn(['bun', '--bun', 'node_modules/nuxt/bin/nuxt.mjs', 'build'], {
+    cwd: dir,
+    env: { ...process.env, NODE_ENV: 'production', NUXT_TELEMETRY_DISABLED: '1', ...env },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+  const [stdout, stderr, code] = await Promise.all([
+    Bun.readableStreamToText(build.stdout),
+    Bun.readableStreamToText(build.stderr),
+    build.exited,
+  ])
+  if (code !== 0) throw new Error(`фикстура не собралась (код ${code}):\n${stdout}\n${stderr}`)
+}
+
+/** Собранный сервер. `NODE_ENV=production` задаёт образ потребителя, без него Sentry молчит. */
+export function spawnServer(dir: string, env: Record<string, string>) {
+  return Bun.spawn(['bun', '.output/server/index.mjs'], {
+    cwd: dir,
+    env: { ...process.env, NODE_ENV: 'production', PORT: '0', ...env },
+    stdout: 'pipe',
+    stderr: 'inherit',
+  })
+}
+
+/** Адрес сервера из строки готовности. */
+export async function listeningUrl(server: ReturnType<typeof spawnServer>): Promise<string> {
+  let output = ''
+  for await (const chunk of server.stdout.pipeThrough(new TextDecoderStream())) {
+    output += chunk
+    const port = /Listening on \S+:(?<port>\d+)/u.exec(output)?.groups?.port
+    if (port !== undefined) return `http://127.0.0.1:${port}`
+  }
+  throw new Error(`сервер вышел, не начав слушать:\n${output}`)
+}

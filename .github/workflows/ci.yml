@@ -1,0 +1,84 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Тот же Bun, что у потребителей, и без Node: с ним в PATH `bunx nuxt` собирал бы фикстуры не тем рантаймом.
+    container: oven/bun:1.5.0-debian@sha256:5093ee12bc622d7a9bff71ead39a6f248e68d4161646ed6a208daa9464464709
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+      redis:
+        image: valkey/valkey:9.1.2-alpine
+      rustfs:
+        image: rustfs/rustfs:1.0.6
+        env:
+          RUSTFS_ACCESS_KEY: nuxt-stack
+          RUSTFS_SECRET_KEY: nuxt-stack-secret
+          RUSTFS_VOLUMES: /data
+          RUSTFS_ADDRESS: ':9000'
+          RUSTFS_CONSOLE_ENABLE: 'false'
+          RUSTFS_CORS_ALLOWED_ORIGINS: '*'
+    env:
+      POSTGRES_URL: postgresql://postgres:test@postgres:5432/postgres
+      HOSTSTACK_DB_BASE: nuxt_stack
+      HOSTSTACK_DB_HOST: postgres
+      HOSTSTACK_DB_PASSWORD: test
+      HOSTSTACK_REDIS_HOST: redis
+      HOSTSTACK_SERVER_ENV_JSON: >-
+        {"NUXT_DO_SPACES_URL": "rustfs:9000", "NUXT_DO_SPACES_BUCKET": "nuxt-stack",
+        "NUXT_DO_SPACES_KEY": "nuxt-stack", "NUXT_DO_SPACES_SECRET": "nuxt-stack-secret",
+        "NUXT_DO_SPACES_FORCE_PATH_STYLE": "true"}
+
+    steps:
+      - name: Утилиты
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git
+          rm -f /usr/local/bin/node /usr/bin/node
+
+      - uses: actions/checkout@v7
+
+      - name: Бакет, открытый на чтение
+        run: |
+          s3() {
+            curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --aws-sigv4 aws:amz:us-east-1:s3 \
+              --user nuxt-stack:nuxt-stack-secret -X PUT "$@"
+          }
+          s3 http://rustfs:9000/nuxt-stack
+          s3 'http://rustfs:9000/nuxt-stack?policy' -H 'content-type: application/json' --data '{
+            "Version": "2012-10-17",
+            "Statement": [{
+              "Effect": "Allow",
+              "Principal": {"AWS": ["*"]},
+              "Action": ["s3:GetObject"],
+              "Resource": ["arn:aws:s3:::nuxt-stack/*"]
+            }]
+          }'
+
+      - run: bun install --frozen-lockfile
+      - run: bun --bun playwright-core install --with-deps chromium-headless-shell
+      - run: bun run fmt:check
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run test

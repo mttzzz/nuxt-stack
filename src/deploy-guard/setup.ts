@@ -1,0 +1,60 @@
+import { addNitroPlugin, addPlugin, addRendererPlugin, createResolver } from '@nuxt/kit'
+import type { Nuxt } from 'nuxt/schema'
+
+import { buildDeadLoadScript } from './inline/dead-load.ts'
+import { buildImportmapCheckScript } from './inline/importmap-check.ts'
+import { buildLoadWatchdogScript } from './inline/load-watchdog.ts'
+import type { DeployGuardOptions } from './types.ts'
+
+const DEFAULT_LOAD_TIMEOUT_MS = 45_000
+
+/* Вкладка переживает выкатку и сбой CDN. Сервер: заголовки кеша, `x-app-build-id`, ассеты со своего origin для автоповтора. Браузер:
+   inline-скрипты до монтирования, плагин после. */
+export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void {
+  const resolver = createResolver(import.meta.url)
+
+  nuxt.options.runtimeConfig.deployGuard = { immutablePrefixes: options.immutablePrefixes ?? ['/_nuxt/'] }
+  addNitroPlugin({ nitro3: resolver.resolve('./runtime/server/headers.ts') })
+  addRendererPlugin(resolver.resolve('./runtime/server/origin-retry.ts'))
+
+  /* В dev чанки падают при каждой пересборке Vite, перезагрузки и экраны там только мешают. */
+  if (nuxt.options.dev) {
+    return
+  }
+
+  /* Перезагрузка упавшего перехода — наша: у Nuxt 4.7.1 она отменяет навигацию, которую человек уже начал (nuxt/nuxt#37510), и не знает
+     второго пути мимо CDN. `manual` оставляет хук `app:chunkError`. */
+  nuxt.options.experimental.emitRouteChunkError = 'manual'
+  addPlugin({ src: resolver.resolve('./runtime/plugin.client.ts'), mode: 'client' })
+
+  const { theme, loadTimeoutMs = DEFAULT_LOAD_TIMEOUT_MS } = options
+  const { buildAssetsDir } = nuxt.options.app
+  nuxt.options.app.head.script ??= []
+  /* Числовой `tagPriority` ставит скрипты раньше entry (и сразу после import map Nuxt) в любой версии unhead: слушатели обязаны стоять до
+     того, как entry начнёт грузиться. `key` — защита от повторной регистрации. */
+  nuxt.options.app.head.script.push({
+    key: 'deploy-guard-dead-load',
+    innerHTML: buildDeadLoadScript({ theme, buildAssetsDir }),
+    tagPosition: 'head',
+    tagPriority: -1,
+  })
+  if (loadTimeoutMs > 0) {
+    nuxt.options.app.head.script.push({
+      key: 'deploy-guard-load-watchdog',
+      innerHTML: buildLoadWatchdogScript(loadTimeoutMs),
+      tagPosition: 'head',
+      tagPriority: -1,
+    })
+  }
+  nuxt.options.app.head.script.push({
+    key: 'deploy-guard-importmap-check',
+    innerHTML: buildImportmapCheckScript(theme),
+    tagPosition: 'bodyClose',
+  })
+}
+
+declare module 'nuxt/schema' {
+  interface RuntimeConfig {
+    deployGuard: { immutablePrefixes: string[] }
+  }
+}

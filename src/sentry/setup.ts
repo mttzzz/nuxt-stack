@@ -1,0 +1,124 @@
+import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+
+import {
+  addNitroPlugin,
+  addPlugin,
+  addServerHandler,
+  addServerTemplate,
+  addTemplate,
+  createResolver,
+  resolveAlias,
+} from '@nuxt/kit'
+import type { Nuxt } from 'nuxt/schema'
+
+import packageJson from '../../package.json' with { type: 'json' }
+import { serializeBuildLiteral } from './build/build-literal.ts'
+import { buildEarlyBeaconScript } from './build/early-beacon.ts'
+import { routePatternSource } from './build/route-patterns.ts'
+import { addInstrumentEntry } from './build/server-build.ts'
+import { setupSourcemaps } from './build/sourcemaps.ts'
+import { buildIgnoreErrors } from './ignore-errors.ts'
+import { tunnelIngestUrlOf } from './runtime/utils/tunnel-ingest-url.ts'
+import type { SentryOptions } from './types.ts'
+
+const TUNNEL_PATH = '/api/sentry-tunnel'
+
+/* Файла нет — сборка падает здесь, а не в CI на невнятном ENOENT. */
+function resolveErrorFilter(path: string, nuxt: Nuxt): string {
+  const file = resolveAlias(path, nuxt.options.alias)
+  const found = [file, `${file}.ts`].find((candidate) => existsSync(candidate))
+  if (found === undefined) {
+    throw new Error(
+      `[nuxt-stack] stack.sentry.errorReportFilter: файла ${path} нет. От корня проекта путь пишут с \`~~/\``,
+    )
+  }
+  return found
+}
+
+/* Виден ли `@opentelemetry/api` пакету: в проекте без OpenTelemetry импорт уронил бы сборку. */
+function hasOpenTelemetry(): boolean {
+  try {
+    createRequire(import.meta.url).resolve('@opentelemetry/api')
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Ошибки сервера и браузера — в Sentry. Только в прод-сборке: в dev нет ни SDK, ни туннеля, логгеры пишут в консоль. */
+export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
+  /* `nuxt prepare` идёт и при установке зависимостей, когда файлов проекта ещё нет, а типам проекта модуль ничего не добавляет. */
+  // oxlint-disable-next-line no-underscore-dangle -- другого признака у Nuxt нет
+  if (nuxt.options._prepare) return
+
+  for (const key of ['dsn', 'org', 'project'] as const) {
+    if (!options[key]) throw new Error(`[nuxt-stack] не задан \`stack.sentry.${key}\``)
+  }
+  const { dsn, org, project } = options
+  const tunnelIngestUrl = tunnelIngestUrlOf(dsn)
+  const disabledRoutes = (options.client?.disabledRoutes ?? []).map((pattern) => routePatternSource(pattern))
+  const errorFilter = options.errorReportFilter && resolveErrorFilter(options.errorReportFilter, nuxt)
+  const release = process.env.SENTRY_RELEASE?.trim() || undefined
+  nuxt.options.runtimeConfig.public.sentry = { dsn, release, tunnelEndpoint: TUNNEL_PATH }
+  if (nuxt.options.dev) return
+
+  const resolver = createResolver(import.meta.url)
+
+  /* Модуль, а не runtimeConfig: в нём не выжили бы регулярки. Без единого импорта: его берёт и вход, который исполняется раньше приложения. */
+  const config = {
+    dsn,
+    release,
+    tunnelIngestUrl,
+    ignoreErrors: buildIgnoreErrors(options.ignoreNetworkErrors ?? false, options.additionalIgnorePatterns ?? []),
+    disabledRoutes: disabledRoutes.map((source) => new RegExp(source)),
+  }
+  const { dst } = addTemplate({
+    filename: 'nuxt-stack/sentry-config.mjs',
+    write: true,
+    getContents: () =>
+      Object.entries(config)
+        .map(([name, value]) => `export const ${name} = ${serializeBuildLiteral(value)}\n`)
+        .join(''),
+  })
+  nuxt.options.alias['#nuxt-stack/sentry/config'] = dst
+  addServerTemplate({
+    filename: '#nuxt-stack/sentry/error-filter',
+    getContents: () =>
+      errorFilter ? `export { default } from ${JSON.stringify(errorFilter)}` : 'export default () => true',
+  })
+  addServerTemplate({
+    filename: '#nuxt-stack/sentry/trace-link',
+    getContents: () =>
+      hasOpenTelemetry()
+        ? `export { traceLinkIntegration } from ${JSON.stringify(resolver.resolve('./runtime/utils/trace-link.ts'))}`
+        : 'export const traceLinkIntegration = undefined',
+  })
+
+  addInstrumentEntry(nuxt, resolver.resolve('./runtime/server/instrument.ts'))
+  addNitroPlugin({ nitro3: resolver.resolve('./runtime/server/plugin.ts') })
+  addServerHandler({ middleware: true, handler: { nitro3: resolver.resolve('./runtime/server/user.ts') } })
+  addServerHandler({
+    route: TUNNEL_PATH,
+    method: 'post',
+    handler: { nuxt: resolver.resolve('./runtime/server/tunnel.ts') },
+  })
+  addPlugin({ src: resolver.resolve('./runtime/plugin.client.ts'), mode: 'client' })
+
+  nuxt.options.app.head.script ??= []
+  nuxt.options.app.head.script.push({
+    key: 'sentry-early-beacon',
+    /* Раньше entry и раньше скриптов deploy guard, чьи события он слушает. */
+    tagPosition: 'head',
+    tagPriority: -1,
+    innerHTML: buildEarlyBeaconScript({
+      dsn,
+      release,
+      tunnelEndpoint: TUNNEL_PATH,
+      disabledRoutes,
+      version: packageJson.version,
+    }),
+  })
+
+  setupSourcemaps(nuxt, { org, project, release })
+}

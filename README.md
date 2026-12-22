@@ -1,0 +1,259 @@
+# @mttzzz/nuxt-stack
+
+Общий стек проектов на Nuxt 4, Nitro 3 и Bun: ошибки в Sentry, вкладки, которые переживают выкатку, сервер и его выключение, задачи
+pg-boss, миграции, хранилище S3, почта, тестовый стенд и гарды.
+
+Пакет — для SPA (`ssr: false`), которое работает в Kubernetes на Bun, ходит в Postgres через PgBouncer в режиме `transaction` и
+выкатывается Helm-чартом. Каждая часть появилась из настоящего сбоя; причина записана рядом с кодом.
+
+## Установка
+
+```sh
+bun add github:mttzzz/nuxt-stack#v1.0.0
+```
+
+Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
+
+Обязательные соседи: `@sentry/bun`, `@sentry/core`, `@sentry/vue`, `@sentry/vite-plugin`, `srvx`. Остальные — только для того, что вы
+подключаете:
+
+| Подпуть                  | Нужны ещё                 |
+| ------------------------ | ------------------------- |
+| `/jobs`, `/jobs/migrate` | `pg-boss`, `zod`          |
+| `/migrate`, `/postgres`  | `postgres`, `drizzle-orm` |
+| `/redis`                 | `ioredis`                 |
+| `/mail`                  | `nodemailer`              |
+| `stack.server.websocket` | `crossws`                 |
+
+## Настройка
+
+```ts
+export default defineNuxtConfig({
+  modules: ['@mttzzz/nuxt-stack'],
+  nitro: { preset: 'bun' },
+  stack: {
+    sentry: { dsn: 'https://key@o1.ingest.sentry.io/1', org: 'my-org', project: 'my-app' },
+  },
+})
+```
+
+`stack.sentry` обязателен: настройки или явное `false`. Защита вкладок (`stack.deployGuard`) и свой вход сервера (`stack.server`) включены
+сами. Все поля описаны в `src/sentry/types.ts`, `src/deploy-guard/types.ts` и `src/server/types.ts`.
+
+## Sentry
+
+Только ошибки: ни трассировки, ни replay, ни Crons. В dev и на `localhost` SDK не работает, логгеры пишут в консоль.
+
+- Сервер: SDK поднимается раньше кода приложения. 5xx обработчиков уходят с исходной ошибкой, намеренные 4xx (`createError`) — нет.
+  Необработанная ошибка внешнего API со статусом 4xx — это поломка, и она уходит. Свой фильтр — `errorReportFilter`.
+- Браузер: события идут через `/api/sentry-tunnel`, пользователя (`event.context.user`) и IP вписывает сервер. Страницы, чьё окружение не
+  починить, — `client.disabledRoutes`. Шум браузера и фреймворка глушит встроенный список, сетевые сбои — `ignoreNetworkErrors`.
+- Приложение, которое не поднялось, сообщает о себе само — скриптом из `<head>`, без SDK.
+
+```ts
+import { createLogger } from '@mttzzz/nuxt-stack/logger' // в браузере — '@mttzzz/nuxt-stack/logger/client'
+
+const logger = createLogger('orders')
+logger.info('заказ принят', { id }) // строка и крошка для следующих событий
+logger.error('заказ не сохранён', error) // строка и issue
+```
+
+`defineSentryTask` (`/sentry/task`) — задача Nitro, чей сбой становится issue: сам планировщик о нём молчит.
+
+| Переменная                    | Что делает                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------- |
+| `SENTRY_RELEASE`              | имя релиза; при сборке                                                                      |
+| `SENTRY_AUTH_TOKEN`           | загрузка карт исходников; при сборке, без неё карт нет                                      |
+| `SENTRY_DEFERRED_UPLOAD_FILE` | карты грузит отдельный процесс, сборка его не ждёт; рядом появятся `.log`, `.pid` и `.exit` |
+| `SENTRY_DISABLED=1`           | серверный Sentry выключен, туннель отвечает 204; для тестов                                 |
+
+## Вкладка переживает выкатку
+
+Чанк пропал после выкатки или не дошёл с CDN:
+
+- до старта приложения — один автоповтор, при нём ассеты идут со своего адреса, а не с CDN; не помогло — экран с кнопкой;
+- в работающем приложении — вкладка перезагружается, только если чанка действительно больше нет, и не чаще трёх раз за пять минут;
+- браузер без import maps (iOS ниже 16.4) видит объяснение вместо пустой страницы;
+- приложение не поднялось за 45 секунд — отчёт в Sentry.
+
+Сервер ставит `Cache-Control` ответам, у которых его нет, и `x-app-build-id` — всем. Цвета экранов — `stack.deployGuard.theme`.
+
+## Сервер
+
+```ts
+// server/plugins/graceful-shutdown.ts
+import { defineGracefulShutdown } from '@mttzzz/nuxt-stack/server/shutdown'
+
+export const { plugin, budgetMs } = defineGracefulShutdown({
+  requestsTimeoutMs: 20_000,
+  drain: [{ name: 'задачи', close: jobs.stop, timeoutMs: 30_000 }],
+  close: [
+    { name: 'Redis', close: closeRedisClients, timeoutMs: 2_000 },
+    { name: 'Postgres', close: closeDbPool, timeoutMs: 5_000 },
+  ],
+})
+export default plugin
+```
+
+По SIGTERM проба готовности сразу отвечает 503, запросы и задачи доигрывают, затем по порядку закрываются клиенты и пулы. `budgetMs` —
+худший случай; он обязан поместиться в `terminationGracePeriodSeconds`, и это сверяет гард. Без плагина процесс дождётся только запросов.
+Хуки `close` Nitro в проде не зовутся: закрытие пула должно быть шагом.
+
+```ts
+// server/api/health/ready.get.ts
+import { defineReadiness } from '@mttzzz/nuxt-stack/server/readiness'
+
+export default defineReadiness({ db: () => db.execute(sql`select 1`), jobs: jobs.startupBarrier })
+```
+
+Готовность — разовый барьер старта. Моргание общей базы не должно выкидывать из балансировки все поды сразу.
+
+Веб-сокеты включает `stack.server.websocket: { path, maxFrameBytes, backpressureLimitBytes }`. Файл `server/server.ts` и свой `nitro.entry`
+с пакетом несовместимы: сборка скажет об этом.
+
+## Postgres, Redis, сеть, почта, Better Auth
+
+```ts
+import { clientAddressOptions, createBetterAuthLogHandler } from '@mttzzz/nuxt-stack/better-auth'
+import { createMailer, gatewayTransport } from '@mttzzz/nuxt-stack/mail'
+import { retryOnFreshConnection } from '@mttzzz/nuxt-stack/net'
+import { createPostgresClient, devSingleton } from '@mttzzz/nuxt-stack/postgres'
+import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
+```
+
+- `createPostgresClient` готов к PgBouncer: без подготовленных запросов и со сроком каждого запроса. Там же разбор ошибок:
+  `isUniqueViolation`, `isForeignKeyViolation`, `isDatabaseQueryFailure`, `isTransientPgError`, `rootCauseMessage`.
+- `createRedisClient(role, options)` пишет обрыв одной строкой и поднимает тревогу, если связи нет минуту. `closeRedisClients` закрывает всех.
+- `retryOnFreshConnection` повторяет запрос ровно раз, когда сервер закрыл keep-alive соединение раньше, чем получил его.
+- `createMailer(() => gatewayTransport(…))` или `smtpTransport(…)`: настройки читает первая отправка.
+- `clientAddressOptions` берёт адрес клиента из той части `X-Forwarded-For`, которую пишет шлюз, а не клиент.
+
+## Задачи
+
+```ts
+import { ASSETS_ROTATION, createJobs, defineQueues, defineSchedules, SCHEDULE_TICK } from '@mttzzz/nuxt-stack/jobs'
+
+export const jobs = createJobs({
+  name: 'my-app',
+  queues: defineQueues({
+    'emails.send': {
+      expireInSeconds: 60,
+      retentionSeconds: 86_400,
+      deleteAfterSeconds: 86_400,
+      retryLimit: 3,
+      retryDelay: 2,
+      retryBackoff: true,
+    },
+    'reports.daily': { ...SCHEDULE_TICK, expireInSeconds: 600 },
+    'assets.mark': ASSETS_ROTATION,
+    'assets.gc': ASSETS_ROTATION,
+  }),
+  schedules: defineSchedules({
+    'reports.daily': { cron: '0 3 * * *', missed: 'once' }, // UTC
+    'assets.mark': { cron: '15 4 * * 1', missed: 'once' },
+    'assets.gc': { cron: '40 4 * * *', missed: 'once' },
+  }),
+})
+
+// server/plugins/jobs.ts
+export default jobs.plugin(() => {
+  void jobs.work('emails.send', emailSchema, sendEmail)
+  void jobs.workSchedules({ 'reports.daily': report, 'assets.mark': assets.mark, 'assets.gc': assets.sweep })
+})
+```
+
+Задачи берёт прод; dev — с `NUXT_WORKERS=1`, сервер тестов — никогда. Расписания ведёт только релиз с `NUXT_JOBS_SCHEDULE=1`. **Имя шины не
+меняют:** строки прежнего имени останутся в базе, и каждый тик пойдёт дважды.
+
+## Миграции
+
+```ts
+// scripts/migrate-prod.ts — собирается `bun build --target=bun` в один файл и идёт отдельным Job до обновления подов
+import { pgBossSchema } from '@mttzzz/nuxt-stack/jobs/migrate'
+import { migrate } from '@mttzzz/nuxt-stack/migrate'
+
+await migrate({ steps: [pgBossSchema({ name: 'my-app' })] })
+```
+
+Под одним локом: миграции drizzle, затем шаги. Схему pg-boss шаг ставит с нуля или обновляет до версии установленного пакета. База с более
+новой схемой — образ откатили — не трогается.
+
+**Мажор схемы pg-boss поднимают в две выкатки:** сперва версия, которая умеет работать на более новой схеме, потом та, что её меняет. Иначе
+откат образа не поднимется.
+
+## Хранилище
+
+```ts
+import { createStorage } from '@mttzzz/nuxt-stack/storage'
+import { createAssetRotation } from '@mttzzz/nuxt-stack/storage/assets'
+
+export const storage = createStorage(() => useRuntimeConfig(), { acl: 'public-read' })
+export const assets = createAssetRotation(storage) // publish, mark, sweep
+```
+
+Адрес и ключи — `NUXT_DO_SPACES_{BUCKET,URL,KEY,SECRET}`, для S3 с адресацией путём — ещё `NUXT_DO_SPACES_FORCE_PATH_STYLE=true`. Файлы
+пользователей грузит браузер по `presignUpload`: размер, тип и ACL закреплены подписью, а под тела не принимает.
+
+Чанки прошлых сборок остаются в бакете: вкладка со старым HTML находит там свои файлы. Живым чанк делает заливка при выкатке и
+еженедельная `mark`, а `sweep` удаляет то, чего 30 дней никто не трогал.
+
+## Тестовый стенд
+
+```ts
+// test/stack.ts
+import { defineTestStack } from '@mttzzz/nuxt-stack/test/stack'
+
+export default defineTestStack({ port: 3401, dbBase: 'my_app_test', migrate: ['bun', 'scripts/migrate-prod.ts'] })
+```
+
+```json
+{ "test:server": "nuxt-stack test:server", "test:down": "nuxt-stack test:down" }
+```
+
+`test:server` — долгоживущий процесс: собирает прод-сборку, накатывает миграции и держит сервер. Его запускают в фоне, ждут строку
+`preview ready on :<порт>`, гоняют тесты рядом и гасят `test:down`. Сборка, мигратор и сервер видят только `.env.test`: настоящих секретов в
+них нет. Прелоад тестов зовёт `stack.assertReady()`: он отличит живой сервер прошлой сборки от нынешнего.
+
+## Гарды
+
+```ts
+// test/unit/infra/stack-guards.test.ts
+import { stackGuards } from '@mttzzz/nuxt-stack/test/guards'
+
+import { budgetMs } from '../../../server/plugins/graceful-shutdown.ts'
+
+stackGuards({
+  serverModules: { allowed: { orders: ['partners'], partners: [] } },
+  shutdownBudget: { budgetMs },
+  laneBuckets: { prod: 'my-app', dev: 'my-app-dev' },
+  imgproxy: { skip: 'картинки не обрабатываем' },
+})
+```
+
+Гард — тест, который читает файлы проекта и краснеет там, где поломка иначе видна только в проде: разные версии Bun в образах, срок
+выключения больше грейса пода, вторая копия Vue, фильтр drizzle, который молча пропускает условие. Полный список — `STANDARD_GUARDS` в
+`src/test/guards/index.ts`; каждый можно позвать и отдельно. Выключают гард только причиной: `{ skip: '…' }`.
+
+`bun test --changed` таких тестов не видит, потому что они читают файлы, а не импортируют их. В pre-push они идут отдельной командой; за этим
+следит гард `prePush`.
+
+## Команды
+
+| Команда                                            | Что делает                                                                                              |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `nuxt-stack test:server`, `test:down`              | поднять и погасить тестовый стенд                                                                       |
+| `nuxt-stack publish-assets`                        | залить чанки сборки в бакет; рабочий каталог — `.output`                                                |
+| `nuxt-stack split-output <.output> <куда> [слоёв]` | разложить сборку по слоям образа                                                                        |
+| `nuxt-stack deps-freshness`                        | какие версии вне `package.json` отстали: Bun, шаблон выкатки, imgproxy и свои из `scripts/deps-pins.ts` |
+
+## Разработка
+
+```sh
+bun install
+bun run fmt:check && bun run lint && bun run typecheck && bun run test
+```
+
+Тестам нужны настоящие Postgres, Redis, S3 и Chromium — как их поднять, видно в `.github/workflows/ci.yml`.
+
+Выпуск: поднять `version` в `package.json`, записать изменения в `CHANGELOG.md`, дождаться зелёного CI на `main` и поставить тег `vX.Y.Z`. Мажор —
+если проекту нужно что-то менять у себя. Проекты закрепляют тег и обновляются каждый своим коммитом.

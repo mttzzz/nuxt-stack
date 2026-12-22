@@ -1,0 +1,55 @@
+import { describe, expect, test } from 'bun:test'
+
+import { withUser } from '../../src/sentry/runtime/utils/envelope.ts'
+
+const USER = { id: 'u1', ip_address: '203.0.113.7' }
+const HEAD = '{"event_id":"e1"}\n'
+const event = (fields: object) => JSON.stringify({ message: 'сбой', ...fields })
+
+/** Конверт из частей: у части с `length` тело — ровно столько байт. */
+const envelope = (...parts: (string | Buffer)[]) =>
+  Buffer.concat([HEAD, ...parts].map((part) => (typeof part === 'string' ? Buffer.from(part) : part)))
+
+describe('пользователь в событии конверта', () => {
+  test('вписан поверх присланного, прочие поля события целы', () => {
+    const source = envelope('{"type":"event"}\n', event({ user: { id: 'чужой', segment: 'beta' } }), '\n')
+    expect(withUser(source, USER).toString()).toBe(
+      `${HEAD}{"type":"event"}\n${event({ user: { id: 'u1', segment: 'beta', ip_address: '203.0.113.7' } })}\n`,
+    )
+  })
+
+  test('длина части пересчитана в байтах', () => {
+    const body = event({})
+    const source = envelope(
+      `{"type":"event","length":${Buffer.byteLength(body)}}\n`,
+      body,
+      '\n{"type":"session"}\n{}\n',
+    )
+    const [, header, payload, ...rest] = withUser(source, USER).toString().split('\n')
+
+    expect(JSON.parse(header!)).toEqual({ type: 'event', length: Buffer.byteLength(payload!) })
+    expect(JSON.parse(payload!)).toMatchObject({ user: USER })
+    expect(rest).toEqual(['{"type":"session"}', '{}', ''])
+  })
+
+  test('вложение с любыми байтами проходит без изменений, событие за ним найдено', () => {
+    const binary = Buffer.from([0xde, 0xad, 0x0a, 0x00, 0xff, 0x0a])
+    const attachment = envelope(`{"type":"attachment","length":${binary.length}}\n`, binary, '\n')
+    const result = withUser(Buffer.concat([attachment, Buffer.from(`{"type":"event"}\n${event({})}`)]), USER)
+
+    expect(result.subarray(0, attachment.length).equals(attachment)).toBe(true)
+    expect(result.toString()).toEndWith(event({ user: USER }))
+  })
+})
+
+test.each([
+  ['без событий', `${HEAD}{"type":"session"}\n{"sid":"s1"}\n`],
+  ['событие — не JSON', `${HEAD}{"type":"event"}\n{битое\n`],
+  ['заголовок части — не JSON', `${HEAD}мусор\n${event({})}\n`],
+  ['оборван на заголовке', '{"event_id":"e1"}'],
+  /* Такая длина отправила бы разбор назад, и сервер завис бы. */
+  ['отрицательная длина', `${HEAD}{"type":"attachment","length":-30}\nтело\n`],
+  ['длина больше конверта', `${HEAD}{"type":"attachment","length":1e999}\nтело\n`],
+])('чужой конверт уходит как есть: %s', (_name, source) => {
+  expect(withUser(Buffer.from(source), USER).toString()).toBe(source)
+})

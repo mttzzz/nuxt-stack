@@ -18,7 +18,11 @@
     "no-console": "error",
     "no-unused-vars": [
       "error",
-      { "caughtErrors": "none", "varsIgnorePattern": "^_", "argsIgnorePattern": "^_" }
+      {
+        "caughtErrors": "none",
+        "varsIgnorePattern": "^_",
+        "argsIgnorePattern": "^_"
+      }
     ],
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
@@ -39,7 +43,10 @@
     "unicorn/no-array-sort": "error",
     "oxc/no-const-enum": "error",
     "import/no-cycle": "error",
-    "import/no-unassigned-import": ["error", { "allow": ["#nitro/virtual/polyfills"] }],
+    "import/no-unassigned-import": [
+      "error",
+      { "allow": ["#nitro/virtual/polyfills"] }
+    ],
     "no-param-reassign": "error",
     "no-use-before-define": ["error", { "functions": false }],
     "prefer-named-capture-group": "error"
@@ -50,5 +57,11 @@
       "rules": { "no-console": "off" }
     }
   ],
-  "ignorePatterns": ["node_modules", "**/.nuxt", "**/.output", "test/**/fixtures", "**/*.md"]
+  "ignorePatterns": [
+    "node_modules",
+    "**/.nuxt",
+    "**/.output",
+    "test/**/fixtures",
+    "**/*.md"
+  ]
 }
