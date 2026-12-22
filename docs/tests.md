@@ -59,6 +59,7 @@ mockNuxtRuntime({ useRoute: () => ({ query: {} }), useToast: () => ({ add: () =>
 ```
 
 - **`vue`, `pinia`, testing-library в прелоаде — только `await import()` после вызова.** Статический `import` загрузил бы Vue раньше DOM.
+- Подменённый `$fetch` становится и `globalThis.$fetch`, как в приложении: им ходят `/tables` и `/operations/client`.
 - Рантайм Nuxt (`useRoute`, `$fetch`, `useState`, `useToast` Nuxt UI …) падает с подсказкой, пока его не подменили `mockNuxtRuntime`.
   `definePageMeta` и `useSeoMeta` ничего не делают, `defineNuxtPlugin` и `defineNuxtRouteMiddleware` отдают переданное. Свои заглушки с
   состоянием — файлом: `componentPreload({ stubs: 'test/setup/stubs.ts' })`, каждый его экспорт главнее авто-импорта.

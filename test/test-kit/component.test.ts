@@ -49,7 +49,7 @@ describe('компоненты собираются так же, как в Nuxt'
   test('случаи разбора импортов, компоненты проекта и рантайм Nuxt', async () => {
     const result = await components(['cases', 'components', 'runtime'])
     expect(result.output).not.toContain('(fail)')
-    expect(result).toMatchObject({ code: 0, passed: 21, failed: 0 })
+    expect(result).toMatchObject({ code: 0, passed: 22, failed: 0 })
   })
 
   test('таймеры из app/compat Nuxt — настоящие глобалы', async () => {

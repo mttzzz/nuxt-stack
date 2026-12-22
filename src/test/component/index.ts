@@ -176,5 +176,7 @@ export function mockNuxtRuntime(overrides: Readonly<Record<string, unknown>>): v
     throw new Error(`Это не авто-импорт рантайма Nuxt (или его даёт файл stubs проекта): ${unknown.join(', ')}`)
   }
   Object.assign(active, overrides)
+  /* В приложении авто-импорт `$fetch` и `globalThis.$fetch` — один объект, а код из node_modules берёт второй. */
+  if ('$fetch' in overrides) Object.assign(globalThis, { $fetch: overrides.$fetch })
   void mock.module(RUNTIME, () => ({ ...pristine, ...active }))
 }

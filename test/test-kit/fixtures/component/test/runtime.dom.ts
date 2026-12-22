@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 
+import { useOperation } from '@mttzzz/nuxt-stack/operations/client'
 import { mockNuxtRuntime } from '@mttzzz/nuxt-stack/test/component'
 
 import SearchPage from '../app/components/SearchPage.vue'
@@ -22,4 +23,9 @@ test('mockNuxtRuntime подменяет его, и .ts под app видит sh
 
 test('опечатка в имени подмены не проходит молча', () => {
   expect(() => mockNuxtRuntime({ useRoutes: () => null })).toThrow('useRoutes')
+})
+
+test('подменённый $fetch получает и пакет: он берёт его из globalThis, а не авто-импортом', async () => {
+  mockNuxtRuntime({ $fetch: (url: string) => Promise.resolve(`ответ ${url}`) })
+  expect(await useOperation().run<string>('/api/orders')).toBe('ответ /api/orders')
 })
