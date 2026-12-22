@@ -92,7 +92,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (build !== null && response.url.startsWith(api)) void watch.suspect(build)
     return response
   }
-  /* `$fetch` и клиенты проекта берут `globalThis.fetch` на каждом вызове. */
+  /* `$fetch` берёт `globalThis.fetch` на каждом вызове. Клиент, запомнивший `fetch` при создании, сюда не попадёт: ему остаётся опрос. */
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- типы Bun добавляют `fetch` поле, которого у браузера нет */
   globalThis.fetch = seeing as typeof fetch
 
