@@ -203,6 +203,43 @@ export const deployWorkflowsGuard = defineGuard(
   }),
 )
 
+/* Имя бакета стоит в адресе поддоменом, а у хранилища с адресацией путём — первым сегментом. */
+function namesBucket(address: string, bucket: string): boolean {
+  const { hostname, pathname } = new URL(address)
+  return bucket !== '' && (hostname.startsWith(`${bucket}.`) || pathname.split('/')[1] === bucket)
+}
+
+/** Вкладка, открытая до выкатки, просит чанки прежней сборки, а в новом образе их нет: их отдаёт CDN или сам сервер из бакета. */
+export const oldChunksGuard = defineGuard('Чанки прошлых сборок', (project) => ({
+  async 'вкладка, открытая до выкатки, найдёт свои чанки'() {
+    const config = await project.nuxtConfig()
+    const address = textAt(config, 'stack.deployGuard.oldChunksFrom')
+    /* Адрес CDN сервер обычно получает при запуске, и сборка о нём не знает. */
+    const cdn = textAt(config, 'app.cdnURL') || textAt(project.yaml('deploy/values.yaml'), 'env.NUXT_APP_CDN_URL')
+    if (address === '') {
+      return cdn === ''
+        ? [
+            'nuxt.config.ts: ни CDN, ни stack.deployGuard.oldChunksFrom — вкладка, открытая до выкатки, не найдёт своих чанков',
+          ]
+        : []
+    }
+    if (cdn !== '') {
+      return [`stack.deployGuard.oldChunksFrom лишний: чанки браузер берёт с CDN ${cdn} — оставьте что-то одно`]
+    }
+    return deployments(project)
+      .filter(({ isApp }) => isApp)
+      .flatMap(({ file, inputs }) => {
+        if (inputs.publish_assets_cdn !== true) {
+          return [`${file}: publish_assets_cdn: true — иначе в бакете oldChunksFrom нет ни одного чанка`]
+        }
+        const bucket = textAt(inputs, 'publish_assets_bucket')
+        return namesBucket(address, bucket)
+          ? []
+          : [`${file}: publish_assets_bucket «${bucket}», а сервер ищет чанки в ${address}`]
+      })
+  },
+}))
+
 const READINESS = '/api/health/ready'
 
 export interface MigrationJobOptions {

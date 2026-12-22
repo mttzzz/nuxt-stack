@@ -4,6 +4,7 @@ import type { Nuxt } from 'nuxt/schema'
 import { buildDeadLoadScript } from './inline/dead-load.ts'
 import { buildImportmapCheckScript } from './inline/importmap-check.ts'
 import { buildLoadWatchdogScript } from './inline/load-watchdog.ts'
+import { CHUNK_PATHS, setupOldChunks } from './old-chunks.ts'
 import type { DeployGuardOptions } from './types.ts'
 
 const DEFAULT_LOAD_TIMEOUT_MS = 45_000
@@ -12,10 +13,15 @@ const DEFAULT_LOAD_TIMEOUT_MS = 45_000
    inline-скрипты до монтирования, плагин после. */
 export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void {
   const resolver = createResolver(import.meta.url)
+  const { immutablePrefixes = ['/_nuxt/'], oldChunksFrom = '' } = options
 
-  nuxt.options.runtimeConfig.deployGuard = { immutablePrefixes: options.immutablePrefixes ?? ['/_nuxt/'] }
+  nuxt.options.runtimeConfig.deployGuard = {
+    immutablePrefixes: oldChunksFrom === '' ? immutablePrefixes : [...CHUNK_PATHS, ...immutablePrefixes],
+    oldChunksFrom,
+  }
   addNitroPlugin({ nitro3: resolver.resolve('./runtime/server/headers.ts') })
   addRendererPlugin(resolver.resolve('./runtime/server/origin-retry.ts'))
+  if (oldChunksFrom !== '') setupOldChunks(oldChunksFrom, nuxt)
 
   /* В dev чанки падают при каждой пересборке Vite, перезагрузки и экраны там только мешают. */
   if (nuxt.options.dev) {
@@ -55,6 +61,6 @@ export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void 
 
 declare module 'nuxt/schema' {
   interface RuntimeConfig {
-    deployGuard: { immutablePrefixes: string[] }
+    deployGuard: { immutablePrefixes: string[]; oldChunksFrom: string }
   }
 }

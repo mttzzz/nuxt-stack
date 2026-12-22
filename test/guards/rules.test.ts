@@ -35,6 +35,7 @@ const DEPLOY = '.github/workflows/deploy.yml'
 const IMGPROXY_VALUES = 'deploy/values-imgproxy.yaml'
 const ORDERS = 'server/modules/orders/orders-list.ts'
 const WHERE = '{ status: status ?? EmptyFilter, createdAt: { gte: since }, items: true }'
+const OLD_CHUNKS = "    deployGuard: { oldChunksFrom: 'https://my-app-files.example.com' },\n"
 
 interface Red {
   rule: string
@@ -630,6 +631,33 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'nitro 3.0.0: вход пресета bun изменился',
     },
   ],
+  oldChunks: [
+    {
+      rule: 'вкладка, открытая до выкатки, найдёт свои чанки',
+      changes: edit('nuxt.config.ts', OLD_CHUNKS, ''),
+      says: 'nuxt.config.ts: ни CDN, ни stack.deployGuard.oldChunksFrom — вкладка, открытая до выкатки, не найдёт',
+    },
+    {
+      rule: 'вкладка, открытая до выкатки, найдёт свои чанки',
+      changes: edit(DEPLOY, 'publish_assets_cdn: true', 'publish_assets_cdn: false'),
+      says: 'deploy.yml: publish_assets_cdn: true — иначе в бакете oldChunksFrom нет ни одного чанка',
+    },
+    {
+      rule: 'вкладка, открытая до выкатки, найдёт свои чанки',
+      changes: edit(DEPLOY, 'publish_assets_bucket: my-app-files', 'publish_assets_bucket: my-app'),
+      says: 'deploy.yml: publish_assets_bucket «my-app», а сервер ищет чанки в https://my-app-files.example.com',
+    },
+    {
+      rule: 'вкладка, открытая до выкатки, найдёт свои чанки',
+      changes: edit(DEPLOY, '      publish_assets_bucket: my-app-files\n', ''),
+      says: 'deploy.yml: publish_assets_bucket «», а сервер ищет чанки',
+    },
+    {
+      rule: 'вкладка, открытая до выкатки, найдёт свои чанки',
+      changes: edit(VALUES, 'env:\n', 'env:\n  NUXT_APP_CDN_URL: https://cdn.example.com\n'),
+      says: 'oldChunksFrom лишний: чанки браузер берёт с CDN https://cdn.example.com',
+    },
+  ],
   pgBossOnly: [
     {
       rule: 'Bull не установлен',
@@ -950,6 +978,31 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     },
   ],
 }
+
+describe('oldChunks: чанкам есть откуда взяться', () => {
+  const config = GREEN['nuxt.config.ts']?.replace(OLD_CHUNKS, '')
+
+  it.each<[string, Changes]>([
+    [
+      'с CDN, чей адрес получает под',
+      {
+        'nuxt.config.ts': config,
+        ...edit(VALUES, 'env:\n', 'env:\n  NUXT_APP_CDN_URL: https://cdn.example.com\n'),
+      },
+    ],
+    [
+      'с CDN из nuxt.config',
+      { 'nuxt.config.ts': config?.replace('app: {', "app: { cdnURL: 'https://cdn.example.com',") },
+    ],
+    [
+      'из бакета, чьё имя стоит в пути адреса',
+      edit('nuxt.config.ts', 'https://my-app-files.example.com', 'https://s3.example.com/my-app-files'),
+    ],
+  ])('%s', async (_, changes) => {
+    const [check] = Object.values(rulesOf('oldChunks', broken.change(changes)))
+    expect(await check?.()).toEqual([])
+  })
+})
 
 const isName = (name: string): name is Name => name in STANDARD_GUARDS
 
