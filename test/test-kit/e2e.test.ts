@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from '
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 
+import { engines } from '../errors/helpers/browsers.ts'
 import { removeFixture } from '../sentry/helpers/app.ts'
 import { installProject, run } from './project.ts'
 
@@ -23,6 +24,7 @@ function serve(hostname: string, answer: (path: string) => Response) {
     fetch(request, server) {
       const { pathname } = new URL(request.url)
       if (hostname === '0.0.0.0') reached.push(pathname)
+      if (pathname === '/refused') return new Response('сессии нет', { status: 401 })
       return server.upgrade(request) ? undefined : answer(pathname)
     },
     websocket: { message: (socket, message) => void socket.send(message) },
@@ -33,6 +35,12 @@ const cors = { 'access-control-allow-origin': '*', 'content-type': 'text/html; c
 
 const stand = serve('127.0.0.1', (path) => {
   if (path === '/missing') return new Response('нет такого', { status: 404, headers: cors })
+  if (path === '/worker.js') {
+    return new Response("onmessage = ({ data }) => { new WebSocket(data).onclose = () => postMessage('') }", {
+      headers: { 'content-type': 'text/javascript' },
+    })
+  }
+  if (path === '/csp') return new Response('<!doctype html>', { headers: { ...cors, 'content-security-policy': "img-src 'none'" } })
   return new Response(path === '/hello' ? 'привет' : '<!doctype html><body>стенд</body>', { headers: cors })
 })
 const other = serve('0.0.0.0', () => new Response('чужой ответ', { headers: cors }))
@@ -152,4 +160,23 @@ describe('браузер не выходит за пределы стенда', 
     expect(reached).toEqual(['/allowed', '/allowed-socket'])
     expect(code).toBe(0)
   })
+})
+
+describe('что браузер пишет в консоль сам', () => {
+  test.each(engines.map(({ name }) => name))(
+    '%s: отказ своего сервера не роняет, а те же слова страницы, чужой сокет и CSP роняют',
+    async (engine) => {
+      const { tests } = await playwright(['refusal'], { ENGINE: engine })
+      expect(tests['отказ своего сервера ресурсу и сокету']).toEqual({ status: 'passed', errors: '' })
+      for (const [title, problem] of [
+        ['слова браузера о ресурсе от самой страницы', 'Failed to load resource: выдумка страницы'],
+        ['слова браузера о сокете от самой страницы', "/refused' failed: выдумка страницы"],
+        ['чужой сокет из воркера', 'wss://nowhere.invalid/from-worker'],
+        ['сообщение браузера не об отказе сервера', 'Content Security Policy'],
+      ] as const) {
+        expect([title, tests[title]?.status]).toEqual([title, 'failed'])
+        expect(tests[title]?.errors).toContain(problem)
+      }
+    },
+  )
 })

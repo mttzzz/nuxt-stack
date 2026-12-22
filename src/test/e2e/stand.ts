@@ -31,6 +31,8 @@ interface Rules {
 /* Loopback — это стенд. */
 const LOOPBACK = ['localhost', '[^/?#:]+\\.localhost', '127(?:\\.\\d{1,3}){3}', '0\\.0\\.0\\.0', '\\[::1\\]']
 const RESOLVER_RULES = '--host-resolver-rules='
+/* Отказ в загрузке или сокете браузер пишет в консоль сам, на любой 4xx и 5xx тоже: что с ним делает страница, проверяет тест. */
+const REFUSAL = /^(?:Failed to load resource:|WebSocket connection to '(?<socket>[^']+)' failed:)/u
 
 /* Что копится за тестом. Воркер Playwright — свой процесс, и список у каждого свой. */
 const problems: string[] = []
@@ -68,10 +70,13 @@ async function guard(context: playwright.BrowserContext, { own, foreign }: Rules
     problems.push(`ошибка на странице ${webError.page()?.url() ?? ''}: ${webError.error().message}`)
   })
   context.on('console', (message: playwright.ConsoleMessage) => {
-    /* «Failed to load resource» пишет сам браузер на любой ответ 4xx и 5xx: что с ним делает страница, проверяет тест. */
-    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource:')) {
-      problems.push(`console.error на ${message.page()?.url() ?? ''}: ${message.text()}`)
-    }
+    if (message.type() !== 'error') return
+    /* У сообщений самого браузера нет аргументов, у `console.error` страницы есть, какими бы словами он ни говорил. */
+    const refusal = message.args().length === 0 ? REFUSAL.exec(message.text()) : null
+    /* Чужой ресурс пойман перехватом, а чужой сокет из воркера WebKit виден только здесь. */
+    const socket = refusal?.groups?.socket
+    if (refusal && (socket === undefined || own.test(new URL(socket).hostname))) return
+    problems.push(`console.error на ${message.page()?.url() ?? ''}: ${message.text()}`)
   })
   /* Сокеты перехват не видит, а `routeWebSocket` подменил бы и свои: их только замечаем, чужое имя не разрешится. */
   context.on('page', (page: playwright.Page) => {
