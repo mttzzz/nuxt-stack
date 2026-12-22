@@ -56,11 +56,16 @@ test('данные уходят только у намеренной ошибк�
   expect(own?.extra).toEqual({ appData: { code: 'STORAGE' } })
 
   const foreign = Object.assign(upstreamError(), { status: 500 })
-  for (const error of [wrapped(foreign), new HTTPError(Object.assign(upstreamError(), { status: 502 }))]) {
-    captureNitroError(error, {}, always)
-  }
+  const rethrown = new HTTPError({ status: 502, cause: foreign, data: foreign.data })
+  const errors = [
+    wrapped(foreign),
+    new HTTPError(Object.assign(upstreamError(), { status: 502 })),
+    rethrown,
+    new HTTPError({ status: 500, cause: rethrown, data: rethrown.data }),
+  ]
+  for (const error of errors) captureNitroError(error, {}, always)
   const events = await sdk.take()
-  expect(events).toHaveLength(2)
+  expect(events).toHaveLength(errors.length)
   expect(JSON.stringify(events)).not.toContain('BODY-SECRET')
 })
 

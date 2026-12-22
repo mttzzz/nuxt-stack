@@ -8,6 +8,19 @@ const PROCESS_TAGS: ReadonlySet<string> = new Set(['unhandledRejection', 'uncaug
 /** Фильтр проекта (`stack.sentry.errorReportFilter`): `false` — не событие. */
 export type ErrorReportFilter = (error: unknown) => boolean
 
+const CAUSE_DEPTH = 5
+
+/* `data` чужой ошибки — тело ответа внешнего API, а в нём бывают персональные данные. Сама она лежит в `cause` или глубже: `HTTPError` кладёт
+   туда объект настроек целиком. */
+function isForeignData(data: unknown, cause: unknown): boolean {
+  let link = cause
+  for (let depth = 0; depth < CAUSE_DEPTH && typeof link === 'object' && link !== null; depth += 1) {
+    if (link instanceof Error && Reflect.get(link, 'data') === data) return true
+    link = Reflect.get(link, 'cause')
+  }
+  return false
+}
+
 /** Событие ли ошибка, которую бросила ручка: намеренный 4xx — ответ, а не сбой, остальное решает фильтр проекта. */
 export const isReported = (error: unknown, filter: ErrorReportFilter): boolean =>
   !isDeliberateRefusal(error) && filter(error)
@@ -19,10 +32,9 @@ export const isReported = (error: unknown, filter: ErrorReportFilter): boolean =
 export function captureNitroError(error: unknown, { tags }: { tags?: string[] }, filter: ErrorReportFilter): void {
   if (tags?.some((tag) => PROCESS_TAGS.has(tag)) || !isReported(error, filter)) return
 
-  /* `data` — только у намеренной ошибки, и только своя: у ошибки внешнего API это тело ответа, а в нём бывают персональные данные. */
-  const deliberate = deliberateHttpError(error)
-  const upstream: unknown = deliberate?.cause instanceof Error ? Reflect.get(deliberate.cause, 'data') : undefined
-  const appData = deliberate?.data === upstream ? undefined : deliberate?.data
+  /* `data` — только у намеренной ошибки, и только своя. */
+  const { data, cause } = deliberateHttpError(error) ?? {}
+  const appData = isForeignData(data, cause) ? undefined : data
 
   captureException(isUnhandledHttpError(error) ? (thrownValue(error) ?? error) : error, {
     /* `synthetic` SDK ставит брошенному не-исключению, и заголовком issue стало бы имя функции вместо текста. */
