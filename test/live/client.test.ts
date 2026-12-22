@@ -160,6 +160,13 @@ const setUser = (page: Page, user: string | undefined): Promise<void> =>
   }, user)
 
 const installClock = (page: Page): Promise<void> => page.clock.install()
+/** Часы под управлением теста, а разброс пауз — по верхней границе. */
+const slowestPauses = async (page: Page): Promise<void> => {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    Math.random = () => 1
+  })
+}
 
 describe('соединение', () => {
   test('кадры доходят, а брошенная onMessage ошибка соединение не рвёт', async () => {
@@ -332,29 +339,74 @@ describe('отказ и выключение', () => {
   })
 
   test.each([4401, 4403])(
-    'код %d — без переподключения, но с onRefused; новый адрес подключает снова',
+    'код %d: по прежнему адресу стучится раз в 30–60 с и каждый раз зовёт onRefused, по новому — сразу и один раз',
     async (code) => {
-      const { page, context, user } = await openTab({ prepare: installClock })
+      const { page, context, user } = await openTab({ prepare: slowestPauses })
       await holdClock(page)
 
+      await control({ action: 'refuse', user })
       await control({ action: 'close', user, code: String(code) })
-      await logged(page, 'session ' + user, 2)
-      await page.clock.runFor(600_000)
+      await logged(page, 'refused')
+      /* Не чаще: ни обычной лестницей, ни на возврате вкладки. */
+      for (const attempt of [2, 3]) {
+        // oxlint-disable-next-line no-await-in-loop -- попытки идут по очереди
+        await page.clock.runFor(59_999)
+        // oxlint-disable-next-line no-await-in-loop -- то же
+        expect(await created(page)).toBe(attempt - 1)
+        // oxlint-disable-next-line no-await-in-loop -- то же
+        await page.clock.runFor(1)
+        // oxlint-disable-next-line no-await-in-loop -- то же
+        await logged(page, 'refused', attempt)
+      }
       await emit(page, 'freeze')
       await emit(page, 'resume')
-      await page.clock.runFor(600_000)
+      await page.clock.runFor(1_000)
+      expect(await created(page)).toBe(3)
 
-      expect(await frames(page)).toEqual(['hello', 'refused'])
-      expect(await created(page)).toBe(1)
-      expect((await control()).size).toBe(0)
-
-      /* «Вернуться из входа как»: сессия снова есть, `enabled` не менялся, и вернуть сокет может только новый адрес в `query`. */
+      /* «Вернуться из входа как»: сессия снова есть, `enabled` не менялся — долгая пауза новому адресу не указ. */
       await context.addCookies([{ name: 'user', value: `${user}-back`, url: app.origin }])
       await setUser(page, `${user}-back`)
-      await page.clock.runFor(1_000)
+      await page.clock.runFor(1)
       await logged(page, 'hello', 2)
+      /* Отложенной попытки по прежнему адресу не осталось: дальше минуты вторых сокетов нет. */
+      await page.clock.runFor(35_000)
+      await control({ action: 'send', user: `${user}-back`, text: 'alive' })
+      await logged(page, 'alive')
+      await page.clock.runFor(30_000)
+      expect(await created(page)).toBe(4)
+      expect((await control()).size).toBe(1)
     },
   )
+
+  test('сервер снова пустил после 4401 — дальше обрывы лечатся обычной лестницей', async () => {
+    const { page, user } = await openTab({ prepare: slowestPauses })
+    await holdClock(page)
+
+    await control({ action: 'close', user, code: '4401' })
+    await logged(page, 'refused')
+    await page.clock.runFor(60_000)
+    await logged(page, 'hello', 2)
+    await control({ action: 'close', user, code: '1012' })
+    await shown(page, 'offline')
+    await page.clock.runFor(2_000)
+    await logged(page, 'hello', 3)
+  })
+
+  test('перечитать сессию после 4401 не вышло — следующий отказ перечитывает, и вкладка узнаёт о выходе', async () => {
+    const { page, context, user } = await openTab({ prepare: slowestPauses })
+    await holdClock(page)
+
+    await context.clearCookies()
+    await page.route('**/api/session', (route) => route.abort(), { times: 1 })
+    await control({ action: 'close', user, code: '4401' })
+    await logged(page, 'refused')
+    await page.clock.runFor(60_000)
+    await logged(page, 'session undefined')
+    await page.clock.runFor(600_000)
+
+    expect(await frames(page)).toEqual(['hello', 'refused', 'refused'])
+    expect(await created(page)).toBe(2)
+  })
 
   test('enabled, параметры и конец области: сокет закрывается и открывается вместе с ними', async () => {
     const { page, context } = await openTab({ prepare: installClock })

@@ -201,6 +201,17 @@ describe('отказ приходит HTTP-ответом до 101', () => {
     expect(await connect(port, 'bob').opened).toBe(true)
   })
 
+  test('гостю cookie не уходит, а вошедшему без права продлённая — уходит', async () => {
+    /* Chromium применяет Set-Cookie и отказанного рукопожатия: удаление мёртвой cookie стёрло бы новую, только что поставленную. */
+    const { port } = serve({ authorize: () => false })
+
+    const guest = await refusal(port, 'renew=1')
+    const forbidden = await refusal(port, 'user=alice; renew=1')
+
+    expect([guest.status, guest.headers.getSetCookie()]).toEqual([401, []])
+    expect([forbidden.status, forbidden.headers.getSetCookie()]).toEqual([403, ['first=1', 'second=2']])
+  })
+
   test('продлённая чтением cookie уходит с ответом 101', async () => {
     const { port } = serve()
     const { head, end } = await handshake(port, 'user=alice; renew=1')
@@ -333,15 +344,18 @@ describe('close и send', () => {
         return authorize(authorization)
       },
     })
-    const answer = handshake(port, 'user=alice')
+    const answer = handshake(port, 'user=alice; renew=1')
     await until(() => asked)
 
     live.close('user:alice', { code: 4401, where: (data) => data.sessionId === revoked })
     decided.resolve()
     const { head, end } = await answer
 
-    expect(await head).toStartWith(`HTTP/1.1 ${status}`)
+    const response = await head
     end()
+    expect(response).toStartWith(`HTTP/1.1 ${status}`)
+    /* Отозванной сессии продлённая cookie не нужна, а пришедшая поздно затёрла бы новую. */
+    expect(response.toLowerCase().includes('set-cookie')).toBe(status === 101)
   })
 
   test('closeAll закрывает все сокеты, в каких бы каналах они ни сидели, и отказывает апгрейду в работе', async () => {

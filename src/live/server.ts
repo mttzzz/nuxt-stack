@@ -49,7 +49,8 @@ export interface LiveSocketOptions<Data> {
 }
 
 export interface LiveClose<Data> {
-  /** 4401 — сессии нет, 4403 — нельзя: на них клиент не переподключается. */
+  /** 4401 — сессии нет, 4403 — нельзя: клиент зовёт `onRefused` и по прежнему адресу возвращается лишь через 30–60 с. Запрет держит
+   *  `authorize`, а не код. */
   code: number
   where?: (data: Data) => boolean
 }
@@ -172,7 +173,9 @@ export function defineLiveSocket<Data = unknown>({
         if (state.status !== 'user') {
           if (state.status === 'unavailable') return unavailable(cookies)
           if (state.status === 'banned') return refuse(403, 'ACCOUNT_BANNED', 'Ваш аккаунт заблокирован', cookies)
-          return refuse(401, UNAUTHORIZED, 'Требуется авторизация', cookies)
+          /* Без cookie: гостю от чтения достаётся только удаление мёртвой, а Chromium применяет Set-Cookie и отказанного рукопожатия —
+             оно стёрло бы новую, которую поставил тот же запрос, что кончил сессию. */
+          return refuse(401, UNAUTHORIZED, 'Требуется авторизация')
         }
 
         const access = await authorize({ request, user: state.user, session: state.session })
@@ -183,9 +186,7 @@ export function defineLiveSocket<Data = unknown>({
         /* Сессию могли отозвать после того, как мы её прочитали: такой сокет остался бы подписанным. */
         const isClosed = ({ channel, where }: Closed<Data>): boolean =>
           (channel === undefined || channels.has(channel)) && (where?.(data) ?? true)
-        if (closedMeanwhile.some(isClosed)) {
-          return refuse(401, UNAUTHORIZED, 'Требуется авторизация', cookies)
-        }
+        if (closedMeanwhile.some(isClosed)) return refuse(401, UNAUTHORIZED, 'Требуется авторизация')
         const userId = state.user.id
         let ofUser = 0
         for (const seat of seats) if (seat.userId === userId) ofUser += 1

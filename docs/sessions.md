@@ -11,10 +11,11 @@ import { pods } from './live-pods.ts' // мост между подами, docs/
 export const sessions = createSessions({
   db,
   table: schema.sessions,
-  /* Строки уже удалены, `sessions` — `{ id, token, userId }`. Сокеты отозванных сессий не вернутся (4401). Остальные сокеты человека
-     переподключатся (4000), и сервер решит заново: после `banUser` и удаления список пуст — строки снёс не пакет. */
+  /* Строки уже удалены, `sessions` — `{ id, token, userId }`. Код 4000: клиент вернётся через 0,5–1 с, и апгрейд отозванную сессию не
+     пустит. Не 4401: на нём клиент сразу перечитывает сессию, и ответ, удаляющий cookie, может стереть новую, которую ставит тот же запрос
+     (вход с потолком устройств, смена пароля, «вернуться из входа как»). Канал `user:` — после `banUser` и удаления список пуст. */
   onEnded: async ({ userId, sessions }) => {
-    await Promise.all(sessions.map(({ id }) => pods.close(`session:${id}`, { code: 4401 })))
+    await Promise.all(sessions.map(({ id }) => pods.close(`session:${id}`, { code: 4000 })))
     await pods.close(`user:${userId}`, { code: 4000 })
   },
 })
@@ -32,7 +33,7 @@ betterAuth({
     session: {
       delete: {
         after: async ({ id }) => {
-          await pods.close(`session:${id}`, { code: 4401 })
+          await pods.close(`session:${id}`, { code: 4000 })
         },
       },
     },

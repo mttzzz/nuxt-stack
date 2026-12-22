@@ -33,7 +33,9 @@ const PONG_MS = 10_000
 const MAX_DELAY_MS = 30_000
 /* Счётчик попыток сбрасывает только соединение, прожившее столько: иначе сервер, что пускает и тут же рвёт, долбили бы раз в секунду. */
 const STABLE_MS = 30_000
-const FINAL_CODES: ReadonlySet<number> = new Set([4401, 4403])
+const REFUSAL_CODES: ReadonlySet<number> = new Set([4401, 4403])
+/* Пауза после них по прежнему адресу. Совсем не стучаться нельзя: не дойди перечитывание сессии, вкладка так и не узнала бы, что вышла. */
+const REFUSED_DELAY_MS = 60_000
 
 function address(path: string, query: Record<string, string> | undefined): string {
   const url = new URL(path, globalThis.location.href)
@@ -87,7 +89,7 @@ export function useLiveSocket({
   }
 
   function schedule(): void {
-    if (url === undefined || isAway || isRefused || socket !== undefined || retry !== undefined) return
+    if (url === undefined || isAway || socket !== undefined || retry !== undefined) return
     retry = window.setTimeout(connect, Math.max(0, notBefore - Date.now()))
   }
 
@@ -97,14 +99,15 @@ export function useLiveSocket({
     release()
     /* Рукопожатие, прерванное уходом со страницы, — не отказ сервера. */
     if (isAway) return
-    const delay = Math.min(1000 * 2 ** attempt, MAX_DELAY_MS)
+    const isKicked = REFUSAL_CODES.has(code)
+    isRefused ||= isKicked
+    const delay = isRefused ? REFUSED_DELAY_MS : Math.min(1000 * 2 ** attempt, MAX_DELAY_MS)
     attempt += 1
     notBefore = Date.now() + delay * (0.5 + Math.random() * 0.5)
-    isRefused = FINAL_CODES.has(code)
     schedule()
     /* Статус отказа браузер не показывает: 401 неотличим от обрыва, и решает перечитанная сессия. Последним: бросок здесь не
        должен остановить переподключение. */
-    if (!wasOpen || isRefused) onRefused()
+    if (!wasOpen || isKicked) onRefused()
   }
 
   function connect(): void {
@@ -118,6 +121,7 @@ export function useLiveSocket({
         return
       }
       openedAt = Date.now()
+      isRefused = false
       ping = window.setInterval(() => {
         opened.send(PING)
         deadline ??= window.setTimeout(() => {
@@ -155,6 +159,8 @@ export function useLiveSocket({
     (next) => {
       release()
       url = next
+      /* Новый адрес — новая сессия: долгая пауза после отказа к ней не относится. */
+      if (isRefused) notBefore = 0
       isRefused = false
       schedule()
     },
