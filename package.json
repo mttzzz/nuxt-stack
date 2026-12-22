@@ -16,15 +16,22 @@
     "./access": "./src/access/index.ts",
     "./access/server": "./src/access/server/index.ts",
     "./access/client": "./src/access/client/index.ts",
+    "./errors": "./src/errors/index.ts",
+    "./errors/server": "./src/errors/server.ts",
+    "./query": "./src/query/index.ts",
+    "./version": "./src/version/index.ts",
+    "./lists": "./src/lists/index.ts",
     "./logger": "./src/sentry/runtime/logger.ts",
     "./logger/client": "./src/sentry/runtime/client-logger.ts",
     "./sentry/task": "./src/sentry/runtime/define-sentry-task.ts",
+    "./sentry/alerts": "./src/sentry/alerts/index.ts",
     "./server/shutdown": "./src/server/shutdown.ts",
     "./server/readiness": "./src/server/readiness.ts",
     "./net": "./src/net/index.ts",
     "./postgres": "./src/postgres/index.ts",
     "./redis": "./src/redis/index.ts",
     "./mail": "./src/mail/index.ts",
+    "./telegram": "./src/telegram/index.ts",
     "./better-auth": "./src/better-auth/index.ts",
     "./jobs": "./src/jobs/index.ts",
     "./jobs/migrate": "./src/jobs/migrate.ts",
@@ -58,6 +65,7 @@
     "@sentry/core": "^11.29.0",
     "@sentry/vite-plugin": "^11.29.0",
     "@sentry/vue": "^11.29.0",
+    "@tanstack/vue-query": "^5.108.9",
     "@types/bun": "^1.5.0",
     "acorn": "^8.19.2",
     "better-auth": "1.7.31",
@@ -83,6 +91,7 @@
     "@sentry/core": "^11.29.0",
     "@sentry/vite-plugin": "^11.29.0",
     "@sentry/vue": "^11.29.0",
+    "@tanstack/vue-query": "^5.108.0",
     "crossws": "^0.4.17",
     "drizzle-orm": ">=1.0.0-rc.6",
     "ioredis": "^6.2.0",
@@ -97,6 +106,9 @@
   },
   "peerDependenciesMeta": {
     "@opentelemetry/api": {
+      "optional": true
+    },
+    "@tanstack/vue-query": {
       "optional": true
     },
     "crossws": {
