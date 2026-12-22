@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { addComponent, addRouteMiddleware, addTemplate, createResolver } from '@nuxt/kit'
+import { addComponent, addPlugin, addRouteMiddleware, addTemplate, createResolver } from '@nuxt/kit'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt } from 'nuxt/schema'
 
@@ -18,6 +18,12 @@ async function writeServerRoutes({ options, routing }: Nitro): Promise<void> {
     .filter(({ handler }) => handler !== UNKNOWN_API_HANDLER)
     .map(({ route, method }): ServerRoute => ({ route, method: method?.toUpperCase() || undefined }))
   await writeFile(join(options.output.dir, SERVER_ROUTES_FILE), JSON.stringify(routes, undefined, 2))
+}
+
+/** Возврат после входа на файл открывает плагин; `signInRedirect` зовут и без `stack.access`, поэтому он есть всегда. */
+export function setupSignInReturn(): void {
+  const resolver = createResolver(import.meta.url)
+  addPlugin({ src: resolver.resolve('./runtime/file-return.client.ts'), mode: 'client' })
 }
 
 /** Права в браузере: `<Can>`, `<Cannot>` и гейт страниц. Серверная часть настройки не требует. */

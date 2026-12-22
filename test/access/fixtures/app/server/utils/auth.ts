@@ -19,7 +19,8 @@ async function readProfile(userId: string) {
 
 export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET!,
-  trustedOrigins: ['http://app.example.test:*'],
+  /* `localhost` — для WebKit: другое имя ему на свой сервер не направить. */
+  trustedOrigins: ['http://app.example.test:*', 'http://localhost:*'],
   database: drizzleAdapter(db, { provider: 'pg', schema }),
   emailAndPassword: { enabled: true },
   rateLimit: { enabled: false },

@@ -73,7 +73,7 @@ export interface OtpSignInOptions {
 
 export interface OtpSignIn {
   step: Readonly<Ref<SignInStep>>
-  /** Приводится к строчным при вводе. */
+  /** Приводится к строчным при вводе; на шаге кода это адрес, на который ушёл код, и он не меняется. */
   email: Ref<string>
   /** По символу на ячейку, как `v-model` у `UPinInput`. */
   code: Ref<string[]>
@@ -127,7 +127,7 @@ export function useOtpSignIn({
   const email = computed({
     get: () => typed.value,
     set: (value: string) => {
-      typed.value = value.trim().toLowerCase()
+      if (step.value === 'email') typed.value = value.trim().toLowerCase()
     },
   })
   const code = ref<string[]>([])
@@ -201,6 +201,8 @@ export function useOtpSignIn({
     }
     /* Пауза идёт, а код на этот адрес уже уходил: он ещё годен, и второй запрос не нужен. */
     if (paused === undefined && !(await request(address))) return
+    /* Пока код шёл, поле могли поправить: проверяют тот адрес, на который он ушёл. */
+    typed.value = address
     clearRefusal()
     step.value = 'code'
   }

@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import { effectScope, type EffectScope, ref } from 'vue'
 
+import { dropPendingFile, openPendingFile } from '../../src/access/client/file-return.ts'
 import {
   provideAccess,
   returnPath,
@@ -170,18 +171,36 @@ describe('страница входа', () => {
     expect(visited()).toEqual([])
   })
 
-  test('возврат на ручку `/api/…`: её открывает браузер, а приложение идёт на главную', async () => {
+  test('возврат на ручку `/api/…`: приложение идёт на главную, а браузер открывает адрес, когда её покажут, и один раз', async () => {
     const assigned = watchAssign()
     start(signedIn())
     const signIn = routeOf('/auth/signin?redirect=/api/export?year=2026')
     const home: SignInTarget = ['/', { replace: true }]
     expect(await signInRedirect(signIn)).toEqual(home)
+    expect(assigned()).toEqual([])
+    openPendingFile()
+    openPendingFile()
     expect(assigned()).toEqual(['/api/export?year=2026'])
 
     const auth = start(null)
     const { visited } = open(signIn.fullPath)
     await readAgain(auth, signedIn())
     expect(visited()).toEqual(['/'])
-    expect(assigned()).toEqual(['/api/export?year=2026', '/api/export?year=2026'])
+    dropPendingFile()
+    openPendingFile()
+    expect(assigned()).toEqual(['/api/export?year=2026'])
+  })
+
+  /* Юниты проектов зовут свой middleware в голом `bun test`, где `location` нет. */
+  test('без `location` middleware не падает', async () => {
+    start(signedIn())
+    const { location } = globalThis
+    Reflect.deleteProperty(globalThis, 'location')
+    try {
+      expect(await signInRedirect(routeOf('/auth/signin?redirect=/api/export'))).toEqual(['/', { replace: true }])
+    } finally {
+      Object.assign(globalThis, { location })
+      dropPendingFile()
+    }
   })
 })

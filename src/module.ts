@@ -1,6 +1,6 @@
 import { defineNuxtModule, getNitroVersion } from '@nuxt/kit'
 
-import { setupAccess } from './access/setup.ts'
+import { setupAccess, setupSignInReturn } from './access/setup.ts'
 import type { AccessOptions } from './access/types.ts'
 import { defaultsDependencies, setupDefaults } from './defaults/setup.ts'
 import { setupDeployGuard } from './deploy-guard/setup.ts'
@@ -62,6 +62,7 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.version !== false) setupVersion(nuxt)
     if (options.unknownApi !== false) setupUnknownApi(nuxt)
     if (options.server !== false) setupServer(options.server ?? {}, nuxt)
+    setupSignInReturn()
     if (options.access) setupAccess(options.access === true ? {} : options.access, nuxt)
   },
 })

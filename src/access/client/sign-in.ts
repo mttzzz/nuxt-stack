@@ -1,6 +1,7 @@
 import { type MaybeRefOrGetter, toValue, watch } from 'vue'
 
 import type { PageAccess } from '../types.ts'
+import { openAfterPage } from './file-return.ts'
 import { currentAccess, isSignedIn } from './store.ts'
 import { waitForSession } from './wait-for-session.ts'
 
@@ -29,12 +30,12 @@ export function returnPath(value: unknown): string {
 const isOAuthStep = (query: Query): boolean => typeof query.sig === 'string'
 
 /* Переход, которым человека отпускают со страницы входа. Ручка `/api/…` может ответить файлом (`Content-Disposition: attachment`): вкладка
-   тогда никуда не уходит, и обновление скачало бы файл снова. Поэтому адрес открывает сам браузер, а приложение идёт на главную —
-   пришедшая вместо файла страница всё равно её сменит. */
+   тогда никуда не уходит, и обновление скачало бы файл снова. Поэтому приложение идёт на главную, а когда она показана, адрес открывает
+   сам браузер — пришедшая вместо файла страница всё равно её сменит. */
 function leaveFor(query: Query): SignInTarget {
   const path = returnPath(query.redirect)
   if (!path.startsWith('/api/')) return [path, { replace: true }]
-  globalThis.location.assign(path)
+  openAfterPage(path)
   return ['/', { replace: true }]
 }
 

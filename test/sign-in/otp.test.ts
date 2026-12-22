@@ -78,6 +78,33 @@ describe('вход', () => {
     expect(form.step.value).toBe('code')
   })
 
+  test('адрес, поправленный пока код отправлялся: вход идёт по тому, куда код ушёл', async () => {
+    const stand = open({ cooldownSeconds: 0 })
+    const { form, server, onSignedIn } = stand
+    form.email.value = EMAIL
+    const sending = form.submitEmail()
+    form.email.value = 'other@example.com'
+    await sending
+    expect(form.email.value).toBe(EMAIL)
+
+    /* И на шаге кода адрес этой попытки не меняется: повторный код уходит туда же. */
+    form.email.value = 'third@example.com'
+    await form.resend()
+    expect([...server.codes.keys()]).toEqual([EMAIL])
+    await enter(stand, 'right')
+    expect(onSignedIn).toHaveBeenCalledTimes(1)
+  })
+
+  test('отказ отправки оставляет поправленный адрес: следующий код уйдёт на него', async () => {
+    const { form, server } = open()
+    server.fault = cut
+    form.email.value = EMAIL
+    const sending = form.submitEmail()
+    form.email.value = 'other@example.com'
+    await sending
+    expect([form.step.value, form.email.value]).toEqual(['email', 'other@example.com'])
+  })
+
   test('пока запрос идёт, второй не уходит', async () => {
     const stand = open()
     await atCodeStep(stand)

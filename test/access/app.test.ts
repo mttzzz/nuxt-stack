@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { type Browser, chromium, type Page } from 'playwright-core'
 
 import { guestAccess } from '../../src/test/access.ts'
+import { engines } from '../errors/helpers/browsers.ts'
 import type { TestDatabase } from '../jobs/database.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 import { type FakeSentry, type SentryEvent, startFakeSentry } from '../sentry/helpers/fake-sentry.ts'
@@ -33,18 +34,18 @@ let dir: string
 let app: App
 let cleanups: (() => Promise<unknown>)[] = []
 
-async function start(from: string): Promise<App> {
+async function start(from: string, host = HOST): Promise<App> {
   const proxy = await startDatabaseProxy(database.url)
   const server = spawnServer(from, {
     POSTGRES_URL: proxy.url,
     BETTER_AUTH_SECRET: 'fixture-secret-fixture-secret-fixture',
     /* Без адреса Better Auth в проде ставит cookie с `Secure`, а страница открыта по http. */
-    BETTER_AUTH_URL: `http://${HOST}`,
+    BETTER_AUTH_URL: `http://${host}`,
   })
   const url = await listeningUrl(server)
   return {
     url,
-    origin: `http://${HOST}:${new URL(url).port}`,
+    origin: `http://${host}:${new URL(url).port}`,
     database: proxy,
     async stop() {
       server.kill()
@@ -312,9 +313,21 @@ interface Tab {
   events: () => Promise<SentryEvent[]>
 }
 
-async function openTab(person?: Person, { path = '/', at = app } = {}): Promise<Tab> {
-  const context = await browser.newContext()
+async function openTab(
+  person?: Person,
+  { path = '/', at = app, engine = browser, unloadEvents = true } = {},
+): Promise<Tab> {
+  const context = await engine.newContext()
   cleanups.push(() => context.close())
+  /* Safari на iOS не шлёт `beforeunload`: по нему приложение узнаёт, что вкладка уходит. */
+  if (!unloadEvents) {
+    await context.addInitScript(() => {
+      const listen = window.addEventListener.bind(window)
+      window.addEventListener = (...args: Parameters<typeof listen>) => {
+        if (args[0] !== 'beforeunload') listen(...args)
+      }
+    })
+  }
   if (person !== undefined) {
     const separator = person.cookie.indexOf('=')
     const [name, value] = [person.cookie.slice(0, separator), person.cookie.slice(separator + 1)]
@@ -579,56 +592,160 @@ describe('вход по коду', () => {
     expect(visited).toEqual(['/auth/signin'])
     expect(await button(page, 'войти').isDisabled()).toBe(true)
   })
+})
 
-  test('возврат на файл после кода: скачан один раз, а вкладка на главной', async () => {
-    const person = await signUp()
-    const { page } = await openTab(undefined, { path: '/auth/signin?otp&redirect=/api/file' })
-    const seen = watchFile(page)
-    await enterCode(page, await requestCode(page, person.email))
-    await leftWithFile(page, seen)
-
-    expect(seen).toEqual({ requests: 1, downloads: 1 })
-    expect(new URL(page.url()).pathname).toBe('/')
+/* Ответ-файл не меняет вкладку, а WebKit обрывает всё, что грузится, пока переход браузера без ответа: порядок важен, и проверяется он
+   в обоих движках. */
+describe.each(engines.map(({ name, launch }) => [name, launch] as const))('возврат на файл, %s', (_name, launch) => {
+  let engine: Browser
+  let own: App
+  beforeAll(async () => {
+    ;[engine, own] = await Promise.all([launch(), start(dir, 'localhost')])
+  })
+  afterAll(async () => {
+    await Promise.all([engine?.close(), own?.stop()])
   })
 
-  test('вошёл в соседней вкладке, а возврат на файл: тоже один раз и на главную', async () => {
-    const person = await signUp()
-    const { page } = await openTab(undefined, { path: '/auth/signin?otp&redirect=/api/file' })
-    const seen = watchFile(page)
-    await requestCode(page, person.email)
-    const neighbour = await page.context().newPage()
-    await neighbour.goto(app.origin)
-    await neighbour.getByRole('textbox').fill(person.email)
-    await button(neighbour, 'войти').click()
-    await neighbour.getByText(`Вошёл: ${person.name}`).waitFor()
+  describe.each([
+    ['с beforeunload', true],
+    ['без beforeunload, как Safari на iOS', false],
+  ])('%s', (_title, unloadEvents) => {
+    async function open(person?: Person, path = '/'): Promise<Tab> {
+      const tab = await openTab(person, { path, at: own, engine, unloadEvents })
+      /* Сеть не мгновенна: с localhost чанк успевает приехать раньше, чем начнётся переход браузера, и порядок не проверялся бы. */
+      await tab.page.route('**/_nuxt/*.js', async (route) => {
+        await Bun.sleep(200)
+        await route.continue()
+      })
+      return tab
+    }
+    const codeForm = (redirect: string) => open(undefined, `/auth/signin?otp&redirect=${redirect}`)
 
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await leftWithFile(page, seen)
-    expect(seen).toEqual({ requests: 1, downloads: 1 })
-    expect(new URL(page.url()).pathname).toBe('/')
+    test('вошёл по коду: файл скачан один раз, а главная открыта и работает', async () => {
+      const person = await signUp({ permissions: ['viewReports'] })
+      const { page } = await codeForm('/api/file')
+      const seen = watchFile(page)
+      await enterCode(page, await requestCode(page, person.email))
+      await leftWithFile(page, seen)
+
+      expect(seen).toEqual({ requests: 1, downloads: 1 })
+      expect(new URL(page.url()).pathname).toBe('/')
+      await link(page, 'отчёты').click()
+      await heading(page, 'Отчёты').waitFor()
+    })
+
+    test('вошёл в соседней вкладке: тоже один раз и на главную', async () => {
+      const person = await signUp()
+      const { page } = await codeForm('/api/file')
+      const seen = watchFile(page)
+      await requestCode(page, person.email)
+      const neighbour = await page.context().newPage()
+      await neighbour.goto(own.origin)
+      await neighbour.getByRole('textbox').fill(person.email)
+      await button(neighbour, 'войти').click()
+      await neighbour.getByText(`Вошёл: ${person.name}`).waitFor()
+
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await leftWithFile(page, seen)
+      expect(seen).toEqual({ requests: 1, downloads: 1 })
+      expect(new URL(page.url()).pathname).toBe('/')
+    })
+
+    test('вошедший открыл страницу входа: один файл, главная, и обновление его не качает', async () => {
+      const { page } = await open(await signUp())
+      const seen = watchFile(page)
+      /* Ответ-файл приходит, пока страница грузится: событие `load` её может уже не дождаться. */
+      await page.goto(`${own.origin}/auth/signin?redirect=/api/file`, { waitUntil: 'commit' })
+      await leftWithFile(page, seen)
+      expect(seen).toEqual({ requests: 1, downloads: 1 })
+      expect(new URL(page.url()).pathname).toBe('/')
+
+      await page.reload()
+      await page.getByRole('heading', { name: 'Главная' }).waitFor()
+      await settle()
+      expect(seen).toEqual({ requests: 1, downloads: 1 })
+    })
+
+    test.each([
+      ['из своего onMounted', 'homeRedirect'],
+      ['из своего setup', 'homeSetup'],
+      ['гардом роутера проекта', 'homeGuard'],
+    ])('главная уводит дальше %s: файл один раз, а открыта страница, куда увели', async (_how, mark) => {
+      const { page } = await open(await signUp({ permissions: ['viewReports'] }), '/about')
+      await page.evaluate((name) => localStorage.setItem(name, '1'), mark)
+      const seen = watchFile(page)
+      await page.goto(`${own.origin}/auth/signin?redirect=/api/file`, { waitUntil: 'commit' })
+      await until(async () => seen.downloads > 0)
+      await heading(page, 'Отчёты').waitFor()
+      await settle()
+      expect(seen).toEqual({ requests: 1, downloads: 1 })
+    })
+
+    test('ручка с обычным ответом: её ответ на экране', async () => {
+      const person = await signUp()
+      const { page } = await codeForm('/api/journal')
+      await enterCode(page, await requestCode(page, person.email))
+      await page.waitForFunction(() => document.contentType === 'application/json')
+      expect(new URL(page.url()).pathname).toBe('/api/journal')
+    })
   })
+})
 
-  test('вошедший открыл страницу входа с возвратом на файл: один файл, и обновление его не качает', async () => {
-    const { page } = await openTab(await signUp())
-    const seen = watchFile(page)
-    /* Ответ-файл приходит, пока страница грузится: событие `load` её уже не дождётся. */
-    await page.goto(`${app.origin}/auth/signin?redirect=/api/file`, { waitUntil: 'commit' })
-    await leftWithFile(page, seen)
-    expect(seen).toEqual({ requests: 1, downloads: 1 })
-    expect(new URL(page.url()).pathname).toBe('/')
+/** Вошёл по коду с возвратом на файл, а на главной — то, что включает метка. */
+async function leaveBroken(mark: string): Promise<{ page: Page; seen: { requests: number; downloads: number } }> {
+  const person = await signUp()
+  const { page } = await openTab(undefined, { path: '/auth/signin?otp&redirect=/api/file' })
+  const seen = watchFile(page)
+  const code = await requestCode(page, person.email)
+  await page.evaluate((name) => localStorage.setItem(name, '1'), mark)
+  await enterCode(page, code)
+  return { page, seen }
+}
 
-    await page.reload()
-    await page.getByRole('heading', { name: 'Главная' }).waitFor()
+async function goAbout(page: Page): Promise<void> {
+  await page.evaluate(`go('/about')`)
+  await heading(page, 'О нас').waitFor()
+  await settle()
+}
+
+/* Переход на главную не случился: файл не ждёт следующего, на чужой странице он свалился бы из ниоткуда. */
+describe('возврат на файл, а на главную не попали', () => {
+  test.each([
+    ['middleware отменил переход', 'homeClosed'],
+    ['гард роутера проекта бросил', 'homeThrow'],
+  ])('%s', async (_name, mark) => {
+    const { page, seen } = await leaveBroken(mark)
     await settle()
-    expect(seen).toEqual({ requests: 1, downloads: 1 })
+    await goAbout(page)
+    expect(seen).toEqual({ requests: 0, downloads: 0 })
   })
 
-  test('возврат на ручку с обычным ответом после кода: её ответ на экране', async () => {
+  test('главная упала с фатальной ошибкой', async () => {
+    /* Ошибка показана, и человек уходит с неё. */
+    const { page, seen } = await leaveBroken('homeCrash')
+    await page.getByText('Ошибка 500: главная упала').waitFor()
+    await goAbout(page)
+    expect(seen).toEqual({ requests: 0, downloads: 0 })
+  })
+
+  test('человек ушёл, пока грузился чанк главной', async () => {
+    const chunk = await chunkWith('отчётов не видно')
     const person = await signUp()
-    const { page } = await openTab(undefined, { path: '/auth/signin?otp&redirect=/api/journal' })
-    await enterCode(page, await requestCode(page, person.email))
-    await page.waitForFunction(() => document.contentType === 'application/json')
-    expect(new URL(page.url()).pathname).toBe('/api/journal')
+    const { page } = await openTab(undefined, { path: '/auth/signin?otp&redirect=/api/file' })
+    const seen = watchFile(page)
+    const code = await requestCode(page, person.email)
+    const answer = Promise.withResolvers<void>()
+    await page.route(`**/_nuxt/${chunk}`, async (route) => {
+      await answer.promise
+      await route.continue()
+    })
+    const asked = page.waitForRequest(`**/_nuxt/${chunk}`)
+    await enterCode(page, code)
+    await asked
+    await goAbout(page)
+    answer.resolve()
+    await settle()
+    expect(seen).toEqual({ requests: 0, downloads: 0 })
   })
 })
 

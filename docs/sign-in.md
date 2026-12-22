@@ -11,13 +11,16 @@ import { useOtpSignIn } from '@mttzzz/nuxt-stack/sign-in'
 
 definePageMeta({ access: 'public' })
 
+/* Переходу нужен `busy` формы, а форме — переход: он назначается следом. */
+let openTarget: () => Promise<void>
 const { step, email, code, busy, cooldown, error, isCodeRejected, submitEmail, submitCode, resend, back } =
   useOtpSignIn({
-    send: (email, options) => authClient.emailOtp.sendVerificationOtp({ email, type: 'sign-in' }, options),
-    verify: (email, otp, options) => authClient.signIn.emailOtp({ email, otp }, options),
+    send: (address, options) =>
+      authClient.emailOtp.sendVerificationOtp({ email: address, type: 'sign-in' }, options),
+    verify: (address, otp, options) => authClient.signIn.emailOtp({ email: address, otp }, options),
     onSignedIn: () => openTarget(),
   })
-const openTarget = useSignInReturn({ route: useRoute(), navigate: navigateTo, busy })
+openTarget = useSignInReturn({ route: useRoute(), navigate: navigateTo, busy })
 
 /* Отвергнутый код стёрт — курсор в первую ячейку. */
 const pin = useTemplateRef('pin')
@@ -104,7 +107,8 @@ watch(isCodeRejected, (rejected) => {
   ответ сервера.
 - Код стирается и `isCodeRejected` загорается, только когда сервер его отверг (4xx, кроме 429). После обрыва, срока и 5xx код на месте, и
   «Войти» отправит его снова.
-- Адрес приводится к строчным при вводе и переживает «назад».
+- Адрес приводится к строчным при вводе и переживает «назад». На шаге кода `email` — тот, на который код ушёл (поле могли поправить, пока он
+  отправлялся), и он не меняется.
 - `cooldown` — секунды до повторной отправки на этот адрес, своя у каждого: по умолчанию 60, `cooldownSeconds: 0` выключает, вместе с
   серверной. Пока она идёт, `submitEmail` с тем же адресом открывает ввод кода без нового запроса. Серверная пауза бывает и в сутки — подпись
   под такой срок делайте сами.

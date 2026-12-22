@@ -5,6 +5,7 @@ import { useOtpSignIn } from '@mttzzz/nuxt-stack/sign-in'
 
 import { authClient } from '~/utils/auth-client'
 
+let openTarget: () => Promise<void>
 const { step, email, code, busy, cooldown, error, isCodeRejected, submitEmail, submitCode, resend, back } =
   useOtpSignIn({
     send: (address, fetchOptions) =>
@@ -12,7 +13,7 @@ const { step, email, code, busy, cooldown, error, isCodeRejected, submitEmail, s
     verify: (address, otp, fetchOptions) => authClient.signIn.emailOtp({ email: address, otp }, fetchOptions),
     onSignedIn: () => openTarget(),
   })
-const openTarget = useSignInReturn({ route: useRoute(), navigate: navigateTo, busy })
+openTarget = useSignInReturn({ route: useRoute(), navigate: navigateTo, busy })
 
 /* У `UPinInput` ячейки свои; одному полю их склеивают. */
 const digits = computed({

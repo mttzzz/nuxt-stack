@@ -7,6 +7,13 @@ import { viewReports } from '~~/shared/utils/abilities/reports'
 const session = useSession()
 const answer = ref('')
 
+/* Тест включает метками: главная, которая сама уводит дальше (из setup или после отрисовки), и главная, которая падает. */
+if (localStorage.getItem('homeCrash')) throw createError({ statusCode: 500, message: 'главная упала', fatal: true })
+if (localStorage.getItem('homeSetup')) await navigateTo('/reports')
+onMounted(() => {
+  if (localStorage.getItem('homeRedirect')) void navigateTo('/reports')
+})
+
 async function load() {
   answer.value = 'жду'
   answer.value = await $fetch('/api/reports', { retry: 0 }).then(
