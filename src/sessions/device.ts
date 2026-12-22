@@ -4,7 +4,7 @@
 export type DeviceKind = 'desktop' | 'mobile' | 'tablet' | 'unknown'
 
 export interface Device {
-  /** «Chrome 120»; `null` — не узнали. */
+  /** «Chrome 120», у встроенного в приложение — «Instagram»; `null` — не узнали. */
   browser: string | null
   /** «Windows 11», «iOS 17.4»; `null` — не узнали. */
   os: string | null
@@ -22,9 +22,17 @@ const BROWSERS: ReadonlyArray<readonly [name: string, pattern: RegExp]> = [
   ['Safari', /\bVersion\/(?<version>[\d.]+).*\bSafari\//u],
 ]
 
+/* Встроенные браузеры приложений: человек помнит приложение, а не версию. Раньше остальных: на Android в строке есть и `Chrome/`. */
+const APPS: ReadonlyArray<readonly [name: string, pattern: RegExp]> = [
+  ['Instagram', /\bInstagram \d/u],
+  ['Facebook', /\b(?:FBAN|FB_IAB)\/FB/u],
+  ['Google', /\bGSA\//u],
+]
+
 const trimZeros = (version: string): string => version.replace(/(?:\.0)+$/u, '')
 
 function browserOf(ua: string): string | null {
+  for (const [name, pattern] of APPS) if (pattern.test(ua)) return name
   for (const [name, pattern] of BROWSERS) {
     const version = pattern.exec(ua)?.groups?.version
     if (version !== undefined) return `${name} ${trimZeros(version)}`

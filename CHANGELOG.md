@@ -9,7 +9,7 @@
   отвечают 401: с `session.cookieCache` она ещё до 5 минут проходила обёртку ручки и могла завершить живые сессии человека.
   В [docs/sessions.md](docs/sessions.md) бан кончает сессии из хука `user.update.after` (после `banUser` список уже пуст), а `endImpersonated` зовут
   по правам новой роли, а не по факту её смены.
-- `/sessions/device`: версия iOS у Edge — полная.
+- `/sessions/device`: версия iOS у Edge — полная; встроенные браузеры Instagram, Facebook и Google названы по имени, без версии.
 - `/version`: ошибка, которую показал блоком `<NuxtErrorBoundary>`, больше не перезагружает вкладку: набранное рядом терялось.
 - `/query`: страница, открытая уже без сети, перечитывает упавшее, когда сеть вернулась.
 - `/errors`: `describeFailure` не теряет `details` и слова отказа, брошенного в том же процессе (`createAppError`, `createError`).

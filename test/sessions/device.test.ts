@@ -37,7 +37,26 @@ describe('браузер', () => {
     ['Firefox', 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0', 'Firefox 121'],
     ['Chrome на iPhone', iphone('17_4', 'CriOS/123.0.6312.52 Mobile/15E148 Safari/604.1'), 'Chrome 123.0.6312.52'],
     ['Firefox на iPhone', iphone('17_4', 'FxiOS/124.0 Mobile/15E148 Safari/605.1.15'), 'Firefox 124'],
-    ['страница внутри приложения', iphone('17_4', 'Mobile/15E148'), null],
+    [
+      'Instagram',
+      iphone(
+        '18_1_1',
+        'Mobile/22B91 Instagram 361.0.0.35.82 (iPhone15,3; iOS 18_1_1; ru_RU; ru; scale=3.00; 1179x2556)',
+      ),
+      'Instagram',
+    ],
+    [
+      'Facebook на iPhone',
+      iphone('18_1', 'Mobile/22B83 [FBAN/FBIOS;FBAV/490.0.0.36.102;FBBV/663040379;FBDV/iPhone14,5;FBSV/18.1]'),
+      'Facebook',
+    ],
+    [
+      'Facebook на Android, а не Chrome',
+      `Mozilla/5.0 (Linux; Android 14; SM-S918B; wv) ${WEBKIT} Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/490.0.0.63.82;]`,
+      'Facebook',
+    ],
+    ['приложение Google', iphone('18_1', 'GSA/343.0.695551749 Mobile/15E148 Safari/604.1'), 'Google'],
+    ['неизвестное приложение', iphone('17_4', 'Mobile/15E148'), null],
     ['не браузер', 'curl/8.5.0', null],
   ])('%s', (_name, userAgent, browser) => {
     expect(describeDevice(userAgent).browser).toBe(browser)
