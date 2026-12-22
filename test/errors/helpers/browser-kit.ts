@@ -35,6 +35,7 @@ const scenarios = {
   },
   abortBefore: () => get('/hang', after(100)),
   abortMid: () => get('/stall', after(400)),
+  timeoutMid: () => get('/stall', timeoutSignal(500)),
   abortCombined: () => get('/hang', timeoutSignal(5000, after(100))),
   timeoutSignal: () => get('/hang', timeoutSignal(300)),
   timeoutOption: () => ofetch('/hang', { retry: 0, timeout: 300 }),

@@ -53,7 +53,7 @@ export interface QueryClientSettings {
   /** Каждый 401 чтения и записи, сразу. */
   onUnauthorized?: (error: unknown) => void
   defaultOptions?: Omit<DefaultOptions, 'queries' | 'mutations'> & {
-    queries?: Omit<QueryDefaults, 'retry' | 'networkMode' | 'staleTime' | 'refetchOnWindowFocus'>
+    queries?: Omit<QueryDefaults, 'retry' | 'networkMode' | 'staleTime' | 'refetchOnWindowFocus' | 'refetchOnReconnect'>
     mutations?: Omit<MutationDefaults, 'retry' | 'networkMode'>
   }
   /** Чтение осталось без ответа или упало в своём коде: раз в 10 минут на запрос, без наблюдателей молчит. */
@@ -122,9 +122,6 @@ export function createQueryClient({
     defaultOptions: {
       ...defaultOptions,
       queries: {
-        /* При `networkMode: 'always'` библиотека сама выключает перечитывание по возврату сети, и упавшая без сети страница так и
-           осталась бы с ошибкой. */
-        refetchOnReconnect: true,
         retryDelay: backoff,
         ...defaultOptions?.queries,
         staleTime,
@@ -136,6 +133,9 @@ export function createQueryClient({
         /* `online` по умолчанию копит запись без сети и отправляет сам, когда человек уже ушёл со страницы, а чтение оставляет
            без ответа и без ошибки. */
         networkMode: 'always',
+        /* При `always` библиотека сама выключает перечитывание по возврату сети, и упавшая без сети страница так и осталась бы с
+           ошибкой. После настроек проекта: принесённое оттуда `false` вернуло бы это. */
+        refetchOnReconnect: true,
         retry: (failureCount, error) => failureCount < retries && isTransient(verdictOf(error, statusOf)),
       },
       mutations: { ...defaultOptions?.mutations, networkMode: 'always', retry: 0 },

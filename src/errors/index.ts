@@ -113,21 +113,24 @@ function kindOfStatus(status: number): FailureKind {
 /* Отказ без статуса. Две формы на один сбой: `FetchError` от самого `fetch` и голое исключение чтения тела, которое ofetch не ловит. */
 function kindWithoutStatus(error: unknown, fields: Fields): FailureKind {
   if (error instanceof MalformedResponseError) return 'network'
+  /* Так vue-query отвечает тем, кто ждал отменённое им чтение. */
+  if (fields.message === 'CancelledError') return 'aborted'
   if (fields.name === 'FetchError') {
     const cause = asFields(fields.cause)
     const signal = asFields(fields.options)?.signal
-    const reason: unknown = signal instanceof AbortSignal && signal.aborted ? signal.reason : undefined
+    const aborted = signal instanceof AbortSignal && signal.aborted
+    const reason: unknown = aborted ? signal.reason : undefined
     /* В WebKit вышедший срок приходит причиной `AbortError`, и различает его только причина сигнала. */
     if (cause?.name === 'TimeoutError' || asFields(reason)?.name === 'TimeoutError') return 'timeout'
-    if (cause?.name === 'AbortError' || (reason !== undefined && fields.cause === reason)) return 'aborted'
-    return 'network'
+    return aborted && (cause?.name === 'AbortError' || fields.cause === reason) ? 'aborted' : 'network'
   }
-  if (fields.name === 'AbortError') return 'aborted'
   if (fields.name === 'TimeoutError') return 'timeout'
-  /* У Bun на сервере обрыв тела — `TypeError` с кодом, а не с одним из этих текстов. */
+  /* Голый `AbortError` — это отмена посреди тела, а в Firefox и тело, оборвавшееся после 200. Сигнала в ошибке нет, а молчать о сбое
+     хуже, чем сказать «нет связи» после своей отмены. У Bun на сервере обрыв тела — `TypeError` с кодом, а не с одним из этих текстов. */
   const isCut =
-    error instanceof TypeError &&
-    (fields.code === 'ECONNRESET' || NETWORK_ERROR_MESSAGES.includes(error.message.replace(HOST_SUFFIX, '')))
+    fields.name === 'AbortError' ||
+    (error instanceof TypeError &&
+      (fields.code === 'ECONNRESET' || NETWORK_ERROR_MESSAGES.includes(error.message.replace(HOST_SUFFIX, ''))))
   return isCut ? 'network' : 'bug'
 }
 
@@ -193,7 +196,10 @@ export function describeFailure(error: unknown): Failure {
   const payload = asFields(body?.data)
   const code = payload?.code ?? body?.code
   const details = asFields(payload?.details)
-  const text = textOf(body, payload)
+  /* Слова своего `throw new Error('…')`. Только у простого `Error`: в `TypeError` и `DOMException` Safari кладёт слова системы на её
+     языке. */
+  const isOwn = error instanceof Error && error.name === 'Error'
+  const text = textOf(isOwn ? fields : body, payload)
   /* Повторить без вреда можно всё, кроме POST. */
   const isPost = asFields(fields.options)?.method === 'POST'
   /* Не булево: вне браузера `onLine` нет вовсе. */

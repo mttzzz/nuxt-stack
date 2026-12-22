@@ -2,6 +2,7 @@ import { afterEach, describe, expect, jest, setSystemTime, spyOn, test } from 'b
 
 import { focusManager, MutationObserver, onlineManager, type QueryClient, QueryObserver } from '@tanstack/vue-query'
 
+import { createFailureText, describeFailure } from '../../src/errors/index.ts'
 import {
   createQueryClient,
   type QueryClientSettings,
@@ -16,6 +17,8 @@ import { refused, unanswered } from '../errors/helpers/fetch-errors.ts'
    которое слушает библиотека. */
 
 const offline = () => unanswered(new TypeError('Failed to fetch'))
+/* Отменили сами: сигнал запроса погашен. */
+const cancelled = () => unanswered(new DOMException('aborted', 'AbortError'), { signal: AbortSignal.abort() })
 
 let client: QueryClient
 const observers: (() => void)[] = []
@@ -94,6 +97,7 @@ describe('что повторяется', () => {
     ['502', refused(502, '')],
     ['503', refused(503, { message: 'Сессию не прочитать' })],
     ['504', refused(504, '')],
+    ['голый AbortError: так Firefox рвёт тело', new DOMException('The operation was aborted.', 'AbortError')],
   ])('%s — ещё четыре раза', async (_name, error) => {
     expect(await attempts(error)).toBe(5)
   })
@@ -105,7 +109,7 @@ describe('что повторяется', () => {
     ['429', refused(429, '')],
     ['401', refused(401, '')],
     ['своя ошибка', new TypeError('x is not a function')],
-    ['отмена', new DOMException('aborted', 'AbortError')],
+    ['отмена', cancelled()],
   ])('%s — нет', async (_name, error) => {
     expect(await attempts(error)).toBe(1)
   })
@@ -224,6 +228,22 @@ describe('без сети', () => {
     expect(queryFn).toHaveBeenCalledTimes(2)
   })
 
+  test('refetchOnReconnect из старых настроек проекта не оставляет упавшее чтение с ошибкой', async () => {
+    setUp({
+      defaultOptions: {
+        // @ts-expect-error — перечитывание по возврату сети за пакетом: типом не задать, а мимо типа не действует
+        queries: { refetchOnReconnect: false },
+      },
+    })
+    goOffline()
+    let online = false
+    const observer = watch(['items'], () => (online ? Promise.resolve('данные') : Promise.reject(offline())))
+    await until(() => observer.getCurrentResult().isError)
+    online = true
+    goOnline()
+    await until(() => observer.getCurrentResult().isSuccess)
+  })
+
   test('показанные вечно свежие данные по возврату сети не перечитываются', async () => {
     setUp({ staleTime: Number.POSITIVE_INFINITY })
     const queryFn = jest.fn(() => Promise.resolve('данные'))
@@ -302,7 +322,7 @@ describe('отчёт о сбое чтения', () => {
   test.each([
     ['ответ 500', refused(500, '')],
     ['ответ 503', refused(503, '')],
-    ['отмена', new DOMException('aborted', 'AbortError')],
+    ['отмена', cancelled()],
   ])('молчит: %s', async (_name, error) => {
     const reports = reporting()
     await failed(watch(['items'], () => Promise.reject(error)))
@@ -327,6 +347,17 @@ describe('отчёт о сбое чтения', () => {
     await failed(watch(['items'], () => Promise.reject(new RangeError('мимо'))))
     expect(reports).toMatchObject([{ kind: 'bug', errorName: 'RangeError', errorMessage: 'мимо' }])
   })
+})
+
+test('чтение, отменённое самим клиентом, — не сбой', async () => {
+  setUp()
+  const read = client
+    .fetchQuery({ queryKey: ['items'], queryFn: () => new Promise(() => {}) })
+    .catch((error: unknown) => error)
+  await client.cancelQueries({ queryKey: ['items'] })
+  const error = await read
+  expect(describeFailure(error).kind).toBe('aborted')
+  expect(createFailureText()(error, { fallback: 'Не получилось', isWrite: true })).toBeUndefined()
 })
 
 test('onWriteFailure получает ошибку и meta мутации', async () => {

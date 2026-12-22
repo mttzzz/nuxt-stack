@@ -161,6 +161,7 @@ describe('запись без ответа и с чужим ответом', () 
 
 /* Так WebKit называет и отмену, и вышедший срок. */
 const webkitAbort = () => new DOMException('Fetch is aborted', 'AbortError')
+const firefoxAbort = () => new DOMException('The operation was aborted.', 'AbortError')
 
 describe('без ответа', () => {
   test.each(NETWORK_ERROR_MESSAGES.flatMap((text) => [text, `${text} (app.example.com)`]))(
@@ -208,7 +209,20 @@ describe('без ответа', () => {
     expect(describeFailure(unanswered(webkitAbort(), { signal: cancelled.signal })).kind).toBe('aborted')
     expect(describeFailure(unanswered(new TypeError('Load failed'))).kind).toBe('network')
     expect(describeFailure(new TypeError('Load failed')).kind).toBe('network')
-    expect(describeFailure(webkitAbort()).kind).toBe('aborted')
+    expect(describeFailure(webkitAbort()).kind).toBe('network')
+  })
+
+  /* Firefox называет так тело, оборвавшееся после 200: по голой ошибке отмену от обрыва не отличить. */
+  test('голый AbortError — обрыв: о записи молчать нельзя', () => {
+    const bare = firefoxAbort()
+    expect(describeFailure(bare).kind).toBe('network')
+    expect(say(bare)).toBe('Нет связи, попробуйте ещё раз')
+    expect(say(bare, true)).toBe(UNKNOWN)
+  })
+
+  test('FetchError с AbortError без погашенного сигнала — обрыв', () => {
+    expect(describeFailure(unanswered(firefoxAbort())).kind).toBe('network')
+    expect(describeFailure(unanswered(firefoxAbort(), { signal: new AbortController().signal })).kind).toBe('network')
   })
 
   test('отмена со своей причиной — отмена', () => {
@@ -238,6 +252,33 @@ describe('без ответа', () => {
       else Reflect.deleteProperty(navigator, 'onLine')
     }
     expect(describeFailure(new TypeError('Failed to fetch')).offline).toBe(false)
+  })
+})
+
+/* `throw new Error('Выберите партнёра')` из своего кода: слова для человека, а вид остаётся `bug` — ошибка уходит в Sentry. */
+describe('своя ошибка по-русски', () => {
+  test('её слова показаны', () => {
+    const error = new Error('Выберите партнёра')
+    expect(describeFailure(error)).toMatchObject({ kind: 'bug', text: 'Выберите партнёра', isOutcomeUnknown: false })
+    expect(say(error)).toBe('Выберите партнёра')
+    expect(say(error, true)).toBe('Выберите партнёра')
+  })
+
+  /* Safari кладёт в `TypeError` и `DOMException` слова системы на её языке: это не слова проекта. */
+  test.each([
+    new TypeError('Сетевое соединение потеряно.'),
+    new RangeError('Неверная длина'),
+    new DOMException('Доступ запрещён', 'NotAllowedError'),
+    Object.assign(new Error('Поле не заполнено'), { name: 'CatalogError' }),
+    { name: 'Error', message: 'Просто объект' },
+    'Строка вместо ошибки',
+  ])('не простой Error — без слов: %p', (error) => {
+    expect(describeFailure(error).text).toBeUndefined()
+  })
+
+  test('список zod в message — подсказка, а не JSON', async () => {
+    const { message } = await zodRefusal(z.object({ email: z.string('Укажите почту') }))
+    expect(say(new Error(message))).toBe('Укажите почту')
   })
 })
 

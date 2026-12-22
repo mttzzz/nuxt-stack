@@ -28,11 +28,18 @@ const rows: [string, Scenario, Expected][] = [
   ['тело оборвалось после 200', 'cut', { thrown: 'TypeError', kind: 'network', shown: NO_LINK }],
   ['обрезанный JSON строкой', 'truncated', { thrown: 'MalformedResponseError', kind: 'network', shown: NO_LINK }],
   ['отмена до ответа', 'abortBefore', { thrown: 'FetchError', cause: 'AbortError', kind: 'aborted' }],
-  ['отмена посреди тела', 'abortMid', { thrown: 'AbortError', kind: 'aborted' }],
+  /* Голый AbortError: сигнала в нём нет, и Firefox так же называет оборванное тело. */
+  ['отмена посреди тела', 'abortMid', { thrown: 'AbortError', kind: 'network', shown: NO_LINK }],
   ['отмена вызывающим при заданном сроке', 'abortCombined', { thrown: 'FetchError', kind: 'aborted' }],
   ['вышел срок timeoutSignal', 'timeoutSignal', { thrown: 'FetchError', kind: 'timeout', shown: NO_ANSWER }],
   ['вышел срок опции timeout', 'timeoutOption', { thrown: 'FetchError', kind: 'timeout', shown: NO_ANSWER }],
   ['вышел срок вместе с сигналом', 'timeoutCombined', { thrown: 'FetchError', kind: 'timeout', shown: NO_ANSWER }],
+  /* WebKit называет и это `AbortError`: вид другой, но человек что-то видит. */
+  [
+    'вышел срок посреди тела',
+    'timeoutMid',
+    { thrown: expect.any(String), kind: expect.stringMatching(/timeout|network/u) },
+  ],
   ['HTML 503 шлюза', 'gateway', { thrown: 'FetchError', kind: 'unavailable', status: 503, shown: UNAVAILABLE }],
   ['HTML 503 шлюза на POST', 'gatewayPost', { thrown: 'FetchError', unknown: true, shown: UNKNOWN }],
   [
@@ -94,6 +101,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
   test.each(rows)('%s', async (_title, scenario, expected) => {
     const observed = await page.evaluate((name) => kit.observe(name), scenario)
     expect(observed).toMatchObject(expected)
-    if (!('shown' in expected) && expected.kind === 'aborted') expect(observed).not.toHaveProperty('shown')
+    if (expected.kind === 'aborted') expect(observed).not.toHaveProperty('shown')
+    else expect(observed).toHaveProperty('shown')
   })
 })
