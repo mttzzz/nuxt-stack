@@ -16,6 +16,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test"],
+  "include": ["src", "scripts", "test"],
   "exclude": ["node_modules", "**/.nuxt", "**/.output", "test/**/fixtures"]
 }
