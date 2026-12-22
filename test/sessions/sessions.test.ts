@@ -1,0 +1,356 @@
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+
+import postgres from 'postgres'
+
+import type { RequestSession } from '../../src/access/server/index.ts'
+import { createSessions, type EndedSessions } from '../../src/sessions/index.ts'
+import { until } from '../jobs/until.ts'
+import { createAuth, impersonate, type Person, read, register, signIn, type SignedIn } from './auth.ts'
+import { openSessionsDatabase, session } from './database.ts'
+
+/* Настоящие Postgres и Better Auth: «сессия кончилась» значит, что следующее чтение самого Better Auth её не находит. */
+
+const database = await openSessionsDatabase(82)
+const { client, db } = database
+const auth = createAuth(database)
+
+const ended: EndedSessions[] = []
+const options = { db, table: session, onEnded: (event: EndedSessions) => ended.push(event) }
+const sessions = createSessions(options)
+const shown = createSessions({ ...options, showImpersonated: true })
+
+let root: Person
+let boss: Person
+let ann: Person
+let bob: Person
+
+beforeEach(async () => {
+  await database.clear()
+  ended.length = 0
+  root = await register(database, auth, 'root', 'admin')
+  boss = await register(database, auth, 'boss', 'admin')
+  ann = await register(database, auth, 'ann')
+  bob = await register(database, auth, 'bob')
+})
+
+afterAll(async () => {
+  await client.end()
+})
+
+const alive = async ({ cookie }: SignedIn): Promise<boolean> => (await read(auth, cookie)) !== null
+
+const row = ({ id, token }: SignedIn, userId: string) => ({ id, token, userId })
+
+const ids = (event: EndedSessions | undefined) => new Set(event?.sessions.map(({ id }) => id))
+
+/* Возраст входа задаётся явно: входы подряд различаются миллисекундами. */
+const aged = async (email: string, minutes: number): Promise<SignedIn> => {
+  const opened = await signIn(auth, email)
+  await client`update "session" set created_at = now() - ${minutes} * interval '1 minute' where id = ${opened.id}`
+  return opened
+}
+
+describe('list', () => {
+  test('только свои действующие, свежие первыми, без токенов и с колонками проекта', async () => {
+    const phone = await signIn(auth, ann.email)
+    const laptop = await signIn(auth, ann.email)
+    const stale = await signIn(auth, ann.email)
+    const other = await signIn(auth, bob.email)
+    const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
+    await client`update "session" set expires_at = now() - interval '1 second' where id = ${stale.id}`
+    await client`update "session" set country = 'BY' where id = ${laptop.id}`
+
+    /* Так выглядит `event.context.session` у обёрток `/access`. */
+    const current: RequestSession = { token: phone.token, impersonatedBy: null }
+    const list = await sessions.list({ id: ann.id }, current)
+
+    expect(list.map((item) => [item.id, item.current])).toEqual([
+      [laptop.id, false],
+      [phone.id, true],
+    ])
+    const country: string | null | undefined = list[0]?.country
+    expect(country).toBe('BY')
+    // @ts-expect-error -- токена нет и в типе
+    expect(list[0]?.token).toBeUndefined()
+    const sent = JSON.stringify(list)
+    for (const { token } of [phone, laptop, stale, other, asAnn]) expect(sent).not.toContain(token)
+  })
+
+  test('входы «как» видны, только если проект так решил, и помечены вошедшим', async () => {
+    const own = await signIn(auth, ann.email)
+    const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
+
+    const list = await shown.list({ id: ann.id }, own)
+
+    expect(list.map(({ id, impersonatedBy }) => ({ id, impersonatedBy }))).toEqual([
+      { id: asAnn.id, impersonatedBy: boss.id },
+      { id: own.id, impersonatedBy: null },
+    ])
+  })
+})
+
+describe('revoke', () => {
+  test('кончает одну сессию, остальные работают; токен достаётся только серверу', async () => {
+    const phone = await signIn(auth, ann.email)
+    const laptop = await signIn(auth, ann.email)
+
+    await sessions.revoke({ id: ann.id }, laptop.id)
+
+    expect(await alive(laptop)).toBe(false)
+    expect(await alive(phone)).toBe(true)
+    expect(ended).toEqual([{ userId: ann.id, sessions: [row(laptop, ann.id)] }])
+  })
+
+  test('onEnded зовётся, когда сессии уже нет: переподключившийся сокет её не получит', async () => {
+    const laptop = await signIn(auth, ann.email)
+    const seen: boolean[] = []
+    const watching = createSessions({
+      db,
+      table: session,
+      onEnded: async () => {
+        seen.push(await alive(laptop))
+      },
+    })
+
+    await watching.revoke({ id: ann.id }, laptop.id)
+
+    expect(seen).toEqual([false])
+  })
+
+  test('не вышло кончить вход «как» — своя сессия тоже остаётся, и отзыв можно повторить', async () => {
+    const own = await signIn(auth, boss.email)
+    const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
+    await client.unsafe(`
+      create or replace function refuse() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$;
+      create trigger refuse before delete on "session" for each row when (old.impersonated_by is not null) execute function refuse()`)
+
+    try {
+      await expect(sessions.revoke({ id: boss.id }, own.id)).rejects.toThrow()
+    } finally {
+      await client`drop trigger refuse on "session"`
+    }
+
+    expect(await Promise.all([own, asAnn].map(alive))).toEqual([true, true])
+    expect(ended).toEqual([])
+  })
+
+  test('чужой id, скрытый вход «как» и несуществующий — 404, и ничего не кончается', async () => {
+    const own = await signIn(auth, ann.email)
+    const other = await signIn(auth, bob.email)
+    const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
+
+    await Promise.all(
+      [other.id, asAnn.id, 'no-such-session'].map((id) =>
+        expect(sessions.revoke({ id: ann.id }, id)).rejects.toMatchObject({ status: 404, data: { code: 'NOT_FOUND' } }),
+      ),
+    )
+
+    expect(await Promise.all([own, other, asAnn].map(alive))).toEqual([true, true, true])
+    expect(ended).toEqual([])
+  })
+
+  test('показанный вход «как» отзывается', async () => {
+    const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
+
+    await shown.revoke({ id: ann.id }, asAnn.id)
+
+    expect(await alive(asAnn)).toBe(false)
+  })
+
+  test('два отзыва разом: один успех, один 404 и один onEnded', async () => {
+    const laptop = await signIn(auth, ann.email)
+    /* Строка заперта, пока оба отзыва не встанут на ней: иначе второй начался бы после первого, и гонки бы не было. */
+    const holder = postgres(database.url, { max: 2, onnotice: () => {} })
+    const locked = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const holding = holder.begin(async (tx) => {
+      await tx`select 1 from "session" where id = ${laptop.id} for update`
+      locked.resolve()
+      await release.promise
+    })
+    await locked.promise
+
+    const both = Promise.allSettled([
+      sessions.revoke({ id: ann.id }, laptop.id),
+      sessions.revoke({ id: ann.id }, laptop.id),
+    ])
+    await until('оба отзыва ждут строку', async () => {
+      const waiting = await holder`
+        select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`
+      return waiting.length === 2 ? true : undefined
+    }).finally(release.resolve)
+    await holding
+    await holder.end()
+
+    const results = await both
+    expect(results.map(({ status }) => status).toSorted()).toEqual(['fulfilled', 'rejected'])
+    expect(results.find(({ status }) => status === 'rejected')).toMatchObject({ reason: { status: 404 } })
+    expect(ended).toEqual([{ userId: ann.id, sessions: [row(laptop, ann.id)] }])
+  })
+})
+
+describe('вход «как», открытый человеком', () => {
+  test('плагин admin связывает его только с вошедшим, а с его сессией — лишь cookie браузера', async () => {
+    const own = await signIn(auth, boss.email)
+    const asAnn = await impersonate(auth, own.cookie, ann.id)
+
+    const [stored] = await client`select * from "session" where id = ${asAnn.id}`
+
+    expect(stored).toMatchObject({ user_id: ann.id, impersonated_by: boss.id })
+    expect(Object.values(stored ?? {})).not.toContain(own.id)
+    expect(Object.values(stored ?? {})).not.toContain(own.token)
+    expect(asAnn.cookie).toContain('admin_session=')
+  })
+
+  test('отзыв своей сессии кончает и его', async () => {
+    const desktop = await signIn(auth, boss.email)
+    const phone = await signIn(auth, boss.email)
+    const annsOwn = await signIn(auth, ann.email)
+    const asAnn = await impersonate(auth, desktop.cookie, ann.id)
+
+    await sessions.revoke({ id: boss.id }, desktop.id)
+
+    expect(await alive(asAnn)).toBe(false)
+    expect(await alive(phone)).toBe(true)
+    expect(await alive(annsOwn)).toBe(true)
+    expect(ended).toHaveLength(1)
+    expect(ended[0]?.sessions).toEqual([row(desktop, boss.id), row(asAnn, ann.id)])
+  })
+
+  test('«выйти на других устройствах» кончает чужие сессии и входы «как», свою и скрытый вход к себе — нет', async () => {
+    const current = await signIn(auth, boss.email)
+    const laptop = await signIn(auth, boss.email)
+    const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
+    const rootAsBoss = await signIn(auth, boss.email)
+    await client`update "session" set impersonated_by = ${root.id} where id = ${rootAsBoss.id}`
+    const stranger = await signIn(auth, bob.email)
+
+    await sessions.revokeOthers({ id: boss.id }, current)
+
+    expect(await Promise.all([current, rootAsBoss, stranger].map(alive))).toEqual([true, true, true])
+    expect(await Promise.all([laptop, asAnn].map(alive))).toEqual([false, false])
+    expect(ended).toHaveLength(1)
+  })
+
+  test('нечего отзывать — onEnded не зовётся', async () => {
+    const current = await signIn(auth, ann.email)
+
+    await sessions.revokeOthers({ id: ann.id }, current)
+
+    expect(await alive(current)).toBe(true)
+    expect(ended).toEqual([])
+  })
+})
+
+describe('конец пользователя', () => {
+  test('заблокированный админ теряет и вход под чужим именем: сам Better Auth его оставляет', async () => {
+    const chief = await signIn(auth, root.email)
+    const own = await signIn(auth, boss.email)
+    const annsOwn = await signIn(auth, ann.email)
+    const asAnn = await impersonate(auth, own.cookie, ann.id)
+
+    await auth.api.banUser({ body: { userId: boss.id }, headers: new Headers({ cookie: chief.cookie }) })
+    expect(await alive(asAnn)).toBe(true)
+    await sessions.endUser(boss.id)
+
+    expect(await alive(asAnn)).toBe(false)
+    expect(await alive(annsOwn)).toBe(true)
+    expect(await alive(chief)).toBe(true)
+    expect(ended).toEqual([{ userId: boss.id, sessions: [row(asAnn, ann.id)] }])
+  })
+
+  test('кончает свои сессии, входы к себе и открытые собой', async () => {
+    const own = await signIn(auth, boss.email)
+    const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
+    const toBoss = await signIn(auth, boss.email)
+    await client`update "session" set impersonated_by = ${root.id} where id = ${toBoss.id}`
+
+    await sessions.endUser(boss.id)
+
+    expect(await Promise.all([own, asAnn, toBoss].map(alive))).toEqual([false, false, false])
+    expect(ids(ended[0]).has(toBoss.id)).toBe(true)
+  })
+
+  test('нечего удалять — onEnded всё равно зовётся: каскад уже всё снёс, а сокет сидит', async () => {
+    await sessions.endUser(ann.id)
+
+    expect(ended).toEqual([{ userId: ann.id, sessions: [] }])
+  })
+
+  test('смена роли: свои сессии остаются, входы «как» кончаются', async () => {
+    const own = await signIn(auth, boss.email)
+    const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
+
+    await sessions.endImpersonated(boss.id)
+    await sessions.endImpersonated(boss.id)
+
+    expect(await alive(asAnn)).toBe(false)
+    expect(await alive(own)).toBe(true)
+    expect(ended).toEqual([
+      { userId: boss.id, sessions: [row(asAnn, ann.id)] },
+      { userId: boss.id, sessions: [] },
+    ])
+  })
+})
+
+describe('evictOldest', () => {
+  test('остаются самые новые; просроченный и вход «как» не считаются и не трогаются', async () => {
+    const oldest = await aged(ann.email, 40)
+    const older = await aged(ann.email, 30)
+    const newer = await aged(ann.email, 20)
+    const newest = await aged(ann.email, 10)
+    const expired = await aged(ann.email, 5)
+    await client`update "session" set expires_at = now() - interval '1 second' where id = ${expired.id}`
+    const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
+    await client`update "session" set created_at = now() - interval '1 hour' where id = ${asAnn.id}`
+
+    await sessions.evictOldest(ann.id, 2)
+
+    expect(await Promise.all([oldest, older, newer, newest, asAnn].map(alive))).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+    ])
+    expect(ended).toHaveLength(1)
+    expect(ids(ended[0])).toEqual(new Set([oldest.id, older.id]))
+    const [kept] = await client<Array<{ count: string }>>`select count(*) from "session" where id = ${expired.id}`
+    expect(kept?.count).toBe('1')
+  })
+
+  test('в пределах потолка ничего не кончается и onEnded не зовётся', async () => {
+    const phone = await signIn(auth, ann.email)
+    const laptop = await signIn(auth, ann.email)
+
+    await sessions.evictOldest(ann.id, 2)
+
+    expect(await Promise.all([phone, laptop].map(alive))).toEqual([true, true])
+    expect(ended).toEqual([])
+  })
+
+  test('вход на новом устройстве не выкидывает администратора из входа «как»', async () => {
+    const desktop = await aged(boss.email, 30)
+    const asAnn = await impersonate(auth, desktop.cookie, ann.id)
+    await aged(boss.email, 10)
+
+    await sessions.evictOldest(boss.id, 1)
+
+    expect(await alive(desktop)).toBe(false)
+    expect(ids(ended[0])).toEqual(new Set([desktop.id]))
+    const [kept] = await client<Array<{ count: string }>>`select count(*) from "session" where id = ${asAnn.id}`
+    expect(kept?.count).toBe('1')
+  })
+
+  test('из хука Better Auth на новую сессию держит потолок', async () => {
+    const limited = createAuth(database, {
+      databaseHooks: { session: { create: { after: ({ userId }) => sessions.evictOldest(userId, 2) } } },
+    })
+    const first = await signIn(limited, ann.email)
+    const second = await signIn(limited, ann.email)
+    const third = await signIn(limited, ann.email)
+
+    expect(await Promise.all([first, second, third].map(alive))).toEqual([false, true, true])
+    expect(ids(ended[0])).toEqual(new Set([first.id]))
+  })
+})

@@ -1,0 +1,185 @@
+import { afterAll, describe, expect, test } from 'bun:test'
+
+import { CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH } from '../../src/better-auth/index.ts'
+import { createSessions } from '../../src/sessions/index.ts'
+import { type Auth, createAuth, ORIGIN, PASSWORD, read, register, signIn } from './auth.ts'
+import { openSessionsDatabase, session } from './database.ts'
+
+/* Что отдаёт наружу настоящий Better Auth: каждая его ручка вызывается по HTTP от администратора, и в ответе ищутся токены сессий,
+   которыми он не пользуется. Новая ручка с такими токенами попадёт сюда сама. */
+
+const database = await openSessionsDatabase(83)
+const { client } = database
+const open = createAuth(database)
+const closed = createAuth(database, { disabledPaths: CLOSED_AUTH_PATHS })
+
+afterAll(async () => {
+  await client.end()
+})
+
+const call = (auth: Auth, path: string, cookie: string, method: string, body?: object) =>
+  auth.handler(
+    new Request(`${ORIGIN}/api/auth${path}`, {
+      method,
+      headers: { cookie, origin: ORIGIN, ...(body && { 'content-type': 'application/json' }) },
+      ...(body && { body: JSON.stringify(body) }),
+    }),
+  )
+
+/** Администратор с двумя своими входами и человек с двумя: `cookie` — то, чем администратор ходит. */
+async function seed(auth: Auth) {
+  await database.clear()
+  const boss = await register(database, auth, 'boss', 'admin')
+  const ann = await register(database, auth, 'ann')
+  const own = await signIn(auth, boss.email)
+  const others = [await signIn(auth, boss.email), await signIn(auth, ann.email), await signIn(auth, ann.email)]
+  return { boss, ann, own, others }
+}
+
+interface Endpoint {
+  path: string
+  method: string
+}
+
+const ENDPOINTS: Endpoint[] = Object.values(open.api).flatMap((endpoint) => {
+  const { path, options } = endpoint as { path?: string; options?: { method?: string | string[] } }
+  if (path === undefined || options?.method === undefined) return []
+  return [options.method].flat().map((method) => ({ path, method }))
+})
+
+/** Всё, что ручке может понадобиться: лишние ключи схемы Better Auth отбрасывают. */
+async function probe(auth: Auth, { path, method }: Endpoint): Promise<{ status: number; leaked: boolean }> {
+  const { boss, ann, own, others } = await seed(auth)
+  const input = {
+    userId: ann.id,
+    id: ann.id,
+    token: 'unknown-token',
+    sessionToken: 'unknown-token',
+    email: ann.email,
+    newEmail: 'new@example.com',
+    password: PASSWORD,
+    newPassword: 'password-456',
+    currentPassword: PASSWORD,
+    name: boss.id,
+    role: 'user',
+    data: { name: 'renamed' },
+    permissions: { user: ['list'] },
+    callbackURL: '/',
+    otp: '000000',
+    type: 'sign-in',
+    providerId: 'credential',
+    accountId: ann.id,
+  }
+  const concrete = path.replace(':id', 'credential').replace(':token', 'unknown-token')
+  const query =
+    method === 'GET' ? `?${new URLSearchParams({ userId: ann.id, id: ann.id, token: 'unknown-token' })}` : ''
+  const response = await call(auth, `${concrete}${query}`, own.cookie, method, method === 'GET' ? undefined : input)
+  const sent = `${JSON.stringify([...response.headers])}${await response.text()}`
+  return { status: response.status, leaked: others.some(({ token }) => sent.includes(token)) }
+}
+
+/** Ручки, в чьих ответах нашлись чужие токены. */
+async function leaking(auth: Auth, rest = ENDPOINTS, found: string[] = []): Promise<string[]> {
+  const [endpoint, ...next] = rest
+  if (endpoint === undefined) return found.toSorted()
+  const { leaked } = await probe(auth, endpoint)
+  return leaking(auth, next, leaked ? [...found, endpoint.path] : found)
+}
+
+/* Свою и чужую ручку отзыва зовут разными ключами: лишний схема Better Auth отбрасывает. */
+const byToken = (token: string) => ({ token, sessionToken: token })
+
+describe('CLOSED_AUTH_PATHS', () => {
+  test('без запрета токены чужих сессий отдают две ручки, с ним — ни одна', async () => {
+    expect(await leaking(open)).toEqual(['/admin/list-user-sessions', '/list-sessions'])
+    expect(await leaking(closed)).toEqual([])
+  })
+
+  test.each(['/revoke-session', '/admin/revoke-user-session'])(
+    'отзыв по токену %s: открытая ручка кончает сессию, закрытая — 404, и со слэшем тоже',
+    async (path) => {
+      const exposed = await seed(open)
+      const before = exposed.others[0]!
+      expect((await call(open, path, exposed.own.cookie, 'POST', byToken(before.token))).status).toBe(200)
+      expect(await read(open, before.cookie)).toBeNull()
+
+      const { own, others } = await seed(closed)
+      const victim = others[0]!
+      for (const variant of [path, `${path}/`]) {
+        // oxlint-disable-next-line no-await-in-loop -- два адреса одной ручки подряд
+        expect((await call(closed, variant, own.cookie, 'POST', byToken(victim.token))).status).toBe(404)
+      }
+      expect(await read(closed, victim.cookie)).not.toBeNull()
+    },
+  )
+
+  test('/revoke-other-sessions остаётся старым вкладкам и закрывается своей константой', async () => {
+    const before = await seed(closed)
+    expect((await call(closed, REVOKE_OTHER_SESSIONS_PATH, before.own.cookie, 'POST', {})).status).toBe(200)
+
+    const strict = createAuth(database, { disabledPaths: [...CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH] })
+    const after = await seed(strict)
+    expect((await call(strict, REVOKE_OTHER_SESSIONS_PATH, after.own.cookie, 'POST', {})).status).toBe(404)
+  })
+})
+
+/* То, что обещает README про кеши Better Auth: удалённая строка там ещё не конец сессии. */
+describe('отозванная сессия у Better Auth', () => {
+  const sessions = createSessions({ db: database.db, table: session, onEnded: () => {} })
+
+  test('в cookie-кеше живёт до его срока, и только мимо кеша её нет', async () => {
+    const cached = createAuth(database, { session: { cookieCache: { enabled: true, maxAge: 60 } } })
+    await database.clear()
+    const ann = await register(database, cached, 'ann')
+    const { headers } = await cached.api.signInEmail({
+      body: { email: ann.email, password: PASSWORD },
+      returnHeaders: true,
+    })
+    const cookie = headers
+      .getSetCookie()
+      .map((header) => header.split(';')[0])
+      .join('; ')
+    const current = await read(cached, cookie)
+
+    await sessions.revoke({ id: ann.id }, current!.session.id)
+
+    expect(await read(cached, cookie)).not.toBeNull()
+    const fresh = await cached.api.getSession({ headers: new Headers({ cookie }), query: { disableCookieCache: true } })
+    expect(fresh).toBeNull()
+  })
+
+  test('в secondaryStorage живёт дальше: пакет удаляет только строку', async () => {
+    const stored = new Map<string, string>()
+    const secondary = createAuth(database, {
+      session: { storeSessionInDatabase: true },
+      secondaryStorage: {
+        get: (key) => Promise.resolve(stored.get(key) ?? null),
+        set: (key, value) => {
+          stored.set(key, value)
+          return Promise.resolve()
+        },
+        delete: (key) => {
+          stored.delete(key)
+          return Promise.resolve()
+        },
+        getAndDelete: (key) => {
+          const value = stored.get(key) ?? null
+          stored.delete(key)
+          return Promise.resolve(value)
+        },
+        increment: (key) => {
+          const next = Number(stored.get(key) ?? 0) + 1
+          stored.set(key, String(next))
+          return Promise.resolve(next)
+        },
+      },
+    })
+    await database.clear()
+    const ann = await register(database, secondary, 'ann')
+    const own = await signIn(secondary, ann.email)
+
+    await sessions.revoke({ id: ann.id }, own.id)
+
+    expect(await read(secondary, own.cookie)).not.toBeNull()
+  })
+})
