@@ -13,7 +13,8 @@ import { EMIT_HELPER, screenHelpers, toInlineLiteral } from './helpers.ts'
      будет, ошибок нет. Повтор — когда вкладка СТАНОВИТСЯ видимой: на видимой «Стоп» мог нажать сам человек. Safari не меняет и
      `readyState` — там о такой странице сообщит только сторож (load-watchdog.ts).
    - Уходящий документ не трогаем (`leaving`, см. load-state.ts). Навигация тоже обрывает загрузку, и без этой пометки она неотличима от
-     остановленной. */
+     остановленной. Safari на iOS не шлёт `beforeunload`, и об уходе документ узнаёт там на `pagehide` — когда новый сайт уже ответил. Чанк,
+     который упал сам и ровно в этом промежутке, вернёт человека на прежнюю ссылку: редкость, ради которой ничего не строим. */
 export function buildDeadLoadScript(options: { theme: DeployGuardOptions['theme']; buildAssetsDir: string }): string {
   return String.raw`(function () {${EMIT_HELPER}${screenHelpers(options.theme)}
   var STALE_CHUNK = [${STALE_CHUNK_PATTERNS.join(', ')}];
