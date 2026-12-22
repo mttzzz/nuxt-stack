@@ -1,9 +1,12 @@
 import { afterAll, describe, expect, test } from 'bun:test'
 
+import { eq } from 'drizzle-orm'
+
 import { CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH } from '../../src/better-auth/index.ts'
 import { createSessions } from '../../src/sessions/index.ts'
 import { type Auth, createAuth, ORIGIN, PASSWORD, read, register, signIn } from './auth.ts'
 import { openSessionsDatabase, session } from './database.ts'
+import { serveLive } from './socket.ts'
 
 /* Что отдаёт наружу настоящий Better Auth: каждая его ручка вызывается по HTTP от администратора, и в ответе ищутся токены сессий,
    которыми он не пользуется. Новая ручка с такими токенами попадёт сюда сама. */
@@ -146,6 +149,28 @@ describe('отозванная сессия у Better Auth', () => {
     expect(await read(cached, cookie)).not.toBeNull()
     const fresh = await cached.api.getSession({ headers: new Headers({ cookie }), query: { disableCookieCache: true } })
     expect(fresh).toBeNull()
+  })
+
+  test('по кешу открывает и новый сокет: не пускает только проверка строки в authorize', async () => {
+    const cached = createAuth(database, { session: { cookieCache: { enabled: true, maxAge: 60 } } })
+    await database.clear()
+    const ann = await register(database, cached, 'ann')
+    const revoked = await signIn(cached, ann.email)
+    const kept = await signIn(cached, ann.email)
+    await sessions.revoke({ id: ann.id }, revoked.id)
+
+    const trusting = serveLive(cached, ({ user }) => ({ channels: [`user:${user.id}`] }))
+    expect(await trusting.connect(revoked.cookie).opened).toBe(true)
+    await trusting.stop()
+
+    /* Как в docs/live.md и docs/sessions.md. */
+    const checking = serveLive(cached, async ({ user, session: current }) => {
+      const [row] = await database.db.select({ id: session.id }).from(session).where(eq(session.id, current.id))
+      return row !== undefined && { channels: [`user:${user.id}`] }
+    })
+    expect(await checking.connect(revoked.cookie).opened).toBe(false)
+    expect(await checking.connect(kept.cookie).opened).toBe(true)
+    await checking.stop()
   })
 
   test('в secondaryStorage живёт дальше: пакет удаляет только строку', async () => {

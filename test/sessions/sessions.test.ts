@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
 import postgres from 'postgres'
 
@@ -6,7 +6,8 @@ import type { RequestSession } from '../../src/access/server/index.ts'
 import { createSessions, type EndedSessions } from '../../src/sessions/index.ts'
 import { until } from '../jobs/until.ts'
 import { createAuth, impersonate, type Person, read, register, signIn, type SignedIn } from './auth.ts'
-import { openSessionsDatabase, session } from './database.ts'
+import { openSessionsDatabase, session, uuidSession } from './database.ts'
+import { serveLive, type SocketServer } from './socket.ts'
 
 /* Настоящие Postgres и Better Auth: «сессия кончилась» значит, что следующее чтение самого Better Auth её не находит. */
 
@@ -140,13 +141,22 @@ describe('revoke', () => {
     const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
 
     await Promise.all(
-      [other.id, asAnn.id, 'no-such-session'].map((id) =>
+      [other.id, asAnn.id, 'no-such-session', 'nul\u0000byte'].map((id) =>
         expect(sessions.revoke({ id: ann.id }, id)).rejects.toMatchObject({ status: 404, data: { code: 'NOT_FOUND' } }),
       ),
     )
 
     expect(await Promise.all([own, other, asAnn].map(alive))).toEqual([true, true, true])
     expect(ended).toEqual([])
+  })
+
+  test('негодный id при ключе uuid — 404, а не ошибка базы', async () => {
+    const keyed = createSessions({ ...options, table: uuidSession })
+
+    await expect(keyed.revoke({ id: ann.id }, 'not-a-uuid')).rejects.toMatchObject({
+      status: 404,
+      data: { code: 'NOT_FOUND' },
+    })
   })
 
   test('показанный вход «как» отзывается', async () => {
@@ -290,6 +300,72 @@ describe('конец пользователя', () => {
       { userId: boss.id, sessions: [row(asAnn, ann.id)] },
       { userId: boss.id, sessions: [] },
     ])
+  })
+})
+
+/* Рецепты из docs/sessions.md: что закрывает сокеты, когда строки удаляет пакет и когда — сам Better Auth. */
+describe('сокеты', () => {
+  let server: SocketServer | undefined
+
+  afterEach(async () => {
+    await server?.stop()
+  })
+
+  const serve = (served: ReturnType<typeof createAuth> = auth): SocketServer => {
+    server = serveLive(served, ({ user, session: current }) => ({
+      channels: [`user:${user.id}`, `session:${current.id}`],
+    }))
+    return server
+  }
+
+  test('banUser сам стирает строки, и endUser их не называет: сокет заблокированного закрывает его канал', async () => {
+    const { live, connect } = serve()
+    const chief = await signIn(auth, root.email)
+    const victim = await signIn(auth, ann.email)
+    const tab = connect(victim.cookie)
+    expect(await tab.opened).toBe(true)
+    const closing = createSessions({
+      db,
+      table: session,
+      onEnded: ({ userId, sessions: rows }) => {
+        for (const { id } of rows) live.close(`session:${id}`, { code: 4401 })
+        live.close(`user:${userId}`, { code: 4000 })
+      },
+    })
+
+    await auth.api.banUser({ body: { userId: ann.id }, headers: new Headers({ cookie: chief.cookie }) })
+    await closing.endUser(ann.id)
+
+    expect(live.size()).toBe(0)
+    expect(await tab.closed).toBe(4000)
+    expect(await connect(victim.cookie).opened).toBe(false)
+  })
+
+  test('выход и бан идут мимо onEnded: их сокеты закрывает хук session.delete.after', async () => {
+    const hooked = createAuth(database, {
+      databaseHooks: {
+        session: {
+          delete: {
+            after: ({ id }) => {
+              server?.live.close(`session:${id}`, { code: 4401 })
+              return Promise.resolve()
+            },
+          },
+        },
+      },
+    })
+    const { live, connect } = serve(hooked)
+    const chief = await signIn(hooked, root.email)
+    const leaving = await signIn(hooked, ann.email)
+    const banned = await signIn(hooked, bob.email)
+    const tabs = [connect(leaving.cookie), connect(banned.cookie)]
+    expect(await Promise.all(tabs.map((tab) => tab.opened))).toEqual([true, true])
+
+    await hooked.api.signOut({ headers: new Headers({ cookie: leaving.cookie }) })
+    await hooked.api.banUser({ body: { userId: bob.id }, headers: new Headers({ cookie: chief.cookie }) })
+
+    expect(live.size()).toBe(0)
+    expect(await Promise.all(tabs.map((tab) => tab.closed))).toEqual([4401, 4401])
   })
 })
 

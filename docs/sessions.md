@@ -6,12 +6,16 @@
 // server/utils/sessions.ts
 import { createSessions } from '@mttzzz/nuxt-stack/sessions'
 
+import { closeEverywhere } from './live-pods.ts' // рассылка по всем подам, docs/live.md
+
 export const sessions = createSessions({
   db,
   table: schema.sessions,
-  /* Строки уже удалены. `sessions` — `{ id, token, userId }`: кадр вкладкам и закрытие сокетов. */
-  onEnded: ({ userId, sessions }) => {
-    for (const { id } of sessions) live.close(`session:${id}`, { code: 4401 })
+  /* Строки уже удалены, `sessions` — `{ id, token, userId }`. Сокеты отозванных сессий не вернутся (4401). Остальные сокеты человека
+     переподключатся (4000), и сервер решит заново: после `banUser` и удаления список пуст — строки снёс не пакет. */
+  onEnded: async ({ userId, sessions }) => {
+    await Promise.all(sessions.map(({ id }) => closeEverywhere(`session:${id}`, 4401)))
+    await closeEverywhere(`user:${userId}`, 4000)
   },
 })
 
@@ -21,7 +25,19 @@ export default defineAuthenticatedEventHandler((event) => sessions.list(event.co
 // server/utils/auth.ts — ручки Better Auth с токенами чужих устройств
 import { CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH } from '@mttzzz/nuxt-stack/better-auth'
 
-betterAuth({ disabledPaths: [...CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH] })
+betterAuth({
+  disabledPaths: [...CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH],
+  /* Выход, бан и ручки самого Better Auth удаляют строки без `onEnded`: их сокеты закрывает этот хук. */
+  databaseHooks: {
+    session: {
+      delete: {
+        after: async ({ id }) => {
+          await closeEverywhere(`session:${id}`, 4401)
+        },
+      },
+    },
+  },
+})
 ```
 
 | Метод                         | Когда                            | Что кончает                                                         |
@@ -34,19 +50,35 @@ betterAuth({ disabledPaths: [...CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH] }
 | `evictOldest(userId, keep)`   | потолок устройств                | самые старые свои сверх `keep`                                      |
 
 - `current` — это `event.context.session` как есть. `onEnded` у `endUser` и `endImpersonated` зовётся и с пустым списком: каскад уже снёс строки или
-  сменилась только роль, а сокет сидит в прежних каналах.
+  сменилась только роль, а сокет сидит в прежних каналах. Поэтому канал `user:<userId>` закрывайте всегда, а не только по списку.
+- `live.close` действует только на своём поде: без рассылки по подам сокет на соседнем остаётся открытым и получает кадры дальше.
 - Бан через `auth.api.banUser` кончает сессии человека, но не входы «как», открытые им под чужими именами: после него зовите `endUser`.
 - `revoke` и `revokeOthers` своей сессии кончают **все** входы «как», открытые этим человеком, на всех устройствах: из какой сессии открыт вход,
   Better Auth не хранит — это знает только cookie браузера. `evictOldest` их не трогает, как и входы «как» под самим человеком.
 - Под входом «как» `revoke` и `revokeOthers` действуют на сессии того, под кем вошли. Нельзя — проверьте `event.context.session.impersonatedBy` в ручке.
 - Входы администратора «как пользователь» человеку не видны и им не отзываются; `showImpersonated: true` показывает их (`impersonatedBy` не пуст) и
   даёт отозвать.
-- Пакет удаляет строки своим запросом, мимо `databaseHooks.session.delete` Better Auth. И наоборот: выход и ручки Better Auth не зовут `onEnded` — сокеты
-  для них закрывает хук `databaseHooks.session.delete.after`. Открытой остаётся `/revoke-sessions`: токенов она не отдаёт.
+- Пакет удаляет строки своим запросом, мимо `databaseHooks.session.delete` Better Auth, и наоборот: выход и ручки Better Auth не зовут `onEnded`.
+  Поэтому нужны оба: и `onEnded`, и хук. Открытой остаётся `/revoke-sessions`: токенов она не отдаёт.
 - Бросил `onEnded` — ошибка дойдёт до вызвавшего, но строки уже удалены.
 - **Cookie-кеш** (`session.cookieCache`): отозванная сессия читается из cookie до `maxAge` (по умолчанию 5 минут) — `get-session` и всё, что на нём,
   базу не спрашивают; читают её только чувствительные ручки самого Better Auth и `disableCookieCache`. Вкладка, получившая кадр отзыва, должна
   звать `signOut()`: он стирает cookie. Не готовы ждать — `cookieCache: { enabled: false }`.
+- **Cookie-кеш и сокет**: апгрейд по кешу пускает и отозванную сессию, а открытый сокет её больше не перечитывает — он живёт без срока. С
+  включённым кешем `authorize` обязан проверить строку сессии в базе:
+
+  ```ts
+  authorize: async ({ user, session }) => {
+    const [row] = await db
+      .select({ id: schema.sessions.id })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, session.id))
+    return row !== undefined && { channels: ['all', `user:${user.id}`, `session:${session.id}`] }
+  }
+  ```
+
+  Роль и права в кеше тоже прежние: каналы, зависящие от них, выбирайте по базе.
+
 - **`secondaryStorage`**: сессия оттуда живёт до своего срока (по умолчанию 7 дней), удаление строки её не кончает. С сессиями в нём `/sessions` не
   годится; счётчикам лимита хватает `rateLimit.customStorage`.
 - `/revoke-other-sessions` закрыт отдельной константой: вкладки прежней сборки ещё зовут его, а клиент Better Auth отказ не бросает, и старый код на 404

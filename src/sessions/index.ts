@@ -18,6 +18,7 @@ import {
 import type { AnyPgColumn, PgAsyncDatabase, PgQueryResultHKT, PgTable } from 'drizzle-orm/pg-core'
 
 import { notFoundAppError } from '../errors/server.ts'
+import { fits } from '../lists/columns.ts'
 
 /** Таблица `session` Better Auth с плагином admin: ключи — имена полей Better Auth, остальные колонки — проекта. */
 export type SessionTable = PgTable & {
@@ -92,12 +93,15 @@ export function createSessions<TTable extends SessionTable>({
 
     /** Отзыв одной своей сессии. Чужая, скрытая и уже отозванная — 404. */
     async revoke(user: { id: string }, id: string): Promise<void> {
-      const sessions = await db.transaction(async (tx) => {
-        const own = await remove(tx, and(eq(table.id, id), eq(table.userId, user.id), visible)!)
-        /* Из какой сессии открыт вход «как», база не знает: в строке только кто вошёл (`impersonatedBy`), а связь с его сессией лежит
-           в cookie его браузера. Поэтому отзыв своей сессии кончает все входы «как», открытые этим человеком. */
-        return own.length === 0 ? own : [...own, ...(await remove(tx, eq(table.impersonatedBy, user.id)))]
-      })
+      /* `id` приходит из адреса, а негодный для колонки (`uuid`) Postgres не сравнит, а отвергнет ошибкой, то есть 500. */
+      const sessions = !fits(table.id, id)
+        ? []
+        : await db.transaction(async (tx) => {
+            const own = await remove(tx, and(eq(table.id, id), eq(table.userId, user.id), visible)!)
+            /* Из какой сессии открыт вход «как», база не знает: в строке только кто вошёл (`impersonatedBy`), а связь с его сессией
+               лежит в cookie его браузера. Поэтому отзыв своей сессии кончает все входы «как», открытые этим человеком. */
+            return own.length === 0 ? own : [...own, ...(await remove(tx, eq(table.impersonatedBy, user.id)))]
+          })
       if (sessions.length === 0) throw notFoundAppError('Сессия не найдена')
       await onEnded({ userId: user.id, sessions })
     },

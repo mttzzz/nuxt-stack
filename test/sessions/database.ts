@@ -1,5 +1,5 @@
 import { defineRelations } from 'drizzle-orm'
-import { boolean, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
@@ -35,6 +35,17 @@ export const session = pgTable('session', {
   updatedAt: at('updated_at'),
 })
 
+/* У части проектов ключ сессии — `uuid`: Postgres на негодный отвечает ошибкой, а не пустой выборкой. */
+export const uuidSession = pgTable('uuid_session', {
+  id: uuid().primaryKey(),
+  token: text().notNull().unique(),
+  userId: text('user_id').notNull(),
+  expiresAt: at('expires_at').notNull(),
+  impersonatedBy: text('impersonated_by'),
+  createdAt: at('created_at').notNull(),
+  updatedAt: at('updated_at'),
+})
+
 export const account = pgTable('account', {
   id: text().primaryKey(),
   accountId: text('account_id').notNull(),
@@ -64,7 +75,11 @@ export const schema = { user, session, account, verification }
 
 /* Внешних ключей нет: удалить пользователя, оставив его сессии, тест обязан уметь. */
 const TABLES = `
-drop table if exists "user", "session", "account", "verification";
+drop table if exists "user", "session", "account", "verification", "uuid_session";
+create table "uuid_session" (
+  id uuid primary key, token text not null unique, user_id text not null, expires_at timestamptz(3) not null,
+  impersonated_by text, created_at timestamptz(3) not null, updated_at timestamptz(3)
+);
 create table "user" (
   id text primary key, name text not null, email text not null unique, email_verified boolean not null, image text,
   created_at timestamptz(3) not null, updated_at timestamptz(3) not null, role text, banned boolean, ban_reason text,

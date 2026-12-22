@@ -35,7 +35,7 @@ useLiveSocket({
   onRefused: () => session.value.refetch(),
 })
 
-// где что-то поменялось и где сессию отозвали
+// где что-то поменялось и где сессию отозвали — оба только на этом поде, рассылка по подам ниже
 live.send('all', JSON.stringify({ type: 'data', model: 'Order' }))
 live.close(`session:${sessionId}`, { code: 4401 })
 ```
@@ -47,7 +47,18 @@ live.close(`session:${sessionId}`, { code: 4401 })
   `onRefused` бывает и при выключенном сервере: выходить по нему нельзя, только перечитать сессию.
 - `Origin` сверяется только по хосту с `Host`: TLS кончается на шлюзе. Без `Origin` решает сессия.
 - Коды 4401 и 4403 — «не возвращайся»: клиент не переподключается и зовёт `onRefused`; любой другой код — переподключается.
-- Доставка — своему процессу. Подов несколько — раздавайте кадр через свой Redis и зовите `send` на каждом. `send` берёт готовую строку.
+- `send` и `close` действуют только на сокеты своего процесса. Подов несколько — обе команды раздавайте всем через свой Redis; без этого
+  отозванная сессия на соседнем поде остаётся подключённой. `send` берёт готовую строку.
+- **Cookie-кеш Better Auth** (`session.cookieCache`): апгрейд по кешу пускает и отозванную сессию, а открытый сокет её больше не
+  перечитывает. С включённым кешем `authorize` обязан проверить строку сессии в базе (и права, от которых зависят каналы, — тоже из базы):
+
+  ```ts
+  authorize: async ({ user, session }) => {
+    const [row] = await db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, session.id))
+    return row !== undefined && { channels: ['all', `user:${user.id}`, `session:${session.id}`] }
+  }
+  ```
+
 - Пока `onOpen` не закончил, кадры `send` этому сокету ждут (64, дальше идут сразу), а `peer.send` уходит мимо очереди: так первый кадр
   остаётся первым. `onOpen` упал — очередь всё равно уходит.
 - `onMessage(peer, text)` получает и `ping` — после того как пакет ответил `pong`. Кадры чаще 10 разом и одного в секунду сверх
@@ -57,6 +68,30 @@ live.close(`session:${sessionId}`, { code: 4401 })
 - `onReconnect` — кадры за перерыв потеряны, перечитайте. Зовётся раньше первого кадра нового соединения; на первом удачном открытии молчит.
 - Пинг раз в 30 с, ответ ждут 10 с (ответом считается любой кадр). Пауза между попытками — от 1 до 30 с с разбросом, растёт заново только
   после соединения, прожившего 30 с.
+- Рассылка `close` по подам (так же — `send`). `where` через Redis не передать: называйте сокеты каналом, например `session:<id>`.
+
+  ```ts
+  // server/utils/live-pods.ts
+  import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
+
+  import { live } from './live.ts'
+
+  const TOPIC = 'my-app:live:close'
+  const publisher = createRedisClient('live:publish', redisOptions)
+  const subscriber = createRedisClient('live:subscribe', redisOptions)
+
+  subscriber.on('message', (_topic, message) => {
+    const { channel, code } = JSON.parse(message) as { channel: string; code: number }
+    live.close(channel, { code })
+  })
+  /* Пока подписка лежала, команды терялись: после восстановления каждый сокет проходит проверку заново. */
+  subscriber.on('ready', () => live.close('all', { code: 4000 }))
+  void subscriber.subscribe(TOPIC)
+
+  export const closeEverywhere = (channel: string, code: number): Promise<number> =>
+    publisher.publish(TOPIC, JSON.stringify({ channel, code }))
+  ```
+
 - `path` — тот же, что в `stack.server.websocket`, по умолчанию `/api/ws`; с `app.baseURL` задайте его с префиксом. Параметры адреса —
   `query`: изменились — новое соединение. Сокет закрывается вместе с компонентом, вызвавшим composable.
 - В тестах Playwright безголовый Chromium не шлёт `freeze` и `resume`: шлите события сами. Back/forward cache есть только с
