@@ -326,10 +326,12 @@ const resetKinds = () =>
     create type lists_mood as enum ('calm', 'busy', 'done');
     create table lists_kinds (id uuid primary key, flag boolean not null, price numeric(20,4) not null, ratio real not null,
       exact double precision not null, huge bigint not null, day date not null, moment date not null, mood lists_mood not null,
-      cost numeric(20,2) not null, label text not null, size int not null);
+      cost numeric(20,2) not null, label text not null, size int not null, amount numeric(30,10) not null, big53 bigint not null,
+      sum numeric(12,2) not null, tag text not null);
     insert into lists_kinds select ('00000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, i % 2 = 0, i / 7.0, (i % 4) / 3.0,
       (i % 4) / 3.0::float8, 9007199254740993 + i % 3, date '2026-01-01' + i % 4, date '2026-01-01' + i % 4,
-      (array['calm', 'busy', 'done'])[1 + i % 3]::lists_mood, (i % 5) * 1.1, 'строка ' || (i % 3), i % 3
+      (array['calm', 'busy', 'done'])[1 + i % 3]::lists_mood, (i % 5) * 1.1, 'строка ' || (i % 3), i % 3,
+      100000000 + (1 + i % 4) * 0.0000000001, 9007199254740993 + i % 3, (i % 5) * 1234567.89, 'метка ' || (i % 3)
     from generate_series(1, 11) i`)
 
 /* Каждый вид колонки: то, что пакет кладёт в курсор, он же обязан принять обратно — иначе список идёт по кругу. */
@@ -339,6 +341,11 @@ describe('виды колонок', () => {
     dataType: () => 'numeric(20,2)',
     fromDriver: (value) => ({ cents: Math.round(Number(value) * 100) }),
     toDriver: ({ cents }) => (cents / 100).toFixed(2),
+  })
+  const tagged = customType<{ data: { tag: string }; driverData: string }>({
+    dataType: () => 'text',
+    fromDriver: (value) => ({ tag: value }),
+    toDriver: ({ tag }) => tag,
   })
   const kinds = pgTable('lists_kinds', {
     id: uuid().primaryKey(),
@@ -353,6 +360,11 @@ describe('виды колонок', () => {
     cost: money().notNull(),
     label: text().notNull(),
     size: integer().notNull(),
+    /* В режиме number drizzle отдаёт число, в котором дальних цифр уже нет. */
+    amount: numeric({ precision: 30, scale: 10, mode: 'number' }).notNull(),
+    big53: bigint({ mode: 'number' }).notNull(),
+    sum: numeric({ precision: 12, scale: 2, mode: 'number' }).notNull(),
+    tag: tagged().notNull(),
   })
 
   type Key = keyof typeof kinds.$inferSelect
@@ -387,8 +399,68 @@ describe('виды колонок', () => {
     ['cost', 'x'],
     ['label', 'a\u0000'],
     ['size', 2_147_483_648],
+    ['amount', 'x'],
+    ['big53', '9223372036854775808'],
+    ['sum', 'x'],
+    ['tag', 'a\u0000'],
     ['id', 'x'],
   ]
+
+  test.each(['amount', 'big53', 'sum'] as const)('%s по убыванию: ничего не теряется', async (key) => {
+    await resetKinds()
+    const collected: string[] = []
+    let cursor: string | null = null
+    do {
+      /* oxlint-disable-next-line no-await-in-loop -- курсор следующей страницы даёт только предыдущая */
+      const page: { data: { id: string }[]; nextCursor: string | null } = await runList(
+        { query: { limit: '2', sortOrder: 'desc', ...(cursor !== null && { cursor }) }, user },
+        {
+          id: kinds.id,
+          sort: { [key]: { column: kinds[key] } },
+          defaultSort: { sortBy: key, sortOrder: 'asc' },
+          fetch: async (context) =>
+            db
+              .select({ ...context.columns, id: kinds.id })
+              .from(kinds)
+              .where(context.where())
+              .orderBy(...context.orderBy)
+              .limit(context.take),
+        },
+      )
+      collected.push(...page.data.map((row) => row.id))
+      cursor = page.nextCursor
+    } while (cursor !== null && collected.length < 30)
+    const rows = await database.client.unsafe<{ id: string }[]>(
+      `select id from lists_kinds order by ${kinds[key].name} desc, id desc`,
+    )
+    expect(collected).toEqual(rows.map((row) => row.id))
+  })
+
+  test('id bigint в режиме number: в пределах 2^53 листается, дальше — ошибка, а не потерянные строки', async () => {
+    const big = pgTable('lists_bigids', { id: bigint({ mode: 'number' }).primaryKey() })
+    const walk = async (from: string) => {
+      await database.client.unsafe(`
+        drop table if exists lists_bigids; create table lists_bigids (id bigint primary key);
+        insert into lists_bigids select ${from} + i from generate_series(0, 4) i`)
+      return runList(
+        { query: { limit: '2' }, user },
+        {
+          id: big.id,
+          sort: { id: { column: big.id } },
+          defaultSort: { sortBy: 'id', sortOrder: 'asc' },
+          fetch: async (context) =>
+            db
+              .select({ ...context.columns, id: big.id })
+              .from(big)
+              .where(context.where())
+              .orderBy(...context.orderBy)
+              .limit(context.take),
+        },
+      )
+    }
+    expect(decodeCursor((await walk('9007199254740000')).nextCursor ?? '', 'id', 'asc')?.t).toBe('9007199254740001')
+    await expect(walk('9007199254740993')).rejects.toThrow("mode: 'bigint'")
+  })
 
   test.each(CASES)('%s: листается до конца; чужое значение — первая страница', async (key, foreign) => {
     await resetKinds()
@@ -460,6 +532,11 @@ const withTotals = async (context: Context) => ({
 const counted = (countable?: boolean) => (query: Query) =>
   runList({ query, user }, { ...options, countable, fetch: withTotals })
 const numbered = (query: Query) => runList({ query, user }, { ...options, mode: 'page', fetch: withTotals })
+const shallow = (query: Query) =>
+  runList(
+    { query, user },
+    { ...options, sort: { createdAt: { column: clients.createdAt, maxDepth: 20 } }, mode: 'page', fetch: withTotals },
+  )
 
 describe('итоги и extra', () => {
   test('курсорный список считает только первую страницу', async () => {
@@ -483,6 +560,7 @@ describe('итоги и extra', () => {
       data: fifth.data,
       page: 5,
       limit: 10,
+      lastPage: 5,
       totalItems: 47,
       extra: { asked: true },
     })
@@ -495,6 +573,14 @@ describe('итоги и extra', () => {
       status: 400,
       data: { code: 'TOO_DEEP' },
     })
+  })
+
+  test('режим page: maxDepth сортировки задаёт предел, а lastPage называет последнюю открываемую', async () => {
+    expect(await shallow({ limit: '10' })).toMatchObject({ totalItems: 47, lastPage: 3 })
+    expect((await shallow({ limit: '10', page: '3' })).data).toHaveLength(10)
+    await expect(shallow({ limit: '10', page: '4' })).rejects.toMatchObject({ data: { code: 'TOO_DEEP' } })
+    expect(await numbered({ limit: '10' })).toMatchObject({ lastPage: 5 })
+    expect(await numbered({ limit: '200' })).toMatchObject({ lastPage: 1 })
   })
 })
 

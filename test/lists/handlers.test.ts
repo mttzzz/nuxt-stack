@@ -365,6 +365,7 @@ describe('ошибки объявления', () => {
     ['выражение вместо колонки', { sort: { label: {} } }, 'нужна column'],
     ['id с пустыми значениями', { id: table.loose }, 'NOT NULL'],
     ['limit за пределом', { limit: 500 }, 'limit — от 1 до 200'],
+    ['maxDepth у курсорной сортировки', { sort: { label: { column: table.label, maxDepth: 100 } } }, 'maxDepth'],
     ['page без итога', { mode: 'page', countable: false }, 'totalItems'],
   ])('%s', (_case, options, message) => {
     expect(define(options)).toThrow(message)

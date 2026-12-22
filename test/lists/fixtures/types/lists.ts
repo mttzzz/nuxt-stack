@@ -118,7 +118,7 @@ export async function twoStep(user: { id: string; permissions: string[]; company
     },
   )
   const label: string | undefined = page.data[0]?.label
-  const total: number = page.totalItems + page.page + page.limit
+  const total: number = page.totalItems + page.page + page.limit + page.lastPage
   // @ts-expect-error у страниц с номерами курсора нет
   const cursor = page.nextCursor
   return { label, total, cursor }
@@ -174,6 +174,24 @@ declare const items: Items
 export const value: string | undefined = items[0]?.value
 
 export const statics = dateRangeWhere(orders.createdAt, { kind: { moment: 'Europe/Berlin' } })
+
+export const numbered = defineListHandler(ability, {
+  ...options,
+  /* У обычной колонки предел глубины задаётся в режиме page. */
+  sort: { createdAt: { column: orders.createdAt, maxDepth: 50_000 } },
+  defaultSort: { sortBy: 'createdAt', sortOrder: 'desc' },
+  mode: 'page',
+  fetch: async () => ({ rows: [{ id: 1 }], totalItems: 1 }),
+})
+
+/* Пресет или дни из адреса — одним вызовом; у дат без времени готовых моментов не бывает. */
+declare const ready: { from: Date; to: Date } | { from: string | undefined; to: string | undefined }
+export const either = dateRangeWhere(orders.createdAt, { ...ready, kind: { moment: 'Europe/Berlin' } })
+export const instants = dateRangeWhere(orders.createdAt, {
+  from: new Date(),
+  // @ts-expect-error у дат без времени границы — только дни
+  kind: 'date',
+})
 export const missingContext = dateRangeWhere(orders.createdAt, {
   // @ts-expect-error зоне из функции нужен контекст
   kind: { moment: (ctx: { zone: string }) => ctx.zone },

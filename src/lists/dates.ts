@@ -33,16 +33,31 @@ export function parseFilterDay(text: string): Day | undefined {
 /** `'date'` — дата без времени (в колонке времени лежит полночью UTC); `{ moment }` — момент, дни которого считаются в этой зоне. */
 export type DateKind<Context = never> = 'date' | { moment: string | ((context: Context) => string | null | undefined) }
 
-export interface DateRange {
-  /** `YYYY-MM-DD` — с начала этого дня; `Date` — готовая граница, включительно. */
-  from?: string | Date | null | undefined
-  /** `YYYY-MM-DD` — по конец этого дня; `Date` — готовая граница, не включительно. */
-  to?: string | Date | null | undefined
+export interface DateRange<TBound = string | Date> {
+  /** `YYYY-MM-DD` — с начала этого дня; `Date` — готовая граница момента, включительно. */
+  from?: TBound | null | undefined
+  /** `YYYY-MM-DD` — по конец этого дня; `Date` — готовая граница момента, не включительно. */
+  to?: TBound | null | undefined
 }
 
-function bound(column: AnyPgColumn, value: string | Date, side: 'from' | 'to', zone: string | null | undefined): SQL {
+function bound(
+  column: AnyPgColumn,
+  value: string | Date,
+  side: 'from' | 'to',
+  zone: string | null | undefined,
+  kind: 'date' | 'moment',
+): SQL {
   const operator = side === 'from' ? sql`>=` : sql`<`
-  if (value instanceof Date) return sql`${column} ${operator} ${value.toISOString()}`
+  if (value instanceof Date) {
+    /* Момент на колонке без времени Postgres обрезает до дня по UTC, а «дату без времени» моменты чужой зоны сдвигают на соседний
+       день: в обоих случаях суммы неверны молча. */
+    if (kind === 'date' || column.getSQLType() === 'date') {
+      throw new Error(
+        "[nuxt-stack] dateRangeWhere: границы Date — только для моментов (колонка времени и kind: { moment }). Для дат без времени передайте дни 'YYYY-MM-DD', у пресета — presetDays(…)",
+      )
+    }
+    return sql`${column} ${operator} ${value.toISOString()}`
+  }
   const parsed = parseFilterDay(value)
   if (parsed === undefined) refuseQuery('Дата фильтра — в виде ГГГГ-ММ-ДД')
   const day = side === 'from' ? parsed : calendarDay({ ...parsed, day: parsed.day + 1 })
@@ -54,7 +69,11 @@ function bound(column: AnyPgColumn, value: string | Date, side: 'from' | 'to', z
 /** Условие «дата в диапазоне»; обе границы пусты — `undefined`. */
 export function dateRangeWhere(
   column: AnyPgColumn,
-  range: DateRange & { kind: 'date' | { moment: string | null | undefined } },
+  range: DateRange<string> & { kind: 'date' | { moment: string | null | undefined } },
+): SQL | undefined
+export function dateRangeWhere(
+  column: AnyPgColumn,
+  range: DateRange & { kind: { moment: string | null | undefined } },
 ): SQL | undefined
 export function dateRangeWhere<Context>(
   column: AnyPgColumn,
@@ -73,5 +92,9 @@ export function dateRangeWhere(
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- типы перегрузок: функция или строка */
     zone = typeof moment === 'function' ? moment(context) : (moment as string | null | undefined)
   }
-  return and(from ? bound(column, from, 'from', zone) : undefined, to ? bound(column, to, 'to', zone) : undefined)
+  const kindName = kind === 'date' ? 'date' : 'moment'
+  return and(
+    from ? bound(column, from, 'from', zone, kindName) : undefined,
+    to ? bound(column, to, 'to', zone, kindName) : undefined,
+  )
 }

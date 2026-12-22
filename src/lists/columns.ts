@@ -1,4 +1,4 @@
-import { type Column, getColumns, getColumnTable } from 'drizzle-orm'
+import { type Column, getColumns, getColumnTable, type SQL, sql } from 'drizzle-orm'
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
 
 import { isCalendarStamp } from './dates.ts'
@@ -105,6 +105,14 @@ export function fits(column: AnyPgColumn, value: Scalar): boolean {
       return typeof value === 'string' && !value.includes('\u0000')
     }
   }
+}
+
+/** Что выбрать значением курсора. `bigint` и `numeric`, которые drizzle отдаёт числом JS или своим объектом, теряют дальние цифры, и
+ *  строки на стыке страниц пропадали бы: такие берутся текстом самой базы. */
+export function cursorSelection(column: AnyPgColumn): AnyPgColumn | SQL {
+  const kind = columnKind(column)
+  const lossy = (kind === 'int8' || kind === 'numeric') && !/^(?:string|bigint)/u.test(column.dataType)
+  return lossy ? sql`${column}::text` : column
 }
 
 /** Значение строки результата → то, что ляжет в курсор и вернётся параметром. */

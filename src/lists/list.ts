@@ -5,7 +5,7 @@ import type { z } from 'zod'
 
 import type { Ability, SessionUser } from '../access/index.ts'
 import { defineProtectedEventHandler } from '../access/server/index.ts'
-import { columnKey, columnKind, fits, isSameColumn, timestampPrecision, toScalar } from './columns.ts'
+import { columnKey, columnKind, cursorSelection, fits, isSameColumn, timestampPrecision, toScalar } from './columns.ts'
 import { type CursorV1, encodeCursor, type SortOrder } from './cursor.ts'
 import { type ListQueryOptions, MAX_LIMIT, type NoFilters, parseListQuery, type RawQuery } from './query.ts'
 import { refuseDepth, refuseScope } from './refusal.ts'
@@ -20,7 +20,8 @@ export type SortColumn =
       strategy?: 'keyset'
       /** Бывает ли в выборке `NULL`. Обязателен у колонки другой таблицы: за `LEFT JOIN` пуста и `NOT NULL`. */
       nullable?: boolean
-      maxDepth?: never
+      /** Только в режиме `page`: дальше этого смещения — 400. По умолчанию 10 000. */
+      maxDepth?: number
     }
   | {
       strategy: 'offset'
@@ -98,6 +99,8 @@ export interface PageResponse<TRow, TExtra = unknown> {
   data: TRow[]
   page: number
   limit: number
+  /** Последняя страница, которая откроется: по `totalItems` и `maxDepth`. */
+  lastPage: number
   totalItems: number
   extra?: TExtra
 }
@@ -174,6 +177,7 @@ function checkList(options: {
   for (const [name, entry] of Object.entries(sort)) {
     const plan = sortPlan(entry, id, mode === 'page')
     if (plan.offset) continue
+    if (entry.maxDepth !== undefined) fail(`«${name}»: maxDepth действует только при strategy: 'offset' и mode: 'page'`)
     if (plan.column === undefined) fail(`«${name}»: курсору нужна column`)
     if (plan.foreign && entry.nullable === undefined) {
       fail(`«${name}» — колонка другой таблицы: укажите nullable: true или false`)
@@ -265,6 +269,7 @@ async function execute<
   const after =
     cursor === null || offset || column === undefined ? undefined : keysetAfter(column, id, cursor, nullable)
   const withTotal = countable && (paged || cursor === null)
+  const columns = { cursorSort: offset || column === undefined ? id : cursorSelection(column), cursorId: id }
   const fetched: ListFetched = await options.fetch({
     user,
     filters,
@@ -273,9 +278,7 @@ async function execute<
     sortOrder,
     cursor,
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- колонки вместо SQL: так же их принимает select */
-    columns: { cursorSort: offset || column === undefined ? id : column, cursorId: id } as unknown as CursorColumns<
-      TId['_']['data']
-    >,
+    columns: columns as unknown as CursorColumns<TId['_']['data']>,
     where: (...own) => and(scope, after, ...own),
     countWhere: (...own) => and(scope, ...own),
     orderBy: orderOf(column, id, sortOrder, nullable),
@@ -294,8 +297,9 @@ async function execute<
 
   if (paged) {
     if (totalItems === undefined) fail("режиму 'page' нужен totalItems от fetch")
+    const lastPage = Math.min(Math.max(1, Math.ceil(totalItems / limit)), Math.floor(maxDepth / limit) + 1)
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- форму ответа по mode и строкам fetch знают только типы */
-    return { data, page, limit, totalItems, extra } as unknown as ListResult<TResult, TMode>
+    return { data, page, limit, lastPage, totalItems, extra } as unknown as ListResult<TResult, TMode>
   }
 
   let nextCursor: string | null = null
@@ -307,7 +311,13 @@ async function execute<
       const s = toScalar(column, Reflect.get(last, 'cursorSort'))
       /* С `NULL` вместо обещанного значения следующий запрос начал бы список заново, и так без конца. */
       if (s === null && !nullable) fail(`«${sortBy}» объявлена без пустых значений, а в выборке NULL: nullable: true`)
-      nextCursor = encodeCursor({ k: sortBy, o: sortOrder, s, t: String(toScalar(id, Reflect.get(last, 'cursorId'))) })
+      const t = toScalar(id, Reflect.get(last, 'cursorId'))
+      if (typeof t === 'number' && Math.abs(t) > Number.MAX_SAFE_INTEGER) {
+        fail(
+          `id ${id.name} за пределом 2^53 в режиме number теряет цифры: объявите колонку mode: 'bigint' или 'string'`,
+        )
+      }
+      nextCursor = encodeCursor({ k: sortBy, o: sortOrder, s, t: String(t) })
     }
   }
   const response = {

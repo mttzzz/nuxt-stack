@@ -15,6 +15,7 @@ import {
   searchWhere,
 } from '../../src/lists/index.ts'
 import { parseDay, startOfDay } from '../../src/lists/zone.ts'
+import { presetBounds, presetDays } from '../../src/tables/date-presets.ts'
 import { openListsDatabase } from './database.ts'
 
 const database = await openListsDatabase(87)
@@ -178,8 +179,27 @@ describe('dateRangeWhere на базе', () => {
   test('колонка date сравнивается днями, зона её не сдвигает', async () => {
     expect(await found(dateRangeWhere(events.day, { ...day, kind: 'date' }))).toEqual([2, 3, 4])
     expect(await found(dateRangeWhere(events.day, { ...day, kind: { moment: 'Europe/Berlin' } }))).toEqual([2, 3, 4])
-    const bounds = { from: new Date('2026-03-29T00:00:00.000Z'), to: new Date('2026-03-30T00:00:00.000Z') }
-    expect(await found(dateRangeWhere(events.day, { ...bounds, kind: 'date' }))).toEqual([2, 3, 4])
+  })
+
+  /* 23:30 UTC — в Берлине уже следующий день: моменты границ Postgres обрезал бы до вчерашнего. */
+  const now = new Date('2026-03-28T23:30:00.000Z')
+
+  test('пресет на колонке date — днями: «сегодня» берлинского вечера это 29-е', async () => {
+    const days = presetDays('today', 'Europe/Berlin', now)
+    expect(await found(dateRangeWhere(events.day, { ...days, kind: 'date' }))).toEqual([2, 3, 4])
+  })
+
+  test('готовые границы Date у колонки date — ошибка с подсказкой, а не сдвинутый день', () => {
+    const bounds = presetBounds('today', 'Europe/Berlin', now)
+    for (const range of [bounds, { from: bounds.from }, { to: bounds.to }]) {
+      expect(() => dateRangeWhere(events.day, { ...range, kind: { moment: 'Europe/Berlin' } })).toThrow('presetDays')
+    }
+  })
+
+  test("готовые границы Date с kind: 'date' — ошибка: западнее Гринвича они захватили бы чужой день", () => {
+    const bounds = presetBounds('today', 'America/Havana', now)
+    // @ts-expect-error у дат без времени границы — только дни
+    expect(() => dateRangeWhere(events.at, { ...bounds, kind: 'date' })).toThrow('presetDays')
   })
 
   test('одна граница и ни одной', async () => {
@@ -190,7 +210,7 @@ describe('dateRangeWhere на базе', () => {
 
   test('готовые границы: начало входит, конец нет', async () => {
     const bounds = { from: new Date('2026-03-28T23:00:00.000Z'), to: new Date('2026-03-29T22:00:00.000Z') }
-    expect(await found(dateRangeWhere(events.at, { ...bounds, kind: 'date' }))).toEqual([2, 3, 4])
+    expect(await found(dateRangeWhere(events.at, { ...bounds, kind: { moment: 'Europe/Berlin' } }))).toEqual([2, 3, 4])
   })
 
   test('не день — отказ 400', () => {
