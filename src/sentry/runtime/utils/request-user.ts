@@ -1,4 +1,4 @@
-/** Пользователь, которого проект положил в `event.context.user`, — полями Sentry. Пустых полей в ответе нет. */
+/** Пользователь запроса полями Sentry. Пустых полей в ответе нет. */
 export function requestUser(user: unknown): Record<string, string> {
   if (typeof user !== 'object' || user === null) return {}
   const { id, email, name }: { id?: unknown; email?: unknown; name?: unknown } = user

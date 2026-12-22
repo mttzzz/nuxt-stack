@@ -97,7 +97,14 @@ export default defineNuxtConfig({
   },
   nitro: { imports: { autoImport: false } },
   stack: {
-    sentry: { dsn: '', org: 'my-org', project: 'my-app', additionalIgnorePatterns: [/^Widget is not ready$/u] },
+    sentry: {
+      dsn: '',
+      org: 'my-org',
+      project: 'my-app',
+      ignoreNetworkErrors: true,
+      additionalIgnorePatterns: [/^Widget is not ready$/u],
+    },
+    deployGuard: { oldChunksFrom: 'https://my-app-files.example.com' },
   },
 })
 `,

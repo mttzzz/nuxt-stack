@@ -1,0 +1,130 @@
+import { afterEach, beforeEach, expect, test, vi } from 'bun:test'
+
+import { provideAccess, waitForSession } from '../../src/access/client/index.ts'
+import { type AuthServer, signedIn, startAuth } from './helpers/auth-store.ts'
+
+/* Ожидание сессии на настоящем сторе Better Auth: его состояния «ответа ещё нет» и «ответ устарел» и есть всё, ради чего оно нужно. */
+
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+function start(session: AuthServer['session']) {
+  const auth = startAuth(session)
+  provideAccess({ session: auth.session, abilities: {} })
+  return auth
+}
+
+/** Ответ `waitForSession` и сколько его ждали. */
+async function answerOf(required: boolean): Promise<{ answer: unknown; waitedMs: number }> {
+  const startedAt = Date.now()
+  const settled: { answer: unknown; waitedMs: number }[] = []
+  const settle = (answer: unknown): void => {
+    settled.push({ answer, waitedMs: Date.now() - startedAt })
+  }
+  waitForSession({ required }).then(settle, settle)
+  while (Date.now() - startedAt < 200_000) {
+    // oxlint-disable-next-line no-await-in-loop -- часы идут шагами, между ними отрабатывают промисы
+    await vi.advanceTimersByTimeAsync(5)
+    if (settled[0] !== undefined) return settled[0]
+  }
+  throw new Error('waitForSession не ответил за 200 секунд')
+}
+
+test.each([
+  ['вошёл', signedIn(), true],
+  ['сессии нет', null, false],
+  ['сессию отозвали: 401', 401, false],
+  ['пользователь удалён: сессия есть, а id нет', { session: { token: 't1' }, user: { permissions: [] } }, false],
+])('первый ответ сервера: %s', async (_name, session, expected) => {
+  start(session)
+  expect((await answerOf(true)).answer).toBe(expected)
+  start(session)
+  expect((await answerOf(false)).answer).toBe(expected)
+})
+
+test('чтение перебили другим — это «ответа ещё нет», а не «не вошёл»', async () => {
+  const { server, session } = start(signedIn())
+  const { reached } = server.hold()
+  const superseded = session.value.refetch()
+  await reached
+  const { release } = server.hold()
+  void session.value.refetch()
+  await superseded
+  expect(session.value).toMatchObject({ data: null, error: null, isPending: true })
+
+  setTimeout(release, 3_000)
+  expect(await answerOf(true)).toMatchObject({ answer: true, waitedMs: 3_000 })
+})
+
+test('сервис лежит: страница со входом ждёт, перечитывая раз в 5 секунд, и открывается, когда он вернулся', async () => {
+  const { server } = start(503)
+  setTimeout(() => {
+    server.session = signedIn()
+  }, 32_000)
+
+  const { answer, waitedMs } = await answerOf(true)
+  expect(answer).toBe(true)
+  expect(waitedMs).toBeWithin(35_000, 35_100)
+  expect(server.reads).toBe(8)
+})
+
+test('сервис лежит дольше двух минут — страница ошибки 503, а не вход', async () => {
+  start(503)
+  const { answer, waitedMs } = await answerOf(true)
+  expect(answer).toMatchObject({ statusCode: 503, fatal: true, message: expect.stringContaining('недоступен') })
+  expect(waitedMs).toBeWithin(120_000, 125_100)
+})
+
+test('перечитать не удалось, но сессия известна — вкладка работает дальше, без ожидания', async () => {
+  const { server, session } = start(signedIn())
+  await answerOf(true)
+  server.session = 503
+  await session.value.refetch()
+  expect(await answerOf(true)).toEqual({ answer: true, waitedMs: 0 })
+})
+
+test('открытой странице сбой чтения не мешает: она открывается сразу', async () => {
+  start(503)
+  expect(await answerOf(false)).toEqual({ answer: false, waitedMs: 0 })
+})
+
+test('сразу после выхода стор ещё держит прежнего пользователя — страница входа ему не верит', async () => {
+  const { session, signOut } = start(signedIn())
+  await answerOf(true)
+  await signOut()
+  expect(session.value).toMatchObject({ data: { user: { id: 'u1' } }, isRefetching: false })
+  expect((await answerOf(false)).answer).toBe(false)
+})
+
+test('после выхода сессию перечитывают долго — страница входа дожидается ответа', async () => {
+  const { server, session, signOut } = start(signedIn())
+  await answerOf(true)
+  await signOut()
+  const { release } = server.hold()
+  await vi.advanceTimersByTimeAsync(11)
+  expect(session.value).toMatchObject({ data: { user: { id: 'u1' } }, isRefetching: true })
+  setTimeout(release, 4_000)
+  expect(await answerOf(false)).toMatchObject({ answer: false, waitedMs: 4_000 })
+})
+
+test('после выхода сессию не перечитать — страница входа всё равно не верит прежнему пользователю', async () => {
+  /* Поверь она — увела бы на главную, та получила бы 401 и вернула обратно: круг. */
+  const { server, session, signOut } = start(signedIn())
+  await answerOf(true)
+  await signOut()
+  server.session = 503
+  expect((await answerOf(false)).answer).toBe(false)
+  expect(session.value).toMatchObject({ data: { user: { id: 'u1' } }, error: { status: 503 } })
+})
+
+test('сразу после входа стор ещё пуст — страница за входом не отправляет обратно', async () => {
+  const { session, signIn } = start(null)
+  await answerOf(false)
+  await signIn()
+  expect(session.value).toMatchObject({ data: null, isPending: false })
+  expect((await answerOf(true)).answer).toBe(true)
+})

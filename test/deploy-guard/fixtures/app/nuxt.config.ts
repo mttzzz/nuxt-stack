@@ -1,19 +1,34 @@
 import { setupDeployGuard } from '../../../../src/deploy-guard/setup.ts'
 
-/* Одна прод-сборка на все браузерные сценарии. CDN задаёт рантайм (`NUXT_APP_CDN_URL`), порог сторожа — маленький, чтобы тест его дождался. */
+/* Одно приложение в нескольких сборках. У каждой свой каталог: файлы тестов собирают их одновременно. Адреса CDN и бакета сервер получает
+   при запуске, порог сторожа — маленький, чтобы тест его дождался. */
+const { FIXTURE_BUILD: build = 'plain', FIXTURE_OLD_CHUNKS: oldChunksFrom } = process.env
+
 export default defineNuxtConfig({
   modules: [
     (_options, nuxt) => {
       setupDeployGuard(
-        { loadTimeoutMs: 3000, theme: { dark: { bg: '#0b1220' } }, immutablePrefixes: ['/_nuxt/', '/files/'] },
+        {
+          loadTimeoutMs: 3000,
+          theme: { dark: { bg: '#0b1220' } },
+          immutablePrefixes: ['/_nuxt/', '/files/'],
+          oldChunksFrom,
+        },
         nuxt,
       )
     },
   ],
   ssr: false,
+  buildDir: `.nuxt/${build}`,
   compatibilityDate: '2026-12-01',
+  future: { compatibilityVersion: 5 },
   css: ['~/assets/main.css'],
-  nitro: { preset: 'bun' },
+  nitro: {
+    preset: 'bun',
+    output: { dir: `.output/${build}` },
+    compressPublicAssets: { brotli: true, gzip: true },
+    publicAssets: [{ baseURL: '_fonts', dir: 'fonts', maxAge: 31_536_000 }],
+  },
   routeRules: { '/api/by-rule': { headers: { 'cache-control': 'private, max-age=60' } } },
   hooks: {
     /* Подсказки предзагрузки Nuxt запрашивают ленивый чанк когда угодно, а сценариям нужен тот, которого во вкладке ещё нет. */

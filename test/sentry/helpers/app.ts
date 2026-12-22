@@ -9,9 +9,12 @@ const FIXTURES = join(import.meta.dir, '../fixtures')
    хранилище рядом со своими зависимостями, а в node_modules проекта — только то, что проект объявил сам. */
 const PROJECT_DEPENDENCIES = ['nuxt', 'nitro', 'ofetch', 'vue', '@sentry/bun', '@sentry/vue']
 
-/** Необязательная зависимость (`@opentelemetry`) есть у пакета, только если её объявил проект: `project`. */
-export async function installFixture({ project = [] as string[] } = {}): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'nuxt-stack-sentry-'))
+/** `fixture` — каталог проекта. Необязательная зависимость (`@opentelemetry`) есть у пакета, только если её объявил проект: `project`. */
+export async function installFixture({
+  fixture = join(FIXTURES, 'app'),
+  project = [] as string[],
+} = {}): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'nuxt-stack-fixture-'))
   const modules = join(dir, 'node_modules')
   const store = join(modules, '.bun/nuxt-stack/node_modules')
   const own = join(store, '@mttzzz/nuxt-stack')
@@ -21,7 +24,7 @@ export async function installFixture({ project = [] as string[] } = {}): Promise
   const installed = await readdir(join(REPO, 'node_modules'))
   const visible = installed.filter((name) => !name.startsWith('.') && name !== '@mttzzz')
   await Promise.all([
-    cp(join(FIXTURES, 'app'), dir, { recursive: true }),
+    cp(fixture, dir, { recursive: true }),
     cp(join(FIXTURES, 'native-lib'), join(modules, 'native-lib'), { recursive: true }),
     cp(join(REPO, 'package.json'), join(own, 'package.json')),
     cp(join(REPO, 'src'), join(own, 'src'), { recursive: true }),

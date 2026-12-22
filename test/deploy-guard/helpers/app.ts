@@ -7,14 +7,20 @@ import { join } from 'node:path'
    собирать фикстуру дважды не нужно. */
 
 const FIXTURE = join(import.meta.dir, '../fixtures/app')
-const ASSETS = join(FIXTURE, '.output/public/_nuxt')
+/* Рантайм — Bun, как у потребителей: `bunx` взял бы Node, если он есть. */
+const NUXT = ['bun', '--bun', join(import.meta.dir, '../../../node_modules/nuxt/bin/nuxt.mjs')]
 
 const TYPES: Record<string, string> = { js: 'text/javascript', css: 'text/css' }
 
-export interface Upstream {
+interface Server {
   url: string
-  cdnUrl: string
+  /** Всё, что сервер написал. */
+  log: () => string
   stop: () => Promise<void>
+}
+
+export interface Upstream extends Server {
+  cdnUrl: string
 }
 
 export interface App {
@@ -24,12 +30,14 @@ export interface App {
   deploy: () => void
 }
 
+let outputDir = ''
 let assetNames: string[] = []
 
-export async function buildFixture(): Promise<void> {
-  const build = Bun.spawn(['bunx', 'nuxt', 'build'], {
+/** Собирает фикстуру в каталог с этим именем; дальше файл тестов работает с этой сборкой. */
+export async function buildFixture(name: string, env: Record<string, string> = {}): Promise<void> {
+  const build = Bun.spawn([...NUXT, 'build'], {
     cwd: FIXTURE,
-    env: { ...process.env, NODE_ENV: 'production' },
+    env: { ...process.env, NODE_ENV: 'production', FIXTURE_BUILD: name, ...env },
     stdout: 'pipe',
     stderr: 'pipe',
   })
@@ -37,14 +45,22 @@ export async function buildFixture(): Promise<void> {
   if ((await build.exited) !== 0) {
     throw new Error(`фикстура не собралась:\n${output.join('\n')}`)
   }
-  assetNames = readdirSync(ASSETS).filter((name) => name.includes('.'))
+  outputDir = join(FIXTURE, '.output', name)
+  assetNames = readdirSync(join(outputDir, 'public/_nuxt')).filter((file) => /\.(?:js|css)$/.test(file))
+}
+
+/** Чанки сборки: они лежат прямо в `_nuxt`. */
+export function assets(): readonly string[] {
+  return assetNames
+}
+
+export function readAsset(name: string): string {
+  return readFileSync(join(outputDir, 'public/_nuxt', name), 'utf8')
 }
 
 /** Имя файла сборки, в котором есть `text`: хеши меняются от сборки к сборке. */
 export function assetWith(text: string, extension = '.js'): string {
-  const name = assetNames.find(
-    (file) => file.endsWith(extension) && readFileSync(join(ASSETS, file), 'utf8').includes(text),
-  )
+  const name = assetNames.find((file) => file.endsWith(extension) && readAsset(file).includes(text))
   if (name === undefined) {
     throw new Error(`в сборке фикстуры нет файла ${extension} с текстом «${text}»`)
   }
@@ -68,7 +84,7 @@ function startCdn() {
         /* Так S3 без права на список отвечает на отсутствующий файл. */
         return new Response('AccessDenied', { status: 403, headers })
       }
-      const text = readFileSync(join(ASSETS, original), 'utf8')
+      const text = readAsset(original)
       return new Response(name === original ? text : toRelease2(text), {
         headers: { ...headers, 'content-type': TYPES[name.split('.').at(-1) ?? ''] ?? 'text/plain' },
       })
@@ -76,43 +92,68 @@ function startCdn() {
   })
 }
 
-/** Сервер фикстуры. `withCdn` — адреса ассетов ведут на CDN, как в проде с `NUXT_APP_CDN_URL`. */
-export async function startUpstream(withCdn: boolean): Promise<Upstream> {
-  const cdn = startCdn()
-  const cdnUrl = `http://127.0.0.1:${cdn.port}`
+async function start(command: string[], cwd: string, env: Record<string, string>): Promise<Server> {
   const probe = Bun.serve({ port: 0, fetch: () => new Response() })
   const { port } = probe
   await probe.stop(true)
-  const server = Bun.spawn(['bun', '.output/server/index.mjs'], {
-    cwd: FIXTURE,
-    env: {
-      ...process.env,
-      NODE_ENV: 'production',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      ...(withCdn ? { NUXT_APP_CDN_URL: cdnUrl } : {}),
-    },
-    stdout: 'inherit',
-    stderr: 'inherit',
+  const server = Bun.spawn(command, {
+    cwd,
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), ...env },
+    stdout: 'pipe',
+    stderr: 'pipe',
   })
+  let log = ''
+  for (const stream of [server.stdout, server.stderr]) {
+    void stream.pipeThrough(new TextDecoderStream()).pipeTo(
+      new WritableStream({
+        write(text) {
+          log += text
+        },
+      }),
+    )
+  }
   const url = `http://127.0.0.1:${port}`
   await until(
     async () => (await fetch(`${url}/api/plain`).catch(() => undefined))?.ok === true,
     'сервер фикстуры не ответил',
+    30_000,
   )
   return {
     url,
-    cdnUrl,
+    log: () => log,
     async stop() {
       server.kill()
       await server.exited
-      await cdn.stop(true)
     },
   }
 }
 
+/** Сервер собранной фикстуры. `withCdn` — адреса ассетов ведут на CDN, как в проде с `NUXT_APP_CDN_URL`. */
+export async function startUpstream(withCdn: boolean, env: Record<string, string> = {}): Promise<Upstream> {
+  const cdn = startCdn()
+  const cdnUrl = `http://127.0.0.1:${cdn.port}`
+  const server = await start(['bun', 'server/index.mjs'], outputDir, {
+    NODE_ENV: 'production',
+    ...(withCdn ? { NUXT_APP_CDN_URL: cdnUrl } : {}),
+    ...env,
+  })
+  return {
+    ...server,
+    cdnUrl,
+    async stop() {
+      await Promise.all([server.stop(), cdn.stop(true)])
+    },
+  }
+}
+
+/** `nuxt dev` фикстуры. */
+export function startDev(env: Record<string, string>): Promise<Server> {
+  return start([...NUXT, 'dev'], FIXTURE, { NODE_ENV: 'development', FIXTURE_BUILD: 'dev', ...env })
+}
+
 /**
- * Своё приложение на тест: выкатка одного сценария не видна другим.
+ * Своё приложение на тест: выкатка одного сценария не видна другим. Файл прежней сборки после неё просят у сервера под именем
+ * `v1-<имя>`: в образе такого нет, как и настоящего.
  *
  * Адрес документа задаёт и поведение сервера: `?delay=500` — отвечает не сразу, `?stall` — в начале <body> стоит скрипт, который не придёт
  * никогда: разбор страницы стоит, а entry уже загружен.
@@ -129,20 +170,23 @@ export function openApp(upstream: Upstream): App & { stop: () => Promise<void> }
       }
       await Bun.sleep(Number(url.searchParams.get('delay') ?? 0))
       const asset = /^\/_nuxt\/(?<name>[^/]+)$/.exec(url.pathname)?.groups?.name
+      const isOld = asset !== undefined && release === 2 && !asset.startsWith('v2-')
       let path = url.pathname
       if (asset !== undefined && release === 2) {
-        path = asset.startsWith('v2-') ? `/_nuxt/${asset.slice(3)}` : '/_nuxt/gone.js'
+        path = isOld ? `/_nuxt/v1-${asset}` : `/_nuxt/${asset.slice(3)}`
       }
       const response = await fetch(`${upstream.url}${path}${url.search}`, {
         headers: request.headers,
         redirect: 'manual',
       })
       const stalled = url.searchParams.has('stall') && !url.searchParams.has('sdg-retry')
-      if (release === 1 && !stalled) {
+      if ((release === 1 && !stalled) || isOld) {
         return response
       }
       const text = await response.text()
       const headers = new Headers(response.headers)
+      /* Тело `fetch` уже распаковал. */
+      headers.delete('content-encoding')
       headers.delete('content-length')
       return new Response(
         stalled ? text.replace('<body>', '<body><script src="/stall.js"></script>') : toRelease2(text),

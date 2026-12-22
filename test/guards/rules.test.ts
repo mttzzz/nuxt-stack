@@ -35,6 +35,7 @@ const DEPLOY = '.github/workflows/deploy.yml'
 const IMGPROXY_VALUES = 'deploy/values-imgproxy.yaml'
 const ORDERS = 'server/modules/orders/orders-list.ts'
 const WHERE = '{ status: status ?? EmptyFilter, createdAt: { gte: since }, items: true }'
+const OLD_CHUNKS = "    deployGuard: { oldChunksFrom: 'https://my-app-files.example.com' },\n"
 
 interface Red {
   rule: string
@@ -564,6 +565,12 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'lanes/lane.toml: NUXT_TELEGRAM_TOKEN = ""',
     },
     {
+      rule: 'дорожка не пишет в Telegram',
+      changes: {},
+      options: { laneContract: { telegram: { NUXT_TELEGRAM_TOKEN: 'адресата подменяет транспорт' } } },
+      says: 'NUXT_TELEGRAM_TOKEN: исключение больше не нужно',
+    },
+    {
       rule: 'скрипты зовут nuxt, drizzle-kit и playwright через bun --bun',
       changes: edit('package.json', 'bun --bun drizzle-kit', 'drizzle-kit'),
       says: 'package.json: db:generate зовёт drizzle-kit без bun --bun',
@@ -642,6 +649,33 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       rule: 'установлен Nitro, с входом которого сверен nuxt-stack',
       changes: { 'node_modules/nitro/dist/presets/bun/runtime/bun.mjs': 'serve()\n' },
       says: 'nitro 3.0.0: вход пресета bun изменился',
+    },
+  ],
+  oldChunks: [
+    {
+      rule: 'вкладка, открытая до выкатки, найдёт свои чанки',
+      changes: edit('nuxt.config.ts', OLD_CHUNKS, ''),
+      says: 'nuxt.config.ts: ни CDN, ни stack.deployGuard.oldChunksFrom — вкладка, открытая до выкатки, не найдёт',
+    },
+    {
+      rule: 'вкладка, открытая до выкатки, найдёт свои чанки',
+      changes: edit(DEPLOY, 'publish_assets_cdn: true', 'publish_assets_cdn: false'),
+      says: 'deploy.yml: publish_assets_cdn: true — иначе в бакете oldChunksFrom нет ни одного чанка',
+    },
+    {
+      rule: 'вкладка, открытая до выкатки, найдёт свои чанки',
+      changes: edit(DEPLOY, 'publish_assets_bucket: my-app-files', 'publish_assets_bucket: my-app'),
+      says: 'deploy.yml: publish_assets_bucket «my-app», а сервер ищет чанки в https://my-app-files.example.com',
+    },
+    {
+      rule: 'вкладка, открытая до выкатки, найдёт свои чанки',
+      changes: edit(DEPLOY, '      publish_assets_bucket: my-app-files\n', ''),
+      says: 'deploy.yml: publish_assets_bucket «», а сервер ищет чанки',
+    },
+    {
+      rule: 'вкладка, открытая до выкатки, найдёт свои чанки',
+      changes: edit(VALUES, 'env:\n', 'env:\n  NUXT_APP_CDN_URL: https://cdn.example.com\n'),
+      says: 'oldChunksFrom лишний: чанки браузер берёт с CDN https://cdn.example.com',
     },
   ],
   pgBossOnly: [
@@ -812,11 +846,16 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     {
       rule: 'настоящие ошибки доходят',
       changes: edit('nuxt.config.ts', '/^Widget is not ready$/u', "'no response'"),
-      says: 'глушит «FetchError: [GET] "/api/items": <no response> Failed to fetch»',
+      says: 'глушит «FetchError: [GET] "/api/items": <no response> signal timed out»',
     },
     {
       rule: 'сетевые сбои глушит ignoreNetworkErrors, а не свои шаблоны',
       changes: edit('nuxt.config.ts', '/^Widget is not ready$/u', '/^TypeError: Failed to fetch$/u'),
+      says: 'замените на stack.sentry.ignoreNetworkErrors: true',
+    },
+    {
+      rule: 'сетевые сбои глушит ignoreNetworkErrors, а не свои шаблоны',
+      changes: edit('nuxt.config.ts', '/^Widget is not ready$/u', '/<no response> Load failed$/u'),
       says: 'замените на stack.sentry.ignoreNetworkErrors: true',
     },
   ],
@@ -964,6 +1003,38 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     },
   ],
 }
+
+describe('oldChunks: чанкам есть откуда взяться', () => {
+  const config = GREEN['nuxt.config.ts']?.replace(OLD_CHUNKS, '')
+
+  it.each<[string, Changes]>([
+    [
+      'с CDN, чей адрес получает под',
+      {
+        'nuxt.config.ts': config,
+        ...edit(VALUES, 'env:\n', 'env:\n  NUXT_APP_CDN_URL: https://cdn.example.com\n'),
+      },
+    ],
+    [
+      'с CDN из nuxt.config',
+      { 'nuxt.config.ts': config?.replace('app: {', "app: { cdnURL: 'https://cdn.example.com',") },
+    ],
+    [
+      'из бакета, чьё имя стоит в пути адреса',
+      edit('nuxt.config.ts', 'https://my-app-files.example.com', 'https://s3.example.com/my-app-files'),
+    ],
+  ])('%s', async (_, changes) => {
+    const [check] = Object.values(rulesOf('oldChunks', broken.change(changes)))
+    expect(await check?.()).toEqual([])
+  })
+})
+
+it('laneContract: токен бота, оставленный дорожке с причиной, — не нарушение', async () => {
+  const rules = rulesOf('laneContract', broken.change(edit('lanes/lane.toml', 'NUXT_TELEGRAM_TOKEN = ""', '')), {
+    laneContract: { telegram: { NUXT_TELEGRAM_TOKEN: 'адресата подменяет транспорт' } },
+  })
+  expect(await rules['дорожка не пишет в Telegram']?.()).toEqual([])
+})
 
 const isName = (name: string): name is Name => name in STANDARD_GUARDS
 

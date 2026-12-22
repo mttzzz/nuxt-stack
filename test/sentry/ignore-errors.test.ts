@@ -40,7 +40,7 @@ describe('настоящие ошибки — события, даже когд�
   test.each([
     "TypeError: Cannot read properties of undefined (reading 'id')",
     'FetchError: [GET] "/api/orders": 500 Internal Server Error',
-    'FetchError: [GET] "/api/orders": <no response> Failed to fetch',
+    'FetchError: [GET] "/api/orders": <no response> signal timed out',
     'console.error: [NUXT_E5001]',
     'console.error: [NUXT_E1003]',
     'AbortError: signal is aborted: таймаут',
@@ -56,6 +56,9 @@ describe('сетевые сбои молчат только по просьбе 
     'TypeError: Load failed',
     'TypeError: Load failed (localhost:3000)',
     'TypeError: NetworkError when attempting to fetch resource. (app.example.com)',
+    'FetchError: [GET] "/api/orders?page=2": <no response> Failed to fetch',
+    'FetchError: [PATCH] "/api/orders/1": <no response> Load failed',
+    'FetchError: [GET] "/api/orders": <no response> NetworkError when attempting to fetch resource.',
     'Error: Page not found: /old',
   ])('%s', async (title) => {
     expect([await isIgnored(title), await isIgnored(title, { network: true })]).toEqual([false, true])

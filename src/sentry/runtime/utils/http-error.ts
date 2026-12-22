@@ -1,3 +1,5 @@
+import { sessionProblem } from '../../../access/session-problem.ts'
+
 /* Ошибки h3 в том виде, в каком они доходят до хука `error` и до консоли. */
 
 export interface UnhandledHttpError {
@@ -32,9 +34,13 @@ export function deliberateHttpError(error: unknown): DeliberateHttpError | undef
   return thrown.name === 'HTTPError' || Reflect.get(thrown.constructor, '__h3_error__') === true ? thrown : undefined
 }
 
-/** Намеренный отказ клиенту: 4xx из `createError`. */
+/**
+ * Намеренный отказ клиенту: 4xx из `createError` и 503 «сессию не прочитать» (`/access`). Второй приходит на каждый запрос, пока лежит база,
+ * а о самом сбое раз в минуту сообщает чтение сессии.
+ */
 export function isDeliberateRefusal(error: unknown): boolean {
   const thrown = deliberateHttpError(error)
   const status = thrown?.status ?? thrown?.statusCode ?? 0
-  return status >= 400 && status < 500
+  /* `data` у ошибки — на том же месте, что и в теле ответа. */
+  return (status >= 400 && status < 500) || sessionProblem(status, thrown) === 'unavailable'
 }

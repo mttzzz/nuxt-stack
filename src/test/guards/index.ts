@@ -4,6 +4,7 @@ import {
   deployWorkflowsGuard,
   envNumbersGuard,
   migrationJobGuard,
+  oldChunksGuard,
   serviceAccountTokenGuard,
   shutdownBudgetGuard,
 } from './delivery.ts'
@@ -63,6 +64,7 @@ export const STANDARD_GUARDS = {
   lintConfig: lintConfigGuard,
   migrationJob: migrationJobGuard,
   nitroEntry: nitroEntryGuard,
+  oldChunks: oldChunksGuard,
   pgBossOnly: pgBossOnlyGuard,
   pgBossPin: pgBossPinGuard,
   pinnedVersions: pinnedVersionsGuard,

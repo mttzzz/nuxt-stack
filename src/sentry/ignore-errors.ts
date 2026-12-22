@@ -31,6 +31,8 @@ const NETWORK_NOISE: readonly RegExp[] = [
   /^(?:TypeError: )?Failed to fetch(?: \([^()\s]+\))?$/u,
   /^(?:TypeError: )?Load failed(?: \([^()\s]+\))?$/u,
   /NetworkError when attempting to fetch resource/u,
+  /* Тот же обрыв через `$fetch`. Истёкший срок и отмена выглядят так же, но с другим текстом: о них решает приложение. */
+  /^(?:FetchError: )?\[[A-Z]+\] "[^"]*": <no response> (?:Failed to fetch|Load failed)/u,
   /^Page not found: /u,
 ]
 

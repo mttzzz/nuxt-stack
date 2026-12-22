@@ -1,0 +1,614 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { join } from 'node:path'
+
+import { type Browser, chromium, type Page } from 'playwright-core'
+
+import { guestAccess } from '../../src/test/access.ts'
+import type { TestDatabase } from '../jobs/database.ts'
+import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
+import { type FakeSentry, type SentryEvent, startFakeSentry } from '../sentry/helpers/fake-sentry.ts'
+import { titlesOf } from '../sentry/helpers/sdk.ts'
+import { type DatabaseProxy, openAccessDatabase, startDatabaseProxy } from './helpers/database.ts'
+
+/* Прод-сборка потребителя: настоящие Better Auth, Postgres за прокси, который можно оборвать, Chromium и приёмник Sentry. */
+
+setDefaultTimeout(60_000)
+
+/* На localhost браузерный Sentry молчит, поэтому страница открыта под другим именем. */
+const HOST = 'app.example.test'
+
+interface App {
+  /** Адрес для запросов из теста. */
+  url: string
+  /** Адрес для браузера. */
+  origin: string
+  database: DatabaseProxy
+  stop: () => Promise<void>
+}
+
+let sentry: FakeSentry
+let database: TestDatabase
+let browser: Browser
+let dir: string
+let app: App
+let cleanups: (() => Promise<unknown>)[] = []
+
+async function start(from: string): Promise<App> {
+  const proxy = await startDatabaseProxy(database.url)
+  const server = spawnServer(from, {
+    POSTGRES_URL: proxy.url,
+    BETTER_AUTH_SECRET: 'fixture-secret-fixture-secret-fixture',
+    /* Без адреса Better Auth в проде ставит cookie с `Secure`, а страница открыта по http. */
+    BETTER_AUTH_URL: `http://${HOST}`,
+  })
+  const url = await listeningUrl(server)
+  return {
+    url,
+    origin: `http://${HOST}:${new URL(url).port}`,
+    database: proxy,
+    async stop() {
+      server.kill()
+      await Promise.all([server.exited, proxy.stop()])
+    },
+  }
+}
+
+/** Свой сервер: сбой базы и отчёт о нём раз в минуту не должны задевать соседние тесты. */
+async function startOwn({ from = dir } = {}): Promise<App> {
+  const own = await start(from)
+  cleanups.push(own.stop)
+  return own
+}
+
+async function buildApp(env: Record<string, string> = {}): Promise<string> {
+  const path = await installFixture({
+    fixture: join(import.meta.dir, 'fixtures/app'),
+    project: ['better-auth', 'drizzle-orm', 'postgres'],
+  })
+  await buildFixture(path, { FIXTURE_DSN: sentry.dsn, ...env })
+  return path
+}
+
+beforeAll(async () => {
+  sentry = startFakeSentry()
+  database = await openAccessDatabase()
+  dir = await buildApp()
+  ;[app, browser] = await Promise.all([
+    start(dir),
+    chromium.launch({ args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`] }),
+  ])
+}, 180_000)
+
+afterAll(async () => {
+  await Promise.all([browser?.close(), app?.stop()])
+  await Promise.all([sentry?.stop(), database?.client.end(), dir && removeFixture(dir)])
+})
+
+beforeEach(() => {
+  sentry.takeEvents()
+})
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).toReversed()) {
+    // oxlint-disable-next-line no-await-in-loop -- вкладка закрывается раньше своего сервера
+    await cleanup()
+  }
+})
+
+interface Person {
+  id: string
+  name: string
+  email: string
+  cookie: string
+}
+let people = 0
+
+/** Новый человек со своей живой сессией. */
+async function signUp({ permissions = [] as string[], partnerId = null as string | null } = {}): Promise<Person> {
+  people += 1
+  const email = `user${people}@example.com`
+  const name = `Человек ${people}`
+  const response = await fetch(`${app.url}/api/auth/sign-up/email`, {
+    method: 'POST',
+    headers: { origin: app.origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ email, name, password: 'password' }),
+  })
+  const { user }: { user: { id: string } } = await response.json()
+  await database.client`
+    insert into profiles ("userId", "banned", "permissions", "partnerId")
+    values (${user.id}, false, ${permissions}, ${partnerId})`
+  const [cookie = ''] = response.headers.getSetCookie()
+  return { id: user.id, name, email, cookie: cookie.split(';')[0]! }
+}
+
+const send = (path: string, { cookie = '', ...init }: RequestInit & { cookie?: string } = {}, to = app) =>
+  fetch(to.url + path, { ...init, headers: { cookie, ...(init.body && { 'content-type': 'application/json' }) } })
+
+/** События, которые сервер отправил к этому моменту. */
+async function serverEvents(of = app): Promise<SentryEvent[]> {
+  await fetch(`${of.url}/api/flush`, { method: 'POST' })
+  return sentry.takeEvents()
+}
+
+/** Событие браузера, как его шлёт SDK. */
+const report = (message: string, cookie = '') => ({
+  cookie,
+  method: 'POST',
+  body: `{}\n{"type":"event"}\n{"message":"${message}"}\n`,
+})
+
+const envelope = (statusCode: number, code: string) => ({ statusCode, message: expect.any(String), data: { code } })
+
+describe('сервер', () => {
+  test.each<[string, number, string, (person: Person) => Promise<unknown>]>([
+    [
+      'права нет',
+      403,
+      'FORBIDDEN',
+      ({ id }) => database.client`
+      update profiles set permissions = '{}' where "userId" = ${id}`,
+    ],
+    [
+      'заблокирован',
+      403,
+      'ACCOUNT_BANNED',
+      ({ id }) => database.client`
+      update profiles set banned = true where "userId" = ${id}`,
+    ],
+    [
+      'пользователь удалён, а сессия жива',
+      401,
+      'UNAUTHORIZED',
+      ({ id }) => database.client`
+      delete from profiles where "userId" = ${id}`,
+    ],
+    [
+      'сессия истекла',
+      401,
+      'UNAUTHORIZED',
+      ({ id }) => database.client`
+      update session set "expiresAt" = now() - interval '1 day' where "userId" = ${id}`,
+    ],
+  ])(
+    '%s: %d в конверте Nitro и одна cookie — как и с ответом ручки; событий Sentry нет',
+    async (_name, status, code, spoil) => {
+      const person = await signUp({ permissions: ['viewReports'] })
+      const granted = await send('/api/reports', person)
+      expect(await granted.json()).toEqual({ viewer: person.name })
+      expect(granted.headers.getSetCookie()).toEqual([
+        expect.stringMatching(/^better-auth\.session_token=.+Max-Age=604800/u),
+      ])
+
+      await spoil(person)
+      const refused = await send('/api/reports', person)
+      expect(refused.status).toBe(status)
+      expect(await refused.json()).toMatchObject(envelope(status, code))
+      /* Истёкшую сессию Better Auth стирает вместе с соседними cookie. */
+      const cookies = refused.headers.getSetCookie().filter((line) => line.startsWith('better-auth.session_token='))
+      expect(cookies).toHaveLength(1)
+      expect(await serverEvents()).toEqual([])
+    },
+  )
+
+  test('гость, за которого пользователя в контекст положил старый плагин, — всё равно гость', async () => {
+    const response = await fetch(`${app.url}/api/reports`, { headers: { 'x-legacy-user': 'admin' } })
+    expect(response.status).toBe(401)
+  })
+
+  test('работа после ответа: waitUntil есть и у ручки с телом', async () => {
+    const person = await signUp({ permissions: ['viewReports'] })
+    const title = crypto.randomUUID()
+    const journal = async (): Promise<string[]> => (await send('/api/journal')).json()
+
+    /* Работа ещё ждёт разрешения, а ответ уже пришёл: его она не держит. */
+    const response = await send('/api/reports', { ...person, method: 'POST', body: JSON.stringify({ title }) })
+    expect(await response.json()).toEqual({ title })
+    expect(await journal()).not.toContain(title)
+    await send('/api/journal', { method: 'POST' })
+    await until(async () => (await journal()).includes(title))
+  })
+
+  test('своя обёртка на событии nuxt/server, в том числе с телом', async () => {
+    const person = await signUp({ permissions: ['viewReports'] })
+    const post = { method: 'POST', body: '{"a":1}' }
+
+    expect(await (await send('/api/portable', person)).json()).toEqual({ viewer: person.name, body: null })
+    expect(await (await send('/api/portable', { ...person, ...post })).json()).toMatchObject({ body: { a: 1 } })
+    expect((await send('/api/portable', post)).status).toBe(401)
+  })
+
+  test('способность упала — 500 и событие с пользователем, которого нашла обёртка', async () => {
+    const person = await signUp()
+    expect((await send('/api/broken', person)).status).toBe(500)
+
+    const events = await serverEvents()
+    expect(titlesOf(events)).toEqual(['RangeError: способность упала'])
+    expect(events[0]?.user).toMatchObject({ id: person.id, email: person.email, username: person.name })
+  })
+
+  test('база пропала: 503 с Retry-After и одно предупреждение на все запросы; вернулась — работает без перезапуска', async () => {
+    const own = await startOwn()
+    const person = await signUp({ permissions: ['viewReports'] })
+    await own.database.cut()
+    const refused = await Promise.all([1, 2, 3].map(() => send('/api/reports', person, own)))
+
+    for (const response of refused) {
+      expect(response.status).toBe(503)
+      expect(response.headers.get('retry-after')).toBe('5')
+    }
+    expect(await refused[0]?.json()).toMatchObject(envelope(503, 'SESSION_UNAVAILABLE'))
+    /* Публичной ручке сессия не нужна, гостю без cookie — тоже. */
+    expect((await send('/api/journal', person, own)).status).toBe(200)
+    expect((await send('/api/reports', {}, own)).status).toBe(401)
+    expect((await send('/api/auth/get-session', person, own)).status).toBe(500)
+    expect(await serverEvents(own)).toMatchObject([
+      { level: 'warning', message: expect.stringContaining('сессию не прочитать') },
+    ])
+
+    await own.database.restore()
+    await until(async () => (await send('/api/reports', person, own)).ok)
+  })
+
+  test('упало чтение пользователя в customSession — и ручка Better Auth отвечает 503, а не пустым 500', async () => {
+    const own = await startOwn()
+    const person = await signUp({ permissions: ['viewReports'] })
+    await database.client`alter table profiles rename to profiles_gone`
+    cleanups.push(async () => database.client`alter table if exists profiles_gone rename to profiles`)
+
+    const session = await send('/api/auth/get-session', person, own)
+    expect(session.status).toBe(503)
+    expect(session.headers.get('retry-after')).toBe('5')
+    expect(await session.json()).toMatchObject({ code: 'SESSION_UNAVAILABLE' })
+    expect((await send('/api/reports', person, own)).status).toBe(503)
+    expect(await serverEvents(own)).toMatchObject([{ level: 'warning' }])
+  })
+
+  test('туннель Sentry сам узнаёт, чьё событие; без базы событие уходит без имени', async () => {
+    const own = await startOwn()
+    const person = await signUp()
+    await send('/api/sentry-tunnel', report('от вошедшего', person.cookie), own)
+    await send('/api/sentry-tunnel', report('от гостя'), own)
+    await own.database.cut()
+    await send('/api/sentry-tunnel', report('без базы', person.cookie), own)
+
+    const events = sentry.takeEvents()
+    const senderOf = (message: string) => events.find((event) => event.message === message)?.user
+    expect(senderOf('от вошедшего')).toMatchObject({ id: person.id, email: person.email, username: person.name })
+    expect([senderOf('от гостя'), senderOf('без базы')]).toEqual([
+      { ip_address: expect.any(String) },
+      { ip_address: expect.any(String) },
+    ])
+  })
+
+  test('guestAccess обходит маршруты этой сборки', async () => {
+    const open = {
+      '* /api/journal': [200, 'проба теста'],
+      'POST /api/flush': [200, 'проба теста'],
+      'POST /api/sentry-tunnel': [400, 'туннель открыт всем, тело пустое'],
+      '* /api/auth/**': [404, 'Better Auth: такого пути у него нет'],
+    } as const
+    const { '* /api/journal': _journal, ...forgotten } = open
+    const cwd = process.cwd()
+    process.chdir(dir)
+    try {
+      await guestAccess({ host: app.url, open })
+      await expect(guestAccess({ host: app.url, open: forgotten })).rejects.toThrow(
+        'GET /api/journal: гость получил 200',
+      )
+    } finally {
+      process.chdir(cwd)
+    }
+  })
+})
+
+interface Tab {
+  page: Page
+  /** Пути, на которых вкладка побывала, по порядку; повторы подряд — один раз. */
+  visited: string[]
+  /** Что сообщил `watchSession`, за всю жизнь вкладки. */
+  journal: () => Promise<string[]>
+  /** Всё, что вкладка отправила в Sentry. Последним уходит отчёт-метка: пришёл он — пришло и остальное. */
+  events: () => Promise<SentryEvent[]>
+}
+
+async function openTab(person?: Person, { path = '/', at = app } = {}): Promise<Tab> {
+  const context = await browser.newContext()
+  cleanups.push(() => context.close())
+  if (person !== undefined) {
+    const separator = person.cookie.indexOf('=')
+    const [name, value] = [person.cookie.slice(0, separator), person.cookie.slice(separator + 1)]
+    await context.addCookies([{ name, value, url: at.origin }])
+  }
+  const page = await context.newPage()
+  const visited: string[] = []
+  page.on('framenavigated', (frame) => {
+    const { pathname } = new URL(frame.url())
+    if (frame === page.mainFrame() && pathname !== visited.at(-1)) visited.push(pathname)
+  })
+  await page.goto(at.origin + path)
+  await page.waitForFunction('globalThis.isMounted === true')
+  return {
+    page,
+    visited,
+    journal: () => page.evaluate(() => JSON.parse(sessionStorage.journal ?? '[]')),
+    async events() {
+      await page.evaluate('flushSentry()')
+      await page.evaluate(() => {
+        navigator.sendBeacon('/api/sentry-tunnel', '{}\n{"type":"event"}\n{"message":"end"}\n')
+      })
+      return sentry.eventsBefore('end')
+    },
+  }
+}
+
+const heading = (page: Page, text: string) => page.getByRole('heading', { name: text, exact: true })
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true })
+
+async function until(isDone: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 15_000
+  // oxlint-disable-next-line no-await-in-loop -- опрос
+  while (!(await isDone())) {
+    if (Date.now() > deadline) throw new Error('не дождались за 15 секунд')
+    // oxlint-disable-next-line no-await-in-loop -- опрос
+    await Bun.sleep(50)
+  }
+}
+
+describe('вход и выход', () => {
+  test('гостя ведёт на вход — и со страницы, которой нужно право; после входа — на главную, без возврата', async () => {
+    const person = await signUp()
+    /* Гейт стоит после проверки входа: иначе гость увидел бы «нет доступа». */
+    const { page, visited } = await openTab(undefined, { path: '/reports' })
+    await heading(page, 'Вход').waitFor()
+    await page.getByRole('textbox').fill(person.email)
+    await button(page, 'войти').click()
+    await page.getByText(`Вошёл: ${person.name}`).waitFor()
+    await page.evaluate('refetch()')
+
+    expect(visited).toEqual(['/reports', '/sign-in', '/'])
+  })
+
+  test('выход со страницы: вход открывается и не возвращает назад, хотя стор ещё помнит пользователя', async () => {
+    const { page, visited, journal } = await openTab(await signUp())
+    await button(page, 'выйти').click()
+    await heading(page, 'Вход').waitFor()
+    await page.evaluate('refetch()')
+
+    expect(visited).toEqual(['/', '/sign-in'])
+    /* `ended` приходит и на свой выход; отличил его флаг проекта. */
+    expect(await journal()).toEqual(['вышел сам'])
+  })
+
+  test('выход в соседней вкладке: эта узнаёт о нём сама, без запросов к API', async () => {
+    const { page, journal } = await openTab(await signUp())
+    const neighbour = await page.context().newPage()
+    await neighbour.goto(app.origin)
+    await button(neighbour, 'выйти').click()
+
+    await heading(page, 'Вход').waitFor()
+    expect(await journal()).toEqual(['ended'])
+  })
+
+  test('гость на открытой странице зовёт защищённую ручку — вкладка остаётся как есть', async () => {
+    const { page, visited, journal } = await openTab(undefined, { path: '/sign-in' })
+    await page.evaluate(`detached('/api/reports')`)
+    await page.waitForFunction('globalThis.failures === 1')
+
+    expect(visited).toEqual(['/sign-in'])
+    expect(await journal()).toEqual([])
+  })
+
+  test('сессию удалили на сервере: сколько бы запросов ни отказало, ended один, и вкладка остаётся на входе', async () => {
+    const person = await signUp({ permissions: ['viewReports'] })
+    const { page, visited, journal, events } = await openTab(person)
+    await page.getByText(`Вошёл: ${person.name}`).waitFor()
+    await database.client`delete from session where "userId" = ${person.id}`
+
+    await page.evaluate(`for (const path of ['/api/reports', '/api/partners/p1', '/api/reports']) detached(path)`)
+    await heading(page, 'Вход').waitFor()
+    await page.waitForFunction('globalThis.failures === 3')
+
+    expect(await journal()).toEqual(['ended'])
+    expect(visited).toEqual(['/', '/sign-in'])
+    expect(await events()).toEqual([])
+  })
+})
+
+describe('гейт страниц', () => {
+  test.each([
+    ['по ссылке', true],
+    ['по адресу', false],
+  ])('право есть — страница открывается, нет — ошибка 403 с текстом способности: %s', async (_name, byLink) => {
+    const open = async (person: Person, name: string, path: string): Promise<Tab> => {
+      const tab = await openTab(person, byLink ? {} : { path })
+      if (byLink) await link(tab.page, name).click()
+      return tab
+    }
+    const allowed = await signUp({ permissions: ['viewReports'], partnerId: 'p1' })
+    await heading((await open(allowed, 'отчёты', '/reports')).page, 'Отчёты').waitFor()
+    await heading((await open(allowed, 'свой партнёр', '/partners/p1')).page, 'Партнёр p1').waitFor()
+
+    const partner = await open(allowed, 'чужой партнёр', '/partners/p2')
+    await heading(partner.page, 'Ошибка 403: Это не ваш партнёр').waitFor()
+    const reports = await open(await signUp(), 'отчёты', '/reports')
+    await heading(reports.page, 'Ошибка 403: У вас нет доступа к этому ресурсу').waitFor()
+    expect(new URL(reports.page.url()).pathname).toBe('/reports')
+    /* Отказ намеренный: Sentry о нём знать незачем. */
+    expect([...(await partner.events()), ...(await reports.events())]).toEqual([])
+  })
+
+  test.each([
+    ['по ссылке', '/', true],
+    ['по адресу', '/typo', false],
+  ])(
+    'неизвестная способность — ошибка на экране и в Sentry, а не открытая страница: %s',
+    async (_name, path, byLink) => {
+      const { page, events } = await openTab(await signUp({ permissions: ['viewReports'] }), { path })
+      if (byLink) await link(page, 'опечатка').click()
+      await page.getByText('Ошибка 500: [nuxt-stack] способности «viewReportz» в списке проекта нет').waitFor()
+
+      expect(await heading(page, 'Открылась').count()).toBe(0)
+      expect(titlesOf(await events()).join()).toContain('способности «viewReportz»')
+    },
+  )
+
+  test('права не подключены — страница с требованием не открывается', async () => {
+    const { page } = await openTab(await signUp({ permissions: ['viewReports'] }), { path: '/reports?without-access' })
+    await page.getByText('Ошибка 500: [nuxt-stack] права не подключены').waitFor()
+  })
+})
+
+describe('вторая сборка фикстуры: deniedRedirect и страница, которую рендерит и сервер', () => {
+  let from: string
+  beforeAll(async () => {
+    from = await buildApp({ FIXTURE_DENIED_REDIRECT: '/start', FIXTURE_SSR: '1' })
+  }, 180_000)
+  afterAll(() => from && removeFixture(from))
+
+  test('отказ уводит на свою страницу; закрыта и та — ошибка 403, а не круг', async () => {
+    const own = await startOwn({ from })
+    /* `/start` сам ведёт на `/reports`: круг замкнулся бы через переход, который делает проект. На `/old-partner` проект уводит первым. */
+    const person = await signUp({ permissions: ['viewReports'] })
+    for (const path of ['/partners/p1', '/old-partner']) {
+      // oxlint-disable-next-line no-await-in-loop -- вкладки открываются по одной
+      const { page } = await openTab(person, { path, at: own })
+      // oxlint-disable-next-line no-await-in-loop -- то же
+      await heading(page, 'Отчёты').waitFor()
+    }
+
+    const denied = await openTab(await signUp(), { path: '/partners/p1', at: own })
+    await heading(denied.page, 'Ошибка 403: У вас нет доступа к этому ресурсу').waitFor()
+    expect(await denied.events()).toEqual([])
+  })
+
+  test('сервер сессии не знает и страницу отдаёт, а право проверяет браузер', async () => {
+    const own = await startOwn({ from })
+    const response = await fetch(`${own.url}/reports`)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('<h1>Отчёты</h1>')
+
+    const allowed = await openTab(await signUp({ permissions: ['viewReports'] }), { path: '/reports', at: own })
+    expect(await heading(allowed.page, 'Отчёты').isVisible()).toBe(true)
+    const denied = await openTab(await signUp(), { path: '/reports', at: own })
+    await heading(denied.page, 'Ошибка 403: У вас нет доступа к этому ресурсу').waitFor()
+  })
+})
+
+test('<Can>, <Cannot> и can в шаблоне меняются вместе с правами, без перезагрузки', async () => {
+  const person = await signUp({ permissions: ['editReports'] })
+  const { page } = await openTab(person)
+  await page.getByText('отчётов не видно').waitFor()
+  await page.getByText('правка видна').waitFor()
+
+  await database.client`update profiles set permissions = '{viewReports}' where "userId" = ${person.id}`
+  await page.evaluate('refetch()')
+  await page.getByText('отчёты видны').waitFor()
+  expect(await page.getByText(/отчётов не видно|правка видна/u).count()).toBe(0)
+})
+
+describe('база пропала посреди работы', () => {
+  test('вкладка остаётся на месте, знает почему и продолжает сама, когда база вернулась', async () => {
+    const own = await startOwn()
+    const person = await signUp({ permissions: ['viewReports'] })
+    const { page, visited, journal } = await openTab(person, { at: own })
+    await button(page, 'загрузить').click()
+    await page.getByText(`отчёты для ${person.name}`).waitFor()
+
+    await own.database.cut()
+    await button(page, 'загрузить').click()
+    await page.getByText('отказ 503').waitFor()
+    /* Права известны: переход по приложению базы не требует. */
+    await link(page, 'отчёты').click()
+    await heading(page, 'Отчёты').waitFor()
+    await page.goBack()
+
+    await own.database.restore()
+    await until(async () => {
+      await button(page, 'загрузить').click()
+      await page.getByText(/^отчёты для|^отказ/u).waitFor()
+      return page.getByText(`отчёты для ${person.name}`).isVisible()
+    })
+    expect(visited).toEqual(['/', '/reports', '/'])
+    expect(new Set(await journal())).toEqual(new Set(['unavailable: session']))
+  })
+
+  test('перезагрузка без базы: страница ждёт, на вход не уводит и открывается сама', async () => {
+    const own = await startOwn()
+    const person = await signUp()
+    const { page, visited } = await openTab(person, { at: own })
+    await page.getByText(`Вошёл: ${person.name}`).waitFor()
+
+    await own.database.cut()
+    const refused = page.waitForResponse('**/api/auth/get-session')
+    await page.reload()
+    expect((await refused).status()).toBe(500)
+    expect(await page.getByText('Вошёл:').count()).toBe(0)
+    await own.database.restore()
+    await page.getByText(`Вошёл: ${person.name}`).waitFor()
+
+    expect(visited).toEqual(['/'])
+  })
+
+  test('базы нет дольше двух минут — экран 503, а не вход', async () => {
+    const own = await startOwn()
+    const person = await signUp()
+    const { page, visited } = await openTab(person, { at: own })
+    await page.getByText(`Вошёл: ${person.name}`).waitFor()
+
+    await own.database.cut()
+    /* Часы вкладки идут рывками: настоящих двух минут тест не ждёт, а ответы приходят по сети. */
+    await page.clock.install()
+    await page.reload()
+    await until(async () => {
+      await page.clock.runFor(10_000)
+      return page.getByText('Ошибка 503: Сервис временно недоступен').isVisible()
+    })
+    expect(visited).toEqual(['/'])
+  })
+})
+
+const refusal = (status: number, code: string) => ({
+  status,
+  contentType: 'application/json',
+  body: JSON.stringify({ statusCode: status, message: 'отказ', data: { code } }),
+})
+
+describe('Sentry во вкладке', () => {
+  const refusals = [
+    ['сессию не прочитать', refusal(503, 'SESSION_UNAVAILABLE'), []],
+    ['сессии нет', refusal(401, 'UNAUTHORIZED'), []],
+    ['нет права на ручку', refusal(403, 'FORBIDDEN'), [expect.stringContaining('403')]],
+    ['503 шлюза', { status: 503, body: 'no healthy upstream' }, [expect.stringContaining('503')]],
+  ] as const
+
+  const actions: Record<string, (page: Page) => Promise<unknown>> = {
+    'в обработчике Vue': (page) => button(page, 'загрузить без catch').click(),
+    'в промисе, который никто не ждёт': (page) => page.evaluate(`detached('/api/scripted')`),
+    'под createError, как у useFetch': (page) => page.evaluate(`rewrapped('/api/scripted')`),
+  }
+  const cases = Object.keys(actions).flatMap((place) => refusals.map((refused) => ({ place, refused })))
+
+  test.each(cases)('отказ API, которого никто не поймал, $place: $refused.0', async ({ place, refused }) => {
+    const [, response, titles] = refused
+    const { page, events } = await openTab(await signUp())
+    await page.route('**/api/scripted', (route) => route.fulfill(response))
+    await actions[place]!(page)
+    await page.waitForFunction('globalThis.failures > 0')
+    expect(titlesOf(await events())).toEqual([...titles])
+  })
+
+  test('о чём код сообщил сам, через логгер, уходит всегда', async () => {
+    const { page, events } = await openTab(await signUp())
+    await page.route('**/api/scripted', (route) => route.fulfill(refusal(503, 'SESSION_UNAVAILABLE')))
+    await page.evaluate(`logged('/api/scripted')`)
+    await page.waitForFunction('globalThis.failures > 0')
+    expect(titlesOf(await events())).toEqual([expect.stringContaining('503')])
+  })
+
+  test('адреса нет — страница 404, но не событие', async () => {
+    const { page, events } = await openTab(await signUp())
+    await link(page, 'никуда').click()
+    await page.getByText('Ошибка 404').waitFor()
+    expect(await events()).toEqual([])
+  })
+})
