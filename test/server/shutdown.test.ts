@@ -77,6 +77,17 @@ describe('выключение, в котором не всё завершило
   })
 })
 
+test('работа после ответа зависла — тот же потолок, что у запросов, ошибка, и только потом закрываются пулы', async () => {
+  const { code, steps, errors } = await shutdown({
+    hangingWork: true,
+    requestsTimeoutMs: 100,
+    close: [{ name: 'postgres', timeoutMs: 1_000, outcome: 'ok' }],
+  })
+
+  expect([code, steps]).toEqual([0, ['postgres']])
+  expect(errors).toContain('работа после ответа (waitUntil) будет оборвана')
+})
+
 describe('обработчиков сигнала несколько — выключение одно', () => {
   test.each<[string, Scenario['handlers']]>([
     ['плагин подключён дважды', ['plugin', 'plugin', 'default']],

@@ -13,7 +13,7 @@ import { serve } from 'srvx/bun'
 
 import { idleTimeoutSeconds, sockets, startScheduleRunner } from '#nuxt-stack/server'
 
-import { countUnsentResponses, trackRequest } from './requests.ts'
+import { countUnsentResponses, trackBackgroundWork, trackRequest } from './requests.ts'
 import { installDefaultShutdown } from './shutdown.ts'
 
 const nitroApp = useNitroApp()
@@ -30,6 +30,12 @@ const server = serve({
   },
 })
 countUnsentResponses(() => server.bun?.server?.pendingRequests ?? 0)
+/* `waitUntil` копит у себя srvx, а дождаться его даёт только `close()`, который заодно останавливает слушателя и ждёт закрытия всех сокетов.
+   Без слушателя он ждёт одну эту работу. */
+trackBackgroundWork(() => {
+  if (server.bun !== undefined) delete server.bun.server
+  return server.close()
+})
 installDefaultShutdown(useNitroHooks())
 
 /* Метка в строке готовности: по ней видно, что сборка взяла этот вход, а не вход пресета. */

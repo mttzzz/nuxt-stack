@@ -1,5 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 
+import { EXPIRED, withDeadline } from './deadline.ts'
+
 /* HTTP-ЗАПРОСЫ В РАБОТЕ: выключение ждёт их, прежде чем закрыть пулы.
 
    Счётчиков два, потому что порознь каждый врёт. Bun забывает запрос, как только клиент оборвал соединение, а обработчик в это
@@ -10,6 +12,8 @@ const POLL_INTERVAL_MS = 50
 
 let handling = 0
 let unsentResponses = (): number => 0
+
+let backgroundWork = (): Promise<unknown> => Promise.resolve()
 
 /** Исполняет обработчик; запрос в работе, пока обработчик не завершится — ответом или ошибкой. */
 export async function trackRequest(handle: () => Response | Promise<Response>): Promise<Response> {
@@ -24,6 +28,16 @@ export async function trackRequest(handle: () => Response | Promise<Response>): 
 /** Подключает счётчик запросов, чей ответ сервер ещё не отправил целиком. */
 export function countUnsentResponses(count: () => number): void {
   unsentResponses = count
+}
+
+/** Подключает ожидание работы, которую обработчики оставили после ответа: `event.waitUntil`. */
+export function trackBackgroundWork(wait: () => Promise<unknown>): void {
+  backgroundWork = wait
+}
+
+/** Ждёт работу после ответа, но не дольше `timeoutMs`. `false` — не дождались. Зовётся один раз, когда запросов уже нет. */
+export async function waitForBackgroundWork(timeoutMs: number): Promise<boolean> {
+  return (await withDeadline(backgroundWork(), Math.max(timeoutMs, 0))) !== EXPIRED
 }
 
 /** Ждёт, пока запросов в работе не останется, но не дольше `timeoutMs`. Возвращает, сколько их осталось. */

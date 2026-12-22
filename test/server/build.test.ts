@@ -99,6 +99,16 @@ describe('проект без сокетов, crossws не установлен'
       'postgres',
     ])
   })
+
+  test('работа, оставленная через waitUntil, доигрывает до закрытия пулов, хотя её запрос давно отвечен', async () => {
+    const server = await startServer(dir)
+    expect(await (await fetch(`${server.origin}/api/after`, { method: 'POST' })).json()).toEqual({ ok: true })
+
+    server.kill('SIGTERM')
+
+    expect(await server.exited).toBe(0)
+    expect(server.output()).toContain('после ответа, пул открыт')
+  })
 })
 
 /* Без обработчика сигнал для PID 1 пропал бы, а здесь, вне пода, процесс умер бы с кодом 143: ноль значит, что обработчик есть. */

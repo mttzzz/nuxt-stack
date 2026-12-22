@@ -1,6 +1,6 @@
 /* Процесс, который выключается по сценарию из аргумента (shutdown.test.ts): `process.exit` и признак выключения — на процесс.
    Готовность к сигналу и каждый шаг он печатает в stdout. */
-import { trackRequest } from '../../../src/server/requests.ts'
+import { trackBackgroundWork, trackRequest } from '../../../src/server/requests.ts'
 import { defineGracefulShutdown, installDefaultShutdown, type ShutdownStep } from '../../../src/server/shutdown.ts'
 
 export interface Scenario {
@@ -9,6 +9,8 @@ export interface Scenario {
   requestsTimeoutMs?: number
   /** Запрос в работе, который не завершится никогда. */
   hangingRequest?: boolean
+  /** Работа после ответа, которая не завершится никогда. */
+  hangingWork?: boolean
   drain?: StepScenario[]
   close?: StepScenario[]
 }
@@ -56,6 +58,7 @@ const install = {
 for (const handler of scenario.handlers ?? ['plugin']) install[handler]()
 
 if (scenario.hangingRequest === true) void trackRequest(() => Promise.withResolvers<Response>().promise)
+if (scenario.hangingWork === true) trackBackgroundWork(() => Promise.withResolvers<void>().promise)
 /* Без открытого дела процесс вышел бы сам. */
 setInterval(() => {}, 1_000)
 process.stdout.write('ready\n')

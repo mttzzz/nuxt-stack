@@ -3,7 +3,7 @@ import type { NitroAppPlugin } from 'nitro/types'
 
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { EXPIRED, withDeadline } from './deadline.ts'
-import { waitForIdleRequests } from './requests.ts'
+import { waitForBackgroundWork, waitForIdleRequests } from './requests.ts'
 
 /* ВЫКЛЮЧЕНИЕ ПОДА ПО SIGTERM. Готовность снимается сразу; затем приём работы останавливается, а начатая доигрывает: шина задач и
    HTTP-запросы ждутся вместе. Клиенты и пулы закрываются только после них — задачам и запросам они нужны до конца. Сервер
@@ -17,7 +17,7 @@ export interface ShutdownStep {
 }
 
 export interface GracefulShutdownOptions {
-  /** Сколько ждать HTTP-запросы и задачи Nitro в работе, считая от сигнала; по умолчанию 10 секунд. */
+  /** Сколько ждать HTTP-запросы, их работу после ответа и задачи Nitro, считая от сигнала; по умолчанию 10 секунд. */
   requestsTimeoutMs?: number
   /** Остановить приём работы (шина задач): все разом, вместе с ожиданием запросов. */
   drain?: readonly ShutdownStep[]
@@ -80,8 +80,10 @@ function createShutdown({ requestsTimeoutMs = 10_000, drain = [], close = [] }: 
     const scheduler = { name: 'планировщик Nitro', close: () => stopNitroTasks(hooks), timeoutMs: requestsTimeoutMs }
     await Promise.all([scheduler, ...drain].map(runStep))
     /* После шагов, а не рядом с ними: запрос, пришедший под конец дренажа, тоже надо дождаться. */
-    const unfinished = await waitForIdleRequests(requestsTimeoutMs - (performance.now() - startedAt))
+    const leftMs = (): number => requestsTimeoutMs - (performance.now() - startedAt)
+    const unfinished = await waitForIdleRequests(leftMs())
     if (unfinished > 0) logger.error('HTTP-запросы не завершились к выключению и будут оборваны', { unfinished })
+    if (!(await waitForBackgroundWork(leftMs()))) logger.error('работа после ответа (waitUntil) будет оборвана')
     for (const step of steps) {
       /* oxlint-disable-next-line no-await-in-loop -- закрывать можно только по порядку */
       await runStep(step)
