@@ -38,9 +38,9 @@ const places: [name: string, file: string, names: string[]][] = [
 ]
 
 /* Соседи, которых установщик фикстуры не ставит сам; у имени со скоупом — весь каталог скоупа. */
-const INSTALLED = ['@sentry', 'nitro', 'nuxt', 'vue']
+const INSTALLED = new Set(['@sentry', 'nitro', 'nuxt', 'vue'])
 const peers = [...new Set(Object.keys(manifest.peerDependencies).map((name) => name.split('/')[0]!))].filter(
-  (name) => !INSTALLED.includes(name),
+  (name) => !INSTALLED.has(name),
 )
 
 let dir: string
