@@ -151,13 +151,25 @@ function isFailure(value: Fields): value is Fields & Failure {
   )
 }
 
+/* `error.message` у zod — JSON-список всех issues: таким он приходит в `message` из `readValidatedBody` с функцией проверки и из
+   `message: error.message`. */
+function listedIssues(message: string): unknown[] | undefined {
+  if (!message.startsWith('[')) return undefined
+  try {
+    const parsed: unknown = JSON.parse(message)
+    return Array.isArray(parsed) ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Текст из тела: свой `message`, если его метит `data.code` или он по-русски, иначе первая русская подсказка валидации. */
 function textOf(body: Fields | undefined, payload: Fields | undefined): string | undefined {
-  const message = body?.message
-  if (typeof message === 'string' && message && (typeof payload?.code === 'string' || CYRILLIC.test(message)))
-    return message
-  if (!Array.isArray(payload?.issues)) return undefined
-  for (const issue of payload.issues) {
+  const message = typeof body?.message === 'string' ? body.message : ''
+  if (message && typeof payload?.code === 'string') return message
+  const listed = listedIssues(message)
+  if (!listed && CYRILLIC.test(message)) return message
+  for (const issue of Array.isArray(payload?.issues) ? payload.issues : (listed ?? [])) {
     const hint = asFields(issue)?.message
     if (typeof hint === 'string' && CYRILLIC.test(hint)) return hint
   }

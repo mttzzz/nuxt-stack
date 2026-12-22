@@ -26,7 +26,6 @@ onMounted(async () => {
   }
   report.value = JSON.stringify({
     refuse: await $fetch('/api/refuse', { method: 'POST' }).catch(failed),
-    validate: await $fetch('/api/validate', { method: 'POST', body: {} }).catch(failed),
     crash: await $fetch('/api/crash').catch(failed),
   })
 })

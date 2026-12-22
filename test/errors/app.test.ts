@@ -3,7 +3,9 @@ import { join } from 'node:path'
 
 import { type Browser, chromium } from 'playwright-core'
 
+import { describeFailure } from '../../src/errors/index.ts'
 import { buildFixture, installFixture, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
+import { refused } from './helpers/fetch-errors.ts'
 
 /* Прод-сборка потребителя: `$fetch` из шаблонов Nuxt в браузере и на рендере, отказы настоящего Nitro и их разбор в браузере. */
 
@@ -28,7 +30,8 @@ let report: Record<string, unknown>
 let hits: Record<string, number>
 
 const json = async (path: string, init?: RequestInit) => {
-  const response = await fetch(`${url}${path}`, { ...init, headers: { accept: 'application/json' } })
+  const headers = { accept: 'application/json', 'content-type': 'application/json' }
+  const response = await fetch(`${url}${path}`, { ...init, headers })
   const body: object = await response.json()
   return { status: response.status, headers: response.headers, body }
 }
@@ -100,8 +103,23 @@ describe('отказы собранного сервера', () => {
     })
   })
 
-  test('подсказка zod из readValidatedBody', () => {
-    expect(report.validate).toMatchObject({ kind: 'rejected', status: 400, text: 'Укажите почту' })
+  test.each([
+    'body-schema',
+    'body-parse',
+    'query-schema',
+    'query-parse',
+    'nitro-body-parse',
+    'nitro-query-parse',
+    'message-only',
+  ])('отказ проверки zod (%s) — подсказка поля, а не JSON', async (way) => {
+    const { status, body } = await json(`/api/invalid/${way}`, { method: 'POST', body: '{}' })
+    expect(describeFailure(refused(status, body)).text).toBe('Укажите почту')
+  })
+
+  test('непойманный parseAsync — 500 без слов', async () => {
+    const { status, body } = await json('/api/invalid/parse-async', { method: 'POST', body: '{}' })
+    expect(status).toBe(500)
+    expect(describeFailure(refused(status, body))).not.toHaveProperty('text')
   })
 
   test('необработанная ошибка: вид server и ни слова из неё', () => {

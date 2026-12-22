@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
+import { defineHandler, H3, readValidatedBody } from 'nitro/h3'
 import { ofetch } from 'ofetch'
+import { z } from 'zod'
 
 import {
   createFailureText,
@@ -79,6 +81,48 @@ describe('отказ с ответом', () => {
 
   test('тело без message доступно: по нему отличают свой 401', () => {
     expect(describeFailure(refused(401, { error: 'invalid_signature' })).data).toEqual({ error: 'invalid_signature' })
+  })
+})
+
+/* Тела строит настоящая h3 из настоящей ошибки zod: с функцией проверки весь список issues уезжает в `message` строкой JSON. */
+async function zodRefusal(schema: z.ZodType) {
+  const app = new H3().post(
+    '/',
+    defineHandler((event) => readValidatedBody(event, (body) => schema.parse(body))),
+  )
+  const response = await app.request('/', { method: 'POST', body: '{}' })
+  const body: { message: string; data: object } = await response.json()
+  expect(body.message).toStartWith('[')
+  return body
+}
+
+describe('отказ проверки zod', () => {
+  const russian = z.object({ name: z.string('Required'), email: z.string('Укажите почту') })
+
+  test('первая русская подсказка, а не JSON', async () => {
+    const body = await zodRefusal(russian)
+    expect(say(refused(400, body, 'POST'))).toBe('Укажите почту')
+  })
+
+  test('список только в message — подсказка из него', async () => {
+    const { message } = await zodRefusal(russian)
+    expect(say(refused(400, { status: 400, message }))).toBe('Укажите почту')
+  })
+
+  test('русских подсказок нет — fallback, хотя кириллица в JSON есть', async () => {
+    const body = await zodRefusal(z.object({ город: z.string('Required') }))
+    expect(body.message).toContain('город')
+    expect(describeFailure(refused(400, body)).text).toBeUndefined()
+    expect(say(refused(400, body))).toBe('Не получилось')
+  })
+
+  test('метка data.code сильнее: такой текст сервер послал нарочно', () => {
+    const message = '["строка 3: нет ИНН"]'
+    expect(say(refused(400, { message, data: { code: 'IMPORT_FAILED' } }))).toBe(message)
+  })
+
+  test('русский текст в квадратных скобках — не список', () => {
+    expect(say(refused(409, { message: '[1С] Заявка не принята' }))).toBe('[1С] Заявка не принята')
   })
 })
 
