@@ -1,4 +1,4 @@
-import { addRouteMiddleware, defineNuxtPlugin, reloadNuxtApp, useRouter, useRuntimeConfig } from 'nuxt/app'
+import { addRouteMiddleware, defineNuxtPlugin, useRouter, useRuntimeConfig } from 'nuxt/app'
 
 import { CHUNK_RELOAD_BLOCKED_EVENT } from '../events.ts'
 import { createChunkGuard } from './chunk-guard.ts'
@@ -59,15 +59,5 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (state.phase === 'mounted' && (to === latest || !started.has(to))) {
       guard.navigationFailed(error, router.resolve(to.fullPath).href)
     }
-  })
-
-  /* Опрос Nuxt увидел новую сборку: следующий переход — полной загрузкой. Это делал его плагин chunk-reload, выключенный в setup.ts. Только на
-     другую страницу: поиск, фильтры и панели живут в query, и перезагрузка пришлась бы на середину набора. */
-  nuxtApp.hooks.hookOnce('app:manifest:update', () => {
-    router.beforeResolve((to, from) => {
-      if (!state.leaving && to.path !== from.path) {
-        reloadNuxtApp({ path: router.resolve(to.fullPath).href })
-      }
-    })
   })
 })

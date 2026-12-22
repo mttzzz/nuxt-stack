@@ -500,25 +500,4 @@ describe('приложение работает', () => {
     expect(tab.path()).toBe('/styled')
     expect(tab.documents).toEqual(['/'])
   })
-
-  test('Nuxt сам заметил новую сборку → поиск и фильтр в адресе страницу не трогают, переход на другую — полной загрузкой', async () => {
-    const { tab } = await openHome(plain)
-    await tab.page.evaluate(async () => {
-      const nuxtApp = window.useNuxtApp!()
-      await nuxtApp.callHook('app:manifest:update')
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- типы `$router` Nuxt пишет в проект, а здесь его нет
-      const router = nuxtApp.$router as {
-        push: (to: object) => Promise<unknown>
-        replace: (to: object) => Promise<unknown>
-      }
-      await router.replace({ query: { q: 'набираю' } })
-      await router.push({ query: { q: 'набираю', panel: '7' }, hash: '#list' })
-    })
-    expect(tab.page.url()).toContain('#list')
-    expect(tab.documents).toEqual(['/'])
-
-    await click(tab, '/about')
-    await see(tab, 'about')
-    expect(tab.documents).toEqual(['/', '/about'])
-  })
 })

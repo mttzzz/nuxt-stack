@@ -1,0 +1,541 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+
+import { type Browser, chromium } from 'playwright-core'
+
+import { until } from '../deploy-guard/helpers/app.ts'
+import { buildAll, type Flags, type Fleet, openTab, poll, settle, startFleet, type Tab } from './helpers/fleet.ts'
+
+/* Прод-сборки фикстуры и Chromium: что увидел бы человек с открытой вкладкой во время и после выкатки. */
+
+setDefaultTimeout(60_000)
+
+let browser: Browser
+let fleet: Fleet
+let noCdn: Fleet
+const tabs: Tab[] = []
+
+beforeAll(async () => {
+  await buildAll()
+  ;[browser, fleet, noCdn] = await Promise.all([
+    chromium.launch(),
+    startFleet({ withCdn: true }),
+    startFleet({ withCdn: false }),
+  ])
+}, 180_000)
+
+afterAll(async () => {
+  await Promise.all([browser?.close(), fleet?.stop(), noCdn?.stop()])
+})
+
+beforeEach(() => {
+  fleet.reset()
+  noCdn.reset()
+})
+
+afterEach(async () => {
+  await Promise.all(tabs.splice(0).map((tab) => tab.page.context().close()))
+})
+
+async function open(path = '/', flags: Flags = {}, from = fleet): Promise<Tab> {
+  const tab = await openTab(browser, from, path, flags)
+  tabs.push(tab)
+  return tab
+}
+
+/** Выкатка прошла, а вкладка об этом уже знает. */
+async function learn(tab: Tab): Promise<void> {
+  fleet.deploy('b')
+  await poll(tab, fleet)
+  await until(() => tab.count('notify') === 1, 'о новой сборке не сказали')
+}
+
+async function loaded(tab: Tab, documents: number): Promise<void> {
+  await until(() => tab.documents.length === documents, `документов: ${tab.documents.join(' ')}`)
+  await tab.see('release')
+}
+
+const release = (tab: Tab) => tab.page.getByTestId('release').textContent()
+
+describe('опрос', () => {
+  test('первый опрос не удался → следующий всё равно находит новую сборку', async () => {
+    const tab = await open()
+    fleet.failures = 1
+    await poll(tab, fleet, { probes: false })
+    fleet.deploy('b')
+    expect(tab.count('notify')).toBe(0)
+
+    await poll(tab, fleet)
+
+    await tab.see('update')
+    expect(tab.count('notify')).toBe(1)
+    /* Хук, который слушают проекты с опросом Nuxt. */
+    expect(tab.count('manifest')).toBe(1)
+    expect(tab.documents).toEqual(['/'])
+
+    /* Проекту сказали — спрашивать больше нечего. */
+    const asked = fleet.latestRequests
+    await tab.pass(120_000)
+    await settle()
+    expect(fleet.latestRequests).toBe(asked)
+  })
+
+  test('в фоновой вкладке не опрашивает; на возврате — сразу, но не чаще раза в 15 с', async () => {
+    const tab = await open('/', { hidden: true })
+    await tab.pass(180_000)
+    await settle()
+    expect(fleet.latestRequests).toBe(0)
+
+    await tab.show(true)
+    await until(() => fleet.latestRequests === 1, 'на возврате не проверила')
+
+    await tab.show(false)
+    await tab.pass(5000)
+    await tab.show(true)
+    await settle()
+    expect(fleet.latestRequests).toBe(1)
+
+    await tab.show(false)
+    await tab.pass(11_000)
+    await tab.show(true)
+    await until(() => fleet.latestRequests === 2, 'после паузы не проверила')
+  })
+
+  test('пока поды отвечают по-разному или CDN впереди них — ни тоста, ни перезагрузки', async () => {
+    const tab = await open()
+    /* `latest.json` выкатка публикует раньше подов. */
+    fleet.latest = 'b'
+    await poll(tab, fleet)
+    fleet.probes = ['a', 'b']
+    await poll(tab, fleet)
+    /* Опрос самой Nuxt сказал бы о сборке через час, не спросив подов. */
+    fleet.probes = ['a']
+    await tab.page.clock.fastForward(3_600_000)
+    await settle()
+    expect(tab.count('notify')).toBe(0)
+    expect(tab.count('manifest')).toBe(0)
+
+    await tab.click('/about')
+    await tab.see('about')
+    expect(tab.documents).toEqual(['/'])
+
+    await tab.click('home')
+    fleet.probes = undefined
+    fleet.documents = ['b']
+    await poll(tab, fleet)
+    await until(() => tab.count('notify') === 1, 'поды сошлись, а о сборке не сказали')
+  })
+
+  test('без CDN `latest.json` берётся со своего origin', async () => {
+    const tab = await open('/', {}, noCdn)
+    noCdn.deploy('b')
+
+    await poll(tab, noCdn)
+
+    await tab.see('update')
+    expect(noCdn.latestRequests).toBe(1)
+  })
+})
+
+/** Какие страницы этого вида рисовались, по порядку и в какой сборке. */
+const setups = (tab: Tab, page: string) => tab.reports.filter((event) => event.startsWith(`${page}-setup`))
+
+describe('переход на другую страницу', () => {
+  test('query и hash не перезагружают; другой путь — полной загрузкой, и страница запрашивает данные один раз', async () => {
+    const tab = await open()
+    await learn(tab)
+
+    await tab.page.getByTestId('search').pressSequentially('abc')
+    await tab.click('panel')
+    await until(() => tab.path() === '/?q=abc&panel=7#list', `адрес: ${tab.path()}`)
+    expect(tab.documents).toEqual(['/'])
+    expect(tab.count('asked:navigation')).toBe(0)
+
+    await tab.click('/about')
+    await loaded(tab, 2)
+    await tab.see('about')
+
+    expect(tab.documents).toEqual(['/', '/about'])
+    expect(await release(tab)).toBe('b')
+    /* Прежний документ не нарисовал новую страницу и не послал её запросов. */
+    expect(setups(tab, 'about')).toEqual(['about-setup:b'])
+    expect(fleet.aboutRequests).toBe(1)
+  })
+
+  test('отменённый гардом переход ничего не меняет: следующий при canReload false — обычный', async () => {
+    const tab = await open('/dirty')
+    await tab.page.getByTestId('value').pressSequentially('правка')
+    await learn(tab)
+    tab.accept = false
+    await tab.click('leave')
+    await until(() => tab.dialogs.length === 1, 'гард ухода не спросил')
+
+    await tab.page.getByTestId('busy').check()
+    tab.accept = true
+    await tab.click('leave')
+    await tab.see('about')
+    await settle()
+
+    expect(tab.documents).toEqual(['/dirty'])
+  })
+
+  test('без sessionStorage: переход — полной загрузкой, а после ошибки отрисовки — только notify', async () => {
+    const tab = await open('/', { noStorage: true })
+    fleet.deploy('b')
+
+    await tab.click('render error')
+    await until(() => tab.count('notify') === 1, 'о новой сборке не сказали')
+    await settle()
+    expect(tab.documents).toEqual(['/'])
+
+    await tab.click('/about')
+    await loaded(tab, 2)
+  })
+
+  test('без deploy guard: поды называют сборку, поиск в адресе не перезагружает, другой путь — полной загрузкой', async () => {
+    fleet.documents = ['bare']
+    const head = await fetch(fleet.url, { method: 'HEAD' })
+    expect(head.headers.get('x-app-build-id')).toBe('release-a')
+    const tab = await open('/')
+    fleet.deploy('b')
+    await poll(tab, fleet)
+    await until(() => tab.count('notify') === 1, 'о новой сборке не сказали')
+
+    await tab.click('panel')
+    await until(() => tab.path() === '/?panel=7#list', `адрес: ${tab.path()}`)
+    await settle()
+    expect(tab.documents).toEqual(['/'])
+
+    await tab.click('/about')
+    await loaded(tab, 2)
+    expect(await release(tab)).toBe('b')
+  })
+
+  test('вложенная и соседняя по параметру страницы в старом документе тоже не рисуются', async () => {
+    const nested = await open()
+    const sibling = await open()
+    await sibling.page.getByTestId('busy').check()
+    fleet.deploy('b')
+    await poll(nested, fleet)
+    await poll(sibling, fleet)
+    await until(() => nested.count('notify') === 1 && sibling.count('notify') === 1, 'о сборке не сказали')
+
+    await nested.click('/section/details')
+    await loaded(nested, 2)
+    await nested.see('details')
+    await sibling.click('/card/1')
+    await sibling.see('card')
+    await sibling.page.getByTestId('busy').uncheck()
+    await sibling.click('next card')
+    await loaded(sibling, 2)
+    await sibling.see('card')
+
+    expect(setups(nested, 'section')).toEqual(['section-setup:b'])
+    expect(setups(sibling, 'card')).toEqual(['card-setup:a:1', 'card-setup:b:2'])
+  })
+
+  test('canReload отвечает false → переход обычный, состояние на месте; спрашивают снова на следующем', async () => {
+    const tab = await open()
+    await learn(tab)
+    await tab.page.getByTestId('draft').fill('черновик')
+    await tab.page.getByTestId('busy').check()
+
+    await tab.click('/about')
+    await tab.see('about')
+    expect(tab.documents).toEqual(['/'])
+    expect(await tab.page.getByTestId('draft').inputValue()).toBe('черновик')
+    expect(tab.count('asked:navigation')).toBe(1)
+
+    await tab.page.getByTestId('busy').uncheck()
+    await tab.click('home')
+    await loaded(tab, 2)
+    expect(await tab.page.getByTestId('draft').inputValue()).toBe('')
+  })
+
+  test('гард ухода спрашивает один раз: «Остаться» сохраняет набранное, «Уйти» перезагружает без второго вопроса', async () => {
+    const tab = await open('/dirty')
+    await tab.page.getByTestId('value').pressSequentially('правка')
+    await learn(tab)
+
+    tab.accept = false
+    await tab.click('leave')
+    await until(() => tab.dialogs.length === 1, 'гард ухода не спросил')
+    await settle()
+    expect(tab.documents).toEqual(['/dirty'])
+    expect(await tab.page.getByTestId('value').inputValue()).toBe('правка')
+
+    /* Чанк новой страницы идёт долго: прежняя до конца на месте. */
+    const chunk = await chunkOf(tab, 'about-setup:')
+    tab.accept = true
+    await tab.click('leave')
+    await chunk.requested
+    await settle()
+    expect(tab.documents).toEqual(['/dirty'])
+    chunk.release()
+    await loaded(tab, 2)
+    await tab.see('about')
+
+    expect(tab.dialogs).toEqual(['confirm', 'confirm'])
+    expect(tab.documents).toEqual(['/dirty', '/about'])
+    expect(setups(tab, 'about')).toEqual(['about-setup:b'])
+    expect(fleet.aboutRequests).toBe(1)
+  })
+
+  test('чужой beforeunload на всё приложение и «Остаться» → документ на месте и страница видна', async () => {
+    const tab = await open('/', { appGuard: true })
+    await learn(tab)
+    /* Диалог браузер показывает только странице, с которой взаимодействовали. */
+    await tab.page.getByTestId('draft').fill('черновик')
+
+    tab.accept = false
+    await tab.click('/about')
+    await until(() => tab.dialogs.includes('beforeunload'), 'браузер не спросил')
+    await tab.pass(6000)
+    await tab.see('about')
+
+    expect(tab.documents).toEqual(['/'])
+    expect(await release(tab)).toBe('a')
+    expect(await tab.page.getByTestId('draft').inputValue()).toBe('черновик')
+  })
+
+  test('опрос Nuxt выключен проектом: без canReload переход обычный, с ним — полной загрузкой', async () => {
+    fleet.documents = ['optout']
+    const silent = await open('/', { noCanReload: true })
+    const asking = await open('/')
+    fleet.deploy('b')
+    await poll(silent, fleet)
+    await poll(asking, fleet)
+    await until(() => silent.count('notify') === 1 && asking.count('notify') === 1, 'о сборке не сказали')
+
+    await silent.click('/about')
+    await silent.see('about')
+    await asking.click('/about')
+    await loaded(asking, 2)
+
+    expect(silent.documents).toEqual(['/'])
+    expect(await release(silent)).toBe('a')
+    expect(await release(asking)).toBe('b')
+  })
+
+  test('без useNewVersion переход всё равно идёт полной загрузкой', async () => {
+    const tab = await open('/', { silent: true })
+    fleet.deploy('b')
+    await poll(tab, fleet)
+
+    await tab.click('/about')
+    await loaded(tab, 2)
+
+    expect(await release(tab)).toBe('b')
+  })
+})
+
+/** Пробы отвечают новой сборкой, а документ отдал под со старой. */
+async function stuck(): Promise<Tab> {
+  const tab = await open()
+  fleet.probes = ['b']
+  fleet.latest = 'b'
+  await poll(tab, fleet)
+  await until(() => tab.count('notify') === 1, 'о новой сборке не сказали')
+  return tab
+}
+
+describe('перезагрузка попала на старый под', () => {
+  test('после «Обновить» про эту сборку молчит и сама не перезагружается; про следующую — говорит', async () => {
+    const tab = await stuck()
+    await tab.click('update')
+    await loaded(tab, 2)
+
+    await poll(tab, fleet)
+    await poll(tab, fleet)
+    expect(tab.count('notify')).toBe(1)
+    expect(await tab.page.getByTestId('update').count()).toBe(0)
+    expect(tab.documents).toEqual(['/', '/'])
+
+    fleet.probedAs = 'release-c'
+    fleet.latest = 'c'
+    await poll(tab, fleet)
+    await until(() => tab.count('notify') === 2, 'о следующей сборке не сказали')
+  })
+
+  test('переход сразу после перезагрузки обычный: круга нет, а спустя 15 с — снова полной загрузкой', async () => {
+    const tab = await stuck()
+    await tab.click('/about')
+    await loaded(tab, 2)
+
+    /* Новый документ узнаёт о той же сборке на возврате — через секунды после перезагрузки. */
+    await tab.show(true)
+    await until(() => tab.count('notify') === 2, 'после перезагрузки не проверила')
+    await tab.click('home')
+    await tab.see('home')
+    expect(tab.documents).toEqual(['/', '/about'])
+
+    await tab.pass(120_000)
+    expect(tab.documents).toEqual(['/', '/about'])
+
+    await tab.click('/about')
+    await loaded(tab, 3)
+  })
+})
+
+describe('ошибка отрисовки', () => {
+  test('новая сборка уже на подах → одна перезагрузка сразу, не дожидаясь опроса', async () => {
+    const tab = await open()
+    fleet.deploy('b')
+
+    await tab.click('render error')
+    await loaded(tab, 2)
+
+    expect(await release(tab)).toBe('b')
+    expect(tab.count('asked:error')).toBe(1)
+  })
+
+  test('из обработчика события и при canReload false — только notify', async () => {
+    const typing = await open()
+    const busy = await open()
+    await busy.page.getByTestId('busy').check()
+    fleet.deploy('b')
+
+    await typing.click('handler error')
+    await busy.click('render error')
+    await until(() => typing.count('notify') === 1 && busy.count('notify') === 1, 'о новой сборке не сказали')
+    await settle()
+
+    expect(typing.documents).toEqual(['/'])
+    expect(busy.documents).toEqual(['/'])
+    expect(busy.count('asked:error')).toBe(1)
+  })
+
+  test('перезагрузка попала на старый под → второй раз по этой сборке не грузит', async () => {
+    const tab = await open()
+    fleet.probes = ['b']
+    fleet.latest = 'b'
+    await tab.click('render error')
+    await loaded(tab, 2)
+
+    await tab.pass(20_000)
+    await tab.click('render error')
+    await until(() => tab.count('notify') === 1, 'о сборке не сказали')
+    await settle()
+
+    expect(tab.documents).toEqual(['/', '/'])
+  })
+
+  test('страница уже уходит → не мешает', async () => {
+    const tab = await open()
+    fleet.deploy('b')
+    await tab.page.evaluate(() => {
+      location.href = '/about?delay=1500'
+      ;[...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'render error')!.click()
+    })
+
+    await until(() => tab.documents.length > 1, 'переход не начался')
+    await tab.see('about')
+
+    expect(tab.documents).toEqual(['/', '/about?delay=1500'])
+  })
+})
+
+describe('ответы API', () => {
+  test.each(['api', 'removed api'])(
+    'под назвал другую сборку («%s») → сверка сразу, без перезагрузки',
+    async (name) => {
+      const tab = await open()
+      /* Откат или выкатка без свежего `latest.json`: CDN называет сборку самой вкладки. */
+      fleet.documents = ['b']
+
+      await tab.click(name)
+
+      await tab.see('update')
+      expect(tab.count('notify')).toBe(1)
+      expect(fleet.latestRequests).toBe(0)
+      expect(tab.documents).toEqual(['/'])
+    },
+  )
+
+  test('ответ не из /api/** сверку не заводит', async () => {
+    const tab = await open()
+    fleet.documents = ['b']
+
+    await tab.page.evaluate(() => fetch('/some/page').then((response) => response.text()))
+    await settle()
+
+    expect(fleet.probeRequests).toBe(0)
+  })
+
+  test('whenBuildChecked спрашивает `latest.json` сейчас', async () => {
+    const tab = await open()
+    await tab.click('check build')
+    await until(() => tab.count('status:current') === 1, 'нет ответа')
+    fleet.deploy('b')
+
+    await tab.click('check build')
+
+    await until(() => tab.count('status:outdated') === 1, 'сборку не сверили')
+    await until(() => tab.count('notify') === 1, 'о новой сборке не сказали')
+  })
+
+  test('в окне выкатки ответ нового пода ничего не меняет', async () => {
+    const tab = await open()
+    fleet.documents = ['b']
+    fleet.probes = ['a', 'b']
+
+    await tab.click('api')
+    await until(() => fleet.probeRequests === 4, 'не сверилась')
+    /* Пробы должны успеть ответить: пока сверка идёт, вторую не начинают и без паузы. */
+    await settle()
+    await tab.click('removed api')
+    await until(() => tab.count('answered') === 2, 'нет ответа')
+    await settle()
+
+    /* Вторая сверка — не раньше чем через 15 с. */
+    expect(fleet.probeRequests).toBe(4)
+    expect(tab.count('notify')).toBe(0)
+  })
+})
+
+async function ask(path: string, method: string) {
+  const response = await fetch(fleet.url + path, { method })
+  const body = method === 'HEAD' ? '' : await response.text()
+  return { status: response.status, type: response.headers.get('content-type') ?? '', body }
+}
+
+describe('неизвестный /api/**', () => {
+  test.each(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])('%s → 404 JSON с кодом ROUTE_NOT_FOUND', async (method) => {
+    const answer = await ask('/api/nope/deeper', method)
+
+    expect(answer.status).toBe(404)
+    expect(answer.type).toContain('application/json')
+    expect(JSON.parse(answer.body)).toMatchObject({
+      statusCode: 404,
+      message: 'Адрес не найден: обновите страницу',
+      data: { code: 'ROUTE_NOT_FOUND' },
+    })
+  })
+
+  test.each([
+    ['чужой метод живого пути', 'POST', '/api/about', 404],
+    ['чужой метод ручки только на POST', 'GET', '/api/save', 404],
+    ['HEAD неизвестного', 'HEAD', '/api/nope', 404],
+    ['HEAD живой GET-ручки', 'HEAD', '/api/about', 200],
+    ['сама ручка', 'POST', '/api/save', 200],
+    ['вход не перехвачен', 'GET', '/api/auth/session', 200],
+    ['и он же любым методом', 'DELETE', '/api/auth/a/b', 200],
+    ['страница приложения вне /api', 'GET', '/nope', 200],
+  ])('%s: %s %s → %i', async (_name, method, path, status) => {
+    expect((await ask(path, method)).status).toBe(status)
+  })
+})
+
+/** Придержать чанк с этим текстом, пока тест не отпустит. */
+async function chunkOf(tab: Tab, text: string): Promise<{ requested: Promise<void>; release: () => void }> {
+  const requested = Promise.withResolvers<void>()
+  const released = Promise.withResolvers<void>()
+  await tab.page.route(`${fleet.cdnUrl}/_nuxt/*.js`, async (route) => {
+    const response = await route.fetch()
+    if ((await response.text()).includes(text)) {
+      requested.resolve()
+      await released.promise
+    }
+    await route.fulfill({ response })
+  })
+  return { requested: requested.promise, release: released.resolve }
+}
