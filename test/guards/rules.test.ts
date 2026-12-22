@@ -717,6 +717,21 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'NUXT_TELEGRAM_TOKEN: исключение больше не нужно',
     },
     {
+      /* В `.env.test` его нет, а дорожке он достаётся из секретов и так. */
+      rule: 'дорожка не пишет в Telegram',
+      changes: edit(
+        'nuxt.config.ts',
+        '  nitro: { imports: { autoImport: false } },\n',
+        "  nitro: { imports: { autoImport: false } },\n  runtimeConfig: { telegramBot: { token: '' } },\n",
+      ),
+      says: 'lanes/lane.toml: NUXT_TELEGRAM_BOT_TOKEN = ""',
+    },
+    {
+      rule: 'дорожка не пишет в Telegram',
+      changes: { 'server/utils/notify.ts': "export const token = process.env['NUXT_TELEGRAM_ALERT_TOKEN']\n" },
+      says: 'lanes/lane.toml: NUXT_TELEGRAM_ALERT_TOKEN = ""',
+    },
+    {
       rule: 'скрипты зовут nuxt, drizzle-kit и playwright через bun --bun',
       changes: edit('package.json', 'bun --bun drizzle-kit', 'drizzle-kit'),
       says: 'package.json: db:generate зовёт drizzle-kit без bun --bun',
@@ -1450,6 +1465,12 @@ it.each<[string, Name, string, Changes]>([
     reload(
       "function setup() {\n  let isWaiting = false\n  nuxtApp.hook('app:manifest:update', () => {\n    isWaiting = true\n    toast.add({ actions: [{ onClick: () => reloadNuxtApp() }] })\n  })\n}\n",
     ),
+  ],
+  [
+    'имя токена только в комментарии',
+    'laneContract',
+    'дорожка не пишет в Telegram',
+    { 'server/utils/notes.ts': '/* NUXT_TELEGRAM_OLD_TOKEN больше не читается. */\nexport const notes = 1\n' },
   ],
   ['проект без дорожки', 'laneReset', 'сброс гасит задачи и расписания pg-boss', removed('lanes/lane.toml')],
   ['проект без таблиц входа', 'emailCase', 'у таблицы входа почта уникальна без учёта регистра', removed(USERS)],

@@ -1,4 +1,4 @@
-/* ЗАЩИТНЫЕ ЗАГОЛОВКИ. Ставятся только те, которых в готовом ответе нет: что бы ни поставил проект — `routeRules`, ручка, middleware или
+/* ЗАЩИТНЫЕ ЗАГОЛОВКИ. Ставится только то, чего в готовом ответе нет: что бы ни поставил проект — `routeRules`, ручка, middleware или
    плагин, — оно остаётся. `routeRules` для этого не годятся: h3 применяет их после ручки и затирает её заголовки. */
 
 export interface HeaderPolicy {
@@ -28,15 +28,12 @@ export function applyHeaders(headers: Headers, { csp, frameOptions }: HeaderPoli
   /* По http браузер его не читает (RFC 6797), поэтому `X-Forwarded-Proto` не спрашиваем: без него HSTS пропал бы и на проде. */
   if (!isDev) setMissing(headers, 'strict-transport-security', 'max-age=63072000')
 
+  /* Своё `frame-ancestors` или `X-Frame-Options` — решение проекта о фреймах: рядом с нашим `frame-ancestors` браузер `X-Frame-Options`
+     не читает, и `DENY` проекта ослаб бы до `'self'`. Своя политика про другое нашей не мешает: браузер исполняет обе. */
   const own = headers.get('content-security-policy')
-  if (own === null) {
-    /* Свой `X-Frame-Options` рядом с нашим `frame-ancestors` браузер не читает: `DENY` проекта ослаб бы до `'self'`. */
-    if (!headers.has('x-frame-options')) {
-      headers.set('content-security-policy', csp)
-      if (frameOptions !== undefined) headers.set('x-frame-options', frameOptions)
-    }
-  } else if (frameOptions !== undefined && !OWN_ANCESTORS.test(own)) {
-    setMissing(headers, 'x-frame-options', frameOptions)
+  if (!headers.has('x-frame-options') && (own === null || !OWN_ANCESTORS.test(own))) {
+    headers.append('content-security-policy', csp)
+    if (frameOptions !== undefined) headers.set('x-frame-options', frameOptions)
   }
 
   /* Метка рендерера Nuxt; своё значение проекта остаётся. */

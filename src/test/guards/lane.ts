@@ -16,6 +16,27 @@ const NODE_BINARY = /(?<![\w./-])(?<name>nuxt|drizzle-kit|playwright)(?![\w./-])
 const devCommand = (project: Checkout): string => list(at(project.toml(CONTRACT), 'dev.cmd')).join(' ')
 const laneEnv = (project: Checkout): Record<string, unknown> => record(at(project.toml(CONTRACT), 'env'))
 
+const BOT_TOKEN = /(?<![\w$])NUXT_TELEGRAM_\w*TOKEN(?![\w$])/gu
+
+/* Переменные, которыми Nuxt переопределяет ключи `runtimeConfig`: `telegram.botToken` → `NUXT_TELEGRAM_BOT_TOKEN`. */
+function envNames(config: unknown, prefix = 'NUXT'): string[] {
+  return Object.entries(record(config)).flatMap(([key, value]) => {
+    const name = `${prefix}_${key.replaceAll(/(?<=[a-z0-9])(?=[A-Z])/gu, '_').toUpperCase()}`
+    return envNames(value, name).concat(name)
+  })
+}
+
+/* Токены ботов, которые может прочитать приложение. Одного `.env.test` мало: дорожка получает секреты и без строки в нём. */
+async function botTokens(project: Checkout): Promise<string[]> {
+  const declared = envNames(at(await project.nuxtConfig(), 'runtimeConfig')).join('\n')
+  const texts = [
+    project.exists('.env.test') ? project.text('.env.test') : '',
+    declared,
+    ...project.files('{nuxt.config.ts,server/**/*.ts}').map((file) => project.source(file).code),
+  ]
+  return [...new Set(texts.flatMap((text) => text.match(BOT_TOKEN) ?? []))]
+}
+
 export interface LaneContractOptions {
   /** Системные пакеты, которых ждут тесты проекта: `['ffmpeg']`. */
   packages?: readonly string[]
@@ -64,11 +85,8 @@ export const laneContractGuard = defineGuard(
         .filter((key) => key in laneEnv(project))
         .map((key) => `${CONTRACT}: ${key} в [env] включит задачи и в тестах — перенесите в команду [dev]`)
     },
-    'дорожка не пишет в Telegram'() {
-      const tokens = project.exists('.env.test')
-        ? project.text('.env.test').match(/^NUXT_TELEGRAM_\w*TOKEN(?==)/gmu)
-        : null
-      const live = (tokens ?? []).filter((key) => laneEnv(project)[key] !== '')
+    async 'дорожка не пишет в Telegram'() {
+      const live = (await botTokens(project)).filter((key) => laneEnv(project)[key] !== '')
       return [
         ...live
           .filter((key) => !(key in telegram))
@@ -104,14 +122,14 @@ export const laneResetGuard = defineGuard('Сброс дорожки', (project)
   'сброс гасит задачи и расписания pg-boss'() {
     if (!('pg-boss' in project.dependencies()) || !project.exists(CONTRACT)) return []
     if (!project.exists(RESET))
-      return [`${RESET}: нет — копия прода несёт живые задачи, возьмите блоки из ${REFERENCE}`]
+      return [`${RESET}: нет — копия прода несёт живые задачи, заведите файл с блоками из ${REFERENCE}`]
     const reset = normalizeSql(project.text(RESET))
     const reference = readFileSync(new URL('./lane-reset.sql', import.meta.url), 'utf8')
     return [...reference.matchAll(/^do \$\$[\s\S]*?^\$\$;/gmu)]
       .filter(([block]) => !reset.includes(normalizeSql(block)))
       .map(([block]) => {
         const table = /to_regclass\('(?<table>[\w.]+)'\)/u.exec(block)?.groups?.table
-        return `${RESET}: нет эталонного блока про ${table} из ${REFERENCE}. Задачи, погашенные в pg-boss, поставят снова по строкам проекта — их гасит ваш блок рядом`
+        return `${RESET}: нет эталонного блока про ${table} из ${REFERENCE} — допишите его, свои блоки не убирайте: задачи, погашенные в pg-boss, поставят снова по строкам проекта, и есть то, что чистит только он`
       })
   },
 }))

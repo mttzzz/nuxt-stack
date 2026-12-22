@@ -99,13 +99,14 @@ describe('заголовки по умолчанию', () => {
     ])
   })
 
-  test('заголовки ручки остаются, а к её политике без frame-ancestors вторая не добавляется', async () => {
+  /* Две политики браузер исполняет обе: чужая про своё, наша — про фрейм. */
+  test('заголовки ручки остаются, а к её политике без frame-ancestors добавляется вторая — только с ним', async () => {
     expect(await headersOf(server, '/api/own')).toEqual([
       200,
       {
         ...SECURE,
         'referrer-policy': 'origin',
-        'content-security-policy': "default-src 'self'",
+        'content-security-policy': "default-src 'self', frame-ancestors 'self'",
         'x-powered-by': 'my-app',
       },
     ])
@@ -162,6 +163,12 @@ describe('проект со своим входом сервера и чужим
       servers.push(server)
 
       expect(server.output()).not.toContain('[nuxt-stack]')
+      /* `X-Frame-Options` чужой адрес не выразит: без второй политики ручку со своей CSP не защищало бы ничего. */
+      const [, own] = await headersOf(server, '/api/own')
+      expect([own['content-security-policy'], own['x-frame-options']]).toEqual([
+        "default-src 'self', frame-ancestors 'self' https://client.example.com",
+        null,
+      ])
       expect(await headersOf(server, '/')).toEqual([
         200,
         {

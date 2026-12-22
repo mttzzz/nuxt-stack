@@ -42,7 +42,8 @@ export default defineNuxtConfig({
 
 - **Приложение во фрейме (Mini App, виджет) без своего `frameAncestors` покажет пустое окно.**
 - Ставится только то, чего в готовом ответе нет: `routeRules`, ручка, middleware и плагин проекта главнее.
-- Своя `Content-Security-Policy` — второй не будет. Если в ней нет `frame-ancestors`, защиту от фрейма даёт `X-Frame-Options`.
+- Своя `Content-Security-Policy` с `frame-ancestors` остаётся как есть. Без него пакет добавляет вторую политику с одним
+  `frame-ancestors`: браузер исполняет обе.
 - Свой `X-Frame-Options` — `frame-ancestors` не добавится: браузер предпочёл бы его вашему.
 - Ошибки в JSON Nuxt отдаёт строже (`no-referrer`, `frame-ancestors 'none'`, `DENY`), это остаётся.
 - Работает и с `stack.server: false`: это плагин Nitro. Свой вход получает заголовки, если отвечает через `useNitroApp().fetch`.
@@ -91,8 +92,11 @@ stackGuards({
 - `mutationFrames` смотрит саму ручку, модуль за её реэкспортом и фабрику в `export default make(…)`; кадр из службы глубже — это `except`
   с причиной или имя службы в `call`.
 - `iconNames` видит только имена строкой (`i-lucide-x`, `lucide:x`): собранные из переменной не проверяются.
-- `laneReset` сверяет без комментариев, пробелов и регистра вне строк: копируйте блоки из `src/test/guards/lane-reset.sql` как есть, свой
-  блок (что ставит задачи заново) держите рядом.
+- **`laneReset`: блоки из `src/test/guards/lane-reset.sql` дописывают к своим, а не вместо них.** Замените файл эталоном — пропадут ваши
+  блоки: строки, по которым задачи ставят снова, и адреса с ключами внешних систем, приехавшие копией прода. Эталонные копируйте как есть:
+  сверка идёт без комментариев, пробелов и регистра вне строк.
+- `laneContract` ищет токены ботов Telegram (`NUXT_TELEGRAM_…TOKEN`) в `.env.test`, ключах `runtimeConfig` и коде `server/`: каждый
+  гасится пустой строкой в `[env]` дорожки или назван в `laneContract.telegram` с причиной.
 - `devSignIn` узнаёт отказ по `if` с `!import.meta.dev`, `!…testMode`, `!(import.meta.dev || …testMode)` или `NODE_ENV === 'production'`,
   за вызовами идёт на два шага.
 - `emailCase` считает только уникальность одной колонки по всей таблице: ``.on(sql`lower(${t.email})`)`` или `.on(lower(t.email))`, без
