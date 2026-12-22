@@ -89,6 +89,9 @@ logger.error('заказ не сохранён', error) // строка и issue
 тестовом стенде его меняет `NUXT_DEPLOY_GUARD_OLD_CHUNKS_FROM`. Маршруты, правила кеша и `immutable` для `/_nuxt/` и `/_fonts/` пакет ставит
 сам.
 
+Поду со своей `networkPolicy` откройте `10.135.255.254:443`: внутри сети DigitalOcean Spaces отвечает по этому адресу, и правило «наружу», из
+которого исключены частные сети, его не пускает.
+
 Сервер ставит `Cache-Control` ответам, у которых его нет, и `x-app-build-id` — всем. Цвета экранов — `stack.deployGuard.theme`.
 
 ## Сервер
@@ -406,7 +409,10 @@ import { stackGuards } from '@mttzzz/nuxt-stack/test/guards'
 import { budgetMs } from '../../../server/plugins/graceful-shutdown.ts'
 
 stackGuards({
-  serverModules: { allowed: { orders: ['partners'], partners: [] } },
+  serverModules: {
+    allowed: { orders: ['partners'], partners: [] },
+    above: { 'server/utils/auth.ts': 'вход собирают из модуля и почты' },
+  },
   shutdownBudget: { budgetMs },
   laneBuckets: { prod: 'my-app', dev: 'my-app-dev' },
   imgproxy: { skip: 'картинки не обрабатываем' },
@@ -416,6 +422,11 @@ stackGuards({
 Гард — тест, который читает файлы проекта и краснеет там, где поломка иначе видна только в проде: разные версии Bun в образах, срок
 выключения больше грейса пода, вторая копия Vue, фильтр drizzle, который молча пропускает условие. Полный список — `STANDARD_GUARDS` в
 `src/test/guards/index.ts`; каждый можно позвать и отдельно. Выключают гард только причиной: `{ skip: '…' }`.
+
+`serverModules` держит слои сервера: платформа (`shared/` и `server/` вне модулей), над ней модули, над ними — те, кто их собирает. Импорт, и
+типовой тоже, ведёт только вниз: иначе модули замыкаются в цикл через `server/utils`. Маршруты, плагины, middleware и задачи Nitro стоят над
+модулями по месту. Любой другой файл, который берёт модуль, называют в `above`, и снизу его больше никто не импортирует. С
+`routeShape.glue` это не пересекается: там маршруты, у которых своя логика.
 
 `bun test --changed` таких тестов не видит, потому что они читают файлы, а не импортируют их. В pre-push они идут отдельной командой; за этим
 следит гард `prePush`.

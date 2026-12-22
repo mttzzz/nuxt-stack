@@ -209,6 +209,37 @@ function namesBucket(address: string, bucket: string): boolean {
   return bucket !== '' && (hostname.startsWith(`${bucket}.`) || pathname.split('/')[1] === bucket)
 }
 
+/* Поду в сети DigitalOcean DNS отдаёт вместо публичного адреса Spaces этот. Правило «наружу» обычно исключает частные сети, и запрос
+   чанка молча висит до своего срока, а потом отвечает 502. */
+const SPACES_DOMAIN = '.digitaloceanspaces.com'
+const SPACES_VPC_ADDRESS = '10.135.255.254'
+
+const numberOf = (address: string): number => address.split('.').reduce((total, part) => total * 256 + Number(part), 0)
+
+/** Входит ли адрес IPv4 в сеть вида `10.0.0.0/8`. */
+function isInNetwork(address: string, cidr: string): boolean {
+  const [network = '', prefix = '32'] = cidr.split('/')
+  const size = 2 ** (32 - Number(prefix))
+  return Math.floor(numberOf(address) / size) === Math.floor(numberOf(network) / size)
+}
+
+/** Пускает ли `networkPolicy.egress` под к Spaces внутри сети DigitalOcean. */
+function reachesSpaces(egress: unknown): boolean {
+  return list(egress).some((rule) => {
+    const ports = list(at(rule, 'ports'))
+    if (ports.length > 0 && !ports.some((entry) => at(entry, 'port') === 443)) return false
+    return list(at(rule, 'to')).some((peer) => {
+      const cidr = textAt(peer, 'ipBlock.cidr')
+      const except = list(at(peer, 'ipBlock.except')).map(String)
+      return (
+        cidr !== '' &&
+        isInNetwork(SPACES_VPC_ADDRESS, cidr) &&
+        !except.some((network) => isInNetwork(SPACES_VPC_ADDRESS, network))
+      )
+    })
+  })
+}
+
 /** Вкладка, открытая до выкатки, просит чанки прежней сборки, а в новом образе их нет: их отдаёт CDN или сам сервер из бакета. */
 export const oldChunksGuard = defineGuard('Чанки прошлых сборок', (project) => ({
   async 'вкладка, открытая до выкатки, найдёт свои чанки'() {
@@ -237,6 +268,19 @@ export const oldChunksGuard = defineGuard('Чанки прошлых сборо�
           ? []
           : [`${file}: publish_assets_bucket «${bucket}», а сервер ищет чанки в ${address}`]
       })
+  },
+  async 'своя сетевая политика пускает под к бакету'() {
+    const address = textAt(await project.nuxtConfig(), 'stack.deployGuard.oldChunksFrom')
+    if (address === '' || !new URL(address).hostname.endsWith(SPACES_DOMAIN)) return []
+    return deployments(project)
+      .filter(({ isApp }) => isApp)
+      .flatMap(({ releases }) => releases)
+      .filter(({ values }) => at(values, 'app.networkPolicy.enabled') === true)
+      .filter(({ values }) => !reachesSpaces(at(values, 'app.networkPolicy.egress')))
+      .map(
+        ({ file }) =>
+          `${file}: networkPolicy.egress не пускает к ${SPACES_VPC_ADDRESS}:443 — внутри сети DigitalOcean бакет отвечает по нему`,
+      )
   },
 }))
 
