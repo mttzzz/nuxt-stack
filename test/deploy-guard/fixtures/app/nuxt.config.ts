@@ -10,7 +10,7 @@ export default defineNuxtConfig({
       setupDeployGuard(
         {
           loadTimeoutMs: 3000,
-          theme: { dark: { bg: '#0b1220' } },
+          theme: { dark: { bg: '#0b1220' }, font: 'Example Sans' },
           immutablePrefixes: ['/_nuxt/', '/files/'],
           oldChunksFrom,
         },
