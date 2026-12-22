@@ -45,13 +45,19 @@ export function createAssetRotation(
   storage: Pick<Storage, 'isConfigured' | 'head' | 'put' | 'touch' | 'list' | 'deleteMany'>,
   { publicDir = './public', concurrency = 8 }: AssetRotationOptions = {},
 ): AssetRotation {
+  /* Пустой список — всегда чужой каталог: в сборке чанки есть. Молчаливый `mark` ничего бы не обновил, и через месяц `sweep` удалил бы
+     живые. */
   async function listAssets(): Promise<PlannedAsset[]> {
     const entries = await readdir(publicDir, { withFileTypes: true, recursive: true })
-    return entries
+    const assets = entries
       .filter((entry) => entry.isFile())
       .map((entry) => relative(publicDir, join(entry.parentPath, entry.name)))
       .filter(isPublishableAsset)
       .map(planAssetUpload)
+    if (assets.length === 0) {
+      throw new Error(`в ${publicDir} нет ни одного чанка: запускайте из каталога .output собранного проекта`)
+    }
+    return assets
   }
 
   async function upload(asset: PlannedAsset): Promise<number> {

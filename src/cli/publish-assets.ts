@@ -17,7 +17,6 @@ export async function publishAssets(): Promise<void> {
   const startedAt = performance.now()
   const concurrency = Number(process.env.PUBLISH_CONCURRENCY) || DEFAULT_CONCURRENCY
   const { files, bytes } = await createAssetRotation(storage, { concurrency }).publish()
-  if (files === 0) throw new Error('В ./public нет ни одного чанка: запускайте из каталога .output собранного проекта')
   const seconds = ((performance.now() - startedAt) / 1000).toFixed(1)
   console.log(`[publish-assets] файлов ${files}, ${(bytes / 1e6).toFixed(1)} МБ за ${seconds} с`)
 }
