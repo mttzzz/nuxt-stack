@@ -40,7 +40,8 @@ const stand = serve('127.0.0.1', (path) => {
       headers: { 'content-type': 'text/javascript' },
     })
   }
-  if (path === '/csp') return new Response('<!doctype html>', { headers: { ...cors, 'content-security-policy': "img-src 'none'" } })
+  if (path === '/csp')
+    return new Response('<!doctype html>', { headers: { ...cors, 'content-security-policy': "img-src 'none'" } })
   return new Response(path === '/hello' ? 'привет' : '<!doctype html><body>стенд</body>', { headers: cors })
 })
 const other = serve('0.0.0.0', () => new Response('чужой ответ', { headers: cors }))

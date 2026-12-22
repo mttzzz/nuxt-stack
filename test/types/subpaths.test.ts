@@ -27,20 +27,15 @@ const BROWSER = [
 /* И в браузере, и на сервере. */
 const SHARED = ['./access', './errors', './tables/date-presets', './sessions/device']
 const subpaths = Object.keys(manifest.exports).filter((name) => !['.', './package.json'].includes(name))
-const TESTS = subpaths.filter((name) => name.startsWith('./test/') || name.startsWith('./cli/'))
-const places = {
-  app: BROWSER,
-  server: subpaths.filter((name) => !TESTS.includes(name) && (!BROWSER.includes(name) || SHARED.includes(name))),
-  shared: SHARED,
-  node: TESTS,
-}
-/* Где лежит файл, который видит этот проект TypeScript. */
-const FILES = {
-  app: 'app/utils/subpaths.ts',
-  server: 'server/utils/subpaths.ts',
-  shared: 'shared/utils/subpaths.ts',
-  node: 'modules/subpaths.ts',
-}
+const isTest = (name: string): boolean => name.startsWith('./test/') || name.startsWith('./cli/')
+const browserOnly = new Set(BROWSER.filter((name) => !SHARED.includes(name)))
+/* Проект TypeScript, файл, который он видит, и подпути в нём. */
+const places: [name: string, file: string, names: string[]][] = [
+  ['app', 'app/utils/subpaths.ts', BROWSER],
+  ['server', 'server/utils/subpaths.ts', subpaths.filter((name) => !isTest(name) && !browserOnly.has(name))],
+  ['shared', 'shared/utils/subpaths.ts', SHARED],
+  ['node', 'modules/subpaths.ts', subpaths.filter(isTest)],
+]
 
 /* Соседи, которых установщик фикстуры не ставит сам; у имени со скоупом — весь каталог скоупа. */
 const INSTALLED = ['@sentry', 'nitro', 'nuxt', 'vue']
@@ -67,9 +62,9 @@ beforeAll(async () => {
   })
   /* Раньше файлов: `modules/subpaths.ts` Nuxt исполнил бы как свой модуль. */
   expect(await run('--bun', 'node_modules/nuxt/bin/nuxt.mjs', 'prepare')).toBe('')
-  for (const [place, names] of Object.entries(places)) {
+  for (const [, path, names] of places) {
     const imports = names.map((name, index) => `import * as part${index} from '@mttzzz/nuxt-stack${name.slice(1)}'`)
-    const file = join(dir, FILES[place as keyof typeof FILES])
+    const file = join(dir, path)
     // oxlint-disable-next-line no-await-in-loop -- четыре коротких файла
     await mkdir(join(file, '..'), { recursive: true })
     // oxlint-disable-next-line no-await-in-loop -- то же
@@ -81,6 +76,6 @@ beforeAll(async () => {
 })
 afterAll(() => removeFixture(dir))
 
-test.each(Object.keys(places))('подпути в проекте TypeScript %s', async (name) => {
+test.each(places.map(([name]) => name))('подпути в проекте TypeScript %s', async (name) => {
   expect(await run('check', '-p', `.nuxt/tsconfig.${name}.json`)).toBe('')
 })
