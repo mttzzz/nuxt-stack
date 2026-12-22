@@ -8,16 +8,27 @@ const TABLE = /\b(?:pgTable|[\w$]+\.table)\s*\(/gu
 const LOGIN_COLUMNS = [/(?<![\w$.])email\s*:/u, /(?<![\w$.])emailVerified\s*:/u]
 
 const COLUMN = String.raw`\$\{\s*[\w$]+\.email\s*\}`
-const LOWERED = new RegExp(String.raw`\bsql\s*${'`'}\s*lower\(\s*${COLUMN}\s*\)\s*${'`'}`, 'u')
+/* Порядок и класс операторов приписывают к выражению индекса хвостом. */
+const TAIL = String.raw`(?:\.\w+\([^()]*\))*$`
+/* Адрес строчными: `sql` или своим `lower`, как в руководстве drizzle. */
+const LOWERED = new RegExp(
+  String.raw`^(?:sql\s*${'`'}\s*lower\(\s*${COLUMN}\s*\)\s*${'`'}|lower\(\s*[\w$]+\.email\s*\))${TAIL}`,
+  'u',
+)
+const PLAIN = new RegExp(String.raw`^[\w$]+\.email${TAIL}`, 'u')
 const CHECKED = new RegExp(
   String.raw`${COLUMN}\s*=\s*lower\(\s*${COLUMN}\s*\)|lower\(\s*${COLUMN}\s*\)\s*=\s*${COLUMN}`,
   'u',
 )
-const ON_COLUMN = /\.on\(\s*[\w$]+\.email\s*\)/u
 
-/* Всё, что приписано к вызову цепочкой: `uniqueIndex('…').on(…).where(…)`. */
-const chainOf = ({ code, bare }: Source, call: Call): string =>
-  code.slice(call.close + 1, valueEnd(bare, call.close + 1))
+/* Единственное выражение, по которому `uniqueIndex('…').on(…)` уникален во всей таблице. Составной держит только пару, частичный
+   (`.where`) — только свои строки: у них пусто. */
+function uniqueKey(source: Source, index: Call): string {
+  const end = valueEnd(source.bare, index.close + 1)
+  if (/\.where\s*\(/u.test(source.bare.slice(index.close + 1, end))) return ''
+  const on = findCalls(source, /\.on\s*\(/gu).find(({ start }) => start > index.close && start < end)
+  return on?.args.length === 1 ? (on.args[0] ?? '') : ''
+}
 
 /* Значение свойства `email` в объекте колонок. */
 function emailColumn(source: Source, table: Call): string {
@@ -30,10 +41,10 @@ function emailColumn(source: Source, table: Call): string {
 function isCaseSafe(source: Source, table: Call): boolean {
   const inside = (pattern: RegExp): Call[] =>
     findCalls(source, pattern).filter(({ start }) => start > table.open && start < table.close)
-  const indexes = inside(/\b(?:uniqueIndex|unique)\s*\(/gu).map((call) => chainOf(source, call))
-  if (indexes.some((chain) => LOWERED.test(chain))) return true
+  const keys = inside(/\b(?:uniqueIndex|unique)\s*\(/gu).map((index) => uniqueKey(source, index))
+  if (keys.some((key) => LOWERED.test(key))) return true
   const isUnique =
-    indexes.some((chain) => ON_COLUMN.test(chain)) || /\.(?:unique|primaryKey)\s*\(/u.test(emailColumn(source, table))
+    keys.some((key) => PLAIN.test(key)) || /\.(?:unique|primaryKey)\s*\(/u.test(emailColumn(source, table))
   return isUnique && inside(/\bcheck\s*\(/gu).some(({ args }) => CHECKED.test(args[1] ?? ''))
 }
 

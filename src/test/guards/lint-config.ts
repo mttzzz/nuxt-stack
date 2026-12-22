@@ -77,21 +77,23 @@ export const lintConfigGuard = defineGuard('Настройки линта', (pro
 
 /**
  * Один формат на все проекты. `bun fmt` молча игнорирует `extends`, поэтому файл у каждого свой и сверяется с общим: всё общее
- * совпадает, свои `ignorePatterns` и прочие ключи — сверх него.
+ * совпадает, свои элементы `ignorePatterns` и `overrides` и новые ключи — сверх него.
  */
 export const formatConfigGuard = defineGuard('Настройки формата', (project) => ({
   'формат — общий'() {
     if (!project.exists(FORMAT)) return []
     const config = project.jsonc(FORMAT)
-    const { ignorePatterns, ...shared } = format
-    const ignored = list(at(config, 'ignorePatterns'))
+    const { ignorePatterns, overrides, ...shared } = format
     return [
       ...Object.entries(shared)
         .filter(([key, value]) => !isDeepStrictEqual(at(config, key), value))
         .map(([key, value]) => `${FORMAT}: ${key}: ${JSON.stringify(value)}`),
-      ...ignorePatterns
-        .filter((pattern) => !ignored.includes(pattern))
-        .map((pattern) => `${FORMAT}: ignorePatterns без «${pattern}»`),
+      ...Object.entries<readonly unknown[]>({ ignorePatterns, overrides }).flatMap(([key, items]) => {
+        const own = list(at(config, key))
+        return items
+          .filter((item) => !own.some((other) => isDeepStrictEqual(other, item)))
+          .map((item) => `${FORMAT}: ${key} без ${typeof item === 'string' ? `«${item}»` : JSON.stringify(item)}`)
+      }),
     ]
   },
 }))

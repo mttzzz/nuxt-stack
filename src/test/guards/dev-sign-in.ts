@@ -4,10 +4,14 @@ import { calledImports, handlerFiles } from './imports.ts'
 import { closing, findCalls, type Source } from './source.ts'
 
 /* Ручка, которая впускает без письма с кодом. */
-const DEV_ROUTE = /(?:^|\/)dev[-_]?(?:log[-_]?in|sign[-_]?in|otp)[^/]*(?:\.ts|\/)/iu
-/* Отказ всем, кроме dev и тестового стенда. */
-const CLOSED =
-  /!\s*import\.meta\.dev\b|![\w$().]*testMode\b|NODE_ENV(?:'\])?\s*===?\s*(?<quote>["'])production\k<quote>/u
+const DEV_ROUTE = /(?:^|\/)dev[-_/]?(?:log[-_]?in|sign[-_]?in|otp)[^/]*(?:\.ts|\/)/iu
+/* Признак dev или тестового стенда: в проде он ложен. */
+const FLAG = String.raw`[\w$().]*(?:import\.meta\.dev|testMode|isDev)\b`
+/* Отказ всем, кроме них: `!a && !b`, `!(a || b)` или `NODE_ENV === 'production'`. */
+const CLOSED = new RegExp(
+  String.raw`!\s*import\.meta\.dev\b|![\w$().]*testMode\b|!\s*\(\s*(?:${FLAG}\s*\|\|\s*)*${FLAG}\s*\)|NODE_ENV(?:'\])?\s*===?\s*(?<quote>["'])production\k<quote>`,
+  'u',
+)
 const TEST_FLAG = /\bNUXT_TEST_MODE['"]?\s*[:=]\s*['"]?(?:1|true)\b/u
 
 /* `if` с таким условием, чьё тело бросает или возвращает отказ. */

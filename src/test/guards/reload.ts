@@ -3,6 +3,8 @@ import { closing, lineOf, type Source, valueEnd } from './source.ts'
 
 const HOOK = /(?<quote>["'`])app:manifest:update\k<quote>\s*(?<after>,|:|\()/gu
 const CLICK = /\bonClick\s*(?<after>:|\()/u
+/* Своя перезагрузка: средствами Nuxt или браузера. */
+const RELOAD = /\breloadNuxtApp\b|\blocation\.reload\b/u
 
 /* Код обработчика без строк: значение свойства или аргумент `hook(…)`, в методе объекта — его тело. */
 function handlerText({ bare }: Source, start: number, after: string): string {
@@ -43,17 +45,17 @@ function withoutClicks(code: string): string {
 
 function reloads(source: Source, handler: string): boolean {
   const automatic = withoutClicks(handler)
-  if (/\breloadNuxtApp\b/u.test(automatic)) return true
+  if (RELOAD.test(automatic)) return true
   const names = automatic.match(/(?<![\w$.])[A-Za-z_$][\w$]*/gu) ?? []
-  return [...new Set(names)].some((name) => /\breloadNuxtApp\b/u.test(localBody(source, name)))
+  return [...new Set(names)].some((name) => RELOAD.test(localBody(source, name)))
 }
 
 /**
  * `app:manifest:update` не перезагружает сам. Перезагрузкой после выкатки владеет пакет: он ждёт перехода и спрашивает `canReload`, а
- * свой `reloadNuxtApp` в обработчике сводит это на нет и стирает набранное.
+ * своя перезагрузка в обработчике сводит это на нет и стирает набранное.
  */
 export const manifestReloadGuard = defineGuard('Перезагрузка после выкатки', (project) => ({
-  'обработчик app:manifest:update не зовёт reloadNuxtApp'() {
+  'обработчик app:manifest:update не перезагружает сам'() {
     return project.files('app/**/*.{ts,vue}').flatMap((file) => {
       const source = project.source(file)
       return [...source.code.matchAll(HOOK)]
@@ -63,7 +65,7 @@ export const manifestReloadGuard = defineGuard('Перезагрузка пос�
         })
         .map(
           ({ index }) =>
-            `${file}:${lineOf(source.code, index)}: reloadNuxtApp в app:manifest:update — уберите, пакет перезагрузит сам и спросит canReload`,
+            `${file}:${lineOf(source.code, index)}: перезагрузка в app:manifest:update — уберите, пакет перезагрузит сам и спросит canReload`,
         )
     })
   },

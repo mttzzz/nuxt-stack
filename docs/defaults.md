@@ -64,7 +64,7 @@ export default defineNuxtConfig({
 
 Плагины, категории и правила — общие. `env`, `ignorePatterns` и `options.reportUnusedDisableDirectives` через `extends` не приезжают: без них
 проект молча линтуется слабее, за этим следит гард `lintConfig`. `.oxfmtrc.json` наследовать нечем: файл остаётся в проекте, гард
-`formatConfig` сверяет его с общим. Свои `ignorePatterns` и новые ключи — можно.
+`formatConfig` сверяет его с общим. Свои элементы `ignorePatterns` и `overrides` и новые ключи — можно.
 
 ## Гарды: что добавилось
 
@@ -78,20 +78,23 @@ stackGuards({
 })
 ```
 
-| Гард             | Краснеет, когда                                                                           | Данные                          |
-| ---------------- | ----------------------------------------------------------------------------------------- | ------------------------------- |
-| `mutationFrames` | ручка `post`/`put`/`patch`/`delete` или плагин без кадра; кадр внутри транзакции          | без настройки молчит            |
-| `iconNames`      | имени нет в наборе; иконка из `app/`, `shared/` не едет со сборкой                        | наборы `@iconify-json/*` и свои |
-| `emailCase`      | у таблицы с `email` и `emailVerified` почта уникальна с учётом регистра                   | таблицы drizzle в `server/`     |
-| `devSignIn`      | ручка `dev-login`, `dev-sign-in`, `dev-otp` открыта в проде; прод задаёт `NUXT_TEST_MODE` | такие ручки                     |
-| `laneReset`      | в `lanes/db-reset.sql` нет эталонных блоков pg-boss                                       | `pg-boss` и `lanes/lane.toml`   |
-| `manifestReload` | обработчик `app:manifest:update` сам зовёт `reloadNuxtApp`                                | `app/`                          |
-| `formatConfig`   | формат разошёлся с общим                                                                  | `.oxfmtrc.json`                 |
+| Гард             | Краснеет, когда                                                                                | Данные                          |
+| ---------------- | ---------------------------------------------------------------------------------------------- | ------------------------------- |
+| `mutationFrames` | ручка `post`/`put`/`patch`/`delete` или плагин без кадра; кадр внутри транзакции               | без настройки молчит            |
+| `iconNames`      | имени нет в наборе; иконка из `app/`, `shared/` не едет со сборкой                             | наборы `@iconify-json/*` и свои |
+| `emailCase`      | у таблицы с `email` и `emailVerified` почта уникальна с учётом регистра                        | таблицы drizzle в `server/`     |
+| `devSignIn`      | ручка `dev-login`, `dev/login`, `dev-sign-in`, `dev-otp` открыта; прод задаёт `NUXT_TEST_MODE` | такие ручки                     |
+| `laneReset`      | в `lanes/db-reset.sql` нет эталонных блоков pg-boss                                            | `pg-boss` и `lanes/lane.toml`   |
+| `manifestReload` | обработчик `app:manifest:update` сам перезагружает: `reloadNuxtApp`, `location.reload`         | `app/`                          |
+| `formatConfig`   | формат разошёлся с общим                                                                       | `.oxfmtrc.json`                 |
 
 - `mutationFrames` смотрит саму ручку, модуль за её реэкспортом и фабрику в `export default make(…)`; кадр из службы глубже — это `except`
   с причиной или имя службы в `call`.
 - `iconNames` видит только имена строкой (`i-lucide-x`, `lucide:x`): собранные из переменной не проверяются.
 - `laneReset` сверяет без комментариев, пробелов и регистра вне строк: копируйте блоки из `src/test/guards/lane-reset.sql` как есть, свой
   блок (что ставит задачи заново) держите рядом.
-- `devSignIn` узнаёт отказ по `if` с `!import.meta.dev`, `!…testMode` или `NODE_ENV === 'production'`, за вызовами идёт на два шага.
-- `reloadNuxtApp` в `onClick` уведомления — можно: перезагружает человек.
+- `devSignIn` узнаёт отказ по `if` с `!import.meta.dev`, `!…testMode`, `!(import.meta.dev || …testMode)` или `NODE_ENV === 'production'`,
+  за вызовами идёт на два шага.
+- `emailCase` считает только уникальность одной колонки по всей таблице: ``.on(sql`lower(${t.email})`)`` или `.on(lower(t.email))`, без
+  `.where(…)` и соседних колонок. Уникальность среди неудалённых — это `skip` с причиной.
+- Перезагрузка в `onClick` уведомления — можно: перезагружает человек.

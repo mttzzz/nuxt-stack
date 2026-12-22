@@ -335,6 +335,21 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'server/api/dev-login.get.ts: вход без письма открыт всем',
     },
     {
+      rule: 'dev-вход отказывает всем, кроме dev и тестов',
+      changes: { 'server/api/dev/login.get.ts': "export default () => 'вошли'\n" },
+      says: 'server/api/dev/login.get.ts: вход без письма открыт всем',
+    },
+    {
+      /* Отрицание перечня, где есть не только dev и тесты, пускает и в проде. */
+      rule: 'dev-вход отказывает всем, кроме dev и тестов',
+      changes: edit(
+        'server/utils/dev-only.ts',
+        '!isDev && !getRuntimeConfig().testMode',
+        '!(import.meta.dev || isAdmin)',
+      ),
+      says: 'server/api/dev-login.get.ts: вход без письма открыт всем',
+    },
+    {
       rule: 'прод не включает тестовый режим',
       changes: edit(VALUES, 'env:\n', "env:\n  NUXT_TEST_MODE: '1'\n"),
       says: 'deploy/values.yaml: NUXT_TEST_MODE открывает dev-вход в проде',
@@ -361,6 +376,18 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       rule: 'у таблицы входа почта уникальна без учёта регистра',
       changes: edit(USERS, "  check('admins_email_lowercase', sql`${t.email} = lower(${t.email})`),\n", ''),
       says: 'таблица «admins»',
+    },
+    {
+      /* Частичный индекс держит только свою часть строк. */
+      rule: 'у таблицы входа почта уникальна без учёта регистра',
+      changes: edit(USERS, '.on(sql`lower(${t.email})`)', '.on(sql`lower(${t.email})`).where(sql`true`)'),
+      says: 'таблица «users»',
+    },
+    {
+      /* Составной — только пару. */
+      rule: 'у таблицы входа почта уникальна без учёта регистра',
+      changes: edit(USERS, '.on(sql`lower(${t.email})`)', '.on(t.id, sql`lower(${t.email})`)'),
+      says: 'таблица «users»',
     },
   ],
   editorSingletons: [
@@ -401,6 +428,11 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       rule: 'формат — общий',
       changes: edit('.oxfmtrc.json', '    "dist",\n', ''),
       says: '.oxfmtrc.json: ignorePatterns без «dist»',
+    },
+    {
+      rule: 'формат — общий',
+      changes: edit('.oxfmtrc.json', '"printWidth": 80', '"printWidth": 100'),
+      says: '.oxfmtrc.json: overrides без {"files":["*.json","*.jsonc"]',
     },
   ],
   iconNames: [
@@ -764,8 +796,9 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     "const refresh = () => reloadNuxtApp()\nnuxtApp.hook('app:manifest:update', () => refresh())\n",
     "defineNuxtPlugin({ hooks: { 'app:manifest:update': () => reloadNuxtApp() } })\n",
     "defineNuxtPlugin({ hooks: {\n  'app:manifest:update'() {\n    reloadNuxtApp()\n  },\n} })\n",
+    "nuxtApp.hook('app:manifest:update', () => window.location.reload())\n",
   ].map((text) => ({
-    rule: 'обработчик app:manifest:update не зовёт reloadNuxtApp',
+    rule: 'обработчик app:manifest:update не перезагружает сам',
     changes: reload(text),
     says: `${PLUGIN}:`,
   })),
@@ -1353,6 +1386,32 @@ it.each<[string, Name, string, Changes]>([
     ),
   ],
   [
+    'отрицание dev или тестов одним выражением',
+    'devSignIn',
+    'dev-вход отказывает всем, кроме dev и тестов',
+    edit(
+      'server/utils/dev-only.ts',
+      '!isDev && !getRuntimeConfig().testMode',
+      '!(import.meta.dev || useRuntimeConfig().testMode)',
+    ),
+  ],
+  [
+    'lower своим помощником, как в руководстве drizzle',
+    'emailCase',
+    'у таблицы входа почта уникальна без учёта регистра',
+    edit(USERS, '.on(sql`lower(${t.email})`)', '.on(lower(t.email))'),
+  ],
+  [
+    'свой элемент overrides поверх общего',
+    'formatConfig',
+    'формат — общий',
+    edit(
+      '.oxfmtrc.json',
+      '"overrides": [\n',
+      '"overrides": [\n    { "files": ["*.md"], "options": { "proseWrap": "always" } },\n',
+    ),
+  ],
+  [
     'кадр шлёт фабрика-обёртка',
     'mutationFrames',
     'каждая мутация шлёт кадр',
@@ -1379,7 +1438,7 @@ it.each<[string, Name, string, Changes]>([
   [
     'перезагрузка по кнопке уведомления',
     'manifestReload',
-    'обработчик app:manifest:update не зовёт reloadNuxtApp',
+    'обработчик app:manifest:update не перезагружает сам',
     reload(
       "nuxtApp.hook('app:manifest:update', () => {\n  toast.add({ actions: [{ onClick: () => reloadNuxtApp({ force: true }) }, { onClick() { reloadNuxtApp() } }] })\n})\n",
     ),
@@ -1387,7 +1446,7 @@ it.each<[string, Name, string, Changes]>([
   [
     'переменная из обработчика, после которой в файле есть перезагрузка по кнопке',
     'manifestReload',
-    'обработчик app:manifest:update не зовёт reloadNuxtApp',
+    'обработчик app:manifest:update не перезагружает сам',
     reload(
       "function setup() {\n  let isWaiting = false\n  nuxtApp.hook('app:manifest:update', () => {\n    isWaiting = true\n    toast.add({ actions: [{ onClick: () => reloadNuxtApp() }] })\n  })\n}\n",
     ),
