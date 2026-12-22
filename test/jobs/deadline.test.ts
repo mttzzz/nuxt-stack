@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, setDefaultTimeout, spyOn } from 'bun:test'
 
 import { openBusPool } from '../../src/jobs/connection.ts'
-import { openBusDatabase } from '../../src/jobs/database.ts'
-import type { JobHandler } from '../../src/jobs/index.ts'
+import { DEADLINE_MS as PROD_DEADLINE_MS, openBusDatabase } from '../../src/jobs/database.ts'
+import { ASSETS_ROTATION, type JobHandler, SCHEDULE_TICK } from '../../src/jobs/index.ts'
 import { openTestDatabase, reaches, reinstallPgBossSchema } from './database.ts'
 import { type Gate, openGate } from './gate.ts'
 import { captureLogs } from './logs.ts'
@@ -76,6 +76,55 @@ function heldHandler() {
   }
   return { handler, seen, release: release.resolve }
 }
+
+/* Надзор без передышки: снимет задачу в ту же секунду, как умрёт её отметка. */
+async function superviseUntil(boss: Awaited<ReturnType<Pod['get']>>, queue: string, deadline: number): Promise<void> {
+  if (Date.now() > deadline) return
+  await client`update pgboss.queue set monitor_claim_on = null where name = ${queue}`
+  await boss.supervise(queue)
+  return superviseUntil(boss, queue, deadline)
+}
+
+describe('тик посреди обрыва', () => {
+  /* Прод, уменьшенный в 15 раз: отметка 12 с, срок запроса 4 с, обрыв — две трети отметки и рукопожатие, повисшее под самый его конец.
+     Удары раз в 6 или 4 с такой обрыв съедает все до одного: с 12-й секунды отметка мертва. */
+  it('обрыв в две трети отметки: тик не снят, исполнен один раз, второй рядом не начат', async () => {
+    const { handler, seen, release } = heldHandler()
+    const { promise: started, resolve: start } = Promise.withResolvers<number>()
+    const live = await podBehindGate(
+      async () => {
+        start(Date.now())
+        await handler()
+      },
+      { deadlineMs: 4_000 },
+    )
+    const id = await live.send('tick.pulse', {})
+    const startedAt = await started
+    const healthy = healthyPod(handler, true)
+    const boss = await healthy.get()
+
+    await Bun.sleep(startedAt + 3_700 - Date.now())
+    gate.blackout()
+    await Bun.sleep(startedAt + 12_400 - Date.now())
+    gate.lift()
+    await superviseUntil(boss, 'tick.pulse', startedAt + 14_000)
+
+    expect(await healthy.send('tick.pulse', {})).toBeNull()
+    release()
+    await reaches(database, id, 'completed')
+    await boss.drain(LOST)
+    expect(seen).toEqual({ runs: 1, running: 0, peak: 1 })
+    expect(logs.of('error')).toEqual([])
+    expect(logs.of('info').map(({ message }) => message)).not.toContain('tick.pulse: задача потеряна')
+  })
+
+  it.each([
+    ['SCHEDULE_TICK', SCHEDULE_TICK],
+    ['ASSETS_ROTATION', ASSETS_ROTATION],
+  ])('%s: две трети отметки длиннее срока запроса, и смену пула она переживает', (_name, { heartbeatSeconds }) => {
+    expect((heartbeatSeconds * 2) / 3).toBeGreaterThan(PROD_DEADLINE_MS / 1_000)
+  })
+})
 
 describe('соединения онемели', () => {
   it('все три заняты опросом: после срока под берёт задачу на новых, пул сменился раз, Sentry молчит', async () => {

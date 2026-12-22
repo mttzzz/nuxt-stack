@@ -27,6 +27,11 @@ export interface WorkOptions {
   lastAttemptLevel?: 'error' | 'info'
 }
 
+/* Ударов за срок отметки; у pg-boss их два. Все удары, вышедшие за время обрыва сети, пропадают, и отметку спасает первый после него.
+   С десятью она переживает обрыв в две трети своего срока, когда бы он ни начался, а с двумя и тремя живую задачу в такой обрыв снимали
+   бы. Удар дёшев: UPDATE одной строки по ключу. */
+const BEATS_PER_HEARTBEAT = 10
+
 /* Причина отказа хранится в `pgboss.job` и уходит в Sentry. */
 const REASON_MAX_CHARS = 500
 
@@ -68,7 +73,7 @@ async function settle<S extends ZodType>(
 export function registerWorker<S extends ZodType>(
   boss: Pick<PgBoss, 'work'>,
   queue: string,
-  { pollingIntervalSeconds = 5 }: QueueSpec,
+  { pollingIntervalSeconds = 5, heartbeatSeconds }: QueueSpec,
   schema: S,
   handler: JobHandler<output<S>>,
   options: WorkOptions,
@@ -76,7 +81,12 @@ export function registerWorker<S extends ZodType>(
   return boss.work(
     queue,
     /* `includeMetadata` даёт номер последней попытки, `perJobResults` — исход «без повторов». */
-    { pollingIntervalSeconds, includeMetadata: true, perJobResults: true },
+    {
+      pollingIntervalSeconds,
+      heartbeatRefreshSeconds: heartbeatSeconds && heartbeatSeconds / BEATS_PER_HEARTBEAT,
+      includeMetadata: true,
+      perJobResults: true,
+    },
     (jobs) => Promise.all(jobs.map((job) => settle(queue, schema, handler, options, job))),
   )
 }

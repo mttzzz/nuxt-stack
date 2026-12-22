@@ -23,7 +23,8 @@ export interface QueueSpec {
   /** Потолок паузы между повторами; только с `retryBackoff`. */
   retryDelayMax?: number
   /** Срок отметки «жив», от 10 с и меньше `expireInSeconds`; обновляет её сам воркер. Задачу умершего пода надзор снимает по
-   *  нему, а не ждёт конца бюджета. Обработчик, занявший цикл событий дольше срока, тоже сочтут умершим. */
+   *  нему, а не ждёт конца бюджета. Короче полутора минут снимет и живую, если сеть до базы умрёт молча: запрос шины ждёт ответа минуту.
+   *  Обработчик, занявший цикл событий дольше срока, тоже сочтут умершим. */
   heartbeatSeconds?: number
   /** Интервал опроса, по умолчанию 5 с. LISTEN/NOTIFY нет: PgBouncer в режиме transaction его не держит. */
   pollingIntervalSeconds?: number
@@ -31,8 +32,10 @@ export interface QueueSpec {
 
 export type QueueRegistry = Readonly<Record<string, QueueSpec>>
 
-/* Пока задача умершего пода числится в работе, `exclusive` отбрасывает каждый следующий тик: без отметки — до конца бюджета. */
-const HEARTBEAT_SECONDS = 60
+/* Пока задача умершего пода числится в работе, `exclusive` отбрасывает каждый следующий тик: без отметки — до конца бюджета. Но ложная
+   смерть хуже лишнего ожидания: рядом с живым тиком начался бы второй. Поэтому срок втрое больше срока запроса (`database.ts`), и обрыв
+   сети до двух минут живой тик переживает. */
+const HEARTBEAT_SECONDS = 180
 
 /** Очередь тика расписания: не больше одного в очереди или в работе, даже при нескольких подах; без повторов — следующий
  *  придёт сам. Бюджет `expireInSeconds` добавляет очередь: он меньше интервала расписания и больше `heartbeatSeconds`. */
@@ -101,7 +104,10 @@ function specProblems(name: string, spec: QueueSpec): string[] {
       problems.push(`heartbeatSeconds ${String(heartbeatSeconds)}: нужно целое число не меньше 10`)
     }
     if (heartbeatSeconds >= expireInSeconds) {
-      problems.push(`heartbeatSeconds ${String(heartbeatSeconds)} не меньше expireInSeconds`)
+      problems.push(
+        `heartbeatSeconds ${String(heartbeatSeconds)} не меньше expireInSeconds ${String(expireInSeconds)}: ` +
+          'напишите очереди heartbeatSeconds: undefined, задачу умершего пода снимет и сам бюджет',
+      )
     }
   }
   if (pollingIntervalSeconds !== undefined && pollingIntervalSeconds < 0.5) {

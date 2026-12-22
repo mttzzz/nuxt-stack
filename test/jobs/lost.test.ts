@@ -204,7 +204,7 @@ describe('событие не нужно', () => {
   /* Обе очереди стоят на готовых политиках: без отметки в них задача мёртвого пода держала бы очередь до конца бюджета. */
   it('ротация убитого пода: снята по отметке и ждёт повтора', async () => {
     const id = await killMidJob('assets.gc')
-    await database.client`update pgboss.job set heartbeat_on = heartbeat_on - interval '1 minute' where id = ${id}`
+    await database.client`update pgboss.job set heartbeat_on = heartbeat_on - interval '3 minutes' where id = ${id}`
 
     const next = pod(succeed)
     await (await next.get()).supervise()
@@ -216,7 +216,7 @@ describe('событие не нужно', () => {
 
   it('тик убитого пода: снят по отметке, и очередь принимает следующий', async () => {
     const id = await killMidJob('tick.check')
-    await database.client`update pgboss.job set heartbeat_on = heartbeat_on - interval '1 minute' where id = ${id}`
+    await database.client`update pgboss.job set heartbeat_on = heartbeat_on - interval '3 minutes' where id = ${id}`
 
     const next = pod(succeed)
     expect(await next.send('tick.check', {})).toBeNull()

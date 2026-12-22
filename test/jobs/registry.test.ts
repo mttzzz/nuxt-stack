@@ -51,7 +51,12 @@ describe('реестр очередей', () => {
     ['mail', { pollingIntervalSeconds: 0.1 }, 'pollingIntervalSeconds меньше 0.5'],
     ['mail', { heartbeatSeconds: 9 }, 'heartbeatSeconds 9: нужно целое число не меньше 10'],
     ['mail', { heartbeatSeconds: 10.5 }, 'heartbeatSeconds 10.5: нужно целое число не меньше 10'],
-    ['mail', { heartbeatSeconds: 120 }, 'heartbeatSeconds 120 не меньше expireInSeconds'],
+    ['mail', { heartbeatSeconds: 120 }, 'heartbeatSeconds 120 не меньше expireInSeconds 120'],
+    [
+      'tick',
+      { ...SCHEDULE_TICK, expireInSeconds: 110 },
+      'heartbeatSeconds 180 не меньше expireInSeconds 110: напишите',
+    ],
     ['mail', { retryLimits: 3 }, 'неизвестная опция retryLimits'],
   ])('%s с %p: отказ «%s»', (name, change, problem) => {
     expect(() => defineQueues({ [name]: { ...MAIL, ...change } })).toThrow(`${name}: ${problem}`)

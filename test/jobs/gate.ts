@@ -14,6 +14,8 @@ export interface Gate {
   silence: (lost?: 'everything' | 'answers') => void
   /** Немеют и открытые, и новые. */
   blackout: () => void
+  /** Сеть вернулась: новые соединения работают, а о повисших сервер не знает и сбрасывает их. */
+  lift: () => void
   stop: () => Promise<void>
 }
 
@@ -73,6 +75,10 @@ export async function openGate(target: string): Promise<Gate> {
     blackout() {
       dark = true
       silence()
+    },
+    lift() {
+      dark = false
+      for (const { client, deaf } of pairs) if (deaf) client.destroy()
     },
     async stop() {
       const { promise: closed, resolve: done } = Promise.withResolvers<void>()

@@ -23,12 +23,14 @@ export const QUEUES = defineQueues({
   'mail.pulse': { ...ONE_ATTEMPT, heartbeatSeconds: 10 },
   'tick.check': { ...TICK, expireInSeconds: 300 },
   'tick.short': { ...TICK, expireInSeconds: 1, heartbeatSeconds: undefined },
+  'tick.pulse': { ...TICK, expireInSeconds: 300, heartbeatSeconds: 12 },
   'assets.gc': { ...ASSETS_ROTATION, pollingIntervalSeconds: 0.5 },
 })
 const SCHEDULES = defineSchedules(
   {
     'tick.check': { cron: '*/10 * * * *', missed: 'skip' },
     'tick.short': { cron: '*/10 * * * *', missed: 'skip' },
+    'tick.pulse': { cron: '*/10 * * * *', missed: 'skip' },
   },
   QUEUES,
 )
@@ -41,6 +43,7 @@ export const QUEUE_NAMES: readonly PodQueue[] = [
   'mail.pulse',
   'tick.check',
   'tick.short',
+  'tick.pulse',
   'assets.gc',
 ]
 
