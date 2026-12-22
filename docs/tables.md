@@ -31,7 +31,7 @@ const table = useTemplateRef<{ $el: HTMLElement }>('table')
 useListScroll(() => table.value?.$el, rows)
 onMounted(() => rows.refresh())
 
-onOrderChanged(() => rows.refreshHead()) // событие проекта
+onOrderChanged(() => void rows.refreshHead()) // событие проекта
 ```
 
 **Строки** (`useInfiniteRows`): `rows`, `totalItems`, `extra`, `status`, `failure` (`Failure` из `/errors`), `stale`, `hasMore`, `isEmpty`;
@@ -40,9 +40,10 @@ onOrderChanged(() => rows.refreshHead()) // событие проекта
 `request(url, { query, signal })`. Выход и смена аккаунта — `clearListCache()`.
 
 **Адрес** (`useListAddress`): `sortBy`, `sortOrder`, `search`, `tab` (`tabKey`), `toggleSort(by)`, `setSort`, `query`. **Фильтры**
-(`useFilters`): `activeFilters`, `activeTokens` (с подписями), `availableFilters`, `apiFilters`, `addFilter`, `updateFilter`,
-`toggleFilterValue`, `removeFilter`, `resetFilters`, `togglePersist`, `apply(query)`. Списку со страницами и номерами хватает фильтров:
-`filters.apiFilters` — параметры запроса, `parseFilters` / `serializeFilters` / `filterLabel` / `foreignQuery` — то же функциями.
+(`useFilters`): `activeFilters`, `activeTokens` (с подписями), `availableFilters`, `apiFilters`, `addressFilters`, `addFilter`,
+`updateFilter`, `toggleFilterValue`, `removeFilter`, `resetFilters`, `togglePersist`, `apply(query)`. Списку со страницами и номерами
+хватает фильтров: `filters.apiFilters` — параметры запроса, `filters.addressFilters` — то, что писать в адрес, `parseFilters` /
+`serializeFilters` / `filterLabel` / `foreignQuery` — то же функциями.
 
 **Селект формы** — `useSelectSearch({ endpoint, modelValue, openRef, multiple })` по ручке `defineSelectHandler`: `items`, `searchTerm`,
 `selected`, `loadInitial()`, `setSelectedByValue()`.
@@ -56,12 +57,17 @@ dateRangeWhere(orders.createdAt, { ...bounds, kind: { moment: tz } })
 
 - **`useRoute` — из Nuxt**, а не из `vue-router`: тот на уходе со страницы уже показывает чужой маршрут.
 - **Первую загрузку зовёт страница** (`onMounted(rows.refresh)`): композабл сам ничего не читает. Смену `url` и `query` он ловит сам.
-- **Срок запроса — 20 с** на всё: повторы и тело. Запрос первой страницы один: следующий ждёт его конца.
+- **Срок запроса — 20 с** на всё: повторы и тело. Идёт только время на экране: в скрытой вкладке повтор ждёт возврата, и срок вместе с ним.
+  Запрос первой страницы один: следующий ждёт его конца.
 - **После сбоя догрузка молчит** до `retry()`. Тихое обновление в глубине списка строки правит, а сбой следующей страницы не снимает.
 - **Тихое обновление у верха начинает список заново** с первой страницы: ниже неё строки догрузятся с её курсора. В глубине новые ждут в
   `pendingHeadCount`.
+- **Своя правка строк** (`updateRow`, `removeRow`, `addRow`) сильнее летящего запроса: ответ первой страницы, отправленной до неё,
+  отбрасывается и читается заново. После `updateRow` `refreshHead()` ждёт 700 мс: событие в этом окне не теряется, а выполняется в его конце.
 - **`cacheKey` — это кто смотрит**: пользователь и, если данные зависят, аккаунт. `undefined` — кеша нет.
 - **Ссылка на ту же таблицу без фильтров** (пункт меню) открывает её как с нуля: запомненное, а без памяти — `defaultValue`.
+- **Снятый фильтр с `defaultValue` остаётся снятым**: когда сняты все, в адресе пустой ключ (`status=`), в памяти — `null`. В запрос пустой
+  ключ не идёт (`apiFilters`); пишете адрес сами — берите `addressFilters`.
 - **Неназванное значение чипа** — «Загрузка...», «Нет в списке» или «Выбрано: 2», но не id. Статические `options`, которые ещё не приехали,
   передавайте пустым массивом.
 - **Память фильтров — по имени маршрута** (`mega-filter-state:<route.name>`), одна на все `/users/:id`.

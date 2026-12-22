@@ -89,7 +89,8 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
   function write(): void {
     /* Страницу покидают: писать пришлось бы уже в чужой адрес. */
     if (pageOf(route) !== page) return
-    const next = { ...foreignQuery(route.query, filters?.definitions ?? [], reserved), ...query.value }
+    const foreign = foreignQuery(route.query, filters?.definitions ?? [], reserved)
+    const next = { ...foreign, ...query.value, ...filters?.addressFilters.value }
     if (!sameQuery(next, route.query)) void router.replace({ query: next, hash: route.hash })
   }
 

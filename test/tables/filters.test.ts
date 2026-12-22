@@ -270,6 +270,32 @@ describe('состояние', () => {
     expect([...memory.keys()]).toEqual([])
   })
 
+  test('снятое умолчание — не то же, что неназванное: пустой ключ в адресе и null в памяти', async () => {
+    const filters = open()
+    expect(filters.addressFilters.value).toEqual({ status: 'open' })
+    filters.removeFilter('status')
+    expect(filters.apiFilters.value, 'серверу пустой ключ не уходит').toEqual({})
+    expect(filters.addressFilters.value).toEqual({ status: '' })
+
+    expect(open({ status: '' }).activeFilters).toEqual({})
+    expect(open({ tab: 'x' }).activeFilters, 'про фильтр адрес молчит').toEqual({ status: ['open'] })
+
+    filters.togglePersist(true)
+    await nextTick()
+    expect(open().activeFilters).toEqual({})
+
+    /* Снятые все галочки — тот же выбор. */
+    filters.addFilter('status', ['done'])
+    await nextTick()
+    filters.toggleFilterValue('status', 'done')
+    await nextTick()
+    expect(open().apiFilters.value).toEqual({})
+
+    filters.resetFilters()
+    await nextTick()
+    expect(open().apiFilters.value).toEqual({ status: 'open' })
+  })
+
   test('испорченная память не ломает и не подсовывает чужую форму', () => {
     memory.set('mega-filter-persist:items', '1')
     for (const saved of ['{', '"x"', 'null', '{"status":{"min":1},"date":5,"sum":["1"],"paid":{},"code":null}']) {

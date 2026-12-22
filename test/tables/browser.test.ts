@@ -21,6 +21,7 @@ interface Kit {
   address: ListAddress
   rows: InfiniteRows<{ id: number; title: string }>
   router: { push: (to: string) => Promise<unknown>; currentRoute: { value: { fullPath: string; query: unknown } } }
+  remount: () => void
 }
 
 /* Глобал страницы: им пользуется только код внутри `page.evaluate`. */
@@ -206,6 +207,16 @@ for (const engine of engines) {
 
         await page.addStyleTag({ content: '#app { display: block }' })
         await page.waitForFunction(() => kit.rows.rows.value.length > 10)
+        await page.close()
+      })
+
+      test('новый контейнер сам говорит, у верха ли человек', async () => {
+        const page = await open()
+        await resize(page, '100px')
+        await scrollTo(page, 250)
+        await page.waitForFunction(() => !kit.rows.nearTop.value)
+        await page.evaluate(() => kit.remount())
+        await page.waitForFunction(() => kit.rows.nearTop.value)
         await page.close()
       })
 

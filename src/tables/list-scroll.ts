@@ -47,6 +47,8 @@ export function useListScroll(
       detach()
       if (!element) return
       watched = element
+      /* Новый контейнер (список сменил блок ошибки и вернул) стоит, где стоит: прежнее «в глубине» не про него. */
+      list.nearTop.value = element.scrollTop < TOP_DISTANCE
       element.addEventListener('scroll', onScroll, { passive: true })
       observer = new ResizeObserver(check)
       observer.observe(element)

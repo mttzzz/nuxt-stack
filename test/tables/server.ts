@@ -73,6 +73,8 @@ export interface TablesServer {
   hits: URL[]
   /** Сбой вместо ответа ручки; `undefined` — отвечает ручка. */
   intercept: ((url: URL) => Response | Promise<Response | undefined> | undefined) | undefined
+  /** Придержать уже готовый ответ ручки: базу он прочитал раньше, чем доедет. */
+  late: ((url: URL) => Promise<undefined> | undefined) | undefined
   /** Данные как в начале, перехватчик и счётчик пусты. */
   reset: () => Promise<void>
   stop: () => Promise<void>
@@ -130,14 +132,16 @@ export async function openTablesServer(number: number): Promise<TablesServer> {
   })
 
   const app = new H3({ silent: true }).get('/api/items', list).get('/api/people', select)
-  const stand: Pick<TablesServer, 'hits' | 'intercept'> = { hits: [], intercept: undefined }
+  const stand: Pick<TablesServer, 'hits' | 'intercept' | 'late'> = { hits: [], intercept: undefined, late: undefined }
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
       const url = new URL(request.url)
       if (url.pathname === '/fence') return new Response('ok')
       stand.hits.push(url)
-      return (await stand.intercept?.(url)) ?? app.fetch(request)
+      const response = (await stand.intercept?.(url)) ?? (await app.fetch(request))
+      await stand.late?.(url)
+      return response
     },
   })
   /* Как Nuxt: `$fetch` приложения лежит в `globalThis`. */
@@ -152,6 +156,7 @@ export async function openTablesServer(number: number): Promise<TablesServer> {
       await database.client.unsafe(ROWS)
       stand.hits.length = 0
       stand.intercept = undefined
+      stand.late = undefined
     },
     async stop() {
       await server.stop(true)

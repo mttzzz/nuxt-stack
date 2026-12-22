@@ -16,6 +16,7 @@ import {
 import {
   type AddressQuery,
   type FilterDefinition,
+  filterKeys,
   filterLabel,
   type FilterValue,
   type MissingName,
@@ -47,8 +48,10 @@ export interface Filters {
   activeFilters: Record<string, FilterValue>
   activeTokens: ComputedRef<FilterToken[]>
   availableFilters: ComputedRef<FilterDefinition[]>
-  /** Параметры запроса и адреса: пустых значений нет. */
+  /** Параметры запроса: пустых значений нет. */
   apiFilters: ComputedRef<Record<string, string>>
+  /** Параметры адреса: `apiFilters`, а когда сняты все и есть фильтры с умолчанием — пустые ключи (`status=`). */
+  addressFilters: ComputedRef<Record<string, string>>
   addFilter: (key: string, value?: FilterValue) => void
   updateFilter: (key: string, value: FilterValue) => void
   toggleFilterValue: (key: string, value: string | number) => void
@@ -120,35 +123,55 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     return values
   }
 
-  /* Сохранённое читается тем же разбором, что и адрес: чужая форма и мусор отсеиваются. */
-  function stored(): Record<string, FilterValue> {
+  /* Фильтры, у которых отсутствие значения — не то же, что «не назван». */
+  const defaulted = definitions.filter(
+    (definition) => Object.keys(serializeFilter(definition, definition.defaultValue)).length > 0,
+  )
+
+  /* Сохранённое читается тем же разбором, что и адрес: чужая форма и мусор отсеиваются. `undefined` — не запомнено ничего. */
+  function stored(): Record<string, FilterValue> | undefined {
     const text = persistEnabled.value ? readStorage(stateKey) : null
     let saved: unknown
     try {
       saved = JSON.parse(text ?? 'null')
     } catch {
-      return {}
+      return undefined
     }
-    if (typeof saved !== 'object' || saved === null) return {}
+    if (typeof saved !== 'object' || saved === null) return undefined
     const values: Record<string, FilterValue> = {}
+    let remembered = false
     for (const definition of definitions) {
       const raw: unknown = Reflect.get(saved, definition.key)
+      /* `null` — снятое умолчание. */
+      if (raw === null && defaulted.includes(definition)) remembered = true
       if (typeof raw !== 'string' && (typeof raw !== 'object' || raw === null)) continue
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- чужую форму отсеет разбор строкой ниже */
       const value = parseFilter(definition, serializeFilter(definition, raw as FilterValue))
-      if (value !== undefined) values[definition.key] = value
+      if (value === undefined) continue
+      values[definition.key] = value
+      remembered = true
     }
-    return values
+    return remembered ? values : undefined
   }
 
-  /* Что показать по адресу без фильтров и с ними: то же, что при открытии с нуля. */
-  function opening(parsed: Record<string, FilterValue>): Record<string, FilterValue> {
-    if (Object.keys(parsed).length > 0) return parsed
-    const saved = stored()
-    return Object.keys(saved).length > 0 ? saved : defaults()
+  /* Адрес говорит о фильтрах значениями или пустым ключом снятого умолчания. */
+  const speaks = (query: AddressQuery, parsed: Record<string, FilterValue>) =>
+    Object.keys(parsed).length > 0 ||
+    defaulted.some((definition) => filterKeys(definition).some((key) => query[key] === ''))
+
+  function addressOf(values: Record<string, FilterValue>): Record<string, string> {
+    const params = serializeFilters(definitions, values)
+    if (Object.keys(params).length > 0) return params
+    return Object.fromEntries(defaulted.map((definition) => [filterKeys(definition)[0]!, '']))
   }
 
-  const activeFilters = reactive<Record<string, FilterValue>>(opening(parseFilters(definitions, options.route.query)))
+  /* Что показать по адресу: то же, что при открытии с нуля. */
+  function opening(query: AddressQuery): Record<string, FilterValue> {
+    const parsed = parseFilters(definitions, query)
+    return speaks(query, parsed) ? parsed : (stored() ?? defaults())
+  }
+
+  const activeFilters = reactive<Record<string, FilterValue>>(opening(options.route.query))
 
   let last: Record<string, string> = {}
   const apiFilters = computed(() => {
@@ -157,16 +180,18 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     if (JSON.stringify(next) !== JSON.stringify(last)) last = next
     return last
   })
+  const addressFilters = computed(() => addressOf(activeFilters))
 
   function save(): void {
     if (!persistEnabled.value) return
-    const kept = definitions.filter(
-      (definition) => Object.keys(serializeFilter(definition, activeFilters[definition.key])).length > 0,
-    )
-    writeStorage(
-      stateKey,
-      kept.length === 0 ? null : JSON.stringify(Object.fromEntries(kept.map(({ key }) => [key, activeFilters[key]]))),
-    )
+    const kept = definitions.flatMap((definition): [string, FilterValue | null][] => {
+      const value = activeFilters[definition.key]
+      if (value !== undefined && Object.keys(serializeFilter(definition, value)).length > 0) {
+        return [[definition.key, value]]
+      }
+      return defaulted.includes(definition) ? [[definition.key, null]] : []
+    })
+    writeStorage(stateKey, kept.length === 0 ? null : JSON.stringify(Object.fromEntries(kept)))
   }
 
   const labelCache = reactive<Record<string, Record<string, string>>>({})
@@ -282,6 +307,7 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     activeTokens: computed(() => definitions.filter(({ key }) => key in activeFilters).map(token)),
     availableFilters: computed(() => definitions.filter(({ key }) => !(key in activeFilters))),
     apiFilters,
+    addressFilters,
     addFilter(key, value) {
       const definition = definitions.find((candidate) => candidate.key === key)
       if (definition) activeFilters[key] = value === undefined ? emptyValue(definition) : copy(value)
@@ -304,9 +330,10 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     },
     apply(query) {
       const parsed = parseFilters(definitions, query)
+      const named = speaks(query, parsed) ? addressOf(parsed) : {}
       /* Наша же запись в адрес возвращается сюда и ничего не меняет. */
-      if (JSON.stringify(serializeFilters(definitions, parsed)) === JSON.stringify(apiFilters.value)) return
-      const next = opening(parsed)
+      if (JSON.stringify(named) === JSON.stringify(addressFilters.value)) return
+      const next = opening(query)
       for (const definition of definitions) {
         const { key } = definition
         const before = JSON.stringify(serializeFilter(definition, activeFilters[key]))

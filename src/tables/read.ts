@@ -43,13 +43,25 @@ export async function withDeadline<T>(
   const aborted = new Promise<never>((_, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason), { once: true })
   })
-  const timer = setTimeout(
-    () => controller.abort(new DOMException('Сервер не ответил в срок', 'TimeoutError')),
-    DEADLINE_MS,
-  )
+  const expire = () => controller.abort(new DOMException('Сервер не ответил в срок', 'TimeoutError'))
+  let left = DEADLINE_MS
+  let since: number | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  /* Идёт только время на экране: в скрытой вкладке `retryRead` ждёт возврата, и срок кончился бы раньше него. */
+  function count(): void {
+    clearTimeout(timer)
+    if (since !== undefined) left -= Date.now() - since
+    since = undefined
+    if (globalThis.document?.visibilityState === 'hidden') return
+    since = Date.now()
+    timer = setTimeout(expire, left)
+  }
+  count()
+  globalThis.document?.addEventListener('visibilitychange', count)
   try {
     return await Promise.race([run(signal), aborted])
   } finally {
     clearTimeout(timer)
+    globalThis.document?.removeEventListener('visibilitychange', count)
   }
 }

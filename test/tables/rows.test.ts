@@ -429,6 +429,123 @@ describe('сбой', () => {
 
 const user = (id: string) => ({ cacheKey: () => id })
 
+/** Следующий ответ ручки прочитает базу, а доедет только после `release()`; `server.late === undefined` — уже прочитал. */
+function readBeforeWrite(): () => void {
+  const slow = gate()
+  server.late = () => {
+    server.late = undefined
+    return slow.hold()
+  }
+  return slow.release
+}
+
+const write = (statement: string) => server.db.$client.unsafe(statement)
+
+describe('своя правка, пока ответ в пути', () => {
+  test('изменённая строка не откатывается старым ответом: он отброшен, голова перечитана', async () => {
+    const { list } = open()
+    await list.refresh()
+    const release = readBeforeWrite()
+    const head = list.refreshHead()
+    await until(() => server.late === undefined)
+
+    await write("update tables_items set title = 'исправлена' where id = 1")
+    list.updateRow((row) => row.id === 1, { title: 'исправлена' })
+    release()
+    await head
+    expect(list.rows.value[0]?.title).toBe('исправлена')
+    expect(server.hits.length).toBe(3)
+  })
+
+  test('убранная строка не возвращается, и клик по пилюле всё равно приводит к началу', async () => {
+    const { list } = open()
+    await list.refresh()
+    const seq = list.scrollTopSeq.value
+    const release = readBeforeWrite()
+    const head = list.applyPendingHead()
+    await until(() => server.late === undefined)
+
+    await write('delete from tables_items where id = 1')
+    list.removeRow((row) => row.id === 1)
+    release()
+    await head
+    expect(ids(list)[0]).toBe(2)
+    expect(list.totalItems.value).toBe(399)
+    expect(list.scrollTopSeq.value).toBe(seq + 1)
+  })
+
+  test('добавленная во время загрузки строка не пропадает вместе с её старым ответом', async () => {
+    const { list } = open()
+    await list.refresh()
+    const release = readBeforeWrite()
+    const loading = list.refresh()
+    await until(() => server.late === undefined)
+
+    await insertOnTop(501, 1)
+    list.addRow({ id: 501, title: 'новая 501', status: 'open' })
+    release()
+    await loading
+    expect(ids(list).slice(0, 2)).toEqual([501, 1])
+    expect(list.status.value).toBe('success')
+    expect(list.totalItems.value).toBe(401)
+  })
+})
+
+describe('скрытая вкладка', () => {
+  const page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+  const show = (state: 'visible' | 'hidden') => {
+    page.visibilityState = state
+    page.dispatchEvent(new Event('visibilitychange'))
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    Reflect.set(globalThis, 'document', page)
+    page.visibilityState = 'visible'
+  })
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, 'document')
+  })
+
+  test('обрыв, вкладку скрыли: повтор ждёт возврата, и срок в это время не идёт', async () => {
+    const { list } = open()
+    server.intercept = () => {
+      server.intercept = undefined
+      return new Response(null, { status: 503 })
+    }
+    const loading = list.refresh()
+    show('hidden')
+    await until(() => server.hits.length === 1)
+    await settle()
+    jest.advanceTimersByTime(120_000)
+    await settle()
+    expect(list.status.value).toBe('pending')
+
+    show('visible')
+    await loading
+    expect(list.status.value).toBe('success')
+    expect(server.hits.length).toBe(2)
+  })
+
+  test('срок считает только время на экране', async () => {
+    const { list } = open()
+    server.intercept = () => new Promise<Response>(() => {})
+    void list.refresh()
+    await until(() => server.hits.length === 1)
+    jest.advanceTimersByTime(15_000)
+    show('hidden')
+    jest.advanceTimersByTime(60_000)
+    show('visible')
+    jest.advanceTimersByTime(4999)
+    await settle()
+    expect(list.status.value).toBe('pending')
+
+    jest.advanceTimersByTime(1)
+    await until(() => list.status.value === 'error')
+    expect(list.failure.value?.kind).toBe('timeout')
+  })
+})
+
 describe('кеш первой страницы и правки строк', () => {
   test('свой ключ виден сразу и без запроса; чужой, без ключа и после очистки — нет', async () => {
     const first = open(user('u1'))
@@ -489,25 +606,41 @@ describe('кеш первой страницы и правки строк', () =
     expect(list.totalItems.value).toBe(400)
   })
 
-  test('своя правка глушит эхо-событие на 700 мс, клик по пилюле — нет', async () => {
+  test('событие в окне тишины после своей правки не теряется, а выполняется в конце окна', async () => {
     jest.useFakeTimers()
-    const { list } = open()
+    const { list, scope } = open()
     await list.refresh()
     list.updateRow((row) => row.id === 1, { title: 'моя' })
-    await list.refreshHead()
-    expect(server.hits.length).toBe(1)
-    await list.applyPendingHead()
-    expect(server.hits.length).toBe(2)
-
+    /* Чужая правка в том же окне: эхо своей от неё не отличить. */
+    await insertOnTop(501, 1)
+    void list.refreshHead()
+    void list.refreshHead()
+    jest.advanceTimersByTime(500)
+    /* Вторая своя правка окно продлевает. */
+    list.updateRow((row) => row.id === 2, { title: 'тоже моя' })
     jest.advanceTimersByTime(699)
-    await list.refreshHead()
-    expect(server.hits.length).toBe(2)
+    await settle()
+    expect(server.hits.length).toBe(1)
+
     jest.advanceTimersByTime(1)
-    await list.refreshHead()
-    expect(server.hits.length).toBe(3)
+    await until(() => ids(list)[0] === 501)
+    await settle()
+    expect(server.hits.length, 'два события окна — один запрос').toBe(2)
+
     list.suspendInvalidation(60_000)
-    await list.refreshHead()
-    expect(server.hits.length).toBe(3)
+    void list.refreshHead()
+    await list.applyPendingHead()
+    expect(server.hits.length, 'клик по пилюле окна не ждёт').toBe(3)
+    jest.advanceTimersByTime(60_000)
+    await settle()
+    expect(server.hits.length, 'клик и так принёс отложенное').toBe(3)
+
+    list.suspendInvalidation(60_000)
+    void list.refreshHead()
+    scope.stop()
+    jest.advanceTimersByTime(60_000)
+    await settle()
+    expect(server.hits.length, 'после ухода отложенное не выполняется').toBe(3)
   })
 })
 

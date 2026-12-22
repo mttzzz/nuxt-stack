@@ -191,6 +191,27 @@ describe('чтение', () => {
     expect(address.tab.value).toBeNull()
   })
 
+  test('снятое умолчание остаётся снятым на «Назад» и по ссылке, а меню без памяти открывает как с нуля', async () => {
+    const { router, address, filters } = await open('/items')
+    filters.removeFilter('date')
+    await flush()
+    expect(router.currentRoute.value.query.dateFrom).toBe('')
+    expect(address.query.value).toEqual({ sortBy: 'createdAt', sortOrder: 'desc' })
+
+    await router.push('/other')
+    router.back()
+    await flush()
+    expect(filters.activeFilters).toEqual({})
+
+    await router.push('/items')
+    await flush()
+    expect(filters.apiFilters.value).toEqual({ datePreset: 'thisMonth' })
+
+    router.back()
+    await flush()
+    expect(filters.activeFilters).toEqual({})
+  })
+
   test('меню без параметров — умолчания, и адрес их показывает', async () => {
     const { router, filters } = await open('/items?status=open')
     await router.push('/items')

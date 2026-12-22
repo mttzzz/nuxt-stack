@@ -69,7 +69,7 @@ export interface InfiniteRows<Row, Extra = unknown> {
   refreshHead: () => Promise<void>
   /** Показать отложенные новые строки и вернуться к началу. */
   applyPendingHead: () => Promise<void>
-  /** Не слушать `refreshHead` это время: эхо своей же правки. */
+  /** Отложить `refreshHead` на это время: эхо своей же правки и её пачка. */
   suspendInvalidation: (ms: number) => void
   updateRow: (predicate: (row: Row) => boolean, updater: Partial<Row> | ((row: Row) => Row)) => void
   removeRow: (predicate: (row: Row) => boolean) => void
@@ -117,6 +117,9 @@ export function useInfiniteRows<Row, Extra = unknown>(
   let jumpOnSwap = false
   let failedMore = false
   let suspendedUntil = 0
+  let deferred: ReturnType<typeof setTimeout> | undefined
+  /* Счётчик своих правок: ответ первой страницы, отправленной до правки, старее того, что на экране. */
+  let edits = 0
   let busy = false
   const waiting: (() => void)[] = []
   const flights = new Set<AbortController>()
@@ -165,6 +168,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
 
   async function runLoad(): Promise<void> {
     const mine = epoch
+    const written = edits
     /* Всё, о чём просили до старта, эта загрузка и так принесёт. */
     if (wantsHead?.toTop) jumpOnSwap = true
     wantsHead = undefined
@@ -172,6 +176,10 @@ export function useInfiniteRows<Row, Extra = unknown>(
     try {
       const page = await send(request, null)
       if (mine !== epoch) return
+      if (written !== edits) {
+        wantsLoad = true
+        return
+      }
       swap(request, page)
       status.value = 'success'
       remember(request, page)
@@ -201,10 +209,15 @@ export function useInfiniteRows<Row, Extra = unknown>(
 
   async function runHead(toTop: boolean): Promise<void> {
     const mine = epoch
+    const written = edits
     const request = current()
     try {
       const page = await send(request, null)
       if (mine !== epoch) return
+      if (written !== edits) {
+        wantsHead = { toTop: toTop || wantsHead?.toTop === true }
+        return
+      }
       /* У верха список начинается с головы заново, следующие страницы идут с её курсора: по одной голове не узнать, какие строки
          прежней вытеснены вниз, а какие удалены, и строка на стыке пропала бы насовсем. */
       if (toTop || nearTop.value || shown === undefined) {
@@ -236,6 +249,8 @@ export function useInfiniteRows<Row, Extra = unknown>(
     busy = true
     try {
       while (wantsLoad || wantsHead !== undefined) {
+        /* Запрос, уходящий сейчас, принесёт и то, ради чего отложено обновление. */
+        clearTimeout(deferred)
         if (wantsLoad) {
           wantsLoad = false
           // oxlint-disable-next-line no-await-in-loop -- в этом и смысл: первая страница летит одна
@@ -310,7 +325,17 @@ export function useInfiniteRows<Row, Extra = unknown>(
     return queue()
   }
 
+  function refreshHead(): Promise<void> {
+    const wait = suspendedUntil - Date.now()
+    if (wait <= 0) return head(false)
+    /* Эхо своей правки от чужой не отличить: событие не выбрасывается, а ждёт конца окна. */
+    clearTimeout(deferred)
+    deferred = setTimeout(() => void refreshHead(), wait)
+    return Promise.resolve()
+  }
+
   function updateRow(predicate: (row: Row) => boolean, updater: Partial<Row> | ((row: Row) => Row)): void {
+    edits += 1
     const update = typeof updater === 'function' ? updater : (row: Row) => ({ ...row, ...updater })
     let changed = false
     const patch = (list: Row[]) =>
@@ -328,6 +353,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
   }
 
   function removeRow(predicate: (row: Row) => boolean): void {
+    edits += 1
     const kept = rows.value.filter((row) => !predicate(row))
     const removed = rows.value.length - kept.length
     pending.value = pending.value.filter((row) => !predicate(row))
@@ -338,6 +364,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
   }
 
   function addRow(row: Row, position: 'start' | 'end' = 'start'): void {
+    edits += 1
     const key = rowKey(row)
     /* Тихое обновление могло принести эту строку раньше ответа на запись. */
     if (rows.value.some((other) => rowKey(other) === key)) {
@@ -375,6 +402,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
 
   if (getCurrentScope()) {
     onScopeDispose(() => {
+      clearTimeout(deferred)
       wantsLoad = false
       wantsHead = undefined
       epoch += 1
@@ -397,7 +425,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     refresh,
     loadMore,
     retry,
-    refreshHead: () => (Date.now() < suspendedUntil ? Promise.resolve() : head(false)),
+    refreshHead,
     applyPendingHead: () => head(true),
     suspendInvalidation: (ms) => {
       suspendedUntil = Math.max(suspendedUntil, Date.now() + ms)
