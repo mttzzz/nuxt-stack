@@ -1,0 +1,12 @@
+{
+  "name": "nuxt-stack-operations-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "drizzle-orm": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "postgres": "*"
+  }
+}

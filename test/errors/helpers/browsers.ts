@@ -1,7 +1,27 @@
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { type Browser, chromium, webkit } from 'playwright-core'
+
+/* TLS у WebKit живёт в модуле GIO, а модули прокси из той же папки его роняют: модуль TLS идёт в свою папку. Без него `https`
+   не открывается. */
+function tlsModules(libs: string): string | undefined {
+  const module = join(libs, 'usr/lib/x86_64-linux-gnu/gio/modules/libgiognutls.so')
+  if (!existsSync(module)) return undefined
+  const directory = join(tmpdir(), 'nuxt-stack-webkit-gio')
+  mkdirSync(directory, { recursive: true })
+  const link = join(directory, 'libgiognutls.so')
+  /* Файлы тестов идут параллельно и делят эту папку. */
+  if (!existsSync(link)) {
+    try {
+      symlinkSync(module, link)
+    } catch (error) {
+      if (!existsSync(link)) throw error
+    }
+  }
+  return directory
+}
 
 /* WebKit своей сборки Playwright, а если её нет — той, что лежит в `PLAYWRIGHT_BROWSERS_PATH` (с системными библиотеками рядом, в
    `webkit-libs/root`, когда образ их не поставил). */
@@ -24,6 +44,8 @@ async function launchWebKit(): Promise<Browser | undefined> {
     if (existsSync(libs)) {
       env.PW_EXTRA_LIBS = [join(libs, 'usr/lib/x86_64-linux-gnu'), join(libs, 'lib/x86_64-linux-gnu')].join(':')
       env['__EGL_VENDOR_LIBRARY_DIRS'] = join(libs, 'usr/share/glvnd/egl_vendor.d')
+      const modules = tlsModules(libs)
+      if (modules) env.GIO_MODULE_DIR = modules
     }
     return webkit.launch({ executablePath: join(root, build, 'pw_run.sh'), env })
   }

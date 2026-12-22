@@ -1,0 +1,402 @@
+/* КЛЮЧ ОПЕРАЦИИ НА СЕРВЕРЕ. Браузер сам переотправляет POST, и человек повторяет после «неизвестно, выполнилось ли»: повтор
+   обязан получить исход первой попытки, а не выполнить работу второй раз. Строка `(userId, маршрут, ключ)` занимается до работы
+   отдельной короткой транзакцией, поэтому на чужие API соединение с базой не держится, а повтор на другом поде находит её. */
+
+import { createHash } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+import { and, type AnyRelations, eq, sql } from 'drizzle-orm'
+import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
+import { type H3Event, HTTPError } from 'nitro/h3'
+
+import { createAppError } from '../errors/server.ts'
+import { createLogger } from '../sentry/runtime/logger.ts'
+import { EXPIRED, withDeadline } from '../server/deadline.ts'
+import { KEY_HEADER, SAME_KEY_HEADER } from './headers.ts'
+import { operations, type Refusal } from './schema.ts'
+
+const logger = createLogger('operations')
+
+/* Ключ идёт в первичный ключ таблицы. */
+const MAX_KEY_LENGTH = 200
+const WAIT_MS = 30_000
+const HEARTBEAT_MS = 3_000
+/* Пять пропущенных ударов: занятый цикл событий или очередь в пуле не должны выдать живую попытку за мёртвую. */
+const STALE_SECONDS = 15
+const SWEEP_EVERY_MS = 60_000
+
+/** База drizzle поверх postgres.js или Bun.SQL. */
+export type OperationsDatabase = Pick<
+  PgAsyncDatabase<PgQueryResultHKT, AnyRelations>,
+  'execute' | 'insert' | 'select' | 'transaction' | 'update'
+>
+
+type TransactionOf<Db extends OperationsDatabase> = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+interface RequestOptions {
+  userId: string
+  /** Тело, которое прочла ручка: тот же ключ с другим — 409. Загрузке (multipart) не нужно, у неё сверяется `content-length`. */
+  body?: unknown
+  /** Сколько повтор ждёт первую попытку, по умолчанию 30 секунд. */
+  waitMs?: number
+}
+
+/* Без `reply` в базе только «сделано», и ответом служит то, что вернул `run`. С `reply` хранится это значение, а ответ каждый раз
+   собирает `reply`. */
+type Reply<Ref, T> = (ref: Ref) => T | Promise<T>
+
+export interface RunOnce {
+  <Ref, T>(event: H3Event, options: RequestOptions & { run: () => Promise<Ref>; reply: Reply<Ref, T> }): Promise<T>
+  <T>(event: H3Event, options: RequestOptions & { run: () => Promise<T> }): Promise<T>
+}
+
+export interface RunOnceInTransaction<Tx> {
+  <Ref, T>(
+    event: H3Event,
+    options: RequestOptions & { run: (tx: Tx) => Promise<Ref>; reply: Reply<Ref, T> },
+  ): Promise<T>
+  <T>(event: H3Event, options: RequestOptions & { run: (tx: Tx) => Promise<T> }): Promise<T>
+}
+
+export interface ReplayOperation {
+  <Ref, T>(event: H3Event, options: { userId: string; reply: Reply<Ref, T>; waitMs?: number }): Promise<T | undefined>
+  <T = unknown>(event: H3Event, options: { userId: string; waitMs?: number }): Promise<T | undefined>
+}
+
+export interface Operations<Db extends OperationsDatabase> {
+  /** `run` один раз на ключ. Без ключа — `run` и `reply` подряд. */
+  runOnce: RunOnce
+  /** Работа только в своей базе: строка ключа и она в одной транзакции, поэтому неизвестного исхода не бывает. */
+  runOnceInTransaction: RunOnceInTransaction<TransactionOf<Db>>
+  /** Исход занятого ключа до чтения тела и своей очереди; `undefined` — ключ свободен или его нет. */
+  replayOperation: ReplayOperation
+}
+
+/** Ключ операции запроса: свой сервис, идемпотентный по id, может взять его же. */
+export function operationKey(event: H3Event): string | undefined {
+  const key = event.req.headers.get(KEY_HEADER)
+  if (!key) return undefined
+  if (key.length > MAX_KEY_LENGTH) {
+    throw createAppError({ statusCode: 400, message: 'Негодный ключ операции', code: 'OPERATION_KEY_INVALID' })
+  }
+  return key
+}
+
+const conflict = (code: string, message: string) => createAppError({ statusCode: 409, code, message })
+const stillRunning = () => conflict('OPERATION_RUNNING', 'Это действие ещё выполняется, подождите')
+const outcomeUnknown = () =>
+  conflict('OPERATION_UNKNOWN', 'Неизвестно, выполнилось ли действие: проверьте, прежде чем повторять')
+
+function refusalOf(error: unknown): Refusal {
+  if (HTTPError.isError(error) && !error.unhandled) {
+    const { data } = error
+    const code = typeof data === 'object' && data !== null && 'code' in data ? data.code : undefined
+    return { status: error.status, message: error.message, ...(typeof code === 'string' && { code }) }
+  }
+  /* Сбой кода или чужого API: его текст не для человека и в базу не пишется. */
+  return { status: 500, code: 'INTERNAL_ERROR', message: 'Произошла внутренняя ошибка. Попробуйте позже.' }
+}
+
+const replayed = ({ status, message, code }: Refusal) =>
+  createAppError({ statusCode: status, message, ...(code !== undefined && { code }) })
+
+interface Row {
+  userId: string
+  route: string
+  key: string
+}
+
+/* Маршрут — метод и адрес как есть: один ключ на двух разных записях — два разных действия. */
+const rowOf = (event: H3Event, userId: string, key: string): Row => ({
+  userId,
+  route: `${event.req.method} ${event.url.pathname}${event.url.search}`,
+  key,
+})
+
+const idOf = ({ userId, route, key }: Row): string => JSON.stringify([userId, route, key])
+
+const matching = ({ userId, route, key }: Row) =>
+  and(eq(operations.userId, userId), eq(operations.route, route), eq(operations.key, key))
+
+/* Чем тело одного запроса отличается от другого. */
+interface Print {
+  bodyLength: number | null
+  boundaryLength: number
+  bodyHash: string | null
+}
+
+function printOf(event: H3Event, body: unknown): Print {
+  const { headers } = event.req
+  const length = headers.get('content-length')
+  const boundary = /boundary="?(?<boundary>[^";]+)/u.exec(headers.get('content-type') ?? '')?.groups?.boundary
+  return {
+    bodyLength: length === null ? null : Number(length),
+    boundaryLength: boundary?.length ?? 0,
+    bodyHash: body === undefined ? null : createHash('sha256').update(JSON.stringify(body)).digest('hex'),
+  }
+}
+
+/* Firefox собирает разделитель multipart каждый раз новый и не всегда той же длины: тогда длины тел сравнивать нечего. */
+function isOtherBody(stored: Print, sent: Print): boolean {
+  if (stored.bodyHash !== null && sent.bodyHash !== null && stored.bodyHash !== sent.bodyHash) return true
+  if (stored.boundaryLength !== sent.boundaryLength) return false
+  return stored.bodyLength !== null && sent.bodyLength !== null && stored.bodyLength !== sent.bodyLength
+}
+
+/* `false` — ключ уже занят. Вставка в чужую незакоммиченную строку ждёт конца той транзакции. */
+async function claim(db: Pick<OperationsDatabase, 'insert'>, row: Row, print: Print): Promise<boolean> {
+  const inserted = await db
+    .insert(operations)
+    .values({ ...row, ...print, state: 'running' })
+    .onConflictDoNothing()
+    .returning({ key: operations.key })
+  return inserted.length > 0
+}
+
+/* Внутри типы ответа не различаются: их держат подписи `RunOnce` и соседних. */
+interface Call {
+  userId: string
+  body?: unknown
+  waitMs?: number
+  reply?: (ref: unknown) => unknown
+}
+
+/* Что хранится от `run` у ручки с `reply`. `reply` первой попытки получает то же самое, что получит повтор. */
+function roundTrip(ref: unknown): { ref?: unknown } {
+  return JSON.parse(JSON.stringify({ ref }))
+}
+
+/* SQLSTATE: у postgres.js в `code`, у Bun.SQL в `errno`, drizzle заворачивает ошибку драйвера в `cause`. */
+function isLockTimeout(error: unknown): boolean {
+  let current = error
+  for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
+    if (('code' in current && current.code === '55P03') || ('errno' in current && current.errno === '55P03'))
+      return true
+    current = current.cause
+  }
+  return false
+}
+
+async function settled(attempt: Promise<unknown>, deadline: number): Promise<unknown> {
+  let value: unknown
+  try {
+    value = await withDeadline(attempt, deadline - performance.now())
+  } catch (error) {
+    throw replayed(refusalOf(error))
+  }
+  if (value === EXPIRED) throw stillRunning()
+  return value
+}
+
+/* Неожиданный сбой там, где тот же ключ безопасен, а новый выполнил бы работу второй раз: вкладке велено ключ не менять. Отказ,
+   брошенный нарочно, — ответ. Заголовком ответа, а не полем ошибки: сама ошибка, её группа в Sentry и `cause` остаются как есть. */
+async function keepingKey<T>(event: H3Event, work: () => T | Promise<T>): Promise<T> {
+  try {
+    return await work()
+  } catch (error) {
+    if (!HTTPError.isError(error) || error.unhandled) event.res.errHeaders.set(SAME_KEY_HEADER, 'same-key')
+    throw error
+  }
+}
+
+/**
+ * Ключи операций в базе проекта; таблицу ставит `operationsSchema` из `/operations/migrate`.
+ *
+ *     export const { runOnce, runOnceInTransaction, replayOperation } = createOperations({ db })
+ */
+export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db }): Operations<Db> {
+  /* Попытки этого процесса: повтор берёт ответ отсюда, а без `reply` больше взять его негде. */
+  const running = new Map<string, Promise<unknown>>()
+  const inTransaction = new Map<string, Promise<unknown>>()
+  let sweptAt = Number.NEGATIVE_INFINITY
+
+  /* Строки живут сутки. Планировщика у пакета нет: чистит тот, кто занимает ключ, не чаще раза в минуту и не больше тысячи. */
+  async function sweep(): Promise<void> {
+    if (performance.now() - sweptAt < SWEEP_EVERY_MS) return
+    sweptAt = performance.now()
+    try {
+      await db.execute(sql`
+        delete from ${operations} where ctid = any(array(
+          select ctid from ${operations} where ${operations.createdAt} < now() - interval '24 hours' limit 1000))`)
+    } catch (error) {
+      logger.warn('старые ключи операций не удалены', error)
+    }
+  }
+
+  async function read(row: Row) {
+    const [found] = await db
+      .select({
+        bodyLength: operations.bodyLength,
+        boundaryLength: operations.boundaryLength,
+        bodyHash: operations.bodyHash,
+        state: operations.state,
+        result: operations.result,
+        failure: operations.failure,
+        stale: sql<boolean>`${operations.heartbeatAt} < now() - make_interval(secs => ${STALE_SECONDS})`,
+      })
+      .from(operations)
+      .where(matching(row))
+    return found
+  }
+
+  /* Работа уже сделана или уже отказала: не записавшийся итог не повод ронять ответ. Повтор увидит замолчавшую попытку и получит
+     «неизвестно». */
+  async function save(row: Row, outcome: Partial<typeof operations.$inferInsert>): Promise<void> {
+    try {
+      await db.update(operations).set(outcome).where(matching(row))
+    } catch (error) {
+      logger.warn('итог операции не записан', error)
+    }
+  }
+
+  /* Сбой самого `run` вне транзакции ключ не держит: повтор с ним получил бы только тот же 500. */
+  async function execute(event: H3Event, row: Row, run: () => Promise<unknown>, keepRef: boolean): Promise<unknown> {
+    const heartbeat = setInterval(() => {
+      void db
+        .update(operations)
+        .set({ heartbeatAt: sql`now()` })
+        .where(matching(row))
+        .catch(() => undefined)
+    }, HEARTBEAT_MS)
+    try {
+      let value: unknown
+      try {
+        value = await run()
+      } catch (error) {
+        await save(row, { state: 'failed', failure: refusalOf(error) })
+        throw error
+      }
+      const result = keepRef ? await keepingKey(event, () => roundTrip(value)) : undefined
+      await save(row, { state: 'done', result })
+      return result ? result.ref : value
+    } finally {
+      clearInterval(heartbeat)
+    }
+  }
+
+  /* Ключ занят: исход решает первая попытка, повтор только дожидается его. */
+  async function repeat(
+    row: Row,
+    print: Print,
+    { reply, waitMs = WAIT_MS }: Pick<Call, 'reply' | 'waitMs'>,
+    sibling = running.get(idOf(row)),
+  ): Promise<unknown> {
+    const deadline = performance.now() + waitMs
+    const poll = async (pause: number): Promise<unknown> => {
+      const found = await read(row)
+      /* Строку могла унести только суточная чистка. */
+      if (!found) throw outcomeUnknown()
+      if (isOtherBody(found, print)) {
+        throw conflict('OPERATION_KEY_REUSED', 'Под этим ключом уже отправляли другие данные')
+      }
+      const attempt = running.get(idOf(row)) ?? sibling
+      if (attempt && (found.state === 'running' || !reply)) {
+        const value = await settled(attempt, deadline)
+        return reply ? reply(value) : value
+      }
+      if (found.state === 'done') {
+        if (!reply) throw conflict('OPERATION_DONE', 'Действие уже выполнено')
+        return reply(found.result?.ref)
+      }
+      if (found.state === 'failed') throw replayed(found.failure!)
+      if (found.stale) throw outcomeUnknown()
+      const left = deadline - performance.now()
+      if (left <= 0) throw stillRunning()
+      await sleep(Math.min(pause, left))
+      return poll(Math.min(pause * 1.5, 1_000))
+    }
+    return poll(100)
+  }
+
+  async function runOnce(
+    event: H3Event,
+    { userId, body, waitMs, run, reply }: Call & { run: () => Promise<unknown> },
+  ): Promise<unknown> {
+    const key = operationKey(event)
+    if (key === undefined) {
+      const value = await run()
+      return reply ? reply(value) : value
+    }
+    const row = rowOf(event, userId, key)
+    const print = printOf(event, body)
+    const id = idOf(row)
+    const sibling = running.get(id)
+    await sweep()
+    /* Не занявший ключ работу не начинал: сорвись он здесь, первая попытка всё равно могла пройти. */
+    if (!(await keepingKey(event, () => claim(db, row, print)))) {
+      return keepingKey(event, () => repeat(row, print, { reply, waitMs }, sibling))
+    }
+
+    const attempt = execute(event, row, run, reply !== undefined)
+    running.set(id, attempt)
+    void attempt.finally(() => running.delete(id)).catch(() => undefined)
+    const value = await attempt
+    return reply ? keepingKey(event, () => reply(value)) : value
+  }
+
+  /* Здесь тот же ключ безопасен после любого неожиданного сбоя: откатилась — выполнится, закоммичена — получит ответ. Оборванный
+     COMMIT мог и пройти. */
+  async function runOnceInTransaction(
+    event: H3Event,
+    { userId, body, waitMs = WAIT_MS, run, reply }: Call & { run: (tx: TransactionOf<Db>) => Promise<unknown> },
+  ): Promise<unknown> {
+    const key = operationKey(event)
+    if (key === undefined) {
+      const value = await db.transaction((tx) => run(tx))
+      return reply ? reply(value) : value
+    }
+    const row = rowOf(event, userId, key)
+    const print = printOf(event, body)
+    const id = idOf(row)
+    const sibling = inTransaction.get(id)
+    await sweep()
+
+    return keepingKey(event, async () => {
+      const taken = Symbol('taken')
+      const attempt = db.transaction(async (tx) => {
+        /* Первый с этим ключом ещё в своей транзакции — вставка ждёт её конца на уникальном индексе и держит соединение пула.
+           Откатился — ключ наш. */
+        await tx.execute(sql`select set_config('lock_timeout', ${String(waitMs)}, true)`)
+        const claimed = await claim(tx, row, print).catch((error: unknown) => {
+          throw isLockTimeout(error) ? stillRunning() : error
+        })
+        if (!claimed) return taken
+        /* Сроком ограничено только ожидание ключа, а не блокировки самой работы. */
+        await tx.execute(sql`set local lock_timeout to default`)
+        const value = await run(tx)
+        const result = reply ? roundTrip(value) : undefined
+        await tx.update(operations).set({ state: 'done', result }).where(matching(row))
+        return result ? result.ref : value
+      })
+      if (!sibling) {
+        inTransaction.set(id, attempt)
+        void attempt.finally(() => inTransaction.delete(id)).catch(() => undefined)
+      }
+      const value = await attempt
+      if (value !== taken) return reply ? reply(value) : value
+
+      if (!reply && sibling) {
+        /* Его транзакция могла откатиться: тогда строка не его. */
+        const first = await sibling.catch(() => taken)
+        if (first !== taken) return first
+      }
+      return repeat(row, print, { reply, waitMs })
+    })
+  }
+
+  async function replayOperation(
+    event: H3Event,
+    { userId, reply, waitMs }: Pick<Call, 'userId' | 'reply' | 'waitMs'>,
+  ): Promise<unknown> {
+    const key = operationKey(event)
+    if (key === undefined) return undefined
+    const row = rowOf(event, userId, key)
+    const sibling = running.get(idOf(row))
+    return keepingKey(event, async () => {
+      if (!(await read(row))) return undefined
+      return repeat(row, printOf(event, undefined), { reply, waitMs }, sibling)
+    })
+  }
+
+  return { runOnce, runOnceInTransaction, replayOperation }
+}

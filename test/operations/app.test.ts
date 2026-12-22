@@ -1,0 +1,227 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { $ } from 'bun'
+import { ofetch } from 'ofetch'
+import type { Browser, Page } from 'playwright-core'
+
+import { useOperation } from '../../src/operations/client.ts'
+import { operationsSchema } from '../../src/operations/migrate.ts'
+import { engines } from '../errors/helpers/browsers.ts'
+import { openTestDatabase } from '../jobs/database.ts'
+import { buildFixture, installFixture, removeFixture } from '../sentry/helpers/app.ts'
+import { type RunningServer, startServer } from '../server/helpers/fixture.ts'
+import type { operationKit as Kit } from './browser-kit.ts'
+import { openCommitCut } from './commit-cut.ts'
+import { type Front, startFront } from './front.ts'
+
+/* Прод-сборка потребителя: два процесса за HTTP/2-шлюзом, настоящие Postgres и браузеры. */
+
+/* Глобал страницы: им пользуется только код внутри `page.evaluate`. */
+declare const operationKit: typeof Kit
+
+setDefaultTimeout(60_000)
+
+const database = await openTestDatabase(85)
+const { client } = database
+let dir: string
+let a: RunningServer
+let b: RunningServer
+let front: Front
+let doomed: RunningServer | undefined
+
+const start = (name: string, env: Record<string, string> = {}) =>
+  startServer(dir, { POSTGRES_URL: database.url, FIXTURE_NAME: name, ...env })
+
+beforeAll(async () => {
+  await client`set client_min_messages = warning`
+  await client`drop schema if exists nuxt_stack_operations cascade`
+  await operationsSchema().run(client, () => undefined)
+  await client`drop table if exists orders`
+  await client`create table orders (id serial primary key, name text not null, ran_by text not null, length int)`
+  dir = await installFixture({ fixture: join(import.meta.dir, 'fixtures/app'), project: ['drizzle-orm', 'postgres'] })
+  await buildFixture(dir, {})
+  const [key, cert] = [join(dir, 'key.pem'), join(dir, 'cert.pem')]
+  await $`openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout ${key} -out ${cert}`.quiet()
+  ;[a, b] = await Promise.all([start('A'), start('B')])
+  front = await startFront([a.origin, b.origin], {
+    key: await readFile(key, 'utf8'),
+    cert: await readFile(cert, 'utf8'),
+  })
+}, 180_000)
+
+afterAll(async () => {
+  a?.kill('SIGKILL')
+  b?.kill('SIGKILL')
+  await front?.stop()
+  await Promise.all([removeFixture(dir), client.end()])
+})
+
+beforeEach(async () => {
+  await client`truncate nuxt_stack_operations.operations, orders restart identity`
+  front.posts.length = 0
+})
+afterEach(() => {
+  doomed?.kill('SIGKILL')
+  doomed = undefined
+})
+
+const orderCount = async () => {
+  const [row] = await client<Array<{ count: number }>>`select count(*)::int as count from orders`
+  return row!.count
+}
+
+const post = (server: RunningServer, path: string, key: string, body: object) =>
+  fetch(`${server.origin}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'idempotency-key': key },
+    body: JSON.stringify(body),
+  })
+
+describe('два процесса', () => {
+  test('повтор, пришедший на другой, ждёт первую попытку и получает её ответ', async () => {
+    const body = { name: 'заказ', delayMs: 1_000 }
+    const first = post(a, '/api/orders', 'two-pods', body)
+    await a.printed('работа «заказ» начата')
+    const second = post(b, '/api/orders', 'two-pods', body)
+    const answers = await Promise.all([first, second].map(async (sent) => (await sent).json()))
+    expect(answers).toEqual([
+      { id: 1, name: 'заказ', ranBy: 'A', answeredBy: 'A' },
+      { id: 1, name: 'заказ', ranBy: 'A', answeredBy: 'B' },
+    ])
+    expect(await orderCount()).toBe(1)
+  })
+
+  test('первый убит посреди `run` — повтор получает «неизвестно» не позже чем через 20 секунд, а не второй запуск', async () => {
+    doomed = await start('C', { FIXTURE_HOLD_MS: '60000' })
+    const body = { name: 'платёж' }
+    void post(doomed, '/api/orders', 'killed', body).catch(() => undefined)
+    await doomed.printed('работа «платёж» начата')
+    doomed.kill('SIGKILL')
+    await doomed.exited
+
+    const killed = performance.now()
+    const repeat = await post(b, '/api/orders', 'killed', body)
+    expect(performance.now() - killed).toBeLessThan(20_000)
+    expect(repeat.status).toBe(409)
+    expect(await repeat.json()).toMatchObject({ data: { code: 'OPERATION_UNKNOWN' } })
+    expect(await orderCount()).toBe(0)
+  })
+
+  test('первый убит посреди транзакции — она откатилась, и повтор выполняет сам', async () => {
+    doomed = await start('C', { FIXTURE_HOLD_MS: '60000' })
+    const body = { name: 'в транзакции' }
+    void post(doomed, '/api/orders-tx', 'killed-tx', body).catch(() => undefined)
+    await doomed.printed('работа «в транзакции» начата')
+    doomed.kill('SIGKILL')
+
+    const repeat = await post(b, '/api/orders-tx', 'killed-tx', body)
+    expect(await repeat.json()).toMatchObject({ name: 'в транзакции', ranBy: 'B' })
+    expect(await orderCount()).toBe(1)
+  })
+})
+
+/** Одно действие вкладки: `useOperation` и настоящий ofetch. */
+function order(server: RunningServer, path: string, body: { name: string; brokenReply?: boolean }) {
+  const { run } = useOperation()
+  return () => run(body, (headers) => ofetch(server.origin + path, { method: 'POST', headers, body, retry: 0 }))
+}
+
+describe('сбой после записи, `useOperation` и ofetch', () => {
+  test('соединение с базой оборвано на COMMIT — тот же ключ получает записанное, второй записи нет', async () => {
+    const cut = await openCommitCut(database.url)
+    try {
+      doomed = await start('C', { POSTGRES_URL: cut.url })
+      const send = order(doomed, '/api/orders-tx', { name: 'на COMMIT' })
+      cut.arm()
+      await expect(send()).rejects.toMatchObject({ statusCode: 500 })
+      expect(await orderCount()).toBe(1)
+      expect(await send()).toMatchObject({ id: 1, name: 'на COMMIT', ranBy: 'C' })
+      expect(await orderCount()).toBe(1)
+    } finally {
+      await cut.stop()
+    }
+  })
+
+  test('`reply` упал после работы — тот же ключ получает ответ, второй записи нет', async () => {
+    const send = order(a, '/api/orders', { name: 'без ответа', brokenReply: true })
+    await expect(send()).rejects.toMatchObject({ statusCode: 500 })
+    expect(await send()).toMatchObject({ id: 1, name: 'без ответа', ranBy: 'A' })
+    expect(await orderCount()).toBe(1)
+  })
+})
+
+describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s, HTTP/2', (name, launch) => {
+  let browser: Browser
+  let page: Page
+
+  beforeAll(async () => {
+    browser = await launch()
+    const context = await browser.newContext({ ignoreHTTPSErrors: true })
+    page = await context.newPage()
+  })
+  afterAll(() => browser?.close())
+
+  const shown = async () => {
+    await page.waitForFunction(() => document.querySelector('output')?.textContent !== '')
+    return page.textContent('output')
+  }
+
+  test('действия с файлами различаются по файлам, а повтор того же идёт с прежним ключом', async () => {
+    await page.goto(front.origin)
+    const bundle = await Bun.build({
+      entrypoints: [join(import.meta.dir, 'browser-kit.ts')],
+      target: 'browser',
+      format: 'iife',
+    })
+    await page.addScriptTag({ content: await bundle.outputs[0]!.text() })
+    const results = await page.evaluate(() => operationKit.keysOfPairs())
+    expect(Object.keys(results)).toHaveLength(7)
+    for (const [pair, result] of Object.entries(results)) {
+      expect({ pair, ...result }).toEqual({ pair, repeated: true, distinct: true })
+    }
+  })
+
+  test('соединение оборвано до ответа — работа одна, страница видит ответ первой попытки', async () => {
+    await page.goto(front.origin)
+    front.dropNext()
+    await page.click('button')
+    let answer = await shown()
+    if (name === 'webkit') {
+      /* WebKit POST сам не переотправляет: человек видит обрыв и жмёт ещё раз, а `useOperation` шлёт прежний ключ. */
+      expect(answer).toBe('обрыв')
+      await page.click('button')
+      answer = await shown()
+    }
+    expect(JSON.parse(answer!)).toEqual({ id: 1, name: 'со страницы', ranBy: 'A', answeredBy: 'B' })
+    expect(front.posts.map(({ key, to, version }) => [key, to, version])).toEqual([
+      [front.posts[0]!.key, 0, '2.0'],
+      [front.posts[0]!.key, 1, '2.0'],
+    ])
+    expect(front.posts[0]!.key).toMatch(/^[0-9a-f]{32}$/u)
+    expect(await orderCount()).toBe(1)
+  })
+
+  test('загрузка 20 МБ, отвеченная раньше чтения тела: страница видит ответ, а не обрыв', async () => {
+    await page.goto(front.origin)
+    const upload = () =>
+      page.evaluate(async () => {
+        const form = new FormData()
+        form.append('file', new File([new Uint8Array(20 * 1024 * 1024)], 'big.bin', { lastModified: 0 }))
+        const response = await fetch('/api/upload', {
+          method: 'POST',
+          headers: { 'idempotency-key': 'upload' },
+          body: form,
+        })
+        return { status: response.status, body: (await response.json()) as unknown }
+      })
+    const file = { id: 1, name: 'big.bin:20971520', ranBy: 'A' }
+    expect(await upload()).toEqual({ status: 200, body: { ...file, answeredBy: 'A' } })
+    expect(await upload()).toEqual({ status: 200, body: { ...file, answeredBy: 'B' } })
+    const repeat = front.posts[1]!
+    expect(repeat.length).toBeGreaterThan(20 * 1024 * 1024)
+    expect(repeat.receivedAtAnswer).toBeLessThan(repeat.length)
+    expect(await orderCount()).toBe(1)
+  })
+})
