@@ -23,7 +23,8 @@ interface Unit {
   databaseUrl: string | undefined
   /** `хост:порт` той базы: пускают к нему только файлы с `allowDatabase`, даже если он локальный. */
   database: string | undefined
-  allowed: Set<string>
+  /** Файл → адреса базы, которые он попросил. */
+  allowed: Map<string, Set<string>>
   /** Отказы, за которые тест ещё не упал. */
   blocked: string[]
 }
@@ -56,8 +57,9 @@ function refuseTcp(current: Unit, host: string, port: number): Error {
 }
 
 function isOpen(current: Unit, host: string, port: number): boolean {
-  if (addressOf(host, port) === current.database) return current.allowed.has(Bun.main)
-  return isLoopback(host)
+  const address = addressOf(host, port)
+  if (current.allowed.get(Bun.main)?.has(address) === true) return true
+  return address !== current.database && isLoopback(host)
 }
 
 function isLocalUrl(url: string): boolean {
@@ -189,7 +191,7 @@ export function unitPreload(): void {
     const { hostname, port } = new URL(databaseUrl)
     database = addressOf(hostname, Number(port || 5432))
   }
-  const current: Unit = { databaseUrl, database, allowed: new Set(), blocked: [] }
+  const current: Unit = { databaseUrl, database, allowed: new Map(), blocked: [] }
   unit = current
   guardFetch(current)
   guardSockets(current)
@@ -198,11 +200,25 @@ export function unitPreload(): void {
   afterAll(() => report(current))
 }
 
+/* `хост` или `хост:порт`. Адрес целиком или с базой значил бы, что её имя кто-то проверил. */
+function directAddress(direct: string): string {
+  const url = URL.canParse(`tcp://${direct}`) ? new URL(`tcp://${direct}`) : undefined
+  if (url === undefined || url.host.toLowerCase() !== direct.toLowerCase()) {
+    throw new Error("allowDatabase: direct — «хост:порт» той же базы мимо пулера, например 'postgres.example.com:5432'")
+  }
+  return addressOf(url.hostname, Number(url.port || 5432))
+}
+
+export interface AllowDatabaseOptions {
+  /** `хост:порт` той же базы мимо пулера: роль, которую завёл сам тест, пулер не знает. */
+  direct?: string
+}
+
 /**
  * Файлу нужна настоящая база: адрес из `POSTGRES_URL` окружения, соединения с ней разрешены до конца этого файла. Нет адреса или база
  * не тестовая — ошибка, а не пропуск: файл без базы прошёл бы зелёным, ничего не проверив.
  */
-export function allowDatabase(): string {
+export function allowDatabase({ direct }: AllowDatabaseOptions = {}): string {
   if (unit === undefined) throw new Error('allowDatabase() без unitPreload(): прелоад юнитов не подключён')
   const { databaseUrl } = unit
   if (!databaseUrl) {
@@ -217,6 +233,9 @@ export function allowDatabase(): string {
       `POSTGRES_URL — база «${name}» на ${hostname}: тестовая называется …_dev, …_test или …_w<N>, эту юнит не тронет`,
     )
   }
-  unit.allowed.add(Bun.main)
+  const addresses = unit.allowed.get(Bun.main) ?? new Set()
+  if (unit.database !== undefined) addresses.add(unit.database)
+  if (direct !== undefined) addresses.add(directAddress(direct))
+  unit.allowed.set(Bun.main, addresses)
   return databaseUrl
 }

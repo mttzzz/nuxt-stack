@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { once } from 'node:events'
+import { connect, createServer } from 'node:net'
 
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 import { removeFixture } from '../sentry/helpers/app.ts'
@@ -86,6 +88,35 @@ describe('база только тому, кто её просит', () => {
     expect(result).toMatchObject({ passed: 0, skipped: 0 })
     expect(result.code).toBe(1)
     expect(await units(['skipping'])).toMatchObject({ code: 0, passed: 1 })
+  })
+
+  test('за пулером прямой адрес базы открыт только файлу, который его назвал', async () => {
+    const { hostname, port } = new URL(database.url)
+    const direct = `${hostname}:${port || '5432'}`
+    const pooler = createServer((socket) => {
+      const upstream = connect(Number(port || 5432), hostname)
+      socket.pipe(upstream).pipe(socket)
+      for (const side of [socket, upstream]) side.on('error', () => {})
+    }).listen(0, '127.0.0.1')
+    try {
+      await once(pooler, 'listening')
+      const bound = pooler.address()
+      if (bound === null || typeof bound === 'string') throw new Error('пулер без порта')
+      const url = new URL(database.url)
+      url.host = `127.0.0.1:${String(bound.port)}`
+      const env = { POSTGRES_URL: url.href, FIXTURE_DIRECT_HOST: direct }
+      expect(await units(['direct'], env)).toMatchObject({ code: 0, passed: 1 })
+
+      const neighbour = await units(['direct', 'unasked'], env)
+      expect(neighbour.output).toContain(`TCP ${direct} (тест «база без просьбы», unasked.unit.ts)`)
+      expect(neighbour).toMatchObject({ code: 1, passed: 1, failed: 1 })
+
+      const garbage = await units(['direct'], { ...env, FIXTURE_DIRECT_HOST: database.url })
+      expect(garbage.output).toContain('direct — «хост:порт»')
+      expect(garbage).toMatchObject({ code: 1, passed: 0 })
+    } finally {
+      pooler.close()
+    }
   })
 
   test('не тестовую базу не отдаёт и пароля не печатает', async () => {
