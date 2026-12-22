@@ -565,6 +565,12 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'lanes/lane.toml: NUXT_TELEGRAM_TOKEN = ""',
     },
     {
+      rule: 'дорожка не пишет в Telegram',
+      changes: {},
+      options: { laneContract: { telegram: { NUXT_TELEGRAM_TOKEN: 'адресата подменяет транспорт' } } },
+      says: 'NUXT_TELEGRAM_TOKEN: исключение больше не нужно',
+    },
+    {
       rule: 'скрипты зовут nuxt, drizzle-kit и playwright через bun --bun',
       changes: edit('package.json', 'bun --bun drizzle-kit', 'drizzle-kit'),
       says: 'package.json: db:generate зовёт drizzle-kit без bun --bun',
@@ -1016,6 +1022,13 @@ describe('oldChunks: чанкам есть откуда взяться', () => {
     const [check] = Object.values(rulesOf('oldChunks', broken.change(changes)))
     expect(await check?.()).toEqual([])
   })
+})
+
+it('laneContract: токен бота, оставленный дорожке с причиной, — не нарушение', async () => {
+  const rules = rulesOf('laneContract', broken.change(edit('lanes/lane.toml', 'NUXT_TELEGRAM_TOKEN = ""', '')), {
+    laneContract: { telegram: { NUXT_TELEGRAM_TOKEN: 'адресата подменяет транспорт' } },
+  })
+  expect(await rules['дорожка не пишет в Telegram']?.()).toEqual([])
 })
 
 const isName = (name: string): name is Name => name in STANDARD_GUARDS

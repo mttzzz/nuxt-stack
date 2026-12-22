@@ -5,8 +5,8 @@ export interface SentryOptions {
   org: string
   project: string
   /**
-   * Молчать о сетевых сбоях браузера («Failed to fetch», «Load failed», «NetworkError…») и о «Page not found:». Настоящий отказ API виден по
-   * серверным 5xx. По умолчанию `false`.
+   * Молчать о сетевых сбоях браузера («Failed to fetch», «Load failed», «NetworkError…», в том числе через `$fetch`) и о «Page not
+   * found:». Настоящий отказ API виден по серверным 5xx. По умолчанию `false`.
    */
   ignoreNetworkErrors?: boolean
   /** Шум самого проекта поверх встроенного списка: `ignoreErrors` браузерного SDK. На сервере не действует. */
