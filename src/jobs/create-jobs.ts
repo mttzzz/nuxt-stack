@@ -95,8 +95,9 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
     (sendsOnly) =>
       createBus({ db: database, supervise: !sendsOnly && takesJobs(), schedule: !sendsOnly && runsSchedules() }),
     async (boss, sendsOnly) => {
-      /* Выключается обычно прошлый релиз, а новый уже свёл очереди к своему реестру: старый вернул бы им прежние настройки. */
-      const own = (registry: QueueRegistry) => (sendsOnly ? missingQueues(boss, registry) : registry)
+      /* Настройки очередей ведёт тот, кто берёт задачи. Процесс, который только отправляет, на выкатке бывает и прошлым релизом,
+         причём после нового: сведи он очереди к своему реестру — вернул бы им прежние настройки. */
+      const own = (registry: QueueRegistry) => (sendsOnly || !consumes() ? missingQueues(boss, registry) : registry)
       /* Очередь потерянных — первой: остальные на неё ссылаются. */
       await ensureQueues(boss, await own({ [lostQueue]: LOST_QUEUE }))
       await ensureQueues(boss, await own(queues), lostQueue)

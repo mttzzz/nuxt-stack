@@ -44,8 +44,8 @@ const QUEUES = defineQueues({
 const SCHEDULES = defineSchedules({ 'report.daily': { cron: '15 4 * * *', missed: 'once' } }, QUEUES)
 
 /* Имя — своё на каждый случай: по нему в `pg_stat_activity` видно соединения именно этой шины. */
-const createTestJobs = (name: string) =>
-  createJobs({ name, queues: QUEUES, schedules: SCHEDULES, url: () => database.url })
+const createTestJobs = (name: string, consumes?: () => boolean) =>
+  createJobs({ name, queues: QUEUES, schedules: SCHEDULES, url: () => database.url, consumes })
 type TestJobs = ReturnType<typeof createTestJobs>
 
 const FLAGS = ['NUXT_WORKERS', 'NUXT_TEST_MODE', 'NUXT_JOBS_SCHEDULE'] as const
@@ -168,35 +168,41 @@ describe('stop: приём закрыт, отправка работает', () 
     await next.close(1_000)
   })
 
-  /* На выкатке первым поднимается новый под, а старый получает сигнал уже после него. */
-  it('новый релиз уже свёл очереди и расписания к своему реестру: старый под их не откатывает, а недостающую очередь заводит', async () => {
-    process.env.NUXT_JOBS_SCHEDULE = '1'
-    const { outer: _, ...queues } = QUEUES
-    const next = createJobs({
-      name: 'rollout',
-      queues: defineQueues({ ...queues, inner: { ...FAST, retryLimit: 5 } }),
-      schedules: defineSchedules({ 'report.daily': { cron: '30 5 * * *', missed: 'once' } }, QUEUES),
-      url: () => database.url,
-    })
-    await next.get()
-    await next.close(1_000)
-    /* Служебную очередь тоже мог настроить новый пакет. */
-    await client`update pgboss.queue set retention_seconds = 777 where name = 'rollout.lost'`
-    const registry = async (): Promise<object[]> => [
-      ...(await client<object[]>`
+  /* На выкатке первым поднимается новый под, а старый ставит свою первую задачу уже после него. */
+  it.each<[string, boolean, (old: TestJobs) => Promise<void>]>([
+    ['получил сигнал', true, (old) => old.stop(1_000)],
+    ['только отправляет', false, async () => {}],
+  ])(
+    'новый релиз свёл очереди и расписания к своему реестру, а старый под %s: откатить их он не может, недостающую очередь заводит',
+    async (_name, consumes, before) => {
+      process.env.NUXT_JOBS_SCHEDULE = '1'
+      const { outer: _, ...queues } = QUEUES
+      const next = createJobs({
+        name: 'rollout',
+        queues: defineQueues({ ...queues, inner: { ...FAST, retryLimit: 5 } }),
+        schedules: defineSchedules({ 'report.daily': { cron: '30 5 * * *', missed: 'once' } }, QUEUES),
+        url: () => database.url,
+      })
+      await next.get()
+      await next.close(1_000)
+      /* Служебную очередь тоже мог настроить новый пакет. */
+      await client`update pgboss.queue set retention_seconds = 777 where name = 'rollout.lost'`
+      const registry = async (): Promise<object[]> => [
+        ...(await client<object[]>`
         select name, retry_limit, retention_seconds from pgboss.queue where name <> 'outer' order by name`),
-      ...(await client<object[]>`select name, cron from pgboss.schedule`),
-    ]
-    const settled = await registry()
-    const old = createTestJobs('rollout')
-    await old.stop(1_000)
+        ...(await client<object[]>`select name, cron from pgboss.schedule`),
+      ]
+      const settled = await registry()
+      const old = createTestJobs('rollout', () => consumes)
+      await before(old)
 
-    const ids = await Promise.all([old.send('inner', {}), old.send('outer', {})])
+      const ids = await Promise.all([old.send('inner', {}), old.send('outer', {})])
 
-    expect(await Promise.all(ids.map((id) => stateOf(database, id)))).toEqual(['created', 'created'])
-    expect(await registry()).toEqual(settled)
-    await old.close(1_000)
-  })
+      expect(await Promise.all(ids.map((id) => stateOf(database, id)))).toEqual(['created', 'created'])
+      expect(await registry()).toEqual(settled)
+      await old.close(1_000)
+    },
+  )
 
   it.each([
     ['поднятая шина', true],
