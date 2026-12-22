@@ -66,6 +66,21 @@ describe('конфигурация', () => {
     expect(storageWith({ doSpacesBucket }).isConfigured()).toBe(expected)
   })
 
+  it.each([
+    ['files/0b7e/Акт 1 (копия)+&=@.pdf', 'files/0b7e/Акт 1 (копия)+&=@.pdf'],
+    ['files/Счёт #5.pdf', 'files/Счёт %235.pdf'],
+    ['files/50%.pdf', 'files/50%25.pdf'],
+    ['files/%D0%90.pdf', 'files/%25D0%2590.pdf'],
+    ['files/что?.pdf', 'files/что%3F.pdf'],
+    [String.raw`files/a\b.pdf`, 'files/a%5Cb.pdf'],
+  ])('адрес ключа %s ведёт на него же', (key, path) => {
+    const storage = storageWith(SPACES)
+    const url = storage.publicUrl(key)
+
+    expect(url).toBe(`https://my-bucket.fra1.digitaloceanspaces.com/${path}`)
+    expect(storage.keyOf(url)).toBe(key)
+  })
+
   it('ключ по публичному адресу: свой объект узнаётся в любой записи, чужой — никогда', () => {
     const storage = storageWith(SPACES)
 

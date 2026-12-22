@@ -73,9 +73,16 @@ export function createAssetRotation(
       ({ key, lastModified }) =>
         key.startsWith(prefix) && lastModified !== null && isOlder(lastModified, DELETE_AFTER_MS),
     )
-    await storage.deleteMany(expired.map(({ key }) => key))
+    let deleted = 0
+    await settlePooled('удаление старых чанков', expired, concurrency, async ({ key }) => {
+      /* Пока шёл проход, чанк могли обновить заливка или `mark`: он снова живой. */
+      const stored = await storage.head(key)
+      if (stored === null || stored.lastModified === null || !isOlder(stored.lastModified, DELETE_AFTER_MS)) return
+      await storage.deleteMany([key])
+      deleted += 1
+    })
     const rest = next === undefined ? { scanned: 0, deleted: 0 } : await sweepPrefix(prefix, next)
-    return { scanned: objects.length + rest.scanned, deleted: expired.length + rest.deleted }
+    return { scanned: objects.length + rest.scanned, deleted: deleted + rest.deleted }
   }
 
   return {

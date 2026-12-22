@@ -27,6 +27,7 @@ export interface UploadTicket {
 export interface Storage {
   /** Бакет задан и не `dummy` (сборки и тесты без хранилища). */
   isConfigured: () => boolean
+  /** Ключ — как есть, не закодированный. */
   publicUrl: (key: string) => string
   /** Ключ объекта по его публичному адресу; `null` — адрес не из этого бакета. */
   keyOf: (url: string) => string | null
@@ -80,7 +81,10 @@ export function createStorage(config: () => StorageConfig, { acl, unavailable }:
     }
   }
 
-  const publicUrl = (key: string): string => `${publicBaseUrl(config())}/${key}`
+  /* Только знаки, на которых адрес обрывается или читается иначе. Остальные браузер кодирует сам, а выданные адреса уже лежат в базах, и
+     прежний ключ обязан давать прежний. */
+  const publicUrl = (key: string): string =>
+    `${publicBaseUrl(config())}/${key.replaceAll(/[#%?\\]/gu, (char) => encodeURIComponent(char))}`
   const remove = (key: string): Promise<void> => request((target) => target.delete(key))
 
   return {

@@ -198,6 +198,19 @@ describe('sweep', () => {
     expect([...objects.keys()].toSorted()).toEqual(['_nuxt/2-live.js', '_nuxt/3-undated.js', 'files/user.pdf'])
   })
 
+  it('чанк, который обновили посреди прохода, остаётся', async () => {
+    const { storage, objects } = memoryBucket({ '_nuxt/back.js': daysAgo(31), '_nuxt/dead.js': daysAgo(31) })
+    const list: AssetStorage['list'] = async (options) => {
+      const page = await storage.list(options)
+      if (objects.has('_nuxt/back.js'))
+        await storage.touch({ key: '_nuxt/back.js', contentType: 'x', cacheControl: 'y' })
+      return page
+    }
+
+    expect(await createAssetRotation({ ...storage, list }).sweep()).toEqual({ scanned: 2, deleted: 1 })
+    expect([...objects.keys()]).toEqual(['_nuxt/back.js'])
+  })
+
   it('листинг, не посмотревший на префикс, чужих файлов не удаляет', async () => {
     const { storage, objects } = memoryBucket({ 'files/user.pdf': daysAgo(400) })
     const list = async (): Promise<StoragePage> => ({

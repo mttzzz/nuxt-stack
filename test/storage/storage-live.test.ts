@@ -30,12 +30,12 @@ async function browserPut(ticket: UploadTicket, body: Uint8Array<ArrayBuffer>, h
   return response.status
 }
 
-const anonymousGet = (key: string): Promise<Response> => fetch(storage.publicUrl(encodeURI(key)))
+const anonymousGet = (key: string): Promise<Response> => fetch(storage.publicUrl(key))
 
 describe('прямая загрузка браузером', () => {
   /* Сам ACL в дорожке не проверить: её бакет целиком открыт на чтение политикой. */
   it.each(['public-read', 'private'] as const)('ACL %s: объект лёг с размером и типом из ссылки', async (acl) => {
-    const key = `${prefix}upload/${acl}/Фото 1 (копия).png`
+    const key = `${prefix}upload/${acl}/Фото 1 (50% #2?).png`
     const body = bytes('png-bytes')
     const ticket = storageWith(acl).presignUpload({ key, contentType: 'image/png', size: body.byteLength })
 
