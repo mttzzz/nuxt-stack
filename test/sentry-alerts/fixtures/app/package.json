@@ -1,0 +1,10 @@
+{
+  "name": "nuxt-stack-alerts-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "nitro": "*",
+    "nuxt": "*"
+  }
+}
