@@ -38,6 +38,8 @@ async function start(from: string): Promise<App> {
   const server = spawnServer(from, {
     POSTGRES_URL: proxy.url,
     BETTER_AUTH_SECRET: 'fixture-secret-fixture-secret-fixture',
+    /* Без адреса Better Auth в проде ставит cookie с `Secure`, а страница открыта по http. */
+    BETTER_AUTH_URL: `http://${HOST}`,
   })
   const url = await listeningUrl(server)
   return {
