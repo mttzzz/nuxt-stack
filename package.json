@@ -27,6 +27,7 @@
     "./sentry/alerts": "./src/sentry/alerts/index.ts",
     "./server/shutdown": "./src/server/shutdown.ts",
     "./server/readiness": "./src/server/readiness.ts",
+    "./server/requests": "./src/server/requests.ts",
     "./net": "./src/net/index.ts",
     "./postgres": "./src/postgres/index.ts",
     "./redis": "./src/redis/index.ts",
