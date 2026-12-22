@@ -603,6 +603,52 @@ describe('скрытая вкладка', () => {
     expect(server.hits.length).toBe(2)
   })
 
+  test('события в скрытой вкладке запросов не шлют: одно обновление при возврате', async () => {
+    page.visibilityState = 'hidden'
+    const { list, scope } = open()
+    await list.refresh()
+    await insertOnTop(501, 1)
+    for (let event = 0; event < 5; event += 1) void list.refreshHead()
+    await settle()
+    expect(server.hits.length, 'первая загрузка идёт и в скрытой с самого начала').toBe(1)
+
+    show('visible')
+    await until(() => ids(list)[0] === 501)
+    show('hidden')
+    show('visible')
+    await settle()
+    expect(server.hits.length, 'пропущенного не было — возврат не читает').toBe(2)
+
+    /* Пропущенное уже принёс другой запрос первой страницы. */
+    show('hidden')
+    void list.refreshHead()
+    await list.applyPendingHead()
+    show('visible')
+    await settle()
+    expect(server.hits.length).toBe(3)
+
+    /* Событие в окне тишины, а вкладку скрыли раньше его конца: ждёт возврата. Возврат внутри окна — ждёт конца. */
+    list.updateRow((row) => row.id === 1, { title: 'моя' })
+    void list.refreshHead()
+    show('hidden')
+    jest.advanceTimersByTime(700)
+    await settle()
+    expect(server.hits.length).toBe(3)
+    list.suspendInvalidation(700)
+    show('visible')
+    await settle()
+    expect(server.hits.length).toBe(3)
+    jest.advanceTimersByTime(700)
+    await until(() => server.hits.length === 4)
+
+    show('hidden')
+    void list.refreshHead()
+    scope.stop()
+    show('visible')
+    await settle()
+    expect(server.hits.length, 'слушатель снят вместе со списком').toBe(4)
+  })
+
   test('срок считает только время на экране', async () => {
     const { list } = open()
     server.intercept = () => new Promise<Response>(() => {})

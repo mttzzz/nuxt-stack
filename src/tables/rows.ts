@@ -65,7 +65,7 @@ export interface InfiniteRows<Row, Extra = unknown> {
   /** Следующая страница. После сбоя молчит до `retry()`. */
   loadMore: () => Promise<void>
   retry: () => Promise<void>
-  /** Тихо обновить голову по событию: без индикатора и без сдвига строк под руками. */
+  /** Тихо обновить голову по событию: без индикатора и без сдвига строк под руками. В скрытой вкладке — при возврате на неё. */
   refreshHead: () => Promise<void>
   /** Показать отложенные новые строки и вернуться к началу. */
   applyPendingHead: () => Promise<void>
@@ -94,6 +94,8 @@ function idOf(row: unknown): unknown {
   return typeof row === 'object' && row !== null && 'id' in row ? row.id : row
 }
 
+const isHidden = () => globalThis.document?.visibilityState === 'hidden'
+
 export function useInfiniteRows<Row, Extra = unknown>(
   options: InfiniteRowsOptions<Row, Extra>,
 ): InfiniteRows<Row, Extra> {
@@ -119,6 +121,8 @@ export function useInfiniteRows<Row, Extra = unknown>(
   let failedMore = false
   let suspendedUntil = 0
   let deferred: ReturnType<typeof setTimeout> | undefined
+  /* Событие пришло в скрытую вкладку и ещё не прочитано. */
+  let missed = false
   /* Счётчик своих правок: ответ первой страницы, отправленной до правки, старее того, что на экране. */
   let edits = 0
   let busy = false
@@ -273,8 +277,9 @@ export function useInfiniteRows<Row, Extra = unknown>(
     busy = true
     try {
       while (wantsLoad || wantsHead !== undefined) {
-        /* Запрос, уходящий сейчас, принесёт и то, ради чего отложено обновление. */
+        /* Запрос, уходящий сейчас, принесёт и то, ради чего отложено или пропущено обновление. */
         clearTimeout(deferred)
+        missed = false
         if (wantsLoad) {
           wantsLoad = false
           // oxlint-disable-next-line no-await-in-loop -- в этом и смысл: первая страница летит одна
@@ -351,6 +356,11 @@ export function useInfiniteRows<Row, Extra = unknown>(
   }
 
   function refreshHead(): Promise<void> {
+    /* Скрытую вкладку никто не видит, а события идут весь день: читаем один раз, когда на неё вернутся. */
+    if (isHidden()) {
+      missed = true
+      return Promise.resolve()
+    }
     const wait = suspendedUntil - Date.now()
     if (wait <= 0) return head(false)
     /* Эхо своей правки от чужой не отличить: событие не выбрасывается, а ждёт конца окна. */
@@ -424,8 +434,14 @@ export function useInfiniteRows<Row, Extra = unknown>(
     },
   )
 
+  function onVisible(): void {
+    if (missed && !isHidden()) void refreshHead()
+  }
+  /* На сервере область компонента не закрывается: слушатель копился бы на каждый запрос. */
+  if (!import.meta.server) globalThis.document?.addEventListener('visibilitychange', onVisible)
   if (getCurrentScope()) {
     onScopeDispose(() => {
+      globalThis.document?.removeEventListener('visibilitychange', onVisible)
       clearTimeout(deferred)
       wantsLoad = false
       wantsHead = undefined

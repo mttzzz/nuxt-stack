@@ -178,7 +178,8 @@
   `infinite-table-cache`, `useMegaFilter`, `utils/mega-filter/*`, реестр типов (кроме компонентов редакторов), `mega-filter-helpers`,
   `date-presets`, `useAsyncSelectSearch`. Что меняется в вызовах и поведении:
   - `useInfiniteTable({ endpoint, filters, … })` → `useFilters` + `useListAddress` + `useInfiniteRows`; `invalidateOn` и сокет — в проекте:
-    на событие `rows.refreshHead()` (в окне тишины после своей правки оно не выбрасывается, а ждёт его конца);
+    на событие `rows.refreshHead()` (в окне тишины после своей правки оно не выбрасывается, а ждёт его конца; в скрытой вкладке только
+    запоминается и читается один раз при возврате — свою проверку видимости уберите);
   - `error` → `failure` (`Failure`, текст — `createFailureText`), «Повторить» → `retry()`; `loadMore()` после сбоя молчит;
   - `forceQuery` → добавьте в `query` строк; `tz` — туда же; `sortWhitelist` → `sortKeys`, `tabs.key` → `tabKey`;
   - `updateSort` → `setSort` / `toggleSort`; `selectedRow`, `openDrawer`, `closeDrawer`, `loading`, `dimmed` — в виде проекта
@@ -264,7 +265,8 @@
   остаются в вашем прелоаде.
   - Заглушки через `globalThis` (`Object.assign(globalThis, { reloadNuxtApp, useState })`) не действуют там, где имя подставлено импортом. Рантайм
     Nuxt переносите в `mockNuxtRuntime`, имя библиотеки (`useWebSocket`, `useIntervalFn`) — в `mock.module` самой библиотеки.
-    `defineNuxtPlugin` и `defineNuxtRouteMiddleware` заглушать не нужно.
+    `defineNuxtPlugin` и `defineNuxtRouteMiddleware` заглушать не нужно. `$fetch` из `mockNuxtRuntime` получают и `/tables` с
+    `/operations/client`.
   - Дочерние компоненты импортируются как в сборке, даже заменённые в `global.stubs`. Есть в цепочке `@nuxt/ui/components/prose` или другой модуль
     библиотеки с `#imports` — замените его `mock.module` до импорта страницы.
 - `/test/e2e`: `standTest` — браузер не выходит за пределы стенда и тест падает на ошибки страницы; `criticalPathBudget` — замер критического

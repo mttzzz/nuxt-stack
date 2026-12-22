@@ -55,6 +55,31 @@ onOrderChanged(() => void rows.refreshHead()) // событие проекта
   забывается по `clearListCache()`.
 - **`isInitialized`** — в `items` есть ответ выдачи: на повторном открытии не гаснет, при отказе не поднимается.
 
+Селект, который всегда на экране, — это `immediate`, `modelValue` и `openRef`, привязанный к `v-model:open`:
+
+```ts
+const open = ref(false)
+const owner = useSelectSearch({
+  endpoint: '/api/selects/users',
+  modelValue: toRef(state, 'ownerId'),
+  openRef: open,
+  immediate: true,
+})
+```
+
+```vue
+<USelectMenu
+  v-model="owner.selected.value"
+  v-model:open="open"
+  v-model:search-term="owner.searchTerm.value"
+  :items="owner.items.value"
+  :loading="owner.isLoading.value"
+  ignore-filter
+/>
+```
+
+Без `modelValue` открытие сбросит выбор, без `openRef` список не перечитается никогда.
+
 **Пресеты дат** — `/tables/date-presets`, без Vue и `drizzle-orm`: в адресе едет `datePreset=today`, дни считает сервер.
 
 ```ts
@@ -69,6 +94,7 @@ dateRangeWhere(orders.createdAt, { ...bounds, kind: { moment: tz } })
 - **После сбоя догрузка молчит** до `retry()`. Тихое обновление в глубине списка строки правит, а сбой следующей страницы не снимает.
 - **Тихое обновление у верха начинает список заново** с первой страницы: ниже неё строки догрузятся с её курсора. В глубине новые ждут в
   `pendingHeadCount`.
+- **Скрытая вкладка**: `refreshHead()` только запоминает событие, одно обновление — при возврате на вкладку. Своя проверка видимости не нужна.
 - **Своя правка строк** (`updateRow`, `removeRow`, `addRow`) сильнее летящего запроса: ответ первой страницы, отправленной до неё,
   отбрасывается и читается заново. После `updateRow` `refreshHead()` ждёт 700 мс: событие в этом окне не теряется, а выполняется в его конце.
 - **`cacheKey` — это кто смотрит**: пользователь и, если данные зависят, аккаунт. `undefined` — кеша нет. Ключ снимается при отправке, и
