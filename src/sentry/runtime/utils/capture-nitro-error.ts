@@ -5,16 +5,19 @@ import { deliberateHttpError, isDeliberateRefusal, isUnhandledHttpError, thrownV
 /* Ошибки процесса шлёт сам SDK: он подписан на те же события раньше входа сервера. */
 const PROCESS_TAGS: ReadonlySet<string> = new Set(['unhandledRejection', 'uncaughtException'])
 
+/** Фильтр проекта (`stack.sentry.errorReportFilter`): `false` — не событие. */
+export type ErrorReportFilter = (error: unknown) => boolean
+
+/** Событие ли ошибка, которую бросила ручка: намеренный 4xx — ответ, а не сбой, остальное решает фильтр проекта. */
+export const isReported = (error: unknown, filter: ErrorReportFilter): boolean =>
+  !isDeliberateRefusal(error) && filter(error)
+
 /**
- * Хук `error` Nitro: без него SDK видит только падения процесса, а 5xx обработчиков до него не доходят. Не событие — намеренный 4xx и то,
- * что отсеял фильтр проекта. Адрес, метод и заголовки запроса добавляет сам SDK.
+ * Хук `error` Nitro: без него SDK видит только падения процесса, а 5xx обработчиков до него не доходят. Адрес, метод и заголовки запроса
+ * добавляет сам SDK.
  */
-export function captureNitroError(
-  error: unknown,
-  { tags }: { tags?: string[] },
-  filter: (error: unknown) => boolean,
-): void {
-  if (tags?.some((tag) => PROCESS_TAGS.has(tag)) || isDeliberateRefusal(error) || !filter(error)) return
+export function captureNitroError(error: unknown, { tags }: { tags?: string[] }, filter: ErrorReportFilter): void {
+  if (tags?.some((tag) => PROCESS_TAGS.has(tag)) || !isReported(error, filter)) return
 
   /* `data` — только у намеренной ошибки, и только своя: у ошибки внешнего API это тело ответа, а в нём бывают персональные данные. */
   const deliberate = deliberateHttpError(error)

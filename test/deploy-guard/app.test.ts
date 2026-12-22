@@ -203,6 +203,39 @@ describe('страница ещё не загрузилась', () => {
     expect(tab.path()).toBe('/?x=1')
   })
 
+  /* Пока ответа на повтор нет, первый документ жив: в нём смонтирована страница ошибки, и через минуту у неё тоже падает чанк. Пометка
+     «уходит» держится 10 с, поэтому молчать его заставляет уже только фаза `retrying`. Минута идёт 0,6 с: таймеры ускоряет сама страница,
+     потому что в документ, из которого началась навигация, Playwright не заходит — ни `evaluate`, ни `clock`. */
+  test('повтор идёт долго, и в первом документе падает ещё один чанк → он молчит; не помог и повтор → один экран и один отчёт', async () => {
+    const { tab } = await visit(plain)
+    await tab.page.addInitScript(() => {
+      const { setTimeout: start } = globalThis
+      Object.assign(globalThis, { setTimeout: (run: () => void, ms = 0) => start(run, ms / 100) })
+    })
+    const answer = Promise.withResolvers<void>()
+    await tab.page.route(/[?&]sdg-retry=/, async (route) => {
+      await answer.promise
+      await route.continue()
+    })
+    const details = assetWith('details release-1')
+    await tab.drop(homeChunk())
+    /* Не `blip`: тот ждёт запроса, а WebKit в уходящем документе отказывает любой загрузке сам, до сети. */
+    await tab.drop(details)
+
+    await tab.open('/')
+    /* Без этого молчание ничего не доказывает. Считать сбои мало: чанк страницы до монтирования падает дважды. */
+    await until(() => tab.failures.some(({ vueMounted }) => vueMounted), 'после монтирования ничего не упало')
+    /* Сколько ждать, показывает живая вкладка с таким же сбоем: ей guard ответил — успел бы и здесь. */
+    const { tab: living } = await openHome(plain)
+    await living.blip(details, () => click(living, 'details'))
+    await verdict(living)
+    answer.resolve()
+    await tab.page.getByRole('dialog', { name: 'Страница не загрузилась' }).waitFor()
+
+    expect(tab.documents).toEqual(['/', '/?sdg-retry=chunk'])
+    expect(tab.reports).toEqual([expect.objectContaining({ reason: 'retry-failed', kind: 'chunk' })])
+  })
+
   /* WebKit об остановке не сообщает ничем: `readyState` так и остаётся `loading`. */
   test.skipIf(engine === webkit)(
     'загрузку остановили в фоновой вкладке → повтор, когда её открыли, не раньше',

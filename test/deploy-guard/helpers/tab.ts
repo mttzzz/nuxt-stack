@@ -16,6 +16,8 @@ export interface Tab {
   reports: Record<string, unknown>[]
   /** `app:load-timeout` за всю жизнь вкладки. */
   timeouts: LoadTimeoutDetail[]
+  /** `vite:preloadError` за всю жизнь вкладки: было ли приложение смонтировано, когда страница узнала о сбое чанка. */
+  failures: { vueMounted: boolean }[]
   /** Обрывать запросы файла до `restore()`. */
   drop: (file: string) => Promise<void>
   restore: () => Promise<void>
@@ -36,18 +38,20 @@ export async function openTab(browser: Browser, app: App): Promise<Tab> {
   const documents: string[] = []
   const reports: Tab['reports'] = []
   const timeouts: LoadTimeoutDetail[] = []
+  const failures: Tab['failures'] = []
+  const events: Record<string, unknown[]> = {
+    'app:chunk-reload-blocked': reports,
+    'app:load-timeout': timeouts,
+    'vite:preloadError': failures,
+  }
 
   page.on('request', (request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
       documents.push(request.url().replace(app.url, ''))
     }
   })
-  await page.exposeFunction('reportToTest', (type: string, detail: never) => {
-    if (type === 'app:load-timeout') {
-      timeouts.push(detail)
-    } else {
-      reports.push(detail)
-    }
+  await page.exposeFunction('reportToTest', (type: string, detail: unknown) => {
+    events[type]!.push(detail)
   })
   await page.addInitScript(() => {
     /* Нагруженный headless Chromium перестаёт звать idle-колбэки, а NuxtLink ждёт такой перед предзагрузкой. Без API Nuxt берёт таймер. */
@@ -60,6 +64,9 @@ export async function openTab(browser: Browser, app: App): Promise<Tab> {
         }
       })
     }
+    addEventListener('vite:preloadError', () => {
+      reportToTest('vite:preloadError', { vueMounted: document.querySelector('[data-v-app]') !== null })
+    })
   })
 
   const hold: Tab['hold'] = async (file) => {
@@ -86,6 +93,7 @@ export async function openTab(browser: Browser, app: App): Promise<Tab> {
     documents,
     reports,
     timeouts,
+    failures,
     hold,
     async drop(file) {
       await page.route(`**/_nuxt/${file}`, (route) => route.abort('connectionreset'))

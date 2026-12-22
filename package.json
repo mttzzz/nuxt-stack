@@ -35,6 +35,7 @@
     "./cli/publish-assets": "./src/cli/publish-assets.ts",
     "./test/access": "./src/test/access.ts",
     "./test/env": "./src/test/env.ts",
+    "./test/sentry": "./src/test/sentry.ts",
     "./test/stack": "./src/test/stack/index.ts",
     "./test/guards": "./src/test/guards/index.ts",
     "./package.json": "./package.json"
