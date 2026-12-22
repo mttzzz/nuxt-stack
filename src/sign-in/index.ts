@@ -123,15 +123,19 @@ export function useOtpSignIn({
 }: OtpSignInOptions): OtpSignIn {
   const step = ref<SignInStep>('email')
   const typed = ref('')
+  const busy = ref(false)
   /* Человек видит ровно то, что уйдёт серверу: заглавная от клавиатуры телефона не должна стать второй учётной записью. */
   const email = computed({
     get: () => typed.value,
     set: (value: string) => {
-      if (step.value === 'email') typed.value = value.trim().toLowerCase()
+      const address = value.trim().toLowerCase()
+      if (step.value !== 'email' || address === typed.value) return
+      typed.value = address
+      /* Отказ был про прежний адрес. Пока запрос в пути, не трогаем: его итог ещё впереди. */
+      if (!busy.value) clearRefusal()
     },
   })
   const code = ref<string[]>([])
-  const busy = ref(false)
   const error = ref<string>()
   const isCodeRejected = ref(false)
 

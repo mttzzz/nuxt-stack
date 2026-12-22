@@ -166,6 +166,17 @@ describe('вход', () => {
     expect(stand.onSignedIn).toHaveBeenCalledTimes(1)
   })
 
+  test('адрес правят — отказ про прежний гаснет', async () => {
+    const { form } = open({ send: () => Promise.reject(new TypeError('Failed to fetch')) })
+    form.email.value = EMAIL
+    await form.submitEmail()
+    expect(form.error.value).toBe('Нет связи, попробуйте ещё раз')
+    form.email.value = ` ${EMAIL.toUpperCase()}`
+    expect(form.error.value).toBe('Нет связи, попробуйте ещё раз')
+    form.email.value = 'other@example.com'
+    expect(form.error.value).toBeUndefined()
+  })
+
   test('отказ на шаге адреса: переход не случился, слова сказаны', async () => {
     const { form, server } = open()
     server.fault = cut

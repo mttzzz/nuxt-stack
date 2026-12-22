@@ -21,11 +21,16 @@ const { step, email, code, busy, cooldown, error, isCodeRejected, submitEmail, s
   })
 openTarget = useSignInReturn({ route: useRoute(), navigate: navigateTo, busy })
 
-/* Отвергнутый код стёрт — курсор в первую ячейку. */
+/* Отвергнутый код стёрт — курсор в первую ячейку, но не раньше, чем форма кончит отправку: до того `UForm` держит ячейки выключенными. */
+const form = useTemplateRef('form')
 const pin = useTemplateRef('pin')
-watch(isCodeRejected, (rejected) => {
-  if (rejected) pin.value?.inputsRef[0]?.$el.focus()
-})
+watch(
+  () => isCodeRejected.value && !form.value?.loading,
+  (isReady) => {
+    if (isReady) pin.value?.inputsRef[0]?.$el.focus()
+  },
+  { flush: 'post' },
+)
 </script>
 
 <template>
@@ -55,6 +60,7 @@ watch(isCodeRejected, (rejected) => {
 
   <UForm
     v-else
+    ref="form"
     @submit="submitCode"
   >
     <p>Код для {{ email }}</p>
