@@ -1,5 +1,6 @@
 import type * as SentryCore from '@sentry/core'
 
+import { SECRETS, applyRules } from '../../privacy.ts'
 import { clip } from './clip.ts'
 
 /* Что оба логгера отправляют в Sentry по `warn` и `error`. Issue заводит сам логгер, а не `captureConsoleIntegration`: та склеивает
@@ -20,8 +21,8 @@ export type LogMethod = (message: string, ...args: unknown[]) => void
 const CAUSE_MAX_LENGTH = 120
 const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/giu
 
-/* Аргументы чужие, и логгер не должен ронять вызывающего: отозванный Proxy бросает уже на `instanceof`, геттер — при чтении. */
-function attempt<T>(read: () => T): T | undefined {
+/** Аргументы чужие, и логгер не должен ронять вызывающего: отозванный Proxy бросает уже на `instanceof`, геттер — при чтении. */
+export function attempt<T>(read: () => T): T | undefined {
   try {
     return read()
   } catch {
@@ -29,7 +30,7 @@ function attempt<T>(read: () => T): T | undefined {
   }
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null) return false
   const prototype: unknown = Object.getPrototypeOf(value)
   return prototype === Object.prototype || prototype === null
@@ -42,10 +43,11 @@ function causeFromFields(args: readonly unknown[]): unknown {
   return typeof cause === 'object' && cause !== null && 'message' in cause ? cause.message : cause
 }
 
-/** `[тег] текст: причина`. Причина — первая строка, без UUID и не длиннее 120 знаков: заголовок читают люди. */
+/** `[тег] текст: причина`. Причина — первая строка, без UUID и не длиннее 120 знаков: заголовок читают люди. Секреты уходят раньше обрезки:
+ *  половину токена правило уже не узнало бы. */
 function titleOf(tag: string, message: string, cause: unknown): string {
   const [firstLine = ''] = typeof cause === 'string' ? cause.trim().split(/\r?\n/u, 1) : []
-  const line = firstLine.replaceAll(UUID, '<uuid>').replaceAll(/\s+/gu, ' ').trim()
+  const line = applyRules(firstLine, SECRETS).replaceAll(UUID, '<uuid>').replaceAll(/\s+/gu, ' ').trim()
   if (line === '') return `[${tag}] ${message}`
   return `[${tag}] ${message}: ${line.length > CAUSE_MAX_LENGTH ? `${clip(line, CAUSE_MAX_LENGTH - 1)}…` : line}`
 }

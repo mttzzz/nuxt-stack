@@ -6,6 +6,7 @@ import { type Browser, type Page, chromium } from 'playwright-core'
 
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from './helpers/app.ts'
 import { type FakeSentry, type SentryEvent, startFakeSentry } from './helpers/fake-sentry.ts'
+import { BOT, BOT_URL, LAUNCH, PRIVATE_TEXT, SIGNATURE } from './helpers/secrets.ts'
 
 /* Прод-сборка потребителя под Bun: что на самом деле приходит в Sentry, когда падает сервер или вкладка. Пакет лежит в node_modules, а
    `@opentelemetry/api` проекту не виден: без него сборка обязана работать. */
@@ -57,6 +58,9 @@ async function serverEvents(): Promise<SentryEvent[]> {
   expect(await flushed.json()).toEqual({ drained: true })
   return sentry.takeEvents()
 }
+
+/** Журнал сервера, поднятого со своим файлом вместо stderr. */
+const readLog = () => Bun.file(join(dir, 'stderr.log')).text()
 
 const errorsOf = (events: SentryEvent[]) =>
   events.map((event) => event.exception?.values.map(({ type, value }) => `${type}: ${value}`))
@@ -175,6 +179,54 @@ test('в Sentry — ни тел, ни секретов, ни сессий зап
       ['sentry-trace', 'baggage', 'traceparent'].filter((name) => headers.has(name)),
     ),
   ).toEqual([])
+})
+
+describe('запрос к боту не прошёл: ни токена, ни query', () => {
+  let loud: ReturnType<typeof spawnServer>
+  let loudUrl: string
+
+  beforeAll(async () => {
+    loud = spawnServer(dir, { BOT_URL }, Bun.file(join(dir, 'stderr.log')))
+    loudUrl = await listeningUrl(loud)
+  })
+  afterAll(async () => {
+    loud?.kill()
+    await loud?.exited
+  })
+
+  /** Один сценарий: что пришло в Sentry и что сервер написал в журнал. */
+  async function outcomeOf(scenario: string) {
+    const [seen, written] = [sentry.envelopes.length, (await readLog()).length]
+    await fetch(`${loudUrl}/api/${scenario}`)
+    await fetch(`${loudUrl}/api/flush`, { method: 'POST' })
+    return {
+      events: sentry.takeEvents(),
+      wire: sentry.envelopes.slice(seen).join('\n'),
+      log: (await readLog()).slice(written),
+    }
+  }
+
+  test.each(['fetch-logged', 'fetch-field', 'ofetch-logged', 'ofetch-field'])(
+    'через логгер — ни в событии, ни в журнале, а хост и метод видны: %s',
+    async (scenario) => {
+      const { events, wire, log } = await outcomeOf(scenario)
+
+      expect(events).toHaveLength(1)
+      for (const text of [wire, log]) {
+        expect(text).toContain('http://127.0.0.1:9/bot[Filtered]/sendMessage')
+        expect(text).not.toContain(BOT)
+        expect(text).not.toMatch(new RegExp(`chat_id|${PRIVATE_TEXT}`, 'u'))
+      }
+    },
+  )
+
+  test.each(['fetch-thrown', 'ofetch-thrown'])('брошено из обработчика — нет в событии: %s', async (scenario) => {
+    const { events, wire } = await outcomeOf(scenario)
+
+    expect(events).toHaveLength(1)
+    expect(wire).not.toContain(BOT)
+    expect(wire).not.toMatch(new RegExp(`chat_id|${PRIVATE_TEXT}`, 'u'))
+  })
 })
 
 describe('строки сервера', () => {
@@ -407,6 +459,30 @@ describe('браузер', () => {
         user: { id: 'u9' },
       },
     ])
+  })
+
+  test('фрагмент, с которым Telegram открыл страницу, не уходит ни в одном конверте; путь и query на месте', async () => {
+    const seen = sentry.envelopes.length
+    const page = await open(`/?page=2${LAUNCH}`)
+    await play(page, 'detached')
+    await page.evaluate(() => {
+      const detail = { reason: 'load-timeout', stage: 'boot', timeoutMs: 45_000, url: location.href }
+      dispatchEvent(new CustomEvent('app:load-timeout', { detail }))
+    })
+    await page.getByRole('link', { name: 'other' }).click()
+    await page.waitForURL('**/other')
+    await play(page, 'logged')
+    const events = await eventsOf(page)
+    const wire = sentry.envelopes.slice(seen).join('\n')
+    const byUrl = (path: string) => events.filter(({ request }) => request?.url === origin + path)
+
+    expect(events).toHaveLength(3)
+    expect(byUrl('/?page=2')).toHaveLength(2)
+    expect(byUrl('/?page=2').map(({ contexts }) => contexts?.load?.url)).toContain(`${origin}/?page=2`)
+    expect(byUrl('/other')[0]?.breadcrumbs).toContainEqual(
+      expect.objectContaining({ category: 'navigation', data: { from: '/?page=2', to: '/other' } }),
+    )
+    expect(wire).not.toMatch(new RegExp(`tgWebApp|${SIGNATURE}|${PRIVATE_TEXT}`, 'u'))
   })
 
   test('отключённый маршрут молчит, и переход внутри приложения этого не меняет', async () => {

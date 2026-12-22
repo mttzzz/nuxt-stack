@@ -1,5 +1,10 @@
 # Изменения
 
+## 1.2.0
+
+- Sentry и журнал: токен бота Telegram, строка запуска Mini App (`tgWebAppData`), подпись `initData` и Telegram Login и query запросов наружу
+  больше не попадают ни в события, ни в строки серверного `createLogger`. Фрагмент адреса страницы браузер не отправляет вовсе.
+
 ## 1.1.0
 
 - Права и сессия: `/access`, `/access/server`, `/access/client`, `/test/access` и настройка `stack.access`. Заменяют `nuxt-authorization`.

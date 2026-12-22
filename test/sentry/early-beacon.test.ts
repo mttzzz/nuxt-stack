@@ -6,6 +6,7 @@ import { parse } from 'acorn'
 import type { ChunkReloadBlockedEventDetail, LoadTimeoutDetail } from '../../src/deploy-guard/events.ts'
 import { type EarlyBeaconOptions, buildEarlyBeaconScript } from '../../src/sentry/build/early-beacon.ts'
 import type { SentryEvent } from './helpers/fake-sentry.ts'
+import { LAUNCH, PRIVATE_TEXT, SIGNATURE } from './helpers/secrets.ts'
 
 const OPTIONS: EarlyBeaconOptions = {
   dsn: 'https://key@sentry.example.com/42',
@@ -175,6 +176,25 @@ describe('исходы', () => {
 
     expect(page.events()).toEqual([])
   })
+})
+
+test('фрагмент адреса не уходит: в нём строка запуска Mini App', () => {
+  const page = open({}, { page: PAGE + LAUNCH })
+  const error = new Error(`Page not found: /old${LAUNCH}`)
+  page.chunk({ reason: 'retry-failed', kind: 'entry', error, url: `https://cdn.example.com/e.js${LAUNCH}` })
+  page.timeout({ ...LOAD_TIMEOUT, url: PAGE + LAUNCH, errors: [{ message: `redirect=${encodeURIComponent(LAUNCH)}` }] })
+  const [chunk, timeout] = page.events()
+
+  expect(chunk).toMatchObject({
+    request: { url: PAGE },
+    tags: { 'chunk.error': 'Page not found: /old' },
+    contexts: { chunk: { url: 'https://cdn.example.com/e.js', error: { message: 'Page not found: /old' } } },
+  })
+  expect(timeout).toMatchObject({
+    request: { url: PAGE },
+    contexts: { load: { url: PAGE, errors: [{ message: 'redirect=%23tgWebAppData=[Filtered]' }] } },
+  })
+  expect(page.beacon.mock.calls.join('\n')).not.toMatch(new RegExp(`${SIGNATURE}|${PRIVATE_TEXT}`, 'u'))
 })
 
 describe('где скрипт молчит', () => {

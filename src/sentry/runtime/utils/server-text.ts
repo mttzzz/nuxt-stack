@@ -1,0 +1,59 @@
+import type { BunInspectOptions } from 'bun'
+
+import { SECRETS, type TextRule, applyRules } from '../../privacy.ts'
+import { attempt, isPlainObject } from './logger-report.ts'
+
+/* Query запроса наружу: в ней бывают ключи и личные данные. ofetch пишет адрес в текст ошибки (`[POST] "адрес": …`), Bun — в поле `path`.
+   Кавычка внутри адреса экранирована. Когда текст ошибки сам напечатан строкой в поле объекта, все кавычки в нём экранированы на уровень
+   глубже. Нет закрывающей кавычки — текст обрезан: тогда до конца. */
+const REQUEST_QUERY: TextRule = [
+  /(?<address>(?:\[[A-Z]+\]|\bpath:(?= \\*"\w+:\/\/)) (?<escape>\\*)"[^"?]*)\?.*?(?=(?<!\\)\k<escape>?"|$)/gsu,
+  '$<address>',
+]
+const RULES = [...SECRETS, REQUEST_QUERY]
+
+/** Строка события или журнала сервера без секретов. `field` — поле события, в котором она лежит. */
+export function cleanText(text: string, field?: string): string {
+  const clean = applyRules(text, RULES)
+  return field === 'path' ? clean.replace(/^(?<address>\w+:\/\/[^?]*)\?.*$/su, '$<address>') : clean
+}
+
+/* Глубина, с которой печатает сама консоль Bun. */
+const LIKE_CONSOLE: BunInspectOptions = { depth: 2 }
+
+/* Ошибку `Bun.inspect` печатает как все методы консоли, кроме `warn`: у того нет кадра исходника, а безымянная ошибка названа `warn`. */
+const SOURCE_FRAME = String.raw`(?<=^|: ) *\d+ \| .*\n(?: *\d+ \| .*\n)* *\^\n`
+const LIKE_WARN: readonly TextRule[] = [
+  [new RegExp(`${SOURCE_FRAME}error(?=:)`, 'gmu'), 'warn'],
+  [new RegExp(SOURCE_FRAME, 'gmu'), ''],
+]
+
+/* Печатать саму ошибку, чтобы узнать, есть ли что прятать, дорого: ради кадра исходника Bun просматривает файл сборки, это миллисекунды. Её
+   поля обычным объектом дают тот же текст без кадра. `Set` обходит и добавленное по дороге, а цикл причин — один раз. */
+function hasSecrets(argument: unknown): boolean {
+  const values = new Set([argument])
+  for (const value of values) {
+    let part = value
+    if (value instanceof Error && !(Bun.inspect.custom in value)) {
+      const { stack, message, cause } = value
+      part = Object.assign({}, Reflect.get(value, 'errors'), value, { stack, message, cause })
+    }
+    if (isPlainObject(part)) {
+      const fields = Object.entries(part)
+      for (const [, item] of fields) if (item instanceof Error) values.add(item)
+      part = Object.fromEntries(fields.filter(([, item]) => !(item instanceof Error)))
+    }
+    const text = Bun.inspect(part, LIKE_CONSOLE)
+    if (cleanText(text) !== text) return true
+  }
+  return false
+}
+
+/** Аргумент для `console[method]`: он сам, если прятать нечего, иначе — текст, который напечатала бы консоль, но без секретов. */
+export function printable(argument: unknown, method: string): unknown {
+  if (typeof argument === 'string') return cleanText(argument)
+  if (attempt(() => hasSecrets(argument)) === false) return argument
+  const text = attempt(() => cleanText(Bun.inspect(argument, LIKE_CONSOLE)))
+  if (text === undefined) return argument
+  return method === 'warn' ? applyRules(text, LIKE_WARN) : text
+}
