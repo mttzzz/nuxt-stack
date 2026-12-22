@@ -1,0 +1,5 @@
+{
+  "extends": "../../../../tsconfig.json",
+  "include": ["lists.ts", "../../../../src/nuxt.d.ts"],
+  "exclude": []
+}

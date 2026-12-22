@@ -1,0 +1,100 @@
+import { z } from 'zod'
+
+import { type CursorV1, decodeCursor, type SortOrder } from './cursor.ts'
+import { refuseQuery } from './refusal.ts'
+
+/* РАЗБОР АДРЕСА без базы: пагинация, сортировка, поиск и фильтры. Повторённый ключ там, где ждут одно значение, `limit=abc` и NUL — 400:
+   дальше они стали бы 500 от Postgres. */
+
+/** Query запроса: у h3 значение — строка, у повторённого ключа — массив строк. */
+export type RawQuery = Readonly<Record<string, unknown>>
+
+export const MAX_LIMIT = 200
+
+export type NoFilters = z.ZodType<Record<string, never>>
+
+export interface ListQueryOptions<TSortKey extends string, TSchema extends z.ZodType> {
+  /** Ключи сортировок; значения здесь не читаются, поэтому подходят и настройки списка. */
+  sort: Readonly<Record<TSortKey, unknown>>
+  defaultSort: { sortBy: NoInfer<TSortKey>; sortOrder: SortOrder }
+  /** Схема остальных ключей адреса. */
+  filters?: TSchema
+  /** Размер страницы, когда его не прислали: от 1 до 200, по умолчанию 50. */
+  limit?: number
+  /** `'page'` — страницы с номерами: `?page=` вместо курсора. */
+  mode?: 'page'
+}
+
+export interface ListQuery<TFilters, TSortKey extends string> {
+  sortBy: TSortKey
+  sortOrder: SortOrder
+  limit: number
+  search: string | null
+  /** Курсор этой сортировки; `null` — первая страница. */
+  cursor: CursorV1 | null
+  /** Номер страницы режима `page`; в остальных случаях 1. */
+  page: number
+  filters: TFilters
+}
+
+/** NUL Postgres не хранит: любое такое значение — ошибка запроса. */
+export function assertNoNul(query: RawQuery): void {
+  for (const value of Object.values(query)) {
+    for (const part of Array.isArray(value) ? value : [value]) {
+      if (typeof part === 'string' && part.includes('\u0000')) refuseQuery('Недопустимый символ в запросе')
+    }
+  }
+}
+
+/** Значение ключа, который не повторяют. */
+export function single(query: RawQuery, key: string): string | undefined {
+  const value = query[key]
+  if (value === undefined || typeof value === 'string') return value
+  return refuseQuery(`Параметр «${key}» указан несколько раз`)
+}
+
+/** Ключи адреса, кроме служебных, — по схеме фильтров. */
+export function parseFilters<TSchema extends z.ZodType>(
+  query: RawQuery,
+  reserved: readonly string[],
+  schema: TSchema | undefined,
+): z.output<TSchema> {
+  const rest = Object.fromEntries(Object.entries(query).filter(([key]) => !reserved.includes(key)))
+  const parsed = (schema ?? z.object({})).safeParse(rest)
+  if (!parsed.success) refuseQuery('Некорректные параметры фильтра', { issues: parsed.error.issues })
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- без схемы фильтров вывод — пустой объект, как и тип */
+  return parsed.data as z.output<TSchema>
+}
+
+/** Целое от 1 из адреса. */
+function positive(text: string, name: string, max: number): number {
+  const value = /^\d+$/u.test(text) ? Number(text) : 0
+  if (value < 1 || value > max) refuseQuery(`Некорректный параметр «${name}»`)
+  return value
+}
+
+const RESERVED = ['cursor', 'limit', 'sortBy', 'sortOrder', 'search']
+
+export function parseListQuery<TSortKey extends string, TSchema extends z.ZodType = NoFilters>(
+  query: RawQuery,
+  options: ListQueryOptions<TSortKey, TSchema>,
+): ListQuery<z.output<TSchema>, TSortKey> {
+  assertNoNul(query)
+  const { sort, defaultSort, mode, limit: defaultLimit = 50 } = options
+  const isSortKey = (key: string): key is TSortKey => Object.hasOwn(sort, key)
+
+  const wanted = single(query, 'sortBy')
+  const sortBy = wanted !== undefined && isSortKey(wanted) ? wanted : defaultSort.sortBy
+  const sortOrder = single(query, 'sortOrder') ?? defaultSort.sortOrder
+  if (sortOrder !== 'asc' && sortOrder !== 'desc') refuseQuery('Некорректный параметр «sortOrder»')
+
+  const limitText = single(query, 'limit')
+  const limit = limitText === undefined ? defaultLimit : positive(limitText, 'limit', MAX_LIMIT)
+  const pageText = mode === 'page' ? single(query, 'page') : undefined
+  const page = pageText === undefined ? 1 : positive(pageText, 'page', Number.MAX_SAFE_INTEGER)
+  const search = single(query, 'search')?.trim() || null
+  const cursor = decodeCursor(single(query, 'cursor'), sortBy, sortOrder)
+
+  const filters = parseFilters(query, mode === 'page' ? [...RESERVED, 'page'] : RESERVED, options.filters)
+  return { sortBy, sortOrder, limit, search, cursor, page, filters }
+}
