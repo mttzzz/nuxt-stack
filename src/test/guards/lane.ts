@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs'
+
 import { at, type Checkout, list, record, textAt } from './checkout.ts'
 import { defineGuard, type Exceptions, staleExceptions } from './guard.ts'
 
 const CONTRACT = 'lanes/lane.toml'
 const RUNNER = 'lanes/runner.Dockerfile'
+const RESET = 'lanes/db-reset.sql'
+const REFERENCE = 'node_modules/@mttzzz/nuxt-stack/src/test/guards/lane-reset.sql'
 const READINESS = '/api/health/ready'
 /* git — установке пакетов с GitHub, chromium — системные библиотеки браузера Playwright. */
 const RUNNER_PACKAGES = ['git', 'chromium']
@@ -83,6 +87,34 @@ export const laneContractGuard = defineGuard(
     },
   }),
 )
+
+/* SQL без комментариев и пробелов, вне строк — строчными: ключевые слова пишут и так и так. */
+function normalizeSql(sql: string): string {
+  return sql.replaceAll(
+    /(?<literal>'(?:[^']|'')*')|--[^\n]*|\/\*[\s\S]*?\*\/|\s+|(?<code>[^'\s/-]+|[/-])/gu,
+    (_, literal: string | undefined, code: string | undefined) => literal ?? code?.toLowerCase() ?? '',
+  )
+}
+
+/**
+ * Копия прода в дорожке не выполняет его задачи. Снапшот несёт живые задачи и расписания pg-boss, а в них письма настоящим людям:
+ * сброс дорожки гасит их раньше, чем поднимется воркер.
+ */
+export const laneResetGuard = defineGuard('Сброс дорожки', (project) => ({
+  'сброс гасит задачи и расписания pg-boss'() {
+    if (!('pg-boss' in project.dependencies()) || !project.exists(CONTRACT)) return []
+    if (!project.exists(RESET))
+      return [`${RESET}: нет — копия прода несёт живые задачи, возьмите блоки из ${REFERENCE}`]
+    const reset = normalizeSql(project.text(RESET))
+    const reference = readFileSync(new URL('./lane-reset.sql', import.meta.url), 'utf8')
+    return [...reference.matchAll(/^do \$\$[\s\S]*?^\$\$;/gmu)]
+      .filter(([block]) => !reset.includes(normalizeSql(block)))
+      .map(([block]) => {
+        const table = /to_regclass\('(?<table>[\w.]+)'\)/u.exec(block)?.groups?.table
+        return `${RESET}: нет эталонного блока про ${table} из ${REFERENCE}. Задачи, погашенные в pg-boss, поставят снова по строкам проекта — их гасит ваш блок рядом`
+      })
+  },
+}))
 
 export interface LaneBucketsOptions {
   /** Бакет прода: в файлах дорожки его быть не должно. */

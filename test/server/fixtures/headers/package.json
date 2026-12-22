@@ -1,0 +1,11 @@
+{
+  "name": "nuxt-stack-headers-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "@nuxt/kit": "*",
+    "nitro": "*",
+    "nuxt": "*"
+  }
+}

@@ -1,7 +1,12 @@
-import { at, list, record } from './checkout.ts'
+import { posix } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+
+import { at, type Checkout, list, record } from './checkout.ts'
 import { defineGuard } from './guard.ts'
+import format from './oxfmtrc.json' with { type: 'json' }
 
 const CONFIG = '.oxlintrc.json'
+const FORMAT = '.oxfmtrc.json'
 
 const REQUIRED: Readonly<Record<string, unknown>> = {
   'categories.correctness': 'error',
@@ -14,18 +19,52 @@ const REQUIRED: Readonly<Record<string, unknown>> = {
   'options.typeAware': true,
   'options.reportUnusedDisableDirectives': 'error',
 }
+/* `bun lint` берёт через `extends` всё остальное, а это читает только из самого конфига. */
+const NOT_INHERITED = 'options.reportUnusedDisableDirectives'
+const OWN_WITH_EXTENDS: Readonly<Record<string, unknown>> = {
+  'env.browser': true,
+  'env.node': true,
+  'env.es2025': true,
+}
+const IGNORED = ['node_modules', '.nuxt', '.output', 'dist']
 
 /* Правила выключенных категорий: их возвращают по одному, и конфиг снова становится своим у каждого проекта. */
 const NOISE =
   /(?:^|\/)(?:no-magic-numbers|sort-keys|id-length|no-ternary|no-null|strict-boolean-expressions|prefer-readonly-parameter-types|no-explicit-any)$/u
+
+/* Значение по пути из самого конфига или из того, что он расширяет; пути в `extends` — от файла, где они записаны. */
+function effective(project: Checkout, file: string, path: string): unknown {
+  const config = project.jsonc(file)
+  const own = at(config, path)
+  if (own !== undefined) return own
+  return list(at(config, 'extends'))
+    .map((base) => effective(project, posix.join(posix.dirname(file), String(base)), path))
+    .findLast((value) => value !== undefined)
+}
 
 /** Линт у всех проектов держится на категориях, а не на своём списке правил. */
 export const lintConfigGuard = defineGuard('Настройки линта', (project) => ({
   'категории и строгость — общие'() {
     const config = project.jsonc(CONFIG)
     return Object.entries(REQUIRED)
-      .filter(([path, value]) => at(config, path) !== value)
+      .filter(([path, value]) => {
+        const found = path === NOT_INHERITED ? at(config, path) : effective(project, CONFIG, path)
+        return found !== value
+      })
       .map(([path, value]) => `${CONFIG}: ${path}: ${JSON.stringify(value)}`)
+  },
+  'то, чего extends не приносит, — в самом конфиге'() {
+    const config = project.jsonc(CONFIG)
+    if (at(config, 'extends') === undefined) return []
+    const ignored = list(at(config, 'ignorePatterns'))
+    return [
+      ...Object.entries(OWN_WITH_EXTENDS)
+        .filter(([path, value]) => at(config, path) !== value)
+        .map(([path, value]) => `${CONFIG}: ${path}: ${JSON.stringify(value)} — через extends не приезжает`),
+      ...IGNORED.filter((pattern) => !ignored.includes(pattern)).map(
+        (pattern) => `${CONFIG}: ignorePatterns без «${pattern}» — через extends не приезжает`,
+      ),
+    ]
   },
   'правил из выключенных категорий нет'() {
     const config = project.jsonc(CONFIG)
@@ -33,5 +72,26 @@ export const lintConfigGuard = defineGuard('Настройки линта', (pro
       .flatMap((section) => Object.keys(record(at(section, 'rules'))))
       .filter((rule) => NOISE.test(rule))
       .map((rule) => `${CONFIG}: ${rule} — его категория выключена целиком, уберите правило`)
+  },
+}))
+
+/**
+ * Один формат на все проекты. `bun fmt` молча игнорирует `extends`, поэтому файл у каждого свой и сверяется с общим: всё общее
+ * совпадает, свои `ignorePatterns` и прочие ключи — сверх него.
+ */
+export const formatConfigGuard = defineGuard('Настройки формата', (project) => ({
+  'формат — общий'() {
+    if (!project.exists(FORMAT)) return []
+    const config = project.jsonc(FORMAT)
+    const { ignorePatterns, ...shared } = format
+    const ignored = list(at(config, 'ignorePatterns'))
+    return [
+      ...Object.entries(shared)
+        .filter(([key, value]) => !isDeepStrictEqual(at(config, key), value))
+        .map(([key, value]) => `${FORMAT}: ${key}: ${JSON.stringify(value)}`),
+      ...ignorePatterns
+        .filter((pattern) => !ignored.includes(pattern))
+        .map((pattern) => `${FORMAT}: ignorePatterns без «${pattern}»`),
+    ]
   },
 }))

@@ -8,11 +8,15 @@ import {
   serviceAccountTokenGuard,
   shutdownBudgetGuard,
 } from './delivery.ts'
+import { devSignInGuard } from './dev-sign-in.ts'
+import { emailCaseGuard } from './email-case.ts'
+import { mutationFramesGuard } from './frames.ts'
 import type { Guard } from './guard.ts'
+import { iconNamesGuard } from './icons.ts'
 import { bunVersionGuard, dockerfilesGuard } from './images.ts'
 import { imgproxyGuard } from './imgproxy.ts'
-import { laneBucketsGuard, laneContractGuard } from './lane.ts'
-import { lintConfigGuard } from './lint-config.ts'
+import { laneBucketsGuard, laneContractGuard, laneResetGuard } from './lane.ts'
+import { formatConfigGuard, lintConfigGuard } from './lint-config.ts'
 import { clientDataGuard, routeShapeGuard, serverModulesGuard } from './modules.ts'
 import { pgBossOnlyGuard, selfHostedFontsGuard, sentryIgnoreGuard } from './nuxt-config.ts'
 import {
@@ -24,6 +28,8 @@ import {
   vueSingletonsGuard,
 } from './packages.ts'
 import { pinnedVersionsGuard } from './pins.ts'
+import { publicPagesGuard } from './public-pages.ts'
+import { manifestReloadGuard } from './reload.ts'
 import {
   drizzleFiltersGuard,
   drizzleJsonGuard,
@@ -34,6 +40,10 @@ import {
 import { floatingExpectsGuard, prePushGuard } from './test-code.ts'
 
 export * from './delivery.ts'
+export * from './dev-sign-in.ts'
+export * from './email-case.ts'
+export * from './frames.ts'
+export * from './icons.ts'
 export * from './images.ts'
 export * from './imgproxy.ts'
 export * from './lane.ts'
@@ -42,6 +52,8 @@ export * from './modules.ts'
 export * from './nuxt-config.ts'
 export * from './packages.ts'
 export * from './pins.ts'
+export * from './public-pages.ts'
+export * from './reload.ts'
 export * from './server-code.ts'
 export * from './test-code.ts'
 
@@ -51,24 +63,32 @@ export const STANDARD_GUARDS = {
   clientData: clientDataGuard,
   declaredImports: declaredImportsGuard,
   deployWorkflows: deployWorkflowsGuard,
+  devSignIn: devSignInGuard,
   dockerfiles: dockerfilesGuard,
   drizzleFilters: drizzleFiltersGuard,
   drizzleJson: drizzleJsonGuard,
   editorSingletons: editorSingletonsGuard,
+  emailCase: emailCaseGuard,
   envNumbers: envNumbersGuard,
   floatingExpects: floatingExpectsGuard,
+  formatConfig: formatConfigGuard,
   handlerWrappers: handlerWrappersGuard,
+  iconNames: iconNamesGuard,
   imgproxy: imgproxyGuard,
   laneBuckets: laneBucketsGuard,
   laneContract: laneContractGuard,
+  laneReset: laneResetGuard,
   lintConfig: lintConfigGuard,
+  manifestReload: manifestReloadGuard,
   migrationJob: migrationJobGuard,
+  mutationFrames: mutationFramesGuard,
   nitroEntry: nitroEntryGuard,
   oldChunks: oldChunksGuard,
   pgBossOnly: pgBossOnlyGuard,
   pgBossPin: pgBossPinGuard,
   pinnedVersions: pinnedVersionsGuard,
   prePush: prePushGuard,
+  publicPages: publicPagesGuard,
   routerParams: routerParamsGuard,
   routeShape: routeShapeGuard,
   selfHostedFonts: selfHostedFontsGuard,

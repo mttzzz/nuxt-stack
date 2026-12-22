@@ -8,7 +8,8 @@
     "nuxt-stack": "./src/cli/index.ts"
   },
   "files": [
-    "src"
+    "src",
+    "oxlint.json"
   ],
   "type": "module",
   "exports": {

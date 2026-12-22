@@ -38,6 +38,58 @@ export function runtimeImports(project: Checkout, file: string): string[] {
   return transpiler.scanImports(code.replace(/^#![^\n]*/u, '')).map(({ path }) => path)
 }
 
+const REEXPORTS = /\bexport\s*\{(?<names>[^}]*)\}\s*from\s*(?<quote>["'])(?<specifier>[^"'\n]+)\k<quote>/gu
+
+/** Файл проекта по спецификатору из `importer`; пакеты и виртуальные модули — `undefined`. */
+function importedFile(project: Checkout, importer: string, specifier: string): string | undefined {
+  const path = resolveSpecifier(importer, specifier)
+  return path === undefined ? undefined : resolveFile(project, path)
+}
+
+/** Файл, где объявлено то, что `file` отдаёт под именем `name`: реэкспорт ведёт во вход модуля, а вход — в файл ручки. */
+export function declaringFile(project: Checkout, file: string, name: string, seen = new Set([file])): string {
+  for (const { groups: { names = '', specifier = '' } = {} } of project.source(file).code.matchAll(REEXPORTS)) {
+    for (const item of names.split(',')) {
+      const [local = '', exported = local] = item.trim().split(/\s+as\s+/u)
+      if (exported !== name) continue
+      const target = importedFile(project, file, specifier)
+      return target === undefined || seen.has(target) ? file : declaringFile(project, target, local, seen.add(target))
+    }
+  }
+  return file
+}
+
+/** Что `file` импортирует и тут же зовёт: файл с объявлением каждой такой функции. */
+export function calledImports(project: Checkout, file: string): Map<string, string> {
+  const source = project.source(file)
+  const called = new Map<string, string>()
+  for (const { groups: { clause = '', specifier = '' } = {} } of source.code.matchAll(
+    /\bimport\s+(?<clause>[^"';]*?)\s*from\s*["'](?<specifier>[^"'\n]+)["']/gu,
+  )) {
+    const target = importedFile(project, file, specifier)
+    if (target === undefined) continue
+    for (const item of (/\{(?<list>[^}]*)\}/u.exec(clause)?.groups?.list ?? '').split(',')) {
+      const [name = '', local = name] = item.trim().split(/\s+as\s+/u)
+      if (
+        name === '' ||
+        !new RegExp(String.raw`(?<![\w$.])${local.replaceAll('$', String.raw`\$`)}\s*\(`, 'u').test(source.bare)
+      ) {
+        continue
+      }
+      called.set(local, declaringFile(project, target, name))
+    }
+  }
+  return called
+}
+
+/** Файлы, из которых состоит ручка: сама, модуль за реэкспортом и фабрика в `export default make(…)`. */
+export function handlerFiles(project: Checkout, route: string): string[] {
+  const file = declaringFile(project, route, 'default')
+  const factory = /\bexport\s+default\s+(?<name>[\w$]+)\s*\(/u.exec(project.source(file).bare)?.groups?.name
+  const made = factory === undefined ? undefined : calledImports(project, file).get(factory)
+  return [...new Set([route, file, ...(made === undefined ? [] : [made])])]
+}
+
 export interface Reached {
   /** Вход и файлы проекта, которые загрузятся вместе с ним. */
   files: Set<string>

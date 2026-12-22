@@ -2,20 +2,21 @@ import { defineNuxtModule, getNitroVersion } from '@nuxt/kit'
 
 import { setupAccess } from './access/setup.ts'
 import type { AccessOptions } from './access/types.ts'
+import { defaultsDependencies, setupDefaults } from './defaults/setup.ts'
 import { setupDeployGuard } from './deploy-guard/setup.ts'
 import type { DeployGuardOptions } from './deploy-guard/types.ts'
 import { setupFetch } from './errors/setup.ts'
 import { setupSentry } from './sentry/setup.ts'
 import type { PublicSentryConfig, SentryOptions } from './sentry/types.ts'
-import { setupServer } from './server/setup.ts'
-import type { ServerOptions } from './server/types.ts'
+import { setupHeaders, setupServer } from './server/setup.ts'
+import type { HeadersOptions, ServerOptions } from './server/types.ts'
 import { setupVersion } from './version/setup.ts'
 import { setupUnknownApi } from './version/unknown-api.ts'
 
 export type { AccessOptions } from './access/types.ts'
 export type { DeployGuardOptions } from './deploy-guard/types.ts'
 export type { SentryOptions } from './sentry/types.ts'
-export type { ServerOptions } from './server/types.ts'
+export type { HeadersOptions, ServerOptions } from './server/types.ts'
 
 export interface ModuleOptions {
   /** Ошибки сервера и браузера в Sentry. `false` — проект без Sentry. */
@@ -24,6 +25,8 @@ export interface ModuleOptions {
   deployGuard?: DeployGuardOptions | false
   /** Свой вход Bun: простой соединений, лимиты сокета, счёт запросов в работе. Нужен пресет `bun`. */
   server?: ServerOptions | false
+  /** Защитные заголовки каждого ответа. `false` — без них. */
+  headers?: HeadersOptions | false
   /** `<Can>`, `<Cannot>` и гейт страниц по `definePageMeta({ ability })`. По умолчанию выключены. */
   access?: true | AccessOptions | false
   /** Свой опрос новой сборки вместо опроса Nuxt, полная загрузка на переходе и `useNewVersion`. `false` — всё это за проектом. */
@@ -41,6 +44,7 @@ export default defineNuxtModule<ModuleOptions>({
     /* Серверный код пакета написан под Nitro 3: обёртки h3 v1 ему не нужны. */
     compatibility: { nuxt: '>=4.7.1', server: 'nitro3' },
   },
+  moduleDependencies: defaultsDependencies,
   setup(options, nuxt) {
     /* `meta.compatibility` при несовпадении лишь отключает модуль с предупреждением — проект молча остался бы без Sentry. */
     if (getNitroVersion(nuxt) !== 3) {
@@ -49,6 +53,8 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.sentry === undefined) {
       throw new Error('[nuxt-stack] не задан `stack.sentry`: настройки Sentry или false')
     }
+    setupDefaults(nuxt)
+    if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)
     /* Sentry — первым: его хук ошибок обязан стоять раньше любого кода, который может упасть. */
     if (options.sentry !== false) setupSentry(options.sentry, nuxt)
     if (options.deployGuard !== false) setupDeployGuard(options.deployGuard ?? {}, nuxt)

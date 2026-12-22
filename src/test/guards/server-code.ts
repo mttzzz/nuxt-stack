@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 
-import { at, type Checkout } from './checkout.ts'
+import { at, type Checkout, usesStack } from './checkout.ts'
 import { defineGuard, type Exceptions, staleExceptions } from './guard.ts'
 import { type Call, findCalls, importsOf, lineOf, type Source, specifiersOf, valueEnd } from './source.ts'
 
@@ -78,8 +78,12 @@ export const serverImportsGuard = defineGuard('Импорты сервера', (
   return {
     async 'автоимпорт Nitro выключен'() {
       const config = await project.nuxtConfig()
-      const isOff = at(config, 'nitro.imports') === false || at(config, 'nitro.imports.autoImport') === false
-      return isOff ? [] : ['nuxt.config.ts: нет nitro.imports.autoImport: false — сервер держится на автоимпорте']
+      const own = at(config, 'nitro.imports.autoImport')
+      /* Без своей настройки автоимпорт выключает сам пакет. */
+      const isOff = at(config, 'nitro.imports') === false || own === false || (own === undefined && usesStack(config))
+      return isOff
+        ? []
+        : ['nuxt.config.ts: nitro.imports.autoImport должен быть false — сервер держится на автоимпорте']
     },
     'h3, nitropack и #imports сервер не импортирует'() {
       const banned = filesImporting((specifier) => /^(?:h3|nitropack|#imports)(?:\/|$)/u.test(specifier))

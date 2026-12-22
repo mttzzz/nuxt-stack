@@ -4,9 +4,19 @@ import { fileURLToPath } from 'node:url'
 import { runtimeDir } from 'nitro/meta'
 import type { Nuxt } from 'nuxt/schema'
 
-import type { ServerOptions } from './types.ts'
+import { headerPolicy } from './headers.ts'
+import type { HeadersOptions, ServerOptions } from './types.ts'
 
 const pathOf = (file: string): string => fileURLToPath(new URL(file, import.meta.url))
+
+/** Защитные заголовки каждого ответа. Свой вход сервера им не нужен: это плагин Nitro. */
+export function setupHeaders({ frameAncestors = ["'self'"] }: HeadersOptions, nuxt: Nuxt): void {
+  nuxt.hook('nitro:init', ({ options }) => {
+    options.virtual['#nuxt-stack/headers'] = `export const policy = ${JSON.stringify(headerPolicy(frameAncestors))}`
+    /* Первым: вход пресета и dev берут `fetch` сразу после синхронных плагинов, а плагин после асинхронного они бы уже не увидели. */
+    options.plugins.unshift(pathOf('./runtime/headers.ts'))
+  })
+}
 
 /** Ставит вход пакета в прод-сборку и передаёт ему настройки. */
 export function setupServer({ idleTimeoutSeconds = 255, websocket = false }: ServerOptions, nuxt: Nuxt): void {
@@ -24,7 +34,7 @@ export function setupServer({ idleTimeoutSeconds = 255, websocket = false }: Ser
     /* Каждое из этих расхождений иначе молчало бы до прода. */
     if (options.preset !== 'bun') {
       throw new Error(
-        `[nuxt-stack] вход пакета работает только с пресетом Nitro \`bun\`, а выбран \`${options.preset}\`: задайте \`nitro.preset: 'bun'\` или \`stack.server: false\``,
+        `[nuxt-stack] вход пакета работает только с пресетом Nitro \`bun\`, а выбран \`${options.preset}\`: уберите свои \`nitro.preset\`, \`NITRO_PRESET\` и \`--preset\` или задайте \`stack.server: false\``,
       )
     }
     if (nitro.entry !== undefined) {

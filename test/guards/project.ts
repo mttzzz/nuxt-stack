@@ -16,7 +16,10 @@ export const IMGPROXY = `ghcr.io/imgproxy/imgproxy:v4.0.28@sha256:${'c'.repeat(6
 export const TEMPLATE_SHA = '0123456789abcdef0123456789abcdef01234567'
 const TEMPLATE = `mttzzz/github-deploy-template-workflow/.github/workflows/app.yml@${TEMPLATE_SHA}`
 const SPLIT_OUTPUT = 'node_modules/@mttzzz/nuxt-stack/src/cli/split-output.ts'
+export const PRESET = './node_modules/@mttzzz/nuxt-stack/oxlint.json'
+const REFERENCE = join(import.meta.dirname, '../../src/test/guards')
 const HEALTHCHECK = 'HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://localhost:3000/api/health || exit 1'
+const FORMAT: object = JSON.parse(readFileSync(join(REFERENCE, 'oxfmtrc.json'), 'utf8'))
 
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
 
@@ -45,6 +48,7 @@ export const GREEN: Readonly<Record<string, string>> = {
       '@img/sharp-libvips-linuxmusl-x64': '1.2.4',
       '@img/sharp-linuxmusl-x64': '0.35.6',
       '@mttzzz/nuxt-stack': 'github:mttzzz/nuxt-stack#v1.0.0',
+      '@nuxt/ui': '^4.0.0',
       'drizzle-orm': '1.0.0-rc.6',
       nitro: '^3.0.0',
       nuxt: '^4.7.1',
@@ -54,8 +58,14 @@ export const GREEN: Readonly<Record<string, string>> = {
       sharp: '^0.35.6',
       vue: '^3.5.48',
     },
-    devDependencies: { '@example/tool': '^1.0.0' },
+    devDependencies: { '@example/tool': '^1.0.0', '@iconify-json/lucide': '^1.2.0' },
   }),
+  'node_modules/@iconify-json/lucide/icons.json': json({
+    prefix: 'lucide',
+    icons: { rocket: {}, x: {} },
+    aliases: { close: { parent: 'x' } },
+  }),
+  'node_modules/@mttzzz/nuxt-stack/oxlint.json': readFileSync(join(import.meta.dirname, '../../oxlint.json'), 'utf8'),
   'bun.lock': `{
   "lockfileVersion": 1,
   "packages": {
@@ -338,6 +348,83 @@ NUXT_IMGPROXY_SALT=bb22
   "rules": { "no-console": "error" },
 }
 `,
+  '.oxfmtrc.json': json({
+    ...FORMAT,
+    sortTailwindcss: {},
+    ignorePatterns: ['node_modules', '.nuxt', '.output', 'dist', 'docs'],
+  }),
+  /* Свой блок проекта рядом с эталонными, ключевые слова — заглавными: так пишут и так. */
+  'lanes/db-reset.sql': `-- Гигиена копии прода.
+DO $$
+BEGIN
+  IF to_regclass('public.inbound_events') IS NOT NULL THEN
+    UPDATE inbound_events SET status = 'failed';
+  END IF;
+END
+$$;
+
+${readFileSync(join(REFERENCE, 'lane-reset.sql'), 'utf8')
+  /* Комментарии у проекта свои: сверка их не видит. */
+  .replaceAll(/^ *--.*\n/gmu, '')
+  .replace('do $$', () => 'DO $$')
+  .replace('begin\n', 'begin\n  -- гасим очередь копии\n  /* и расписания */\n')}`,
+  'app/utils/menu.ts': `/* i-lucide-nope здесь только в комментарии. */
+export const menu = (name: string): string[] => ['i-lucide-rocket', \`i-lucide-\${name}\`, \`i-lucide-rocket-\${name}\`]
+`,
+  'app/plugins/reload.client.ts': `export default defineNuxtPlugin((nuxtApp) => {
+  /* reloadNuxtApp здесь нельзя: перезагрузкой владеет пакет. */
+  nuxtApp.hook('app:manifest:update', (meta) => console.info('новая сборка', meta, 'reloadNuxtApp'))
+  nuxtApp.hook('app:error', () => reloadNuxtApp())
+})
+`,
+  'server/db/users.ts': `import { sql } from 'drizzle-orm'
+import { boolean, check, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core'
+
+export const users = pgTable('users', { email: text().notNull(), emailVerified: boolean().notNull() }, (t) => [
+  uniqueIndex('users_email_lower_key').on(sql\`lower(\${t.email})\`),
+])
+
+export const admins = pgTable('admins', { email: text().notNull(), emailVerified: boolean().notNull() }, (t) => [
+  uniqueIndex('admins_email_key').on(t.email),
+  check('admins_email_lowercase', sql\`\${t.email} = lower(\${t.email})\`),
+])
+
+/* Зеркало чужой базы: почта без проверки — не таблица входа. */
+export const contacts = pgTable('contacts', { email: text().notNull() })
+`,
+  'server/utils/frames.ts': `export function emitChanged(model: string): string {
+  return model
+}
+`,
+  'server/utils/dev-only.ts': `import { getRuntimeConfig } from '../runtime-config'
+
+export function assertDevOnly(isDev: boolean = import.meta.dev): void {
+  if (!isDev && !getRuntimeConfig().testMode) {
+    throw new Error('404')
+  }
+}
+`,
+  'server/modules/identity/dev-login.ts': `import { defineHandler } from 'nitro'
+
+import { assertDevOnly } from '../../utils/dev-only'
+
+export const devLogin = defineHandler(() => {
+  assertDevOnly()
+  return 'вошли'
+})
+`,
+  'server/api/dev-login.get.ts': `export { devLogin as default } from '~~/server/modules/identity'\n`,
+  'server/modules/orders/orders-create.ts': `import { defineHandler } from 'nitro'
+
+import { db } from '../../db/client'
+import { emitChanged } from '../../utils/frames'
+
+export const ordersCreate = defineHandler(async () => {
+  await db.transaction(async () => undefined)
+  emitChanged('Order')
+})
+`,
+  'server/api/orders/index.post.ts': `export { ordersCreate as default } from '~~/server/modules/orders'\n`,
   'lefthook.yml': `pre-push:
   jobs:
     - name: typecheck
@@ -366,6 +453,8 @@ const title = computed(() => 'useAsyncData(…) — строка, а не выз
 
 <template>
   <p>Don't useFetch('/api/orders') here: {{ title }}</p>
+  <!-- i-lucide-nope -->
+  <UIcon name="i-lucide-close" />
 </template>
 `,
   'app/pages/share.vue': `<script setup lang="ts">
@@ -446,7 +535,7 @@ export const readAvatar = defineProtectedEventHandler(
   async (event) => (await event.req.formData()).get('avatar'),
 )
 `,
-  'server/modules/identity/index.ts': `export { currentUser } from './current-user'\n`,
+  'server/modules/identity/index.ts': `export { currentUser } from './current-user'\nexport { devLogin } from './dev-login'\n`,
   'server/modules/identity/current-user.ts': `import { db } from '../../db/client'\n\nexport const currentUser = (): unknown => db\n`,
   'server/modules/identity/registry.ts': `/* Для консольных команд. */\nexport { addAdmin, type Admin } from './admins'\n`,
   'server/modules/identity/admins.ts': `import type { db } from '~~/server/db/client'
@@ -462,7 +551,7 @@ import { normalize } from '#shared/utils/address'
 
 export const hash = (text: string): string => createHash('sha256').update(normalize(text)).digest('hex')
 `,
-  'server/modules/orders/index.ts': `export { ordersList } from './orders-list'\nexport { ordersFeed } from './orders-feed'\n`,
+  'server/modules/orders/index.ts': `export { ordersList } from './orders-list'\nexport { ordersFeed } from './orders-feed'\nexport { ordersCreate } from './orders-create'\n`,
   'server/modules/orders/orders-list.ts': `import { EmptyFilter, sql } from 'drizzle-orm'
 import { defineEventHandler, getRouterParam } from 'nuxt/server'
 
@@ -537,6 +626,11 @@ export const OPTIONS: StackGuardsOptions = {
   clientData: { except: { 'app/pages/share.vue': 'страница без скриптов приложения' } },
   deployWorkflows: { prodBucket: 'my-app-files' },
   dockerfiles: { packages: ['ffmpeg'] },
+  mutationFrames: {
+    call: ['emit*'],
+    except: { 'server/plugins/auth.ts': 'только собирает вход, строк не пишет' },
+    wrappers: ['createReorderEndpoint'],
+  },
   imgproxy: {
     clientTimeoutMs: 40_000,
     laneSource: 'https://my-app-files-dev.example.com/',

@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'bun:test'
 import { checkout } from '../../src/test/guards/checkout.ts'
 import type { Rules } from '../../src/test/guards/guard.ts'
 import { STANDARD_GUARDS, type StackGuardsOptions } from '../../src/test/guards/index.ts'
-import { type Changes, createProject, GREEN, IMGPROXY, MODULES, OPTIONS, TEMPLATE_SHA } from './project.ts'
+import { type Changes, createProject, GREEN, IMGPROXY, MODULES, OPTIONS, PRESET, TEMPLATE_SHA } from './project.ts'
 
 type Name = keyof typeof STANDARD_GUARDS
 
@@ -37,6 +37,16 @@ const ORDERS = 'server/modules/orders/orders-list.ts'
 const FEED = 'server/modules/orders/orders-feed.ts'
 const REGISTRY = 'server/modules/identity/registry.ts'
 const WHERE = '{ status: status ?? EmptyFilter, createdAt: { gte: since }, items: true }'
+const CREATE = 'server/modules/orders/orders-create.ts'
+const DEV_LOGIN = 'server/modules/identity/dev-login.ts'
+const MENU = 'app/utils/menu.ts'
+const PLUGIN = 'app/plugins/reload.client.ts'
+const RESET = 'lanes/db-reset.sql'
+const USERS = 'server/db/users.ts'
+const reload = (text: string): Changes => ({ [PLUGIN]: text })
+const publicPage = (meta: string): Changes => ({
+  'app/pages/join.vue': `<script setup lang="ts">\ndefinePageMeta({ ${meta} })\n</script>\n\n<template><p /></template>\n`,
+})
 const OLD_CHUNKS = "    deployGuard: { oldChunksFrom: 'https://my-app-files.example.com' },\n"
 const SPACES = edit('nuxt.config.ts', 'my-app-files.example.com', 'my-app-files.fra1.digitaloceanspaces.com')
 
@@ -312,6 +322,47 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: `${ORDERS}: исключение больше не нужно`,
     },
   ],
+  devSignIn: [
+    {
+      rule: 'dev-вход отказывает всем, кроме dev и тестов',
+      changes: edit(DEV_LOGIN, '  assertDevOnly()\n', ''),
+      says: 'server/api/dev-login.get.ts: вход без письма открыт всем',
+    },
+    {
+      /* Закомментированная проверка — не проверка. */
+      rule: 'dev-вход отказывает всем, кроме dev и тестов',
+      changes: edit('server/utils/dev-only.ts', 'if (!isDev && !getRuntimeConfig().testMode) {', 'if (false) {'),
+      says: 'server/api/dev-login.get.ts: вход без письма открыт всем',
+    },
+    {
+      rule: 'прод не включает тестовый режим',
+      changes: edit(VALUES, 'env:\n', "env:\n  NUXT_TEST_MODE: '1'\n"),
+      says: 'deploy/values.yaml: NUXT_TEST_MODE открывает dev-вход в проде',
+    },
+    {
+      rule: 'прод не включает тестовый режим',
+      changes: edit('Dockerfile.host', 'ENV NODE_ENV=production\n', 'ENV NODE_ENV=production\nENV NUXT_TEST_MODE=1\n'),
+      says: 'Dockerfile.host: NUXT_TEST_MODE открывает dev-вход в проде',
+    },
+  ],
+  emailCase: [
+    {
+      rule: 'у таблицы входа почта уникальна без учёта регистра',
+      changes: edit(USERS, "uniqueIndex('users_email_lower_key').on(sql`lower(${t.email})`)", ''),
+      says: `${USERS}:4: таблица «users»`,
+    },
+    {
+      /* Проверка регистра без уникального индекса не мешает двум одинаковым адресам. */
+      rule: 'у таблицы входа почта уникальна без учёта регистра',
+      changes: edit(USERS, "  uniqueIndex('admins_email_key').on(t.email),\n", ''),
+      says: `${USERS}:8: таблица «admins»`,
+    },
+    {
+      rule: 'у таблицы входа почта уникальна без учёта регистра',
+      changes: edit(USERS, "  check('admins_email_lowercase', sql`${t.email} = lower(${t.email})`),\n", ''),
+      says: 'таблица «admins»',
+    },
+  ],
   editorSingletons: [
     {
       rule: 'в bun.lock одна версия Tiptap и каждого пакета ядра ProseMirror',
@@ -338,6 +389,59 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       rule: 'доходят до пода тем же текстом',
       changes: edit(VALUES, 'NUXT_PAGE_SIZE: 500', 'NUXT_SAMPLE_RATE: 0.00001'),
       says: 'deploy/values.yaml: env.NUXT_SAMPLE_RATE',
+    },
+  ],
+  formatConfig: [
+    {
+      rule: 'формат — общий',
+      changes: edit('.oxfmtrc.json', '"semi": false', '"semi": true'),
+      says: '.oxfmtrc.json: semi: false',
+    },
+    {
+      rule: 'формат — общий',
+      changes: edit('.oxfmtrc.json', '    "dist",\n', ''),
+      says: '.oxfmtrc.json: ignorePatterns без «dist»',
+    },
+  ],
+  iconNames: [
+    {
+      rule: 'имя есть в установленном наборе',
+      changes: edit(MENU, "'i-lucide-rocket'", "'i-lucide-rockett'"),
+      says: `${MENU}: i-lucide-rockett — в наборе lucide такой иконки нет`,
+    },
+    {
+      rule: 'имя есть в установленном наборе',
+      changes: edit('app/pages/index.vue', 'i-lucide-close', 'i-lucide-shut'),
+      says: 'app/pages/index.vue: i-lucide-shut — в наборе lucide такой иконки нет',
+    },
+    {
+      rule: 'имя есть в установленном наборе',
+      changes: { 'server/utils/icons.ts': "export const icon = 'lucide:nope'\n" },
+      says: 'server/utils/icons.ts: lucide:nope',
+    },
+    {
+      rule: 'иконка из app/ и shared/ едет со сборкой',
+      changes: edit(
+        'nuxt.config.ts',
+        '  stack: {',
+        "  icon: { clientBundle: { scan: { globInclude: ['app/**/*.vue'] } } },\n  stack: {",
+      ),
+      says: `${MENU}: i-lucide-rocket не видит скан`,
+    },
+    {
+      /* Без модуля пакета скана нет вовсе — заводской гард видит только вместе с модулем. */
+      rule: 'иконка из app/ и shared/ едет со сборкой',
+      changes: edit('nuxt.config.ts', ", '@mttzzz/nuxt-stack'", ''),
+      says: `${MENU}: i-lucide-rocket не видит скан`,
+    },
+    {
+      rule: 'иконка из app/ и shared/ едет со сборкой',
+      changes: edit(
+        'nuxt.config.ts',
+        '  stack: {',
+        "  icon: { clientBundle: { scan: false, icons: ['lucide:close'] } },\n  stack: {",
+      ),
+      says: `${MENU}: i-lucide-rocket не видит скан`,
     },
   ],
   floatingExpects: [
@@ -586,11 +690,61 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'package.json: db:generate зовёт drizzle-kit без bun --bun',
     },
   ],
+  laneReset: [
+    {
+      rule: 'сброс гасит задачи и расписания pg-boss',
+      changes: removed(RESET),
+      says: 'lanes/db-reset.sql: нет — копия прода несёт живые задачи',
+    },
+    {
+      /* Фильтр по очереди оставил бы задачи `.lost` живыми. */
+      rule: 'сброс гасит задачи и расписания pg-boss',
+      changes: edit(RESET, "'active');", "'active') and name not like '%.lost';"),
+      says: 'нет эталонного блока про pgboss.job',
+    },
+    {
+      rule: 'сброс гасит задачи и расписания pg-boss',
+      changes: edit(RESET, 'drop schema pgboss cascade;', 'null;'),
+      says: 'нет эталонного блока про pgboss.version',
+    },
+    {
+      rule: 'сброс гасит задачи и расписания pg-boss',
+      changes: edit(RESET, '    delete from pgboss.schedule;', '    -- delete from pgboss.schedule;'),
+      says: 'нет эталонного блока про pgboss.job',
+    },
+  ],
   lintConfig: [
     {
       rule: 'категории и строгость — общие',
       changes: edit('.oxlintrc.json', '"style": "off"', '"style": "warn"'),
       says: '.oxlintrc.json: categories.style: "off"',
+    },
+    {
+      /* Через `extends` этот ключ не приезжает, даже если в основе он есть. */
+      rule: 'категории и строгость — общие',
+      changes: {
+        '.oxlintrc.json': `{ "extends": ["${PRESET}", "./lint-base.json"] }\n`,
+        'lint-base.json': '{ "options": { "reportUnusedDisableDirectives": "error" } }\n',
+      },
+      says: '.oxlintrc.json: options.reportUnusedDisableDirectives: "error"',
+    },
+    {
+      rule: 'категории и строгость — общие',
+      changes: {
+        '.oxlintrc.json': `{ "extends": ["${PRESET}"], "categories": { "style": "warn" },
+          "options": { "reportUnusedDisableDirectives": "error" } }\n`,
+      },
+      says: '.oxlintrc.json: categories.style: "off"',
+    },
+    {
+      rule: 'то, чего extends не приносит, — в самом конфиге',
+      changes: { '.oxlintrc.json': `{ "extends": ["${PRESET}"], "env": { "browser": true, "node": true } }\n` },
+      says: '.oxlintrc.json: env.es2025: true — через extends не приезжает',
+    },
+    {
+      rule: 'то, чего extends не приносит, — в самом конфиге',
+      changes: { '.oxlintrc.json': `{ "extends": ["${PRESET}"], "ignorePatterns": ["node_modules"] }\n` },
+      says: '.oxlintrc.json: ignorePatterns без «.output»',
     },
     {
       rule: 'правил из выключенных категорий нет',
@@ -600,6 +754,41 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
         '"overrides": [{ "files": ["app/**"], "rules": { "typescript/no-explicit-any": "error" } }]',
       ),
       says: '.oxlintrc.json: typescript/no-explicit-any — его категория выключена целиком',
+    },
+  ],
+  /* Все формы записи: стрелкой, ссылкой, своей функцией, своей стрелкой из обработчика, свойством и методом объекта. */
+  manifestReload: [
+    "nuxtApp.hook('app:manifest:update', () => reloadNuxtApp())\n",
+    "nuxtApp.hooks.hook('app:manifest:update', reloadNuxtApp)\n",
+    "function refresh() {\n  reloadNuxtApp({ ttl: 0 })\n}\nnuxtApp.hook('app:manifest:update', refresh)\n",
+    "const refresh = () => reloadNuxtApp()\nnuxtApp.hook('app:manifest:update', () => refresh())\n",
+    "defineNuxtPlugin({ hooks: { 'app:manifest:update': () => reloadNuxtApp() } })\n",
+    "defineNuxtPlugin({ hooks: {\n  'app:manifest:update'() {\n    reloadNuxtApp()\n  },\n} })\n",
+  ].map((text) => ({
+    rule: 'обработчик app:manifest:update не зовёт reloadNuxtApp',
+    changes: reload(text),
+    says: `${PLUGIN}:`,
+  })),
+  mutationFrames: [
+    {
+      rule: 'каждая мутация шлёт кадр',
+      changes: edit(CREATE, "  emitChanged('Order')\n", "  // emitChanged('Order')\n"),
+      says: 'server/api/orders/index.post.ts: нет emit*',
+    },
+    {
+      rule: 'каждая мутация шлёт кадр',
+      changes: { 'server/plugins/sync.ts': 'export default () => undefined\n' },
+      says: 'server/plugins/sync.ts: нет emit*',
+    },
+    {
+      rule: 'кадр — после коммита',
+      changes: edit(CREATE, 'transaction(async () => undefined)', "transaction(async () => emitChanged('Order'))"),
+      says: `${CREATE}:7: кадр внутри транзакции`,
+    },
+    {
+      rule: 'исключения ещё нужны',
+      changes: { 'server/plugins/auth.ts': "emitChanged('User')\n" },
+      says: 'server/plugins/auth.ts: исключение больше не нужно',
     },
   ],
   migrationJob: [
@@ -798,6 +987,24 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'package.json: bun test идёт только на правку «deploy lanes»',
     },
   ],
+  publicPages: [
+    {
+      rule: 'открытая без входа страница названа с причиной',
+      changes: publicPage("access: 'public'"),
+      says: 'app/pages/join.vue: открыта без входа',
+    },
+    {
+      rule: 'в списке только открытые страницы',
+      changes: {},
+      options: { publicPages: { 'app/pages/index.vue': 'главная' } },
+      says: 'app/pages/index.vue: исключение больше не нужно',
+    },
+    {
+      rule: 'открытая страница не требует права',
+      changes: publicPage("access: 'public', ability: 'viewUsers'"),
+      says: "и access: 'public', и ability",
+    },
+  ],
   routerParams: [
     {
       rule: 'сегмент читается с { decode: true }',
@@ -882,8 +1089,18 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
   serverImports: [
     {
       rule: 'автоимпорт Nitro выключен',
-      changes: edit('nuxt.config.ts', '  nitro: { imports: { autoImport: false } },\n', ''),
-      says: 'nuxt.config.ts: нет nitro.imports.autoImport: false',
+      changes: edit('nuxt.config.ts', 'autoImport: false', 'autoImport: true'),
+      says: 'nuxt.config.ts: nitro.imports.autoImport должен быть false',
+    },
+    {
+      /* Без модуля пакета выключить автоимпорт некому. */
+      rule: 'автоимпорт Nitro выключен',
+      changes: {
+        'nuxt.config.ts': GREEN['nuxt.config.ts']
+          ?.replace('  nitro: { imports: { autoImport: false } },\n', '')
+          .replace(", '@mttzzz/nuxt-stack'", ''),
+      },
+      says: 'nuxt.config.ts: nitro.imports.autoImport должен быть false',
     },
     {
       rule: 'h3, nitropack и #imports сервер не импортирует',
@@ -1103,6 +1320,89 @@ it.each<[string, Changes]>([
 ])('oldChunks: сетевая политика не мешает — %s', async (_name, changes) => {
   const rules = rulesOf('oldChunks', broken.change(changes))
   expect(await rules['своя сетевая политика пускает под к бакету']?.()).toEqual([])
+})
+
+/* Формы, на которых гард не должен ошибаться: нарушения в них нет. */
+it.each<[string, Name, string, Changes]>([
+  [
+    'сервер без своего nitro.imports под модулем пакета',
+    'serverImports',
+    'автоимпорт Nitro выключен',
+    edit('nuxt.config.ts', '  nitro: { imports: { autoImport: false } },\n', ''),
+  ],
+  [
+    'фабрика ручки из модуля с проверкой внутри',
+    'devSignIn',
+    'dev-вход отказывает всем, кроме dev и тестов',
+    {
+      'server/api/dev-login.get.ts':
+        "import { createDevLogin } from '~~/server/modules/identity'\n\nexport default createDevLogin({})\n",
+      'server/modules/identity/index.ts': "export { createDevLogin } from './dev-login'\n",
+      [DEV_LOGIN]:
+        "export function createDevLogin(auth: object) {\n  return () => {\n    if (!import.meta.dev) throw new Error('404')\n    return auth\n  }\n}\n",
+    },
+  ],
+  [
+    'жёсткий пол по NODE_ENV',
+    'devSignIn',
+    'dev-вход отказывает всем, кроме dev и тестов',
+    edit(
+      'server/utils/dev-only.ts',
+      '!isDev && !getRuntimeConfig().testMode',
+      "process.env['NODE_ENV'] === 'production'",
+    ),
+  ],
+  [
+    'кадр шлёт фабрика-обёртка',
+    'mutationFrames',
+    'каждая мутация шлёт кадр',
+    { 'server/api/reorder.patch.ts': 'export default createReorderEndpoint({ model: "Order" })\n' },
+  ],
+  [
+    'проект без пакетов иконок',
+    'iconNames',
+    'имя есть в установленном наборе',
+    {
+      ...edit('package.json', '"@iconify-json/lucide": "^1.2.0"', '"vitest": "^4.0.0"'),
+      [MENU]: "export const menu = 'i-lucide-rockett'\n",
+    },
+  ],
+  [
+    'extends приносит категории и строгость',
+    'lintConfig',
+    'категории и строгость — общие',
+    {
+      '.oxlintrc.json': `{ "extends": ["${PRESET}"], "options": { "reportUnusedDisableDirectives": "error" },
+        "env": { "browser": true, "node": true, "es2025": true }, "ignorePatterns": ["node_modules", ".nuxt", ".output", "dist"] }\n`,
+    },
+  ],
+  [
+    'перезагрузка по кнопке уведомления',
+    'manifestReload',
+    'обработчик app:manifest:update не зовёт reloadNuxtApp',
+    reload(
+      "nuxtApp.hook('app:manifest:update', () => {\n  toast.add({ actions: [{ onClick: () => reloadNuxtApp({ force: true }) }, { onClick() { reloadNuxtApp() } }] })\n})\n",
+    ),
+  ],
+  [
+    'переменная из обработчика, после которой в файле есть перезагрузка по кнопке',
+    'manifestReload',
+    'обработчик app:manifest:update не зовёт reloadNuxtApp',
+    reload(
+      "function setup() {\n  let isWaiting = false\n  nuxtApp.hook('app:manifest:update', () => {\n    isWaiting = true\n    toast.add({ actions: [{ onClick: () => reloadNuxtApp() }] })\n  })\n}\n",
+    ),
+  ],
+  ['проект без дорожки', 'laneReset', 'сброс гасит задачи и расписания pg-boss', removed('lanes/lane.toml')],
+  ['проект без таблиц входа', 'emailCase', 'у таблицы входа почта уникальна без учёта регистра', removed(USERS)],
+  ['проект без формата', 'formatConfig', 'формат — общий', removed('.oxfmtrc.json')],
+])('%s — не нарушение', async (_, name, rule, changes) => {
+  const check = rulesOf(name, broken.change(changes))[rule]
+  if (check === undefined) throw new Error(`у гарда нет правила «${rule}»`)
+  expect(await check()).toEqual([])
+})
+
+it('mutationFrames без настроек не проверяет ничего', () => {
+  expect(rulesOf('mutationFrames', green.root, { mutationFrames: undefined })).toEqual({})
 })
 
 it('laneContract: токен бота, оставленный дорожке с причиной, — не нарушение', async () => {

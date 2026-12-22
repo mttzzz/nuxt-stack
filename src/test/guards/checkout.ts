@@ -57,6 +57,11 @@ export function list(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
+/** Подключён ли этот пакет модулем — значит, действуют его заводские настройки. */
+export function usesStack(nuxtConfig: unknown): boolean {
+  return list(at(nuxtConfig, 'modules')).some((entry) => [entry, list(entry)[0]].includes('@mttzzz/nuxt-stack'))
+}
+
 const checkouts = new Map<string, Checkout>()
 
 /* Файлы сервера читает десяток гардов, поэтому чекаут и разобранные исходники — одни на процесс. */

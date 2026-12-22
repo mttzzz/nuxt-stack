@@ -1,0 +1,12 @@
+{
+  "name": "nuxt-stack-defaults-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "@nuxt/icon": "*",
+    "@nuxt/kit": "*",
+    "nitro": "*",
+    "nuxt": "*"
+  }
+}

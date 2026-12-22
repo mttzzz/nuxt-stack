@@ -10,6 +10,12 @@ export interface WebSocketOptions {
   idleTimeoutSeconds?: number
 }
 
+export interface HeadersOptions {
+  /** Кому можно показывать приложение во фрейме (`frame-ancestors`). По умолчанию `["'self'"]`; Mini App добавляет адрес своего клиента,
+   *  встраиваемая никуда — `["'none'"]`. */
+  frameAncestors?: readonly string[]
+}
+
 export interface ServerOptions {
   /** Сколько Bun держит соединение, по которому не движется ни байт, — и простаивающее, и запрос, ждущий ответа приложения.
    *  По умолчанию 255 — потолок Bun; его собственные 10 секунд рвут долгий запрос молча. */
