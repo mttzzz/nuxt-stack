@@ -371,7 +371,8 @@ import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
   `isUniqueViolation`, `isForeignKeyViolation`, `isDatabaseQueryFailure`, `isTransientPgError`, `rootCauseMessage`. `createTransientGate`
   говорит, молчать ли об обрыве: первую минуту — да, плановое переключение пулера или мастера проходит само.
 - `createRedisClient(role, options)` пишет обрыв одной строкой и поднимает тревогу, если связи нет минуту. Узел, который замолчал, не
-  закрыв соединение, замечает за 5 секунд. `closeRedisClients` закрывает всех.
+  закрыв соединение, замечает за 5 секунд; командам, которые ждут дольше (`BLPOP`, `XREAD BLOCK`), задайте свой
+  `socketTimeout`. `closeRedisClients` закрывает всех.
 - `retryOnFreshConnection` повторяет запрос ровно раз, когда сервер закрыл keep-alive соединение, не ответив. Получил ли он запрос, при этом
   не видно, поэтому запрос обязан переживать повтор.
 - `createMailer(() => gatewayTransport(…))` или `smtpTransport(…)`: настройки читает первая отправка.

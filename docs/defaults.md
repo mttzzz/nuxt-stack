@@ -4,14 +4,14 @@
 
 Что проекту не нужно писать в `nuxt.config.ts`: модуль ставит это сам. Своё значение проекта главнее, выключателя нет — он не нужен.
 
-| Настройка                    | Ставится                       | Своё значение проекта                                         |
-| ---------------------------- | ------------------------------ | ------------------------------------------------------------- |
-| пресет Nitro                 | `bun`                          | `nitro.preset`, `NITRO_PRESET`, `--preset`, `nitro.config.ts` |
-| `nitro.imports.autoImport`   | `false`                        | `nitro.imports.autoImport` или `nitro.imports: false`         |
-| `nitro.ignore`               | `modules/**`                   | дописывается к вашему списку                                  |
-| `nitro.builtinModules`       | `bun`                          | дописывается к вашему списку                                  |
-| `nitro.compressPublicAssets` | `{ brotli: true, gzip: true }` | любое, в том числе `false`                                    |
-| `icon.clientBundle.scan`     | скан и по `.ts`                | свой `scan` заменяет заводской целиком                        |
+| Настройка                    | Ставится                       | Своё значение проекта                                                         |
+| ---------------------------- | ------------------------------ | ----------------------------------------------------------------------------- |
+| пресет Nitro                 | `bun`                          | `nitro.preset`, `NITRO_PRESET`, `--preset`, `nitro.config.ts`                 |
+| `nitro.imports.autoImport`   | `false`                        | `nitro.imports.autoImport` или `nitro.imports: false`                         |
+| `nitro.ignore`               | `modules/**`                   | дописывается к вашему списку                                                  |
+| `nitro.builtinModules`       | `bun`                          | дописывается к вашему списку                                                  |
+| `nitro.compressPublicAssets` | `{ brotli: true, gzip: true }` | в `nuxt.config.ts`: любое, в том числе `false`; `nitro.config.ts` не читается |
+| `icon.clientBundle.scan`     | скан и по `.ts`                | свой `scan` заменяет заводской целиком                                        |
 
 - `autoImport: false` выключает только подстановку имён: `server/utils` в `#imports` остаётся.
 - Свой вход сервера (`stack.server`) работает только с пресетом `bun`; другой пресет — ошибка сборки.

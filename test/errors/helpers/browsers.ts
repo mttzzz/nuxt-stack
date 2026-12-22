@@ -51,7 +51,7 @@ async function launchWebKit(): Promise<Browser | undefined> {
   }
 }
 
-/** Движки, в которых идут проверки. WebKit там, где он поставлен: в CI его нет. */
+/** Движки, в которых идут проверки. WebKit там, где он поставлен. */
 export const engines: { name: 'chromium' | 'webkit'; launch: () => Promise<Browser> }[] = [
   { name: 'chromium', launch: () => chromium.launch() },
 ]
