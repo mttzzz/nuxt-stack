@@ -201,9 +201,14 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s, H
     })
     await page.addScriptTag({ content: await bundle.outputs[0]!.text() })
     const results = await page.evaluate(() => operationKit.keysOfPairs())
-    expect(Object.keys(results)).toHaveLength(7)
+    expect(Object.keys(results)).toHaveLength(6)
     for (const [pair, result] of Object.entries(results)) {
       expect({ pair, ...result }).toEqual({ pair, repeated: true, distinct: true })
+    }
+    const parts = await page.evaluate(() => operationKit.keysOfParts())
+    expect(Object.keys(parts)).toHaveLength(3)
+    for (const [part, result] of Object.entries(parts)) {
+      expect({ part, ...result }).toEqual({ part, sent: 2, distinct: true, repeated: true })
     }
   })
 

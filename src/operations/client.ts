@@ -31,15 +31,43 @@ const tabKeys = new Map<string, string>()
 /* Столько незакрытых действий у одного человека не набирается: сверх этого забывается самое давнее. */
 const MAX_KEYS = 100
 
-/* Действие — это метод, адрес с query и тело. Заголовки в него не входят: новый токен не делает повтор другим действием. Сравнение по
-   JSON; файлы и `FormData` в нём пустые, поэтому раскрываются: файл — именем, размером, типом и временем правки. */
-function identityOf(url: string, method: string, { query, body }: OperationOptions): string {
-  return JSON.stringify([method, url, query, body], (_, value: unknown) => {
-    if (value instanceof File) return [value.name, value.size, value.type, value.lastModified]
-    if (value instanceof Blob) return [value.size, value.type]
-    if (value instanceof FormData || value instanceof URLSearchParams) return [...value]
-    return value
+/* Содержимое того, что по нему можно сравнить: значения JSON, `FormData`, `URLSearchParams`, файлы. `undefined` — нельзя: буфер,
+   поток, `Map`, `Set`, `Blob` и чужой класс в JSON пусты или неотличимы, и два разных тела сошлись бы в одно действие. Файл со временем
+   правки позже открытия страницы — тоже: его мог собрать код (так кладётся в `FormData` любой кусок файла), и части одного файла этим
+   временем не различить. */
+function contentOf(value: unknown): string | undefined {
+  let readable = true
+  const content = JSON.stringify([value], (_, item: unknown) => {
+    if (item instanceof File) {
+      readable &&= item.lastModified < performance.timeOrigin
+      return [item.name, item.size, item.type, item.lastModified]
+    }
+    if (item instanceof FormData || item instanceof URLSearchParams) return [...item]
+    const prototype: unknown =
+      typeof item === 'object' && item !== null && !Array.isArray(item) ? Object.getPrototypeOf(item) : null
+    const isPlain = prototype === null || prototype === Object.prototype
+    if (isPlain && typeof item !== 'bigint' && typeof item !== 'function' && typeof item !== 'symbol') return item
+    readable = false
+    return null
   })
+  return readable ? content : undefined
+}
+
+/* Что не сравнить по содержимому, то же только тем же объектом: двойной щелчок и повтор с ним идут с одним ключом. */
+const objects = new WeakMap<object, number>()
+let lastObject = 0
+
+/* Действие — это метод, адрес с query и тело. Заголовки в него не входят: новый токен не делает повтор другим действием. */
+function identityOf(url: string, method: string, { query, body }: OperationOptions): string {
+  const [ofQuery, ofBody] = [query, body].map((value: unknown) => {
+    const content = contentOf(value)
+    if (content !== undefined) return content
+    const object: object = Object(value)
+    let number = objects.get(object)
+    if (number === undefined) objects.set(object, (number = ++lastObject))
+    return { object: number }
+  })
+  return JSON.stringify([method, url, ofQuery, ofBody])
 }
 
 /* Сервер пометил отказ исходом этого ключа (`./index.ts`). Всё прочее — обрыв, шлюз, 503 сессии, лимит, сбой базы — ключ оставляет:

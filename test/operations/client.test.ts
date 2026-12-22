@@ -286,6 +286,89 @@ describe('вкладка', () => {
   })
 })
 
+class Money {
+  readonly #cents: number
+  constructor(cents: number) {
+    this.#cents = cents
+  }
+  get cents() {
+    return this.#cents
+  }
+}
+
+const BUILT_AT = Date.now()
+
+/* Тела, чьё содержимое по JSON не прочитать или не отличить. `n` — то, чем два тела различаются на самом деле. */
+const opaque: [string, (n: number) => OperationOptions][] = [
+  /* Настоящий `File.slice` — в браузерах (`browser-kit.ts`): у Bun он отдаёт `File`, а не `Blob`. */
+  ['кусок `Blob.slice`', (n) => ({ body: new Blob(['abc']).slice(n, n + 1) })],
+  ['`Blob` внутри объекта', (n) => ({ body: { part: new Blob([String(n)]) } })],
+  ['`ArrayBuffer`', (n) => ({ body: new Uint8Array([n]).buffer })],
+  ['типизированный массив', (n) => ({ body: new Uint8Array([n]) })],
+  ['поток', (n) => ({ body: new Blob([String(n)]).stream() })],
+  ['`Map`', (n) => ({ body: new Map([['id', n]]) })],
+  ['`Set`', (n) => ({ body: { ids: new Set([n]) } })],
+  ['`Set` в `query`', (n) => ({ query: { ids: new Set([n]) } })],
+  ['чужой класс', (n) => ({ body: new Money(n) })],
+  ['`bigint`', (n) => ({ body: { amount: BigInt(n) } })],
+  /* Время одно на оба: без правила про него такие файлы неразличимы, и проверка не зависит от миллисекунды. */
+  ['файл, собранный кодом', (n) => ({ body: new File([String(n)], 'part.bin', { lastModified: BUILT_AT }) })],
+]
+
+describe('тело, которое по содержимому не сравнить', () => {
+  test.each(opaque)('%s: два разных разом — два запроса, и у каждого свой ответ', async (_name, make) => {
+    const { run } = useOperation()
+    const { answers, sent, send } = held()
+    const both = [run('/api/parts', make(1), send), run('/api/parts', make(2), send)]
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).not.toBe(sent[0])
+    answers[0]!.resolve('первый')
+    answers[1]!.resolve('второй')
+    expect(await Promise.all(both)).toEqual(['первый', 'второй'])
+  })
+
+  test.each(opaque)('%s: с тем же объектом — один ключ и у двойного щелчка, и у повтора', async (_name, make) => {
+    const { run } = useOperation()
+    const { answers, sent, send } = held()
+    const options = make(1)
+    const double = [run('/api/same', options, send), run('/api/same', { ...options }, send)]
+    expect(sent).toHaveLength(1)
+    answers[0]!.reject(new TypeError('Failed to fetch'))
+    await Promise.allSettled(double)
+
+    const keys: string[] = []
+    await useOperation()
+      .run('/api/same', { ...options }, lost(keys))
+      .catch(ignore)
+    await run('/api/same', make(1), lost(keys)).catch(ignore)
+    expect(keys[0]).toBe(sent[0])
+    /* Другой объект, даже с тем же содержимым, — другое действие. */
+    expect(keys[1]).not.toBe(sent[0])
+  })
+
+  test('тот же объект на другой адрес — другое действие', async () => {
+    const { run } = useOperation()
+    const body = new Blob(['1'])
+    const keys: string[] = []
+    await run('/api/first', { body }, lost(keys)).catch(ignore)
+    await run('/api/second', { body }, lost(keys)).catch(ignore)
+    expect(keys[1]).not.toBe(keys[0])
+  })
+
+  test.each<[string, () => OperationOptions]>([
+    ['обычный JSON', () => ({ body: { list: [1, 'a', true, null], nested: { at: new Date(0), none: undefined } } })],
+    ['строка', () => ({ body: 'x' })],
+    ['объект без прототипа', () => ({ body: Object.assign(Object.create(null), { a: 1 }) })],
+    ['`URLSearchParams`', () => ({ body: new URLSearchParams('a=1') })],
+    ['выбранный человеком файл', () => ({ body: { file: new File(['1'], 'a.txt', { lastModified: 1 }) } })],
+  ])('%s сравнивается по содержимому: новый объект — то же действие', async (_name, make) => {
+    const keys: string[] = []
+    await useOperation().run('/api/readable', make(), lost(keys)).catch(ignore)
+    await useOperation().run('/api/readable', make(), lost(keys)).catch(ignore)
+    expect(keys[1]).toBe(keys[0])
+  })
+})
+
 function throwsAtOnce(): never {
   throw new Error('сразу')
 }
