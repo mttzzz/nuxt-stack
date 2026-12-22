@@ -52,7 +52,7 @@ const environment = (
   FIXTURE: JSON.stringify(options),
 })
 
-/** `nuxt build`; упавшая сборка — исключение с её выводом. */
+/** `nuxt build`; упавшая сборка — исключение с её выводом. Без обратных кавычек: в терминале consola их снимает, а в CI оставляет. */
 export async function buildFixture(dir: string, options: FixtureOptions = {}): Promise<void> {
   const build = Bun.spawn(nuxt('build'), {
     cwd: dir,
@@ -65,7 +65,9 @@ export async function buildFixture(dir: string, options: FixtureOptions = {}): P
     Bun.readableStreamToText(build.stderr),
     build.exited,
   ])
-  if (code !== 0) throw new Error(`сборка фикстуры упала (код ${String(code)}):\n${stdout}\n${stderr}`)
+  if (code !== 0) {
+    throw new Error(`сборка фикстуры упала (код ${String(code)}):\n${stdout}\n${stderr}`.replaceAll('`', ''))
+  }
 }
 
 export interface RunningServer {
