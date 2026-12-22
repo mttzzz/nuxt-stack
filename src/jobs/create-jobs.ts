@@ -70,7 +70,9 @@ export function createJobs<const Q extends QueueRegistry, const S extends Schedu
       await ensureQueues(boss, queues)
       /* Расписание ссылается на очередь, поэтому после них, и только там, где расписания ведутся. */
       if (shouldRunSchedules()) {
-        logger.info('расписания сведены с реестром', await ensureSchedules(boss, schedules, name))
+        const { doubled, ...changes } = await ensureSchedules(boss, schedules, name)
+        logger.info('расписания сведены с реестром', changes)
+        if (doubled.length > 0) logger.warn('у расписаний есть строки под чужим ключом: тики пойдут дважды', doubled)
       }
     },
   )
