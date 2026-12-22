@@ -93,6 +93,44 @@ function guardFetch(current: Unit): void {
   Object.assign(globalThis, { fetch: Object.assign(guarded, { preconnect: () => {} }) })
 }
 
+/** Аргументы `Bun.SQL(url?, options?)` или `Bun.SQL(options?)`: чужой адрес — отказ, а без адреса — тот, что никуда не ведёт. */
+function sqlArguments(current: Unit, args: readonly unknown[]): unknown[] {
+  const [first, second] = args
+  const byUrl = typeof first === 'string' || first instanceof URL
+  const options: Partial<Record<'adapter' | 'filename' | 'path' | 'url' | 'hostname' | 'host' | 'port', unknown>> =
+    (byUrl ? second : first) ?? {}
+  const address = byUrl ? first : options.url
+  const url = typeof address === 'string' || address instanceof URL ? String(address) : ''
+  const parsed = URL.canParse(url) ? new URL(url) : undefined
+  /* sqlite и unix-сокет по сети никуда не идут. */
+  const isLocalFile =
+    options.adapter === 'sqlite' ||
+    options.filename !== undefined ||
+    options.path !== undefined ||
+    /^(?:sqlite:|file:|:memory:)/u.test(url) ||
+    (parsed?.searchParams.get('host')?.startsWith('/') ?? false)
+  if (isLocalFile) return [...args]
+  const host = options.hostname ?? options.host ?? parsed?.hostname
+  /* Без адреса Bun сам берёт его из окружения (`DATABASE_URL` и прочие) — там бывает настоящая база. */
+  if (typeof host !== 'string' || host === '') return [DEAD_DATABASE_URL, { ...options, url: undefined }]
+  const port = Number(options.port ?? (parsed?.port || (url.startsWith('mysql') ? 3306 : 5432)))
+  if (!isOpen(current, host, port)) throw refuseTcp(current, host, port)
+  return [...args]
+}
+
+/* Bun.SQL — нативный клиент мимо node:net: адрес проверяем при создании клиента. */
+function guardSql(current: Unit): void {
+  const RealSql = Bun.SQL
+  Object.assign(Bun, {
+    SQL: new Proxy(RealSql, {
+      construct: (target, args) => Reflect.construct(target, sqlArguments(current, args)),
+      apply: (target, self, args) => Reflect.apply(target, self, sqlArguments(current, args)),
+    }),
+    /* Клиент по умолчанию берёт адрес из окружения. */
+    sql: new RealSql(DEAD_DATABASE_URL),
+  })
+}
+
 function guardSockets(current: Unit): void {
   /* Через него идут node:net, node:tls, node:http и всё на них: клиенты Postgres и Redis, почта. */
   // oxlint-disable-next-line typescript/unbound-method -- зовётся с тем же this через Reflect.apply
@@ -138,7 +176,8 @@ function report(current: Unit): void {
 
 /**
  * Прелоад юнитов `bun test`: вызов из прелоада проекта. `.env.test` — запасные значения, `BUN_UNIT_TEST=1`, `POSTGRES_URL` ведёт в
- * никуда, а `fetch`, `WebSocket`, `Bun.connect` и сокеты node пускают только на loopback. Отказ роняет тест, даже проглоченный.
+ * никуда, а `fetch`, `WebSocket`, `Bun.connect`, `Bun.SQL` и сокеты node пускают только на loopback. Отказ роняет тест, даже
+ * проглоченный.
  */
 export function unitPreload(): void {
   applyEnvTestFallback()
@@ -154,6 +193,7 @@ export function unitPreload(): void {
   unit = current
   guardFetch(current)
   guardSockets(current)
+  guardSql(current)
   afterEach(() => report(current))
   afterAll(() => report(current))
 }

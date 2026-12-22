@@ -6,13 +6,19 @@ import type * as happyDom from '@happy-dom/global-registrator'
 import type * as unimport from 'unimport'
 import type * as vue from 'vue'
 
+import { importProjectComponents, libraryComponent, linkComponents } from './components.ts'
 import { type AutoImport, isNuxtRuntime, isProjectFile, readComponents, readImports } from './nuxt.ts'
-import { type Compiler, compileSfc, linkComponents } from './sfc.ts'
+import { type Compiler, compileSfc } from './sfc.ts'
 
 /* Модуль рантайма Nuxt в тестах: по умолчанию каждый вызов падает с подсказкой. */
 const RUNTIME = 'virtual:nuxt-stack/runtime'
-/* Макросы страницы: сборка их вырезает, в тесте они ничего не делают. */
-const MACROS: Record<string, true> = { definePageMeta: true, useSeoMeta: true }
+/* Что в тесте работает без заглушки: макросы страницы сборка вырезает, а обёртки объявления отдают то, что в них передали. */
+const BUILT_IN: Record<string, (value: unknown) => unknown> = {
+  definePageMeta: () => {},
+  useSeoMeta: () => {},
+  defineNuxtPlugin: (plugin) => plugin,
+  defineNuxtRouteMiddleware: (middleware) => middleware,
+}
 
 export interface ComponentPreloadOptions {
   /** Корень проекта: там `.nuxt`, `app/` и зависимости. */
@@ -50,23 +56,38 @@ async function fromProject<Loaded>(root: string, specifier: string, name = speci
   return loaded
 }
 
-async function registerDom(root: string): Promise<void> {
+async function registerDom(root: string): Promise<typeof vue> {
   const { GlobalRegistrator } = await fromProject<typeof happyDom>(root, '@happy-dom/global-registrator')
-  if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register()
+  /* У страницы в браузере всегда есть адрес: с `about:blank` клиент, берущий от него базовый URL, падает на импорте. */
+  if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register({ url: 'http://localhost/' })
   /* happy-dom его не знает, а библиотеки (KaTeX) без него считают страницу без doctype. */
   if (!('compatMode' in document)) {
     Object.defineProperty(document, 'compatMode', { configurable: true, value: 'CSS1Compat' })
   }
+  /* В happy-dom и Bun их нет, а Nuxt в таком браузере берёт таймер — так же и здесь. */
+  if (!('requestIdleCallback' in globalThis)) {
+    Object.assign(globalThis, {
+      requestIdleCallback: (callback: IdleRequestCallback) => {
+        const start = Date.now()
+        return setTimeout(
+          () => callback({ didTimeout: false, timeRemaining: () => Math.max(0, 50 - (Date.now() - start)) }),
+          1,
+        )
+      },
+      cancelIdleCallback: (id: Parameters<typeof clearTimeout>[0]) => clearTimeout(id),
+    })
+  }
   /* runtime-dom запоминает `document` при загрузке: статический `import` в прелоаде поднимается выше регистрации. */
-  const { h, render } = await fromProject<typeof vue>(root, 'vue')
+  const loaded = await fromProject<typeof vue>(root, 'vue')
   try {
-    render(h('div'), document.createElement('div'))
+    loaded.render(loaded.h('div'), document.createElement('div'))
   } catch (cause) {
     throw new Error(
       'vue загружен раньше DOM: в прелоаде берите vue, pinia и testing-library через `await import()` после componentPreload()',
       { cause },
     )
   }
+  return loaded
 }
 
 /**
@@ -79,7 +100,7 @@ export async function componentPreload({
   tsDirs = ['shared/utils'],
 }: ComponentPreloadOptions = {}): Promise<void> {
   const projectRoot = realpathSync(root)
-  await registerDom(projectRoot)
+  const projectVue = await registerDom(projectRoot)
   const compiler: Compiler = await fromProject(projectRoot, 'vue/compiler-sfc', 'vue')
   const { createUnimport } = await fromProject<typeof unimport>(projectRoot, 'unimport')
 
@@ -89,12 +110,13 @@ export async function componentPreload({
   const pristine: Record<string, unknown> = {}
   const imports: AutoImport[] = []
   for (const item of readImports(projectRoot)) {
-    if (stubbed.includes(item.as)) continue
+    /* `app/compat` Nuxt — функции самого браузера: имя остаётся глобалом, и поддельные таймеры его подменяют. */
+    if (stubbed.includes(item.as) || item.from.includes('/nuxt/dist/app/compat/')) continue
     if (!isNuxtRuntime(projectRoot, item.from)) {
       imports.push(item)
       continue
     }
-    pristine[item.as] = item.as in MACROS ? () => {} : notStubbed(item.as)
+    pristine[item.as] = BUILT_IN[item.as] ?? notStubbed(item.as)
     imports.push({ name: item.as, as: item.as, from: RUNTIME })
   }
   if (stubsPath !== undefined) imports.push(...stubbed.map((name) => ({ name, as: name, from: stubsPath })))
@@ -113,23 +135,31 @@ export async function componentPreload({
     injectAtEnd: true,
   })
 
+  const appDirectory = `${join(projectRoot, 'app')}/`
   Bun.plugin({
     name: 'nuxt-stack-component',
     setup(build) {
       build.module(RUNTIME, () => ({ exports: pristine, loader: 'object' }))
+      build.module('#components', () => ({
+        exports: Object.fromEntries(components.library.map((name) => [name, libraryComponent(projectVue, name)])),
+        loader: 'object',
+      }))
       build.onLoad({ filter: /\.vue$/u }, async ({ path }) => {
         const code = compileSfc(compiler, path, await Bun.file(path).text())
         /* Чужим компонентам авто-импорты не подставляет и сам Nuxt. */
         if (path.includes('/node_modules/')) return { contents: code, loader: 'ts' }
         /* С именем на `.vue` unimport молча не подставил бы ничего из скрипта. */
         const injected = await vueImports.injectImports(code, `${path}.ts`)
-        return { contents: linkComponents(injected.code, components), loader: 'ts' }
+        const linked = linkComponents(injected.code, components.project)
+        return { contents: importProjectComponents(compiler, linked, components.project), loader: 'ts' }
       })
+      /* Все `.ts` проекта, не только `app/`: `#components` называют и файлы тестов. */
       build.onLoad(
-        { filter: new RegExp(`^${RegExp.escape(join(projectRoot, 'app'))}/.+\\.ts$`, 'u') },
+        { filter: new RegExp(`^${RegExp.escape(projectRoot)}/(?!.*node_modules/).+\\.ts$`, 'u') },
         async ({ path }) => {
-          const injected = await tsImports.injectImports(await Bun.file(path).text(), path)
-          return { contents: injected.code, loader: 'ts' }
+          let code = await Bun.file(path).text()
+          if (path.startsWith(appDirectory)) ({ code } = await tsImports.injectImports(code, path))
+          return { contents: importProjectComponents(compiler, code, components.project), loader: 'ts' }
         },
       )
     },

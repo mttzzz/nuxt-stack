@@ -3,6 +3,13 @@ import { fileURLToPath } from 'node:url'
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
   devtools: { enabled: false },
+  /* Как библиотека компонентов: свои имена, файлы в node_modules. */
+  components: {
+    dirs: [
+      '~/components',
+      { path: fileURLToPath(new URL('./node_modules/ui-lib/components', import.meta.url)), prefix: 'U' },
+    ],
+  },
   hooks: {
     /* Так `@pinia/nuxt` регистрирует свои авто-импорты. */
     'imports:extend': (imports) => {

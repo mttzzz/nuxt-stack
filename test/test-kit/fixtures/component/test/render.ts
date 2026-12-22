@@ -11,3 +11,14 @@ export function render(component: Component, props: Record<string, unknown> = {}
   host.remove()
   return text
 }
+
+/** Разметка без служебных комментариев Vue. */
+export function mount(component: Component, setup?: (app: App) => void): string {
+  const host = document.createElement('div')
+  const app = createApp(component)
+  setup?.(app)
+  app.mount(host)
+  const html = host.innerHTML.replaceAll(/<!--.*?-->/g, '')
+  app.unmount()
+  return html
+}

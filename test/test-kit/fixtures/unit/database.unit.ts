@@ -1,3 +1,4 @@
+import { SQL } from 'bun'
 import { expect, test } from 'bun:test'
 
 import { allowDatabase } from '@mttzzz/nuxt-stack/test/unit'
@@ -16,4 +17,11 @@ test('POSTGRES_URL окружения так и не отдан модулям',
   const sql = postgres(process.env.POSTGRES_URL ?? '', { max: 1, connect_timeout: 5 })
   await expect(Promise.resolve(sql`select 1`)).rejects.toThrow('ECONNREFUSED')
   await sql.end()
+})
+
+test('Bun.SQL по просьбе', async () => {
+  const client = new SQL(url, { max: 1 })
+  const [row] = await client`select current_database() as name`
+  expect(url).toContain(String(row.name))
+  await client.close()
 })

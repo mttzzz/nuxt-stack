@@ -49,7 +49,19 @@ describe('компоненты собираются так же, как в Nuxt'
   test('случаи разбора импортов, компоненты проекта и рантайм Nuxt', async () => {
     const result = await components(['cases', 'components', 'runtime'])
     expect(result.output).not.toContain('(fail)')
-    expect(result).toMatchObject({ code: 0, passed: 19, failed: 0 })
+    expect(result).toMatchObject({ code: 0, passed: 21, failed: 0 })
+  })
+
+  test('таймеры из app/compat Nuxt — настоящие глобалы', async () => {
+    const result = await components(['timers'])
+    expect(result.output).not.toContain('(fail)')
+    expect(result).toMatchObject({ code: 0, passed: 1 })
+  })
+
+  test('явный импорт из #components: свои и библиотечные', async () => {
+    const result = await components(['explicit'])
+    expect(result.output).not.toContain('(fail)')
+    expect(result).toMatchObject({ code: 0, passed: 4 })
   })
 
   test('заглушки из файла проекта и названные каталоги для .ts', async () => {

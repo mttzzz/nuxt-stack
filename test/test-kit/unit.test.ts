@@ -60,16 +60,24 @@ describe('юниты не ходят в сеть', () => {
 })
 
 describe('база только тому, кто её просит', () => {
+  test('Bun.SQL: чужое закрыто и адрес из окружения не берётся', async () => {
+    const result = await units(['sql'], { DATABASE_URL: database.url })
+    const { hostname, port } = new URL(database.url)
+    expect(result.output).toContain(`TCP ${hostname}:${port || '5432'} (тест «Bun.SQL к настоящей базе без просьбы»`)
+    expect(result.output).toContain('TCP db.example.com:6432 (тест «Bun.SQL к чужому серверу»')
+    expect(result).toMatchObject({ code: 1, passed: 2, failed: 2 })
+  })
+
   test('allowDatabase отдаёт адрес окружения, а POSTGRES_URL модулей ведёт в никуда', async () => {
     const result = await units(['database'])
     expect(result.output).toContain(`database: ${new URL(database.url).pathname.slice(1)}`)
-    expect(result).toMatchObject({ code: 0, passed: 2 })
+    expect(result).toMatchObject({ code: 0, passed: 3 })
   })
 
   test.each([[[]], [['--isolate']]])('разрешение одного файла не достаётся соседнему %p', async (flags) => {
     const result = await units(['database', 'unasked'], {}, flags)
     expect(result.output).toContain('(тест «база без просьбы», unasked.unit.ts). Это база тестов, а файл её не просил')
-    expect(result).toMatchObject({ code: 1, passed: 2, failed: 1 })
+    expect(result).toMatchObject({ code: 1, passed: 3, failed: 1 })
   })
 
   test('файл просит базу, а её нет — ошибка, а не пропуск', async () => {

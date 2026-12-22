@@ -51,3 +51,13 @@ test('defineStore от @pinia/nuxt в .ts под app берётся из сам�
   const { useCounterStore } = await import('../app/composables/useCounterStore')
   expect(useCounterStore()).toBe('стор')
 })
+
+test('страница открыта по http-адресу: клиенты строят от него свой', () => {
+  expect(new URL('/api', window.location.origin).href).toBe('http://localhost/api')
+})
+
+test('defineNuxtPlugin и defineNuxtRouteMiddleware отдают то, что им дали', async () => {
+  const { default: plugin } = await import('../app/plugins/hello')
+  const { default: middleware } = await import('../app/middleware/gate')
+  expect([plugin(), middleware()]).toEqual(['плагин', 'проход'])
+})

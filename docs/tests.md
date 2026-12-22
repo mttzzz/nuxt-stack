@@ -19,15 +19,15 @@ const url = allowDatabase() // адрес из POSTGRES_URL окружения
 ```
 
 `bun test ./test/unit --preload ./test/setup/unit-preload.ts`. Прелоад читает `.env.test` запасными значениями, ставит `BUN_UNIT_TEST=1`,
-подменяет `POSTGRES_URL` адресом, по которому никто не отвечает, и пускает `fetch`, `WebSocket`, `Bun.connect`, `node:net`, `node:tls` и
-`node:http` только на loopback.
+подменяет `POSTGRES_URL` адресом, по которому никто не отвечает, и пускает `fetch`, `WebSocket`, `Bun.connect`, `Bun.SQL`, `node:net`,
+`node:tls` и `node:http` только на loopback. Клиент по умолчанию `Bun.sql` и `new Bun.SQL()` без адреса ведут в никуда.
 
 - Отказ называет адрес, тест и файл и роняет тест, даже если код проглотил ошибку. Свой `fetch` тест подменяет как раньше.
 - Прелоад — в скрипте юнитов, а не в `[test]` у `bunfig.toml`: оттуда он запретил бы сеть и интеграционным тестам.
 - `allowDatabase()` — разрешение на один файл. Нет `POSTGRES_URL` — ошибка, а не пропуск; база не `…_dev`, `…_test` или `…_w<N>` — тоже. Не
   оборачивайте вызов в `try` и `skipIf`: файл без базы прошёл бы зелёным.
 - Это база окружения (в дорожке — dev-база): тест, который меняет схему или чистит таблицы, заводит рядом свою `…_w<N>`.
-- Не перехватываются клиенты Bun на своём коде (`Bun.fetch`, `Bun.sql`, `Bun.redis`, `Bun.S3Client`), DNS, дочерние процессы и воркеры.
+- Не перехватываются клиенты Bun на своём коде (`Bun.fetch`, `Bun.redis`, `Bun.S3Client`), DNS, дочерние процессы и воркеры.
 
 ## Компонентные тесты — `/test/component`
 
@@ -60,12 +60,18 @@ mockNuxtRuntime({ useRoute: () => ({ query: {} }), useToast: () => ({ add: () =>
 
 - **`vue`, `pinia`, testing-library в прелоаде — только `await import()` после вызова.** Статический `import` загрузил бы Vue раньше DOM.
 - Рантайм Nuxt (`useRoute`, `$fetch`, `useState`, `useToast` Nuxt UI …) падает с подсказкой, пока его не подменили `mockNuxtRuntime`.
-  `definePageMeta` и `useSeoMeta` ничего не делают. Свои заглушки с состоянием — файлом: `componentPreload({ stubs: 'test/setup/stubs.ts' })`,
-  каждый его экспорт главнее авто-импорта.
+  `definePageMeta` и `useSeoMeta` ничего не делают, `defineNuxtPlugin` и `defineNuxtRouteMiddleware` отдают переданное. Свои заглушки с
+  состоянием — файлом: `componentPreload({ stubs: 'test/setup/stubs.ts' })`, каждый его экспорт главнее авто-импорта.
+- **Заглушка на `globalThis` не действует там, где имя подставлено импортом.** `Object.assign(globalThis, { reloadNuxtApp })` переносите в
+  `mockNuxtRuntime`, имя библиотеки (VueUse) — в `mock.module` самой библиотеки.
+- Таймеры Nuxt (`setInterval`, `requestIdleCallback`, `cancelIdleCallback`) остаются функциями браузера: поддельные таймеры теста
+  подменяют их как обычно. Адрес страницы — `http://localhost/`, свой задаёт `happyDOM.setURL`.
 - Обычные `.ts` под `app/` получают библиотеки, заглушки и только `shared/utils`, чтобы тест не тянул клиент входа. Ещё каталоги —
   `tsDirs: ['shared/utils', 'app/utils']`. `.vue` видит всё, что видит в сборке.
 - Компоненты проекта подключаются сами; компоненты из `node_modules` (`UButton`) тест даёт сам — `global.components` или `global.stubs`.
-  Зарегистрированный тестом компонент главнее и своего.
+  Зарегистрированный тестом компонент главнее и своего. `import { UIcon } from '#components'` работает так же.
+- Дочерние компоненты проекта импортируются статически, как в сборке: тест грузит всю цепочку, даже заменённую в `global.stubs`. Если в ней
+  модуль библиотеки с `#imports` или `#build` (`@nuxt/ui/components/prose`), замените его `mock.module` до импорта страницы.
 - Добавили композабл или компонент, а тест его не видит — `nuxt prepare` ещё не было.
 
 ## E2E внутри стенда — `/test/e2e`

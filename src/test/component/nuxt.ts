@@ -15,6 +15,13 @@ export interface ProjectComponent {
   member: string
 }
 
+export interface Components {
+  /** Компоненты самого проекта: их подключаем файлом. */
+  project: Map<string, ProjectComponent>
+  /** Имена чужих (`@nuxt/ui` и прочих): их модули живут только в сборке Nuxt, они остаются тесту. */
+  library: string[]
+}
+
 /* Пакеты, чей код живёт только внутри сборки Nuxt: он импортирует виртуальные модули. */
 const NUXT_PACKAGE = /^(?:nuxt$|nuxt-|@nuxt\/|@nuxtjs\/|@pinia\/)/u
 /* `@pinia/nuxt` отдаёт их из самой pinia. */
@@ -55,17 +62,19 @@ export function readImports(root: string): AutoImport[] {
   })
 }
 
-/** Компоненты самого проекта из `.nuxt/components.d.ts`. Чужие (`@nuxt/ui` и прочие) остаются тесту. */
-export function readComponents(root: string): Map<string, ProjectComponent> {
+/** Компоненты из `.nuxt/components.d.ts`: свои и чужие. */
+export function readComponents(root: string): Components {
   const directory = join(root, '.nuxt')
   const lines = read(root, 'components.d.ts').matchAll(
     /^export const (?<tag>[\w$]+): (?:\w+<)?typeof import\((?<quote>["'])(?<from>[^"']+)\k<quote>\)(?:\.(?<member>\w+)|\[["'](?<key>\w+)["']\])>?;?$/gmu,
   )
-  const components = new Map<string, ProjectComponent>()
+  const project = new Map<string, ProjectComponent>()
+  const library: string[] = []
   for (const { groups } of lines) {
     const { tag = '', from = '', member, key = '' } = groups ?? {}
     const path = from.startsWith('.') ? resolve(directory, from) : from
-    if (isProjectFile(path) && !isNuxtRuntime(root, path)) components.set(tag, { path, member: member ?? key })
+    if (isProjectFile(path) && !isNuxtRuntime(root, path)) project.set(tag, { path, member: member ?? key })
+    else library.push(tag)
   }
-  return components
+  return { project, library }
 }
