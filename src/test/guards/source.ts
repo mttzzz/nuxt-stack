@@ -134,17 +134,21 @@ export function readSource(text: string): Source {
   return { code: code.join(''), bare: bare.join('') }
 }
 
+/* Атрибут берётся вместе с кавычками: в `generic="T extends Row<any>"` скобка `>` тег не закрывает. */
+const SCRIPT = /(?<tag><script\b(?:"[^"]*"|'[^']*'|[^'">])*>)(?<body>[\s\S]*?)<\/script>/gu
+
 /** В `.vue` кодом считаются только блоки `<script>`: в шаблоне кавычки и `//` значат другое. */
 export function readVueSource(text: string): Source {
   let code = ''
   let bare = ''
   let position = 0
-  for (const match of text.matchAll(/(?<=<script\b[^>]*>)[\s\S]*?(?=<\/script>)/gu)) {
-    const script = readSource(match[0])
-    const markup = blank(text.slice(position, match.index))
+  for (const { index, groups: { tag = '', body = '' } = {} } of text.matchAll(SCRIPT)) {
+    const start = index + tag.length
+    const script = readSource(body)
+    const markup = blank(text.slice(position, start))
     code += markup + script.code
     bare += markup + script.bare
-    position = match.index + match[0].length
+    position = start + body.length
   }
   const rest = blank(text.slice(position))
   return { code: code + rest, bare: bare + rest }
