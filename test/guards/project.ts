@@ -399,7 +399,9 @@ export const relations = defineRelations({ orders, items }, (r) => ({
   'server/api/legacy.get.ts': `import { defineHandler } from 'nitro'\n\nexport default defineHandler(() => 'ещё не в модуле')\n`,
   'server/routes/feed.get.ts': `export { ordersFeed as default } from '~~/server/modules/orders'\n`,
   'server/modules/files/index.ts': `export { readUpload } from './upload'\nexport type { StoredFile } from './upload'\n`,
-  'server/modules/files/upload.ts': `import { defineHandler } from 'nitro'
+  'server/modules/files/upload.ts': `import { defineAbility } from '@mttzzz/nuxt-stack/access'
+import { defineProtectedEventHandler } from '@mttzzz/nuxt-stack/access/server'
+import { defineHandler } from 'nitro'
 
 export interface StoredFile {
   key: string
@@ -410,6 +412,11 @@ export const readUpload = defineHandler(async (event) => {
   const form = await event.req.formData()
   return form.get('file')
 })
+
+export const readAvatar = defineProtectedEventHandler(
+  defineAbility(() => true),
+  async (event) => (await event.req.formData()).get('avatar'),
+)
 `,
   'server/modules/identity/index.ts': `export { currentUser } from './current-user'\n`,
   'server/modules/identity/current-user.ts': `import { db } from '../../db/client'\n\nexport const currentUser = (): unknown => db\n`,

@@ -356,8 +356,22 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'server/middleware/headers.ts',
     },
     {
+      rule: 'глобальный middleware не подменяет запрос',
+      changes: edit('server/middleware/headers.ts', "import { defineHandler } from 'nitro'\n", ''),
+      says: 'server/middleware/headers.ts: обёртка nuxt/server подменит event.req',
+    },
+    {
       rule: 'ручка, которая сама принимает файл или зовёт waitUntil, — без копилки тела',
       changes: edit('server/modules/files/upload.ts', "from 'nitro'", "from 'nuxt/server'"),
+      says: 'server/modules/files/upload.ts: обработчик на обёртке nuxt/server',
+    },
+    {
+      rule: 'ручка, которая сама принимает файл или зовёт waitUntil, — без копилки тела',
+      changes: edit(
+        'server/modules/files/upload.ts',
+        "from '@mttzzz/nuxt-stack/access/server'",
+        "from '../../utils/protected'",
+      ),
       says: 'server/modules/files/upload.ts: обработчик на обёртке nuxt/server',
     },
     {
