@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
-import { defineHandler, H3, readValidatedBody } from 'nitro/h3'
+import { createError, defineHandler, H3, HTTPError, readValidatedBody } from 'nitro/h3'
 import { ofetch } from 'ofetch'
 import { z } from 'zod'
 
@@ -12,6 +12,7 @@ import {
   NETWORK_ERROR_MESSAGES,
   timeoutSignal,
 } from '../../src/errors/index.ts'
+import { createAppError } from '../../src/errors/server.ts'
 import { type FaultServer, startFaultServer } from './helpers/fault-server.ts'
 import { refused, unanswered } from './helpers/fetch-errors.ts'
 
@@ -77,6 +78,32 @@ describe('отказ с ответом', () => {
       data: body,
       text: 'Запись изменили',
     })
+  })
+
+  test('отказ, брошенный в том же процессе, разбирается как приехавший с сервера', () => {
+    const error = createAppError({ statusCode: 409, message: 'Busy', code: 'BUSY', details: { action: 'x' } })
+    expect(describeFailure(error)).toMatchObject({
+      kind: 'rejected',
+      status: 409,
+      code: 'BUSY',
+      details: { action: 'x' },
+      text: 'Busy',
+    })
+    expect(describeFailure(createError({ status: 400, message: 'Bad Request' })).text).toBeUndefined()
+
+    /* `createError` приложения Nuxt отдаёт обычный `Error` с теми же полями. */
+    const ofApp = Object.assign(new Error('Занято'), { status: 409, data: { code: 'BUSY', details: { action: 'x' } } })
+    expect(describeFailure(ofApp)).toMatchObject({
+      status: 409,
+      code: 'BUSY',
+      details: { action: 'x' },
+      text: 'Занято',
+    })
+  })
+
+  test('обёртка h3 над непойманной ошибкой слов человеку не несёт', () => {
+    const error = Object.assign(new HTTPError({ message: 'Сбой чужого API', data: { code: 'X' } }), { unhandled: true })
+    expect(describeFailure(error).text).toBeUndefined()
   })
 
   test('тело без message доступно: по нему отличают свой 401', () => {

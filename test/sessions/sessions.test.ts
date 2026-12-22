@@ -95,7 +95,7 @@ describe('revoke', () => {
     const phone = await signIn(auth, ann.email)
     const laptop = await signIn(auth, ann.email)
 
-    await sessions.revoke({ id: ann.id }, laptop.id)
+    await sessions.revoke({ id: ann.id }, phone, laptop.id)
 
     expect(await alive(laptop)).toBe(false)
     expect(await alive(phone)).toBe(true)
@@ -103,6 +103,7 @@ describe('revoke', () => {
   })
 
   test('onEnded зовётся, когда сессии уже нет: переподключившийся сокет её не получит', async () => {
+    const phone = await signIn(auth, ann.email)
     const laptop = await signIn(auth, ann.email)
     const seen: boolean[] = []
     const watching = createSessions({
@@ -113,7 +114,7 @@ describe('revoke', () => {
       },
     })
 
-    await watching.revoke({ id: ann.id }, laptop.id)
+    await watching.revoke({ id: ann.id }, phone, laptop.id)
 
     expect(seen).toEqual([false])
   })
@@ -126,7 +127,7 @@ describe('revoke', () => {
       create trigger refuse before delete on "session" for each row when (old.impersonated_by is not null) execute function refuse()`)
 
     try {
-      await expect(sessions.revoke({ id: boss.id }, own.id)).rejects.toThrow()
+      await expect(sessions.revoke({ id: boss.id }, own, own.id)).rejects.toThrow()
     } finally {
       await client`drop trigger refuse on "session"`
     }
@@ -142,7 +143,10 @@ describe('revoke', () => {
 
     await Promise.all(
       [other.id, asAnn.id, 'no-such-session', 'nul\u0000byte'].map((id) =>
-        expect(sessions.revoke({ id: ann.id }, id)).rejects.toMatchObject({ status: 404, data: { code: 'NOT_FOUND' } }),
+        expect(sessions.revoke({ id: ann.id }, own, id)).rejects.toMatchObject({
+          status: 404,
+          data: { code: 'NOT_FOUND' },
+        }),
       ),
     )
 
@@ -152,22 +156,33 @@ describe('revoke', () => {
 
   test('негодный id при ключе uuid — 404, а не ошибка базы', async () => {
     const keyed = createSessions({ ...options, table: uuidSession })
+    const current = { id: crypto.randomUUID() }
+    await db.insert(uuidSession).values({
+      id: current.id,
+      userId: ann.id,
+      token: 'uuid-token',
+      expiresAt: new Date(Date.now() + 60_000),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
 
-    await expect(keyed.revoke({ id: ann.id }, 'not-a-uuid')).rejects.toMatchObject({
+    await expect(keyed.revoke({ id: ann.id }, current, 'not-a-uuid')).rejects.toMatchObject({
       status: 404,
       data: { code: 'NOT_FOUND' },
     })
   })
 
   test('показанный вход «как» отзывается', async () => {
+    const own = await signIn(auth, ann.email)
     const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
 
-    await shown.revoke({ id: ann.id }, asAnn.id)
+    await shown.revoke({ id: ann.id }, own, asAnn.id)
 
     expect(await alive(asAnn)).toBe(false)
   })
 
   test('два отзыва разом: один успех, один 404 и один onEnded', async () => {
+    const phone = await signIn(auth, ann.email)
     const laptop = await signIn(auth, ann.email)
     /* Строка заперта, пока оба отзыва не встанут на ней: иначе второй начался бы после первого, и гонки бы не было. */
     const holder = postgres(database.url, { max: 2, onnotice: () => {} })
@@ -181,8 +196,8 @@ describe('revoke', () => {
     await locked.promise
 
     const both = Promise.allSettled([
-      sessions.revoke({ id: ann.id }, laptop.id),
-      sessions.revoke({ id: ann.id }, laptop.id),
+      sessions.revoke({ id: ann.id }, phone, laptop.id),
+      sessions.revoke({ id: ann.id }, phone, laptop.id),
     ])
     await until('оба отзыва ждут строку', async () => {
       const waiting = await holder`
@@ -218,7 +233,7 @@ describe('вход «как», открытый человеком', () => {
     const annsOwn = await signIn(auth, ann.email)
     const asAnn = await impersonate(auth, desktop.cookie, ann.id)
 
-    await sessions.revoke({ id: boss.id }, desktop.id)
+    await sessions.revoke({ id: boss.id }, desktop, desktop.id)
 
     expect(await alive(asAnn)).toBe(false)
     expect(await alive(phone)).toBe(true)
@@ -252,6 +267,45 @@ describe('вход «как», открытый человеком', () => {
   })
 })
 
+/* С `cookieCache` завершённая сессия ещё до пяти минут проходит обёртку ручки: сама Better Auth в таких ручках спрашивает базу. */
+describe('завершённая сессия из cookie-кеша', () => {
+  const refusal = { status: 401, data: { code: 'UNAUTHORIZED' } }
+
+  test('не кончает живые: 401, как у ручки самого Better Auth', async () => {
+    const cached = createAuth(database, { session: { cookieCache: { enabled: true, maxAge: 60 } } })
+    const home = await signIn(cached, ann.email)
+    const stolen = await signIn(cached, ann.email)
+    await sessions.revoke({ id: ann.id }, home, stolen.id)
+    ended.length = 0
+
+    expect(await alive(home)).toBe(true)
+    const seen = await read(cached, stolen.cookie)
+    expect(seen?.session.id).toBe(stolen.id)
+    const own = cached.api.revokeOtherSessions({ headers: new Headers({ cookie: stolen.cookie }) })
+    await expect(own).rejects.toMatchObject({ statusCode: 401 })
+
+    await expect(sessions.revokeOthers({ id: ann.id }, stolen)).rejects.toMatchObject(refusal)
+    await expect(sessions.revoke({ id: ann.id }, stolen, home.id)).rejects.toMatchObject(refusal)
+
+    expect(await alive(home)).toBe(true)
+    expect(ended).toEqual([])
+  })
+
+  test('просроченная и чужая вызывающая — тоже 401', async () => {
+    const home = await signIn(auth, ann.email)
+    const stale = await signIn(auth, ann.email)
+    const stranger = await signIn(auth, bob.email)
+    await client`update "session" set expires_at = now() - interval '1 second' where id = ${stale.id}`
+
+    for (const current of [stale, stranger]) {
+      // oxlint-disable-next-line no-await-in-loop -- два случая по очереди
+      await expect(sessions.revokeOthers({ id: ann.id }, current)).rejects.toMatchObject(refusal)
+    }
+
+    expect(await alive(home)).toBe(true)
+  })
+})
+
 describe('конец пользователя', () => {
   test('заблокированный админ теряет и вход под чужим именем: сам Better Auth его оставляет', async () => {
     const chief = await signIn(auth, root.email)
@@ -267,6 +321,32 @@ describe('конец пользователя', () => {
     expect(await alive(annsOwn)).toBe(true)
     expect(await alive(chief)).toBe(true)
     expect(ended).toEqual([{ userId: boss.id, sessions: [row(asAnn, ann.id)] }])
+  })
+
+  test('из хука user.update.after бан называет все сессии: ручка их ещё не стёрла', async () => {
+    const hooked = createAuth(database, {
+      databaseHooks: {
+        user: {
+          update: {
+            after: async (user) => {
+              if (user.banned === true) await sessions.endUser(user.id)
+            },
+          },
+        },
+      },
+    })
+    const headers = new Headers({ cookie: (await signIn(hooked, root.email)).cookie })
+    const byBan = await signIn(hooked, ann.email)
+    const byUpdate = await signIn(hooked, bob.email)
+
+    await hooked.api.banUser({ body: { userId: ann.id }, headers })
+    await hooked.api.adminUpdateUser({ body: { userId: bob.id, data: { banned: true } }, headers })
+
+    expect(ended).toEqual([
+      { userId: ann.id, sessions: [row(byBan, ann.id)] },
+      { userId: bob.id, sessions: [row(byUpdate, bob.id)] },
+    ])
+    expect(await Promise.all([byBan, byUpdate].map(alive))).toEqual([false, false])
   })
 
   test('кончает свои сессии, входы к себе и открытые собой', async () => {

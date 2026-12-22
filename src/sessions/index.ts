@@ -17,7 +17,7 @@ import {
 } from 'drizzle-orm'
 import type { AnyPgColumn, PgAsyncDatabase, PgQueryResultHKT, PgTable } from 'drizzle-orm/pg-core'
 
-import { notFoundAppError } from '../errors/server.ts'
+import { notFoundAppError, unauthorizedAppError } from '../errors/server.ts'
 import { fits } from '../lists/columns.ts'
 
 /** Таблица `session` Better Auth с плагином admin: ключи — имена полей Better Auth, остальные колонки — проекта. */
@@ -77,6 +77,20 @@ export function createSessions<TTable extends SessionTable>({
   const remove = (executor: Pick<SessionDatabase, 'delete'>, where: SQL): Promise<EndedSession[]> =>
     executor.delete(table).where(where).returning({ id: table.id, token: table.token, userId: table.userId })
 
+  /* Чтение сессии бывает из cookie-кеша, и завершённая ещё минуты проходит обёртку ручки: без этой проверки чужая вкладка, которую человек
+     уже выгнал, завершила бы его живые сессии. */
+  async function requireAlive(
+    executor: Pick<SessionDatabase, 'select'>,
+    user: { id: string },
+    current: CurrentSession,
+  ): Promise<void> {
+    const alive = await executor
+      .select({ id: table.id })
+      .from<PgTable>(table)
+      .where(and(eq(table.id, current.id), eq(table.userId, user.id), gt(table.expiresAt, new Date())))
+    if (alive.length === 0) throw unauthorizedAppError()
+  }
+
   return {
     /** Действующие сессии человека, свежие первыми; `current` — та, из которой спрашивают. */
     async list(user: { id: string }, current: CurrentSession): Promise<ListedSession<TTable>[]> {
@@ -91,8 +105,9 @@ export function createSessions<TTable extends SessionTable>({
       )
     },
 
-    /** Отзыв одной своей сессии. Чужая, скрытая и уже отозванная — 404. */
-    async revoke(user: { id: string }, id: string): Promise<void> {
+    /** Отзыв одной своей сессии. Чужая, скрытая и уже отозванная — 404; сама `current` уже завершена — 401. */
+    async revoke(user: { id: string }, current: CurrentSession, id: string): Promise<void> {
+      await requireAlive(db, user, current)
       /* `id` приходит из адреса, а негодный для колонки (`uuid`) Postgres не сравнит, а отвергнет ошибкой, то есть 500. */
       const sessions = !fits(table.id, id)
         ? []
@@ -106,8 +121,9 @@ export function createSessions<TTable extends SessionTable>({
       await onEnded({ userId: user.id, sessions })
     },
 
-    /** «Выйти на других устройствах»: всё из списка, кроме `current`, и входы «как», открытые этим человеком. */
+    /** «Выйти на других устройствах»: всё из списка, кроме `current`, и входы «как», открытые этим человеком. `current` уже завершена — 401. */
     async revokeOthers(user: { id: string }, current: CurrentSession): Promise<void> {
+      await requireAlive(db, user, current)
       const others = or(and(eq(table.userId, user.id), visible), eq(table.impersonatedBy, user.id))
       const sessions = await remove(db, and(ne(table.id, current.id), others)!)
       if (sessions.length > 0) await onEnded({ userId: user.id, sessions })

@@ -144,7 +144,7 @@ describe('отозванная сессия у Better Auth', () => {
       .join('; ')
     const current = await read(cached, cookie)
 
-    await sessions.revoke({ id: ann.id }, current!.session.id)
+    await sessions.revoke({ id: ann.id }, current!.session, current!.session.id)
 
     expect(await read(cached, cookie)).not.toBeNull()
     const fresh = await cached.api.getSession({ headers: new Headers({ cookie }), query: { disableCookieCache: true } })
@@ -157,7 +157,7 @@ describe('отозванная сессия у Better Auth', () => {
     const ann = await register(database, cached, 'ann')
     const revoked = await signIn(cached, ann.email)
     const kept = await signIn(cached, ann.email)
-    await sessions.revoke({ id: ann.id }, revoked.id)
+    await sessions.revoke({ id: ann.id }, kept, revoked.id)
 
     const trusting = serveLive(cached, ({ user }) => ({ channels: [`user:${user.id}`] }))
     expect(await trusting.connect(revoked.cookie).opened).toBe(true)
@@ -203,7 +203,7 @@ describe('отозванная сессия у Better Auth', () => {
     const ann = await register(database, secondary, 'ann')
     const own = await signIn(secondary, ann.email)
 
-    await sessions.revoke({ id: ann.id }, own.id)
+    await sessions.revoke({ id: ann.id }, own, own.id)
 
     expect(await read(secondary, own.cookie)).not.toBeNull()
   })

@@ -23,13 +23,28 @@ export const sessions = createSessions({
 // server/api/profile/sessions.get.ts
 export default defineAuthenticatedEventHandler((event) => sessions.list(event.context.user, event.context.session))
 
+// server/api/profile/sessions/[id].delete.ts
+import { getRouterParam } from 'nuxt/server'
+
+export default defineAuthenticatedEventHandler((event) =>
+  sessions.revoke(event.context.user, event.context.session, getRouterParam(event, 'id') ?? ''),
+)
+
 // server/utils/auth.ts — ручки Better Auth с токенами чужих устройств
 import { CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH } from '@mttzzz/nuxt-stack/better-auth'
 
 betterAuth({
   disabledPaths: [...CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH],
-  /* Выход, бан и ручки самого Better Auth удаляют строки без `onEnded`: их сокеты закрывает этот хук. */
   databaseHooks: {
+    /* Бан из любой ручки. Здесь, а не после `banUser`: тот к ответу уже стёр строки, и `onEnded` не назвал бы сессии. */
+    user: {
+      update: {
+        after: async (user) => {
+          if (user.banned === true) await sessions.endUser(user.id)
+        },
+      },
+    },
+    /* Выход, бан и ручки самого Better Auth удаляют строки без `onEnded`: их сокеты закрывает этот хук. */
     session: {
       delete: {
         after: async ({ id }) => {
@@ -41,20 +56,25 @@ betterAuth({
 })
 ```
 
-| Метод                         | Когда                            | Что кончает                                                         |
-| ----------------------------- | -------------------------------- | ------------------------------------------------------------------- |
-| `list(user, current)`         | экран сессий                     | — ; действующие строки без `token`, все колонки проекта и `current` |
-| `revoke(user, id)`            | «Завершить»                      | одну свою; чужой `id` — 404                                         |
-| `revokeOthers(user, current)` | «Выйти на других устройствах»    | всё из списка, кроме `current`                                      |
-| `endUser(userId)`             | бан, удаление                    | свои сессии, входы «как он» и открытые им самим                     |
-| `endImpersonated(userId)`     | роль **действительно** сменилась | только входы «как», открытые им                                     |
-| `evictOldest(userId, keep)`   | потолок устройств                | самые старые свои сверх `keep`                                      |
+| Метод                         | Когда                                | Что кончает                                                         |
+| ----------------------------- | ------------------------------------ | ------------------------------------------------------------------- |
+| `list(user, current)`         | экран сессий                         | — ; действующие строки без `token`, все колонки проекта и `current` |
+| `revoke(user, current, id)`   | «Завершить»                          | одну свою; чужой `id` — 404                                         |
+| `revokeOthers(user, current)` | «Выйти на других устройствах»        | всё из списка, кроме `current`                                      |
+| `endUser(userId)`             | бан, удаление                        | свои сессии, входы «как он» и открытые им самим                     |
+| `endImpersonated(userId)`     | у новой роли нет права на вход «как» | только входы «как», открытые им                                     |
+| `evictOldest(userId, keep)`   | потолок устройств                    | самые старые свои сверх `keep`                                      |
 
-- `current` — это `event.context.session` как есть. `onEnded` у `endUser` и `endImpersonated` зовётся и с пустым списком: каскад уже снёс строки или
+- `current` — это `event.context.session` как есть. `revoke` и `revokeOthers` сверяют её строку с базой: уже завершённая сессия, которую обёртка
+  прочла из cookie-кеша, получает 401, как у ручек самого Better Auth.
+- `endImpersonated` зовите после **каждой** записи роли, у которой нет права на вход «как», а не только когда роль сменилась: сорвался он — второй
+  запрос роль уже не меняет, и вход жил бы до своего срока. Каналы сокета зависят от роли — после любой её записи закройте `user:<userId>`.
+- `onEnded` у `endUser` и `endImpersonated` зовётся и с пустым списком: каскад уже снёс строки или
   сменилась только роль, а сокет сидит в прежних каналах. Поэтому канал `user:<userId>` закрывайте всегда, а не только по списку.
 - `live.close` действует только на своём поде: без моста (`createLiveBridge`, [docs/live.md](live.md)) сокет на соседнем остаётся открытым и
   получает кадры дальше. Под один — зовите `live.close` напрямую.
-- Бан через `auth.api.banUser` кончает сессии человека, но не входы «как», открытые им под чужими именами: после него зовите `endUser`.
+- `auth.api.banUser` сам кончает сессии человека, но не входы «как», открытые им под чужими именами. `endUser` в хуке `user.update.after` закрывает и
+  их, и `/admin/update-user`; после удаления человека зовите его сами.
 - `revoke` и `revokeOthers` своей сессии кончают **все** входы «как», открытые этим человеком, на всех устройствах: из какой сессии открыт вход,
   Better Auth не хранит — это знает только cookie браузера. `evictOldest` их не трогает, как и входы «как» под самим человеком.
 - Под входом «как» `revoke` и `revokeOthers` действуют на сессии того, под кем вошли. Нельзя — проверьте `event.context.session.impersonatedBy` в ручке.

@@ -69,7 +69,7 @@ export interface Failure {
   text?: string
   /** Запись могла выполниться: POST остался без ответа или получил чужой 502–504. */
   isOutcomeUnknown: boolean
-  /** Сети не было в момент сбоя. */
+  /** Сети нет сейчас, в момент разбора: разбирайте ошибку один раз, а не на каждой отрисовке. */
   offline: boolean
   cause: unknown
 }
@@ -192,10 +192,12 @@ export function describeFailure(error: unknown): Failure {
   const status = statusOf(fields)
   const kind = status === undefined ? kindWithoutStatus(error, fields) : kindOfStatus(status)
   const data = fields.data
-  const body = asFields(data)
+  /* `createAppError` и `createError`, брошенные в этом же процессе, — сами себе тело: сервер отдал бы их `message` и `data` как есть. */
+  const isRefusal = error instanceof Error && error.name === 'HTTPError' && fields.unhandled !== true
+  const body = isRefusal ? fields : asFields(data)
   const payload = asFields(body?.data)
   const code = payload?.code ?? body?.code
-  const details = asFields(payload?.details)
+  const details = asFields(payload?.details ?? body?.details)
   /* Слова своего `throw new Error('…')`. Только у простого `Error`: в `TypeError` и `DOMException` Safari кладёт слова системы на её
      языке. */
   const isOwn = error instanceof Error && error.name === 'Error'

@@ -61,6 +61,20 @@ describe('система и вид', () => {
       'mobile',
     ],
     [
+      'Edge на iPhone пишет в Version/ только старшую',
+      iphone('26_4_1', 'EdgiOS/158.0.4370.61 Version/26.0 Mobile/15E148 Safari/604.1'),
+      undefined,
+      'iOS 26.4.1',
+      'mobile',
+    ],
+    [
+      'версии сравниваются числами: 9 меньше 18',
+      iphone('9_3', 'Version/18.0 Mobile/13E188a Safari/601.1'),
+      undefined,
+      'iOS 18',
+      'mobile',
+    ],
+    [
       'не Safari на iPhone',
       iphone('17_4_1', 'CriOS/123.0.0.0 Mobile/15E148 Safari/604.1'),
       undefined,

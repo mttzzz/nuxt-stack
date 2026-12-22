@@ -228,6 +228,31 @@ describe('без сети', () => {
     expect(queryFn).toHaveBeenCalledTimes(2)
   })
 
+  test('страницу открыли уже без сети, и события `offline` не было — сеть вернулась, чтение перечитывается', async () => {
+    setUp({ defaultOptions: instantly })
+    const broken = watch(['broken'], () => Promise.reject(refused(500, '')))
+    await until(() => broken.getCurrentResult().isError)
+    expect(onlineManager.isOnline()).toBe(true)
+
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+    let online = false
+    const queryFn = jest.fn(() => (online ? Promise.resolve('данные') : Promise.reject(offline())))
+    const observer = watch(['items'], queryFn)
+    await until(() => observer.getCurrentResult().isError)
+
+    /* Следующие чтения и записи по-прежнему отказывают сразу, а не встают на паузу. */
+    const later = watch(['later'], () => Promise.reject(offline()))
+    await until(() => later.getCurrentResult().isError || later.getCurrentResult().fetchStatus === 'paused')
+    expect(later.getCurrentResult()).toMatchObject({ status: 'error', fetchStatus: 'idle' })
+    const write = new MutationObserver(client, { mutationFn: () => Promise.reject(offline()) })
+    await expect(write.mutate()).rejects.toThrow()
+
+    online = true
+    goOnline()
+    await until(() => observer.getCurrentResult().isSuccess)
+    expect(queryFn).toHaveBeenCalledTimes(2)
+  })
+
   test('refetchOnReconnect из старых настроек проекта не оставляет упавшее чтение с ошибкой', async () => {
     setUp({
       defaultOptions: {

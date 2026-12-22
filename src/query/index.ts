@@ -5,6 +5,7 @@ import {
   type DefaultOptions,
   MutationCache,
   type MutationMeta,
+  onlineManager,
   type Query,
   QueryCache,
   QueryClient,
@@ -109,6 +110,9 @@ export function createQueryClient({
     queryCache: new QueryCache({
       onError(error, query) {
         const verdict = verdictOf(error, statusOf)
+        /* Библиотека считает, что сеть есть, пока не увидит `offline`: страница, открытая без сети или проспавшая событие, не заметила бы и
+           её возврата, и чтение осталось бы с ошибкой. */
+        if (verdict.offline) onlineManager.setOnline(false)
         if (verdict.status === 401) onUnauthorized?.(error)
         report(error, verdict, query)
       },

@@ -39,11 +39,11 @@ function osOf(ua: string, hint: string): string | null {
   /* iPhone раньше macOS: в его строке есть «like Mac OS X». */
   if (/iPhone|iPad|iPod/u.test(ua)) {
     const name = ua.includes('iPad') ? 'iPadOS' : 'iOS'
-    /* Версию системы Safari тоже заморозил, а свою называет верно. */
-    const version =
-      /\bVersion\/(?<version>[\d.]+)/u.exec(ua)?.groups?.version ??
-      / OS (?<version>[\d_]+)/u.exec(ua)?.groups?.version?.replaceAll('_', '.')
-    return version === undefined ? name : `${name} ${trimZeros(version)}`
+    /* Safari версию системы заморозил, а свою называет верно; Edge — наоборот: в `Version/` только старшая. Верна большая. */
+    const system = / OS (?<version>[\d_]+)/u.exec(ua)?.groups?.version?.replaceAll('_', '.') ?? ''
+    const safari = /\bVersion\/(?<version>[\d.]+)/u.exec(ua)?.groups?.version ?? ''
+    const version = safari.localeCompare(system, 'en', { numeric: true }) > 0 ? safari : system
+    return version === '' ? name : `${name} ${trimZeros(version)}`
   }
   if (ua.includes('Windows')) {
     if (major >= 13) return 'Windows 11'
