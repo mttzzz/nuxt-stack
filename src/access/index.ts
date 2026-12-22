@@ -1,6 +1,6 @@
 import { abilitiesByName } from './by-name.ts'
 
-export { sessionProblem } from './session-problem.ts'
+export { sessionProblem, type UnavailableKind, unavailableKind } from './session-problem.ts'
 
 /* ПРАВА, общие для сервера и браузера: способность — синхронная функция от пользователя и текст отказа. Без виртуальных модулей и
    настроек: файл грузится и в `bun test`. */

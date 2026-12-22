@@ -28,23 +28,33 @@ export interface GuestAccessOptions {
   /** Адрес сервера тестов; сборка — та, что лежит в `.output`. */
   host: string
   /**
-   * Что гостю отвечает не 401: статус и причина. Ключ — метод или `*` и маршрут из таблицы Nitro: `'GET /api/files/:id'`; `/**` в конце —
-   * всё под префиксом. Из нескольких подходящих записей берётся самая точная.
+   * Что гостю отвечает не 401: статус и причина. Ключ — метод или `*` и маршрут из таблицы Nitro: `'GET /api/files/:id'`. `/**` в конце —
+   * всё под префиксом, а если в этой папке есть ловушка `[...path].ts` — только она сама. Из нескольких подходящих записей берётся самая
+   * точная.
    */
   open?: Readonly<Record<string, readonly [status: number, reason: string]>>
 }
 
 const ANY_METHOD = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
 const TIMEOUT_MS = 10_000
-/* `:id`, `:id(\d+)`, `:id?`, `*`, `**`, `**:path`. */
-const PATH_PARAMETER = /\*\*(?::\w+)?|\*|:\w+(?:\([^)]*\))?[?+*]?/gu
+/* Ловушка: `[...].ts` Nitro пишет как `**`, `[...path].ts` — как `:path(.*)`, остальные формы приходят из настроек и модулей. */
+const CATCH_ALL = /(?:\*{1,2}(?::\w+)?|:\w+(?:\(\.\*\)|[+*]))$/u
+/* Глубже любой ручки рядом с ловушкой: на короткий адрес ответила бы `[id].ts`, и незакрытая ловушка сошла бы за закрытую. */
+const CATCH_ALL_PATH = '1/1/1/1/1/1/1/1'
+/* `:id`, `:id(\d+)`, `:id?`, `*`. */
+const PATH_PARAMETER = /\*|:\w+(?:\([^)]*\))?\??/gu
 
 interface OpenEntry {
   key: string
   method: string
   path: string
+  /** Открывает всё под `path`, а не один маршрут. */
+  isPrefix: boolean
   status: number
 }
+
+/* Запись ловушки ничего не меняет: `/api/files/:path(.*)` и `/api/files/**` — один маршрут. */
+const canonical = (route: string): string => route.replace(CATCH_ALL, '**')
 
 function apiRoutes(): { method: string; route: string }[] {
   const file = join(process.cwd(), '.output', SERVER_ROUTES_FILE)
@@ -60,27 +70,26 @@ function apiRoutes(): { method: string; route: string }[] {
   return found
 }
 
-function parseEntry([key, [status]]: [string, readonly [number, string]]): OpenEntry {
+function parseEntry([key, [status]]: [string, readonly [number, string]], routes: ReadonlySet<string>): OpenEntry {
   const { method, path } = /^(?<method>\*|[A-Z]+) (?<path>\/\S+)$/u.exec(key)?.groups ?? {}
   if (method === undefined || path === undefined)
     throw new Error(`open: «${key}» — ожидалось «GET /api/…» или «* /api/…»`)
-  return { key, method, path, status }
+  /* Ловушка из таблицы — маршрут, а не префикс: иначе запись о ней молча открыла бы и соседей, о которых никто не написал. */
+  return { key, method, path: canonical(path), isPrefix: path.endsWith('/**') && !routes.has(path), status }
 }
-
-const isPrefix = (path: string): boolean => path.endsWith('/**')
 
 function covers(entry: OpenEntry, method: string, route: string): boolean {
   if (entry.method !== '*' && entry.method !== method) return false
-  return entry.path === route || (isPrefix(entry.path) && `${route}/`.startsWith(entry.path.slice(0, -2)))
+  return entry.isPrefix ? `${route}/`.startsWith(entry.path.slice(0, -2)) : entry.path === canonical(route)
 }
 
 /* Маршрут целиком точнее префикса, длинный префикс — короткого, метод — звёздочки. */
-const precision = (entry: OpenEntry, route: string): number =>
-  (entry.path === route ? 1e6 : 0) + entry.path.length * 2 + (entry.method === '*' ? 0 : 1)
+const precision = ({ isPrefix, path, method }: OpenEntry): number =>
+  (isPrefix ? 0 : 1e6) + path.length * 2 + (method === '*' ? 0 : 1)
 
 async function problemOf(host: string, method: string, route: string, expected?: number): Promise<string | undefined> {
   /* Значения непустые: с пустым запрос ушёл бы на соседний маршрут. */
-  const url = host + route.replaceAll(PATH_PARAMETER, '1')
+  const url = host + route.replace(CATCH_ALL, CATCH_ALL_PATH).replaceAll(PATH_PARAMETER, '1')
   const response = await fetch(url, { method, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) })
   if (response.headers.get('content-type')?.includes('text/html')) {
     return `ответила страница приложения (${response.status}), а не ручка`
@@ -98,13 +107,15 @@ async function problemOf(host: string, method: string, route: string, expected?:
  * перечисляют в `open` с причиной. Лишняя запись, другой статус и страница приложения вместо ответа — ошибка.
  */
 export async function guestAccess({ host, open = {} }: GuestAccessOptions): Promise<void> {
-  const entries = Object.entries(open).map(parseEntry)
+  const routes = apiRoutes()
+  const known = new Set(routes.map(({ route }) => canonical(route)))
+  const entries = Object.entries(open).map((entry) => parseEntry(entry, known))
   const used = new Set<OpenEntry>()
   const answers = await Promise.all(
-    apiRoutes().map(async ({ method, route }) => {
+    routes.map(async ({ method, route }) => {
       const [entry] = entries
         .filter((candidate) => covers(candidate, method, route))
-        .toSorted((a, b) => precision(b, route) - precision(a, route))
+        .toSorted((a, b) => precision(b) - precision(a))
       if (entry !== undefined) used.add(entry)
       const problem = await problemOf(host, method, route, entry?.status).catch(String)
       return problem === undefined ? [] : [`${method} ${route}: ${problem}`]

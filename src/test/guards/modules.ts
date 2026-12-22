@@ -9,11 +9,24 @@ const MODULE_PATH = /^server\/modules\/(?<module>[^/]+)(?:\/(?<inside>.*))?$/u
 /* Зеркало модуля в любом наборе тестов: ему открыты внутренности своего модуля. */
 const MODULE_TEST = /^test\/[^/]+\/server\/modules\/(?<module>[^/]+)\//u
 
+/* Их зовёт сам Nitro, а модули берут они: место файла уже говорит, что он над модулями. */
+const ENTRY_POINT = /^server\/(?:api|routes|plugins|middleware|tasks)\//u
+
+/** Платформа — всё, что ниже модулей: `shared/` и остальной `server/`. */
+function isPlatform(file: string): boolean {
+  return /^(?:server|shared)\//u.test(file) && !MODULE_PATH.test(file) && !ENTRY_POINT.test(file)
+}
+
 type Matrix = Readonly<Record<string, readonly string[]>>
 
-interface Edge {
+interface Import {
   file: string
   specifier: string
+  /** Путь от корня проекта — как в импорте, чаще без расширения. */
+  target: string
+}
+
+interface Edge extends Import {
   /** Модуль, которому принадлежит файл; у остального кода — `undefined`. */
   owner: string | undefined
   module: string
@@ -21,20 +34,30 @@ interface Edge {
   inside: string
 }
 
-/** Все импорты проекта, ведущие в модули: типовые, динамические и моки — тоже. */
+/** Импорты одних файлов проекта другими: типовые, динамические и моки — тоже. */
+function projectImports(project: Checkout): Import[] {
+  return project.codeFiles().flatMap((file) =>
+    specifiersOf(project.source(file)).flatMap((specifier) => {
+      const target = resolveSpecifier(file, specifier)
+      return target === undefined ? [] : [{ file, specifier, target }]
+    }),
+  )
+}
+
+/** Те из них, что ведут в чужой модуль. */
 function moduleEdges(project: Checkout): Edge[] {
-  return project.codeFiles().flatMap((file) => {
-    const owner = (MODULE_PATH.exec(file) ?? MODULE_TEST.exec(file))?.groups?.module
-    return specifiersOf(project.source(file)).flatMap((specifier) => {
-      const target = MODULE_PATH.exec(resolveSpecifier(file, specifier) ?? '')?.groups
-      if (target?.module === undefined || target.module === owner) return []
-      const inside = (target.inside ?? '').replace(/\.ts$/u, '').replace(/^index$/u, '')
-      return [{ file, specifier, owner, module: target.module, inside }]
-    })
+  return projectImports(project).flatMap((edge) => {
+    const owner = (MODULE_PATH.exec(edge.file) ?? MODULE_TEST.exec(edge.file))?.groups?.module
+    const target = MODULE_PATH.exec(edge.target)?.groups
+    if (target?.module === undefined || target.module === owner) return []
+    const inside = (target.inside ?? '').replace(/\.ts$/u, '').replace(/^index$/u, '')
+    return [{ ...edge, owner, module: target.module, inside }]
   })
 }
 
-const describeEdge = ({ file, specifier }: Edge): string => `${file}: «${specifier}»`
+const filesOf = (imports: readonly Import[]): string[] => imports.map(({ file }) => file)
+
+const withoutExtension = (path: string): string => path.replace(/(?:\.d)?\.ts$/u, '').replace(/\/index$/u, '')
 
 /** Первый цикл графа — путь, замкнутый на начало. */
 function findCycle(graph: Matrix, path: readonly string[] = []): string[] | undefined {
@@ -47,11 +70,14 @@ function findCycle(graph: Matrix, path: readonly string[] = []): string[] | unde
   return undefined
 }
 
+/* Без сервера не работают; `#…` — виртуальные модули сборки: алиасы проекта (`#shared/…`) до пакетов не доходят. */
+const SERVER_PACKAGE = /^(?:#|(?:nitro|nitropack|nuxt|@nuxt|h3|better-auth|@better-auth)(?:\/|$))/u
+
 /** Что из серверного рантайма загрузится вместе с файлом. */
 function serverDependencies(project: Checkout, file: string): string[] {
   const { files, packages } = walkImports(project, file)
   const found = [...packages]
-    .filter(([specifier]) => /^(?:nitro|nuxt|better-auth|h3|#imports|#nitro)(?:\/|$)/u.test(specifier))
+    .filter(([specifier]) => SERVER_PACKAGE.test(specifier))
     .map(([specifier, importer]) => `${specifier} (через ${importer})`)
   if (files.has(DB_CLIENT)) found.push(`${DB_CLIENT} — подключение к БД передавайте аргументом`)
   return found
@@ -64,7 +90,13 @@ export interface ServerModulesOptions {
   typesOnly?: Matrix
   /** Публичные входы сверх `index.ts` и зачем они: `{ identity: { 'registry.ts': 'реестр для консольных команд' } }`. */
   entries?: Readonly<Record<string, Exceptions>>
-  /** Файлы, которым можно импортировать модули мимо правил, и причина. */
+  /**
+   * Файлы платформы, которые собирают модули и поэтому стоят над ними, и причина: `{ 'server/utils/auth.ts': 'вход собирают из модуля и
+   * писем' }`. Импортировать их вправе только те, кто тоже над модулями. Маршруты, плагины, middleware и задачи Nitro там по месту: сюда их
+   * не пишут.
+   */
+  above?: Exceptions
+  /** Файлы, которым можно импортировать мимо этих правил, и причина. */
   except?: Exceptions
 }
 
@@ -72,18 +104,43 @@ export interface ServerModulesOptions {
  * Модули сервера: `server/modules/<модуль>/` с публичным входом `index.ts`. Снаружи импортируют только вход, а стрелки между модулями —
  * только из матрицы. Линт этого не держит: он сверяет текст импорта и не видит ни относительный путь в соседний модуль, ни
  * `typeof import(…)`, ни тесты.
+ *
+ * Слои снизу вверх: платформа, модули, те, кто их собирает. Импорт ведёт только вниз, иначе модули замыкаются в цикл, которого матрица не
+ * видит. Прямых импортов для этого хватает: платформа вверх не смотрит, поэтому и в обход через неё модуль наверх не попадёт.
  */
 export const serverModulesGuard = defineGuard(
   'Модули сервера',
-  (project, { allowed, typesOnly = {}, entries = {}, except = {} }: ServerModulesOptions) => {
+  (project, { allowed, typesOnly = {}, entries = {}, above = {}, except = {} }: ServerModulesOptions) => {
+    const extraEntries = Object.entries(entries).flatMap(([module, names]) =>
+      Object.keys(names).map((name) => `${MODULES}/${module}/${name}`),
+    )
+    const listedAbove = new Set(Object.keys(above).map(withoutExtension))
+
     const isPublic = ({ module, inside }: Edge): boolean =>
       inside === '' || Object.keys(entries[module] ?? {}).some((entry) => entry.replace(/\.ts$/u, '') === inside)
+    const isAbove = ({ target }: Import): boolean =>
+      ENTRY_POINT.test(target) || listedAbove.has(withoutExtension(target))
+
     const boundaryBreaks = (): Edge[] => moduleEdges(project).filter((edge) => !isPublic(edge))
     const matrixBreaks = (): Edge[] =>
       moduleEdges(project).filter(({ file, specifier, owner, module }) => {
         if (owner === undefined || !file.startsWith(`${MODULES}/`) || allowed[owner]?.includes(module)) return false
         return !typesOnly[owner]?.includes(module) || runtimeImports(project, file).includes(specifier)
       })
+    const moduleClimbs = (): Import[] =>
+      projectImports(project).filter((edge) => MODULE_PATH.test(edge.file) && isAbove(edge))
+    /* Вместе с файлами из `above`: им вверх можно, но только пока они туда и правда ходят. */
+    const platformClimbs = (): Import[] =>
+      projectImports(project).filter(
+        (edge) => isPlatform(edge.file) && (MODULE_PATH.test(edge.target) || isAbove(edge)),
+      )
+    const platformBreaks = (): Import[] => platformClimbs().filter(({ file }) => !(file in above))
+
+    function report<Break extends Import>(breaks: readonly Break[], advise: (found: Break) => string): string[] {
+      return breaks
+        .filter(({ file }) => !(file in except))
+        .map((found) => `${found.file}: «${found.specifier}» — ${advise(found)}`)
+    }
 
     return {
       'каталоги — ровно модули матрицы'() {
@@ -105,26 +162,28 @@ export const serverModulesGuard = defineGuard(
         const cycle = findCycle(graph)
         return cycle === undefined ? [] : [`${cycle.join(' → ')}: разорвите цикл — передайте функцию аргументом сверху`]
       },
-      'модуль берёт только модули из матрицы'() {
-        return matrixBreaks()
-          .filter(({ file }) => !(file in except))
-          .map((edge) => {
-            const isTypesOnly = typesOnly[edge.owner ?? '']?.includes(edge.module)
-            return `${describeEdge(edge)} — ${edge.owner} → ${edge.module}: ${isTypesOnly ? 'только import type' : 'такой стрелки в матрице нет'}`
-          })
-      },
-      'чужой модуль импортируют только через вход'() {
-        return boundaryBreaks()
-          .filter(({ file }) => !(file in except))
-          .map(
-            (edge) =>
-              `${describeEdge(edge)} — внутренности модуля ${edge.module}, снаружи доступен ~~/${MODULES}/${edge.module}`,
-          )
-      },
+      'модуль берёт только модули из матрицы': () =>
+        report(matrixBreaks(), ({ owner = '', module }) => {
+          const isTypesOnly = typesOnly[owner]?.includes(module)
+          return `${owner} → ${module}: ${isTypesOnly ? 'только import type' : 'такой стрелки в матрице нет'}`
+        }),
+      'чужой модуль импортируют только через вход': () =>
+        report(
+          boundaryBreaks(),
+          ({ module }) => `внутренности модуля ${module}, снаружи доступен ~~/${MODULES}/${module}`,
+        ),
+      'модуль не импортирует то, что над ним': () =>
+        report(moduleClimbs(), () => 'стоит над модулями: примите нужное аргументом или опустите в server/utils'),
+      'платформа не импортирует модули и то, что над ними': () =>
+        report(
+          platformBreaks(),
+          () =>
+            'стоит выше платформы: опустите нужное в server/utils или shared, а если файл собирает модули — назовите его в above',
+        ),
       'вход только называет, что модуль отдаёт'() {
         /* Логика или `export *` во входе исполнялись бы у каждого, кому нужна одна функция. */
-        return Object.keys(allowed).flatMap((name) => {
-          const file = `${MODULES}/${name}/index.ts`
+        const indexes = Object.keys(allowed).map((name) => `${MODULES}/${name}/index.ts`)
+        return [...indexes, ...extraEntries].flatMap((file) => {
           const { code } = project.source(file)
           const reexports = /\bexport\s+(?:type\s+)?\{[^{}]*\}\s*from\s*["']\.\/[^"'\n]+["'];?/gu
           const rest = code.replaceAll(reexports, '').trim()
@@ -134,24 +193,14 @@ export const serverModulesGuard = defineGuard(
       },
       'дополнительный вход не тянет за собой сервер'() {
         /* Его берут консольные команды и бандлы вне Nitro: клиент БД или Better Auth уронил бы их на старте. */
-        return Object.entries(entries)
-          .flatMap(([module, names]) => Object.keys(names).map((name) => `${MODULES}/${module}/${name}`))
-          .flatMap((file) => serverDependencies(project, file).map((found) => `${file}: тянет ${found}`))
-      },
-      'модуль не импортирует маршруты и плагины'() {
-        return project.files(`${MODULES}/**/*.ts`).flatMap((file) =>
-          specifiersOf(project.source(file))
-            .filter((specifier) =>
-              /^server\/(?:api|routes|plugins|middleware)\//u.test(resolveSpecifier(file, specifier) ?? ''),
-            )
-            .map((specifier) => `${file}: «${specifier}» — склейка живёт снаружи и сама берёт модули`),
+        return extraEntries.flatMap((file) =>
+          serverDependencies(project, file).map((found) => `${file}: тянет ${found}`),
         )
       },
-      'исключения ещё нужны': () =>
-        staleExceptions(
-          except,
-          [...matrixBreaks(), ...boundaryBreaks()].map(({ file }) => file),
-        ),
+      'исключения ещё нужны'() {
+        const breaks = [...matrixBreaks(), ...boundaryBreaks(), ...moduleClimbs(), ...platformBreaks()]
+        return [...staleExceptions(above, filesOf(platformClimbs())), ...staleExceptions(except, filesOf(breaks))]
+      },
     }
   },
 )

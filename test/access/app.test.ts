@@ -285,6 +285,8 @@ describe('сервер', () => {
       'POST /api/flush': [200, 'проба теста'],
       'POST /api/sentry-tunnel': [400, 'туннель открыт всем, тело пустое'],
       '* /api/auth/**': [404, 'Better Auth: такого пути у него нет'],
+      '* /api/**': [404, 'ловушка: такой ручки нет'],
+      'GET /api/partners/**': [404, 'ловушка рядом с `[id].get.ts`'],
     } as const
     const { '* /api/journal': _journal, ...forgotten } = open
     const cwd = process.cwd()

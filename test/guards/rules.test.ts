@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'bun:test'
 import { checkout } from '../../src/test/guards/checkout.ts'
 import type { Rules } from '../../src/test/guards/guard.ts'
 import { STANDARD_GUARDS, type StackGuardsOptions } from '../../src/test/guards/index.ts'
-import { type Changes, createProject, GREEN, IMGPROXY, OPTIONS, TEMPLATE_SHA } from './project.ts'
+import { type Changes, createProject, GREEN, IMGPROXY, MODULES, OPTIONS, TEMPLATE_SHA } from './project.ts'
 
 type Name = keyof typeof STANDARD_GUARDS
 
@@ -34,8 +34,18 @@ const VALUES = 'deploy/values.yaml'
 const DEPLOY = '.github/workflows/deploy.yml'
 const IMGPROXY_VALUES = 'deploy/values-imgproxy.yaml'
 const ORDERS = 'server/modules/orders/orders-list.ts'
+const FEED = 'server/modules/orders/orders-feed.ts'
+const REGISTRY = 'server/modules/identity/registry.ts'
 const WHERE = '{ status: status ?? EmptyFilter, createdAt: { gte: since }, items: true }'
 const OLD_CHUNKS = "    deployGuard: { oldChunksFrom: 'https://my-app-files.example.com' },\n"
+const SPACES = edit('nuxt.config.ts', 'my-app-files.example.com', 'my-app-files.fra1.digitaloceanspaces.com')
+
+/* Правила egress, какими их пишут в values. */
+const INTERNET =
+  '{ to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 192.168.0.0/16] } }], ports: [{ protocol: TCP, port: 443 }] }'
+const VPC_SPACES = '{ to: [{ ipBlock: { cidr: 10.135.255.254/32 } }], ports: [{ protocol: TCP, port: 443 }] }'
+const egress = (...rules: string[]): Changes =>
+  edit(VALUES, 'env:\n', `  networkPolicy:\n    enabled: true\n    egress: [${rules.join(', ')}]\nenv:\n`)
 
 interface Red {
   rule: string
@@ -677,6 +687,16 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: edit(VALUES, 'env:\n', 'env:\n  NUXT_APP_CDN_URL: https://cdn.example.com\n'),
       says: 'oldChunksFrom лишний: чанки браузер берёт с CDN https://cdn.example.com',
     },
+    {
+      rule: 'своя сетевая политика пускает под к бакету',
+      changes: { ...SPACES, ...egress(INTERNET) },
+      says: `${VALUES}: networkPolicy.egress не пускает к 10.135.255.254:443`,
+    },
+    {
+      rule: 'своя сетевая политика пускает под к бакету',
+      changes: { ...SPACES, ...egress(VPC_SPACES.replace('443', '5432')) },
+      says: `${VALUES}: networkPolicy.egress не пускает к 10.135.255.254:443`,
+    },
   ],
   pgBossOnly: [
     {
@@ -900,7 +920,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     {
       rule: 'каталоги — ровно модули матрицы',
       changes: {},
-      options: { serverModules: { allowed: { billing: [], files: [], identity: [], orders: ['files'] } } },
+      options: { serverModules: { ...MODULES, allowed: { ...MODULES.allowed, billing: [] } } },
       says: 'allowed: модуля billing нет в server/modules',
     },
     {
@@ -932,31 +952,76 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: "server/modules/orders/index.ts: кроме export { … } from './…' в нём есть «export * from",
     },
     {
-      rule: 'дополнительный вход не тянет за собой сервер',
-      changes: edit('server/modules/identity/registry.ts', "'./hash'", "'./current-user'"),
-      says: 'server/modules/identity/registry.ts: тянет server/db/client.ts',
+      rule: 'вход только называет, что модуль отдаёт',
+      changes: { [REGISTRY]: "import { addAdmin } from './admins'\n\nexport const addOwner = addAdmin\n" },
+      says: `${REGISTRY}: кроме export { … } from './…' в нём есть «import { addAdmin }`,
     },
     {
       rule: 'дополнительный вход не тянет за собой сервер',
-      changes: edit('server/modules/identity/hash.ts', "'node:crypto'", "'better-auth/crypto'"),
-      says: 'registry.ts: тянет better-auth/crypto (через server/modules/identity/hash.ts)',
+      changes: edit(REGISTRY, "'./admins'", "'./current-user'"),
+      says: `${REGISTRY}: тянет server/db/client.ts`,
+    },
+    /* Через два файла от входа. */
+    ...[
+      '#imports',
+      '#my-module/config',
+      '@better-auth/utils/hash',
+      '@nuxt/kit',
+      'better-auth/crypto',
+      'h3',
+      'nitro',
+      'nitropack/runtime',
+      'nuxt/server',
+    ].map((specifier) => ({
+      rule: 'дополнительный вход не тянет за собой сервер',
+      changes: edit('server/modules/identity/hash.ts', 'node:crypto', specifier),
+      says: `${REGISTRY}: тянет ${specifier} (через server/modules/identity/hash.ts)`,
+    })),
+    ...(
+      [
+        ['server/utils/report.ts', "export { ordersList } from '~~/server/modules/orders'", '~~/server/modules/orders'],
+        ['server/db/stored.ts', "export type { StoredFile } from '../modules/files'", '../modules/files'],
+        ['server/utils/socket.ts', "export const load = () => import('../routes/feed.get')", '../routes/feed.get'],
+        /* Обход: модуль берёт сессию, она — вход, а вход — снова модуль. */
+        ['server/utils/session.ts', "export { auth } from './auth'", './auth'],
+        ['shared/types/session.d.ts', "export type { auth } from '~~/server/utils/auth'", '~~/server/utils/auth'],
+      ] as const
+    ).map(([file, text, specifier]) => ({
+      rule: 'платформа не импортирует модули и то, что над ними',
+      changes: { [file]: `${text}\n` },
+      says: `${file}: «${specifier}» — `,
+    })),
+    ...(
+      [
+        ['../../middleware/headers', {}],
+        ['../../plugins/auth', {}],
+        ['../../tasks/cleanup', {}],
+        ['~~/server/utils/auth', {}],
+        ['~~/server/oauth', { 'server/oauth/index.ts': 'ручки входа' }],
+        ['~~/shared/types/auth', { 'shared/types/auth.d.ts': 'тип сессии' }],
+      ] as const
+    ).map(([specifier, above]) => ({
+      rule: 'модуль не импортирует то, что над ним',
+      changes: { [FEED]: `export type { Thing } from '${specifier}'\n` },
+      options: { serverModules: { ...MODULES, above: { ...MODULES.above, ...above } } },
+      says: `${FEED}: «${specifier}» — `,
+    })),
+    {
+      rule: 'исключения ещё нужны',
+      changes: { 'server/utils/auth.ts': 'export const auth = {}\n' },
+      says: 'server/utils/auth.ts: исключение больше не нужно',
     },
     {
-      rule: 'модуль не импортирует маршруты и плагины',
-      changes: { 'server/modules/orders/orders-feed.ts': "export { Event } from '../../plugins/auth'\n" },
-      says: 'server/modules/orders/orders-feed.ts: «../../plugins/auth»',
+      /* Плагин стоит над модулями и без списка. */
+      rule: 'исключения ещё нужны',
+      changes: {},
+      options: { serverModules: { ...MODULES, above: { ...MODULES.above, 'server/plugins/auth.ts': 'плагин' } } },
+      says: 'server/plugins/auth.ts: исключение больше не нужно',
     },
     {
       rule: 'исключения ещё нужны',
-      changes: {},
-      options: {
-        serverModules: {
-          allowed: { files: [], identity: [], orders: ['files'] },
-          entries: { identity: { 'registry.ts': 'консольные команды' } },
-          except: { 'server/plugins/auth.ts': 'уже не нужно' },
-        },
-      },
-      says: 'server/plugins/auth.ts: исключение больше не нужно',
+      changes: { 'server/utils/live.ts': 'export const deliver = () => undefined\n' },
+      says: 'server/utils/live.ts: исключение больше не нужно',
     },
   ],
   serviceAccountToken: [
@@ -1027,6 +1092,15 @@ describe('oldChunks: чанкам есть откуда взяться', () => {
     const [check] = Object.values(rulesOf('oldChunks', broken.change(changes)))
     expect(await check?.()).toEqual([])
   })
+})
+
+it.each<[string, Changes]>([
+  ['правило для адреса внутри сети есть', { ...SPACES, ...egress(INTERNET, VPC_SPACES) }],
+  ['наружу открыто всё', { ...SPACES, ...egress('{ to: [{ ipBlock: { cidr: 0.0.0.0/0 } }] }') }],
+  ['бакет не на DigitalOcean', egress(INTERNET)],
+])('oldChunks: сетевая политика не мешает — %s', async (_name, changes) => {
+  const rules = rulesOf('oldChunks', broken.change(changes))
+  expect(await rules['своя сетевая политика пускает под к бакету']?.()).toEqual([])
 })
 
 it('laneContract: токен бота, оставленный дорожке с причиной, — не нарушение', async () => {

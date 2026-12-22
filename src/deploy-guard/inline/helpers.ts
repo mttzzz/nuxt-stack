@@ -46,8 +46,11 @@ export const EMIT_HELPER = `
    системная. Пока парсится <head>, <body> ещё нет, и экран ложится прямо в <html>. */
 export function screenHelpers(theme: DeployGuardOptions['theme']): string {
   const palettes = { light: { ...NEUTRAL_LIGHT, ...theme?.light }, dark: { ...NEUTRAL_DARK, ...theme?.dark } }
+  const ownFont = theme?.font === undefined ? '' : `${JSON.stringify(theme.font)},`
+  const font = `font:16px/1.5 ${ownFont}system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`
   return String.raw`
   var PALETTES = ${toInlineLiteral(palettes)};
+  var FONT = ${toInlineLiteral(font)};
 
   function add(parent, tag, css, text) {
     var node = document.createElement(tag);
@@ -70,8 +73,7 @@ export function screenHelpers(theme: DeployGuardOptions['theme']): string {
       document.body || document.documentElement,
       'div',
       'position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;display:flex;box-sizing:border-box;padding:24px 20px;' +
-        'overflow:auto;background:' + colors.bg + ';color:' + colors.fg + ';' +
-        'font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'
+        'overflow:auto;background:' + colors.bg + ';color:' + colors.fg + ';' + FONT
     );
     root.setAttribute(marker, '');
     var card = add(root, 'div', 'box-sizing:border-box;width:100%;max-width:420px;margin:auto');

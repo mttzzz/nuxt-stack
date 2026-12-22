@@ -89,7 +89,10 @@ logger.error('заказ не сохранён', error) // строка и issue
 тестовом стенде его меняет `NUXT_DEPLOY_GUARD_OLD_CHUNKS_FROM`. Маршруты, правила кеша и `immutable` для `/_nuxt/` и `/_fonts/` пакет ставит
 сам.
 
-Сервер ставит `Cache-Control` ответам, у которых его нет, и `x-app-build-id` — всем. Цвета экранов — `stack.deployGuard.theme`.
+Поду со своей `networkPolicy` откройте `10.135.255.254:443`: внутри сети DigitalOcean Spaces отвечает по этому адресу, и правило «наружу», из
+которого исключены частные сети, его не пускает.
+
+Сервер ставит `Cache-Control` ответам, у которых его нет, и `x-app-build-id` — всем. Цвета и шрифт экранов — `stack.deployGuard.theme`.
 
 ## Сервер
 
@@ -255,10 +258,13 @@ definePageMeta({ ability: 'viewUsers' }) // с аргументами из ад�
   ошибки. На сервере гейта нет: сессию знает только браузер.
 - `waitForSession({ required: true })` не принимает сбой чтения за «не вошёл»: перечитывает раз в 5 секунд до двух минут, потом показывает
   экран 503.
+- После входа уводите ответом, а не из `onSuccess`: `const { error } = await signIn.emailOtp(…)`, затем `navigateTo`. Better Auth просит
+  стор перечитать сессию только после `onSuccess`, и переход изнутри него вернул бы человека на страницу входа.
 - `ended` приходит, когда вошедший перестал им быть, откуда бы вкладка об этом ни узнала: 401 нашего API, выход в соседней вкладке, возврат
   после сна, удалённый пользователь. **Выход в этой вкладке — тоже потеря**, его отличает флаг проекта. Гостю `ended` не приходит, а сбой
   чтения сессии — не потеря.
-- `watchSession` видит `fetch` и `$fetch`. Для XMLHttpRequest есть `sessionProblem(status, body)`.
+- `watchSession` видит `fetch` и `$fetch`. Для XMLHttpRequest и своих повторов есть `sessionProblem(status, body)` и
+  `unavailableKind(status, body)`: чей это 503 — приложения, которое не прочитало сессию, или шлюза. `body` — разобранный JSON ответа.
 
 ### Тесты
 
@@ -275,6 +281,7 @@ await guestAccess({
 
 `guestAccess` зовёт гостем каждый маршрут сборки под `/api/**` и требует 401 `UNAUTHORIZED`. Маршруты он берёт из
 `.output/server-routes.json`, который пишет `stack.access`. Всё открытое перечисляют в `open`: статус и причина; лишняя запись — тоже ошибка.
+Запись `/api/files/**` открывает всё под префиксом, а если в сборке есть сама ловушка `[...key].ts` — только её.
 
 ## Postgres, Redis, сеть, почта, Better Auth
 
@@ -410,7 +417,10 @@ import { stackGuards } from '@mttzzz/nuxt-stack/test/guards'
 import { budgetMs } from '../../../server/plugins/graceful-shutdown.ts'
 
 stackGuards({
-  serverModules: { allowed: { orders: ['partners'], partners: [] } },
+  serverModules: {
+    allowed: { orders: ['partners'], partners: [] },
+    above: { 'server/utils/auth.ts': 'вход собирают из модуля и почты' },
+  },
   shutdownBudget: { budgetMs },
   laneBuckets: { prod: 'my-app', dev: 'my-app-dev' },
   imgproxy: { skip: 'картинки не обрабатываем' },
@@ -420,6 +430,11 @@ stackGuards({
 Гард — тест, который читает файлы проекта и краснеет там, где поломка иначе видна только в проде: разные версии Bun в образах, срок
 выключения больше грейса пода, вторая копия Vue, фильтр drizzle, который молча пропускает условие. Полный список — `STANDARD_GUARDS` в
 `src/test/guards/index.ts`; каждый можно позвать и отдельно. Выключают гард только причиной: `{ skip: '…' }`.
+
+`serverModules` держит слои сервера: платформа (`shared/` и `server/` вне модулей), над ней модули, над ними — те, кто их собирает. Импорт, и
+типовой тоже, ведёт только вниз: иначе модули замыкаются в цикл через `server/utils`. Маршруты, плагины, middleware и задачи Nitro стоят над
+модулями по месту. Любой другой файл, который берёт модуль, называют в `above`, и снизу его больше никто не импортирует. С
+`routeShape.glue` это не пересекается: там маршруты, у которых своя логика.
 
 `bun test --changed` таких тестов не видит, потому что они читают файлы, а не импортируют их. В pre-push они идут отдельной командой; за этим
 следит гард `prePush`.

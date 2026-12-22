@@ -1,4 +1,10 @@
-import type { AbilityKey, PageAbility, PlainAbilityKey } from '@mttzzz/nuxt-stack/access'
+import {
+  type AbilityKey,
+  type PageAbility,
+  type PlainAbilityKey,
+  type UnavailableKind,
+  unavailableKind,
+} from '@mttzzz/nuxt-stack/access'
 import { can, waitForSession } from '@mttzzz/nuxt-stack/access/client'
 import { h } from 'vue'
 
@@ -67,6 +73,10 @@ definePageMeta({ ability: { name: 'ownPartner', params: ['id'] } })
 definePageMeta({ ability: { name: 'viewUsers', params: ['id'] } })
 
 export const byName: PageAbility = 'viewUsers'
+
+/* Отправка через XMLHttpRequest: `fetch` она минует, и чей это 503, проект узнаёт сам. */
+export const uploadFailure = (xhr: XMLHttpRequest): UnavailableKind | undefined =>
+  unavailableKind(xhr.status, xhr.response)
 
 /* Тип ответа ручки доходит до `$fetch` через обёртку. */
 export async function load(): Promise<string> {

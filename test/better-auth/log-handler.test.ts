@@ -32,6 +32,15 @@ test('настоящий Better Auth: ошибкой остаётся один �
     ['info', 'Invalid origin: https://evil.example'],
     ['error', 'Invalid origin: https://app.example.com'],
     ['info', 'сбой базы при чтении сессии: connect ECONNREFUSED 192.0.2.1:5432'],
+    ['info', expect.stringMatching(/^отказ: Email and password is not enabled/u)],
+    ['info', "отказ: Verification email isn't enabled."],
+    ['info', expect.stringMatching(/^отказ: Reset password isn't enabled/u)],
+    ['info', expect.stringMatching(/^отказ: Provider not found/u)],
+    ['info', 'отказ: State not found'],
+    ['info', 'отказ: Failed to parse state'],
+    ['info', expect.stringMatching(/^отказ: Use the \/email-otp\/request-email-change endpoint/u)],
+    ['info', 'отказ: Blocked cross-site navigation login attempt (CSRF protection)'],
+    ['ответы', '400 400 400 404 302 302 400 403'],
   ])
 })
 
@@ -86,6 +95,17 @@ describe('отказ по адресу запроса', () => {
 
     expect(lines[0]?.[1].length).toBeLessThanOrEqual(200)
   })
+})
+
+test.each<[string, unknown]>([
+  ['базы', new DrizzleQueryError('select … from "verification"', [], new Error('connect ECONNREFUSED'))],
+  ['самого разбора', new TypeError('parsedData is undefined')],
+])('разбор state сорвался из-за %s, а не негодного state, — ошибка с причиной', (_name, error) => {
+  const { lines, log } = handler()
+
+  log('error', 'Failed to parse state', error)
+
+  expect(lines).toEqual([['error', 'Failed to parse state', error]])
 })
 
 describe('сбой базы при чтении сессии', () => {

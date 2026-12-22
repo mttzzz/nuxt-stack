@@ -187,7 +187,15 @@ describe('страница ещё не загрузилась', () => {
 
     expect(tab.documents).toEqual(['/?x=1', '/?x=1&sdg-retry=entry'])
     expect(tab.reports).toEqual([{ reason: 'retry-failed', kind: 'entry', url: `${app.url}/_nuxt/${entryFile()}` }])
-    expect(await screen.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe('rgb(11, 18, 32)')
+    const look = await screen.evaluate((node) => {
+      const { backgroundColor, fontFamily, fontSize } = getComputedStyle(node)
+      return { backgroundColor, fontFamily, fontSize }
+    })
+    expect(look).toEqual({
+      backgroundColor: 'rgb(11, 18, 32)',
+      fontFamily: expect.stringMatching(/^"Example Sans", system-ui/u),
+      fontSize: '16px',
+    })
 
     await tab.restore()
     await screen.getByRole('button', { name: 'Обновить' }).click()

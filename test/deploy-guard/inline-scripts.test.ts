@@ -8,7 +8,7 @@ import { buildLoadWatchdogScript } from '../../src/deploy-guard/inline/load-watc
 
 /* Поведение скриптов — app.test.ts. Здесь то, чего свежий браузер не заметит. */
 
-const theme = { light: { bg: '</script><script>alert(1)</script>' } }
+const theme = { light: { bg: '</script><script>alert(1)</script>' }, font: '</script>"Example\\Sans' }
 
 describe.each([
   ['«Страница не загрузилась»', buildDeadLoadScript({ theme, buildAssetsDir: '/_nuxt/' })],

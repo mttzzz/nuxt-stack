@@ -49,6 +49,8 @@ export interface Reached {
 export function walkImports(project: Checkout, entry: string): Reached {
   const reached: Reached = { files: new Set([entry]), packages: new Map() }
   for (const file of reached.files) {
+    /* `package.json` и другие данные импортируют ради значений: дальше них цепочка не идёт, а как код они не разбираются. */
+    if (file.endsWith('.json')) continue
     for (const specifier of runtimeImports(project, file)) {
       const path = resolveSpecifier(file, specifier)
       if (path === undefined) {

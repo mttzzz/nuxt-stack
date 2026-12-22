@@ -173,6 +173,13 @@ describe('mark', () => {
     )
     expect([...objects.keys()].toSorted()).toEqual(['_nuxt/a.js', '_nuxt/c.js'])
   })
+
+  it('в каталоге нет чанков — ошибка, а не «обновлено 0»: живые файлы потом удалил бы sweep', async () => {
+    await build('index.html', '_nuxt/entry.js.map')
+    const { storage } = memoryBucket({ '_nuxt/entry.js': daysAgo(20) })
+
+    await expect(createAssetRotation(storage, { publicDir }).mark()).rejects.toThrow('нет ни одного чанка')
+  })
 })
 
 describe('sweep', () => {

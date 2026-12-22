@@ -351,7 +351,10 @@ NUXT_IMGPROXY_SALT=bb22
   'drizzle/0000_init/migration.sql': 'select 1;\n',
   'public/icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
   'scripts/migrate.ts': `import { log } from './lib/log.ts'\n\nlog('миграции')\n`,
-  'scripts/lib/log.ts': `export const log = (line: string): void => console.log(line)\n`,
+  'scripts/lib/log.ts': `import { name } from '../../package.json' with { type: 'json' }
+
+export const log = (line: string): void => console.log(\`[\${name}] \${line}\`)
+`,
   'scripts/assert-dev-bucket.ts': `#!/usr/bin/env bun\nprocess.exit(0)\n`,
 
   'app/pages/index.vue': `<script setup lang="ts">
@@ -378,7 +381,25 @@ export default defineHandler((event) => {
   event.res.headers.set('x-app', 'my-app')
 })
 `,
-  'server/plugins/auth.ts': `import type { H3Event } from 'nitro/h3'\n\nexport type Event = H3Event\n`,
+  'server/plugins/auth.ts': `import type { H3Event } from 'nitro/h3'\n\nimport { auth } from '../utils/auth'\n\nexport type Event = H3Event\nexport { auth }\n`,
+  'server/utils/auth.ts': `import { currentUser } from '~~/server/modules/identity'
+
+import { sendCode } from './mail'
+
+/* Собирает модуль с почтой, поэтому стоит над модулями. */
+export const auth = { currentUser, sendCode }
+`,
+  'server/utils/mail.ts': `import type { Address } from '~~/shared/utils/address'
+
+/* Письма ставят модули: import { ordersFeed } from '~~/server/modules/orders' — но не отсюда. */
+export const sendCode = (to: Address): string => to.email
+`,
+  'server/utils/live.ts': `/* Запасной путь: ручка нужна, только когда шина молчит. */
+export const deliver = async (): Promise<unknown> => import('../api/legacy.get')
+`,
+  /* Каталог api, который маршрутами не занимается. */
+  'shared/api/types.ts': `export interface Account {\n  email: string\n}\n`,
+  'shared/utils/address.ts': `import type { Account } from '../api/types'\n\nexport type Address = Account\nexport const normalize = (email: string): string => email.trim().toLowerCase()\n`,
   'server/db/client.ts': `import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 
@@ -427,8 +448,20 @@ export const readAvatar = defineProtectedEventHandler(
 `,
   'server/modules/identity/index.ts': `export { currentUser } from './current-user'\n`,
   'server/modules/identity/current-user.ts': `import { db } from '../../db/client'\n\nexport const currentUser = (): unknown => db\n`,
-  'server/modules/identity/registry.ts': `import type { db } from '~~/server/db/client'\n\nimport { hash } from './hash'\n\nexport const addAdmin = (client: typeof db, email: string): unknown => [client, hash(email)]\n`,
-  'server/modules/identity/hash.ts': `import { createHash } from 'node:crypto'\n\nexport const hash = (text: string): string => createHash('sha256').update(text).digest('hex')\n`,
+  'server/modules/identity/registry.ts': `/* Для консольных команд. */\nexport { addAdmin, type Admin } from './admins'\n`,
+  'server/modules/identity/admins.ts': `import type { db } from '~~/server/db/client'
+
+import { hash } from './hash'
+
+export type Admin = readonly [client: typeof db, id: string]
+export const addAdmin = (client: typeof db, email: string): Admin => [client, hash(email)]
+`,
+  'server/modules/identity/hash.ts': `import { createHash } from 'node:crypto'
+
+import { normalize } from '#shared/utils/address'
+
+export const hash = (text: string): string => createHash('sha256').update(normalize(text)).digest('hex')
+`,
   'server/modules/orders/index.ts': `export { ordersList } from './orders-list'\nexport { ordersFeed } from './orders-feed'\n`,
   'server/modules/orders/orders-list.ts': `import { EmptyFilter, sql } from 'drizzle-orm'
 import { defineEventHandler, getRouterParam } from 'nuxt/server'
@@ -456,6 +489,8 @@ export const ordersList = defineEventHandler(async (event) => {
   'server/modules/orders/orders-feed.ts': `import { defineEventHandler } from 'nuxt/server'
 import { $fetch } from 'ofetch'
 
+export { sendCode } from '~~/server/utils/mail'
+
 export const ordersFeed = defineEventHandler(() => $fetch('https://example.com/feed'))
 `,
 
@@ -480,7 +515,7 @@ it('ждёт проверки промисов', async () => {
       module: 'preserve',
       moduleResolution: 'bundler',
       noEmit: true,
-      paths: { '~~/*': ['../*'] },
+      paths: { '#shared/*': ['../shared/*'], '~~/*': ['../*'] },
       skipLibCheck: true,
       strict: true,
       target: 'ESNext',
@@ -488,6 +523,14 @@ it('ждёт проверки промисов', async () => {
     },
     include: ['../server/**/*'],
   }),
+}
+
+export const MODULES = {
+  above: { 'server/utils/auth.ts': 'вход собирают из модуля и почты' },
+  allowed: { files: [], identity: [], orders: [] },
+  entries: { identity: { 'registry.ts': 'консольные команды' } },
+  except: { 'server/utils/live.ts': 'запасная доставка, когда шина молчит' },
+  typesOnly: { orders: ['files'] },
 }
 
 export const OPTIONS: StackGuardsOptions = {
@@ -507,11 +550,7 @@ export const OPTIONS: StackGuardsOptions = {
     pending: ['server/api/legacy.get.ts'],
   },
   serverImports: { h3: { 'server/plugins/auth.ts': 'класс события' } },
-  serverModules: {
-    allowed: { files: [], identity: [], orders: [] },
-    entries: { identity: { 'registry.ts': 'консольные команды' } },
-    typesOnly: { orders: ['files'] },
-  },
+  serverModules: MODULES,
   shutdownBudget: { budgetMs: 40_000 },
   vueSingletons: { except: { 'radix-vue/@floating-ui/vue': 'своя копия внутри пакета' } },
 }

@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { H3 } from 'nitro/h3'
+
 import { guestAccess, type GuestAccessOptions } from '../../src/test/access.ts'
 
 /* Обход гостем на управляемом сервере: что он зовёт и на что жалуется. Список маршрутов настоящей сборки проверяет app.test.ts. */
@@ -13,6 +15,7 @@ process.chdir(dir)
 
 const GUEST = () => Response.json({ statusCode: 401, data: { code: 'UNAUTHORIZED' } }, { status: 401 })
 const NOT_FOUND = () => Response.json({ statusCode: 404 }, { status: 404 })
+const OPEN = () => Response.json([])
 let calls: string[] = []
 let answers: Record<string, () => Response> = {}
 const server = Bun.serve({
@@ -65,16 +68,15 @@ test('зовёт каждый маршрут под /api/ каждым его м
 })
 
 test('ручка без метода отвечает на любой — и обходится всеми', async () => {
-  await writeRoutes([{ route: '/api/proxy/**' }])
+  await writeRoutes([{ route: '/api/proxy' }])
   await visit()
-  expect(calls.toSorted()).toEqual(['DELETE', 'GET', 'PATCH', 'POST', 'PUT'].map((method) => `${method} /api/proxy/1`))
+  expect(calls.toSorted()).toEqual(['DELETE', 'GET', 'PATCH', 'POST', 'PUT'].map((method) => `${method} /api/proxy`))
 })
 
 test.each([
-  ['/api/files/*', '/api/files/1'],
-  ['/api/files/**:path', '/api/files/1'],
+  ['/api/*/files', '/api/1/files'],
   [String.raw`/api/files/:id(\d+)`, '/api/files/1'],
-  ['/api/files/:id?', '/api/files/1'],
+  ['/api/files/:id?/meta', '/api/files/1/meta'],
   ['/api/files/:id.pdf', '/api/files/1.pdf'],
   ['/api/files/:dir/:name', '/api/files/1/1'],
 ])('шаблон %s → %s', async (route, path) => {
@@ -123,6 +125,25 @@ describe('open', () => {
     })
   })
 
+  test('из двух префиксов важнее длинный', async () => {
+    answers = { 'POST /api/internal/jobs/1': OPEN, 'GET /api/internal/state': NOT_FOUND }
+    await visit({ '* /api/internal/**': [404, 'внутренний слушатель'], '* /api/internal/jobs/**': [200, 'задачи'] })
+  })
+
+  test('запись с методом важнее `*`', async () => {
+    answers = { 'GET /api/users': OPEN, 'POST /api/users': NOT_FOUND }
+    await visit({ '* /api/users': [404, 'выключено'], 'GET /api/users': [200, 'справочник'] })
+  })
+
+  test('запись о самой папке важнее префикса, хотя и короче него', async () => {
+    await writeRoutes([
+      { route: '/api/internal', method: 'GET' },
+      { route: '/api/internal/state', method: 'GET' },
+    ])
+    answers = { 'GET /api/internal': () => Response.json([]), 'GET /api/internal/state': NOT_FOUND }
+    await visit({ '* /api/internal/**': [404, 'внутренний слушатель'], '* /api/internal': [200, 'указатель'] })
+  })
+
   test('запись про один метод не открывает остальные', async () => {
     answers['POST /api/users'] = () => Response.json([])
     answers['GET /api/users'] = () => Response.json([])
@@ -134,6 +155,7 @@ describe('open', () => {
     ['такого маршрута нет', { 'GET /api/user': [200, 'опечатка'] }, '«GET /api/user» — такого маршрута нет'],
     ['метода у маршрута нет', { 'PUT /api/users': [200, 'опечатка'] }, '«PUT /api/users» — такого маршрута нет'],
     ['префикс — целыми сегментами', { '* /api/use/**': [200, 'опечатка'] }, '«* /api/use/**» — такого маршрута нет'],
+    ['ловушка с именем — не префикс', { '* /api/users/**:id': [401, 'нет такой'] }, '«* /api/users/**:id» — такого'],
     ['запись без метода', { '/api/users': [200, 'опечатка'] }, '«/api/users» — ожидалось'],
   ])('%s — ошибка', async (_name, open, problem) => {
     await expect(visit(open)).rejects.toThrow(problem)
@@ -142,6 +164,51 @@ describe('open', () => {
   test('страница приложения — ошибка, даже если статус ожидаемый', async () => {
     answers['GET /api/users'] = () => new Response('<html></html>', { headers: { 'content-type': 'text/html' } })
     await expect(visit({ 'GET /api/users': [200, 'справочник'] })).rejects.toThrow('страница приложения')
+  })
+})
+
+/* Обход приложения с настоящим маршрутизатором: кто ответит на адрес ловушки, решает он. */
+async function visitApp(handlers: Record<string, () => Response>, open?: GuestAccessOptions['open']): Promise<void> {
+  const app = new H3()
+  for (const [route, handler] of Object.entries(handlers)) app.get(route, handler)
+  await writeRoutes(Object.keys(handlers).map((route) => ({ route, method: 'GET' })))
+  using listener = Bun.serve({ port: 0, fetch: (request) => app.fetch(request) })
+  await guestAccess({ host: listener.url.origin, ...(open && { open }) })
+}
+
+/* `[...].ts` в таблице Nitro — `/**`, `[...key].ts` — `/:key(.*)`; остальные формы приходят из настроек и модулей. */
+describe('ловушка', () => {
+  describe.each(['/**', '/:key(.*)', '/**:key', '/:key+', '/:key*', '/*'])('%s', (form) => {
+    test.each(['/api', '/api/files'])(
+      'в %s: незакрытую видно, хотя рядом закрытые ручки с параметрами',
+      async (folder) => {
+        const closed = { [`${folder}/:id`]: GUEST, [`${folder}/:id/:part`]: GUEST }
+        await visitApp({ ...closed, [folder + form]: GUEST })
+        await expect(visitApp({ ...closed, [folder + form]: OPEN })).rejects.toThrow(
+          `✖ GET ${folder}${form}: гость получил 200`,
+        )
+      },
+    )
+
+    test.each(['/api/**', '/api/files/**', '/api/files/:key(.*)', '/api/files/**:path'])(
+      'запись «%s» — о ней одной, а не обо всём под ней',
+      async (path) => {
+        const folder = path.slice(0, path.lastIndexOf('/'))
+        const open: GuestAccessOptions['open'] = { [`* ${path}`]: [200, 'открыто всем'] }
+        await visitApp({ [folder + form]: OPEN, [`${folder}/users`]: GUEST }, open)
+        /* Соседа забыли закрыть, и отвечает он тем же статусом, что записан ловушке. */
+        await expect(visitApp({ [folder + form]: OPEN, [`${folder}/users`]: OPEN }, open)).rejects.toThrow(
+          `✖ GET ${folder}/users: гость получил 200`,
+        )
+      },
+    )
+  })
+
+  test('рядом с ней запись без своего маршрута — по-прежнему префикс', async () => {
+    await visitApp(
+      { '/api/**': NOT_FOUND, '/api/users': GUEST, '/api/internal/state': OPEN, '/api/internal/jobs/:name': OPEN },
+      { '* /api/**': [404, 'адреса нет'], '* /api/internal/**': [200, 'внутренний слушатель'] },
+    )
   })
 })
 
