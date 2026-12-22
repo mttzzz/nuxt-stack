@@ -5,6 +5,7 @@ import { addComponent, addRouteMiddleware, addTemplate, createResolver } from '@
 import type { Nitro } from 'nitro/types'
 import type { Nuxt } from 'nuxt/schema'
 
+import { UNKNOWN_API_HANDLER } from '../version/unknown-api.ts'
 import { SERVER_ROUTES_FILE, type ServerRoute } from './server-routes.ts'
 import type { AccessOptions } from './types.ts'
 
@@ -12,6 +13,8 @@ import type { AccessOptions } from './types.ts'
 async function writeServerRoutes({ options, routing }: Nitro): Promise<void> {
   const routes = routing.routes.routes
     .flatMap(({ data }) => data)
+    /* Ручка пакета на неизвестный `/api/**` отвечает 404 всем: охранять в ней нечего. */
+    .filter(({ handler }) => handler !== UNKNOWN_API_HANDLER)
     .map(({ route, method }): ServerRoute => ({ route, method: method?.toUpperCase() || undefined }))
   await writeFile(join(options.output.dir, SERVER_ROUTES_FILE), JSON.stringify(routes, undefined, 2))
 }

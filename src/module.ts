@@ -4,10 +4,13 @@ import { setupAccess } from './access/setup.ts'
 import type { AccessOptions } from './access/types.ts'
 import { setupDeployGuard } from './deploy-guard/setup.ts'
 import type { DeployGuardOptions } from './deploy-guard/types.ts'
+import { setupFetch } from './errors/setup.ts'
 import { setupSentry } from './sentry/setup.ts'
 import type { PublicSentryConfig, SentryOptions } from './sentry/types.ts'
 import { setupServer } from './server/setup.ts'
 import type { ServerOptions } from './server/types.ts'
+import { setupVersion } from './version/setup.ts'
+import { setupUnknownApi } from './version/unknown-api.ts'
 
 export type { AccessOptions } from './access/types.ts'
 export type { DeployGuardOptions } from './deploy-guard/types.ts'
@@ -23,6 +26,12 @@ export interface ModuleOptions {
   server?: ServerOptions | false
   /** `<Can>`, `<Cannot>` и гейт страниц по `definePageMeta({ ability })`. По умолчанию выключены. */
   access?: true | AccessOptions | false
+  /** Свой опрос новой сборки вместо опроса Nuxt, полная загрузка на переходе и `useNewVersion`. `false` — всё это за проектом. */
+  version?: false
+  /** Неизвестный `/api/**` — JSON 404 `ROUTE_NOT_FOUND` вместо страницы приложения. `false` — выключить. */
+  unknownApi?: false
+  /** Оставить повторы `$fetch`, как у ofetch. Без настройки модуль ставит `retry: 0`. */
+  keepFetchRetry?: boolean
 }
 
 export default defineNuxtModule<ModuleOptions>({
@@ -43,6 +52,9 @@ export default defineNuxtModule<ModuleOptions>({
     /* Sentry — первым: его хук ошибок обязан стоять раньше любого кода, который может упасть. */
     if (options.sentry !== false) setupSentry(options.sentry, nuxt)
     if (options.deployGuard !== false) setupDeployGuard(options.deployGuard ?? {}, nuxt)
+    if (!options.keepFetchRetry) setupFetch(nuxt)
+    if (options.version !== false) setupVersion(nuxt)
+    if (options.unknownApi !== false) setupUnknownApi(nuxt)
     if (options.server !== false) setupServer(options.server ?? {}, nuxt)
     if (options.access) setupAccess(options.access === true ? {} : options.access, nuxt)
   },
