@@ -846,11 +846,16 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     {
       rule: 'настоящие ошибки доходят',
       changes: edit('nuxt.config.ts', '/^Widget is not ready$/u', "'no response'"),
-      says: 'глушит «FetchError: [GET] "/api/items": <no response> Failed to fetch»',
+      says: 'глушит «FetchError: [GET] "/api/items": <no response> signal timed out»',
     },
     {
       rule: 'сетевые сбои глушит ignoreNetworkErrors, а не свои шаблоны',
       changes: edit('nuxt.config.ts', '/^Widget is not ready$/u', '/^TypeError: Failed to fetch$/u'),
+      says: 'замените на stack.sentry.ignoreNetworkErrors: true',
+    },
+    {
+      rule: 'сетевые сбои глушит ignoreNetworkErrors, а не свои шаблоны',
+      changes: edit('nuxt.config.ts', '/^Widget is not ready$/u', '/<no response> Load failed$/u'),
       says: 'замените на stack.sentry.ignoreNetworkErrors: true',
     },
   ],
