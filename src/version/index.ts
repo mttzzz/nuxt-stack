@@ -24,7 +24,7 @@ export function useNewVersion(options: NewVersionOptions): void {
 
 /**
  * Свежая сверка сборки. `outdated` — вышла другая: то, что прислал новый сервер, старому коду применять не стоит. CDN молчит 5 с —
- * `current`.
+ * `current`, и тогда же, когда `latest.json` называет другую, а все поды отвечают сборкой вкладки: выкатку откатили.
  */
 export function whenBuildChecked(): Promise<BuildStatus> {
   return state.status?.() ?? Promise.resolve('current')

@@ -7,12 +7,36 @@ const search = computed({
   set: (q) => void router.replace({ query: { q } }),
 })
 
-const renders = ref(0)
-watch(renders, () => {
-  throw new Error('ошибка отрисовки')
+/* Ломается то, что назвал тест: каждый вид сбоя приходит в `vue:error` со своим кодом Vue. */
+const broken = ref<'render' | 'setup' | 'loader' | 'update' | 'watch'>()
+const failure = shallowRef<unknown>()
+const SetupFails = defineComponent({
+  setup() {
+    throw new TypeError('setup')
+  },
+})
+const LoaderFails = defineAsyncComponent(() => Promise.reject(new TypeError('loader')))
+/* Атрибут ставит патч DOM после отрисовки: это обновление компонента, а не render. */
+const unprintable = {
+  toString(): string {
+    throw new TypeError('update')
+  },
+}
+function content(): string {
+  if (broken.value === 'render') throw new TypeError('render')
+  if (failure.value) throw failure.value
+  return ''
+}
+watch(broken, (kind) => {
+  if (kind === 'watch') throw new TypeError('watch')
 })
 function failInHandler(): void {
   throw new Error('ошибка обработчика')
+}
+function showFailedRequest(): void {
+  $fetch('/api/removed').catch((error: unknown) => {
+    failure.value = error
+  })
 }
 async function ask(path: string): Promise<void> {
   await $fetch(path).catch(() => {})
@@ -34,8 +58,18 @@ async function ask(path: string): Promise<void> {
     >
       {{ path }}
     </button>
-    <button @click="renders++">render error</button>
+    <button
+      v-for="kind in ['render', 'setup', 'loader', 'update', 'watch'] as const"
+      :key="kind"
+      @click="broken = kind"
+    >
+      {{ kind }} error
+    </button>
     <button @click="failInHandler">handler error</button>
+    <button @click="showFailedRequest">failed request</button>
+    <i :data-title="broken === 'update' ? unprintable : ''">{{ content() }}</i>
+    <SetupFails v-if="broken === 'setup'" />
+    <LoaderFails v-if="broken === 'loader'" />
     <button @click="ask('/api/about')">api</button>
     <button @click="ask('/api/removed')">removed api</button>
   </div>

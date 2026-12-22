@@ -264,7 +264,8 @@ export async function openTab(browser: Browser, fleet: Fleet, path = '/', flags:
    действуют. */
 export const settle = (): Promise<void> => Bun.sleep(200)
 
-/** Минутный опрос прошёл и поды спрошены: дальше вкладке решать самой. */
+/** Минутный опрос прошёл и поды спрошены: дальше вкладке решать самой. Часы страницы двигают и `AbortSignal.timeout`: уведя их на 5 с
+ *  дальше тика, тест оборвал бы его запросы. */
 export async function poll(tab: Tab, fleet: Fleet, { probes = true } = {}): Promise<void> {
   const asked = fleet.latestRequests
   const probed = fleet.probeRequests

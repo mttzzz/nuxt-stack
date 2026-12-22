@@ -182,7 +182,7 @@ describe('переход на другую страницу', () => {
     const tab = await open('/', { noStorage: true })
     fleet.deploy('b')
 
-    await tab.click('render error')
+    await tab.click('loader error')
     await until(() => tab.count('notify') === 1, 'о новой сборке не сказали')
     await settle()
     expect(tab.documents).toEqual(['/'])
@@ -377,15 +377,34 @@ describe('перезагрузка попала на старый под', () =>
 })
 
 describe('ошибка отрисовки', () => {
-  test('новая сборка уже на подах → одна перезагрузка сразу, не дожидаясь опроса', async () => {
+  test.each(['render error', 'setup error', 'loader error', 'update error'])(
+    'сломалась отрисовка («%s»), новая сборка уже на подах → одна перезагрузка сразу, не дожидаясь опроса',
+    async (name) => {
+      const tab = await open()
+      fleet.deploy('b')
+
+      await tab.click(name)
+      await loaded(tab, 2)
+
+      expect(await release(tab)).toBe('b')
+      expect(tab.count('asked:error')).toBe(1)
+    },
+  )
+
+  test.each([
+    ['упал watch', 'watch error'],
+    ['отрисовка показывает отказ запроса', 'failed request'],
+  ])('%s → только notify, набранное на месте', async (_name, button) => {
     const tab = await open()
+    await tab.page.getByTestId('draft').fill('черновик')
     fleet.deploy('b')
 
-    await tab.click('render error')
-    await loaded(tab, 2)
+    await tab.click(button)
+    await until(() => tab.count('notify') === 1, 'о новой сборке не сказали')
+    await settle()
 
-    expect(await release(tab)).toBe('b')
-    expect(tab.count('asked:error')).toBe(1)
+    expect(tab.documents).toEqual(['/'])
+    expect(await tab.page.getByTestId('draft').inputValue()).toBe('черновик')
   })
 
   test('из обработчика события и при canReload false — только notify', async () => {
@@ -439,17 +458,38 @@ describe('ответы API', () => {
     'под назвал другую сборку («%s») → сверка сразу, без перезагрузки',
     async (name) => {
       const tab = await open()
-      /* Откат или выкатка без свежего `latest.json`: CDN называет сборку самой вкладки. */
       fleet.documents = ['b']
+      fleet.latest = 'b'
 
       await tab.click(name)
 
       await tab.see('update')
       expect(tab.count('notify')).toBe(1)
-      expect(fleet.latestRequests).toBe(0)
       expect(tab.documents).toEqual(['/'])
     },
   )
+
+  test('`latest.json` называет сборку вкладки → чужой верит со второй сверки, не раньше чем через минуту', async () => {
+    const tab = await open()
+    /* Откат — или начало выкатки, где все пробы попали на старые поды: по одной сверке не отличить. */
+    fleet.documents = ['b']
+    /* Половина минуты опроса: его первый тик придёт раньше, чем через минуту после первой сверки. */
+    await tab.pass(30_000)
+
+    await tab.click('api')
+    await until(() => fleet.probeRequests === 4, 'не сверилась')
+    /* Первая сверка должна закончиться: пока она идёт, опрос своей не заводит. */
+    await settle()
+    /* Минутный тик — через полминуты после первой сверки. */
+    await tab.pass(30_000)
+    await until(() => fleet.probeRequests === 8, 'опрос не сверился')
+    await settle()
+    expect(tab.count('notify')).toBe(0)
+
+    await poll(tab, fleet)
+
+    expect(tab.count('notify')).toBe(1)
+  })
 
   test('ответ не из /api/** сверку не заводит', async () => {
     const tab = await open()
@@ -461,10 +501,12 @@ describe('ответы API', () => {
     expect(fleet.probeRequests).toBe(0)
   })
 
-  test('whenBuildChecked спрашивает `latest.json` сейчас', async () => {
+  test('whenBuildChecked спрашивает `latest.json` сейчас, а про его другую сборку — поды', async () => {
     const tab = await open()
+    /* `latest.json` уже называет другую, а поды откатили на прежнюю: старый код им и нужен. */
+    fleet.latest = 'b'
     await tab.click('check build')
-    await until(() => tab.count('status:current') === 1, 'нет ответа')
+    await until(() => tab.count('status:current') === 1, 'откат принят за новую сборку')
     fleet.deploy('b')
 
     await tab.click('check build')

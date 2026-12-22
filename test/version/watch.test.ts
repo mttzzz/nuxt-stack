@@ -101,6 +101,68 @@ describe('пробы подов решают, можно ли переезжат
   })
 })
 
+describe('`latest.json` называет свою сборку: одной сверке мало', () => {
+  beforeEach(() => {
+    latest = current
+  })
+
+  test('чужой верит со второй согласной, не раньше чем через минуту; тогда и outdated', async () => {
+    const { watch, found } = watching()
+    await watch.suspect(next)
+    later(16_000)
+    await watch.suspect(next)
+    expect(found).toEqual([])
+    expect(await watch.status()).toBe('current')
+
+    later(45_000)
+    await watch.suspect(next)
+
+    expect(found).toEqual([next])
+    expect(await watch.status()).toBe('outdated')
+  })
+
+  test('вторую сверку приносит и опрос: ответов API может не быть', async () => {
+    const { watch, found } = watching()
+    await watch.suspect(next)
+    later(61_000)
+
+    await watch.poll()
+
+    expect(found).toEqual([next])
+  })
+
+  test.each([
+    ['поды ответили по-разному', [next, current, next, next]],
+    ['все ответили своей', [current]],
+  ])('%s → счёт сначала', async (_name, between) => {
+    const { watch, found } = watching()
+    await watch.suspect(next)
+    later(30_000)
+    pods = [...between]
+    await watch.suspect('build-other')
+    later(31_000)
+    pods = [next]
+
+    await watch.suspect(next)
+
+    expect(found).toEqual([])
+  })
+
+  test('не ответил никто → ничего не узнали, счёт идёт дальше', async () => {
+    const { watch, found } = watching()
+    await watch.suspect(next)
+    later(30_000)
+    pods = ['']
+    await watch.suspect(next)
+    later(31_000)
+    pods = [next]
+
+    await watch.suspect(next)
+
+    expect(found).toEqual([next])
+  })
+})
+
 describe('поводы для сверки', () => {
   test('`latest.json` называет свою сборку → подов не спрашивает', async () => {
     latest = current
@@ -123,7 +185,7 @@ describe('поводы для сверки', () => {
     expect(latestRequests).toBe(1)
   })
 
-  test('под назвал другую сборку → пробы без `latest.json`; свою и уже известную не проверяет', async () => {
+  test('под назвал другую сборку → пробы сразу; свою и уже известную не проверяет', async () => {
     const { watch, found } = watching()
 
     await watch.suspect(current)
@@ -135,16 +197,52 @@ describe('поводы для сверки', () => {
 
     expect(found).toEqual([next])
     expect(probes).toBe(4)
-    expect(latestRequests).toBe(0)
   })
 
-  test('свежий `latest.json` другой сборки → outdated сразу, пробы следом', async () => {
+  test('свежий `latest.json` другой сборки и поды с ней согласны → outdated', async () => {
     const { watch, found } = watching()
 
     expect(await watch.status()).toBe('outdated')
-    await watch.poll()
 
     expect(found).toEqual([next])
+  })
+
+  test('поды отвечают по-разному, а `latest.json` от другой → outdated: сокет мог сесть на новый', async () => {
+    pods = [next, current]
+    const { watch, found } = watching()
+
+    expect(await watch.status()).toBe('outdated')
+
+    expect(found).toEqual([])
+  })
+
+  test('выкатку откатили, а `latest.json` от неё остался → поды называют свою → current', async () => {
+    pods = [current]
+    const { watch } = watching()
+
+    expect(await watch.status()).toBe('current')
+    expect(await watch.status()).toBe('current')
+  })
+
+  test('вкладка узнала о другой, а поды вернулись → ответ своей сборки снимает находку', async () => {
+    const { watch } = watching()
+    await watch.poll()
+    pods = [current]
+    later(16_000)
+
+    await watch.suspect(current)
+
+    expect(watch.newBuild()).toBeUndefined()
+  })
+
+  test('поды вернулись без запросов API → whenBuildChecked спрашивает их сам', async () => {
+    const { watch } = watching()
+    await watch.poll()
+    pods = [current]
+    latest = current
+
+    expect(await watch.status()).toBe('current')
+    expect(watch.newBuild()).toBeUndefined()
   })
 
   test('сборка своя → current', async () => {
@@ -152,14 +250,6 @@ describe('поводы для сверки', () => {
     const { watch } = watching()
 
     expect(await watch.status()).toBe('current')
-  })
-
-  test('поды уже сошлись на другой, а `latest.json` от своей (откат) → outdated', async () => {
-    latest = current
-    const { watch } = watching()
-    await watch.suspect(next)
-
-    expect(await watch.status()).toBe('outdated')
   })
 
   test('CDN молчит → через 5 с current', async () => {

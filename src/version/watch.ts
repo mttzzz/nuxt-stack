@@ -1,6 +1,6 @@
 /* Есть ли сборка новее и можно ли на неё перезагружаться — два вопроса и два источника. Новее ли — `builds/latest.json`: он на CDN, а
    старый под посреди выкатки ответил бы неправду. Можно ли — несколько HEAD самой страницы: пока поды отвечают по-разному, перезагрузка
-   попала бы на старый. */
+   попала бы на старый. Но и согласные пробы могут все прийтись на старые поды, поэтому против `latest.json` одной сверки мало. */
 
 /** Сборка пода, давшего ответ. */
 export const BUILD_HEADER = 'x-app-build-id'
@@ -9,6 +9,8 @@ const PROBES = 4
 /* Пауза между проверками одного вида: возвраты на вкладку и ответы API идут пачками. */
 const GAP_MS = 15_000
 const ANSWER_MS = 5_000
+/* Через сколько вторая такая же сверка убеждает, что поды и правда на чужой сборке, когда `latest.json` называет свою. */
+const CONFIRM_MS = 60_000
 
 export type BuildStatus = 'current' | 'outdated'
 
@@ -19,18 +21,18 @@ export interface BuildWatchOptions {
   latestUrl: string
   /** Текущая страница: пробуем её, а не ручку за охраной. */
   pageUrl: () => string
-  /** Все ответившие поды отдают другую сборку. Один раз на сборку. */
+  /** Поды отдают другую сборку. Один раз на сборку, пока они не вернутся на свою. */
   onNewBuild: (buildId: string) => void
   /** `fetch` без обёрток вкладки: пробы не должны заводить проверку заново. */
   request: (url: string, init: RequestInit) => Promise<Response>
 }
 
 export interface BuildWatch {
-  /** `latest.json`, при расхождении — пробы. Не чаще раза в 15 с; пока проверка идёт, отдаёт её же. */
-  poll: () => Promise<void>
-  /** Ответ пода назвал другую сборку: пробы без `latest.json` — откат выкатки он не выдаёт. */
-  suspect: (buildId: string) => Promise<void>
-  /** Свежий `latest.json` сейчас, без паузы: не ответил за 5 с — `current`. */
+  /** `latest.json`, при расхождении или непроверенной находке — пробы. Не чаще раза в 15 с; пока проверка идёт, отдаёт её же. */
+  poll: () => Promise<unknown>
+  /** Ответ пода назвал не ту сборку, которую вкладка считает текущей: пробы сразу — откат выкатки `latest.json` не выдаёт. */
+  suspect: (buildId: string) => Promise<unknown>
+  /** Свежие `latest.json` и пробы, без паузы. CDN не ответил за 5 с — `current`. */
   status: () => Promise<BuildStatus>
   /** Сборка, на которой сошлись поды, если она не своя. */
   newBuild: () => string | undefined
@@ -38,10 +40,12 @@ export interface BuildWatch {
 
 export function createBuildWatch({ buildId, latestUrl, pageUrl, onNewBuild, request }: BuildWatchOptions): BuildWatch {
   let found: string | undefined
+  /* Чужая сборка, на которой поды сошлись против `latest.json`, и когда это увидели впервые. */
+  let doubted: { build: string; at: number } | undefined
   let polledAt = Number.NEGATIVE_INFINITY
   let probedAt = Number.NEGATIVE_INFINITY
   let polling: Promise<void> | undefined
-  let probing: Promise<void> | undefined
+  let probing: Promise<string | undefined> | undefined
 
   async function latest(): Promise<string | undefined> {
     try {
@@ -72,21 +76,37 @@ export function createBuildWatch({ buildId, latestUrl, pageUrl, onNewBuild, requ
     }
   }
 
-  async function verify(): Promise<void> {
-    probedAt = Date.now()
+  /* Сборка, на которой сошлись все ответившие поды; `undefined` — разошлись или не ответил никто. `named` — сборка из `latest.json`,
+     если её уже спросили. */
+  async function verify(named?: string): Promise<string | undefined> {
+    const at = Date.now()
+    probedAt = at
     const answers = await Promise.all(Array.from({ length: PROBES }, probe))
     const [fleet, ...others] = new Set(answers.filter((answer) => answer !== ''))
-    if (fleet === undefined || others.length > 0) return
+    if (fleet === undefined) return undefined
+    if (others.length > 0) {
+      doubted = undefined
+      return undefined
+    }
     if (fleet === buildId) {
       found = undefined
+      doubted = undefined
     } else if (fleet !== found) {
+      const id = named ?? (await latest())
+      /* Свою `latest.json` называет после отката — и в начале выкатки, когда все пробы попали на старые поды. Молчит — не отличить. */
+      if (id === undefined || id === buildId) {
+        if (doubted?.build !== fleet) doubted = { build: fleet, at }
+        if (at - doubted.at < CONFIRM_MS) return fleet
+      }
+      doubted = undefined
       found = fleet
       onNewBuild(fleet)
     }
+    return fleet
   }
 
-  function probeFleet(): Promise<void> {
-    probing ??= verify().finally(() => {
+  function probeFleet(named?: string): Promise<string | undefined> {
+    probing ??= verify(named).finally(() => {
       probing = undefined
     })
     return probing
@@ -94,7 +114,7 @@ export function createBuildWatch({ buildId, latestUrl, pageUrl, onNewBuild, requ
 
   async function ask(): Promise<void> {
     const id = await latest()
-    if (id !== undefined && id !== buildId) await probeFleet()
+    if ((id !== undefined && id !== buildId) || doubted !== undefined) await probeFleet(id)
   }
 
   return {
@@ -108,16 +128,15 @@ export function createBuildWatch({ buildId, latestUrl, pageUrl, onNewBuild, requ
       return polling ?? probing ?? Promise.resolve()
     },
     suspect(build) {
-      if (build === buildId || build === found) return Promise.resolve()
+      /* Свою в ответе слушаем, только пока считаем вышедшей другую: поды могли вернуться. */
+      if (build === (found ?? buildId)) return Promise.resolve()
       return probing ?? (Date.now() - probedAt >= GAP_MS ? probeFleet() : Promise.resolve())
     },
     async status() {
       const id = await latest()
-      if (id !== undefined && id !== buildId) {
-        if (Date.now() - probedAt >= GAP_MS) void probeFleet()
-        return 'outdated'
-      }
-      return found === undefined ? 'current' : 'outdated'
+      if ((id === undefined || id === buildId) && found === undefined) return 'current'
+      /* Слово подов главнее `latest.json`: все на своей сборке — `current`. Разошлись — `outdated`: сокет мог сесть на новый. */
+      return (await probeFleet(id)) === buildId ? 'current' : 'outdated'
     },
     newBuild: () => found,
   }

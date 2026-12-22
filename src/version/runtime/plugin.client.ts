@@ -3,6 +3,7 @@ import { defineNuxtPlugin, useRouter, useRuntimeConfig } from 'nuxt/app'
 import { emitManifestUpdate, navigationReload } from '#nuxt-stack/version/config'
 
 import { loadState } from '../../deploy-guard/runtime/load-state.ts'
+import { describeFailure } from '../../errors/index.ts'
 import { announce, state } from '../state.ts'
 import { BUILD_HEADER, createBuildWatch } from '../watch.ts'
 import { holdPage } from './hold-page.ts'
@@ -13,6 +14,9 @@ const RELOAD_GAP_MS = 15_000
 const ACCEPTED_KEY = 'nuxt-stack:accepted-build'
 const ERROR_KEY = 'nuxt-stack:error-reload-build'
 const RELOADED_AT_KEY = 'nuxt-stack:reloaded-at'
+/* Коды ошибок Vue, после которых страница сломана сама: setup, отрисовка, загрузчик асинхронного компонента, обновление. Обработчики,
+   watch и хуки приходят после действия человека, и набранное перезагрузка бы стёрла. */
+const BROKEN_PAGE = /#runtime-(?:0|1|13|15)$/u
 
 /* Во встроенных браузерах и приватных режимах бросает само обращение к `sessionStorage`. */
 function read(key: string): string | null {
@@ -101,10 +105,10 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (write(ERROR_KEY, build)) reload()
   }
 
-  nuxtApp.hook('vue:error', (_error, _instance, info) => {
+  nuxtApp.hook('vue:error', (error, _instance, info) => {
     if (state.options === undefined) return
-    /* 5 и 6 — обработчики событий Vue: там человек только что что-то делал, и набранное пропало бы. */
-    void reloadAfterError(!/#runtime-[56]$/u.test(info))
+    /* Отказ запроса новая сборка не чинит: перезагружаем только из-за ошибки кода. */
+    void reloadAfterError(BROKEN_PAGE.test(info) && describeFailure(error).kind === 'bug')
   })
 
   router.afterEach((to, from, failure) => {
