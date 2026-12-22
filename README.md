@@ -9,7 +9,7 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v1.1.0
+bun add github:mttzzz/nuxt-stack#v1.2.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
@@ -52,6 +52,9 @@ export default defineNuxtConfig({
   события. Страницы, чьё окружение не починить, — `client.disabledRoutes`. Шум браузера и фреймворка глушит встроенный список, сетевые
   сбои — `ignoreNetworkErrors`.
 - Приложение, которое не поднялось, сообщает о себе само — скриптом из `<head>`, без SDK.
+- Секреты: из событий и из строк серверного логгера вырезаны токен бота Telegram (`bot<число>:…`), строка запуска Mini App
+  (`tgWebAppData`), подпись `initData` и Telegram Login и query запросов наружу в ошибках `fetch` и `$fetch`; фрагмент адреса браузер не отправляет вовсе. Непойманную ошибку обработчика печатает
+  сам h3, и в журнале она целиком: запрос с секретом в адресе ловите и пишите логгером.
 
 ```ts
 import { createLogger } from '@mttzzz/nuxt-stack/logger' // в браузере — '@mttzzz/nuxt-stack/logger/client'

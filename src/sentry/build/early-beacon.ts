@@ -1,5 +1,6 @@
 import { CHUNK_RELOAD_BLOCKED_EVENT, LOAD_TIMEOUT_EVENT } from '../../deploy-guard/events.ts'
 import { LOCAL_HOSTS } from '../local-hosts.ts'
+import { BROWSER_RULES } from '../privacy.ts'
 
 /* РАННИЙ ОТЧЁТ — inline-скрипт в <head>, который сам, без SDK, шлёт конверт в туннель. Нужен для исходов, при которых приложение не
    поднялось и клиентский Sentry молчит: браузер без import maps, страница не загрузилась и после автоповтора, приложение не смонтировалось
@@ -56,12 +57,18 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
   }
   return String.raw`(function (w) {
   var c = ${toInlineLiteral(config)};
+  var rules = [${BROWSER_RULES.map(([pattern, replacement]) => `[${String(pattern)}, '${replacement}']`).join(', ')}];
   var loc = w.location;
   function matches(source) {
     return new RegExp(source).test(loc.pathname);
   }
   if (c.localHosts.indexOf(loc.hostname) !== -1 || c.disabledRoutes.some(matches)) {
     return;
+  }
+  function clean(key, value) {
+    return typeof value !== 'string' ? value : rules.reduce(function (text, rule) {
+      return text.replace(rule[0], rule[1]);
+    }, value);
   }
   function send(event) {
     var bytes = w.crypto.getRandomValues(new Uint8Array(16));
@@ -80,7 +87,7 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
     var body =
       JSON.stringify({ event_id: id, sent_at: new Date().toISOString(), dsn: c.dsn }) +
       '\n{"type":"event"}\n' +
-      JSON.stringify(event);
+      JSON.stringify(event, clean);
     try {
       sent = w.navigator.sendBeacon(c.tunnelEndpoint, body);
     } catch (e) {}

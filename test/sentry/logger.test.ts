@@ -1,10 +1,12 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { join } from 'node:path'
 
 import { captureConsoleIntegration, consoleIntegration } from '@sentry/bun'
 
 import { createLogger } from '../../src/sentry/runtime/logger.ts'
 import { withReadableTitle } from '../../src/sentry/runtime/utils/readable-title.ts'
 import { startSdk, titlesOf } from './helpers/sdk.ts'
+import { BOT, BOT_URL, PRIVATE_TEXT } from './helpers/secrets.ts'
 
 /* Шпионы стоят до init: SDK оборачивает уже их, и видно, какими аргументами логгер пишет в консоль. */
 const printed: unknown[][] = []
@@ -27,6 +29,13 @@ beforeEach(async () => {
   printed.length = 0
 })
 
+/** Так выглядит обрыв `fetch` в Bun: полный адрес запроса — в поле `path`. */
+function failed() {
+  return Object.assign(new TypeError('Unable to connect'), { code: 'ECONNREFUSED', path: BOT_URL })
+}
+function failWith(): never {
+  throw new Error('геттер')
+}
 function failJob(id: number): void {
   logger.warn(`задача ${id}`)
 }
@@ -70,6 +79,11 @@ describe('заголовок issue', () => {
       'эмодзи на границе не режется пополам',
       [{ error: `${'a'.repeat(118)}😀!!` }],
       `[jobs] упало: ${'a'.repeat(118)}…`,
+    ],
+    [
+      'токен бота на границе не остаётся половиной',
+      [{ error: `${'a'.repeat(80)}/${BOT}/getMe` }],
+      `[jobs] упало: ${'a'.repeat(80)}/bot[Filtered]/getMe`,
     ],
   ])('%s', async (_name, args, title) => {
     logger.error('упало', ...args)
@@ -131,6 +145,87 @@ test('info — строка и крошка к следующему событи
     { category: 'jobs', message: 'шаг', level: 'info', data: { args: [{ id: 7 }] } },
     { category: 'jobs', message: '[jobs] упало', level: 'error' },
   ])
+})
+
+describe('строка журнала без токена и query', () => {
+  const message = `[POST] ${JSON.stringify(BOT_URL)}: <no response> Unable to connect`
+  const loop = failed()
+  loop.cause = new Error('по кругу', { cause: loop })
+  class WrappingError extends Error {
+    readonly error = failed()
+  }
+  class PrintingItself extends Error {
+    [Bun.inspect.custom](): string {
+      return message
+    }
+  }
+
+  test.each<[string, unknown]>([
+    ['сама ошибка', failed()],
+    ['ошибка в поле', { attempt: 2, error: failed() }],
+    ['причина причины', new Error('не ушло', { cause: new Error('сеть', { cause: failed() }) })],
+    ['причина ошибки в поле', { error: new Error('не ушло', { cause: failed() }) }],
+    ['причины по кругу', loop],
+    ['одна из нескольких', new AggregateError([new Error('чистая'), failed()], 'обе')],
+    ['поле самой ошибки', new WrappingError('сеть')],
+    ['глубже, чем в поле', { job: { last: failed() } }],
+    ['ошибка со своей печатью', new PrintingItself('x')],
+    ['ошибка с полем, которое бросает', Object.defineProperty(failed(), 'bad', { enumerable: true, get: failWith })],
+    ['текст FetchError', message],
+    ['он же в поле', { error: message }],
+    ['он же, обрезанный', { error: message.slice(0, -60), attempt: 2 }],
+    ['Map', new Map([['last', failed()]])],
+  ])('%s', (_name, argument) => {
+    logger.info('не ушло', argument)
+    const line = printed.flat().map(String).join(' ')
+
+    expect(line).toContain('/bot[Filtered]/sendMessage')
+    expect(line).not.toContain(BOT)
+    expect(line).not.toMatch(new RegExp(`chat_id|${PRIVATE_TEXT}`, 'u'))
+  })
+
+  test('само сообщение', () => {
+    logger.info(`не ушло: ${message}`)
+    expect(printed).toEqual([
+      [
+        'info',
+        '[jobs]',
+        'не ушло: [POST] "http://127.0.0.1:9/bot[Filtered]/sendMessage": <no response> Unable to connect',
+      ],
+    ])
+  })
+
+  test('аргумент, в котором прятать нечего, консоль получает как есть, а ошибка вызывающего цела', () => {
+    const clean = [new Error('a', { cause: new Error('b') }), { path: '/orders?page=2', error: new Error('c') }]
+    const dirty = failed()
+    logger.info('рядом', ...clean, dirty)
+    const [, , , first, second, third] = printed[0]!
+
+    expect([first, second]).toEqual(clean)
+    expect([first === clean[0], second === clean[1]]).toEqual([true, true])
+    expect(third).toBeString()
+    expect(dirty.path).toBe(BOT_URL)
+  })
+
+  test('вид строки — тот же, что у консоли, байт в байт: с кадром исходника и причинами, только без секретов', async () => {
+    const child = Bun.spawn(['bun', join(import.meta.dir, 'helpers/print-twice.ts')], { stderr: 'pipe' })
+    const lines = (await new Response(child.stderr).text()).split('=====')
+    const byConsole = lines.filter((_line, index) => index % 2 === 0)
+    const byLogger = lines.filter((_line, index) => index % 2 === 1)
+
+    expect(byLogger).toHaveLength(8)
+    expect(byConsole.join('')).toContain(BOT)
+    /* Кадр исходника печатает `error`, у `warn` его нет. */
+    expect(byLogger.map((line) => /\d+ \| .*\n +\^\n/u.test(line))).toEqual([
+      ...Array(4).fill(false),
+      ...Array(4).fill(true),
+    ])
+    expect(byLogger).toEqual(
+      byConsole
+        .slice(0, 8)
+        .map((line) => line.replaceAll(BOT, 'bot[Filtered]').replaceAll(/(?<=sendMessage)\?[^"]*/gu, '')),
+    )
+  })
 })
 
 test('аргумент, который нельзя прочитать, не роняет вызывающего', async () => {

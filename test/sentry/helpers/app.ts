@@ -57,13 +57,13 @@ export async function buildFixture(dir: string, env: Record<string, string>): Pr
   if (code !== 0) throw new Error(`фикстура не собралась (код ${code}):\n${stdout}\n${stderr}`)
 }
 
-/** Собранный сервер. `NODE_ENV=production` задаёт образ потребителя, без него Sentry молчит. */
-export function spawnServer(dir: string, env: Record<string, string>) {
+/** Собранный сервер. `NODE_ENV=production` задаёт образ потребителя, без него Sentry молчит. `stderr` — файл, если тест читает журнал. */
+export function spawnServer(dir: string, env: Record<string, string>, stderr: Bun.BunFile | 'inherit' = 'inherit') {
   return Bun.spawn(['bun', '.output/server/index.mjs'], {
     cwd: dir,
     env: { ...process.env, NODE_ENV: 'production', PORT: '0', ...env },
     stdout: 'pipe',
-    stderr: 'inherit',
+    stderr,
   })
 }
 

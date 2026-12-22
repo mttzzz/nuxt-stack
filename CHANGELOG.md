@@ -18,6 +18,8 @@
 - `/postgres`: `isTransientPgError` больше не принимает за обрыв слова пользователя — в тексте запроса и в ответе сервера, который
   их цитирует.
 - `/postgres` отдаёт `createTransientGate`, `/logger` — `createLogThrottle`.
+- Sentry и журнал: токен бота Telegram, строка запуска Mini App (`tgWebAppData`), подпись `initData` и Telegram Login и query запросов наружу
+  больше не попадают ни в события, ни в строки серверного `createLogger`. Фрагмент адреса страницы браузер не отправляет вовсе.
 
 ## 1.1.0
 

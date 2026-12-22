@@ -2,6 +2,7 @@ import { addBreadcrumb, captureException, getCurrentScope, isEnabled } from '@se
 import { consoleSandbox } from '@sentry/core'
 
 import { type LogMethod, type ReportingSdk, reportProblem } from './utils/logger-report.ts'
+import { printable } from './utils/server-text.ts'
 
 export { createLogThrottle } from './utils/log-throttle.ts'
 
@@ -20,8 +21,9 @@ const loggers = new Map<string, Logger>()
 
 /* Мимо инструментирования консоли: иначе `captureConsoleIntegration` завела бы по той же строке второй issue. */
 function print(method: keyof Logger, tag: string, message: string, args: unknown[]): void {
+  const line = [message, ...args].map((argument) => printable(argument, method))
   consoleSandbox(() => {
-    console[method](`[${tag}]`, message, ...args)
+    console[method](`[${tag}]`, ...line)
   })
 }
 

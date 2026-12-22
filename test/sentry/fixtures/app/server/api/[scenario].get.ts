@@ -18,7 +18,19 @@ const refuseCached = defineCachedFunction(
   { name: 'refusal', maxAge: 60 },
 )
 
+/* Недоступный Bot API. Адрес с токеном — из окружения: строки кода вокруг кадра сами попадают в событие и в журнал. */
+const callBot: Record<string, () => Promise<unknown>> = {
+  fetch: () => fetch(process.env.BOT_URL!),
+  ofetch: () => $fetch(process.env.BOT_URL!, { retry: 0 }),
+}
+const botScenarios = Object.entries(callBot).flatMap(([client, call]) => [
+  [`${client}-logged`, () => call().catch((error) => logger.warn('bot is down', error))],
+  [`${client}-field`, () => call().catch((error) => logger.warn('bot is down', { error }))],
+  [`${client}-thrown`, call],
+])
+
 const scenarios: Record<string, () => unknown> = {
+  ...Object.fromEntries(botScenarios),
   boom() {
     throw new TypeError('boom')
   },

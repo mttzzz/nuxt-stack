@@ -1,5 +1,6 @@
 import { browserSessionIntegration, captureConsoleIntegration, type init, vueIntegration } from '@sentry/vue'
 
+import { cleanBrowserEvent } from '../../privacy.ts'
 import { DATA_COLLECTION } from './data-collection.ts'
 import { isExpectedRefusal } from './expected-refusal.ts'
 import { isForeignCode } from './foreign-code.ts'
@@ -32,7 +33,7 @@ export function buildClientSentryOptions({
     beforeSend: (event, { originalException }) => {
       /* Метка `source` — у событий логгера: о такой ошибке код сообщил намеренно, и решать за него нельзя. */
       const isExpected = event.tags?.source === undefined && isExpectedRefusal(originalException)
-      return isExpected || isForeignCode(event, documentUrls()) ? null : withReadableTitle(event)
+      return isExpected || isForeignCode(event, documentUrls()) ? null : cleanBrowserEvent(withReadableTitle(event))
     },
   }
 }

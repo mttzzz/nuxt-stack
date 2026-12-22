@@ -18,9 +18,11 @@ import {
 } from '@sentry/bun'
 import type { Event, EventHint, Integration } from '@sentry/core'
 
+import { cleanStrings } from '../../privacy.ts'
 import { DATA_COLLECTION } from './data-collection.ts'
 import { isDeliberateRefusal, isUnhandledHttpError, thrownValue } from './http-error.ts'
 import { withReadableTitle } from './readable-title.ts'
+import { cleanText } from './server-text.ts'
 
 /* Опции серверного `Sentry.init`. Интеграции перечислены поимённо, умолчания SDK не берутся: от версии к версии они расширяются, а часть из
    них здесь вредна. Fetch забивает крошки исходящими запросами, Dedupe режет одинаковые события всего процесса, NodeSystemError вырезает
@@ -28,18 +30,6 @@ import { withReadableTitle } from './readable-title.ts'
 
 /* Ни тел запросов, ни сессий на каждый запрос. */
 const REQUESTS = { maxRequestBodySize: 'none', sessions: false } as const
-
-/* ofetch пишет в текст ошибки адрес целиком, а в query внешних API бывают ключи и персональные данные. */
-const FETCH_ERROR_QUERY = /(?<call>\[[A-Z]+\] "[^"?]*)\?[^"]*/gu
-
-/* Событие к этому моменту уже сведено SDK к простым данным. Экземпляры классов (служебные поля SDK) остаются как есть. */
-function withoutFetchQuery<T>(value: T): T
-function withoutFetchQuery(value: unknown): unknown {
-  if (typeof value === 'string') return value.replaceAll(FETCH_ERROR_QUERY, '$<call>')
-  if (Array.isArray(value)) return value.map((item: unknown) => withoutFetchQuery(item))
-  if (typeof value !== 'object' || value === null || Object.getPrototypeOf(value) !== Object.prototype) return value
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutFetchQuery(item)]))
-}
 
 /* Непойманную ошибку h3 печатает сам, а её же с настоящим типом шлёт хук `error` (capture-nitro-error.ts): строка консоли — дубль.
    Намеренный 4xx печатает кеш Nitro, это тоже не событие. */
@@ -86,6 +76,6 @@ export function buildServerSentryOptions({
       if (breadcrumb.category === 'http') delete breadcrumb.data?.['url.query']
       return breadcrumb
     },
-    beforeSend: (event, hint) => (isEchoOfHook(event, hint) ? null : withoutFetchQuery(withReadableTitle(event))),
+    beforeSend: (event, hint) => (isEchoOfHook(event, hint) ? null : cleanStrings(withReadableTitle(event), cleanText)),
   }
 }
