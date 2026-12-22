@@ -163,6 +163,36 @@ describe('`latest.json` называет свою сборку: одной св�
   })
 })
 
+describe('проверка после ошибки отрисовки', () => {
+  test('пауза опроса её не держит: опрос только что видел прежнюю сборку', async () => {
+    latest = current
+    pods = [current]
+    const { watch, found } = watching()
+    await watch.poll()
+    later(8000)
+    latest = next
+    pods = [next]
+
+    await watch.recheck()
+
+    expect(found).toEqual([next])
+  })
+
+  test('на пачку ошибок — одна, следующая не раньше чем через 15 с', async () => {
+    latest = current
+    const { watch } = watching()
+
+    await Promise.all([watch.recheck(), watch.recheck()])
+    later(5000)
+    await watch.recheck()
+    expect(latestRequests).toBe(1)
+
+    later(11_000)
+    await watch.recheck()
+    expect(latestRequests).toBe(2)
+  })
+})
+
 describe('поводы для сверки', () => {
   test('`latest.json` называет свою сборку → подов не спрашивает', async () => {
     latest = current

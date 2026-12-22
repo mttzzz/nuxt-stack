@@ -181,6 +181,8 @@ export interface Flags {
   appGuard?: boolean
   /** Браузер, где `sessionStorage` бросает: встроенные и приватные режимы. */
   noStorage?: boolean
+  /** Chromium 93–102: старше 93 не работает сама Nuxt (ей нужны `.at` и `Object.hasOwn`). */
+  oldBrowser?: boolean
   /** Вкладка открыта в фоне, пока тест не позовёт `show()`. */
   hidden?: boolean
 }
@@ -213,8 +215,14 @@ export async function openTab(browser: Browser, fleet: Fleet, path = '/', flags:
   await page.exposeFunction('fixtureReport', (event: string) => {
     reports.push(event)
   })
+  /* Поддельные часы — раньше своего скрипта: они заново заводят `AbortSignal.timeout`, и удалённый им вернулся бы. */
+  await page.clock.install()
   await page.addInitScript((given) => {
     Object.assign(globalThis, { fixtureFlags: given, requestIdleCallback: undefined })
+    if (given.oldBrowser) {
+      Reflect.deleteProperty(AbortSignal, 'timeout')
+      Reflect.deleteProperty(globalThis, 'structuredClone')
+    }
     if (given.noStorage) {
       Object.defineProperty(globalThis, 'sessionStorage', {
         get() {
@@ -231,7 +239,6 @@ export async function openTab(browser: Browser, fleet: Fleet, path = '/', flags:
       },
     })
   }, flags)
-  await page.clock.install()
   page.on('request', (request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
       documents.push(request.url().replace(fleet.url, ''))

@@ -233,6 +233,19 @@ describe('переход на другую страницу', () => {
     expect(setups(sibling, 'card')).toEqual(['card-setup:a:1', 'card-setup:b:2'])
   })
 
+  test('Chromium до 103 (без `AbortSignal.timeout`) узнаёт о выкатке и переходит полной загрузкой', async () => {
+    const tab = await open('/', { oldBrowser: true })
+    /* Без этого тест ничего не доказывает: поддельные часы однажды уже вернули удалённое. */
+    expect(await tab.page.evaluate(() => typeof AbortSignal.timeout)).toBe('undefined')
+    await learn(tab)
+
+    await tab.click('/about')
+    await loaded(tab, 2)
+    await tab.see('about')
+
+    expect(await release(tab)).toBe('b')
+  })
+
   test('canReload отвечает false → переход обычный, состояние на месте; спрашивают снова на следующем', async () => {
     const tab = await open()
     await learn(tab)
@@ -390,6 +403,18 @@ describe('ошибка отрисовки', () => {
       expect(tab.count('asked:error')).toBe(1)
     },
   )
+
+  test('опрос только что видел старые поды, а через 8 с поды сменились и отрисовка сломалась → перезагрузка сразу', async () => {
+    const tab = await open()
+    await poll(tab, fleet, { probes: false })
+    await tab.pass(8000)
+    fleet.deploy('b')
+
+    await tab.click('render error')
+    await loaded(tab, 2)
+
+    expect(await release(tab)).toBe('b')
+  })
 
   test.each([
     ['упал watch', 'watch error'],

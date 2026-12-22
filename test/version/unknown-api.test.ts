@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 
 import { build, createNitro, prepare } from 'nitro/builder'
 
-import { registerUnknownApi } from '../../src/version/unknown-api.ts'
+import { registerUnknownApi, UNKNOWN_API_HANDLER } from '../../src/version/unknown-api.ts'
 import { until } from '../deploy-guard/helpers/app.ts'
 
 /* Чья ручка отвечает на `/api/**`: настоящая сборка Nitro с файлами «проекта», своя на вариант. */
@@ -46,6 +46,9 @@ async function serve(name: string, files: Record<string, string>, routes: Record
   registerUnknownApi(nitro)
   await prepare(nitro)
   await build(nitro)
+  const registered = nitro.routing.routes.routes
+    .flatMap(({ data }) => data)
+    .some(({ handler }) => handler === UNKNOWN_API_HANDLER)
   await nitro.close()
 
   const probe = Bun.serve({ port: 0, fetch: () => new Response() })
@@ -62,6 +65,8 @@ async function serve(name: string, files: Record<string, string>, routes: Record
   await until(async () => (await fetch(url).catch(() => undefined)) !== undefined, 'сервер не ответил', 30_000)
   return {
     url,
+    /** Есть ли пакетная ручка в таблице маршрутов: по ней сверяются гарды и тесты доступа. */
+    registered,
     async ask(path: string, method = 'GET'): Promise<string> {
       const response = await fetch(url + path, { method })
       const text = await response.text()
@@ -82,15 +87,18 @@ describe('своя ловушка проекта главнее', () => {
 
     expect(await app.ask('/api/nope')).toBe('project')
     expect(await app.ask('/api/a/b', 'POST')).toBe('project')
+    expect(app.registered).toBe(false)
   })
 
   test.each([
     ['/api/**', 'configured'],
     ['/api/**:rest', 'configured-named'],
+    ['/api/:path(.*)', 'configured-pattern'],
   ])('%s из настроек, под любым именем файла', async (route, name) => {
     const app = await serve(name, { 'other.ts': answers('project') }, { [route]: './other.ts' })
 
     expect(await app.ask('/api/nope', 'PUT')).toBe('project')
+    expect(app.registered).toBe(false)
   })
 
   test('только на GET — остальные методы отвечает пакет', async () => {
@@ -98,6 +106,7 @@ describe('своя ловушка проекта главнее', () => {
 
     expect(await app.ask('/api/nope')).toBe('project')
     expect(await app.ask('/api/nope', 'POST')).toBe(PACKAGE)
+    expect(app.registered).toBe(true)
   })
 })
 

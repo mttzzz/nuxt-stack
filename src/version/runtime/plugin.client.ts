@@ -97,7 +97,7 @@ export default defineNuxtPlugin((nuxtApp) => {
   globalThis.fetch = seeing as typeof fetch
 
   async function reloadAfterError(mayReload: boolean): Promise<void> {
-    await watch.poll()
+    await (mayReload ? watch.recheck() : watch.poll())
     const build = watch.newBuild()
     if (!mayReload || build === undefined || loadState()?.leaving === true) return
     if (state.options?.canReload?.('error') === false || read(ERROR_KEY) === build) return
