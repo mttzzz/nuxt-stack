@@ -69,7 +69,7 @@ async function joined(port: number, live: { size: () => number }, user: string) 
 
 async function startProxy() {
   const links = new Set<{ isDead: boolean; sides: Socket[] }>()
-  const state = { isSilent: false, isCut: false, accepted: 0, refused: 0 }
+  const state = { isSilent: false, isCut: false, accepted: 0, refused: 0, subscribeDelayMs: 0 }
   const server = createServer((socket) => {
     if (state.isCut) {
       state.refused += 1
@@ -80,11 +80,16 @@ async function startProxy() {
     const upstream = connect(redis)
     const link = { isDead: false, sides: [socket, upstream] }
     links.add(link)
+    let delayMs = 0
     socket.on('data', (chunk) => {
+      /* С команды подписки ответы этого соединения запаздывают. */
+      if (chunk.includes('\r\nsubscribe\r\n')) delayMs = state.subscribeDelayMs
       if (!link.isDead) upstream.write(chunk)
     })
     upstream.on('data', (chunk) => {
-      if (!link.isDead && !state.isSilent) socket.write(chunk)
+      if (link.isDead || state.isSilent) return
+      if (delayMs === 0) socket.write(chunk)
+      else setTimeout(() => socket.write(chunk), delayMs)
     })
     for (const side of link.sides) {
       side.on('error', () => {})
@@ -213,6 +218,18 @@ describe('мост между подами', () => {
     await first.bridge.send('all', 'found')
     await until(() => again.frames.length === 1)
     expect(again.frames).toEqual(['found'])
+  })
+
+  test('ответ на SUBSCRIBE позже срока команды проекта — сокеты всё равно проходят проверку заново', async () => {
+    const proxy = await startProxy()
+    proxy.state.subscribeDelayMs = 300
+    const { live, port } = sockets()
+    const early = await joined(port, live, 'alice')
+
+    createLiveBridge(live, { redis: { ...proxy.address, commandTimeout: 100 }, topic })
+    await until(() => live.size() === 0)
+
+    expect(await early.closed).toBe(4000)
   })
 
   test('кадр, не ушедший соседям, после восстановления закрывает и их сокеты', async () => {

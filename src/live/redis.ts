@@ -41,7 +41,9 @@ export function createLiveBridge(
   const from = crypto.randomUUID()
   const name = `${topic}:${redis.db ?? 0}`
   const publisher = createRedisClient('live:publish', redis)
-  const subscriber = createRedisClient('live:subscribe', redis)
+  /* Без срока команды проекта: опоздавший ответ на `SUBSCRIBE` отклонил бы обещание при живой подписке, и сокеты остались бы без
+     перепроверки. Мёртвое соединение рвёт `socketTimeout`. */
+  const subscriber = createRedisClient('live:subscribe', { ...redis, commandTimeout: undefined })
   const failures = createLogThrottle(60_000)
   let hasLost = false
 
