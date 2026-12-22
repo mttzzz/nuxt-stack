@@ -15,8 +15,7 @@ definePageMeta({ access: 'public' })
 let openTarget: () => Promise<void>
 const { step, email, code, busy, cooldown, error, isCodeRejected, submitEmail, submitCode, resend, back } =
   useOtpSignIn({
-    send: (address, options) =>
-      authClient.emailOtp.sendVerificationOtp({ email: address, type: 'sign-in' }, options),
+    send: (address, options) => authClient.emailOtp.sendVerificationOtp({ email: address, type: 'sign-in' }, options),
     verify: (address, otp, options) => authClient.signIn.emailOtp({ email: address, otp }, options),
     onSignedIn: () => openTarget(),
   })

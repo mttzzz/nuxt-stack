@@ -8,4 +8,6 @@ onMounted(() => {
   cancelIdleCallback(requestIdleCallback(() => (idle.value = 'отменённый')))
 })
 </script>
-<template><p>{{ ticks }} {{ idle }}</p></template>
+<template>
+  <p>{{ ticks }} {{ idle }}</p>
+</template>

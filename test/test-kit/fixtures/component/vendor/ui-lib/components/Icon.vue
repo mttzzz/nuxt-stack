@@ -5,4 +5,6 @@ import { useAppConfig } from '#app'
 defineProps<{ name: string }>()
 const { ui } = useAppConfig()
 </script>
-<template><span :class="ui">{{ name }}</span></template>
+<template>
+  <span :class="ui">{{ name }}</span>
+</template>

@@ -1,4 +1,5 @@
 import { expect, jest, test } from 'bun:test'
+
 import { createApp, nextTick } from 'vue'
 
 import Ticker from '../app/components/Ticker.vue'

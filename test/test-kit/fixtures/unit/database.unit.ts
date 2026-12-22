@@ -1,7 +1,7 @@
-import { SQL } from 'bun'
 import { expect, test } from 'bun:test'
 
 import { allowDatabase } from '@mttzzz/nuxt-stack/test/unit'
+import { SQL } from 'bun'
 import postgres from 'postgres'
 
 const url = allowDatabase()

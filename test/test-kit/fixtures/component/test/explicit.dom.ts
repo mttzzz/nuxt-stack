@@ -1,5 +1,6 @@
 /* Явный импорт из `#components`: свои компоненты — настоящие, библиотечные — как неподключённые. */
 import { expect, mock, test } from 'bun:test'
+
 import { defineComponent, h } from 'vue'
 
 import { ChildCard, UIcon } from '#components'

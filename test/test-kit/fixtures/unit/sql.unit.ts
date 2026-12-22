@@ -1,6 +1,7 @@
+import { expect, test } from 'bun:test'
+
 /* Клиент базы Bun идёт мимо node:net: его закрывают отдельно. */
 import { SQL, sql } from 'bun'
-import { expect, test } from 'bun:test'
 
 const caught = (error: unknown): void => console.log(`caught: ${String(error)}`)
 
