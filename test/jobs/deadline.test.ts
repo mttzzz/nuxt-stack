@@ -31,7 +31,7 @@ beforeEach(async () => {
   logs.clear()
 })
 afterEach(async () => {
-  await Promise.all(pods.splice(0).map((started) => started.stop(1_000)))
+  await Promise.all(pods.splice(0).map((started) => started.close(1_000)))
   await gate.stop()
   /* Запрос брошенного соединения сервер доводит до конца, и его снимок держал бы следующий тест. */
   await client`
@@ -303,14 +303,22 @@ describe('соединение живо, а запрос дольше срока
   })
 })
 
-/* Обработчик к остановке не закончил. Со сроком запроса короче срока остановки pg-boss и после неё ещё пробует записать итог. */
-describe('остановка на онемевшей сети', () => {
+/* За сколько прошла фаза выключения. */
+async function took(phase: Promise<void>): Promise<number> {
+  const startedAt = performance.now()
+  await phase
+  return performance.now() - startedAt
+}
+
+describe('выключение на онемевшей сети', () => {
+  /* Обработчик к остановке не закончил, а перед закрытием кто-то ещё ставит задачу. Со сроком запроса короче срока остановки pg-boss и
+     после неё пробует записать итог. */
   it.each([
     ['silence', 60_000],
     ['blackout', 60_000],
     ['blackout', 500],
   ] as const)(
-    '%s, срок запроса %i мс: укладывается в свой срок, Sentry молчит, новых соединений больше нет',
+    '%s, срок запроса %i мс: каждая фаза укладывается в свой срок, Sentry молчит, новых соединений больше нет',
     async (outage, deadlineMs) => {
       const live = await podBehindGate(() => Promise.withResolvers<void>().promise, { deadlineMs })
       await reaches(database, await live.send('mail.send', {}), 'active')
@@ -318,10 +326,11 @@ describe('остановка на онемевшей сети', () => {
       gate[outage]()
       /* Все соединения уже заняты запросами без ответа. */
       await Bun.sleep(700)
-      const startedAt = performance.now()
-      await live.stop(3_000)
+      expect(await took(live.stop(3_000))).toBeLessThan(3_000)
+      const sent = live.send('mail.send', {}).catch((error: unknown) => error)
+      expect(await took(live.close(3_000))).toBeLessThan(3_000)
 
-      expect(performance.now() - startedAt).toBeLessThan(3_000)
+      await sent
       const accepted = gate.accepted()
       await Bun.sleep(1_000)
       expect(gate.connections()).toBe(0)
@@ -329,4 +338,23 @@ describe('остановка на онемевшей сети', () => {
       expect(logs.of('error')).toEqual([])
     },
   )
+
+  it('сеть умерла между фазами: закрытие не ждёт ответа дольше срока, а отправителю — отказ, а не молчание', async () => {
+    const live = await podBehindGate(succeed, { deadlineMs: 60_000 })
+    await live.send('mail.send', {})
+    await live.stop(3_000)
+    gate.silence()
+
+    const sent = live.send('mail.send', {}).catch((error: unknown) => error)
+    expect(await took(live.close(3_000))).toBeLessThan(3_000)
+
+    expect(await sent).toMatchObject({ code: 'ERR_POSTGRES_CONNECTION_CLOSED' })
+    /* Завершённые отправки в счёт не идут: иначе он рос бы с каждой, пока жив под. */
+    expect(logs.of('info')).toContainEqual({
+      message: 'шина не закрылась в срок, соединения оборваны',
+      limitMs: 2_000,
+      sending: 1,
+    })
+    await until('ворота видят закрытие', async () => (gate.connections() === 0 ? true : undefined))
+  })
 })

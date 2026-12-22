@@ -50,11 +50,12 @@ interface Startable {
 }
 
 export interface BusHandle<T> {
-  /** Запущенная шина. Первый вызов её поднимает, параллельные ждут тот же старт, после сбоя следующий начинает заново. */
+  /** Запущенная шина. Первый вызов её поднимает, параллельные ждут тот же старт, после сбоя следующий начинает заново. После `stop` —
+   *  прежняя, а если её не было — новая, и обе только для отправки. */
   get: () => Promise<T>
   /** Воркеры не берут новые задачи, активным дают закончить, остаток отказывается и уходит на повтор. */
   stop: (timeoutMs: number) => Promise<void>
-  /** Поднялась хотя бы раз: разовый барьер готовности, а не «жива сейчас». */
+  /** Поднялась хотя бы раз до остановки: разовый барьер готовности, а не «жива сейчас». */
   isStarted: () => boolean
   isStopping: () => boolean
 }
@@ -62,10 +63,13 @@ export interface BusHandle<T> {
 /* Запас на отказ активным задачам после того, как терпение остановки вышло. */
 const STOP_RESERVE_MS = 10_000
 
-/** Общий старт и остановка одной шины. `prepare` заводит очереди и расписания: без них шина не считается поднявшейся. */
+const AT_ONCE = { graceful: false, close: true, timeout: 1_000 }
+
+/** Общий старт и остановка одной шины. `prepare` заводит очереди и расписания: без них шина не считается поднявшейся. `sendsOnly` —
+ *  процесс уже выключается, и экземпляр нужен только для отправки. */
 export function createBusHandle<T extends Startable>(
-  create: () => T,
-  prepare: (boss: T) => Promise<void>,
+  create: (sendsOnly: boolean) => T,
+  prepare: (boss: T, sendsOnly: boolean) => Promise<void>,
 ): BusHandle<T> {
   let current: { boss: T; ready: Promise<T> } | undefined
   let started = false
@@ -74,32 +78,35 @@ export function createBusHandle<T extends Startable>(
   async function start(boss: T): Promise<T> {
     try {
       await boss.start()
-      await prepare(boss)
-      started = true
+      await prepare(boss, stopping)
+      /* Задачи pg-boss принимает и остановленный, а потребителя на него уже не поставить. */
+      if (stopping) await boss.stop(AT_ONCE)
+      else started = true
       return boss
     } catch (error) {
       /* Сначала сброс, потом уборка: параллельный `get` уже начинает новый экземпляр. Без уборки каждая неудачная попытка
          оставляла бы за собой таймеры. */
       if (current?.boss === boss) current = undefined
-      await boss.stop({ graceful: false, close: true, timeout: 1_000 }).catch(() => undefined)
+      await boss.stop(AT_ONCE).catch(() => undefined)
       throw error
     }
   }
 
   return {
     async get() {
-      if (stopping) throw new Error('шина задач остановлена: процесс выключается')
       if (current === undefined) {
-        const boss = create()
+        const boss = create(stopping)
         current = { boss, ready: start(boss) }
       }
       return current.ready
     },
     async stop(timeoutMs) {
       stopping = true
-      const boss = current?.boss
-      current = undefined
-      await boss?.stop({ graceful: true, close: true, timeout: Math.max(1_000, timeoutMs - STOP_RESERVE_MS) })
+      await current?.boss.stop({
+        graceful: true,
+        close: true,
+        timeout: Math.max(1_000, timeoutMs - STOP_RESERVE_MS),
+      })
     },
     isStarted: () => started,
     isStopping: () => stopping,
@@ -109,7 +116,8 @@ export function createBusHandle<T extends Startable>(
 const RETRY_BASE_MS = 5_000
 const RETRY_MAX_MS = 60_000
 
-/** Повторяет `start` с удвоением паузы, пока не выйдет (`true`) или процесс не начнёт выключаться (`false`). Не бросает. */
+/** Повторяет `start` с удвоением паузы, пока не выйдет (`true`) или процесс не начнёт выключаться (`false`): тогда его и не зовут. Не
+ *  бросает. */
 export async function startUntilReady(
   options: {
     start: () => Promise<unknown>
@@ -118,6 +126,7 @@ export async function startUntilReady(
   },
   attempt = 1,
 ): Promise<boolean> {
+  if (options.isStopping()) return false
   try {
     await options.start()
     return true

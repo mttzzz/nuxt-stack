@@ -4,7 +4,7 @@ import type { NitroAppPlugin } from 'nitro/types'
 import { z } from 'zod'
 
 import { createJobs, defineQueues, defineSchedules, type JobInfo, SCHEDULE_TICK } from '../../src/jobs/index.ts'
-import { dropPgBossSchema, openTestDatabase, reinstallPgBossSchema } from './database.ts'
+import { connections, disconnected, dropPgBossSchema, openTestDatabase, reinstallPgBossSchema } from './database.ts'
 import { captureLogs } from './logs.ts'
 import { until } from './until.ts'
 
@@ -60,17 +60,10 @@ const settled = (id: string | null): Promise<JobRow> =>
     return row?.state === 'completed' || row?.state === 'failed' ? row : undefined
   })
 
-async function connections(name: string): Promise<number> {
-  const rows = await client`
-    select 1 from pg_stat_activity
-    where datname = current_database() and application_name = ${`${name}:pgboss`}`
-  return rows.length
-}
-
 async function schedulesAfterStart(name: string, consumes?: () => boolean): Promise<object[]> {
   const jobs = createTestJobs(name, consumes)
   await jobs.get()
-  await jobs.stop(1_000)
+  await jobs.close(1_000)
   return [...(await client<object[]>`select name, key from pgboss.schedule`)]
 }
 
@@ -81,7 +74,7 @@ describe('старт', () => {
     const jobs = createTestJobs('start')
 
     await Array.fromAsync([1, 2, 3, 4, 5], () => expect(jobs.get()).rejects.toThrow('pg-boss is not installed'))
-    expect(await connections('start')).toBeLessThanOrEqual(3)
+    expect(await connections(database, 'start')).toBeLessThanOrEqual(3)
     expect(jobs.startupBarrier()).toBe(false)
 
     await reinstallPgBossSchema(database)
@@ -91,7 +84,7 @@ describe('старт', () => {
     expect(jobs.startupBarrier()).toBe(true)
     const queues = await client<Array<{ name: string }>>`select name from pgboss.queue order by name`
     expect(queues.map(({ name }) => name)).toEqual(['mail.rare', 'mail.send', 'report.daily', 'start.lost'])
-    await jobs.stop(1_000)
+    await jobs.close(1_000)
   })
 
   it('расписания пишет только процесс, который их ведёт', async () => {
@@ -129,7 +122,7 @@ describe('исход задачи', () => {
     attempts.length = 0
     plan.length = 0
   })
-  afterAll(() => jobs.stop(1_000))
+  afterAll(() => jobs.close(1_000))
 
   it('тело и итог доезжают дословно: кириллица, кавычки, переводы строк, эмодзи', async () => {
     const subject = 'Код для входа в «Мой сервис» — ёлка 🎄\n\t\\ "обратная" \'черта\''
@@ -200,7 +193,7 @@ it('обработчик сам сообщает о последней неуд�
   await jobs.work('mail.send', z.object({}), () => Promise.reject(new Error('отказ')), { lastAttemptLevel: 'info' })
 
   await settled(await jobs.send('mail.send', {}))
-  await jobs.stop(1_000)
+  await jobs.close(1_000)
 
   expect(logs.of('error')).toEqual([])
   expect(logs.of('info')).toContainEqual(
@@ -218,7 +211,7 @@ describe('отправка будит воркер очереди в своём 
     /* После неё воркер точно спит до опроса. */
     await settled(await jobs.send('mail.rare', {}))
   })
-  afterAll(() => jobs.stop(1_000))
+  afterAll(() => jobs.close(1_000))
 
   it('задача исполнена, не дожидаясь опроса', async () => {
     expect(await settled(await jobs.send('mail.rare', {}))).toMatchObject({ state: 'completed' })
@@ -232,63 +225,6 @@ describe('отправка будит воркер очереди в своём 
     await jobs.send('mail.rare', {}, { db: boss.getDb() })
 
     expect(wake).not.toHaveBeenCalled()
-  })
-})
-
-describe('остановка', () => {
-  beforeEach(() => reinstallPgBossSchema(database))
-
-  /* Итог идущей задачи пишется через пул шины: закрытый раньше времени, он потерял бы итог, и письмо ушло бы второй раз. */
-  it('ждёт идущую задачу, записывает её итог и только потом закрывает пул; повторный вызов ждёт ту же остановку', async () => {
-    const jobs = createTestJobs('drain')
-    const started = Promise.withResolvers<void>()
-    const release = Promise.withResolvers<void>()
-    await jobs.work('mail.send', z.object({}), async () => {
-      started.resolve()
-      await release.promise
-      return { sent: true }
-    })
-    const id = await jobs.send('mail.send', {})
-    await started.promise
-
-    const stopping = Promise.all([jobs.stop(20_000), jobs.stop(20_000)])
-    await expect(jobs.send('mail.send', {})).rejects.toThrow('шина задач остановлена')
-    /* Второй вызов со своей остановкой закрыл бы пул за это время. */
-    await Bun.sleep(300)
-    expect(await jobRow(id)).toMatchObject({ state: 'active' })
-    expect(await connections('drain')).toBeGreaterThan(0)
-
-    release.resolve()
-    await stopping
-
-    expect(await jobRow(id)).toMatchObject({ state: 'completed', output: { sent: true } })
-    await until('закрытие соединений', async () => ((await connections('drain')) === 0 ? true : undefined))
-    await expect(jobs.get()).rejects.toThrow('шина задач остановлена')
-  })
-
-  it('задача не уложилась в срок: её сигнал сработал, она ушла на повтор, остановка не бросает', async () => {
-    const jobs = createTestJobs('expire')
-    const started = Promise.withResolvers<AbortSignal>()
-    await jobs.work('mail.send', z.object({}), async (_body, { signal }) => {
-      started.resolve(signal)
-      await Promise.withResolvers<void>().promise
-    })
-    const id = await jobs.send('mail.send', {})
-    const signal = await started.promise
-
-    await jobs.stop(1_000)
-
-    expect(signal.aborted).toBe(true)
-    expect(await jobRow(id)).toMatchObject({ state: 'retry' })
-  })
-
-  it('шина, которую не поднимали, останавливается сразу и больше не встаёт', async () => {
-    const jobs = createTestJobs('idle')
-
-    await jobs.stop(1_000)
-
-    await expect(jobs.get()).rejects.toThrow('шина задач остановлена')
-    expect(await connections('idle')).toBe(0)
   })
 })
 
@@ -325,7 +261,22 @@ describe('плагин Nitro', () => {
     expect(handled).toEqual([{ v: 1 }])
 
     for (const close of closing) close()
-    await until('закрытие соединений', async () => ((await connections('plugin')) === 0 ? true : undefined))
+    await disconnected(database, 'plugin')
+    await expect(jobs.send('report.daily', { v: 1 })).rejects.toThrow('шина задач закрыта')
+  })
+
+  it('схемы ещё нет: о сорванном старте одна запись на процесс, а не по одной на очередь', async () => {
+    await dropPgBossSchema(database)
+    const jobs = createTestJobs('early')
+
+    load(consume(jobs))
+    await until('отчёт о старте', async () => logs.of('error').length > 0 || undefined)
+    await Bun.sleep(300)
+
+    expect(logs.of('error')).toEqual([
+      { message: 'шина задач не стартовала, повтор', attempt: 1, retryInMs: 5_000, error: 'pg-boss is not installed' },
+    ])
+    await jobs.close(1_000)
   })
 
   it.each<[string, Record<string, string>, boolean]>([
@@ -342,13 +293,13 @@ describe('плагин Nitro', () => {
 
       expect(jobs.startupBarrier()).toBe('off')
       await Bun.sleep(300)
-      expect(await connections('lazy')).toBe(0)
+      expect(await connections(database, 'lazy')).toBe(0)
 
       const id = await jobs.send('report.daily', { v: 1 })
       await Bun.sleep(1_000)
       expect(await jobRow(id)).toMatchObject({ state: 'created' })
       expect(handled).toEqual([])
-      await jobs.stop(1_000)
+      await jobs.close(1_000)
     },
   )
 })

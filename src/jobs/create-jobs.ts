@@ -9,7 +9,7 @@ import { openBusDatabase } from './database.ts'
 import { createStartFailureReporter, logger } from './logging.ts'
 import { LOST_QUEUE, registerLostWorker } from './lost.ts'
 import { shouldRegisterWorker, shouldRunSchedules } from './modes.ts'
-import { ensureQueues, OBJECT_NAME, type QueueRegistry } from './queues.ts'
+import { ensureQueues, missingQueues, OBJECT_NAME, type QueueRegistry } from './queues.ts'
 import { ensureSchedules, type ScheduleRegistry, type ScheduleTick, scheduleTickSchema } from './schedules.ts'
 import { type JobHandler, registerWorker, type WorkOptions } from './worker.ts'
 
@@ -28,10 +28,11 @@ export interface JobsOptions<Q extends QueueRegistry, S extends ScheduleRegistry
 }
 
 export interface Jobs<QueueName extends string, ScheduleName extends string> {
-  /** Запущенная шина. Без потребителей (dev, сервер тестов) поднимается лениво, на первой отправке. */
+  /** Запущенная шина. Без потребителей (dev, сервер тестов) поднимается лениво, на первой отправке. После `stop` годится только для
+   *  отправки. */
   get: () => Promise<PgBoss>
   /** Кладёт задачу в очередь и будит её воркер в этом процессе. `null` — вторую такую не пускает политика очереди или
-   *  `singletonKey`. */
+   *  `singletonKey`. Работает и после `stop`, до самого `close`. */
   send: (queue: QueueName, body: object, options?: SendOptions) => Promise<string | null>
   /** Ставит потребителя, повторяя, пока не выйдет; `false` — процесс начал выключаться раньше. */
   work: <S extends ZodType>(
@@ -45,13 +46,21 @@ export interface Jobs<QueueName extends string, ScheduleName extends string> {
   /** Плагин Nitro: там, где процесс берёт задачи, поднимает шину в фоне, ставит потребителя потерянных задач и зовёт `register` —
    *  в нём ставят своих. */
   plugin: (register: () => void) => NitroAppPlugin
-  /** Останавливает шину, затем закрывает её пул — не позже чем за `timeoutMs`, даже если база не отвечает; меньше двух секунд
-   *  не выходит. Звать раньше закрытия пула приложения: активные задачи ещё ходят в базу. Остановка одна на процесс, повторный
-   *  вызов получает её же. */
+  /** Первая фаза выключения — приём: воркеры, надзор и расписания не берут нового, активные задачи доигрывают, не успевшие уходят
+   *  на повтор. Отправка работает дальше: задачи ставят и эти обработчики, и запросы, которых ждёт выключение. Укладывается в
+   *  `timeoutMs`, даже если база не отвечает; меньше двух секунд не выходит. Повторный вызов получает ту же остановку. */
   stop: (timeoutMs: number) => Promise<void>
+  /** Вторая фаза: новым отправкам отказ, начатые доходят до базы, соединения закрываются. Срок — как у `stop`. Без `stop` сначала
+   *  делает и его, поэтому скрипту хватит одного вызова. Звать раньше закрытия пула приложения: через него идёт отправка в его
+   *  транзакции. Повторный вызов получает то же закрытие. */
+  close: (timeoutMs: number) => Promise<void>
   /** Барьер готовности: поднялась ли шина хотя бы раз. `off` — где она ленивая, и в dev, где её схемы может не быть. */
   startupBarrier: () => boolean | 'off'
 }
+
+/* Сколько на деле ждёт фаза выключения. Своих запросов pg-boss при остановке ждёт без срока, и на мёртвой сети она заняла бы весь
+   грейс пода. Меньше двух секунд не выходит: одну он всегда отдаёт активным задачам. */
+const limitOf = (timeoutMs: number): number => Math.max(2_000, timeoutMs - 1_000)
 
 function defaultUrl(): string {
   const url = process.env.POSTGRES_URL
@@ -83,13 +92,16 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
   const database = openBusDatabase(() => openBusPool(url(), name), statementDeadlineMs)
 
   const bus = createBusHandle(
-    () => createBus({ db: database, supervise: takesJobs(), schedule: runsSchedules() }),
-    async (boss) => {
+    (sendsOnly) =>
+      createBus({ db: database, supervise: !sendsOnly && takesJobs(), schedule: !sendsOnly && runsSchedules() }),
+    async (boss, sendsOnly) => {
+      /* Выключается обычно прошлый релиз, а новый уже свёл очереди к своему реестру: старый вернул бы им прежние настройки. */
+      const own = (registry: QueueRegistry) => (sendsOnly ? missingQueues(boss, registry) : registry)
       /* Очередь потерянных — первой: остальные на неё ссылаются. */
-      await ensureQueues(boss, { [lostQueue]: LOST_QUEUE })
-      await ensureQueues(boss, queues, lostQueue)
+      await ensureQueues(boss, await own({ [lostQueue]: LOST_QUEUE }))
+      await ensureQueues(boss, await own(queues), lostQueue)
       /* Расписание ссылается на очередь, поэтому после них, и только там, где расписания ведутся. */
-      if (runsSchedules()) {
+      if (!sendsOnly && runsSchedules()) {
         const { doubled, ...changes } = await ensureSchedules(boss, schedules, name)
         logger.info('расписания сведены с реестром', changes)
         if (doubled.length > 0) logger.warn('у расписаний есть строки под чужим ключом: тики пойдут дважды', doubled)
@@ -109,30 +121,54 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
   }
   const whenStarted = (): Promise<void> => (starting ??= startInBackground())
 
-  let stopping: Promise<void> | undefined
-  async function stopBusThenDatabase(timeoutMs: number): Promise<void> {
+  /* Выключение идёт в две фазы, потому что работа, которая ставит задачи, кончается позже приёма: её доигрывают после сигнала. */
+  let stopped = false
+  async function stopInTime(timeoutMs: number): Promise<void> {
+    const limitMs = limitOf(timeoutMs)
     try {
-      await bus.stop(timeoutMs)
+      if ((await withDeadline(bus.stop(timeoutMs), limitMs)) === EXPIRED) {
+        logger.info('шина не остановилась в срок: незаписанные итоги задач снимет надзор', { limitMs })
+      }
     } finally {
+      stopped = true
+    }
+  }
+  let stopping: Promise<void> | undefined
+  const stop = (timeoutMs: number): Promise<void> => (stopping ??= stopInTime(timeoutMs))
+
+  let closed = false
+  const sending = new Set<Promise<unknown>>()
+  async function closeAfterSending(timeoutMs: number): Promise<void> {
+    try {
+      if (!stopped) await stop(timeoutMs - 1_000)
+    } finally {
+      closed = true
+      /* Начатой отправке впереди бывает не один запрос: шину под неё могли только что поднять. */
+      await Promise.allSettled(sending)
       await database.close(5)
     }
   }
-  async function stopInTime(timeoutMs: number): Promise<void> {
-    /* Своих запросов pg-boss при остановке ждёт без срока, и на мёртвой сети она заняла бы весь грейс пода. Меньше двух секунд не
-       выходит: одну он всегда отдаёт активным задачам. */
-    const limitMs = Math.max(2_000, timeoutMs - 1_000)
-    if ((await withDeadline(stopBusThenDatabase(timeoutMs), limitMs)) !== EXPIRED) return
-    logger.info('шина не остановилась в срок, соединения оборваны: незаписанные итоги задач снимет надзор', { limitMs })
+  async function closeInTime(timeoutMs: number): Promise<void> {
+    const limitMs = limitOf(timeoutMs)
+    if ((await withDeadline(closeAfterSending(timeoutMs), limitMs)) !== EXPIRED) return
+    closed = true
+    logger.info('шина не закрылась в срок, соединения оборваны', { limitMs, sending: sending.size })
     await database.close(0)
   }
-  const stop = (timeoutMs: number): Promise<void> => (stopping ??= stopInTime(timeoutMs))
+  let closing: Promise<void> | undefined
+  const close = (timeoutMs: number): Promise<void> => (closing ??= closeInTime(timeoutMs))
+
+  async function get(): Promise<PgBoss> {
+    if (closed) throw new Error('шина задач закрыта и задач больше не принимает')
+    return bus.get()
+  }
 
   /* Воркеры этого процесса: очередь — id. */
   const workers = new Map<string, string>()
   async function attach(queue: string, register: (boss: PgBoss) => Promise<string>): Promise<boolean> {
+    await whenStarted()
     const registered = await startUntilReady({
       start: async () => {
-        await whenStarted()
         workers.set(queue, await register(await bus.get()))
       },
       isStopping: bus.isStopping,
@@ -148,16 +184,26 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
     return attach(queue, (boss) => registerWorker(boss, queue, spec, schema, handler, workOptions))
   }
 
+  async function enqueue(queue: string, body: object, sendOptions: SendOptions): Promise<string | null> {
+    const boss = await get()
+    const id = await boss.send(queue, body, sendOptions)
+    /* Человек ждёт код входа у экрана, а до следующего опроса — секунды. Отложенную задачу и задачу в незакрытой транзакции
+       воркер ещё не увидит. */
+    const worker = workers.get(queue)
+    if (worker !== undefined && !sendOptions.db && !sendOptions.startAfter) boss.notifyWorker(worker)
+    return id
+  }
+
   return {
-    get: bus.get,
+    get,
     send: async (queue, body, sendOptions = {}) => {
-      const boss = await bus.get()
-      const id = await boss.send(queue, body, sendOptions)
-      /* Человек ждёт код входа у экрана, а до следующего опроса — секунды. Отложенную задачу и задачу в незакрытой транзакции
-         воркер ещё не увидит. */
-      const worker = workers.get(queue)
-      if (worker !== undefined && !sendOptions.db && !sendOptions.startAfter) boss.notifyWorker(worker)
-      return id
+      const sent = enqueue(queue, body, sendOptions)
+      sending.add(sent)
+      try {
+        return await sent
+      } finally {
+        sending.delete(sent)
+      }
     },
     work,
     workSchedules: async (handlers) => {
@@ -172,7 +218,7 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
       assertBunVersion()
       /* Dev-сервер перезапускает приложение: новый экземпляр не должен застать старую шину живой. */
       nitroApp.hooks.hook('close', () => {
-        void stop(2_000).catch(() => undefined)
+        void close(2_000).catch(() => undefined)
       })
       if (!takesJobs()) return
       void whenStarted()
@@ -180,6 +226,7 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
       register()
     },
     stop,
+    close,
     startupBarrier: () => (import.meta.dev || !takesJobs() ? 'off' : bus.isStarted()),
   }
 }

@@ -80,11 +80,15 @@ export interface RunningServer {
   exited: Promise<number>
 }
 
-/** Запускает собранный сервер так, как его запускает образ потребителя. */
-export function startServer(dir: string): Promise<RunningServer> {
-  /* `localhost` в окружении не должен оторвать сервер от внешних интерфейсов. */
-  const env = { ...process.env, NODE_ENV: 'production', PORT: '0', HOST: 'localhost', NITRO_HOST: 'localhost' }
-  return run(['bun', '--bun', '.output/server/index.mjs'], dir, env, /Listening on (?<url>\S+) .*\n/u)
+/** Запускает собранный сервер так, как его запускает образ потребителя. `env` — окружение самого проекта. */
+export function startServer(dir: string, env: Record<string, string> = {}): Promise<RunningServer> {
+  return run(
+    ['bun', '--bun', '.output/server/index.mjs'],
+    dir,
+    /* `localhost` в окружении не должен оторвать сервер от внешних интерфейсов. */
+    { ...process.env, NODE_ENV: 'production', PORT: '0', HOST: 'localhost', NITRO_HOST: 'localhost', ...env },
+    /Listening on (?<url>\S+) .*\n/u,
+  )
 }
 
 /** `nuxt dev` на свободном порту. */

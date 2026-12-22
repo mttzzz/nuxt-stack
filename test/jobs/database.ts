@@ -4,7 +4,7 @@ import { pgBossSchema } from '../../src/jobs/migrate.ts'
 import { until } from './until.ts'
 
 /* Своя база на каждый файл тестов: файлы идут параллельно, а схему pgboss каждый ставит и сносит сам. Имя с хвостом `_w<N>` движок
-   дорожек убирает вместе с ней. Занятые номера: 71–74 и 77–79 — `test/jobs`, 75 — `test/migrate`, 76 — `test/access`. */
+   дорожек убирает вместе с ней. Занятые номера: 71–74 и 77–81 — `test/jobs`, 75 — `test/migrate`, 76 — `test/access`. */
 
 export interface TestDatabase {
   url: string
@@ -40,6 +40,21 @@ export async function reinstallPgBossSchema(database: TestDatabase): Promise<voi
 export async function stateOf({ client }: TestDatabase, id: string | null): Promise<string | undefined> {
   const [row] = await client<Array<{ state: string }>>`select state from pgboss.job where id = ${id}`
   return row?.state
+}
+
+/** Сколько соединений держит шина с этим именем. */
+export async function connections({ client }: TestDatabase, name: string): Promise<number> {
+  const rows = await client`
+    select 1 from pg_stat_activity
+    where datname = current_database() and application_name = ${`${name}:pgboss`}`
+  return rows.length
+}
+
+/** Ждёт, пока шина их не закроет: сервер узнаёт об этом чуть позже неё. */
+export function disconnected(database: TestDatabase, name: string): Promise<true> {
+  return until(`закрытие соединений ${name}`, async () =>
+    (await connections(database, name)) === 0 ? true : undefined,
+  )
 }
 
 /** Ждёт, пока задача не дойдёт до состояния. */

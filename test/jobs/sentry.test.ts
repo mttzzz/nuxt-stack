@@ -23,7 +23,7 @@ beforeEach(async () => {
   await logs.attached([LOST])
   await sdk.take()
 })
-afterEach(() => live.stop(1_000))
+afterEach(() => live.close(1_000))
 afterAll(async () => {
   await sdk.stop()
   await database.client.end()

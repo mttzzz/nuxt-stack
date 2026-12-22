@@ -1,0 +1,12 @@
+{
+  "name": "nuxt-stack-jobs-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "pg-boss": "*",
+    "zod": "*"
+  }
+}

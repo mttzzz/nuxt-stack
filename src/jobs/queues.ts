@@ -124,6 +124,12 @@ export function defineQueues<const R extends QueueRegistry>(registry: R): { read
   return registry
 }
 
+/** Очереди реестра, которых в базе ещё нет. */
+export async function missingQueues(boss: Pick<PgBoss, 'getQueues'>, queues: QueueRegistry): Promise<QueueRegistry> {
+  const stored = new Set((await boss.getQueues(Object.keys(queues))).map(({ name }) => name))
+  return Object.fromEntries(Object.entries(queues).filter(([name]) => !stored.has(name)))
+}
+
 /** Сводит очереди в базе к реестру. Идемпотентно и безопасно на нескольких подах разом. `deadLetter` — уже заведённая очередь, куда
  *  pg-boss кладёт копию каждой проваленной задачи. */
 export async function ensureQueues(

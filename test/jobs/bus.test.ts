@@ -29,7 +29,7 @@ async function stopsWithin(timeoutMs: number): Promise<object[]> {
   const bus = createBusHandle(() => boss, noop)
   await bus.get()
   await bus.stop(timeoutMs)
-  await expect(bus.get()).rejects.toThrow('шина задач остановлена')
+  expect(await bus.get()).toBe(boss)
   return boss.stops
 }
 
@@ -68,7 +68,7 @@ describe('createBusHandle', () => {
     expect(bus.isStarted()).toBe(true)
   })
 
-  it('остановка: активным задачам — срок без запаса на отказ остальным, но не меньше секунды; потом шина не поднимается', async () => {
+  it('остановка: активным задачам — срок без запаса на отказ остальным, но не меньше секунды; отправлять — через тот же экземпляр', async () => {
     expect(await stopsWithin(30_000)).toEqual([{ graceful: true, close: true, timeout: 20_000 }])
     expect(await stopsWithin(5_000)).toEqual([{ graceful: true, close: true, timeout: 1_000 }])
   })
@@ -83,6 +83,27 @@ describe('createBusHandle', () => {
 
     expect(boss.stops).toHaveLength(1)
     expect(bus.isStopping()).toBe(true)
+  })
+
+  it('первая отправка после остановки: экземпляр только для неё, сразу остановлен и поднявшейся шиной не считается', async () => {
+    const boss = fakeBoss()
+    const modes: boolean[] = []
+    const bus = createBusHandle(
+      (sendsOnly) => {
+        modes.push(sendsOnly)
+        return boss
+      },
+      async (_boss, sendsOnly) => {
+        modes.push(sendsOnly)
+      },
+    )
+    await bus.stop(30_000)
+
+    expect(await bus.get()).toBe(boss)
+
+    expect(modes).toEqual([true, true])
+    expect(boss.stops).toEqual([{ graceful: false, close: true, timeout: 1_000 }])
+    expect(bus.isStarted()).toBe(false)
   })
 })
 
@@ -108,12 +129,16 @@ describe('startUntilReady', () => {
     expect(failures).toEqual([1, 2, 3, 4, 5, 6])
   })
 
-  it('процесс выключается — повторов нет, и сбой, вызванный остановкой, в отчёт не идёт', async () => {
+  it('сигнал посреди попытки: повторов нет, и сбой, вызванный остановкой, в отчёт не идёт', async () => {
+    let stopping = false
     let failures = 0
 
     const started = await startUntilReady({
-      start: () => Promise.reject(new Error('шина остановлена')),
-      isStopping: () => true,
+      start: () => {
+        stopping = true
+        return Promise.reject(new Error('шина остановлена'))
+      },
+      isStopping: () => stopping,
       onFailure: () => {
         failures += 1
       },
@@ -121,6 +146,27 @@ describe('startUntilReady', () => {
 
     expect(started).toBe(false)
     expect(failures).toBe(0)
+  })
+
+  /* `get` работает и после остановки: цикл поднял бы шину, которая никому уже не нужна. */
+  it('сигнал в паузе между попытками: следующей нет', async () => {
+    let attempts = 0
+    let stopping = false
+    sleep.mockImplementationOnce(async () => {
+      stopping = true
+    })
+
+    const started = await startUntilReady({
+      start: () => {
+        attempts += 1
+        return Promise.reject(new Error('база недоступна'))
+      },
+      isStopping: () => stopping,
+      onFailure: () => {},
+    })
+
+    expect(started).toBe(false)
+    expect(attempts).toBe(1)
   })
 })
 

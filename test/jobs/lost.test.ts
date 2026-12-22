@@ -30,7 +30,7 @@ beforeEach(async () => {
   await reinstallPgBossSchema(database)
   logs.clear()
 })
-afterEach(() => Promise.all(pods.splice(0).map((started) => started.stop(1_000))))
+afterEach(() => Promise.all(pods.splice(0).map((started) => started.close(1_000))))
 afterAll(() => database.client.end())
 
 const succeed = async (): Promise<void> => {}
@@ -135,7 +135,7 @@ describe('потеря — ровно одно событие', () => {
       expect(await stateOf(other, untouched)).toBe('active')
       expect([...(await other.client`select name from pgboss.queue where monitor_claim_on is not null`)]).toEqual([])
     } finally {
-      await Promise.all(pods.splice(0).map((started) => started.stop(1_000)))
+      await Promise.all(pods.splice(0).map((started) => started.close(1_000)))
       await other.client.end()
     }
   })
