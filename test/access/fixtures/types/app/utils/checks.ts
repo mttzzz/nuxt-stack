@@ -5,7 +5,7 @@ import {
   type UnavailableKind,
   unavailableKind,
 } from '@mttzzz/nuxt-stack/access'
-import { can, waitForSession } from '@mttzzz/nuxt-stack/access/client'
+import { can, returnPath, signInRedirect, useSignInReturn, waitForSession } from '@mttzzz/nuxt-stack/access/client'
 import { h } from 'vue'
 
 import { Can, Cannot } from '#components'
@@ -77,6 +77,17 @@ export const byName: PageAbility = 'viewUsers'
 /* Отправка через XMLHttpRequest: `fetch` она минует, и чей это 503, проект узнаёт сам. */
 export const uploadFailure = (xhr: XMLHttpRequest): UnavailableKind | undefined =>
   unavailableKind(xhr.status, xhr.response)
+
+/* Адрес уходит в `navigateTo` проекта как есть. */
+export const middleware = defineNuxtRouteMiddleware(async (to) => {
+  const target = await signInRedirect(to, { required: to.meta.layout !== false })
+  if (target !== undefined) return navigateTo(...target)
+})
+export const busy = ref(false)
+export const openTarget: () => Promise<void> = useSignInReturn({ route: useRoute(), navigate: navigateTo, busy })
+export const callbackURL: string = returnPath(useRoute().query.redirect)
+// @ts-expect-error -- без `busy` свой вход и наблюдение увели бы дважды
+useSignInReturn({ route: useRoute(), navigate: navigateTo })
 
 /* Тип ответа ручки доходит до `$fetch` через обёртку. */
 export async function load(): Promise<string> {

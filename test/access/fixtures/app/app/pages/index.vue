@@ -20,7 +20,7 @@ async function loadUnguarded() {
 }
 async function leave() {
   await signOut()
-  await navigateTo('/sign-in')
+  await navigateTo('/auth/signin')
 }
 </script>
 

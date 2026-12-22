@@ -342,6 +342,7 @@ async function openTab(person?: Person, { path = '/', at = app } = {}): Promise<
   }
 }
 
+const transitionsOf = (page: Page): Promise<number> => page.evaluate('transitions')
 const heading = (page: Page, text: string) => page.getByRole('heading', { name: text, exact: true })
 const loading = (page: Page) => page.getByRole('status', { name: 'Загрузка' })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -373,17 +374,73 @@ async function chunkWith(text: string): Promise<string> {
 }
 
 describe('вход и выход', () => {
-  test('гостя ведёт на вход — и со страницы, которой нужно право; после входа — на главную, без возврата', async () => {
-    const person = await signUp()
+  test('гостя ведёт на вход — и со страницы, которой нужно право; после входа — одним переходом туда, куда шёл', async () => {
+    const person = await signUp({ permissions: ['viewReports'] })
     /* Гейт стоит после проверки входа: иначе гость увидел бы «нет доступа». */
-    const { page, visited } = await openTab(undefined, { path: '/reports' })
+    const { page, visited } = await openTab(undefined, { path: '/reports?year=2026#total' })
     await heading(page, 'Вход').waitFor()
+    const before = await transitionsOf(page)
     await page.getByRole('textbox').fill(person.email)
     await button(page, 'войти').click()
-    await page.getByText(`Вошёл: ${person.name}`).waitFor()
+    await heading(page, 'Отчёты').waitFor()
     await page.evaluate('refetch()')
 
-    expect(visited).toEqual(['/reports', '/sign-in', '/'])
+    expect(visited).toEqual(['/reports', '/auth/signin', '/reports'])
+    expect(page.url()).toBe(`${app.origin}/reports?year=2026#total`)
+    expect(await transitionsOf(page)).toBe(before + 1)
+  })
+
+  test('вошёл в соседней вкладке: форма сама открывает нужную страницу, а обновили её — открывает middleware', async () => {
+    const person = await signUp({ permissions: ['viewReports'] })
+    const { page } = await openTab(undefined, { path: '/reports' })
+    await heading(page, 'Вход').waitFor()
+    const signIn = page.url()
+    const neighbour = await page.context().newPage()
+    await neighbour.goto(app.origin)
+    await neighbour.getByRole('textbox').fill(person.email)
+    await button(neighbour, 'войти').click()
+    await neighbour.getByText(`Вошёл: ${person.name}`).waitFor()
+
+    /* Возврат человека к вкладке: браузер без окна сам этого события не шлёт. */
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await heading(page, 'Отчёты').waitFor()
+    expect(new URL(page.url()).pathname).toBe('/reports')
+
+    await page.goto(signIn)
+    await heading(page, 'Отчёты').waitFor()
+    expect(new URL(page.url()).pathname).toBe('/reports')
+  })
+
+  test('адрес возврата — ручка API: вошедший получает её ответ, а не 404 роутера', async () => {
+    const { page } = await openTab(await signUp())
+    await page.goto(`${app.origin}/auth/signin?redirect=/api/journal`)
+    /* Адрес в строке ничего не доказывает: роутер показал бы под ним свою 404. */
+    await page.waitForFunction(() => document.contentType === 'application/json')
+    expect(new URL(page.url()).pathname).toBe('/api/journal')
+  })
+
+  test.each([
+    ['чужой адрес', String.raw`/\evil.example`],
+    ['сама страница входа', '/Auth/Signin/?redirect=/auth/signin'],
+  ])('в адресе возврата %s — вошедший попадает на главную', async (_name, target) => {
+    const person = await signUp()
+    const { page } = await openTab(person, { path: `/auth/signin?redirect=${encodeURIComponent(target)}` })
+    await page.getByText(`Вошёл: ${person.name}`).waitFor()
+    expect(page.url()).toBe(`${app.origin}/`)
+  })
+
+  test('шаг подключения по OAuth: вошедшего со страницы входа не уводит', async () => {
+    const { page, visited } = await openTab(await signUp(), { path: '/auth/signin?client_id=c1&sig=s1' })
+    await heading(page, 'Вход').waitFor()
+    await page.evaluate('refetch()')
+    expect(visited).toEqual(['/auth/signin'])
+  })
+
+  test('страница, открытая всем, сессии не ждёт', async () => {
+    const { page } = await openTab()
+    await page.route('**/api/auth/get-session', () => {})
+    await page.goto(`${app.origin}/about`)
+    await heading(page, 'О нас').waitFor()
   })
 
   test('выход со страницы: вход открывается и не возвращает назад, хотя стор ещё помнит пользователя', async () => {
@@ -392,7 +449,7 @@ describe('вход и выход', () => {
     await heading(page, 'Вход').waitFor()
     await page.evaluate('refetch()')
 
-    expect(visited).toEqual(['/', '/sign-in'])
+    expect(visited).toEqual(['/', '/auth/signin'])
     /* `ended` приходит и на свой выход; отличил его флаг проекта. */
     expect(await journal()).toEqual(['вышел сам'])
   })
@@ -408,11 +465,11 @@ describe('вход и выход', () => {
   })
 
   test('гость на открытой странице зовёт защищённую ручку — вкладка остаётся как есть', async () => {
-    const { page, visited, journal } = await openTab(undefined, { path: '/sign-in' })
+    const { page, visited, journal } = await openTab(undefined, { path: '/auth/signin' })
     await page.evaluate(`detached('/api/reports')`)
     await page.waitForFunction('globalThis.failures === 1')
 
-    expect(visited).toEqual(['/sign-in'])
+    expect(visited).toEqual(['/auth/signin'])
     expect(await journal()).toEqual([])
   })
 
@@ -427,7 +484,7 @@ describe('вход и выход', () => {
     await page.waitForFunction('globalThis.failures === 3')
 
     expect(await journal()).toEqual(['ended'])
-    expect(visited).toEqual(['/', '/sign-in'])
+    expect(visited).toEqual(['/', '/auth/signin'])
     expect(await events()).toEqual([])
   })
 })

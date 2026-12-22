@@ -1,0 +1,138 @@
+import { afterEach, describe, expect, mock, test } from 'bun:test'
+import { setTimeout as delay } from 'node:timers/promises'
+
+import { effectScope, type EffectScope, ref } from 'vue'
+
+import { provideAccess, returnPath, signInRedirect, useSignInReturn } from '../../src/access/client/index.ts'
+import { type Auth, type AuthServer, signedIn, startAuth } from './helpers/auth-store.ts'
+
+/* Настоящий стор Better Auth. Тот же вход в браузере, с роутером и соседней вкладкой, — в app.test.ts. */
+
+const DELETED = { session: { token: 't1' }, user: { permissions: [] } }
+
+function start(session: AuthServer['session']): Auth {
+  const auth = startAuth(session)
+  provideAccess({ session: auth.session, abilities: {} })
+  return auth
+}
+
+function routeOf(fullPath: string) {
+  const { pathname, searchParams } = new URL(fullPath, 'https://app.example.com')
+  return { path: pathname, fullPath, query: Object.fromEntries(searchParams) }
+}
+
+/** Возврат к вкладке: Better Auth перечитывает сессию. */
+async function readAgain({ server, session }: Auth, answer: AuthServer['session']): Promise<void> {
+  server.session = answer
+  await session.value.refetch()
+  await delay(0)
+}
+
+test.each([
+  ['/orders/1?tab=chat#last', '/orders/1?tab=chat#last'],
+  ['/auth/signin-help', '/auth/signin-help'],
+  ['/api/files/1', '/api/files/1'],
+  [undefined, '/'],
+  [['/orders', '/users'], '/'],
+  ['', '/'],
+  ['orders', '/'],
+  ['https://evil.example', '/'],
+  ['//evil.example', '/'],
+  [String.raw`/\evil.example`, '/'],
+  ['/\t/evil.example', '/'],
+  ['/\n/evil.example', '/'],
+  ['/auth/signin', '/'],
+  ['/auth/signin/', '/'],
+  ['/Auth/SignIn?redirect=/auth/signin', '/'],
+  ['/auth/signin#\n', '/'],
+])('адрес возврата %j → %s', (value, expected) => {
+  expect(returnPath(value)).toBe(expected)
+})
+
+describe('middleware', () => {
+  test.each([
+    ['сессии нет', null],
+    ['пользователя удалили, а сессия есть', DELETED],
+  ])('%s: на вход с адресом возврата, а оттуда уже никуда', async (_name, session) => {
+    start(session)
+    const redirect = '/orders/1?tab=chat#last'
+    expect(await signInRedirect(routeOf(redirect))).toEqual([{ path: '/auth/signin', query: { redirect } }])
+    expect(await signInRedirect(routeOf('/'))).toEqual(['/auth/signin'])
+    expect(await signInRedirect(routeOf(`/auth/signin?redirect=${redirect}`))).toBeUndefined()
+    /* Забыли сказать, что она открыта всем: круга всё равно нет. */
+    expect(await signInRedirect(routeOf('/auth/signin/'), { required: true })).toBeUndefined()
+  })
+
+  test('вошёл: страницы открыты, а со страницы входа — туда, куда шёл', async () => {
+    start(signedIn())
+    const options = { replace: true }
+    expect(await signInRedirect(routeOf('/orders'))).toBeUndefined()
+    expect(await signInRedirect(routeOf('/auth/signin'))).toEqual(['/', options])
+    expect(await signInRedirect(routeOf('/auth/signin?redirect=/orders'))).toEqual(['/orders', options])
+    expect(await signInRedirect(routeOf('/auth/signin?redirect=/orders&sig=s1'))).toBeUndefined()
+  })
+})
+
+describe('страница входа', () => {
+  let scope: EffectScope | undefined
+  afterEach(() => scope?.stop())
+
+  function open(fullPath: string) {
+    const navigate = mock()
+    const busy = ref(false)
+    scope = effectScope()
+    const leave = scope.run(() => useSignInReturn({ route: routeOf(fullPath), navigate, busy }))!
+    const visited = () => navigate.mock.calls.map(([to]) => to)
+    return { leave, busy, visited }
+  }
+
+  test('вошёл в соседней вкладке — уводит, и один раз', async () => {
+    const auth = start(null)
+    const { visited } = open('/auth/signin?redirect=/orders')
+    await readAgain(auth, null)
+    await readAgain(auth, DELETED)
+    expect(visited()).toEqual([])
+
+    await readAgain(auth, signedIn())
+    await readAgain(auth, signedIn({ permissions: [] }))
+    expect(visited()).toEqual(['/orders'])
+  })
+
+  test('вошёл, пока грузился чанк страницы, — уводит сразу', async () => {
+    const auth = start(signedIn())
+    await readAgain(auth, signedIn())
+    expect(open('/auth/signin?redirect=/orders').visited()).toEqual(['/orders'])
+  })
+
+  test('свой вход уводит сам: второго перехода нет ни до него, ни когда форма освободилась', async () => {
+    const auth = start(null)
+    const { leave, busy, visited } = open('/auth/signin?redirect=/orders')
+    await readAgain(auth, null)
+    busy.value = true
+    await readAgain(auth, signedIn())
+    expect(visited()).toEqual([])
+
+    await leave()
+    busy.value = false
+    await delay(0)
+    expect(visited()).toEqual(['/orders'])
+  })
+
+  test('код не подошёл, а в соседней вкладке уже вошли — уводит, когда форма освободилась', async () => {
+    const auth = start(null)
+    const { busy, visited } = open('/auth/signin?redirect=/orders')
+    busy.value = true
+    await readAgain(auth, signedIn())
+    busy.value = false
+    await delay(0)
+    expect(visited()).toEqual(['/orders'])
+  })
+
+  test('шаг подключения по OAuth: дальше ведёт сервер', async () => {
+    const auth = start(null)
+    const { leave, visited } = open('/auth/signin?client_id=c1&sig=s1')
+    await readAgain(auth, signedIn())
+    await leave()
+    expect(visited()).toEqual([])
+  })
+})

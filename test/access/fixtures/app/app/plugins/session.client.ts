@@ -25,7 +25,7 @@ export default defineNuxtPlugin({
           if (leftByUser()) return record('вышел сам')
           record('ended')
           /* Без перезагрузки документа: стор сессии остаётся тот же. */
-          void router.push('/sign-in')
+          void router.push('/auth/signin')
         },
       })
     }
@@ -53,6 +53,11 @@ export default defineNuxtPlugin({
     const count = () => Object.assign(window, { failures: (actions.failures += 1) })
     addEventListener('unhandledrejection', count)
     nuxtApp.hook('vue:error', count)
+    /* Сколько раз вкладка сменила страницу: два перехода подряд на один адрес видны только здесь. */
+    let transitions = 0
+    router.afterEach(() => {
+      Object.assign(window, { transitions: (transitions += 1) })
+    })
     /* Первый переход вместе с middleware к этому моменту закончен. */
     nuxtApp.hook('app:mounted', () => {
       Object.assign(window, { isMounted: true })
