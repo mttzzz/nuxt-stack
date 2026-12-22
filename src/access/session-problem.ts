@@ -19,3 +19,21 @@ export function sessionProblem(status: number | undefined, body: unknown): 'ende
   if (status === 401 && code === UNAUTHORIZED) return 'ended'
   return status === 503 && code === SESSION_UNAVAILABLE ? 'unavailable' : undefined
 }
+
+/** `session` — приложение не смогло прочитать сессию, `gateway` — до приложения запрос не дошёл. */
+export type UnavailableKind = 'session' | 'gateway'
+
+/* Наш отказ — конверт Nitro с числом статуса; у ответа шлюза (текст, HTML, пустое тело) его нет. */
+const isOurEnvelope = (body: unknown): boolean =>
+  typeof body === 'object' &&
+  body !== null &&
+  (('statusCode' in body && typeof body.statusCode === 'number') ||
+    ('status' in body && typeof body.status === 'number'))
+
+/** Чей 503 пришёл на запрос к нашему API; `body` — разобранный JSON ответа, а если это не JSON — что угодно. 503 приложения о другом —
+ *  `undefined`: он касается только того, кто спрашивал. */
+export function unavailableKind(status: number | undefined, body: unknown): UnavailableKind | undefined {
+  if (status !== 503) return undefined
+  if (sessionProblem(status, body) === 'unavailable') return 'session'
+  return isOurEnvelope(body) ? undefined : 'gateway'
+}

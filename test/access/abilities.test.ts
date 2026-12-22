@@ -7,6 +7,7 @@ import {
   permission,
   permissionCatalog,
   sessionProblem,
+  unavailableKind,
 } from '../../src/access/index.ts'
 
 const viewUsers = permission('viewUsers')
@@ -97,5 +98,23 @@ describe('sessionProblem', () => {
     ['data — null', 401, { data: null }, undefined],
   ] as const)('%s', (_name, status, body, problem) => {
     expect(sessionProblem(status, body)).toBe(problem)
+  })
+})
+
+describe('unavailableKind', () => {
+  test.each([
+    ['приложение не прочитало сессию', 503, { statusCode: 503, data: { code: 'SESSION_UNAVAILABLE' } }, 'session'],
+    ['у приложения другой сбой', 503, { statusCode: 503, data: { code: 'QUEUE_DOWN' } }, undefined],
+    ['другой сбой, конверт h3 без statusCode', 503, { status: 503, message: 'очередь недоступна' }, undefined],
+    ['шлюз: HTML', 503, '<html><body>503 Service Temporarily Unavailable</body></html>', 'gateway'],
+    ['шлюз: текст', 503, 'no healthy upstream', 'gateway'],
+    ['шлюз: чужой JSON', 503, { status: 'error', statusCode: 'overloaded' }, 'gateway'],
+    ['шлюз: тела нет', 503, undefined, 'gateway'],
+    ['шлюз: вместо тела null', 503, null, 'gateway'],
+    ['другой статус шлюза', 502, 'Bad Gateway', undefined],
+    ['сессии нет', 401, { statusCode: 401, data: { code: 'UNAUTHORIZED' } }, undefined],
+    ['ответа не было', undefined, undefined, undefined],
+  ] as const)('%s', (_name, status, body, kind) => {
+    expect(unavailableKind(status, body)).toBe(kind)
   })
 })

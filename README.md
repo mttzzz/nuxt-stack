@@ -258,7 +258,8 @@ definePageMeta({ ability: 'viewUsers' }) // с аргументами из ад�
 - `ended` приходит, когда вошедший перестал им быть, откуда бы вкладка об этом ни узнала: 401 нашего API, выход в соседней вкладке, возврат
   после сна, удалённый пользователь. **Выход в этой вкладке — тоже потеря**, его отличает флаг проекта. Гостю `ended` не приходит, а сбой
   чтения сессии — не потеря.
-- `watchSession` видит `fetch` и `$fetch`. Для XMLHttpRequest есть `sessionProblem(status, body)`.
+- `watchSession` видит `fetch` и `$fetch`. Для XMLHttpRequest и своих повторов есть `sessionProblem(status, body)` и
+  `unavailableKind(status, body)`: чей это 503 — приложения, которое не прочитало сессию, или шлюза. `body` — разобранный JSON ответа.
 
 ### Тесты
 
@@ -275,6 +276,7 @@ await guestAccess({
 
 `guestAccess` зовёт гостем каждый маршрут сборки под `/api/**` и требует 401 `UNAUTHORIZED`. Маршруты он берёт из
 `.output/server-routes.json`, который пишет `stack.access`. Всё открытое перечисляют в `open`: статус и причина; лишняя запись — тоже ошибка.
+Запись `/api/files/**` открывает всё под префиксом, а если в сборке есть сама ловушка `[...key].ts` — только её.
 
 ## Postgres, Redis, сеть, почта, Better Auth
 
