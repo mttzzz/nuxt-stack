@@ -1,1 +1,4 @@
-{ "name": "@pinia/nuxt", "type": "module" }
+{
+  "name": "@pinia/nuxt",
+  "type": "module"
+}

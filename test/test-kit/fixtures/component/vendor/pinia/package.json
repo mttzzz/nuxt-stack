@@ -1,1 +1,5 @@
-{ "name": "pinia", "type": "module", "exports": "./index.js" }
+{
+  "name": "pinia",
+  "type": "module",
+  "exports": "./index.js"
+}

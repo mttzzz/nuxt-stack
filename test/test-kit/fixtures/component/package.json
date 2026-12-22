@@ -1,1 +1,4 @@
-{ "name": "my-app", "type": "module" }
+{
+  "name": "my-app",
+  "type": "module"
+}

@@ -20,9 +20,11 @@ test('переход на чужой адрес', async ({ page }) => {
 test('непойманная ошибка', async ({ page }) => {
   await page.goto('/')
   const thrown = page.waitForEvent('pageerror')
-  await page.evaluate(() => setTimeout(() => {
-    throw new Error('взрыв на странице')
-  }))
+  await page.evaluate(() =>
+    setTimeout(() => {
+      throw new Error('взрыв на странице')
+    }),
+  )
   await thrown
 })
 

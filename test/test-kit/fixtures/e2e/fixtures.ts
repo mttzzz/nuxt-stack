@@ -1,6 +1,5 @@
-import { expect, test as base } from '@playwright/test'
-
 import { standTest } from '@mttzzz/nuxt-stack/test/e2e'
+import { expect, test as base } from '@playwright/test'
 
 const storage = process.env.STORAGE_HOST
 

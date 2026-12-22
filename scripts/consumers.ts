@@ -35,7 +35,7 @@ async function install(copy: string, commit: string): Promise<void> {
   const target = (await must(copy, 'readlink', '-f', PACKAGE)).trim()
   await rm(target, { recursive: true, force: true })
   await mkdir(target, { recursive: true })
-  await must(ROOT, 'bash', '-c', 'git archive "$1" src package.json | tar -x -C "$2"', '-', commit, target)
+  await must(ROOT, 'bash', '-c', 'git archive "$1" src package.json oxlint.json | tar -x -C "$2"', '-', commit, target)
 }
 
 async function check(project: string, commit: string): Promise<string[]> {

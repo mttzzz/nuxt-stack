@@ -1,1 +1,3 @@
-<template><b>{{ formatTitle ?? 'своё' }}</b></template>
+<template>
+  <b>{{ formatTitle ?? 'своё' }}</b>
+</template>

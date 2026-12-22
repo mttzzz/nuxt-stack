@@ -5,4 +5,6 @@ export const three = computed(() => 3)
 <script setup lang="ts">
 const four = computed(() => 4)
 </script>
-<template><p>{{ three }}{{ four }}</p></template>
+<template>
+  <p>{{ three }}{{ four }}</p>
+</template>
