@@ -64,17 +64,16 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
   const reserved = tabKey === undefined ? RESERVED : [...RESERVED, tabKey]
 
   const isSortKey = (by: string) => sortKeys === undefined || sortKeys.includes(by)
-  function readSort(query: AddressQuery): ListSort {
+  function readSort(query: AddressQuery, current: ListSort): ListSort {
     const by = firstValue(query.sortBy)
+    /* Чужой ключ — сортировка второго списка на этой странице: своя не меняется. */
+    if (by !== undefined && !isSortKey(by)) return { ...current }
     const order = firstValue(query.sortOrder)
-    return {
-      by: by !== undefined && isSortKey(by) ? by : defaultSort.by,
-      order: order === 'asc' || order === 'desc' ? order : defaultSort.order,
-    }
+    return { by: by ?? defaultSort.by, order: order === 'asc' || order === 'desc' ? order : defaultSort.order }
   }
   const readTab = (query: AddressQuery) => (tabKey === undefined ? null : (firstValue(query[tabKey]) ?? null))
 
-  const sort = shallowRef(readSort(route.query))
+  const sort = shallowRef(readSort(route.query, defaultSort))
   const search = ref(firstValue(route.query.search) ?? '')
   const tab = ref(readTab(route.query))
 
@@ -86,11 +85,19 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
     ...filters?.apiFilters.value,
   }))
 
+  /* Выборку только что принёс сам адрес. */
+  let fromAddress = false
+
   function write(): void {
     /* Страницу покидают: писать пришлось бы уже в чужой адрес. */
     if (pageOf(route) !== page) return
-    const foreign = foreignQuery(route.query, filters?.definitions ?? [], reserved)
-    const next = { ...foreign, ...query.value, ...filters?.addressFilters.value }
+    const own = { ...query.value, ...filters?.addressFilters.value }
+    /* Тогда дописывается только то, чего в нём нет. Переписать названное — значит ответить второму списку на той же странице, а он
+       ответит нам, и так без конца. */
+    const next = fromAddress
+      ? { ...own, ...route.query }
+      : { ...foreignQuery(route.query, filters?.definitions ?? [], reserved), ...own }
+    fromAddress = false
     if (!sameQuery(next, route.query)) void router.replace({ query: next, hash: route.hash })
   }
 
@@ -99,8 +106,9 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
     () => route.query,
     (changed) => {
       if (pageOf(route) !== page) return
+      fromAddress = true
       /* Новый объект и при тех же значениях: `query` пересчитается, и `write` вернёт в адрес то, чего ссылка не принесла. */
-      sort.value = readSort(changed)
+      sort.value = readSort(changed, sort.value)
       search.value = firstValue(changed.search) ?? ''
       tab.value = readTab(changed)
       filters?.apply(changed)

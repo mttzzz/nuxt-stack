@@ -13,17 +13,32 @@ export type ReadRequest<T> = (url: string, options: ReadOptions) => Promise<T>
 
 type Fetch = (url: string, options: ReadOptions & { retry: 0 }) => Promise<unknown>
 
-/** `$fetch` приложения. Без `retry: 0` повторы ofetch легли бы поверх повторов `retryRead`. */
-export function fetchRead<T>(isShape: (body: unknown) => body is T): ReadRequest<T> {
+/**
+ * `$fetch` приложения. Без `retry: 0` повторы ofetch легли бы поверх повторов `retryRead`.
+ * `onPause(true)` — попытка упала и дальше, если повторять, пауза; `onPause(false)` — идёт попытка.
+ */
+export function fetchRead<T>(
+  isShape: (body: unknown) => body is T,
+  onPause?: (paused: boolean) => void,
+): ReadRequest<T> {
   return (url, { query, signal }) =>
     retryRead(
       async () => {
-        /* Nuxt кладёт свой `$fetch` в `globalThis`; автоимпорта и его типа у пакета нет. */
-        const appFetch = Reflect.get(globalThis, '$fetch') as Fetch
-        const body = await appFetch(url, { query, signal, retry: 0 })
-        /* Обрезанный JSON разбирается в строку без ошибки: это обрыв, а не ответ. */
-        if (!isShape(body)) throw new MalformedResponseError('ответ не той формы')
-        return body
+        onPause?.(false)
+        /* Nuxt кладёт свой `$fetch` в `globalThis`, а автоимпорта у пакета нет. Через `object`: в проекте тип `$fetch` объявлен и к
+           нашему не приводится. */
+        const scope: object = globalThis
+        /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- тип `$fetch` объявляет Nuxt */
+        const appFetch = Reflect.get(scope, '$fetch') as Fetch
+        try {
+          const body = await appFetch(url, { query, signal, retry: 0 })
+          /* Обрезанный JSON разбирается в строку без ошибки: это обрыв, а не ответ. */
+          if (!isShape(body)) throw new MalformedResponseError('ответ не той формы')
+          return body
+        } catch (error) {
+          onPause?.(true)
+          throw error
+        }
       },
       { signal },
     )

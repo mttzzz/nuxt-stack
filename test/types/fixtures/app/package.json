@@ -1,0 +1,10 @@
+{
+  "name": "nuxt-stack-subpath-types-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "nitro": "*",
+    "nuxt": "*"
+  }
+}

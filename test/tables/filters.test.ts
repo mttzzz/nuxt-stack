@@ -263,8 +263,21 @@ describe('состояние', () => {
 
     next.apply({ paid: 'true' })
     await nextTick()
+    expect(next.apiFilters.value).toEqual({ paid: 'true' })
+    expect(open().apiFilters.value, 'ссылка запомненное не заменяет').toEqual({
+      status: 'open',
+      datePreset: 'today',
+      code: 'B',
+    })
     next.apply({})
-    expect(next.apiFilters.value, 'запомнено уже то, что выбрала ссылка').toEqual({ paid: 'true' })
+    expect(next.apiFilters.value).toEqual({ status: 'open', datePreset: 'today', code: 'B' })
+
+    /* Правка человека поверх выборки из ссылки — уже его выбор, и своя панель пишет прямо в значение. */
+    next.apply({ status: 'done' })
+    const selected = next.activeFilters.status
+    if (Array.isArray(selected)) selected.push('open')
+    await nextTick()
+    expect(open().apiFilters.value).toEqual({ status: 'done,open' })
 
     next.togglePersist(false)
     expect([...memory.keys()]).toEqual([])

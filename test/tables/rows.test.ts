@@ -101,6 +101,26 @@ describe('страницы', () => {
     expect(list.hasMore.value).toBe(false)
   })
 
+  test('ручка без `nextCursor` — конец списка, а не вечная догрузка первой страницы', async () => {
+    const rows = [{ id: 1, title: 'одна', status: 'open' }]
+    server.intercept = () => Response.json({ data: rows })
+    const { list } = open()
+    await list.refresh()
+    expect(list.hasMore.value).toBe(false)
+    await list.loadMore()
+    expect(server.hits.length).toBe(1)
+
+    /* Курсор был, а следующая страница пришла без него — тоже конец. */
+    server.intercept = (url) =>
+      Response.json(url.searchParams.has('cursor') ? { data: [{ id: 2 }] } : { data: rows, nextCursor: 'x' })
+    await list.refresh()
+    await list.loadMore()
+    expect(list.hasMore.value).toBe(false)
+    await list.loadMore()
+    expect(server.hits.length).toBe(3)
+    expect(ids(list)).toEqual([1, 2])
+  })
+
   test('вставки сверху, человек у верха: голова начинает список заново — все 405 из 405', async () => {
     const { list } = open()
     await loadPages(list, 4)
@@ -204,6 +224,29 @@ describe('один запрос первой страницы', () => {
     expect(server.hits.at(-1)?.searchParams.get('search')).toBe('запись 1')
     expect(list.rows.value.every((row) => row.status === 'open' && row.title.startsWith('запись 1'))).toBe(true)
     expect(list.scrollTopSeq.value, 'новая выборка — к началу').toBe(1)
+  })
+
+  test('пустой ответ — тоже ответ на экране: пока едет следующий, `stale`', async () => {
+    const { list, query } = open()
+    query.value = { search: 'нет такой' }
+    const loading = list.refresh()
+    expect(list.stale.value, 'первой загрузке показывать нечего').toBe(false)
+    await loading
+    expect(list.isEmpty.value).toBe(true)
+
+    const slow = gate()
+    server.intercept = () => slow.hold()
+    query.value = { search: 'нет такой записи' }
+    await until(() => server.hits.length === 2)
+    expect(list.stale.value).toBe(true)
+    slow.release()
+    await until(() => list.status.value === 'success')
+    expect(list.stale.value).toBe(false)
+
+    server.intercept = () => Response.json({ message: 'нет' }, { status: 500 })
+    await list.refresh()
+    void list.refresh()
+    expect(list.stale.value, 'после сбоя на экране ничего нет').toBe(false)
   })
 
   test('смены в один такт — один запрос', async () => {
@@ -321,6 +364,39 @@ describe('один запрос первой страницы', () => {
     jest.advanceTimersByTime(1)
     await until(() => list.status.value === 'error')
     expect(list.failure.value?.kind).toBe('timeout')
+  })
+
+  test('новая выборка не ждёт паузу повтора прежней', async () => {
+    jest.useFakeTimers()
+    const { list, query } = open()
+    server.intercept = () => {
+      server.intercept = undefined
+      return new Response(null, { status: 503 })
+    }
+    void list.refresh()
+    await until(() => server.hits.length === 1)
+    await settle()
+    query.value = { status: 'open' }
+    await until(() => list.status.value === 'success')
+    expect(server.hits.length).toBe(2)
+    expect(list.rows.value.every((row) => row.status === 'open')).toBe(true)
+  })
+
+  test('выборку сменили, пока прежний запрос был в пути, а он упал — паузы тоже нет', async () => {
+    jest.useFakeTimers()
+    const { list, query } = open()
+    const slow = gate()
+    server.intercept = () => {
+      server.intercept = undefined
+      return slow.hold().then(() => new Response(null, { status: 503 }))
+    }
+    void list.refresh()
+    await until(() => server.hits.length === 1)
+    query.value = { status: 'open' }
+    await nextTick()
+    slow.release()
+    await until(() => list.status.value === 'success')
+    expect(server.hits.length).toBe(2)
   })
 
   test('обрезанный JSON — обрыв, а не пустой список: повтор читает целиком', async () => {
@@ -566,6 +642,40 @@ describe('кеш первой страницы и правки строк', () =
     expect(ids(again.list)).toEqual(numbers(1, 50))
     clearListCache()
     expect(ids(open(user('u1')).list)).toEqual([])
+  })
+
+  test('ответ не достаётся тому, кто вошёл или вышел, пока он ехал', async () => {
+    let who: string | undefined = 'anna'
+    const mine = { cacheKey: () => who }
+    const { list } = open(mine)
+    for (const next of ['boris', undefined]) {
+      who = 'anna'
+      clearListCache()
+      const slow = gate()
+      server.intercept = () => slow.hold()
+      const loading = list.refresh()
+      // oxlint-disable-next-line no-await-in-loop -- случаи по очереди
+      await until(() => server.intercept !== undefined && list.status.value === 'pending')
+      /* В соседней вкладке вошёл другой или вышли вовсе, а здесь кеш уже очистили. */
+      who = next
+      clearListCache()
+      slow.release()
+      // oxlint-disable-next-line no-await-in-loop -- то же
+      await loading
+      expect(ids(open(user('boris')).list), String(next)).toEqual([])
+      expect(ids(open(user('anna')).list), String(next)).toEqual([])
+    }
+  })
+
+  test('правка строк на экране идёт в кеш того, чьи это строки', async () => {
+    let who = 'anna'
+    const { list } = open({ cacheKey: () => who })
+    await list.refresh()
+    await open(user('boris')).list.refresh()
+    who = 'boris'
+    list.removeRow((row) => row.id === 1)
+    expect(ids(open(user('boris')).list)[0]).toBe(1)
+    expect(ids(open(user('anna')).list)[0]).toBe(2)
   })
 
   test('упавшая первая страница выбрасывает запись', async () => {

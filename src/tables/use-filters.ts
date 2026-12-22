@@ -243,13 +243,16 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
   /* На сервере чипы не подписываются: запрос ушёл бы без cookie человека. */
   if (!import.meta.server) resolveLabels()
 
+  /* Запоминается только выбор человека: выборку из адреса `apply` ставит под этим флагом. Наблюдатель синхронный, пока флаг стоит. */
+  let applying = false
   watch(
     () => JSON.stringify(activeFilters),
     () => {
-      save()
-      resolveLabels()
+      if (!applying) save()
     },
+    { flush: 'sync' },
   )
+  watch(apiFilters, resolveLabels)
 
   function retryLabels(): void {
     failed.clear()
@@ -334,6 +337,7 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
       /* Наша же запись в адрес возвращается сюда и ничего не меняет. */
       if (JSON.stringify(named) === JSON.stringify(addressFilters.value)) return
       const next = opening(query)
+      applying = true
       for (const definition of definitions) {
         const { key } = definition
         const before = JSON.stringify(serializeFilter(definition, activeFilters[key]))
@@ -345,6 +349,7 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
           activeFilters[key] = value
         }
       }
+      applying = false
     },
     persistEnabled,
     togglePersist(value) {

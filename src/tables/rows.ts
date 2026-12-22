@@ -50,7 +50,7 @@ export interface InfiniteRows<Row, Extra = unknown> {
   status: Readonly<Ref<RowsStatus>>
   /** Что случилось, пока `status === 'error'`. */
   failure: Readonly<Ref<Failure | undefined>>
-  /** На экране строки прежней выборки или кеша, ответ новой в пути. */
+  /** На экране ответ прежней выборки или кеша, пусть и пустой, а ответ новой в пути. */
   stale: ComputedRef<boolean>
   hasMore: ComputedRef<boolean>
   isEmpty: ComputedRef<boolean>
@@ -82,6 +82,8 @@ const OWN_ECHO_MS = 700
 interface Request {
   url: string
   query: Record<string, unknown>
+  /* Ключ кеша снят при отправке: пока ответ едет, в соседней вкладке могут войти другим. */
+  key: string | undefined
 }
 
 function isListPage<Row, Extra>(body: unknown): body is ListPage<Row, Extra> {
@@ -96,7 +98,6 @@ export function useInfiniteRows<Row, Extra = unknown>(
   options: InfiniteRowsOptions<Row, Extra>,
 ): InfiniteRows<Row, Extra> {
   const { rowKey = idOf, cacheKey } = options
-  const transport = options.request ?? fetchRead<ListPage<Row, Extra>>(isListPage)
 
   const rows = shallowRef<Row[]>([])
   const totalItems = shallowRef<number>()
@@ -108,8 +109,8 @@ export function useInfiniteRows<Row, Extra = unknown>(
   const nearTop = shallowRef(true)
   const scrollTopSeq = shallowRef(0)
 
-  /* Выборка строк на экране: следующая страница продолжает её, а не то, что выбрали только что. `undefined` — строк нет вовсе. */
-  let shown: Request | undefined
+  /* Выборка ответа на экране: следующая страница продолжает её, а не то, что выбрали только что. `undefined` — ответа нет. */
+  const shown = shallowRef<Request>()
   /* Растёт с каждой загрузкой: ответ прежней выборки никуда не попадает. */
   let epoch = 0
   let wantsLoad = false
@@ -123,37 +124,61 @@ export function useInfiniteRows<Row, Extra = unknown>(
   let busy = false
   const waiting: (() => void)[] = []
   const flights = new Set<AbortController>()
+  /* Из них те, что ждут повтора: базу они не занимают, а слот первой страницы держат. */
+  const paused = new Set<AbortController>()
 
-  const current = (): Request => ({ url: toValue(options.url), query: options.query?.() ?? {} })
+  const current = () => ({ url: toValue(options.url), query: options.query?.() ?? {} })
 
-  function cacheEntry({ url, query }: Request): string | undefined {
+  function cacheEntry({ url, query }: Omit<Request, 'key'>): string | undefined {
     /* На сервере модуль общий для всех запросов: чужой список утёк бы. */
     if (import.meta.server) return undefined
     const scope = cacheKey?.()
     return scope === undefined ? undefined : JSON.stringify([scope, url, query])
   }
 
+  function selection(): Request {
+    const chosen = current()
+    return { ...chosen, key: cacheEntry(chosen) }
+  }
+
   function remember(request: Request, page: ListPage<Row, Extra>): void {
-    const key = cacheEntry(request)
-    if (key !== undefined) writePage(key, page)
+    /* Другой ключ к приходу ответа — вошли другим или вышли: чьи это строки, уже не сказать. */
+    if (request.key !== undefined && request.key === cacheEntry(request)) writePage(request.key, page)
   }
 
   function patchCache(patch: (page: ListPage<Row, Extra>) => ListPage<Row, Extra>): void {
-    const key = shown && cacheEntry(shown)
+    const key = shown.value?.key
     const page = key === undefined ? undefined : readPage<Row, Extra>(key)
     if (key !== undefined && page !== undefined) writePage(key, patch(page))
   }
 
   function send({ url, query }: Request, cursor: string | null): Promise<ListPage<Row, Extra>> {
     const controller = new AbortController()
+    const mine = epoch
     flights.add(controller)
-    return withDeadline(controller, (signal) =>
-      transport(url, { query: cursor === null ? query : { ...query, cursor }, signal }),
-    ).finally(() => flights.delete(controller))
+    const read =
+      options.request ??
+      fetchRead<ListPage<Row, Extra>>(isListPage, (sleeping) => {
+        if (!sleeping) paused.delete(controller)
+        else if (mine === epoch) paused.add(controller)
+        else {
+          /* Выборку уже сменили: повторять прежнюю незачем. */
+          controller.abort()
+        }
+      })
+    return (
+      withDeadline(controller, (signal) => read(url, { query: cursor === null ? query : { ...query, cursor }, signal }))
+        /* Ручка не на `/lists` может не прислать курсор вовсе: это конец списка, а не вечная догрузка первой страницы. */
+        .then((page) => ({ ...page, nextCursor: page.nextCursor || null }))
+        .finally(() => {
+          flights.delete(controller)
+          paused.delete(controller)
+        })
+    )
   }
 
   function swap(request: Request, page: ListPage<Row, Extra>): void {
-    shown = request
+    shown.value = request
     rows.value = page.data
     nextCursor.value = page.nextCursor
     totalItems.value = page.totalItems
@@ -172,7 +197,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     /* Всё, о чём просили до старта, эта загрузка и так принесёт. */
     if (wantsHead?.toTop) jumpOnSwap = true
     wantsHead = undefined
-    const request = current()
+    const request = selection()
     try {
       const page = await send(request, null)
       if (mine !== epoch) return
@@ -190,7 +215,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     } catch (error) {
       if (mine !== epoch) return
       /* Строки прежней выборки не выдают себя за ответ на новую. */
-      shown = undefined
+      shown.value = undefined
       rows.value = []
       nextCursor.value = null
       totalItems.value = undefined
@@ -202,15 +227,14 @@ export function useInfiniteRows<Row, Extra = unknown>(
       failure.value = describeFailure(error)
       failedMore = false
       status.value = 'error'
-      const key = cacheEntry(request)
-      if (key !== undefined) dropPage(key)
+      if (request.key !== undefined) dropPage(request.key)
     }
   }
 
   async function runHead(toTop: boolean): Promise<void> {
     const mine = epoch
     const written = edits
-    const request = current()
+    const request = selection()
     try {
       const page = await send(request, null)
       if (mine !== epoch) return
@@ -220,7 +244,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
       }
       /* У верха список начинается с головы заново, следующие страницы идут с её курсора: по одной голове не узнать, какие строки
          прежней вытеснены вниз, а какие удалены, и строка на стыке пропала бы насовсем. */
-      if (toTop || nearTop.value || shown === undefined) {
+      if (toTop || nearTop.value || shown.value === undefined) {
         swap(request, page)
         if (status.value === 'error') {
           status.value = 'success'
@@ -277,6 +301,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
 
   function refresh(): Promise<void> {
     epoch += 1
+    for (const flight of paused) flight.abort()
     wantsLoad = true
     status.value = 'pending'
     failure.value = undefined
@@ -285,7 +310,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
 
   async function loadMore(): Promise<void> {
     const cursor = nextCursor.value
-    const request = shown
+    const request = shown.value
     if (status.value !== 'success' || cursor === null || request === undefined) return
     const mine = epoch
     status.value = 'fetching-more'
@@ -385,9 +410,8 @@ export function useInfiniteRows<Row, Extra = unknown>(
     }))
   }
 
-  const request = current()
-  const key = cacheEntry(request)
-  const cached = key === undefined ? undefined : readPage<Row, Extra>(key)
+  const request = selection()
+  const cached = request.key === undefined ? undefined : readPage<Row, Extra>(request.key)
   /* `status` остаётся `idle`: свежую страницу принесёт первый `refresh()`. */
   if (cached !== undefined) swap(request, cached)
 
@@ -416,7 +440,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     extra,
     status,
     failure,
-    stale: computed(() => status.value === 'pending' && rows.value.length > 0),
+    stale: computed(() => status.value === 'pending' && shown.value !== undefined),
     hasMore: computed(() => nextCursor.value !== null),
     isEmpty: computed(() => status.value === 'success' && rows.value.length === 0),
     nearTop,

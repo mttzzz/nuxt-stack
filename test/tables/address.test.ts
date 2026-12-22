@@ -174,6 +174,50 @@ describe('запись', () => {
   })
 })
 
+/** Список без фильтров со своим единственным ключом сортировки. */
+const own = (by: string): Partial<ListAddressOptions> => ({
+  filters: undefined,
+  sortKeys: [by],
+  defaultSort: { by, order: 'asc' },
+})
+
+describe('два списка на одной странице', () => {
+  test('разные ключи сортировки: каждый держит свою, адрес они друг другу не перебрасывают', async () => {
+    const { router, address: first } = await open('/items', own('title'))
+    let navigations = 0
+    /* Без этого круг переходов не дал бы тесту даже упасть. */
+    router.beforeEach(() => {
+      navigations += 1
+      return navigations < 30
+    })
+    const { address: second } = await mount(router, own('createdAt'))
+
+    first.setSort('title', 'desc')
+    await flush()
+    second.setSort('createdAt', 'desc')
+    await flush()
+    await router.push('/items')
+    await flush()
+    first.search.value = 'x'
+    await flush()
+
+    expect(navigations).toBeLessThan(10)
+    expect(second.search.value, 'поиск в адресе общий').toBe('x')
+    expect([first.sortBy.value, first.sortOrder.value]).toEqual(['title', 'asc'])
+    expect([second.sortBy.value, second.sortOrder.value]).toEqual(['createdAt', 'asc'])
+
+    second.setSort('createdAt', 'desc')
+    await flush()
+    first.setSort('title', 'desc')
+    await flush()
+    expect([first.sortOrder.value, second.sortOrder.value], 'чужая сортировка своей не меняет').toEqual([
+      'desc',
+      'desc',
+    ])
+    expect(navigations).toBeLessThan(10)
+  })
+})
+
 describe('чтение', () => {
   test('ссылка на ту же таблицу и «Назад» подменяют выборку', async () => {
     const { router, address, filters } = await open('/items?sortBy=title&sortOrder=asc&search=x&status=open')
