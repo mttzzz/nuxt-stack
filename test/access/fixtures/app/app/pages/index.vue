@@ -8,8 +8,13 @@ const session = useSession()
 const answer = ref('')
 
 /* Тест включает метками: главная, которая сама уводит дальше (из setup или после отрисовки), и главная, которая падает. */
-if (localStorage.getItem('homeCrash')) throw createError({ statusCode: 500, message: 'главная упала', fatal: true })
+if (localStorage.getItem('homeCrash')) {
+  localStorage.removeItem('homeCrash')
+  throw createError({ statusCode: 500, message: 'главная упала', fatal: true })
+}
 if (localStorage.getItem('homeSetup')) await navigateTo('/reports')
+/* Данные страницы: пока они идут, её не показывают. */
+if (localStorage.getItem('homeData')) await $fetch('/api/journal', { retry: 0 })
 onMounted(() => {
   if (localStorage.getItem('homeRedirect')) void navigateTo('/reports')
 })

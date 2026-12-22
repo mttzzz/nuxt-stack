@@ -33,7 +33,10 @@ export default defineNuxtPlugin({
     /* Свой гард роутера, а не middleware, — на главной он перенаправляет или падает: тест включает это метками. */
     router.beforeEach((to) => {
       if (to.path !== '/') return true
-      if (localStorage.getItem('homeThrow')) throw new Error('гард роутера упал')
+      if (localStorage.getItem('homeThrow')) {
+        localStorage.removeItem('homeThrow')
+        throw new Error('гард роутера упал')
+      }
       return localStorage.getItem('homeGuard') ? '/reports' : true
     })
 
@@ -42,6 +45,9 @@ export default defineNuxtPlugin({
       failures: 0,
       flushSentry: () => flush(5000),
       go: (path: string) => void router.push(path),
+      remount: () => {
+        useState<number>('remounts').value += 1
+      },
       refetch: () => session.value.refetch(),
       detached: (path: string) => void $fetch(path, { retry: 0 }),
       /* Так ошибку API отдаёт `useFetch`. */

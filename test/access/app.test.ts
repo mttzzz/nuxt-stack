@@ -315,10 +315,14 @@ interface Tab {
 
 async function openTab(
   person?: Person,
-  { path = '/', at = app, engine = browser, unloadEvents = true } = {},
+  { path = '/', at = app, engine = browser, unloadEvents = true, marks = [] as string[] } = {},
 ): Promise<Tab> {
   const context = await engine.newContext()
   cleanups.push(() => context.close())
+  /* Метки, по которым фикстура меняет поведение: до первого скрипта страницы. */
+  await context.addInitScript((names) => {
+    for (const name of names) localStorage.setItem(name, '1')
+  }, marks)
   /* Safari на iOS не шлёт `beforeunload`: по нему приложение узнаёт, что вкладка уходит. */
   if (!unloadEvents) {
     await context.addInitScript(() => {
@@ -610,8 +614,8 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('во�
     ['с beforeunload', true],
     ['без beforeunload, как Safari на iOS', false],
   ])('%s', (_title, unloadEvents) => {
-    async function open(person?: Person, path = '/'): Promise<Tab> {
-      const tab = await openTab(person, { path, at: own, engine, unloadEvents })
+    async function open(person?: Person, path = '/', marks: string[] = []): Promise<Tab> {
+      const tab = await openTab(person, { path, at: own, engine, unloadEvents, marks })
       /* Сеть не мгновенна: с localhost чанк успевает приехать раньше, чем начнётся переход браузера, и порядок не проверялся бы. */
       await tab.page.route('**/_nuxt/*.js', async (route) => {
         await Bun.sleep(200)
@@ -619,11 +623,18 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('во�
       })
       return tab
     }
-    const codeForm = (redirect: string) => open(undefined, `/auth/signin?otp&redirect=${redirect}`)
+    const codeForm = (redirect: string, marks?: string[]) =>
+      open(undefined, `/auth/signin?otp&redirect=${redirect}`, marks)
+    /* Две формы приложения: переход на главную ждёт в middleware — с тем же компонентом страницы или смонтированным заново. Главная
+       при этом ждёт свои данные: открытый раньше времени файл оборвал бы и их. */
+    const shapes = [
+      ['переход ждёт в middleware', ['homeSlow', 'homeData']],
+      ['а страницу входа тем временем монтируют заново', ['homeSlow', 'homeData', 'keyedPage']],
+    ] as const
 
-    test('вошёл по коду: файл скачан один раз, а главная открыта и работает', async () => {
+    test.each(shapes)('вошёл по коду, %s: файл скачан один раз, а главная открыта и работает', async (_how, marks) => {
       const person = await signUp({ permissions: ['viewReports'] })
-      const { page } = await codeForm('/api/file')
+      const { page } = await codeForm('/api/file', [...marks])
       const seen = watchFile(page)
       await enterCode(page, await requestCode(page, person.email))
       await leftWithFile(page, seen)
@@ -634,9 +645,9 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('во�
       await heading(page, 'Отчёты').waitFor()
     })
 
-    test('вошёл в соседней вкладке: тоже один раз и на главную', async () => {
+    test.each(shapes)('вошёл в соседней вкладке, %s: тоже один раз и на главную', async (_how, marks) => {
       const person = await signUp()
-      const { page } = await codeForm('/api/file')
+      const { page } = await codeForm('/api/file', [...marks])
       const seen = watchFile(page)
       await requestCode(page, person.email)
       const neighbour = await page.context().newPage()
@@ -672,12 +683,50 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('во�
       ['гардом роутера проекта', 'homeGuard'],
     ])('главная уводит дальше %s: файл один раз, а открыта страница, куда увели', async (_how, mark) => {
       const { page } = await open(await signUp({ permissions: ['viewReports'] }), '/about')
-      await page.evaluate((name) => localStorage.setItem(name, '1'), mark)
+      await page.evaluate((name) => {
+        localStorage.setItem(name, '1')
+        localStorage.setItem('homeData', '1')
+      }, mark)
       const seen = watchFile(page)
       await page.goto(`${own.origin}/auth/signin?redirect=/api/file`, { waitUntil: 'commit' })
       await until(async () => seen.downloads > 0)
       await heading(page, 'Отчёты').waitFor()
       await settle()
+      expect(seen).toEqual({ requests: 1, downloads: 1 })
+    })
+
+    test('страницу входа монтируют заново, пока грузится чанк главной: файл ждёт её и открыт один раз', async () => {
+      const chunk = await chunkWith('отчётов не видно')
+      const person = await signUp()
+      const { page } = await codeForm('/api/file')
+      const seen = watchFile(page)
+      const code = await requestCode(page, person.email)
+      const answer = Promise.withResolvers<void>()
+      await page.route(`**/_nuxt/${chunk}`, async (route) => {
+        await answer.promise
+        await route.continue()
+      })
+      const asked = page.waitForRequest(`**/_nuxt/${chunk}`)
+      await enterCode(page, code)
+      await asked
+      /* Новая форма видит вошедшего и уходит сама: второй переход перебивает первый. */
+      await page.evaluate('remount()')
+      await settle()
+      expect(seen).toEqual({ requests: 0, downloads: 0 })
+
+      answer.resolve()
+      await leftWithFile(page, seen)
+      expect(seen).toEqual({ requests: 1, downloads: 1 })
+    })
+
+    test('страницу входа монтируют заново раньше, чем начался переход: файл ждёт главную', async () => {
+      const person = await signUp()
+      const { page } = await codeForm('/api/file', ['slowLeave'])
+      const seen = watchFile(page)
+      await enterCode(page, await requestCode(page, person.email))
+      await page.waitForFunction('globalThis.isLeaving === true')
+      await page.evaluate('remount()')
+      await leftWithFile(page, seen)
       expect(seen).toEqual({ requests: 1, downloads: 1 })
     })
 
@@ -702,13 +751,14 @@ async function leaveBroken(mark: string): Promise<{ page: Page; seen: { requests
   return { page, seen }
 }
 
-async function goAbout(page: Page): Promise<void> {
-  await page.evaluate(`go('/about')`)
-  await heading(page, 'О нас').waitFor()
+async function goTo(page: Page, path: '/' | '/about'): Promise<void> {
+  await page.evaluate(`go('${path}')`)
+  await heading(page, path === '/' ? 'Главная' : 'О нас').waitFor()
   await settle()
 }
 
-/* Переход на главную не случился: файл не ждёт следующего, на чужой странице он свалился бы из ниоткуда. */
+/* Переход на главную не случился: файл не ждёт следующего — ни на чужой странице, ни на главной, куда человек зайдёт потом, он не должен
+   свалиться из ниоткуда. */
 describe('возврат на файл, а на главную не попали', () => {
   test.each([
     ['middleware отменил переход', 'homeClosed'],
@@ -716,7 +766,7 @@ describe('возврат на файл, а на главную не попали
   ])('%s', async (_name, mark) => {
     const { page, seen } = await leaveBroken(mark)
     await settle()
-    await goAbout(page)
+    await goTo(page, '/')
     expect(seen).toEqual({ requests: 0, downloads: 0 })
   })
 
@@ -724,7 +774,16 @@ describe('возврат на файл, а на главную не попали
     /* Ошибка показана, и человек уходит с неё. */
     const { page, seen } = await leaveBroken('homeCrash')
     await page.getByText('Ошибка 500: главная упала').waitFor()
-    await goAbout(page)
+    await goTo(page, '/')
+    expect(seen).toEqual({ requests: 0, downloads: 0 })
+  })
+
+  test('человек ушёл, пока переход ждал в middleware', async () => {
+    const { page, seen } = await leaveBroken('homeSlow')
+    await page.waitForFunction('globalThis.isHomeWaiting === true')
+    await goTo(page, '/about')
+    /* Прерванный переход дожидается своего middleware позже. */
+    await settle()
     expect(seen).toEqual({ requests: 0, downloads: 0 })
   })
 
@@ -742,7 +801,7 @@ describe('возврат на файл, а на главную не попали
     const asked = page.waitForRequest(`**/_nuxt/${chunk}`)
     await enterCode(page, code)
     await asked
-    await goAbout(page)
+    await goTo(page, '/about')
     answer.resolve()
     await settle()
     expect(seen).toEqual({ requests: 0, downloads: 0 })

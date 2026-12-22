@@ -13,7 +13,17 @@ const { step, email, code, busy, cooldown, error, isCodeRejected, submitEmail, s
     verify: (address, otp, fetchOptions) => authClient.signIn.emailOtp({ email: address, otp }, fetchOptions),
     onSignedIn: () => openTarget(),
   })
-openTarget = useSignInReturn({ route: useRoute(), navigate: navigateTo, busy })
+/* Переход с задержкой, как у формы с прощальной анимацией: тест включает меткой. */
+async function leaveLater(...target: Parameters<typeof navigateTo>) {
+  if (localStorage.getItem('slowLeave')) {
+    Object.assign(window, { isLeaving: true })
+    await new Promise((resolve) => {
+      setTimeout(resolve, 600)
+    })
+  }
+  return navigateTo(...target)
+}
+openTarget = useSignInReturn({ route: useRoute(), navigate: leaveLater, busy })
 
 /* У `UPinInput` ячейки свои; одному полю их склеивают. */
 const digits = computed({
