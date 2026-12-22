@@ -21,6 +21,8 @@
     "./query": "./src/query/index.ts",
     "./version": "./src/version/index.ts",
     "./sign-in": "./src/sign-in/index.ts",
+    "./tables": "./src/tables/index.ts",
+    "./tables/date-presets": "./src/tables/date-presets.ts",
     "./lists": "./src/lists/index.ts",
     "./sessions": "./src/sessions/index.ts",
     "./sessions/device": "./src/sessions/device.ts",
