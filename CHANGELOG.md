@@ -2,8 +2,228 @@
 
 ## 2.0.0
 
+Одиннадцать новых частей вместо копий в проектах. Новый подпуть, который не импортировали, ничего не меняет.
+
+**Меняется само, без единой строки в проекте:**
+
+- приложение во фрейме перестаёт открываться, пока не задан `stack.headers.frameAncestors`: защитные заголовки включены сразу;
+- `$fetch` приложения больше не повторяет запросы;
+- неизвестный `/api/**` отвечает 404 вместо 200 с HTML;
+- сборку опрашивает пакет, а не Nuxt;
+- статика сжимается, а новые гарды могут покраснеть.
+
+### Заводские настройки, заголовки, линтер и новые гарды
+
+- **Новое: заводские настройки.** Модуль сам ставит пресет `bun`, выключает автоимпорт сервера, добавляет `modules/**` в `nitro.ignore` и `bun`
+  в `builtinModules`, сжимает статику и сканирует иконки в `.ts`.
+  - Что поменять: убрать из `nuxt.config.ts` то, что повторяет эти значения.
+  - Кто статику не сжимал, теперь сжимает; не нужно — `nitro.compressPublicAssets: false`.
+- **Новое: защитные заголовки, включены сразу** (`stack.headers`).
+  - **Приложению во фрейме задайте `headers.frameAncestors`, иначе оно перестанет открываться.**
+  - Свой middleware, плагин или `routeRules` с этими заголовками больше не нужны; пока они есть, они главнее.
+- **Новое: общий конфиг линтера** `oxlint.json` для `extends`.
+- **Новое: гарды** `mutationFrames`, `iconNames`, `emailCase`, `devSignIn`, `laneReset`, `manifestReload`, `formatConfig`.
+  - `mutationFrames` включается настройкой; остальные работают сразу и могут покраснеть: чинить или `{ skip: 'причина' }`.
+- `lintConfig` понимает `extends`; с ним требует в самом конфиге `env`, `ignorePatterns` и `reportUnusedDisableDirectives`.
+- `serverImports` не требует `nitro.imports.autoImport: false` у проекта с этим модулем.
+
+Подробно — [docs/defaults.md](docs/defaults.md).
+
+### Ошибки запросов и клиент vue-query
+
+- **Изменение поведения: `$fetch` приложения больше не повторяет запросы** (было: GET — один раз при обрыве, 408, 409, 425, 429, 500, 502–504).
+  Чтения мимо vue-query, которые полагались на этот повтор (таблицы, ленты, справочники), оберните в `retryRead`; свои `retry: false` в `queryFn`
+  можно убрать. Оставить как было — `stack.keepFetchRetry: true`.
+- Новое: `/errors` — `describeFailure`, `createFailureText`, `MalformedResponseError`, `timeoutSignal`, `NETWORK_ERROR_MESSAGES`. Замените ими
+  свои разборы ошибки `$fetch` (`getFetchErrorMessage`, `classifyFetchError`, `getAppError` в браузере). Что изменится на экране:
+  - технические строки (`[GET] "/api/…": 503`, `Failed to fetch`, `Validation failed`) не показываются, `fallback` снова достижим;
+  - английский текст сервера без метки `data.code` не показывается; свои такие тексты переведите;
+  - POST без ответа говорит «неизвестно, выполнилось ли действие», а не «ошибка»;
+  - статус 500 на обрыве не выдумывается: у сбоя без ответа `status` нет.
+- Новое: `/errors/server` — `createAppError` и семейство с прежними подписями, `conflictFromUnique`. Меняется только импорт. Отличия от копий:
+  - ошибка — `HTTPError` из h3 (была из `createError`): `statusCode`, `message`, `data` на местах, тело то же. В голом `bun test` обёртки
+    `nitro/h3` отдают текст и код, а не `unhandled`;
+  - `cause` — ровно переданная ошибка или `undefined`; `statusText`, заголовки и `unhandled` причины в ответ не берутся;
+  - `internalAppError` кладёт исходную ошибку в `cause`: в Sentry она видна связанной;
+  - `createAppError` не выдумывает `code`; подпись `unauthorizedAppError` — сообщение необязательно.
+- Новое: `/query` (нужен `@tanstack/vue-query`) — `createQueryClient`, `shouldRetry`, `retryRead`, `readAfterWrite`. Замените свой
+  `query-client.ts`. Что изменится:
+  - запись без сети отказывает сразу, а не ждёт и уходит сама;
+  - чтение без сети тоже отказывает сразу, без `isPaused`: панели «нет сети» переведите на `describeFailure(error).offline`; когда сеть
+    вернулась, упавшее перечитывается само (`refetchOnReconnect`), свежие данные не трогаются;
+  - `staleTime` и `refetchOnReturn` надо задать;
+  - пауза повторов получает разброс 50–100 %, а срок запроса повторяется, как и обрыв.
+- Вес в brotli без `vue-query`: `/errors` — около 1,4 КБ, `/query` вместе с ним — около 1,9 КБ.
+
+Подробно — [docs/errors.md](docs/errors.md).
+
+### Новая версия во вкладке и неизвестный `/api/**`
+
+- `/version`: `useNewVersion({ notify, canReload? })` и `whenBuildChecked()`. Свой опрос сборки вместо опроса Nuxt: тот умирал на первом сбое
+  сети. Тост и перезагрузка — только когда все поды уже отдают новую сборку. В entry — около 1,8 КБ brotli.
+- Полная загрузка на переходе после выкатки идёт, когда прежняя страница уже снята: страница с несохранённым больше не спрашивает дважды, а
+  новая не запрашивает данные в старом документе.
+- Неизвестный `/api/**` и чужой метод живого пути — JSON 404 `ROUTE_NOT_FOUND` вместо 200 с HTML. `guestAccess` эту ручку не обходит.
+
+Что поменять в проекте:
+
+- Свой опрос сборки, пробы подов, слушатели `app:manifest:update` с тостом или окном и их тесты — замените на `useNewVersion` и удалите. Хук
+  по-прежнему зовётся, когда поды сошлись на новой сборке.
+- `experimental.checkOutdatedBuildInterval`: интервал пакет больше не читает, строку с ним (и `false` для dev) уберите. `false` для прода
+  оставьте, пока не дали `canReload`: без неё переход полной загрузкой включится.
+- Свой `server/api/[...].ts`, который только отвечает 404, удалите: код ответа пакета — `ROUTE_NOT_FOUND`, поправьте тесты и клиент, которые
+  ждали свой.
+- Тесты, которые ждали 200 или HTML от неизвестного `/api/**`, теперь получают 404.
+
+Подробно — [docs/version.md](docs/version.md).
+
+### Вход по коду
+
+- `/sign-in` — новое: `authCall` (вызов Better Auth, который не бросает и не выдаёт отказ за успех) и `useOtpSignIn` (форма входа по коду).
+  Заменяют свои копии: обрыв сети на шаге кода больше не оставляет кнопку крутиться, английские тексты и тост с `Failed to fetch` уходят.
+  Вид формы остаётся ваш.
+- `/access/client`: `definePageMeta({ access: 'public' })` — открытая страница; `signInRedirect(to)` читает это сам. `required` работает
+  по-прежнему и главнее. Замените условие по макету или по адресу: пометьте открытые страницы (и страницу входа, если по признаку решает ещё
+  и ваш плагин сессии) и уберите второй аргумент.
+- `stack.access.publicPages` — открытые адреса страниц, добавленных модулями.
+- Гард `publicPages`: список открытых страниц с причинами. Пока ни одна страница не помечена и настройки нет, он зелёный; перешли на
+  `access: 'public'` — назовите их в `stackGuards`.
+- **Возврат после входа на `/api/…`** (`/access/client`): адрес открывает браузер, а вкладка идёт на главную. Раньше на ответе-файле она
+  оставалась на странице входа, и обновление качало файл снова. Свой обход (`external: true` для `/api/`) уберите.
+- Страница с `access: 'public'` и `ability` разом — ошибка.
+
+Подробно — [docs/sign-in.md](docs/sign-in.md).
+
+### Сессии и устройства
+
+- **Новое: `/sessions`** — `createSessions`: список без токенов, отзыв по `id` (чужой — 404), «выйти на других устройствах», конец всех сессий при бане и
+  удалении вместе с входами «как», открытыми этим человеком, потолок устройств и один `onEnded` для сокетов.
+- **Новое: `/sessions/device`** — `describeDevice(userAgent, platformVersion?)`.
+- **Новое: `CLOSED_AUTH_PATHS` и `REVOKE_OTHER_SESSIONS_PATH`** в `/better-auth`: `/list-sessions`, `/admin/list-user-sessions` и отзыв по токену отдают
+  404 через `disabledPaths`.
+- Что поменять проекту:
+  - свои ручки списка и отзыва заменить на `createSessions`; страница отзывает по `id` и узнаёт свою сессию по `current`, а не по токену;
+  - отзыв по токену в своём коде (`auth.api.revokeSession`) и кадры, называющие токен, перевести на `id` из `onEnded`;
+  - `disabledPaths: CLOSED_AUTH_PATHS`, а `REVOKE_OTHER_SESSIONS_PATH` — выпуском позже перехода на `revokeOthers`;
+  - после бана и удаления звать `endUser`, после настоящей смены роли — `endImpersonated`;
+  - свой разбор User-Agent (и `bowser`) заменить на `describeDevice`: вместо «Неизвестный браузер» — `null`, вместо `deviceType` — `kind`, значка нет,
+    версия браузера без хвоста нулей, а Windows и macOS без подсказки — без номера версии;
+  - свой middleware с `Accept-CH` удалить.
+
+Подробно — [docs/sessions.md](docs/sessions.md).
+
+### Списки на сервере
+
+- Новое: `/lists` (нужны `drizzle-orm` и `zod`) — `defineListHandler`, `runList`, `parseListQuery`, `encodeCursor`, `decodeCursor`,
+  `defineSelectHandler`, `searchWhere`, `containsPattern`, `enumArray`, `idArray`, `boolArray`, `intFilter`, `dateRange`, `dateRangeWhere`.
+  Замените им свои хелперы бесконечной выдачи, курсор, разбор фильтров, поиск и фабрику селектов вместе с тестами. Что меняется в вызовах:
+  - `idColumn` → `id`, `sortable` → `sort`, `filterSchema` → `filters`, `defaultLimit` → `limit`; `scope: { viewAllPermission, where }` →
+    `scope: (ctx) => SQL | 'all' | undefined`;
+  - `extractCursor` убран: спредьте `ctx.columns` в select; `keysetFilter` и `scopeFilter` → `ctx.where(…)`, счётчик — `ctx.countWhere(…)`;
+    `skip` теперь всегда число;
+  - `nullsLast` убран: пустые значения — по `column.notNull`, и всегда в конце; колонке из другой таблицы нужен `nullable`; колонкам времени —
+    `precision: 3`;
+  - **пересоздайте индексы с `nulls first` / `nulls last` на колонках `NOT NULL`**: запрос их больше не использует. Колонке с `NULL`, по которой
+    сортируют по убыванию, нужен `desc nulls last` (прежнее умолчание было `nulls first`);
+  - фильтры дат: вместо `applyDateRange` / `buildDateRangeWhere` — `dateRangeWhere` с обязательным `kind` на каждой колонке. Только
+    `YYYY-MM-DD` (время в `dateFrom` — 400), границы пресетов передавайте `Date`. **Где день считался по UTC, а стал по зоне, выборки и суммы
+    изменятся**;
+  - `allEnumValues` не нужен (`enumArray` берёт массив), `boolString` → `boolArray`, `intRange` → `intFilter`;
+  - селекты: `findItems` / `mapItem` / `findSelectedItems` → `table`, `id`, `search`, `scope`, `toItem` (или `load` / `byIds`); `selectedId`
+    больше не читается — шлите `selectedIds`; выбранное по id теперь проходит права; размер по умолчанию 20 — где было 100 или 200, задайте
+    `limit`; мусор в `limit` — размер по умолчанию и число вне 1–200 — ближайшая граница, а не 400 (тесты, ждущие 400, поправьте); прочие
+    параметры адреса — через `filters`;
+  - отказы: 400 `INVALID_QUERY` и `TOO_DEEP`; негодный курсор и смещение — первая страница, а не 400.
+- Формат курсора прежний. Вкладка, открытая во время выкатки, на списке с пустыми значениями может пропустить строки до перезагрузки списка:
+  они переехали в конец.
+
+Подробно — [docs/lists.md](docs/lists.md).
+
+### Таблицы и фильтры на экране
+
+- Новое: `/tables` — `useInfiniteRows`, `clearListCache`, `useListAddress`, `useFilters`, `parseFilter(s)`, `serializeFilter(s)`,
+  `filterLabel`, `filterKeys`, `foreignQuery`, `useListScroll`, `useSelectSearch`; `/tables/date-presets` — `DATE_PRESET_VALUES`,
+  `DATE_PRESET_LABELS`, `isDatePreset`, `presetDays`, `presetBounds`. Вес в brotli (без Vue): весь подпуть — 7,4 КБ, только строки — 3,2 КБ,
+  только фильтры — 4,3 КБ, пресеты — 1 КБ. В entry приложения ничего из него не попадает, пока не импортирован.
+- Что заменить в проекте (вместе с тестами): `useInfiniteTable`, `useInfiniteTableQuery`, `useInfiniteTableRows`, `merge-head-page`,
+  `infinite-table-cache`, `useMegaFilter`, `utils/mega-filter/*`, реестр типов (кроме компонентов редакторов), `mega-filter-helpers`,
+  `date-presets`, `useAsyncSelectSearch`. Что меняется в вызовах и поведении:
+  - `useInfiniteTable({ endpoint, filters, … })` → `useFilters` + `useListAddress` + `useInfiniteRows`; `invalidateOn` и сокет — в проекте:
+    на событие `rows.refreshHead()` (окно тишины оно проверяет само);
+  - `error` → `failure` (`Failure`, текст — `createFailureText`), «Повторить» → `retry()`; `loadMore()` после сбоя молчит;
+  - `forceQuery` → добавьте в `query` строк; `tz` — туда же; `sortWhitelist` → `sortKeys`, `tabs.key` → `tabKey`;
+  - `updateSort` → `setSort` / `toggleSort`; `selectedRow`, `openDrawer`, `closeDrawer`, `loading`, `dimmed` — в виде проекта
+    (из `status` и `stale`);
+  - `useAsyncSelectSearch` → `useSelectSearch` с теми же опциями; `valueKey`, `labelKey` нет; `setSelectedByValue` дочитывает значения вне
+    выдачи и не теряет их;
+  - типов фильтров `combobox` нет; свои типы через реестр не регистрируются — редактор выбирается по `definition.type`;
+  - **запомненные фильтры один раз обнулятся** там, где ключ был по `route.path`;
+  - «Назад» и ссылка на ту же таблицу подменяют фильтры, поиск и сортировку.
+
+Подробно — [docs/tables.md](docs/tables.md).
+
+### Живое соединение
+
+- Новое: `/live` — `defineLiveSocket`, и `/live/client` — `useLiveSocket` (877 байт в brotli без Vue). Замените ими свою ручку сокета, реестр
+  соединений, лимиты и клиента на `useWebSocket` из VueUse. Что изменится:
+  - отказ сессии и права — HTTP-ответом до открытия, а не кодом закрытия после него; свои коды «сессию не прочитали» не нужны;
+  - отозванную сессию сервер закрывает сам (`close(channel, { code, where })`), а не просит вкладку кадром: токенам в кадрах места нет;
+  - `pong` отвечает пакет: свой ответ в `message` уберите, дослать что-то вслед — в `onMessage`;
+  - кадры клиента сверх 10 разом и одного в секунду не доходят;
+  - `Origin` другого хоста получает 403;
+  - чтение сессии берётся из `defineSessionPlugin`, заблокированному — 403.
+- `/access/server`: в `event.context.session` появился `id` — им называют канал сокета и отзывают сессию. Подделкам сессии в своих тестах добавьте его.
+
+Подробно — [docs/live.md](docs/live.md).
+
+### Ключ операции
+
+- Новое: `/operations`, `/operations/client`, `/operations/migrate` — ключ операции: повтор записи получает ответ первой попытки, а не выполняет
+  работу дважды, в том числе после сбоя `reply` и оборванного COMMIT. Нужен `drizzle-orm`.
+- Чтобы включить: шаг `operationsSchema()` в мигратор (при отдельной роли подов — `{ appRole }`), `createOperations({ db })`, в ручках записи —
+  `runOnce` или `runOnceInTransaction` после проверки входа, а проверки баланса и остатка — внутрь `run`; в браузере — `useOperation()`.
+- Свой `useIdempotencyKey` на `crypto.randomUUID` замените `useOperation()`: `randomUUID` нет на `http`.
+
+Подробно — [docs/operations.md](docs/operations.md).
+
+### Telegram и алерты Sentry
+
+- Новое: `/telegram` — `createTelegram` и `callBotApi`. Свои отправители `sendMessage` замените им. Что изменится: у отправки есть общий срок,
+  отказ виден в журнале и в ответе `send`, длинный текст не теряется, а обрезается.
+- Новое: `/sentry/alerts` — `defineSentryAlertHandler`. Замените им `server/api/sentry-alert-webhook.post.ts` и его тесты. Отличия от копий:
+  - без секрета — 503 без события (где был `throw` с 500, было событие, которое алертом возвращалось в ту же ручку);
+  - подпись и предел 1 МиБ проверяются до чтения тела; подпись сравнивается за постоянное время;
+  - закрытие, архив и назначение issue больше не приходят алертом: из вида `issue` отправляются только `created` и `unresolved`;
+  - ответ — `{ ok: true }` (где был `{ success: true }`), Sentry получает его раньше Telegram;
+  - ссылка берётся из `web_url` или `permalink`; если их нет, вместо ссылки, собранной по адресу организации, в сообщении короткий номер issue.
+
+Подробно — [docs/telegram.md](docs/telegram.md).
+
+### Тестовый набор
+
+- `/test/unit`: прелоад юнитов — без сети и с базой только по `allowDatabase()`. **Замените свой юнит-прелоад на `unitPreload()`**, оставив в
+  нём только своё окружение, и проверьте:
+  - файлы с настоящей базой зовут `allowDatabase()` и берут адрес из его ответа: `POSTGRES_URL` прелоад подменяет. Пропуск «нет базы»
+    (`describe.skipIf`) уберите — без базы такой файл теперь падает;
+  - имя базы кончается на `_dev`, `_test` или `_w<N>`;
+  - тест, ходивший в Redis или хранилище дорожки по сети, упадёт: дайте ему двойник или унесите в интеграционные.
+- `/test/component`: прелоад компонентных тестов, заглушки рантайма Nuxt и `mockNuxtRuntime`. **Удалите свой разбор импортов.** Вместо списка
+  каталогов авто-импорты берутся из `.nuxt` (`nuxt prepare` обязателен), дочерние компоненты проекта теперь рендерятся по-настоящему, вместо
+  своей пары «заглушка + mock» хватает `mockNuxtRuntime`; свою заглушку с состоянием передайте в `stubs`. `cleanup` testing-library и Pinia
+  остаются в вашем прелоаде.
+- `/test/e2e`: `standTest` — браузер не выходит за пределы стенда и тест падает на ошибки страницы; `criticalPathBudget` — замер критического
+  пути. **Замените свои копии.** Тесты с `console.error`, которые вызваны намеренно, называют их в `expectedErrors`, чужие адреса — в `allow`.
+  Синхронные `<script src>` теперь входят в бюджет JS: потолок, возможно, придётся поднять.
+
+Подробно — [docs/tests.md](docs/tests.md).
+
+### Сервер и Redis
+
 - `/server/shutdown`: выключение ждёт и работу, оставленную через `event.waitUntil`, в пределах того же `requestsTimeoutMs`. Раньше под выходил
   сразу после последнего ответа, и начатая отправка терялась.
+- `/server/requests`: `waitForBackgroundWork` и учёт запросов — проекту со своим входом сервера.
+- `/redis`: у клиентов `createRedisClient` появился `socketTimeout` 5 секунд. Раньше узел, умерший без закрытия соединения, держал команды до
+  TCP-таймаута. Простаивающих подписчиков срок не касается; свой `socketTimeout` главнее.
 
 ## 1.4.1
 

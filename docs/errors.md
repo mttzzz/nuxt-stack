@@ -1,0 +1,105 @@
+# Ошибки запросов и клиент vue-query
+
+## Ошибки запросов — `/errors`, `/errors/server`
+
+Разбор сбоя запроса и отказы сервера с одним договором: `createAppError` метит ответ `data.code`, и браузер верит, что текст написан для
+человека. Пакет ничего не показывает сам — отдаёт вид сбоя и текст.
+
+```ts
+// server/api/users.post.ts
+import { conflictFromUnique, createAppError } from '@mttzzz/nuxt-stack/errors/server'
+
+await db
+  .insert(users)
+  .values(input)
+  .catch((error: unknown) => {
+    throw conflictFromUnique(error, { users_email_key: 'Такая почта уже есть' }) ?? error
+  })
+await bank.pay(input).catch((error: unknown) => {
+  throw createAppError({ statusCode: 502, message: 'Банк не принял платёж', code: 'BANK_REFUSED', cause: error })
+})
+
+// app/utils/failure-text.ts
+import { createFailureText } from '@mttzzz/nuxt-stack/errors'
+
+export const failureText = createFailureText({
+  codes: { ROUTE_NOT_FOUND: 'Приложение обновилось, перезагрузите страницу' },
+})
+
+const text = failureText(error, { fallback: 'Не удалось сохранить' }) // undefined — отмена, показывать нечего
+```
+
+`describeFailure(error)` — `{ kind, status?, code?, details?, data?, text?, isOutcomeUnknown, offline, cause }`. Порядок слов: `codes` → текст
+нашего сервера (с меткой `data.code` или по-русски, иначе первая русская подсказка проверки) → текст вида → `fallback`. JSON-список zod из
+`message` (`schema.parse` в `readValidatedBody`, `message: error.message`) человеку не показывается: из него берётся та же подсказка.
+
+| `kind`         | Когда                                      | Слова без словаря проекта                    |
+| -------------- | ------------------------------------------ | -------------------------------------------- |
+| `aborted`      | отменили сами                              | нет (`undefined`)                            |
+| `network`      | ответа нет или он не доехал целиком        | «Нет связи, попробуйте ещё раз»              |
+| `timeout`      | вышел срок                                 | «Сервер не отвечает, попробуйте ещё раз»     |
+| `unavailable`  | 502, 503, 504                              | «Сервис недоступен, попробуйте через минуту» |
+| `unauthorized` | 401                                        | «Сессия кончилась, войдите заново»           |
+| `forbidden`    | 403                                        | `fallback`                                   |
+| `rejected`     | прочие 4xx                                 | `fallback`                                   |
+| `server`       | прочие 5xx                                 | `fallback`                                   |
+| `bug`          | ошибка своего кода — отправьте её в Sentry | `fallback`                                   |
+
+- `isOutcomeUnknown` — запись могла выполниться: POST без ответа или с чужим 502–504. Тогда вместо текста вида — «Неизвестно, выполнилось ли
+  действие». Метод берётся из `FetchError`; у голого обрыва тела и у POST, который только читает, скажите сами: `{ isWrite: true | false }`.
+- Своему клиенту API бросайте свой `Error` с полями `Failure` (`Object.assign(this, describeFailure(error))`): он принимается как есть.
+- Коды проекта: `declare module '@mttzzz/nuxt-stack/errors' { interface Register { errorCode: 'STALE_RECORD' } }`.
+- Семейство: `badRequestAppError`, `unauthorizedAppError`, `forbiddenAppError`, `notFoundAppError`, `conflictAppError`,
+  `validationAppError` (422), `internalAppError(logger, error, message, options)` — 500 с `causeId`.
+- **Метка обещает текст для человека.** Английский служебный текст в `createAppError` с `code` человек увидит.
+- **`$fetch` не ставит `timeout`, если передан `signal`** — в запросах vue-query срок задают так:
+  `$fetch(url, { signal: timeoutSignal(10_000, signal) })`.
+- **Браузер сам переотправляет POST** при обрыве соединения, `retry: 0` этого не касается. Запись, которую нельзя выполнить дважды, защищает
+  только сервер: уникальный индекс или ключ.
+- Safari: срок по `signal`, вышедший **посреди тела** ответа, неотличим от отмены (`aborted`). Обрезанное тело он может отдать без
+  ошибки: проверяйте форму и бросайте `MalformedResponseError`, он считается обрывом.
+- `useFetch().error` — обёртка Nuxt: обрыв в ней выглядит ответом 500. Разбирайте ошибку `$fetch`.
+- Скачивание с `responseType: 'blob'`: тело отказа приходит `Blob`, и текста сервера не видно.
+
+## Клиент запросов — `/query` (нужен `@tanstack/vue-query`)
+
+```ts
+import { createQueryClient } from '@mttzzz/nuxt-stack/query'
+// app/plugins/query.client.ts
+import { VueQueryPlugin } from '@tanstack/vue-query'
+
+export default defineNuxtPlugin((nuxtApp) => {
+  const toast = useToast()
+  const queryClient = createQueryClient({
+    staleTime: 0,
+    refetchOnReturn: 30_000,
+    onUnauthorized: () => signOutTab(),
+    onReadFailure: (report) => logger.warn(`Не прочитали ${String(report.queryKey[0])}: ${report.errorMessage}`),
+    onWriteFailure: (error, meta) => {
+      const description = failureText(error, { fallback: 'Не удалось сохранить' })
+      if (description) toast.add({ title: String(meta?.title ?? 'Ошибка'), description, color: 'error' })
+    },
+  })
+  nuxtApp.vueApp.use(VueQueryPlugin, { queryClient })
+})
+```
+
+- `staleTime` и `refetchOnReturn` обязательны: общего верного значения нет. `refetchOnReturn` — `true` (устаревшее), `false` или порог в мс;
+  помеченное `invalidateQueries` перечитывается всегда.
+- Повторяются только чтения: обрыв, срок и 502–504, до четырёх раз с паузами 1–2–4–8 с и разбросом; `retries: 0` — решает кнопка. Записи не
+  повторяются. Своему запросу свой потолок: `retry: (count, error) => count < 2 && shouldRetry(count, error)`.
+- Без сети чтение и запись отказывают сразу: запись не копится и не уходит потом сама, а упавшее чтение перечитывается, когда сеть вернулась.
+  Состояния `isPaused` без сети больше не бывает — смотрите `describeFailure(error).offline`.
+- `onReadFailure` — только сбои без ответа (ответ с кодом уже видел сервер), раз в 10 минут на запрос, без наблюдателей и без сети молчит.
+  Получает строки, а не `Error`.
+- Свой клиент API — `statusOf(error)`: код ответа, `0` — ответа нет, `undefined` — не сбой вызова.
+- `defaultOptions` — всё остальное от vue-query; `retry`, `networkMode`, `staleTime` и `refetchOnWindowFocus` задаёт пакет.
+- `readAfterWrite(queryClient, queryKey)` — перечитать после записи: чтение, начатое до неё, не победит.
+- `retryRead(() => $fetch(url), { signal, retries })` — тот же повтор для чтений мимо vue-query; ждёт видимую вкладку и сеть.
+  `onUnauthorized` о таких чтениях не знает.
+
+## `$fetch` без повторов
+
+ofetch сам повторяет GET при обрыве и 408, 409, 425, 429, 500, 502–504: поверх повторов клиента это двойные запросы. Модуль ставит `retry: 0`
+`$fetch` приложения — в браузере и на рендере. `retry` в вызове главнее; `import { $fetch } from 'ofetch'` не меняется. Оставить повторы —
+`stack.keepFetchRetry: true`. Если в новой версии Nuxt `$fetch` создаётся иначе, сборка упадёт, а не промолчит.

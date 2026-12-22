@@ -1,7 +1,8 @@
 # @mttzzz/nuxt-stack
 
 Общий стек проектов на Nuxt 4, Nitro 3 и Bun: ошибки в Sentry, вкладки, которые переживают выкатку, сервер и его выключение, права и
-сессия, задачи pg-boss, миграции, хранилище S3, почта, тестовый стенд и гарды.
+сессия, вход по коду, ошибки запросов, списки и таблицы, живое соединение, повтор записи без дублей, задачи pg-boss, миграции, хранилище S3,
+почта, Telegram, тестовый стенд и гарды.
 
 Пакет — для SPA (`ssr: false`), которое работает в Kubernetes на Bun, ходит в Postgres через PgBouncer в режиме `transaction` и
 выкатывается Helm-чартом. Каждая часть появилась из настоящего сбоя; причина записана рядом с кодом.
@@ -9,7 +10,7 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v1.4.1
+bun add github:mttzzz/nuxt-stack#v2.0.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
@@ -17,29 +18,60 @@ bun add github:mttzzz/nuxt-stack#v1.4.1
 Обязательные соседи: `@sentry/bun`, `@sentry/core`, `@sentry/vue`, `@sentry/vite-plugin`, `srvx`. Остальные — только для того, что вы
 подключаете:
 
-| Подпуть                  | Нужны ещё                 |
-| ------------------------ | ------------------------- |
-| `/jobs`, `/jobs/migrate` | `pg-boss`, `zod`          |
-| `/migrate`, `/postgres`  | `postgres`, `drizzle-orm` |
-| `/redis`                 | `ioredis`                 |
-| `/mail`                  | `nodemailer`              |
-| `stack.server.websocket` | `crossws`                 |
+| Подпуть                    | Нужны ещё                                   |
+| -------------------------- | ------------------------------------------- |
+| `/jobs`, `/jobs/migrate`   | `pg-boss`, `zod`                            |
+| `/migrate`, `/postgres`    | `postgres`, `drizzle-orm`                   |
+| `/redis`                   | `ioredis`                                   |
+| `/mail`                    | `nodemailer`                                |
+| `stack.server.websocket`   | `crossws`                                   |
+| `/live`                    | `crossws`                                   |
+| `/lists`                   | `drizzle-orm`, `zod`                        |
+| `/sessions`, `/operations` | `drizzle-orm`                               |
+| `/query`                   | `@tanstack/vue-query`                       |
+| `/test/component`          | `unimport`, `@happy-dom/global-registrator` |
+| `/test/e2e`                | `@playwright/test`, только для `standTest`  |
 
 ## Настройка
 
 ```ts
 export default defineNuxtConfig({
   modules: ['@mttzzz/nuxt-stack'],
-  nitro: { preset: 'bun' },
   stack: {
     sentry: { dsn: 'https://key@o1.ingest.sentry.io/1', org: 'my-org', project: 'my-app' },
   },
 })
 ```
 
-`stack.sentry` обязателен: настройки или явное `false`. Защита вкладок (`stack.deployGuard`) и свой вход сервера (`stack.server`) включены
-сами, права в браузере (`stack.access`) — нет. Все поля описаны в `src/sentry/types.ts`, `src/deploy-guard/types.ts`, `src/server/types.ts`
+`stack.sentry` обязателен: настройки или явное `false`. Права в браузере (`stack.access`) включают сами, остальное работает сразу:
+
+| Настройка              | Что включено                                                                        | Выключить |
+| ---------------------- | ----------------------------------------------------------------------------------- | --------- |
+| `stack.deployGuard`    | вкладка переживает выкатку                                                          | `false`   |
+| `stack.server`         | свой вход Bun                                                                       | `false`   |
+| `stack.headers`        | [защитные заголовки](docs/defaults.md); приложению во фрейме нужен `frameAncestors` | `false`   |
+| `stack.version`        | [опрос новой сборки](docs/version.md)                                               | `false`   |
+| `stack.unknownApi`     | [404 на неизвестный `/api/**`](docs/version.md)                                     | `false`   |
+| `stack.keepFetchRetry` | [`$fetch` без повторов](docs/errors.md)                                             | `true`    |
+
+Заводские значения `nuxt.config.ts` (пресет `bun`, автоимпорт сервера, сжатие, иконки) — в [docs/defaults.md](docs/defaults.md); заданное
+проектом главнее. Все поля описаны в `src/sentry/types.ts`, `src/deploy-guard/types.ts`, `src/server/types.ts`
 и `src/access/types.ts`.
+
+## Части с отдельным описанием
+
+| Подпуть                                      | Что в нём                                                               |
+| -------------------------------------------- | ----------------------------------------------------------------------- |
+| `/errors`, `/errors/server`, `/query`        | [разбор сбоя запроса, отказы сервера, клиент vue-query](docs/errors.md) |
+| `/version`                                   | [новая версия во вкладке](docs/version.md)                              |
+| `/sign-in`                                   | [вход по коду](docs/sign-in.md)                                         |
+| `/sessions`                                  | [список устройств, отзыв, конец сессий](docs/sessions.md)               |
+| `/lists`                                     | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)       |
+| `/tables`                                    | [строки, адрес и фильтры на экране](docs/tables.md)                     |
+| `/live`                                      | [живое соединение](docs/live.md)                                        |
+| `/operations`                                | [повтор записи без дублей](docs/operations.md)                          |
+| `/telegram`, `/sentry/alerts`                | [отправка в Telegram и вебхук алертов Sentry](docs/telegram.md)         |
+| `/test/unit`, `/test/component`, `/test/e2e` | [прелоады и фикстуры тестов](docs/tests.md)                             |
 
 ## Sentry
 
@@ -144,13 +176,13 @@ export default defineReadiness({ db: () => db.execute(sql`select 1`), jobs: jobs
 Способность — синхронная функция от пользователя и текст отказа. Сессию читает обёртка ручки, а не хук `request`: ошибку хука Nitro глотает и
 пускает запрос дальше без пользователя.
 
-| Подпуть          | Что в нём                                                           |
-| ---------------- | ------------------------------------------------------------------- |
-| `/access`        | способности и права; общее для сервера и браузера                   |
-| `/access/server` | чтение сессии и обёртки ручек                                       |
-| `/access/client` | `can`, вход с возвратом, ожидание сессии и наблюдение за ней        |
-| `stack.access`   | `<Can>`, `<Cannot>` и гейт страниц; `true` или `{ deniedRedirect }` |
-| `/test/access`   | вход для юнита ручки и обход API гостем                             |
+| Подпуть          | Что в нём                                                                        |
+| ---------------- | -------------------------------------------------------------------------------- |
+| `/access`        | способности и права; общее для сервера и браузера                                |
+| `/access/server` | чтение сессии и обёртки ручек                                                    |
+| `/access/client` | `can`, вход с возвратом, ожидание сессии и наблюдение за ней                     |
+| `stack.access`   | `<Can>`, `<Cannot>` и гейт страниц; `true` или `{ deniedRedirect, publicPages }` |
+| `/test/access`   | вход для юнита ручки и обход API гостем                                          |
 
 ```ts
 // shared/utils/abilities/users.ts — имя экспорта и есть ключ
@@ -248,9 +280,12 @@ export default defineNuxtPlugin({
 import { signInRedirect } from '@mttzzz/nuxt-stack/access/client'
 
 export default defineNuxtRouteMiddleware(async (to) => {
-  const target = await signInRedirect(to, { required: to.meta.layout !== 'no-auth' })
+  const target = await signInRedirect(to)
   if (target !== undefined) return navigateTo(...target)
 })
+
+// app/pages/invite/[code].vue
+definePageMeta({ access: 'public' })
 ```
 
 ```ts
@@ -289,7 +324,14 @@ definePageMeta({ ability: 'viewUsers' }) // с аргументами из ад�
 - Страница входа — `/auth/signin`. Гость попадает на неё с `?redirect=`, и после входа — туда, куда шёл, в том числе когда вошёл в соседней
   вкладке. Чужой адрес и сама страница входа в `?redirect=` — это главная. С подписанным запросом OAuth (`?sig=…`) страницу входа не
   покидают: дальше ведёт ответ Better Auth. Проверенный адрес отдельно — `returnPath(route.query.redirect)`.
-- `required: false` — страница открыта всем и сессии не ждёт. Нужен ей ответ — пусть дождётся сама: `waitForSession({ required: false })`.
+- Без входа открыты только страница входа и страницы с `definePageMeta({ access: 'public' })` — всё остальное, и адрес, которого нет, закрыто.
+  Своим условиям (конец сессии, макет) признак виден в `route.meta.access`. Открытая страница сессии не ждёт; нужен ей ответ — пусть
+  дождётся сама: `waitForSession({ required: false })`. `signInRedirect(to, { required })` главнее `access`.
+- Страницу, которую добавил модуль и где `definePageMeta` поставить негде, открывает настройка:
+  `access: { publicPages: ['/docs'] }` (это и `/docs/:pathMatch(.*)*`). Адрес без страницы — ошибка сборки.
+- `access: 'public'` вместе с `ability` — ошибка 500 на этой странице.
+- Возврат на `/api/…` открывает сам браузер, а вкладка идёт на главную: ответ-файл вкладку не меняет, и иначе она осталась бы на странице
+  входа, а обновление качало бы файл снова. Ответ-страница или JSON всё равно окажется на экране.
 - `openTarget()` зовите после ответа на вход, а не из `onSuccess`: Better Auth просит стор перечитать сессию только после него, и переход
   изнутри вернул бы человека на страницу входа.
 - `ended` приходит, когда вошедший перестал им быть, откуда бы вкладка об этом ни узнала: 401 нашего API, выход в соседней вкладке, возврат
@@ -328,7 +370,8 @@ import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
 - `createPostgresClient` готов к PgBouncer: без подготовленных запросов и со сроком каждого запроса. Там же разбор ошибок:
   `isUniqueViolation`, `isForeignKeyViolation`, `isDatabaseQueryFailure`, `isTransientPgError`, `rootCauseMessage`. `createTransientGate`
   говорит, молчать ли об обрыве: первую минуту — да, плановое переключение пулера или мастера проходит само.
-- `createRedisClient(role, options)` пишет обрыв одной строкой и поднимает тревогу, если связи нет минуту. `closeRedisClients` закрывает всех.
+- `createRedisClient(role, options)` пишет обрыв одной строкой и поднимает тревогу, если связи нет минуту. Узел, который замолчал, не
+  закрыв соединение, замечает за 5 секунд. `closeRedisClients` закрывает всех.
 - `retryOnFreshConnection` повторяет запрос ровно раз, когда сервер закрыл keep-alive соединение, не ответив. Получил ли он запрос, при этом
   не видно, поэтому запрос обязан переживать повтор.
 - `createMailer(() => gatewayTransport(…))` или `smtpTransport(…)`: настройки читает первая отправка.
@@ -476,6 +519,21 @@ stackGuards({
 типовой тоже, ведёт только вниз: иначе модули замыкаются в цикл через `server/utils`. Маршруты, плагины, middleware и задачи Nitro стоят над
 модулями по месту. Любой другой файл, который берёт модуль, называют в `above`, и снизу его больше никто не импортирует. С
 `routeShape.glue` это не пересекается: там маршруты, у которых своя логика.
+
+Гард `publicPages` держит список открытых страниц с причинами, как `guestAccess` у ручек:
+
+```ts
+stackGuards({
+  publicPages: {
+    'app/pages/auth/signin.vue': 'вход',
+    'app/pages/invite/[code].vue': 'приглашение открывает тот, у кого ещё нет учётной записи',
+    '/docs': 'описание API для чужих разработчиков',
+  },
+})
+```
+
+Ключ — файл страницы или адрес из `stack.access.publicPages`. Краснеет на открытой странице без причины, на лишней записи и на `access:
+'public'` вместе с `ability`. Страницы, открытые своим `required`, гард не видит.
 
 `bun test --changed` таких тестов не видит, потому что они читают файлы, а не импортируют их. В pre-push они идут отдельной командой; за этим
 следит гард `prePush`.

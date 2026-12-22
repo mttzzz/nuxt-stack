@@ -1,0 +1,117 @@
+# Вход по коду
+
+Отказ Better Auth без исключений и состояние формы из двух шагов: адрес и код. Пакет ничего не показывает и в Better Auth сам не ходит:
+`send` и `verify` — вызовы вашего клиента, `error` — готовый русский текст.
+
+```vue
+<!-- app/pages/auth/signin.vue -->
+<script setup lang="ts">
+import { useSignInReturn } from '@mttzzz/nuxt-stack/access/client'
+import { useOtpSignIn } from '@mttzzz/nuxt-stack/sign-in'
+
+definePageMeta({ access: 'public' })
+
+const { step, email, code, busy, cooldown, error, isCodeRejected, submitEmail, submitCode, resend, back } =
+  useOtpSignIn({
+    send: (email, options) => authClient.emailOtp.sendVerificationOtp({ email, type: 'sign-in' }, options),
+    verify: (email, otp, options) => authClient.signIn.emailOtp({ email, otp }, options),
+    onSignedIn: () => openTarget(),
+  })
+const openTarget = useSignInReturn({ route: useRoute(), navigate: navigateTo, busy })
+
+/* Отвергнутый код стёрт — курсор в первую ячейку. */
+const pin = useTemplateRef('pin')
+watch(isCodeRejected, (rejected) => {
+  if (rejected) pin.value?.inputsRef[0]?.$el.focus()
+})
+</script>
+
+<template>
+  <UForm
+    v-if="step === 'email'"
+    @submit="submitEmail"
+  >
+    <UInput
+      v-model="email"
+      type="email"
+      autocomplete="email"
+      required
+      autofocus
+    />
+    <UButton
+      type="submit"
+      :loading="busy"
+      >Получить код</UButton
+    >
+    <p
+      v-if="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+  </UForm>
+
+  <UForm
+    v-else
+    @submit="submitCode"
+  >
+    <p>Код для {{ email }}</p>
+    <UPinInput
+      ref="pin"
+      v-model="code"
+      :length="6"
+      otp
+      autofocus
+      :color="isCodeRejected ? 'error' : undefined"
+      :highlight="isCodeRejected"
+      @complete="submitCode"
+    />
+    <p
+      v-if="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <UButton
+      type="submit"
+      :loading="busy"
+      :disabled="code.join('').length < 6"
+      >Войти</UButton
+    >
+    <UButton
+      variant="link"
+      :disabled="busy"
+      @click="back"
+      >Другой адрес</UButton
+    >
+    <UButton
+      variant="link"
+      :disabled="busy || cooldown > 0"
+      @click="resend"
+    >
+      {{ cooldown > 0 ? `Ещё раз через ${cooldown} с` : 'Отправить ещё раз' }}
+    </UButton>
+  </UForm>
+</template>
+```
+
+Клиенту нужен `emailOTPClient()`. `UAuthForm` не подойдёт: значения он держит у себя, и `email` с `code` к нему не подключить.
+
+- **`options` передавайте клиенту вторым аргументом**: из ответа берётся срок паузы (`X-Retry-After`, `Retry-After`), в ответе клиента
+  заголовков нет.
+- `onSignedIn` зовётся после ответа. Не уводите из `onSuccess`: сессию Better Auth перечитывает только вслед за ним.
+- После удачного кода `busy` остаётся `true`, пока браузер уходит. На шаге OAuth (`?sig=…`) `openTarget()` не делает ничего: дальше ведёт
+  ответ сервера.
+- Код стирается и `isCodeRejected` загорается, только когда сервер его отверг (4xx, кроме 429). После обрыва, срока и 5xx код на месте, и
+  «Войти» отправит его снова.
+- Адрес приводится к строчным при вводе и переживает «назад».
+- `cooldown` — секунды до повторной отправки на этот адрес, своя у каждого: по умолчанию 60, `cooldownSeconds: 0` выключает, вместе с
+  серверной. Пока она идёт, `submitEmail` с тем же адресом открывает ввод кода без нового запроса. Серверная пауза бывает и в сутки — подпись
+  под такой срок делайте сами.
+- Свои слова — `describe: (failure, step) => …`; `step` — что не получилось: `'email'` (запрос кода, и повторный) или `'code'`; `undefined` —
+  слова пакета. `failure.code`, `failure.status`, `failure.data` — тело отказа.
+- Для остальных вызовов клиента — `authCall`: `const { data, failure } = await authCall(() => authClient.signOut())`. Он не бросает: любой
+  бросок клиента — `failure.kind === 'network'`, `{ error }` — `failure` с `status`, `code` и телом.
+- Советуем `emailOTP({ resendStrategy: 'reuse' })`: повторный запрос шлёт тот же код, и первое письмо не перестаёт работать. Счётчик попыток не
+  обнуляется; при `storeOTP: 'hashed'` настройка не действует.
+- Отказ из `sendVerificationOTP` Better Auth только пишет в лог и отвечает 200: свой лимит кодов ставьте в `hooks.before`.
