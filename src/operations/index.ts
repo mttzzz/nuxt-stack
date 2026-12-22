@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { and, type AnyRelations, eq, sql } from 'drizzle-orm'
 import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
-import { type H3Event, HTTPError } from 'nitro/h3'
+import { HTTPError } from 'nitro/h3'
 
 import { createAppError } from '../errors/server.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
@@ -33,6 +33,13 @@ export type OperationsDatabase = Pick<
 
 type TransactionOf<Db extends OperationsDatabase> = Parameters<Parameters<Db['transaction']>[0]>[0]
 
+/** Всё, что ключу нужно от события: подходят событие h3, событие `nuxt/server` и собранное руками в тесте. */
+export interface OperationEvent {
+  readonly req: { readonly method: string; readonly url: string; readonly headers: Headers }
+  readonly url?: URL
+  readonly res: { readonly headers: Headers; readonly errHeaders?: Headers }
+}
+
 interface RequestOptions {
   userId: string
   /** Тело, которое прочла ручка: тот же ключ с другим — 409. Загрузке (multipart) не нужно, у неё сверяется `content-length`. */
@@ -46,21 +53,27 @@ interface RequestOptions {
 type Reply<Ref, T> = (ref: Ref) => T | Promise<T>
 
 export interface RunOnce {
-  <Ref, T>(event: H3Event, options: RequestOptions & { run: () => Promise<Ref>; reply: Reply<Ref, T> }): Promise<T>
-  <T>(event: H3Event, options: RequestOptions & { run: () => Promise<T> }): Promise<T>
+  <Ref, T>(
+    event: OperationEvent,
+    options: RequestOptions & { run: () => Promise<Ref>; reply: Reply<Ref, T> },
+  ): Promise<T>
+  <T>(event: OperationEvent, options: RequestOptions & { run: () => Promise<T> }): Promise<T>
 }
 
 export interface RunOnceInTransaction<Tx> {
   <Ref, T>(
-    event: H3Event,
+    event: OperationEvent,
     options: RequestOptions & { run: (tx: Tx) => Promise<Ref>; reply: Reply<Ref, T> },
   ): Promise<T>
-  <T>(event: H3Event, options: RequestOptions & { run: (tx: Tx) => Promise<T> }): Promise<T>
+  <T>(event: OperationEvent, options: RequestOptions & { run: (tx: Tx) => Promise<T> }): Promise<T>
 }
 
 export interface ReplayOperation {
-  <Ref, T>(event: H3Event, options: { userId: string; reply: Reply<Ref, T>; waitMs?: number }): Promise<T | undefined>
-  <T = unknown>(event: H3Event, options: { userId: string; waitMs?: number }): Promise<T | undefined>
+  <Ref, T>(
+    event: OperationEvent,
+    options: { userId: string; reply: Reply<Ref, T>; waitMs?: number },
+  ): Promise<T | undefined>
+  <T = unknown>(event: OperationEvent, options: { userId: string; waitMs?: number }): Promise<T | undefined>
 }
 
 export interface Operations<Db extends OperationsDatabase> {
@@ -75,13 +88,15 @@ export interface Operations<Db extends OperationsDatabase> {
 /* Отказ, после которого ключ отработал: с ним повтор получил бы то же самое. Всё без этой пометки вкладка повторяет прежним ключом —
    503 сессии, лимит, сбой базы: первая попытка могла уже сделать работу. Помечается ответ, а не ошибка: сама ошибка, её группа в
    Sentry и `cause` остаются как есть. */
-function asOutcome<E>(event: H3Event, error: E): E {
-  event.res.errHeaders.set(OUTCOME_HEADER, 'final')
+function asOutcome<E>(event: OperationEvent, error: E): E {
+  /* В собранном сервере `errHeaders` есть всегда, и у события `nuxt/server` тоже: его тип о них молчит. */
+  const { errHeaders, headers } = event.res
+  ;(errHeaders ?? headers).set(OUTCOME_HEADER, 'final')
   return error
 }
 
 /** Ключ операции запроса: свой сервис, идемпотентный по id, может взять его же. */
-export function operationKey(event: H3Event): string | undefined {
+export function operationKey(event: OperationEvent): string | undefined {
   const key = event.req.headers.get(KEY_HEADER)
   if (!key) return undefined
   if (key.length > MAX_KEY_LENGTH) {
@@ -118,11 +133,10 @@ interface Row {
 }
 
 /* Маршрут — метод и адрес как есть: один ключ на двух разных записях — два разных действия. */
-const rowOf = (event: H3Event, userId: string, key: string): Row => ({
-  userId,
-  route: `${event.req.method} ${event.url.pathname}${event.url.search}`,
-  key,
-})
+function rowOf(event: OperationEvent, userId: string, key: string): Row {
+  const { pathname, search } = event.url ?? new URL(event.req.url)
+  return { userId, route: `${event.req.method} ${pathname}${search}`, key }
+}
 
 const idOf = ({ userId, route, key }: Row): string => JSON.stringify([userId, route, key])
 
@@ -136,7 +150,7 @@ interface Print {
   bodyHash: string | null
 }
 
-function printOf(event: H3Event, body: unknown): Print {
+function printOf(event: OperationEvent, body: unknown): Print {
   const { headers } = event.req
   const length = headers.get('content-length')
   const boundary = /boundary="?(?<boundary>[^";]+)/u.exec(headers.get('content-type') ?? '')?.groups?.boundary
@@ -190,7 +204,7 @@ function isLockTimeout(error: unknown): boolean {
 
 /* Отказ `reply` нарочно («запись удалена») — тоже исход: работа за ключом сделана, и с ним он повторялся бы. Сбой и 5xx — нет:
    следующая попытка может и прочитать. */
-async function answer(event: H3Event, reply: NonNullable<Call['reply']>, ref: unknown): Promise<unknown> {
+async function answer(event: OperationEvent, reply: NonNullable<Call['reply']>, ref: unknown): Promise<unknown> {
   try {
     return await reply(ref)
   } catch (error) {
@@ -249,7 +263,12 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
   }
 
   /* Сорвавшийся `run` вне транзакции — записанный исход ключа, нарочный он или нет: повтор с ним получил бы только его. */
-  async function execute(event: H3Event, row: Row, run: () => Promise<unknown>, keepRef: boolean): Promise<unknown> {
+  async function execute(
+    event: OperationEvent,
+    row: Row,
+    run: () => Promise<unknown>,
+    keepRef: boolean,
+  ): Promise<unknown> {
     const heartbeat = setInterval(() => {
       void db
         .update(operations)
@@ -273,7 +292,12 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     }
   }
 
-  async function settled(event: H3Event, row: Row, attempt: Promise<unknown>, deadline: number): Promise<unknown> {
+  async function settled(
+    event: OperationEvent,
+    row: Row,
+    attempt: Promise<unknown>,
+    deadline: number,
+  ): Promise<unknown> {
     let value: unknown
     try {
       value = await withDeadline(attempt, deadline - performance.now())
@@ -288,7 +312,7 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
 
   /* Ключ занят: исход решает первая попытка, повтор только дожидается его. */
   async function repeat(
-    event: H3Event,
+    event: OperationEvent,
     row: Row,
     print: Print,
     { reply, waitMs = WAIT_MS }: Pick<Call, 'reply' | 'waitMs'>,
@@ -324,7 +348,7 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
   }
 
   async function runOnce(
-    event: H3Event,
+    event: OperationEvent,
     { userId, body, waitMs, run, reply }: Call & { run: () => Promise<unknown> },
   ): Promise<unknown> {
     const key = operationKey(event)
@@ -349,7 +373,7 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
   /* Сорвавшийся `run` здесь ключ не отпускает: транзакция откатилась, и повтор с ним выполнит заново, а оборванный COMMIT мог и
      пройти. */
   async function runOnceInTransaction(
-    event: H3Event,
+    event: OperationEvent,
     { userId, body, waitMs = WAIT_MS, run, reply }: Call & { run: (tx: TransactionOf<Db>) => Promise<unknown> },
   ): Promise<unknown> {
     const key = operationKey(event)
@@ -395,7 +419,7 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
   }
 
   async function replayOperation(
-    event: H3Event,
+    event: OperationEvent,
     { userId, reply, waitMs }: Pick<Call, 'userId' | 'reply' | 'waitMs'>,
   ): Promise<unknown> {
     const key = operationKey(event)

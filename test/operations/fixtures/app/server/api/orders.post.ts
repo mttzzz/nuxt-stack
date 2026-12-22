@@ -1,5 +1,5 @@
 import { conflictAppError, createAppError } from '@mttzzz/nuxt-stack/errors/server'
-import { defineHandler, readBody } from 'nitro/h3'
+import { defineHandler, readBody } from 'nuxt/server'
 
 import { db, hold, insertOrder, readOrder, runOnce } from '../utils/db'
 

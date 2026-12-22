@@ -81,6 +81,12 @@ function post({ key = 'key-1', path = '/api/orders', body, headers = {} }: Sent 
   })
 }
 
+/** Событие из одного запроса: так его собирают юниты проектов. */
+const bareEvent = (key: string, path = '/api/orders') => ({
+  req: new Request(`http://localhost${path}`, { method: 'POST', headers: { 'idempotency-key': key } }),
+  res: { headers: new Headers() },
+})
+
 interface Row {
   state: string
   result: unknown
@@ -158,6 +164,17 @@ describe('ключ', () => {
     expect([await call(), await call()]).toEqual(['ответ 1', 'ответ 2'])
     expect(await one.runOnce(post({ key: null }), { userId: 'u1', run: async () => 'как есть' })).toBe('как есть')
     expect(await rows()).toEqual([])
+  })
+
+  test('событие, собранное руками, без `url` и `errHeaders`: ключ работает, негодный — 400, а не TypeError', async () => {
+    const options = { userId: 'u1', run: () => insertItem('руками'), reply: (id: number) => id }
+    const first = await one.runOnce(bareEvent('hand'), options)
+    expect(await one.runOnce(bareEvent('hand'), options)).toBe(first)
+    expect(await one.runOnce(bareEvent('hand', '/api/other'), options)).not.toBe(first)
+
+    const long = bareEvent('k'.repeat(201))
+    expect(() => operationKey(long)).toThrow('Негодный ключ операции')
+    expect(long.res.headers.get('x-operation-outcome')).toBe('final')
   })
 
   test('`operationKey` отдаёт заголовок, слишком длинный — 400', async () => {
