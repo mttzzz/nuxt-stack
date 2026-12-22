@@ -9,7 +9,7 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v1.2.0
+bun add github:mttzzz/nuxt-stack#v1.3.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
