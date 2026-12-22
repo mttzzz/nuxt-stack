@@ -209,33 +209,41 @@ function namesBucket(address: string, bucket: string): boolean {
   return bucket !== '' && (hostname.startsWith(`${bucket}.`) || pathname.split('/')[1] === bucket)
 }
 
-/* Поду в сети DigitalOcean DNS отдаёт вместо публичного адреса Spaces этот. Правило «наружу» обычно исключает частные сети, и запрос
-   чанка молча висит до своего срока, а потом отвечает 502. */
+/* Поду в сети DigitalOcean DNS отдаёт вместо публичного адреса Spaces частный. Правило «наружу» обычно исключает частные сети, и запрос
+   чанка молча висит до своего срока, а потом отвечает 502. Сам адрес из файлов не узнать, поэтому открытой считается либо названная в правиле
+   частная сеть, либо весь интернет без единого исключения среди частных. */
 const SPACES_DOMAIN = '.digitaloceanspaces.com'
-const SPACES_VPC_ADDRESS = '10.135.255.254'
+const PRIVATE_NETWORKS = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']
 
 const numberOf = (address: string): number => address.split('.').reduce((total, part) => total * 256 + Number(part), 0)
 
-/** Входит ли адрес IPv4 в сеть вида `10.0.0.0/8`. */
-function isInNetwork(address: string, cidr: string): boolean {
-  const [network = '', prefix = '32'] = cidr.split('/')
+/** Входит ли сеть IPv4 вида `10.1.0.0/16` в другую целиком. */
+function isWithin(inner: string, outer: string): boolean {
+  const [address = '', innerPrefix = '32'] = inner.split('/')
+  const [network = '', prefix = '32'] = outer.split('/')
   const size = 2 ** (32 - Number(prefix))
-  return Math.floor(numberOf(address) / size) === Math.floor(numberOf(network) / size)
+  return (
+    Number(innerPrefix) >= Number(prefix) &&
+    Math.floor(numberOf(address) / size) === Math.floor(numberOf(network) / size)
+  )
 }
 
-/** Пускает ли `networkPolicy.egress` под к Spaces внутри сети DigitalOcean. */
-function reachesSpaces(egress: unknown): boolean {
+const isPrivate = (cidr: string): boolean => PRIVATE_NETWORKS.some((network) => isWithin(cidr, network))
+
+/** Пускает ли `networkPolicy.egress` под на порт 443 хоть одного частного адреса. */
+function reachesPrivate(egress: unknown): boolean {
   return list(egress).some((rule) => {
     const ports = list(at(rule, 'ports'))
     if (ports.length > 0 && !ports.some((entry) => at(entry, 'port') === 443)) return false
-    return list(at(rule, 'to')).some((peer) => {
+    const peers = list(at(rule, 'to'))
+    /* Без адресата правило открывает порт ко всем. */
+    if (peers.length === 0) return true
+    return peers.some((peer) => {
       const cidr = textAt(peer, 'ipBlock.cidr')
-      const except = list(at(peer, 'ipBlock.except')).map(String)
-      return (
-        cidr !== '' &&
-        isInNetwork(SPACES_VPC_ADDRESS, cidr) &&
-        !except.some((network) => isInNetwork(SPACES_VPC_ADDRESS, network))
-      )
+      if (cidr === '') return false
+      if (isPrivate(cidr)) return true
+      const isClosed = list(at(peer, 'ipBlock.except')).map(String).some(isPrivate)
+      return !isClosed && PRIVATE_NETWORKS.every((network) => isWithin(network, cidr))
     })
   })
 }
@@ -276,10 +284,10 @@ export const oldChunksGuard = defineGuard('Чанки прошлых сборо�
       .filter(({ isApp }) => isApp)
       .flatMap(({ releases }) => releases)
       .filter(({ values }) => at(values, 'app.networkPolicy.enabled') === true)
-      .filter(({ values }) => !reachesSpaces(at(values, 'app.networkPolicy.egress')))
+      .filter(({ values }) => !reachesPrivate(at(values, 'app.networkPolicy.egress')))
       .map(
         ({ file }) =>
-          `${file}: networkPolicy.egress не пускает к ${SPACES_VPC_ADDRESS}:443 — внутри сети DigitalOcean бакет отвечает по нему`,
+          `${file}: networkPolicy.egress не пускает на порт 443 частных адресов — внутри сети DigitalOcean бакет отвечает по такому. Какой он, скажет Bun.dns.lookup('${new URL(address).hostname}') в поде`,
       )
   },
 }))

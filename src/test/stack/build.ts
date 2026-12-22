@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 export const SERVER_ENTRY = '.output/server/index.mjs'
 const BUILD_MANIFEST = '.output/public/_nuxt/builds/latest.json'
@@ -13,6 +14,7 @@ const BUILD_INPUTS = [
   'app',
   'bun.lock',
   'bunfig.toml',
+  'layers',
   'modules',
   'nuxt.config.ts',
   'package.json',
@@ -23,6 +25,9 @@ const BUILD_INPUTS = [
   'shared',
   'tsconfig.json',
 ]
+
+/* Исходники самого пакета: проект собирает и их. Версию видно по `bun.lock`, но до выпуска правки приезжают в node_modules мимо него. */
+const PACKAGE_SOURCES = fileURLToPath(new URL('../../', import.meta.url))
 
 /** Идентификатор сборки, которая лежит на диске: его же сервер этой сборки отдаёт заголовком. */
 export function builtId(root: string): string | undefined {
@@ -35,19 +40,18 @@ export function builtId(root: string): string | undefined {
 function filesOf(path: string): string[] {
   if (!statSync(path).isDirectory()) return [path]
   return readdirSync(path, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && !entry.parentPath.includes('/node_modules'))
+    .filter((entry) => entry.isFile() && !`/${relative(path, entry.parentPath)}`.includes('/node_modules'))
     .map((entry) => join(entry.parentPath, entry.name))
     .toSorted()
 }
 
 /* По содержимому, а не по времени правки: возврат на прежнюю ветку не пересобирает заново. */
-function hashInputs(root: string, extra: readonly string[]): string {
+function hashInputs(root: string, extra: readonly string[], packageSources: string): string {
   for (const input of extra) {
     if (!existsSync(join(root, input))) throw new Error(`buildInputs: ${input} не найден`)
   }
   const hash = createHash('sha256')
-  for (const input of [...BUILD_INPUTS, ...extra]) {
-    const path = join(root, input)
+  for (const path of [...[...BUILD_INPUTS, ...extra].map((input) => join(root, input)), packageSources]) {
     if (!existsSync(path)) continue
     for (const file of filesOf(path)) hash.update(`${file}\0`).update(readFileSync(file)).update('\0')
   }
@@ -61,8 +65,8 @@ export interface TestBuild {
   run: (env: Record<string, string>) => void
 }
 
-export function testBuild(root: string, extraInputs: readonly string[]): TestBuild {
-  const hash = hashInputs(root, extraInputs)
+export function testBuild(root: string, extraInputs: readonly string[], packageSources = PACKAGE_SOURCES): TestBuild {
+  const hash = hashInputs(root, extraInputs, packageSources)
   const markFile = join(root, BUILD_MARK)
   /* Вместе с id: `.output`, пересобранный мимо стенда, несёт настоящие секреты, хотя исходники те же. */
   const mark = (): string => `${hash} ${builtId(root)}`

@@ -43,7 +43,7 @@ const SPACES = edit('nuxt.config.ts', 'my-app-files.example.com', 'my-app-files.
 /* Правила egress, какими их пишут в values. */
 const INTERNET =
   '{ to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 192.168.0.0/16] } }], ports: [{ protocol: TCP, port: 443 }] }'
-const VPC_SPACES = '{ to: [{ ipBlock: { cidr: 10.135.255.254/32 } }], ports: [{ protocol: TCP, port: 443 }] }'
+const VPC_SPACES = '{ to: [{ ipBlock: { cidr: 10.20.30.40/32 } }], ports: [{ protocol: TCP, port: 443 }] }'
 const egress = (...rules: string[]): Changes =>
   edit(VALUES, 'env:\n', `  networkPolicy:\n    enabled: true\n    egress: [${rules.join(', ')}]\nenv:\n`)
 
@@ -690,12 +690,12 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     {
       rule: 'своя сетевая политика пускает под к бакету',
       changes: { ...SPACES, ...egress(INTERNET) },
-      says: `${VALUES}: networkPolicy.egress не пускает к 10.135.255.254:443`,
+      says: `${VALUES}: networkPolicy.egress не пускает на порт 443 частных адресов`,
     },
     {
       rule: 'своя сетевая политика пускает под к бакету',
       changes: { ...SPACES, ...egress(VPC_SPACES.replace('443', '5432')) },
-      says: `${VALUES}: networkPolicy.egress не пускает к 10.135.255.254:443`,
+      says: `${VALUES}: networkPolicy.egress не пускает на порт 443 частных адресов`,
     },
   ],
   pgBossOnly: [
@@ -1097,6 +1097,8 @@ describe('oldChunks: чанкам есть откуда взяться', () => {
 it.each<[string, Changes]>([
   ['правило для адреса внутри сети есть', { ...SPACES, ...egress(INTERNET, VPC_SPACES) }],
   ['наружу открыто всё', { ...SPACES, ...egress('{ to: [{ ipBlock: { cidr: 0.0.0.0/0 } }] }') }],
+  ['открыта вся частная сеть', { ...SPACES, ...egress(INTERNET, '{ to: [{ ipBlock: { cidr: 10.0.0.0/8 } }] }') }],
+  ['порт открыт без адресата', { ...SPACES, ...egress('{ ports: [{ protocol: TCP, port: 443 }] }') }],
   ['бакет не на DigitalOcean', egress(INTERNET)],
 ])('oldChunks: сетевая политика не мешает — %s', async (_name, changes) => {
   const rules = rulesOf('oldChunks', broken.change(changes))
