@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 
-import { effectScope, type EffectScope, nextTick, ref, watch } from 'vue'
+import { computed, effectScope, type EffectScope, nextTick, ref, watch } from 'vue'
 
-import { type SelectSearchOptions, useSelectSearch } from '../../src/tables/index.ts'
+import { clearListCache, type SelectSearchOptions, useSelectSearch } from '../../src/tables/index.ts'
 import { gate, openTablesServer, settle, until } from './server.ts'
 
 /* Поиск в селекте против настоящей ручки: 149 своих людей и один чужой. */
@@ -31,6 +31,7 @@ const many = (options: Partial<SelectSearchOptions<number>> = {}) =>
   run(() => useSelectSearch<number>({ endpoint: '/api/people', initialLimit: 20, ...options, multiple: true }))
 
 const searches = () => server.hits.map((url) => url.searchParams.get('search'))
+const askedIds = () => server.hits.flatMap((url) => url.searchParams.get('selectedIds') ?? [])
 const offline = () => {
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
   server.intercept = () => Response.json({ message: 'нет' }, { status: 503 })
@@ -218,6 +219,253 @@ describe('loadInitial ждёт состояния выдачи, а не обещ
     await search.loadInitial()
     expect(search.items.value).toHaveLength(20)
     slow.release()
+  })
+})
+
+/** Окно, открытое и закрытое один раз. */
+async function closed(options: Partial<SelectSearchOptions<number>> = {}) {
+  const openRef = ref(false)
+  const { search } = open({ openRef, ...options })
+  openRef.value = true
+  await until(() => search.isInitialized.value)
+  openRef.value = false
+  await nextTick()
+  return { search, openRef }
+}
+
+describe('повторное открытие', () => {
+  test('прежний список на экране сразу, свежий — следом; крутилки нет', async () => {
+    const { search, openRef } = await closed()
+    await server.db.$client.unsafe("insert into tables_people values (200, 'me', 'человек 000')")
+    const slow = gate()
+    server.intercept = () => slow.hold()
+    openRef.value = true
+    await until(() => server.hits.length === 2)
+    expect(search.items.value).toHaveLength(20)
+    expect([search.isLoading.value, search.isSearching.value, search.isInitialized.value]).toEqual([false, true, true])
+    await search.loadInitial()
+
+    slow.release()
+    await until(() => search.items.value[0]?.value === 200)
+  })
+
+  test('после `clearListCache` прежний список не показывается', async () => {
+    const { search, openRef } = await closed()
+    clearListCache()
+    const slow = gate()
+    server.intercept = () => slow.hold()
+    openRef.value = true
+    await until(() => server.hits.length === 2)
+    expect(search.items.value).toEqual([])
+    expect(search.isLoading.value).toBe(true)
+    slow.release()
+    await until(() => search.items.value.length === 20)
+  })
+
+  test('права забрали — прежний список убирается', async () => {
+    const { search, openRef } = await closed()
+    server.intercept = () => Response.json({ message: 'нет', data: { code: 'FORBIDDEN' } }, { status: 403 })
+    openRef.value = true
+    await until(() => search.failure.value !== undefined)
+    expect(search.items.value).toEqual([])
+    expect(search.isInitialized.value).toBe(false)
+  })
+
+  test('отказ без прежнего списка — не «выдача есть»; следующее открытие пробует снова', async () => {
+    server.intercept = () => Response.json({ message: 'нет' }, { status: 500 })
+    const openRef = ref(false)
+    const { search } = open({ openRef })
+    openRef.value = true
+    await until(() => search.failure.value !== undefined)
+    expect([search.isInitialized.value, search.isLoading.value]).toEqual([false, false])
+
+    server.intercept = undefined
+    openRef.value = false
+    await nextTick()
+    openRef.value = true
+    await until(() => search.isInitialized.value)
+    expect(search.failure.value).toBeUndefined()
+    expect(search.items.value).toHaveLength(20)
+  })
+
+  test('значение формы открытие не стирает: ни прежнее, ни новое, положенное вместе с открытием', async () => {
+    const modelValue = ref<number | number[] | undefined>()
+    const { search, openRef } = await closed({ modelValue })
+
+    /* Правка записи: значение и открытие в одном такте. */
+    modelValue.value = 120
+    openRef.value = true
+    await until(() => search.selected.value !== undefined)
+    await settle()
+    expect([modelValue.value, search.selected.value]).toEqual([120, { value: 120, label: 'человек 120' }])
+    expect(askedIds()).toEqual(['120'])
+
+    openRef.value = false
+    await nextTick()
+    openRef.value = true
+    modelValue.value = 130
+    await until(() => search.selected.value?.value === 130)
+    await settle()
+    expect(modelValue.value).toBe(130)
+    expect(askedIds()).toEqual(['120', '130'])
+
+    /* Снова та же запись: подпись уже известна. */
+    openRef.value = false
+    await nextTick()
+    openRef.value = true
+    await nextTick()
+    await settle()
+    expect([modelValue.value, search.selected.value?.label]).toEqual([130, 'человек 130'])
+    expect(askedIds()).toEqual(['120', '130'])
+
+    /* Форму сбросили — выбора нет. */
+    openRef.value = false
+    modelValue.value = undefined
+    await nextTick()
+    openRef.value = true
+    await settle()
+    expect(search.selected.value).toBeUndefined()
+  })
+
+  test('смена аккаунта: подпись прежнего читается заново с новыми правами', async () => {
+    const modelValue = ref<number | number[] | undefined>(120)
+    const openRef = ref(false)
+    const { search } = open({ modelValue, openRef })
+    openRef.value = true
+    await until(() => search.selected.value !== undefined)
+    openRef.value = false
+    await nextTick()
+
+    clearListCache()
+    await server.db.$client.unsafe("update tables_people set owner_id = 'other' where id = 120")
+    openRef.value = true
+    await until(() => search.selected.value?.label === 'Нет в списке')
+    expect(search.items.value.map((item) => item.label)).not.toContain('человек 120')
+    expect(modelValue.value).toBe(120)
+  })
+
+  test('выбор вызовом сразу после открытия сильнее значения модели, которую открытие догоняет', async () => {
+    const modelValue = ref<number | number[] | undefined>(3)
+    const openRef = ref(false)
+    const { search } = open({ modelValue, openRef })
+    const list = gate()
+    const one = gate()
+    server.intercept = (url) => (url.searchParams.has('selectedIds') ? one.hold() : list.hold())
+    openRef.value = true
+    await nextTick()
+    const picked = search.setSelectedByValue(140)
+    await until(() => server.hits.length === 2)
+    list.release()
+    await until(() => search.isInitialized.value)
+    await settle()
+    one.release()
+    await picked
+    expect([modelValue.value, search.selected.value?.value]).toEqual([140, 140])
+  })
+
+  test('модель, которую форма не меняет по выбору, возвращает выбранное к себе', async () => {
+    const stored = ref(3)
+    const modelValue = computed<number | number[] | undefined>({ get: () => stored.value, set: () => {} })
+    const { search } = open({ modelValue, immediate: true })
+    await until(() => search.selected.value !== undefined)
+    search.selected.value = { value: 5, label: 'человек 005' }
+    stored.value = 4
+    await until(() => search.selected.value?.value === 4)
+    expect(search.selected.value?.label).toBe('человек 004')
+  })
+})
+
+describe('модель формы — в обе стороны', () => {
+  test("`''` и `null` — «не выбрано»: ни запроса, ни «нет в списке», значение формы цело", async () => {
+    const form = { endpoint: '/api/people', initialLimit: 20, immediate: true }
+    type Model = string | number | (string | number)[] | null | undefined
+    for (const blank of ['', null]) {
+      const modelValue = ref<Model>(blank)
+      const { search } = run(() => useSelectSearch<string | number>({ ...form, modelValue }))
+      // oxlint-disable-next-line no-await-in-loop -- случаи по очереди
+      await search.loadInitial()
+      // oxlint-disable-next-line no-await-in-loop -- то же
+      await settle()
+      expect(search.selected.value).toBeUndefined()
+      expect(modelValue.value).toBe(blank)
+      // oxlint-disable-next-line no-await-in-loop -- то же
+      await search.setSelectedByValue(blank)
+      expect(search.selected.value).toBeUndefined()
+    }
+    const modelValue = ref<Model>([''])
+    const { search } = run(() => useSelectSearch<string | number>({ ...form, modelValue, multiple: true }))
+    await search.loadInitial()
+    await settle()
+    expect(search.selected.value).toEqual([])
+    await search.setSelectedByValue([2, ''])
+    expect(modelValue.value).toEqual([2])
+    expect(askedIds()).toEqual([])
+  })
+
+  test('запись пришла позже списка: значение из выдачи берётся без запроса, дальше неё — по `selectedIds`', async () => {
+    const modelValue = ref<number | number[] | undefined>()
+    const { search } = open({ modelValue, immediate: true })
+    await search.loadInitial()
+
+    modelValue.value = 3
+    await until(() => search.selected.value !== undefined)
+    expect(search.selected.value).toEqual({ value: 3, label: 'человек 003' })
+
+    modelValue.value = 120
+    await until(() => search.selected.value?.value === 120)
+    await settle()
+    expect(modelValue.value).toBe(120)
+    expect(askedIds()).toEqual(['120'])
+
+    modelValue.value = undefined
+    await nextTick()
+    expect(search.selected.value).toBeUndefined()
+  })
+
+  test('значение в модели до первой выдачи и без `immediate` подписывается', async () => {
+    const modelValue = ref<number | number[] | undefined>([2, 120])
+    const { search } = many({ modelValue })
+    await until(() => search.selected.value.length === 2)
+    expect(search.selected.value.map((item) => item.label)).toEqual(['человек 002', 'человек 120'])
+    expect(server.hits.length).toBe(1)
+  })
+
+  test('выбранное человеком по `selectedIds` не спрашивается, а то же значение из модели и вызовом — один запрос', async () => {
+    const modelValue = ref<number | number[] | undefined>()
+    const { search } = open({ modelValue })
+    await search.loadInitial()
+    search.selected.value = { value: 140, label: 'человек 140' }
+    await settle()
+    expect([modelValue.value, askedIds()]).toEqual([140, []])
+
+    modelValue.value = 130
+    await search.setSelectedByValue(130)
+    await settle()
+    expect(search.selected.value?.label).toBe('человек 130')
+    expect(askedIds()).toEqual(['130'])
+  })
+
+  test('модель вернули, пока читалась подпись другого значения: поздний ответ её не перетирает', async () => {
+    const modelValue = ref<number | number[] | undefined>(3)
+    const { search } = open({ modelValue, immediate: true })
+    await until(() => search.selected.value !== undefined)
+    const slow = gate()
+    server.intercept = () => slow.hold()
+    modelValue.value = 120
+    await until(() => server.hits.length === 2)
+    modelValue.value = 3
+    slow.release()
+    await settle()
+    expect([modelValue.value, search.selected.value?.value]).toEqual([3, 3])
+  })
+
+  test('`reset` и выбор следом: чистка модели не отменяет чтение подписи', async () => {
+    const modelValue = ref<number | number[] | undefined>(3)
+    const { search } = open({ modelValue, immediate: true })
+    await until(() => search.selected.value !== undefined)
+    search.reset()
+    await search.setSelectedByValue(130)
+    expect([modelValue.value, search.selected.value?.value]).toEqual([130, 130])
   })
 })
 

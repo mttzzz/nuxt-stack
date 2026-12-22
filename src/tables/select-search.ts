@@ -17,6 +17,7 @@ import {
 } from 'vue'
 
 import { describeFailure, type Failure } from '../errors/index.ts'
+import { cacheGeneration } from './cache.ts'
 import type { SelectOption } from './filters.ts'
 import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
 
@@ -33,11 +34,12 @@ export interface SelectSearchOptions<V extends string | number> {
   /** Пауза набора перед запросом, мс; очистка строки — без паузы. */
   searchDebounce?: number
   multiple?: boolean
-  /** Значения в форме: заполняются выбором. */
-  modelValue?: Ref<V | V[] | undefined>
-  /** Открытие окна: каждый раз выбор сбрасывается и выдача читается заново. */
+  /** Значение в форме, в обе стороны: выбор пишется в него, а появившееся в нём выбирается. `''` и `null` — не выбрано. */
+  modelValue?: Ref<V | V[] | null | undefined>
+  /** Открытие окна: поиск сброшен, выдача читается заново, пока едет — видна прежняя. Выбранное берётся из `modelValue`, без него
+   *  сбрасывается. */
   openRef?: Ref<boolean>
-  /** Читать при монтировании и выбрать то, что уже в `modelValue`. */
+  /** Читать при монтировании. */
   immediate?: boolean
   request?: ReadRequest<SelectOption[]>
 }
@@ -45,14 +47,15 @@ export interface SelectSearchOptions<V extends string | number> {
 interface SelectSearch<V extends string | number> {
   items: ComputedRef<SelectMenuItem<V>[]>
   searchTerm: Ref<string>
-  /** Первая выдача едет. */
+  /** Выдача едет, а показать нечего. */
   isLoading: ComputedRef<boolean>
   isSearching: ComputedRef<boolean>
-  /** Первая выдача уже ответила. */
+  /** В `items` ответ выдачи, при повторном открытии — прежний. Отказ его не ставит. */
   isInitialized: Ref<boolean>
   failure: Ref<Failure | undefined>
   /** Ждёт ответа выдачи, а не обещания запроса: кончается и без сети, и при размонтировании. */
   loadInitial: () => Promise<void>
+  /** Сбросить выбор и поиск. Прочитанные списки остаются до `clearListCache()`. */
   reset: () => void
 }
 
@@ -85,6 +88,10 @@ interface AnySelectSearch extends SelectSearch<Value> {
 
 const isOptions = (body: unknown): body is SelectOption[] => Array.isArray(body)
 
+/* `''` и `null` в форме — «не выбрано». */
+const filled = (id: unknown): id is Value => id !== undefined && id !== null && id !== ''
+const idsOf = (value: unknown): string => JSON.stringify([value].flat().filter(filled).map(String))
+
 export function useSelectSearch<V extends Value = Value>(
   options: SelectSearchOptions<V> & { multiple: true },
 ): MultipleSelectSearch<V>
@@ -92,20 +99,32 @@ export function useSelectSearch<V extends Value = Value>(
   options: SelectSearchOptions<V> & { multiple?: false },
 ): SingleSelectSearch<V>
 export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectSearch {
-  const { endpoint, queryParams, initialLimit = 100, searchDebounce = 300, multiple = false, modelValue } = options
+  const {
+    endpoint,
+    queryParams,
+    initialLimit = 100,
+    searchDebounce = 300,
+    multiple = false,
+    modelValue,
+    openRef,
+  } = options
   const transport = options.request ?? fetchRead<SelectOption[]>(isOptions)
+  const none = (): Selected => (multiple ? [] : undefined)
 
   const searchTerm = ref('')
   const search = ref('')
   const found = shallowRef<SelectMenuItem[]>([])
-  const selected = ref<Selected>(multiple ? [] : undefined)
+  const selected = ref<Selected>(none())
   const started = ref(false)
   const loading = ref(false)
   const isInitialized = ref(false)
   const failure = shallowRef<Failure>()
 
-  /* Выдача по параметрам: стёртый поиск показывает прежний список сразу, а перечитывает следом. */
+  /* Выдача по параметрам: стёртый поиск и повторное открытие показывают прежний список сразу, а перечитывают следом. */
   const seen = new Map<string, SelectMenuItem[]>()
+  /* Ответы по `selectedIds`: тот же набор, спрошенный снова (модель и `setSelectedByValue`, повторное открытие), — без запроса. */
+  const asked = new Map<string, Promise<SelectOption[]>>()
+  let generation = cacheGeneration()
   /* Параметры последней отправки: `reset()` и `loadInitial()` подряд не должны читать дважды. */
   let requested = ''
   let flight: AbortController | undefined
@@ -123,29 +142,64 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
   const read = (params: Record<string, unknown>, controller: AbortController): Promise<SelectOption[]> =>
     withDeadline(controller, (signal) => transport(endpoint, { query: params, signal }))
 
+  function readSelected(ids: Value[]): Promise<SelectOption[]> {
+    const params = { ...toValue(queryParams), selectedIds: ids.join(',') }
+    const key = JSON.stringify(params)
+    let answer = asked.get(key)
+    if (answer === undefined) {
+      answer = read(params, new AbortController())
+      asked.set(key, answer)
+      /* Неудачу не запоминаем. */
+      void answer.catch(() => asked.delete(key))
+    }
+    return answer
+  }
+
+  function show(items: SelectMenuItem[]): void {
+    found.value = items
+    isInitialized.value = true
+  }
+
+  function forgetLists(): void {
+    seen.clear()
+    asked.clear()
+    found.value = []
+    isInitialized.value = false
+  }
+
+  /* `clearListCache()` — выход или смена аккаунта: прочитанное прежним человеком не показывается. */
+  function forgetStale(): void {
+    if (generation === cacheGeneration()) return
+    generation = cacheGeneration()
+    forgetLists()
+  }
+
   async function load(): Promise<void> {
     flight?.abort()
     const controller = new AbortController()
     flight = controller
+    forgetStale()
     const params = query()
     const key = JSON.stringify(params)
     requested = key
     const known = seen.get(key)
-    if (known) found.value = known
+    if (known) show(known)
     loading.value = true
     try {
       const items = await read(params, controller)
       if (flight !== controller) return
       seen.set(key, items)
-      found.value = items
+      show(items)
       failure.value = undefined
     } catch (error) {
       /* Отменённый поиск список не трогает: выдачу принесёт следующий. */
       if (flight !== controller) return
-      failure.value = describeFailure(error)
+      const refusal = describeFailure(error)
+      failure.value = refusal
+      /* Права забрали: прежний список больше не показывается. */
+      if (refusal.kind === 'unauthorized' || refusal.kind === 'forbidden') forgetLists()
     }
     loading.value = false
-    isInitialized.value = true
     settle()
   }
 
@@ -168,17 +222,23 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
   /* Растёт с каждым программным выбором и сбросом: поздний ответ `selectedIds` прежнего в форму не пишет. */
   let choice = 0
 
-  function reset(): void {
+  /* Поиск и выдача — как до первого `loadInitial()`, но прежний список по этим параметрам уже на экране. */
+  function restart(): void {
     choice += 1
-    selected.value = multiple ? [] : undefined
+    abort()
     searchTerm.value = ''
     search.value = ''
     started.value = false
-    isInitialized.value = false
     failure.value = undefined
-    found.value = []
-    seen.clear()
-    abort()
+    forgetStale()
+    const known = seen.get(JSON.stringify(query()))
+    found.value = known ?? []
+    isInitialized.value = known !== undefined
+  }
+
+  function reset(): void {
+    restart()
+    selected.value = none()
   }
 
   let pause: ReturnType<typeof setTimeout> | undefined
@@ -197,8 +257,10 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
       if (started.value && key !== requested) void load()
     },
   )
+  let disposed = false
   if (getCurrentScope()) {
     onScopeDispose(() => {
+      disposed = true
       clearTimeout(pause)
       abort()
     })
@@ -215,12 +277,16 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
     return [...chosen().filter((item) => !listed.has(item.value)), ...found.value]
   })
 
+  /* Выбор чистится без записи в модель. */
+  let silent = false
   if (modelValue) {
     watch(
       selected,
-      (value) => {
-        if (multiple) modelValue.value = Array.isArray(value) ? value.map((item) => item.value) : []
-        else modelValue.value = Array.isArray(value) ? undefined : value?.value
+      () => {
+        if (silent) return
+        const next = multiple ? chosen().map((item) => item.value) : chosen()[0]?.value
+        if (JSON.stringify([next].flat()) === JSON.stringify([modelValue.value].flat())) return
+        modelValue.value = next
       },
       { deep: true, flush: 'sync' },
     )
@@ -229,19 +295,19 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
   async function setSelectedByValue(value: Value | Value[] | null | undefined): Promise<void> {
     const mine = ++choice
     const before = selected.value
-    const wanted = value === null || value === undefined ? [] : [value].flat()
+    const wanted = [value].flat().filter(filled)
     if (wanted.length === 0) {
-      selected.value = multiple ? [] : undefined
+      selected.value = none()
       return
     }
-    const listed = new Map(found.value.map((item) => [String(item.value), item]))
+    forgetStale()
+    const listed = new Map([...seen.values(), found.value].flat().map((item) => [String(item.value), item]))
     const missing = wanted.filter((id) => !listed.has(String(id)))
     /* Вариант не в первой выдаче (старая запись, дальше лимита) всё равно выбран: иначе форма молча потеряла бы значение. */
     let placeholder = 'Нет в списке'
     if (missing.length > 0) {
-      const params = { ...toValue(queryParams), selectedIds: missing.join(',') }
       try {
-        for (const item of await read(params, new AbortController())) listed.set(String(item.value), item)
+        for (const item of await readSelected(missing)) listed.set(String(item.value), item)
       } catch {
         placeholder = 'Не загружено'
       }
@@ -252,22 +318,45 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
     selected.value = multiple ? picked : picked[0]
   }
 
-  if (options.openRef) {
-    watch(options.openRef, (open) => {
+  /* Выбранное следует за моделью; совпало — не трогаем и не спрашиваем. */
+  function follow(): void {
+    if (modelValue && idsOf(modelValue.value) !== idsOf(chosen().map((item) => item.value))) {
+      void setSelectedByValue(modelValue.value)
+    }
+  }
+  async function start(): Promise<void> {
+    const mine = choice
+    await loadInitial()
+    /* Пока ехала выдача, выбрали вызовом — это новее. */
+    if (!disposed && mine === choice) follow()
+  }
+
+  if (modelValue) {
+    watch(
+      () => idsOf(modelValue.value),
+      () => {
+        /* Подпись прежнего значения, что ещё в пути, уже не нужна. */
+        choice += 1
+        follow()
+      },
+      { flush: 'sync' },
+    )
+  }
+  if (openRef) {
+    watch(openRef, (open) => {
       if (!open) return
-      reset()
-      void loadInitial()
+      restart()
+      /* Значение в форме — её: выбранное берётся из него заново, а не стирает его. */
+      silent = true
+      selected.value = none()
+      silent = false
+      void start()
     })
   }
   if (options.immediate) {
-    const start = async () => {
-      await loadInitial()
-      const current = modelValue?.value
-      if (current !== undefined) await setSelectedByValue(current)
-    }
     if (getCurrentInstance()) onMounted(start)
     else void start()
-  }
+  } else if (!import.meta.server && openRef?.value !== false) follow()
 
   return {
     items,

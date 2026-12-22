@@ -32,7 +32,13 @@ export function dropPage(key: string): void {
   pages.delete(key)
 }
 
-/** Забыть все первые страницы: выход и смена аккаунта. */
+let generation = 0
+
+/** Растёт с каждым `clearListCache()`: прочитанное селектами до него тоже забывается. */
+export const cacheGeneration = (): number => generation
+
+/** Забыть все первые страницы и прочитанное селектами: выход и смена аккаунта. */
 export function clearListCache(): void {
   pages.clear()
+  generation += 1
 }

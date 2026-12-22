@@ -48,6 +48,13 @@ onOrderChanged(() => void rows.refreshHead()) // событие проекта
 **Селект формы** — `useSelectSearch({ endpoint, modelValue, openRef, multiple })` по ручке `defineSelectHandler`: `items`, `searchTerm`,
 `selected`, `loadInitial()`, `setSelectedByValue()`.
 
+- **`modelValue` — в обе стороны.** Выбор пишется в форму, а значение, появившееся в форме (запись пришла позже списка), выбирается: из
+  прочитанной выдачи, а нет там — по `selectedIds`. `''` и `null` — не выбрано.
+- **Повторное открытие** (`openRef`) сбрасывает поиск и перечитывает выдачу, а пока она едет, на экране прежняя: `isLoading` — только когда
+  показать нечего. Значение в форме открытие не стирает — форму сбрасывает форма; без `modelValue` выбор сбрасывается. Прочитанное
+  забывается по `clearListCache()`.
+- **`isInitialized`** — в `items` есть ответ выдачи: на повторном открытии не гаснет, при отказе не поднимается.
+
 **Пресеты дат** — `/tables/date-presets`, без Vue и `drizzle-orm`: в адресе едет `datePreset=today`, дни считает сервер.
 
 ```ts
