@@ -2,6 +2,7 @@
    процесс (log-handler.test.ts), потому что `NODE_ENV` Better Auth читает один раз, при загрузке. */
 import { betterAuth } from 'better-auth'
 import { memoryAdapter } from 'better-auth/adapters/memory'
+import { emailOTP } from 'better-auth/plugins'
 import { DrizzleQueryError } from 'drizzle-orm'
 
 import { clientAddressOptions, createBetterAuthLogHandler } from '../../../src/better-auth/index.ts'
@@ -63,5 +64,36 @@ Object.defineProperty(tables, 'session', {
   },
 })
 await request('/get-session', { ...REAL_ADDRESS, cookie })
+
+/* Вход только по коду из письма: остальные двери закрыты, но ручки у Better Auth есть всё равно. */
+const codeOnly = betterAuth({
+  baseURL: PUBLIC_ORIGIN,
+  secret: SECRET,
+  database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
+  advanced: { ipAddress: clientAddressOptions },
+  rateLimit: { enabled: false },
+  plugins: [emailOTP({ sendVerificationOTP: () => Promise.resolve() })],
+  logger: { log },
+})
+const statuses: number[] = []
+async function knock(path: string, body?: object, headers: Record<string, string> = {}): Promise<void> {
+  const response = await codeOnly.handler(
+    new Request(`${PUBLIC_ORIGIN}/api/auth${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'content-type': 'application/json', origin: PUBLIC_ORIGIN, ...REAL_ADDRESS, ...headers },
+      body: body === undefined ? null : JSON.stringify(body),
+    }),
+  )
+  statuses.push(response.status)
+}
+await knock('/sign-in/email', login)
+await knock('/send-verification-email', { email: login.email })
+await knock('/request-password-reset', { email: login.email })
+await knock('/sign-in/social', { provider: 'google' })
+await knock('/callback/google')
+await knock('/callback/google?code=1&state=made-up')
+await knock('/email-otp/send-verification-otp', { email: login.email, type: 'change-email' })
+await knock('/sign-in/email', login, { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' })
+lines.push(['ответы', statuses.join(' ')])
 
 process.stdout.write(JSON.stringify(lines))
