@@ -1,4 +1,5 @@
 import { defineNuxtPlugin, useRouter, useRuntimeConfig } from 'nuxt/app'
+import type { ComponentPublicInstance } from 'vue'
 
 import { emitManifestUpdate, navigationReload } from '#nuxt-stack/version/config'
 
@@ -17,6 +18,15 @@ const RELOADED_AT_KEY = 'nuxt-stack:reloaded-at'
 /* Коды ошибок Vue, после которых страница сломана сама: setup, отрисовка, загрузчик асинхронного компонента, обновление. Обработчики,
    watch и хуки приходят после действия человека, и набранное перезагрузка бы стёрла. */
 const BROKEN_PAGE = /#runtime-(?:0|1|13|15)$/u
+
+/* Ошибку показал блоком сам `<NuxtErrorBoundary>`: остальная страница цела, и набранное рядом с ним перезагрузка бы стёрла. Хук он зовёт
+   такой же, поэтому узнаём его среди родителей. Свою отрисовку граница не ловит — её саму не считаем. */
+function isShownByBoundary(instance: ComponentPublicInstance | null): boolean {
+  for (let parent = instance?.$.parent; parent; parent = parent.parent) {
+    if (parent.type.name === 'NuxtErrorBoundary') return true
+  }
+  return false
+}
 
 /* Во встроенных браузерах и приватных режимах бросает само обращение к `sessionStorage`. */
 function read(key: string): string | null {
@@ -105,10 +115,11 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (write(ERROR_KEY, build)) reload()
   }
 
-  nuxtApp.hook('vue:error', (error, _instance, info) => {
+  nuxtApp.hook('vue:error', (error, instance, info) => {
     if (state.options === undefined) return
     /* Отказ запроса новая сборка не чинит: перезагружаем только из-за ошибки кода. */
-    void reloadAfterError(BROKEN_PAGE.test(info) && describeFailure(error).kind === 'bug')
+    const isBroken = BROKEN_PAGE.test(info) && !isShownByBoundary(instance) && describeFailure(error).kind === 'bug'
+    void reloadAfterError(isBroken)
   })
 
   router.afterEach((to, from, failure) => {

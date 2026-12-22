@@ -419,6 +419,7 @@ describe('ошибка отрисовки', () => {
   test.each([
     ['упал watch', 'watch error'],
     ['отрисовка показывает отказ запроса', 'failed request'],
+    ['сломанный блок уже показала граница ошибок', 'bounded error'],
   ])('%s → только notify, набранное на месте', async (_name, button) => {
     const tab = await open()
     await tab.page.getByTestId('draft').fill('черновик')

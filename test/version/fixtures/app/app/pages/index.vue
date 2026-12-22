@@ -8,12 +8,15 @@ const search = computed({
 })
 
 /* Ломается то, что назвал тест: каждый вид сбоя приходит в `vue:error` со своим кодом Vue. */
-const broken = ref<'render' | 'setup' | 'loader' | 'update' | 'watch'>()
+const broken = ref<'render' | 'setup' | 'loader' | 'update' | 'watch' | 'bounded'>()
 const failure = shallowRef<unknown>()
 const SetupFails = defineComponent({
   setup() {
     throw new TypeError('setup')
   },
+})
+const RenderFails = defineComponent(() => () => {
+  throw new TypeError('bounded')
 })
 const LoaderFails = defineAsyncComponent(() => Promise.reject(new TypeError('loader')))
 /* Атрибут ставит патч DOM после отрисовки: это обновление компонента, а не render. */
@@ -59,7 +62,7 @@ async function ask(path: string): Promise<void> {
       {{ path }}
     </button>
     <button
-      v-for="kind in ['render', 'setup', 'loader', 'update', 'watch'] as const"
+      v-for="kind in ['render', 'setup', 'loader', 'update', 'watch', 'bounded'] as const"
       :key="kind"
       @click="broken = kind"
     >
@@ -69,6 +72,10 @@ async function ask(path: string): Promise<void> {
     <button @click="showFailedRequest">failed request</button>
     <i :data-title="broken === 'update' ? unprintable : ''">{{ content() }}</i>
     <SetupFails v-if="broken === 'setup'" />
+    <NuxtErrorBoundary>
+      <section><RenderFails v-if="broken === 'bounded'" /></section>
+      <template #error><p data-testid="bounded">не показать</p></template>
+    </NuxtErrorBoundary>
     <LoaderFails v-if="broken === 'loader'" />
     <button @click="ask('/api/about')">api</button>
     <button @click="ask('/api/removed')">removed api</button>
