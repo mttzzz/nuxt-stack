@@ -3,6 +3,7 @@
 ```ts
 // server/utils/telegram.ts
 import { createTelegram } from '@mttzzz/nuxt-stack/telegram'
+import { useRuntimeConfig } from 'nuxt/server'
 
 export const telegram = createTelegram(() => {
   const config = useRuntimeConfig()
@@ -11,6 +12,9 @@ export const telegram = createTelegram(() => {
 
 // server/api/sentry-alert-webhook.post.ts
 import { defineSentryAlertHandler } from '@mttzzz/nuxt-stack/sentry/alerts'
+import { useRuntimeConfig } from 'nuxt/server'
+
+import { telegram } from '../utils/telegram.ts'
 
 export default defineSentryAlertHandler(() => ({
   secret: useRuntimeConfig().sentryWebhookSecret,
