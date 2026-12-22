@@ -573,7 +573,7 @@ describe('неизвестный /api/**', () => {
     expect(answer.type).toContain('application/json')
     expect(JSON.parse(answer.body)).toMatchObject({
       statusCode: 404,
-      message: 'Адрес не найден: обновите страницу',
+      message: 'Такого адреса или метода нет. Если страница открыта давно, обновите её',
       data: { code: 'ROUTE_NOT_FOUND' },
     })
   })

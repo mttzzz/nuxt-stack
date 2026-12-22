@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from 'bun:test'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -199,6 +199,38 @@ describe('действие', () => {
 })
 
 describe('вкладка', () => {
+  afterEach(() => {
+    setSystemTime()
+  })
+
+  test('повтор через минуты — прежний ключ, такое же действие позже десяти минут — новый', async () => {
+    const start = Date.now()
+    const keys: string[] = []
+    const say = () => useOperation().run('/api/chat', { body: 'ок' }, lost(keys)).catch(ignore)
+    await say()
+    setSystemTime(start + 9 * 60_000)
+    await say()
+    /* Срок — от последней попытки, а не от первой. */
+    setSystemTime(start + 18 * 60_000)
+    await say()
+    setSystemTime(start + 29 * 60_000)
+    await say()
+    expect(keys[1]).toBe(keys[0])
+    expect(keys[2]).toBe(keys[0])
+    expect(keys[3]).not.toBe(keys[0])
+  })
+
+  test('загрузка идёт дольше десяти минут — форма, открытая заново, берёт её ключ', async () => {
+    const start = Date.now()
+    const { answers, sent, send } = held()
+    const first = useOperation().run('/api/long', {}, send)
+    setSystemTime(start + 20 * 60_000)
+    const second = useOperation().run('/api/long', {}, send)
+    expect(sent[1]).toBe(sent[0])
+    for (const answer of answers) answer.resolve('ответ')
+    await Promise.all([first, second])
+  })
+
   test('форму закрыли и открыли заново — то же действие идёт с прежним ключом', async () => {
     const first = recorder()
     await first.call({ form: 'заново' }, '/down')

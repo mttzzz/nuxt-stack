@@ -53,7 +53,8 @@ export function createLiveBridge(
     } catch (error) {
       hasLost = true
       const suppressed = failures(name)
-      if (suppressed !== undefined) logger.warn('кадр не ушёл соседним подам', error, { suppressed })
+      /* Не `warn`: смена мастера Redis проходит за секунды, а потерянное лечит закрытие сокетов ниже. О долгом обрыве скажет сам клиент. */
+      if (suppressed !== undefined) logger.info('кадр не ушёл соседним подам', error, { suppressed })
     }
   }
 

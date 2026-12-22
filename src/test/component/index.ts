@@ -20,6 +20,11 @@ const BUILT_IN: Record<string, (value: unknown) => unknown> = {
   defineNuxtRouteMiddleware: (middleware) => middleware,
 }
 
+/* В приложении авто-импорт `$fetch` и `globalThis.$fetch` — один объект, а код из node_modules берёт второй. */
+function shareFetch(names: Readonly<Record<string, unknown>>): void {
+  if ('$fetch' in names) Object.assign(globalThis, { $fetch: names.$fetch })
+}
+
 export interface ComponentPreloadOptions {
   /** Корень проекта: там `.nuxt`, `app/` и зависимости. */
   root?: string
@@ -107,6 +112,7 @@ export async function componentPreload({
   const stubsPath = stubs === undefined ? undefined : resolve(projectRoot, stubs)
   const stubsModule: Record<string, unknown> = stubsPath === undefined ? {} : await import(stubsPath)
   const stubbed = Object.keys(stubsModule)
+  shareFetch(stubsModule)
   const pristine: Record<string, unknown> = {}
   const imports: AutoImport[] = []
   for (const item of readImports(projectRoot)) {
@@ -176,7 +182,6 @@ export function mockNuxtRuntime(overrides: Readonly<Record<string, unknown>>): v
     throw new Error(`Это не авто-импорт рантайма Nuxt (или его даёт файл stubs проекта): ${unknown.join(', ')}`)
   }
   Object.assign(active, overrides)
-  /* В приложении авто-импорт `$fetch` и `globalThis.$fetch` — один объект, а код из node_modules берёт второй. */
-  if ('$fetch' in overrides) Object.assign(globalThis, { $fetch: overrides.$fetch })
+  shareFetch(overrides)
   void mock.module(RUNTIME, () => ({ ...pristine, ...active }))
 }

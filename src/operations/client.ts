@@ -25,11 +25,20 @@ export interface OperationRequestOptions extends OperationOptions {
 /** Свой транспорт вместо `$fetch`: загрузка с прогрессом, свой клиент API. При сбое бросает ошибку с ответом (`error.response`). */
 export type OperationRequest<T> = (url: string, options: OperationRequestOptions) => Promise<T>
 
+interface UnsettledKey {
+  key: string
+  /** Когда сорвалась последняя попытка; `Infinity` — ещё идёт, а большая загрузка идёт и дольше срока ключа. */
+  at: number
+}
+
 /* Ключи действий, чей исход вкладке неизвестен: от отправки до удачи или отказа, помеченного исходом. Они на всю вкладку — форму
    закрыли, открыли снова и отправили то же. */
-const tabKeys = new Map<string, string>()
+const tabKeys = new Map<string, UnsettledKey>()
 /* Столько незакрытых действий у одного человека не набирается: сверх этого забывается самое давнее. */
 const MAX_KEYS = 100
+/* Сервер помнит исход сутки, а вкладка ключ — недолго: повтор браузера приходит за секунды, повтор человека — за минуты. Такое же
+   действие через час — уже новое («ок» в чат), и прежний ответ выдал бы невыполненное за сделанное. */
+const KEY_LIFE_MS = 10 * 60_000
 
 /* Содержимое того, что по нему можно сравнить: значения JSON, `FormData`, `URLSearchParams`, файлы. `undefined` — нельзя: буфер,
    поток, `Map`, `Set`, `Blob` и чужой класс в JSON пусты или неотличимы, и два разных тела сошлись бы в одно действие. Файл со временем
@@ -88,13 +97,13 @@ function isOutcome(error: unknown): boolean {
  */
 export function useOperation() {
   /* На сервере (SSR) модуль общий для всех людей: там ключи — только этого вызова. */
-  const keys = import.meta.server ? new Map<string, string>() : tabKeys
+  const keys = import.meta.server ? new Map<string, UnsettledKey>() : tabKeys
   const running = new Map<string, Promise<unknown>>()
   const isRunning = shallowRef(false)
 
-  function remember(id: string, key: string): void {
+  function remember(id: string, key: string, at: number): void {
     keys.delete(id)
-    keys.set(id, key)
+    keys.set(id, { key, at })
     if (keys.size > MAX_KEYS) keys.delete(keys.keys().next().value!)
   }
 
@@ -109,15 +118,17 @@ export function useOperation() {
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- тип ответа у одного действия один */
     if (joined) return joined as Promise<T>
 
+    const known = keys.get(id)
     /* Не `randomUUID`: на `http` его нет. */
     const key =
-      keys.get(id) ??
-      Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+      known !== undefined && Date.now() - known.at < KEY_LIFE_MS
+        ? known.key
+        : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
     /* До отправки: открытая заново форма обязана взять тот же ключ, пока этот запрос ещё идёт. */
-    remember(id, key)
+    remember(id, key, Number.POSITIVE_INFINITY)
     /* Под действием уже может лежать ключ новее: чужой не забываем. */
     const forget = () => {
-      if (keys.get(id) === key) keys.delete(id)
+      if (keys.get(id)?.key === key) keys.delete(id)
     }
     /* Nuxt кладёт свой `$fetch` в `globalThis`; автоимпорта и его типа у пакета нет. */
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- тип ответа называет вызывающий, как у `$fetch<T>` */
@@ -132,7 +143,7 @@ export function useOperation() {
         (error: unknown) => {
           /* Другой экземпляр мог успеть закрыть этот ключ своей удачей: незнание возвращаем. */
           if (isOutcome(error)) forget()
-          else remember(id, key)
+          else remember(id, key, Date.now())
           throw error
         },
       )

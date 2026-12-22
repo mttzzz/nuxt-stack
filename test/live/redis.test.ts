@@ -28,12 +28,13 @@ registerReader({
 })
 
 let topic: string
+let info: Mock<typeof console.info>
 let warn: Mock<typeof console.warn>
 const proxies: { close: () => void }[] = []
 
 beforeEach(() => {
   topic = `live-test:${crypto.randomUUID()}`
-  spyOn(console, 'info').mockImplementation(() => {})
+  info = spyOn(console, 'info').mockImplementation(() => {})
   warn = spyOn(console, 'warn').mockImplementation(() => {})
 })
 
@@ -65,6 +66,12 @@ async function joined(port: number, live: { size: () => number }, user: string) 
   await client.opened
   await until(() => live.size() === size + 1)
   return client
+}
+
+/* `warn` — это issue в Sentry, а смена мастера Redis проходит сама: о долгом обрыве скажет клиент Redis. */
+function expectQuietLoss(): void {
+  expect(info.mock.calls.filter(([, message]) => message === 'кадр не ушёл соседним подам')).toHaveLength(1)
+  expect(warn).not.toHaveBeenCalled()
 }
 
 async function startProxy() {
@@ -178,7 +185,7 @@ describe('мост между подами', () => {
     expect(await client.closed).toBe(4401)
     expect(client.frames).toEqual(['local'])
     await Promise.all([sent, closed])
-    expect(warn).toHaveBeenCalledTimes(1)
+    expectQuietLoss()
   })
 
   test('Redis молчал, когда под стартовал, — подписка всё равно состоится', async () => {
@@ -246,6 +253,6 @@ describe('мост между подами', () => {
     proxy.cut(false)
 
     expect(await revoked.closed).toBe(4000)
-    expect(warn).toHaveBeenCalledTimes(1)
+    expectQuietLoss()
   })
 })

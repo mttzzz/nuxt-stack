@@ -67,7 +67,7 @@ describe('компоненты собираются так же, как в Nuxt'
   test('заглушки из файла проекта и названные каталоги для .ts', async () => {
     const result = await components(['stubs'], 'preload-stubs')
     expect(result.output).not.toContain('(fail)')
-    expect(result).toMatchObject({ code: 0, passed: 2 })
+    expect(result).toMatchObject({ code: 0, passed: 3 })
   })
 })
 
