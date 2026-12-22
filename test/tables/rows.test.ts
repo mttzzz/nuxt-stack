@@ -1,0 +1,531 @@
+import { afterAll, afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
+
+import { effectScope, type EffectScope, nextTick, shallowRef, watch } from 'vue'
+
+import type { ListResponse } from '../../src/lists/index.ts'
+import { clearListCache, type InfiniteRows, type InfiniteRowsOptions, useInfiniteRows } from '../../src/tables/index.ts'
+import { gate, items, openTablesServer, settle, until } from './server.ts'
+
+/* Строки против настоящей ручки списка и настоящего Postgres: курсор, порядок и сравнение строк — не подделка. */
+
+interface Item {
+  id: number
+  title: string
+  status: string
+}
+
+interface Extra {
+  amount: number
+}
+
+const server = await openTablesServer(89)
+afterAll(() => server.stop())
+beforeEach(async () => {
+  await server.reset()
+  clearListCache()
+})
+
+const scopes: EffectScope[] = []
+afterEach(() => {
+  jest.useRealTimers()
+  for (const scope of scopes.splice(0)) scope.stop()
+})
+
+function open(options: Partial<InfiniteRowsOptions<Item, Extra>> = {}) {
+  const query = shallowRef<Record<string, unknown>>({})
+  const scope = effectScope()
+  scopes.push(scope)
+  const list: InfiniteRows<Item, Extra> = scope.run(() =>
+    useInfiniteRows<Item, Extra>({ url: '/api/items', query: () => query.value, ...options }),
+  )!
+  return { list, query, scope }
+}
+
+const ids = (list: InfiniteRows<Item, Extra>) => list.rows.value.map((row) => row.id)
+const numbers = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
+const cursorHits = () => server.hits.filter((url) => url.searchParams.has('cursor')).length
+
+async function readAll(list: InfiniteRows<Item, Extra>): Promise<void> {
+  while (list.hasMore.value) {
+    expect(list.status.value).toBe('success')
+    // oxlint-disable-next-line no-await-in-loop -- страницы идут по очереди
+    await list.loadMore()
+  }
+}
+
+async function loadPages(list: InfiniteRows<Item, Extra>, pages: number): Promise<void> {
+  await list.refresh()
+  for (let page = 1; page < pages; page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- по очереди
+    await list.loadMore()
+  }
+}
+
+/** Новые записи свежее всех прежних: в порядке «сначала свежие» встают сверху. */
+async function insertOnTop(from: number, count: number, title = 'новая'): Promise<number[]> {
+  const added = numbers(from, from + count - 1)
+  await server.db.insert(items).values(
+    added.map((id) => ({
+      id,
+      ownerId: 'me',
+      title: `${title} ${String(id)}`,
+      status: 'open',
+      amount: 1,
+      updatedAt: new Date(Date.parse('2026-03-02T00:00:00Z') + id * 1000),
+    })),
+  )
+  return added.toReversed()
+}
+
+/** Переставить запись в сортировке. */
+async function touch(id: number, updatedAt: string): Promise<void> {
+  await server.db.$client.unsafe(`update tables_items set updated_at = '${updatedAt}' where id = ${String(id)}`)
+}
+
+describe('страницы', () => {
+  test('первая страница, следующие с курсора; итоги и extra — только с первой', async () => {
+    const { list } = open()
+    await list.refresh()
+    expect(ids(list)).toEqual(numbers(1, 50))
+    expect(list.totalItems.value).toBe(400)
+    expect(list.extra.value).toEqual({ amount: 80_200 })
+    expect(list.hasMore.value).toBe(true)
+
+    await list.loadMore()
+    expect(ids(list)).toEqual(numbers(1, 100))
+    expect(list.totalItems.value, 'догрузка итогов не несёт и прежние не стирает').toBe(400)
+    expect(list.extra.value).toEqual({ amount: 80_200 })
+
+    await readAll(list)
+    expect(ids(list)).toEqual(numbers(1, 400))
+    expect(list.hasMore.value).toBe(false)
+  })
+
+  test('вставки сверху, человек у верха: голова начинает список заново — все 405 из 405', async () => {
+    const { list } = open()
+    await loadPages(list, 4)
+    const added = await insertOnTop(501, 5)
+
+    await list.refreshHead()
+    expect(ids(list), 'одна свежая первая страница').toEqual([...added, ...numbers(1, 45)])
+    expect(list.totalItems.value, 'тихое обновление несёт и итоги').toBe(405)
+    expect(list.extra.value).toEqual({ amount: 80_205 })
+
+    await readAll(list)
+    expect(ids(list)).toEqual([...added, ...numbers(1, 400)])
+  })
+
+  test('вставки сверху, человек в глубине: строки не сдвигаются, новые под пилюлей; клик — все 405', async () => {
+    const { list } = open()
+    await loadPages(list, 4)
+    list.nearTop.value = false
+    const added = await insertOnTop(501, 5)
+    const seq = list.scrollTopSeq.value
+
+    await list.refreshHead()
+    expect(ids(list)).toEqual(numbers(1, 200))
+    expect(list.pendingHeadCount.value).toBe(5)
+    expect(list.totalItems.value).toBe(405)
+    await readAll(list)
+    expect(ids(list)).toEqual(numbers(1, 400))
+
+    await list.applyPendingHead()
+    expect(list.pendingHeadCount.value).toBe(0)
+    expect(list.scrollTopSeq.value).toBe(seq + 1)
+    expect(list.nearTop.value).toBe(true)
+    await readAll(list)
+    expect(ids(list)).toEqual([...added, ...numbers(1, 400)])
+  })
+
+  test('строки, переехавшие в сортировке, не теряются и не двоятся', async () => {
+    const { list } = open()
+    await loadPages(list, 2)
+    /* Из третьей, ещё не загруженной страницы — на самый верх; из первой — в самый низ. */
+    await touch(150, '2026-03-02T00:00:00Z')
+    await touch(5, '2026-01-01T00:00:00Z')
+
+    await list.refreshHead()
+    expect(ids(list)[0]).toBe(150)
+    await readAll(list)
+    expect(ids(list).toSorted((a, b) => a - b)).toEqual(numbers(1, 400))
+  })
+
+  test('уехавшая вниз уже показанная строка приходит второй раз и не двоится', async () => {
+    const { list } = open()
+    await loadPages(list, 2)
+    await touch(5, '2026-01-01T00:00:00Z')
+    await readAll(list)
+    expect(ids(list).filter((id) => id === 5)).toHaveLength(1)
+    expect(ids(list)).toHaveLength(400)
+  })
+
+  test('клик по пилюле, пока едет следующая страница: она прежнего курсора и не вклеивается', async () => {
+    const { list } = open()
+    await list.refresh()
+    list.nearTop.value = false
+    await insertOnTop(501, 2)
+    await list.refreshHead()
+    const slow = gate()
+    server.intercept = (url) => (url.searchParams.has('cursor') ? slow.hold() : undefined)
+
+    const next = list.loadMore()
+    await list.applyPendingHead()
+    slow.release()
+    await next
+    expect(ids(list)).toEqual([502, 501, ...numbers(1, 48)])
+    expect(list.status.value).toBe('success')
+    server.intercept = undefined
+    await readAll(list)
+    expect(ids(list)).toEqual([502, 501, ...numbers(1, 400)])
+  })
+})
+
+describe('один запрос первой страницы', () => {
+  test('три быстрые смены фильтра — два запроса, ответ последней выборки', async () => {
+    const { list, query } = open()
+    await list.refresh()
+    server.hits.length = 0
+    const slow = gate()
+    server.intercept = () => slow.hold()
+
+    query.value = { status: 'open' }
+    await until(() => server.hits.length === 1)
+    query.value = { status: 'done' }
+    await nextTick()
+    query.value = { status: 'open', search: 'запись 1' }
+    await nextTick()
+    await settle()
+    expect(server.hits.length, 'пока первый в пути, второй не уходит').toBe(1)
+    slow.release()
+    await until(() => list.status.value === 'success')
+    await settle()
+
+    expect(server.hits.length).toBe(2)
+    expect(server.hits.at(-1)?.searchParams.get('search')).toBe('запись 1')
+    expect(list.rows.value.every((row) => row.status === 'open' && row.title.startsWith('запись 1'))).toBe(true)
+    expect(list.scrollTopSeq.value, 'новая выборка — к началу').toBe(1)
+  })
+
+  test('смены в один такт — один запрос', async () => {
+    const { list, query } = open()
+    await list.refresh()
+    server.hits.length = 0
+    query.value = { status: 'open' }
+    query.value = { status: 'done' }
+    await until(() => list.status.value === 'success')
+    await settle()
+    expect(server.hits.length).toBe(1)
+  })
+
+  test('события во время загрузки — одно обновление головы после неё', async () => {
+    const { list } = open()
+    const loading = list.refresh()
+    void list.refreshHead()
+    void list.refreshHead()
+    await loading
+    await settle()
+    expect(server.hits.length).toBe(2)
+  })
+
+  test('событие, пришедшее до старта загрузки, ею покрыто: лишнего запроса после неё нет', async () => {
+    const { list } = open()
+    await list.refresh()
+    server.hits.length = 0
+    const slow = gate()
+    server.intercept = () => slow.hold()
+    void list.refreshHead()
+    void list.refreshHead()
+    const reloaded = list.refresh()
+    slow.release()
+    await reloaded
+    await settle()
+    expect(server.hits.length, 'летевшая голова и загрузка').toBe(2)
+  })
+
+  test('свой транспорт, не слушающий сигнал, список тоже не запирает', async () => {
+    jest.useFakeTimers()
+    /* Ответ ручки `/lists` годится строкам как есть: расхождение протокола поймал бы `bun check`. */
+    const { list } = open({ request: (): Promise<ListResponse<Item, Extra>> => new Promise(() => {}) })
+    const loading = list.refresh()
+    jest.advanceTimersByTime(20_000)
+    await loading
+    expect(list.failure.value?.kind).toBe('timeout')
+  })
+
+  test('строки не стираются до ответа и подменяются одним куском', async () => {
+    const { list, query } = open()
+    await loadPages(list, 2)
+    const frames: string[] = []
+    const stop = watch(
+      () => `${String(list.rows.value.length)}|${String(list.totalItems.value)}|${String(list.extra.value?.amount)}`,
+      (frame) => frames.push(frame),
+    )
+
+    query.value = { status: 'open' }
+    await nextTick()
+    expect(list.status.value).toBe('pending')
+    expect(list.stale.value).toBe(true)
+    expect(ids(list)).toEqual(numbers(1, 100))
+    await until(() => list.status.value === 'success')
+    await nextTick()
+    stop()
+
+    expect(frames).toEqual(['50|200|40200'])
+    expect(list.stale.value).toBe(false)
+  })
+
+  test('зависший первый запрос не запирает список: через 20 с уходит запрос новой выборки', async () => {
+    jest.useFakeTimers()
+    const { list, query } = open()
+    server.intercept = () => {
+      server.intercept = undefined
+      return new Promise<Response>(() => {})
+    }
+    void list.refresh()
+    await until(() => server.hits.length === 1)
+    query.value = { status: 'open' }
+    await nextTick()
+    await settle()
+    jest.advanceTimersByTime(19_999)
+    await settle()
+    expect(server.hits.length, 'первый ещё в пути').toBe(1)
+
+    jest.advanceTimersByTime(1)
+    await until(() => server.hits.length === 2, 'запрос новой выборки')
+    jest.useRealTimers()
+    await until(() => list.status.value === 'success')
+    expect(list.rows.value.every((row) => row.status === 'open')).toBe(true)
+    expect(list.failure.value).toBeUndefined()
+  })
+
+  test('срок один на повтор и на тело: заголовки пришли, а тело нет — `timeout`', async () => {
+    jest.useFakeTimers()
+    const { list } = open()
+    server.intercept = () => {
+      if (server.hits.length === 1) return new Response(null, { status: 503 })
+      return new Response(new ReadableStream({ start() {} }), { headers: { 'content-type': 'application/json' } })
+    }
+    void list.refresh()
+    let waited = 0
+    while (server.hits.length < 2 && waited < 5000) {
+      // oxlint-disable-next-line no-await-in-loop -- пауза повтора идёт по фальшивым часам
+      await settle()
+      jest.advanceTimersByTime(100)
+      waited += 100
+    }
+    expect(server.hits.length, 'повтор после 503').toBe(2)
+    jest.advanceTimersByTime(19_999 - waited)
+    await settle()
+    expect(list.status.value).toBe('pending')
+
+    jest.advanceTimersByTime(1)
+    await until(() => list.status.value === 'error')
+    expect(list.failure.value?.kind).toBe('timeout')
+  })
+
+  test('обрезанный JSON — обрыв, а не пустой список: повтор читает целиком', async () => {
+    const { list } = open()
+    server.intercept = () => {
+      server.intercept = undefined
+      return new Response('{"data":[{"id":1', { headers: { 'content-type': 'application/json' } })
+    }
+    await list.refresh()
+    expect(server.hits.length).toBe(2)
+    expect(list.status.value).toBe('success')
+    expect(ids(list)).toEqual(numbers(1, 50))
+  })
+
+  test('размонтирование обрывает запрос, ничего не меняет и не отправляет следом', async () => {
+    const { list, query, scope } = open()
+    server.intercept = () => new Promise<Response>(() => {})
+    const loading = list.refresh()
+    await until(() => server.hits.length === 1)
+    scope.stop()
+    query.value = { status: 'open' }
+    await loading
+    await settle()
+    expect(server.hits.length).toBe(1)
+    expect(list.status.value).toBe('pending')
+    expect(list.failure.value).toBeUndefined()
+  })
+})
+
+const broken = () => Response.json({ statusCode: 500, message: 'Сломалось' }, { status: 500 })
+
+describe('сбой', () => {
+  test('упавшая следующая страница — один запрос, дальше только по `retry()`', async () => {
+    const { list } = open()
+    await list.refresh()
+    list.nearTop.value = false
+    server.intercept = (url) => (url.searchParams.has('cursor') ? broken() : undefined)
+
+    await list.loadMore()
+    expect(list.status.value).toBe('error')
+    expect(list.failure.value).toMatchObject({ kind: 'server', status: 500, text: 'Сломалось' })
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- по очереди, как прокрутка у конца
+      await list.loadMore()
+    }
+    /* Тихое обновление в глубине правит строки, но сбой догрузки не снимает. */
+    await list.refreshHead()
+    await list.loadMore()
+    expect(cursorHits()).toBe(1)
+    expect(list.status.value).toBe('error')
+    expect(ids(list)).toEqual(numbers(1, 50))
+
+    await list.retry()
+    expect(cursorHits()).toBe(2)
+    server.intercept = undefined
+    await list.retry()
+    expect(ids(list)).toEqual(numbers(1, 100))
+    expect(list.failure.value).toBeUndefined()
+  })
+
+  test('упавшая первая страница: строки прежней выборки не выдают себя за ответ, `retry()` читает заново', async () => {
+    const { list, query } = open()
+    await list.refresh()
+    server.intercept = broken
+    query.value = { status: 'open' }
+    await until(() => list.status.value === 'error')
+    expect(list.rows.value).toEqual([])
+    expect(list.totalItems.value).toBeUndefined()
+    expect(list.isEmpty.value, 'сбой — не «нет данных»').toBe(false)
+    expect(list.failure.value?.status).toBe(500)
+
+    server.intercept = undefined
+    await list.retry()
+    expect(list.status.value).toBe('success')
+    expect(list.totalItems.value).toBe(200)
+  })
+
+  test('удачное тихое обновление снимает сбой первой страницы', async () => {
+    const { list } = open()
+    server.intercept = broken
+    await list.refresh()
+    expect(list.status.value).toBe('error')
+    server.intercept = undefined
+    list.nearTop.value = false
+
+    await list.refreshHead()
+    expect(list.status.value).toBe('success')
+    expect(list.failure.value).toBeUndefined()
+    expect(ids(list)).toEqual(numbers(1, 50))
+  })
+
+  test('упавшее тихое обновление и клик по пилюле молчат: строки и пилюля на месте', async () => {
+    const { list } = open()
+    await list.refresh()
+    list.nearTop.value = false
+    await insertOnTop(501, 1)
+    await list.refreshHead()
+    server.intercept = broken
+
+    await list.applyPendingHead()
+    expect(list.status.value).toBe('success')
+    expect(list.pendingHeadCount.value).toBe(1)
+    expect(ids(list)).toEqual(numbers(1, 50))
+  })
+})
+
+const user = (id: string) => ({ cacheKey: () => id })
+
+describe('кеш первой страницы и правки строк', () => {
+  test('свой ключ виден сразу и без запроса; чужой, без ключа и после очистки — нет', async () => {
+    const first = open(user('u1'))
+    await first.list.refresh()
+
+    const again = open(user('u1'))
+    expect(ids(again.list)).toEqual(numbers(1, 50))
+    expect(again.list.totalItems.value).toBe(400)
+    expect(again.list.status.value).toBe('idle')
+    await again.list.loadMore()
+    expect(server.hits.length, 'до своей загрузки догружать нечего').toBe(1)
+
+    expect(ids(open(user('u2')).list)).toEqual([])
+    expect(ids(open().list)).toEqual([])
+    expect(ids(open({ ...user('u1'), query: () => ({ status: 'open' }) }).list), 'другая выборка').toEqual([])
+
+    await again.list.refresh()
+    expect(ids(again.list)).toEqual(numbers(1, 50))
+    clearListCache()
+    expect(ids(open(user('u1')).list)).toEqual([])
+  })
+
+  test('упавшая первая страница выбрасывает запись', async () => {
+    const first = open(user('u1'))
+    await first.list.refresh()
+    server.intercept = () => Response.json({ message: 'нет' }, { status: 500 })
+    await first.list.refresh()
+    expect(ids(open(user('u1')).list)).toEqual([])
+  })
+
+  test('правки видны и на следующем заходе: изменить, убрать, добавить', async () => {
+    const { list } = open(user('u1'))
+    await list.refresh()
+
+    list.updateRow((row) => row.id === 1, { title: 'исправлена' })
+    list.removeRow((row) => row.id === 2)
+    list.addRow({ id: 900, title: 'добавлена', status: 'open' })
+    expect(ids(list).slice(0, 3)).toEqual([900, 1, 3])
+    expect(list.totalItems.value).toBe(400)
+
+    const next = open(user('u1')).list
+    expect(ids(next).slice(0, 3)).toEqual([900, 1, 3])
+    expect(next.rows.value[1]?.title).toBe('исправлена')
+    expect(next.totalItems.value).toBe(400)
+
+    /* В конец списка, у которого есть ещё страницы: в первую страницу кеша строка не попадает. */
+    list.addRow({ id: 901, title: 'в конец', status: 'open' }, 'end')
+    expect(ids(list).at(-1)).toBe(901)
+    expect(ids(open(user('u1')).list)).not.toContain(901)
+  })
+
+  test('добавленная строка, которую уже принесло обновление, не двоится', async () => {
+    const { list } = open()
+    await list.refresh()
+    list.addRow({ id: 1, title: 'ответ на запись', status: 'open' })
+    expect(ids(list)).toEqual(numbers(1, 50))
+    expect(list.rows.value[0]?.title).toBe('ответ на запись')
+    expect(list.totalItems.value).toBe(400)
+  })
+
+  test('своя правка глушит эхо-событие на 700 мс, клик по пилюле — нет', async () => {
+    jest.useFakeTimers()
+    const { list } = open()
+    await list.refresh()
+    list.updateRow((row) => row.id === 1, { title: 'моя' })
+    await list.refreshHead()
+    expect(server.hits.length).toBe(1)
+    await list.applyPendingHead()
+    expect(server.hits.length).toBe(2)
+
+    jest.advanceTimersByTime(699)
+    await list.refreshHead()
+    expect(server.hits.length).toBe(2)
+    jest.advanceTimersByTime(1)
+    await list.refreshHead()
+    expect(server.hits.length).toBe(3)
+    list.suspendInvalidation(60_000)
+    await list.refreshHead()
+    expect(server.hits.length).toBe(3)
+  })
+})
+
+test('пресет уезжает токеном, а границы считает сервер: «сегодня» — записи сегодняшнего дня зоны', async () => {
+  const now = Date.now()
+  await server.db.insert(items).values(
+    [now, now - 48 * 3_600_000].map((at, index) => ({
+      id: 601 + index,
+      ownerId: 'me',
+      title: 'по дате',
+      status: 'open',
+      amount: 1,
+      updatedAt: new Date(at),
+    })),
+  )
+  const { list } = open({ query: () => ({ datePreset: 'today', tz: 'Europe/Minsk' }) })
+  await list.refresh()
+  expect(ids(list)).toEqual([601])
+  expect(server.hits[0]?.searchParams.get('datePreset')).toBe('today')
+  expect(server.hits[0]?.searchParams.has('dateFrom')).toBe(false)
+})

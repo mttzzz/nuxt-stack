@@ -1,0 +1,224 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+
+import { effectScope, type EffectScope } from 'vue'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+
+import {
+  type FilterDefinition,
+  type ListAddressOptions,
+  type RouteLike,
+  useFilters,
+  useListAddress,
+} from '../../src/tables/index.ts'
+
+/* Выборка в адресе против настоящего vue-router. То же в браузере, с историей и перезагрузкой, — в browser.test.ts. */
+
+const memory = new Map<string, string>()
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => void memory.set(key, value),
+    removeItem: (key: string) => void memory.delete(key),
+  },
+})
+
+const definitions: FilterDefinition[] = [
+  {
+    key: 'status',
+    label: 'Статус',
+    type: 'select',
+    options: [
+      { label: 'Открыта', value: 'open' },
+      { label: 'Готова', value: 'done' },
+    ],
+  },
+  { key: 'date', label: 'Дата', type: 'date-range', defaultValue: { start: '', end: '', preset: 'thisMonth' } },
+]
+
+const scopes: EffectScope[] = []
+beforeEach(() => memory.clear())
+afterEach(() => {
+  for (const scope of scopes.splice(0)) scope.stop()
+})
+
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
+async function flush(): Promise<void> {
+  for (let index = 0; index < 20; index += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- переходы vue-router идут цепочкой обещаний
+    await tick()
+  }
+}
+
+async function open(path: string, options: Partial<ListAddressOptions> = {}) {
+  const page = { render: () => null }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/items', name: 'items', component: page },
+      { path: '/other', name: 'other', component: page },
+    ],
+  })
+  await router.push('/other')
+  await router.push(path)
+  return { router, ...(await mount(router, options)) }
+}
+
+async function mount(router: Router, options: Partial<ListAddressOptions>) {
+  const route: RouteLike = {
+    get path() {
+      return router.currentRoute.value.path
+    },
+    get name() {
+      return router.currentRoute.value.name
+    },
+    get query() {
+      return router.currentRoute.value.query
+    },
+    get hash() {
+      return router.currentRoute.value.hash
+    },
+  }
+  const scope = effectScope()
+  scopes.push(scope)
+  const parts = scope.run(() => {
+    const filters = useFilters(definitions, { route })
+    const address = useListAddress({
+      route,
+      router,
+      filters,
+      defaultSort: { by: 'createdAt', order: 'desc' },
+      sortKeys: ['createdAt', 'title'],
+      tabKey: 'kind',
+      ...options,
+    })
+    return { filters, address }
+  })!
+  await flush()
+  return parts
+}
+
+const url = (router: Router) => router.currentRoute.value.fullPath
+
+describe('запись', () => {
+  test('при открытии дописывает сортировку и умолчания фильтров; чужие ключи и якорь на месте', async () => {
+    const { router, address } = await open('/items?view=grid&flag#top')
+    expect(router.currentRoute.value.query).toEqual({
+      view: 'grid',
+      flag: null,
+      sortBy: 'createdAt',
+      sortOrder: 'desc',
+      datePreset: 'thisMonth',
+    })
+    expect(router.currentRoute.value.hash).toBe('#top')
+    expect(address.query.value).toEqual({ sortBy: 'createdAt', sortOrder: 'desc', datePreset: 'thisMonth' })
+  })
+
+  test('поиск, вкладка и фильтры — через replace: «Назад» уходит со страницы, а не листает фильтры', async () => {
+    const { router, address, filters } = await open('/items?view=grid')
+    address.search.value = 'стол'
+    address.tab.value = 'a'
+    filters.addFilter('status', ['open', 'done'])
+    filters.removeFilter('date')
+    await flush()
+    expect(router.currentRoute.value.query).toEqual({
+      view: 'grid',
+      sortBy: 'createdAt',
+      sortOrder: 'desc',
+      search: 'стол',
+      kind: 'a',
+      status: 'open,done',
+    })
+
+    address.search.value = ''
+    address.tab.value = null
+    await flush()
+    expect(Object.keys(router.currentRoute.value.query)).toEqual(['view', 'sortBy', 'sortOrder', 'status'])
+    router.back()
+    await flush()
+    expect(url(router)).toBe('/other')
+  })
+
+  test('нечего менять — переходов нет', async () => {
+    const { router, address } = await open('/items?sortBy=title&sortOrder=asc&datePreset=today')
+    let navigations = 0
+    router.afterEach(() => {
+      navigations += 1
+    })
+    address.setSort('title', 'asc')
+    await flush()
+    expect(navigations).toBe(0)
+  })
+
+  test('щелчки по заголовку: по возрастанию, по убыванию, порядок списка; чужой ключ не принимается', async () => {
+    const { router, address } = await open('/items?sortBy=password&sortOrder=up')
+    expect(router.currentRoute.value.query).toMatchObject({ sortBy: 'createdAt', sortOrder: 'desc' })
+    const seen: string[] = []
+    for (const by of ['title', 'title', 'title', 'createdAt', 'createdAt', 'password']) {
+      address.toggleSort(by)
+      // oxlint-disable-next-line no-await-in-loop -- щелчки по очереди
+      await flush()
+      seen.push(
+        `${String(router.currentRoute.value.query.sortBy)} ${String(router.currentRoute.value.query.sortOrder)}`,
+      )
+    }
+    expect(seen).toEqual([
+      'title asc',
+      'title desc',
+      'createdAt desc',
+      'createdAt asc',
+      'createdAt desc',
+      'createdAt desc',
+    ])
+    expect(address.sortBy.value).toBe('createdAt')
+  })
+})
+
+describe('чтение', () => {
+  test('ссылка на ту же таблицу и «Назад» подменяют выборку', async () => {
+    const { router, address, filters } = await open('/items?sortBy=title&sortOrder=asc&search=x&status=open')
+
+    await router.push('/items?status=done&kind=b')
+    await flush()
+    expect(filters.activeFilters).toEqual({ status: ['done'] })
+    expect(address.query.value).toEqual({ sortBy: 'createdAt', sortOrder: 'desc', kind: 'b', status: 'done' })
+    expect(address.search.value).toBe('')
+
+    router.back()
+    await flush()
+    expect(filters.activeFilters).toEqual({ status: ['open'] })
+    expect(address.query.value).toEqual({ sortBy: 'title', sortOrder: 'asc', search: 'x', status: 'open' })
+    expect(address.tab.value).toBeNull()
+  })
+
+  test('меню без параметров — умолчания, и адрес их показывает', async () => {
+    const { router, filters } = await open('/items?status=open')
+    await router.push('/items')
+    await flush()
+    expect(filters.apiFilters.value).toEqual({ datePreset: 'thisMonth' })
+    expect(router.currentRoute.value.query.datePreset).toBe('thisMonth')
+  })
+
+  test('меню без параметров при включённой памяти — запомненные фильтры, а не чистый список', async () => {
+    const { router, filters } = await open('/items')
+    filters.togglePersist(true)
+    filters.addFilter('status', ['done'])
+    filters.removeFilter('date')
+    await flush()
+    await router.push('/items')
+    await flush()
+    expect(filters.apiFilters.value).toEqual({ status: 'done' })
+    expect(router.currentRoute.value.query.status).toBe('done')
+  })
+
+  test('уход на другую страницу не пишет в её адрес и не меняет выборку', async () => {
+    const { router, address, filters } = await open('/items?status=open&search=x')
+    await router.push('/other?search=y&sortBy=title')
+    await flush()
+    expect(address.search.value).toBe('x')
+    expect(filters.apiFilters.value).toEqual({ status: 'open' })
+    address.search.value = 'z'
+    await flush()
+    expect(url(router)).toBe('/other?search=y&sortBy=title')
+  })
+})

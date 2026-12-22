@@ -4,7 +4,6 @@ import { asc } from 'drizzle-orm'
 import { type AnyPgColumn, integer, pgTable, text, date, timestamp, uuid } from 'drizzle-orm/pg-core'
 import { z } from 'zod'
 
-import { parseDay, startOfDay } from '../../src/lists/dates.ts'
 import {
   boolArray,
   containsPattern,
@@ -15,6 +14,7 @@ import {
   intFilter,
   searchWhere,
 } from '../../src/lists/index.ts'
+import { parseDay, startOfDay } from '../../src/lists/zone.ts'
 import { openListsDatabase } from './database.ts'
 
 const database = await openListsDatabase(87)

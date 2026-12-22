@@ -1,0 +1,409 @@
+/* СТРОКИ БЕСКОНЕЧНОГО СПИСКА по протоколу `/lists`: `{ data, nextCursor, totalItems?, extra? }`. Ни сессии, ни сокета: кто
+   смотрит, когда освежить и чем читать — от проекта.
+
+   Запрос первой страницы (загрузка или тихое обновление) летит один: первая страница — пачка SQL, и две одинаковые выборки одной
+   вкладки сидели бы в пуле базы вдвоём. Строки не стираются до ответа и подменяются им одним куском. */
+
+import {
+  computed,
+  type ComputedRef,
+  getCurrentScope,
+  type MaybeRefOrGetter,
+  onScopeDispose,
+  type Ref,
+  shallowRef,
+  toValue,
+  watch,
+} from 'vue'
+
+import { describeFailure, type Failure } from '../errors/index.ts'
+import { dropPage, readPage, writePage } from './cache.ts'
+import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
+
+export interface ListPage<Row, Extra = unknown> {
+  data: Row[]
+  nextCursor: string | null
+  /** Только на первой странице. */
+  totalItems?: number
+  /** Только на первой странице. */
+  extra?: Extra
+}
+
+/** `idle` — ещё не спрашивали; `pending` — едет первая страница; `error` — смотри `failure`. */
+export type RowsStatus = 'idle' | 'pending' | 'fetching-more' | 'success' | 'error'
+
+export interface InfiniteRowsOptions<Row, Extra> {
+  url: MaybeRefOrGetter<string>
+  /** Выборка без курсора: сортировка, поиск, фильтры. Читается реактивно: сменилась — список перечитывается. */
+  query?: () => Record<string, unknown>
+  request?: ReadRequest<ListPage<Row, Extra>>
+  /** По чему строки узнаются при догрузке и тихом обновлении. По умолчанию `row.id`. */
+  rowKey?: (row: Row) => unknown
+  /** Чей кеш первой страницы: id пользователя и аккаунта. `undefined` — кеш не читается и не пишется. */
+  cacheKey?: () => string | undefined
+}
+
+export interface InfiniteRows<Row, Extra = unknown> {
+  rows: Readonly<Ref<Row[]>>
+  totalItems: Readonly<Ref<number | undefined>>
+  extra: Readonly<Ref<Extra | undefined>>
+  status: Readonly<Ref<RowsStatus>>
+  /** Что случилось, пока `status === 'error'`. */
+  failure: Readonly<Ref<Failure | undefined>>
+  /** На экране строки прежней выборки или кеша, ответ новой в пути. */
+  stale: ComputedRef<boolean>
+  hasMore: ComputedRef<boolean>
+  isEmpty: ComputedRef<boolean>
+  /** Человек у верха списка: тихое обновление подменяет строки сразу. Ставит `useListScroll`. */
+  nearTop: Ref<boolean>
+  /** Растёт, когда список пора вернуть к началу. Слушает `useListScroll`. */
+  scrollTopSeq: Readonly<Ref<number>>
+  /** Сколько новых строк ждёт, пока человек в глубине. */
+  pendingHeadCount: ComputedRef<number>
+  /** Перечитать первую страницу; первый вызов запускает список. */
+  refresh: () => Promise<void>
+  /** Следующая страница. После сбоя молчит до `retry()`. */
+  loadMore: () => Promise<void>
+  retry: () => Promise<void>
+  /** Тихо обновить голову по событию: без индикатора и без сдвига строк под руками. */
+  refreshHead: () => Promise<void>
+  /** Показать отложенные новые строки и вернуться к началу. */
+  applyPendingHead: () => Promise<void>
+  /** Не слушать `refreshHead` это время: эхо своей же правки. */
+  suspendInvalidation: (ms: number) => void
+  updateRow: (predicate: (row: Row) => boolean, updater: Partial<Row> | ((row: Row) => Row)) => void
+  removeRow: (predicate: (row: Row) => boolean) => void
+  addRow: (row: Row, position?: 'start' | 'end') => void
+}
+
+/* Столько тишины после своей правки покрывает событие от неё же с запасом на склейку кадров. */
+const OWN_ECHO_MS = 700
+
+interface Request {
+  url: string
+  query: Record<string, unknown>
+}
+
+function isListPage<Row, Extra>(body: unknown): body is ListPage<Row, Extra> {
+  return typeof body === 'object' && body !== null && 'data' in body && Array.isArray(body.data)
+}
+
+function idOf(row: unknown): unknown {
+  return typeof row === 'object' && row !== null && 'id' in row ? row.id : row
+}
+
+export function useInfiniteRows<Row, Extra = unknown>(
+  options: InfiniteRowsOptions<Row, Extra>,
+): InfiniteRows<Row, Extra> {
+  const { rowKey = idOf, cacheKey } = options
+  const transport = options.request ?? fetchRead<ListPage<Row, Extra>>(isListPage)
+
+  const rows = shallowRef<Row[]>([])
+  const totalItems = shallowRef<number>()
+  const extra = shallowRef<Extra>()
+  const nextCursor = shallowRef<string | null>(null)
+  const status = shallowRef<RowsStatus>('idle')
+  const failure = shallowRef<Failure>()
+  const pending = shallowRef<Row[]>([])
+  const nearTop = shallowRef(true)
+  const scrollTopSeq = shallowRef(0)
+
+  /* Выборка строк на экране: следующая страница продолжает её, а не то, что выбрали только что. `undefined` — строк нет вовсе. */
+  let shown: Request | undefined
+  /* Растёт с каждой загрузкой: ответ прежней выборки никуда не попадает. */
+  let epoch = 0
+  let wantsLoad = false
+  let wantsHead: { toTop: boolean } | undefined
+  let jumpOnSwap = false
+  let failedMore = false
+  let suspendedUntil = 0
+  let busy = false
+  const waiting: (() => void)[] = []
+  const flights = new Set<AbortController>()
+
+  const current = (): Request => ({ url: toValue(options.url), query: options.query?.() ?? {} })
+
+  function cacheEntry({ url, query }: Request): string | undefined {
+    /* На сервере модуль общий для всех запросов: чужой список утёк бы. */
+    if (import.meta.server) return undefined
+    const scope = cacheKey?.()
+    return scope === undefined ? undefined : JSON.stringify([scope, url, query])
+  }
+
+  function remember(request: Request, page: ListPage<Row, Extra>): void {
+    const key = cacheEntry(request)
+    if (key !== undefined) writePage(key, page)
+  }
+
+  function patchCache(patch: (page: ListPage<Row, Extra>) => ListPage<Row, Extra>): void {
+    const key = shown && cacheEntry(shown)
+    const page = key === undefined ? undefined : readPage<Row, Extra>(key)
+    if (key !== undefined && page !== undefined) writePage(key, patch(page))
+  }
+
+  function send({ url, query }: Request, cursor: string | null): Promise<ListPage<Row, Extra>> {
+    const controller = new AbortController()
+    flights.add(controller)
+    return withDeadline(controller, (signal) =>
+      transport(url, { query: cursor === null ? query : { ...query, cursor }, signal }),
+    ).finally(() => flights.delete(controller))
+  }
+
+  function swap(request: Request, page: ListPage<Row, Extra>): void {
+    shown = request
+    rows.value = page.data
+    nextCursor.value = page.nextCursor
+    totalItems.value = page.totalItems
+    extra.value = page.extra
+    pending.value = []
+  }
+
+  function jumpToTop(): void {
+    nearTop.value = true
+    scrollTopSeq.value += 1
+  }
+
+  async function runLoad(): Promise<void> {
+    const mine = epoch
+    /* Всё, о чём просили до старта, эта загрузка и так принесёт. */
+    if (wantsHead?.toTop) jumpOnSwap = true
+    wantsHead = undefined
+    const request = current()
+    try {
+      const page = await send(request, null)
+      if (mine !== epoch) return
+      swap(request, page)
+      status.value = 'success'
+      remember(request, page)
+      if (jumpOnSwap) {
+        jumpOnSwap = false
+        jumpToTop()
+      }
+    } catch (error) {
+      if (mine !== epoch) return
+      /* Строки прежней выборки не выдают себя за ответ на новую. */
+      shown = undefined
+      rows.value = []
+      nextCursor.value = null
+      totalItems.value = undefined
+      extra.value = undefined
+      pending.value = []
+      jumpOnSwap = false
+      /* Сервер только что отказал: отложенное на время загрузки перечитает «Повторить» или следующее событие. */
+      wantsHead = undefined
+      failure.value = describeFailure(error)
+      failedMore = false
+      status.value = 'error'
+      const key = cacheEntry(request)
+      if (key !== undefined) dropPage(key)
+    }
+  }
+
+  async function runHead(toTop: boolean): Promise<void> {
+    const mine = epoch
+    const request = current()
+    try {
+      const page = await send(request, null)
+      if (mine !== epoch) return
+      /* У верха список начинается с головы заново, следующие страницы идут с её курсора: по одной голове не узнать, какие строки
+         прежней вытеснены вниз, а какие удалены, и строка на стыке пропала бы насовсем. */
+      if (toTop || nearTop.value || shown === undefined) {
+        swap(request, page)
+        if (status.value === 'error') {
+          status.value = 'success'
+          failure.value = undefined
+        }
+        if (toTop) jumpToTop()
+      } else {
+        const fresh = new Map(page.data.map((row) => [rowKey(row), row]))
+        const known = new Set<unknown>()
+        rows.value = rows.value.map((row) => {
+          const key = rowKey(row)
+          known.add(key)
+          return fresh.get(key) ?? row
+        })
+        pending.value = page.data.filter((row) => !known.has(rowKey(row)))
+        totalItems.value = page.totalItems
+        extra.value = page.extra
+      }
+      remember(request, page)
+    } catch {
+      /* Тихое обновление не удалось: строки остаются, догонит следующее событие. */
+    }
+  }
+
+  async function drain(): Promise<void> {
+    busy = true
+    try {
+      while (wantsLoad || wantsHead !== undefined) {
+        if (wantsLoad) {
+          wantsLoad = false
+          // oxlint-disable-next-line no-await-in-loop -- в этом и смысл: первая страница летит одна
+          await runLoad()
+        } else {
+          const toTop = wantsHead?.toTop === true
+          wantsHead = undefined
+          // oxlint-disable-next-line no-await-in-loop -- то же
+          await runHead(toTop)
+        }
+      }
+    } finally {
+      busy = false
+      for (const resolve of waiting.splice(0)) resolve()
+    }
+  }
+
+  /* Обещание кончается, когда очередь первой страницы пуста. */
+  function queue(): Promise<void> {
+    const done = new Promise<void>((resolve) => waiting.push(resolve))
+    if (!busy) void drain()
+    return done
+  }
+
+  function refresh(): Promise<void> {
+    epoch += 1
+    wantsLoad = true
+    status.value = 'pending'
+    failure.value = undefined
+    return queue()
+  }
+
+  async function loadMore(): Promise<void> {
+    const cursor = nextCursor.value
+    const request = shown
+    if (status.value !== 'success' || cursor === null || request === undefined) return
+    const mine = epoch
+    status.value = 'fetching-more'
+    try {
+      const page = await send(request, cursor)
+      if (mine !== epoch) return
+      /* Курсор сменился — список начался с головы заново, и эта страница ему не продолжение. */
+      if (cursor === nextCursor.value) {
+        const seen = new Set(rows.value.map((row) => rowKey(row)))
+        rows.value = [...rows.value, ...page.data.filter((row) => !seen.has(rowKey(row)))]
+        nextCursor.value = page.nextCursor
+      }
+      status.value = 'success'
+    } catch (error) {
+      if (mine !== epoch) return
+      if (cursor !== nextCursor.value) {
+        status.value = 'success'
+        return
+      }
+      failure.value = describeFailure(error)
+      failedMore = true
+      status.value = 'error'
+    }
+  }
+
+  function retry(): Promise<void> {
+    if (status.value !== 'error') return Promise.resolve()
+    if (!failedMore) return refresh()
+    status.value = 'success'
+    failure.value = undefined
+    return loadMore()
+  }
+
+  function head(toTop: boolean): Promise<void> {
+    if (status.value === 'idle') return Promise.resolve()
+    wantsHead = { toTop: toTop || wantsHead?.toTop === true }
+    return queue()
+  }
+
+  function updateRow(predicate: (row: Row) => boolean, updater: Partial<Row> | ((row: Row) => Row)): void {
+    const update = typeof updater === 'function' ? updater : (row: Row) => ({ ...row, ...updater })
+    let changed = false
+    const patch = (list: Row[]) =>
+      list.map((row) => {
+        if (!predicate(row)) return row
+        changed = true
+        return update(row)
+      })
+    const next = patch(rows.value)
+    pending.value = patch(pending.value)
+    if (!changed) return
+    rows.value = next
+    patchCache((page) => ({ ...page, data: patch(page.data) }))
+    suspendedUntil = Math.max(suspendedUntil, Date.now() + OWN_ECHO_MS)
+  }
+
+  function removeRow(predicate: (row: Row) => boolean): void {
+    const kept = rows.value.filter((row) => !predicate(row))
+    const removed = rows.value.length - kept.length
+    pending.value = pending.value.filter((row) => !predicate(row))
+    if (removed === 0) return
+    rows.value = kept
+    if (totalItems.value !== undefined) totalItems.value -= removed
+    patchCache((page) => ({ ...page, data: page.data.filter((row) => !predicate(row)), totalItems: totalItems.value }))
+  }
+
+  function addRow(row: Row, position: 'start' | 'end' = 'start'): void {
+    const key = rowKey(row)
+    /* Тихое обновление могло принести эту строку раньше ответа на запись. */
+    if (rows.value.some((other) => rowKey(other) === key)) {
+      updateRow(
+        (other) => rowKey(other) === key,
+        () => row,
+      )
+      return
+    }
+    const place = (list: Row[]) => (position === 'start' ? [row, ...list] : [...list, row])
+    rows.value = place(rows.value)
+    if (totalItems.value !== undefined) totalItems.value += 1
+    patchCache((page) => ({
+      ...page,
+      /* Конец списка попадает в первую страницу, только если других нет. */
+      data: position === 'start' || page.nextCursor === null ? place(page.data) : page.data,
+      totalItems: totalItems.value,
+    }))
+  }
+
+  const request = current()
+  const key = cacheEntry(request)
+  const cached = key === undefined ? undefined : readPage<Row, Extra>(key)
+  /* `status` остаётся `idle`: свежую страницу принесёт первый `refresh()`. */
+  if (cached !== undefined) swap(request, cached)
+
+  watch(
+    () => JSON.stringify(current()),
+    () => {
+      if (status.value === 'idle') return
+      jumpOnSwap = true
+      void refresh()
+    },
+  )
+
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      wantsLoad = false
+      wantsHead = undefined
+      epoch += 1
+      for (const flight of flights) flight.abort()
+    })
+  }
+
+  return {
+    rows,
+    totalItems,
+    extra,
+    status,
+    failure,
+    stale: computed(() => status.value === 'pending' && rows.value.length > 0),
+    hasMore: computed(() => nextCursor.value !== null),
+    isEmpty: computed(() => status.value === 'success' && rows.value.length === 0),
+    nearTop,
+    scrollTopSeq,
+    pendingHeadCount: computed(() => pending.value.length),
+    refresh,
+    loadMore,
+    retry,
+    refreshHead: () => (Date.now() < suspendedUntil ? Promise.resolve() : head(false)),
+    applyPendingHead: () => head(true),
+    suspendInvalidation: (ms) => {
+      suspendedUntil = Math.max(suspendedUntil, Date.now() + ms)
+    },
+    updateRow,
+    removeRow,
+    addRow,
+  }
+}
