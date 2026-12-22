@@ -9,7 +9,7 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v1.3.1
+bun add github:mttzzz/nuxt-stack#v1.4.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
@@ -148,7 +148,7 @@ export default defineReadiness({ db: () => db.execute(sql`select 1`), jobs: jobs
 | ---------------- | ------------------------------------------------------------------- |
 | `/access`        | способности и права; общее для сервера и браузера                   |
 | `/access/server` | чтение сессии и обёртки ручек                                       |
-| `/access/client` | `can`, ожидание сессии и наблюдение за ней                          |
+| `/access/client` | `can`, вход с возвратом, ожидание сессии и наблюдение за ней        |
 | `stack.access`   | `<Can>`, `<Cannot>` и гейт страниц; `true` или `{ deniedRedirect }` |
 | `/test/access`   | вход для юнита ручки и обход API гостем                             |
 
@@ -245,11 +245,28 @@ export default defineNuxtPlugin({
 })
 
 // app/middleware/01.auth.global.ts
+import { signInRedirect } from '@mttzzz/nuxt-stack/access/client'
+
 export default defineNuxtRouteMiddleware(async (to) => {
-  const isOpen = to.path === '/sign-in'
-  const signedIn = await waitForSession({ required: !isOpen })
-  if (signedIn === isOpen) return navigateTo(isOpen ? '/' : '/sign-in')
+  const target = await signInRedirect(to, { required: to.meta.layout !== 'no-auth' })
+  if (target !== undefined) return navigateTo(...target)
 })
+```
+
+```ts
+// app/pages/auth/signin.vue
+import { useSignInReturn } from '@mttzzz/nuxt-stack/access/client'
+
+const busy = ref(false)
+const openTarget = useSignInReturn({ route: useRoute(), navigate: navigateTo, busy })
+
+async function submit() {
+  busy.value = true
+  /* Обрыв сети — исключение, а не `error`: без catch форма осталась бы занятой навсегда. */
+  const { error } = await signIn.emailOtp({ email, otp }).catch((cause: unknown) => ({ error: cause }))
+  if (error) busy.value = false
+  else await openTarget() // после ответа, а не из onSuccess
+}
 ```
 
 ```vue
@@ -269,8 +286,12 @@ definePageMeta({ ability: 'viewUsers' }) // с аргументами из ад�
   ошибки. На сервере гейта нет: сессию знает только браузер.
 - `waitForSession({ required: true })` не принимает сбой чтения и молчание сервера за «не вошёл»: перечитывает раз в 5 секунд до двух минут,
   потом показывает экран 503. Всё это время виден экран загрузки, и отчёта о том, что приложение не поднялось, нет.
-- После входа уводите ответом, а не из `onSuccess`: `const { error } = await signIn.emailOtp(…)`, затем `navigateTo`. Better Auth просит
-  стор перечитать сессию только после `onSuccess`, и переход изнутри него вернул бы человека на страницу входа.
+- Страница входа — `/auth/signin`. Гость попадает на неё с `?redirect=`, и после входа — туда, куда шёл, в том числе когда вошёл в соседней
+  вкладке. Чужой адрес и сама страница входа в `?redirect=` — это главная. С подписанным запросом OAuth (`?sig=…`) страницу входа не
+  покидают: дальше ведёт ответ Better Auth. Проверенный адрес отдельно — `returnPath(route.query.redirect)`.
+- `required: false` — страница открыта всем и сессии не ждёт. Нужен ей ответ — пусть дождётся сама: `waitForSession({ required: false })`.
+- `openTarget()` зовите после ответа на вход, а не из `onSuccess`: Better Auth просит стор перечитать сессию только после него, и переход
+  изнутри вернул бы человека на страницу входа.
 - `ended` приходит, когда вошедший перестал им быть, откуда бы вкладка об этом ни узнала: 401 нашего API, выход в соседней вкладке, возврат
   после сна, удалённый пользователь. **Выход в этой вкладке — тоже потеря**, его отличает флаг проекта. Гостю `ended` не приходит, а сбой
   чтения сессии — не потеря.
