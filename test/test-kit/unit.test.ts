@@ -1,0 +1,89 @@
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+
+import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
+import { removeFixture } from '../sentry/helpers/app.ts'
+import { installProject, run } from './project.ts'
+
+/* Настоящий `bun test` проекта-потребителя отдельным процессом: прелоад, его хуки и коды выхода те же, что у проекта. */
+
+setDefaultTimeout(60_000)
+
+let dir: string
+let database: TestDatabase
+
+beforeAll(async () => {
+  ;[dir, database] = await Promise.all([installProject('unit', ['postgres']), openTestDatabase(94)])
+})
+
+afterAll(async () => {
+  await database.client.end()
+  await removeFixture(dir)
+})
+
+const units = (files: string[], env: Record<string, string | undefined> = {}, flags: string[] = []) =>
+  run(dir, ['bun', 'test', '--preload', './preload.ts', ...flags, ...files.map((file) => `./${file}.unit.ts`)], {
+    POSTGRES_URL: database.url,
+    FIXTURE_DATABASE_URL: database.url,
+    ...env,
+  })
+
+describe('юниты не ходят в сеть', () => {
+  test('проглоченный отказ роняет тест и называет адрес и тест', async () => {
+    const result = await units(['network'])
+    for (const [name, address] of [
+      ['fetch наружу', 'POST https://api.example.com/v1?q=1'],
+      ['TCP наружу', 'TCP 10.255.255.1:6379'],
+      ['TLS наружу', 'TCP smtp.example.com:465'],
+      ['node:http наружу', 'TCP hooks.example.com:80'],
+      ['WebSocket наружу', 'WebSocket wss://live.example.com/socket'],
+      ['Bun.connect наружу', 'TCP 192.0.2.1:25'],
+    ]) {
+      const message = `Юнит-тест пошёл в сеть: ${address} (тест «${name}», network.unit.ts)`
+      /* Отказ дошёл до вызывающего… */
+      expect(result.output).toContain(`caught: Error: ${message}`)
+      /* …и всё равно уронил тест, который его проглотил. */
+      expect(result.output).toContain(`(fail) ${name}`)
+    }
+    expect(result).toMatchObject({ code: 1, passed: 1, failed: 6 })
+  })
+
+  test('отказ после тестов файла не теряется', async () => {
+    const result = await units(['late'])
+    expect(result.output).toContain('GET https://late.example.com/ (late.unit.ts)')
+    expect(result.code).toBe(1)
+  })
+
+  test('loopback открыт, а тесты со своим fetch работают как прежде', async () => {
+    const result = await units(['loopback', 'own-fetch'])
+    expect(result).toMatchObject({ code: 0, passed: 6, failed: 0 })
+  })
+})
+
+describe('база только тому, кто её просит', () => {
+  test('allowDatabase отдаёт адрес окружения, а POSTGRES_URL модулей ведёт в никуда', async () => {
+    const result = await units(['database'])
+    expect(result.output).toContain(`database: ${new URL(database.url).pathname.slice(1)}`)
+    expect(result).toMatchObject({ code: 0, passed: 2 })
+  })
+
+  test.each([[[]], [['--isolate']]])('разрешение одного файла не достаётся соседнему %p', async (flags) => {
+    const result = await units(['database', 'unasked'], {}, flags)
+    expect(result.output).toContain('(тест «база без просьбы», unasked.unit.ts). Это база тестов, а файл её не просил')
+    expect(result).toMatchObject({ code: 1, passed: 2, failed: 1 })
+  })
+
+  test('файл просит базу, а её нет — ошибка, а не пропуск', async () => {
+    const result = await units(['skipping'], { POSTGRES_URL: undefined })
+    expect(result.output).toContain('skipping.unit.ts просит базу, а POSTGRES_URL не задан')
+    expect(result).toMatchObject({ passed: 0, skipped: 0 })
+    expect(result.code).toBe(1)
+    expect(await units(['skipping'])).toMatchObject({ code: 0, passed: 1 })
+  })
+
+  test('не тестовую базу не отдаёт и пароля не печатает', async () => {
+    const result = await units(['database'], { POSTGRES_URL: 'postgres://app:hunter2@db.example.com:5432/my_app' })
+    expect(result.output).toContain('POSTGRES_URL — база «my_app» на db.example.com')
+    expect(result.output).not.toContain('hunter2')
+    expect(result).toMatchObject({ code: 1, passed: 0 })
+  })
+})

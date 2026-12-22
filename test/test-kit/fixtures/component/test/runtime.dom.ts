@@ -1,0 +1,25 @@
+import { expect, test } from 'bun:test'
+
+import { mockNuxtRuntime } from '@mttzzz/nuxt-stack/test/component'
+
+import SearchPage from '../app/components/SearchPage.vue'
+import { render } from './render'
+
+test('незаглушённый вызов рантайма Nuxt падает с подсказкой', () => {
+  const warn = console.warn
+  console.warn = () => {}
+  try {
+    expect(() => render(SearchPage)).toThrow('useRoute не заглушён: mockNuxtRuntime')
+  } finally {
+    console.warn = warn
+  }
+})
+
+test('mockNuxtRuntime подменяет его, и .ts под app видит shared/utils без клиента входа', () => {
+  mockNuxtRuntime({ useRoute: () => ({ query: { q: 'поиск' } }) })
+  expect(render(SearchPage)).toBe('поиск 5 р.')
+})
+
+test('опечатка в имени подмены не проходит молча', () => {
+  expect(() => mockNuxtRuntime({ useRoutes: () => null })).toThrow('useRoutes')
+})

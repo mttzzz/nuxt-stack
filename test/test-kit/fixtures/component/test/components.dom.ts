@@ -1,0 +1,17 @@
+import { expect, test } from 'bun:test'
+import { defineComponent, h } from 'vue'
+
+import ParentList from '../app/components/ParentList.vue'
+import { render } from './render'
+
+test('компоненты проекта подключаются по именам Nuxt', () => {
+  expect(render(ParentList)).toBe('«первая»«вторая»«третья»значок')
+})
+
+/* Lazy-вариант — свой компонент, как в Nuxt: подменяют его по своему имени. */
+test('зарегистрированный тестом компонент главнее', () => {
+  const Fake = defineComponent({ props: ['title'], setup: (props) => () => h('s', `подмена ${String(props.title)}`) })
+  expect(render(ParentList, {}, (app) => app.component('ChildCard', Fake))).toBe(
+    'подмена перваяподмена вторая«третья»значок',
+  )
+})
