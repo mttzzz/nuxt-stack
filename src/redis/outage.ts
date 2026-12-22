@@ -18,7 +18,8 @@ const TRANSIENT_CODES: Readonly<Record<string, true>> = {
 }
 
 /* Часть обрывов ioredis сообщает без кода. */
-const TRANSIENT_MESSAGE = /connection is closed|stream isn't writeable|connect etimedout|command timed out|reconnect/iu
+const TRANSIENT_MESSAGE =
+  /connection is closed|stream isn't writeable|connect etimedout|command timed out|socket timeout|reconnect/iu
 
 export interface RedisOutageLog {
   level: 'info' | 'warn' | 'error'

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { EventEmitter, once } from 'node:events'
+import { connect, createServer } from 'node:net'
 
 import { closeRedisClients, createRedisClient, watchRedisClient } from '../../src/redis/index.ts'
 
@@ -60,6 +61,52 @@ describe('клиенты Redis', () => {
     expect(await pending).toBe('оборвана')
     expect([alive.status, lost.status]).toEqual(['end', 'end'])
   })
+
+  test('Redis умер молча: через срок соединение поднимается заново, тревоги нет; простаивающий подписчик живёт', async () => {
+    let isSilent = false
+    let connections = 0
+    /* Прокси, который может перестать передавать ответы, не закрывая соединений. */
+    const proxy = createServer((socket) => {
+      connections += 1
+      const upstream = connect(server)
+      socket.pipe(upstream)
+      upstream.on('data', (chunk) => {
+        if (!isSilent) socket.write(chunk)
+      })
+      for (const side of [socket, upstream]) {
+        side.on('error', () => {})
+        side.on('close', () => {
+          socket.destroy()
+          upstream.destroy()
+        })
+      }
+    }).listen(0)
+    await once(proxy, 'listening')
+    const bound = proxy.address()
+    if (bound === null || typeof bound === 'string') throw new Error('прокси без порта')
+    const address = { host: '127.0.0.1', port: bound.port }
+    const client = createRedisClient('shared', address)
+    const subscriber = createRedisClient('subscriber', address)
+    await subscriber.subscribe('news')
+    expect(await client.ping()).toBe('PONG')
+    expect(connections).toBe(2)
+
+    isSilent = true
+    const stuck = client.ping()
+    /* Не `once`: он отклонился бы на событии `error`, а оно здесь и ожидается. */
+    const closed = Promise.withResolvers<void>()
+    client.on('close', () => closed.resolve())
+    await closed.promise
+    isSilent = false
+
+    /* Команда не потеряна: ioredis повторяет её на новом соединении. */
+    expect(await stuck).toBe('PONG')
+    expect(connections).toBe(3)
+    expect(subscriber.status).toBe('ready')
+    expect(printed.error).toEqual([])
+    await closeRedisClients(300)
+    proxy.close()
+  }, 20_000)
 
   test('подписчик сам решает, когда он восстановился: живой коннект без подписки — ещё обрыв', () => {
     const subscriber = Object.assign(new EventEmitter(), {
