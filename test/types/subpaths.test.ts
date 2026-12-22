@@ -25,15 +25,15 @@ const BROWSER = [
   './logger/client',
 ]
 /* И в браузере, и на сервере. */
-const SHARED = ['./access', './errors', './tables/date-presets', './sessions/device']
+const SHARED = new Set(['./access', './errors', './tables/date-presets', './sessions/device'])
 const subpaths = Object.keys(manifest.exports).filter((name) => !['.', './package.json'].includes(name))
 const isTest = (name: string): boolean => name.startsWith('./test/') || name.startsWith('./cli/')
-const browserOnly = new Set(BROWSER.filter((name) => !SHARED.includes(name)))
+const browserOnly = new Set(BROWSER.filter((name) => !SHARED.has(name)))
 /* Проект TypeScript, файл, который он видит, и подпути в нём. */
 const places: [name: string, file: string, names: string[]][] = [
   ['app', 'app/utils/subpaths.ts', BROWSER],
   ['server', 'server/utils/subpaths.ts', subpaths.filter((name) => !isTest(name) && !browserOnly.has(name))],
-  ['shared', 'shared/utils/subpaths.ts', SHARED],
+  ['shared', 'shared/utils/subpaths.ts', [...SHARED]],
   ['node', 'modules/subpaths.ts', subpaths.filter(isTest)],
 ]
 
