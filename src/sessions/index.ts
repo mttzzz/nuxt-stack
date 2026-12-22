@@ -59,9 +59,9 @@ export interface SessionsOptions<TTable extends SessionTable> {
 /** Строка таблицы без токена. */
 export type ListedSession<TTable extends SessionTable> = Omit<InferSelectModel<TTable>, 'token'> & { current: boolean }
 
-/** Сессия, из которой спрашивают, — `event.context.session` как есть: `id` в ней нет, есть токен. */
+/** Сессия, из которой спрашивают, — `event.context.session` как есть. */
 export interface CurrentSession {
-  token: string
+  id: string
 }
 
 export function createSessions<TTable extends SessionTable>({
@@ -85,8 +85,8 @@ export function createSessions<TTable extends SessionTable>({
         .where(and(eq(table.userId, user.id), visible, gt(table.expiresAt, new Date())))
         .orderBy(desc(table.updatedAt), desc(table.createdAt))
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- для обобщённой таблицы drizzle строку не выводит, а это она */
-      return (rows as Array<InferSelectModel<TTable> & { token: string }>).map(({ token, ...row }) =>
-        Object.assign(row, { current: token === current.token }),
+      return (rows as Array<InferSelectModel<TTable> & { id: string; token: string }>).map(
+        ({ token: _token, ...row }) => Object.assign(row, { current: row.id === current.id }),
       )
     },
 
@@ -105,7 +105,7 @@ export function createSessions<TTable extends SessionTable>({
     /** «Выйти на других устройствах»: всё из списка, кроме `current`, и входы «как», открытые этим человеком. */
     async revokeOthers(user: { id: string }, current: CurrentSession): Promise<void> {
       const others = or(and(eq(table.userId, user.id), visible), eq(table.impersonatedBy, user.id))
-      const sessions = await remove(db, and(ne(table.token, current.token), others)!)
+      const sessions = await remove(db, and(ne(table.id, current.id), others)!)
       if (sessions.length > 0) await onEnded({ userId: user.id, sessions })
     },
 

@@ -1,0 +1,11 @@
+{
+  "name": "nuxt-stack-live-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "crossws": "*",
+    "nitro": "*",
+    "nuxt": "*"
+  }
+}

@@ -7,6 +7,7 @@ import { createFailureReporter, type ReadFailure, type ReportFailure } from './f
 
 /** Сессия в контексте запроса. */
 export interface RequestSession {
+  id: string
   token: string
   /** Кто вошёл «как этот пользователь»; `null` — обычный вход. */
   impersonatedBy: string | null
@@ -22,7 +23,7 @@ export type SessionState =
  *  таблицы в мелочах, а совпадение с `SessionUser` обещает `customSession` проекта. */
 export interface SessionRead {
   headers: Headers
-  response: { user: object; session: { token: string; impersonatedBy?: string | null | undefined } } | null
+  response: { user: object; session: { id: string; token: string; impersonatedBy?: string | null | undefined } } | null
 }
 
 export interface SessionReader {
@@ -79,8 +80,8 @@ async function read(headers: Headers, path?: string): Promise<{ state: SessionSt
   if (response === null || !isUser(response.user)) return { state: { status: 'guest' }, cookies }
   const { user, session } = response
   if (isBanned?.(user)) return { state: { status: 'banned' }, cookies }
-  const { token, impersonatedBy = null } = session
-  return { state: { status: 'user', user, session: { token, impersonatedBy } }, cookies }
+  const { id, token, impersonatedBy = null } = session
+  return { state: { status: 'user', user, session: { id, token, impersonatedBy } }, cookies }
 }
 
 /** Заголовки ответа: у события h3 их два набора — для ответа ручки и для отказа. */

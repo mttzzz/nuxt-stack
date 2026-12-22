@@ -61,7 +61,7 @@ describe('list', () => {
     await client`update "session" set country = 'BY' where id = ${laptop.id}`
 
     /* Так выглядит `event.context.session` у обёрток `/access`. */
-    const current: RequestSession = { token: phone.token, impersonatedBy: null }
+    const current: RequestSession = { id: phone.id, token: phone.token, impersonatedBy: null }
     const list = await sessions.list({ id: ann.id }, current)
 
     expect(list.map((item) => [item.id, item.current])).toEqual([

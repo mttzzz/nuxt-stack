@@ -14,7 +14,11 @@ function stateOf(session: TestSession): SessionState {
   if (session === 'unavailable') return { status: session, cause: new Error('сессию не прочитать: так задал тест') }
   if (typeof session === 'string') return { status: session }
   const { user, session: fields } = session
-  return { status: 'user', user, session: { token: 'test-session', impersonatedBy: null, ...fields } }
+  return {
+    status: 'user',
+    user,
+    session: { id: 'test-session-id', token: 'test-session', impersonatedBy: null, ...fields },
+  }
 }
 
 /** Событие, на котором обёртка увидит такую сессию: `handler(withSession(event, { user }))`. Плагин сессии юниту не нужен. */

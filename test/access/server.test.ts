@@ -28,7 +28,7 @@ const session = (user: object | null, fields = {}): SessionRead => ({
     ['set-cookie', 'session_data=; Max-Age=0'],
     ['cache-control', 'no-store'],
   ]),
-  response: user && { user, session: { token: 'token-1', ...fields } },
+  response: user && { user, session: { id: 's1', token: 'token-1', ...fields } },
 })
 
 const read = mock<(headers: Headers) => Promise<SessionRead>>()
@@ -81,7 +81,7 @@ describe('кто пришёл — что ответила ручка', () => {
   test('вошёл, право есть — ручка, а в контексте — пользователь и сессия', async () => {
     expect(await send(handler)).toEqual({
       status: 200,
-      body: { id: 'u1', session: { token: 'token-1', impersonatedBy: null } },
+      body: { id: 'u1', session: { id: 's1', token: 'token-1', impersonatedBy: null } },
       cookies: COOKIES,
       retryAfter: null,
     })
@@ -207,7 +207,7 @@ describe('чтение сессии', () => {
 
     read.mockResolvedValue(session(viewer, { impersonatedBy: 'support' }))
     expect(await send(defineProtectedEventHandler(viewUsers, seen), undefined, legacy)).toMatchObject({
-      body: { user: { id: 'u1' }, session: { token: 'token-1', impersonatedBy: 'support' } },
+      body: { user: { id: 'u1' }, session: { id: 's1', token: 'token-1', impersonatedBy: 'support' } },
     })
   })
 

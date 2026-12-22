@@ -39,7 +39,7 @@ defineSessionPlugin({
     const permissions = id === 'stranger' ? [] : ['viewClients']
     return {
       headers: new Headers(),
-      response: id === null ? null : { user: { id, permissions }, session: { token: 't' } },
+      response: id === null ? null : { user: { id, permissions }, session: { id: 's', token: 't' } },
     }
   },
 })()
