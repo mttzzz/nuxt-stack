@@ -260,15 +260,16 @@ export function createFailureText({ kinds, codes, unknownOutcome = UNKNOWN_OUTCO
 
 /**
  * Сигнал, который гаснет по сроку или вместе с `signal`. `$fetch` не ставит `timeout`, если передан `signal`, поэтому в запросах
- * vue-query срок задаётся так. `AbortSignal.any` нет в iOS до 17.4.
+ * vue-query срок задаётся так. Своим таймером: `AbortSignal.timeout` нет в Chromium до 103 и Safari до 16, `AbortSignal.any` — в iOS до 17.4.
  */
 export function timeoutSignal(ms: number, signal?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(ms)
-  if (!signal) return timeout
   const controller = new AbortController()
-  for (const source of [signal, timeout]) {
-    if (source.aborted) controller.abort(source.reason)
-    else source.addEventListener('abort', () => controller.abort(source.reason), { once: true })
+  const timer = setTimeout(() => controller.abort(new DOMException('Сервер не ответил в срок', 'TimeoutError')), ms)
+  const cancel = () => {
+    clearTimeout(timer)
+    controller.abort(signal?.reason)
   }
+  if (signal?.aborted) cancel()
+  else signal?.addEventListener('abort', cancel, { once: true })
   return controller.signal
 }

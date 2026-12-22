@@ -363,4 +363,15 @@ describe('формы в Bun', () => {
   test('срок вместе с сигналом вызывающего гаснет по сроку', async () => {
     expect(await get('/hang', timeoutSignal(100, new AbortController().signal))).toBe('timeout')
   })
+
+  test('браузер без AbortSignal.timeout и any: срок работает', async () => {
+    const saved = Object.getOwnPropertyDescriptors(AbortSignal)
+    Object.assign(AbortSignal, { timeout: undefined, any: undefined })
+    try {
+      expect(await get('/hang', timeoutSignal(100))).toBe('timeout')
+      expect(await get('/hang', timeoutSignal(100, new AbortController().signal))).toBe('timeout')
+    } finally {
+      Object.defineProperties(AbortSignal, { timeout: saved.timeout, any: saved.any })
+    }
+  })
 })
