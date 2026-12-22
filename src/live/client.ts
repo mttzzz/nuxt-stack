@@ -22,9 +22,9 @@ export interface LiveSocketClientOptions {
   query?: MaybeRefOrGetter<Record<string, string> | undefined>
   onMessage: (data: string) => void
   /** Соединение поднято после перерыва, раньше первого кадра: кадры за это время потеряны. */
-  onReconnect?: () => void
+  onReconnect?: () => unknown
   /** Сервер не пустил (сокет так и не открылся) или выгнал кодом 4401/4403: перечитайте сессию. */
-  onRefused: () => void
+  onRefused: () => unknown
 }
 
 /* С секундой на ответ фоновая вкладка и медленная сеть рвали соединение сами: половина сокетов жила меньше минуты. */

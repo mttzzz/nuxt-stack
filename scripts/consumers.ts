@@ -46,6 +46,16 @@ async function install(copy: string, commit: string): Promise<void> {
   )
 }
 
+/* Что покраснело, без времени и цвета: по этим строкам прогоны сравниваются. */
+function errorsOf(output: string): Set<string> {
+  const lines = Bun.stripANSI(output).split('\n')
+  return new Set(
+    lines
+      .filter((line) => /^\(fail\)|: error TS\d+|\[Error\//u.test(line))
+      .map((line) => line.replace(/ \[[\d.]+m?s\]$/u, '')),
+  )
+}
+
 async function check(project: string, commit: string): Promise<string[]> {
   const name = basename(project)
   const logs = join(ROOT, '.tmp/consumers', name)
@@ -54,31 +64,34 @@ async function check(project: string, commit: string): Promise<string[]> {
   const { scripts }: { scripts: Record<string, string> } = JSON.parse(
     await must(project, 'git', 'show', 'origin/HEAD:package.json'),
   )
-  const added = await must(project, 'lane', 'worktree', 'add', BRANCH, '--base', 'origin/HEAD', '--json')
-  const { path: copy }: { path: string } = JSON.parse(added.slice(added.indexOf('{'), added.lastIndexOf('}') + 1))
-  const verify = async (script: string, attempt: string): Promise<boolean> => {
+  const created = await must(project, 'lane', 'worktree', 'add', BRANCH, '--base', 'origin/HEAD', '--json')
+  const { path: copy }: { path: string } = JSON.parse(created.slice(created.indexOf('{'), created.lastIndexOf('}') + 1))
+  const verify = async (script: string, attempt: string): Promise<{ isGreen: boolean; errors: Set<string> }> => {
     const { code, output } = await run(copy, 'lane', 'exec', '--', 'bun', 'run', script)
     await Bun.write(join(logs, `${script.replace(':', '-')}.${attempt}.txt`), output)
-    return code === 0
+    return { isGreen: code === 0, errors: errorsOf(output) }
   }
   try {
     await must(copy, 'lane', 'exec', '--', 'bun', 'install', '--frozen-lockfile')
     const installed = join(copy, PACKAGE, 'package.json')
     const { version }: { version: string } = await Bun.file(installed).json()
     await install(copy, commit)
-    const red: string[] = []
+    const red = new Map<string, Set<string>>()
     for (const script of CHECKS.filter((item) => scripts[item] !== undefined)) {
       // oxlint-disable-next-line no-await-in-loop -- проверки делят одну дорожку
-      if (!(await verify(script, 'candidate'))) red.push(script)
+      const { isGreen, errors } = await verify(script, 'candidate')
+      if (!isGreen) red.set(script, errors)
     }
-    if (red.length === 0) return [`✓ ${name}: ${CHECKS.filter((item) => scripts[item] !== undefined).join(', ')}`]
+    if (red.size === 0) return [`✓ ${name}: ${CHECKS.filter((item) => scripts[item] !== undefined).join(', ')}`]
     await install(copy, `v${version}`)
     const lines: string[] = []
-    for (const script of red) {
+    for (const [script, errors] of red) {
       // oxlint-disable-next-line no-await-in-loop -- то же
-      const wasGreen = await verify(script, `v${version}`)
+      const before = await verify(script, `v${version}`)
+      const added = [...errors.difference(before.errors)]
+      const isOurs = before.isGreen || added.length > 0
       lines.push(
-        `${wasGreen ? '✗' : '○'} ${name}: ${script} ${wasGreen ? 'сломал кандидат' : `красный и на ${version}`}`,
+        `${isOurs ? '✗' : '○'} ${name}: ${script} ${isOurs ? 'сломал кандидат' : `красный и на ${version}`}${added.map((line) => `\n    ${line}`).join('')}`,
       )
     }
     return lines

@@ -24,6 +24,8 @@ bun add github:mttzzz/nuxt-stack#v2.0.0
 | `/migrate`, `/postgres`    | `postgres`, `drizzle-orm`                   |
 | `/redis`                   | `ioredis`                                   |
 | `/mail`                    | `nodemailer`                                |
+| `/better-auth`             | `drizzle-orm`                               |
+| `/test/stack`              | `postgres`                                  |
 | `stack.server.websocket`   | `crossws`                                   |
 | `/live`                    | `crossws`                                   |
 | `/lists`                   | `drizzle-orm`, `zod`                        |
@@ -555,7 +557,7 @@ bun install
 bun run fmt:check && bun run lint && bun run typecheck && bun run test
 ```
 
-Тестам нужны настоящие Postgres, Redis, S3 и Chromium — как их поднять, видно в `.github/workflows/ci.yml`.
+Тестам нужны настоящие Postgres, Redis, S3, полный Chromium и WebKit — как их поставить, видно в `.github/workflows/ci.yml`.
 
 Выпуск: поднять `version` в `package.json`, записать изменения в `CHANGELOG.md`, дождаться зелёного CI на `main` и поставить тег `vX.Y.Z`. Мажор —
 если проекту нужно что-то менять у себя. Проекты закрепляют тег и обновляются каждый своим коммитом.

@@ -57,6 +57,7 @@ export const engines: { name: 'chromium' | 'webkit'; launch: () => Promise<Brows
 ]
 
 const probe = await launchWebKit().catch(() => undefined)
+if (!probe && process.env.CI) throw new Error('WebKit не запустился: в CI проверки обязаны пройти и в нём')
 if (probe) {
   await probe.close()
   engines.push({ name: 'webkit', launch: async () => (await launchWebKit())! })
