@@ -27,8 +27,9 @@ export function buildClientSentryOptions({
     integrations: [
       vueIntegration({ app: identity.app, attachErrorHandler: false }),
       captureConsoleIntegration({ levels: ['warn', 'error'] }),
-      /* Сессия на каждый переход, а не на загрузку страницы. */
-      browserSessionIntegration({ lifecycle: 'route' }),
+      /* Отметка для Release Health — одна на загрузку страницы. С `route` она уходила бы на каждую смену адреса, в том числе на букву в
+         поиске, и занимала бы заметную долю запросов к серверу. */
+      browserSessionIntegration({ lifecycle: 'page' }),
     ],
     beforeSend: (event, { originalException }) => {
       /* Метка `source` — у событий логгера: о такой ошибке код сообщил намеренно, и решать за него нельзя. */

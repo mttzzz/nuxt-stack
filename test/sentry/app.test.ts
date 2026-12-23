@@ -485,6 +485,25 @@ describe('браузер', () => {
     expect(wire).not.toMatch(new RegExp(`tgWebApp|${SIGNATURE}|${PRIVATE_TEXT}`, 'u'))
   })
 
+  test('отметка сеанса — одна на загрузку страницы, а не на каждую смену адреса', async () => {
+    const seen = sentry.envelopes.length
+    const page = await open()
+    const marks = () => sentry.envelopes.slice(seen).filter((envelope) => envelope.includes('"type":"session"')).length
+    /* SDK шлёт её, когда вкладка освободится. */
+    for (let attempt = 0; marks() === 0 && attempt < 100; attempt += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- опрос
+      await Bun.sleep(50)
+    }
+    await page.evaluate(() => {
+      for (const query of ['?q=a', '?q=ab', '?q=ab&page=2']) history.pushState(history.state, '', query)
+    })
+    await page.getByRole('link', { name: 'other' }).click()
+    await page.waitForURL('**/other')
+    await eventsOf(page)
+
+    expect(marks()).toBe(1)
+  })
+
   test('отключённый маршрут молчит, и переход внутри приложения этого не меняет', async () => {
     const page = await open('/check/a')
     await page.getByRole('link', { name: 'other' }).click()
