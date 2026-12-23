@@ -71,7 +71,7 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
     const order = firstValue(query.sortOrder)
     return { by: by ?? defaultSort.by, order: order === 'asc' || order === 'desc' ? order : defaultSort.order }
   }
-  const readTab = (query: AddressQuery) => (tabKey === undefined ? null : (firstValue(query[tabKey]) ?? null))
+  const readTab = (query: AddressQuery) => (tabKey === undefined ? null : firstValue(query[tabKey]) || null)
 
   const sort = shallowRef(readSort(route.query, defaultSort))
   const search = ref(firstValue(route.query.search) ?? '')
@@ -81,7 +81,8 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
     sortBy: sort.value.by,
     sortOrder: sort.value.order,
     ...(search.value !== '' && { search: search.value }),
-    ...(tabKey !== undefined && tab.value !== null && { [tabKey]: tab.value }),
+    /* Пустая строка — «все», как и `null`: так её называет переключатель на странице. */
+    ...(tabKey !== undefined && tab.value ? { [tabKey]: tab.value } : {}),
     ...filters?.apiFilters.value,
   }))
 

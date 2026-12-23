@@ -114,6 +114,17 @@ describe('запись', () => {
     expect(address.query.value).toEqual({ sortBy: 'createdAt', sortOrder: 'desc', datePreset: 'thisMonth' })
   })
 
+  test('пустой переключатель — «все»: в запрос не уходит ни из адреса, ни со страницы', async () => {
+    const { address } = await open('/items?kind=')
+    expect(address.tab.value).toBeNull()
+    expect(address.query.value).not.toHaveProperty('kind')
+
+    address.tab.value = 'open'
+    expect(address.query.value).toHaveProperty('kind', 'open')
+    address.tab.value = ''
+    expect(address.query.value).not.toHaveProperty('kind')
+  })
+
   test('поиск, вкладка и фильтры — через replace: «Назад» уходит со страницы, а не листает фильтры', async () => {
     const { router, address, filters } = await open('/items?view=grid')
     address.search.value = 'стол'
