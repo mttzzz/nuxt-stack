@@ -93,9 +93,8 @@ watch(
 )
 
 /* Своя пауза — минута, а предел писем на адрес просит ждать до суток: такой срок в секундах не прочитать. */
-const resendLabel = computed((): string => {
+const waitLabel = computed((): string => {
   const seconds = cooldown.value
-  if (seconds === 0) return 'Отправить ещё раз'
   if (seconds <= 60) return `Ещё раз через ${seconds} с`
   const minutes = Math.ceil(seconds / 60)
   return minutes < 60 ? `Ещё раз через ${minutes} мин` : `Ещё раз через ${Math.ceil(minutes / 60)} ч`
@@ -184,6 +183,13 @@ const openDevLogin = (address: string): unknown =>
             >
               {{ refusal }}
             </p>
+            <!-- Не внутри `alert`: обратный отсчёт программа чтения с экрана повторяла бы каждую секунду. -->
+            <p
+              v-if="refusal && cooldown > 0"
+              class="line small"
+            >
+              {{ waitLabel }}
+            </p>
             <UButton
               type="submit"
               label="Получить код"
@@ -258,7 +264,7 @@ const openDevLogin = (address: string): unknown =>
               <UButton
                 variant="link"
                 size="sm"
-                :label="resendLabel"
+                :label="cooldown > 0 ? waitLabel : 'Отправить ещё раз'"
                 :disabled="busy || cooldown > 0"
                 @click="resend"
               />

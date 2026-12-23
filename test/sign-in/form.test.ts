@@ -171,6 +171,28 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await page.getByRole('button', { name: 'Ещё раз через 2 ч' }).isDisabled()).toBe(true)
   })
 
+  test('предел писем на шаге адреса: срок назван и там, вслух — только причина', async () => {
+    const { page, calls, answers } = await open()
+    await page.clock.install()
+    await page.keyboard.type(EMAIL)
+    answers.send = { status: 429, body: { message: 'Слишком много кодов' }, headers: { 'retry-after': '90' } }
+    await page.keyboard.press('Enter')
+    await page.getByText('Ещё раз через 2 мин').waitFor()
+    expect((await alert(page).textContent())?.trim()).toBe('Слишком много кодов')
+    /* До срока сервер ответит тем же: второго запроса нет. */
+    await page.keyboard.press('Enter')
+    await page.clock.runFor(91_000)
+    await page.getByText('Ещё раз через').waitFor({ state: 'detached' })
+    expect(calls).toHaveLength(1)
+    answers.send = {}
+    await page.keyboard.press('Enter')
+    await cells(page).first().waitFor()
+    /* Код ушёл, своя пауза идёт, но отказа не было — у адреса о ней ни слова. */
+    await page.getByRole('button', { name: 'Другой email' }).click()
+    await page.getByLabel('Электронная почта').waitFor()
+    expect(await page.getByText('Ещё раз через').count()).toBe(0)
+  })
+
   test('«Другой email» возвращает к адресу, и поле в фокусе', async () => {
     const { page } = await open()
     await toCode(page)
