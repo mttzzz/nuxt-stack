@@ -140,6 +140,8 @@ export async function openTablesServer(number: number): Promise<TablesServer> {
   const stand: Pick<TablesServer, 'hits' | 'intercept' | 'late'> = { hits: [], intercept: undefined, late: undefined }
   const server = Bun.serve({
     port: 0,
+    /* Зависший запрос обязан висеть: по умолчанию Bun через 10 с рвёт его сам, и проверку срока прошёл бы код без срока. */
+    idleTimeout: 0,
     async fetch(request) {
       const url = new URL(request.url)
       if (url.pathname === '/fence') return new Response('ok')

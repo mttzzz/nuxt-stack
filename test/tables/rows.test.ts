@@ -358,7 +358,7 @@ describe('один запрос первой страницы', () => {
     expect(list.stale.value).toBe(false)
   })
 
-  test('зависший первый запрос не запирает список: через 20 с уходит запрос новой выборки', async () => {
+  test('зависший запрос прежней выборки держит новую не дольше 3 с', async () => {
     jest.useFakeTimers()
     const { list, query } = open()
     server.intercept = () => {
@@ -370,7 +370,7 @@ describe('один запрос первой страницы', () => {
     query.value = { status: 'open' }
     await nextTick()
     await settle()
-    jest.advanceTimersByTime(19_999)
+    jest.advanceTimersByTime(2999)
     await settle()
     expect(server.hits.length, 'первый ещё в пути').toBe(1)
 
@@ -688,6 +688,26 @@ describe('скрытая вкладка', () => {
     show('visible')
     await settle()
     expect(server.hits.length, 'слушатель снят вместе со списком').toBe(4)
+  })
+
+  test('drop: событие в окне выброшено, а отложенное и пропущенное до него — прочитано', async () => {
+    const { list } = open()
+    await list.refresh()
+    list.suspendInvalidation(700, { drop: true })
+    void list.refreshHead()
+    jest.advanceTimersByTime(5000)
+    await settle()
+    expect(server.hits.length).toBe(1)
+
+    list.suspendInvalidation(700)
+    void list.refreshHead()
+    list.suspendInvalidation(2000, { drop: true })
+    jest.advanceTimersByTime(700)
+    await until(() => server.hits.length === 2)
+
+    jest.advanceTimersByTime(1300)
+    void list.refreshHead()
+    await until(() => server.hits.length === 3)
   })
 
   test('срок считает только время на экране', async () => {

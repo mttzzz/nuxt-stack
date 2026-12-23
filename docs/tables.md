@@ -36,7 +36,7 @@ onOrderChanged(() => void rows.refreshHead()) // событие проекта
 
 **Строки** (`useInfiniteRows`): `rows`, `totalItems`, `extra`, `status`, `failure` (`Failure` из `/errors`), `stale`, `hasMore`, `isEmpty`;
 `refresh()`, `loadMore()`, `retry()`, `updateRow`, `removeRow`, `addRow`; живое обновление — `refreshHead()`, `pendingHeadCount`,
-`applyPendingHead()`, `suspendInvalidation(ms)`, `nearTop`. Читает `$fetch` с повторами `retryRead`; свой транспорт —
+`applyPendingHead()`, `suspendInvalidation(ms, { drop? })`, `nearTop`. Читает `$fetch` с повторами `retryRead`; свой транспорт —
 `request(url, { query, signal })`. Выход и смена аккаунта — `clearListCache()`.
 
 **Адрес** (`useListAddress`): `sortBy`, `sortOrder`, `search`, `tab` (`tabKey`), `toggleSort(by)`, `setSort`, `query`. **Фильтры**
@@ -89,8 +89,10 @@ dateRangeWhere(orders.createdAt, { ...bounds, kind: { moment: tz } })
 
 - **`useRoute` — из Nuxt**, а не из `vue-router`: тот на уходе со страницы уже показывает чужой маршрут.
 - **Первую загрузку зовёт страница** (`onMounted(rows.refresh)`): композабл сам ничего не читает. Смену `url` и `query` он ловит сам.
+- **Эхо своей правки**: после `updateRow` событие 0,7 с ждёт и читает голову один раз. Уверены, что оно только ваше, —
+  `suspendInvalidation(700, { drop: true })` его выбросит; чужая правка в этом окне останется незамеченной до следующего события.
 - **Срок запроса — 20 с** на всё: повторы и тело. Идёт только время на экране: в скрытой вкладке повтор ждёт возврата, и срок вместе с ним.
-  Запрос первой страницы один: следующий ждёт его конца, а паузу повтора прежней выборки не ждёт (у своего `request` повторы и паузы свои).
+  Запрос первой страницы один: следующий ждёт его конца, но после смены выборки не дольше 3 с, а паузу повтора прежней выборки не ждёт (у своего `request` повторы и паузы свои).
 - **После сбоя догрузка молчит** до `retry()`. Тихое обновление в глубине списка строки правит, а сбой следующей страницы не снимает.
 - **Тихое обновление у верха начинает список заново** с первой страницы: ниже неё строки догрузятся с её курсора. В глубине новые ждут в
   `pendingHeadCount`.

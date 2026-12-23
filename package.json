@@ -1,6 +1,6 @@
 {
   "name": "@mttzzz/nuxt-stack",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Общий стек проектов на Nuxt 4, Nitro 3 и Bun: Sentry, защита вкладок от выкатки, сервер и его выключение, задачи pg-boss, миграции, хранилище S3, тестовый стек и гарды",
   "license": "MIT",
   "repository": "github:mttzzz/nuxt-stack",
@@ -12,6 +12,13 @@
     "oxlint.json"
   ],
   "type": "module",
+  "sideEffects": [
+    "./src/cli/index.ts",
+    "./src/sentry/build/upload.ts",
+    "./src/sentry/runtime/server/instrument.ts",
+    "./src/server/entry.ts",
+    "./src/test/**"
+  ],
   "exports": {
     ".": "./src/module.ts",
     "./access": "./src/access/index.ts",
@@ -95,6 +102,7 @@
     "nitro": "3.0.261221-rc",
     "nodemailer": "^10.6.10",
     "nuxt": "^4.7.1",
+    "oxc-parser": "^0.152.0",
     "pg-boss": "12.43.0",
     "playwright-core": "1.66.1",
     "postgres": "4.3.0",

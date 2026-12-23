@@ -69,8 +69,11 @@ export interface InfiniteRows<Row, Extra = unknown> {
   refreshHead: () => Promise<void>
   /** Показать отложенные новые строки и вернуться к началу. */
   applyPendingHead: () => Promise<void>
-  /** Отложить `refreshHead` на это время: эхо своей же правки и её пачка. */
-  suspendInvalidation: (ms: number) => void
+  /**
+   * Отложить `refreshHead` на это время: эхо своей же правки и её пачка. `drop` — не отложить, а выбросить: чужая правка, пришедшая в это
+   * окно, останется не замеченной до следующего события.
+   */
+  suspendInvalidation: (ms: number, options?: { drop?: boolean }) => void
   updateRow: (predicate: (row: Row) => boolean, updater: Partial<Row> | ((row: Row) => Row)) => void
   removeRow: (predicate: (row: Row) => boolean) => void
   addRow: (row: Row, position?: 'start' | 'end') => void
@@ -78,6 +81,9 @@ export interface InfiniteRows<Row, Extra = unknown> {
 
 /* Столько тишины после своей правки покрывает событие от неё же с запасом на склейку кадров. */
 const OWN_ECHO_MS = 700
+/* Сколько ещё ждать ответ на выборку, которую уже сменили: быстрый освободит место сам, и второй пачки SQL рядом не будет, а зависший
+   держал бы новую весь свой срок. */
+const REPLACED_GRACE_MS = 3000
 
 interface Request {
   url: string
@@ -122,6 +128,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
   let jumpOnSwap = false
   let failedMore = false
   let suspendedUntil = 0
+  let droppedUntil = 0
   let deferred: ReturnType<typeof setTimeout> | undefined
   /* Событие пришло в скрытую вкладку и ещё не прочитано. */
   let missed = false
@@ -310,6 +317,12 @@ export function useInfiniteRows<Row, Extra = unknown>(
   function refresh(): Promise<void> {
     epoch += 1
     for (const flight of paused) flight.abort()
+    const replaced = [...flights]
+    if (replaced.length > 0) {
+      setTimeout(() => {
+        for (const flight of replaced) if (flights.has(flight)) flight.abort()
+      }, REPLACED_GRACE_MS)
+    }
     wantsLoad = true
     status.value = 'pending'
     failure.value = undefined
@@ -359,7 +372,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     return queue()
   }
 
-  function refreshHead(): Promise<void> {
+  function readHead(): Promise<void> {
     /* Скрытую вкладку никто не видит, а события идут весь день: читаем один раз, когда на неё вернутся. */
     if (isHidden()) {
       missed = true
@@ -369,9 +382,12 @@ export function useInfiniteRows<Row, Extra = unknown>(
     if (wait <= 0) return head(false)
     /* Эхо своей правки от чужой не отличить: событие не выбрасывается, а ждёт конца окна. */
     clearTimeout(deferred)
-    deferred = setTimeout(() => void refreshHead(), wait)
+    deferred = setTimeout(() => void readHead(), wait)
     return Promise.resolve()
   }
+
+  /* Отложенное до окна тишины и пропущенное в скрытой вкладке читают мимо этой проверки: их никто не выбрасывал. */
+  const refreshHead = (): Promise<void> => (Date.now() < droppedUntil ? Promise.resolve() : readHead())
 
   function updateRow(predicate: (row: Row) => boolean, updater: Partial<Row> | ((row: Row) => Row)): void {
     edits += 1
@@ -439,7 +455,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
   )
 
   function onVisible(): void {
-    if (missed && !isHidden()) void refreshHead()
+    if (missed && !isHidden()) void readHead()
   }
   /* На сервере область компонента не закрывается: слушатель копился бы на каждый запрос. */
   if (!import.meta.server) globalThis.document?.addEventListener('visibilitychange', onVisible)
@@ -471,8 +487,10 @@ export function useInfiniteRows<Row, Extra = unknown>(
     retry,
     refreshHead,
     applyPendingHead: () => head(true),
-    suspendInvalidation: (ms) => {
-      suspendedUntil = Math.max(suspendedUntil, Date.now() + ms)
+    suspendInvalidation: (ms, { drop = false } = {}) => {
+      const until = Date.now() + ms
+      if (drop) droppedUntil = Math.max(droppedUntil, until)
+      else suspendedUntil = Math.max(suspendedUntil, until)
     },
     updateRow,
     removeRow,
