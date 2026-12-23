@@ -115,6 +115,8 @@ export function useInfiniteRows<Row, Extra = unknown>(
   const shown = shallowRef<Request>()
   /* Растёт с каждой загрузкой: ответ прежней выборки никуда не попадает. */
   let epoch = 0
+  /* Растёт, когда список начинается с головы заново. По курсору этого не узнать: у `offset` он у нового списка тот же. */
+  let restarts = 0
   let wantsLoad = false
   let wantsHead: { toTop: boolean } | undefined
   let jumpOnSwap = false
@@ -182,6 +184,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
   }
 
   function swap(request: Request, page: ListPage<Row, Extra>): void {
+    restarts += 1
     shown.value = request
     rows.value = page.data
     nextCursor.value = page.nextCursor
@@ -318,12 +321,13 @@ export function useInfiniteRows<Row, Extra = unknown>(
     const request = shown.value
     if (status.value !== 'success' || cursor === null || request === undefined) return
     const mine = epoch
+    const list = restarts
     status.value = 'fetching-more'
     try {
       const page = await send(request, cursor)
       if (mine !== epoch) return
-      /* Курсор сменился — список начался с головы заново, и эта страница ему не продолжение. */
-      if (cursor === nextCursor.value) {
+      /* Список начался с головы заново: эта страница ему не продолжение. */
+      if (list === restarts) {
         const seen = new Set(rows.value.map((row) => rowKey(row)))
         rows.value = [...rows.value, ...page.data.filter((row) => !seen.has(rowKey(row)))]
         nextCursor.value = page.nextCursor
@@ -331,7 +335,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
       status.value = 'success'
     } catch (error) {
       if (mine !== epoch) return
-      if (cursor !== nextCursor.value) {
+      if (list !== restarts) {
         status.value = 'success'
         return
       }

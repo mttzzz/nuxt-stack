@@ -198,6 +198,47 @@ describe('страницы', () => {
     await readAll(list)
     expect(ids(list)).toEqual([502, 501, ...numbers(1, 400)])
   })
+
+  test('список начался заново с тем же курсором (offset): страница прежнего не вклеивается, строка на стыке цела', async () => {
+    const { list, query } = open()
+    query.value = { sortBy: 'byOffset' }
+    await list.refresh()
+    const slow = gate()
+    server.late = (url) => (url.searchParams.has('cursor') ? slow.hold() : undefined)
+
+    const next = list.loadMore()
+    await until(() => cursorHits() === 1)
+    await settle()
+    await insertOnTop(501, 1)
+    await list.refreshHead()
+    slow.release()
+    await next
+
+    expect(ids(list)).toEqual([501, ...numbers(1, 49)])
+    expect(list.status.value).toBe('success')
+    await readAll(list)
+    expect(ids(list)).toEqual([501, ...numbers(1, 400)])
+  })
+
+  test('страница прежнего списка упала, когда он уже начался заново: ошибки на экране нет', async () => {
+    const { list } = open()
+    await list.refresh()
+    const slow = gate()
+    server.intercept = async (url) => {
+      if (!url.searchParams.has('cursor')) return undefined
+      await slow.hold()
+      return new Response(null, { status: 500 })
+    }
+
+    const next = list.loadMore()
+    await until(() => cursorHits() === 1)
+    await list.refreshHead()
+    slow.release()
+    await next
+
+    expect(list.status.value).toBe('success')
+    expect(list.failure.value).toBeUndefined()
+  })
 })
 
 describe('один запрос первой страницы', () => {

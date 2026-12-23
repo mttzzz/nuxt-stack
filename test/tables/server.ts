@@ -86,7 +86,11 @@ export async function openTablesServer(number: number): Promise<TablesServer> {
 
   const list = defineListHandler(viewItems, {
     id: items.id,
-    sort: { updatedAt: { column: items.updatedAt }, title: { column: items.title } },
+    sort: {
+      updatedAt: { column: items.updatedAt },
+      title: { column: items.title },
+      byOffset: { strategy: 'offset', column: items.updatedAt },
+    },
     defaultSort: { sortBy: 'updatedAt', sortOrder: 'desc' },
     filters: z.object({
       status: enumArray(['open', 'done']).optional(),
@@ -109,7 +113,8 @@ export async function openTablesServer(number: number): Promise<TablesServer> {
           .from(items)
           .where(context.where(...own))
           .orderBy(...context.orderBy)
-          .limit(context.take),
+          .limit(context.take)
+          .offset(context.skip),
         context.withTotal ? db.$count(items, context.countWhere(...own)) : undefined,
         context.cursor === null
           ? db
