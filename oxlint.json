@@ -44,6 +44,8 @@
     "unicorn/prefer-single-call": "error",
     "oxc/no-barrel-file": "error",
     "oxc/no-const-enum": "error",
+    /* Советует `Object.assign(item, …)` вместо `{ ...item, … }`: дешевле на копию, но меняет исходный объект. */
+    "oxc/no-map-spread": "off",
     "import/no-cycle": "error",
     "no-param-reassign": "error",
     "no-use-before-define": ["error", { "functions": false }],
