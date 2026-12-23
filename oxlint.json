@@ -1,5 +1,5 @@
-/* Общее у проектов на этом пакете, для `extends`. `env`, `ignorePatterns` и `options.reportUnusedDisableDirectives` через `extends` не
-   приезжают: их пишут в самом проекте, это сверяет гард `lintConfig`. */
+/* Shared by all projects, for `extends`. `env`, `ignorePatterns` and `options.reportUnusedDisableDirectives` do not come through
+   `extends`: a project sets them itself, and the `lintConfig` guard checks that. */
 {
   "plugins": ["typescript", "unicorn", "oxc", "import", "node", "promise"],
   "options": {
@@ -44,15 +44,15 @@
     "unicorn/prefer-single-call": "error",
     "oxc/no-barrel-file": "error",
     "oxc/no-const-enum": "error",
-    /* Советует `Object.assign(item, …)` вместо `{ ...item, … }`: дешевле на копию, но меняет исходный объект. */
+    /* Suggests `Object.assign(item, …)` instead of `{ ...item, … }`: one copy less, but the source object changes. */
     "oxc/no-map-spread": "off",
     "import/no-cycle": "error",
     "no-param-reassign": "error",
     "no-use-before-define": ["error", { "functions": false }],
     "prefer-named-capture-group": "error"
   },
-  /* Тесты и скрипты линтуются, как остальной код. Снято только то, что в них норма: шаги по очереди, заготовки с приведением типа,
-     помощник рядом со случаем, метод подделки в `expect`, `({}, use)` у Playwright, печать в консоль. */
+  /* Tests and scripts are linted like the rest. Off is only what is normal there: steps in order, stubs with a cast, a helper next to its
+     case, a mock's method in `expect`, Playwright's `({}, use)`, printing. */
   "overrides": [
     {
       "files": ["**/test/**", "**/tests/**", "**/scripts/**", "**/*.test.ts"],

@@ -1,5 +1,5 @@
-/* Добавка к `oxlint.json` для программ командной строки и служб без Nuxt: в `extends` стоит второй. Печать — их ответ, а опрос с паузой
-   и шаги по очереди — их работа. На сервере Nuxt оба правила ловят настоящее: там её не берут. */
+/* On top of `oxlint.json`, second in `extends`, for command-line programs and services without Nuxt: printing is their answer, polling with a
+   pause and steps in order are their work. On a Nuxt server both rules find real problems: do not use it there. */
 {
   "rules": {
     "no-await-in-loop": "off",

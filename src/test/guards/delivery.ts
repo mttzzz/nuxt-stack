@@ -1,9 +1,12 @@
 import { at, type Checkout, list, record, textAt } from './checkout.ts'
 import {
+  appDockerfile,
   appReleases,
   type Deployment,
   deployments,
   helmWaitSeconds,
+  HOST_DOCKERFILE,
+  MAIN_DOCKERFILE,
   type Release,
   triggersOn,
   VALUES,
@@ -11,6 +14,7 @@ import {
 import { copies, parseStages } from './dockerfile.ts'
 import { defineGuard } from './guard.ts'
 import { walkImports } from './imports.ts'
+import { expandScripts } from './test-code.ts'
 
 /* Шаблон выписывает job-у выкатки kubeconfig на час: внутри него каждый релиз и ждёт готовности, и при провале откатывается. */
 const KUBECONFIG_TTL_S = 3600
@@ -78,14 +82,14 @@ function replacementSeconds({ values }: Release): number {
 function shippedFiles(project: Checkout, { file: workflow, isApp, inputs, releases }: Deployment): string[] {
   const values = releases.map(({ file }) => file)
   if (!isApp) return [workflow, textAt(inputs, 'dockerfile'), ...values]
-  const copied = parseStages(project.text('Dockerfile.host'))
+  const copied = parseStages(project.text(appDockerfile(project)))
     .flatMap(copies)
     .filter(({ from }) => from === undefined)
     .flatMap(({ sources }) => sources)
     .filter((path) => !/^(?:\.output|node_modules)(?:\/|$)/u.test(path))
     /* Каталог проверяется файлом внутри: голое имя под `!docs/**` или `docs/**` не попало бы. */
     .map((path) => (project.files(`${path}/**/*`).length > 0 ? `${path}/x` : path))
-  const build = textAt(project.json('package.json'), 'scripts.build:host')
+  const build = expandScripts(project, 'bun run build:host')
   const scripts: string[] = build.match(/\bscripts\/[\w./-]+\.ts\b/gu) ?? []
   if (inputs.publish_assets_cdn === true) scripts.push('scripts/publish-assets.ts')
   const code = scripts
@@ -116,91 +120,107 @@ export interface DeployWorkflowsOptions {
   /** Файлы проекта сверх обычных, правка которых обязана катить прод или не должна. */
   ships?: readonly string[]
   skips?: readonly string[]
+  /** Приложение выкатывают только руками — и почему: `workflow_dispatch` без `push`. */
+  manual?: string
 }
 
 /** Workflow выкатки. Каждое значение правится в одном месте, а ломается выкатка в другом — и видно это уже на проде. */
 export const deployWorkflowsGuard = defineGuard(
   'Выкатка',
-  (project, { prodBucket, ships = [], skips = [] }: DeployWorkflowsOptions = {}) => ({
-    'шаблон закреплён одним полным SHA'() {
-      const calls = deployments(project)
-      const pins = new Set(calls.map(({ pin }) => pin))
-      const problems = calls
-        .filter(({ pin }) => !/^[0-9a-f]{40}$/u.test(pin))
-        .map(({ file, pin }) => `${file}: шаблон @${pin} — нужен полный SHA, иначе выкатка меняется без нашего коммита`)
-      if (pins.size > 1) problems.push(`шаблон закреплён на разных коммитах: ${[...pins].join(', ')}`)
-      return problems
-    },
-    'упавшая выкатка красная и откатывается'() {
-      return deployments(project)
-        .filter(({ inputs }) => inputs.helm_atomic !== true)
-        .map(({ file }) => `${file}: helm_atomic: true`)
-    },
-    'катит пуш в main, повторить можно руками'() {
-      const calls = deployments(project)
-      return [
-        ...calls.filter((call) => !isMainOnly(call)).map(({ file }) => `${file}: on.push.branches: [main]`),
-        /* Событие без настроек YAML отдаёт как null, а не undefined. */
-        ...calls
-          .filter(({ events }) => at(events, 'workflow_dispatch') === undefined)
-          .map(({ file }) => `${file}: нет workflow_dispatch`),
-        ...calls
-          .filter(
-            ({ events }) => at(events, 'push.paths') !== undefined && at(events, 'push.paths-ignore') !== undefined,
+  (project, { prodBucket, ships = [], skips = [], manual }: DeployWorkflowsOptions = {}) => {
+    const isManual = ({ isApp }: Deployment): boolean => isApp && manual !== undefined
+    const byPush = (): Deployment[] => deployments(project).filter((deployment) => !isManual(deployment))
+    return {
+      'шаблон закреплён одним полным SHA'() {
+        const calls = deployments(project)
+        const pins = new Set(calls.map(({ pin }) => pin))
+        const problems = calls
+          .filter(({ pin }) => !/^[0-9a-f]{40}$/u.test(pin))
+          .map(
+            ({ file, pin }) => `${file}: шаблон @${pin} — нужен полный SHA, иначе выкатка меняется без нашего коммита`,
           )
-          .map(({ file }) => `${file}: paths и paths-ignore вместе GitHub не принимает — оставьте один фильтр`),
-      ]
-    },
-    'ожидание helm вмещает старт подов и укладывается в срок доступа к кластеру'() {
-      return deployments(project).flatMap((deployment) => {
-        const wait = helmWaitSeconds(deployment)
-        const needed = Math.max(COLD_START_S, ...deployment.releases.map(replacementSeconds))
-        const total = deployment.releases.length * 2 * wait
-        if (wait < needed) return [`${deployment.file}: helm_timeout ${wait} с, а подам нужно до ${needed} с`]
-        return total < KUBECONFIG_TTL_S
-          ? []
-          : [
-              `${deployment.file}: ожидание и откат займут до ${total} с, а доступ к кластеру живёт ${KUBECONFIG_TTL_S} с`,
-            ]
-      })
-    },
-    'версия чарта знает все ключи values'() {
-      return deployments(project).flatMap(({ file, inputs, releases }) => {
-        const range = textAt(inputs, 'chart_version')
-        const lowest = lowestVersion(range)
-        return Object.entries(CHART_KEYS)
-          .filter(([key]) => releases.some(({ values }) => at(values, `app.${key}`) !== undefined))
-          .filter(([, floor]) => lowest === undefined || !isAtLeast(lowest, floor))
-          .map(([key, floor]) => `${file}: chart_version '${range}' — values с app.${key} требуют не ниже ^${floor}`)
-      })
-    },
-    'чанки публикуются в бакет прода'() {
-      return deployments(project)
-        .filter(({ inputs }) => inputs.publish_assets_cdn === true)
-        .flatMap(({ file, inputs }) => {
-          if (inputs.build_mode !== 'host') return [`${file}: publish_assets_cdn работает только с build_mode: host`]
-          return prodBucket === undefined || inputs.publish_assets_bucket === prodBucket
+        if (pins.size > 1) problems.push(`шаблон закреплён на разных коммитах: ${[...pins].join(', ')}`)
+        return problems
+      },
+      'упавшая выкатка красная и откатывается'() {
+        return deployments(project)
+          .filter(({ inputs }) => inputs.helm_atomic !== true)
+          .map(({ file }) => `${file}: helm_atomic: true`)
+      },
+      'катит пуш в main, повторить можно руками'() {
+        const calls = deployments(project)
+        return [
+          ...calls
+            .filter((call) => !isManual(call) && !isMainOnly(call))
+            .map(
+              ({ file, isApp }) =>
+                `${file}: on.push.branches: [main]${isApp ? "; катите только руками — deployWorkflows: { manual: 'почему' }" : ''}`,
+            ),
+          ...calls
+            .filter((call) => isManual(call) && at(call.events, 'push') !== undefined)
+            .map(({ file }) => `${file}: on.push, а deployWorkflows.manual обещает выкатку только руками`),
+          /* Событие без настроек YAML отдаёт как null, а не undefined. */
+          ...calls
+            .filter(({ events }) => at(events, 'workflow_dispatch') === undefined)
+            .map(({ file }) => `${file}: нет workflow_dispatch`),
+          ...calls
+            .filter(
+              ({ events }) => at(events, 'push.paths') !== undefined && at(events, 'push.paths-ignore') !== undefined,
+            )
+            .map(({ file }) => `${file}: paths и paths-ignore вместе GitHub не принимает — оставьте один фильтр`),
+        ]
+      },
+      'ожидание helm вмещает старт подов и укладывается в срок доступа к кластеру'() {
+        return deployments(project).flatMap((deployment) => {
+          const wait = helmWaitSeconds(deployment)
+          const needed = Math.max(COLD_START_S, ...deployment.releases.map(replacementSeconds))
+          const total = deployment.releases.length * 2 * wait
+          if (wait < needed) return [`${deployment.file}: helm_timeout ${wait} с, а подам нужно до ${needed} с`]
+          return total < KUBECONFIG_TTL_S
             ? []
             : [
-                `${file}: publish_assets_bucket ${textAt(inputs, 'publish_assets_bucket')}, а бакет прода — ${prodBucket}`,
+                `${deployment.file}: ожидание и откат займут до ${total} с, а доступ к кластеру живёт ${KUBECONFIG_TTL_S} с`,
               ]
         })
-    },
-    'правка того, что едет в прод, запускает выкатку'() {
-      return deployments(project).flatMap((deployment) =>
-        [...shippedFiles(project, deployment), ...(deployment.isApp ? ships : [])]
-          .filter((path) => !triggersOn(deployment, path))
-          .map((path) => `${deployment.file}: ${path} не проходит фильтр путей — правка осталась бы только в git`),
-      )
-    },
-    'правка того, чего в проде нет, выкатку не запускает'() {
-      return deployments(project).flatMap((deployment) =>
-        [...foreignFiles(project, deployment), ...(deployment.isApp ? skips : [])]
-          .filter((path) => triggersOn(deployment, path))
-          .map((path) => `${deployment.file}: ${path} проходит фильтр путей — исключите его`),
-      )
-    },
-  }),
+      },
+      'версия чарта знает все ключи values'() {
+        return deployments(project).flatMap(({ file, inputs, releases }) => {
+          const range = textAt(inputs, 'chart_version')
+          const lowest = lowestVersion(range)
+          return Object.entries(CHART_KEYS)
+            .filter(([key]) => releases.some(({ values }) => at(values, `app.${key}`) !== undefined))
+            .filter(([, floor]) => lowest === undefined || !isAtLeast(lowest, floor))
+            .map(([key, floor]) => `${file}: chart_version '${range}' — values с app.${key} требуют не ниже ^${floor}`)
+        })
+      },
+      'чанки публикуются в бакет прода'() {
+        return deployments(project)
+          .filter(({ inputs }) => inputs.publish_assets_cdn === true)
+          .flatMap(({ file, inputs }) => {
+            if (inputs.build_mode !== 'host') return [`${file}: publish_assets_cdn работает только с build_mode: host`]
+            return prodBucket === undefined || inputs.publish_assets_bucket === prodBucket
+              ? []
+              : [
+                  `${file}: publish_assets_bucket ${textAt(inputs, 'publish_assets_bucket')}, а бакет прода — ${prodBucket}`,
+                ]
+          })
+      },
+      'правка того, что едет в прод, запускает выкатку'() {
+        return byPush().flatMap((deployment) =>
+          [...shippedFiles(project, deployment), ...(deployment.isApp ? ships : [])]
+            .filter((path) => !triggersOn(deployment, path))
+            .map((path) => `${deployment.file}: ${path} не проходит фильтр путей — правка осталась бы только в git`),
+        )
+      },
+      'правка того, чего в проде нет, выкатку не запускает'() {
+        return byPush().flatMap((deployment) =>
+          [...foreignFiles(project, deployment), ...(deployment.isApp ? skips : [])]
+            .filter((path) => triggersOn(deployment, path))
+            .map((path) => `${deployment.file}: ${path} проходит фильтр путей — исключите его`),
+        )
+      },
+    }
+  },
 )
 
 /* Имя бакета стоит в адресе поддоменом, а у хранилища с адресацией путём — первым сегментом. */
@@ -314,34 +334,36 @@ export const migrationJobGuard = defineGuard('Job миграций', (project, {
   }
 
   return {
-    'бандл собирают оба режима — после Nuxt'() {
+    'бандл собирают после Nuxt, во всех режимах'() {
       /* Сборка Nuxt чистит `.output`: бандл, положенный раньше, пропал бы. */
       const { bundle } = migrating()
       const output = `--outfile=.output/${bundle}`
-      const host = textAt(project.json('package.json'), 'scripts.build:host')
+      const isAfterNuxt = (build: string): boolean =>
+        build.includes(output) && build.lastIndexOf(output) > build.lastIndexOf('nuxt build')
       const problems: string[] = []
       if (!/^[\w-]+\.mjs$/u.test(bundle))
         problems.push(`app.migrations.command: последним словом нужен бандл, а там «${bundle}»`)
-      if (!host.includes(output) || host.indexOf(output) < host.indexOf('nuxt build')) {
+      if (appDockerfile(project) === HOST_DOCKERFILE && !isAfterNuxt(expandScripts(project, 'bun run build:host'))) {
         problems.push(`package.json: build:host после nuxt build должен собирать ${output}`)
       }
-      if (project.exists('Dockerfile')) {
-        const steps = parseStages(project.text('Dockerfile')).flatMap(({ instructions }) => instructions)
-        const bundled = steps.findIndex((step) => step.includes(output) || /^RUN .*\bbuild:host\b/u.test(step))
-        if (bundled === -1 || bundled < steps.findIndex((step) => /^RUN .*\b(?:nuxt|run) build\b/u.test(step))) {
-          problems.push(`Dockerfile: после сборки Nuxt нужен RUN с ${output}`)
+      if (project.exists(MAIN_DOCKERFILE)) {
+        const steps = parseStages(project.text(MAIN_DOCKERFILE)).flatMap(({ instructions }) => instructions)
+        const build = steps.filter((step) => step.startsWith('RUN ')).map((step) => expandScripts(project, step))
+        if (!isAfterNuxt(build.join('\n'))) {
+          problems.push(`${MAIN_DOCKERFILE}: после сборки Nuxt нужен RUN с ${output}`)
         }
       }
       return problems
     },
     'образ проверяет, что бандл приехал, и несёт миграции'() {
       const { bundle } = migrating()
-      const image = parseStages(project.text('Dockerfile.host')).at(-1)
+      const shipped = appDockerfile(project)
+      const image = parseStages(project.text(shipped)).at(-1)
       const isChecked = image?.instructions.some(
         (step) => step.startsWith('RUN ') && step.includes(`test -f ./${bundle}`),
       )
-      const problems = isChecked ? [] : [`Dockerfile.host: нет проверки RUN test -f ./${bundle}`]
-      for (const file of ['Dockerfile.host', 'Dockerfile'].filter((name) => project.exists(name))) {
+      const problems = isChecked ? [] : [`${shipped}: нет проверки RUN test -f ./${bundle}`]
+      for (const file of [HOST_DOCKERFILE, MAIN_DOCKERFILE].filter((name) => project.exists(name))) {
         const last = parseStages(project.text(file)).at(-1)
         const hasDrizzle = last !== undefined && copies(last).some(({ target }) => target === './drizzle')
         if (!hasDrizzle) problems.push(`${file}: каталог drizzle должен лечь в ./drizzle — мигратор ищет его там`)

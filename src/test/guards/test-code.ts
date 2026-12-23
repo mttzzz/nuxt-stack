@@ -44,17 +44,22 @@ interface TestRun {
 }
 
 /** Команды pre-push, у которых нет условий lefthook; скрипты package.json раскрыты. */
-export function prePushCommands(project: Checkout): string[] {
+/** Команда, где вместо `bun run <имя>` стоит текст скрипта. */
+export function expandScripts(project: Checkout, command: string): string {
   const scripts = record(at(project.json('package.json'), 'scripts'))
-  const expand = (command: string, depth = 0): string =>
+  const expand = (text: string, depth = 0): string =>
     depth > 5
-      ? command
-      : command.replaceAll(/\bbun run (?<name>[\w:.-]+)/gu, (whole, name: string) =>
+      ? text
+      : text.replaceAll(/\bbun (?:--bun )?run (?<name>[\w:.-]+)/gu, (whole, name: string) =>
           name in scripts ? expand(String(scripts[name]), depth + 1) : whole,
         )
+  return expand(command)
+}
+
+export function prePushCommands(project: Checkout): string[] {
   return list(at(project.yaml('lefthook.yml'), 'pre-push.jobs'))
     .filter((job) => ['skip', 'only', 'glob'].every((key) => at(job, key) === undefined))
-    .map((job) => expand(textAt(job, 'run')))
+    .map((job) => expandScripts(project, textAt(job, 'run')))
 }
 
 function prePushRuns(project: Checkout): TestRun[] {

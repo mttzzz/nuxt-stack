@@ -1,11 +1,10 @@
 import { DEPLOY_TEMPLATE, DOCKERFILES, WORKFLOWS } from '../../cli/pins.ts'
 import { at, type Checkout, list, record, textAt } from './checkout.ts'
+import { appDockerfile, HOST_DOCKERFILE as HOST, MAIN_DOCKERFILE as MAIN } from './deployment.ts'
 import { apkPackages, copies, lineage, parseStages, type Stage } from './dockerfile.ts'
 import { defineGuard } from './guard.ts'
 
 const RUNNER = 'lanes/runner.Dockerfile'
-const HOST = 'Dockerfile.host'
-const MAIN = 'Dockerfile'
 
 interface BunImage {
   file: string
@@ -50,7 +49,7 @@ export const bunVersionGuard = defineGuard('Версия Bun', (project) => ({
   },
   'сборка образа проверяет версию Bun'() {
     const version = bunVersion(project)
-    return [HOST, RUNNER]
+    return [project.exists(HOST) ? HOST : MAIN, RUNNER]
       .filter((file) => project.exists(file))
       .flatMap((file) => {
         const expected = `RUN test "$(bun --version)" = "${version}"`
@@ -135,13 +134,17 @@ export interface DockerfilesOptions {
 
 /**
  * `Dockerfile` собирает приложение внутри, `Dockerfile.host` упаковывает готовый `.output`, а прод у них один. Правка только в одном файле
- * сделала бы поведение пода зависимым от режима сборки: так из образа пропадают системные пакеты.
+ * сделала бы поведение пода зависимым от режима сборки: так из образа пропадают системные пакеты. Проекту без режима `host` второй файл
+ * не нужен.
  */
 export const dockerfilesGuard = defineGuard(
   'Образ приложения',
   (project, { packages = [] }: DockerfilesOptions = {}) => {
-    const files = (): string[] => [HOST, MAIN].filter((file) => project.exists(file))
-    const both = (): boolean => project.exists(MAIN)
+    const files = (): string[] => {
+      const shipped = appDockerfile(project)
+      return [shipped, ...[HOST, MAIN].filter((file) => file !== shipped && project.exists(file))]
+    }
+    const both = (): boolean => files().length > 1
 
     return {
       'оба файла собирают от одного образа'() {
@@ -152,14 +155,15 @@ export const dockerfilesGuard = defineGuard(
         return host === main ? [] : [`${HOST}: ${host}, а ${MAIN}: ${main}`]
       },
       'системные пакеты одинаковы'() {
+        const [shipped = '', other = ''] = files()
         const [host = [], main = host] = files().map((file) => {
           const { stages, image } = readImage(project, file)
           return apkPackages(stages, image)
         })
         return [
-          ...difference(main, host).map((name) => `${HOST}: нет пакета ${name}, который ставит ${MAIN}`),
-          ...difference(host, main).map((name) => `${MAIN}: нет пакета ${name}, который ставит ${HOST}`),
-          ...difference(packages, host).map((name) => `${HOST}: нет пакета ${name}, а проекту он нужен в проде`),
+          ...difference(main, host).map((name) => `${shipped}: нет пакета ${name}, который ставит ${other}`),
+          ...difference(host, main).map((name) => `${other}: нет пакета ${name}, который ставит ${shipped}`),
+          ...difference(packages, host).map((name) => `${shipped}: нет пакета ${name}, а проекту он нужен в проде`),
         ]
       },
       'директивы рантайма одинаковы'() {
@@ -199,11 +203,14 @@ export const dockerfilesGuard = defineGuard(
         )
       },
       '.output доезжает целиком, когда разложен на слои'() {
-        const { stages, image } = readImage(project, HOST)
-        return stages.flatMap((stage) => layerProblems(stage, image)).map((problem) => `${HOST}: ${problem}`)
+        const shipped = appDockerfile(project)
+        const { stages, image } = readImage(project, shipped)
+        return stages.flatMap((stage) => layerProblems(stage, image)).map((problem) => `${shipped}: ${problem}`)
       },
       'в контекст сборки попадает ровно то, что копируется'() {
-        const file = `${HOST}.dockerignore`
+        const shipped = appDockerfile(project)
+        const file = [`${shipped}.dockerignore`, '.dockerignore'].find((name) => project.exists(name))
+        if (file === undefined) return [`${shipped}.dockerignore: файла нет — в контекст уедут .git и node_modules`]
         const lines = project
           .text(file)
           .split('\n')
@@ -211,7 +218,7 @@ export const dockerfilesGuard = defineGuard(
         const rules = lines.filter((line) => line !== '' && !line.startsWith('#'))
         if (rules[0] !== '*') return [`${file}: первым правилом нужна * — иначе в контекст уедут .git и node_modules`]
         const admitted = rules.filter((rule) => rule.startsWith('!')).map((rule) => rule.slice(1).replace(/\/$/u, ''))
-        const needed = readImage(project, HOST).stages.flatMap((stage) =>
+        const needed = readImage(project, shipped).stages.flatMap((stage) =>
           copies(stage)
             .filter(({ from }) => from === undefined)
             .flatMap(({ sources }) => sources),
@@ -221,7 +228,7 @@ export const dockerfilesGuard = defineGuard(
           ...difference(admitted, needed).map((path) => `${file}: !${path} больше никто не копирует`),
           ...needed
             .filter((path) => path !== '.output' && !path.startsWith('node_modules/') && !project.exists(path))
-            .map((path) => `${HOST}: COPY ${path} — такого файла в репозитории нет`),
+            .map((path) => `${shipped}: COPY ${path} — такого файла в репозитории нет`),
         ]
       },
     }

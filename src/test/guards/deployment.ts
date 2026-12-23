@@ -50,6 +50,20 @@ export function deployments(project: Checkout): Deployment[] {
   return found
 }
 
+export const HOST_DOCKERFILE = 'Dockerfile.host'
+export const MAIN_DOCKERFILE = 'Dockerfile'
+
+/**
+ * Файл, из которого выкатка собирает образ приложения: при `build_mode: host` это `Dockerfile.host` с готовым `.output`, иначе — `Dockerfile`,
+ * где приложение собирается внутри.
+ */
+export function appDockerfile(project: Checkout): string {
+  const app = deployments(project).find(({ isApp }) => isApp)
+  const own = textAt(app?.inputs, 'dockerfile')
+  if (own !== '') return own
+  return at(app?.inputs, 'build_mode') === 'host' ? HOST_DOCKERFILE : MAIN_DOCKERFILE
+}
+
 /** Релизы приложения: у всех один образ, значит, один сервер и одно выключение. */
 export function appReleases(project: Checkout): Release[] {
   return deployments(project)

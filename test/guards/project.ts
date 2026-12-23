@@ -40,6 +40,7 @@ export const GREEN: Readonly<Record<string, string>> = {
       'fmt:check': 'bun fmt --no-script --check',
       lint: 'bun lint --no-script --type-aware -f unix',
       'lint:fix': 'bun lint --no-script --fix --type-aware --type-check -f unix',
+      'lint:vue': 'vue-typecheck lint -p .nuxt/tsconfig.app.json',
       typecheck: 'bun --bun nuxt prepare && bun run typecheck:ts && bun run typecheck:vue',
       /* Свои пакеты — в конце общей команды. */
       'typecheck:ts':
@@ -70,7 +71,7 @@ export const GREEN: Readonly<Record<string, string>> = {
     devDependencies: {
       '@example/tool': '^1.0.0',
       '@iconify-json/lucide': '^1.2.0',
-      '@mttzzz/vue-typecheck': 'github:mttzzz/vue-typecheck#v0.2.1',
+      '@mttzzz/vue-typecheck': 'github:mttzzz/vue-typecheck#v0.3.0',
     },
   }),
   'node_modules/@iconify-json/lucide/icons.json': json({
@@ -448,6 +449,8 @@ export const ordersCreate = defineHandler(async () => {
       run: sh scripts/hook-run.sh bun run lint
     - name: typecheck
       run: bun run typecheck
+    - name: lint in .vue
+      run: bun run lint:vue
     - name: changed
       run: bun run test:changed
     - name: project

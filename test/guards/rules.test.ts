@@ -122,8 +122,8 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     },
     {
       rule: 'других линтеров и форматтеров нет, а .vue проверяет одна версия',
-      changes: edit('package.json', 'vue-typecheck#v0.2.1', 'vue-typecheck#v0.2.0'),
-      says: 'package.json: @mttzzz/vue-typecheck: "github:mttzzz/vue-typecheck#v0.2.1"',
+      changes: edit('package.json', 'vue-typecheck#v0.3.0', 'vue-typecheck#v0.2.0'),
+      says: 'package.json: @mttzzz/vue-typecheck: "github:mttzzz/vue-typecheck#v0.3.0"',
     },
   ],
   clientData: [
@@ -190,6 +190,12 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       rule: 'катит пуш в main, повторить можно руками',
       changes: edit(DEPLOY, '    paths-ignore:', "    paths: ['**']\n    paths-ignore:"),
       says: 'deploy.yml: paths и paths-ignore вместе GitHub не принимает',
+    },
+    {
+      rule: 'катит пуш в main, повторить можно руками',
+      changes: {},
+      options: { deployWorkflows: { manual: 'катит владелец' } },
+      says: 'deploy.yml: on.push, а deployWorkflows.manual обещает выкатку только руками',
     },
     {
       rule: 'ожидание helm вмещает старт подов и укладывается в срок доступа к кластеру',
@@ -917,7 +923,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
   ],
   migrationJob: [
     {
-      rule: 'бандл собирают оба режима — после Nuxt',
+      rule: 'бандл собирают после Nuxt, во всех режимах',
       changes: edit(
         'package.json',
         'bun --bun nuxt build && bun build scripts/migrate.ts --target=bun --outfile=.output/migrate.mjs',
@@ -926,7 +932,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'package.json: build:host после nuxt build должен собирать --outfile=.output/migrate.mjs',
     },
     {
-      rule: 'бандл собирают оба режима — после Nuxt',
+      rule: 'бандл собирают после Nuxt, во всех режимах',
       changes: edit('Dockerfile', '.output/migrate.mjs', '.output/migrator.mjs'),
       says: 'Dockerfile: после сборки Nuxt нужен RUN с --outfile=.output/migrate.mjs',
     },
@@ -1586,6 +1592,82 @@ it('laneContract: токен бота, оставленный дорожке с 
     laneContract: { telegram: { NUXT_TELEGRAM_TOKEN: 'адресата подменяет транспорт' } },
   })
   expect(await rules['дорожка не пишет в Telegram']?.()).toEqual([])
+})
+
+describe('проект без Dockerfile.host: образ собирает Docker, выкатка только руками', () => {
+  const deploy = GREEN[DEPLOY] ?? ''
+  const inDocker: Changes = {
+    'Dockerfile.host': undefined,
+    'Dockerfile.host.dockerignore': undefined,
+    '.dockerignore': '*\n!app\n!drizzle\n!package.json\n!scripts\n!server\n',
+    [DEPLOY]: deploy
+      .replace(/ {2}push:\n[\s\S]*?(?= {2}workflow_dispatch:)/u, '')
+      .replace('build_mode: host', 'build_mode: docker')
+      .replace(/ {6}publish_assets_\w+: \S+\n/gu, ''),
+    Dockerfile: (GREEN.Dockerfile ?? '')
+      .replace('AS base\n', 'AS base\nRUN test "$(bun --version)" = "1.5.0"\n')
+      .replace(
+        'COPY . .\nRUN bun --bun run build\n',
+        'COPY package.json ./\nCOPY app server scripts drizzle ./\nRUN bun run build:image\n',
+      )
+      .replace(/RUN bun build scripts\/migrate[\s\S]*?migrate\.mjs\n/u, '')
+      .replace('EXPOSE', 'RUN test -f ./migrate.mjs\nEXPOSE'),
+    ...edit('package.json', '"build:host": ', '"build:image": '),
+  }
+  const options = { deployWorkflows: { manual: 'катит владелец, когда свободна линия' } }
+  const violations = async (changes: Changes): Promise<string[]> => {
+    const root = broken.change({ ...inDocker, ...changes })
+    const names = ['bunVersion', 'deployWorkflows', 'dockerfiles', 'migrationJob'] as const
+    const checks = names.flatMap((name) => Object.values(rulesOf(name, root, options)))
+    return (await Promise.all(checks.map(async (check) => check()))).flat()
+  }
+  const inFile = (file: string, from: string, to: string): Changes => {
+    const text = inDocker[file]
+    if (!text?.includes(from)) throw new Error(`${file}: нет «${from}»`)
+    return { [file]: text.replace(from, to) }
+  }
+
+  it('исправный — ни одного нарушения', async () => {
+    expect(await violations({})).toEqual([])
+  })
+
+  it.each([
+    [
+      'версия Bun не сверяется',
+      inFile('Dockerfile', 'RUN test "$(bun --version)" = "1.5.0"\n', ''),
+      'Dockerfile: нет строки RUN test "$(bun --version)"',
+    ],
+    ['процесс под root', inFile('Dockerfile', 'USER bun\n', ''), 'Dockerfile: в образе нет «USER bun»'],
+    [
+      'пакет пропал',
+      inFile('Dockerfile', 'RUN apk add --no-cache ffmpeg\n', ''),
+      'Dockerfile: нет пакета ffmpeg, а проекту он нужен в проде',
+    ],
+    ['контекст не закрыт', { '.dockerignore': 'node_modules\n' }, '.dockerignore: первым правилом нужна *'],
+    ['.dockerignore нет', { '.dockerignore': undefined }, 'Dockerfile.dockerignore: файла нет'],
+    [
+      'лишнее в контексте',
+      inFile('.dockerignore', '!app\n', '!app\n!docs\n'),
+      '.dockerignore: !docs больше никто не копирует',
+    ],
+    [
+      'бандл не проверен',
+      inFile('Dockerfile', 'RUN test -f ./migrate.mjs\n', ''),
+      'Dockerfile: нет проверки RUN test -f ./migrate.mjs',
+    ],
+    [
+      'бандл раньше Nuxt',
+      inFile('Dockerfile', 'RUN bun run build:image\n', 'RUN bun run build:image\nRUN bun --bun nuxt build\n'),
+      'Dockerfile: после сборки Nuxt нужен RUN с --outfile=.output/migrate.mjs',
+    ],
+    [
+      'пуш вернулся',
+      inFile(DEPLOY, '  workflow_dispatch:', '  push: { branches: [main] }\n  workflow_dispatch:'),
+      'deploy.yml: on.push, а deployWorkflows.manual',
+    ],
+  ])('ловит: %s', async (_, changes, says) => {
+    expect((await violations(changes)).join('\n')).toContain(says)
+  })
 })
 
 const isName = (name: string): name is Name => name in STANDARD_GUARDS
