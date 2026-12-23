@@ -10,8 +10,14 @@ const REQUEST_QUERY: TextRule = [
   /(?<address>(?:\[[A-Z]+\]|\bpath:(?= \\*"\w+:\/\/)) (?<escape>\\*)"[^"?]*)\?.*?(?=(?<!\\)\k<escape>?"|$)/gsu,
   '$<address>',
 ]
+/* Секрет среди параметров адреса, где бы тот ни стоял: свой текст ошибки пишут без кавычек, и где кончается запрос наружу, не видно. */
+const SECRET_PARAM: TextRule = [
+  new RegExp(String.raw`(?<name>[?&][\w.-]{0,80}(?:${SECRET_NAME}|\b(?:key|sig|signature))=)[^&#\s"'\\<>]+`, 'giu'),
+  '$<name>[Filtered]',
+]
 /* Значение поля с говорящим именем в напечатанном объекте или JSON, строкой или списком. Экранирование и обрыв — как выше. Пустая строка
-   остаётся: «токен не задан» — это причина сбоя, а не секрет. Число — секрет от четырёх цифр подряд: короче — код ответа, с точкой — цена. Конец адреса — не имя: в `"https://…/token": 401` код ответа нужен. */
+   остаётся: «токен не задан» — это причина сбоя, а не секрет. Число — секрет от четырёх цифр подряд: короче — код ответа, с точкой — цена.
+   Конец адреса — не имя: в `"https://…/token": 401` код ответа нужен. */
 const NAMED = String.raw`(?<name>${SECRET_NAME}(?<=(?:^|[\s{,"])[\w-]{1,80})\\*"?\s*:\s*)`
 const NAMED_SECRETS: readonly TextRule[] = [
   [
@@ -36,7 +42,7 @@ const DATABASE_ROW: readonly TextRule[] = [
     '$<open>[Filtered]',
   ],
 ]
-const RULES = [...SECRETS, REQUEST_QUERY, ...DATABASE_ROW, ...NAMED_SECRETS]
+const RULES = [...SECRETS, REQUEST_QUERY, SECRET_PARAM, ...DATABASE_ROW, ...NAMED_SECRETS]
 
 /** Строка события или журнала сервера без секретов. `field` — поле события, в котором она лежит. */
 export function cleanText(text: string, field?: string): string {

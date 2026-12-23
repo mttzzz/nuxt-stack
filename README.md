@@ -112,7 +112,7 @@ export default defineNuxtConfig({
 - В проде запись в журнале — одна строка, перевод строки в ней — `\n`: поля и стек находятся по тексту сообщения. Так пишут и логгер, и любая
   `console.*`, в том числе чужая. В dev — как печатает консоль.
 - Секреты вырезаны из событий и из журнала прода, кто бы их ни писал: токен бота Telegram (`bot<число>:…`), строка запуска Mini App
-  (`tgWebAppData`), подпись `initData` и Telegram Login, query запросов наружу в ошибках `fetch` и `$fetch`, пароль в адресе
+  (`tgWebAppData`), подпись `initData` и Telegram Login, query запросов наружу в ошибках `fetch` и `$fetch`, ключи в любом адресе, пароль в адресе
   (`postgresql://user:пароль@…`), значения полей `token`, `password`, `secret`, `authorization`, `cookie`, `apiKey`, `otp` и составных
   (`accessToken`), строка базы в отказе Postgres (`Failing row contains (…)`, `Key (email)=(…)`). Фрагмент адреса браузер не отправляет вовсе.
 - Секрет под другим именем не узнать: не пишите его в журнал.

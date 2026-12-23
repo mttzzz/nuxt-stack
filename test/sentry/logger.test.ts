@@ -174,6 +174,8 @@ describe('секреты по имени поля', () => {
     ['JSON в поле', { body: JSON.stringify({ id: 1, token: SECRET }) }],
     ['пароль в адресе базы', `connect postgresql://app:s3-cr-et@db.example.com:5432/app`],
     ['он же в поле', { url: 'redis://:s3-cr-et@cache.example.com:6379/0' }],
+    ['ключ в адресе посреди текста', new Error('GET https://api.example.com/a?page=1&api_key=s3-cr-et failed')],
+    ['подпись ссылки на файл', { url: 'https://s3.example.com/a.png?X-Amz-Signature=s3-cr-et&x=1' }],
   ]
 
   test.each(hidden)('журнал: %s', (_name, argument) => {
@@ -202,6 +204,11 @@ describe('секреты по имени поля', () => {
 
     expect(printed.flat().join(' ')).toContain('otp: "[Filtered]"')
     expect(event?.extra).toMatchObject({ args: [{ otp: '[Filtered]', id: 7 }] })
+  })
+
+  test('остальные параметры адреса и текст после него видны', () => {
+    logger.info('GET /a?page=2&token=s3-cr-et&sort=name failed: 401')
+    expect(printed).toEqual([['info', '[jobs]', 'GET /a?page=2&token=[Filtered]&sort=name failed: 401']])
   })
 
   test('код ответа после адреса, который кончается на token, виден', () => {
