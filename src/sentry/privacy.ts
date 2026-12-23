@@ -52,7 +52,8 @@ type CleanString = (text: string, field?: string) => string
 export function cleanStrings<T>(value: T, clean: CleanString, field?: string): T
 export function cleanStrings(value: unknown, clean: CleanString, field?: string): unknown {
   if (field !== undefined && SECRET_FIELD.test(field)) {
-    if (typeof value === 'number' || (typeof value === 'string' && value !== '')) return '[Filtered]'
+    if ((typeof value === 'number' && /^\d{4,}$/u.test(String(value))) || (typeof value === 'string' && value !== ''))
+      return '[Filtered]'
     if (Array.isArray(value)) return value.map((item: unknown) => cleanStrings(item, clean, field))
   }
   if (typeof value === 'string') return clean(value, field)

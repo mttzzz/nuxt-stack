@@ -11,7 +11,7 @@ const REQUEST_QUERY: TextRule = [
   '$<address>',
 ]
 /* Значение поля с говорящим именем в напечатанном объекте или JSON, строкой или списком. Экранирование и обрыв — как выше. Пустая строка
-   остаётся: «токен не задан» — это причина сбоя, а не секрет. Конец адреса — не имя: в `"https://…/token": 401` код ответа нужен. */
+   остаётся: «токен не задан» — это причина сбоя, а не секрет. Число — секрет от четырёх цифр подряд: короче — код ответа, с точкой — цена. Конец адреса — не имя: в `"https://…/token": 401` код ответа нужен. */
 const NAMED = String.raw`(?<name>${SECRET_NAME}(?<=(?:^|[\s{,"])[\w-]{1,80})\\*"?\s*:\s*)`
 const NAMED_SECRETS: readonly TextRule[] = [
   [
@@ -19,7 +19,10 @@ const NAMED_SECRETS: readonly TextRule[] = [
     '$<name>$<escape>"[Filtered]$<escape>"',
   ],
   [
-    new RegExp(String.raw`${NAMED}(?:\d+|(?<escape>\\*)"(?!\k<escape>").*?(?:(?<!\\)\k<escape>"|$))`, 'gisu'),
+    new RegExp(
+      String.raw`${NAMED}(?:\d{4,}(?![\w.])|(?<escape>\\*)"(?!\k<escape>").*?(?:(?<!\\)\k<escape>"|$))`,
+      'gisu',
+    ),
     '$<name>$<escape>"[Filtered]$<escape>"',
   ],
 ]

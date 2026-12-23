@@ -210,6 +210,22 @@ describe('секреты по имени поля', () => {
     expect(printed).toEqual([['info', '[jobs]', text]])
   })
 
+  test.each([
+    ['цена', { pricePerToken: 0.25, token: 3e-7 }],
+    ['код ответа', { token: 401 }],
+    ['признак «нет»', { token: -1, otp: 0 }],
+  ])('число, которое секретом не бывает, видно, и JSON цел: %s', async (_name, plain) => {
+    logger.warn('рядом', plain)
+    logger.warn(`рядом ${JSON.stringify(plain)}`)
+    const [event] = await sdk.take()
+
+    expect(printed).toEqual([
+      ['warn', '[jobs]', 'рядом', plain],
+      ['warn', '[jobs]', `рядом ${JSON.stringify(plain)}`],
+    ])
+    expect(event?.extra).toMatchObject({ args: [plain] })
+  })
+
   test('похожие имена и счётчики видны', () => {
     const plain = {
       key: 'files/1.png',
