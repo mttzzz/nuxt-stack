@@ -55,6 +55,27 @@ export function conflictAppError(message: string, options: ExtraOptions = {}) {
   return createAppError({ statusCode: 409, message, code: 'CONFLICT', ...options })
 }
 
+/**
+ * Запись не должна была измениться с тех пор, как её прочла форма: 409 `STALE_RECORD`. `expected` — `updatedAt` из тела запроса. Его нет —
+ * проверки нет: та же ручка служит и переключателю в строке таблицы.
+ *
+ * Между этой сверкой и записью успевает вклиниться другой запрос. Где это важно, повторите условие в самом `UPDATE … WHERE updated_at = …`,
+ * а на ноль строк бросьте `staleRecordError()`.
+ */
+export function assertNotStale(
+  current: Date | string | null | undefined,
+  expected: Date | string | null | undefined,
+): void {
+  if (!current || !expected) return
+  if (new Date(current).getTime() !== new Date(expected).getTime()) throw staleRecordError()
+}
+
+export function staleRecordError() {
+  return conflictAppError('Запись была изменена другим пользователем. Обновите данные и попробуйте снова.', {
+    code: 'STALE_RECORD',
+  })
+}
+
 export function validationAppError(message = 'Ошибка валидации', options: ExtraOptions = {}) {
   return createAppError({ statusCode: 422, message, code: 'VALIDATION_ERROR', ...options })
 }

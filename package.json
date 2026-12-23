@@ -1,6 +1,6 @@
 {
   "name": "@mttzzz/nuxt-stack",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Общий стек проектов на Nuxt 4, Nitro 3 и Bun: Sentry, защита вкладок от выкатки, сервер и его выключение, задачи pg-boss, миграции, хранилище S3, тестовый стек и гарды",
   "license": "MIT",
   "repository": "github:mttzzz/nuxt-stack",
@@ -27,6 +27,7 @@
     "./access/client": "./src/access/client/index.ts",
     "./errors": "./src/errors/index.ts",
     "./errors/server": "./src/errors/server.ts",
+    "./forms": "./src/forms/index.ts",
     "./query": "./src/query/index.ts",
     "./version": "./src/version/index.ts",
     "./sign-in": "./src/sign-in/index.ts",

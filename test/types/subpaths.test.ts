@@ -14,6 +14,7 @@ const BROWSER = [
   './access',
   './access/client',
   './errors',
+  './forms',
   './query',
   './version',
   './sign-in',
