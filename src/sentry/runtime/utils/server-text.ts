@@ -23,7 +23,17 @@ const NAMED_SECRETS: readonly TextRule[] = [
     '$<name>$<escape>"[Filtered]$<escape>"',
   ],
 ]
-const RULES = [...SECRETS, REQUEST_QUERY, ...NAMED_SECRETS]
+/* Строка базы, которую Postgres отверг, — поле `detail` его ошибки: в ней действующий токен сессии. Имена столбцов остаются. В значении бывают
+   скобки, поэтому конец — это хвост самого Postgres или конец строки: в поле — кавычка, в голом тексте — конец текста. */
+const DATABASE_ROW: readonly TextRule[] = [
+  [/(?<open>(?<!\\)(?<escape>\\*)"Failing row contains \()[^]*?(?=(?<!\\)\k<escape>"|$)/gu, '$<open>[Filtered])'],
+  [/(?<!")(?<open>Failing row contains \()[^]*$/gu, '$<open>[Filtered])'],
+  [
+    /(?<open>\bkey \((?:[^()]|\([^()]*\))*\)=\()[^]*?(?=\) (?:already exists|is not present in|is still referenced|conflicts with)|\)\.\\*"|$)/giu,
+    '$<open>[Filtered]',
+  ],
+]
+const RULES = [...SECRETS, REQUEST_QUERY, ...DATABASE_ROW, ...NAMED_SECRETS]
 
 /** Строка события или журнала сервера без секретов. `field` — поле события, в котором она лежит. */
 export function cleanText(text: string, field?: string): string {

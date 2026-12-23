@@ -1,8 +1,11 @@
-import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { join } from 'node:path'
 
 import { captureConsoleIntegration, consoleIntegration, linkedErrorsIntegration } from '@sentry/bun'
+import { sql } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/postgres-js'
 
+import { createPostgresClient } from '../../src/postgres/index.ts'
 import { createLogger } from '../../src/sentry/runtime/logger.ts'
 import { buildServerSentryOptions } from '../../src/sentry/runtime/utils/server-options.ts'
 import { startSdk, titlesOf } from './helpers/sdk.ts'
@@ -222,6 +225,66 @@ describe('секреты по имени поля', () => {
     }
     logger.info('рядом', plain)
     expect(printed).toEqual([['info', '[jobs]', 'рядом', plain]])
+  })
+})
+
+describe('строка базы в отказе Postgres', () => {
+  const client = createPostgresClient({ applicationName: 'nuxt-stack-test', max: 1 })
+  const db = drizzle({ client })
+  const VALUE = ['LIVE', 'VALUE'].join('-')
+  /* Скобки и кавычки внутри значения не должны закончить его раньше. */
+  const HARD = `x) already "y" (${VALUE}`
+
+  beforeAll(async () => {
+    /* Одно соединение на пул, поэтому временные таблицы видны всем запросам. */
+    await db.execute(sql`create temp table tokens (id int primary key, token text unique, note text, check (id < 10))`)
+    await db.execute(sql`create temp table uses (token text references tokens (token))`)
+    await db.execute(sql`insert into tokens values (1, ${HARD}, 'a')`)
+    await db.execute(sql`insert into uses values (${HARD})`)
+  })
+  afterAll(() => client.end())
+
+  test.each([
+    ['строка целиком', sql`update tokens set id = 10`, 'Failing row contains ([Filtered]', 'tokens_id_check'],
+    [
+      'уникальность',
+      sql`insert into tokens values (2, ${HARD}, 'b')`,
+      'Key (token)=([Filtered]) already exists',
+      'tokens_token_key',
+    ],
+    [
+      'нет родителя',
+      sql`insert into uses values (${`${HARD}!`})`,
+      'Key (token)=([Filtered]) is not present in table',
+      'uses_token_fkey',
+    ],
+    [
+      'есть потомки',
+      sql`delete from tokens`,
+      'Key (token)=([Filtered]) is still referenced from table',
+      'uses_token_fkey',
+    ],
+  ])('значения скрыты, имена видны: %s', async (_name, query, detail, constraint) => {
+    const error = await db.execute(query).catch((failure: unknown) => failure)
+    const text = Reflect.get(Object(Reflect.get(Object(error), 'cause')), 'detail')
+    expect(text).toContain(VALUE)
+
+    logger.error('запись', error)
+    logger.error('запись', { failure: { detail: text }, attempt: 2 })
+    logger.error(`запись: ${text}`)
+    const events = JSON.stringify(await sdk.take())
+    const lines = printed.map((line) =>
+      line.map((value) => (typeof value === 'string' ? value : Bun.inspect(value))).join(' '),
+    )
+
+    expect(lines).toHaveLength(3)
+    for (const line of [events, ...lines]) {
+      expect(line).not.toContain(VALUE)
+      expect(line).toContain(detail)
+    }
+    expect(events).toContain(constraint)
+    expect(lines[0]).toContain(constraint)
+    expect(lines[1]).toContain('attempt: 2')
   })
 })
 

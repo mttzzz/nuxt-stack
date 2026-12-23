@@ -95,7 +95,7 @@ export default defineNuxtConfig({
 - Секреты вырезаны из событий и из журнала прода, кто бы их ни писал: токен бота Telegram (`bot<число>:…`), строка запуска Mini App
   (`tgWebAppData`), подпись `initData` и Telegram Login, query запросов наружу в ошибках `fetch` и `$fetch`, пароль в адресе
   (`postgresql://user:пароль@…`), значения полей `token`, `password`, `secret`, `authorization`, `cookie`, `apiKey`, `otp` и составных
-  (`accessToken`). Фрагмент адреса браузер не отправляет вовсе.
+  (`accessToken`), строка базы в отказе Postgres (`Failing row contains (…)`, `Key (email)=(…)`). Фрагмент адреса браузер не отправляет вовсе.
 - Секрет под другим именем не узнать: не пишите его в журнал.
 
 ```ts

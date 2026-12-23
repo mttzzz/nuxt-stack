@@ -7,6 +7,8 @@
 - **Секрет прячется и по имени поля**, в журнале и в событиях Sentry: `token`, `password`, `secret`, `authorization`, `cookie`, `apiKey`, `otp` и
   составные (`accessToken`, `x-api-key`, `SMTP_PASS`), в том числе внутри JSON-строки, и пароль в адресе `postgresql://user:пароль@host`. Раньше они
   были видны. Пустая строка видна и сейчас: «токен не задан».
+- **Строка базы в отказе Postgres** скрыта: в `detail` он пишет её целиком (`Failing row contains (…)`), а у таблицы сессий там действующий токен. Имена
+  столбцов, таблицы и ограничения видны: `Key (email)=([Filtered]) already exists`.
 - **Журнал прода: любая `console.*` — одной строкой и без секретов**, а не только логгер. h3 и Better Auth печатают непойманную ошибку сами, в
   десятки строк и целиком. Работает там, где включён `stack.sentry`. Тест собранного сервера, который ищет такую печать по строкам, поправьте.
 - **Гард `checkScripts`: `lint:vue`** — `vue-typecheck lint -p .nuxt/tsconfig.app.json`, в pre-push после `typecheck`. `bun lint` в `.vue` правил с типами
