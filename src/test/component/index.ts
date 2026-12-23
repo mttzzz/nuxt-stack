@@ -146,6 +146,15 @@ export async function componentPreload({
     name: 'nuxt-stack-component',
     setup(build) {
       build.module(RUNTIME, () => ({ exports: pristine, loader: 'object' }))
+      /* Библиотеки берут рантайм отсюда: авто-импортов чужому коду Nuxt не подставляет. Перечисление, а не копия: подмена действует на оба
+         модуля. */
+      build.module('nuxt/app', () => ({
+        contents: [RUNTIME, stubsPath]
+          .filter((from) => from !== undefined)
+          .map((from) => `export * from ${JSON.stringify(from)}`)
+          .join('\n'),
+        loader: 'js',
+      }))
       build.module('#components', () => ({
         exports: Object.fromEntries(components.library.map((name) => [name, libraryComponent(projectVue, name)])),
         loader: 'object',

@@ -18,3 +18,8 @@ test('имя из файла stubs через mockNuxtRuntime не подмен�
 test('$fetch из файла stubs получает и пакет', async () => {
   expect(await useOperation().run<string>('/api/orders')).toBe('заглушка /api/orders')
 })
+
+test('файл stubs главнее и для библиотеки, которая берёт рантайм из nuxt/app', async () => {
+  const { useRuntimeConfig } = await import('nuxt/app')
+  expect(useRuntimeConfig()).toEqual({ public: { title: 'конфиг проекта' } })
+})

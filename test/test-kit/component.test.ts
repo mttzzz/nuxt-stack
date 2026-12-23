@@ -64,10 +64,16 @@ describe('компоненты собираются так же, как в Nuxt'
     expect(result).toMatchObject({ code: 0, passed: 4 })
   })
 
+  test('страница входа пакета: рантайм из nuxt/app и ref библиотечного компонента', async () => {
+    const result = await components(['sign-in'])
+    expect(result.output).not.toContain('(fail)')
+    expect(result).toMatchObject({ code: 0, passed: 1 })
+  })
+
   test('заглушки из файла проекта и названные каталоги для .ts', async () => {
     const result = await components(['stubs'], 'preload-stubs')
     expect(result.output).not.toContain('(fail)')
-    expect(result).toMatchObject({ code: 0, passed: 3 })
+    expect(result).toMatchObject({ code: 0, passed: 4 })
   })
 })
 

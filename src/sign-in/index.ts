@@ -98,6 +98,7 @@ export interface OtpSignIn {
 /* Ни слова о том, куда ушёл код: это не всегда почта. */
 const failureText = createFailureText({
   codes: {
+    INVALID_EMAIL: 'Проверьте адрес: в нём ошибка',
     INVALID_OTP: 'Неверный код',
     OTP_EXPIRED: 'Код истёк, запросите новый',
     TOO_MANY_ATTEMPTS: 'Слишком много попыток, запросите новый код',

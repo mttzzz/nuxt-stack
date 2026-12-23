@@ -78,16 +78,31 @@ export function importProjectComponents(
  * Библиотечный компонент из `#components`: его модуль живёт только в сборке Nuxt. Как и неподключённый в шаблоне, он берёт
  * зарегистрированный тестом, а без него рисует элемент со своим именем.
  */
-export function libraryComponent({ defineComponent, getCurrentInstance, h }: typeof vue, name: string): vue.Component {
+export function libraryComponent(
+  { defineComponent, getCurrentInstance, h, shallowRef }: typeof vue,
+  name: string,
+): vue.Component {
   return defineComponent({
     name,
     inheritAttrs: false,
-    setup(_props, { attrs, slots }) {
+    setup(_props, { attrs, expose, slots }) {
+      /* `ref` на компонент — это ref на зарегистрированный: иначе его методов и полей не видно. */
+      const inner = shallowRef<object | null>(null)
+      expose(
+        new Proxy(
+          {},
+          {
+            get: (_target, key) => (inner.value === null ? undefined : Reflect.get(inner.value, key)),
+            has: (_target, key) => inner.value !== null && key in inner.value,
+          },
+        ),
+      )
       /* Не `resolveDynamicComponent`: изнутри компонента с этим именем он нашёл бы его самого. */
       const registry = getCurrentInstance()?.appContext.components
       return () => {
         const registered = registry?.[name]
-        return registered === undefined ? h(name, attrs, slots.default?.()) : h(registered, attrs, slots)
+        const props = { ...attrs, ref: inner }
+        return registered === undefined ? h(name, props, slots.default?.()) : h(registered, props, slots)
       }
     },
   })

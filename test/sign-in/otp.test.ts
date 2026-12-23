@@ -56,6 +56,14 @@ async function enter({ form, server }: Stand, kind: 'right' | 'wrong'): Promise<
   await form.submitCode()
 }
 
+test('адрес, который не принял сервер, назван ошибкой в адресе, а не сбоем отправки', async () => {
+  const { form } = open()
+  form.email.value = 'user@example..com'
+  await form.submitEmail()
+  expect(form.error.value).toBe('Проверьте адрес: в нём ошибка')
+  expect(form.step.value).toBe('email')
+})
+
 describe('вход', () => {
   test('адрес строчными; после удачного кода форма занята, пока браузер уходит', async () => {
     const stand = open()
