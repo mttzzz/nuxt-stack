@@ -5,9 +5,15 @@
 import { computed, type ComputedRef, reactive, type Ref, shallowRef, watch } from 'vue'
 
 import { describeFailure } from '../errors/index.ts'
-import { STALE_RECORD_MESSAGE } from '../errors/stale.ts'
 
 type Version = Date | string | null | undefined
+
+/* Сервер зовёт обновить данные, а форма их уже обновила: человеку осталось решить, чей вариант оставить. */
+const DISPUTED =
+  'Пока вы правили, кто-то изменил те же поля. Сохраните ещё раз, чтобы оставить свой вариант, или откройте форму заново, чтобы увидеть новый.'
+
+/** Ответ ручки — запись или её часть. `updatedAt` приходит строкой, даже если в самой записи (сессия Better Auth) он `Date`. */
+export type SavedAnswer<Row> = (Partial<Omit<Row, 'updatedAt'>> & { updatedAt?: Version }) | void
 
 /** Тело PATCH: поле, которое очистили до `undefined`, уходит как `null` — из JSON оно пропало бы, и правка потерялась бы молча. */
 export type Changes<Fields> = {
@@ -42,12 +48,15 @@ export interface EditForm<Row extends object, Fields extends object> {
    * форма продолжит с него: без свежего `updatedAt` следующее сохранение получило бы ложный отказ. Набранное, пока запрос летел, остаётся;
    * второе сохранение ждёт первого. Коллега изменил то же поле — отказ `STALE_RECORD`, а следующее «Сохранить» — уже решение человека.
    */
-  save: <Answer extends Partial<Row> | void>(
+  save: <Answer extends SavedAnswer<Row>>(
     send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
   ) => Promise<Answer>
   /** Забывает набранное. */
   reset: () => void
 }
+
+const disputed = (cause?: unknown): Error =>
+  Object.assign(new Error(DISPUTED, { cause }), { statusCode: 409, data: { code: 'STALE_RECORD' } })
 
 const isPlain = (value: unknown): value is Record<string, unknown> => {
   if (typeof value !== 'object' || value === null) return false
@@ -215,7 +224,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     throw error
   }
 
-  async function submit<Answer extends Partial<Row> | void>(
+  async function submit<Answer extends SavedAnswer<Row>>(
     send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
   ): Promise<Answer> {
     const [target, before, filling] = [row, saved.value, fillings]
@@ -250,12 +259,10 @@ export function useEditForm<Row extends object, Fields extends object>({
   }
 
   /* Сверка на сервере идёт по всей записи, а спор — только о набранном. */
-  async function submitOver<Answer extends Partial<Row> | void>(
+  async function submitOver<Answer extends SavedAnswer<Row>>(
     send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
   ): Promise<Answer> {
-    if (isDisputed()) {
-      refuse(Object.assign(new Error(STALE_RECORD_MESSAGE), { statusCode: 409, data: { code: 'STALE_RECORD' } }))
-    }
+    if (isDisputed()) refuse(disputed())
     const [target, filling, version] = [row, fillings, versionOf(row)]
     try {
       return await submit(send)
@@ -270,7 +277,7 @@ export function useEditForm<Row extends object, Fields extends object>({
         isWarned = true
         return refuse(error)
       }
-      if (isDisputed()) refuse(error)
+      if (isDisputed()) refuse(disputed(error))
       /* Сохранилось с первого раза, а ответ потерялся. */
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- запись — тот же ответ, только прочитанный */
       if (Object.keys(changes()).length === 0) return row as unknown as Answer
@@ -284,7 +291,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     state,
     isChanged: computed(() => keysOf(saved.value).some(isChangedField)),
     changes,
-    save<Answer extends Partial<Row> | void>(
+    save<Answer extends SavedAnswer<Row>>(
       send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
     ): Promise<Answer> {
       const refusalsSeen = refusals

@@ -30,7 +30,9 @@ const fields = (row: User | undefined) => ({
   tags: row?.tags ?? [],
 })
 
-const REFUSED = 'Запись была изменена другим пользователем'
+/* Запись уже свежая — форма говорит сама; нет — слова сервера зовут обновить данные. */
+const REFUSED = 'кто-то изменил те же поля'
+const STALE = 'Обновите данные'
 
 let scope: EffectScope | undefined
 afterEach(() => scope?.stop())
@@ -281,6 +283,25 @@ test('сохранил → закрыл → открыл раньше, чем п
   expect(api.state.row).toMatchObject({ name: 'Борис', phone: '300' })
 })
 
+test('у записи в сессии `updatedAt` — Date, а ручка отвечает строкой', async () => {
+  const row = shallowRef({ id: 1, name: 'Анна', updatedAt: new Date(at(1)) })
+  scope = effectScope()
+  const form = scope.run(() =>
+    useEditForm({ record: () => row.value, fields: (item) => ({ name: item?.name ?? '' }) }),
+  )!
+  const versions: unknown[] = []
+  const save = async (name: string, second: number): Promise<void> => {
+    form.state.name = name
+    await form.save(async (_changes, version) => {
+      versions.push(version)
+      return { name, updatedAt: at(second) }
+    })
+  }
+  await save('Борис', 2)
+  await save('Вера', 3)
+  expect(versions).toEqual([new Date(at(1)), at(2)])
+})
+
 test('у записи нет `updatedAt`: окно, открытое раньше чтения, всё равно показывает сохранённое, а чтение его сменяет', async () => {
   const limits = (first: number) => ({ id: 1, first, second: 5 })
   const row = shallowRef(limits(1))
@@ -348,7 +369,7 @@ test('отказ пришёл раньше, чем перечиталась за
   const save = () => form.save((changes, version) => api.patch(changes, version))
   form.state.name = 'Борис'
   const foreign = api.edit({ name: 'Вера' })
-  await expect(save()).rejects.toThrow(REFUSED)
+  await expect(save()).rejects.toThrow(STALE)
   /* Кеш ещё раз отдал прежнюю строку, и только потом новую. */
   row.value = user()
   await nextTick()
@@ -533,7 +554,7 @@ describe('`refresh`: на отказ сервера форма сверяетс�
     api.edit({ phone: '200' })
     form.state.name = 'Борис'
     reads.push(async () => user())
-    await expect(save()).rejects.toThrow(REFUSED)
+    await expect(save()).rejects.toThrow(STALE)
     expect(api.state.bodies).toHaveLength(1)
   })
 
@@ -542,7 +563,7 @@ describe('`refresh`: на отказ сервера форма сверяетс�
     api.edit({ phone: '200' })
     form.state.name = 'Борис'
     reads.push(() => Promise.reject(new TypeError('Failed to fetch')))
-    await expect(save()).rejects.toThrow(REFUSED)
+    await expect(save()).rejects.toThrow(STALE)
     expect(api.state.bodies).toHaveLength(1)
     await save()
     expect(api.state.row).toMatchObject({ name: 'Борис', phone: '200' })
@@ -559,7 +580,7 @@ describe('`refresh`: на отказ сервера форма сверяетс�
       await nextTick()
       return api.state.row
     })
-    await expect(save()).rejects.toThrow(REFUSED)
+    await expect(save()).rejects.toThrow(STALE)
     expect(api.state.row.name).toBe('Анна')
   })
 })
