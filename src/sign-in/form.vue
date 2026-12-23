@@ -9,6 +9,7 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import { UAlert, UButton, UFormField, UInput, UPinInput, USeparator } from '#components'
 
 import { useSignInReturn } from '../access/client/index.ts'
+import { ADDRESS } from './address.ts'
 import { type AuthAnswer, type AuthFailure, type AuthFetchOptions, type SignInStep, useOtpSignIn } from './index.ts'
 
 /* Что значит каждый проп — в form.d.vue.ts. */
@@ -41,7 +42,6 @@ const {
 }>()
 
 const CODE_LENGTH = 6
-const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u
 
 /* Переходу нужен `busy` формы, а форме — переход: он назначается следом. */
 let depart: () => unknown

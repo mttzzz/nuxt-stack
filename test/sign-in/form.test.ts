@@ -105,14 +105,17 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(problems).toEqual([])
   })
 
-  test('негодный адрес назван под полем, запроса нет', async () => {
-    const { page, calls } = await open()
-    await page.keyboard.type('user@example')
-    await page.keyboard.press('Enter')
-    await alert(page).getByText('Проверьте адрес: в нём ошибка').waitFor()
-    expect(await redFields(page)).toBe(1)
-    expect(calls).toEqual([])
-  })
+  test.each(['user@example', 'user@example.com,', 'user@example..com', '<user@example.com>'])(
+    'негодный адрес %s назван под полем, запроса нет',
+    async (address) => {
+      const { page, calls } = await open()
+      await page.keyboard.type(address)
+      await page.keyboard.press('Enter')
+      await alert(page).getByText('Проверьте адрес: в нём ошибка').waitFor()
+      expect(await redFields(page)).toBe(1)
+      expect(calls).toEqual([])
+    },
+  )
 
   test('код не отправился: поле адреса краснеет, только когда дело в самом адресе', async () => {
     const { page, answers } = await open()
