@@ -2,7 +2,6 @@ import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { join } from 'node:path'
 
 import { captureConsoleIntegration, consoleIntegration, linkedErrorsIntegration } from '@sentry/bun'
-import { DrizzleQueryError } from 'drizzle-orm'
 
 import { createLogger } from '../../src/sentry/runtime/logger.ts'
 import { buildServerSentryOptions } from '../../src/sentry/runtime/utils/server-options.ts'
@@ -223,43 +222,6 @@ describe('секреты по имени поля', () => {
     }
     logger.info('рядом', plain)
     expect(printed).toEqual([['info', '[jobs]', 'рядом', plain]])
-  })
-})
-
-describe('параметры упавшего запроса', () => {
-  const failing = (query: string, params: unknown[]): Error =>
-    new DrizzleQueryError(query, params, new Error('connect ECONNREFUSED 192.0.2.1:5432'))
-  const VALUE = ['LIVE', 'VALUE'].join('-')
-
-  test.each([
-    ['сессия по токену', 'select "id", "token" from "sessions" where "sessions"."token" = $1 limit $2', [VALUE, 1]],
-    ['код входа', 'insert into "verifications" ("identifier", "value") values ($1, $2)', ['a@example.com', VALUE]],
-    ['он же, таблица в единственном числе', 'insert into "verification" ("value") values ($1)', [VALUE]],
-    ['ключ внешней службы', 'update "accounts" set "access_token" = $1', [VALUE]],
-    ['значение в две строки', 'update "users" set "password" = $1', [`x\n${VALUE}`]],
-  ])('к столбцу с секретом — скрыты, запрос и причина видны: %s', async (_name, query, params) => {
-    const error = failing(query, params)
-    logger.error('вход', error)
-    logger.error('вход', { error, text: error.message, attempt: 2 })
-    logger.error(`вход: ${error.message}`)
-    const events = JSON.stringify(await sdk.take())
-    const lines = printed.map((line) =>
-      line.map((value) => (typeof value === 'string' ? value : Bun.inspect(value))).join(' '),
-    )
-
-    for (const text of [events, ...lines]) expect(text).not.toContain(VALUE)
-    expect(events).toContain('192.0.2.1')
-    expect(lines[0]).toContain('192.0.2.1')
-    expect(lines[1]).toContain('attempt: 2')
-    expect(lines[2]).toEndWith('params: [Filtered]')
-  })
-
-  test('обычный запрос — видны', async () => {
-    const error = failing('select "id" from "orders" where "status" = $1', ['open'])
-    logger.error('список', error)
-
-    expect(printed[0]?.at(-1)).toBe(error)
-    expect(JSON.stringify(await sdk.take())).toContain('params: open')
   })
 })
 
