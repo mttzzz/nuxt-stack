@@ -9,30 +9,36 @@ const FIXTURES = join(import.meta.dir, '../fixtures')
    хранилище рядом со своими зависимостями, а в node_modules проекта — только то, что проект объявил сам. */
 const PROJECT_DEPENDENCIES = ['nuxt', 'nitro', 'ofetch', 'vue', '@sentry/bun', '@sentry/vue']
 
-/** `fixture` — каталог проекта. Необязательная зависимость (`@opentelemetry`) есть у пакета, только если её объявил проект: `project`. */
+/** `fixture` — каталог проекта. Необязательная зависимость (`@opentelemetry`) есть у пакета, только если её объявил проект: `project`.
+    `missing` — чего проект не ставил вовсе, из `@sentry`. */
 export async function installFixture({
   fixture = join(FIXTURES, 'app'),
   project = [] as string[],
+  missing = [] as string[],
 } = {}): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'nuxt-stack-fixture-'))
   const modules = join(dir, 'node_modules')
   const store = join(modules, '.bun/nuxt-stack/node_modules')
   const own = join(store, '@mttzzz/nuxt-stack')
   await Promise.all(
-    [own, join(modules, '@mttzzz'), join(modules, '@sentry')].map((path) => mkdir(path, { recursive: true })),
+    [own, join(modules, '@mttzzz'), join(modules, '@sentry'), join(store, '@sentry')].map((path) =>
+      mkdir(path, { recursive: true }),
+    ),
   )
   const installed = await readdir(join(REPO, 'node_modules'))
-  const visible = installed.filter((name) => !name.startsWith('.') && name !== '@mttzzz')
+  const visible = installed.filter((name) => !name.startsWith('.') && name !== '@mttzzz' && name !== '@sentry')
+  const sentry = (await readdir(join(REPO, 'node_modules/@sentry'))).map((name) => `@sentry/${name}`)
+  const isInstalled = (name: string): boolean => !missing.includes(name)
   await Promise.all([
     cp(fixture, dir, { recursive: true }),
     cp(join(FIXTURES, 'native-lib'), join(modules, 'native-lib'), { recursive: true }),
     cp(join(REPO, 'package.json'), join(own, 'package.json')),
     cp(join(REPO, 'src'), join(own, 'src'), { recursive: true }),
     symlink(own, join(modules, '@mttzzz/nuxt-stack')),
-    ...[...PROJECT_DEPENDENCIES, ...project].map((name) =>
-      symlink(join(REPO, 'node_modules', name), join(modules, name)),
-    ),
-    ...visible
+    ...[...PROJECT_DEPENDENCIES, ...project]
+      .filter(isInstalled)
+      .map((name) => symlink(join(REPO, 'node_modules', name), join(modules, name))),
+    ...[...visible, ...sentry.filter(isInstalled)]
       .filter((name) => name !== '@opentelemetry' || project.includes(name))
       .map((name) => symlink(join(REPO, 'node_modules', name), join(store, name))),
   ])

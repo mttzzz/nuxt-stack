@@ -2,7 +2,7 @@ import { at, record, textAt } from './checkout.ts'
 import { defineGuard } from './guard.ts'
 import { prePushCommands } from './test-code.ts'
 
-const CHECKS_VUE = 'github:mttzzz/vue-typecheck#v0.3.0'
+const CHECKS_VUE = 'github:mttzzz/vue-typecheck#v0.3.1'
 
 const typescript = ['server', 'shared', 'node'].map((name) => `bun check --no-script -p .nuxt/tsconfig.${name}.json`)
 /* `--no-script`: иначе `bun lint` и `bun check` запускают одноимённый скрипт проекта, и проверка зелёная, ничего не проверив. */

@@ -1,0 +1,11 @@
+{
+  "name": "nuxt-stack-server-only-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "@sentry/bun": "*",
+    "nitro": "*",
+    "nuxt": "*"
+  }
+}

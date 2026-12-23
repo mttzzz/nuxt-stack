@@ -42,6 +42,12 @@ test('настройки браузера — в runtimeConfig, файл фил�
   expect(nuxt.options.runtimeConfig.public.sentry).toEqual({ dsn: OPTIONS.dsn, tunnelEndpoint: '/api/sentry-tunnel' })
 })
 
+test('без браузера его настроек нет', () => {
+  delete nuxt.options.runtimeConfig.public.sentry
+  setupSentry({ ...OPTIONS, client: false }, nuxt)
+  expect(nuxt.options.runtimeConfig.public.sentry).toBeUndefined()
+})
+
 test('`nuxt prepare` при установке зависимостей: файлов проекта ещё нет, и это не ошибка', () => {
   Object.assign(nuxt.options, { _prepare: true })
   expect(() => setupSentry({ ...OPTIONS, errorReportFilter: '~~/server/missing' }, nuxt)).not.toThrow()

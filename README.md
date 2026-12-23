@@ -10,13 +10,13 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v2.3.0
+bun add github:mttzzz/nuxt-stack#v2.4.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
 
-Обязательные соседи: `@sentry/bun`, `@sentry/core`, `@sentry/vue`, `@sentry/vite-plugin`, `srvx`. Остальные — только для того, что вы
-подключаете:
+Обязательные соседи: `@sentry/bun`, `@sentry/core`, `@sentry/vite-plugin`, `srvx` и `@sentry/vue`, если Sentry ловит и ошибки браузера.
+Остальные — только для того, что вы подключаете:
 
 | Подпуть                    | Нужны ещё                                   |
 | -------------------------- | ------------------------------------------- |
@@ -61,6 +61,25 @@ export default defineNuxtConfig({
 Заводские значения `nuxt.config.ts` (пресет `bun`, автоимпорт сервера, сжатие, иконки) — в [docs/defaults.md](docs/defaults.md); заданное
 проектом главнее. Все поля описаны в `src/sentry/types.ts`, `src/deploy-guard/types.ts`, `src/server/types.ts`
 и `src/access/types.ts`.
+
+## Сайт без JavaScript
+
+Пакет годится и странице, которую рисует сервер: свой вход Bun, выключение, заголовки, Sentry на сервере, 404 на неизвестный `/api/**`. Частям,
+которые работают во вкладке, там делать нечего:
+
+```ts
+export default defineNuxtConfig({
+  modules: ['@mttzzz/nuxt-stack'],
+  features: { noScripts: true, inlineStyles: true },
+  stack: {
+    sentry: { dsn: '…', org: 'my-org', project: 'my-site', client: false },
+    deployGuard: false,
+    version: false,
+  },
+})
+```
+
+С `client: false` нет ни скрипта Sentry в `<head>`, ни `/api/sentry-tunnel`, и `@sentry/vue` не нужен.
 
 ## Части с отдельным описанием
 

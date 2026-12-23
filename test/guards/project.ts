@@ -71,7 +71,7 @@ export const GREEN: Readonly<Record<string, string>> = {
     devDependencies: {
       '@example/tool': '^1.0.0',
       '@iconify-json/lucide': '^1.2.0',
-      '@mttzzz/vue-typecheck': 'github:mttzzz/vue-typecheck#v0.3.0',
+      '@mttzzz/vue-typecheck': 'github:mttzzz/vue-typecheck#v0.3.1',
     },
   }),
   'node_modules/@iconify-json/lucide/icons.json': json({

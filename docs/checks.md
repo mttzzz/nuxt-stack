@@ -35,7 +35,7 @@
 - Своё — в конец общей команды, через `&&`: `… && bun run typecheck:packages`.
 - `fmt:check`, `lint`, `typecheck` и `lint:vue` идут в pre-push (`lefthook.yml`) без условий. `lint:vue` — после `typecheck`: тот пересобирает `.nuxt`. Пуш мимо хука — в той команде, без которой не выкатывают.
 - **`@types/bun` — не ниже 1.5.0.** По типам 1.4 `expect(…).rejects` и `.resolves` ничего не возвращают, и `await-thenable` просит убрать нужный `await`.
-- `eslint`, `prettier`, `oxlint`, `oxfmt`, `vue-tsc` не нужны. `@mttzzz/vue-typecheck` у всех одной версии, её называет гард: `v0.3.0`.
+- `eslint`, `prettier`, `oxlint`, `oxfmt`, `vue-tsc` не нужны. `@mttzzz/vue-typecheck` у всех одной версии, её называет гард: `v0.3.1`.
 
 ## Правила линта
 

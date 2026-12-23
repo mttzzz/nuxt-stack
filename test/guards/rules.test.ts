@@ -122,8 +122,8 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     },
     {
       rule: 'других линтеров и форматтеров нет, а .vue проверяет одна версия',
-      changes: edit('package.json', 'vue-typecheck#v0.3.0', 'vue-typecheck#v0.2.0'),
-      says: 'package.json: @mttzzz/vue-typecheck: "github:mttzzz/vue-typecheck#v0.3.0"',
+      changes: edit('package.json', 'vue-typecheck#v0.3.1', 'vue-typecheck#v0.2.0'),
+      says: 'package.json: @mttzzz/vue-typecheck: "github:mttzzz/vue-typecheck#v0.3.1"',
     },
   ],
   clientData: [

@@ -36,10 +36,10 @@ function resolveErrorFilter(path: string, nuxt: Nuxt): string {
   return found
 }
 
-/* Виден ли `@opentelemetry/api` пакету: в проекте без OpenTelemetry импорт уронил бы сборку. */
-function hasOpenTelemetry(): boolean {
+/* Видна ли пакету необязательная зависимость проекта. */
+function isInstalled(name: string): boolean {
   try {
-    createRequire(import.meta.url).resolve('@opentelemetry/api')
+    createRequire(import.meta.url).resolve(name)
     return true
   } catch {
     return false
@@ -57,10 +57,20 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
   }
   const { dsn, org, project } = options
   const tunnelIngestUrl = tunnelIngestUrlOf(dsn)
-  const disabledRoutes = (options.client?.disabledRoutes ?? []).map((pattern) => routePatternSource(pattern))
+  const { client = {} } = options
+  const disabledRoutes =
+    client === false ? [] : (client.disabledRoutes ?? []).map((pattern) => routePatternSource(pattern))
   const errorFilter = options.errorReportFilter && resolveErrorFilter(options.errorReportFilter, nuxt)
   const release = process.env.SENTRY_RELEASE?.trim() || undefined
-  nuxt.options.runtimeConfig.public.sentry = { dsn, release, tunnelEndpoint: TUNNEL_PATH }
+  if (client !== false) {
+    /* Сборка без него проходит, и вкладка молча осталась бы без Sentry. */
+    if (!isInstalled('@sentry/vue')) {
+      throw new Error(
+        '[nuxt-stack] ошибкам браузера нужен `@sentry/vue`: поставьте его или задайте `stack.sentry.client: false`',
+      )
+    }
+    nuxt.options.runtimeConfig.public.sentry = { dsn, release, tunnelEndpoint: TUNNEL_PATH }
+  }
   if (nuxt.options.dev) return
 
   const resolver = createResolver(import.meta.url)
@@ -90,7 +100,8 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
   addServerTemplate({
     filename: '#nuxt-stack/sentry/trace-link',
     getContents: () =>
-      hasOpenTelemetry()
+      /* Без OpenTelemetry его импорт уронил бы сборку. */
+      isInstalled('@opentelemetry/api')
         ? `export { traceLinkIntegration } from ${JSON.stringify(resolver.resolve('./runtime/utils/trace-link.ts'))}`
         : 'export const traceLinkIntegration = undefined',
   })
@@ -98,6 +109,9 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
   addInstrumentEntry(nuxt, resolver.resolve('./runtime/server/instrument.ts'))
   addNitroPlugin({ nitro3: resolver.resolve('./runtime/server/plugin.ts') })
   addServerHandler({ middleware: true, handler: { nitro3: resolver.resolve('./runtime/server/user.ts') } })
+  setupSourcemaps(nuxt, { org, project, release })
+  if (client === false) return
+
   addServerHandler({
     route: TUNNEL_PATH,
     method: 'post',
@@ -119,6 +133,4 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
       version: packageJson.version,
     }),
   })
-
-  setupSourcemaps(nuxt, { org, project, release })
 }

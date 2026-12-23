@@ -70,6 +70,7 @@
         "@nuxt/ui",
         "@opentelemetry/api",
         "@playwright/test",
+        "@sentry/vue",
         "@tanstack/vue-query",
         "crossws",
         "drizzle-orm",
