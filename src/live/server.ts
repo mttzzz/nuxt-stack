@@ -173,8 +173,6 @@ export function defineLiveSocket<Data = unknown>({
         if (state.status !== 'user') {
           if (state.status === 'unavailable') return unavailable(cookies)
           if (state.status === 'banned') return refuse(403, 'ACCOUNT_BANNED', 'Ваш аккаунт заблокирован', cookies)
-          /* Без cookie: гостю от чтения достаётся только удаление мёртвой, а Chromium применяет Set-Cookie и отказанного рукопожатия —
-             оно стёрло бы новую, которую поставил тот же запрос, что кончил сессию. */
           return refuse(401, UNAUTHORIZED, 'Требуется авторизация')
         }
 

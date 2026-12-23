@@ -140,11 +140,12 @@ const report = (message: string, cookie = '') => ({
 const envelope = (statusCode: number, code: string) => ({ statusCode, message: expect.any(String), data: { code } })
 
 describe('сервер', () => {
-  test.each<[string, number, string, (person: Person) => Promise<unknown>]>([
+  test.each<[string, number, string, number, (person: Person) => Promise<unknown>]>([
     [
       'права нет',
       403,
       'FORBIDDEN',
+      1,
       ({ id }) => database.client`
       update profiles set permissions = '{}' where "userId" = ${id}`,
     ],
@@ -152,6 +153,7 @@ describe('сервер', () => {
       'заблокирован',
       403,
       'ACCOUNT_BANNED',
+      1,
       ({ id }) => database.client`
       update profiles set banned = true where "userId" = ${id}`,
     ],
@@ -159,6 +161,7 @@ describe('сервер', () => {
       'пользователь удалён, а сессия жива',
       401,
       'UNAUTHORIZED',
+      0,
       ({ id }) => database.client`
       delete from profiles where "userId" = ${id}`,
     ],
@@ -166,29 +169,26 @@ describe('сервер', () => {
       'сессия истекла',
       401,
       'UNAUTHORIZED',
+      0,
       ({ id }) => database.client`
       update session set "expiresAt" = now() - interval '1 day' where "userId" = ${id}`,
     ],
-  ])(
-    '%s: %d в конверте Nitro и одна cookie — как и с ответом ручки; событий Sentry нет',
-    async (_name, status, code, spoil) => {
-      const person = await signUp({ permissions: ['viewReports'] })
-      const granted = await send('/api/reports', person)
-      expect(await granted.json()).toEqual({ viewer: person.name })
-      expect(granted.headers.getSetCookie()).toEqual([
-        expect.stringMatching(/^better-auth\.session_token=.+Max-Age=604800/u),
-      ])
+  ])('%s: %d %s в конверте Nitro, cookie сессии: %d; событий Sentry нет', async (_name, status, code, count, spoil) => {
+    const person = await signUp({ permissions: ['viewReports'] })
+    const granted = await send('/api/reports', person)
+    expect(await granted.json()).toEqual({ viewer: person.name })
+    expect(granted.headers.getSetCookie()).toEqual([
+      expect.stringMatching(/^better-auth\.session_token=.+Max-Age=604800/u),
+    ])
 
-      await spoil(person)
-      const refused = await send('/api/reports', person)
-      expect(refused.status).toBe(status)
-      expect(await refused.json()).toMatchObject(envelope(status, code))
-      /* Истёкшую сессию Better Auth стирает вместе с соседними cookie. */
-      const cookies = refused.headers.getSetCookie().filter((line) => line.startsWith('better-auth.session_token='))
-      expect(cookies).toHaveLength(1)
-      expect(await serverEvents()).toEqual([])
-    },
-  )
+    await spoil(person)
+    const refused = await send('/api/reports', person)
+    expect(refused.status).toBe(status)
+    expect(await refused.json()).toMatchObject(envelope(status, code))
+    const cookies = refused.headers.getSetCookie().filter((line) => line.startsWith('better-auth.session_token='))
+    expect(cookies).toHaveLength(count)
+    expect(await serverEvents()).toEqual([])
+  })
 
   test('гость, за которого пользователя в контекст положил старый плагин, — всё равно гость', async () => {
     const response = await fetch(`${app.url}/api/reports`, { headers: { 'x-legacy-user': 'admin' } })

@@ -76,8 +76,10 @@ async function read(headers: Headers, path?: string): Promise<{ state: SessionSt
   }
 
   const { response } = found
+  /* Без cookie: гостю чтение отдаёт только удаление мёртвой. Запрос с нею мог опоздать, и его ответ стёр бы новую, которую уже поставил
+     вход или «вернуться из входа как». Мёртвую уберёт `/get-session`, им вкладка и проверяет конец сессии. */
+  if (response === null || !isUser(response.user)) return { state: { status: 'guest' }, cookies: [] }
   const cookies = found.headers.getSetCookie()
-  if (response === null || !isUser(response.user)) return { state: { status: 'guest' }, cookies }
   const { user, session } = response
   if (isBanned?.(user)) return { state: { status: 'banned' }, cookies }
   const { id, token, impersonatedBy = null } = session
@@ -88,7 +90,7 @@ async function read(headers: Headers, path?: string): Promise<{ state: SessionSt
 export const responseHeaders = ({ res }: AccessEvent): Headers[] =>
   res.errHeaders === undefined ? [res.headers] : [res.headers, res.errHeaders]
 
-/* Чтение продлевает сессию в базе, поэтому новая cookie обязана уйти с любым ответом: иначе прежняя доживёт свой срок, и активного
+/* Чтение продлевает сессию в базе, поэтому новая cookie обязана уйти с любым ответом вошедшему: иначе прежняя доживёт свой срок, и активного
    человека выбросит посреди работы. */
 async function readFor(event: AccessEvent): Promise<SessionState> {
   const { state, cookies } = await read(event.req.headers, event.url?.pathname)

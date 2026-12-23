@@ -21,7 +21,7 @@ const ownPartner = defineAbility((user, partnerId: string) => user.id === partne
 const RENEWED = 'session=renewed; Path=/; HttpOnly'
 const viewer = { id: 'u1', name: 'Имя', permissions: ['viewUsers'] }
 
-/* Каждый запрос проверяющего продлевает сессию: новая cookie обязана уйти с любым ответом. */
+/* Каждый запрос проверяющего продлевает сессию: новая cookie обязана уйти с любым ответом вошедшему. */
 const session = (user: object | null, fields = {}): SessionRead => ({
   headers: new Headers([
     ['set-cookie', RENEWED],
@@ -104,7 +104,7 @@ describe('кто пришёл — что ответила ручка', () => {
     read.mockResolvedValue(session(user))
     expect(await send(handler)).toEqual({
       ...refused(401, 'UNAUTHORIZED', 'Требуется авторизация'),
-      cookies: COOKIES,
+      cookies: [],
       retryAfter: null,
     })
   })

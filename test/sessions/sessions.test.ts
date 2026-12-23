@@ -1,11 +1,16 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
+import { H3 } from 'nitro/h3'
 import postgres from 'postgres'
 
-import type { RequestSession } from '../../src/access/server/index.ts'
+import {
+  defineAuthenticatedEventHandler,
+  defineSessionPlugin,
+  type RequestSession,
+} from '../../src/access/server/index.ts'
 import { createSessions, type EndedSessions } from '../../src/sessions/index.ts'
 import { until } from '../jobs/until.ts'
-import { createAuth, impersonate, type Person, read, register, signIn, type SignedIn } from './auth.ts'
+import { cookiesAfter, createAuth, impersonate, type Person, read, register, signIn, type SignedIn } from './auth.ts'
 import { openSessionsDatabase, session, uuidSession } from './database.ts'
 import { serveLive, type SocketServer } from './socket.ts'
 
@@ -380,6 +385,30 @@ describe('конец пользователя', () => {
       { userId: boss.id, sessions: [row(asAnn, ann.id)] },
       { userId: boss.id, sessions: [] },
     ])
+  })
+})
+
+describe('запоздавший запрос', () => {
+  test('с cookie оконченного входа «как» — 401 без Set-Cookie: вернувшийся администратор остаётся вошедшим', async () => {
+    defineSessionPlugin({ read: (headers) => auth.api.getSession({ headers, returnHeaders: true }) })()
+    const app = new H3({ silent: true }).get(
+      '/api/items',
+      defineAuthenticatedEventHandler(() => ({ ok: true })),
+    )
+    const own = await signIn(auth, boss.email)
+    const asAnn = await impersonate(auth, own.cookie, ann.id)
+    const stopped = await auth.api.stopImpersonating({
+      headers: new Headers({ cookie: asAnn.cookie }),
+      returnHeaders: true,
+    })
+    const browser = cookiesAfter(stopped.headers, asAnn.cookie)
+
+    const late = await app.request('/api/items', { headers: { cookie: asAnn.cookie } })
+
+    expect(late.status).toBe(401)
+    expect(late.headers.getSetCookie()).toEqual([])
+    const after = await read(auth, cookiesAfter(late.headers, browser))
+    expect(after?.user.id).toBe(boss.id)
   })
 })
 
