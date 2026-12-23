@@ -61,6 +61,9 @@
 на весь проект. Ослабление настройкой (`"threshold": 400`) гард не видит. `typescript/no-unsafe-type-assertion` строгое у всех: чужой JSON разбирают схемой или
 проверкой, а не `as`.
 
+**В `.vue` правила с типами молчат.** `bun lint --type-aware` (Bun 1.5) выполняет там только синтаксические: забытый `await` в компоненте он не назовёт и
+об этом не скажет. Пока такой проверки в общих командах нет, асинхронное держите в `.ts`.
+
 **Под проверкой весь код, тесты и скрипты тоже.** Исключить можно `node_modules`, `.nuxt`, `.output`, `dist`, `.tmp`, `.lane`, `.data`, `drizzle`, `**/*.md`;
 остальное — с причиной: `lintConfig: { ignored: { 'vendor/**': 'копия чужого кода, правят её там' } }`. В `test/`, `tests/`, `scripts/` и `*.test.ts` общий
 конфиг снимает только то, что в них норма: `no-await-in-loop`, `no-console`, `no-empty-pattern`, `no-underscore-dangle`, `no-unsafe-type-assertion`,
