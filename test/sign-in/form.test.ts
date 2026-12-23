@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { join } from 'node:path'
 
-import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright-core'
+import type { Browser, BrowserContext, BrowserContextOptions, Locator, Page } from 'playwright-core'
 
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
@@ -47,10 +47,12 @@ const focusedCell = (page: Page): Promise<number> =>
   cells(page).evaluateAll((inputs) => inputs.findIndex((input) => input === document.activeElement))
 const typed = (page: Page): Promise<string> =>
   cells(page).evaluateAll((inputs) => inputs.map((input) => String(Reflect.get(input, 'value'))).join('|'))
+/* Фокус Nuxt UI ставит тактом позже, чем поле видно: набранное раньше ушло бы мимо. */
+const focused = (page: Page, field: Locator): Promise<void> => field.and(page.locator(':focus')).waitFor()
 async function toCode(page: Page): Promise<void> {
   await page.keyboard.type(EMAIL)
   await page.keyboard.press('Enter')
-  await cells(page).first().waitFor()
+  await focused(page, cells(page).first())
 }
 
 describe.each(engines)('$name', ({ name, launch }) => {
@@ -84,7 +86,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
       })
     }
     await page.goto(origin + path)
-    await page.getByLabel('Электронная почта').waitFor()
+    await focused(page, page.getByLabel('Электронная почта'))
     return { page, calls, answers, problems }
   }
 
