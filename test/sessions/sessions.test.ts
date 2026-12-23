@@ -11,7 +11,7 @@ import {
 import { createSessions, type EndedSessions } from '../../src/sessions/index.ts'
 import { until } from '../jobs/until.ts'
 import { cookiesAfter, createAuth, impersonate, type Person, read, register, signIn, type SignedIn } from './auth.ts'
-import { openSessionsDatabase, session, uuidSession } from './database.ts'
+import { openSessionsDatabase, plainSession, session, uuidSession } from './database.ts'
 import { serveLive, type SocketServer } from './socket.ts'
 
 /* Настоящие Postgres и Better Auth: «сессия кончилась» значит, что следующее чтение самого Better Auth её не находит. */
@@ -385,6 +385,54 @@ describe('конец пользователя', () => {
       { userId: boss.id, sessions: [row(asAnn, ann.id)] },
       { userId: boss.id, sessions: [] },
     ])
+  })
+})
+
+describe('без плагина admin: колонки impersonatedBy в таблице нет', () => {
+  const plain = createSessions({ db, table: plainSession, onEnded: (event) => ended.push(event) })
+  const insert = (id: string, userId: string, minutes: number) =>
+    db.insert(plainSession).values({
+      id,
+      userId,
+      token: `token-${id}`,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      createdAt: new Date(Date.now() - minutes * 60_000),
+      updatedAt: new Date(Date.now() - minutes * 60_000),
+    })
+  const left = async () => {
+    const rows = await db.select({ id: plainSession.id }).from(plainSession).orderBy(plainSession.id)
+    return rows.map(({ id }) => id)
+  }
+
+  beforeEach(async () => {
+    await insert('a1', 'ann', 0)
+    await insert('a2', 'ann', 10)
+    await insert('a3', 'ann', 20)
+    await insert('b1', 'bob', 0)
+  })
+
+  test('список, отзыв одной и остальных — только свои', async () => {
+    const list = await plain.list({ id: 'ann' }, { id: 'a1' })
+    expect(list.map(({ id, current }) => [id, current])).toEqual([
+      ['a1', true],
+      ['a2', false],
+      ['a3', false],
+    ])
+    await plain.revoke({ id: 'ann' }, { id: 'a1' }, 'a3')
+    expect(await left()).toEqual(['a1', 'a2', 'b1'])
+    await plain.revokeOthers({ id: 'ann' }, { id: 'a1' })
+    expect(await left()).toEqual(['a1', 'b1'])
+    expect(ended.map((event) => event.sessions.map(({ id }) => id))).toEqual([['a3'], ['a2']])
+  })
+
+  test('потолок, смена роли и конец пользователя чужих строк не трогают', async () => {
+    await plain.evictOldest('ann', 2)
+    expect(await left()).toEqual(['a1', 'a2', 'b1'])
+    await plain.endImpersonated('ann')
+    expect(await left()).toEqual(['a1', 'a2', 'b1'])
+    expect(ended.at(-1)).toEqual({ userId: 'ann', sessions: [] })
+    await plain.endUser('ann')
+    expect(await left()).toEqual(['b1'])
   })
 })
 

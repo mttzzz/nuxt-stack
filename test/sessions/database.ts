@@ -46,6 +46,16 @@ export const uuidSession = pgTable('uuid_session', {
   updatedAt: at('updated_at'),
 })
 
+/* Better Auth без плагина admin: колонки «кто вошёл как этот человек» нет. */
+export const plainSession = pgTable('plain_session', {
+  id: text().primaryKey(),
+  token: text().notNull().unique(),
+  userId: text('user_id').notNull(),
+  expiresAt: at('expires_at').notNull(),
+  createdAt: at('created_at').notNull(),
+  updatedAt: at('updated_at'),
+})
+
 export const account = pgTable('account', {
   id: text().primaryKey(),
   accountId: text('account_id').notNull(),
@@ -75,7 +85,11 @@ export const schema = { user, session, account, verification }
 
 /* Внешних ключей нет: удалить пользователя, оставив его сессии, тест обязан уметь. */
 const TABLES = `
-drop table if exists "user", "session", "account", "verification", "uuid_session";
+drop table if exists "user", "session", "account", "verification", "uuid_session", "plain_session";
+create table "plain_session" (
+  id text primary key, token text not null unique, user_id text not null, expires_at timestamptz(3) not null,
+  created_at timestamptz(3) not null, updated_at timestamptz(3)
+);
 create table "uuid_session" (
   id uuid primary key, token text not null unique, user_id text not null, expires_at timestamptz(3) not null,
   impersonated_by text, created_at timestamptz(3) not null, updated_at timestamptz(3)
@@ -115,7 +129,7 @@ export async function openSessionsDatabase(number: number): Promise<SessionsData
     ...database,
     db: drizzle({ client: database.client, relations }),
     async clear() {
-      await database.client`truncate "user", "session", "account", "verification"`
+      await database.client`truncate "user", "session", "account", "verification", "plain_session"`
     },
   }
 }

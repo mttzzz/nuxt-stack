@@ -20,12 +20,13 @@ import type { AnyPgColumn, PgAsyncDatabase, PgQueryResultHKT, PgTable } from 'dr
 import { notFoundAppError, unauthorizedAppError } from '../errors/server.ts'
 import { fits } from '../lists/columns.ts'
 
-/** Таблица `session` Better Auth с плагином admin: ключи — имена полей Better Auth, остальные колонки — проекта. */
+/** Таблица `session` Better Auth: ключи — имена полей Better Auth, остальные колонки — проекта. */
 export type SessionTable = PgTable & {
   id: AnyPgColumn<{ data: string; notNull: true }>
   userId: AnyPgColumn<{ data: string; notNull: true }>
   token: AnyPgColumn<{ data: string; notNull: true }>
-  impersonatedBy: AnyPgColumn<{ data: string }>
+  /** Есть с плагином admin; без него входов «как» не бывает. */
+  impersonatedBy?: AnyPgColumn<{ data: string }>
   expiresAt: AnyPgColumn<{ data: Date }>
   createdAt: AnyPgColumn<{ data: Date }>
   updatedAt: AnyPgColumn<{ data: Date }>
@@ -71,11 +72,19 @@ export function createSessions<TTable extends SessionTable>({
   onEnded,
   showImpersonated = false,
 }: SessionsOptions<TTable>) {
+  const { impersonatedBy } = table
+  const isOwn = impersonatedBy && isNull(impersonatedBy)
   /* Что человек видит в списке, то он и отзывает: скрытый от него вход «как» для него не существует. */
-  const visible = showImpersonated ? undefined : isNull(table.impersonatedBy)
+  const visible = showImpersonated ? undefined : isOwn
   /* Условие обязательно: без него `delete` снёс бы всю таблицу. */
   const remove = (executor: Pick<SessionDatabase, 'delete'>, where: SQL): Promise<EndedSession[]> =>
     executor.delete(table).where(where).returning({ id: table.id, token: table.token, userId: table.userId })
+
+  const openedBy = (userId: string) => impersonatedBy && eq(impersonatedBy, userId)
+  const removeOpenedBy = async (executor: Pick<SessionDatabase, 'delete'>, userId: string): Promise<EndedSession[]> => {
+    const opened = openedBy(userId)
+    return opened === undefined ? [] : remove(executor, opened)
+  }
 
   /* Чтение сессии бывает из cookie-кеша, и завершённая ещё минуты проходит обёртку ручки: без этой проверки чужая вкладка, которую человек
      уже выгнал, завершила бы его живые сессии. */
@@ -115,7 +124,7 @@ export function createSessions<TTable extends SessionTable>({
             const own = await remove(tx, and(eq(table.id, id), eq(table.userId, user.id), visible)!)
             /* Из какой сессии открыт вход «как», база не знает: в строке только кто вошёл (`impersonatedBy`), а связь с его сессией
                лежит в cookie его браузера. Поэтому отзыв своей сессии кончает все входы «как», открытые этим человеком. */
-            return own.length === 0 ? own : [...own, ...(await remove(tx, eq(table.impersonatedBy, user.id)))]
+            return own.length === 0 ? own : [...own, ...(await removeOpenedBy(tx, user.id))]
           })
       if (sessions.length === 0) throw notFoundAppError('Сессия не найдена')
       await onEnded({ userId: user.id, sessions })
@@ -124,20 +133,20 @@ export function createSessions<TTable extends SessionTable>({
     /** «Выйти на других устройствах»: всё из списка, кроме `current`, и входы «как», открытые этим человеком. `current` уже завершена — 401. */
     async revokeOthers(user: { id: string }, current: CurrentSession): Promise<void> {
       await requireAlive(db, user, current)
-      const others = or(and(eq(table.userId, user.id), visible), eq(table.impersonatedBy, user.id))
+      const others = or(and(eq(table.userId, user.id), visible), openedBy(user.id))
       const sessions = await remove(db, and(ne(table.id, current.id), others)!)
       if (sessions.length > 0) await onEnded({ userId: user.id, sessions })
     },
 
     /** Бан, удаление: все сессии человека и входы «как», открытые им самим. */
     async endUser(userId: string): Promise<void> {
-      const sessions = await remove(db, or(eq(table.userId, userId), eq(table.impersonatedBy, userId))!)
+      const sessions = await remove(db, or(eq(table.userId, userId), openedBy(userId))!)
       await onEnded({ userId, sessions })
     },
 
     /** Смена роли: свои сессии остаются, а входы «как» кончаются — право на них дала прежняя роль. */
     async endImpersonated(userId: string): Promise<void> {
-      const sessions = await remove(db, eq(table.impersonatedBy, userId))
+      const sessions = await removeOpenedBy(db, userId)
       await onEnded({ userId, sessions })
     },
 
@@ -146,7 +155,7 @@ export function createSessions<TTable extends SessionTable>({
       const excess = db
         .select({ id: table.id })
         .from<PgTable>(table)
-        .where(and(eq(table.userId, userId), isNull(table.impersonatedBy), gt(table.expiresAt, new Date())))
+        .where(and(eq(table.userId, userId), isOwn, gt(table.expiresAt, new Date())))
         .orderBy(desc(table.createdAt), desc(table.id))
         .offset(keep)
       const sessions = await remove(db, inArray(table.id, excess))
