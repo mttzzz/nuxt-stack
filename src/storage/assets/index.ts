@@ -3,6 +3,7 @@ import { join, relative } from 'node:path'
 
 import type { Storage } from '../index.ts'
 import { forEachPooled, settlePooled } from '../pooled.ts'
+import { createPatience } from './patience.ts'
 import { ASSETS_PREFIXES, isPublishableAsset, type PlannedAsset, planAssetUpload } from './plan.ts'
 
 export { ASSETS_PREFIXES, type PlannedAsset, planAssetUpload } from './plan.ts'
@@ -88,9 +89,10 @@ export function createAssetRotation(
   return {
     async publish() {
       const assets = await listAssets()
+      const whenConnected = createPatience()
       let bytes = 0
       await forEachPooled(assets, concurrency, async (asset) => {
-        const size = await upload(asset)
+        const size = await whenConnected(() => upload(asset))
         bytes += size
       })
       return { files: assets.length, bytes }

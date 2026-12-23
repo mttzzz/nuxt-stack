@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 import { createAssetRotation, planAssetUpload } from '../../src/storage/assets/index.ts'
+import { createPatience } from '../../src/storage/assets/patience.ts'
 import type { StorageAcl, StoragePage } from '../../src/storage/index.ts'
 
 /* Цена ошибки: удалённый живой чанк — белый экран у вкладок со старым HTML, а удалённый файл пользователя не вернуть. */
@@ -87,6 +88,10 @@ async function build(...files: string[]): Promise<void> {
   )
 }
 
+/** Так `fetch` в Bun сообщает, что имя не разрешилось. */
+const noDns = (): Error =>
+  Object.assign(new TypeError('getaddrinfo EAI_AGAIN my-bucket.example.com'), { code: 'EAI_AGAIN' })
+
 const IMMUTABLE = 'public, max-age=31536000, immutable'
 
 describe('publish', () => {
@@ -131,6 +136,35 @@ describe('publish', () => {
     const { storage } = memoryBucket({}, ['_nuxt/b.js'])
 
     await expect(createAssetRotation(storage, { publicDir }).publish()).rejects.toThrow('нет доступа')
+  })
+
+  it('связи с хранилищем нет — заливка дожидается её, а не роняет выкатку', async () => {
+    await build('_nuxt/a.js', '_nuxt/b.js')
+    const { storage, objects } = memoryBucket()
+    const info = spyOn(process.stdout, 'write').mockImplementation(() => true)
+    let failures = 2
+    const flaky: AssetStorage = {
+      ...storage,
+      put: (object) => {
+        failures -= 1
+        return failures >= 0 ? Promise.reject(noDns()) : storage.put(object)
+      },
+    }
+
+    expect(await createAssetRotation(flaky, { publicDir }).publish()).toMatchObject({ files: 2 })
+    expect(objects.size).toBe(2)
+    expect(info.mock.calls.filter(([line]) => String(line).includes('нет связи с хранилищем'))).toHaveLength(1)
+    info.mockRestore()
+  })
+
+  it('ожидание связи не вечное: срок вышел — ошибка как есть', async () => {
+    let attempts = 0
+    const operation = (): Promise<never> => {
+      attempts += 1
+      return Promise.reject(noDns())
+    }
+    await expect(createPatience(500)(operation)).rejects.toThrow('EAI_AGAIN')
+    expect(attempts).toBe(1)
   })
 
   it('разом идёт не больше `concurrency` файлов, и доходят все', async () => {
