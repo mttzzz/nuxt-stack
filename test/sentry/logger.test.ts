@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { captureConsoleIntegration, consoleIntegration } from '@sentry/bun'
 
 import { createLogger } from '../../src/sentry/runtime/logger.ts'
-import { withReadableTitle } from '../../src/sentry/runtime/utils/readable-title.ts'
+import { buildServerSentryOptions } from '../../src/sentry/runtime/utils/server-options.ts'
 import { startSdk, titlesOf } from './helpers/sdk.ts'
 import { BOT, BOT_URL, PRIVATE_TEXT } from './helpers/secrets.ts'
 
@@ -19,7 +19,7 @@ for (const method of ['debug', 'info', 'warn', 'error'] as const) {
 /* Захват чужой консоли включён, как в проде: строка логгера не должна дать второе событие. */
 const sdk = startSdk({
   integrations: [consoleIntegration(), captureConsoleIntegration({ levels: ['warn', 'error'] })],
-  beforeSend: withReadableTitle,
+  beforeSend: buildServerSentryOptions({ extraIntegrations: [] }).beforeSend,
 })
 const logger = createLogger('jobs')
 
@@ -145,6 +145,80 @@ test('info — строка и крошка к следующему событи
     { category: 'jobs', message: 'шаг', level: 'info', data: { args: [{ id: 7 }] } },
     { category: 'jobs', message: '[jobs] упало', level: 'error' },
   ])
+})
+
+describe('секреты по имени поля', () => {
+  const SECRET = ['s3', 'cr', 'et"', 'x'].join('-')
+  const hidden: [string, unknown][] = [
+    ['token', { token: SECRET }],
+    ['accessToken', { user: { accessToken: SECRET } }],
+    ['refresh_token', { refresh_token: SECRET }],
+    ['password', { password: SECRET }],
+    ['pass у SMTP', { auth: { user: 'mail', pass: SECRET } }],
+    ['clientSecret', { clientSecret: SECRET }],
+    ['x-api-key', { 'x-api-key': SECRET }],
+    ['otp', { otp: SECRET }],
+    ['smtpPass', { smtpPass: SECRET }],
+    ['JSON обрезанный', { body: JSON.stringify({ id: 1, token: SECRET }).slice(0, -5) }],
+    ['Headers', new Headers({ authorization: `Bearer ${SECRET}`, cookie: `session=${SECRET}` })],
+    ['set-cookie списком', { 'set-cookie': [`a=${SECRET}`, `b=${SECRET}`] }],
+    ['поле ошибки', Object.assign(new Error('отказ'), { token: SECRET })],
+    ['JSON текстом', JSON.stringify({ id: 1, token: SECRET })],
+    ['JSON в поле', { body: JSON.stringify({ id: 1, token: SECRET }) }],
+    ['пароль в адресе базы', `connect postgresql://app:s3-cr-et@db.example.com:5432/app`],
+    ['он же в поле', { url: 'redis://:s3-cr-et@cache.example.com:6379/0' }],
+  ]
+
+  test.each(hidden)('журнал: %s', (_name, argument) => {
+    logger.info('вход', argument, { attempt: 2 })
+    const line = printed
+      .flat()
+      .map((value) => (typeof value === 'string' ? value : Bun.inspect(value)))
+      .join(' ')
+
+    expect(line).not.toContain('s3-cr-et')
+    expect(line).toContain('[Filtered]')
+    expect(line).toContain('attempt: 2')
+  })
+
+  test.each(hidden)('событие Sentry: %s', async (_name, argument) => {
+    logger.error('вход', argument, { attempt: 2 })
+    const [event] = await sdk.take()
+
+    expect(JSON.stringify(event)).not.toContain('s3-cr-et')
+    expect(event?.extra).toMatchObject({ args: [expect.anything(), { attempt: 2 }] })
+  })
+
+  test('код числом скрыт в журнале и в событии', async () => {
+    logger.error('вход', { otp: 123456, id: 7 })
+    const [event] = await sdk.take()
+
+    expect(printed.flat().join(' ')).toContain('otp: "[Filtered]"')
+    expect(event?.extra).toMatchObject({ args: [{ otp: '[Filtered]', id: 7 }] })
+  })
+
+  test('код ответа после адреса, который кончается на token, виден', () => {
+    const text = '[POST] "https://api.example.com/v1/token": 401 Unauthorized'
+    logger.info(text)
+    expect(printed).toEqual([['info', '[jobs]', text]])
+  })
+
+  test('похожие имена и счётчики видны', () => {
+    const plain = {
+      key: 'files/1.png',
+      secretName: 'my-app-env-secret',
+      inputTokens: 512,
+      tokens: ['a'],
+      session: 's1',
+      token: '',
+      password: undefined,
+      author: 'Анна',
+      compass: 'север',
+      address: 'http://example.com:3000/@me',
+    }
+    logger.info('рядом', plain)
+    expect(printed).toEqual([['info', '[jobs]', 'рядом', plain]])
+  })
 })
 
 describe('строка журнала без токена и query', () => {

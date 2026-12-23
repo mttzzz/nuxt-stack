@@ -1,5 +1,5 @@
-/* ЧТО ВЫРЕЗАЕТСЯ из события Sentry и строки журнала. SDK прячет значения по говорящему имени поля или параметра (`token`, `key`, `session`),
-   а здесь — то, чего он так не узнаёт.
+/* ЧТО ВЫРЕЗАЕТСЯ из события Sentry и строки журнала. SDK прячет значения по говорящему имени только в данных запроса (заголовки, cookie,
+   query), а здесь — остальное: аргументы логгера, поля ошибок, тексты.
 
    Правила браузера исполняет и ES5-скрипт раннего отчёта (build/early-beacon.ts), поэтому в них нет ни именованных групп, ни lookbehind, ни
    флага `u`. */
@@ -23,7 +23,15 @@ export const SECRETS: readonly TextRule[] = [
     /(auth_date(?:=|%(?:25)*3D)\d+[^\s"\\]*?(?:&|%(?:25)*26)hash(?:=|%(?:25)*3D))[\da-f]{64}/gi,
     '$1[Filtered]',
   ],
+  /* Пароль в адресе: `postgresql://user:пароль@host`. */
+  // oxlint-disable-next-line prefer-named-capture-group -- именованных групп в ES5 нет
+  [/(:\/\/[^\s:/?#@"\\]*:)[^\s/?#@"\\]+@/g, '$1[Filtered]@'],
 ]
+
+/** Имя поля, в котором лежит секрет, — по его концу: `accessToken`, `x-api-key`, `SMTP_PASS`. `inputTokens` и `secretName` — не секреты. */
+export const SECRET_NAME =
+  '(?:token|secret|password|passwd|passphrase|authorization|cookie|(?:api|access|private)[-_]?key|(?:\\b|_|db|smtp|user)pass|(?:\\b|_)otp)'
+const SECRET_FIELD = new RegExp(`${SECRET_NAME}$`, 'iu')
 
 /* Фрагмент любого адреса, полного или от корня. Браузер не отдаёт его даже своему серверу: там бывают токены входа. Решётку выражение ищет
    раньше слеша: иначе картинка в `data:` на пару мегабайт вешала бы вкладку на секунду. */
@@ -43,6 +51,10 @@ type CleanString = (text: string, field?: string) => string
 /** То же значение, но каждая строка в нём, включая имена полей, прошла через `clean`. Экземпляры классов — служебные поля SDK — не трогает. */
 export function cleanStrings<T>(value: T, clean: CleanString, field?: string): T
 export function cleanStrings(value: unknown, clean: CleanString, field?: string): unknown {
+  if (field !== undefined && SECRET_FIELD.test(field)) {
+    if (typeof value === 'number' || (typeof value === 'string' && value !== '')) return '[Filtered]'
+    if (Array.isArray(value)) return value.map((item: unknown) => cleanStrings(item, clean, field))
+  }
   if (typeof value === 'string') return clean(value, field)
   if (Array.isArray(value)) return value.map((item: unknown) => cleanStrings(item, clean))
   if (typeof value !== 'object' || value === null || Object.getPrototypeOf(value) !== Object.prototype) return value

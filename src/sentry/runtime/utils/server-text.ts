@@ -1,6 +1,6 @@
 import type { BunInspectOptions } from 'bun'
 
-import { SECRETS, type TextRule, applyRules } from '../../privacy.ts'
+import { SECRETS, SECRET_NAME, type TextRule, applyRules } from '../../privacy.ts'
 import { attempt, isPlainObject } from './logger-report.ts'
 
 /* Query запроса наружу: в ней бывают ключи и личные данные. ofetch пишет адрес в текст ошибки (`[POST] "адрес": …`), Bun — в поле `path`.
@@ -10,7 +10,20 @@ const REQUEST_QUERY: TextRule = [
   /(?<address>(?:\[[A-Z]+\]|\bpath:(?= \\*"\w+:\/\/)) (?<escape>\\*)"[^"?]*)\?.*?(?=(?<!\\)\k<escape>?"|$)/gsu,
   '$<address>',
 ]
-const RULES = [...SECRETS, REQUEST_QUERY]
+/* Значение поля с говорящим именем в напечатанном объекте или JSON, строкой или списком. Экранирование и обрыв — как выше. Пустая строка
+   остаётся: «токен не задан» — это причина сбоя, а не секрет. Конец адреса — не имя: в `"https://…/token": 401` код ответа нужен. */
+const NAMED = String.raw`(?<name>${SECRET_NAME}(?<=(?:^|[\s{,"])[\w-]{1,80})\\*"?\s*:\s*)`
+const NAMED_SECRETS: readonly TextRule[] = [
+  [
+    new RegExp(String.raw`${NAMED}\[\s*(?<escape>\\*)".*?(?:(?<!\\)\k<escape>"\s*,?\s*\]|$)`, 'gisu'),
+    '$<name>$<escape>"[Filtered]$<escape>"',
+  ],
+  [
+    new RegExp(String.raw`${NAMED}(?:\d+|(?<escape>\\*)"(?!\k<escape>").*?(?:(?<!\\)\k<escape>"|$))`, 'gisu'),
+    '$<name>$<escape>"[Filtered]$<escape>"',
+  ],
+]
+const RULES = [...SECRETS, REQUEST_QUERY, ...NAMED_SECRETS]
 
 /** Строка события или журнала сервера без секретов. `field` — поле события, в котором она лежит. */
 export function cleanText(text: string, field?: string): string {
