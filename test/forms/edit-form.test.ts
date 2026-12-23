@@ -840,4 +840,37 @@ describe('спорное поле: новый вариант видно рядо
     await colleague({ name: 'Дина' })
     await expect(save()).rejects.toThrow('откройте форму заново')
   })
+
+  test('взял чужое, дописал, а коллега сменил ещё раз: это новый спор, и последний вариант виден', async () => {
+    const { form, colleague, save } = await start()
+    form.take('name')
+    form.state.name = 'Вера Лис'
+    await colleague({ name: 'Галя' })
+    expect(form.state.name).toBe('Вера Лис')
+    expect(form.disputes.value).toEqual({ name: { theirs: 'Галя', isTaken: false } })
+    await expect(save()).rejects.toThrow(REFUSED)
+  })
+
+  test('взял чужое, коллега вернул прежнее, вернул своё: выбирать не из чего', async () => {
+    const { form, colleague } = await start()
+    form.take('name')
+    await colleague({ name: 'Анна' })
+    form.restore('name')
+    expect(form.state.name).toBe('Борис')
+    form.state.name = 'Борис Лис'
+    expect(form.disputes.value).toEqual({})
+  })
+
+  test('прокрутка и слова — о споре, который ещё не решён: не о взятом и не о совпавшем', async () => {
+    const { form, colleague, save } = await start()
+    const revealed: string[] = []
+    for (const key of ['name', 'phone'] as const) form.showsDispute(key, () => revealed.push(key))
+    form.take('name')
+    form.state.phone = '900'
+    /* Совпало с тем, что набрал человек; строки под этим полем нет. */
+    form.state.tags = ['оба']
+    await colleague({ phone: '901', tags: ['оба'] })
+    await expect(save()).rejects.toThrow('показан под полем')
+    expect(revealed).toEqual(['phone'])
+  })
 })

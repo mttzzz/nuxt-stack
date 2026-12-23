@@ -223,9 +223,10 @@ export function useEditForm<Row extends object, Fields extends object>({
     const found = new Map(disputed.value)
     for (const key of keysOf(next)) {
       const dispute = found.get(key)
-      if (dispute === undefined) {
-        if (isChangedField(key) && !isSame(known[key], next[key])) found.set(key, { seen: known[key] })
-      } else if (dispute.mine === undefined && isBackTo(key, next[key])) found.delete(key)
+      const isTheirs = isChangedField(key) && !isSame(known[key], next[key])
+      /* Взял чужое, дописал, а его сменили ещё раз: это новый спор, прежний выбор к нему не относится. */
+      if (isTheirs && (dispute === undefined || dispute.mine !== undefined)) found.set(key, { seen: known[key] })
+      else if (dispute !== undefined && dispute.mine === undefined && isBackTo(key, next[key])) found.delete(key)
     }
     disputed.value = found
   }
@@ -274,15 +275,15 @@ export function useEditForm<Row extends object, Fields extends object>({
     return Object.fromEntries(changed.map((key) => [key, clone(state[key]) ?? null])) as Changes<Fields>
   }
 
-  const isDisputed = (): boolean =>
-    keysOf(saved.value).some((key) => isChangedField(key) && !isSame(known[key], saved.value[key]))
-
-  const isShown = (): boolean => [...disputed.value.keys()].every((key) => shownDisputes.has(key))
+  /* Чужое значение, о котором человеку ещё не сказали. */
+  const isUnseen = (key: keyof Fields): boolean => isChangedField(key) && !isSame(known[key], saved.value[key])
+  const isDisputed = (): boolean => keysOf(saved.value).some(isUnseen)
+  const isShown = (): boolean => keysOf(saved.value).every((key) => !isUnseen(key) || shownDisputes.has(key))
 
   /* Человеку сказали: следующее «Сохранить» — его решение. */
   function refuse(error: unknown): never {
+    const first = [...shownDisputes].find(([key]) => isUnseen(key))
     known = saved.value
-    const first = [...shownDisputes].find(([key]) => disputed.value.has(key))
     first?.[1]()
     refusals += 1
     refusal = error
@@ -396,7 +397,10 @@ export function useEditForm<Row extends object, Fields extends object>({
     },
     restore(key) {
       const dispute = disputed.value.get(key)
-      if (dispute?.mine !== undefined) choose(key, dispute.mine.value, { seen: dispute.seen })
+      if (dispute?.mine === undefined) return
+      choose(key, dispute.mine.value, { seen: dispute.seen })
+      /* Пока стояло чужое, коллега вернул прежнее: спорить не о чем. */
+      noteDisputes(saved.value)
     },
     showsDispute(key, reveal) {
       shownDisputes.set(key, reveal)
