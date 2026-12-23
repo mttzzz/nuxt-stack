@@ -13,6 +13,7 @@ import { serve } from 'srvx/bun'
 
 import { idleTimeoutSeconds, sockets, startScheduleRunner } from '#nuxt-stack/server'
 
+import { captureProcessErrors } from './process-errors.ts'
 import { countUnsentResponses, trackBackgroundWork, trackRequest } from './requests.ts'
 import { installDefaultShutdown } from './shutdown.ts'
 
@@ -46,11 +47,4 @@ process.stdout.write(
 /* Расписания Nitro (`scheduledTasks`) запускает только вход: без этой строки они молча стояли бы. */
 startScheduleRunner?.({ waitUntil: server.waitUntil })
 
-/* Как у апстрима: необработанная ошибка идёт в лог и в хук `error` Nitro (оттуда её берёт Sentry), процесс живёт. */
-for (const type of ['unhandledRejection', 'uncaughtException'] as const) {
-  process.on(type, (reason: unknown) => {
-    const error = reason instanceof Error ? reason : new Error(String(reason))
-    process.stderr.write(`[${type}] ${error.stack ?? error.message}\n`)
-    nitroApp.captureError?.(error, { tags: [type] })
-  })
-}
+captureProcessErrors((error, context) => nitroApp.captureError?.(error, context))

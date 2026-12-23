@@ -49,6 +49,7 @@
     "./server/shutdown": "./src/server/shutdown.ts",
     "./server/readiness": "./src/server/readiness.ts",
     "./server/requests": "./src/server/requests.ts",
+    "./server/process-errors": "./src/server/process-errors.ts",
     "./net": "./src/net/index.ts",
     "./postgres": "./src/postgres/index.ts",
     "./redis": "./src/redis/index.ts",
