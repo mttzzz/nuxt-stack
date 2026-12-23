@@ -232,6 +232,26 @@ for (const engine of engines) {
         expect(await page.evaluate(() => kit.rows.nearTop.value)).toBe(true)
         await page.close()
       })
+
+      test('с конца списка сменили выборку: сначала к началу, потом вопрос о конце — второй страницы не просит', async () => {
+        const page = await open()
+        /* Первой страницы хватает окну с запасом. */
+        await page.addStyleTag({ content: '#box > div { height: 60px !important }' })
+        await scrollTo(page, 10_000)
+        await page.waitForFunction(() => kit.rows.rows.value.length > 30)
+        await loaded(page)
+        await scrollTo(page, 10_000)
+        await loaded(page)
+        const before = cursorHits()
+
+        await page.evaluate(() => kit.address.setSort('id', 'desc'))
+        await page.waitForFunction(() => kit.rows.rows.value[0]?.id === 200)
+        await loaded(page)
+
+        expect(await rowCount(page)).toBe(10)
+        expect(cursorHits()).toBe(before)
+        await page.close()
+      })
     })
 
     describe('адрес', () => {

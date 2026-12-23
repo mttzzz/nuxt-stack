@@ -57,11 +57,14 @@ export function useListScroll(
   )
   if (getCurrentScope()) onScopeDispose(detach)
 
-  watch([() => list.rows.value.length, () => list.status.value], check, { flush: 'post' })
   watch(
-    () => list.scrollTopSeq.value,
-    /* После подмены строк, а не раньше ответа; без плавности: прежних строк уже нет. */
-    () => container()?.scrollTo({ top: 0 }),
+    [() => list.scrollTopSeq.value, () => list.rows.value.length, () => list.status.value],
+    ([seq], [shownSeq]) => {
+      /* После подмены строк, а не раньше ответа; без плавности: прежних строк уже нет. И раньше вопроса о конце: от прежней прокрутки
+         короткая новая выборка вся «у конца», и за ней ушла бы ненужная вторая страница. */
+      if (seq !== shownSeq) container()?.scrollTo({ top: 0 })
+      check()
+    },
     { flush: 'post' },
   )
 
