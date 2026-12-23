@@ -1,0 +1,79 @@
+# Линт, формат и типы
+
+У всех проектов одни команды, одни правила и под проверкой весь код: «зелено» у одного значит то же, что у другого. У проекта на этом пакете за этим
+следят гарды `checkScripts`, `lintConfig` и `formatConfig`, остальные берут то же копией.
+
+## Команды
+
+```jsonc
+// package.json, scripts
+"fmt": "bun fmt --no-script",
+"fmt:check": "bun fmt --no-script --check",
+"lint": "bun lint --no-script --type-aware -f unix",
+"lint:fix": "bun lint --no-script --fix --fix-suggestions --type-aware --type-check -f unix",
+```
+
+Типы — по устройству проекта:
+
+| Проект       | `typecheck`                                                                            |
+| ------------ | -------------------------------------------------------------------------------------- |
+| Nuxt         | `bun --bun nuxt prepare && bun run typecheck:ts && bun run typecheck:vue`              |
+| Vue без Nuxt | `bun check --no-script && vue-typecheck -p tsconfig.json --checker bun`                |
+| без Vue      | `bun check --no-script`, а проектов TypeScript несколько — по команде с `-p` на каждый |
+
+```jsonc
+// Nuxt
+"typecheck:ts": "bun check --no-script -p .nuxt/tsconfig.server.json && bun check --no-script -p .nuxt/tsconfig.shared.json && bun check --no-script -p .nuxt/tsconfig.node.json",
+"typecheck:vue": "vue-typecheck -p .nuxt/tsconfig.app.json --checker bun"
+```
+
+- **`--no-script` обязателен**: без него `bun check` и `bun lint` запускают одноимённый скрипт проекта, и проверка зелёная, ничего не проверив.
+- Своё — в конец общей команды, через `&&`: `… && bun run typecheck:packages`.
+- `fmt:check`, `lint` и `typecheck` идут в pre-push (`lefthook.yml`) без условий. Пуш мимо хука — в той команде, без которой не выкатывают.
+- `eslint`, `prettier`, `oxlint`, `oxfmt`, `vue-tsc` не нужны. `@mttzzz/vue-typecheck` у всех одной версии, её называет гард: `v0.2.1`.
+
+## Правила линта
+
+```jsonc
+// .oxlintrc.json проекта на пакете
+{
+  "extends": ["./node_modules/@mttzzz/nuxt-stack/oxlint.json"],
+  "env": { "browser": true, "node": true, "es2025": true },
+  "options": { "reportUnusedDisableDirectives": "error" },
+  "ignorePatterns": ["node_modules", ".nuxt", ".output", "dist"],
+}
+```
+
+Плагины, категории и правила — общие. `env`, `ignorePatterns` и `options.reportUnusedDisableDirectives` через `extends` не приезжают: без них проект молча
+линтуется слабее.
+
+**Без пакета** положите `oxlint.json` рядом под именем `oxlint.base.json`, байт в байт, и расширяйте его: `"extends": ["./oxlint.base.json"]`. Своё — только в
+`.oxlintrc.json`: тогда расхождение видно сравнением файлов.
+
+**Программа командной строки или служба без Nuxt** берёт ещё `oxlint.program.json` (копия — `oxlint.program.json`), вторым:
+`"extends": ["./oxlint.base.json", "./oxlint.program.json"]`. Он разрешает `no-console` и `no-await-in-loop`: печать — ответ программы, а опрос с паузой и шаги по
+очереди — её работа. На сервере Nuxt оба правила ловят настоящее, там он не нужен.
+
+**Общее не ослабляют.** Строже и под свой код — можно: запрет импорта, список разрешённых имён. Снятое или пониженное до `warn` правило гард просит вернуть или
+назвать с причиной: `lintConfig: { weakened: { 'no-console': 'службы в services/ печатают ответ' } }`; само правило снимайте в `overrides` на нужный каталог, а не
+на весь проект. Ослабление настройкой (`"threshold": 400`) гард не видит. `typescript/no-unsafe-type-assertion` строгое у всех: чужой JSON разбирают схемой или
+проверкой, а не `as`.
+
+**Под проверкой весь код, тесты и скрипты тоже.** Исключить можно `node_modules`, `.nuxt`, `.output`, `dist`, `.tmp`, `.lane`, `.data`, `drizzle`, `**/*.md`;
+остальное — с причиной: `lintConfig: { ignored: { 'vendor/**': 'копия чужого кода, правят её там' } }`. В `test/`, `tests/`, `scripts/` и `*.test.ts` общий
+конфиг снимает только то, что в них норма: `no-await-in-loop`, `no-console`, `no-empty-pattern`, `no-underscore-dangle`, `no-unsafe-type-assertion`,
+`unbound-method`, `consistent-function-scoping`.
+
+## Формат
+
+`.oxfmtrc.json` наследовать нечем: файл остаётся в проекте и повторяет `src/test/guards/oxfmtrc.json`. Свои элементы `ignorePatterns` и `overrides` и новые
+ключи — можно.
+
+## Как перевести проект
+
+1. Команды, конфиги, `lefthook.yml`.
+2. `bun run lint:fix`, затем `bun run fmt`. Дифф прочитать: автоправка бывает не про то.
+3. Лишние комментарии `oxlint-disable`: `bun <пакет>/scripts/drop-unused-directives.ts` из корня проекта, где `<пакет>` — копия этого репозитория.
+4. Остальное — правкой кода. Отключение в строке — с причиной.
+5. **`no-floating-promises` в тестах — первым.** Проверка без `await` зелёная при любой поломке; после `await` тест может покраснеть, и это найденная ошибка.
+6. Чистка поведения не меняет. Нашли ошибку в коде — отдельный коммит.

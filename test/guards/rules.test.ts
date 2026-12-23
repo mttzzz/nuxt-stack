@@ -810,6 +810,34 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'vendor/**: исключение больше не нужно',
     },
     {
+      rule: 'общие правила не ослаблены',
+      changes: edit('.oxlintrc.json', '"rules": {', '"rules": { "typescript/no-unsafe-type-assertion": "off",'),
+      says: '.oxlintrc.json: typescript/no-unsafe-type-assertion снято',
+    },
+    {
+      rule: 'общие правила не ослаблены',
+      changes: edit(
+        '.oxlintrc.json',
+        '"env"',
+        '"overrides": [{ "files": ["app/**"], "rules": { "import/no-cycle": ["warn", {}] } }], "env"',
+      ),
+      says: '.oxlintrc.json: import/no-cycle снято',
+    },
+    {
+      rule: 'общие правила не ослаблены',
+      changes: {
+        '.oxlintrc.json': `{ "extends": ["${PRESET}", "./lint-program.json"] }\n`,
+        'lint-program.json': '{ "rules": { "no-console": "off" } }\n',
+      },
+      says: '.oxlintrc.json: no-console снято',
+    },
+    {
+      rule: 'общие правила не ослаблены',
+      changes: {},
+      options: { lintConfig: { weakened: { 'no-console': 'печатает ответ' } } },
+      says: 'no-console: исключение больше не нужно',
+    },
+    {
       rule: 'категории и строгость — общие',
       changes: edit('.oxlintrc.json', '"env"', '"categories": { "style": "warn" }, "env"'),
       says: '.oxlintrc.json: categories.style: "off"',
@@ -1539,6 +1567,18 @@ it('lintConfig: чужая копия, исключённая с причино�
     lintConfig: { ignored: { 'vendor/**': 'копия чужого кода, правят её там' } },
   })
   expect(await rules['исключено только чужое и сгенерированное']?.()).toEqual([])
+})
+
+it('lintConfig: правило, снятое с причиной, — не нарушение', async () => {
+  const changes = edit(
+    '.oxlintrc.json',
+    '"env"',
+    '"overrides": [{ "files": ["services/**"], "rules": { "no-console": "off" } }], "env"',
+  )
+  const rules = rulesOf('lintConfig', broken.change(changes), {
+    lintConfig: { weakened: { 'no-console': 'службы печатают ответ' } },
+  })
+  expect(await rules['общие правила не ослаблены']?.()).toEqual([])
 })
 
 it('laneContract: токен бота, оставленный дорожке с причиной, — не нарушение', async () => {

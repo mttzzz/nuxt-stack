@@ -53,44 +53,7 @@ export default defineNuxtConfig({
 
 ## Линт, формат и типы
 
-У всех проектов одни команды: «зелено» у одного значит то же, что у другого. За этим следит гард `checkScripts`.
-
-```jsonc
-// package.json, scripts
-"fmt": "bun fmt --no-script",
-"fmt:check": "bun fmt --no-script --check",
-"lint": "bun lint --no-script --type-aware -f unix",
-"lint:fix": "bun lint --no-script --fix --fix-suggestions --type-aware --type-check -f unix",
-"typecheck": "bun --bun nuxt prepare && bun run typecheck:ts && bun run typecheck:vue",
-"typecheck:ts": "bun check --no-script -p .nuxt/tsconfig.server.json && bun check --no-script -p .nuxt/tsconfig.shared.json && bun check --no-script -p .nuxt/tsconfig.node.json",
-"typecheck:vue": "vue-typecheck -p .nuxt/tsconfig.app.json --checker bun"
-```
-
-- Своё — в конец общей команды, через `&&`: `… && bun run typecheck:packages`.
-- `--no-script` обязателен: без него `bun check` запускает скрипт `check` проекта, и проверка зелёная, ничего не проверив.
-- `fmt:check`, `lint` и `typecheck` идут в pre-push (`lefthook.yml`) без условий.
-- `eslint`, `prettier`, `oxlint`, `oxfmt`, `vue-tsc` не нужны. `@mttzzz/vue-typecheck` у всех одной версии, её называет гард.
-
-```jsonc
-// .oxlintrc.json
-{
-  "extends": ["./node_modules/@mttzzz/nuxt-stack/oxlint.json"],
-  "env": { "browser": true, "node": true, "es2025": true },
-  "options": { "reportUnusedDisableDirectives": "error" },
-  "ignorePatterns": ["node_modules", ".nuxt", ".output", "dist"],
-}
-```
-
-Плагины, категории и правила — общие. `env`, `ignorePatterns` и `options.reportUnusedDisableDirectives` через `extends` не приезжают: без них
-проект молча линтуется слабее, за этим следит гард `lintConfig`.
-
-**Линт видит весь код проекта, и тесты со скриптами тоже.** Общий конфиг снимает в `test/`, `scripts/` и `*.test.ts` только то, что в них норма:
-`no-await-in-loop`, `no-console`, `no-empty-pattern`, `no-underscore-dangle`, `no-unsafe-type-assertion`, `unbound-method`, `consistent-function-scoping`. Исключить
-можно `node_modules`, `.nuxt`, `.output`, `dist`, `.tmp`, `.lane`, `.data`, `drizzle`, `**/*.md`; остальное — с причиной:
-`lintConfig: { ignored: { 'vendor/**': 'копия чужого кода, правят её там' } }`.
-
-`.oxfmtrc.json` наследовать нечем: файл остаётся в проекте, гард `formatConfig` сверяет его с общим. Свои элементы `ignorePatterns` и `overrides`
-и новые ключи — можно.
+Команды, общий конфиг линтера и формата — в [checks.md](checks.md).
 
 ## Гарды: что добавилось
 

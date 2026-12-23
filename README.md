@@ -76,6 +76,7 @@ export default defineNuxtConfig({
 | `/operations`                                    | [повтор записи без дублей](docs/operations.md)                          |
 | `/telegram`, `/sentry/alerts`                    | [отправка в Telegram и вебхук алертов Sentry](docs/telegram.md)         |
 | `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов](docs/tests.md)                             |
+| `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                   |
 
 ## Sentry
 

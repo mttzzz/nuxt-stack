@@ -9,7 +9,8 @@
   },
   "files": [
     "src",
-    "oxlint.json"
+    "oxlint.json",
+    "oxlint.program.json"
   ],
   "type": "module",
   "sideEffects": [

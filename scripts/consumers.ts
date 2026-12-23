@@ -39,7 +39,7 @@ async function install(copy: string, commit: string): Promise<void> {
     ROOT,
     'bash',
     '-c',
-    'git archive "$1" $(git ls-tree --name-only "$1" src package.json oxlint.json) | tar -x -C "$2"',
+    'git archive "$1" $(git ls-tree --name-only "$1" src package.json oxlint.json oxlint.program.json) | tar -x -C "$2"',
     '-',
     commit,
     target,

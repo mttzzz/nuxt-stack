@@ -37,6 +37,24 @@ const directory = (pattern: string): string => pattern.replace(/(?:\/\*\*)?(?:\/
 const NOISE =
   /(?:^|\/)(?:no-magic-numbers|sort-keys|id-length|no-ternary|no-null|strict-boolean-expressions|prefer-readonly-parameter-types|no-explicit-any)$/u
 
+/* Уровень — сам по себе или первым в списке с настройками. */
+const isWeak = (level: unknown): boolean => ['off', 'allow', 'warn', 0, 1].includes((list(level)[0] ?? level) as never)
+
+/* Правила, выключенные или пониженные самим проектом: в конфиге, в его `overrides` и в основах, кроме общей. */
+function weakened(project: Checkout, file: string): string[] {
+  const config = project.jsonc(file)
+  return [
+    ...[config, ...list(at(config, 'overrides'))]
+      .flatMap((section) => Object.entries(record(at(section, 'rules'))))
+      .filter(([, level]) => isWeak(level))
+      .map(([rule]) => rule),
+    ...list(at(config, 'extends'))
+      .map(String)
+      .filter((base) => base !== PRESET)
+      .flatMap((base) => weakened(project, posix.join(posix.dirname(file), base))),
+  ]
+}
+
 /* Значение по пути из самого конфига или из того, что он расширяет; пути в `extends` — от файла, где они записаны. */
 function effective(project: Checkout, file: string, path: string): unknown {
   const config = project.jsonc(file)
@@ -49,11 +67,11 @@ function effective(project: Checkout, file: string, path: string): unknown {
 
 /**
  * Линт у всех проектов держится на общем конфиге и видит весь код проекта. `ignored` — что ещё исключено и почему: чужая копия, сборка
- * другим инструментом.
+ * другим инструментом. `weakened` — какое общее правило проект снял и почему.
  */
 export const lintConfigGuard = defineGuard(
   'Настройки линта',
-  (project, { ignored = {} }: { ignored?: Exceptions } = {}) => ({
+  (project, { ignored = {}, weakened: allowed = {} }: { ignored?: Exceptions; weakened?: Exceptions } = {}) => ({
     'основа — общий конфиг пакета'() {
       return list(at(project.jsonc(CONFIG), 'extends')).includes(PRESET) ? [] : [`${CONFIG}: extends: ["${PRESET}"]`]
     },
@@ -69,6 +87,15 @@ export const lintConfigGuard = defineGuard(
               `${CONFIG}: ignorePatterns: «${pattern}» — уберите или назовите причину: lintConfig: { ignored }`,
           ),
         ...staleExceptions(ignored, own),
+      ]
+    },
+    'общие правила не ослаблены'() {
+      const own = [...new Set(weakened(project, CONFIG))]
+      return [
+        ...own
+          .filter((rule) => !allowed[rule])
+          .map((rule) => `${CONFIG}: ${rule} снято — верните или назовите причину: lintConfig: { weakened }`),
+        ...staleExceptions(allowed, own),
       ]
     },
     'категории и строгость — общие'() {

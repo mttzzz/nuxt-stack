@@ -1,4 +1,5 @@
 import { afterAll, expect, it } from 'bun:test'
+import { writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -60,4 +61,30 @@ it('приносит правила всех своих плагинов, про
   const inTests = output.split('\n').filter((line) => line.startsWith('test/'))
   expect(inTests).toHaveLength(1)
   expect(inTests[0]).toContain('typescript(no-floating-promises)')
+})
+
+it('добавка для программ разрешает только печать и шаги по очереди', () => {
+  const found = (...bases: string[]): string[] => {
+    const extended = bases.map((name) => `./node_modules/@mttzzz/nuxt-stack/${name}`)
+    writeFileSync(join(dir, '.oxlintrc.json'), JSON.stringify({ extends: extended }))
+    const lint = Bun.spawnSync([process.execPath, 'lint', '--no-script', '-f', 'unix', 'program.ts'], { cwd: dir })
+    return [...lint.stdout.toString().matchAll(/\[Error\/(?<rule>[^\]]+)\]/gu)]
+      .map(({ groups }) => groups?.rule ?? '')
+      .toSorted()
+  }
+  writeFileSync(
+    join(dir, 'program.ts'),
+    `export async function print(steps: Promise<string>[]): Promise<{ id: string }> {
+  for (const step of steps) console.log(await step)
+  return JSON.parse('{}') as { id: string }
+}
+`,
+  )
+
+  expect(found('oxlint.json')).toEqual([
+    'eslint(no-await-in-loop)',
+    'eslint(no-console)',
+    'typescript(no-unsafe-type-assertion)',
+  ])
+  expect(found('oxlint.json', 'oxlint.program.json')).toEqual(['typescript(no-unsafe-type-assertion)'])
 })
