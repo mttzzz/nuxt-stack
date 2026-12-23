@@ -22,10 +22,11 @@ export function cleanText(text: string, field?: string): string {
 const LIKE_CONSOLE: BunInspectOptions = { depth: 2 }
 
 /* Ошибку `Bun.inspect` печатает как все методы консоли, кроме `warn`: у того нет кадра исходника, а безымянная ошибка названа `warn`. */
-const SOURCE_FRAME = String.raw`(?<=^|: ) *\d+ \| .*\n(?: *\d+ \| .*\n)* *\^\n`
+const SOURCE_FRAME = String.raw`(?<=^|[:[,] ) *\d+ \| .*\n(?: *\d+ \| .*\n)* *\^\n`
+const FRAMES = new RegExp(SOURCE_FRAME, 'gmu')
 const LIKE_WARN: readonly TextRule[] = [
   [new RegExp(`${SOURCE_FRAME}error(?=:)`, 'gmu'), 'warn'],
-  [new RegExp(SOURCE_FRAME, 'gmu'), ''],
+  [FRAMES, ''],
 ]
 
 /* Печатать саму ошибку, чтобы узнать, есть ли что прятать, дорого: ради кадра исходника Bun просматривает файл сборки, это миллисекунды. Её
@@ -56,4 +57,18 @@ export function printable(argument: unknown, method: string): unknown {
   const text = attempt(() => cleanText(Bun.inspect(argument, LIKE_CONSOLE)))
   if (text === undefined) return argument
   return method === 'warn' ? applyRules(text, LIKE_WARN) : text
+}
+
+/**
+ * Запись журнала прода одной строкой: сборщик режет вывод контейнера по переводам строк, и по тексту записи не нашлись бы её поля. Кадра
+ * исходника нет: в проде это код сборки, а место ошибки называет стек.
+ */
+export function printableLine(values: readonly unknown[]): string {
+  const parts = values.map((value) => {
+    /* Чистим по одному: у обрезанного адреса нет закрывающей кавычки, и он унёс бы с собой остальные аргументы. */
+    if (typeof value === 'string') return cleanText(value)
+    const text = attempt(() => Bun.inspect(value, { ...LIKE_CONSOLE, compact: true })) ?? '[не прочитать]'
+    return cleanText(text.replace(FRAMES, ''))
+  })
+  return parts.join(' ').replaceAll(/\s*\n\s*/gu, String.raw`\n `)
 }

@@ -240,3 +240,36 @@ test('аргумент, который нельзя прочитать, не р�
   logger.error('упало', hostile)
   expect(titlesOf(await sdk.take())).toEqual(['[jobs] упало', '[jobs] упало'])
 })
+
+describe('журнал контейнера в проде', () => {
+  test('одна запись — одна строка: поля, стек, место и причина на месте, секретов нет', async () => {
+    const child = Bun.spawn(['bun', join(import.meta.dir, 'helpers/print-production.ts')], {
+      env: { ...process.env, NODE_ENV: 'production' },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    const [out, errors] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ])
+    const info = out.trimEnd().split('\n')
+    const problems = errors.trimEnd().split('\n')
+
+    expect(info).toHaveLength(2)
+    expect(problems).toHaveLength(3)
+    expect(info[0]).toBe(String.raw`[jobs] поля { a: 1, b: { c: 2 }, list: [ 1, 2 ], text: "две\nстроки" } и 100%% %s`)
+    expect(info[1]).toContain('/bot[Filtered]/sendMessage')
+    expect(info[1]).not.toMatch(new RegExp(`${BOT}|chat_id|${PRIVATE_TEXT}`, 'u'))
+    expect(info[1]).toEndWith('{ attempt: 3 }')
+    expect(problems[0]).toBe(String.raw`[jobs] текст\n в две строки`)
+    for (const line of problems.slice(1)) {
+      expect(line).toMatch(
+        /TypeError: не ушло\\n at sendMail \(.*print-production\.ts:\d+:\d+\).*error: порт закрыт\\n at sendMail/u,
+      )
+      /* Кадр исходника — код сборки, в одной строке он только мешает. */
+      expect(line).not.toContain(' | ')
+    }
+    expect(problems[1]).toEndWith('{ attempt: 2 }')
+  })
+})
