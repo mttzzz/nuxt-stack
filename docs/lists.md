@@ -97,5 +97,8 @@ export default defineSelectHandler({
   список: уволенный в старой записи виден, но не предлагается. Только `selectedIds` — только выбранное, с `search` — выбранное впереди
   найденного. `value` — это id. `limit` от 1 до 200, по умолчанию 20; порядок — по первой колонке `search` или `orderBy`. Свои параметры адреса —
   `filters` (схема zod), они в `ctx.filters`; в `ctx.event` — маршрут. Без `ability` список открыт любому вошедшему.
+- Своя обёртка ручки — `runSelect({ query, user }, options)`: те же настройки без `ability`, в `ctx` — `user` и `filters`, `event` нет. Вход и
+  право проверяете до вызова.
+- Фильтрует другой сервис — `dayBounds({ from, to }, zone)` отдаёт дни моментами `[from, to)`: `{ from?: Date, to?: Date }`, по тем же правилам.
 - Не таблица (`DISTINCT`, чужой сервис) — `defineSelectHandler({ load({ search, limit, ctx }), byIds(ids, ctx), toItem })`: права в обоих
   проверяете сами, `ids` — строки из адреса.

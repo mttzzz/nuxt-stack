@@ -1,7 +1,7 @@
 /* Списки на сервере: курсорная и постраничная выдача, фильтры адреса и варианты для селектов поверх `drizzle-orm` (Postgres) и `zod`. */
 
 export { type CursorV1, decodeCursor, encodeCursor, type SortOrder } from './cursor.ts'
-export { type DateKind, type DateRange, dateRangeWhere } from './dates.ts'
+export { type DateKind, type DateRange, dateRangeWhere, dayBounds } from './dates.ts'
 export { boolArray, dateRange, enumArray, idArray, type IdValue, intFilter } from './filters.ts'
 export {
   type CursorColumns,
@@ -24,9 +24,11 @@ export { containsPattern, searchWhere } from './search.ts'
 export {
   defineSelectHandler,
   type LoadSelect,
+  runSelect,
   type SelectContext,
   type SelectDatabase,
   type SelectHandler,
+  type SelectInput,
   type SelectItem,
   type TableSelect,
 } from './select.ts'

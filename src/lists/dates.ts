@@ -40,6 +40,24 @@ export interface DateRange<TBound = string | Date> {
   to?: TBound | null | undefined
 }
 
+/** Момент, с которого день `side: 'from'` начался или `side: 'to'` уже кончился. */
+function edgeOf(value: string, side: 'from' | 'to', zone: string | null | undefined): Date {
+  const parsed = parseFilterDay(value)
+  if (parsed === undefined) refuseQuery('Дата фильтра — в виде ГГГГ-ММ-ДД')
+  return startOfDay(side === 'from' ? parsed : calendarDay({ ...parsed, day: parsed.day + 1 }), zone)
+}
+
+/**
+ * Дни `YYYY-MM-DD` — моментами `[from, to)`: день `to` входит целиком. Для сервиса, который фильтрует сам; пустая граница пропущена,
+ * негодный день — 400, негодная зона — UTC. У пресета то же отдаёт `presetBounds`.
+ */
+export function dayBounds(
+  { from, to }: DateRange<string>,
+  zone: string | null | undefined,
+): { from?: Date; to?: Date } {
+  return { ...(from && { from: edgeOf(from, 'from', zone) }), ...(to && { to: edgeOf(to, 'to', zone) }) }
+}
+
 function bound(
   column: AnyPgColumn,
   value: string | Date,
@@ -58,11 +76,8 @@ function bound(
     }
     return sql`${column} ${operator} ${value.toISOString()}`
   }
-  const parsed = parseFilterDay(value)
-  if (parsed === undefined) refuseQuery('Дата фильтра — в виде ГГГГ-ММ-ДД')
-  const day = side === 'from' ? parsed : calendarDay({ ...parsed, day: parsed.day + 1 })
   /* У колонки `date` зоны нет: Postgres отбросил бы время и взял день полуночи, то есть предыдущий восточнее Гринвича. */
-  const start = startOfDay(day, column.getSQLType() === 'date' ? undefined : zone)
+  const start = edgeOf(value, side, column.getSQLType() === 'date' ? undefined : zone)
   return sql`${column} ${operator} ${start.toISOString()}`
 }
 

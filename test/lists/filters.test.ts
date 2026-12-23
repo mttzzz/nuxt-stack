@@ -9,6 +9,7 @@ import {
   containsPattern,
   dateRange,
   dateRangeWhere,
+  dayBounds,
   enumArray,
   idArray,
   intFilter,
@@ -128,6 +129,25 @@ describe('начало дня в зоне', () => {
       if (local.format(instant) !== iso || local.format(instant - 1) === iso) wrong.push(iso)
     }
     expect(wrong).toEqual([])
+  })
+})
+
+describe('dayBounds', () => {
+  test('дни зоны — моментами, день `to` входит целиком', () => {
+    expect(dayBounds({ from: '2026-10-01', to: '2026-10-01' }, 'Europe/Minsk')).toEqual({
+      from: new Date('2026-09-30T21:00:00.000Z'),
+      to: new Date('2026-10-01T21:00:00.000Z'),
+    })
+    /* День перевода часов — 23 часа. */
+    expect(dayBounds({ to: '2026-03-29' }, 'Europe/Berlin')).toEqual({ to: new Date('2026-03-29T22:00:00.000Z') })
+  })
+
+  test('пустой границы нет и среди ключей; негодная зона — UTC; негодный день — 400', () => {
+    expect(Object.keys(dayBounds({ from: '', to: null }, 'Europe/Minsk'))).toEqual([])
+    expect(dayBounds({ from: '2026-10-01' }, 'Not/AZone')).toEqual({ from: new Date('2026-10-01T00:00:00.000Z') })
+    for (const from of ['2026-02-30', '01.02.2026', '12026-01-01']) {
+      expect(() => dayBounds({ from }, 'UTC')).toThrow(expect.objectContaining({ status: 400 }))
+    }
   })
 })
 

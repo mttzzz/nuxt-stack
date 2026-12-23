@@ -19,6 +19,7 @@ import {
   dateRangeWhere,
   parseListQuery,
   runList,
+  runSelect,
   searchWhere,
 } from '../../src/lists/index.ts'
 import { clients, openListsDatabase } from './database.ts'
@@ -287,6 +288,27 @@ describe('селект', () => {
     expect((await send(guarded, '', 'stranger')).status).toBe(403)
     expect((await send(open, '', 'stranger')).status).toBe(200)
     expect((await send(open, '', null)).status).toBe(401)
+  })
+
+  const run = (query: Record<string, string>, id = 'me') =>
+    runSelect(
+      { query, user: { id, permissions: [] } },
+      {
+        ...options,
+        filters: z.object({ partnerId: idArray(clients.partnerId).optional() }),
+        scope: ({ user }) => (user.id === 'nobody' ? undefined : eq(clients.ownerId, user.id)),
+        offered: ({ filters }) => (filters.partnerId ? eq(clients.partnerId, filters.partnerId[0] ?? 0) : undefined),
+        limit: 4,
+      },
+    )
+  test('runSelect — та же выдача без обёртки: права, выбранное, фильтры и отказы', async () => {
+    expect(values(await run({ selectedIds: '6,10,999' }))).toEqual([10])
+    expect(values(await run({ partnerId: '2', limit: '200' }))).toEqual(
+      await database.ids("select id from lists_clients where owner_id = 'me' and partner_id = 2 order by name, id"),
+    )
+    expect(await run({})).toHaveLength(4)
+    await expect(run({}, 'nobody')).rejects.toMatchObject({ status: 403 })
+    await expect(run({ selectedIds: 'abc' })).rejects.toMatchObject({ status: 400 })
   })
 
   test('своя схема параметров и событие в ctx: маршрут и фильтр решают, чьи записи', async () => {

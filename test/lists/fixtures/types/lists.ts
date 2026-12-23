@@ -16,6 +16,7 @@ import {
   idArray,
   intFilter,
   runList,
+  runSelect,
 } from '../../../../src/lists/index.ts'
 
 declare module '../../../../src/access/index.ts' {
@@ -168,6 +169,27 @@ export const loaded = defineSelectHandler({
     return { value: row.code, label: `${row.weight}${nope}` }
   },
 })
+
+export async function wrapped(user: { id: string; permissions: string[]; companyId: number; timeZone: string }) {
+  const input = { query: {}, user }
+  const common = { db, table: orders, id: orders.id, search: [orders.title] }
+  const found = await runSelect(input, {
+    ...common,
+    filters: z.object({ kind: z.string().optional() }),
+    scope: ({ user: who, filters: parsed }) => (parsed.kind ? eq(orders.companyId, who.companyId) : 'all'),
+    toItem: (row) => ({ value: row.id, label: row.title, comment: row.comment }),
+  })
+  const note: string | null | undefined = found[0]?.comment
+  await runSelect(input, {
+    ...common,
+    // @ts-expect-error события здесь нет
+    scope: ({ event }) => (event ? 'all' : undefined),
+    toItem: () => ({ value: 1, label: '' }),
+  })
+  // @ts-expect-error право проверяет своя ручка: здесь `ability` ничего бы не закрыла
+  await runSelect(input, { ...common, ability: ability, scope: 'all', toItem: () => ({ value: 1, label: '' }) })
+  return note
+}
 
 type Items = typeof loaded extends EventHandlerWithFetch<infer _Request, infer Response> ? Awaited<Response> : never
 declare const items: Items
