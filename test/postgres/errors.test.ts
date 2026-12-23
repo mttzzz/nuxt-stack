@@ -10,6 +10,7 @@ import {
   isUniqueViolation,
   rootCauseMessage,
 } from '../../src/postgres/index.ts'
+import { isUnstorableText } from '../../src/postgres/sql-state.ts'
 
 /* Ошибки — настоящие, от Postgres дорожки через Drizzle: форму обёртки и место кода решают они, а не тест. */
 
@@ -50,6 +51,16 @@ describe('ошибки Postgres сквозь Drizzle', () => {
     const error = await failureOf(sql`insert into children values (42)`)
 
     expect([isUniqueViolation(error), isForeignKeyViolation(error)]).toEqual([false, true])
+  })
+
+  test.each([
+    ['в тексте', sql`select ${'а\u0000б'}::text`],
+    ['в jsonb', sql`select ${String.raw`{"name":"\u0000"}`}::text::jsonb`],
+  ])('нулевой символ %s', async (_place, query) => {
+    const error = await failureOf(query)
+
+    expect(isUnstorableText(error)).toBe(true)
+    expect(isUnstorableText(await failureOf(sql`select 'слово'::int`))).toBe(false)
   })
 
   test('сбой запроса узнаётся и под обёртками, чужая ошибка — нет', async () => {

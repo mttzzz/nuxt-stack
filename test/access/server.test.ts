@@ -12,6 +12,7 @@ import {
   protect,
   type SessionRead,
 } from '../../src/access/server/index.ts'
+import { createAppError } from '../../src/errors/server.ts'
 
 /* Обёртки на настоящем приложении h3: что получит браузер на каждый исход чтения сессии. Сборку Nitro целиком проверяет app.test.ts. */
 
@@ -245,4 +246,29 @@ test('тело читается один раз: второе чтение — �
 
   expect(await send(once, init)).toMatchObject({ status: 200, body: { a: 1 } })
   expect((await send(twice, init)).status).toBe(500)
+})
+
+const unstorable = (code: string): Error =>
+  new Error('Failed query', { cause: Object.assign(new Error('invalid byte sequence'), { code }) })
+
+describe('символ, которого база не хранит', () => {
+  const asIs = refused(400, 'BAD_REQUEST', 'Недопустимый символ в запросе')
+
+  test.each(['22021', '22P05'])('%s — 400, а не 500, под обеими обёртками', async (code) => {
+    const fail = () => Promise.reject(unstorable(code))
+
+    expect(await send(defineAuthenticatedEventHandler(fail))).toMatchObject(asIs)
+    expect(await send(defineProtectedEventHandler(viewUsers, fail))).toMatchObject(asIs)
+  })
+
+  test('другая ошибка базы — 500, намеренный отказ с такой причиной — как бросили', async () => {
+    const other = await send(defineAuthenticatedEventHandler(() => Promise.reject(unstorable('23505'))))
+    const own = await send(
+      defineAuthenticatedEventHandler(() => {
+        throw createAppError({ statusCode: 409, message: 'Своё', cause: unstorable('22021') })
+      }),
+    )
+
+    expect([other.status, own.status]).toEqual([500, 409])
+  })
 })

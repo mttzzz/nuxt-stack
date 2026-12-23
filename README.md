@@ -250,6 +250,7 @@ export default defineProtectedEventHandler(viewUsers, async (event) => {
 | гость; сессия истекла; пользователь удалён | 401                       | `UNAUTHORIZED`        |
 | заблокирован                               | 403                       | `ACCOUNT_BANNED`      |
 | сессию не прочитать                        | 503 и `Retry-After`       | `SESSION_UNAVAILABLE` |
+| прислал нулевой байт, и он дошёл до базы   | 400                       | `BAD_REQUEST`         |
 
 - `defineAuthenticatedEventHandler` пускает любого, кто вошёл: доступ решает сам ресурс. Для своей обёртки есть `protect(event, ability)` и
   `authenticate(event)`, для сокета — `readSession(headers)`: его `unavailable` — не «вы не вошли», закрывают кодом 1013.

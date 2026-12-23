@@ -1,6 +1,9 @@
 import { setUser } from '@sentry/bun'
 import { defineHandler, type EventHandlerRequest, type EventHandlerWithFetch, type H3Event, HTTPError } from 'nitro/h3'
 
+import { isUnstorableText } from '../../postgres/sql-state.ts'
+import { createLogger } from '../../sentry/runtime/logger.ts'
+import { deliberateHttpError } from '../../sentry/runtime/utils/http-error.ts'
 import { requestUser } from '../../sentry/runtime/utils/request-user.ts'
 import { type Ability, allows, type SessionUser } from '../index.ts'
 import {
@@ -93,6 +96,23 @@ export async function protect<Event extends AccessEvent>(
   return authenticated
 }
 
+const logger = createLogger('access')
+
+/* Нулевой байт проходит `z.string()`, а Postgres его не хранит. Ловим отказ базы, а не ищем символ в каждом запросе: ввод бывает телом,
+   адресом и именем файла. Строка в журнале — на случай, когда символ принёс не человек, а чужой API. */
+async function refuseUnstorable<Result>(
+  event: ProtectedEvent,
+  handler: (event: ProtectedEvent) => Result | Promise<Result>,
+): Promise<Result> {
+  try {
+    return await handler(event)
+  } catch (error) {
+    if (!isUnstorableText(error) || deliberateHttpError(error) !== undefined) throw error
+    logger.info('база не хранит символ из запроса', { method: event.req.method, path: event.url.pathname })
+    throw refusal({ status: 400, code: 'BAD_REQUEST', message: 'Недопустимый символ в запросе' })
+  }
+}
+
 type AccessHandler<Result> = EventHandlerWithFetch<EventHandlerRequest, Promise<Result>>
 
 /* `defineHandler` — из `nitro/h3`: обёртка `nuxt/server` держит тело запроса в памяти до конца, и загрузке файла понадобилась бы своя.
@@ -103,14 +123,14 @@ export function defineProtectedEventHandler<Result>(
   ability: Ability,
   handler: (event: ProtectedEvent) => Result | Promise<Result>,
 ): AccessHandler<Result> {
-  return defineHandler(async (event) => handler(await protect(event, ability)))
+  return defineHandler(async (event) => refuseUnstorable(await protect(event, ability), handler))
 }
 
 /** Ручка для любого, кто вошёл: доступ решает сам ресурс. */
 export function defineAuthenticatedEventHandler<Result>(
   handler: (event: ProtectedEvent) => Result | Promise<Result>,
 ): AccessHandler<Result> {
-  return defineHandler(async (event) => handler(await authenticate(event)))
+  return defineHandler(async (event) => refuseUnstorable(await authenticate(event), handler))
 }
 
 declare module 'nuxt/schema' {
