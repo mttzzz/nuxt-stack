@@ -631,8 +631,13 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     },
     {
       rule: 'прод читает только свой бакет, дорожка — не его',
-      changes: edit(IMGPROXY_VALUES, "ADDRESSES: 'false'", "ADDRESSES: 'true'"),
-      says: 'через imgproxy видна сеть кластера',
+      changes: edit(IMGPROXY_VALUES, "ADDRESSES: 'true'", "ADDRESSES: 'false'"),
+      says: 'изнутри кластера адрес бакета частный',
+    },
+    {
+      rule: 'прод читает только свой бакет, дорожка — не его',
+      changes: edit(IMGPROXY_VALUES, "REDIRECTS: '0'", "REDIRECTS: '3'"),
+      says: "IMGPROXY_MAX_REDIRECTS: '0' — иначе редирект",
     },
     {
       rule: 'прод читает только свой бакет, дорожка — не его',
@@ -1585,6 +1590,23 @@ it('lintConfig: правило, снятое с причиной, — не на�
     lintConfig: { weakened: { 'no-console': 'службы печатают ответ' } },
   })
   expect(await rules['общие правила не ослаблены']?.()).toEqual([])
+})
+
+it('imgproxy: у `s3://` адреса частной сети запрещены, а источник без хоста — ошибка', async () => {
+  const check = async (prodSource: string, changes: Changes): Promise<readonly string[]> => {
+    const options = { imgproxy: { clientTimeoutMs: 40_000, maxFileBytes: 10_000_000, prodSource } }
+    return (
+      (await rulesOf('imgproxy', broken.change(changes), options)[
+        'прод читает только свой бакет, дорожка — не его'
+      ]?.()) ?? []
+    )
+  }
+  const s3 = edit(IMGPROXY_VALUES, 'https://my-app-files.example.com/', 's3://my-app/')
+  expect(await check('s3://my-app/', s3)).toEqual([
+    expect.stringContaining("ADDRESSES: 'false' — иначе через imgproxy"),
+  ])
+  const loose = edit(IMGPROXY_VALUES, 'https://my-app-files.example.com/', 'https://my-app-files.example.com')
+  expect(await check('https://my-app-files.example.com', loose)).toEqual([expect.stringContaining('косая после него')])
 })
 
 it('laneContract: токен бота, оставленный дорожке с причиной, — не нарушение', async () => {

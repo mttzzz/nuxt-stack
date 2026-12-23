@@ -126,10 +126,26 @@ export const imgproxyGuard = defineGuard(
         const problems: string[] = []
         if (prod.IMGPROXY_ALLOWED_SOURCES !== prodSource)
           problems.push(`${VALUES}: IMGPROXY_ALLOWED_SOURCES: ${prodSource}`)
-        if (prod.IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES !== 'false') {
+        const isHttp = /^https?:/u.test(prodSource)
+        if (isHttp && !/^https?:\/\/[^/@*]+\//u.test(prodSource)) {
           problems.push(
-            `${VALUES}: IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES: 'false' — иначе через imgproxy видна сеть кластера`,
+            `prodSource: ${prodSource} — нужен один хост и косая после него, иначе приставке подойдёт и чужой`,
           )
+        }
+        /* Адрес DigitalOcean Spaces изнутри VPC — частный: с запретом imgproxy отвечает 404 на каждое фото. Периметр держат источник и запрет
+           редиректов: список источников на них не распространяется. У `s3://` адрес не проверяется, и запрет ничему не мешает. */
+        const perimeter: [key: string, value: string, why: string][] = isHttp
+          ? [
+              [
+                'IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES',
+                'true',
+                'изнутри кластера адрес бакета частный, фото не прочитаются',
+              ],
+              ['IMGPROXY_MAX_REDIRECTS', '0', 'иначе редирект уведёт imgproxy в сеть кластера'],
+            ]
+          : [['IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES', 'false', 'иначе через imgproxy видна сеть кластера']]
+        for (const [key, value, why] of perimeter) {
+          if (prod[key] !== value) problems.push(`${VALUES}: ${key}: '${value}' — ${why}`)
         }
         for (const { env } of laneContainers(project)) {
           const sources = env.IMGPROXY_ALLOWED_SOURCES?.split(',') ?? []

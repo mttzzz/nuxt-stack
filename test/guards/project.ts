@@ -268,7 +268,8 @@ env:
   useSecret: true
 env:
   IMGPROXY_ALLOWED_SOURCES: https://my-app-files.example.com/
-  IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES: 'false'
+  IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES: 'true'
+  IMGPROXY_MAX_REDIRECTS: '0'
   IMGPROXY_WORKERS: '2'
   IMGPROXY_MAX_SRC_RESOLUTION: '64'
   IMGPROXY_MAX_SRC_FILE_SIZE: '67108864'
@@ -314,6 +315,7 @@ spec:
             - { name: IMGPROXY_SALT, value: 'bb22' }
             - { name: IMGPROXY_ALLOWED_SOURCES, value: 'http://rustfs:9000/\${BUCKET}/,https://my-app-files-dev.example.com/' }
             - { name: IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES, value: 'true' }
+            - { name: IMGPROXY_MAX_REDIRECTS, value: '0' }
             - { name: IMGPROXY_WORKERS, value: '1' }
             - { name: IMGPROXY_MAX_SRC_RESOLUTION, value: '64' }
             - { name: IMGPROXY_MAX_SRC_FILE_SIZE, value: '67108864' }
