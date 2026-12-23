@@ -17,6 +17,7 @@ const BROWSER = [
   './query',
   './version',
   './sign-in',
+  './sign-in/form',
   './tables',
   './tables/date-presets',
   './sessions/device',
@@ -26,10 +27,7 @@ const BROWSER = [
 ]
 /* И в браузере, и на сервере. */
 const SHARED = new Set(['./access', './errors', './tables/date-presets', './sessions/device'])
-/* Компонент импортируют из `.vue`, а такие файлы `bun check` не проверяет. */
-const subpaths = Object.entries(manifest.exports)
-  .filter(([name, file]) => !['.', './package.json'].includes(name) && !file.endsWith('.vue'))
-  .map(([name]) => name)
+const subpaths = Object.keys(manifest.exports).filter((name) => !['.', './package.json'].includes(name))
 const isTest = (name: string): boolean => name.startsWith('./test/') || name.startsWith('./cli/')
 const browserOnly = new Set(BROWSER.filter((name) => !SHARED.has(name)))
 /* Проект TypeScript, файл, который он видит, и подпути в нём. */

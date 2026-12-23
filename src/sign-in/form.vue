@@ -11,6 +11,7 @@ import { UAlert, UButton, UFormField, UInput, UPinInput, USeparator } from '#com
 import { useSignInReturn } from '../access/client/index.ts'
 import { type AuthAnswer, type AuthFailure, type AuthFetchOptions, type SignInStep, useOtpSignIn } from './index.ts'
 
+/* Что значит каждый проп — в form.d.vue.ts. */
 const {
   title = '',
   gradient,
@@ -25,26 +26,17 @@ const {
   describe,
   leave,
 } = defineProps<{
-  /** Название крупной надписью с переливом; вместо неё — слот `logo`. */
   title?: string
-  /** Цвета краёв надписи; по умолчанию — оттенки основного цвета. */
   gradient?: readonly [string, string] | undefined
-  /** Плашка над формой: почему человек здесь. */
   notice?: { text: string; color?: 'info' | 'warning'; icon?: string } | undefined
-  /** Строка над полем адреса. */
   hint?: string
   placeholder?: string
-  /** Куда ушёл код. */
   sentText?: (email: string) => string
-  /** Строка под формой кода; пустая — без неё: код приходит не письмом. */
   codeHint?: string
-  /** Адреса для входа без кода в dev: кнопки ведут на `/api/dev-login?email=…`. В прод-сборку не попадают. */
   devLogins?: readonly string[]
-  /** Запросить код: `send` у `useOtpSignIn`. */
   send: (email: string, options: AuthFetchOptions) => PromiseLike<AuthAnswer>
   verify: (email: string, code: string, options: AuthFetchOptions) => PromiseLike<AuthAnswer>
   describe?: ((failure: AuthFailure, step: SignInStep) => string | undefined) | undefined
-  /** Уйти со страницы по-своему. Без него — возврат по `?redirect=`, и он же срабатывает при входе в соседней вкладке. */
   leave?: (() => unknown) | undefined
 }>()
 

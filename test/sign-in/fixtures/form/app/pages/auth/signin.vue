@@ -4,6 +4,7 @@ import SignInForm from '@mttzzz/nuxt-stack/sign-in/form'
 
 definePageMeta({ access: 'public' })
 
+const devLogins = import.meta.dev ? ['dev@example.com'] : []
 const { own, bare } = useRoute().query
 
 /* Отвечает как клиент Better Auth; сам сервер подменяет тест. */
@@ -43,7 +44,7 @@ const leave = () => {
   <SignInForm
     v-else
     :title="bare ? 'very-long-name.example.com' : 'my-app.example'"
-    :dev-logins="['dev@example.com']"
+    :dev-logins="devLogins"
     :send="send"
     :verify="verify"
   />
