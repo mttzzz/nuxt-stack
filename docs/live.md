@@ -33,7 +33,11 @@ useLiveSocket({
   /* Другая сессия — другой адрес: новый подключается сразу. */
   query: () => ({ session: session.value.data?.session.id ?? '' }),
   onMessage: (data) => apply(JSON.parse(data)),
-  onReconnect: () => queryClient.invalidateQueries(),
+  /* И сессию: в соседнем окне «вернулись из входа как», и это окно подключилось уже с новой cookie, без `onRefused`. */
+  onReconnect: () => {
+    void session.value.refetch()
+    void queryClient.invalidateQueries()
+  },
   onRefused: () => session.value.refetch(),
 })
 
