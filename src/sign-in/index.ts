@@ -87,6 +87,8 @@ export interface OtpSignIn {
   /** Сколько секунд ждать повторной отправки на этот адрес. */
   cooldown: Readonly<Ref<number>>
   error: Readonly<Ref<string | undefined>>
+  /** Сервер отверг сам адрес, а не запрос: обрыв, лимит и 5xx — не про него. */
+  isEmailRejected: Readonly<Ref<boolean>>
   /** Сервер отверг код: ячейки красные до первой набранной цифры. */
   isCodeRejected: Readonly<Ref<boolean>>
   submitEmail: () => Promise<void>
@@ -120,6 +122,9 @@ interface Pause {
   refusal: string | undefined
 }
 
+/* После обрыва, срока, лимита и 5xx то, что ввёл человек, ещё годно. */
+const isInputRejected = ({ status = 0 }: AuthFailure): boolean => status >= 400 && status < 500 && status !== 429
+
 export function useOtpSignIn({
   send,
   verify,
@@ -149,6 +154,7 @@ export function useOtpSignIn({
     },
   })
   const error = ref<string>()
+  const isEmailRejected = ref(false)
   const isCodeRejected = ref(false)
 
   const sent = new Set<string>()
@@ -179,6 +185,7 @@ export function useOtpSignIn({
 
   function clearRefusal(): void {
     error.value = undefined
+    isEmailRejected.value = false
     isCodeRejected.value = false
   }
   watch(
@@ -200,6 +207,7 @@ export function useOtpSignIn({
       pause(address, cooldownSeconds)
       return true
     }
+    isEmailRejected.value = isInputRejected(failure)
     error.value = describe?.(failure, 'email') ?? defaultText(failure, 'email')
     if (failure.retryAfter !== undefined)
       pause(address, failure.retryAfter, sent.has(address) ? undefined : error.value)
@@ -235,9 +243,7 @@ export function useOtpSignIn({
       return
     }
     busy.value = false
-    /* Отверг сам код только ответ 4xx, и не лимит запросов: после обрыва, срока и 5xx код ещё годен. */
-    const { status = 0 } = failure
-    if (status >= 400 && status < 500 && status !== 429) {
+    if (isInputRejected(failure)) {
       code.value = []
       isCodeRejected.value = true
     }
@@ -265,6 +271,7 @@ export function useOtpSignIn({
     busy,
     cooldown: computed(() => secondsLeft(email.value)),
     error,
+    isEmailRejected,
     isCodeRejected,
     submitEmail,
     submitCode,

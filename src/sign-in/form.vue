@@ -45,13 +45,26 @@ const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u
 
 /* Переходу нужен `busy` формы, а форме — переход: он назначается следом. */
 let depart: () => unknown
-const { step, email, code, digits, busy, cooldown, error, isCodeRejected, submitEmail, submitCode, resend, back } =
-  useOtpSignIn({
-    send: (address, options) => send(address, options),
-    verify: (address, otp, options) => verify(address, otp, options),
-    describe: (failure, at) => describe?.(failure, at),
-    onSignedIn: () => depart(),
-  })
+const {
+  step,
+  email,
+  code,
+  digits,
+  busy,
+  cooldown,
+  error,
+  isEmailRejected,
+  isCodeRejected,
+  submitEmail,
+  submitCode,
+  resend,
+  back,
+} = useOtpSignIn({
+  send: (address, options) => send(address, options),
+  verify: (address, otp, options) => verify(address, otp, options),
+  describe: (failure, at) => describe?.(failure, at),
+  onSignedIn: () => depart(),
+})
 depart = leave === undefined ? useSignInReturn({ route: useRoute(), navigate: navigateTo, busy }) : () => leave()
 
 const addressError = ref<string>()
@@ -59,6 +72,10 @@ watch(email, () => {
   addressError.value = undefined
 })
 const refusal = computed(() => addressError.value ?? error.value)
+/* Красное поле говорит «исправьте введённое»: обрыв, лимит и 5xx — не про него. */
+const isFieldWrong = computed(
+  () => addressError.value !== undefined || (step.value === 'email' ? isEmailRejected.value : isCodeRejected.value),
+)
 
 async function requestCode(): Promise<void> {
   if (ADDRESS.test(email.value)) await submitEmail()
@@ -142,7 +159,7 @@ const openDevLogin = (address: string): unknown =>
             </p>
             <UFormField
               size="xl"
-              :error="refusal"
+              :error="isFieldWrong ? refusal : undefined"
             >
               <UInput
                 v-model="email"
@@ -154,12 +171,19 @@ const openDevLogin = (address: string): unknown =>
                 :placeholder="placeholder"
               />
               <template
-                v-if="refusal"
+                v-if="isFieldWrong"
                 #error
               >
                 <span role="alert">{{ refusal }}</span>
               </template>
             </UFormField>
+            <p
+              v-if="refusal && !isFieldWrong"
+              class="refusal"
+              role="alert"
+            >
+              {{ refusal }}
+            </p>
             <UButton
               type="submit"
               label="Получить код"
@@ -179,7 +203,7 @@ const openDevLogin = (address: string): unknown =>
             <p class="line">{{ sentText(email) }}</p>
             <UFormField
               size="xl"
-              :error="refusal"
+              :error="isFieldWrong ? refusal : undefined"
             >
               <UPinInput
                 ref="pin"
@@ -190,17 +214,22 @@ const openDevLogin = (address: string): unknown =>
                 autofocus
                 placeholder="0"
                 :length="CODE_LENGTH"
-                :color="isCodeRejected ? 'error' : undefined"
-                :highlight="isCodeRejected"
                 @complete="submitCode"
               />
               <template
-                v-if="refusal"
+                v-if="isFieldWrong"
                 #error
               >
                 <span role="alert">{{ refusal }}</span>
               </template>
             </UFormField>
+            <p
+              v-if="refusal && !isFieldWrong"
+              class="refusal"
+              role="alert"
+            >
+              {{ refusal }}
+            </p>
             <UButton
               type="submit"
               label="Войти"
@@ -333,6 +362,12 @@ const openDevLogin = (address: string): unknown =>
   line-height: 1.25rem;
 }
 
+/* Там же, где Nuxt UI пишет ошибку поля. */
+.refusal {
+  margin: -0.75rem 0 0;
+  color: var(--ui-error);
+}
+
 .field {
   width: 100%;
 }
@@ -404,7 +439,9 @@ const openDevLogin = (address: string): unknown =>
   --shine: rgb(0 0 0 / 35%);
   --spread: 70px;
 
-  margin: 0;
+  /* Фон — это и есть буквы: хвосты «р» и «у» ниже строки без запаса срезало бы. */
+  margin: 0 0 -0.2em;
+  padding-bottom: 0.2em;
   font-size: clamp(1.25rem, min(13vw, 180vw / var(--chars)), 4.75rem);
   font-weight: 800;
   line-height: 1.1;

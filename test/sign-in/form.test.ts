@@ -41,6 +41,8 @@ interface Answer {
 
 const cells = (page: Page) => page.locator('input[autocomplete="one-time-code"]')
 const alert = (page: Page) => page.getByRole('alert')
+/* Поле, которое Nuxt UI покрасил ошибкой. */
+const redFields = (page: Page): Promise<number> => page.locator('input[class*="ring-error"]').count()
 const focusedCell = (page: Page): Promise<number> =>
   cells(page).evaluateAll((inputs) => inputs.findIndex((input) => input === document.activeElement))
 const typed = (page: Page): Promise<string> =>
@@ -108,7 +110,21 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.keyboard.type('user@example')
     await page.keyboard.press('Enter')
     await alert(page).getByText('Проверьте адрес: в нём ошибка').waitFor()
+    expect(await redFields(page)).toBe(1)
     expect(calls).toEqual([])
+  })
+
+  test('код не отправился: поле адреса краснеет, только когда дело в самом адресе', async () => {
+    const { page, answers } = await open()
+    await page.keyboard.type(EMAIL)
+    answers.send = 'cut'
+    await page.keyboard.press('Enter')
+    await alert(page).getByText('Нет связи').waitFor()
+    expect(await redFields(page)).toBe(0)
+    answers.send = { status: 400, body: { code: 'INVALID_EMAIL', message: 'Invalid email' } }
+    await page.keyboard.press('Enter')
+    await alert(page).getByText('Проверьте адрес: в нём ошибка').waitFor()
+    expect(await redFields(page)).toBe(1)
   })
 
   test('неверный код: слова под ячейками, ячейки пусты, курсор в первой; новая цифра снимает отказ', async () => {
@@ -119,16 +135,19 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await alert(page).getByText('Неверный код').waitFor()
     expect(await typed(page)).toBe('|||||')
     expect(await focusedCell(page)).toBe(0)
+    expect(await redFields(page)).toBe(6)
     await page.keyboard.type('2')
     await alert(page).waitFor({ state: 'detached' })
   })
 
-  test('обрыв сети: код остаётся, «Войти» отправляет его снова', async () => {
+  test('обрыв сети: код остаётся и не краснеет, «Войти» отправляет его снова', async () => {
     const { page, calls, answers } = await open()
     await toCode(page)
     answers.verify = 'cut'
     await page.keyboard.type('123456')
     await alert(page).waitFor()
+    expect(await typed(page)).toBe('1|2|3|4|5|6')
+    expect(await redFields(page)).toBe(0)
     answers.verify = {}
     await page.getByRole('button', { name: 'Войти' }).click()
     await page.getByRole('heading', { name: 'Главная' }).waitFor()
@@ -148,6 +167,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     answers.send = { status: 429, body: { message: 'Слишком много кодов' }, headers: { 'retry-after': '7000' } }
     await page.getByRole('button', { name: 'Отправить ещё раз' }).click()
     await alert(page).getByText('Слишком много кодов').waitFor()
+    expect(await redFields(page)).toBe(0)
     expect(await page.getByRole('button', { name: 'Ещё раз через 2 ч' }).isDisabled()).toBe(true)
   })
 
