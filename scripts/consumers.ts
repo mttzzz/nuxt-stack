@@ -4,7 +4,7 @@
 import { mkdir, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
-const CHECKS = ['typecheck', 'lint', 'test:unit', 'test:component']
+const CHECKS = ['typecheck', 'lint', 'lint:vue', 'test:unit', 'test:component']
 const BRANCH = 'chore/nuxt-stack-candidate'
 const PACKAGE = 'node_modules/@mttzzz/nuxt-stack'
 const ROOT = join(import.meta.dirname, '..')
@@ -95,6 +95,8 @@ async function check(project: string, commit: string): Promise<string[]> {
     return lines
   } finally {
     await must(copy, 'lane', 'worktree', 'rm', copy, '--discard')
+    /* Ветку без своих коммитов `rm` оставляет, если основная ушла вперёд за время проверки. */
+    await run(project, 'git', 'branch', '-D', BRANCH)
   }
 }
 
