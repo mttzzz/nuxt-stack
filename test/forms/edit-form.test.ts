@@ -281,6 +281,31 @@ test('сохранил → закрыл → открыл раньше, чем п
   expect(api.state.row).toMatchObject({ name: 'Борис', phone: '300' })
 })
 
+test('у записи нет `updatedAt`: окно, открытое раньше чтения, всё равно показывает сохранённое, а чтение его сменяет', async () => {
+  const limits = (first: number) => ({ id: 1, first, second: 5 })
+  const row = shallowRef(limits(1))
+  const isOpen = ref(true)
+  scope = effectScope()
+  const form = scope.run(() =>
+    useEditForm({ record: () => row.value, fields: (item) => ({ first: item?.first ?? 0 }), open: isOpen }),
+  )!
+  const reopen = async () => {
+    isOpen.value = false
+    await nextTick()
+    isOpen.value = true
+    await nextTick()
+  }
+  form.state.first = 2
+  await form.save(async () => ({ first: 2 }))
+  await reopen()
+  expect(form.state.first).toBe(2)
+
+  row.value = limits(3)
+  await nextTick()
+  await reopen()
+  expect(form.state.first).toBe(3)
+})
+
 test.each([
   ['ответ — запись', (saved: User) => saved],
   ['ответ пустой', () => undefined],

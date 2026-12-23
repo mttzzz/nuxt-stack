@@ -131,6 +131,7 @@ export function useEditForm<Row extends object, Fields extends object>({
   /* О чужой правке сервер сказал раньше, чем она приехала: следующее чтение принесёт её уже известной. */
   let isWarned = false
   let fillings = 0
+  let outdated: Row | null | undefined
   let refusals = 0
   let refusal: unknown
 
@@ -155,9 +156,10 @@ export function useEditForm<Row extends object, Fields extends object>({
 
   const isBehind = (next: Row): boolean => idOf(next) === idOf(row) && isOlder(versionOf(next), versionOf(row))
 
-  /* Кеш ещё не перечитан, а форма уже знает запись новее — из ответа на прошлое сохранение. */
+  /* Кеш ещё не перечитан, а форма уже знает запись новее — из ответа на прошлое сохранение. Без `updatedAt` это видно по самому кешу: он
+     отдаёт тот же объект, что и в момент ответа. */
   function refill(next: Row | undefined): void {
-    if (next !== undefined && isBehind(next)) settle()
+    if (next !== undefined && (next === outdated || isBehind(next))) settle()
     else fill(next)
   }
 
@@ -242,6 +244,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     ) as Fields
     isWarned = false
     if (next !== undefined && !isLate) row = next
+    outdated = record()
     adopt(base, (key) => typed.has(key))
     return answer
   }
