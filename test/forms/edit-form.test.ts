@@ -1,9 +1,11 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 
 import { effectScope, type EffectScope, nextTick, readonly, ref, shallowRef } from 'vue'
 
-import { createAppError } from '../../src/errors/server.ts'
+import { assertNotStale } from '../../src/errors/server.ts'
 import { type EditFormOptions, useEditForm } from '../../src/forms/index.ts'
+
+type EditVersion = Date | string | null | undefined
 
 interface User {
   id: number
@@ -28,6 +30,8 @@ const fields = (row: User | undefined) => ({
   tags: row?.tags ?? [],
 })
 
+const REFUSED = 'Запись была изменена другим пользователем'
+
 let scope: EffectScope | undefined
 afterEach(() => scope?.stop())
 
@@ -49,11 +53,9 @@ function server(first: User) {
       state.row = { ...state.row, ...changes, updatedAt: at(clock) }
       return state.row
     },
-    async patch(changes: object, updatedAt: unknown): Promise<User> {
+    async patch(changes: object, updatedAt: EditVersion): Promise<User> {
       state.bodies.push(changes)
-      if (updatedAt !== state.row.updatedAt) {
-        throw createAppError({ statusCode: 409, message: 'Запись изменена', code: 'STALE_RECORD' })
-      }
+      assertNotStale(state.row.updatedAt, updatedAt)
       return this.edit(changes)
     },
   }
@@ -98,7 +100,7 @@ test('коллега изменил то же поле: сервер отказ�
   await nextTick()
 
   const save = () => form.save((changes, version) => api.patch(changes, version))
-  await expect(save()).rejects.toThrow('Запись изменена')
+  await expect(save()).rejects.toThrow(REFUSED)
   expect(form.state).toMatchObject({ name: 'Борис', phone: '300' })
   await save()
   expect(api.state.row).toMatchObject({ name: 'Борис', phone: '300' })
@@ -257,4 +259,282 @@ test('reset забывает набранное', () => {
   expect(form.isChanged.value).toBe(true)
   form.reset()
   expect([form.state.name, form.isChanged.value]).toEqual(['Анна', false])
+})
+
+test('сохранил → закрыл → открыл раньше, чем перечиталась таблица: на экране сохранённое, следующая правка проходит сразу', async () => {
+  const api = server(user())
+  const isOpen = ref(true)
+  const { form } = open(user(), { open: isOpen })
+  form.state.name = 'Борис'
+  await form.save((changes, version) => api.patch(changes, version))
+  isOpen.value = false
+  await nextTick()
+  isOpen.value = true
+  await nextTick()
+
+  expect(form.state.name).toBe('Борис')
+  form.state.phone = '300'
+  form.reset()
+  expect(form.state).toMatchObject({ name: 'Борис', phone: '100' })
+  form.state.phone = '300'
+  await form.save((changes, version) => api.patch(changes, version))
+  expect(api.state.row).toMatchObject({ name: 'Борис', phone: '300' })
+})
+
+test.each([
+  ['ответ — запись', (saved: User) => saved],
+  ['ответ пустой', () => undefined],
+])('окно закрыли и открыли, пока запрос летел: сохранённое не считается стёртым (%s)', async (_name, answer) => {
+  const api = server(user())
+  const isOpen = ref(true)
+  const { form } = open(user(), { open: isOpen })
+  form.state.name = 'Борис'
+  await form.save(async (changes, version) => {
+    const saved = await api.patch(changes, version)
+    isOpen.value = false
+    await nextTick()
+    isOpen.value = true
+    await nextTick()
+    form.state.phone = '300'
+    return answer(saved)
+  })
+
+  expect(form.state).toMatchObject({ name: 'Борис', phone: '300' })
+  expect(form.changes()).toEqual({ phone: '300' })
+})
+
+test('новую запись отправили и открыли окно для следующей: ответ в пустую форму не попадает', async () => {
+  const isOpen = ref(true)
+  const { form } = open(undefined, { open: isOpen })
+  form.state.name = 'Борис'
+  await form.save(async () => {
+    isOpen.value = false
+    await nextTick()
+    isOpen.value = true
+    await nextTick()
+    return user({ name: 'Борис' })
+  })
+  expect(form.state.name).toBe('')
+})
+
+test('отказ пришёл раньше, чем перечиталась запись: второе «Сохранить» проходит, новая правка коллеги — снова отказ', async () => {
+  const api = server(user())
+  const { form, row } = open(user())
+  const save = () => form.save((changes, version) => api.patch(changes, version))
+  form.state.name = 'Борис'
+  const foreign = api.edit({ name: 'Вера' })
+  await expect(save()).rejects.toThrow(REFUSED)
+  /* Кеш ещё раз отдал прежнюю строку, и только потом новую. */
+  row.value = user()
+  await nextTick()
+  row.value = foreign
+  await nextTick()
+  await save()
+  expect(api.state.row.name).toBe('Борис')
+
+  form.state.name = 'Глеб'
+  row.value = api.edit({ name: 'Галя' })
+  await nextTick()
+  await expect(save()).rejects.toThrow(REFUSED)
+  expect(api.state.row.name).toBe('Галя')
+})
+
+test('ответ из одного `updatedAt` прежнего на экран не возвращает — ни сразу, ни при новом открытии', async () => {
+  const isOpen = ref(true)
+  const { form } = open(user(), { open: isOpen })
+  form.state.name = 'Борис'
+  await form.save(async () => ({ updatedAt: at(5) }))
+  expect([form.state.name, form.isChanged.value]).toEqual(['Борис', false])
+  isOpen.value = false
+  await nextTick()
+  isOpen.value = true
+  await nextTick()
+  expect(form.state.name).toBe('Борис')
+})
+
+test('сервер принял не всё: полный ответ главнее отправленного', async () => {
+  const { form } = open(user())
+  form.state.name = 'Борис'
+  await form.save(async () => user({ updatedAt: at(5) }))
+  expect([form.state.name, form.isChanged.value]).toEqual(['Анна', false])
+})
+
+test('правка коллеги влилась, пока запрос летел: она не набранное, и ответ новее её обновляет', async () => {
+  const { form, row } = open(user())
+  form.state.name = 'Борис'
+  await form.save(async () => {
+    row.value = user({ phone: '400', updatedAt: at(5) })
+    await nextTick()
+    return user({ name: 'Борис', phone: '500', updatedAt: at(6) })
+  })
+  expect(form.state.phone).toBe('500')
+  expect(form.changes()).toEqual({})
+})
+
+test('вернул прежнее значение, пока запрос летел: это правка', async () => {
+  const { form } = open(user())
+  form.state.name = 'Борис'
+  await form.save(async () => {
+    form.state.name = 'Анна'
+    return user({ name: 'Борис', updatedAt: at(5) })
+  })
+  expect(form.changes()).toEqual({ name: 'Анна' })
+})
+
+test('ключ записи — не `id`: без настройки ошибка, с ней набранное в чужую запись не переезжает', async () => {
+  const project = (projectId: number, name: string) => ({ projectId, name })
+  const row = shallowRef(project(1, 'первый'))
+  scope = effectScope()
+  const options = { record: () => row.value, fields: (item?: { name: string }) => ({ name: item?.name ?? '' }) }
+  const form = scope.run(() => useEditForm({ ...options, id: (item) => item.projectId }))!
+  form.state.name = 'набрано'
+  row.value = project(2, 'второй')
+  await nextTick()
+  expect(form.state.name).toBe('второй')
+
+  expect(() => effectScope().run(() => useEditForm(options))).toThrow('у записи нет `id`')
+})
+
+test('нажали дважды: удача — один запрос, спор — отказ на оба, и чужая правка цела', async () => {
+  const api = server(user())
+  const { form, row } = open(user())
+  const save = () => form.save((changes, version) => api.patch(changes, version))
+  form.state.name = 'Борис'
+  const [first, second] = await Promise.all([save(), save()])
+  expect(second).toEqual(first)
+  expect(api.state.bodies).toEqual([{ name: 'Борис' }])
+
+  form.state.name = 'Глеб'
+  row.value = api.edit({ name: 'Вера' })
+  await nextTick()
+  const outcomes = await Promise.allSettled([save(), save()])
+  expect(outcomes.map(({ status }) => status)).toEqual(['rejected', 'rejected'])
+  expect(api.state.row.name).toBe('Вера')
+})
+
+test('спора нет: человек сам поставил то же, что коллега, или коллега вернул прежнее', async () => {
+  const api = server(user())
+  const { form, row } = open(user())
+  form.state.name = 'Вера'
+  form.state.phone = '300'
+  row.value = api.edit({ name: 'Вера', phone: '200' })
+  await nextTick()
+  row.value = api.edit({ phone: '100' })
+  await nextTick()
+
+  await form.save((changes, version) => api.patch(changes, version))
+  expect(api.state.bodies).toEqual([{ phone: '300' }])
+})
+
+test('набирал, пока ответ летел, а коллега в это время изменил то же поле: отказ, а не молчаливая замена', async () => {
+  const api = server(user())
+  const { form, row } = open(user())
+  form.state.name = 'Борис'
+  await form.save(async (changes, version) => {
+    const saved = await api.patch(changes, version)
+    form.state.name = 'Глеб'
+    row.value = api.edit({ name: 'Вера' })
+    await nextTick()
+    return saved
+  })
+
+  const save = () => form.save((changes, version) => api.patch(changes, version))
+  await expect(save()).rejects.toThrow(REFUSED)
+  expect(api.state.row.name).toBe('Вера')
+  await save()
+  expect(api.state.row.name).toBe('Глеб')
+})
+
+describe('`refresh`: на отказ сервера форма сверяется сама', () => {
+  function start() {
+    const api = server(user())
+    const isOpen = ref(true)
+    const reads: (() => Promise<User | undefined>)[] = []
+    const refresh = async () => (await reads.shift()?.()) ?? api.state.row
+    const { form } = open(user(), { refresh, open: isOpen })
+    return { api, form, isOpen, reads, save: () => form.save((changes, version) => api.patch(changes, version)) }
+  }
+
+  test('коллега изменил другое поле — человек ничего не замечает', async () => {
+    const { api, form, save } = start()
+    api.edit({ phone: '200' })
+    form.state.name = 'Борис'
+    await save()
+    expect(api.state.row).toMatchObject({ name: 'Борис', phone: '200' })
+    expect(form.state).toMatchObject({ name: 'Борис', phone: '200' })
+  })
+
+  test('то же поле — отказ, второе «Сохранить» проходит', async () => {
+    const { api, form, save } = start()
+    api.edit({ name: 'Вера' })
+    form.state.name = 'Борис'
+    await expect(save()).rejects.toThrow(REFUSED)
+    expect(form.state.name).toBe('Борис')
+    await save()
+    expect(api.state.row.name).toBe('Борис')
+  })
+
+  test('запись прошла, а ответ потерялся — повтор не спорит с самим собой и второй раз не пишет', async () => {
+    const { api, form, save } = start()
+    form.state.name = 'Борис'
+    const lost = form.save(async (changes, version) => {
+      await api.patch(changes, version)
+      throw new TypeError('Failed to fetch')
+    })
+    await expect(lost).rejects.toThrow('Failed to fetch')
+    const version = api.state.row.updatedAt
+
+    expect(await save()).toMatchObject({ name: 'Борис' })
+    expect([api.state.row.updatedAt, form.isChanged.value]).toEqual([version, false])
+  })
+
+  test('кеш отдал свежую запись раньше, чем закончился `refresh`', async () => {
+    const api = server(user())
+    const { form, row } = open(user(), {
+      refresh: async () => {
+        row.value = api.state.row
+        await nextTick()
+        return row.value
+      },
+    })
+    api.edit({ phone: '200' })
+    form.state.name = 'Борис'
+    await form.save((changes, version) => api.patch(changes, version))
+    expect(api.state.row).toMatchObject({ name: 'Борис', phone: '200' })
+  })
+
+  test('перечитанная запись не новее — отказ после одной попытки', async () => {
+    const { api, form, reads, save } = start()
+    api.edit({ phone: '200' })
+    form.state.name = 'Борис'
+    reads.push(async () => user())
+    await expect(save()).rejects.toThrow(REFUSED)
+    expect(api.state.bodies).toHaveLength(1)
+  })
+
+  test('перечитать не удалось — отказ, а не зацикливание', async () => {
+    const { api, form, reads, save } = start()
+    api.edit({ phone: '200' })
+    form.state.name = 'Борис'
+    reads.push(() => Promise.reject(new TypeError('Failed to fetch')))
+    await expect(save()).rejects.toThrow(REFUSED)
+    expect(api.state.bodies).toHaveLength(1)
+    await save()
+    expect(api.state.row).toMatchObject({ name: 'Борис', phone: '200' })
+  })
+
+  test('окно открыли заново, пока запись перечитывалась — о несохранённом человек узнаёт', async () => {
+    const { api, form, isOpen, reads, save } = start()
+    api.edit({ phone: '200' })
+    form.state.name = 'Борис'
+    reads.push(async () => {
+      isOpen.value = false
+      await nextTick()
+      isOpen.value = true
+      await nextTick()
+      return api.state.row
+    })
+    await expect(save()).rejects.toThrow(REFUSED)
+    expect(api.state.row.name).toBe('Анна')
+  })
 })

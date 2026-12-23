@@ -8,6 +8,7 @@ import { HTTPError } from 'nitro/h3'
 
 import { isFields } from './fields.ts'
 import type { AppErrorData } from './index.ts'
+import { STALE_RECORD_MESSAGE } from './stale.ts'
 
 export type { AppErrorCode, AppErrorData, AppErrorDetails } from './index.ts'
 
@@ -71,9 +72,7 @@ export function assertNotStale(
 }
 
 export function staleRecordError() {
-  return conflictAppError('Запись была изменена другим пользователем. Обновите данные и попробуйте снова.', {
-    code: 'STALE_RECORD',
-  })
+  return conflictAppError(STALE_RECORD_MESSAGE, { code: 'STALE_RECORD' })
 }
 
 export function validationAppError(message = 'Ошибка валидации', options: ExtraOptions = {}) {

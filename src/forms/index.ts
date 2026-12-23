@@ -5,6 +5,7 @@
 import { computed, type ComputedRef, reactive, type Ref, shallowRef, watch } from 'vue'
 
 import { describeFailure } from '../errors/index.ts'
+import { STALE_RECORD_MESSAGE } from '../errors/stale.ts'
 
 type Version = Date | string | null | undefined
 
@@ -18,6 +19,13 @@ export interface EditFormOptions<Row extends object, Fields extends object> {
   record: () => Row | null | undefined
   /** Поля формы по записи; без записи — пустая форма. */
   fields: (record: Row | undefined) => Fields
+  /** Ключ записи, если он не `id`: по нему видно, что запись сменилась. У единственной записи (настройки) — любое постоянное значение. */
+  id?: (record: Row) => unknown
+  /**
+   * Перечитать запись: `async () => (await refetch()).data`. Нужна ручке, которая сверяет `updatedAt`. На отказ форма сама сверится со свежей
+   * записью: чужая правка другого поля и своя, чей ответ потерялся, человека не касаются.
+   */
+  refresh?: () => Promise<Row | null | undefined>
   /** Окно: при каждом открытии форма заполняется заново. */
   open?: Ref<boolean>
 }
@@ -32,7 +40,7 @@ export interface EditForm<Row extends object, Fields extends object> {
   /**
    * Отправляет изменённое: `send` получает его и `updatedAt`, с которым запись видел человек. Вернёт ответ ручки, запись или её часть, —
    * форма продолжит с него: без свежего `updatedAt` следующее сохранение получило бы ложный отказ. Набранное, пока запрос летел, остаётся;
-   * второе сохранение ждёт первого.
+   * второе сохранение ждёт первого. Коллега изменил то же поле — отказ `STALE_RECORD`, а следующее «Сохранить» — уже решение человека.
    */
   save: <Answer extends Partial<Row> | void>(
     send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
@@ -68,11 +76,17 @@ function clone(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clone(item)]))
 }
 
-const idOf = (row: object | undefined): unknown => (row === undefined ? undefined : Reflect.get(row, 'id'))
-
 function versionOf(row: object | undefined): Version {
   const version: unknown = row === undefined ? undefined : Reflect.get(row, 'updatedAt')
   return version instanceof Date || typeof version === 'string' ? version : undefined
+}
+
+/* Без ключа не видно, что запись сменилась, и набранное переехало бы в чужую. */
+function defaultId(row: object): unknown {
+  const id: unknown = Reflect.get(row, 'id')
+  if (id === undefined)
+    throw new Error('[nuxt-stack] useEditForm: у записи нет `id` — назовите её ключ настройкой `id`')
+  return id
 }
 
 const isOlder = (left: Version, right: Version): boolean =>
@@ -92,37 +106,67 @@ const isOlder = (left: Version, right: Version): boolean =>
 export function useEditForm<Row extends object, Fields extends object>({
   record,
   fields,
+  id = defaultId,
+  refresh,
   open,
 }: EditFormOptions<Row, Fields>): EditForm<Row, Fields> {
   const read = (row: Row | undefined): Fields => clone(fields(row))
+  const idOf = (row: Row | undefined): unknown => (row === undefined ? undefined : id(row))
   const keysOf = (value: Fields): (keyof Fields)[] =>
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `Object.keys` забывает имена полей */
     Object.keys(value) as (keyof Fields)[]
 
   let row = record() ?? undefined
+  idOf(row)
   /* Поля, какими их знает сервер: набранное — это отличие от них. */
   const saved = shallowRef(read(row))
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `reactive` разворачивает ref, а в полях формы их нет */
   const state = reactive(clone(saved.value)) as Fields
+  /* Что лежало в полях при отправке или что форма положила туда позже сама. Отличие от этого человек набрал, пока запрос летел. */
+  let shown = clone(saved.value)
 
-  /* С чем запись видел человек. Отстаёт от записи, когда коллега изменил то же поле, что и он: тогда сервер обязан отказать, иначе чужая
-     правка пропала бы молча. */
-  let seen = versionOf(row)
-  let hasClash = false
+  /* Значение сервера, которое человек видел у поля. Набранное поле его держит, и разница с `saved` — чужая правка, о которой он не знает:
+     молча её не затираем. */
+  let known = saved.value
+  /* О чужой правке сервер сказал раньше, чем она приехала: следующее чтение принесёт её уже известной. */
+  let isWarned = false
+  let fillings = 0
+  let refusals = 0
+  let refusal: unknown
+
+  function put(key: keyof Fields, value: Fields[keyof Fields]): void {
+    if (!isSame(state[key], value)) state[key] = clone(value)
+    shown[key] = clone(value)
+  }
+
+  /* Набранное забыто, в полях — то, что знает сервер. */
+  function settle(): void {
+    for (const key of keysOf(saved.value)) put(key, saved.value[key])
+    known = saved.value
+    isWarned = false
+    fillings += 1
+  }
 
   function fill(next: Row | undefined): void {
     row = next
     saved.value = read(next)
-    Object.assign(state, clone(saved.value))
-    seen = versionOf(next)
-    hasClash = false
+    settle()
   }
 
-  /* `typedOver` — поля, которые человек правил: их не трогаем. */
+  const isBehind = (next: Row): boolean => idOf(next) === idOf(row) && isOlder(versionOf(next), versionOf(row))
+
+  /* Кеш ещё не перечитан, а форма уже знает запись новее — из ответа на прошлое сохранение. */
+  function refill(next: Row | undefined): void {
+    if (next !== undefined && isBehind(next)) settle()
+    else fill(next)
+  }
+
   function adopt(next: Fields, isTyped: (key: keyof Fields) => boolean): void {
-    for (const key of keysOf(next)) if (!isTyped(key) && !isSame(state[key], next[key])) state[key] = clone(next[key])
+    for (const key of keysOf(next)) if (!isTyped(key)) put(key, next[key])
     saved.value = next
   }
+
+  const isChangedField = (key: keyof Fields): boolean => !isSame(state[key], saved.value[key])
 
   function merge(next: Row): void {
     if (idOf(next) !== idOf(row)) {
@@ -130,16 +174,16 @@ export function useEditForm<Row extends object, Fields extends object>({
       return
     }
     /* Чтение, начатое до сохранения, приходит после него. */
-    if (isOlder(versionOf(next), versionOf(row))) return
-    const before = saved.value
+    if (isBehind(next)) return
     const after = read(next)
-    const isTyped = (key: keyof Fields): boolean => !isSame(state[key], before[key])
-    hasClash ||= keysOf(after).some(
-      (key) => isTyped(key) && !isSame(after[key], before[key]) && !isSame(after[key], state[key]),
-    )
-    adopt(after, isTyped)
+    const typed = new Set(keysOf(after).filter(isChangedField))
+    known = Object.fromEntries(
+      keysOf(after).map((key) => [key, typed.has(key) && !isWarned ? known[key] : after[key]]),
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- собрано по именам полей */
+    ) as Fields
+    if (isOlder(versionOf(row), versionOf(next))) isWarned = false
+    adopt(after, (key) => typed.has(key))
     row = next
-    if (!hasClash) seen = versionOf(next)
   }
 
   /* Пропавшую запись не берём: её удалил коллега или перечитывают, а набранное нужно человеку. */
@@ -148,58 +192,120 @@ export function useEditForm<Row extends object, Fields extends object>({
   })
   if (open !== undefined) {
     watch(open, (isOpen) => {
-      if (isOpen) fill(record() ?? undefined)
+      if (isOpen) refill(record() ?? undefined)
     })
   }
 
   function changes(): Changes<Fields> {
-    const changed = keysOf(saved.value).filter((key) => !isSame(state[key], saved.value[key]))
+    const changed = keysOf(saved.value).filter(isChangedField)
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- собрано по именам полей */
     return Object.fromEntries(changed.map((key) => [key, clone(state[key]) ?? null])) as Changes<Fields>
+  }
+
+  const isDisputed = (): boolean =>
+    keysOf(saved.value).some((key) => isChangedField(key) && !isSame(known[key], saved.value[key]))
+
+  /* Человеку сказали: следующее «Сохранить» — его решение. */
+  function refuse(error: unknown): never {
+    known = saved.value
+    refusals += 1
+    refusal = error
+    throw error
   }
 
   async function submit<Answer extends Partial<Row> | void>(
     send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
   ): Promise<Answer> {
-    const target = row
+    const [target, before, filling] = [row, saved.value, fillings]
     const sent = clone(state)
-    let answer: Answer
-    try {
-      answer = await send(changes(), seen)
-    } catch (error) {
-      /* О чужой правке человек узнал: следующее «Сохранить» — уже его решение. */
-      if (describeFailure(error).code === 'STALE_RECORD') {
-        hasClash = false
-        seen = versionOf(row)
-      }
-      throw error
-    }
-    /* Пока запрос летел, форму открыли для другой записи. */
-    if (idOf(row) !== idOf(target)) return answer
-    /* Часть записи дополняет ту, что форма уже знает. */
+    shown = clone(state)
+    const answer = await send(changes(), versionOf(row))
+    /* Пока запрос летел, форму открыли для другой записи или для новой. */
+    if (idOf(row) !== idOf(target) || (target === undefined && filling !== fillings)) return answer
     const next: Row | undefined = answer ? Object.assign({}, row, answer) : undefined
-    /* Правка коллеги после нашей могла доехать раньше ответа: тогда основа уже свежее его. */
-    const isLate = next !== undefined && isOlder(versionOf(next), versionOf(row))
-    const base = isLate ? saved.value : next === undefined ? sent : read(next)
-    adopt(base, (key) => !isSame(state[key], sent[key]))
+    const wasSent = (key: keyof Fields): boolean => !isSame(sent[key], before[key])
+    /* Ответ бывает неполным, хоть из одного `updatedAt`: поле, о котором он молчит, — такое, каким его отправили. */
+    const isWhole = answer && Object.keys(row ?? {}).every((key) => Object.hasOwn(answer, key))
+    const answered = next === undefined ? { ...saved.value } : read(next)
+    if (!isWhole) {
+      for (const key of keysOf(sent)) {
+        if (wasSent(key) && isSame(answered[key], before[key])) answered[key] = sent[key]
+      }
+    }
+    /* Правка коллеги после нашей доехала раньше ответа: форма уже знает запись свежее. */
+    const isLate = next !== undefined && isBehind(next)
+    const base = isLate ? saved.value : answered
+    const typed = new Set(keysOf(base).filter((key) => !isSame(state[key], shown[key])))
+    known = Object.fromEntries(
+      keysOf(base).map((key) => [key, !typed.has(key) ? base[key] : wasSent(key) ? answered[key] : known[key]]),
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- собрано по именам полей */
+    ) as Fields
+    isWarned = false
     if (next !== undefined && !isLate) row = next
-    hasClash = false
-    seen = versionOf(row)
+    adopt(base, (key) => typed.has(key))
     return answer
   }
 
+  /* Сверка на сервере идёт по всей записи, а спор — только о набранном. */
+  async function submitOver<Answer extends Partial<Row> | void>(
+    send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
+  ): Promise<Answer> {
+    if (isDisputed()) {
+      refuse(Object.assign(new Error(STALE_RECORD_MESSAGE), { statusCode: 409, data: { code: 'STALE_RECORD' } }))
+    }
+    const [target, filling, version] = [row, fillings, versionOf(row)]
+    try {
+      return await submit(send)
+    } catch (error) {
+      if (describeFailure(error).code !== 'STALE_RECORD') throw error
+      const fresh = await refresh?.().catch(() => undefined)
+      /* Форму успели открыть заново: повторять уже нечего, а о несохранённом человек обязан узнать. */
+      if (idOf(row) !== idOf(target) || filling !== fillings) throw error
+      if (fresh) merge(fresh)
+      /* Свежая запись могла прийти и сама: кеш отдаёт её форме раньше, чем закончится `refresh`. */
+      if (!isOlder(version, versionOf(row))) {
+        isWarned = true
+        return refuse(error)
+      }
+      if (isDisputed()) refuse(error)
+      /* Сохранилось с первого раза, а ответ потерялся. */
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- запись — тот же ответ, только прочитанный */
+      if (Object.keys(changes()).length === 0) return row as unknown as Answer
+      return submit(send)
+    }
+  }
+
   let last: Promise<unknown> = Promise.resolve()
+  let running: Promise<unknown> | undefined
   return {
     state,
-    isChanged: computed(() => keysOf(saved.value).some((key) => !isSame(state[key], saved.value[key]))),
+    isChanged: computed(() => keysOf(saved.value).some(isChangedField)),
     changes,
-    save(send) {
-      const attempt = last.then(() => submit(send))
-      last = attempt.catch(() => undefined)
+    save<Answer extends Partial<Row> | void>(
+      send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
+    ): Promise<Answer> {
+      const refusalsSeen = refusals
+      const previous = running
+      const attempt = last.then(async () => {
+        /* Нажали дважды: отказа на первое человек ещё не видел, а после удачи отправлять уже нечего. */
+        if (refusals !== refusalsSeen) throw refusal
+        if (previous !== undefined && Object.keys(changes()).length === 0) {
+          /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- та же запись, та же ручка */
+          return (await previous) as Answer
+        }
+        return submitOver(send)
+      })
+      running = attempt
+      const finish = (): void => {
+        if (running === attempt) running = undefined
+      }
+      last = attempt.then(finish, finish)
       return attempt
     },
     reset() {
-      fill(record() ?? row)
+      const next = record()
+      if (next) refill(next)
+      else settle()
     },
   }
 }
