@@ -9,6 +9,7 @@ export interface Running {
   printed: (text: string) => Promise<void>
   kill: (signal: NodeJS.Signals) => void
   exited: Promise<number | null>
+  pid: number
 }
 
 /** Программа на Bun в каталоге проекта. */
@@ -47,6 +48,7 @@ export function startBun(cwd: string, args: readonly string[], env: Record<strin
       }),
     kill: (signal) => child.kill(signal),
     exited,
+    pid: child.pid ?? 0,
   }
 }
 

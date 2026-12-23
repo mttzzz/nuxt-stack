@@ -117,6 +117,15 @@ describe('nuxt-stack test:server', () => {
     await expect(fetch(`http://127.0.0.1:${project.port}/`)).rejects.toThrow()
   })
 
+  it('сервер погашен раньше процесса, который его держит, — это остановка, а не сбой', async () => {
+    const project = await createProject()
+    const holder = startCli(project.root, ['test:server'], ENV)
+    await holder.printed('preview ready')
+    const children = await Bun.file(`/proc/${holder.pid}/task/${holder.pid}/children`).text()
+    process.kill(Number(children.trim()), 'SIGTERM')
+    expect(await holder.exited).toBe(0)
+  })
+
   it('исходники изменились, а сервер прежней сборки жив — отказ, а не пересборка под работающим сервером', async () => {
     const project = await createProject()
     await startCli(project.root, ['test:server'], ENV).printed('preview ready')

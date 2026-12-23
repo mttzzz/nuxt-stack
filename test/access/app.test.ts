@@ -822,9 +822,10 @@ describe('открытые страницы', () => {
   })
 
   test("`access: 'public'` вместе с `ability` — ошибка, а не открытая страница", async () => {
-    const { page } = await openTab(await signUp({ permissions: ['viewReports'] }), { path: '/broken-public' })
+    const { page, events } = await openTab(await signUp({ permissions: ['viewReports'] }), { path: '/broken-public' })
     await page.getByText("Ошибка 500: [nuxt-stack] у страницы /broken-public и access: 'public', и ability").waitFor()
     expect(await heading(page, 'Открылась').count()).toBe(0)
+    expect(titlesOf(await events()).join()).toContain('у страницы /broken-public')
   })
 })
 
@@ -867,8 +868,11 @@ describe('гейт страниц', () => {
   )
 
   test('права не подключены — страница с требованием не открывается', async () => {
-    const { page } = await openTab(await signUp({ permissions: ['viewReports'] }), { path: '/reports?without-access' })
+    const { page, events } = await openTab(await signUp({ permissions: ['viewReports'] }), {
+      path: '/reports?without-access',
+    })
     await page.getByText('Ошибка 500: [nuxt-stack] права не подключены').waitFor()
+    expect(titlesOf(await events()).join()).toContain('права не подключены')
   })
 })
 

@@ -134,6 +134,8 @@ export function defineTestStack(options: TestStackOptions): TestStack {
       stdio: ['ignore', 'inherit', 'inherit'],
     })
     server.on('exit', (code, signal) => {
+      /* `test:down` гасит обоих, и сервер может умереть раньше, чем сигнал дойдёт сюда. */
+      stopping ||= signal === 'SIGTERM'
       if (!stopping) log(`сервер завершился сам: код ${code}, сигнал ${signal}`)
       process.exit(stopping ? 0 : (code ?? 1))
     })
