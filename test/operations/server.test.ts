@@ -145,6 +145,14 @@ function held<T>(value: T) {
   }
 }
 
+/** Записи ручек, которая назвала тело и которая промолчала. */
+const named = (body: unknown, parsed: unknown = body) =>
+  one.runOnce(post({ body }), { userId: 'u1', body: parsed, run: () => insertItem('один') })
+const unnamed = (body: unknown) =>
+  one.runOnce(post({ key: 'key-2', body }), { userId: 'u1', run: () => insertItem('два') })
+/** Тело с секретом, которого ручка в `body` не называет. */
+const sent = (password: string) => post({ body: { host: 'a', password } })
+
 /** Загрузка с такими разделителем и длиной тела. */
 const upload = (boundary: string, length: number) =>
   one.runOnce(
@@ -195,27 +203,22 @@ describe('ключ', () => {
   })
 
   test('тот же ключ с другим телом — 409', async () => {
-    const run = (body: unknown, parsed: unknown = body) =>
-      one.runOnce(post({ body }), { userId: 'u1', body: parsed, run: () => insertItem('один') })
-    await run({ sum: 1 })
+    await named({ sum: 1 })
     /* Та же длина: различает только хеш. */
-    expect(await refusalOf(run({ sum: 2 }))).toEqual({
+    expect(await refusalOf(named({ sum: 2 }))).toEqual({
       status: 409,
       message: 'Под этим ключом уже отправляли другие данные',
       data: { code: 'OPERATION_KEY_REUSED' },
     })
     /* Тело ручка не передала: различает длина. */
-    const silent = (body: unknown) =>
-      one.runOnce(post({ key: 'key-2', body }), { userId: 'u1', run: () => insertItem('два') })
-    await silent({ sum: 1 })
-    expect(await refusalOf(silent({ sum: 100 }))).toMatchObject({ data: { code: 'OPERATION_KEY_REUSED' } })
+    await unnamed({ sum: 1 })
+    expect(await refusalOf(unnamed({ sum: 100 }))).toMatchObject({ data: { code: 'OPERATION_KEY_REUSED' } })
     expect(await itemNames()).toEqual(['один', 'два'])
     /* Хранится хеш, а не тело. */
     expect(JSON.stringify(await rows())).not.toContain('sum')
   })
 
   test('ручка назвала тело сама — длина настоящего в базу не идёт: в нём может быть секрет, а по длине он виден', async () => {
-    const sent = (password: string) => post({ body: { host: 'a', password } })
     const run = mock(async () => 'ok')
     await one.runOnce(sent('short'), { userId: 'u1', body: { host: 'a' }, run, reply: (ref) => ref })
     const [stored] = await database.client`select body_length, body_hash from nuxt_stack_operations.operations`
