@@ -236,7 +236,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     const next: Row | undefined = answer ? Object.assign({}, row, answer) : undefined
     const wasSent = (key: keyof Fields): boolean => !isSame(sent[key], before[key])
     /* Ответ бывает неполным, хоть из одного `updatedAt`: поле, о котором он молчит, — такое, каким его отправили. */
-    const isWhole = answer && Object.keys(row ?? {}).every((key) => Object.hasOwn(answer, key))
+    const isWhole = answer && row !== undefined && Object.keys(row).every((key) => Object.hasOwn(answer, key))
     const answered = next === undefined ? { ...saved.value } : read(next)
     if (!isWhole) {
       for (const key of keysOf(sent)) {

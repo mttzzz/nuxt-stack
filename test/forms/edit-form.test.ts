@@ -283,6 +283,18 @@ test('сохранил → закрыл → открыл раньше, чем п
   expect(api.state.row).toMatchObject({ name: 'Борис', phone: '300' })
 })
 
+test('создали, а ответ неполный: введённое остаётся, и следующее сохранение шлёт только новое', async () => {
+  const { form } = open(undefined)
+  form.state.name = 'Анна'
+  form.state.phone = '100'
+  await form.save(async () => ({ id: 7, name: 'Анна' }))
+  expect(form.state).toMatchObject({ name: 'Анна', phone: '100' })
+  expect(form.changes()).toEqual({})
+
+  form.state.phone = '200'
+  expect(form.changes()).toEqual({ phone: '200' })
+})
+
 test('у записи в сессии `updatedAt` — Date, а ручка отвечает строкой', async () => {
   const row = shallowRef({ id: 1, name: 'Анна', updatedAt: new Date(at(1)) })
   scope = effectScope()
