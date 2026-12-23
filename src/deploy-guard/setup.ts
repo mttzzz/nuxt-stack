@@ -8,7 +8,7 @@ import { buildDeadLoadScript } from './inline/dead-load.ts'
 import { buildImportmapCheckScript } from './inline/importmap-check.ts'
 import { buildLoadWatchdogScript } from './inline/load-watchdog.ts'
 import { buildLoadingScreen } from './inline/loading-screen.ts'
-import { CHUNK_PATHS, setupOldChunks } from './old-chunks.ts'
+import { assertBucketAddress, CHUNK_PATHS, setupOldChunks } from './old-chunks.ts'
 import type { DeployGuardOptions } from './types.ts'
 
 const DEFAULT_LOAD_TIMEOUT_MS = 45_000
@@ -36,21 +36,22 @@ function setupLoadingScreen(theme: DeployGuardOptions['theme'], nuxt: Nuxt): voi
    inline-скрипты до монтирования, плагин после. */
 export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void {
   const resolver = createResolver(import.meta.url)
-  const { immutablePrefixes = ['/_nuxt/'], oldChunksFrom = '', theme } = options
+  const { immutablePrefixes = [], oldChunksFrom = '', theme } = options
 
+  if (oldChunksFrom !== '') assertBucketAddress(oldChunksFrom)
   nuxt.options.runtimeConfig.deployGuard = {
-    immutablePrefixes: oldChunksFrom === '' ? immutablePrefixes : [...CHUNK_PATHS, ...immutablePrefixes],
+    immutablePrefixes: [...CHUNK_PATHS, ...immutablePrefixes],
     oldChunksFrom,
   }
   addNitroPlugin({ nitro3: resolver.resolve('./runtime/server/headers.ts') })
   addRendererPlugin(resolver.resolve('./runtime/server/origin-retry.ts'))
-  if (oldChunksFrom !== '') setupOldChunks(oldChunksFrom, nuxt)
   setupLoadingScreen(theme, nuxt)
 
   /* В dev чанки падают при каждой пересборке Vite, перезагрузки и экраны там только мешают. */
   if (nuxt.options.dev) {
     return
   }
+  setupOldChunks(nuxt)
 
   /* Перезагрузка упавшего перехода — наша: у Nuxt 4.7.1 она отменяет навигацию, которую человек уже начал (nuxt/nuxt#37510), и не знает
      второго пути мимо CDN. `manual` оставляет хук `app:chunkError`. */

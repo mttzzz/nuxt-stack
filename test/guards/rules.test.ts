@@ -1004,7 +1004,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     {
       rule: 'вкладка, открытая до выкатки, найдёт свои чанки',
       changes: edit(VALUES, 'env:\n', 'env:\n  NUXT_APP_CDN_URL: https://cdn.example.com\n'),
-      says: 'oldChunksFrom лишний: чанки браузер берёт с CDN https://cdn.example.com',
+      says: 'oldChunksFrom лишний: чанки прошлых сборок есть на CDN https://cdn.example.com',
     },
     {
       rule: 'своя сетевая политика пускает под к бакету',

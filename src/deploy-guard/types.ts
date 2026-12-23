@@ -30,13 +30,12 @@ export interface DeployGuardOptions {
   /** Сколько видимого времени ждать приложение, прежде чем сообщить `app:load-timeout`. 0 — не следить. По умолчанию 45 000. */
   loadTimeoutMs?: number
   /**
-   * Пути файлов с хешем в имени, им `Cache-Control: immutable`. Список заменяет значение по умолчанию — `['/_nuxt/']`, а с `oldChunksFrom`
-   * дополняет `/_nuxt/` и `/_fonts/`.
+   * Пути файлов с хешем в имени, им `Cache-Control: immutable`. Дополняет `/_nuxt/` и `/_fonts/`.
    */
   immutablePrefixes?: string[]
   /**
    * Публичный адрес бакета, куда выкатка публикует чанки: `https://my-app.fra1.digitaloceanspaces.com`. Файлы прошлых сборок, которых в
-   * образе уже нет, сервер отдаёт оттуда. Для проектов без CDN: с `app.cdnURL` вместе не задаётся.
+   * образе уже нет, сервер отдаёт оттуда. С CDN не нужен: сервер возьмёт их по `app.cdnURL`.
    */
   oldChunksFrom?: string
 }

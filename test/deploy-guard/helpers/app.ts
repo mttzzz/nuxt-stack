@@ -78,14 +78,14 @@ function startCdn() {
     port: 0,
     fetch(request) {
       const name = new URL(request.url).pathname.split('/').at(-1) ?? ''
-      const original = name.replace(/^v2-/, '')
+      const original = name.replace(/^v[12]-/, '')
       const headers = { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=31536000, immutable' }
       if (!assetNames.includes(original)) {
         /* Так S3 без права на список отвечает на отсутствующий файл. */
         return new Response('AccessDenied', { status: 403, headers })
       }
       const text = readAsset(original)
-      return new Response(name === original ? text : toRelease2(text), {
+      return new Response(name.startsWith('v2-') ? toRelease2(text) : text, {
         headers: { ...headers, 'content-type': TYPES[name.split('.').at(-1) ?? ''] ?? 'text/plain' },
       })
     },

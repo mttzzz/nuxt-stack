@@ -6,7 +6,8 @@ import { isPublishableAsset, planAssetUpload } from '../../../storage/assets/pla
 import { StorageError } from '../../../storage/errors.ts'
 
 /* Чанк прошлой сборки. Вкладка, открытая до выкатки, просит файл, которого в образе уже нет, а в бакете он есть: туда каждая выкатка
-   публикует свои. Сюда запрос доходит, только если файла не нашла статика Nitro (../../old-chunks.ts). */
+   публикует свои. С CDN сюда приходит вкладка после автоповтора: до CDN она не дотянулась и берёт всё у сервера (./origin-retry.ts), поэтому
+   за файлом идёт сервер, а не перенаправление туда же. Запрос доходит, только если файла не нашла статика Nitro (../../old-chunks.ts). */
 
 /* Сколько браузер ждёт бакет — вместе с повтором. */
 const ANSWER_BUDGET_MS = 5_000
@@ -53,7 +54,9 @@ export default defineHandler(async ({ req, url }) => {
   const key = url.pathname.slice(1)
   if (!isPublishableAsset(key) || !SAFE_KEY.test(key)) return refuse(404)
 
-  const bucket = useRuntimeConfig().deployGuard.oldChunksFrom.replace(/\/$/u, '')
+  const { app, deployGuard } = useRuntimeConfig()
+  const bucket = (deployGuard.oldChunksFrom || app.cdnURL).replace(/\/$/u, '')
+  if (bucket === '') return refuse(404)
   let found: Response
   try {
     found = await retryOnFreshConnection((attempt) => ask(`${bucket}/${key}`, req.method, attempt), {

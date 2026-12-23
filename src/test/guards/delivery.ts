@@ -283,7 +283,9 @@ export const oldChunksGuard = defineGuard('Чанки прошлых сборо�
         : []
     }
     if (cdn !== '') {
-      return [`stack.deployGuard.oldChunksFrom лишний: чанки браузер берёт с CDN ${cdn} — оставьте что-то одно`]
+      return [
+        `stack.deployGuard.oldChunksFrom лишний: чанки прошлых сборок есть на CDN ${cdn}, сервер берёт их оттуда сам`,
+      ]
     }
     return deployments(project)
       .filter(({ isApp }) => isApp)

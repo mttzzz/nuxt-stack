@@ -306,11 +306,6 @@ describe('настройка', () => {
   test.each([
     ['не адрес', { FIXTURE_OLD_CHUNKS: 'my-app.example.com' }, '«my-app.example.com» — нужен полный адрес бакета'],
     ['не http', { FIXTURE_OLD_CHUNKS: 's3://my-app' }, '«s3://my-app» — нужен полный адрес бакета'],
-    [
-      'ещё и CDN',
-      { ...ADDRESS, NUXT_APP_CDN_URL: 'https://cdn.example.com' },
-      'и app.cdnURL (https://cdn.example.com)',
-    ],
   ])('%s → сборка останавливается и говорит почему', async (_name, env, says) => {
     await expect(buildFixture('invalid', env)).rejects.toThrow(says)
   })

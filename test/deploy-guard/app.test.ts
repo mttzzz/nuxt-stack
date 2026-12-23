@@ -162,6 +162,25 @@ describe('страница ещё не загрузилась', () => {
     expect(tab.reports).toEqual([])
   })
 
+  test('после повтора вышла новая сборка → сервер берёт прежний чанк с CDN, перезагрузки нет', async () => {
+    const { app, tab } = await visit(behindCdn)
+    await tab.blockCdn()
+    await tab.open('/')
+    await see(tab, 'home')
+    app.deploy()
+
+    await click(tab, '/about')
+    await tab.page.getByText('about release-1').waitFor()
+
+    expect(tab.documents).toEqual(['/', '/?sdg-retry=entry'])
+    expect(tab.reports).toEqual([])
+  })
+
+  test('чанка нет и на CDN → сервер отвечает 404 без кеша', async () => {
+    const { status, headers } = await fetch(`${behindCdn.url}/_nuxt/missing.js`)
+    expect([status, headers.get('cache-control')]).toEqual([404, 'no-store'])
+  })
+
   test('чанк страницы не пришёл → один повтор', async () => {
     const { tab } = await visit(plain)
     /* Весь первый документ: свежий Chromium сам перезапрашивает модуль, чья предзагрузка сорвалась. */
