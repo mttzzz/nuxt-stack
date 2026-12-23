@@ -64,16 +64,20 @@ const isPlain = (value: unknown): value is Record<string, unknown> => {
   return prototype === Object.prototype || prototype === null
 }
 
-/* Списки, объекты и даты — по содержимому, прочее (файлы) — тем же объектом. `null` и `undefined` — одно «пусто»: очищенный селект даёт
-   второе, а база хранит первое. */
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+
+/* Списки, объекты и даты — по содержимому, даты Nuxt UI (`CalendarDate`, `Time`) — по полям, а файл, чьего содержимого не видно, — тем же
+   объектом. `null` и `undefined` — одно «пусто»: очищенный селект даёт второе, а база хранит первое. */
 function isSame(left: unknown, right: unknown): boolean {
   if (Object.is(left ?? null, right ?? null)) return true
   if (left instanceof Date && right instanceof Date) return left.getTime() === right.getTime()
   if (Array.isArray(left) && Array.isArray(right)) {
     return left.length === right.length && left.every((item, index) => isSame(item, right[index]))
   }
-  if (!isPlain(left) || !isPlain(right)) return false
-  return Object.keys({ ...left, ...right }).every((key) => isSame(left[key], right[key]))
+  if (!isObject(left) || !isObject(right)) return false
+  const keys = Object.keys({ ...left, ...right })
+  if (!(isPlain(left) && isPlain(right)) && (left.constructor !== right.constructor || keys.length === 0)) return false
+  return keys.every((key) => isSame(left[key], right[key]))
 }
 
 /* Копия значения поля: `v-model` правит вложенные списки на месте и испортил бы запись в кеше. Не `structuredClone`: тот не берёт

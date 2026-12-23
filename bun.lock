@@ -10,6 +10,7 @@
       "devDependencies": {
         "@happy-dom/global-registrator": "21.0.4",
         "@iconify-json/lucide": "^1.2.168",
+        "@internationalized/date": "^3.12.4",
         "@nuxt/ui": "^4.13.3",
         "@opentelemetry/api": "^1.10.0",
         "@opentelemetry/context-async-hooks": "^3.2.0",

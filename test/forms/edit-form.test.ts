@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
+import { CalendarDate, Time } from '@internationalized/date'
 import { effectScope, type EffectScope, nextTick, readonly, ref, shallowRef } from 'vue'
 
 import { assertNotStale } from '../../src/errors/server.ts'
@@ -293,6 +294,69 @@ test('создали, а ответ неполный: введённое ост�
 
   form.state.phone = '200'
   expect(form.changes()).toEqual({ phone: '200' })
+})
+
+describe('поля-экземпляры: дата и время Nuxt UI, файл', () => {
+  const visit = (day: number, second: number) => ({ id: 1, day, note: '', updatedAt: at(second) })
+  const start = () => {
+    const row = shallowRef(visit(23, 1))
+    scope = effectScope()
+    const form = scope.run(() =>
+      useEditForm({
+        record: () => row.value,
+        fields: (item) => ({
+          note: item?.note ?? '',
+          on: new CalendarDate(2026, 12, item?.day ?? 1),
+          from: new Time(9, item?.day ?? 0),
+        }),
+      }),
+    )!
+    return { form, row }
+  }
+
+  test('открыли и перечитали то же — не изменено, другой день — изменено', async () => {
+    const { form, row } = start()
+    expect(form.isChanged.value).toBe(false)
+
+    form.state.note = 'моё'
+    row.value = visit(23, 2)
+    await nextTick()
+    const sent: object[] = []
+    await form.save(async (changes) => {
+      sent.push(changes)
+    })
+    expect(sent).toEqual([{ note: 'моё' }])
+
+    form.state.on = new CalendarDate(2026, 12, 24)
+    expect(String(form.changes().on)).toBe('2026-12-24')
+    expect(Object.keys(form.changes())).toEqual(['on'])
+  })
+
+  test('правка коллеги в нетронутой дате доезжает, в набранной — спор', async () => {
+    const { form, row } = start()
+    row.value = visit(24, 2)
+    await nextTick()
+    expect(String(form.state.on)).toBe('2026-12-24')
+
+    form.state.on = new CalendarDate(2026, 12, 30)
+    row.value = visit(24, 3)
+    await nextTick()
+    await form.save(async () => {})
+
+    form.state.on = new CalendarDate(2026, 12, 31)
+    row.value = visit(25, 4)
+    await nextTick()
+    await expect(form.save(async () => {})).rejects.toThrow(REFUSED)
+  })
+
+  test('файл сравнивается сам с собой: содержимого в нём не видно', () => {
+    const file = new File(['a'], 'a.png')
+    scope = effectScope()
+    const form = scope.run(() => useEditForm({ record: () => ({ id: 1 }), fields: () => ({ file }) }))!
+    expect(form.isChanged.value).toBe(false)
+    form.state.file = new File(['b'], 'a.png')
+    expect(form.isChanged.value).toBe(true)
+  })
 })
 
 test('у записи в сессии `updatedAt` — Date, а ручка отвечает строкой', async () => {
