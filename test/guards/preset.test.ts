@@ -1,5 +1,5 @@
 import { afterAll, expect, it } from 'bun:test'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -89,6 +89,16 @@ it('добавка для программ разрешает только пе�
     'typescript(no-unsafe-type-assertion)',
   ])
   expect(found('oxlint.json', 'oxlint.program.json')).toEqual(['typescript(no-unsafe-type-assertion)'])
+})
+
+it.each(['ts', 'tsx'])('тест рядом с кодом: печать разрешена в x.test.%s, а в самом коде — нет', (extension) => {
+  mkdirSync(join(dir, 'src'), { recursive: true })
+  const names = [`src/view.${extension}`, `src/view.test.${extension}`]
+  for (const name of names) writeFileSync(join(dir, name), "console.log('шаг')\nexport {}\n")
+  writeFileSync(join(dir, '.oxlintrc.json'), files['.oxlintrc.json'] ?? '')
+  const lint = Bun.spawnSync([process.execPath, 'lint', '--no-script', '-f', 'unix', ...names], { cwd: dir })
+
+  expect(lint.stdout.toString().match(/^\S+(?=:\d+:\d+: .*no-console)/gmu)).toEqual([`src/view.${extension}`])
 })
 
 it('автоправка не прячет забытый await: он остаётся замечанием', () => {

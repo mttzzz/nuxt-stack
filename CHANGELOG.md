@@ -16,7 +16,7 @@
   находки: это код страниц, правки идут через полный прогон.
 - Гарды `dockerfiles`, `migrationJob`, `bunVersion` понимают проект без `Dockerfile.host` (`build_mode: docker`): проверяют `Dockerfile` и `.dockerignore`.
 - `deployWorkflows: { manual: 'почему' }` — приложение выкатывают только руками. Гард следит, что `push` не вернулся.
-- Комментарии `oxlint.json` и `oxlint.program.json` — на английском, правила прежние.
+- `oxlint.json`: послабления для тестов действуют и в `*.test.tsx`. Комментарии в нём и в `oxlint.program.json` — на английском. Копии обновите.
 
 ## 2.2.0
 

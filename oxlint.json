@@ -55,7 +55,13 @@
      case, a mock's method in `expect`, Playwright's `({}, use)`, printing. */
   "overrides": [
     {
-      "files": ["**/test/**", "**/tests/**", "**/scripts/**", "**/*.test.ts"],
+      "files": [
+        "**/test/**",
+        "**/tests/**",
+        "**/scripts/**",
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ],
       "rules": {
         "no-await-in-loop": "off",
         "no-console": "off",
