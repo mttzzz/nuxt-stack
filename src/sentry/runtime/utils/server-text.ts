@@ -1,6 +1,6 @@
 import type { BunInspectOptions } from 'bun'
 
-import { SECRETS, SECRET_NAME, type TextRule, applyRules } from '../../privacy.ts'
+import { SECRETS, SECRET_COLUMN, SECRET_NAME, type TextRule, applyRules } from '../../privacy.ts'
 import { attempt, isPlainObject } from './logger-report.ts'
 
 /* Query запроса наружу: в ней бывают ключи и личные данные. ofetch пишет адрес в текст ошибки (`[POST] "адрес": …`), Bun — в поле `path`.
@@ -23,7 +23,33 @@ const NAMED_SECRETS: readonly TextRule[] = [
     '$<name>$<escape>"[Filtered]$<escape>"',
   ],
 ]
-const RULES = [...SECRETS, REQUEST_QUERY, ...NAMED_SECRETS]
+
+/* Параметры упавшего запроса, если он касается столбца с секретом: по токену сессии входят ещё месяц. Сначала — текст ошибки Drizzle, как есть
+   и внутри строки, потом — её поля. Столбец ищет lookahead: он не перебирает, и чужой длинный текст процесс не займёт. Остальным запросам параметры оставлены: по ним ищут причину. */
+function failedQuery(newline: string, end: string): TextRule {
+  const params = String.raw`${newline}\s*params: `
+  const sql = `(?:(?!${params}|Failed query: )[^])*`
+  return [
+    new RegExp(
+      String.raw`(?<query>Failed query: (?=${sql}?${SECRET_COLUMN})${sql}${params})[^]*?(?=${newline}\s*(?:query:|at )|${end}$)`,
+      'giu',
+    ),
+    '$<query>[Filtered]',
+  ]
+}
+const SQL = String.raw`(?:(?!(?<!\\)\k<escape>")[^])*`
+const QUERY_PARAMS: readonly TextRule[] = [
+  failedQuery(String.raw`\n`, ''),
+  failedQuery(String.raw`\\+n`, String.raw`(?<!\\)"|`),
+  [
+    new RegExp(
+      String.raw`(?<query>\bquery\\*"?:\s*(?<escape>\\*)"(?=${SQL}?${SECRET_COLUMN})${SQL}\k<escape>",\s*\\*"?params\\*"?:\s*)\[[^]*?\](?=\s*,?\s*(?:\n|\}|$))`,
+      'giu',
+    ),
+    '$<query>[Filtered]',
+  ],
+]
+const RULES = [...SECRETS, REQUEST_QUERY, ...QUERY_PARAMS, ...NAMED_SECRETS]
 
 /** Строка события или журнала сервера без секретов. `field` — поле события, в котором она лежит. */
 export function cleanText(text: string, field?: string): string {

@@ -1,6 +1,7 @@
 import { addBreadcrumb, captureException, getCurrentScope, isEnabled } from '@sentry/bun'
 import { consoleSandbox } from '@sentry/core'
 
+import { nativeConsole } from './utils/line-console.ts'
 import { type LogMethod, type ReportingSdk, reportProblem } from './utils/logger-report.ts'
 import { printable, printableLine } from './utils/server-text.ts'
 
@@ -24,7 +25,7 @@ function print(method: keyof Logger, tag: string, message: string, args: unknown
   const values = [message, ...args]
   const line = isProduction ? [printableLine(values)] : values.map((value) => printable(value, method))
   consoleSandbox(() => {
-    console[method](`[${tag}]`, ...line)
+    nativeConsole(method)(`[${tag}]`, ...line)
   })
 }
 

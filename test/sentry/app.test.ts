@@ -220,12 +220,31 @@ describe('запрос к боту не прошёл: ни токена, ни qu
     },
   )
 
-  test.each(['fetch-thrown', 'ofetch-thrown'])('брошено из обработчика — нет в событии: %s', async (scenario) => {
-    const { events, wire } = await outcomeOf(scenario)
+  test.each(['fetch-thrown', 'ofetch-thrown'])(
+    'брошено из обработчика, печатает сам h3 — ни в событии, ни в журнале: %s',
+    async (scenario) => {
+      const { events, wire, log } = await outcomeOf(scenario)
 
-    expect(events).toHaveLength(1)
-    expect(wire).not.toContain(BOT)
-    expect(wire).not.toMatch(new RegExp(`chat_id|${PRIVATE_TEXT}`, 'u'))
+      expect(events).toHaveLength(1)
+      expect(log).toContain('http://127.0.0.1:9/bot[Filtered]/sendMessage')
+      for (const text of [wire, log]) {
+        expect(text).not.toContain(BOT)
+        expect(text).not.toMatch(new RegExp(`chat_id|${PRIVATE_TEXT}`, 'u'))
+      }
+    },
+  )
+
+  test('чужая печать мимо логгера: одна запись — одна строка, без секретов, подстановки на месте', async () => {
+    const { events, wire, log } = await outcomeOf('library')
+    const lines = log.trimEnd().split('\n')
+
+    expect(lines).toEqual([
+      expect.stringMatching(/^# SERVER_ERROR: {2}error: вход не удался\\n .*password: "\[Filtered\]".*\\n at library/u),
+      'шаг 2 из 3',
+      String.raw`таблица\n строка { id: 7, deep: { list: [ 1, 2 ] } }`,
+    ])
+    expect(errorsOf(events)).toContainEqual(['Error: вход не удался'])
+    expect(wire).not.toContain('LIBRARY-SECRET')
   })
 })
 

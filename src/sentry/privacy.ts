@@ -33,6 +33,14 @@ export const SECRET_NAME =
   '(?:token|secret|password|passwd|passphrase|authorization|cookie|(?:api|access|private)[-_]?key|(?:\\b|_|db|smtp|user)pass|(?:\\b|_)otp)'
 const SECRET_FIELD = new RegExp(`${SECRET_NAME}$`, 'iu')
 
+/** Имя в кавычках, по которому запрос к базе касается секрета: столбец (`"token"`) или таблица кодов Better Auth. */
+export const SECRET_COLUMN = `"(?:\\w*${SECRET_NAME}|verifications?)\\\\*"`
+const SECRET_QUERY = new RegExp(SECRET_COLUMN, 'iu')
+
+/* Ошибка Drizzle: `query` и `params` лежат рядом, и имени у значения нет. */
+const hasSecretParams = (value: object): boolean =>
+  'params' in value && 'query' in value && typeof value.query === 'string' && SECRET_QUERY.test(value.query)
+
 /* Фрагмент любого адреса, полного или от корня. Браузер не отдаёт его даже своему серверу: там бывают токены входа. Решётку выражение ищет
    раньше слеша: иначе картинка в `data:` на пару мегабайт вешала бы вкладку на секунду. */
 // oxlint-disable-next-line prefer-named-capture-group -- именованных групп в ES5 нет
@@ -58,7 +66,13 @@ export function cleanStrings(value: unknown, clean: CleanString, field?: string)
   if (typeof value === 'string') return clean(value, field)
   if (Array.isArray(value)) return value.map((item: unknown) => cleanStrings(item, clean))
   if (typeof value !== 'object' || value === null || Object.getPrototypeOf(value) !== Object.prototype) return value
-  return Object.fromEntries(Object.entries(value).map(([name, item]) => [clean(name), cleanStrings(item, clean, name)]))
+  const isSecretQuery = hasSecretParams(value)
+  return Object.fromEntries(
+    Object.entries(value).map(([name, item]) => [
+      clean(name),
+      isSecretQuery && name === 'params' ? '[Filtered]' : cleanStrings(item, clean, name),
+    ]),
+  )
 }
 
 /** Событие браузера: `beforeSend` получает его уже сведённым к простым данным. */

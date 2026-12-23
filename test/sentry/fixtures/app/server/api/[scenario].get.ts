@@ -84,6 +84,11 @@ const scenarios: Record<string, () => unknown> = {
   console() {
     console.error('raw line', 42)
   },
+  library() {
+    console.error('# SERVER_ERROR: ', Object.assign(new Error('вход не удался'), { password: 'LIBRARY-SECRET' }))
+    console.error('шаг %d из %s', 2, '3')
+    console.error('таблица\nстрока', { id: 7, deep: { list: [1, 2] } })
+  },
 }
 
 export default defineHandler(async (event) => {
