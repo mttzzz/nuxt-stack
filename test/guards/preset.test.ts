@@ -1,8 +1,10 @@
 import { afterAll, expect, it } from 'bun:test'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+import { GREEN } from './project.ts'
 
 /* Общий конфиг линтера так, как его берёт проект: `extends` по пути в node_modules и настоящий `bun lint`. */
 
@@ -87,4 +89,20 @@ it('добавка для программ разрешает только пе�
     'typescript(no-unsafe-type-assertion)',
   ])
   expect(found('oxlint.json', 'oxlint.program.json')).toEqual(['typescript(no-unsafe-type-assertion)'])
+})
+
+it('автоправка не прячет забытый await: он остаётся замечанием', () => {
+  const file = join(dir, 'test/forgotten.test.ts')
+  const text = `const saved = async (): Promise<number> => 1
+
+saved()
+`
+  writeFileSync(file, text)
+  writeFileSync(join(dir, '.oxlintrc.json'), files['.oxlintrc.json'] ?? '')
+  const { scripts }: { scripts: Record<string, string> } = JSON.parse(GREEN['package.json'] ?? '')
+  const [, ...fix] = scripts['lint:fix']?.split(' ') ?? []
+  const { stdout } = Bun.spawnSync([process.execPath, ...fix], { cwd: dir })
+
+  expect(readFileSync(file, 'utf8')).toBe(text)
+  expect(stdout.toString()).toMatch(/forgotten\.test\.ts:3:1: .+no-floating-promises/u)
 })

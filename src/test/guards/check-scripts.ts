@@ -6,11 +6,12 @@ const CHECKS_VUE = 'github:mttzzz/vue-typecheck#v0.2.1'
 
 const typescript = ['server', 'shared', 'node'].map((name) => `bun check --no-script -p .nuxt/tsconfig.${name}.json`)
 /* `--no-script`: иначе `bun lint` и `bun check` запускают одноимённый скрипт проекта, и проверка зелёная, ничего не проверив. */
+/* Без `--fix-suggestions`: он закрывает забытый `await` словом `void`, и тест остаётся зелёным при любой поломке. */
 const COMMANDS: Readonly<Record<string, string>> = {
   fmt: 'bun fmt --no-script',
   'fmt:check': 'bun fmt --no-script --check',
   lint: 'bun lint --no-script --type-aware -f unix',
-  'lint:fix': 'bun lint --no-script --fix --fix-suggestions --type-aware --type-check -f unix',
+  'lint:fix': 'bun lint --no-script --fix --type-aware --type-check -f unix',
   typecheck: 'bun --bun nuxt prepare && bun run typecheck:ts && bun run typecheck:vue',
   'typecheck:ts': typescript.join(' && '),
   'typecheck:vue': 'vue-typecheck -p .nuxt/tsconfig.app.json --checker bun',

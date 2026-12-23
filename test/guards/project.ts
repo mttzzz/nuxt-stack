@@ -39,7 +39,7 @@ export const GREEN: Readonly<Record<string, string>> = {
       fmt: 'bun fmt --no-script',
       'fmt:check': 'bun fmt --no-script --check',
       lint: 'bun lint --no-script --type-aware -f unix',
-      'lint:fix': 'bun lint --no-script --fix --fix-suggestions --type-aware --type-check -f unix',
+      'lint:fix': 'bun lint --no-script --fix --type-aware --type-check -f unix',
       typecheck: 'bun --bun nuxt prepare && bun run typecheck:ts && bun run typecheck:vue',
       /* Свои пакеты — в конце общей команды. */
       'typecheck:ts':
