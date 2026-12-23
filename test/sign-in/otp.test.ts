@@ -142,6 +142,24 @@ describe('вход', () => {
     expect(form.error.value).toBeUndefined()
   })
 
+  test('цифровые ячейки — тот же код числами: ведущий ноль цел, стёртая ячейка пуста', async () => {
+    const stand = open()
+    await atCodeStep(stand)
+    const { form } = stand
+    form.digits.value = [0, 1, 2, 3, 4, 0]
+    expect(form.code.value.join('')).toBe('012340')
+    form.digits.value = [0, 1, undefined, 3]
+    expect(form.code.value).toEqual(['0', '1', '', '3'])
+    expect(form.digits.value).toEqual([0, 1, undefined, 3])
+
+    await enter(stand, 'wrong')
+    expect(form.digits.value).toEqual([])
+    /* `UPinInput` отдаёт новый массив на каждую цифру. */
+    form.digits.value = [4]
+    await nextTick()
+    expect(form.isCodeRejected.value).toBe(false)
+  })
+
   test.each([
     ['обрыв сети', cut, 'Нет связи, попробуйте ещё раз'],
     ['500', refuse(500, ''), 'Не удалось войти'],

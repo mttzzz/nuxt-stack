@@ -75,8 +75,13 @@ export interface OtpSignIn {
   step: Readonly<Ref<SignInStep>>
   /** Приводится к строчным при вводе; на шаге кода это адрес, на который ушёл код, и он не меняется. */
   email: Ref<string>
-  /** По символу на ячейку, как `v-model` у `UPinInput`. */
+  /** По символу на ячейку. */
   code: Ref<string[]>
+  /**
+   * Тот же код числами — `v-model` для `UPinInput` с `type="number"`: с ним на телефоне открываются цифры, а из вставленного «012 340»
+   * берутся только они. Пустая ячейка — `undefined`.
+   */
+  digits: Ref<(number | undefined)[]>
   /** Идёт запрос. После удачного входа остаётся `true`: страницу покидают. */
   busy: Readonly<Ref<boolean>>
   /** Сколько секунд ждать повторной отправки на этот адрес. */
@@ -136,6 +141,12 @@ export function useOtpSignIn({
     },
   })
   const code = ref<string[]>([])
+  const digits = computed({
+    get: () => code.value.map((cell) => (cell === '' ? undefined : Number(cell))),
+    set: (cells: (number | undefined)[]) => {
+      code.value = cells.map((cell) => (cell === undefined ? '' : String(cell)))
+    },
+  })
   const error = ref<string>()
   const isCodeRejected = ref(false)
 
@@ -249,6 +260,7 @@ export function useOtpSignIn({
     step,
     email,
     code,
+    digits,
     busy,
     cooldown: computed(() => secondsLeft(email.value)),
     error,

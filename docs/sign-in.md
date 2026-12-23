@@ -13,7 +13,7 @@ definePageMeta({ access: 'public' })
 
 /* Переходу нужен `busy` формы, а форме — переход: он назначается следом. */
 let openTarget: () => Promise<void>
-const { step, email, code, busy, cooldown, error, isCodeRejected, submitEmail, submitCode, resend, back } =
+const { step, email, code, digits, busy, cooldown, error, isCodeRejected, submitEmail, submitCode, resend, back } =
   useOtpSignIn({
     send: (address, options) => authClient.emailOtp.sendVerificationOtp({ email: address, type: 'sign-in' }, options),
     verify: (address, otp, options) => authClient.signIn.emailOtp({ email: address, otp }, options),
@@ -66,7 +66,8 @@ watch(
     <p>Код для {{ email }}</p>
     <UPinInput
       ref="pin"
-      v-model="code"
+      v-model="digits"
+      type="number"
       :length="6"
       otp
       autofocus
@@ -105,6 +106,8 @@ watch(
 
 Клиенту нужен `emailOTPClient()`. `UAuthForm` не подойдёт: значения он держит у себя, и `email` с `code` к нему не подключить.
 
+- Ячейки — `type="number"` с `v-model="digits"`. Без `type` телефон открывает буквы, а пробел из вставленного «012 340» занимает ячейку, и с
+  `@complete` уходит неверный код. `digits` — тот же код числами, ведущий ноль цел; `code` — строками, для своих ячеек.
 - Адрес здесь проверяет браузер (`type="email"`, `required`). Даёте `UForm` свою схему — добавьте ей `novalidate`: иначе негодный адрес остановит
   подсказка браузера на его языке, и до слов схемы не дойдёт.
 - **`options` передавайте клиенту вторым аргументом**: из ответа берётся срок паузы (`X-Retry-After`, `Retry-After`), в ответе клиента
