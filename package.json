@@ -55,6 +55,7 @@
     "./mail/code-letter": "./src/mail/code-letter.ts",
     "./telegram": "./src/telegram/index.ts",
     "./better-auth": "./src/better-auth/index.ts",
+    "./better-auth/migrate": "./src/better-auth/migrate.ts",
     "./jobs": "./src/jobs/index.ts",
     "./jobs/migrate": "./src/jobs/migrate.ts",
     "./migrate": "./src/migrate/index.ts",
