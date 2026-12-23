@@ -10,7 +10,7 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v2.5.0
+bun add github:mttzzz/nuxt-stack#v2.6.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
@@ -26,6 +26,7 @@ bun add github:mttzzz/nuxt-stack#v2.5.0
 | `/mail`                    | `nodemailer`                                |
 | `/better-auth`             | `drizzle-orm`                               |
 | `/sign-in/form`            | `@nuxt/ui`                                  |
+| `/forms/dispute`           | `@nuxt/ui`                                  |
 | `/test/stack`              | `postgres`                                  |
 | `stack.server.websocket`   | `crossws`                                   |
 | `/live`                    | `crossws`                                   |
@@ -83,20 +84,20 @@ export default defineNuxtConfig({
 
 ## Части с отдельным описанием
 
-| Подпуть                                          | Что в нём                                                               |
-| ------------------------------------------------ | ----------------------------------------------------------------------- |
-| `/errors`, `/errors/server`, `/query`            | [разбор сбоя запроса, отказы сервера, клиент vue-query](docs/errors.md) |
-| `/forms`                                         | [форма правки, которая не возвращает старое](docs/forms.md)             |
-| `/version`                                       | [новая версия во вкладке](docs/version.md)                              |
-| `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)         |
-| `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)               |
-| `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)       |
-| `/tables`                                        | [строки, адрес и фильтры на экране](docs/tables.md)                     |
-| `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                     |
-| `/operations`                                    | [повтор записи без дублей](docs/operations.md)                          |
-| `/telegram`, `/sentry/alerts`                    | [отправка в Telegram и вебхук алертов Sentry](docs/telegram.md)         |
-| `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов](docs/tests.md)                             |
-| `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                   |
+| Подпуть                                          | Что в нём                                                                              |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `/errors`, `/errors/server`, `/query`            | [разбор сбоя запроса, отказы сервера, клиент vue-query](docs/errors.md)                |
+| `/forms`, `/forms/dispute`                       | [форма правки, которая не возвращает старое, и чужой вариант под полем](docs/forms.md) |
+| `/version`                                       | [новая версия во вкладке](docs/version.md)                                             |
+| `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)                        |
+| `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)                              |
+| `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)                      |
+| `/tables`                                        | [строки, адрес и фильтры на экране](docs/tables.md)                                    |
+| `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                    |
+| `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                         |
+| `/telegram`, `/sentry/alerts`                    | [отправка в Telegram и вебхук алертов Sentry](docs/telegram.md)                        |
+| `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов](docs/tests.md)                                            |
+| `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                  |
 
 ## Sentry
 

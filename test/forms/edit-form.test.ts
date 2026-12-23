@@ -660,3 +660,184 @@ describe('`refresh`: на отказ сервера форма сверяетс�
     expect(api.state.row.name).toBe('Анна')
   })
 })
+
+describe('спорное поле: новый вариант видно рядом со своим', () => {
+  /* Человек набрал «Борис», а коллега тем временем записал «Вера». */
+  const start = async (options: Parameters<typeof open>[1] = {}) => {
+    const api = server(user())
+    const { form, row } = open(user(), options)
+    form.state.name = 'Борис'
+    const colleague = async (changes: Partial<User>) => {
+      row.value = api.edit(changes)
+      await nextTick()
+    }
+    await colleague({ name: 'Вера', phone: '200' })
+    const save = () => form.save((changes, version) => api.patch(changes, version))
+    return { api, form, row, colleague, save }
+  }
+  const OPEN = { name: { theirs: 'Вера', isTaken: false } }
+
+  test('спор — только о набранном; своё остаётся в поле', async () => {
+    const { form } = await start()
+    expect(form.disputes.value).toEqual(OPEN)
+    expect(form.state).toMatchObject({ name: 'Борис', phone: '200' })
+  })
+
+  test('взял новый — сохранять нечего; вернул свой — сохраняется без отказа: новый он видел', async () => {
+    const { api, form, save } = await start()
+    form.take('name')
+    expect(form.state.name).toBe('Вера')
+    expect(form.disputes.value).toEqual({ name: { theirs: 'Вера', isTaken: true } })
+    expect(form.changes()).toEqual({})
+
+    form.restore('name')
+    expect(form.state.name).toBe('Борис')
+    expect(form.disputes.value).toEqual(OPEN)
+    await save()
+    expect(api.state.row.name).toBe('Борис')
+    /* И не возвращается, когда человек правит дальше. */
+    form.state.name = 'Борис Лис'
+    expect(form.disputes.value).toEqual({})
+  })
+
+  test('взял новый и поправил его: уходит поправленное, свой ещё можно вернуть', async () => {
+    const { api, form, save } = await start()
+    form.take('name')
+    form.take('name')
+    form.state.name = 'Вера Лис'
+    expect(form.disputes.value.name?.isTaken).toBe(true)
+    form.restore('name')
+    expect(form.state.name).toBe('Борис')
+
+    form.take('name')
+    form.state.name = 'Вера Лис'
+    await save()
+    expect(api.state.bodies).toEqual([{ name: 'Вера Лис' }])
+  })
+
+  test('отказ и перечитывание спор не снимают; второе «Сохранить» — своё', async () => {
+    const { api, form, row, save } = await start()
+    await expect(save()).rejects.toThrow(REFUSED)
+    row.value = { ...api.state.row }
+    await nextTick()
+    expect(form.disputes.value).toEqual(OPEN)
+    await save()
+    expect(api.state.row.name).toBe('Борис')
+  })
+
+  test('коллега изменил ещё раз: показан последний вариант, о нём снова отказ', async () => {
+    const { form, colleague, save } = await start()
+    await expect(save()).rejects.toThrow(REFUSED)
+    await colleague({ name: 'Галя' })
+    expect(form.disputes.value).toEqual({ name: { theirs: 'Галя', isTaken: false } })
+    await expect(save()).rejects.toThrow(REFUSED)
+
+    form.take('name')
+    await colleague({ name: 'Дина' })
+    expect(form.state.name).toBe('Дина')
+    form.restore('name')
+    expect(form.state.name).toBe('Борис')
+  })
+
+  test.each([
+    ['до отказа', false],
+    ['после отказа', true],
+  ])('коллега вернул прежнее %s: спора нет, сохраняется сразу', async (_name, isRefused) => {
+    const { api, form, colleague, save } = await start()
+    if (isRefused) await expect(save()).rejects.toThrow(REFUSED)
+    await colleague({ name: 'Анна' })
+    expect(form.disputes.value).toEqual({})
+    await save()
+    expect(api.state.row.name).toBe('Борис')
+  })
+
+  test('взятый вариант коллега вернул к прежнему: свой не пропал', async () => {
+    const { form, colleague } = await start()
+    form.take('name')
+    await colleague({ name: 'Анна' })
+    expect(form.state.name).toBe('Анна')
+    form.restore('name')
+    expect(form.state.name).toBe('Борис')
+  })
+
+  test('набрал то же, что у коллеги, — выбирать не из чего', async () => {
+    const { form } = await start()
+    form.state.name = 'Вера'
+    expect(form.disputes.value).toEqual({})
+    form.state.name = 'Вер'
+    expect(form.disputes.value).toEqual(OPEN)
+  })
+
+  test('409 пришёл раньше записи: вариант виден, как только она перечиталась', async () => {
+    const api = server(user())
+    const { form, row } = open(user())
+    form.state.name = 'Борис'
+    const foreign = api.edit({ name: 'Вера' })
+    await expect(form.save((changes, version) => api.patch(changes, version))).rejects.toThrow(STALE)
+    expect(form.disputes.value).toEqual({})
+    row.value = foreign
+    await nextTick()
+    expect(form.disputes.value).toEqual(OPEN)
+  })
+
+  test('набирал, пока летел ответ, а коллега изменил то же поле', async () => {
+    const api = server(user())
+    const { form, row } = open(user())
+    form.state.name = 'Борис'
+    await form.save(async (changes, version) => {
+      const answer = await api.patch(changes, version)
+      form.state.name = 'Борис Лис'
+      row.value = api.edit({ name: 'Вера' })
+      await nextTick()
+      return answer
+    })
+    expect(form.state.name).toBe('Борис Лис')
+    expect(form.disputes.value).toEqual(OPEN)
+  })
+
+  test('список: взятый правится на месте и не портит запись, свой возвращается целым', async () => {
+    const { form, row, colleague } = await start()
+    form.state.tags.push('мой')
+    await colleague({ tags: ['чужой'] })
+    form.take('tags')
+    form.state.tags.push('ещё')
+    expect(row.value!.tags).toEqual(['чужой'])
+    expect(form.disputes.value.tags).toEqual({ theirs: ['чужой'], isTaken: true })
+    form.restore('tags')
+    expect(form.state.tags).toEqual(['a', 'мой'])
+  })
+
+  test('сброс и другая запись спор забывают', async () => {
+    const { form, row } = await start()
+    form.reset()
+    expect(form.disputes.value).toEqual({})
+    expect(form.state.name).toBe('Вера')
+    form.state.name = 'Борис'
+    expect(form.disputes.value).toEqual({})
+
+    const other = await start()
+    other.row.value = user({ id: 2 })
+    await nextTick()
+    expect(other.form.disputes.value).toEqual({})
+    expect(row.value!.id).toBe(1)
+  })
+
+  test('отказ называет место, только если новый вариант там показывают, и прокручивает к первому', async () => {
+    const { form, colleague, save } = await start()
+    const revealed: string[] = []
+    const show = (key: 'name' | 'phone' | 'tags') => form.showsDispute(key, () => revealed.push(key))
+    show('phone')
+    await expect(save()).rejects.toThrow('откройте форму заново')
+
+    const hide = show('name')
+    show('tags')
+    form.state.tags = ['мой']
+    await colleague({ name: 'Галя', tags: ['чужой'] })
+    await expect(save()).rejects.toThrow('показан под полем')
+    expect(revealed).toEqual(['name'])
+
+    hide()
+    await colleague({ name: 'Дина' })
+    await expect(save()).rejects.toThrow('откройте форму заново')
+  })
+})

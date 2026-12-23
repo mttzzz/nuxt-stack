@@ -9,6 +9,9 @@ import { describeFailure } from '../errors/index.ts'
 type Version = Date | string | null | undefined
 
 /* Сервер зовёт обновить данные, а форма их уже обновила: человеку осталось решить, чей вариант оставить. */
+const DISPUTED_SHOWN =
+  'Пока вы правили, кто-то изменил те же поля. Новый вариант показан под полем: возьмите его или сохраните ещё раз, чтобы оставить свой.'
+/* То же, когда показать новый вариант проекту негде: под полем нет `forms/dispute.vue`. */
 const DISPUTED =
   'Пока вы правили, кто-то изменил те же поля. Сохраните ещё раз, чтобы оставить свой вариант, или откройте форму заново, чтобы увидеть новый.'
 
@@ -36,7 +39,23 @@ export interface EditFormOptions<Row extends object, Fields extends object> {
   open?: Ref<boolean>
 }
 
+/** Поле, которое изменили и человек, и кто-то другой. Показывает его `forms/dispute.vue`. */
+export interface FieldDispute<Value> {
+  /** Чужое значение: то, что сейчас знает сервер. */
+  theirs: Value
+  /** Чужое значение подставлено в поле, своё можно вернуть. */
+  isTaken: boolean
+}
+
 export interface EditForm<Row extends object, Fields extends object> {
+  /** Спорные поля. Спор держится до сохранения, `reset` или пока значения не сойдутся. */
+  disputes: ComputedRef<{ readonly [Key in keyof Fields]?: FieldDispute<Fields[Key]> }>
+  /** Подставить в спорное поле чужое значение. */
+  take: (key: keyof Fields) => void
+  /** Вернуть в него своё. */
+  restore: (key: keyof Fields) => void
+  /** Новый вариант этого поля человеку показывают; `reveal` — прокрутить к нему при отказе. Возвращает отписку. */
+  showsDispute: (key: keyof Fields, reveal: () => void) => () => void
   /** Поля для `v-model`. */
   state: Fields
   /** Человек что-то изменил. */
@@ -55,8 +74,11 @@ export interface EditForm<Row extends object, Fields extends object> {
   reset: () => void
 }
 
-const disputed = (cause?: unknown): Error =>
-  Object.assign(new Error(DISPUTED, { cause }), { statusCode: 409, data: { code: 'STALE_RECORD' } })
+const disputeError = (isShown: boolean, cause?: unknown): Error =>
+  Object.assign(new Error(isShown ? DISPUTED_SHOWN : DISPUTED, { cause }), {
+    statusCode: 409,
+    data: { code: 'STALE_RECORD' },
+  })
 
 const isPlain = (value: unknown): value is Record<string, unknown> => {
   if (typeof value !== 'object' || value === null) return false
@@ -129,6 +151,11 @@ export function useEditForm<Row extends object, Fields extends object>({
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `Object.keys` забывает имена полей */
     Object.keys(value) as (keyof Fields)[]
 
+  interface Dispute {
+    seen: Fields[keyof Fields]
+    mine?: { value: Fields[keyof Fields] }
+  }
+
   let row = record() ?? undefined
   idOf(row)
   /* Поля, какими их знает сервер: набранное — это отличие от них. */
@@ -143,6 +170,9 @@ export function useEditForm<Row extends object, Fields extends object>({
   let known = saved.value
   /* О чужой правке сервер сказал раньше, чем она приехала: следующее чтение принесёт её уже известной. */
   let isWarned = false
+  /* Спорные поля. `seen` — что человек видел до спора: вернулось оно, и спорить не о чем. `mine` — что вернуть, если подставлено чужое. */
+  const disputed = shallowRef<ReadonlyMap<keyof Fields, Dispute>>(new Map())
+  const shownDisputes = new Map<keyof Fields, () => void>()
   let fillings = 0
   let outdated: Row | null | undefined
   let refusals = 0
@@ -158,6 +188,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     for (const key of keysOf(saved.value)) put(key, saved.value[key])
     known = saved.value
     isWarned = false
+    disputed.value = new Map()
     fillings += 1
   }
 
@@ -183,6 +214,29 @@ export function useEditForm<Row extends object, Fields extends object>({
 
   const isChangedField = (key: keyof Fields): boolean => !isSame(state[key], saved.value[key])
 
+  const isBackTo = (key: keyof Fields, value: unknown): boolean => {
+    const dispute = disputed.value.get(key)
+    return dispute !== undefined && isSame(dispute.seen, value)
+  }
+
+  function noteDisputes(next: Fields): void {
+    const found = new Map(disputed.value)
+    for (const key of keysOf(next)) {
+      const dispute = found.get(key)
+      if (dispute === undefined) {
+        if (isChangedField(key) && !isSame(known[key], next[key])) found.set(key, { seen: known[key] })
+      } else if (dispute.mine === undefined && isBackTo(key, next[key])) found.delete(key)
+    }
+    disputed.value = found
+  }
+
+  /* Человек выбирал между своим и чужим: чужое он видел. */
+  function choose(key: keyof Fields, value: Fields[keyof Fields], dispute: Dispute): void {
+    state[key] = value
+    known = { ...known, [key]: saved.value[key] }
+    disputed.value = new Map(disputed.value).set(key, dispute)
+  }
+
   function merge(next: Row): void {
     if (idOf(next) !== idOf(row)) {
       fill(next)
@@ -192,10 +246,13 @@ export function useEditForm<Row extends object, Fields extends object>({
     if (isBehind(next)) return
     const after = read(next)
     const typed = new Set(keysOf(after).filter(isChangedField))
-    known = Object.fromEntries(
-      keysOf(after).map((key) => [key, typed.has(key) && !isWarned ? known[key] : after[key]]),
+    const isKept = (key: keyof Fields): boolean => typed.has(key) && !isWarned && !isBackTo(key, after[key])
+    const seen = Object.fromEntries(
+      keysOf(after).map((key) => [key, isKept(key) ? known[key] : after[key]]),
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- собрано по именам полей */
     ) as Fields
+    noteDisputes(after)
+    known = seen
     if (isOlder(versionOf(row), versionOf(next))) isWarned = false
     adopt(after, (key) => typed.has(key))
     row = next
@@ -220,9 +277,13 @@ export function useEditForm<Row extends object, Fields extends object>({
   const isDisputed = (): boolean =>
     keysOf(saved.value).some((key) => isChangedField(key) && !isSame(known[key], saved.value[key]))
 
+  const isShown = (): boolean => [...disputed.value.keys()].every((key) => shownDisputes.has(key))
+
   /* Человеку сказали: следующее «Сохранить» — его решение. */
   function refuse(error: unknown): never {
     known = saved.value
+    const first = [...shownDisputes].find(([key]) => disputed.value.has(key))
+    first?.[1]()
     refusals += 1
     refusal = error
     throw error
@@ -259,6 +320,8 @@ export function useEditForm<Row extends object, Fields extends object>({
     if (next !== undefined && !isLate) row = next
     outdated = record()
     adopt(base, (key) => typed.has(key))
+    disputed.value = new Map()
+    noteDisputes(base)
     return answer
   }
 
@@ -266,7 +329,7 @@ export function useEditForm<Row extends object, Fields extends object>({
   async function submitOver<Answer extends SavedAnswer<Row>>(
     send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
   ): Promise<Answer> {
-    if (isDisputed()) refuse(disputed())
+    if (isDisputed()) refuse(disputeError(isShown()))
     const [target, filling, version] = [row, fillings, versionOf(row)]
     try {
       return await submit(send)
@@ -281,7 +344,7 @@ export function useEditForm<Row extends object, Fields extends object>({
         isWarned = true
         return refuse(error)
       }
-      if (isDisputed()) refuse(disputed(error))
+      if (isDisputed()) refuse(disputeError(isShown(), error))
       /* Сохранилось с первого раза, а ответ потерялся. */
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- запись — тот же ответ, только прочитанный */
       if (Object.keys(changes()).length === 0) return row as unknown as Answer
@@ -315,6 +378,31 @@ export function useEditForm<Row extends object, Fields extends object>({
       }
       last = attempt.then(finish, finish)
       return attempt
+    },
+    disputes: computed(
+      () =>
+        Object.fromEntries(
+          [...disputed.value]
+            /* Набрал сам то же, что у коллеги, — выбирать не из чего. */
+            .filter(([key, { mine }]) => mine !== undefined || isChangedField(key))
+            .map(([key, { mine }]) => [key, { theirs: saved.value[key], isTaken: mine !== undefined }]),
+          /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- собрано по именам полей */
+        ) as { [Key in keyof Fields]?: FieldDispute<Fields[Key]> },
+    ),
+    take(key) {
+      const dispute = disputed.value.get(key)
+      if (dispute === undefined || dispute.mine !== undefined) return
+      choose(key, clone(saved.value[key]), { ...dispute, mine: { value: state[key] } })
+    },
+    restore(key) {
+      const dispute = disputed.value.get(key)
+      if (dispute?.mine !== undefined) choose(key, dispute.mine.value, { seen: dispute.seen })
+    },
+    showsDispute(key, reveal) {
+      shownDisputes.set(key, reveal)
+      return () => {
+        if (shownDisputes.get(key) === reveal) shownDisputes.delete(key)
+      }
     },
     reset() {
       const next = record()
