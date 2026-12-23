@@ -100,15 +100,17 @@ const logger = createLogger('access')
 
 /* Нулевой байт проходит `z.string()`, а Postgres его не хранит. Ловим отказ базы, а не ищем символ в каждом запросе: ввод бывает телом,
    адресом и именем файла. Строка в журнале — на случай, когда символ принёс не человек, а чужой API. */
-async function refuseUnstorable<Result>(
-  event: ProtectedEvent,
-  handler: (event: ProtectedEvent) => Result | Promise<Result>,
+
+/** Исполняет ручку; символ, которого база не хранит, — отказ 400, а не 500. В обёртках пакета уже есть, нужна своей поверх `protect`. */
+export async function refuseUnstorable<Event extends AccessEvent, Result>(
+  event: Event,
+  handler: (event: Event) => Result | Promise<Result>,
 ): Promise<Result> {
   try {
     return await handler(event)
   } catch (error) {
     if (!isUnstorableText(error) || deliberateHttpError(error) !== undefined) throw error
-    logger.info('база не хранит символ из запроса', { method: event.req.method, path: event.url.pathname })
+    logger.info('база не хранит символ из запроса', { path: event.url?.pathname })
     throw refusal({ status: 400, code: 'BAD_REQUEST', message: 'Недопустимый символ в запросе' })
   }
 }

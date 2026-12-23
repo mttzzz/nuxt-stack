@@ -254,6 +254,7 @@ export default defineProtectedEventHandler(viewUsers, async (event) => {
 
 - `defineAuthenticatedEventHandler` пускает любого, кто вошёл: доступ решает сам ресурс. Для своей обёртки есть `protect(event, ability)` и
   `authenticate(event)`, для сокета — `readSession(headers)`: его `unavailable` — не «вы не вошли», закрывают кодом 1013.
+- Своей обёртке поверх `protect` нужен и `refuseUnstorable(event, handler)`: без него нулевой байт в запросе — 500, а не 400.
 - **Ручка без обёртки не проверяет ни вход, ни блокировку.** Готовому `event.context.user` обёртки не верят.
 - Тело запроса в памяти не копится и читается один раз: второе чтение — ошибка.
 - `isBanned` смотрит на то, что вернул `read`: с `cookieCache` Better Auth блокировка вступала бы в силу с опозданием.

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
 
-import { H3, type H3Event, HTTPError, readBody } from 'nitro/h3'
+import { defineHandler, H3, type H3Event, HTTPError, readBody } from 'nitro/h3'
 
 import { defineAbility, permission } from '../../src/access/index.ts'
 import {
@@ -10,6 +10,7 @@ import {
   defineProtectedEventHandler,
   defineSessionPlugin,
   protect,
+  refuseUnstorable,
   type SessionRead,
 } from '../../src/access/server/index.ts'
 import { createAppError } from '../../src/errors/server.ts'
@@ -253,6 +254,15 @@ const unstorable = (code: string): Error =>
 
 describe('символ, которого база не хранит', () => {
   const asIs = refused(400, 'BAD_REQUEST', 'Недопустимый символ в запросе')
+
+  test('своя обёртка поверх protect: тот же отказ', async () => {
+    const handler = defineHandler(async (event) => {
+      const safe = await protect(event, viewUsers)
+      return refuseUnstorable(safe, () => Promise.reject(unstorable('22021')))
+    })
+
+    expect(await send(handler)).toMatchObject(asIs)
+  })
 
   test.each(['22021', '22P05'])('%s — 400, а не 500, под обеими обёртками', async (code) => {
     const fail = () => Promise.reject(unstorable(code))
