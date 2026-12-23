@@ -211,6 +211,17 @@ describe('секреты по имени поля', () => {
     expect(printed).toEqual([['info', '[jobs]', 'GET /a?page=2&token=[Filtered]&sort=name failed: 401']])
   })
 
+  test('`token=…` в своём тексте скрыт, причина сбоя рядом видна', () => {
+    logger.info('сорвалось: accessToken=s3-cr-et, monkey=2 token=undefined password=401 (api_key=s3-cr-et)')
+    expect(printed).toEqual([
+      [
+        'info',
+        '[jobs]',
+        'сорвалось: accessToken=[Filtered], monkey=2 token=undefined password=401 (api_key=[Filtered])',
+      ],
+    ])
+  })
+
   test('код ответа после адреса, который кончается на token, виден', () => {
     const text = '[POST] "https://api.example.com/v1/token": 401 Unauthorized'
     logger.info(text)

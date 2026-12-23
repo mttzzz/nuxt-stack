@@ -1,6 +1,6 @@
 import type { Ref } from 'vue'
 
-import type { SessionStore } from '../../../src/access/client/index.ts'
+import type { SessionClient, SessionStore } from '../../../src/access/client/index.ts'
 
 /* Настоящий стор сессии Better Auth в процессе теста, без браузера. Ссылка `useSession()` в нём живая, только когда есть `window`, поэтому
    глобалы ставятся раньше импорта клиента. */
@@ -25,6 +25,7 @@ export interface Auth {
   server: AuthServer
   /** `useSession()` настоящего клиента. */
   session: Readonly<Ref<SessionStore>>
+  client: SessionClient
   signIn: () => Promise<unknown>
   signOut: () => Promise<unknown>
 }
@@ -71,6 +72,7 @@ export function startAuth(session: AuthServer['session']): Auth {
   return {
     server,
     session: client.useSession(),
+    client,
     signIn: () => client.signIn.email({ email: 'user@example.com', password: 'password' }),
     signOut: () => client.signOut(),
   }

@@ -4,6 +4,7 @@ import { defineHandler, H3, HTTPError } from 'nitro/h3'
 
 import { isFields } from '../../src/errors/fields.ts'
 import {
+  assertNotStale,
   badRequestAppError,
   conflictAppError,
   createAppError,
@@ -114,5 +115,30 @@ describe('семейство', () => {
       data: { code: 'INTERNAL_ERROR', causeId },
     })
     expect(error.cause).toBe(original)
+  })
+})
+
+describe('assertNotStale', () => {
+  const saved = new Date('2026-03-01T10:00:00.123Z')
+
+  test.each([
+    ['та же дата строкой', saved, saved.toISOString()],
+    ['тело без updatedAt: переключатель в таблице', saved, undefined],
+    ['у записи даты нет', null, saved.toISOString()],
+  ])('пропускает: %s', (_name, current, expected) => {
+    expect(() => assertNotStale(current, expected)).not.toThrow()
+  })
+
+  test.each([
+    ['запись новее', new Date(saved.getTime() + 1)],
+    ['запись старше: её вернули из копии', new Date(saved.getTime() - 1)],
+  ])('409 STALE_RECORD: %s', (_name, current) => {
+    let refusal: unknown
+    try {
+      assertNotStale(current, saved.toISOString())
+    } catch (error) {
+      refusal = error
+    }
+    expect(refusal).toMatchObject({ status: 409, data: { code: 'STALE_RECORD' } })
   })
 })

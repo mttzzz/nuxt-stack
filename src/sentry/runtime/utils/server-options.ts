@@ -54,7 +54,8 @@ export function buildServerSentryOptions({
       consoleIntegration(),
       captureConsoleIntegration({ levels: ['warn', 'error'] }),
       onUncaughtExceptionIntegration(),
-      onUnhandledRejectionIntegration(),
+      /* Ошибку уже пишет вход сервера (../../../server/process-errors.ts): SDK повторил бы её ещё двумя записями. */
+      onUnhandledRejectionIntegration({ mode: 'none' }),
       contextLinesIntegration(),
       nodeContextIntegration(),
       modulesIntegration(),

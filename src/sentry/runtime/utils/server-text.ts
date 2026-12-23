@@ -15,6 +15,14 @@ const SECRET_PARAM: TextRule = [
   new RegExp(String.raw`(?<name>[?&][\w.-]{0,80}(?:${SECRET_NAME}|\b(?:key|sig|signature))=)[^&#\s"'\\<>]+`, 'giu'),
   '$<name>[Filtered]',
 ]
+/* `token=…` в своём тексте. Сокращённые ответы «нет» и коды — не секреты: по ним и видно причину сбоя. */
+const SECRET_PAIR: TextRule = [
+  new RegExp(
+    String.raw`(?<name>(?<![\w.-])[\w.-]{0,80}${SECRET_NAME}=)(?!(?:undefined|null|true|false|\d{1,3})(?![\w.-]))[^&#\s"'\\<>,;)]+`,
+    'giu',
+  ),
+  '$<name>[Filtered]',
+]
 /* Значение поля с говорящим именем в напечатанном объекте или JSON, строкой или списком. Экранирование и обрыв — как выше. Пустая строка
    остаётся: «токен не задан» — это причина сбоя, а не секрет. Число — секрет от четырёх цифр подряд: короче — код ответа, с точкой — цена.
    Конец адреса — не имя: в `"https://…/token": 401` код ответа нужен. */
@@ -42,7 +50,7 @@ const DATABASE_ROW: readonly TextRule[] = [
     '$<open>[Filtered]',
   ],
 ]
-const RULES = [...SECRETS, REQUEST_QUERY, SECRET_PARAM, ...DATABASE_ROW, ...NAMED_SECRETS]
+const RULES = [...SECRETS, REQUEST_QUERY, SECRET_PARAM, SECRET_PAIR, ...DATABASE_ROW, ...NAMED_SECRETS]
 
 /** Строка события или журнала сервера без секретов. `field` — поле события, в котором она лежит. */
 export function cleanText(text: string, field?: string): string {

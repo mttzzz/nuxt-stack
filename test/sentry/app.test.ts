@@ -234,6 +234,12 @@ describe('запрос к боту не прошёл: ни токена, ни qu
     },
   )
 
+  test('необработанный отказ промиса — одна запись в журнале и одно событие', async () => {
+    const { events, log } = await outcomeOf('rejection')
+    expect(events).toHaveLength(1)
+    expect(log.trimEnd().split('\n')).toEqual([expect.stringMatching(/^\[unhandledRejection\] RangeError: detached/u)])
+  })
+
   test('чужая печать мимо логгера: одна запись — одна строка, без секретов, подстановки на месте', async () => {
     const { events, wire, log } = await outcomeOf('library')
     const lines = log.trimEnd().split('\n')
