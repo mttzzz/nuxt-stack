@@ -1,6 +1,6 @@
 {
   "name": "@mttzzz/nuxt-stack",
-  "version": "2.0.3",
+  "version": "2.1.0",
   "description": "Общий стек проектов на Nuxt 4, Nitro 3 и Bun: Sentry, защита вкладок от выкатки, сервер и его выключение, задачи pg-boss, миграции, хранилище S3, тестовый стек и гарды",
   "license": "MIT",
   "repository": "github:mttzzz/nuxt-stack",
@@ -29,6 +29,7 @@
     "./query": "./src/query/index.ts",
     "./version": "./src/version/index.ts",
     "./sign-in": "./src/sign-in/index.ts",
+    "./sign-in/form": "./src/sign-in/form.vue",
     "./tables": "./src/tables/index.ts",
     "./tables/date-presets": "./src/tables/date-presets.ts",
     "./lists": "./src/lists/index.ts",
@@ -51,6 +52,7 @@
     "./postgres": "./src/postgres/index.ts",
     "./redis": "./src/redis/index.ts",
     "./mail": "./src/mail/index.ts",
+    "./mail/code-letter": "./src/mail/code-letter.ts",
     "./telegram": "./src/telegram/index.ts",
     "./better-auth": "./src/better-auth/index.ts",
     "./jobs": "./src/jobs/index.ts",
@@ -82,6 +84,8 @@
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
+    "@iconify-json/lucide": "^1.2.168",
+    "@nuxt/ui": "^4.13.3",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/context-async-hooks": "^3.2.0",
     "@opentelemetry/sdk-trace": "^3.2.0",
@@ -107,6 +111,7 @@
     "playwright-core": "1.66.1",
     "postgres": "4.3.0",
     "srvx": "^1.0.11",
+    "tailwindcss": "^4.0.0",
     "typescript": "^7.1.2",
     "unimport": "^7.2.2",
     "vue": "^3.5.48",
@@ -114,6 +119,7 @@
   },
   "peerDependencies": {
     "@happy-dom/global-registrator": ">=21.0.0",
+    "@nuxt/ui": "^4.13.0",
     "@opentelemetry/api": "^1.10.0",
     "@playwright/test": "^1.66.0",
     "@sentry/bun": "^11.29.0",
@@ -136,6 +142,9 @@
   },
   "peerDependenciesMeta": {
     "@happy-dom/global-registrator": {
+      "optional": true
+    },
+    "@nuxt/ui": {
       "optional": true
     },
     "@opentelemetry/api": {

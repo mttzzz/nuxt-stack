@@ -1,0 +1,13 @@
+{
+  "name": "nuxt-stack-sign-in-form-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@iconify-json/lucide": "*",
+    "@mttzzz/nuxt-stack": "*",
+    "@nuxt/ui": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "tailwindcss": "*"
+  }
+}

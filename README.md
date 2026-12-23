@@ -10,7 +10,7 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v2.0.3
+bun add github:mttzzz/nuxt-stack#v2.1.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
@@ -25,6 +25,7 @@ bun add github:mttzzz/nuxt-stack#v2.0.3
 | `/redis`                   | `ioredis`                                   |
 | `/mail`                    | `nodemailer`                                |
 | `/better-auth`             | `drizzle-orm`                               |
+| `/sign-in/form`            | `@nuxt/ui`                                  |
 | `/test/stack`              | `postgres`                                  |
 | `stack.server.websocket`   | `crossws`                                   |
 | `/live`                    | `crossws`                                   |
@@ -63,18 +64,18 @@ export default defineNuxtConfig({
 
 ## Части с отдельным описанием
 
-| Подпуть                                      | Что в нём                                                               |
-| -------------------------------------------- | ----------------------------------------------------------------------- |
-| `/errors`, `/errors/server`, `/query`        | [разбор сбоя запроса, отказы сервера, клиент vue-query](docs/errors.md) |
-| `/version`                                   | [новая версия во вкладке](docs/version.md)                              |
-| `/sign-in`                                   | [вход по коду](docs/sign-in.md)                                         |
-| `/sessions`                                  | [список устройств, отзыв, конец сессий](docs/sessions.md)               |
-| `/lists`                                     | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)       |
-| `/tables`                                    | [строки, адрес и фильтры на экране](docs/tables.md)                     |
-| `/live`, `/live/redis`                       | [живое соединение, мост между подами](docs/live.md)                     |
-| `/operations`                                | [повтор записи без дублей](docs/operations.md)                          |
-| `/telegram`, `/sentry/alerts`                | [отправка в Telegram и вебхук алертов Sentry](docs/telegram.md)         |
-| `/test/unit`, `/test/component`, `/test/e2e` | [прелоады и фикстуры тестов](docs/tests.md)                             |
+| Подпуть                                          | Что в нём                                                               |
+| ------------------------------------------------ | ----------------------------------------------------------------------- |
+| `/errors`, `/errors/server`, `/query`            | [разбор сбоя запроса, отказы сервера, клиент vue-query](docs/errors.md) |
+| `/version`                                       | [новая версия во вкладке](docs/version.md)                              |
+| `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)         |
+| `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)               |
+| `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)       |
+| `/tables`                                        | [строки, адрес и фильтры на экране](docs/tables.md)                     |
+| `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                     |
+| `/operations`                                    | [повтор записи без дублей](docs/operations.md)                          |
+| `/telegram`, `/sentry/alerts`                    | [отправка в Telegram и вебхук алертов Sentry](docs/telegram.md)         |
+| `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов](docs/tests.md)                             |
 
 ## Sentry
 

@@ -1,0 +1,223 @@
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { join } from 'node:path'
+
+import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright-core'
+
+import { engines } from '../errors/helpers/browsers.ts'
+import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
+
+/* Страница входа в прод-сборке проекта на Nuxt UI, который ничего для неё не настроил. Состояние формы держит otp.test.ts, здесь — то,
+   что видно человеку: клавиатура, фокус, слова, размеры и куда вкладка ушла. */
+setDefaultTimeout(120_000)
+
+const EMAIL = 'user@example.com'
+const PHONE = { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true }
+
+let dir: string
+let server: ReturnType<typeof spawnServer>
+let origin: string
+
+beforeAll(async () => {
+  dir = await installFixture({
+    fixture: join(import.meta.dir, 'fixtures/form'),
+    project: ['@iconify-json', '@nuxt', 'tailwindcss'],
+  })
+  await buildFixture(dir, {})
+  server = spawnServer(dir, {})
+  origin = await listeningUrl(server)
+})
+
+afterAll(async () => {
+  server.kill()
+  await server.exited
+  await removeFixture(dir)
+})
+
+interface Answer {
+  status?: number
+  body?: object
+  headers?: Record<string, string>
+}
+
+const cells = (page: Page) => page.locator('input[autocomplete="one-time-code"]')
+const alert = (page: Page) => page.getByRole('alert')
+const focusedCell = (page: Page): Promise<number> =>
+  cells(page).evaluateAll((inputs) => inputs.findIndex((input) => input === document.activeElement))
+const typed = (page: Page): Promise<string> =>
+  cells(page).evaluateAll((inputs) => inputs.map((input) => String(Reflect.get(input, 'value'))).join('|'))
+async function toCode(page: Page): Promise<void> {
+  await page.keyboard.type(EMAIL)
+  await page.keyboard.press('Enter')
+  await cells(page).first().waitFor()
+}
+
+describe.each(engines)('$name', ({ name, launch }) => {
+  let browser: Browser
+  let context: BrowserContext
+  beforeAll(async () => {
+    browser = await launch()
+  })
+  afterAll(() => browser.close())
+  afterEach(() => context.close())
+
+  async function open(path = '/auth/signin', options: BrowserContextOptions = {}) {
+    /* `isMobile` есть не у всех движков. */
+    const { isMobile, ...rest } = options
+    context = await browser.newContext({ ...rest, ...(name === 'chromium' && isMobile && { isMobile }) })
+    const page = await context.newPage()
+    const problems: string[] = []
+    page.on('pageerror', (error) => problems.push(error.message))
+    page.on('console', (message) => {
+      if (['error', 'warning'].includes(message.type()) && !message.text().startsWith('Failed to load resource'))
+        problems.push(message.text())
+    })
+    const calls: unknown[] = []
+    const answers: Record<'send' | 'verify', Answer | 'cut'> = { send: {}, verify: {} }
+    for (const kind of ['send', 'verify'] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- по одному, порядок не важен
+      await page.route(`**/api/${kind}`, async (route) => {
+        calls.push({ [kind]: route.request().postDataJSON() })
+        const answer = answers[kind]
+        if (answer === 'cut') return route.abort('connectionreset')
+        return route.fulfill({ status: answer.status ?? 200, json: answer.body ?? {}, headers: answer.headers ?? {} })
+      })
+    }
+    await page.goto(origin + path)
+    await page.getByLabel('Электронная почта').waitFor()
+    return { page, calls, answers, problems }
+  }
+
+  test('с одной клавиатуры: адрес, код, и человек там, куда шёл', async () => {
+    const { page, calls, problems } = await open('/auth/signin?redirect=/orders?tab=open')
+    await toCode(page)
+    expect(await page.getByText(`Код отправлен на ${EMAIL}`).isVisible()).toBe(true)
+    expect(await page.getByText('Нет письма? Проверьте папку «Спам»').isVisible()).toBe(true)
+    expect(await cells(page).first().getAttribute('inputmode')).toBe('numeric')
+    expect(await focusedCell(page)).toBe(0)
+    /* Шестая цифра отправляет сама; Enter следом — не второй запрос. */
+    await page.keyboard.type('012340')
+    await page.keyboard.press('Enter')
+    await page.getByRole('heading', { name: 'Заказы' }).waitFor()
+    expect(new URL(page.url()).search).toBe('?tab=open')
+    expect(calls).toEqual([{ send: { email: EMAIL } }, { verify: { email: EMAIL, code: '012340' } }])
+    expect(problems).toEqual([])
+  })
+
+  test('негодный адрес назван под полем, запроса нет', async () => {
+    const { page, calls } = await open()
+    await page.keyboard.type('user@example')
+    await page.keyboard.press('Enter')
+    await alert(page).getByText('Проверьте адрес: в нём ошибка').waitFor()
+    expect(calls).toEqual([])
+  })
+
+  test('неверный код: слова под ячейками, ячейки пусты, курсор в первой; новая цифра снимает отказ', async () => {
+    const { page, answers } = await open()
+    await toCode(page)
+    answers.verify = { status: 400, body: { code: 'INVALID_OTP', message: 'Invalid OTP' } }
+    await page.keyboard.type('111111')
+    await alert(page).getByText('Неверный код').waitFor()
+    expect(await typed(page)).toBe('|||||')
+    expect(await focusedCell(page)).toBe(0)
+    await page.keyboard.type('2')
+    await alert(page).waitFor({ state: 'detached' })
+  })
+
+  test('обрыв сети: код остаётся, «Войти» отправляет его снова', async () => {
+    const { page, calls, answers } = await open()
+    await toCode(page)
+    answers.verify = 'cut'
+    await page.keyboard.type('123456')
+    await alert(page).waitFor()
+    answers.verify = {}
+    await page.getByRole('button', { name: 'Войти' }).click()
+    await page.getByRole('heading', { name: 'Главная' }).waitFor()
+    expect(calls.slice(1)).toEqual(
+      ['123456', '123456'].map((code) => ({
+        verify: { email: EMAIL, code },
+      })),
+    )
+  })
+
+  test('предел писем: срок ожидания — в часах, а не в секундах', async () => {
+    const { page, answers } = await open('/auth/signin')
+    await page.clock.install()
+    await toCode(page)
+    expect(await page.getByRole('button', { name: /Ещё раз через \d+ с/u }).isDisabled()).toBe(true)
+    await page.clock.runFor(61_000)
+    answers.send = { status: 429, body: { message: 'Слишком много кодов' }, headers: { 'retry-after': '7000' } }
+    await page.getByRole('button', { name: 'Отправить ещё раз' }).click()
+    await alert(page).getByText('Слишком много кодов').waitFor()
+    expect(await page.getByRole('button', { name: 'Ещё раз через 2 ч' }).isDisabled()).toBe(true)
+  })
+
+  test('«Другой email» возвращает к адресу, и поле в фокусе', async () => {
+    const { page } = await open()
+    await toCode(page)
+    await page.getByRole('button', { name: 'Другой email' }).click()
+    const field = page.getByLabel('Электронная почта')
+    await field.waitFor()
+    expect(await field.inputValue()).toBe(EMAIL)
+    await page.waitForFunction(() => document.activeElement?.getAttribute('type') === 'email')
+  })
+
+  test('вошёл в соседней вкладке — форма уходит; со своим `leave` — нет', async () => {
+    const { page } = await open('/auth/signin?redirect=/orders')
+    await page.evaluate('signedIn()')
+    await page.getByRole('heading', { name: 'Заказы' }).waitFor()
+    await context.close()
+
+    const { page: own } = await open('/auth/signin?own=1')
+    await own.evaluate('signedIn()')
+    await toCode(own)
+    await own.keyboard.type('123456')
+    await own.waitForFunction(() => document.title === 'ушли сами')
+    expect(new URL(own.url()).pathname).toBe('/auth/signin')
+  })
+
+  test('своё у проекта: логотип, фон, подвал, плашка и слова', async () => {
+    const { page, answers, problems } = await open('/auth/signin?own=1')
+    for (const part of ['backdrop', 'logo']) {
+      // oxlint-disable-next-line no-await-in-loop -- проверки по одной
+      expect(await page.getByTestId(part).count()).toBe(1)
+    }
+    expect(await page.locator('h1').count()).toBe(0)
+    expect(await page.getByRole('status').textContent()).toContain('Сессия закончилась')
+    expect(await page.getByText('Код придёт в чат').isVisible()).toBe(true)
+    expect(await page.getByText('Подвал').isVisible()).toBe(true)
+    expect(await page.getByLabel('Электронная почта').getAttribute('placeholder')).toBe('you@company.com')
+    await toCode(page)
+    expect(await page.getByText(`Код для ${EMAIL} — в чате`).isVisible()).toBe(true)
+    expect(await page.getByText('Спам').count()).toBe(0)
+    answers.verify = { status: 400, body: { code: 'INVALID_OTP' } }
+    await page.keyboard.type('111111')
+    await alert(page).getByText('Свои слова').waitFor()
+    expect(problems).toEqual([])
+  })
+
+  test('узкий телефон: ничего не шире экрана, ячейки квадратные и во всю ширину формы', async () => {
+    const { page } = await open('/auth/signin?bare=1', PHONE)
+    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    const title = (await page.locator('h1').boundingBox())!
+    expect(title.x).toBeGreaterThanOrEqual(0)
+    expect(title.x + title.width).toBeLessThanOrEqual(320)
+    expect(title.height).toBeGreaterThan(20)
+    await toCode(page)
+    expect(await overflow()).toBe(0)
+    const boxes = await Promise.all(Array.from({ length: 6 }, (_, index) => cells(page).nth(index).boundingBox()))
+    for (const box of boxes) expect(Math.abs(box!.width - box!.height)).toBeLessThan(1)
+    expect(boxes[5]!.x + boxes[5]!.width - boxes[0]!.x).toBeCloseTo(288, 0)
+  })
+
+  test('стили приехали без настройки проекта, а входа для разработки в проде нет', async () => {
+    const { page } = await open('/auth/signin', { colorScheme: 'dark' })
+    const style = await page.locator('h1').evaluate((element) => {
+      const { color, backgroundImage, fontSize } = getComputedStyle(element)
+      return { color, backgroundImage, fontSize }
+    })
+    expect(style.color).toBe('rgba(0, 0, 0, 0)')
+    expect(style.backgroundImage).toContain('linear-gradient')
+    expect(Number.parseFloat(style.fontSize)).toBeGreaterThan(60)
+    expect(await page.getByText('dev@example.com').count()).toBe(0)
+  })
+})

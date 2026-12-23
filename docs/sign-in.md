@@ -1,5 +1,94 @@
 # Вход по коду
 
+Страница входа, письмо с кодом и предел таких писем на адрес. От проекта — название или логотип, цвета темы и вызовы его клиента.
+
+## Страница — `/sign-in/form`
+
+```vue
+<!-- app/pages/auth/signin.vue -->
+<script setup lang="ts">
+import type { AuthFetchOptions } from '@mttzzz/nuxt-stack/sign-in'
+import SignInForm from '@mttzzz/nuxt-stack/sign-in/form'
+
+definePageMeta({ layout: false, access: 'public' })
+
+const send = (email: string, options: AuthFetchOptions) =>
+  authClient.emailOtp.sendVerificationOtp({ email, type: 'sign-in' }, options)
+const verify = (email: string, otp: string, options: AuthFetchOptions) =>
+  authClient.signIn.emailOtp({ email, otp }, options)
+</script>
+
+<template>
+  <SignInForm
+    title="my-app.example.com"
+    :send="send"
+    :verify="verify"
+  />
+</template>
+```
+
+Нужны Nuxt UI, `emailOTPClient()` и `provideAccess` (им форма узнаёт о входе в соседней вкладке). Ни `@source` для Tailwind, ни иконок добавлять не
+надо. Цвета, шрифт, скругления и светлая тема — из темы проекта.
+
+| Проп        | Что это                                                                                         |
+| ----------- | ----------------------------------------------------------------------------------------------- |
+| `title`     | название крупной надписью с переливом; `gradient` — свои цвета её краёв                         |
+| `notice`    | плашка над формой `{ text, color?, icon? }`: сессия закончилась, приложение просит доступ       |
+| `hint`      | строка над полем адреса                                                                         |
+| `sentText`  | куда ушёл код: `(email) => …`                                                                   |
+| `codeHint`  | «Нет письма? Проверьте папку «Спам»»; пустая строка убирает                                     |
+| `describe`  | свои слова отказа, как у `useOtpSignIn`                                                         |
+| `devLogins` | адреса для входа без кода в dev: кнопки ведут на `/api/dev-login?email=…`, в прод-сборке их нет |
+| `leave`     | уйти со страницы по-своему. Без него — возврат по `?redirect=`, как у `useSignInReturn`         |
+
+Слоты: `logo` вместо названия, `backdrop` вместо подсветки, `footer` внизу страницы.
+
+- Шестая цифра отправляет код сама. После неверного кода ячейки пусты, курсор в первой; после обрыва код на месте.
+- Причина отказа стоит под полем с `role="alert"`. Тосту о ней больше не нужно.
+- Страница сама занимает экран и прокручивается. Макет с `overflow: hidden` обрежет её на низком экране, поэтому `layout: false`.
+
+## Письмо — `/mail/code-letter`
+
+```ts
+import { codeLetter } from '@mttzzz/nuxt-stack/mail/code-letter'
+
+const brand = { name: 'my-app.example.com', url: 'https://my-app.example.com', colors: ['#c084fc', '#fb923c'] } as const
+
+const { subject, html, text } = codeLetter({ code: otp, brand })
+await mailer.send({ from, to: email, subject, html, text })
+```
+
+- `colors` — основной и второй: им точки названия и первая половина кода. Карточка тёмная, оба должны на ней читаться; её цвет — `brand.card`.
+- `expiresInSeconds` — тот же, что `expiresIn` у `emailOTP`; по умолчанию 300. Письмо о сроке не знает само.
+- Код для другого — `title`, `subject`, `unasked`: `title: 'Код для смены адреса'`.
+- `previewCode: false` убирает код из строки предпросмотра: иначе он виден в уведомлении на заблокированном экране.
+
+## Предел писем на адрес — `createCodeQuota` из `/better-auth`
+
+Лимитер Better Auth считает запросы с одного IP: с многих IP чужой ящик можно залить письмами от вашего домена.
+
+```ts
+import { createCodeQuota } from '@mttzzz/nuxt-stack/better-auth'
+
+const codeQuota = createCodeQuota() // 10 писем в час и 30 в сутки: { perHour, perDay }
+
+betterAuth({
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      await codeQuota(ctx)
+      // остальное — ваше
+    }),
+  },
+})
+```
+
+- Сверх предела — 429 `CODE_QUOTA_EXCEEDED` с `Retry-After`: форма покажет причину и сколько ждать.
+- Счётчик — в памяти пода: подов несколько — предел у каждого свой, после выкатки — заново. Общий —
+  `createCodeQuota({ redis: { client: () => redis, prefix: 'my-app' } })`. Redis не отвечает — письмо уходит.
+- В самом `sendVerificationOTP` пределу не место: исключение оттуда Better Auth только пишет в лог и отвечает 200.
+
+## Своя форма — `/sign-in`
+
 Отказ Better Auth без исключений и состояние формы из двух шагов: адрес и код. Пакет ничего не показывает и в Better Auth сам не ходит:
 `send` и `verify` — вызовы вашего клиента, `error` — готовый русский текст.
 
@@ -128,4 +217,3 @@ watch(
   бросок клиента — `failure.kind === 'network'`, `{ error }` — `failure` с `status`, `code` и телом.
 - Советуем `emailOTP({ resendStrategy: 'reuse' })`: повторный запрос шлёт тот же код, и первое письмо не перестаёт работать. Счётчик попыток не
   обнуляется; при `storeOTP: 'hashed'` настройка не действует.
-- Отказ из `sendVerificationOTP` Better Auth только пишет в лог и отвечает 200: свой лимит кодов ставьте в `hooks.before`.
