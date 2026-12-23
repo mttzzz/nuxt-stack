@@ -12,7 +12,7 @@ import type { EditForm } from './index.ts'
 const { form, name, text } = defineProps<{
   form: Pick<EditForm<object, Record<string, unknown>>, 'state' | 'disputes' | 'take' | 'restore' | 'showsDispute'>
   name: string
-  text?: true | ((value: any) => string) | undefined
+  text?: true | ((value: any) => string | undefined) | undefined
 }>()
 
 const dispute = computed(() => form.disputes.value[name])

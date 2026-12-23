@@ -46,7 +46,7 @@ onOrderChanged(() => void rows.refreshHead()) // событие проекта
 `serializeFilters` / `filterLabel` / `foreignQuery` — то же функциями.
 
 **Селект формы** — `useSelectSearch({ endpoint, modelValue, openRef, multiple })` по ручке `defineSelectHandler`: `items`, `searchTerm`,
-`selected`, `loadInitial()`, `setSelectedByValue()`.
+`selected`, `loadInitial()`, `setSelectedByValue()`; `labelOf(value)` — название значения, не выбирая его.
 
 - **`modelValue` — в обе стороны.** Выбор пишется в форму, а значение, появившееся в форме (запись пришла позже списка), выбирается: из
   прочитанной выдачи, а нет там — по `selectedIds`. `''` и `null` — не выбрано.

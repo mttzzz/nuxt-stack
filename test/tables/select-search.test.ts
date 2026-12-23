@@ -534,3 +534,83 @@ describe('выбранное и форма', () => {
     expect(modelValue.value).toEqual([])
   })
 })
+
+describe('labelOf: слова чужого значения', () => {
+  test('известное — сразу и без запроса, пустое — пустая строка', async () => {
+    const { search } = open()
+    await search.loadInitial()
+    expect(search.labelOf(3)).toBe('человек 003')
+    expect([search.labelOf(null), search.labelOf(undefined)]).toEqual(['', ''])
+    expect(askedIds()).toEqual([])
+  })
+
+  test('дальше первой выдачи: дочитано одним запросом, слово появляется само', async () => {
+    const { search, scope } = open()
+    const label = scope.run(() => computed(() => search.labelOf(120)))!
+    expect([label.value, search.labelOf(120), search.labelOf(120)]).toEqual([undefined, undefined, undefined])
+    await until(() => label.value !== undefined)
+    expect(label.value).toBe('человек 120')
+    expect(askedIds()).toEqual(['120'])
+    expect(search.selected.value).toBeUndefined()
+  })
+
+  test('список значений — через запятую, спрошены только неизвестные', async () => {
+    const { search } = many()
+    await search.loadInitial()
+    expect(search.labelOf([2, 130, 131])).toBeUndefined()
+    await until(() => search.labelOf([2, 130, 131]) !== undefined)
+    expect(search.labelOf([2, 130, 131])).toBe('человек 002, человек 130, человек 131')
+    expect(askedIds()).toEqual(['130,131'])
+  })
+
+  test('без сети слов нет, а со связью следующий вопрос отвечает', async () => {
+    const { search } = open({ request: () => Promise.reject(new TypeError('Failed to fetch')) })
+    expect(search.labelOf(120)).toBeUndefined()
+    await settle()
+    expect(search.labelOf(120)).toBeUndefined()
+
+    const online = open().search
+    server.intercept = () => {
+      server.intercept = undefined
+      return Response.json({}, { status: 400 })
+    }
+    online.labelOf(120)
+    await until(() => server.hits.length === 1)
+    await settle()
+    online.labelOf(120)
+    await until(() => online.labelOf(120) === 'человек 120')
+  })
+
+  test('записи, которой ручка не отдаёт, — «Нет в списке», и второй раз её не спрашивают', async () => {
+    const { search } = open()
+    search.labelOf(150)
+    await until(() => search.labelOf(150) !== undefined)
+    expect(search.labelOf(150)).toBe('Нет в списке')
+    await settle()
+    expect(askedIds()).toEqual(['150'])
+  })
+
+  test('прочитанное прежним человеком новому не показывается, и поздний ответ тоже', async () => {
+    const { search } = open()
+    await search.loadInitial()
+    search.labelOf(120)
+    await until(() => search.labelOf(120) !== undefined)
+    const [former, latter] = [gate(), gate()]
+    const held = [former, latter, latter]
+    server.intercept = (url) => (url.searchParams.has('selectedIds') ? held.shift()?.hold() : undefined)
+    search.labelOf(121)
+    await until(() => server.hits.length === 3)
+
+    clearListCache()
+    expect([search.labelOf(3), search.labelOf(120)]).toEqual([undefined, undefined])
+    search.reset()
+    expect([search.labelOf(120), search.labelOf(121)]).toEqual([undefined, undefined])
+    former.release()
+    await settle()
+    expect(search.labelOf(121)).toBeUndefined()
+
+    latter.release()
+    await until(() => search.labelOf(121) !== undefined)
+    expect(search.labelOf(121)).toBe('человек 121')
+  })
+})

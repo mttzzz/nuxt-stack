@@ -10,10 +10,10 @@ export interface EditDisputeProps<Fields extends object, Name extends keyof Fiel
   /** Поле формы, под которым стоит строка. */
   name: Name
   /**
-   * Чужое значение словами: `true` — как есть, функция — своими (название вместо `id`, дата по-русски). Без него человек увидит новое в самом
-   * поле, нажав «Показать новый»: так — для длинного текста и сложных полей.
+   * Чужое значение словами: `true` — как есть, функция — своими (название вместо `id`, дата по-русски); у `useSelectSearch` это `labelOf`. Без
+   * него или пока он отвечает `undefined`, человек увидит новое в самом поле, нажав «Показать новый»: так — для длинного текста и сложных полей.
    */
-  text?: true | ((value: Fields[Name]) => string) | undefined
+  text?: true | ((value: Fields[Name]) => string | undefined) | undefined
 }
 
 declare const EditDispute: <Fields extends object, Name extends keyof Fields & string>(

@@ -57,6 +57,11 @@ interface SelectSearch<V extends string | number> {
   loadInitial: () => Promise<void>
   /** Сбросить выбор и поиск. Прочитанные списки остаются до `clearListCache()`. */
   reset: () => void
+  /**
+   * Название значения, не выбирая его: `:text="owners.labelOf"` у `EditDispute`. Нескольких — через запятую, пустого — пустая строка. Значение
+   * вне выдачи дочитывается по `selectedIds`; пока ответа нет — `undefined`, а потом шаблон перерисуется сам.
+   */
+  labelOf: (value: V | readonly V[] | null | undefined) => string | undefined
 }
 
 export interface SingleSelectSearch<V extends string | number> extends SelectSearch<V> {
@@ -79,7 +84,8 @@ type Selected = SelectMenuItem | SelectMenuItem[] | undefined
 
 /* Шире обеих перегрузок. Методы, а не свойства-функции: их параметры TS сверяет в обе стороны, и перегрузки совместимы с
    реализацией без приведений. */
-interface AnySelectSearch extends SelectSearch<Value> {
+interface AnySelectSearch extends Omit<SelectSearch<Value>, 'labelOf'> {
+  labelOf(value: Value | readonly Value[] | null | undefined): string | undefined
   selected: Ref<Selected>
   value(): Value | Value[] | undefined
   setSelected(item: Selected): void
@@ -87,6 +93,8 @@ interface AnySelectSearch extends SelectSearch<Value> {
 }
 
 const isOptions = (body: unknown): body is SelectOption[] => Array.isArray(body)
+
+const ABSENT = 'Нет в списке'
 
 /* `''` и `null` в форме — «не выбрано». */
 const filled = (id: unknown): id is Value => id !== undefined && id !== null && id !== ''
@@ -124,6 +132,8 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
   const seen = new Map<string, SelectMenuItem[]>()
   /* Ответы по `selectedIds`: тот же набор, спрошенный снова (модель и `setSelectedByValue`, повторное открытие), — без запроса. */
   const asked = new Map<string, Promise<SelectOption[]>>()
+  /* Названия, дочитанные для `labelOf`. */
+  const labels = shallowRef<ReadonlyMap<string, string>>(new Map())
   let generation = cacheGeneration()
   /* Параметры последней отправки: `reset()` и `loadInitial()` подряд не должны читать дважды. */
   let requested = ''
@@ -163,6 +173,7 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
   function forgetLists(): void {
     seen.clear()
     asked.clear()
+    labels.value = new Map()
     found.value = []
     isInitialized.value = false
   }
@@ -304,7 +315,7 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
     const listed = new Map([...seen.values(), found.value].flat().map((item) => [String(item.value), item]))
     const missing = wanted.filter((id) => !listed.has(String(id)))
     /* Вариант не в первой выдаче (старая запись, дальше лимита) всё равно выбран: иначе форма молча потеряла бы значение. */
-    let placeholder = 'Нет в списке'
+    let placeholder = ABSENT
     if (missing.length > 0) {
       try {
         for (const item of await readSelected(missing)) listed.set(String(item.value), item)
@@ -316,6 +327,31 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
     }
     const picked = wanted.map((id) => listed.get(String(id)) ?? { value: id, label: placeholder })
     selected.value = multiple ? picked : picked[0]
+  }
+
+  async function readLabels(ids: Value[]): Promise<void> {
+    const born = generation
+    /* Без ответа слов нет, а `readSelected` спросит снова, когда понадобится. */
+    const answer = await readSelected(ids).catch(() => undefined)
+    if (answer === undefined || born !== cacheGeneration()) return
+    const named = new Map(answer.map((item) => [String(item.value), item.label]))
+    labels.value = new Map([
+      ...labels.value,
+      ...ids.map((id) => [String(id), named.get(String(id)) ?? ABSENT] as const),
+    ])
+  }
+
+  /* Зовут из шаблона: здесь ничего реактивного не пишем, поэтому списки прежнего человека не чистим, а не смотрим. */
+  function labelOf(value: Value | readonly Value[] | null | undefined): string | undefined {
+    const ids = [value].flat().filter(filled)
+    if (ids.length === 0) return ''
+    if (generation !== cacheGeneration()) return undefined
+    const known = new Map(labels.value)
+    for (const item of [...seen.values(), found.value, chosen()].flat()) known.set(String(item.value), item.label)
+    const missing = ids.filter((id) => !known.has(String(id)))
+    if (missing.length === 0) return ids.map((id) => known.get(String(id))).join(', ')
+    void readLabels(missing)
+    return undefined
   }
 
   /* Выбранное следует за моделью; совпало — не трогаем и не спрашиваем. */
@@ -372,6 +408,7 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
       else selected.value = Array.isArray(item) ? item[0] : item
     },
     setSelectedByValue,
+    labelOf,
     loadInitial,
     reset,
   }
