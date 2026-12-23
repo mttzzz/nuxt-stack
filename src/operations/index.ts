@@ -155,7 +155,8 @@ function printOf(event: OperationEvent, body: unknown): Print {
   const length = headers.get('content-length')
   const boundary = /boundary="?(?<boundary>[^";]+)/u.exec(headers.get('content-type') ?? '')?.groups?.boundary
   return {
-    bodyLength: length === null ? null : Number(length),
+    /* Тело названо ручкой — сверяется оно: в настоящем бывает секрет, а длина о нём рассказала бы. */
+    bodyLength: length === null || body !== undefined ? null : Number(length),
     boundaryLength: boundary?.length ?? 0,
     bodyHash: body === undefined ? null : createHash('sha256').update(JSON.stringify(body)).digest('hex'),
   }

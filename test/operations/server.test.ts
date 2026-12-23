@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, setDefaultTimeout, test } from 'bun:test'
 
 import { SQL } from 'bun'
 import { sql } from 'drizzle-orm'
@@ -205,12 +205,29 @@ describe('ключ', () => {
       data: { code: 'OPERATION_KEY_REUSED' },
     })
     /* Тело ручка не передала: различает длина. */
-    expect(
-      await refusalOf(one.runOnce(post({ body: { sum: 100 } }), { userId: 'u1', run: () => insertItem('два') })),
-    ).toMatchObject({ data: { code: 'OPERATION_KEY_REUSED' } })
-    expect(await itemNames()).toEqual(['один'])
+    const silent = (body: unknown) =>
+      one.runOnce(post({ key: 'key-2', body }), { userId: 'u1', run: () => insertItem('два') })
+    await silent({ sum: 1 })
+    expect(await refusalOf(silent({ sum: 100 }))).toMatchObject({ data: { code: 'OPERATION_KEY_REUSED' } })
+    expect(await itemNames()).toEqual(['один', 'два'])
     /* Хранится хеш, а не тело. */
     expect(JSON.stringify(await rows())).not.toContain('sum')
+  })
+
+  test('ручка назвала тело сама — длина настоящего в базу не идёт: в нём может быть секрет, а по длине он виден', async () => {
+    const sent = (password: string) => post({ body: { host: 'a', password } })
+    const run = mock(async () => 'ok')
+    await one.runOnce(sent('short'), { userId: 'u1', body: { host: 'a' }, run, reply: (ref) => ref })
+    const [stored] = await database.client`select body_length, body_hash from nuxt_stack_operations.operations`
+    expect(stored).toEqual({ body_length: null, body_hash: expect.any(String) })
+
+    /* Сверяется названное: другой секрет — то же действие, другой `host` — нет. */
+    expect(
+      await one.runOnce(sent('much-longer'), { userId: 'u1', body: { host: 'a' }, run, reply: (ref) => ref }),
+    ).toBe('ok')
+    const other = one.runOnce(sent('short'), { userId: 'u1', body: { host: 'b' }, run, reply: (ref) => ref })
+    await expect(other).rejects.toMatchObject({ data: { code: 'OPERATION_KEY_REUSED' } })
+    expect(run).toHaveBeenCalledTimes(1)
   })
 
   test('multipart: разделитель другой длины — не другое тело, той же — сверяется длина', async () => {
