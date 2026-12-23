@@ -72,9 +72,10 @@ onBeforeUnmount(() => hide())
 <style scoped>
 .dispute {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
   margin-top: 0.375rem;
   padding: 0.375rem 0.375rem 0.375rem 0.625rem;
   border-left: 2px solid var(--ui-warning);
@@ -86,6 +87,8 @@ onBeforeUnmount(() => hide())
 }
 
 .words {
+  /* Уже девяти rem — кнопка уходит под слова. */
+  flex: 1 1 9rem;
   min-width: 0;
   white-space: pre-line;
   overflow-wrap: anywhere;

@@ -124,4 +124,21 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(button.x + button.width).toBeLessThanOrEqual(line.x + line.width)
     expect(button.y).toBeGreaterThanOrEqual(line.y)
   })
+
+  test('три поля в ряд на телефоне: кнопка уходит под слова, а не рвёт их по буквам', async () => {
+    await open(320)
+    await page.addStyleTag({ content: 'main > * { max-width: 90px }' })
+    await page.getByLabel('Телефон').fill('200')
+    await colleague(page, { phone: '300' })
+    const words = page.getByText('Новый вариант: 300')
+    await words.waitFor()
+    const [text, button] = [
+      (await words.boundingBox())!,
+      (await page.getByRole('button', { name: 'Взять' }).boundingBox())!,
+    ]
+    expect(text.width).toBeGreaterThan(60)
+    expect(button.y).toBeGreaterThanOrEqual(text.y + text.height)
+    /* Слово на строку, не больше: «Новый», «вариант:», «300». */
+    expect(text.height).toBeLessThan(80)
+  })
 })
