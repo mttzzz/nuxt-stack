@@ -48,5 +48,21 @@
     "no-param-reassign": "error",
     "no-use-before-define": ["error", { "functions": false }],
     "prefer-named-capture-group": "error"
-  }
+  },
+  /* Тесты и скрипты линтуются, как остальной код. Снято только то, что в них норма: шаги по очереди, заготовки с приведением типа,
+     помощник рядом со случаем, метод подделки в `expect`, `({}, use)` у Playwright, печать в консоль. */
+  "overrides": [
+    {
+      "files": ["**/test/**", "**/tests/**", "**/scripts/**", "**/*.test.ts"],
+      "rules": {
+        "no-await-in-loop": "off",
+        "no-console": "off",
+        "no-empty-pattern": "off",
+        "no-underscore-dangle": "off",
+        "typescript/no-unsafe-type-assertion": "off",
+        "typescript/unbound-method": "off",
+        "unicorn/consistent-function-scoping": "off"
+      }
+    }
+  ]
 }

@@ -45,7 +45,6 @@ afterEach(() => {
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 async function flush(): Promise<void> {
   for (let index = 0; index < 20; index += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- переходы vue-router идут цепочкой обещаний
     await tick()
   }
 }
@@ -167,7 +166,6 @@ describe('запись', () => {
     const seen: string[] = []
     for (const by of ['title', 'title', 'title', 'createdAt', 'createdAt', 'password']) {
       address.toggleSort(by)
-      // oxlint-disable-next-line no-await-in-loop -- щелчки по очереди
       await flush()
       seen.push(
         `${String(router.currentRoute.value.query.sortBy)} ${String(router.currentRoute.value.query.sortOrder)}`,

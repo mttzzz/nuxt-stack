@@ -31,7 +31,6 @@ const drivers: [string, (query: string) => PromiseLike<unknown>][] = [
 
 beforeAll(async () => {
   for (const statement of SCHEMA) {
-    // oxlint-disable-next-line no-await-in-loop -- по порядку, на одном соединении
     await Promise.all([clientA.unsafe(statement), clientB.unsafe(statement)])
   }
 })

@@ -50,7 +50,6 @@ async function keysOfPairs(): Promise<Record<string, { repeated: boolean; distin
       const { run } = useOperation()
       const sent: string[] = []
       for (const body of [first(), first(), other()]) {
-        // oxlint-disable-next-line no-await-in-loop -- действия идут друг за другом
         await run('/api/files', { body }, lost(sent)).catch(ignore)
       }
       return [name, { repeated: sent[1] === sent[0], distinct: sent[2] !== sent[0] }] as const

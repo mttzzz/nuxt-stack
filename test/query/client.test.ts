@@ -49,7 +49,6 @@ function goOnline() {
 
 async function microtasks() {
   for (let turn = 0; turn < 50; turn += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- очередь микрозадач проходят по шагу
     await Promise.resolve()
   }
 }
@@ -65,7 +64,6 @@ async function until(condition: () => boolean) {
   const deadline = performance.now() + 5000
   while (!condition()) {
     if (performance.now() > deadline) throw new Error('не дождались')
-    // oxlint-disable-next-line no-await-in-loop -- опрос состояния
     await new Promise((resolve) => setImmediate(resolve))
   }
 }
@@ -140,10 +138,8 @@ describe('что повторяется', () => {
     const queryFn = jest.fn(() => Promise.reject(offline()))
     void client.fetchQuery({ queryKey: ['items'], queryFn }).catch(() => {})
     for (const [index, pause] of pauses.entries()) {
-      // oxlint-disable-next-line no-await-in-loop -- паузы идут по очереди
       await advance(pause - 1)
       expect(queryFn).toHaveBeenCalledTimes(index + 1)
-      // oxlint-disable-next-line no-await-in-loop -- паузы идут по очереди
       await advance(1)
       expect(queryFn).toHaveBeenCalledTimes(index + 2)
     }

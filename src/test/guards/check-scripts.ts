@@ -1,0 +1,49 @@
+import { at, record, textAt } from './checkout.ts'
+import { defineGuard } from './guard.ts'
+import { prePushCommands } from './test-code.ts'
+
+const CHECKS_VUE = 'github:mttzzz/vue-typecheck#v0.2.1'
+
+const typescript = ['server', 'shared', 'node'].map((name) => `bun check --no-script -p .nuxt/tsconfig.${name}.json`)
+/* `--no-script`: иначе `bun lint` и `bun check` запускают одноимённый скрипт проекта, и проверка зелёная, ничего не проверив. */
+const COMMANDS: Readonly<Record<string, string>> = {
+  fmt: 'bun fmt --no-script',
+  'fmt:check': 'bun fmt --no-script --check',
+  lint: 'bun lint --no-script --type-aware -f unix',
+  'lint:fix': 'bun lint --no-script --fix --fix-suggestions --type-aware --type-check -f unix',
+  typecheck: 'bun --bun nuxt prepare && bun run typecheck:ts && bun run typecheck:vue',
+  'typecheck:ts': typescript.join(' && '),
+  'typecheck:vue': 'vue-typecheck -p .nuxt/tsconfig.app.json --checker bun',
+}
+const BEFORE_PUSH = ['fmt:check', 'lint', 'typecheck:ts', 'typecheck:vue']
+const REPLACED = /^(?:eslint|oxlint|oxlint-tsgolint|oxfmt|prettier|vue-tsc|@biomejs\/biome)$/u
+
+const isCommand = (command: string, expected: string): boolean =>
+  command === expected || command.startsWith(`${expected} && `)
+
+/** Линт, формат и типы у всех проектов — одними командами: «зелено» у одного значит то же, что у другого. Своё дописывают в конец. */
+export const checkScriptsGuard = defineGuard('Команды проверок', (project) => ({
+  'линт, формат и типы — общими командами'() {
+    const scripts = record(at(project.json('package.json'), 'scripts'))
+    return Object.entries(COMMANDS)
+      .filter(([name, expected]) => !isCommand(String(scripts[name]), expected))
+      .map(([name, expected]) => `package.json: scripts.${name}: ${JSON.stringify(expected)}`)
+  },
+  'перед пушем идут все три'() {
+    const steps = prePushCommands(project)
+    return BEFORE_PUSH.filter((name) => !steps.some((step) => step.includes(COMMANDS[name] ?? ''))).map(
+      (name) => `lefthook.yml: в pre-push нет «bun run ${name}»`,
+    )
+  },
+  'других линтеров и форматтеров нет, а .vue проверяет одна версия'() {
+    const manifest = project.json('package.json')
+    const installed = { ...record(at(manifest, 'dependencies')), ...record(at(manifest, 'devDependencies')) }
+    const checker = textAt(installed, '@mttzzz/vue-typecheck')
+    return [
+      ...Object.keys(installed)
+        .filter((name) => REPLACED.test(name))
+        .map((name) => `package.json: ${name} — его заменяет встроенное в Bun, уберите`),
+      ...(checker === CHECKS_VUE ? [] : [`package.json: @mttzzz/vue-typecheck: "${CHECKS_VUE}"`]),
+    ]
+  },
+}))

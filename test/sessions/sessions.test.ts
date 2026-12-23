@@ -303,7 +303,6 @@ describe('завершённая сессия из cookie-кеша', () => {
     await client`update "session" set expires_at = now() - interval '1 second' where id = ${stale.id}`
 
     for (const current of [stale, stranger]) {
-      // oxlint-disable-next-line no-await-in-loop -- два случая по очереди
       await expect(sessions.revokeOthers({ id: ann.id }, current)).rejects.toMatchObject(refusal)
     }
 

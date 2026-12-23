@@ -287,7 +287,6 @@ describe('вкладка', () => {
     const sent: string[] = []
     const send = lost(sent)
     for (let index = 0; index <= 100; index += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- порядок действий и есть порядок забывания
       await run('/api/bound', { body: index }, send).catch(ignore)
     }
     await run('/api/bound', { body: 100 }, send).catch(ignore)

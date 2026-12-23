@@ -149,11 +149,9 @@ export function defineTestStack(options: TestStackOptions): TestStack {
   async function waitUntilReady(): Promise<void> {
     const deadline = Date.now() + START_TIMEOUT_MS
     for (;;) {
-      // oxlint-disable-next-line no-await-in-loop -- опрос до готовности
       const answer = await health()
       if (answer.state === 'ready') return
       if (answer.state === 'broken' || Date.now() > deadline) throw new Error(answer.problem)
-      // oxlint-disable-next-line no-await-in-loop -- пауза опроса
       await delay(200)
     }
   }

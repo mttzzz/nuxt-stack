@@ -32,7 +32,6 @@ function signIn(user: object | null): void {
 beforeEach(() => {
   signIn({ id: 'u1', permissions: ['viewUsers'] })
   provideAccess({
-    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- signIn выше заполнил ссылку */
     session: session as typeof session & { value: SessionStore },
     abilities: { users: { viewUsers, viewPeople }, partners: { ownPartner } },
   })
@@ -75,7 +74,6 @@ describe('can', () => {
 })
 
 test('право с чужим ключом не даёт приложению подняться', () => {
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- signIn выше заполнил ссылку */
   const options = { session: session as typeof session & { value: SessionStore } }
   expect(() => {
     provideAccess({ ...options, abilities: { users: { viewAllUsers: viewUsers } } })

@@ -60,7 +60,6 @@ describe('гард открытых страниц', () => {
   test.each(Object.keys(REASONS))('%s не назван или назван без причины', async (name) => {
     const { [name]: _reason, ...forgotten } = REASONS
     for (const open of [forgotten, { ...REASONS, [name]: ' ' }]) {
-      // oxlint-disable-next-line no-await-in-loop -- по очереди
       const [unnamed] = await violations(open)
       expect(unnamed).toEqual([expect.stringContaining(`${name}: открыта без входа`)])
     }

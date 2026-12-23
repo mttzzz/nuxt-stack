@@ -7,7 +7,7 @@ const CONSUMED_AFTER = /(?:\b(?:await|return|yield)|=>|[([,=:?&|])$/u
 
 /**
  * `expect(…).rejects` и `.resolves` без `await`. Такая проверка завершается уже после теста: он зелёный, что бы ни случилось. Линт с типами
- * её ловит, но каталог `test` у проектов из линта исключён.
+ * её ловит, но проект может исключить каталог с причиной.
  */
 export const floatingExpectsGuard = defineGuard('Проверки промисов', (project) => ({
   'expect(…).rejects и .resolves дождались'() {
@@ -44,7 +44,7 @@ interface TestRun {
 }
 
 /** Команды pre-push, у которых нет условий lefthook; скрипты package.json раскрыты. */
-function prePushCommands(project: Checkout): string[] {
+export function prePushCommands(project: Checkout): string[] {
   const scripts = record(at(project.json('package.json'), 'scripts'))
   const expand = (command: string, depth = 0): string =>
     depth > 5

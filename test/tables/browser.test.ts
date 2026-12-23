@@ -112,11 +112,8 @@ const rowCount = (page: Page) => page.evaluate(() => kit.rows.rows.value.length)
 async function loaded(page: Page): Promise<void> {
   await page.waitForFunction(() => kit.rows.status.value === 'success' && kit.rows.rows.value.length > 0)
   for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- то же
     const before = [hits.length, await rowCount(page)]
-    // oxlint-disable-next-line no-await-in-loop -- ждём, пока перестанет меняться
     await page.waitForTimeout(100)
-    // oxlint-disable-next-line no-await-in-loop -- то же
     if (before[0] === hits.length && before[1] === (await rowCount(page))) return
   }
 }
@@ -185,7 +182,6 @@ for (const engine of engines) {
         await scrollTo(page, 10_000)
         await page.waitForFunction(() => kit.rows.status.value === 'error')
         for (const top of [0, 10_000, 0, 10_000]) {
-          // oxlint-disable-next-line no-await-in-loop -- прокрутка по очереди
           await scrollTo(page, top)
         }
         await resize(page, '900px')

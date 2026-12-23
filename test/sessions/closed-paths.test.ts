@@ -109,7 +109,6 @@ describe('CLOSED_AUTH_PATHS', () => {
       const { own, others } = await seed(closed)
       const victim = others[0]!
       for (const variant of [path, `${path}/`]) {
-        // oxlint-disable-next-line no-await-in-loop -- два адреса одной ручки подряд
         expect((await call(closed, variant, own.cookie, 'POST', byToken(victim.token))).status).toBe(404)
       }
       expect(await read(closed, victim.cookie)).not.toBeNull()

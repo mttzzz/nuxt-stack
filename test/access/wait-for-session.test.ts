@@ -27,7 +27,6 @@ async function answerOf(required: boolean): Promise<{ answer: unknown; waitedMs:
   }
   waitForSession({ required }).then(settle, settle)
   while (Date.now() - startedAt < 200_000) {
-    // oxlint-disable-next-line no-await-in-loop -- часы идут шагами, между ними отрабатывают промисы
     await vi.advanceTimersByTimeAsync(5)
     if (settled[0] !== undefined) return settled[0]
   }

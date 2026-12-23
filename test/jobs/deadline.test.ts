@@ -190,9 +190,7 @@ describe('соединения онемели', () => {
 
     for (let round = 1; round <= 10; round += 1) {
       gate.silence()
-      /* oxlint-disable-next-line no-await-in-loop -- обрывы идут друг за другом */
       await until(`смена пула ${String(round)}`, async () => (reopenings() >= round ? true : undefined))
-      /* oxlint-disable-next-line no-await-in-loop -- то же */
       await allConnected()
     }
     /* В каждой очереди: воркер, чей запрос не отказал бы вместе с пулом, не проснулся бы уже никогда. */

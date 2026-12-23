@@ -66,9 +66,7 @@ beforeAll(async () => {
   for (const [, path, names] of places) {
     const imports = names.map((name, index) => `import * as part${index} from '@mttzzz/nuxt-stack${name.slice(1)}'`)
     const file = join(dir, path)
-    // oxlint-disable-next-line no-await-in-loop -- четыре коротких файла
     await mkdir(join(file, '..'), { recursive: true })
-    // oxlint-disable-next-line no-await-in-loop -- то же
     await Bun.write(
       file,
       `${imports.join('\n')}\n\nexport const parts: object[] = [${names.map((_, i) => `part${i}`).join(', ')}]\n`,

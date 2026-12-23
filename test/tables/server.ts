@@ -188,7 +188,6 @@ export async function until(done: () => boolean, what = 'условие'): Promi
   const deadline = performance.now() + 10_000
   while (!done()) {
     if (performance.now() > deadline) throw new Error(`не дождались: ${what}`)
-    // oxlint-disable-next-line no-await-in-loop -- ждём событие сети
     await turn()
   }
 }
@@ -196,7 +195,6 @@ export async function until(done: () => boolean, what = 'условие'): Promi
 /** Дать доехать всему, что уже отправлено, — для «больше ничего не случилось»: несколько настоящих обменов с тем же сервером. */
 export async function settle(): Promise<void> {
   for (let index = 0; index < 20; index += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- обмены по очереди
     await fetch(fence)
   }
 }

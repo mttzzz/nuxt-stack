@@ -36,6 +36,15 @@ export const GREEN: Readonly<Record<string, string>> = {
     name: 'my-app',
     scripts: {
       build: 'bun --bun nuxt build',
+      fmt: 'bun fmt --no-script',
+      'fmt:check': 'bun fmt --no-script --check',
+      lint: 'bun lint --no-script --type-aware -f unix',
+      'lint:fix': 'bun lint --no-script --fix --fix-suggestions --type-aware --type-check -f unix',
+      typecheck: 'bun --bun nuxt prepare && bun run typecheck:ts && bun run typecheck:vue',
+      /* Свои пакеты — в конце общей команды. */
+      'typecheck:ts':
+        'bun check --no-script -p .nuxt/tsconfig.server.json && bun check --no-script -p .nuxt/tsconfig.shared.json && bun check --no-script -p .nuxt/tsconfig.node.json && bun run typecheck:packages',
+      'typecheck:vue': 'vue-typecheck -p .nuxt/tsconfig.app.json --checker bun',
       'build:host':
         'bun --bun nuxt prepare && bun --bun nuxt build && bun build scripts/migrate.ts --target=bun --outfile=.output/migrate.mjs',
       'db:generate': 'bun --bun drizzle-kit generate',
@@ -58,7 +67,11 @@ export const GREEN: Readonly<Record<string, string>> = {
       sharp: '^0.35.6',
       vue: '^3.5.48',
     },
-    devDependencies: { '@example/tool': '^1.0.0', '@iconify-json/lucide': '^1.2.0' },
+    devDependencies: {
+      '@example/tool': '^1.0.0',
+      '@iconify-json/lucide': '^1.2.0',
+      '@mttzzz/vue-typecheck': 'github:mttzzz/vue-typecheck#v0.2.1',
+    },
   }),
   'node_modules/@iconify-json/lucide/icons.json': json({
     prefix: 'lucide',
@@ -342,10 +355,12 @@ NUXT_IMGPROXY_KEY=aa11
 NUXT_IMGPROXY_SALT=bb22
 `,
   '.oxlintrc.json': `{
-  // Категории — как у всех проектов.
-  "categories": { "correctness": "error", "suspicious": "error", "perf": "error", "pedantic": "off", "style": "off" },
-  "options": { "denyWarnings": true, "typeAware": true, "reportUnusedDisableDirectives": "error" },
-  "rules": { "no-console": "error" },
+  // Категории и правила — из пакета.
+  "extends": ["${PRESET}"],
+  "env": { "browser": true, "node": true, "es2025": true },
+  "options": { "reportUnusedDisableDirectives": "error" },
+  "rules": { "no-underscore-dangle": ["error", { "allow": ["_count"] }] },
+  "ignorePatterns": ["node_modules", ".nuxt", ".output", "dist", ".tmp", "drizzle/**/*.ts", "**/*.md"],
 }
 `,
   '.oxfmtrc.json': json({
@@ -427,6 +442,10 @@ export const ordersCreate = defineHandler(async () => {
   'server/api/orders/index.post.ts': `export { ordersCreate as default } from '~~/server/modules/orders'\n`,
   'lefthook.yml': `pre-push:
   jobs:
+    - name: format
+      run: sh scripts/hook-run.sh bun run fmt:check
+    - name: lint
+      run: sh scripts/hook-run.sh bun run lint
     - name: typecheck
       run: bun run typecheck
     - name: changed

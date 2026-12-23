@@ -75,7 +75,6 @@ export async function startDatabaseProxy(databaseUrl: string): Promise<DatabaseP
   }
 
   await listen(0)
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- у сервера TCP адрес — объект */
   const { port } = server.address() as AddressInfo
   const url = new URL(databaseUrl)
   url.host = `127.0.0.1:${port}`

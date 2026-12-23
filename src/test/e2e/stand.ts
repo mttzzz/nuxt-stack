@@ -163,7 +163,6 @@ function standFixtures({
       },
       { scope: 'worker' },
     ],
-    // oxlint-disable-next-line no-empty-pattern -- Playwright берёт зависимости фикстуры из разбора первого аргумента
     expectedErrors: async ({}, use: (value: StandFixtures['expectedErrors']) => Promise<void>) => {
       await use([])
     },

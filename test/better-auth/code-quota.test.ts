@@ -48,7 +48,6 @@ function start(options?: CodeQuotaOptions) {
   const askTimes = async (times: number, email: string, type?: string): Promise<number[]> => {
     const statuses: number[] = []
     for (let index = 0; index < times; index += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- запросы по очереди
       statuses.push((await ask(email, type)).status)
     }
     return statuses

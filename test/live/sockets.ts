@@ -39,7 +39,6 @@ export async function until(done: () => boolean): Promise<void> {
     if (Date.now() > deadline) throw new Error('условие не наступило за 4 с')
     const { promise, resolve } = Promise.withResolvers<void>()
     setImmediate(resolve)
-    // oxlint-disable-next-line no-await-in-loop -- ожидание события сервера
     await promise
   }
 }

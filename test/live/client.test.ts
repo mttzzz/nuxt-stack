@@ -1,4 +1,3 @@
-/* oxlint-disable typescript/no-unsafe-type-assertion -- поля `window` кладут фикстура и сам тест, тип у них свой */
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { join } from 'node:path'
 
@@ -64,17 +63,14 @@ afterAll(async () => {
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).toReversed()) {
-    // oxlint-disable-next-line no-await-in-loop -- вкладка закрывается раньше своего сервера
     await cleanup()
   }
 })
 
 async function until(done: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 10_000
-  // oxlint-disable-next-line no-await-in-loop -- ожидание события вкладки или сервера
   while (!(await done())) {
     if (Date.now() > deadline) throw new Error('условие не наступило за 10 с')
-    // oxlint-disable-next-line no-await-in-loop -- то же
     await Bun.sleep(10)
   }
 }
@@ -226,14 +222,12 @@ describe('жизнь страницы', () => {
   ])('%s: сокет закрыт, на возврате открыт один новый и с onReconnect', async (_name, leave, comeBack) => {
     const { page } = await openTab()
 
-    // oxlint-disable-next-line no-await-in-loop -- события идут по порядку
     for (const event of leave) await emit(page, event)
     await shown(page, 'offline')
     await until(async () => {
       const { size } = await control()
       return size === 0
     })
-    // oxlint-disable-next-line no-await-in-loop -- то же
     for (const event of comeBack) await emit(page, event)
     await logged(page, 'hello', 2)
 
@@ -349,13 +343,9 @@ describe('отказ и выключение', () => {
       await logged(page, 'refused')
       /* Не чаще: ни обычной лестницей, ни на возврате вкладки. */
       for (const attempt of [2, 3]) {
-        // oxlint-disable-next-line no-await-in-loop -- попытки идут по очереди
         await page.clock.runFor(59_999)
-        // oxlint-disable-next-line no-await-in-loop -- то же
         expect(await created(page)).toBe(attempt - 1)
-        // oxlint-disable-next-line no-await-in-loop -- то же
         await page.clock.runFor(1)
-        // oxlint-disable-next-line no-await-in-loop -- то же
         await logged(page, 'refused', attempt)
       }
       await emit(page, 'freeze')
@@ -538,9 +528,7 @@ describe('пинг и паузы', () => {
     await control({ action: 'close', user, code: '1012' })
     await shown(page, 'offline')
     for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]) {
-      // oxlint-disable-next-line no-await-in-loop -- попытки идут по очереди
       await attemptAfter(delay)
-      // oxlint-disable-next-line no-await-in-loop -- то же
       await refused()
     }
     /* Выключение и включение паузу не обнуляют. */

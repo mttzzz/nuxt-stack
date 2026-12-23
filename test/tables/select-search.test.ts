@@ -58,7 +58,6 @@ describe('выдача', () => {
     jest.useFakeTimers()
     for (const text of ['1', '12', '120']) {
       search.searchTerm.value = text
-      // oxlint-disable-next-line no-await-in-loop -- буквы набираются по очереди
       await nextTick()
       jest.advanceTimersByTime(200)
     }
@@ -382,13 +381,10 @@ describe('модель формы — в обе стороны', () => {
     for (const blank of ['', null]) {
       const modelValue = ref<Model>(blank)
       const { search } = run(() => useSelectSearch<string | number>({ ...form, modelValue }))
-      // oxlint-disable-next-line no-await-in-loop -- случаи по очереди
       await search.loadInitial()
-      // oxlint-disable-next-line no-await-in-loop -- то же
       await settle()
       expect(search.selected.value).toBeUndefined()
       expect(modelValue.value).toBe(blank)
-      // oxlint-disable-next-line no-await-in-loop -- то же
       await search.setSelectedByValue(blank)
       expect(search.selected.value).toBeUndefined()
     }

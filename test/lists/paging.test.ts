@@ -75,7 +75,6 @@ async function pages(
   const ids: number[] = []
   let cursor: string | null = null
   for (let step = 0; step < 100; step += 1) {
-    /* oxlint-disable-next-line no-await-in-loop -- курсор следующей страницы даёт только предыдущая */
     const page = await load(cursor === null ? query : { ...query, cursor })
     ids.push(...page.data.map((row) => row.id))
     cursor = page.nextCursor
@@ -243,7 +242,6 @@ async function plan(sortOrder: string): Promise<string> {
   const second = queries.at(-1)
   const lines = await database.client.unsafe<{ 'QUERY PLAN': string }[]>(
     `explain ${second?.sql ?? ''}`,
-    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- параметры того же запроса */
     second?.params as string[],
   )
   return lines.map((line) => line['QUERY PLAN']).join('\n')
@@ -411,7 +409,6 @@ describe('виды колонок', () => {
     const collected: string[] = []
     let cursor: string | null = null
     do {
-      /* oxlint-disable-next-line no-await-in-loop -- курсор следующей страницы даёт только предыдущая */
       const page: { data: { id: string }[]; nextCursor: string | null } = await runList(
         { query: { limit: '2', sortOrder: 'desc', ...(cursor !== null && { cursor }) }, user },
         {
@@ -467,7 +464,6 @@ describe('виды колонок', () => {
     const collected: string[] = []
     let cursor: string | null = null
     do {
-      /* oxlint-disable-next-line no-await-in-loop -- курсор следующей страницы даёт только предыдущая */
       const page: { data: { id: string }[]; nextCursor: string | null } = await load(key, cursor)
       collected.push(...page.data.map((row) => row.id))
       cursor = page.nextCursor

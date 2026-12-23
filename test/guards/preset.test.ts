@@ -20,6 +20,11 @@ run()
 export const a = (): unknown => b
 console.log(/(\\d+)/u.exec('1'))
 `,
+  /* Обещание, которого никто не ждёт, в тесте — такая же ошибка: он зелёный, что бы ни случилось. */
+  'test/unit/a.test.ts': `const run = async (): Promise<number> => 1
+run()
+console.log('шаг')
+`,
   'b.ts': `import { a } from './a.ts'
 
 export const b = (): unknown => a
@@ -36,6 +41,7 @@ it('приносит правила всех своих плагинов, про
   })
   expect(pack.exitCode).toBe(0)
   expect(Bun.spawnSync(['tar', '-xzf', archive, '-C', installed, '--strip-components=1']).exitCode).toBe(0)
+  await mkdir(join(dir, 'test/unit'), { recursive: true })
   await Promise.all(Object.entries(files).map(([name, text]) => writeFile(join(dir, name), text)))
 
   const lint = Bun.spawnSync([process.execPath, 'lint', '--no-script', '-f', 'unix'], { cwd: dir })
@@ -50,4 +56,8 @@ it('приносит правила всех своих плагинов, про
   ]) {
     expect(output).toContain(rule)
   }
+
+  const inTests = output.split('\n').filter((line) => line.startsWith('test/'))
+  expect(inTests).toHaveLength(1)
+  expect(inTests[0]).toContain('typescript(no-floating-promises)')
 })

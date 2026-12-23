@@ -90,7 +90,6 @@ beforeEach(() => {
 })
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).toReversed()) {
-    // oxlint-disable-next-line no-await-in-loop -- вкладка закрывается раньше своего сервера
     await cleanup()
   }
 })
@@ -367,10 +366,8 @@ const link = (page: Page, name: string) => page.getByRole('link', { name, exact:
 
 async function until(isDone: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 15_000
-  // oxlint-disable-next-line no-await-in-loop -- опрос
   while (!(await isDone())) {
     if (Date.now() > deadline) throw new Error('не дождались за 15 секунд')
-    // oxlint-disable-next-line no-await-in-loop -- опрос
     await Bun.sleep(50)
   }
 }
@@ -378,7 +375,6 @@ async function until(isDone: () => Promise<boolean>): Promise<void> {
 /* Часы вкладки идут рывками: настоящих минут тест не ждёт, а ответы между рывками приходят по сети. */
 async function passSeconds(page: Page, seconds: number): Promise<void> {
   for (let passed = 0; passed < seconds; passed += 5) {
-    // oxlint-disable-next-line no-await-in-loop -- рывок за рывком
     await page.clock.runFor(5_000)
   }
 }
@@ -820,9 +816,7 @@ describe('открытые страницы', () => {
     const { page } = await openTab()
     await page.route('**/api/auth/get-session', () => {})
     for (const path of ['/docs', '/docs/api/orders']) {
-      // oxlint-disable-next-line no-await-in-loop -- по очереди в одной вкладке
       await page.goto(app.origin + path)
-      // oxlint-disable-next-line no-await-in-loop -- то же
       await heading(page, 'Документация').waitFor()
     }
   })
@@ -890,9 +884,7 @@ describe('вторая сборка фикстуры: deniedRedirect и стра
     /* `/start` сам ведёт на `/reports`: круг замкнулся бы через переход, который делает проект. На `/old-partner` проект уводит первым. */
     const person = await signUp({ permissions: ['viewReports'] })
     for (const path of ['/partners/p1', '/old-partner']) {
-      // oxlint-disable-next-line no-await-in-loop -- вкладки открываются по одной
       const { page } = await openTab(person, { path, at: own })
-      // oxlint-disable-next-line no-await-in-loop -- то же
       await heading(page, 'Отчёты').waitFor()
     }
 

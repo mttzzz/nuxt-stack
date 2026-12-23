@@ -491,7 +491,6 @@ describe('браузер', () => {
     const marks = () => sentry.envelopes.slice(seen).filter((envelope) => envelope.includes('"type":"session"')).length
     /* SDK шлёт её, когда вкладка освободится. */
     for (let attempt = 0; marks() === 0 && attempt < 100; attempt += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- опрос
       await Bun.sleep(50)
     }
     await page.evaluate(() => {

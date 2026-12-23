@@ -54,7 +54,6 @@ describe('authCall', () => {
       new DOMException('отменили', 'AbortError'),
       Object.assign(new Error('сбой'), { status: 429 }),
     ]) {
-      // oxlint-disable-next-line no-await-in-loop -- по очереди
       const answer = await authCall(async () => {
         throw thrown
       })
@@ -69,7 +68,6 @@ describe('authCall', () => {
       authCall((options) => client.emailOtp.sendVerificationOtp({ email: EMAIL, type: 'sign-in' }, options))
     let answer = await send()
     for (let attempt = 0; attempt < 5 && answer.failure === undefined; attempt += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- до первого отказа
       answer = await send()
     }
     expect(answer.failure).toMatchObject({ status: 429 })

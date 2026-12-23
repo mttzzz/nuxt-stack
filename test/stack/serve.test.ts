@@ -27,7 +27,6 @@ const admin = () => postgres(stackAddress(0, '').postgresUrlFor('postgres'), { m
 
 afterEach(async () => {
   for (const project of projects.splice(0)) {
-    // oxlint-disable-next-line no-await-in-loop -- один проект за раз
     await runCli(project.root, ['test:down'], ENV)
     project.remove()
   }

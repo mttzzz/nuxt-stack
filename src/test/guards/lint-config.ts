@@ -2,7 +2,7 @@ import { posix } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 
 import { at, type Checkout, list, record } from './checkout.ts'
-import { defineGuard } from './guard.ts'
+import { defineGuard, type Exceptions, staleExceptions } from './guard.ts'
 import format from './oxfmtrc.json' with { type: 'json' }
 
 const CONFIG = '.oxlintrc.json'
@@ -27,6 +27,11 @@ const OWN_WITH_EXTENDS: Readonly<Record<string, unknown>> = {
   'env.es2025': true,
 }
 const IGNORED = ['node_modules', '.nuxt', '.output', 'dist']
+const PRESET = './node_modules/@mttzzz/nuxt-stack/oxlint.json'
+/* Не наш код или не код: остальное молча выпадает из проверки, и «линт зелёный» значит у проектов разное. */
+const NOT_OURS = new Set([...IGNORED, '.tmp', '.lane', '.data', 'drizzle', '**/*.md'])
+/* `drizzle/**`, `drizzle/**\/*.ts` — тот же каталог. */
+const directory = (pattern: string): string => pattern.replace(/(?:\/\*\*)?(?:\/\*\.\w+|\/\*\*)?\/?$/u, '') || pattern
 
 /* Правила выключенных категорий: их возвращают по одному, и конфиг снова становится своим у каждого проекта. */
 const NOISE =
@@ -42,38 +47,61 @@ function effective(project: Checkout, file: string, path: string): unknown {
     .findLast((value) => value !== undefined)
 }
 
-/** Линт у всех проектов держится на категориях, а не на своём списке правил. */
-export const lintConfigGuard = defineGuard('Настройки линта', (project) => ({
-  'категории и строгость — общие'() {
-    const config = project.jsonc(CONFIG)
-    return Object.entries(REQUIRED)
-      .filter(([path, value]) => {
-        const found = path === NOT_INHERITED ? at(config, path) : effective(project, CONFIG, path)
-        return found !== value
-      })
-      .map(([path, value]) => `${CONFIG}: ${path}: ${JSON.stringify(value)}`)
-  },
-  'то, чего extends не приносит, — в самом конфиге'() {
-    const config = project.jsonc(CONFIG)
-    if (at(config, 'extends') === undefined) return []
-    const ignored = list(at(config, 'ignorePatterns'))
-    return [
-      ...Object.entries(OWN_WITH_EXTENDS)
-        .filter(([path, value]) => at(config, path) !== value)
-        .map(([path, value]) => `${CONFIG}: ${path}: ${JSON.stringify(value)} — через extends не приезжает`),
-      ...IGNORED.filter((pattern) => !ignored.includes(pattern)).map(
-        (pattern) => `${CONFIG}: ignorePatterns без «${pattern}» — через extends не приезжает`,
-      ),
-    ]
-  },
-  'правил из выключенных категорий нет'() {
-    const config = project.jsonc(CONFIG)
-    return [config, ...list(at(config, 'overrides'))]
-      .flatMap((section) => Object.keys(record(at(section, 'rules'))))
-      .filter((rule) => NOISE.test(rule))
-      .map((rule) => `${CONFIG}: ${rule} — его категория выключена целиком, уберите правило`)
-  },
-}))
+/**
+ * Линт у всех проектов держится на общем конфиге и видит весь код проекта. `ignored` — что ещё исключено и почему: чужая копия, сборка
+ * другим инструментом.
+ */
+export const lintConfigGuard = defineGuard(
+  'Настройки линта',
+  (project, { ignored = {} }: { ignored?: Exceptions } = {}) => ({
+    'основа — общий конфиг пакета'() {
+      return list(at(project.jsonc(CONFIG), 'extends')).includes(PRESET) ? [] : [`${CONFIG}: extends: ["${PRESET}"]`]
+    },
+    'исключено только чужое и сгенерированное'() {
+      const own = list(at(project.jsonc(CONFIG), 'ignorePatterns'))
+        .map(String)
+        .filter((pattern) => !NOT_OURS.has(pattern) && !NOT_OURS.has(directory(pattern)))
+      return [
+        ...own
+          .filter((pattern) => !ignored[pattern])
+          .map(
+            (pattern) =>
+              `${CONFIG}: ignorePatterns: «${pattern}» — уберите или назовите причину: lintConfig: { ignored }`,
+          ),
+        ...staleExceptions(ignored, own),
+      ]
+    },
+    'категории и строгость — общие'() {
+      const config = project.jsonc(CONFIG)
+      return Object.entries(REQUIRED)
+        .filter(([path, value]) => {
+          const found = path === NOT_INHERITED ? at(config, path) : effective(project, CONFIG, path)
+          return found !== value
+        })
+        .map(([path, value]) => `${CONFIG}: ${path}: ${JSON.stringify(value)}`)
+    },
+    'то, чего extends не приносит, — в самом конфиге'() {
+      const config = project.jsonc(CONFIG)
+      if (at(config, 'extends') === undefined) return []
+      const patterns = list(at(config, 'ignorePatterns'))
+      return [
+        ...Object.entries(OWN_WITH_EXTENDS)
+          .filter(([path, value]) => at(config, path) !== value)
+          .map(([path, value]) => `${CONFIG}: ${path}: ${JSON.stringify(value)} — через extends не приезжает`),
+        ...IGNORED.filter((pattern) => !patterns.includes(pattern)).map(
+          (pattern) => `${CONFIG}: ignorePatterns без «${pattern}» — через extends не приезжает`,
+        ),
+      ]
+    },
+    'правил из выключенных категорий нет'() {
+      const config = project.jsonc(CONFIG)
+      return [config, ...list(at(config, 'overrides'))]
+        .flatMap((section) => Object.keys(record(at(section, 'rules'))))
+        .filter((rule) => NOISE.test(rule))
+        .map((rule) => `${CONFIG}: ${rule} — его категория выключена целиком, уберите правило`)
+    },
+  }),
+)
 
 /**
  * Один формат на все проекты. `bun fmt` молча игнорирует `extends`, поэтому файл у каждого свой и сверяется с общим: всё общее

@@ -135,7 +135,6 @@ function guardSql(current: Unit): void {
 
 function guardSockets(current: Unit): void {
   /* Через него идут node:net, node:tls, node:http и всё на них: клиенты Postgres и Redis, почта. */
-  // oxlint-disable-next-line typescript/unbound-method -- зовётся с тем же this через Reflect.apply
   const realSocketConnect = net.Socket.prototype.connect
   Object.assign(net.Socket.prototype, {
     connect(this: net.Socket, ...args: unknown[]): unknown {

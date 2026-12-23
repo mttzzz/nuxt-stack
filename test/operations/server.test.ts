@@ -388,7 +388,6 @@ describe('runOnce', () => {
     /* Срок ожидания настоящий: проверяется он сам. */
     for (const pod of [one, two]) {
       const started = performance.now()
-      // oxlint-disable-next-line no-await-in-loop -- срок меряется по одному
       expect(await refusalOf(pod.runOnce(post(), { ...options, waitMs: 400 }))).toEqual({
         status: 409,
         message: 'Это действие ещё выполняется, подождите',
@@ -532,8 +531,10 @@ describe('что отпускает ключ', () => {
     const [first, samePod, otherPod, late, early] = [post(), post(), post(), post(), post()]
     const attempts = [one.runOnce(first, { userId: 'u1', run }).catch(() => undefined)]
     await claimed()
-    attempts.push(one.runOnce(samePod, { userId: 'u1', run }).catch(() => undefined))
-    attempts.push(two.runOnce(otherPod, { userId: 'u1', run }).catch(() => undefined))
+    attempts.push(
+      one.runOnce(samePod, { userId: 'u1', run }).catch(() => undefined),
+      two.runOnce(otherPod, { userId: 'u1', run }).catch(() => undefined),
+    )
     await repeatsWaiting(2)
     work.state.release()
     await Promise.all(attempts)

@@ -214,12 +214,10 @@ export async function until(
   timeoutMs = 10_000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs
-  // oxlint-disable-next-line no-await-in-loop -- опрос по определению последовательный
   while (!(await condition())) {
     if (Date.now() > deadline) {
       throw new Error(message)
     }
-    // oxlint-disable-next-line no-await-in-loop
     await Bun.sleep(25)
   }
 }

@@ -24,7 +24,6 @@ function stateOf(session: TestSession): SessionState {
 /** Событие, на котором обёртка увидит такую сессию: `handler(withSession(event, { user }))`. Плагин сессии юниту не нужен. */
 export function withSession<Event extends AccessEvent>(event: Event, session: TestSession): Event & H3Event {
   assignSession(event, stateOf(session))
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- ручка описана событием h3, а в юните его собирают руками */
   return event as Event & H3Event
 }
 

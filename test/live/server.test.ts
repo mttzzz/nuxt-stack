@@ -124,7 +124,6 @@ describe('отказ приходит HTTP-ответом до 101', () => {
     const { port } = serve()
 
     for (const origin of ['https://evil.example.com', `http://127.0.0.1:${port + 1}`, 'null']) {
-      // oxlint-disable-next-line no-await-in-loop -- по одному, чтобы видеть, какой прошёл
       expect((await refusal(port, 'user=alice', { origin })).status).toBe(403)
     }
     expect(reads).toBe(0)

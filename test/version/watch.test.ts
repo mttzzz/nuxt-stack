@@ -305,7 +305,6 @@ test('без манифеста сборки опрашивать нечего: 
   /* Проверка стоит до первого обращения к Nuxt, поэтому целого приложения не нужно. */
   const options = { dev: false, experimental: { appManifest: false, checkOutdatedBuildInterval: 1000 } }
 
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- проверке нужны только эти настройки */
   const nuxt = { options } as unknown as Nuxt
 
   expect(() => setupVersion(nuxt)).toThrow('experimental.appManifest')

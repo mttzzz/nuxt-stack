@@ -48,7 +48,6 @@ const cursorHits = () => server.hits.filter((url) => url.searchParams.has('curso
 async function readAll(list: InfiniteRows<Item, Extra>): Promise<void> {
   while (list.hasMore.value) {
     expect(list.status.value).toBe('success')
-    // oxlint-disable-next-line no-await-in-loop -- страницы идут по очереди
     await list.loadMore()
   }
 }
@@ -56,7 +55,6 @@ async function readAll(list: InfiniteRows<Item, Extra>): Promise<void> {
 async function loadPages(list: InfiniteRows<Item, Extra>, pages: number): Promise<void> {
   await list.refresh()
   for (let page = 1; page < pages; page += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- по очереди
     await list.loadMore()
   }
 }
@@ -392,7 +390,6 @@ describe('один запрос первой страницы', () => {
     void list.refresh()
     let waited = 0
     while (server.hits.length < 2 && waited < 5000) {
-      // oxlint-disable-next-line no-await-in-loop -- пауза повтора идёт по фальшивым часам
       await settle()
       jest.advanceTimersByTime(100)
       waited += 100
@@ -480,7 +477,6 @@ describe('сбой', () => {
     expect(list.status.value).toBe('error')
     expect(list.failure.value).toMatchObject({ kind: 'server', status: 500, text: 'Сломалось' })
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- по очереди, как прокрутка у конца
       await list.loadMore()
     }
     /* Тихое обновление в глубине правит строки, но сбой догрузки не снимает. */
@@ -761,13 +757,11 @@ describe('кеш первой страницы и правки строк', () =
       const slow = gate()
       server.intercept = () => slow.hold()
       const loading = list.refresh()
-      // oxlint-disable-next-line no-await-in-loop -- случаи по очереди
       await until(() => server.intercept !== undefined && list.status.value === 'pending')
       /* В соседней вкладке вошёл другой или вышли вовсе, а здесь кеш уже очистили. */
       who = next
       clearListCache()
       slow.release()
-      // oxlint-disable-next-line no-await-in-loop -- то же
       await loading
       expect(ids(open(user('boris')).list), String(next)).toEqual([])
       expect(ids(open(user('anna')).list), String(next)).toEqual([])

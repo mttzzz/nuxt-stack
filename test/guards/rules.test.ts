@@ -94,6 +94,38 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'pins.yml: у oven-sh/setup-bun',
     },
   ],
+  checkScripts: [
+    {
+      rule: 'линт, формат и типы — общими командами',
+      changes: edit('package.json', 'bun lint --no-script --type-aware -f unix', 'bun lint --no-script -f unix'),
+      says: 'package.json: scripts.lint: "bun lint --no-script --type-aware -f unix"',
+    },
+    {
+      rule: 'линт, формат и типы — общими командами',
+      changes: edit('package.json', ' --checker bun', ''),
+      says: 'package.json: scripts.typecheck:vue:',
+    },
+    {
+      rule: 'перед пушем идут все три',
+      changes: edit('lefthook.yml', 'bun run lint', 'bun run lint:changed'),
+      says: 'lefthook.yml: в pre-push нет «bun run lint»',
+    },
+    {
+      rule: 'перед пушем идут все три',
+      changes: removed('lefthook.yml'),
+      says: 'lefthook.yml: файла нет',
+    },
+    {
+      rule: 'других линтеров и форматтеров нет, а .vue проверяет одна версия',
+      changes: edit('package.json', '"@example/tool"', '"vue-tsc"'),
+      says: 'package.json: vue-tsc — его заменяет встроенное в Bun',
+    },
+    {
+      rule: 'других линтеров и форматтеров нет, а .vue проверяет одна версия',
+      changes: edit('package.json', 'vue-typecheck#v0.2.1', 'vue-typecheck#v0.2.0'),
+      says: 'package.json: @mttzzz/vue-typecheck: "github:mttzzz/vue-typecheck#v0.2.1"',
+    },
+  ],
   clientData: [
     {
       rule: 'useFetch, useAsyncData и pinia не используются',
@@ -762,8 +794,24 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
   ],
   lintConfig: [
     {
+      rule: 'основа — общий конфиг пакета',
+      changes: edit('.oxlintrc.json', PRESET, './lint-base.json'),
+      says: `.oxlintrc.json: extends: ["${PRESET}"]`,
+    },
+    {
+      rule: 'исключено только чужое и сгенерированное',
+      changes: edit('.oxlintrc.json', '"drizzle/**/*.ts"', '"test/**"'),
+      says: '.oxlintrc.json: ignorePatterns: «test/**» — уберите или назовите причину',
+    },
+    {
+      rule: 'исключено только чужое и сгенерированное',
+      changes: {},
+      options: { lintConfig: { ignored: { 'vendor/**': 'копия чужого кода' } } },
+      says: 'vendor/**: исключение больше не нужно',
+    },
+    {
       rule: 'категории и строгость — общие',
-      changes: edit('.oxlintrc.json', '"style": "off"', '"style": "warn"'),
+      changes: edit('.oxlintrc.json', '"env"', '"categories": { "style": "warn" }, "env"'),
       says: '.oxlintrc.json: categories.style: "off"',
     },
     {
@@ -797,7 +845,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       rule: 'правил из выключенных категорий нет',
       changes: edit(
         '.oxlintrc.json',
-        '"rules": { "no-console": "error" }',
+        '"rules": { "no-underscore-dangle": ["error", { "allow": ["_count"] }] }',
         '"overrides": [{ "files": ["app/**"], "rules": { "typescript/no-explicit-any": "error" } }]',
       ),
       says: '.oxlintrc.json: typescript/no-explicit-any — его категория выключена целиком',
@@ -1483,6 +1531,14 @@ it.each<[string, Name, string, Changes]>([
 
 it('mutationFrames без настроек не проверяет ничего', () => {
   expect(rulesOf('mutationFrames', green.root, { mutationFrames: undefined })).toEqual({})
+})
+
+it('lintConfig: чужая копия, исключённая с причиной, — не нарушение', async () => {
+  const changes = edit('.oxlintrc.json', '"drizzle/**/*.ts"', '"vendor/**"')
+  const rules = rulesOf('lintConfig', broken.change(changes), {
+    lintConfig: { ignored: { 'vendor/**': 'копия чужого кода, правят её там' } },
+  })
+  expect(await rules['исключено только чужое и сгенерированное']?.()).toEqual([])
 })
 
 it('laneContract: токен бота, оставленный дорожке с причиной, — не нарушение', async () => {

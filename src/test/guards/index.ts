@@ -1,5 +1,6 @@
 import { describe, it } from 'bun:test'
 
+import { checkScriptsGuard } from './check-scripts.ts'
 import {
   deployWorkflowsGuard,
   envNumbersGuard,
@@ -39,6 +40,7 @@ import {
 } from './server-code.ts'
 import { floatingExpectsGuard, prePushGuard } from './test-code.ts'
 
+export * from './check-scripts.ts'
 export * from './delivery.ts'
 export * from './dev-sign-in.ts'
 export * from './email-case.ts'
@@ -60,6 +62,7 @@ export * from './test-code.ts'
 /** Набор, который гоняет `stackGuards`. */
 export const STANDARD_GUARDS = {
   bunVersion: bunVersionGuard,
+  checkScripts: checkScriptsGuard,
   clientData: clientDataGuard,
   declaredImports: declaredImportsGuard,
   deployWorkflows: deployWorkflowsGuard,

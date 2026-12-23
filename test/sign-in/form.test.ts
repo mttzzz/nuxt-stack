@@ -76,7 +76,6 @@ describe.each(engines)('$name', ({ name, launch }) => {
     const calls: unknown[] = []
     const answers: Record<'send' | 'verify', Answer | 'cut'> = { send: {}, verify: {} }
     for (const kind of ['send', 'verify'] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- по одному, порядок не важен
       await page.route(`**/api/${kind}`, async (route) => {
         calls.push({ [kind]: route.request().postDataJSON() })
         const answer = answers[kind]
@@ -223,7 +222,6 @@ describe.each(engines)('$name', ({ name, launch }) => {
   test('своё у проекта: логотип, фон, подвал, плашка и слова', async () => {
     const { page, answers, problems } = await open('/auth/signin?own=1')
     for (const part of ['backdrop', 'logo']) {
-      // oxlint-disable-next-line no-await-in-loop -- проверки по одной
       expect(await page.getByTestId(part).count()).toBe(1)
     }
     expect(await page.locator('h1').count()).toBe(0)

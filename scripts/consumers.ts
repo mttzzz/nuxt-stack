@@ -78,7 +78,6 @@ async function check(project: string, commit: string): Promise<string[]> {
     await install(copy, commit)
     const red = new Map<string, Set<string>>()
     for (const script of CHECKS.filter((item) => scripts[item] !== undefined)) {
-      // oxlint-disable-next-line no-await-in-loop -- проверки делят одну дорожку
       const { isGreen, errors } = await verify(script, 'candidate')
       if (!isGreen) red.set(script, errors)
     }
@@ -86,7 +85,6 @@ async function check(project: string, commit: string): Promise<string[]> {
     await install(copy, `v${version}`)
     const lines: string[] = []
     for (const [script, errors] of red) {
-      // oxlint-disable-next-line no-await-in-loop -- то же
       const before = await verify(script, `v${version}`)
       const added = [...errors.difference(before.errors)]
       const isOurs = before.isGreen || added.length > 0
@@ -106,7 +104,6 @@ const print = (line: string) => process.stdout.write(`${line}\n`)
 print(`кандидат ${commit}`)
 let isBroken = false
 for (const project of projects) {
-  // oxlint-disable-next-line no-await-in-loop -- по одному: каждому нужны своя дорожка и память
   const lines = await check(project, commit).catch((error: unknown) => [`✗ ${basename(project)}: ${String(error)}`])
   isBroken ||= lines.some((line) => line.startsWith('✗'))
   print(lines.join('\n'))

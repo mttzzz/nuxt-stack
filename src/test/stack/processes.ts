@@ -40,7 +40,6 @@ export async function terminate(root: string, matches: (argv: readonly string[])
   for (const pid of findProcesses(root, matches)) signal(pid, 'SIGTERM')
   const deadline = Date.now() + EXIT_TIMEOUT_MS
   while (Date.now() < deadline && findProcesses(root, matches).length > 0) {
-    // oxlint-disable-next-line no-await-in-loop -- опрос до выхода процессов
     await delay(50)
   }
   for (const pid of findProcesses(root, matches)) signal(pid, 'SIGKILL')
