@@ -245,6 +245,24 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(calls).toEqual([{ verify: { email: EMAIL, code: '123456' } }])
   })
 
+  test.each([
+    ['в адрес', (page: Page) => page.getByLabel('Электронная почта').click()],
+    ['в пустое место', (page: Page) => page.mouse.click(5, 300)],
+  ])('щелчок %s, пока письмо уходит, курсор у ячеек не отнимает', async (_name, click) => {
+    const { page, calls } = await open()
+    const release = await holdSend(page)
+    await page.keyboard.type(EMAIL)
+    await getCode(page).click()
+    await focused(page, cells(page).first())
+    await click(page)
+    expect(await focusedCell(page)).toBe(-1)
+    release()
+    await focused(page, cells(page).first())
+    await page.keyboard.type('123456')
+    await page.getByRole('heading', { name: 'Главная' }).waitFor()
+    expect(calls).toEqual([{ verify: { email: EMAIL, code: '123456' } }])
+  })
+
   test('код не ушёл — курсор снова в адресе, ячеек нет', async () => {
     const { page } = await open()
     const release = await holdSend(page, 500)
