@@ -98,6 +98,7 @@ export default defineNuxtConfig({
 | `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                |
 | `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов](docs/tests.md)                                            |
 | `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                  |
+| —                                                | [интерфейс: чем из Nuxt UI заменить своё](docs/interface.md)                           |
 
 ## Sentry
 
