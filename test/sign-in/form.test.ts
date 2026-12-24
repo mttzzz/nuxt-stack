@@ -53,6 +53,8 @@ async function toCode(page: Page): Promise<void> {
   await page.keyboard.type(EMAIL)
   await page.keyboard.press('Enter')
   await focused(page, cells(page).first())
+  /* Ячейки берут фокус до ответа сервера, а шаг кода начинается с ним. */
+  await page.getByLabel('Электронная почта').waitFor({ state: 'detached' })
 }
 
 describe.each(engines)('$name', ({ name, launch }) => {
