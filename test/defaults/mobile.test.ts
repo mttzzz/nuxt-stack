@@ -248,6 +248,21 @@ describe.each(engines)('$name', ({ launch }) => {
       await page.waitForTimeout(600)
       expect(await page.evaluate(() => scrollY)).toBe(0)
 
+      /* Телефон опомнился: страницу двигает он, и наш запас лишний. */
+      await field('почта').focus()
+      await until(
+        () => page.evaluate(() => document.body.style.paddingBottom !== ''),
+        () => page.evaluate(() => document.body.style.paddingBottom),
+      )
+      await keyboard({ top: 0, height: SEEN.height })
+      await until(
+        () => page.evaluate(() => document.body.style.paddingBottom === ''),
+        () => page.evaluate(() => document.body.style.paddingBottom),
+      )
+
+      await keyboard(SAID)
+      await field('код').focus()
+      await inside(field('код'), SEEN)
       await field('код').blur()
       await keyboard(null)
       await until(

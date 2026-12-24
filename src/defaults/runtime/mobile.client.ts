@@ -96,7 +96,9 @@ export default defineNuxtPlugin(() => {
   function revealField(): void {
     const field = document.activeElement
     const height = Number.parseFloat(root.style.getPropertyValue('--view-h'))
-    if (!isInField() || field === null || Number.isNaN(height)) {
+    /* Назвал верную высоту — значит, и к полю сдвинул сам. */
+    const isWrong = viewport!.height - height > 1
+    if (!isInField() || field === null || !isWrong) {
       revealed = null
       document.body.style.paddingBottom = ''
       return
