@@ -45,6 +45,7 @@
       },
       "peerDependencies": {
         "@happy-dom/global-registrator": ">=21.0.0",
+        "@internationalized/date": "^3.12.0",
         "@nuxt/ui": "^4.13.0",
         "@opentelemetry/api": "^1.10.0",
         "@playwright/test": "^1.66.0",
@@ -68,6 +69,7 @@
       },
       "optionalPeers": [
         "@happy-dom/global-registrator",
+        "@internationalized/date",
         "@nuxt/ui",
         "@opentelemetry/api",
         "@playwright/test",

@@ -22,6 +22,8 @@ const BROWSER = [
   './sign-in/form',
   './tables',
   './tables/date-presets',
+  './tables/filter-bar',
+  './tables/sortable-header',
   './sessions/device',
   './live/client',
   './operations/client',

@@ -27,6 +27,8 @@ bun add github:mttzzz/nuxt-stack#v3.0.0
 | `/better-auth`             | `drizzle-orm`                               |
 | `/sign-in/form`            | `@nuxt/ui`                                  |
 | `/forms/dispute`           | `@nuxt/ui`                                  |
+| `/tables/filter-bar`       | `@nuxt/ui`, `@internationalized/date`       |
+| `/tables/sortable-header`  | `@nuxt/ui`                                  |
 | `/test/stack`              | `postgres`                                  |
 | `stack.server.websocket`   | `crossws`                                   |
 | `/live`                    | `crossws`                                   |
@@ -92,7 +94,7 @@ export default defineNuxtConfig({
 | `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)                        |
 | `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)                              |
 | `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)                      |
-| `/tables`                                        | [строки, адрес и фильтры на экране](docs/tables.md)                                    |
+| `/tables`, `/tables/filter-bar`                  | [строки, адрес и фильтры на экране, панель фильтров](docs/tables.md)                   |
 | `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                    |
 | `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                         |
 | `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                |

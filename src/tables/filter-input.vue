@@ -1,0 +1,181 @@
+<script setup lang="ts">
+/* РЕДАКТОР ЧИСЛА, ДИАПАЗОНА И ТЕКСТА. Число применяют кнопкой или Enter; текст — ещё и сам, после паузы набора. */
+
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+
+import { UButton, UInput, UInputNumber } from '#components'
+
+import type { FilterToken, Filters } from './use-filters.ts'
+
+const { token, filters } = defineProps<{ token: FilterToken; filters: Filters }>()
+const emit = defineEmits<{ done: [] }>()
+
+const PAUSE_MS = 300
+
+/* Стёртое поле отдаёт `undefined` или `null`. */
+const toNumber = (text: string): number | undefined => (text === '' ? undefined : Number(text))
+const toText = (number: number | null | undefined): string => (Number.isFinite(number) ? String(number) : '')
+
+const initial = token.value
+const bounds = typeof initial === 'object' && 'min' in initial ? initial : undefined
+const min = ref(toNumber(bounds?.min ?? ''))
+const max = ref(toNumber(bounds?.max ?? ''))
+const single = ref(typeof initial === 'string' && token.type === 'number' ? toNumber(initial) : undefined)
+const text = ref(typeof initial === 'string' ? initial : '')
+
+const unit = computed(() => {
+  const { definition } = token
+  return definition.type === 'number-range' || definition.type === 'number' ? definition.numberLabel : undefined
+})
+const isFilled = computed(() => {
+  if (token.type === 'text') return text.value !== ''
+  if (token.type === 'number') return toText(single.value) !== ''
+  return toText(min.value) !== '' || toText(max.value) !== ''
+})
+
+let pause: ReturnType<typeof setTimeout> | undefined
+function writeText(): void {
+  clearTimeout(pause)
+  pause = undefined
+  filters.updateFilter(token.key, text.value)
+}
+watch(text, () => {
+  clearTimeout(pause)
+  pause = setTimeout(writeText, PAUSE_MS)
+})
+/* Окно закрыли раньше паузы: набранное не теряем. Снятый фильтр запись вернула бы. */
+onBeforeUnmount(() => {
+  if (pause !== undefined && token.key in filters.activeFilters) writeText()
+  else clearTimeout(pause)
+})
+
+function write(): void {
+  if (token.type === 'text') writeText()
+  else if (token.type === 'number') filters.updateFilter(token.key, toText(single.value))
+  else filters.updateFilter(token.key, { min: toText(min.value), max: toText(max.value) })
+}
+
+/* Стёртые поля снимают значение, а окно остаётся: в нём ещё нечего закрывать. */
+function apply(): void {
+  write()
+  if (isFilled.value) emit('done')
+}
+
+/* Слушаем обёртку: к этому моменту поле уже приняло набранное. */
+function onEnter(event: KeyboardEvent): void {
+  if (event.target instanceof HTMLInputElement && !event.isComposing) apply()
+}
+
+const panel = useTemplateRef<HTMLElement>('panel')
+function clear(): void {
+  panel.value?.querySelector('input')?.focus()
+  min.value = undefined
+  max.value = undefined
+  single.value = undefined
+  text.value = ''
+  write()
+}
+</script>
+
+<template>
+  <div
+    ref="panel"
+    class="form"
+    :class="{ narrow: token.type === 'number' }"
+    @keydown.enter="onEnter"
+  >
+    <template v-if="token.type === 'number-range'">
+      <p class="title">Диапазон {{ unit }}</p>
+      <div class="pair">
+        <UInputNumber
+          v-model="min"
+          size="sm"
+          autofocus
+          placeholder="От"
+          aria-label="От"
+          :increment="false"
+          :decrement="false"
+        />
+        <span aria-hidden="true">—</span>
+        <UInputNumber
+          v-model="max"
+          size="sm"
+          placeholder="До"
+          aria-label="До"
+          :increment="false"
+          :decrement="false"
+        />
+      </div>
+    </template>
+    <UInputNumber
+      v-else-if="token.type === 'number'"
+      v-model="single"
+      size="sm"
+      autofocus
+      :placeholder="token.label"
+      :aria-label="token.label"
+    />
+    <UInput
+      v-else
+      v-model="text"
+      size="sm"
+      autofocus
+      :placeholder="token.label"
+      :aria-label="token.label"
+    />
+    <div class="actions">
+      <UButton
+        v-if="isFilled"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        label="Очистить"
+        @click="clear"
+      />
+      <span v-else />
+      <!-- Не выключается: `UInputNumber` отдаёт значение на уходе из поля, и выключенную было бы не нажать, только что набрав. -->
+      <UButton
+        size="xs"
+        label="Применить"
+        @click="apply"
+      />
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.form {
+  display: grid;
+  gap: 0.75rem;
+  width: 16rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.75rem;
+}
+
+.narrow {
+  width: 14rem;
+}
+
+.title {
+  margin: 0;
+  color: var(--ui-text-dimmed);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ui-text-dimmed);
+  font-size: 0.75rem;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+</style>

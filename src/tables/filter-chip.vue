@@ -1,0 +1,192 @@
+<script setup lang="ts">
+/* ЧИП выбранного фильтра: кнопка с названием и значением открывает редактор по типу, рядом — «удалить». */
+
+import { useAppConfig } from 'nuxt/app'
+import { computed, defineAsyncComponent, onMounted, ref, useTemplateRef } from 'vue'
+
+import { UButton, UFieldGroup, UIcon, UListbox, UPopover } from '#components'
+
+import FilterInput from './filter-input.vue'
+import FilterOptions from './filter-options.vue'
+import type { PresetAs } from './preset-value.ts'
+import { useSelectSearch } from './select-search.ts'
+import type { FilterToken, Filters } from './use-filters.ts'
+
+/* Календарь тяжёлый, а нужен только тому, кто открыл период. */
+const FilterPeriod = defineAsyncComponent(() => import('./filter-period.vue'))
+
+const {
+  token,
+  filters,
+  presetAs,
+  autoOpen = false,
+} = defineProps<{
+  token: FilterToken
+  filters: Filters
+  presetAs: PresetAs
+  autoOpen?: boolean
+}>()
+const emit = defineEmits<{ opened: []; remove: [] }>()
+
+const { icons } = useAppConfig().ui
+const isOpen = ref(false)
+
+/* Поиск вариантов — здесь, а не в редакторе: тот снимается при закрытии, и каждое открытие начиналось бы с пустого списка. */
+const source = token.definition.type === 'select' ? token.definition.asyncOptions : undefined
+const search = source && useSelectSearch({ initialLimit: 30, ...source, openRef: isOpen })
+
+const period = computed(() => {
+  const { value } = token
+  return typeof value === 'object' && 'start' in value ? value : { start: '', end: '' }
+})
+
+function choose(value: Parameters<Filters['updateFilter']>[1]): void {
+  filters.updateFilter(token.key, value)
+  isOpen.value = false
+}
+
+const yesNo = [
+  { label: 'Да', value: 'true' },
+  { label: 'Нет', value: 'false' },
+  { label: 'Любое', value: '' },
+].map((item) => ({ ...item, onSelect: () => choose(item.value) }))
+
+const element = useTemplateRef<HTMLElement>('element')
+onMounted(() => {
+  if (!autoOpen) return
+  isOpen.value = true
+  emit('opened')
+  /* Новый чип бывает за краем строки. Два кадра: в первом появляются стрелки и строка сужается. */
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => element.value?.scrollIntoView({ block: 'nearest', inline: 'nearest' })),
+  )
+})
+</script>
+
+<template>
+  <div
+    ref="element"
+    class="mega-filter-token chip"
+  >
+    <UFieldGroup size="xs">
+      <UPopover v-model:open="isOpen">
+        <UButton
+          class="main"
+          color="neutral"
+          variant="subtle"
+          data-chip-main
+        >
+          <span class="text">
+            <span class="name">
+              <UIcon
+                v-if="token.icon"
+                :name="token.icon"
+                class="name-icon"
+              />
+              {{ token.label }}
+            </span>
+            <span class="value">{{ token.valueLabel }}</span>
+          </span>
+        </UButton>
+
+        <template #content>
+          <FilterOptions
+            v-if="token.type === 'select'"
+            :token="token"
+            :filters="filters"
+            :search="search"
+          />
+          <FilterPeriod
+            v-else-if="token.type === 'date-range'"
+            :value="period"
+            :preset-as="presetAs"
+            @pick="choose"
+          />
+          <div
+            v-else-if="token.type === 'boolean'"
+            class="boolean"
+          >
+            <UListbox
+              size="sm"
+              value-key="value"
+              :aria-label="token.label"
+              :items="yesNo"
+              :model-value="String(token.value)"
+            >
+              <template #item-label="{ item }">
+                <span :data-testid="`mega-filter-value-${token.key}-${item.value}`">{{ item.label }}</span>
+              </template>
+            </UListbox>
+          </div>
+          <FilterInput
+            v-else
+            :token="token"
+            :filters="filters"
+            @done="isOpen = false"
+          />
+        </template>
+      </UPopover>
+
+      <UButton
+        color="neutral"
+        variant="subtle"
+        :icon="icons.close"
+        :aria-label="`Удалить фильтр ${token.label}`"
+        @click="emit('remove')"
+      />
+    </UFieldGroup>
+  </div>
+</template>
+
+<style scoped>
+.chip {
+  display: flex;
+  flex: none;
+}
+
+.chip :deep(.main) {
+  padding: 0.25rem 0.625rem;
+  text-align: left;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.125rem;
+  line-height: 1;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--ui-text-dimmed);
+  font-size: 0.625rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.chip :deep(.name-icon) {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.value {
+  max-width: 12rem;
+  overflow: hidden;
+  line-height: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boolean {
+  width: 10rem;
+}
+
+.boolean > :deep([data-slot='root']) {
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+}
+</style>

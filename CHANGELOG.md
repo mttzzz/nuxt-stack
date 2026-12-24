@@ -1,5 +1,15 @@
 # Изменения
 
+## 3.2.0
+
+- **Новое: `/tables/filter-bar` — `FilterBar`**, панель фильтров над таблицей на Nuxt UI: `<FilterBar :filters="filters" />` по `useFilters`.
+  Замените ею свой мегафильтр. `data-testid` `mega-filter-add`, `mega-filter-option-<ключ>`, `mega-filter-value-<ключ>-<значение>` и класс
+  `mega-filter-token` на чипе — прежние. Сервер не знает токенов периода — поставьте `presetAs="days"`. Нужен `@internationalized/date`.
+  Подробно — [docs/tables.md](docs/tables.md#панель-фильтров).
+- **Новое: `/tables/sortable-header` — `createSortableHeader`**, заголовок `UTable` с сортировкой из `useListAddress`. Замените свой
+  `useSortableHeader`; у значка вместо слова добавьте четвёртым аргументом название колонки. Заголовок — `UButton`: тесты, которые ищут значок
+  по тегу, поправьте.
+
 ## 3.0.0
 
 - **Удалено: `/sentry/alerts` — `defineSentryAlertHandler`.** Приёма алертов Sentry в пакете больше нет. Удалите у себя

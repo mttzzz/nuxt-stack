@@ -1,0 +1,30 @@
+/* Значки пакета, которых нет у Nuxt UI (те берутся из `appConfig.ui.icons`), нарисованы здесь: скан набора иконок сборки `node_modules`
+   не читает, и по имени они приезжали бы из сети после первого кадра или не рисовались вовсе. Контуры — lucide. */
+
+import { type FunctionalComponent, h } from 'vue'
+
+const outline =
+  (d: string): FunctionalComponent =>
+  () =>
+    h(
+      'svg',
+      {
+        viewBox: '0 0 24 24',
+        /* Размер задаёт класс компонента Nuxt UI, это — на случай без него. */
+        width: '1em',
+        height: '1em',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': 2,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'aria-hidden': 'true',
+      },
+      [h('path', { d })],
+    )
+
+export const AddFilterIcon = outline('M2 5h20M6 12h12m-9 7h6')
+export const FilterIcon = outline('M22 3H2l8 9.46V19l4 2v-8.54z')
+export const SortIcon = outline('m21 16-4 4-4-4m4 4V4M3 8l4-4 4 4M7 4v16')
+export const SortAscendingIcon = outline('m3 8 4-4 4 4M7 4v16m4-8h4m-4 4h7m-7 4h10')
+export const SortDescendingIcon = outline('m3 16 4 4 4-4m-4 4V4m4 0h10M11 8h7m-7 4h4')

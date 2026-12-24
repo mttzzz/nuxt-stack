@@ -1,7 +1,7 @@
 # Таблицы и фильтры на экране
 
-Три функции порознь — строки, выборка в адресе, фильтры — и помощники: прокрутка списка, поиск в селекте формы, пресеты дат. Компонентов нет:
-вид и редакторы рисует проект. Сессию, сокет и vue-query пакет не импортирует.
+Три функции порознь — строки, выборка в адресе, фильтры — и помощники: прокрутка списка, поиск в селекте формы, пресеты дат. К ним — панель
+фильтров и заголовок с сортировкой на Nuxt UI; саму таблицу рисует проект. Сессию, сокет и vue-query пакет не импортирует.
 
 ```ts
 import {
@@ -45,7 +45,48 @@ onOrderChanged(() => void rows.refreshHead()) // событие проекта
 хватает фильтров: `filters.apiFilters` — параметры запроса, `filters.addressFilters` — то, что писать в адрес, `parseFilters` /
 `serializeFilters` / `filterLabel` / `foreignQuery` — то же функциями.
 
-**Селект формы** — `useSelectSearch({ endpoint, modelValue, openRef, multiple })` по ручке `defineSelectHandler`: `items`, `searchTerm`,
+## Панель фильтров
+
+```vue
+<script setup lang="ts">
+import FilterBar from '@mttzzz/nuxt-stack/tables/filter-bar'
+</script>
+
+<template>
+  <FilterBar :filters="filters" />
+</template>
+```
+
+Кнопка «Добавить фильтр» со списком по `category` и переключателем «Запоминать фильтры», «Сбросить все фильтры» и чипы выбранного в одну строку
+со стрелками, когда они не влезают. Редактор — по `type` определения: значки, названия и варианты берутся из него, настраивать нечего. Нужны
+`@nuxt/ui` и `@internationalized/date`; цвета и скругления — темы проекта.
+
+- **`presetAs`** — что кладёт в фильтр кнопка готового периода. По умолчанию токен: в запросе `datePreset=today`, дни считает сервер (пресеты
+  дат ниже). Сервер, который токенов не знает, молча отдал бы всё, поэтому ему — `presetAs="days"`: едут первый и последний день в часовой
+  зоне браузера. Токена не должно быть и в `defaultValue`.
+- **Для тестов:** `mega-filter-add`, `mega-filter-option-<ключ>`, `mega-filter-value-<ключ>-<значение>` (`data-testid`), класс чипа
+  `mega-filter-token`: первая кнопка в нём открывает редактор, вторая — «Удалить фильтр <название>».
+- **`ui.experimental.componentDetection`** в проекте: Tailwind не видит, что панель берёт из Nuxt UI, — назовите это сами:
+  `componentDetection: ['Button', 'Calendar', 'FieldGroup', 'Input', 'InputNumber', 'Listbox', 'Popover', 'Switch', 'Tooltip']`.
+
+## Заголовок с сортировкой
+
+```ts
+import { createSortableHeader } from '@mttzzz/nuxt-stack/tables/sortable-header'
+
+const columns = [
+  { accessorKey: 'title', header: createSortableHeader(address, 'title', 'Название') },
+  { accessorKey: 'ownerId', header: createSortableHeader(address, 'ownerId', 'i-lucide-user', 'Менеджер') },
+]
+```
+
+Щелчок — `toggleSort` у `useListAddress`; отсортированная колонка выделена. У значка вместо слова назовите колонку четвёртым аргументом: его
+читает программа чтения с экрана. Модуль берёт `UButton` из `#components`: тесту проекта, который его импортирует, он нужен так же, как своему
+компоненту.
+
+## Селект формы
+
+`useSelectSearch({ endpoint, modelValue, openRef, multiple })` по ручке `defineSelectHandler`: `items`, `searchTerm`,
 `selected`, `loadInitial()`, `setSelectedByValue()`; `labelOf(value)` — название значения, не выбирая его.
 
 - **`modelValue` — в обе стороны.** Выбор пишется в форму, а значение, появившееся в форме (запись пришла позже списка), выбирается: из
@@ -80,12 +121,16 @@ const owner = useSelectSearch({
 
 Без `modelValue` открытие сбросит выбор, без `openRef` список не перечитается никогда.
 
-**Пресеты дат** — `/tables/date-presets`, без Vue и `drizzle-orm`: в адресе едет `datePreset=today`, дни считает сервер.
+## Пресеты дат
+
+`/tables/date-presets`, без Vue и `drizzle-orm`: в адресе едет `datePreset=today`, дни считает сервер.
 
 ```ts
 const bounds = datePreset ? presetBounds(datePreset, tz) : { from: dateFrom, to: dateTo }
 dateRangeWhere(orders.createdAt, { ...bounds, kind: { moment: tz } })
 ```
+
+## Ловушки
 
 - **`useRoute` — из Nuxt**, а не из `vue-router`: тот на уходе со страницы уже показывает чужой маршрут.
 - **Первую загрузку зовёт страница** (`onMounted(rows.refresh)`): композабл сам ничего не читает. Смену `url` и `query` он ловит сам.
