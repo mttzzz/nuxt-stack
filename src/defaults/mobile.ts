@@ -23,13 +23,14 @@ const THEME = {
         true: { content: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)` },
       },
     },
+    /* Поля заводские, но не больше десятой части высоты: телефону лёжа с клавиатурой от окна осталась бы половина. */
     compoundVariants: [
       {
         scrollable: false,
         fullscreen: false,
         class: {
           content:
-            'top-[calc(var(--view-top)+(var(--view-h)-var(--safe-bottom))/2)] max-h-[calc(var(--view-h)-var(--safe-bottom)-2rem)] sm:max-h-[calc(var(--view-h)-var(--safe-bottom)-4rem)]',
+            'top-[calc(var(--view-top)+(var(--view-h)-var(--safe-bottom))/2)] max-h-[calc(var(--view-h)-var(--safe-bottom)-min(2rem,var(--view-h)*0.1))] sm:max-h-[calc(var(--view-h)-var(--safe-bottom)-min(4rem,var(--view-h)*0.1))]',
         },
       },
     ],

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { join } from 'node:path'
 
 import type { Browser, BrowserContextOptions, Locator, Page } from 'playwright-core'
@@ -64,6 +64,7 @@ describe.each(engines)('$name', ({ launch }) => {
         offsetTop: 0,
         scale: 1,
       })
+      Object.defineProperty(viewport, 'pageTop', { get: () => scrollY + viewport.offsetTop })
       Object.defineProperty(globalThis, 'visualViewport', { value: viewport, configurable: true })
       const real = globalThis.matchMedia.bind(globalThis)
       globalThis.matchMedia = (query) => real(installed && query === '(display-mode: standalone)' ? 'all' : query)
@@ -222,6 +223,50 @@ describe.each(engines)('$name', ({ launch }) => {
     await inside(field('сообщение'), { top: 68, height: 443 })
   })
 
+  describe('iPhone лёжа после поворота: видно 162 px, а телефон говорит о 334', () => {
+    const SAID = { top: 68, height: 334 }
+    const SEEN = { top: 68, height: 162 }
+    beforeEach(async () => {
+      const userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'
+      await open('/bare', { viewport: { width: 402, height: 812 }, userAgent }, true)
+      await field('почта').waitFor()
+      await page.setViewportSize({ width: 874, height: 402 })
+      await page.waitForFunction(() => sessionStorage.length > 0)
+    })
+
+    test('страница без каркаса прокручивается к полю и потом возвращается', async () => {
+      await field('почта').click()
+      await keyboard(SAID)
+      await inside(field('почта'), SEEN)
+      await field('код').focus()
+      await inside(field('код'), SEEN)
+
+      await page.waitForTimeout(600)
+      /* Человек листает страницу, не уходя из поля: назад её не тянем. */
+      await page.evaluate(() => scrollTo(0, 0))
+      await keyboard(SAID)
+      await page.waitForTimeout(600)
+      expect(await page.evaluate(() => scrollY)).toBe(0)
+
+      await field('код').blur()
+      await keyboard(null)
+      await until(
+        () => page.evaluate(() => document.body.style.paddingBottom === '' && scrollY === 0),
+        () => page.evaluate(() => [document.body.style.paddingBottom, scrollY]),
+      )
+    })
+
+    test('окну достаётся почти вся видимая часть', async () => {
+      await page.goto(`${origin}/shell`)
+      await press('Окно')
+      await field('в окне').click()
+      await keyboard(SAID)
+      await inside(page.getByRole('dialog'), SEEN)
+      const { top, bottom } = await edges(page.getByRole('dialog'))
+      expect(bottom - top).toBeGreaterThan(SEEN.height - 20)
+    })
+  })
+
   test('масштаб: iPhone не приближает страницу на поле, у остальных предела нет', async () => {
     const viewport = () => page.locator('meta[name="viewport"]').getAttribute('content')
     await open('/shell')
@@ -265,5 +310,23 @@ describe.each(engines)('$name', ({ launch }) => {
     await strip().waitFor({ state: 'attached' })
     expect(await edges(strip())).toEqual({ top: 0, bottom: 12, left: 0, right: PHONE.width })
     expect(await strip().evaluate((element) => getComputedStyle(element).pointerEvents)).toBe('none')
+  })
+
+  test('полоса лежит над страницей, но не поверх окна: на чёрном просмотре фото она была бы серой чертой', async () => {
+    await open('/shell', {}, true)
+    const strip = page.locator('.nuxt-stack-status-strip')
+    await strip.waitFor({ state: 'attached' })
+    const isSeen = async (): Promise<boolean> => {
+      const shot = () => page.screenshot({ clip: { x: 0, y: 0, width: PHONE.width, height: 12 } })
+      await strip.evaluate((element) => (element.style.background = 'red'))
+      const painted = await shot()
+      await strip.evaluate((element) => (element.style.background = 'blue'))
+      return !painted.equals(await shot())
+    }
+    expect(await isSeen()).toBe(true)
+    await press('Во весь экран')
+    await page.getByRole('dialog').getByRole('button', { name: 'Готово' }).waitFor()
+    await page.waitForTimeout(400)
+    expect(await isSeen()).toBe(false)
   })
 })

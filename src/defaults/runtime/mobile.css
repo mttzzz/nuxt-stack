@@ -15,9 +15,9 @@ body {
   padding-left: var(--safe-left);
 }
 
+/* Без `z-index`: над страницей, но под окнами, — они встают в документ позже. */
 .nuxt-stack-status-strip {
   position: fixed;
-  z-index: 50;
   top: 0;
   right: 0;
   left: 0;

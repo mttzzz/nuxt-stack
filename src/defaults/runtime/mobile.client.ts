@@ -90,6 +90,25 @@ export default defineNuxtPlugin(() => {
   }
   /* Окно под клавиатурой стало ниже, а прокрутка в нём прежняя: поле, на которое нажали, осталось бы за его нижним краем. */
   let shownHeight = ''
+  /* Повёрнутый iPhone считает закрытой одну полоску над клавишами и страницу к полю не сдвигает. Каркас и окна стоят на видимой части сами, а
+     странице без них (вход) прокручиваться некуда: даём запас снизу. Один раз на поле — дальше человек листает сам. */
+  let revealed: Element | null = null
+  function revealField(): void {
+    const field = document.activeElement
+    const height = Number.parseFloat(root.style.getPropertyValue('--view-h'))
+    if (!isInField() || field === null || Number.isNaN(height)) {
+      revealed = null
+      document.body.style.paddingBottom = ''
+      return
+    }
+    if (field === revealed) return
+    revealed = field
+    const box = field.getBoundingClientRect()
+    const top = box.top - (viewport!.pageTop - scrollY)
+    if (top + box.height <= height) return
+    document.body.style.paddingBottom = `${String(root.clientHeight - height)}px`
+    scrollBy({ top: top + box.height / 2 - height / 2, behavior: 'instant' })
+  }
   function onSettled(): void {
     /* Не на каждом событии: в памяти осталась бы высота посреди закрытия. */
     if (isPhoneApp && !isTurned && isInField()) {
@@ -101,6 +120,7 @@ export default defineNuxtPlugin(() => {
     const height = root.style.getPropertyValue('--view-h')
     if (height !== '' && height !== shownHeight) document.activeElement?.scrollIntoView({ block: 'nearest' })
     shownHeight = height
+    if (isTurned) revealField()
   }
   function onChange(): void {
     read()
