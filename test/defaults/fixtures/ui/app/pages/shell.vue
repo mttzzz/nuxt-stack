@@ -55,6 +55,7 @@ const isOpen = reactive({ modal: false, full: false, side: false })
         >
           {{ line }}
         </p>
+        <UInput aria-label="внизу окна" />
       </template>
     </UModal>
     <UModal

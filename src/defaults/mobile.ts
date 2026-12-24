@@ -7,8 +7,9 @@ import { addTheme } from './ui-theme.ts'
 const VISIBLE = 'top-(--view-top) h-(--view-h)'
 
 const THEME = {
+  /* Без фона: по непрозрачному каркасу iOS красит строку состояния и после смены темы держит прежний цвет. */
   dashboardGroup: {
-    base: `${VISIBLE} bg-default pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)`,
+    base: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)`,
   },
   /* Заводские `min-h-svh` держали бы высоту всего экрана, и низ панели ушёл бы под клавиатуру. */
   dashboardPanel: {

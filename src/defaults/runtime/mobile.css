@@ -14,14 +14,3 @@ body {
   padding-right: var(--safe-right);
   padding-left: var(--safe-left);
 }
-
-.nuxt-stack-status-strip {
-  position: fixed;
-  z-index: 50;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 0.75rem;
-  background: color-mix(in oklab, var(--ui-bg) 12%, transparent);
-  pointer-events: none;
-}

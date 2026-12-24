@@ -66,10 +66,13 @@ export async function runCli(
   return { code: await running.exited, output: running.output() }
 }
 
-/** Свободный порт. */
+/** Свободный порт ниже тех, что система раздаёт сама: туда же встал бы сервер соседнего теста, который просит любой. */
 export async function freePort(): Promise<number> {
-  const server = Bun.serve({ port: 0, fetch: () => new Response() })
-  const { port } = server
-  await server.stop(true)
-  return port ?? 0
+  for (;;) {
+    const port = 20_000 + Math.floor(Math.random() * 10_000)
+    try {
+      await Bun.serve({ port, fetch: () => new Response() }).stop(true)
+      return port
+    } catch {}
+  }
 }

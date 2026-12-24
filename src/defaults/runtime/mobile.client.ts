@@ -1,4 +1,4 @@
-import { defineNuxtPlugin } from 'nuxt/app'
+import { defineNuxtPlugin, useHead } from 'nuxt/app'
 
 import { type KeyboardMemory, rememberKeyboard, visibleAreaOf } from './visible-area.ts'
 
@@ -38,35 +38,32 @@ function wasTurned(): boolean {
   }
 }
 
-/* По этой полосе iOS красит строку состояния у значка на экране «Домой». Каркас во весь экран прежний цвет не меняет, и после смены темы
-   над белой страницей оставалась бы тёмная полоса. Условие — в скрипте: в стилях `display-mode` у значка не срабатывает. */
-function addStatusStrip(): void {
-  const strip = document.createElement('div')
-  strip.className = 'nuxt-stack-status-strip'
-  strip.setAttribute('aria-hidden', 'true')
-  document.body.append(strip)
+/* iPhone приближает страницу на поле мельче 16 px, и та остаётся приближённой. Предел масштаба это снимает; только на iPhone: Android по
+   нему запретил бы человеку увеличить страницу самому. Через `useHead`: правку самого тега Nuxt при запуске вернул бы назад. */
+function keepScale(): void {
+  const content = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')?.content
+  if (content === undefined || content.includes('maximum-scale')) return
+  useHead({ meta: [{ name: 'viewport', content: `${content}, maximum-scale=1` }] })
 }
 
+const isInField = (): boolean => document.activeElement?.matches(FIELD) === true
+
 export default defineNuxtPlugin(() => {
-  const isInstalled = matchMedia('(display-mode: standalone)').matches
-  if (isInstalled) addStatusStrip()
+  const isPhone = navigator.userAgent.includes('iPhone')
+  if (isPhone) keepScale()
 
   const viewport = globalThis.visualViewport
   if (!viewport) return
   const root = document.documentElement
-  const isPhoneApp = isInstalled && navigator.userAgent.includes('iPhone')
+  /* Условие — в скрипте: в стилях `display-mode` у значка не срабатывает. */
+  const isPhoneApp = isPhone && matchMedia('(display-mode: standalone)').matches
   let keyboards = isPhoneApp ? readKeyboards() : {}
   let isTurned = isPhoneApp && wasTurned()
   let leftAt = Number.NEGATIVE_INFINITY
   let settle: ReturnType<typeof setTimeout> | undefined
 
   function read(): void {
-    const isTyping = document.activeElement?.matches(FIELD) === true || performance.now() - leftAt < SETTLE_MS
-    if (isPhoneApp && isTyping && !isTurned) {
-      const known = rememberKeyboard(keyboards, viewport!, root.clientHeight)
-      if (known !== keyboards) save(() => localStorage, KEYBOARDS, JSON.stringify(known))
-      keyboards = known
-    }
+    const isTyping = isInField() || performance.now() - leftAt < SETTLE_MS
     const area = isTyping ? visibleAreaOf(viewport!, root.clientHeight, isTurned ? keyboards : undefined) : null
     const styles = area && {
       '--view-top': `${String(area.top)}px`,
@@ -79,10 +76,24 @@ export default defineNuxtPlugin(() => {
       else root.style.removeProperty(name)
     }
   }
+  /* Окно под клавиатурой стало ниже, а прокрутка в нём прежняя: поле, на которое нажали, осталось бы за его нижним краем. */
+  let shownHeight = ''
+  function onSettled(): void {
+    /* Не на каждом событии: в памяти осталась бы высота посреди закрытия. */
+    if (isPhoneApp && !isTurned && isInField()) {
+      const known = rememberKeyboard(keyboards, viewport!, root.clientHeight)
+      if (known !== keyboards) save(() => localStorage, KEYBOARDS, JSON.stringify(known))
+      keyboards = known
+    }
+    read()
+    const height = root.style.getPropertyValue('--view-h')
+    if (height !== '' && height !== shownHeight) document.activeElement?.scrollIntoView({ block: 'nearest' })
+    shownHeight = height
+  }
   function onChange(): void {
     read()
     clearTimeout(settle)
-    settle = setTimeout(read, SETTLE_MS)
+    settle = setTimeout(onSettled, SETTLE_MS)
   }
 
   if (isPhoneApp) {

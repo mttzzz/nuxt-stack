@@ -202,13 +202,28 @@ describe.each(engines)('$name', ({ launch }) => {
     await inside(field('сообщение'), { top: 68, height: 443 })
   })
 
-  test('полоса, по которой красится строка состояния, есть только у значка', async () => {
-    const strip = () => page.locator('.nuxt-stack-status-strip')
+  test('масштаб: iPhone не приближает страницу на поле, у остальных предела нет', async () => {
+    const viewport = () => page.locator('meta[name="viewport"]').getAttribute('content')
     await open('/shell')
-    expect(await strip().count()).toBe(0)
+    await field('сообщение').waitFor()
+    expect(await viewport()).toBe('width=device-width, initial-scale=1, viewport-fit=cover')
     await page.context().close()
-    await open('/shell', {}, true)
-    expect(await edges(strip())).toEqual({ top: 0, bottom: 12, left: 0, right: PHONE.width })
-    expect(await strip().evaluate((element) => getComputedStyle(element).pointerEvents)).toBe('none')
+    await open('/shell', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) Safari/604.1' })
+    await field('сообщение').waitFor()
+    await until(
+      async () => (await viewport()) === 'width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1',
+      viewport,
+    )
+  })
+
+  test('поле внизу длинного окна не остаётся за краем, когда окно сжалось', async () => {
+    await open('/shell')
+    await press('Окно')
+    await field('внизу окна').scrollIntoViewIfNeeded()
+    await field('внизу окна').click()
+    await keyboard(KEYBOARD)
+    await page.waitForTimeout(600)
+    const dialog = await edges(page.getByRole('dialog'))
+    await inside(field('внизу окна'), { top: dialog.top, height: dialog.bottom - dialog.top })
   })
 })
