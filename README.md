@@ -10,7 +10,7 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v2.6.0
+bun add github:mttzzz/nuxt-stack#v3.0.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
@@ -95,7 +95,7 @@ export default defineNuxtConfig({
 | `/tables`                                        | [строки, адрес и фильтры на экране](docs/tables.md)                                    |
 | `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                    |
 | `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                         |
-| `/telegram`, `/sentry/alerts`                    | [отправка в Telegram и вебхук алертов Sentry](docs/telegram.md)                        |
+| `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                |
 | `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов](docs/tests.md)                                            |
 | `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                  |
 
@@ -188,6 +188,9 @@ export default plugin
 в две фазы, `stop` и `close`: пока запросы и задачи доигрывают, они ставят новые задачи (см. «Задачи»). `budgetMs` — худший случай; он обязан
 поместиться в `terminationGracePeriodSeconds`, и это сверяет гард. Без плагина процесс дождётся только запросов. Хуки `close` Nitro в проде не
 зовутся: закрытие пула должно быть шагом.
+
+Работу после ответа (`event.waitUntil`) выключение ждёт вместе с запросами. Middleware проекта пишите на `defineMiddleware` из `nitro`: на
+`nuxt/server` он подменяет запрос, и `waitUntil` в ручке за ним бросает.
 
 ```ts
 // server/api/health/ready.get.ts

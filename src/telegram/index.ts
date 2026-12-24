@@ -3,8 +3,8 @@ import { createLogger } from '../sentry/runtime/logger.ts'
 import { clipHtml, escapeHtml } from './html.ts'
 
 /* ОТПРАВКА В TELEGRAM. Токен стоит в адресе запроса, а адрес Bun кладёт в поле `path` своих ошибок: наружу они не выходят,
-   вместо них — `BotApiError` без адреса. Здесь пишется только `info`: `warn` и `error` — это issue в Sentry, а оно алертом
-   вернулось бы в тот же Telegram, который и так не отвечает. */
+   вместо них — `BotApiError` без адреса. Здесь пишется только `info`: стоит ли отказ issue в Sentry, решает
+   тот, кто зовёт, — `send` возвращает исход. */
 
 const logger = createLogger('telegram')
 

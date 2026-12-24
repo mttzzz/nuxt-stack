@@ -289,7 +289,7 @@ describe('токен и текст сообщения никуда не пишу
     expect(error.cause).toBeUndefined()
   })
 
-  test('отказ не заводит событие Sentry: оно алертом вернулось бы в тот же Telegram', async () => {
+  test('отказ не заводит событие Sentry: важен ли он, решает тот, кто зовёт', async () => {
     fake(() => json(401, { ok: false, error_code: 401, description: 'Unauthorized' }))
     const sdk = startSdk({})
 
