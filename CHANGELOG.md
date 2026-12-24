@@ -9,6 +9,8 @@
 - **Новое: `/tables/sortable-header` — `createSortableHeader`**, заголовок `UTable` с сортировкой из `useListAddress`. Замените свой
   `useSortableHeader`; у значка вместо слова добавьте четвёртым аргументом название колонки. Заголовок — `UButton`: тесты, которые ищут значок
   по тегу, поправьте.
+- **Новое: `/money` — `formatByn` и знак белорусского рубля.** `css: ['@mttzzz/nuxt-stack/money/byn.css']` в `nuxt.config.ts` и класс `byn` на
+  элементе с суммой: вместо «BYN» виден знак, а копируется по-прежнему «BYN». Подробно — [docs/money.md](docs/money.md).
 - `useSelectSearch`: `hasMore` — пришло ровно `initialLimit`, остальное найдёт только поиск. Скажите об этом под своим списком.
 - Home, End, PageUp и PageDown в `UInputNumber` двигают каретку, а не ставят `min`, `max` и ±10. Свой перехват этих клавиш уберите.
 

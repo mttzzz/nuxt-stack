@@ -143,6 +143,27 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(await field.inputValue()).toBe('6')
   })
 
+  test('рубль: на экране один знак, а копируется «BYN»; разрядка заголовка его не ломает', async () => {
+    await open()
+    await page.evaluate(() => document.fonts.ready)
+    /* Ширина «BYN» в долях размера шрифта: знак — уже одной «N» с «Y», буквы — вдвое шире. */
+    const amount = (text: string) =>
+      page.getByText(text).evaluate((element) => {
+        const node = element.firstChild!
+        const range = document.createRange()
+        range.setStart(node, node.textContent!.length - 3)
+        range.setEnd(node, node.textContent!.length)
+        const width = range.getBoundingClientRect().width / Number.parseFloat(getComputedStyle(element).fontSize)
+        range.selectNodeContents(element)
+        getSelection()!.removeAllRanges()
+        getSelection()!.addRange(range)
+        return { isSign: width > 0.4 && width < 1, copied: getSelection()!.toString() }
+      })
+    expect(await amount('1 500,50')).toEqual({ isSign: true, copied: '1\u00A0500,50\u00A0BYN' })
+    expect(await amount('2 500,50')).toEqual({ isSign: true, copied: '2\u00A0500,50\u00A0BYN' })
+    expect(await amount('3 500,50')).toEqual({ isSign: false, copied: '3\u00A0500,50\u00A0BYN' })
+  })
+
   describe('точка и запятая в числе', () => {
     const decimals = () => page.getByTestId('decimal').innerText()
 

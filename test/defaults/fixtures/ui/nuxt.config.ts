@@ -5,7 +5,7 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
   ssr: false,
   devtools: { enabled: false },
-  css: ['~/assets/main.css'],
+  css: ['~/assets/main.css', '@mttzzz/nuxt-stack/money/byn.css'],
   ui: { fonts: false, experimental: { componentDetection: true } },
   nitro: { preset: 'bun' },
   stack: { sentry: false },

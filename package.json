@@ -14,6 +14,7 @@
   ],
   "type": "module",
   "sideEffects": [
+    "./src/money/byn.css",
     "./src/cli/index.ts",
     "./src/sentry/build/upload.ts",
     "./src/sentry/runtime/server/instrument.ts",
@@ -38,6 +39,8 @@
     "./tables/filter-bar": "./src/tables/filter-bar.vue",
     "./tables/sortable-header": "./src/tables/sortable-header.ts",
     "./lists": "./src/lists/index.ts",
+    "./money": "./src/money/index.ts",
+    "./money/byn.css": "./src/money/byn.css",
     "./sessions": "./src/sessions/index.ts",
     "./sessions/device": "./src/sessions/device.ts",
     "./live": "./src/live/server.ts",

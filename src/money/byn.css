@@ -1,0 +1,23 @@
+/* ЗНАК БЕЛОРУССКОГО РУБЛЯ. В Unicode он принят как U+20C5, но выйдет в версии 19, и системные шрифты рисуют вместо него пустой квадрат. Поэтому в
+   тексте стоит «BYN», а шрифт из одного знака складывает эти буквы лигатурой: копируется «BYN», и без шрифта видно «BYN».
+   Файл собирает scripts/byn-font.py. */
+@font-face {
+  font-family: 'BYN';
+  font-weight: 100 500;
+  src: url('data:font/woff2;base64,d09GMgABAAAAAAJEAAsAAAAABEQAAAH5AAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHFIGYABMCoJ4gj8BNgIkAxQLDAAEIAVUByAbPgMgjtRG+YeRBE/fWvmrqmehO+Fxx6CCzIoVPx8JQAcsA6iis+pUCPL/2+B/b+m+7U1szwcAqxsD6yVcKulx0XmAjQO/gIoSSreJQzqESGxVPkJnmxHAk0s1MmbclDmkcADPgmvLxvUrScFoweEAIYUQT6VlaigGckPTtXKOCIczAigw/HeAUfntlvkfWIZfAACgdUA+BihgQIwhQIxjAOBJoSijmMbC/Pb/gB7xv9FDVx+OICRCnAd6ADuA0wCAAwAiDCNyXUPX4JyTT4YoOG9dT75//Z7D71698/PCyY+tcqTlg/db+OV9fO9FblcLuiks9MEvDinMrsHZFzZ66meZdGWDhauoFVqGzJGuzKibVTfrkKudlt1aMKasDEYrSau9O/VKxaicnXl5O3t6xZVZ51zJyNxE1oSKChgJmCUnpuXSUVjYQe4VbNKsSSOeL+u8uWxWlHOaB8zOer7qqVqcY8Uzt047Me341vPfa6bnPSmcWFUF44ntUXNh6sXSNwuLiha+Kb344NK0ldMAQACB/LmfBi/vPuRryiwD8HnWu862LAbdonWAoQAI1DiA1hET65aqlMgX0FXM0AXEWodHnKMGASL6EAGguChHPwQAwQABQEliGOLSCAk89Sjd6DFq4bTvut6eUSxkGrNYy3r2soWV7MIQAA==')
+    format('woff2');
+  unicode-range: U+42, U+4E, U+59, U+20C5;
+}
+@font-face {
+  font-family: 'BYN';
+  font-weight: 600 900;
+  src: url('data:font/woff2;base64,d09GMgABAAAAAAI8AAsAAAAABDwAAAHyAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHFIGYABMCoJ4gj0BNgIkAxQLDAAEIAVLByAbMwMgngV2a0eQUqqnGOZQfzUOv/FQ7a297p6/ae6O6HJ5ChVTVDgkKjvPOs+VR+HDj8t3RrNC1YQo9YUCOEOJQF26JfgXgEAqPUlN3tJttJvYzgcAbw+mUZdlcZdKnEXvAzaSHsuyhNJtOukSIbEl+QRd7RaY2WiLOHbi3DUTDZ6F1LvXLx+bMDs0DWEirF2KbVpSwbhh5fOcg6EJJpDgwd8BRzZv0l4Ik1rGNwA5B2xWSBTWKoG1ml2YmUjpiAtub94kBOgRZJlMkt5nDwLIwNwMK/EJ3wDQAINShrbYF3sT7p/sQ2+zWvx2eXqJoouTC25c/7Y/TCke2uNyS7h/HI/1xXv1fNNvuz+721u4iyn83F/PaPaDWPSq+lE0D+bGXItFl+Y5Czk5bWuscl0XbLGos05Gu6uTi9ScfYVin6Muymmnm3watiLS4YDDhmuqR7KATKvNxUV4lXPm2p+6u8G6HJEdXasFivmW6uGhiZVnp9/7mlKW3vrhSjOjj3A41Jmx9a685C/rlrq1mp4lRf5DR0rmPSCw739iTxfte2PTahng7xcB+Do5+S7ngJIguOEcOYfc2ll3UhH/yCcu5S1rL+grfsMlMNhmAClMNTsECIUAqSkl2lQYGdNEmlg8cvvCx8LnO+K2C4746J1nCgA=')
+    format('woff2');
+  unicode-range: U+42, U+4E, U+59, U+20C5;
+}
+
+.byn {
+  font-family: 'BYN', var(--font-sans, system-ui, sans-serif);
+  /* Разрядка выключает лигатуры: на месте знака остались бы буквы. */
+  letter-spacing: normal;
+}

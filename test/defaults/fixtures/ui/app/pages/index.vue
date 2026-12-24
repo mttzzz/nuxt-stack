@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { formatByn } from '@mttzzz/nuxt-stack/money'
+
 const LONG =
   'Сумма считается по оплаченным счетам за выбранный период, без возвратов и без счетов, которые менеджер отметил как ошибочные. Пересчёт раз в час.'
 const amount = ref<number | undefined>(1500)
@@ -56,6 +58,9 @@ const plain = ref('текст')
         :max="1000"
         aria-label="пределы"
       />
+      <span class="byn">{{ formatByn('1500.5') }}</span>
+      <b class="byn text-3xl font-bold tracking-tight">{{ formatByn(2500.5) }}</b>
+      <span>{{ formatByn(3500.5) }}</span>
       <output data-testid="decimal">{{ russian ?? 'пусто' }} {{ english ?? 'пусто' }}</output>
     </div>
   </div>

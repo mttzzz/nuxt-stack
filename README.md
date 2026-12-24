@@ -95,6 +95,7 @@ export default defineNuxtConfig({
 | `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)                              |
 | `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)                      |
 | `/tables`, `/tables/filter-bar`                  | [строки, адрес и фильтры на экране, панель фильтров](docs/tables.md)                   |
+| `/money`, `/money/byn.css`                       | [сумма в белорусских рублях и её знак](docs/money.md)                                  |
 | `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                    |
 | `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                         |
 | `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                |
