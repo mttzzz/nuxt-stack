@@ -236,6 +236,14 @@ describe.each(engines)('$name', ({ launch }) => {
     )
   })
 
+  test('длинное окно стоя кончается над полоской внизу', async () => {
+    await open('/shell')
+    await page.addStyleTag({ content: ':root { --safe-bottom: 34px }' })
+    await press('Окно')
+    await page.getByRole('dialog').waitFor()
+    await inside(page.getByRole('dialog'), { top: 16, height: PHONE.height - 34 - 32 })
+  })
+
   test('поле внизу длинного окна не остаётся за краем, когда окно сжалось', async () => {
     await open('/shell')
     await press('Окно')

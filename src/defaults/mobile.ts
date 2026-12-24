@@ -29,7 +29,7 @@ const THEME = {
         fullscreen: false,
         class: {
           content:
-            'top-[calc(var(--view-top)+var(--view-h)/2)] max-h-[calc(var(--view-h)-2rem)] sm:max-h-[calc(var(--view-h)-4rem)]',
+            'top-[calc(var(--view-top)+(var(--view-h)-var(--safe-bottom))/2)] max-h-[calc(var(--view-h)-var(--safe-bottom)-2rem)] sm:max-h-[calc(var(--view-h)-var(--safe-bottom)-4rem)]',
         },
       },
     ],
