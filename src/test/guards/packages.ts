@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 
+import packageJson from '../../../package.json' with { type: 'json' }
 import { UPSTREAM_BUN_ENTRY } from '../../server/upstream.ts'
 import { at, type Checkout, list, record } from './checkout.ts'
 import { defineGuard, type Exceptions, staleExceptions } from './guard.ts'
@@ -136,6 +137,38 @@ export const pgBossPinGuard = defineGuard('pg-boss', (project) => ({
       : [`node_modules: pg-boss ${String(installed)}, а в package.json ${pin} — bun install`]
   },
 }))
+
+const PLAYWRIGHT = packageJson.devDependencies['playwright-core']
+
+/** Где проект просит другой Playwright: в корне или в своих пакетах. */
+function foreignPlaywright(project: Checkout): { file: string; name: string; version: string }[] {
+  return project.files('**/package.json').flatMap((file) => {
+    const manifest = project.json(file)
+    return ['dependencies', 'devDependencies']
+      .flatMap((section) => Object.entries(record(at(manifest, section))))
+      .filter(([name, version]) => /^(?:@playwright\/test|playwright(?:-core)?)$/u.test(name) && version !== PLAYWRIGHT)
+      .map(([name, version]) => ({ file, name, version: String(version) }))
+  })
+}
+
+/**
+ * Один Chromium у всех. Версию браузера задаёт Playwright: с другой версией проект проверяет себя не в том браузере, что соседи, а в дорожке
+ * такого браузера может не быть вовсе. Меняет её этот пакет, проект — вслед за ним. `except` — `package.json` и почему ему нужен свой.
+ */
+export const playwrightGuard = defineGuard(
+  'Браузер тестов',
+  (project, { except = {} }: { except?: Exceptions } = {}) => ({
+    'Playwright ровно той версии, что у nuxt-stack': () =>
+      foreignPlaywright(project)
+        .filter(({ file }) => !(file in except))
+        .map(({ file, name, version }) => `${file}: ${name} ${version} — нужна ${PLAYWRIGHT}`),
+    'исключения ещё нужны': () =>
+      staleExceptions(
+        except,
+        foreignPlaywright(project).map(({ file }) => file),
+      ),
+  }),
+)
 
 /**
  * Вход сервера из этого пакета повторяет вход пресета `bun` из Nitro со своими отличиями и о правке оригинала сам не узнает.

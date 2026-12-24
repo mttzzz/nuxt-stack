@@ -79,6 +79,7 @@ stackGuards({
 | `devSignIn`      | ручка `dev-login`, `dev/login`, `dev-sign-in`, `dev-otp` открыта; прод задаёт `NUXT_TEST_MODE` | такие ручки                     |
 | `laneReset`      | в `lanes/db-reset.sql` нет эталонных блоков pg-boss                                            | `pg-boss` и `lanes/lane.toml`   |
 | `manifestReload` | обработчик `app:manifest:update` сам перезагружает: `reloadNuxtApp`, `location.reload`         | `app/`                          |
+| `playwright`     | Playwright не той версии, что у пакета: от неё зависит Chromium                                | `package.json`, свои пакеты     |
 | `formatConfig`   | формат разошёлся с общим                                                                       | `.oxfmtrc.json`                 |
 
 - `mutationFrames` смотрит саму ручку, модуль за её реэкспортом и фабрику в `export default make(…)`; кадр из службы глубже — это `except`

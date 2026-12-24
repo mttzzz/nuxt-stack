@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
+import packageJson from '../../package.json' with { type: 'json' }
 import type { StackGuardsOptions } from '../../src/test/guards/index.ts'
 
 /* Маленький проект, в котором каждое правило выполнено. Рядом с правильным кодом стоят формы, на которых гард легко ошибся бы: слово из
@@ -72,6 +73,7 @@ export const GREEN: Readonly<Record<string, string>> = {
       '@example/tool': '^1.0.0',
       '@iconify-json/lucide': '^1.2.0',
       '@mttzzz/vue-typecheck': 'github:mttzzz/vue-typecheck#v0.3.1',
+      '@playwright/test': packageJson.devDependencies['@playwright/test'],
     },
   }),
   'node_modules/@iconify-json/lucide/icons.json': json({

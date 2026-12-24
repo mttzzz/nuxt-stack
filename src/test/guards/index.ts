@@ -25,6 +25,7 @@ import {
   editorSingletonsGuard,
   nitroEntryGuard,
   pgBossPinGuard,
+  playwrightGuard,
   sharpMuslGuard,
   vueSingletonsGuard,
 } from './packages.ts'
@@ -90,6 +91,7 @@ export const STANDARD_GUARDS = {
   pgBossOnly: pgBossOnlyGuard,
   pgBossPin: pgBossPinGuard,
   pinnedVersions: pinnedVersionsGuard,
+  playwright: playwrightGuard,
   prePush: prePushGuard,
   publicPages: publicPagesGuard,
   routerParams: routerParamsGuard,

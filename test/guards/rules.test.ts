@@ -1056,6 +1056,24 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'node_modules: pg-boss 12.40.0, а в package.json 12.43.0',
     },
   ],
+  playwright: [
+    {
+      rule: 'Playwright ровно той версии, что у nuxt-stack',
+      changes: edit('package.json', '"@playwright/test": "', '"@playwright/test": "^'),
+      says: 'package.json: @playwright/test ^',
+    },
+    {
+      rule: 'Playwright ровно той версии, что у nuxt-stack',
+      changes: { 'services/crawler/package.json': '{ "dependencies": { "playwright-core": "1.50.0" } }' },
+      says: 'services/crawler/package.json: playwright-core 1.50.0 — нужна ',
+    },
+    {
+      rule: 'исключения ещё нужны',
+      changes: {},
+      options: { playwright: { except: { 'services/crawler/package.json': 'ходит в чужой браузер' } } },
+      says: 'services/crawler/package.json: исключение больше не нужно',
+    },
+  ],
   pinnedVersions: [
     {
       rule: 'каждый пин на месте, и все его строки сходятся',
