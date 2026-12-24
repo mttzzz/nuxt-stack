@@ -19,7 +19,7 @@
 | `<input type="date">`, свой календарь                      | `UInputDate`, `UCalendar`                                                               |
 | `<input type="range">`, `role="slider"`                    | `USlider`                                                                               |
 | метки в поле                                               | `UInputTags`                                                                            |
-| скрытый `<input type="file">` и площадка для файлов        | `UFileUpload`: `variant="button"` или своя разметка в слоте с `open()`                  |
+| скрытый `<input type="file">` и площадка для файлов        | `UFileUpload`: своей кнопке — слот с `open()`, площадка — его собственная               |
 | `<details>`, «Показать ещё»                                | `UCollapsible`, `UAccordion`                                                            |
 | `<dialog>`, свой слой, `role="dialog"`                     | `UModal`, `USlideover`, `UPopover`                                                      |
 | `animate-pulse` на `div`                                   | `USkeleton`                                                                             |
