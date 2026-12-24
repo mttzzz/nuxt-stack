@@ -449,6 +449,29 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(query, {})
     })
 
+    test('поле приехало поздно: курсор всё равно в нём, а окно, закрытое раньше, ничего не ломает', async () => {
+      await open()
+      const late = Promise.withResolvers<void>()
+      let files = 0
+      await page.route('**/_nuxt/*.js', async (route) => {
+        files += 1
+        await late.promise
+        await route.continue()
+      })
+      await add('sum')
+      await until(() => Promise.resolve(files > 0), true)
+      expect(await dialog().getByRole('spinbutton').count()).toBe(0)
+      await escape()
+      await main('Сумма').click()
+      /* Пока файла нет, окно пустое и без размера: для Playwright — невидимо. */
+      await dialog().waitFor({ state: 'attached' })
+      late.resolve()
+      await focused(dialog().getByLabel('От', { exact: true }))
+      await page.keyboard.type('100')
+      await page.keyboard.press('Enter')
+      await until(query, { sumMin: '100' })
+    })
+
     test('дробное не округляется: Enter и кнопка применяют набранное', async () => {
       await open('/?sumMin=1')
       await main('Сумма').click()

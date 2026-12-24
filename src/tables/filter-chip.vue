@@ -6,14 +6,14 @@ import { computed, defineAsyncComponent, onMounted, ref, useTemplateRef } from '
 
 import { UButton, UFieldGroup, UIcon, UListbox, UPopover } from '#components'
 
-import FilterInput from './filter-input.vue'
 import FilterOptions from './filter-options.vue'
 import type { PresetAs } from './preset-value.ts'
 import { useSelectSearch } from './select-search.ts'
 import type { FilterToken, Filters } from './use-filters.ts'
 
-/* Календарь тяжёлый, а нужен только тому, кто открыл период. */
+/* Календарь и поле числа тяжёлые, а нужны только тому, кто открыл такой фильтр. */
 const FilterPeriod = defineAsyncComponent(() => import('./filter-period.vue'))
+const FilterInput = defineAsyncComponent(() => import('./filter-input.vue'))
 
 const {
   token,
