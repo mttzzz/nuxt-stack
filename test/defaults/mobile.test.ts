@@ -1,0 +1,214 @@
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { join } from 'node:path'
+
+import type { Browser, BrowserContextOptions, Locator, Page } from 'playwright-core'
+
+import { engines } from '../errors/helpers/browsers.ts'
+import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
+
+/* Телефон в прод-сборке проекта, который ничего для этого не настроил. Экранной клавиатуры и системных зон у безголового движка нет:
+   числа `visualViewport` и `--safe-*` здесь подставные, сняты с iOS 27.3. */
+setDefaultTimeout(120_000)
+
+let dir: string
+let server: ReturnType<typeof spawnServer>
+let origin: string
+
+beforeAll(async () => {
+  dir = await installFixture({
+    fixture: join(import.meta.dir, 'fixtures/ui'),
+    project: ['@iconify-json', '@nuxt', 'tailwindcss'],
+  })
+  await buildFixture(dir, {})
+  server = spawnServer(dir, {})
+  origin = await listeningUrl(server)
+})
+
+afterAll(async () => {
+  server.kill()
+  await server.exited
+  await removeFixture(dir)
+})
+
+interface Area {
+  top: number
+  height: number
+}
+
+const PHONE = { width: 390, height: 844 }
+const KEYBOARD: Area = { top: 210, height: 508 }
+
+test('в разметке одна строка viewport, и страница идёт под вырез', async () => {
+  const html = await (await fetch(origin)).text()
+  expect(html.match(/<meta name="viewport"[^>]*>/gu)).toEqual([
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
+  ])
+})
+
+describe.each(engines)('$name', ({ launch }) => {
+  let browser: Browser
+  let page: Page
+  beforeAll(async () => {
+    browser = await launch()
+  })
+  afterAll(() => browser.close())
+  afterEach(() => page.context().close())
+
+  async function open(path: string, options: BrowserContextOptions = {}, isInstalled = false): Promise<void> {
+    const context = await browser.newContext({ viewport: PHONE, hasTouch: true, reducedMotion: 'reduce', ...options })
+    page = await context.newPage()
+    await page.addInitScript((installed) => {
+      const viewport = Object.assign(new EventTarget(), {
+        width: innerWidth,
+        height: innerHeight,
+        offsetTop: 0,
+        scale: 1,
+      })
+      Object.defineProperty(globalThis, 'visualViewport', { value: viewport, configurable: true })
+      const real = globalThis.matchMedia.bind(globalThis)
+      globalThis.matchMedia = (query) => real(installed && query === '(display-mode: standalone)' ? 'all' : query)
+    }, isInstalled)
+    await page.goto(origin + path)
+  }
+
+  /* `null` — клавиатура закрыта. */
+  const keyboard = (area: Area | null): Promise<void> =>
+    page.evaluate((next) => {
+      Object.assign(visualViewport!, {
+        width: innerWidth,
+        offsetTop: next?.top ?? 0,
+        height: next?.height ?? innerHeight,
+      })
+      visualViewport!.dispatchEvent(new Event('resize'))
+    }, area)
+
+  /* Системные зоны лежащего iPhone. */
+  const safeAreas = () =>
+    page.addStyleTag({ content: ':root { --safe-left: 62px; --safe-right: 62px; --safe-bottom: 21px }' })
+
+  async function edges(target: Locator) {
+    const box = await target.boundingBox()
+    if (!box) throw new Error('элемента нет на экране')
+    return { top: box.y, bottom: box.y + box.height, left: box.x, right: box.x + box.width }
+  }
+  async function until(check: () => Promise<boolean>, seen: () => Promise<unknown>): Promise<void> {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      if (await check()) return
+      await page.waitForTimeout(50)
+    }
+    throw new Error(`не дождались: ${JSON.stringify(await seen())}`)
+  }
+  const inside = (target: Locator, { top, height }: Area) =>
+    until(
+      async () => {
+        const seen = await edges(target)
+        return seen.top >= top - 0.5 && seen.bottom <= top + height + 0.5
+      },
+      () => edges(target),
+    )
+  const field = (name: string) => page.getByLabel(name, { exact: true })
+  const header = () => page.getByTestId('header')
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
+
+  test('каркас: шапка у края видимой части, поле внизу — над клавиатурой; закрыли — всё на месте', async () => {
+    await open('/shell')
+    await field('сообщение').click()
+    await keyboard(KEYBOARD)
+    await inside(field('сообщение'), KEYBOARD)
+    await until(
+      async () => (await edges(header())).top === KEYBOARD.top,
+      () => edges(header()),
+    )
+
+    /* Клавиатура закрыта, а телефон оставил прежний сдвиг: без поля в фокусе он не в счёт. */
+    await field('сообщение').blur()
+    await until(
+      async () => (await edges(header())).top === 0,
+      () => edges(header()),
+    )
+    await inside(field('сообщение'), { top: 0, height: PHONE.height })
+    expect((await edges(field('сообщение'))).bottom).toBeGreaterThan(KEYBOARD.top + KEYBOARD.height)
+  })
+
+  test('iPad: боковое меню тоже кончается над клавиатурой', async () => {
+    const area = { top: 403, height: 963 }
+    await open('/shell', { viewport: { width: 1024, height: 1366 } })
+    await field('сообщение').click()
+    await keyboard(area)
+    await inside(field('сообщение'), area)
+    await inside(page.getByText('низ меню'), area)
+  })
+
+  test.each([
+    ['Окно', 'в окне'],
+    ['Во весь экран', 'во весь экран'],
+    ['Сбоку', 'сбоку'],
+  ])('%s: целиком в видимой части', async (button, name) => {
+    await open('/shell')
+    await press(button)
+    await field(name).click()
+    await keyboard(KEYBOARD)
+    await inside(page.getByRole('dialog'), KEYBOARD)
+  })
+
+  test('системные зоны: от них отступают каркас, окна, уведомление и страница без каркаса', async () => {
+    const lying = { width: 844, height: 390 }
+    const safe = { left: 62, right: 844 - 62, bottom: 390 - 21 }
+    const seen = async (target: Locator) => {
+      const { left, right, bottom } = await edges(target)
+      return { left: left >= safe.left, right: right <= safe.right, bottom: bottom <= safe.bottom }
+    }
+    const clear = { left: true, right: true, bottom: true }
+
+    await open('/shell', { viewport: lying })
+    await safeAreas()
+    expect(await seen(field('сообщение'))).toEqual(clear)
+    expect((await edges(header())).left).toBe(safe.left)
+
+    await press('Уведомить')
+    await page.getByText('Уведомление', { exact: true }).waitFor()
+    await page.waitForTimeout(400)
+    expect(await seen(page.locator('[data-slot="base"], li').filter({ hasText: 'Уведомление' }).last())).toEqual(clear)
+
+    for (const button of ['Во весь экран', 'Сбоку']) {
+      await press(button)
+      const done = page.getByRole('dialog').getByRole('button', { name: 'Готово' })
+      await done.waitFor()
+      expect(await seen(done), button).toMatchObject({ right: true, bottom: true })
+      expect(await seen(page.getByRole('dialog').getByRole('textbox')), button).toEqual(clear)
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+    }
+
+    await page.goto(origin)
+    await safeAreas()
+    expect((await edges(page.getByRole('button', { name: 'короткая' }))).left).toBeGreaterThanOrEqual(safe.left)
+  })
+
+  test('iPhone, значок на экране «Домой»: повернули туда и обратно — поле всё равно над клавиатурой', async () => {
+    const userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'
+    await open('/shell', { viewport: { width: 402, height: 812 }, userAgent }, true)
+    await field('сообщение').click()
+    await keyboard({ top: 369, height: 443 })
+    await inside(field('сообщение'), { top: 369, height: 443 })
+    await field('сообщение').blur()
+    await keyboard(null)
+
+    await page.setViewportSize({ width: 874, height: 402 })
+    await page.setViewportSize({ width: 402, height: 812 })
+    await field('сообщение').click()
+    /* Телефон называет закрытой одну полоску над клавишами. */
+    await keyboard({ top: 68, height: 744 })
+    await inside(field('сообщение'), { top: 68, height: 443 })
+  })
+
+  test('полоса, по которой красится строка состояния, есть только у значка', async () => {
+    const strip = () => page.locator('.nuxt-stack-status-strip')
+    await open('/shell')
+    expect(await strip().count()).toBe(0)
+    await page.context().close()
+    await open('/shell', {}, true)
+    expect(await edges(strip())).toEqual({ top: 0, bottom: 12, left: 0, right: PHONE.width })
+    expect(await strip().evaluate((element) => getComputedStyle(element).pointerEvents)).toBe('none')
+  })
+})

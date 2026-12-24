@@ -1,0 +1,27 @@
+/* Видимая часть страницы: вся, а при открытой экранной клавиатуре — то, что та оставила (mobile.client.ts). Системные зоны телефона —
+   вырез, скруглённые углы, полоска внизу: с `viewport-fit=cover` страница идёт под них, и отступает тот, кто стоит у края. Сверху зоны
+   нет: строка состояния — вне страницы. */
+:root {
+  --view-top: 0px;
+  --view-h: 100dvh;
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* Страница без каркаса: вход, ошибка, публичная. */
+body {
+  padding-right: var(--safe-right);
+  padding-left: var(--safe-left);
+}
+
+.nuxt-stack-status-strip {
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 0.75rem;
+  background: color-mix(in oklab, var(--ui-bg) 12%, transparent);
+  pointer-events: none;
+}

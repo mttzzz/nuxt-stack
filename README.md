@@ -10,7 +10,7 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v3.4.0
+bun add github:mttzzz/nuxt-stack#v3.5.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
@@ -52,14 +52,15 @@ export default defineNuxtConfig({
 
 `stack.sentry` обязателен: настройки или явное `false`. Права в браузере (`stack.access`) включают сами, остальное работает сразу:
 
-| Настройка              | Что включено                                                                        | Выключить |
-| ---------------------- | ----------------------------------------------------------------------------------- | --------- |
-| `stack.deployGuard`    | вкладка переживает выкатку                                                          | `false`   |
-| `stack.server`         | свой вход Bun                                                                       | `false`   |
-| `stack.headers`        | [защитные заголовки](docs/defaults.md); приложению во фрейме нужен `frameAncestors` | `false`   |
-| `stack.version`        | [опрос новой сборки](docs/version.md)                                               | `false`   |
-| `stack.unknownApi`     | [404 на неизвестный `/api/**`](docs/version.md)                                     | `false`   |
-| `stack.keepFetchRetry` | [`$fetch` без повторов](docs/errors.md)                                             | `true`    |
+| Настройка              | Что включено                                                                          | Выключить |
+| ---------------------- | ------------------------------------------------------------------------------------- | --------- |
+| `stack.deployGuard`    | вкладка переживает выкатку                                                            | `false`   |
+| `stack.server`         | свой вход Bun                                                                         | `false`   |
+| `stack.headers`        | [защитные заголовки](docs/defaults.md); приложению во фрейме нужен `frameAncestors`   | `false`   |
+| `stack.version`        | [опрос новой сборки](docs/version.md)                                                 | `false`   |
+| `stack.unknownApi`     | [404 на неизвестный `/api/**`](docs/version.md)                                       | `false`   |
+| `stack.mobile`         | [каркас и окна Nuxt UI над клавиатурой телефона](docs/interface.md#телефон-и-планшет) | `false`   |
+| `stack.keepFetchRetry` | [`$fetch` без повторов](docs/errors.md)                                               | `true`    |
 
 Заводские значения `nuxt.config.ts` (пресет `bun`, автоимпорт сервера, сжатие, иконки) — в [docs/defaults.md](docs/defaults.md); заданное
 проектом главнее. Все поля описаны в `src/sentry/types.ts`, `src/deploy-guard/types.ts`, `src/server/types.ts`

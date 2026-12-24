@@ -3,6 +3,7 @@ import { defineNuxtModule, getNitroVersion } from '@nuxt/kit'
 import { setupAccess, setupSignInReturn } from './access/setup.ts'
 import type { AccessOptions } from './access/types.ts'
 import { setupInterface } from './defaults/interface.ts'
+import { setupMobile } from './defaults/mobile.ts'
 import { defaultsDependencies, setupDefaults } from './defaults/setup.ts'
 import { setupDeployGuard } from './deploy-guard/setup.ts'
 import type { DeployGuardOptions } from './deploy-guard/types.ts'
@@ -32,6 +33,8 @@ export interface ModuleOptions {
   access?: true | AccessOptions | false
   /** Свой опрос новой сборки вместо опроса Nuxt, полная загрузка на переходе и `useNewVersion`. `false` — всё это за проектом. */
   version?: false
+  /** Каркас и окна Nuxt UI не уходят под клавиатуру и вырез телефона. `false` — отступы держит сам проект. */
+  mobile?: false
   /** Неизвестный `/api/**` — JSON 404 `ROUTE_NOT_FOUND` вместо страницы приложения. `false` — выключить. */
   unknownApi?: false
   /** Оставить повторы `$fetch`, как у ofetch. Без настройки модуль ставит `retry: 0`. */
@@ -56,6 +59,7 @@ export default defineNuxtModule<ModuleOptions>({
     }
     setupDefaults(nuxt)
     setupInterface(nuxt)
+    if (options.mobile !== false) setupMobile(nuxt)
     if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)
     /* Sentry — первым: его хук ошибок обязан стоять раньше любого кода, который может упасть. */
     if (options.sentry !== false) setupSentry(options.sentry, nuxt)
