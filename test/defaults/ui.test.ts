@@ -1,0 +1,130 @@
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { join } from 'node:path'
+
+import type { Browser, Page } from 'playwright-core'
+
+import { engines } from '../errors/helpers/browsers.ts'
+import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
+
+/* Заводской вид Nuxt UI в прод-сборке проекта, который ничего для этого не настроил. */
+setDefaultTimeout(120_000)
+
+let dir: string
+let server: ReturnType<typeof spawnServer>
+let origin: string
+
+beforeAll(async () => {
+  dir = await installFixture({
+    fixture: join(import.meta.dir, 'fixtures/ui'),
+    project: ['@iconify-json', '@nuxt', 'tailwindcss'],
+  })
+  await buildFixture(dir, {})
+  server = spawnServer(dir, {})
+  origin = await listeningUrl(server)
+})
+
+afterAll(async () => {
+  server.kill()
+  await server.exited
+  await removeFixture(dir)
+})
+
+describe.each(engines)('$name', ({ launch }) => {
+  let browser: Browser
+  let page: Page
+  beforeAll(async () => {
+    browser = await launch()
+  })
+  afterAll(() => browser.close())
+  afterEach(() => page.close())
+
+  async function open(): Promise<void> {
+    page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
+    await page.goto(origin)
+    await page.getByRole('button', { name: 'короткая' }).waitFor()
+  }
+
+  describe('подсказка', () => {
+    async function tooltip(button: string) {
+      await page.getByRole('button', { name: button, exact: true }).hover()
+      const content = page.locator('[data-slot="content"][data-state$="open"]')
+      await content.waitFor()
+      /* Появление — масштаб: размер меряем без него. */
+      return content.evaluate((element) => {
+        const text = element.querySelector('[data-slot="text"]')!
+        const lineHeight = Number.parseFloat(getComputedStyle(text).lineHeight)
+        const { offsetWidth: width, offsetHeight: height } = element as HTMLElement
+        return {
+          width,
+          height,
+          lines: Math.round(text.clientHeight / lineHeight),
+          isCut: text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight,
+        }
+      })
+    }
+
+    test('короткая — в одну строку, прежней высоты', async () => {
+      await open()
+      expect(await tooltip('короткая')).toMatchObject({ height: 24, lines: 1 })
+    })
+
+    test('длинная — узкой колонкой и целиком, а не строкой во весь экран', async () => {
+      await open()
+      const { width, lines, isCut } = await tooltip('длинная')
+      expect(width).toBeLessThanOrEqual(256)
+      expect(lines).toBeGreaterThan(3)
+      expect(isCut).toBe(false)
+    })
+
+    test('перевод строки в тексте виден', async () => {
+      await open()
+      expect(await tooltip('две строки')).toMatchObject({ lines: 2 })
+    })
+
+    test('слово длиннее колонки переносится, а не вылезает', async () => {
+      await open()
+      const { width, isCut } = await tooltip('без пробелов')
+      expect(width).toBeLessThanOrEqual(256)
+      expect(isCut).toBe(false)
+    })
+
+    test('ширина, заданная на месте, главнее', async () => {
+      await open()
+      expect((await tooltip('своя')).width).toBeLessThanOrEqual(96)
+    })
+  })
+
+  describe('колесо мыши над числом', () => {
+    const field = (name: string) => page.getByLabel(name, { exact: true })
+    const values = () => page.locator('output').innerText()
+
+    test.each(['сумма', 'родное'])('%s: число на месте, страница едет, курсор в поле', async (name) => {
+      await open()
+      await field(name).click()
+      const events = await field(name).evaluateHandle((input) => {
+        const seen: string[] = []
+        for (const type of ['blur', 'focus', 'change', 'input']) input.addEventListener(type, () => seen.push(type))
+        return seen
+      })
+      await page.mouse.wheel(0, 100)
+      await page.waitForFunction(() => scrollY > 0)
+      await page.mouse.wheel(0, -1000)
+      await page.waitForFunction(() => scrollY === 0)
+      expect(await values()).toBe('1500 1500')
+      expect(await field(name).evaluate((input) => input === document.activeElement)).toBe(true)
+      expect(await events.jsonValue()).toEqual([])
+    })
+
+    test.each([
+      ['сумма', '1501 1500'],
+      ['родное', '1500 1501'],
+    ])('%s: стрелки после прокрутки меняют число', async (name, expected) => {
+      await open()
+      await field(name).click()
+      await page.mouse.wheel(0, 100)
+      await page.waitForFunction(() => scrollY > 0)
+      await page.keyboard.press('ArrowUp')
+      await page.waitForFunction((text) => document.querySelector('output')?.textContent === text, expected)
+    })
+  })
+})

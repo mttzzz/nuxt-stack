@@ -2,6 +2,7 @@ import { defineNuxtModule, getNitroVersion } from '@nuxt/kit'
 
 import { setupAccess, setupSignInReturn } from './access/setup.ts'
 import type { AccessOptions } from './access/types.ts'
+import { setupInterface } from './defaults/interface.ts'
 import { defaultsDependencies, setupDefaults } from './defaults/setup.ts'
 import { setupDeployGuard } from './deploy-guard/setup.ts'
 import type { DeployGuardOptions } from './deploy-guard/types.ts'
@@ -54,6 +55,7 @@ export default defineNuxtModule<ModuleOptions>({
       throw new Error('[nuxt-stack] не задан `stack.sentry`: настройки Sentry или false')
     }
     setupDefaults(nuxt)
+    setupInterface(nuxt)
     if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)
     /* Sentry — первым: его хук ошибок обязан стоять раньше любого кода, который может упасть. */
     if (options.sentry !== false) setupSentry(options.sentry, nuxt)
