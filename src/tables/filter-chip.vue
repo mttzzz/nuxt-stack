@@ -30,6 +30,8 @@ const emit = defineEmits<{ opened: []; remove: [] }>()
 
 const { icons } = useAppConfig().ui
 const isOpen = ref(false)
+/* Знак рубля, если проект подключил `/money/byn.css`; без него класс ничего не значит. */
+const isByn = 'numberLabel' in token.definition && token.definition.numberLabel === 'BYN'
 
 /* Поиск вариантов — здесь, а не в редакторе: тот снимается при закрытии, и каждое открытие начиналось бы с пустого списка. */
 const source = token.definition.type === 'select' ? token.definition.asyncOptions : undefined
@@ -85,7 +87,11 @@ onMounted(() => {
               />
               {{ token.label }}
             </span>
-            <span class="value">{{ token.valueLabel }}</span>
+            <span
+              class="value"
+              :class="{ byn: isByn }"
+              >{{ token.valueLabel }}</span
+            >
           </span>
         </UButton>
 

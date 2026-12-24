@@ -131,12 +131,13 @@ describe('подписи', () => {
   const [sum, code, days] = [byKey('sum'), byKey('code'), byKey('days')]
 
   test('диапазоны, пресет, да/нет, текст и число', () => {
-    expect(filterLabel(date, { start: '2026-01-01', end: '2026-01-31' })).toBe('2026-01-01 — 2026-01-31')
-    expect(filterLabel(date, { start: '', end: '2026-01-31' })).toBe('до 2026-01-31')
+    expect(filterLabel(date, { start: '2026-01-01', end: '2026-01-31' })).toBe('01.01.2026 — 31.01.2026')
+    expect(filterLabel(date, { start: '', end: '2026-01-31' })).toBe('до 31.01.2026')
     expect(filterLabel(date, { start: '', end: '', preset: 'last7d' })).toBe('Последние 7 дней')
     expect(filterLabel(date, { start: '', end: '' })).toBe('Выбрать...')
     expect(filterLabel(sum, { min: '10', max: '20' })).toBe('10 — 20 руб.')
     expect(filterLabel(sum, { min: '10', max: '' })).toBe('от 10 руб.')
+    expect(filterLabel(sum, { min: '1000', max: '1234567.5' })).toBe('1\u00A0000 — 1\u00A0234\u00A0567,5 руб.')
     expect([filterLabel(paid, 'true'), filterLabel(paid, 'false'), filterLabel(paid, '')]).toEqual([
       'Да',
       'Нет',
@@ -144,6 +145,9 @@ describe('подписи', () => {
     ])
     expect(filterLabel(code, 'x'.repeat(30))).toBe(`${'x'.repeat(24)}…`)
     expect(filterLabel(days, '3')).toBe('3')
+    /* Число без единицы бывает номером: разряды его исказили бы. */
+    expect(filterLabel(days, '43009001')).toBe('43009001')
+    expect(filterLabel({ ...days, numberLabel: 'BYN' } as FilterDefinition, '1000')).toBe('1\u00A0000 BYN')
   })
 
   test('select называет первое значение и считает остальные, а id не показывает никогда', () => {

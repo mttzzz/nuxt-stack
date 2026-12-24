@@ -64,6 +64,11 @@ import FilterBar from '@mttzzz/nuxt-stack/tables/filter-bar'
 - **`presetAs`** — что кладёт в фильтр кнопка готового периода. По умолчанию токен: в запросе `datePreset=today`, дни считает сервер (пресеты
   дат ниже). Сервер, который токенов не знает, молча отдал бы всё, поэтому ему — `presetAs="days"`: едут первый и последний день в часовой
   зоне браузера. Токена не должно быть и в `defaultValue`.
+- **Подпись на чипе — по-русски:** `01.12.2026`, `1 000 BYN`. Число без `numberLabel` стоит как есть: это бывает номер. С `numberLabel: 'BYN'` и
+  подключённым [`/money/byn.css`](money.md) вместо букв стоит знак рубля.
+- **Адрес пишете сами** (без `useListAddress`): `addressFilters` меняется и после `apply(query)`. Прежде чем писать, сравните его с
+  `serializeFilters(definitions, parseFilters(definitions, route.query))`, иначе «Назад» потеряет номер страницы. Поле текста отдаёт значение на
+  каждой паузе набора: `router.push` — только когда фильтр появился или снят, дальше `replace`.
 - **Для тестов:** `mega-filter-add`, `mega-filter-option-<ключ>`, `mega-filter-value-<ключ>-<значение>` (`data-testid`), класс чипа
   `mega-filter-token`: первая кнопка в нём открывает редактор, вторая — «Удалить фильтр <название>».
 - **`ui.experimental.componentDetection`** в проекте: Tailwind не видит, что панель берёт из Nuxt UI, — назовите это сами:

@@ -218,6 +218,11 @@ function selectLabel(
   return `${name ?? 'Нет в списке'}${rest}`
 }
 
+const dayLabel = (text: string): string =>
+  text.replace(/^(?<year>\d{4})-(?<month>\d\d)-(?<date>\d\d)$/u, '$<date>.$<month>.$<year>')
+const NUMBER = new Intl.NumberFormat('ru', { maximumFractionDigits: 20 })
+const numberLabel = (text: string): string => (text === '' ? '' : NUMBER.format(Number(text)))
+
 function rangeLabel(from: string, to: string, unit: string): string {
   if (from && to) return `${from} — ${to}${unit}`
   if (from) return `от ${from}${unit}`
@@ -239,10 +244,12 @@ export function filterLabel(
       ? ` ${definition.numberLabel}`
       : ''
   if (typeof value !== 'string') {
-    if (!('start' in value)) return rangeLabel(value.min, value.max, unit)
-    return value.preset ? DATE_PRESET_LABELS[value.preset] : rangeLabel(value.start, value.end, '')
+    if (!('start' in value)) return rangeLabel(numberLabel(value.min), numberLabel(value.max), unit)
+    return value.preset ? DATE_PRESET_LABELS[value.preset] : rangeLabel(dayLabel(value.start), dayLabel(value.end), '')
   }
   if (definition.type === 'boolean') return value === 'true' ? 'Да' : value === 'false' ? 'Нет' : 'Любое'
   if (!value) return 'Выбрать...'
-  return definition.type === 'text' && value.length > 24 ? `${value.slice(0, 24)}…` : `${value}${unit}`
+  if (definition.type === 'text') return value.length > 24 ? `${value.slice(0, 24)}…` : value
+  /* Число без единицы бывает номером: разряды его исказили бы. */
+  return unit ? `${numberLabel(value)}${unit}` : value
 }

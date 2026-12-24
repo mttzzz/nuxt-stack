@@ -85,7 +85,9 @@ function clear(): void {
     @keydown.enter="onEnter"
   >
     <template v-if="token.type === 'number-range'">
-      <p class="title">Диапазон {{ unit }}</p>
+      <p class="title">
+        Диапазон <span :class="{ byn: unit === 'BYN' }">{{ unit }}</span>
+      </p>
       <div class="pair">
         <UInputNumber
           v-model="min"
