@@ -4,7 +4,7 @@
 
 import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
 
-import { UButton } from '#components'
+import { UAlert } from '#components'
 
 import type { EditForm } from './index.ts'
 
@@ -23,6 +23,22 @@ const shown = computed(() => {
   return words === '' ? 'пусто' : words
 })
 
+const words = computed(() => {
+  if (dispute.value?.isTaken) return 'Подставлен новый вариант'
+  return shown.value === undefined ? 'Это поле изменили, пока вы правили' : `Новый вариант: ${shown.value}`
+})
+const actions = computed(() => {
+  const isTaken = dispute.value?.isTaken
+  return [
+    {
+      label: isTaken ? 'Вернуть мой' : shown.value === undefined ? 'Показать новый' : 'Взять',
+      color: 'neutral' as const,
+      variant: 'outline' as const,
+      onClick: () => (isTaken ? form.restore(name) : form.take(name)),
+    },
+  ]
+})
+
 const line = useTemplateRef<HTMLElement>('line')
 let hide: () => void
 onMounted(() => {
@@ -39,67 +55,39 @@ onBeforeUnmount(() => hide())
     ref="line"
     role="status"
   >
-    <div
+    <UAlert
       v-if="dispute"
       class="dispute"
-    >
-      <span
-        v-if="dispute.isTaken"
-        class="words"
-        >Подставлен новый вариант</span
-      >
-      <span
-        v-else-if="shown !== undefined"
-        class="words"
-        >Новый вариант: <b class="value">{{ shown }}</b></span
-      >
-      <span
-        v-else
-        class="words"
-        >Это поле изменили, пока вы правили</span
-      >
-      <UButton
-        variant="outline"
-        color="neutral"
-        size="xs"
-        :label="dispute.isTaken ? 'Вернуть мой' : shown === undefined ? 'Показать новый' : 'Взять'"
-        @click="dispute.isTaken ? form.restore(name) : form.take(name)"
-      />
-    </div>
+      color="warning"
+      variant="soft"
+      orientation="horizontal"
+      :title="words"
+      :actions="actions"
+    />
   </div>
 </template>
 
 <style scoped>
 .dispute {
-  display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: 0.25rem 0.75rem;
   margin-top: 0.375rem;
-  padding: 0.375rem 0.375rem 0.375rem 0.625rem;
-  border-left: 2px solid var(--ui-warning);
-  border-radius: var(--ui-radius);
-  background: color-mix(in oklab, var(--ui-warning) 10%, transparent);
-  color: var(--ui-text-toned);
-  font-size: 0.8125rem;
-  line-height: 1.5rem;
+  padding: 0.5rem;
 }
 
-.words {
+.dispute :deep([data-slot='wrapper']) {
   /* Уже девяти rem — кнопка уходит под слова. */
   flex: 1 1 9rem;
-  min-width: 0;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
+}
+
+.dispute :deep([data-slot='title']) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
   overflow: hidden;
-}
-
-.value {
-  color: var(--ui-text-highlighted);
-  font-weight: 600;
+  color: var(--ui-text-toned);
+  font-weight: 400;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 </style>
