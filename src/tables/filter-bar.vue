@@ -40,8 +40,10 @@ const track = useTemplateRef<HTMLElement>('track')
 /* Кнопка, на которой стоял фокус, исчезает или гаснет вместе с чипом: без этого клавиатура начинала бы со страницы заново. */
 async function restoreFocus(index: number): Promise<void> {
   await nextTick()
-  const chips = track.value!.querySelectorAll<HTMLElement>('[data-chip-main]')
-  const addButton = tools.value!.querySelector<HTMLElement>('[data-testid="mega-filter-add"]')
+  /* Проект мог убрать саму панель вместе с последним чипом. */
+  if (!track.value || !tools.value) return
+  const chips = track.value.querySelectorAll<HTMLElement>('[data-chip-main]')
+  const addButton = tools.value.querySelector<HTMLElement>('[data-testid="mega-filter-add"]')
   ;(chips[Math.min(index, chips.length - 1)] ?? addButton)?.focus()
 }
 

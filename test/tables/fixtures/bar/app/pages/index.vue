@@ -53,6 +53,7 @@ const presetAs = route.query.presets === 'days' ? 'days' : 'token'
         aria-label="Найти в списке"
       />
       <FilterBar
+        v-if="route.query.vanish !== '1' || filters.activeTokens.value.length > 0"
         :filters="filters"
         :preset-as="presetAs"
         :can-add="route.query.window !== '1'"

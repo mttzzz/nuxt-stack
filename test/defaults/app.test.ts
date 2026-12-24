@@ -44,10 +44,20 @@ interface Built {
   server: RunningServer
 }
 
-/* Что получилось из сборки: пресет Nitro, сжатые копии статики и опции модуля иконок. */
+/* В одном ли файле с меню макета лежит то, что нужно и странице входа без макета. */
+async function isLayoutWhole(chunks: string): Promise<boolean> {
+  const scripts = (await readdir(chunks)).filter((file) => file.endsWith('.js'))
+  const texts = await Promise.all(scripts.map((file) => Bun.file(join(chunks, file)).text()))
+  const brand = texts.filter((text) => text.includes('марка с '))
+  expect(brand).toHaveLength(1)
+  return brand[0]!.includes('меню из ')
+}
+
+/* Что получилось из сборки: пресет Nitro, сжатые копии статики, куски макета и опции модуля иконок. */
 async function outcome({ dir, server }: Built) {
   const { preset }: { preset: string } = await Bun.file(join(dir, '.output', 'nitro.json')).json()
-  const chunks = await readdir(join(dir, '.output', 'public', '_nuxt'))
+  const assets = join(dir, '.output', 'public', '_nuxt')
+  const chunks = await readdir(assets)
   const icon: { clientBundle: { scan?: unknown } } = await Bun.file(join(dir, 'icon-options.json')).json()
   const hidden = await fetch(`${server.origin}/api/hidden`)
   return {
@@ -56,6 +66,7 @@ async function outcome({ dir, server }: Built) {
     greet: await (await fetch(`${server.origin}/api/greet`)).json(),
     hidden: hidden.status,
     scan: icon.clientBundle.scan,
+    layoutChunk: await isLayoutWhole(assets),
   }
 }
 
@@ -81,6 +92,7 @@ describe('проект без своих настроек', () => {
       greet: { greet: 'undefined', env: 'object' },
       hidden: 200,
       scan: FACTORY_ICON_SCAN,
+      layoutChunk: false,
     })
   })
 })
@@ -98,6 +110,7 @@ describe('проект со своими настройками', () => {
             config: {
               nitro: { imports: { autoImport: true }, compressPublicAssets: false, ignore: ['api/hidden.get.ts'] },
               icon: { clientBundle: { scan } },
+              experimental: { layoutChunk: true },
             },
           },
           { 'nitro.config.ts': "export default { preset: 'node-server' }\n" },
@@ -111,6 +124,7 @@ describe('проект со своими настройками', () => {
         greet: { greet: 'function', env: 'object' },
         hidden: 404,
         scan,
+        layoutChunk: true,
       })
     },
     BUILD_TIMEOUT_MS,

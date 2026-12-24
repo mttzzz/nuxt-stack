@@ -12,7 +12,11 @@
 | `nitro.builtinModules`       | `bun`                          | дописывается к вашему списку                                                  |
 | `nitro.compressPublicAssets` | `{ brotli: true, gzip: true }` | в `nuxt.config.ts`: любое, в том числе `false`; `nitro.config.ts` не читается |
 | `icon.clientBundle.scan`     | скан и по `.ts`                | свой `scan` заменяет заводской целиком                                        |
+| `experimental.layoutChunk`   | `false`                        | `experimental.layoutChunk`                                                    |
 
+- `layoutChunk: false` касается проекта с одним файлом в `app/layouts`: Nuxt больше не склеивает всё, что импортирует макет, в один файл, и
+  страница входа не качает меню. До первого показа ей нужно меньше кода, файлов больше, а всего с фоновой предзагрузкой выходит на 1–10 %
+  больше. Свой `manualChunks` или `codeSplitting` настройку молча отключает.
 - `autoImport: false` выключает только подстановку имён: `server/utils` в `#imports` остаётся.
 - Свой вход сервера (`stack.server`) работает только с пресетом `bun`; другой пресет — ошибка сборки.
 - Если статику сжимает шлюз, ставьте `compressPublicAssets: false`: сборка будет быстрее.

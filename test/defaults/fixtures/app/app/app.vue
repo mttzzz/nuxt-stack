@@ -1,3 +1,5 @@
 <template>
-  <div>defaults</div>
+  <NuxtLayout>
+    <NuxtPage />
+  </NuxtLayout>
 </template>

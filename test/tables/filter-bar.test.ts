@@ -733,6 +733,16 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(query, {})
     })
 
+    test.each(['Удалить фильтр Статус', 'Сбросить все фильтры'])(
+      'панель, которую проект прячет без чипов, исчезает без ошибки: %s',
+      async (name) => {
+        await open('/?window=1&vanish=1&status=1')
+        await page.getByRole('button', { name }).click()
+        await until(query, {})
+        await until(() => resetButton().count(), 0)
+      },
+    )
+
     test('сброс без чипов неактивен, а с ними снимает всё и отдаёт фокус кнопке добавления', async () => {
       await open()
       expect(await resetButton().isDisabled()).toBe(true)

@@ -7,7 +7,12 @@ import type { ModuleDependencies, Nuxt } from 'nuxt/schema'
 export const FACTORY_ICON_SCAN = { globInclude: ['**/*.{vue,jsx,tsx,md,mdc,mdx,yml,yaml,ts}'] }
 
 export function setupDefaults(nuxt: Nuxt): void {
-  const { nitro } = nuxt.options
+  const { nitro, experimental } = nuxt.options
+  /* С единственным макетом Nuxt склеивает всё, что тот импортирует, в один файл, и страница без макета качает меню ради общей мелочи. Своё
+     значение видно только в слоях: в самих настройках уже стоит умолчание Nuxt. */
+  // oxlint-disable-next-line no-underscore-dangle -- другого списка слоёв у Nuxt нет
+  const isOwnLayoutChunk = nuxt.options._layers.some(({ config }) => config.experimental?.layoutChunk !== undefined)
+  if (!isOwnLayoutChunk) experimental.layoutChunk = false
   /* Не `preset`: тот перебил бы `NITRO_PRESET`, `--preset` и `nitro.config.ts`. */
   nitro.defaultPreset ??= 'bun'
   /* Только подстановка имён: `server/utils` в `#imports` остаётся. */
