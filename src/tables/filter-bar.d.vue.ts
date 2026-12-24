@@ -16,6 +16,8 @@ export interface FilterBarProps {
    * `'days'` — первый и последний день в часовой зоне браузера, для сервера, который токенов не знает.
    */
   presetAs?: PresetAs
+  /** `false` — без кнопки «Добавить фильтр» и переключателя «Запоминать фильтры»: фильтры добавляет своё окно проекта. */
+  canAdd?: boolean
 }
 
 declare const FilterBar: new () => {

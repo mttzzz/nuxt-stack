@@ -696,6 +696,20 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await remember.getAttribute('aria-checked')).toBe('true')
     })
 
+    test('без кнопки добавления: выбранное в своём окне меняют и снимают на чипах', async () => {
+      await open('/?window=1&status=1&qty=2')
+      expect(await addButton().count()).toBe(0)
+      await main('Статус').click()
+      await value('status', 2).click()
+      await until(query, { status: '1,2', qty: '2' })
+      await escape()
+      await page.getByRole('button', { name: 'Удалить фильтр Количество' }).click()
+      await until(query, { status: '1,2' })
+      await focused(main('Статус'))
+      await resetButton().click()
+      await until(query, {})
+    })
+
     test('сброс без чипов неактивен, а с ними снимает всё и отдаёт фокус кнопке добавления', async () => {
       await open()
       expect(await resetButton().isDisabled()).toBe(true)

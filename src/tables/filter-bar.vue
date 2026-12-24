@@ -13,9 +13,14 @@ import type { PresetAs } from './preset-value.ts'
 import type { Filters } from './use-filters.ts'
 
 /* Что значит каждый проп — в filter-bar.d.vue.ts. */
-const { filters, presetAs = 'token' } = defineProps<{
+const {
+  filters,
+  presetAs = 'token',
+  canAdd = true,
+} = defineProps<{
   filters: Filters
   presetAs?: PresetAs
+  canAdd?: boolean
 }>()
 
 const { icons } = useAppConfig().ui
@@ -90,6 +95,7 @@ onBeforeUnmount(() => {
       class="tools"
     >
       <FilterAdd
+        v-if="canAdd"
         :filters="filters"
         @add="add"
       />

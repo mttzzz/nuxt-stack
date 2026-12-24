@@ -55,6 +55,7 @@ const presetAs = route.query.presets === 'days' ? 'days' : 'token'
       <FilterBar
         :filters="filters"
         :preset-as="presetAs"
+        :can-add="route.query.window !== '1'"
       />
     </div>
     <pre

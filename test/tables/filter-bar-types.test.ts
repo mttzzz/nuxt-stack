@@ -8,6 +8,6 @@ test('пропсы объявления — те же, что у компоне�
     const block = text.slice(text.indexOf(start), text.indexOf('\n}', text.indexOf(start)))
     return [...block.matchAll(/^ {2}(?<name>\w+\??):/gmu)].map(({ groups }) => groups!.name!)
   }
-  expect(await names('filter-bar.vue', 'defineProps<{')).toEqual(['filters', 'presetAs?'])
-  expect(await names('filter-bar.d.vue.ts', 'interface FilterBarProps')).toEqual(['filters', 'presetAs?'])
+  expect(await names('filter-bar.vue', 'defineProps<{')).toEqual(['filters', 'presetAs?', 'canAdd?'])
+  expect(await names('filter-bar.d.vue.ts', 'interface FilterBarProps')).toEqual(['filters', 'presetAs?', 'canAdd?'])
 })
