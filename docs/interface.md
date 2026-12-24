@@ -66,6 +66,9 @@
   удаляет запись. Нужны ещё `group-focus-within:opacity-100` и `any-pointer-coarse:opacity-100`: `pointer-coarse` и `hover: hover` не узнают
   ноутбук с сенсорным экраном, главный указатель у него — мышь. Эмуляция телефона этого не покажет, Chromium запускают с
   `--blink-settings=primaryPointerType=4,availablePointerTypes=6,primaryHoverType=2,availableHoverTypes=2`.
+- `UInputNumber` с `min` и `max` молча подменяет число за границей. Чтобы человек увидел ошибку под полем — `allow-invalid`, а границы в схеме.
+- `UForm` со схемой: `novalidate`, иначе над вашей ошибкой встаёт подсказка браузера на его языке (`type="email"`, `required`).
+- У `UTable` в шапке две строки, вторая — пустой разделитель: тест, который считает `getByRole('row')`, ошибётся на неё.
 - `UError` берёт текст из ошибки, а у 404 он английский: слова передавайте свои.
 - `USelectMenu` с сотней пунктов и больше — с `virtualize`: без него каждая галка перерисовывает весь список.
 - Замена меняет разметку: тесты, которые ищут `button` или `table` по тегу, переведите на роль и имя.
