@@ -39,6 +39,8 @@ const options = {
   filters: z.object({ status: enumArray(['open', 'done']).optional() }),
 }
 
+/** Записи, добавленные тестом: при обычном порядке встают первыми. */
+let added: typeof ITEMS = []
 let failPages = false
 const hits: URL[] = []
 
@@ -46,7 +48,7 @@ function list(url: URL): Response {
   hits.push(url)
   const { sortOrder, limit, cursor, search, filters } = parseListQuery(Object.fromEntries(url.searchParams), options)
   if (failPages && cursor !== null) return Response.json({ message: 'Сломалось' }, { status: 500 })
-  const matching = ITEMS.filter(
+  const matching = [...added, ...ITEMS].filter(
     (item) => (!filters.status || filters.status.includes(item.status)) && item.title.includes(search ?? ''),
   )
   const ordered = sortOrder === 'asc' ? matching : matching.toReversed()
@@ -100,6 +102,7 @@ beforeAll(async () => {
 })
 afterAll(() => server.stop(true))
 beforeEach(() => {
+  added = []
   failPages = false
   hits.length = 0
 })
@@ -226,6 +229,27 @@ for (const engine of engines) {
         await page.waitForFunction(() => kit.rows.rows.value[0]?.id === 200)
         await page.waitForFunction(() => document.querySelector('#box')!.scrollTop === 0)
         expect(await page.evaluate(() => kit.rows.nearTop.value)).toBe(true)
+        await page.close()
+      })
+
+      test('вернулся наверх колесом — новые строки уже там, а не под плашкой', async () => {
+        const page = await open()
+        await resize(page, '100px')
+        await scrollTo(page, 250)
+        await page.waitForFunction(() => !kit.rows.nearTop.value)
+        added = [-1, 0].map((id) => ({ id, title: `новая ${String(id)}`, status: 'open' as const }))
+        await page.evaluate(() => kit.rows.refreshHead())
+        expect(await page.evaluate(() => kit.rows.pendingHeadCount.value)).toBe(2)
+
+        await page.locator('#box').hover()
+        await page.mouse.wheel(0, -2000)
+        await page.waitForFunction(() => kit.rows.pendingHeadCount.value === 0)
+        await page.waitForTimeout(300)
+        /* Строки встали над теми, на которые человек смотрит, или прямо перед ним: рывка вниз нет. */
+        await page.mouse.wheel(0, -2000)
+        await page.waitForFunction(() => document.querySelector('#box')!.scrollTop === 0)
+        const first = await page.locator('#box > div').first().innerText()
+        expect(first).toBe('новая -1')
         await page.close()
       })
 

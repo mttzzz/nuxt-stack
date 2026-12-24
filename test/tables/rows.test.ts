@@ -155,6 +155,52 @@ describe('страницы', () => {
     expect(ids(list)).toEqual([...added, ...numbers(1, 400)])
   })
 
+  test('вернулся наверх прокруткой: новые встают сами, один запрос и без прыжка; ждать нечего — запроса нет', async () => {
+    const { list } = open()
+    await loadPages(list, 2)
+    list.nearTop.value = false
+    const added = await insertOnTop(501, 7)
+    await list.refreshHead()
+    expect(list.pendingHeadCount.value).toBe(7)
+    const [seq, sent] = [list.scrollTopSeq.value, server.hits.length]
+
+    list.nearTop.value = true
+    await until(() => list.pendingHeadCount.value === 0)
+    expect(ids(list)).toEqual([...added, ...numbers(1, 43)])
+    expect(server.hits.length).toBe(sent + 1)
+    expect(list.scrollTopSeq.value).toBe(seq)
+
+    for (const isTop of [false, true, false, true]) {
+      list.nearTop.value = isTop
+      await settle()
+    }
+    expect(server.hits.length).toBe(sent + 1)
+  })
+
+  test('дрожание у границы, пока голова летит: запрос один', async () => {
+    const { list } = open()
+    await list.refresh()
+    list.nearTop.value = false
+    const added = await insertOnTop(501, 2)
+    await list.refreshHead()
+    const sent = server.hits.length
+    const slow = gate()
+    server.late = slow.hold
+
+    list.nearTop.value = true
+    await until(() => server.hits.length === sent + 1)
+    for (const isTop of [false, true, false, true]) {
+      list.nearTop.value = isTop
+      await settle()
+    }
+    server.late = undefined
+    slow.release()
+    await until(() => list.pendingHeadCount.value === 0)
+    await settle()
+    expect(ids(list).slice(0, 3)).toEqual([...added, 1])
+    expect(server.hits.length).toBe(sent + 1)
+  })
+
   test('строки, переехавшие в сортировке, не теряются и не двоятся', async () => {
     const { list } = open()
     await loadPages(list, 2)

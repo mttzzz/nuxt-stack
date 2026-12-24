@@ -454,6 +454,12 @@ export function useInfiniteRows<Row, Extra = unknown>(
     },
   )
 
+  /* Вернулся наверх сам: отложенное показываем, как показали бы у верха сразу. Запрос первой страницы, который уже летит, сделает это и без
+     второго. */
+  watch(nearTop, (isTop) => {
+    if (isTop && pending.value.length > 0 && !busy) void readHead()
+  })
+
   function onVisible(): void {
     if (missed && !isHidden()) void readHead()
   }
