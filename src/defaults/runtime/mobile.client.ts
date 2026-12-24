@@ -38,6 +38,16 @@ function wasTurned(): boolean {
   }
 }
 
+/* По этой полосе iOS красит строку состояния у значка на экране «Домой». Без неё та навсегда остаётся цвета, с которым приложение
+   запустилось: его даёт экран загрузки во весь экран, и после смены темы он уже не меняется. Почти прозрачна: сквозь такую iOS берёт фон
+   страницы. Непрозрачная под страницей не помогает. */
+function addStatusStrip(): void {
+  const strip = document.createElement('div')
+  strip.className = 'nuxt-stack-status-strip'
+  strip.setAttribute('aria-hidden', 'true')
+  document.body.append(strip)
+}
+
 /* iPhone приближает страницу на поле мельче 16 px, и та остаётся приближённой. Предел масштаба это снимает; только на iPhone: Android по
    нему запретил бы человеку увеличить страницу самому. Через `useHead`: правку самого тега Nuxt при запуске вернул бы назад. */
 function keepScale(): void {
@@ -51,12 +61,14 @@ const isInField = (): boolean => document.activeElement?.matches(FIELD) === true
 export default defineNuxtPlugin(() => {
   const isPhone = navigator.userAgent.includes('iPhone')
   if (isPhone) keepScale()
+  /* Условие — в скрипте: в стилях `display-mode` у значка не срабатывает. */
+  const isInstalled = matchMedia('(display-mode: standalone)').matches
+  if (isInstalled) addStatusStrip()
 
   const viewport = globalThis.visualViewport
   if (!viewport) return
   const root = document.documentElement
-  /* Условие — в скрипте: в стилях `display-mode` у значка не срабатывает. */
-  const isPhoneApp = isPhone && matchMedia('(display-mode: standalone)').matches
+  const isPhoneApp = isPhone && isInstalled
   let keyboards = isPhoneApp ? readKeyboards() : {}
   let isTurned = isPhoneApp && wasTurned()
   let leftAt = Number.NEGATIVE_INFINITY

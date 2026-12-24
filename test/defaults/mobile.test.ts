@@ -226,4 +226,16 @@ describe.each(engines)('$name', ({ launch }) => {
     const dialog = await edges(page.getByRole('dialog'))
     await inside(field('внизу окна'), { top: dialog.top, height: dialog.bottom - dialog.top })
   })
+
+  test('полоса, по которой iOS красит строку состояния: только у значка, и щелчки не ловит', async () => {
+    const strip = () => page.locator('.nuxt-stack-status-strip')
+    await open('/shell')
+    await header().waitFor()
+    expect(await strip().count()).toBe(0)
+    await page.context().close()
+    await open('/shell', {}, true)
+    await strip().waitFor({ state: 'attached' })
+    expect(await edges(strip())).toEqual({ top: 0, bottom: 12, left: 0, right: PHONE.width })
+    expect(await strip().evaluate((element) => getComputedStyle(element).pointerEvents)).toBe('none')
+  })
 })

@@ -7,7 +7,6 @@ import { addTheme } from './ui-theme.ts'
 const VISIBLE = 'top-(--view-top) h-(--view-h)'
 
 const THEME = {
-  /* Без фона: по непрозрачному каркасу iOS красит строку состояния и после смены темы держит прежний цвет. */
   dashboardGroup: {
     base: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)`,
   },
