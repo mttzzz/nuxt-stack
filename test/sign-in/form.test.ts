@@ -53,6 +53,8 @@ async function toCode(page: Page): Promise<void> {
   await page.keyboard.type(EMAIL)
   await page.keyboard.press('Enter')
   await focused(page, cells(page).first())
+  /* Ячейки берут фокус до ответа сервера, а шаг кода начинается с ним. */
+  await page.getByLabel('Электронная почта').waitFor({ state: 'detached' })
 }
 
 describe.each(engines)('$name', ({ name, launch }) => {
@@ -239,6 +241,24 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.keyboard.type('123456')
     expect(calls).toEqual([])
     release()
+    await page.getByRole('heading', { name: 'Главная' }).waitFor()
+    expect(calls).toEqual([{ verify: { email: EMAIL, code: '123456' } }])
+  })
+
+  test.each([
+    ['в адрес', (page: Page) => page.getByLabel('Электронная почта').click()],
+    ['в пустое место', (page: Page) => page.mouse.click(5, 300)],
+  ])('щелчок %s, пока письмо уходит, курсор у ячеек не отнимает', async (_name, click) => {
+    const { page, calls } = await open()
+    const release = await holdSend(page)
+    await page.keyboard.type(EMAIL)
+    await getCode(page).click()
+    await focused(page, cells(page).first())
+    await click(page)
+    expect(await focusedCell(page)).toBe(-1)
+    release()
+    await focused(page, cells(page).first())
+    await page.keyboard.type('123456')
     await page.getByRole('heading', { name: 'Главная' }).waitFor()
     expect(calls).toEqual([{ verify: { email: EMAIL, code: '123456' } }])
   })

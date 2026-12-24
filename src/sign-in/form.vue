@@ -105,7 +105,11 @@ async function requestCode(): Promise<void> {
   if (step.value === 'email') {
     digits.value = []
     field.value?.inputRef?.focus()
-  } else await submitWhole()
+  } else {
+    /* Пока письмо уходило, человек мог щёлкнуть мимо. */
+    focusCode()
+    await submitWhole()
+  }
 }
 
 /* Прошлый код могут подставить и раньше, чем ушёл новый. */

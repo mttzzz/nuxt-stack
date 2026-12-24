@@ -56,12 +56,13 @@ test('курсор в первой ячейке по нажатию «Получ
   app.mount(host)
 
   host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
-  await until(() => host.querySelector('#pin') !== null)
-  typeCode([1, 1, 1, 1, 1, 1])
+  /* Раз по нажатию и ещё раз после ответа: пока письмо уходило, могли щёлкнуть мимо. */
   await until(() => log.length === 2)
+  typeCode([1, 1, 1, 1, 1, 1])
+  await until(() => log.length === 3)
   refusal = null
   typeCode([1, 2, 3, 4, 5, 6])
-  await until(() => log.length === 3)
-  expect(log).toEqual(['курсор в первой ячейке', 'курсор в первой ячейке', 'переход /orders'])
+  await until(() => log.length === 4)
+  expect(log).toEqual([...Array<string>(3).fill('курсор в первой ячейке'), 'переход /orders'])
   app.unmount()
 })
