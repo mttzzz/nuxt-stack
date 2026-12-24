@@ -4,7 +4,7 @@
    пакета не попал бы в набор иконок сборки. */
 
 import { navigateTo, useRoute } from 'nuxt/app'
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import { UAlert, UButton, UFormField, UInput, UPinInput, USeparator } from '#components'
 
@@ -63,7 +63,10 @@ const {
   send: (address, options) => send(address, options),
   verify: (address, otp, options) => verify(address, otp, options),
   describe: (failure, at) => describe?.(failure, at),
-  onSignedIn: () => depart(),
+  onSignedIn: () => {
+    rememberEmail(email.value)
+    return depart()
+  },
 })
 depart = leave === undefined ? useSignInReturn({ route: useRoute(), navigate: navigateTo, busy }) : () => leave()
 
@@ -77,20 +80,81 @@ const isFieldWrong = computed(
   () => addressError.value !== undefined || (step.value === 'email' ? isEmailRejected.value : isCodeRejected.value),
 )
 
+const field = useTemplateRef<{ inputRef: HTMLInputElement | null }>('field')
+const pin = useTemplateRef<{ inputsRef: { $el: HTMLElement }[] }>('pin')
+/** Курсор — в первую пустую ячейку. */
+function focusCode(): void {
+  const filled = code.value.filter((cell) => cell !== '').length
+  pin.value?.inputsRef[Math.min(filled, CODE_LENGTH - 1)]?.$el.focus()
+}
+
+/* Код из Почты macOS и Safari предлагают полю, в которое вошёл сам человек: щелчком или нажатием. Курсор, поставленный скриптом после
+   ответа сервера, они не считают. Поэтому ячейки появляются и берут фокус внутри нажатия «Получить код», а видны — когда код ушёл. */
+const isRequesting = ref(false)
 async function requestCode(): Promise<void> {
-  if (ADDRESS.test(email.value)) await submitEmail()
-  else addressError.value = 'Проверьте адрес: в нём ошибка'
+  if (busy.value) return
+  if (!ADDRESS.test(email.value)) {
+    addressError.value = 'Проверьте адрес: в нём ошибка'
+    return
+  }
+  isRequesting.value = true
+  await nextTick()
+  focusCode()
+  await submitEmail()
+  isRequesting.value = false
+  if (step.value === 'email') {
+    digits.value = []
+    field.value?.inputRef?.focus()
+  } else await submitWhole()
+}
+
+/* Прошлый код могут подставить и раньше, чем ушёл новый. */
+async function submitWhole(): Promise<void> {
+  if (step.value === 'code' && code.value.join('').length === CODE_LENGTH) await submitCode()
+}
+
+async function requestAgain(): Promise<void> {
+  focusCode()
+  await resend()
+}
+
+/* Подсказку закрыли или письмо пришло позже: щелчок в пустое место зовёт её снова. Выделенный мышью текст не сбиваем. */
+function onPageClick({ target }: MouseEvent): void {
+  if (step.value !== 'code' || !(target instanceof Element) || target.closest('a, button, input') !== null) return
+  if (getSelection()?.isCollapsed !== false) focusCode()
 }
 
 /* Отвергнутый код стёрт — курсор в первую ячейку. */
-const pin = useTemplateRef<{ inputsRef: { $el: HTMLElement }[] }>('pin')
 watch(
   isCodeRejected,
   (isRejected) => {
-    if (isRejected) pin.value?.inputsRef[0]?.$el.focus()
+    if (isRejected) focusCode()
   },
   { flush: 'post' },
 )
+
+/* Пароля нет, и сохранить один логин менеджеры паролей сами не предлагают. Хранилище бывает закрыто: вход важнее. */
+const LAST_EMAIL = 'nuxt-stack:last-email'
+function rememberEmail(address: string): void {
+  try {
+    localStorage.setItem(LAST_EMAIL, address)
+  } catch {}
+}
+function lastEmail(): string {
+  try {
+    return localStorage.getItem(LAST_EMAIL) ?? ''
+  } catch {
+    return ''
+  }
+}
+onMounted(async () => {
+  const last = lastEmail()
+  if (email.value !== '' || !ADDRESS.test(last)) return
+  email.value = last
+  await nextTick()
+  /* Другой человек просто печатает свой адрес поверх. */
+  field.value?.inputRef?.select()
+})
 
 /* Своя пауза — минута, а предел писем на адрес просит ждать до суток: такой срок в секундах не прочитать. */
 const waitLabel = computed((): string => {
@@ -106,7 +170,10 @@ const openDevLogin = (address: string): unknown =>
 </script>
 
 <template>
-  <main class="page">
+  <main
+    class="page"
+    @click="onPageClick"
+  >
     <slot name="backdrop">
       <div
         class="glow"
@@ -138,14 +205,10 @@ const openDevLogin = (address: string): unknown =>
           :title="notice.text"
         />
 
-        <Transition
-          name="step"
-          mode="out-in"
-        >
+        <div class="steps">
           <!-- С `novalidate` об ошибке в адресе говорит форма, а не подсказка браузера на его языке. -->
           <form
             v-if="step === 'email'"
-            key="email"
             novalidate
             class="step"
             @submit.prevent="requestCode"
@@ -160,11 +223,14 @@ const openDevLogin = (address: string): unknown =>
               size="xl"
               :error="isFieldWrong ? refusal : undefined"
             >
+              <!-- `username`: для менеджера паролей адрес — это логин. -->
               <UInput
+                ref="field"
                 v-model="email"
                 class="field"
                 type="email"
-                autocomplete="email"
+                name="email"
+                autocomplete="username"
                 autofocus
                 aria-label="Электронная почта"
                 :placeholder="placeholder"
@@ -201,15 +267,25 @@ const openDevLogin = (address: string): unknown =>
           </form>
 
           <form
-            v-else
-            key="code"
+            v-if="step === 'code' || isRequesting"
             class="step"
-            @submit.prevent="submitCode"
+            :class="{ waiting: step === 'email' }"
+            @submit.prevent="submitWhole"
           >
-            <p class="line">{{ sentText(email) }}</p>
+            <!-- Без логина в форме менеджер паролей принял бы за него первую ячейку, а спрятанное через `display` он не считает. -->
+            <input
+              class="login"
+              type="email"
+              name="email"
+              autocomplete="username"
+              tabindex="-1"
+              aria-hidden="true"
+              :value="email"
+            />
+            <p class="line">{{ step === 'code' ? sentText(email) : '\u00A0' }}</p>
             <UFormField
               size="xl"
-              :error="isFieldWrong ? refusal : undefined"
+              :error="isCodeRejected ? refusal : undefined"
             >
               <UPinInput
                 ref="pin"
@@ -217,20 +293,19 @@ const openDevLogin = (address: string): unknown =>
                 class="cells"
                 type="number"
                 otp
-                autofocus
                 placeholder="0"
                 :length="CODE_LENGTH"
-                @complete="submitCode"
+                @complete="submitWhole"
               />
               <template
-                v-if="isFieldWrong"
+                v-if="isCodeRejected"
                 #error
               >
                 <span role="alert">{{ refusal }}</span>
               </template>
             </UFormField>
             <p
-              v-if="refusal && !isFieldWrong"
+              v-if="step === 'code' && refusal && !isCodeRejected"
               class="refusal"
               role="alert"
             >
@@ -266,7 +341,7 @@ const openDevLogin = (address: string): unknown =>
                 size="sm"
                 :label="cooldown > 0 ? waitLabel : 'Отправить ещё раз'"
                 :disabled="busy || cooldown > 0"
-                @click="resend"
+                @click="requestAgain"
               />
             </div>
             <p
@@ -276,7 +351,7 @@ const openDevLogin = (address: string): unknown =>
               {{ codeHint }}
             </p>
           </form>
-        </Transition>
+        </div>
 
         <div
           v-if="isDev && devLogins.length > 0 && step === 'email'"
@@ -350,9 +425,37 @@ const openDevLogin = (address: string): unknown =>
   backdrop-filter: blur(4px);
 }
 
+.steps {
+  position: relative;
+}
+
 .step {
   display: grid;
   gap: 1.25rem;
+  animation: appear 0.15s ease;
+}
+
+.waiting {
+  position: absolute;
+  inset: 0 0 auto;
+  opacity: 0;
+  pointer-events: none;
+  animation: none;
+}
+
+.login {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
 }
 
 .line {
@@ -489,16 +592,6 @@ const openDevLogin = (address: string): unknown =>
       0 0,
       0 0;
   }
-}
-
-.step-enter-active,
-.step-leave-active {
-  transition: opacity 0.15s ease;
-}
-
-.step-enter-from,
-.step-leave-to {
-  opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -207,6 +207,133 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.waitForFunction(() => document.activeElement?.getAttribute('type') === 'email')
   })
 
+  /** Держит ответ `/api/send`, пока не отпустят. */
+  async function holdSend(page: Page, status = 200): Promise<() => void> {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    await page.route('**/api/send', async (route) => {
+      await promise
+      await route.fulfill({ status, json: status === 200 ? {} : { message: 'Сбой' } })
+    })
+    return resolve
+  }
+  const getCode = (page: Page) => page.getByRole('button', { name: 'Получить код' })
+
+  test('курсор в ячейке ставит само нажатие, а не ответ сервера: иначе почта код не предложит', async () => {
+    const { page, calls } = await open()
+    const release = await holdSend(page)
+    await page.keyboard.type(EMAIL)
+    /* Задача после `submit` — уже не нажатие. */
+    await page.evaluate(() => {
+      const order: string[] = []
+      Reflect.set(window, 'order', order)
+      addEventListener('submit', () => setTimeout(() => order.push('нажатие кончилось')), { capture: true })
+      addEventListener('focusin', ({ target }) => {
+        if (target instanceof HTMLInputElement && target.autocomplete === 'one-time-code') order.push('курсор в ячейке')
+      })
+    })
+    await getCode(page).click()
+    await page.waitForFunction(() => (Reflect.get(window, 'order') as string[]).length === 2)
+    expect(await page.evaluate(() => Reflect.get(window, 'order'))).toEqual(['курсор в ячейке', 'нажатие кончилось'])
+    expect(await page.getByLabel('Электронная почта').isVisible()).toBe(true)
+    /* Подставили раньше, чем ушло письмо: код проверят, когда дойдёт до него. */
+    await page.keyboard.type('123456')
+    expect(calls).toEqual([])
+    release()
+    await page.getByRole('heading', { name: 'Главная' }).waitFor()
+    expect(calls).toEqual([{ verify: { email: EMAIL, code: '123456' } }])
+  })
+
+  test('код не ушёл — курсор снова в адресе, ячеек нет', async () => {
+    const { page } = await open()
+    const release = await holdSend(page, 500)
+    await page.keyboard.type(EMAIL)
+    await getCode(page).click()
+    await focused(page, cells(page).first())
+    release()
+    await alert(page).waitFor()
+    await focused(page, page.getByLabel('Электронная почта'))
+    expect([await cells(page).count(), await alert(page).count()]).toEqual([0, 1])
+  })
+
+  test('щелчок в пустое место и «Отправить ещё раз» возвращают курсор в ячейку, выделение текста — нет', async () => {
+    const { page } = await open()
+    await page.clock.install()
+    await toCode(page)
+    await page.keyboard.type('12')
+    await page.mouse.click(5, 300)
+    expect(await focusedCell(page)).toBe(2)
+    await page.getByText(`Код отправлен на ${EMAIL}`).dblclick()
+    expect(await focusedCell(page)).toBe(-1)
+    await page.mouse.click(5, 300)
+    await page.clock.runFor(61_000)
+    await page.getByRole('button', { name: 'Отправить ещё раз' }).click()
+    expect(await focusedCell(page)).toBe(2)
+  })
+
+  test('менеджеру паролей: адрес — это логин, и на шаге кода он тоже есть', async () => {
+    const { page } = await open()
+    const field = page.getByLabel('Электронная почта')
+    expect(await field.getAttribute('autocomplete')).toBe('username')
+    expect(await field.getAttribute('name')).toBe('email')
+    await toCode(page)
+    /* Без логина в форме менеджер принял бы за него первую ячейку. Спрятанное через `display` он не считает. */
+    const login = page.locator('form input[autocomplete="username"]')
+    expect(await login.inputValue()).toBe(EMAIL)
+    expect(await login.evaluate((input: HTMLInputElement) => [input.tabIndex, input.offsetWidth > 0])).toEqual([
+      -1,
+      true,
+    ])
+    expect(await page.getByRole('textbox').count()).toBe(6)
+  })
+
+  test('адрес вошедшего подставлен в следующий раз; до входа и чужой записи — нет', async () => {
+    const { page } = await open()
+    await toCode(page)
+    const field = page.getByLabel('Электронная почта')
+    await page.reload()
+    await focused(page, field)
+    expect(await field.inputValue()).toBe('')
+
+    await toCode(page)
+    await page.keyboard.type('123456')
+    await page.getByRole('heading', { name: 'Главная' }).waitFor()
+    await page.goto(`${origin}/auth/signin`)
+    await focused(page, field)
+    expect(await field.inputValue()).toBe(EMAIL)
+    /* Другой человек печатает поверх, а своему хватает одного Enter. */
+    await page.keyboard.type('b')
+    expect(await field.inputValue()).toBe('b')
+    await page.reload()
+    await focused(page, field)
+    await page.keyboard.press('Enter')
+    await focused(page, cells(page).first())
+
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage)) localStorage.setItem(key, 'не адрес')
+    })
+    await page.goto(`${origin}/auth/signin`)
+    await focused(page, field)
+    expect(await field.inputValue()).toBe('')
+  })
+
+  test('хранилище закрыто — вход работает, адрес не запомнен', async () => {
+    context = await browser.newContext()
+    await context.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        get() {
+          throw new DOMException('закрыто', 'SecurityError')
+        },
+      })
+    })
+    const page = await context.newPage()
+    await page.route('**/api/*', (route) => route.fulfill({ json: {} }))
+    await page.goto(`${origin}/auth/signin`)
+    await focused(page, page.getByLabel('Электронная почта'))
+    await toCode(page)
+    await page.keyboard.type('123456')
+    await page.getByRole('heading', { name: 'Главная' }).waitFor()
+  })
+
   test('вошёл в соседней вкладке — форма уходит; со своим `leave` — нет', async () => {
     const { page } = await open('/auth/signin?redirect=/orders')
     await page.evaluate('signedIn()')
