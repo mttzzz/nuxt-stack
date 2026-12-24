@@ -50,6 +50,8 @@ interface SelectSearch<V extends string | number> {
   /** Выдача едет, а показать нечего. */
   isLoading: ComputedRef<boolean>
   isSearching: ComputedRef<boolean>
+  /** Пришло ровно столько, сколько просили: остальное найдёт только поиск. Скажите об этом под списком — он обрывается молча. */
+  hasMore: ComputedRef<boolean>
   /** В `items` ответ выдачи, при повторном открытии — прежний. Отказ его не ставит. */
   isInitialized: Ref<boolean>
   failure: Ref<Failure | undefined>
@@ -400,6 +402,7 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
     selected,
     isLoading: computed(() => loading.value && !isInitialized.value),
     isSearching: computed(() => loading.value && isInitialized.value),
+    hasMore: computed(() => found.value.length === initialLimit),
     isInitialized,
     failure,
     value: () => (multiple ? chosen().map((item) => item.value) : chosen()[0]?.value),

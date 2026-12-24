@@ -87,7 +87,8 @@ const columns = [
 ## Селект формы
 
 `useSelectSearch({ endpoint, modelValue, openRef, multiple })` по ручке `defineSelectHandler`: `items`, `searchTerm`,
-`selected`, `loadInitial()`, `setSelectedByValue()`; `labelOf(value)` — название значения, не выбирая его.
+`selected`, `loadInitial()`, `setSelectedByValue()`; `labelOf(value)` — название значения, не выбирая его; `hasMore` — пришло ровно
+`initialLimit` (по умолчанию 100), остальное найдёт только поиск: скажите об этом под списком.
 
 - **`modelValue` — в обе стороны.** Выбор пишется в форму, а значение, появившееся в форме (запись пришла позже списка), выбирается: из
   прочитанной выдачи, а нет там — по `selectedIds`. `''` и `null` — не выбрано.

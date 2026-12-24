@@ -131,6 +131,18 @@ describe.each(engines)('$name', ({ launch }) => {
     })
   })
 
+  test('Home, End и страничные клавиши двигают каретку, а не число', async () => {
+    await open()
+    const field = page.getByLabel('пределы', { exact: true })
+    await field.click()
+    for (const key of ['End', 'PageDown', 'PageUp', 'Home']) await page.keyboard.press(key)
+    expect(await field.inputValue()).toBe('5')
+    expect(await field.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(0)
+    /* Стрелка меняет, как прежде. */
+    await page.keyboard.press('ArrowUp')
+    expect(await field.inputValue()).toBe('6')
+  })
+
   describe('точка и запятая в числе', () => {
     const decimals = () => page.getByTestId('decimal').innerText()
 

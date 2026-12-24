@@ -33,7 +33,7 @@ const isOpen = ref(false)
 
 /* Поиск вариантов — здесь, а не в редакторе: тот снимается при закрытии, и каждое открытие начиналось бы с пустого списка. */
 const source = token.definition.type === 'select' ? token.definition.asyncOptions : undefined
-const search = source && useSelectSearch({ initialLimit: 30, ...source, openRef: isOpen })
+const search = source && useSelectSearch({ ...source, openRef: isOpen })
 
 const period = computed(() => {
   const { value } = token

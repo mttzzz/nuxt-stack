@@ -105,6 +105,12 @@ async function retry(): Promise<void> {
         <span v-else />
       </template>
     </UListbox>
+    <p
+      v-if="search?.hasMore.value && !failed && !isLoading"
+      class="more"
+    >
+      Показаны первые {{ found().length }}, остальное найдёт поиск
+    </p>
     <div
       v-if="failed"
       class="failure"
@@ -150,6 +156,21 @@ async function retry(): Promise<void> {
 
 .options :deep([data-slot='content']) {
   max-height: min(24rem, calc(var(--reka-popover-content-available-height, 100vh) - 6rem));
+}
+
+/* Названия бывают одинаковы до последних слов: обрезанные не различить. */
+.options :deep([data-slot='itemLabel']) {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.more {
+  margin: 0;
+  padding: 0.375rem 0.625rem;
+  border-top: 1px solid var(--ui-border);
+  color: var(--ui-text-muted);
+  font-size: 0.75rem;
 }
 
 .failure {

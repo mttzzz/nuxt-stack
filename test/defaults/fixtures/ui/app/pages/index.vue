@@ -5,6 +5,7 @@ const amount = ref<number | undefined>(1500)
 const native = ref(1500)
 const russian = ref<number | undefined>()
 const english = ref<number | undefined>()
+const bounded = ref(5)
 const plain = ref('текст')
 </script>
 
@@ -48,6 +49,12 @@ const plain = ref('текст')
         locale="en"
         :step="0.01"
         aria-label="по-английски"
+      />
+      <UInputNumber
+        v-model="bounded"
+        :min="1"
+        :max="1000"
+        aria-label="пределы"
       />
       <output data-testid="decimal">{{ russian ?? 'пусто' }} {{ english ?? 'пусто' }}</output>
     </div>

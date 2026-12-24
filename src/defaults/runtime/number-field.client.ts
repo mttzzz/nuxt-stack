@@ -17,6 +17,15 @@ function onWheel(event: WheelEvent): void {
   })
 }
 
+const JUMPS: ReadonlySet<string> = new Set(['Home', 'End', 'PageUp', 'PageDown'])
+
+/* В `UInputNumber` Home и End ставят `min` и `max`, а страничные клавиши сдвигают число на десять шагов. Человек двигал каретку, а сумма стала
+   предельной: пусть клавиши делают то же, что в любом поле. */
+function onKeydown(event: KeyboardEvent): void {
+  const input = event.target
+  if (JUMPS.has(event.key) && input instanceof HTMLInputElement && input.role === 'spinbutton') event.stopPropagation()
+}
+
 let isAsking = false
 
 /* `UInputNumber` в локали с запятой молча отбивает точку, а следующие цифры дописывает: из `12.50` выходило 1250. Вставленное с точкой он
@@ -45,5 +54,6 @@ function onBeforeInput(event: InputEvent): void {
 
 export default defineNuxtPlugin(() => {
   window.addEventListener('wheel', onWheel, { capture: true, passive: true })
+  window.addEventListener('keydown', onKeydown, { capture: true })
   window.addEventListener('beforeinput', onBeforeInput, { capture: true })
 })

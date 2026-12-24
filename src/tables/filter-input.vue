@@ -89,6 +89,7 @@ function clear(): void {
       <div class="pair">
         <UInputNumber
           v-model="min"
+          :step-snapping="false"
           size="sm"
           autofocus
           placeholder="От"
@@ -99,6 +100,7 @@ function clear(): void {
         <span aria-hidden="true">—</span>
         <UInputNumber
           v-model="max"
+          :step-snapping="false"
           size="sm"
           placeholder="До"
           aria-label="До"
@@ -110,6 +112,7 @@ function clear(): void {
     <UInputNumber
       v-else-if="token.type === 'number'"
       v-model="single"
+      :step-snapping="false"
       size="sm"
       autofocus
       :placeholder="token.label"

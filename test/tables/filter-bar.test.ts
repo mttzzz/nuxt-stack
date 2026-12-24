@@ -312,6 +312,33 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       answer.resolve()
     })
 
+    test('список обрывается не молча: сказано, сколько показано и что остальное найдёт поиск', async () => {
+      await open()
+      await add('manager')
+      const more = dialog().getByText('Показаны первые 3, остальное найдёт поиск')
+      await more.waitFor()
+      await search().fill('лис')
+      await until(names, ['Мария Лис'])
+      expect(await more.count()).toBe(0)
+    })
+
+    test('длинные названия, разные только в конце, видны целиком', async () => {
+      const long = (tail: string) => `Республиканское предприятие почтовой связи (${tail})`
+      await open()
+      await page.route('**/api/people**', (route) =>
+        route.fulfill({ json: ['первый', 'второй'].map((tail, index) => ({ value: index, label: long(tail) })) }),
+      )
+      await add('manager')
+      await until(names, [long('первый'), long('второй')])
+      const clipped = await options().evaluateAll(
+        (rows) =>
+          rows
+            .flatMap((row) => [...row.querySelectorAll('*')])
+            .filter((part) => part.scrollWidth > part.clientWidth + 1 && part.clientWidth > 0).length,
+      )
+      expect(clipped).toBe(0)
+    })
+
     test('сбой назван словами, а повтор ищет то же', async () => {
       await open()
       await add('manager')
@@ -420,6 +447,18 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await main('Оплачено').click()
       await dialog().getByRole('option', { name: 'Любое' }).click()
       await until(query, {})
+    })
+
+    test('дробное не округляется: Enter и кнопка применяют набранное', async () => {
+      await open('/?sumMin=1')
+      await main('Сумма').click()
+      await focused(dialog().getByLabel('От', { exact: true }))
+      await page.keyboard.press('Control+a')
+      await page.keyboard.type('12.5')
+      await page.keyboard.press('Tab')
+      await page.keyboard.type('99,95')
+      await page.keyboard.press('Enter')
+      await until(query, { sumMin: '12.5', sumMax: '99.95' })
     })
 
     test('диапазон и число: Enter и кнопка применяют, «Очистить» снимает', async () => {
