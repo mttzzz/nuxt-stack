@@ -44,7 +44,7 @@ const THEME = {
     compoundVariants: [
       {
         position: ['bottom-left', 'bottom-center', 'bottom-right'],
-        class: { viewport: 'bottom-[max(1rem,var(--safe-bottom))]' },
+        class: { viewport: 'bottom-[calc(100dvh-var(--view-top)-var(--view-h)+max(1rem,var(--safe-bottom)))]' },
       },
       { position: ['top-right', 'bottom-right'], class: { viewport: 'right-[max(1rem,var(--safe-right))]' } },
       { position: ['top-left', 'bottom-left'], class: { viewport: 'left-[max(1rem,var(--safe-left))]' } },

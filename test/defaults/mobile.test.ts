@@ -151,6 +151,26 @@ describe.each(engines)('$name', ({ launch }) => {
     await inside(page.getByRole('dialog'), KEYBOARD)
   })
 
+  /* iOS обычно сдвигает страницу до низа, и закреплённое внизу само встаёт над клавишами. Но не всегда: на iPad с открытым окном сдвига нет. */
+  test.each([
+    ['страница сдвинута до низа', { top: 336, height: 508 }],
+    ['страница на месте', { top: 0, height: 508 }],
+    ['сдвинута частью', KEYBOARD],
+  ])('уведомление над клавиатурой: %s', async (_name, area) => {
+    await open('/shell')
+    await press('Уведомить')
+    const toast = page.locator('[data-slot="base"], li').filter({ hasText: 'Уведомление' }).last()
+    await toast.waitFor()
+    /* Не щелчком: уведомление лежит на поле. */
+    await field('сообщение').focus()
+    await keyboard(area)
+    await inside(toast, area)
+    await until(
+      async () => Math.abs((await edges(toast)).bottom - (area.top + area.height - 16)) < 1,
+      () => edges(toast),
+    )
+  })
+
   test('системные зоны: от них отступают каркас, окна, уведомление и страница без каркаса', async () => {
     const lying = { width: 844, height: 390 }
     const safe = { left: 62, right: 844 - 62, bottom: 390 - 21 }
