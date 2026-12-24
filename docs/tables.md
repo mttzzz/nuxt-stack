@@ -39,6 +39,9 @@ onOrderChanged(() => void rows.refreshHead()) // событие проекта
 `applyPendingHead()`, `suspendInvalidation(ms, { drop? })`, `nearTop`. Читает `$fetch` с повторами `retryRead`; свой транспорт —
 `request(url, { query, signal })`. Выход и смена аккаунта — `clearListCache()`.
 
+Плашка «N новых»: человек вернулся к верху — строки встают сами, `pendingHeadCount` сразу 0. Если плашка гаснет с анимацией, показывайте по
+нему только её саму, а в тексте держите последнее ненулевое число: иначе она уходит со словами «0 новых».
+
 **Адрес** (`useListAddress`): `sortBy`, `sortOrder`, `search`, `tab` (`tabKey`), `toggleSort(by)`, `setSort`, `query`. **Фильтры**
 (`useFilters`): `activeFilters`, `activeTokens` (с подписями), `availableFilters`, `apiFilters`, `addressFilters`, `addFilter`,
 `updateFilter`, `toggleFilterValue`, `removeFilter`, `resetFilters`, `togglePersist`, `apply(query)`. Списку со страницами и номерами
