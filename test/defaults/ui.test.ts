@@ -157,11 +157,13 @@ describe.each(engines)('$name', ({ launch }) => {
         range.selectNodeContents(element)
         getSelection()!.removeAllRanges()
         getSelection()!.addRange(range)
-        return { isSign: width > 0.4 && width < 1, copied: getSelection()!.toString() }
+        const isMono = getComputedStyle(element).fontFamily.includes('monospace')
+        return { isSign: width > 0.4 && width < 1, isMono, copied: getSelection()!.toString() }
       })
-    expect(await amount('1 500,50')).toEqual({ isSign: true, copied: '1\u00A0500,50\u00A0BYN' })
-    expect(await amount('2 500,50')).toEqual({ isSign: true, copied: '2\u00A0500,50\u00A0BYN' })
-    expect(await amount('3 500,50')).toEqual({ isSign: false, copied: '3\u00A0500,50\u00A0BYN' })
+    expect(await amount('1 500,50')).toEqual({ isSign: true, isMono: false, copied: '1\u00A0500,50\u00A0BYN' })
+    expect(await amount('2 500,50')).toEqual({ isSign: true, isMono: false, copied: '2\u00A0500,50\u00A0BYN' })
+    expect(await amount('3 500,50')).toEqual({ isSign: false, isMono: false, copied: '3\u00A0500,50\u00A0BYN' })
+    expect(await amount('4 500,50')).toEqual({ isSign: true, isMono: true, copied: '4\u00A0500,50\u00A0BYN' })
   })
 
   describe('точка и запятая в числе', () => {

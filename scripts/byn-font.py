@@ -90,6 +90,12 @@ RULE = """
   /* Разрядка выключает лигатуры: на месте знака остались бы буквы. */
   letter-spacing: normal;
 }
+
+/* Правило выше сильнее утилиты Tailwind: моноширинная сумма потеряла бы свой шрифт. */
+.byn.font-mono,
+.font-mono .byn {
+  --font-sans: var(--font-mono);
+}
 """
 
 css = HEAD

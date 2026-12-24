@@ -61,6 +61,7 @@ const plain = ref('текст')
       <span class="byn">{{ formatByn('1500.5') }}</span>
       <b class="byn text-3xl font-bold tracking-tight">{{ formatByn(2500.5) }}</b>
       <span>{{ formatByn(3500.5) }}</span>
+      <span class="byn font-mono">{{ formatByn(4500.5) }}</span>
       <output data-testid="decimal">{{ russian ?? 'пусто' }} {{ english ?? 'пусто' }}</output>
     </div>
   </div>
