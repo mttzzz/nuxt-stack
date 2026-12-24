@@ -14,7 +14,7 @@ async function until(done: () => boolean): Promise<void> {
   }
 }
 
-test('неверный код возвращает курсор в первую ячейку, верный уводит со страницы', async () => {
+test('курсор в первой ячейке по нажатию «Получить код» и после неверного кода, верный уводит со страницы', async () => {
   const log: string[] = []
   mockNuxtRuntime({
     useRoute: () => ({ query: { redirect: '/orders' } }),
@@ -58,10 +58,10 @@ test('неверный код возвращает курсор в первую 
   host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
   await until(() => host.querySelector('#pin') !== null)
   typeCode([1, 1, 1, 1, 1, 1])
-  await until(() => log.length === 1)
+  await until(() => log.length === 2)
   refusal = null
   typeCode([1, 2, 3, 4, 5, 6])
-  await until(() => log.length === 2)
-  expect(log).toEqual(['курсор в первой ячейке', 'переход /orders'])
+  await until(() => log.length === 3)
+  expect(log).toEqual(['курсор в первой ячейке', 'курсор в первой ячейке', 'переход /orders'])
   app.unmount()
 })
