@@ -14,6 +14,9 @@ const SLACK_PX = 20
    вместо 369 (iOS 27.3). Верной высоты в странице взять неоткуда, поэтому помним ту, что была до поворота. */
 const KEYS_BAR_PX = 100
 
+/* Шапка и поле. На меньшем (вкладка Safari лёжа — 44 px) каркас спрятал бы поле под шапку: пусть страницу к нему двигает телефон. */
+const LEAST_PX = 100
+
 /* Если до поворота клавиатуру не открывали. С запасом: просвет над клавишами лучше закрытого поля. */
 const KEYBOARD_PX = { upright: 400, sideways: 240 }
 
@@ -36,6 +39,7 @@ export function visibleAreaOf(viewport: SeenViewport, pageHeight: number, turned
   if (Math.abs(viewport.scale - 1) > 0.01) return null
   const top = Math.max(0, Math.round(viewport.offsetTop))
   const covered = coveredOf(viewport, pageHeight)
+  if (pageHeight - covered < LEAST_PX) return null
   if (covered <= SLACK_PX) return top > 1 ? { top, height: pageHeight - covered } : null
   if (turned === undefined || covered > KEYS_BAR_PX) return { top, height: pageHeight - covered }
   const usual = pageHeight > viewport.width ? KEYBOARD_PX.upright : KEYBOARD_PX.sideways

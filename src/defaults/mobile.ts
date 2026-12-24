@@ -41,6 +41,15 @@ const THEME = {
       { side: 'right', inset: false, class: { content: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom)` } },
     ],
   },
+  drawer: {
+    compoundVariants: [
+      {
+        direction: 'bottom',
+        inset: false,
+        class: { content: 'bottom-[calc(100dvh-var(--view-top)-var(--view-h))] max-h-[calc(var(--view-h)*0.96)]' },
+      },
+    ],
+  },
   toaster: {
     compoundVariants: [
       {

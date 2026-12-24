@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const toast = useToast()
-const isOpen = reactive({ modal: false, full: false, side: false })
+const isOpen = reactive({ modal: false, full: false, side: false, drawer: false })
 </script>
 
 <template>
@@ -27,6 +27,10 @@ const isOpen = reactive({ modal: false, full: false, side: false })
         <UButton
           label="Сбоку"
           @click="isOpen.side = true"
+        />
+        <UButton
+          label="Шторка"
+          @click="isOpen.drawer = true"
         />
         <UButton
           label="Уведомить"
@@ -73,5 +77,19 @@ const isOpen = reactive({ modal: false, full: false, side: false })
       <template #body><UInput aria-label="сбоку" /></template>
       <template #footer><UButton label="Готово" /></template>
     </USlideover>
+    <UDrawer
+      v-model:open="isOpen.drawer"
+      title="Шторка"
+    >
+      <template #body>
+        <p
+          v-for="line in 60"
+          :key="line"
+        >
+          {{ line }}
+        </p>
+      </template>
+      <template #footer><UInput aria-label="в шторке" /></template>
+    </UDrawer>
   </UDashboardGroup>
 </template>

@@ -172,6 +172,27 @@ describe.each(engines)('$name', ({ launch }) => {
     )
   })
 
+  test.each([KEYBOARD, { top: 0, height: 508 }])('шторка снизу стоит над клавиатурой: %o', async (area) => {
+    await open('/shell')
+    await press('Шторка')
+    const drawer = page.getByRole('dialog')
+    await drawer.waitFor()
+    await page.waitForTimeout(700)
+    await field('в шторке').focus()
+    await keyboard(area)
+    await inside(drawer, area)
+    expect((await edges(drawer)).bottom).toBeCloseTo(area.top + area.height, 0)
+  })
+
+  test('лёжа во вкладке остаётся полоска ниже шапки: каркас стоит как был, к полю страницу двигает телефон', async () => {
+    await open('/shell', { viewport: { width: 874, height: 330 } })
+    const { top, bottom } = await edges(field('сообщение'))
+    await field('сообщение').focus()
+    await keyboard({ top: 280, height: 44 })
+    await page.waitForTimeout(600)
+    expect(await edges(field('сообщение'))).toMatchObject({ top, bottom })
+  })
+
   test('системные зоны: от них отступают каркас, окна, уведомление и страница без каркаса', async () => {
     const lying = { width: 844, height: 390 }
     const safe = { left: 62, right: 844 - 62, bottom: 390 - 21 }
@@ -231,7 +252,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await open('/bare', { viewport: { width: 402, height: 812 }, userAgent }, true)
       await field('почта').waitFor()
       await page.setViewportSize({ width: 874, height: 402 })
-      await page.waitForFunction(() => sessionStorage.length > 0)
+      await page.waitForFunction(() => sessionStorage.getItem('nuxt-stack:screen-turned') !== null)
     })
 
     test('страница без каркаса прокручивается к полю и потом возвращается', async () => {
