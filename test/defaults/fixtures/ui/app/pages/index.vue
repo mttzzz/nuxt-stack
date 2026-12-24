@@ -3,6 +3,8 @@ const LONG =
   'Сумма считается по оплаченным счетам за выбранный период, без возвратов и без счетов, которые менеджер отметил как ошибочные. Пересчёт раз в час.'
 const amount = ref<number | undefined>(1500)
 const native = ref(1500)
+const russian = ref<number | undefined>()
+const english = ref<number | undefined>()
 const plain = ref('текст')
 </script>
 
@@ -33,7 +35,21 @@ const plain = ref('текст')
         v-model="plain"
         aria-label="обычное"
       />
-      <output>{{ amount }} {{ native }}</output>
+      <output data-testid="wheel">{{ amount }} {{ native }}</output>
+
+      <UInputNumber
+        v-model="russian"
+        locale="ru"
+        :step="0.01"
+        aria-label="по-русски"
+      />
+      <UInputNumber
+        v-model="english"
+        locale="en"
+        :step="0.01"
+        aria-label="по-английски"
+      />
+      <output data-testid="decimal">{{ russian ?? 'пусто' }} {{ english ?? 'пусто' }}</output>
     </div>
   </div>
 </template>

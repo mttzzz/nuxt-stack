@@ -14,9 +14,9 @@ const TOOLTIP = {
   text: 'text-clip whitespace-pre-line wrap-anywhere text-pretty',
 }
 
-/** Заводской вид Nuxt UI и числа, которые не меняет колесо мыши. Что задал проект в своём `app.config.ts`, главнее. */
+/** Заводской вид Nuxt UI и поля с числом: колесо мыши их не меняет, точка годится вместо запятой. Что задал проект в своём `app.config.ts`, главнее. */
 export function setupInterface(nuxt: Nuxt): void {
-  addPlugin({ src: createResolver(import.meta.url).resolve('./runtime/number-wheel.client.ts'), mode: 'client' })
+  addPlugin({ src: createResolver(import.meta.url).resolve('./runtime/number-field.client.ts'), mode: 'client' })
 
   if (!hasNuxtModule('@nuxt/ui', nuxt)) return
   const { appConfig } = nuxt.options

@@ -96,7 +96,7 @@ describe.each(engines)('$name', ({ launch }) => {
 
   describe('колесо мыши над числом', () => {
     const field = (name: string) => page.getByLabel(name, { exact: true })
-    const values = () => page.locator('output').innerText()
+    const values = () => page.getByTestId('wheel').innerText()
 
     test.each(['сумма', 'родное'])('%s: число на месте, страница едет, курсор в поле', async (name) => {
       await open()
@@ -124,7 +124,85 @@ describe.each(engines)('$name', ({ launch }) => {
       await page.mouse.wheel(0, 100)
       await page.waitForFunction(() => scrollY > 0)
       await page.keyboard.press('ArrowUp')
-      await page.waitForFunction((text) => document.querySelector('output')?.textContent === text, expected)
+      await page.waitForFunction(
+        (text) => document.querySelector('[data-testid="wheel"]')?.textContent === text,
+        expected,
+      )
+    })
+  })
+
+  describe('точка и запятая в числе', () => {
+    const decimals = () => page.getByTestId('decimal').innerText()
+
+    async function put(name: string, text: string, isPaste: boolean): Promise<void> {
+      await page.getByLabel(name, { exact: true }).click()
+      if (isPaste) {
+        await page.evaluate((value) => {
+          const data = new DataTransfer()
+          data.setData('text/plain', value)
+          const event = new InputEvent('beforeinput', {
+            dataTransfer: data,
+            inputType: 'insertFromPaste',
+            bubbles: true,
+            cancelable: true,
+          })
+          /* Сама вставка — дело браузера: происходит, если её никто не отменил. */
+          if (document.activeElement!.dispatchEvent(event)) document.execCommand('insertText', false, value)
+        }, text)
+      } else {
+        await page.keyboard.type(text)
+      }
+      await page.keyboard.press('Tab')
+    }
+
+    test.each([
+      ['12.50', '12.5'],
+      ['12,50', '12.5'],
+      ['1500.5', '1500.5'],
+      ['-5.5', '-5.5'],
+      ['12..5', '12.5'],
+      ['1500', '1500'],
+    ])('набрали %s в русском поле', async (text, value) => {
+      await open()
+      await put('по-русски', text, false)
+      expect(await decimals()).toBe(`${value} пусто`)
+    })
+
+    test.each([
+      ['1234.56', '1234.56'],
+      [' 1 234.56 ', '1234.56'],
+      ['1,234.56', '1234.56'],
+      ['1.234,56', '1234.56'],
+      ['1234,56', '1234.56'],
+      /* Полторы тысячи или полтора — неизвестно: пустое поле честнее угаданной суммы. */
+      ['1.500', 'пусто'],
+    ])('вставили %s в русское поле', async (text, value) => {
+      await open()
+      await put('по-русски', text, true)
+      expect(await decimals()).toBe(`${value} пусто`)
+    })
+
+    test.each(['1234.56', '1,234.56'])('в английском поле %s — как прежде: запятая там делит тысячи', async (text) => {
+      await open()
+      await put('по-английски', text, false)
+      expect(await decimals()).toBe('пусто 1234.56')
+    })
+
+    test('точка посреди числа, и «Отменить» её убирает', async () => {
+      await open()
+      await put('по-русски', '1250', false)
+      const field = page.getByLabel('по-русски', { exact: true })
+      await field.click()
+      const saved = await field.inputValue()
+      await field.evaluate((input: HTMLInputElement) => input.setSelectionRange(3, 3))
+      await page.keyboard.type('.')
+      expect(await field.inputValue()).toBe(`${saved.slice(0, 3)},${saved.slice(3)}`)
+      await page.keyboard.press('Control+z')
+      expect(await field.inputValue()).toBe(saved)
+      await field.evaluate((input: HTMLInputElement) => input.setSelectionRange(3, 3))
+      await page.keyboard.type('.')
+      await page.keyboard.press('Tab')
+      expect(await decimals()).toBe('12.5 пусто')
     })
   })
 })
