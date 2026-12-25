@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util'
 import { loadNuxtConfig } from '@nuxt/kit'
 
 import type { ModuleOptions } from '../module.ts'
+import { formPage } from '../test/open-pages.ts'
 import {
   type Answer,
   ask,
@@ -170,6 +171,12 @@ async function checkTunnel({ stack: { sentry }, get }: Context): Promise<Verdict
   return status === 200 ? ['ok', 'Sentry принимает'] : ['failed', `Sentry отвечает кодом ${String(status)}`]
 }
 
+/* A form the server fails to draw answers with the shell: guests wait for the app as before, and nothing else here notices. */
+async function checkDrawnForms(origin: string, addresses: readonly string[]): Promise<Verdict> {
+  await Promise.all(addresses.map((address) => formPage(origin + address)))
+  return ['ok', addresses.join(', ')]
+}
+
 function checkHeaders({ home: { headers }, stack }: Context): Verdict {
   if (stack.headers === false) return ['skipped', 'выключены: stack.headers: false']
   const policy = headers.get('content-security-policy') ?? ''
@@ -264,6 +271,9 @@ export async function checkLive(root: string, args: readonly string[]): Promise<
   }
 
   const assets = checkAssets(context)
+  const drawn = Object.entries(context.stack.openPages ?? {}).flatMap(([address, kind]) =>
+    kind === 'form' ? [address] : [],
+  )
   const planned: Record<string, Verdict | Promise<Verdict>> = {
     готовность: checkReadiness(context),
     главная: home.status === 200 ? ['ok', '200'] : ['failed', brief(home)],
@@ -273,6 +283,7 @@ export async function checkLive(root: string, args: readonly string[]): Promise<
     'закрытая ручка': checkClosedHandler(context),
     'закрытое у Better Auth': checkClosedAuth(context),
     'форма входа': checkSignIn(context),
+    ...(drawn.length > 0 && { 'drawn form': checkDrawnForms(origin, drawn) }),
     'туннель Sentry': checkTunnel(context),
     'защитные заголовки': checkHeaders(context),
     поисковики: checkSearch(context),
