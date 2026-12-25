@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-import type { Browser, BrowserContext } from '@playwright/test'
+import type { APIResponse, Browser, BrowserContext } from '@playwright/test'
 
 import { standHosts, standRules } from '../e2e/stand.ts'
 import type { TestStack } from '../stack/index.ts'
@@ -54,6 +54,9 @@ export interface InspectOptions {
   log?: (line: string) => void
 }
 
+const isRefusal = (answer: unknown): answer is APIResponse =>
+  typeof answer === 'object' && answer !== null && 'ok' in answer && typeof answer.ok === 'function' && !answer.ok()
+
 export async function walk<Who>(
   browser: Browser,
   { stack, signIn, roles = {}, params = {}, ignore = [], theme }: PagesOptions<Who>,
@@ -71,13 +74,23 @@ export async function walk<Who>(
   /* Обход, который не начался, не должен оставить вместо отчёта прежний. */
   rmSync(file, { force: true })
 
+  /* One at a time: a project may keep the code of an address in one row, and two sign-ins at once take it from each other. A refusal is an
+     answer like any other, and without a look at it the pages would be inspected as a guest. */
+  let turn: Promise<unknown> = Promise.resolve()
+  async function enter(context: BrowserContext, who: Who): Promise<void> {
+    const mine = turn.then(() => signIn?.(context, who))
+    turn = mine.catch(() => {})
+    const answer: unknown = await mine
+    if (isRefusal(answer)) throw new Error(`вход не удался: ${answer.status()} ${answer.url()}`)
+  }
+
   const windowOf = (kind: WindowKind, who: Who | undefined): Promise<InspectWindow> =>
     openWindow(browser, {
       origin,
       foreign,
       ...WINDOWS[kind],
       ...(theme !== undefined && { theme }),
-      signIn: who === undefined || signIn === undefined ? undefined : (context) => signIn(context, who),
+      signIn: who === undefined || signIn === undefined ? undefined : (context) => enter(context, who),
     })
   const open = (kind: WindowKind, asGuest: boolean): Promise<InspectWindow> =>
     windowOf(kind, asGuest ? undefined : main)

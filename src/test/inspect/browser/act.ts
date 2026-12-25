@@ -134,6 +134,17 @@ export const popups: PageApi['popups'] = () =>
 
 const pageScroller = (): Element => document.scrollingElement ?? document.documentElement
 
+const MAX_HEIGHT = 8_000
+
+export const fullHeight: PageApi['fullHeight'] = () => {
+  let hidden = pageScroller().scrollHeight - innerHeight
+  for (const box of document.querySelectorAll('body *')) {
+    if (box.scrollHeight <= box.clientHeight || !isScroller(styleOf(box).overflowY) || !isShown(box)) continue
+    hidden = Math.max(hidden, box.scrollHeight - box.clientHeight)
+  }
+  return Math.min(innerHeight + Math.max(hidden, 0), MAX_HEIGHT)
+}
+
 function stickyIn(box: Element): Finding[] {
   const found: Finding[] = []
   const isPage = box === pageScroller()

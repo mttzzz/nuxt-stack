@@ -50,6 +50,8 @@ export interface PageApi {
   measure: (what: 'test' | 'open' | 'layout' | 'widths') => Finding[]
   /** Контраст и имена, axe; `inside` — только последнее открытое окно с таким селектором. */
   axe: (inside?: string) => Promise<Finding[]>
+  /** The height of a window in which nothing on the page has to be scrolled. */
+  fullHeight: () => number
   /** Доводит до конца всё, что двигается: мерить нужно то, что останется на экране. */
   finishAnimations: () => void
   /** Маршрут открытой страницы, как он записан в роутере; без роутера — путь. */
