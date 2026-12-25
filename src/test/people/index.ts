@@ -196,9 +196,9 @@ export function peopleRules({
   }
 
   /** Вошедший под кем-то, кто сам может входить под другими: под равным пускают не везде. */
-  async function visitAsManager(run: Act): Promise<Person | undefined> {
+  async function visitAsManager(run: Act, me?: Person): Promise<Person | undefined> {
     for (const role of managers.toReversed()) {
-      const guise = await visit(run, await boss(), role)
+      const guise = await visit(run, me ?? (await boss()), role)
       if (guise) return guise
     }
     return undefined
@@ -398,14 +398,30 @@ export function peopleRules({
           })
         }
 
-        /* Для сервера он теперь другой человек, и сравнить с собой надо того, кто вошёл на самом деле. */
-        for (const { word, run } of againstOneself) {
-          it(`из него себя настоящего не ${word}`, async () => {
-            const me = await person(top)
-            const guise = await visit(enter, me)
-            if (guise) await expectUntouched(run, guise, me)
-          })
-        }
+        /* Everything that changes a card; a banned person is never visited, so unban has nothing to show. */
+        const cardChanges = given([
+          { word: 'rename', run: act.rename },
+          { word: 'edit', run: act.edit },
+          { word: 'change email', run: act.changeEmail },
+          { word: 'ban', run: act.ban },
+          { word: 'remove', run: act.remove },
+          { word: 'demote', run: demote },
+          {
+            word: 'save the card',
+            /* A form sends the whole card: a new name with the role the person has. */
+            run: saveCard && (async (me: Person, id: string) => saveCard(me, id, (await read({ id }))?.role ?? top)),
+          },
+        ])
+        /* For the server the visitor is now the person visited: from there neither card changes, theirs or the visitor's own. */
+        describe('a visit leaves both cards as they are', () => {
+          for (const { word, run } of cardChanges) {
+            it(word, async () => {
+              const me = await person(top)
+              const guise = await visitAsManager(enter, me)
+              if (guise) for (const card of [guise, me]) await expectUntouched(run, guise, card)
+            })
+          }
+        })
 
         /* В сессию записали бы того, под кем вошли: блокировка настоящего человека этот вход уже не кончит. */
         it('из него под третьим не войти', async () => {

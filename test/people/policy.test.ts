@@ -107,9 +107,9 @@ describe('форма шлёт карточку целиком: прежнее в
     const own = (me: ReturnType<typeof as>, target: Me, role: string) => ladder.can(me, target, 'role', { role })
     expect(['user', 'admin', 'chief'].filter((role) => own(as(admin), admin, role))).toEqual(['admin'])
     expect(own(as(owner), owner, 'chief')).toBe(true)
-    /* Из входа «как» собой считается и тот, кто вошёл на самом деле. */
+    /* From inside a visit not even the former role passes: the card of the one who came is view-only there. */
     const visit = as(person('chief-2', 'chief'), 'chief')
-    expect(['user', 'admin', 'chief'].filter((role) => own(visit, chief, role))).toEqual(['chief'])
+    expect(['user', 'admin', 'chief'].filter((role) => own(visit, chief, role))).toEqual([])
   })
 
   test('старшему и владельцу не записать и прежнее: вместе с ролью ручка кончает входы человека', () => {
@@ -151,10 +151,15 @@ describe('себя', () => {
     expect(ladder.can(as(chief), chief, 'role', { role: 'user' })).toBe(false)
   })
 
-  test('из входа «как» — ни того, под кем вошли, ни себя настоящего', () => {
+  test('from inside a visit neither card may be changed: the visited person’s or one’s own', () => {
     const visit = as(person('chief-2', 'chief'), 'chief')
-    expect(allowed(visit, chief)).toEqual(PERMITTED)
-    expect(allowed(visit, person('chief-2', 'chief'))).toEqual(PERMITTED)
+    for (const card of [chief, person('chief-2', 'chief')]) {
+      expect(allowed(visit, card)).toEqual([])
+      expect(ladder.refusal(visit, card, 'role', { role: 'chief' })).toBe(
+        'Вы вошли как этот человек: имя, фото и устройства меняет только он сам',
+      )
+    }
+    expect(allowed(visit, user)).toEqual(CHANGES.filter((action) => action !== 'impersonate'))
   })
 
   test('кто вошёл на самом деле, назвать обязаны, хоть и пустым', () => {
