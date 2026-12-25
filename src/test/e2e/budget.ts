@@ -86,7 +86,9 @@ export async function criticalPathBudget({
   allow = [],
 }: CriticalPathBudgetOptions): Promise<CriticalPath> {
   const page = new URL(path, host)
-  const shell = await wireGet(page, { accept: 'text/html', 'accept-encoding': 'identity' })
+  /* The shell of somebody who has signed in, if only by the look of the cookie: a guest is led away from a closed page by the server (`stack.openPages`). */
+  const cookie = 'budget.session_token=none'
+  const shell = await wireGet(page, { accept: 'text/html', 'accept-encoding': 'identity', cookie })
   if (shell.status !== 200) {
     throw new Error(`${page.href}: статус ${String(shell.status)}, а нужна оболочка со статусом 200`)
   }

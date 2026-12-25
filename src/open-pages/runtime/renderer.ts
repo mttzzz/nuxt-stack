@@ -67,7 +67,9 @@ function toSignIn({ pathname, search }: URL): Response {
   /* Браузер вернётся за формой через миг: первому же гостю ждать её не придётся. */
   void pages.get(SIGN_IN_PATH)?.()
   const target = pathname + search
-  const location = target === '/' ? SIGN_IN_PATH : `${SIGN_IN_PATH}?redirect=${encodeURIComponent(target)}`
+  /* As the router of the app writes it, letter for letter. */
+  const redirect = encodeURIComponent(target).replaceAll(/%(?:24|2C|2F|3A|3B|3D|3F|40|5B|5D|7C)/gu, decodeURIComponent)
+  const location = target === '/' ? SIGN_IN_PATH : `${SIGN_IN_PATH}?redirect=${redirect}`
   return new Response(null, { status: 302, headers: { location } })
 }
 
