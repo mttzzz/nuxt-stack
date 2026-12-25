@@ -1700,6 +1700,12 @@ it.each<[string, Name, string, Changes]>([
       (run): [string, Name, string, Changes] => [`один шаг «${run}»: ${rule}`, name, rule, oneStep(run)],
     ),
   ),
+  [
+    'один шаг, а гарды, которых не видит --changed, идут в нём своей проверкой',
+    'prePush',
+    'тесты, которых не видит --changed, идут отдельной командой',
+    oneStep('bun run check', { 'test:unit': 'bun test ./test/unit --changed=main' }),
+  ],
   ['проект без дорожки', 'laneReset', 'сброс гасит задачи и расписания pg-boss', removed('lanes/lane.toml')],
   ['проект без таблиц входа', 'emailCase', 'у таблицы входа почта уникальна без учёта регистра', removed(USERS)],
   ['проект без формата', 'formatConfig', 'формат — общий', removed('.oxfmtrc.json')],

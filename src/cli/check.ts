@@ -169,10 +169,12 @@ function readPlan(isFull: boolean): Plan {
 async function execute({ fast, heavy, needsNuxt }: Plan, loadStack: () => Promise<TestStack>): Promise<StepResult[]> {
   const steps: StepResult[] = []
   const isGreen = (): boolean => steps.every(({ code }) => code === 0)
-  /* Один раз и до всех: `.nuxt` читают и линт, и типы, и тесты компонентов. */
-  if (needsNuxt) steps.push(await run('prepare', [fileURLToPath(new URL('./index.ts', import.meta.url)), 'prepare']))
-  /* Дальше `.nuxt` не трогают до конца проверки: из-за правки посреди неё он исчезал бы из-под соседних шагов. */
-  process.env.NUXT_STACK_PREPARED = process.cwd()
+  if (needsNuxt) {
+    /* Один раз и до всех: `.nuxt` читают и линт, и типы, и тесты компонентов. */
+    steps.push(await run('prepare', [fileURLToPath(new URL('./index.ts', import.meta.url)), 'prepare']))
+    /* До конца проверки его больше не трогают: из-за правки посреди неё он исчезал бы из-под соседних шагов. */
+    process.env.NUXT_STACK_PREPARED = process.cwd()
+  }
   if (isGreen()) steps.push(...(await Promise.all(fast.map((step) => run(step)))))
   if (isGreen() && heavy.length > 0 && existsSync('test/stack.ts')) steps.push(await raiseStand(loadStack))
   if (!isGreen()) return steps

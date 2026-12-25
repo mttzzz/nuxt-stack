@@ -2,12 +2,10 @@
    `bun test`, чтобы все наборы читались одинаково, и с причинами пропусков: сам Playwright их не печатает. */
 import { relative } from 'node:path'
 
-/* Проект без Playwright этот файл не грузит, но типы проверяет. */
-// @ts-ignore: модуля нет только у такого проекта
-import type * as playwright from '@playwright/test/reporter'
+import type { Suite, TestCase } from '@playwright/test/reporter'
 
 export default class CheckReporter {
-  #tests: playwright.TestCase[] = []
+  #tests: TestCase[] = []
 
   /** С этим ответом Playwright зовёт `onConfigure` — до загрузки тестов. */
   version(): string {
@@ -19,28 +17,20 @@ export default class CheckReporter {
     config.forbidOnly = true
   }
 
-  onBegin(suite: playwright.Suite): void {
+  onBegin(suite: Suite): void {
     this.#tests = suite.allTests()
   }
 
   onEnd(): void {
-    const skipped = this.#tests.filter((test: playwright.TestCase) => test.outcome() === 'skipped')
-    const failed = this.#tests.filter((test: playwright.TestCase) => test.outcome() === 'unexpected')
+    const skipped = this.#tests.filter((test) => test.outcome() === 'skipped')
+    const failed = this.#tests.filter((test) => test.outcome() === 'unexpected').length
     for (const test of skipped) {
-      const reason = test.annotations.find(({ type }: { type: string }) => type === 'skip' || type === 'fixme')
+      const reason = test.annotations.find(({ type }) => type === 'skip' || type === 'fixme')?.description
       const name = test.titlePath().slice(3).join(' > ')
-      console.log(
-        `${relative('', test.location.file)}:\n(skip) ${[name, reason?.description].filter(Boolean).join(': ')}`,
-      )
+      console.log(`${relative('', test.location.file)}:\n(skip) ${name}${reason === undefined ? '' : `: ${reason}`}`)
     }
-    const files = new Set(this.#tests.map((test: playwright.TestCase) => test.location.file))
-    console.log(
-      [
-        ` ${this.#tests.length - skipped.length - failed.length} pass`,
-        ` ${skipped.length} skip`,
-        ` ${failed.length} fail`,
-        `Ran ${this.#tests.length} tests across ${files.size} files.`,
-      ].join('\n'),
-    )
+    const files = new Set(this.#tests.map(({ location }) => location.file)).size
+    console.log(` ${this.#tests.length - skipped.length - failed} pass\n ${skipped.length} skip\n ${failed} fail`)
+    console.log(`Ran ${this.#tests.length} tests across ${files} files.`)
   }
 }

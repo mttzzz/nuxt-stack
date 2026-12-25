@@ -12,7 +12,7 @@ import { filesOf, PACKAGE_SOURCES } from '../test/stack/build.ts'
 const MARK = '.nuxt/nuxt-stack.prepared'
 /* Здесь Nuxt ничего не ищет, как и в `*.md` корня. Всё остальное, и незнакомое, — его вход: модуль вправе читать что угодно. */
 const FOREIGN = new Set(['deploy', 'dist', 'docs', 'drizzle', 'lanes', 'node_modules', 'scripts', 'services', 'test'])
-const PAGE_MACRO = /\bdefine(?:PageMeta|RouteRules)\(/gu
+const PAGE_MACRO = /\bdefine(?:PageMeta|RouteRules)\s*\(/gu
 
 /** Код сервера, из которого Nuxt берёт только имена файлов. Экспорты `server/utils` он видит: они есть в `#imports`. */
 const isServerBody = (path: string): boolean => path.startsWith('server/') && !path.startsWith('server/utils/')
