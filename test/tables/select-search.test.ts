@@ -904,7 +904,7 @@ describe('ожидание и сбой выдачи — строкой спис�
     await until(() => search.isInitialized.value)
     expect(search.options.value).toHaveLength(20)
     expect(labels(search)).toEqual(['Не удалось загрузить список', 'Загрузка…'])
-    expect(search.items.value.every(({ type, disabled }) => type === 'label' || disabled)).toBe(true)
+    expect(search.items.value.every(({ type }) => type === 'label')).toBe(true)
     await until(() => search.items.value.length === 20)
   })
 
