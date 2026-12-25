@@ -40,6 +40,13 @@ const FRAGMENT: TextRule = [/((?:^|[\s"#])(?=[^\s"#]*#)(?:[^\s"#]*[^\w\s"#])?\/[
 
 export const BROWSER_RULES: readonly TextRule[] = [FRAGMENT, ...SECRETS]
 
+/** Параметр адреса с говорящим именем. В событиях SDK его прячет сам SDK, по этому же списку имён; здесь — для отправленного без него. */
+export const SECRET_QUERY: TextRule = [
+  // oxlint-disable-next-line prefer-named-capture-group -- именованных групп в ES5 нет
+  /([?&][^\s"=&#]{0,80}(?:auth|token|secret|session|passw|pwd|key|jwt|bearer|sso|saml|[cx]srf|credentials|sid|identity|cookie)[^\s"=&#]{0,80}=)[^\s"&#]+/gi,
+  '$1[Filtered]',
+]
+
 export function applyRules(text: string, rules: readonly TextRule[]): string {
   let clean = text
   for (const [pattern, replacement] of rules) clean = clean.replace(pattern, replacement)

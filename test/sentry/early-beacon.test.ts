@@ -30,20 +30,16 @@ function open(
     Promise.reject(new Error('офлайн')),
   )
   const { href, hostname, pathname } = new URL(page)
-  runInContext(
-    buildEarlyBeaconScript({ ...OPTIONS, ...options }),
-    createContext({
-      window: {
-        location: { href, hostname, pathname },
-        navigator: { userAgent: 'Старый браузер', sendBeacon: sendBeacon === null ? undefined : beacon },
-        crypto,
-        fetch: fetchMock,
-        addEventListener: (type: string, listener: (event: { detail: unknown }) => void) =>
-          listeners.set(type, listener),
-      },
-    }),
-  )
+  const window: Pick<Window, '__nuxtStackSentry'> & Record<string, unknown> = {
+    location: { href, hostname, pathname },
+    navigator: { userAgent: 'Старый браузер', sendBeacon: sendBeacon === null ? undefined : beacon },
+    crypto,
+    fetch: fetchMock,
+    addEventListener: (type: string, listener: (event: { detail: unknown }) => void) => listeners.set(type, listener),
+  }
+  runInContext(buildEarlyBeaconScript({ ...OPTIONS, ...options }), createContext({ window }))
   return {
+    window,
     beacon,
     fetchMock,
     chunk: (detail: ChunkReloadBlockedEventDetail) => listeners.get('app:chunk-reload-blocked')?.({ detail }),
@@ -167,14 +163,25 @@ describe('исходы', () => {
     })
   })
 
-  test('исходы, при которых приложение живо, шлёт клиентский плагин', () => {
+  test('упавший чанк живой вкладки: пока SDK нет — раз на причину, с ним скрипт молчит', () => {
     const page = open()
-    const error = new Error('чанк')
+    const error = new TypeError('Failed to fetch dynamically imported module')
+    const cooldown: ChunkReloadBlockedEventDetail = { reason: 'cooldown', error, buildId: 'b1' }
     page.chunk({ reason: 'not-stale', error, probes: [], buildId: 'b1' })
-    page.chunk({ reason: 'cooldown', error, buildId: 'b1' })
+    page.chunk(cooldown)
+    page.chunk(cooldown)
+    delete page.window.__nuxtStackSentry
     page.chunk({ reason: 'circuit-breaker', error, probes: [], buildId: 'b1', attempts: 4, windowMs: 1 })
 
-    expect(page.events()).toEqual([])
+    expect(page.events()).toMatchObject([
+      {
+        message: 'Чанк не загрузился сразу после перезагрузки',
+        level: 'error',
+        fingerprint: ['chunk-reload-blocked', 'cooldown'],
+        tags: { 'chunk.reason': 'cooldown', 'chunk.error': error.message },
+        contexts: { chunk: { buildId: 'b1' } },
+      },
+    ])
   })
 })
 

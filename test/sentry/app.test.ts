@@ -7,6 +7,7 @@ import { type Browser, type Page, chromium } from 'playwright-core'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from './helpers/app.ts'
 import { type FakeSentry, type SentryEvent, startFakeSentry } from './helpers/fake-sentry.ts'
 import { BOT, BOT_URL, LAUNCH, PRIVATE_TEXT, SIGNATURE } from './helpers/secrets.ts'
+import { flushSdk, play, sdkReady } from './helpers/tab.ts'
 
 /* Прод-сборка потребителя под Bun: что на самом деле приходит в Sentry, когда падает сервер или вкладка. Пакет лежит в node_modules, а
    `@opentelemetry/api` проекту не виден: без него сборка обязана работать. */
@@ -409,6 +410,8 @@ describe('браузер', () => {
     const page = await newPage()
     await page.goto(base + path)
     await page.getByRole('button').waitFor()
+    /* Здесь — что шлёт сам SDK; что было до него — late-sdk.test.ts. */
+    await sdkReady(page)
     return page
   }
 
@@ -587,14 +590,9 @@ describe('браузер', () => {
   })
 })
 
-/** Сценарий из кода приложения (fixtures/app/app/app.vue): кадры ошибки — в его чанке. */
-async function play(page: Page, scenario: string): Promise<void> {
-  await page.evaluate(`void scenarios['${scenario}']()`)
-}
-
 /** Всё, что вкладка отправила. Последним уходит отчёт-метка: пришёл он — пришло и остальное. */
 async function eventsOf(page: Page): Promise<SentryEvent[]> {
-  await page.evaluate('globalThis.flushSentry?.()')
+  await flushSdk(page)
   await page.evaluate(() => {
     navigator.sendBeacon('/api/sentry-tunnel', '{}\n{"type":"event"}\n{"message":"end"}\n')
   })

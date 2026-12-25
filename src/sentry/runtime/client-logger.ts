@@ -1,7 +1,6 @@
-import { consoleSandbox } from '@sentry/core'
-import { addBreadcrumb, captureException, getCurrentScope, isEnabled } from '@sentry/vue'
-
-import { type LogMethod, type ReportingSdk, reportProblem } from './utils/logger-report.ts'
+import { lineOf } from './utils/log-call.ts'
+import type { LogMethod } from './utils/logger-report.ts'
+import { outlet } from './utils/outlet.ts'
 
 /* Логгер браузера: те же правила, что у серверного, но только `warn` и `error`. */
 
@@ -10,31 +9,20 @@ export interface ClientLogger {
   error: LogMethod
 }
 
-/* Имена поимённо, а не `import * as Sentry`: объект пространства имён, переданный значением, удерживает в сборке весь `@sentry/browser`
-   вместе с replay и feedback — десятки килобайт на каждой странице. */
-const sdk: ReportingSdk = { addBreadcrumb, captureException, getCurrentScope, isEnabled }
 const loggers = new Map<string, ClientLogger>()
 
 export function createLogger(tag: string): ClientLogger {
   const existing = loggers.get(tag)
   if (existing !== undefined) return existing
 
-  function print(method: keyof ClientLogger, message: string, args: unknown[]): void {
-    consoleSandbox(() => {
-      console[method](`[${tag}]`, message, ...args)
-    })
+  function methodOf(method: keyof ClientLogger, level: 'warning' | 'error'): LogMethod {
+    return function write(message, ...args) {
+      outlet.take?.({ level, ...lineOf(write, message, args, tag) })
+      outlet.print(method, [`[${tag}]`, message, ...args])
+    }
   }
 
-  const logger: ClientLogger = {
-    warn(message, ...args) {
-      reportProblem(sdk, 'warning', tag, message, args, logger.warn)
-      print('warn', message, args)
-    },
-    error(message, ...args) {
-      reportProblem(sdk, 'error', tag, message, args, logger.error)
-      print('error', message, args)
-    },
-  }
+  const logger: ClientLogger = { warn: methodOf('warn', 'warning'), error: methodOf('error', 'error') }
   loggers.set(tag, logger)
   return logger
 }

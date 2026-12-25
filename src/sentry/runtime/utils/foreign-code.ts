@@ -3,10 +3,8 @@ import type { Event } from '@sentry/core'
 /* ЧУЖОЙ КОД НА СТРАНИЦЕ: расширения и скрипты, которые браузер вставляет сам (перевод, автозаполнение). Текст у такой ошибки бывает
    любым, поэтому решает стек: ни одного кадра нашего бандла — не наша ошибка. */
 
-const EXTENSION = /^(?:chrome|moz|safari(?:-web)?)-extension:\/\//u
-
-/* Кадры без файла. Строкой `undefined` источник вставленного скрипта называет Chrome на iOS. */
-const NO_FILE: ReadonlySet<string> = new Set(['', '<anonymous>', 'undefined', '[native code]'])
+/* Кадр расширения или кадр без файла: строкой `undefined` источник вставленного скрипта называет Chrome на iOS. */
+const NOT_OURS = /^(?:(?:chrome|moz|safari(?:-web)?)-extension:.*|<anonymous>|undefined|\[native code\])?$/su
 
 /* Тот же вставленный скрипт, когда стека нет вовсе: узнать его можно только по точному тексту. */
 const STACKLESS_INJECTION = 'Error: La'
@@ -26,7 +24,5 @@ export function isForeignCode(event: Event, documentUrls: ReadonlySet<string>): 
   if (frames.length === 0) {
     return values.length > 0 && values.every(({ type, value }) => `${type}: ${value}` === STACKLESS_INJECTION)
   }
-  return frames.every(
-    ({ filename = '' }) => NO_FILE.has(filename) || EXTENSION.test(filename) || documentUrls.has(documentUrl(filename)),
-  )
+  return frames.every(({ filename = '' }) => NOT_OURS.test(filename) || documentUrls.has(documentUrl(filename)))
 }

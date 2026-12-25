@@ -1,7 +1,8 @@
 import type { BunInspectOptions } from 'bun'
 
 import { SECRETS, SECRET_NAME, type TextRule, applyRules } from '../../privacy.ts'
-import { attempt, isPlainObject } from './logger-report.ts'
+import { attempt } from './log-call.ts'
+import { isPlainObject } from './logger-report.ts'
 
 /* Query запроса наружу: в ней бывают ключи и личные данные. ofetch пишет адрес в текст ошибки (`[POST] "адрес": …`), Bun — в поле `path`.
    Кавычка внутри адреса экранирована. Когда текст ошибки сам напечатан строкой в поле объекта, все кавычки в нём экранированы на уровень

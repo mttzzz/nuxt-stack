@@ -1,6 +1,11 @@
 /* Sentry на localhost: приёмник событий и ровно столько API, сколько нужно плагину сборки, чтобы завести релиз и загрузить карты. */
 
+interface Stacktrace {
+  frames?: { filename?: string; function?: string; lineno?: number; colno?: number }[]
+}
+
 export interface SentryEvent {
+  timestamp?: number
   message?: string
   level?: string
   logger?: string
@@ -9,11 +14,12 @@ export interface SentryEvent {
     values: {
       type?: string
       value?: string
-      mechanism?: { type?: string; handled?: boolean }
-      stacktrace?: { frames?: { filename?: string; function?: string }[] }
+      mechanism?: { type?: string; handled?: boolean; synthetic?: boolean }
+      stacktrace?: Stacktrace
     }[]
   }
-  threads?: { values: { stacktrace?: { frames?: { filename?: string; function?: string }[] } }[] }
+  threads?: { values: { stacktrace?: Stacktrace }[] }
+  debug_meta?: { images?: { type?: string; code_file?: string; debug_id?: string }[] }
   fingerprint?: string[]
   tags?: Record<string, string>
   extra?: Record<string, unknown>
@@ -38,7 +44,8 @@ export interface FakeSentry {
   stop: () => Promise<void>
 }
 
-function eventsOf(envelope: string): SentryEvent[] {
+/** События конверта. */
+export function eventsOf(envelope: string): SentryEvent[] {
   const [, ...lines] = envelope.split('\n')
   return lines
     .filter((_line, index) => index % 2 === 1 && lines[index - 1]!.includes('"type":"event"'))
