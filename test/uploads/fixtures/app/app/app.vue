@@ -5,7 +5,9 @@ import { useNewVersion } from '@mttzzz/nuxt-stack/version'
 import { ref, shallowRef } from 'vue'
 
 const failureText = createFailureText()
-const { deal = '1', delay = '0' } = Object.fromEntries(new URLSearchParams(location.search))
+const { delay = '0' } = Object.fromEntries(new URLSearchParams(location.search))
+/* Where the files go: a person may change it without a reload, and the chosen files stay. */
+const deal = ref('1')
 const files = shallowRef<File[]>([])
 const title = ref('акт')
 const answer = ref('')
@@ -21,9 +23,9 @@ async function save() {
   percents.value = []
   try {
     const saved = await uploadFiles(files.value, {
-      ticket: (file) => $fetch(`/api/deals/${deal}/uploads`, { method: 'POST', body: file }),
+      ticket: (file) => $fetch(`/api/deals/${deal.value}/uploads`, { method: 'POST', body: file }),
       save: (keys) =>
-        $fetch<string[]>(`/api/deals/${deal}/files`, {
+        $fetch<string[]>(`/api/deals/${deal.value}/files`, {
           method: 'POST',
           body: { keys, title: title.value, delayMs: Number(delay) },
         }),
@@ -46,6 +48,10 @@ async function save() {
   <input
     v-model="title"
     data-testid="title"
+  />
+  <input
+    v-model="deal"
+    data-testid="deal"
   />
   <button @click="save">Сохранить</button>
   <button @click="cancel?.abort()">Отмена</button>

@@ -62,7 +62,7 @@ const file = (name: string, mb: number, fill = 7) => ({
 })
 
 const records = () =>
-  database.client<Array<{ key: string; name: string; title: string }>>`select * from files order by id`
+  database.client<Array<{ deal: string; key: string; name: string; title: string }>>`select * from files order by id`
 
 /** Вкладка вошедшего человека с формой загрузки. */
 async function openTab(browser: Browser, url = server.origin) {
@@ -164,7 +164,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
     expect(tab.puts).toEqual(['хранилище', 'сервер', 'сервер'])
   })
 
-  test('билет просрочился, пока форма стояла, — отказ словами, а следующее нажатие грузит заново', async () => {
+  test('a ticket that expired while the form stood: the next press uploads again and saves', async () => {
     const tab = await openTab(browser)
     await tab.page.route('**/api/deals/1/files', (route) => route.abort(), { times: 1 })
     await tab.choose(file('акт.pdf', 1))
@@ -173,11 +173,57 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
     await database.client`update nuxt_stack_uploads.tickets set expires_at = now()`
 
     await tab.press('Сохранить')
-    expect(await tab.answer()).toContain('ждал дольше суток')
-    await tab.press('Сохранить')
 
     expect(await tab.answer()).toBe(`сохранено акт.pdf:${MB}`)
     expect(tab.puts).toHaveLength(2)
+  })
+
+  test('the same file sent to another deal after a failed save is saved at the first try', async () => {
+    const tab = await openTab(browser)
+    await tab.page.route('**/api/deals/1/files', (route) => route.abort(), { times: 1 })
+    await tab.choose(file('акт.pdf', 1))
+    await tab.press('Сохранить')
+    await tab.answer()
+
+    await tab.page.getByTestId('deal').fill('2')
+    await tab.press('Сохранить')
+
+    expect(await tab.answer()).toBe(`сохранено акт.pdf:${MB}`)
+    expect((await records()).map(({ deal }) => deal)).toEqual(['2'])
+    expect(tab.puts).toEqual(['хранилище', 'хранилище'])
+  })
+
+  test('a write that refuses fresh tickets too is asked once more and no further', async () => {
+    const tab = await openTab(browser)
+    let writes = 0
+    await tab.page.route('**/api/deals/1/files', (route) => {
+      writes += 1
+      if (writes === 1) return route.abort()
+      const json = { statusCode: 422, message: 'Файл уже сохранён', data: { code: 'UPLOAD_NOT_FOUND' } }
+      return route.fulfill({ status: 422, json })
+    })
+    await tab.choose(file('акт.pdf', 1))
+    await tab.press('Сохранить')
+    await tab.answer()
+    await tab.press('Сохранить')
+
+    expect(await tab.answer()).toBe('Файл уже сохранён')
+    expect(writes).toBe(3)
+    expect(tab.puts).toHaveLength(2)
+  })
+
+  test('a refusal the storage answers with does not move the tab to the server', async () => {
+    const tab = await openTab(browser)
+    await tab.page.route(
+      `http://${storageHost}/**`,
+      (route) => route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' } }),
+      { times: 1 },
+    )
+    await tab.choose(file('акт.pdf', 1), file('смета.xlsx', 1))
+    await tab.press('Сохранить')
+
+    expect(await tab.answer()).toBe(`сохранено акт.pdf:${MB}, смета.xlsx:${MB}`)
+    expect(tab.puts).toEqual(['хранилище', 'сервер', 'хранилище'])
   })
 })
 
@@ -205,6 +251,16 @@ describe('Chromium, у которого своя дорога до хранил�
       expect(stored.map((body, index) => body?.equals(files[index]!.buffer))).toEqual([true, true])
     },
   )
+
+  test('an answer lost after the file left does not move the tab to the server', async () => {
+    road.become('unread')
+    const tab = await openTab(browser)
+    await tab.choose(file('акт.pdf', 1), file('смета.xlsx', 1))
+    await tab.press('Сохранить')
+
+    expect(await tab.answer()).toBe(`сохранено акт.pdf:${MB}, смета.xlsx:${MB}`)
+    expect(tab.puts).toEqual(['хранилище', 'сервер', 'хранилище', 'сервер'])
+  })
 
   test('отмена на полпути: ни файла, ни записи; следующее нажатие грузит с начала', async () => {
     road.become('slow')
@@ -288,7 +344,7 @@ test('хранилище лежит и для сервера — человек 
     await tab.choose(file('акт.pdf', 1))
     await tab.press('Сохранить')
 
-    expect(await tab.answer()).toBe('Хранилище временно недоступно, попробуйте ещё раз')
+    expect(await tab.answer()).toBe('Файл «акт.pdf»: Хранилище временно недоступно, попробуйте ещё раз')
   } finally {
     await browser.close()
     down.kill('SIGKILL')

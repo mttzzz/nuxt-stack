@@ -7,10 +7,10 @@ import type { FileFacts, UploadTicket } from './rules.ts'
 /* Хранилище, до которого не пускает сеть, чаще молчит, чем отказывает, и браузер ждал бы его минутами. */
 const SILENCE_MS = 5_000
 
-/* Хранилища, до которых дотянулся только сервер: следующим файлам этой вкладки пробовать их незачем. */
+/* Storages only the server gets through to: the next files of this tab need not try them. */
 const unreachable = new Set<string>()
 
-/* Загруженное, о записи чего ещё не известно: повтор с теми же файлами шлёт те же ключи, и сервер отвечает тем, что уже записал. */
+/* Uploaded files not yet known to be written: a repeat sends the same keys, and the server answers with what it has already written. */
 const uploads = new WeakMap<File, Promise<string>>()
 
 /* Отказ в том виде, в каком его читает `/errors`: `createFailureText` покажет `text`. */
@@ -62,7 +62,7 @@ function put(file: File, url: string, { headers, onSent, signal, silenceMs }: Pu
       else if (status === 0) reject(failureOf(file, signal?.aborted ? 'aborted' : 'network'))
       else {
         const { kind, text } = describeFailure({ status, data })
-        reject(failureOf(file, kind, text))
+        reject(failureOf(file, kind, text && `Файл «${file.name}»: ${text}`))
       }
     })
     xhr.open('PUT', url)
@@ -80,16 +80,24 @@ async function send(file: File, ticket: UploadTicket, options: Pick<PutOptions, 
     return
   }
   const { origin } = new URL(uploadUrl)
+  let isCutOff = false
   if (!unreachable.has(origin)) {
+    let hasSent = false
+    const onSent = (bytes: number) => {
+      hasSent ||= bytes > 0
+      options.onSent(bytes)
+    }
     try {
-      await put(file, uploadUrl, { ...options, headers, silenceMs: SILENCE_MS })
+      await put(file, uploadUrl, { ...options, headers, onSent, silenceMs: SILENCE_MS })
       return
     } catch (error) {
       if (options.signal?.aborted) throw error
+      /* Only no answer with nothing sent: a refusal, or a loss after the file left, says nothing about the next file. */
+      isCutOff = !hasSent && describeFailure(error).kind === 'network'
     }
   }
   await put(file, relayUrl, { ...options, headers })
-  unreachable.add(origin)
+  if (isCutOff) unreachable.add(origin)
 }
 
 export interface UploadOptions<Saved> {
@@ -103,8 +111,9 @@ export interface UploadOptions<Saved> {
 }
 
 /**
- * Грузит файлы по одному, чтобы на медленном канале каждый ехал во всю ширину, и записывает их. Не вышло — зовите снова с теми же файлами:
- * что уже доехало, второй раз не поедет, а записанное не запишется дважды.
+ * Uploads the files one by one, so that each gets the whole width of a slow link, and writes them. Failed — call again with the same files:
+ * what has arrived does not travel twice, and what is written is not written twice. The same files may go elsewhere too: the write refuses
+ * keys of another purpose or target, and the files travel again with tickets of their own.
  */
 export function uploadFiles<Saved>(
   files: readonly File[],
@@ -123,31 +132,40 @@ export function uploadFiles<Saved>(
       return issued.key
     }
 
-    const keys: string[] = []
-    let before = 0
-    for (const file of files) {
-      let key = uploads.get(file)
-      if (key === undefined) {
-        key = upload(file, before)
-        uploads.set(file, key)
-        void key.catch(() => uploads.delete(file))
+    async function attempt(): Promise<Saved> {
+      /* What a remembered upload was sent for, the client cannot tell; the write can. */
+      const isReused = files.some((file) => uploads.has(file))
+      const keys: string[] = []
+      let before = 0
+      for (const file of files) {
+        let key = uploads.get(file)
+        if (key === undefined) {
+          key = upload(file, before)
+          uploads.set(file, key)
+          void key.catch(() => uploads.delete(file))
+        }
+        // oxlint-disable-next-line no-await-in-loop -- по одному намеренно
+        keys.push(await key)
+        before += file.size
       }
-      // oxlint-disable-next-line no-await-in-loop -- по одному намеренно
-      keys.push(await key)
-      before += file.size
+
+      const forget = () => {
+        for (const file of files) uploads.delete(file)
+      }
+      try {
+        const saved = await save(keys)
+        forget()
+        show(100)
+        return saved
+      } catch (error) {
+        if (describeFailure(error).code !== 'UPLOAD_NOT_FOUND') throw error
+        forget()
+        /* Once: nothing is remembered now. */
+        if (!isReused) throw error
+        return attempt()
+      }
     }
 
-    const forget = () => {
-      for (const file of files) uploads.delete(file)
-    }
-    try {
-      const saved = await save(keys)
-      forget()
-      show(100)
-      return saved
-    } catch (error) {
-      if (describeFailure(error).code === 'UPLOAD_NOT_FOUND') forget()
-      throw error
-    }
+    return attempt()
   })
 }

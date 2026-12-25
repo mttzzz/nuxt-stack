@@ -8,6 +8,8 @@ export type RoadState =
   | 'silent'
   /** Ответы без заголовков CORS, как у бакета, где их не настроили. */
   | 'no-cors'
+  /** The file leaves, and the answer to it cannot be read: CORS headers are gone from the answers to PUT only. */
+  | 'unread'
   /** Около 4 МБ в секунду. */
   | 'slow'
 
@@ -32,7 +34,10 @@ export async function openRoad(target: string): Promise<Road> {
     sockets.add(client)
     client.on('error', () => undefined)
     client.on('close', () => sockets.delete(client))
+    /* Whose answer comes next: a connection carries one request at a time. */
+    let method = ''
     client.on('data', (chunk) => {
+      method = /^(?:OPTIONS|PUT) /u.exec(String(chunk.slice(0, 8)))?.[0] ?? method
       if (String(chunk.slice(0, 8)) === 'OPTIONS ') preflights += 1
     })
     if (state === 'silent') return
@@ -47,8 +52,9 @@ export async function openRoad(target: string): Promise<Road> {
       setTimeout(() => client.resume(), chunk.length / SLOW_BYTES_PER_MS)
     })
     upstream.on('data', (chunk) => {
+      const isHidden = state === 'no-cors' || (state === 'unread' && method === 'PUT ')
       const text = chunk.toString('latin1')
-      client.write(state === 'no-cors' ? Buffer.from(text.replaceAll(/access-control-/giu, 'x-'), 'latin1') : chunk)
+      client.write(isHidden ? Buffer.from(text.replaceAll(/access-control-/giu, 'x-'), 'latin1') : chunk)
     })
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
