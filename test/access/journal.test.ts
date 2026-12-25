@@ -82,6 +82,9 @@ test('which records already hold what would be set: by the column a name stands 
   expect(await journal.holding(asked, { managerId: 'o1' })).toEqual(['o2'])
   expect(await journal.holding(asked, { name: 'А', phone: 'other' })).toEqual([])
   expect(await journal.holding(asked, { comment: 'any' })).toEqual([])
+  /* Another table has the same key and the same column, with something else in it. */
+  await database.client.unsafe(`insert into stamps values (1); update stamps set note = 'x'`)
+  expect(await journal.holding(['1'], { note: 'x' })).toEqual([])
 })
 
 test.each<[string, string, string[]]>([

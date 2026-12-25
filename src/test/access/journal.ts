@@ -44,7 +44,7 @@ export interface Journal {
   names: () => Promise<string[]>
   /** Which of these are not in any database row. */
   missing: (values: readonly string[]) => Promise<string[]>
-  /** Which of these records already hold every one of the values they have a column for, at least one. */
+  /** Which of these records already hold every one of the values they have a column for, at least one; tables may share a key. */
   holding: (ids: readonly string[], values: Readonly<Record<string, unknown>>) => Promise<string[]>
   /** Gives people unique values of personal fields: by them the field is recognized in a response, whatever it is named there. */
   plant: (
@@ -133,8 +133,9 @@ begin
   end loop;
 end $$;
 
-/* The ids are primary keys. A value is compared with the column its name stands for; one without a column says nothing. */
-create function nuxt_stack_access.holding(ids text, wanted text) returns setof text language plpgsql as $$
+/* The ids are primary keys. A value is compared with the column its name stands for; one without a column says nothing.
+   Tables may share a key, so every row that has it and such a column is returned. */
+create function nuxt_stack_access.differences(ids text, wanted text) returns table (id text, differing bigint) language plpgsql as $$
 declare
   target record;
 begin
@@ -145,11 +146,11 @@ begin
     join pg_attribute k on k.attrelid = t.relation and k.attnum = i.indkey[0]
   loop
     return query execute format(
-      'select whole.%2$s::text from %1$s whole, lateral (
+      'select whole.%2$s::text, fields.differing from %1$s whole, lateral (
          select count(*) as named, count(*) filter (where held.value <> asked.value) as differing
          from jsonb_each($2) asked join jsonb_each(to_jsonb(whole)) held on lower(replace(held.key, ''_'', '''')) = lower(asked.key)
        ) fields
-       where whole.%2$s::text in (select jsonb_array_elements_text($1)) and fields.named > 0 and fields.differing = 0',
+       where whole.%2$s::text in (select jsonb_array_elements_text($1)) and fields.named > 0',
       target.relation, target.key) using ids::jsonb, wanted::jsonb;
   end loop;
 end $$;
@@ -352,7 +353,8 @@ export async function openJournal(url: string): Promise<Journal> {
     },
     async holding(ids, values) {
       const rows: { id: string }[] = await sql`
-        select id from nuxt_stack_access.holding(${JSON.stringify(ids)}, ${JSON.stringify(values)}) id`
+        select id from nuxt_stack_access.differences(${JSON.stringify(ids)}, ${JSON.stringify(values)})
+        group by id having max(differing) = 0`
       return rows.map(({ id }) => id)
     },
     async plant(fields, sources, people, others) {
