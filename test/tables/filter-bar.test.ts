@@ -136,7 +136,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         await route.continue()
       },
     )
-    await page.getByRole('combobox', { name: 'Ответственный' }).click()
+    await page.getByLabel('Ответственный').click()
     await options().first().waitFor()
     await page.keyboard.type('Мария')
     await page.keyboard.press('Enter')
