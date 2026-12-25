@@ -193,7 +193,6 @@ export function defineTestStack(options: TestStackOptions): TestStack {
     NUXT_TEST_MODE: '1',
     BETTER_AUTH_URL: address.host,
     SENTRY_DISABLED: '1',
-    SENTRY_DSN: '',
     NODE_ENV: 'test',
     NO_COLOR: '1',
     ...options.env?.(address),

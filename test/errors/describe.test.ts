@@ -8,6 +8,7 @@ import {
   createFailureText,
   describeFailure,
   type Failure,
+  isOutage,
   MalformedResponseError,
   NETWORK_ERROR_MESSAGES,
   timeoutSignal,
@@ -401,4 +402,18 @@ describe('формы в Bun', () => {
       Object.defineProperties(AbortSignal, { timeout: saved.timeout, any: saved.any })
     }
   })
+})
+
+test.each<[string, unknown, boolean]>([
+  ['сеть оборвалась', new TypeError('Failed to fetch'), true],
+  ['сервер упал', createError({ statusCode: 500 }), true],
+  ['шлюз отвечает «сервера нет»', createError({ statusCode: 503 }), true],
+  ['ошибка в коде чтения', new TypeError("Cannot read properties of undefined (reading 'id')"), true],
+  ['нет права', createError({ statusCode: 403 }), false],
+  ['такой записи нет', createError({ statusCode: 404 }), false],
+  /* Так отмену называет vue-query. */
+  ['запрос отменил сам экран', new Error('CancelledError'), false],
+])('isOutage: %s — %s', (_name, error, expected) => {
+  expect(isOutage(error)).toBe(expected)
+  expect(isOutage(describeFailure(error))).toBe(expected)
 })

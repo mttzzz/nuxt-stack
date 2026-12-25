@@ -14,6 +14,6 @@ export default defineNuxtConfig({
     },
     access: true,
     search: false,
-    server: { websocket: { path: '/api/ws' } },
+    server: { websocket: { path: '/api/ws', maxFrameBytes: 65_536, backpressureLimitBytes: 1_048_576 } },
   },
 })
