@@ -48,6 +48,8 @@
   `app.config.ts` складываются с ними, в споре главнее свой. Убрать заводской — обратным классом (`pb-0`).
 - **Список выбора** (`USelect`, `USelectMenu`, `UInputMenu`) растёт по самому длинному названию, но не шире экрана и 48rem; что не поместилось,
   переносится.
+- **Green, yellow and red of a state** (`success`, `warning`, `error`) are darker on a light page: shades 800, 800 and 700 instead of 500, which could not be read.
+  Your own `--ui-warning` and the like, written outside `@layer`, win.
 - **Полоса прокрутки** тонкая, цвета приглушённого текста, у всего, что прокручивается. Правило стоит в слое `base`: спрячет её утилита
   `[scrollbar-width:none]`.
 - **Телефон:** каркас, окна и уведомления Nuxt UI не уходят под клавиатуру и вырез, [подробно](interface.md#телефон-и-планшет).

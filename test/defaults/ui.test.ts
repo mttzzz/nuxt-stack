@@ -218,6 +218,62 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(await widths()).toEqual(['thin', 'none'])
   })
 
+  test('words about a state can be read on a light page; the dark theme and the shades of a project stay', async () => {
+    page = await browser.newPage({ colorScheme: 'light' })
+    await page.goto(`${origin}/colors`)
+    /** Contrast of the words with what is behind them, over white: success, warning, error, each on a pale badge and on a solid one. */
+    const contrasts = (section: string) =>
+      page
+        .getByTestId(section)
+        .locator('[data-slot="base"]')
+        .evaluateAll((badges) => {
+          const context = document.createElement('canvas').getContext('2d')!
+          const lightness = (...layers: string[]): number => {
+            for (const layer of ['#fff', ...layers]) {
+              context.fillStyle = layer
+              context.fillRect(0, 0, 1, 1)
+            }
+            const [red = 0, green = 0, blue = 0] = Array.from(context.getImageData(0, 0, 1, 1).data, (value) => {
+              const share = value / 255
+              return share <= 0.03928 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4
+            })
+            return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+          }
+          return badges.map((badge) => {
+            const { color, backgroundColor } = getComputedStyle(badge)
+            const [dark = 0, light = 0] = [lightness(backgroundColor), lightness(backgroundColor, color)].toSorted(
+              (left, right) => left - right,
+            )
+            return (light + 0.05) / (dark + 0.05)
+          })
+        })
+    const shades = (section: string) =>
+      page.getByTestId(section).evaluate((element) => {
+        const style = getComputedStyle(element)
+        const same = (name: string, shade: number): boolean =>
+          style.getPropertyValue(`--ui-${name}`) === style.getPropertyValue(`--ui-color-${name}-${String(shade)}`)
+        return { isBright: ['success', 'warning', 'error'].map((name) => same(name, 400)), brand: same('primary', 500) }
+      })
+
+    await page.getByTestId('page').waitFor()
+    for (const section of ['page', 'light']) {
+      const found = await contrasts(section)
+      expect(found).toHaveLength(6)
+      expect(Math.min(...found)).toBeGreaterThan(4.5)
+    }
+    expect((await shades('page')).brand).toBe(true)
+    expect((await shades('dark')).isBright).toEqual([true, true, true])
+    expect(
+      await page.getByTestId('own').evaluate((element) => getComputedStyle(element).getPropertyValue('--ui-warning')),
+    ).toBe('#010203')
+
+    await page.evaluate(() => {
+      document.documentElement.classList.remove('light')
+      document.documentElement.classList.add('dark')
+    })
+    expect((await shades('page')).isBright).toEqual([true, true, true])
+  })
+
   test('диктору шаги не считают по-английски', async () => {
     await open()
     expect(await page.getByText('Первый').isVisible()).toBe(true)
