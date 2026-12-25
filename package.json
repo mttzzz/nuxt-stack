@@ -89,6 +89,7 @@
     "./test/sentry": "./src/test/sentry.ts",
     "./test/stack": "./src/test/stack/index.ts",
     "./test/guards": "./src/test/guards/index.ts",
+    "./test/inspect": "./src/test/inspect/index.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -119,6 +120,7 @@
     "@tanstack/vue-query": "^5.108.9",
     "@types/bun": "^1.5.0",
     "acorn": "^8.19.2",
+    "axe-core": "4.14.1",
     "better-auth": "1.7.31",
     "crossws": "^0.4.17",
     "drizzle-kit": "1.0.0-rc.6",
@@ -150,6 +152,7 @@
     "@sentry/vite-plugin": "^11.29.0",
     "@sentry/vue": "^11.29.0",
     "@tanstack/vue-query": "^5.108.0",
+    "axe-core": "^4.14.0",
     "better-auth": "^1.7.31",
     "crossws": "^0.4.17",
     "drizzle-orm": ">=1.0.0-rc.6",
@@ -184,6 +187,9 @@
       "optional": true
     },
     "@tanstack/vue-query": {
+      "optional": true
+    },
+    "axe-core": {
       "optional": true
     },
     "better-auth": {

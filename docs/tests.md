@@ -123,7 +123,7 @@ beforeAll(truncateAll)
 ## E2E внутри стенда — `/test/e2e`
 
 `test` Playwright, в котором браузер не ходит наружу. Тест падает на чужой запрос (он оборван), чужой сокет, непойманную ошибку страницы и
-`console.error`.
+`console.error`. В конце каждого теста стенд [меряет открытую страницу](inspect.md#в-конце-каждого-e2e): обрезано, накрыто, за краем.
 
 ```ts
 import { standTest } from '@mttzzz/nuxt-stack/test/e2e'

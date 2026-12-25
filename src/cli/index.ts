@@ -31,6 +31,10 @@ const COMMANDS: Record<string, { usage: string; run: (args: string[]) => Promise
     usage: `[${DEFAULT_STACK}] — погасить стенд тестов, кто бы его ни поднял, и браузеры`,
     run: async ([file]) => (await loadStack(file)).down(),
   },
+  inspect: {
+    usage: '[--quick] [--only <страница>] [--update] — осмотреть страницы портала на стенде',
+    run: async (args) => (await import('./inspect.ts')).main(args),
+  },
   'split-output': {
     usage: '<каталог .output> <куда> [слоёв] — разложить сборку на слои образа',
     run: async (args) => (await import('./split-output.ts')).main(args),

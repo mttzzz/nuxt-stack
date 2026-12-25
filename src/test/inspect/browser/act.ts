@@ -1,0 +1,229 @@
+/* То, чем осмотр трогает страницу: найти поле, прочитать экран, опустить клавиатуру. */
+
+import type { Edges, Finding, PageApi, Spot } from './api.ts'
+import { findingOn, isScroller, isShown, isTransparent, labelOf, MENU, placeOf, POPUP, styleOf } from './boxes.ts'
+import { LOADING, nuxtApp } from './content.ts'
+
+const usable = (selector: string): HTMLElement[] =>
+  [...document.querySelectorAll<HTMLElement>(selector)].filter(
+    (element) => isShown(element) && !element.matches(':disabled'),
+  )
+
+const oneLine = (text: string): string => text.trim().replaceAll(/\s+/gu, ' ')
+
+function nameOf(element: HTMLElement): string {
+  const labels = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element.labels : null
+  const name =
+    element.getAttribute('aria-label') ||
+    labels?.[0]?.innerText ||
+    element.innerText ||
+    element.getAttribute('placeholder') ||
+    element.getAttribute('name') ||
+    element.tagName
+  return oneLine(name).slice(0, 40)
+}
+
+export const spot: PageApi['spot'] = (selector, index) => {
+  const element = usable(selector)[index]
+  if (!element) return undefined
+  element.scrollIntoView({ block: 'center', behavior: 'instant' })
+  const { left, top, width, height } = element.getBoundingClientRect()
+  const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element : undefined
+  return {
+    x: left + width / 2,
+    y: top + height / 2,
+    ...placeOf(element),
+    name: nameOf(element),
+    text: oneLine(element.innerText),
+    value: field?.value ?? '',
+    isInvalid: element.closest('[aria-invalid="true"],[data-invalid]') !== null,
+    isUnset:
+      /^(?:$|выбер|не выбран)/iu.test(element.innerText.trim()) ||
+      element.querySelector('[data-slot="placeholder"]') !== null,
+    type: field?.type ?? '',
+    role: element.getAttribute('role') ?? '',
+    inputMode: element.inputMode,
+    autocomplete: field?.autocomplete ?? '',
+    isReadOnly: field?.readOnly ?? false,
+    maxLength: field?.maxLength ?? -1,
+  } satisfies Spot
+}
+
+export const names: PageApi['names'] = (selector) =>
+  usable(selector).map((element) => ({
+    name: nameOf(element),
+    isShell: element.closest(`header,${MENU}`) !== null,
+  }))
+
+/* Кнопка формы — последняя `submit`; без неё — последняя, чьё слово значит «отправить». Кнопки строк таблицы не в счёт. */
+export const submit: PageApi['submit'] = (buttons, words) => {
+  const all = usable(buttons)
+  const own = all.findLastIndex(
+    (button) =>
+      button instanceof HTMLButtonElement &&
+      button.type === 'submit' &&
+      button.closest('form') !== null &&
+      !button.closest('table'),
+  )
+  const pattern = new RegExp(words, 'iu')
+  return own >= 0
+    ? own
+    : all.findLastIndex((button) => pattern.test(oneLine(button.innerText)) && !button.closest('table'))
+}
+
+export const isBusy: PageApi['isBusy'] = (buttons, name) =>
+  [...document.querySelectorAll<HTMLElement>(buttons)].some(
+    (button) =>
+      nameOf(button).startsWith(name.slice(0, 12)) &&
+      (button.getAttribute('aria-busy') === 'true' || button.querySelector('.animate-spin') !== null),
+  )
+
+export const lines: PageApi['lines'] = () => document.body.innerText.split('\n').map(oneLine).filter(Boolean)
+
+/* В консоль прод-сборка об этом не пишет: без вопроса осмотр мерил бы сам экран ошибки. */
+export const crash: PageApi['crash'] = () => {
+  const error = nuxtApp()?.payload?.error
+  return error ? `${error.statusCode ?? ''} ${error.message ?? ''}`.trim() : undefined
+}
+
+export const isLoading: PageApi['isLoading'] = () =>
+  [...document.querySelectorAll(`${LOADING},.animate-spin`)].some(isShown)
+
+export const isReady: PageApi['isReady'] = () =>
+  document.fonts.status === 'loaded' &&
+  ![...document.querySelectorAll(LOADING)].some(isShown) &&
+  document.body.innerText.trim().length > 10
+
+export const setTheme: PageApi['setTheme'] = (theme) => {
+  const mode = nuxtApp()?.$colorMode
+  if (mode) mode.preference = theme
+}
+
+export const routes: PageApi['routes'] = () =>
+  (nuxtApp()?.$router?.getRoutes() ?? []).filter(({ redirect }) => !redirect).map(({ path }) => path)
+
+export const resolve: PageApi['resolve'] = (path) => {
+  const route = nuxtApp()?.$router?.resolve(path).matched.at(-1)?.path
+  return route?.includes('(.*)') ? undefined : route
+}
+
+export const links: PageApi['links'] = (inside = 'body') =>
+  [...document.querySelectorAll(`${inside} a[href^="/"]`)].flatMap((link) => {
+    const path = link.getAttribute('href')!
+    const route = resolve(path)
+    return route === undefined ? [] : [[route, path] as [string, string]]
+  })
+
+export const push: PageApi['push'] = async (path) => {
+  await nuxtApp()?.$router?.push(path)
+}
+
+/* Настоящее событие всплывает: клиент запросов слушает его на окне. */
+export const comeBack: PageApi['comeBack'] = () => {
+  document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+  dispatchEvent(new Event('focus'))
+}
+
+export const popups: PageApi['popups'] = () =>
+  [...document.querySelectorAll(POPUP)]
+    .filter((popup) => popup.getBoundingClientRect().width > 1)
+    .map((popup): Edges => {
+      const { left, top, right, bottom } = popup.getBoundingClientRect()
+      return { left, top, right, bottom }
+    })
+
+const pageScroller = (): Element => document.scrollingElement ?? document.documentElement
+
+function stickyIn(box: Element): Finding[] {
+  const found: Finding[] = []
+  const isPage = box === pageScroller()
+  const frame = isPage ? { top: 0 } : box.getBoundingClientRect()
+  const held: Element[] = []
+  for (const element of box.querySelectorAll('*')) {
+    const { position, top } = styleOf(element)
+    if (position !== 'sticky' || top === 'auto') continue
+    const own = element.getBoundingClientRect()
+    if (own.width < 100 || own.top < frame.top - 2 || own.top > frame.top + 200) continue
+    /* Вложенное закреплённое места не добавляет. */
+    if (held.some((other) => other.contains(element))) continue
+    held.push(element)
+    const gap = own.top - frame.top
+    if (gap <= 3) continue
+    const seen = document.elementFromPoint(own.left + own.width / 2, own.top - 2)
+    if (!seen || seen === box || !box.contains(seen) || seen.contains(element)) continue
+    if (held.some((other) => other.contains(seen)) || !seen.textContent?.trim()) continue
+    found.push(findingOn('просвет над шапкой', element, `в щели ${Math.round(gap)} px видно ${labelOf(seen)}`))
+  }
+  const height = isPage ? innerHeight : box.clientHeight
+  const eaten = held.reduce((sum, element) => sum + element.getBoundingClientRect().height, 0)
+  if (eaten > height * 0.4)
+    found.push(findingOn('закреплённое съело экран', box, `${Math.round(eaten)} из ${height} px`))
+  return found
+}
+
+/* Листает сама: закреплённое видно только на пролистанной странице. */
+export const stickies: PageApi['stickies'] = () => {
+  const boxes = [pageScroller(), ...document.querySelectorAll('body *')].filter(
+    (box) =>
+      box.scrollHeight > box.clientHeight + 200 &&
+      box.clientHeight > 150 &&
+      (box === pageScroller() || isScroller(styleOf(box).overflowY)),
+  )
+  return boxes.slice(0, 4).flatMap((box) => {
+    const { scrollTop } = box
+    box.scrollTo({ top: 300, behavior: 'instant' })
+    const found = stickyIn(box)
+    box.scrollTo({ top: scrollTop, behavior: 'instant' })
+    return found
+  })
+}
+
+/* Держатель уведомлений бывает выше их самих. */
+export const toastBand: PageApi['toastBand'] = (words) => {
+  const pattern = new RegExp(words, 'iu')
+  const holder = [...document.querySelectorAll<HTMLElement>('body *')].find(
+    (element) =>
+      styleOf(element).position === 'fixed' &&
+      pattern.test(element.innerText) &&
+      element.getBoundingClientRect().height < innerHeight * 0.7,
+  )
+  if (!holder || !isTransparent(styleOf(holder).backgroundColor)) return undefined
+  const { left, top, bottom, width } = holder.getBoundingClientRect()
+  let caught = 0
+  for (let y = Math.max(top, 0) + 2; y < Math.min(bottom, innerHeight); y += 4) {
+    if (document.elementFromPoint(left + width / 2, y) === holder) caught += 4
+  }
+  return caught < 8 ? undefined : findingOn('пустота вокруг уведомления ловит нажатия', holder, `${caught} px`)
+}
+
+export const fakeKeyboard: PageApi['fakeKeyboard'] = () => {
+  const viewport = Object.assign(new EventTarget(), {
+    width: innerWidth,
+    height: innerHeight,
+    offsetTop: 0,
+    offsetLeft: 0,
+    scale: 1,
+  })
+  Object.defineProperty(viewport, 'pageTop', { get: () => scrollY + viewport.offsetTop })
+  Object.defineProperty(globalThis, 'visualViewport', { value: viewport, configurable: true })
+}
+
+export const keyboard: PageApi['keyboard'] = (visible) => {
+  Object.assign(visualViewport!, { width: innerWidth, height: visible ?? innerHeight, offsetTop: 0 })
+  visualViewport!.dispatchEvent(new Event('resize'))
+}
+
+export const hiddenField: PageApi['hiddenField'] = (visible) => {
+  const field = document.activeElement
+  if (!field?.matches('input,textarea')) return undefined
+  /* Страницу, которая листается, и поле вне закреплённой оболочки телефон подвинет сам, а подставная клавиатура — нет. */
+  if (pageScroller().scrollHeight > innerHeight + 1) return undefined
+  let isHeld = false
+  for (let node: Element | null = field; node; node = node.parentElement) isHeld ||= styleOf(node).position === 'fixed'
+  if (!isHeld) return undefined
+  const { top, bottom, height } = field.getBoundingClientRect()
+  /* Высокое поле целиком не поместится: хватит трёх строк. */
+  if (height > visible * 0.6 && Math.min(bottom, visible) - Math.max(top, 0) > 60) return undefined
+  if (bottom <= visible + 1 && top >= -1) return undefined
+  return `поле на ${Math.round(top)}…${Math.round(bottom)}, видно до ${visible}`
+}

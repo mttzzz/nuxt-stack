@@ -1,0 +1,878 @@
+/* ПОЛОМКИ, КОТОРЫЕ ВИДНО, ТОЛЬКО ЕСЛИ СО СТРАНИЦЕЙ ЧТО-ТО СДЕЛАТЬ, и те же вещи, сделанные верно. Скрипт уезжает в страницу текстом: из модуля
+   ему видно только `kit`. */
+import type { Defect } from './look.ts'
+
+export interface Acted extends Defect {
+  /** Шаг осмотра, который её ловит. */
+  step: string
+  script?: () => unknown
+}
+
+const page = (title: string, body: string): string => `<main><h1>${title}</h1>${body}</main>`
+const LIST = '<ul id="list">Загрузка…</ul>'
+const FORM = `<form id="form">
+  <label>Название <input id="name" name="name"></label><button id="send" type="submit">Сохранить</button><p id="said" role="alert"></p>
+</form>`
+const SEARCH = `<input id="search" type="search" placeholder="Поиск клиента" style="width:240px;padding-right:40px">
+<table><tbody id="rows"></tbody></table>`
+const ICON =
+  '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M4 8h8M6 12h4" stroke="#111"/></svg>'
+const opener = (name: string): string =>
+  `<button id="open" aria-haspopup="dialog" aria-label="${name}">${ICON}</button><div id="place"></div>`
+const BOTTOM_BUTTON = '<button style="position:fixed;bottom:16px;right:16px">Отправить</button>'
+
+const READS: Record<string, Acted> = {
+  '/silent-list': {
+    step: 'сбои чтения',
+    rule: 'сбой: выдан за пустоту',
+    html: page('Список складов', LIST),
+    script: async () => {
+      try {
+        kit.show('list', kit.items(await kit.read('/api/stores')))
+      } catch {
+        kit.show('list', 'Данные не найдены')
+      }
+    },
+  },
+  '/silent-one': {
+    step: 'сбои чтения',
+    rule: 'сбой одного запроса: молчит',
+    html: page('Карточка договора', `${LIST}<section id="debts"></section>`),
+    script: async () => {
+      kit.live('list', '/api/contract')
+      try {
+        kit.show('debts', `<h2>Долг клиента</h2><ul>${kit.items(await kit.read('/api/debts'))}</ul>`)
+      } catch {
+        /* молчит */
+      }
+    },
+  },
+  '/hang': {
+    step: 'сбои чтения',
+    rule: 'сбой: молчит',
+    html: page('Отчёт за месяц', '<ul id="list" aria-busy="true">Загрузка…</ul>'),
+    script: async () => {
+      try {
+        kit.show('list', kit.items(await kit.get('/api/report')))
+      } catch {
+        kit.show('list', '<li role="alert">Не удалось загрузить</li>')
+      }
+      kit.$('list').removeAttribute('aria-busy')
+    },
+  },
+  '/tech-read': {
+    step: 'сбои чтения',
+    rule: 'сбой: технический текст',
+    html: page('Склады области', LIST),
+    script: async () => {
+      try {
+        kit.show('list', kit.items(await kit.read('/api/stores')))
+      } catch {
+        kit.show('list', '<li role="alert">[GET] "/api/stores": 500 Internal Server Error</li>')
+      }
+    },
+  },
+  '/blank': {
+    step: 'сбои чтения',
+    rule: 'сбой: пустой экран',
+    html: page('Отчёт за год', LIST),
+    script: async () => {
+      try {
+        kit.show('list', kit.items(await kit.read('/api/report')))
+      } catch {
+        document.body.innerHTML = ''
+      }
+    },
+  },
+  '/hammer': {
+    step: 'сбои чтения',
+    rule: 'сбой: долбит сервер',
+    html: page('Сводка смены', LIST),
+    script: () => {
+      const load = async () => {
+        try {
+          kit.show('list', kit.items(await kit.read('/api/shift')))
+        } catch {
+          kit.show('list', '<li role="alert">Не удалось загрузить</li>')
+          kit.after(2_000, load)
+        }
+      }
+      return load()
+    },
+  },
+  '/no-heal': {
+    step: 'сбои чтения',
+    rule: 'связь вернулась, а страница нет',
+    html: page('Остатки на складе', LIST),
+    script: async () => {
+      try {
+        kit.show('list', kit.items(await kit.read('/api/stock')))
+      } catch {
+        kit.show('list', '<li role="alert">Не удалось загрузить</li>')
+      }
+    },
+  },
+  '/stale-mute': {
+    step: 'сбои чтения',
+    rule: 'обновление упало: молчит',
+    html: page('Остаток на счёте', '<div id="list"></div>'),
+    script: () => {
+      const load = async () => {
+        try {
+          kit.show('list', kit.items(await kit.read('/api/stores')))
+        } catch {
+          if (!kit.$('list').textContent) kit.show('list', 'Не удалось загрузить')
+        }
+      }
+      kit.onReturn(load)
+      return load()
+    },
+  },
+  '/idle': {
+    step: 'простой',
+    rule: 'перечитывает в простое',
+    html: page('Сообщения завода', LIST),
+    script: () => {
+      kit.live('list', '/api/inbox')
+      kit.every(2_000, () => kit.get('/api/unread'))
+    },
+  },
+  '/twice': {
+    step: 'телефон',
+    rule: 'запрос дважды',
+    html: page('Сводка продаж', LIST),
+    script: () => {
+      kit.live('list', '/api/sales')
+      return kit.read('/api/sales')
+    },
+  },
+  '/refused': {
+    step: 'телефон',
+    rule: 'сервер отказал',
+    html: page('Премии отдела', LIST),
+    script: () => kit.live('list', '/api/refused'),
+  },
+  '/foreign': {
+    step: 'телефон',
+    rule: 'чужой адрес',
+    html: page('Адреса на карте', '<p>Минск, проспект Победителей</p>'),
+    script: () => fetch('https://maps.example.com/tiles.js').catch(() => {}),
+  },
+  '/throws': {
+    step: 'телефон',
+    rule: 'ошибка на странице',
+    html: page('Склады', '<p>Минск</p>'),
+    script: () => {
+      throw new Error('взрыв на странице')
+    },
+  },
+  '/console-error': {
+    step: 'телефон',
+    rule: 'ошибка в консоли',
+    html: page('Склады', '<p>Минск</p>'),
+    script: () => console.error('не хватает перевода'),
+  },
+  '/grey-text': {
+    step: 'телефон',
+    rule: 'контраст',
+    html: page('Склады', '<p style="color:#999">Минск, проспект Победителей</p>'),
+  },
+  '/crash': {
+    step: 'телефон',
+    rule: 'вместо страницы — экран ошибки',
+    html: page('Склады', '<p>Минск</p>'),
+    script: () => kit.crash('list is not defined'),
+  },
+  '/crash-on-empty': {
+    step: 'нет данных',
+    rule: 'вместо страницы — экран ошибки',
+    html: page('Последний клиент', '<p id="last"></p>'),
+    script: async () => {
+      const [last] = await kit.read('/api/clients')
+      if (last === undefined) kit.crash('Cannot read properties of undefined')
+      else kit.$('last').textContent = last.name
+    },
+  },
+  '/crash-on-press': {
+    step: 'кнопки',
+    rule: 'вместо страницы — экран ошибки',
+    html: page('Склады', '<button id="open">Показать все</button>'),
+    script: () => kit.on('open', 'click', () => kit.crash('rows is not iterable')),
+  },
+  '/empty-undefined': {
+    step: 'нет данных',
+    rule: 'мусор в тексте',
+    html: page('Последний клиент', '<p id="last"></p>'),
+    script: async () => {
+      const [last] = await kit.read('/api/clients')
+      kit.$('last').textContent = `Клиент ${last?.name}`
+    },
+  },
+  '/long-name': {
+    step: 'длинные данные',
+    rule: 'текст вылез из плашки',
+    html: page('Клиенты', '<ul id="list" style="width:240px;padding:8px;border:1px solid;white-space:nowrap"></ul>'),
+    script: () => kit.live('list', '/api/clients'),
+  },
+  '/many-rows': {
+    step: 'много данных',
+    rule: 'не долистать',
+    html: '<div style="position:fixed;inset:0;overflow:hidden"><h1>Клиенты</h1><ul id="list"></ul><button>Добавить</button></div>',
+    script: () => kit.live('list', '/api/clients'),
+  },
+  '/time-zone': {
+    step: 'часовой пояс',
+    rule: 'дата зависит от пояса',
+    html: page('Карточка заказа', '<p id="date"></p>'),
+    script: () => {
+      kit.$('date').textContent = `Дата доставки ${new Date('2026-12-14T21:00:00Z').toLocaleDateString('ru-RU')}`
+    },
+  },
+}
+
+const WRITES: Record<string, Acted> = {
+  '/double': {
+    step: 'форма',
+    rule: 'двойной щелчок: два запроса',
+    html: page('Новая заявка', FORM),
+    script: () =>
+      kit.on('form', 'submit', async (event) => {
+        event.preventDefault()
+        await kit.save().catch(() => kit.show('said', 'Не удалось сохранить'))
+      }),
+  },
+  '/mute-form': {
+    step: 'форма',
+    rule: 'отказ записи: молчит',
+    html: page('Настройки портала', FORM),
+    script: () => kit.form(() => kit.save().catch(() => {})),
+  },
+  '/erase-form': {
+    step: 'форма',
+    rule: 'отказ записи: набранное стёрто',
+    html: page('Новое письмо', FORM),
+    script: () =>
+      kit.form(async () => {
+        try {
+          await kit.save()
+        } catch {
+          kit.$('name').value = ''
+          kit.show('said', 'Не удалось сохранить')
+        }
+      }),
+  },
+  '/tech-write': {
+    step: 'форма',
+    rule: 'отказ записи: технический текст',
+    html: page('Правка тарифа', FORM),
+    script: () =>
+      kit.form(() => kit.save().catch(() => kit.show('said', '[POST] "/api/save": 500 Internal Server Error'))),
+  },
+  '/spin': {
+    step: 'форма',
+    rule: 'отказ записи: кнопка крутится дальше',
+    html: page('Правка адреса', FORM),
+    script: () =>
+      kit.form(async () => {
+        kit.show('send', 'Сохранить <i class="animate-spin"></i>')
+        kit.$('send').disabled = true
+        await kit.save().catch(() => kit.show('said', 'Не удалось сохранить'))
+      }),
+  },
+  '/write-leave': {
+    step: 'форма',
+    rule: 'отказ записи: страница ушла',
+    html: page('Новый договор', FORM),
+    script: () =>
+      kit.form(async () => {
+        await kit.save().catch(() => {})
+        location.href = '/ok-lists'
+      }),
+  },
+  '/close-dialog': {
+    step: 'кнопки',
+    rule: 'отказ записи: окно закрылось, набранное пропало',
+    html: page('Справочник ролей', '<button id="open">Создать роль</button><div id="place"></div><p id="said"></p>'),
+    script: () => {
+      kit.popover(
+        '<div role="dialog" aria-label="Новая роль"><label>Название <input></label><button id="send">Создать</button></div>',
+      )
+      kit.on('place', 'click', async ({ target }) => {
+        if (target !== kit.$('send')) return
+        kit.show('place', '')
+        await kit.save().catch(() => kit.show('said', 'Не удалось создать роль'))
+      })
+    },
+  },
+  '/mute-dialog': {
+    step: 'кнопки',
+    rule: 'отказ записи: молчит',
+    html: page('Города', '<button id="open" aria-haspopup="dialog">Добавить город</button><div id="place"></div>'),
+    script: () => {
+      kit.popover(
+        '<div role="dialog" aria-label="Новый город"><label>Название <input></label><button id="send">Создать</button></div>',
+      )
+      kit.on('place', 'click', ({ target }) => (target === kit.$('send') ? kit.save().catch(() => {}) : undefined))
+    },
+  },
+  '/pale-dialog': {
+    step: 'кнопки',
+    rule: 'не прочесть',
+    html: page('Активные сеансы', '<button id="open">Завершить сеанс</button><div id="place"></div>'),
+    script: () =>
+      kit.popover(`<div role="dialog" aria-label="Завершение сеанса" style="background:#fff">
+        <p style="color:#e5e5e5">Завершить этот сеанс? Придётся войти снова.</p><button>Нет</button>
+      </div>`),
+  },
+  '/offline-queue': {
+    step: 'форма без сети',
+    rule: 'без сети: запись ушла сама, когда сеть вернулась',
+    html: page('Новый платёж', FORM),
+    script: () =>
+      kit.form(async () => {
+        if (!navigator.onLine) await new Promise((resolve) => addEventListener('online', resolve, { once: true }))
+        await kit.save().catch(() => kit.show('said', 'Не удалось отправить'))
+      }),
+  },
+  '/offline-mute': {
+    step: 'форма без сети',
+    rule: 'без сети: молчит',
+    html: page('Отзыв о доставке', FORM),
+    script: () =>
+      kit.form(() =>
+        kit.save().catch(({ message }: Error) => {
+          if (message === '500') kit.show('said', 'Не удалось отправить')
+        }),
+      ),
+  },
+  '/offline-tech': {
+    step: 'форма без сети',
+    rule: 'без сети: технический текст',
+    html: page('Новый склад', FORM),
+    script: () => kit.form(() => kit.save().catch(({ message }: Error) => kit.show('said', message))),
+  },
+  '/offline-spin': {
+    step: 'форма без сети',
+    rule: 'без сети: кнопка крутится дальше',
+    html: page('Новый тип файла', FORM),
+    script: () =>
+      kit.form(async () => {
+        kit.show('send', 'Сохранить <i class="animate-spin"></i>')
+        await kit.save().catch(() => kit.show('said', 'Нет сети, проверьте интернет'))
+      }),
+  },
+}
+
+const INPUTS: Record<string, Acted> = {
+  '/number-dot': {
+    step: 'ввод',
+    rule: 'число подменили',
+    html: page('Сумма вывода', '<label>Сумма <input id="sum" inputmode="decimal" value="0"></label>'),
+    script: () =>
+      kit.on('sum', 'input', () => {
+        kit.$('sum').value = kit.$('sum').value.replaceAll(/\D/gu, '')
+      }),
+  },
+  '/number-wheel': {
+    step: 'ввод',
+    rule: 'колесо меняет число',
+    html: page('Срок поставки', '<label>Дней <input id="days" type="number" step="any" value="7"></label>'),
+    script: () =>
+      kit.on('days', 'wheel', (event) => {
+        event.preventDefault()
+        if (document.activeElement === event.target) kit.$('days').value = String(Number(kit.$('days').value) - 1)
+      }),
+  },
+  '/number-home': {
+    step: 'ввод',
+    rule: 'Home и End меняют число',
+    html: page('Порог плана', '<label>Порог <input id="limit" role="spinbutton" aria-valuenow="7" value="7"></label>'),
+    script: () =>
+      kit.on('limit', 'keydown', (event) => {
+        if (event.key !== 'Home') return
+        event.preventDefault()
+        kit.$('limit').value = '1'
+      }),
+  },
+  '/field-strip': {
+    step: 'ввод',
+    rule: 'поле молча выбросило набранное',
+    html: page('Новый клиент', '<label>Название <input id="name"></label>'),
+    script: () =>
+      kit.on('name', 'input', () => {
+        kit.$('name').value = kit.$('name').value.replaceAll(/[^а-яё ]/giu, '')
+      }),
+  },
+  '/year': {
+    step: 'ввод',
+    rule: 'год подменили',
+    html: page(
+      'Дата оплаты',
+      '<div id="year" role="spinbutton" aria-label="Год" aria-valuenow="2026" tabindex="0" data-segment="year">2026</div>',
+    ),
+    script: () => {
+      let typed = ''
+      kit.on('year', 'focus', () => (typed = ''))
+      kit.on('year', 'keydown', ({ key }) => {
+        if (/\d/u.test(key)) typed = `${typed}${key}`.slice(-4)
+        kit.show('year', typed)
+      })
+    },
+  },
+  '/search-dead': {
+    step: 'поиск',
+    rule: 'поиск не ищет',
+    html: page('Типы договоров', SEARCH),
+    script: async () => kit.show('rows', kit.rows(await kit.get('/api/table'))),
+  },
+  '/search-erase': {
+    step: 'поиск',
+    rule: 'набранное в поиске стёрто',
+    html: page('Клиенты города', SEARCH),
+    script: () => {
+      const load = async () =>
+        kit.show('rows', kit.rows(await kit.get(`/api/table?q=${encodeURIComponent(kit.$('search').value)}`)))
+      let typed = 0
+      kit.on('search', 'input', () => {
+        const turn = (typed += 1)
+        kit.after(300, async () => {
+          if (turn !== typed) return
+          await load()
+          kit.$('search').value = ''
+        })
+      })
+      return load()
+    },
+  },
+  '/search-back': {
+    step: 'поиск',
+    rule: '«Назад»: адрес и поиск разошлись',
+    html: page('Заявки клиентов', SEARCH),
+    script: () => {
+      const search = kit.$('search')
+      const load = async () =>
+        kit.show('rows', kit.rows(await kit.get(`/api/table?q=${encodeURIComponent(search.value)}`)))
+      kit.on('search', 'input', () => {
+        history.replaceState({}, '', `?q=${encodeURIComponent(search.value)}`)
+        void load()
+      })
+      return load()
+    },
+  },
+  '/search-forget': {
+    step: 'поиск',
+    rule: '«Назад» потерял поиск',
+    html: page('Договоры года', SEARCH),
+    script: () => {
+      const search = kit.$('search')
+      const load = async () =>
+        kit.show('rows', kit.rows(await kit.get(`/api/table?q=${encodeURIComponent(search.value)}`)))
+      history.replaceState({}, '', location.pathname)
+      /* Поля возвращает сам браузер, а новый экземпляр компонента их стирает. */
+      addEventListener('pageshow', () => {
+        search.value = ''
+        void load()
+      })
+      kit.on('search', 'input', () => {
+        history.replaceState({}, '', `?q=${encodeURIComponent(search.value)}`)
+        void load()
+      })
+    },
+  },
+}
+
+const POPUPS: Record<string, Acted> = {
+  '/list-leaves': {
+    step: 'списки',
+    rule: 'список увёл со страницы',
+    html: page('Заказы недели', '<button id="open" aria-haspopup="menu">Действия</button>'),
+    script: () => kit.on('open', 'click', () => (location.href = '/ok-lists')),
+  },
+  '/list-stuck': {
+    step: 'списки',
+    rule: 'список не закрыть клавишей Escape',
+    html: page('Заказы месяца', opener('Добавить фильтр')),
+    script: () =>
+      kit.popover(
+        '<div role="dialog" aria-labelledby="open" style="position:absolute;width:240px">Выберите поле</div>',
+        {
+          byEscape: false,
+        },
+      ),
+  },
+  '/list-nameless': {
+    step: 'списки',
+    rule: 'окно без имени',
+    html: page('Заказы квартала', opener('Добавить фильтр')),
+    script: () => kit.popover('<div role="dialog" style="position:absolute;width:240px">Выберите поле</div>'),
+  },
+  '/list-above': {
+    step: 'списки',
+    rule: 'список выше или ниже окна',
+    html: page('Дата договора', opener('Открыть календарь')),
+    script: () =>
+      kit.popover(
+        '<div role="dialog" aria-labelledby="open" style="position:fixed;top:-90px;left:16px;height:300px;width:240px;background:#fff">Декабрь</div>',
+      ),
+  },
+  '/list-wide': {
+    step: 'списки',
+    rule: 'список за краем',
+    html: page('Склад договора', opener('Выбрать склад')),
+    script: () =>
+      kit.popover(
+        '<div role="dialog" aria-labelledby="open" style="position:fixed;top:120px;left:16px;height:200px;width:520px;background:#fff">Минск</div>',
+      ),
+  },
+  '/tab-junk': {
+    step: 'вкладки',
+    rule: 'мусор в тексте',
+    html: page(
+      'Карточка клиента',
+      `<div role="tablist"><button role="tab" aria-selected="true">Заказы</button><button id="money" role="tab" aria-selected="false">Деньги</button></div>
+      <p id="panel">Заказов нет</p>`,
+    ),
+    script: () => kit.on('money', 'click', () => kit.show('panel', 'Итого: NaN BYN')),
+  },
+  '/keyboard': {
+    step: 'клавиатура',
+    rule: 'поле под клавиатурой',
+    html: `<div style="position:fixed;inset:0;display:flex;flex-direction:column">
+      <header style="height:56px">Переписка с заводом</header>
+      <div style="flex:1;overflow:auto"><p>Здравствуйте, где наш заказ?</p></div>
+      <input aria-label="Сообщение" style="margin:8px">
+    </div>`,
+  },
+  '/toast-over': {
+    step: 'новая версия',
+    rule: 'уведомление закрыло кнопку',
+    html: `<main style="height:90vh"><h1>Переписка</h1><p>Здравствуйте, оплата прошла.</p></main>${BOTTOM_BUTTON}<div id="toast"></div>`,
+    script: () =>
+      kit.every(60_000, async () => {
+        if ((await kit.buildId()) === 'own') return
+        kit.$('toast').style.cssText = 'position:fixed;inset:auto 0 0;height:60px;padding:16px;background:#eee'
+        kit.show('toast', 'Вышла новая версия, обновите страницу')
+      }),
+  },
+  '/toast-band': {
+    step: 'новая версия',
+    rule: 'пустота вокруг уведомления ловит нажатия',
+    html: `<main style="height:90vh"><h1>Переписка</h1><p>Здравствуйте, оплата прошла.</p></main>${BOTTOM_BUTTON}<div id="toast"></div>`,
+    script: () =>
+      kit.every(60_000, async () => {
+        if ((await kit.buildId()) === 'own') return
+        kit.$('toast').style.cssText = 'position:fixed;inset:auto 0 80px;height:60px;padding-top:16px'
+        kit.show('toast', '<div style="height:44px;background:#eee">Вышла новая версия, обновите страницу</div>')
+      }),
+  },
+  '/caption-torn': {
+    step: 'ширины',
+    rule: 'подпись порвана',
+    html: `<header style="display:flex;gap:8px;width:100%">
+      <b style="flex:0 0 260px">Панель администратора</b><button style="flex:0 1 auto">Новый пользователь</button><button style="flex:none">Поиск</button>
+    </header><main><h1>Устройства</h1></main>`,
+  },
+  '/gap': {
+    step: 'телефон',
+    rule: 'просвет над шапкой',
+    html: page(
+      'Журнал звонков',
+      `<div style="height:60vh;overflow:auto"><table style="width:100%">
+        <thead style="position:sticky;top:14px;background:#eef"><tr><th>Номер телефона</th><th>Когда</th></tr></thead>
+        <tbody>${'<tr><td>+375 29 123-45-67</td><td>сегодня</td></tr>'.repeat(60)}</tbody>
+      </table></div>`,
+    ),
+  },
+  '/sticky-huge': {
+    step: 'телефон',
+    rule: 'закреплённое съело экран',
+    html: page(
+      'Права',
+      `<div style="height:45vh;overflow:auto"><div style="position:sticky;top:0;height:38vh;background:#eef">Роли</div>
+      ${'<p>Просмотр заказов</p>'.repeat(40)}</div>`,
+    ),
+  },
+}
+
+export const ACTED: Record<string, Acted> = { ...READS, ...WRITES, ...INPUTS, ...POPUPS }
+
+/** Правильные страницы: на них обязаны молчать все шаги. */
+export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknown }> = {
+  '/ok-lists': {
+    html: page(
+      'Список клиентов',
+      '<ul id="list">Загрузка…</ul><h2>Последние заявки</h2><ul id="orders">Загрузка…</ul>',
+    ),
+    script: () => {
+      kit.live('list', '/api/clients')
+      kit.live('orders', '/api/orders')
+      /* A neighbour window of the same person changes the profile, and this one reads its session again. */
+      void fetch('/api/auth/get-session')
+      void fetch('/api/auth/get-session')
+    },
+  },
+  /* The error screen of the application says enough by itself, and the page comes back with the network. */
+  '/ok-error-screen': {
+    html: page('Отчёт за квартал', LIST),
+    script: () => {
+      const load = async () => {
+        if (document.querySelector('#list') === null) {
+          location.reload()
+          return
+        }
+        try {
+          kit.show('list', kit.items(await kit.read('/api/report')))
+        } catch {
+          kit.crash('the report is not available')
+        }
+      }
+      kit.onReturn(load)
+      return load()
+    },
+  },
+  /* Один список ждёт сеть, которая правда пропадала, другой — возврата на вкладку, и слушает его на окне: так делает клиент запросов. */
+  '/ok-heal': {
+    html: page('Дежурные', '<ul id="list">Загрузка…</ul><h2>В отпуске</h2><ul id="orders">Загрузка…</ul>'),
+    script: () => {
+      const keep = (id: string, url: string) => {
+        let isRead = false
+        const load = async () => {
+          if (isRead) return
+          try {
+            kit.show(id, kit.items(await kit.read(url)))
+            isRead = true
+          } catch {
+            kit.show(id, '<li role="alert">Не удалось загрузить</li>')
+          }
+        }
+        void load()
+        return load
+      }
+      const [reread, look] = [keep('list', '/api/duty'), keep('orders', '/api/vacations')]
+      let wasLost = false
+      addEventListener('offline', () => (wasLost = true))
+      addEventListener('online', () => {
+        if (wasLost) void reread()
+      })
+      addEventListener('visibilitychange', () => void look())
+    },
+  },
+  '/ok-create': {
+    html: page('Создать склад', `<p>Заполните название и адрес склада.</p>${FORM}`),
+    script: () => {
+      kit.form(() => kit.save().catch(() => kit.show('said', 'Не удалось сохранить, повторите')))
+      /* Счётчик, которого человеку здесь не ждать. */
+      return kit.get('/api/unread').catch(() => {})
+    },
+  },
+  '/ok-stale': {
+    html: page('Остаток на счёте', '<p id="said" role="status"></p><div id="list"></div>'),
+    script: () => {
+      const load = async () => {
+        try {
+          kit.show('list', kit.items(await kit.read('/api/stores')))
+          kit.show('said', '')
+        } catch {
+          kit.show('said', kit.$('list').textContent ? 'Данные не обновляются с 12:40' : 'Не удалось загрузить')
+        }
+      }
+      kit.onReturn(load)
+      return load()
+    },
+  },
+  '/ok-form': {
+    html: page(
+      'Карточка клиента',
+      `${FORM}<button id="open" type="button">Добавить контакт</button><div id="place"></div>`,
+    ),
+    script: () => {
+      kit.form(() => kit.save().catch(() => kit.show('said', 'Не удалось сохранить, попробуйте ещё раз')))
+      kit.popover(`<div role="dialog" aria-label="Новый контакт">
+        <label>Телефон <input type="tel"></label><button id="create">Создать</button><p id="refusal" role="alert"></p>
+      </div>`)
+      let isBusy = false
+      kit.on('place', 'click', async ({ target }) => {
+        if (target !== kit.$('create') || isBusy) return
+        isBusy = true
+        await kit.save().then(
+          () => kit.show('place', ''),
+          () => kit.show('refusal', 'Не удалось создать контакт'),
+        )
+        isBusy = false
+      })
+    },
+  },
+  '/ok-leave': {
+    html: page('Новый заказ', FORM),
+    script: () =>
+      kit.form(async () => {
+        try {
+          await kit.save()
+          location.href = '/ok-lists'
+        } catch {
+          kit.show('said', 'Не удалось сохранить, попробуйте ещё раз')
+        }
+      }),
+  },
+  '/ok-spin': {
+    html: page('Новая заявка', FORM),
+    script: () =>
+      kit.form(async () => {
+        kit.show('send', 'Сохранить <i class="animate-spin"></i>')
+        await kit.save().catch(() => kit.show('said', 'Не удалось сохранить, попробуйте ещё раз'))
+        kit.show('send', 'Сохранить')
+      }),
+  },
+  '/ok-retry': {
+    html: page('Сводка дня', LIST),
+    script: () => {
+      let pause = 5_000
+      let isRead = false
+      const load = async () => {
+        try {
+          kit.show('list', kit.items(await kit.read('/api/day')))
+          isRead = true
+        } catch {
+          kit.show('list', '<li role="alert">Не удалось загрузить, пробуем ещё раз</li>')
+          kit.after((pause *= 2), load)
+        }
+      }
+      addEventListener('online', () => {
+        if (!isRead) void load()
+      })
+      return load()
+    },
+  },
+  '/ok-search': {
+    html: page('Клиенты завода', SEARCH),
+    script: () => {
+      const search = kit.$('search')
+      let isRead = false
+      const load = async () => {
+        try {
+          kit.show('rows', kit.rows(await kit.read(`/api/table?q=${encodeURIComponent(search.value)}`)))
+          isRead = true
+        } catch {
+          isRead = false
+          kit.show('rows', '<tr><td role="alert">Не удалось загрузить</td></tr>')
+        }
+      }
+      search.value = new URLSearchParams(location.search).get('q') ?? ''
+      kit.on('search', 'input', () => {
+        history.replaceState({}, '', search.value ? `?q=${encodeURIComponent(search.value)}` : location.pathname)
+        void load()
+      })
+      addEventListener('online', () => {
+        if (!isRead) void load()
+      })
+      return load()
+    },
+  },
+  '/ok-year': {
+    html: page(
+      'Дата доставки',
+      '<div id="year" role="spinbutton" aria-label="Год" aria-valuenow="2026" tabindex="0" data-segment="year">2026</div>',
+    ),
+    script: () => {
+      let typed = ''
+      kit.on('year', 'click', () => (typed = ''))
+      kit.on('year', 'keydown', ({ key }) => {
+        if (/\d/u.test(key) && typed.length < 4) typed += key
+        kit.show('year', typed)
+      })
+    },
+  },
+  '/ok-year-saved': {
+    html: page(
+      'Дата счёта',
+      '<div id="year" role="spinbutton" aria-label="Год" aria-valuenow="2026" tabindex="0" data-segment="year">2026</div>',
+    ),
+    script: () => {
+      let [typed, saved] = ['', '2026']
+      kit.on('year', 'keydown', ({ key }) => {
+        if (!/\d/u.test(key)) return
+        typed = typed.length === 4 ? key : typed + key
+        if (typed.length === 4) saved = typed
+        kit.show('year', typed)
+      })
+      /* Ушли с недобранным годом — на месте последняя целая дата. */
+      kit.on('year', 'blur', () => {
+        typed = ''
+        kit.show('year', saved)
+      })
+    },
+  },
+  '/ok-number': {
+    html: page(
+      'Сумма и срок',
+      `<label>Сумма <input id="sum" inputmode="decimal" value="0"></label> <label>Дней <input id="days" inputmode="numeric" value="7"></label>
+      <label>Итого <input inputmode="decimal" value="0" readonly></label> <label>Договор <input value="N-7000" readonly></label>
+      <label>Индекс <input maxlength="6"></label> <label>Код <input inputmode="numeric" autocomplete="one-time-code" maxlength="1"></label>
+      <p id="said" role="alert"></p>`,
+    ),
+    script: () => {
+      kit.on('sum', 'blur', () => {
+        kit.$('sum').value = kit.$('sum').value.replace('.', ',')
+      })
+      kit.on('days', 'input', () => {
+        const isWrong = !/^\d*$/u.test(kit.$('days').value)
+        kit.$('days').setAttribute('aria-invalid', String(isWrong))
+        kit.show('said', isWrong ? 'Введите целое число дней' : '')
+      })
+    },
+  },
+  /* Поле, которое сохраняет себя само: набрать в нём можно, а записи дойти до сервера нельзя. */
+  '/ok-autosave': {
+    html: page(
+      'Настройки склада',
+      `<div role="tablist"><button role="tab" aria-selected="true">Адрес</button><button id="stock" role="tab" aria-selected="false">Остатки</button></div>
+      <div id="panel">Минск</div><p id="said" role="alert"></p>`,
+    ),
+    script: () => {
+      kit.on('stock', 'click', () => kit.show('panel', '<label>Порог <input inputmode="decimal" value="7"></label>'))
+      kit.on('panel', 'change', () =>
+        kit.save().then(
+          () => kit.show('said', ''),
+          () => kit.show('said', 'Не удалось сохранить, попробуйте ещё раз'),
+        ),
+      )
+    },
+  },
+  '/ok-popover': {
+    html: page('Заказы года', opener('Добавить фильтр')),
+    script: () =>
+      kit.popover(
+        '<div role="dialog" aria-labelledby="open" style="position:absolute;width:240px;padding:8px;background:#fff"><label>Поле <input type="text"></label></div>',
+      ),
+  },
+  /* A phone lifts these fields above the keys by itself, and a pretended keyboard cannot. */
+  '/ok-low-field': {
+    html: '<main style="padding-top:60vh"><h1>Отзыв о доставке</h1><label>Текст <input></label></main>',
+  },
+  '/ok-fixed-field': {
+    html: `<main style="height:150vh"><h1>Лента заказа</h1><p>Заказ принят.</p></main>
+    <div style="position:fixed;bottom:8px;left:8px"><label>Заметка <input></label></div>`,
+  },
+  '/ok-keyboard': {
+    html: `<div id="shell" style="position:fixed;top:0;left:0;right:0;height:100vh;display:flex;flex-direction:column">
+      <header style="height:56px">Переписка с клиентом</header>
+      <div style="flex:1;overflow:auto"><p>Здравствуйте, когда будет доставка?</p></div>
+      <input aria-label="Сообщение" style="margin:8px">
+    </div>`,
+    script: () =>
+      visualViewport!.addEventListener('resize', () =>
+        setTimeout(() => {
+          kit.$('shell').style.height = `${visualViewport!.height}px`
+        }, 400),
+      ),
+  },
+  '/ok-toast': {
+    html: `<main style="height:90vh"><h1>Переписка</h1><p>Здравствуйте, доставка завтра.</p></main>${BOTTOM_BUTTON}<div id="toast"></div>`,
+    script: () =>
+      kit.every(60_000, async () => {
+        if ((await kit.buildId()) === 'own') return
+        kit.$('toast').style.cssText = 'position:fixed;top:120px;right:16px;padding:16px;background:#eee'
+        kit.show('toast', 'Вышла новая версия, обновите страницу')
+      }),
+  },
+}

@@ -41,6 +41,7 @@ bun add github:mttzzz/nuxt-stack#v3.8.0
 | `/query/notice`            | `@tanstack/vue-query`, `@nuxt/ui`           |
 | `/test/component`          | `unimport`, `@happy-dom/global-registrator` |
 | `/test/e2e`                | `@playwright/test`, кроме бюджета           |
+| `/test/inspect`            | `@playwright/test`, `axe-core` (контраст)   |
 
 ## Настройка
 
@@ -110,6 +111,7 @@ export default defineNuxtConfig({
 | `/uploads`, `/uploads/client`, `/uploads/rules`  | [файлы людей прямо в хранилище](docs/uploads.md)                                               |
 | `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                        |
 | `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов, вес первого экрана](docs/tests.md)                                |
+| `/test/inspect`, `nuxt-stack inspect`            | [робот осматривает страницы: в конце каждого e2e и обходом портала](docs/inspect.md)           |
 | `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                          |
 | —                                                | [интерфейс: чем из Nuxt UI заменить своё](docs/interface.md)                                   |
 
@@ -634,6 +636,7 @@ stackGuards({
 | `nuxt-stack check [--full]`                        | [все проверки проекта разом](docs/checks.md) и итог, которому можно верить                              |
 | `nuxt-stack prepare`                               | `nuxt prepare`, но только когда `.nuxt` от него изменится                                               |
 | `nuxt-stack test:server`, `test:down`              | держать тестовый стенд между прогонами; погасить любой                                                  |
+| `nuxt-stack inspect`                               | [осмотреть каждую страницу портала на стенде](docs/inspect.md#обход-портала--nuxt-stack-inspect)        |
 | `nuxt-stack publish-assets`                        | залить чанки сборки в бакет; рабочий каталог — `.output`                                                |
 | `nuxt-stack split-output <.output> <куда> [слоёв]` | разложить сборку по слоям образа                                                                        |
 | `nuxt-stack data-checks [server/checks.ts]`        | задать [вопросы к данным](docs/data-checks.md) базе из `POSTGRES_URL`; только чтение                    |

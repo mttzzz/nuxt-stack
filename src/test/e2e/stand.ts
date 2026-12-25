@@ -6,6 +6,7 @@
 import type * as playwright from '@playwright/test'
 
 import { publicBaseUrl, storageConfigFromEnv } from '../../storage/credentials.ts'
+import { finishTest, isMeasured, measureBeforeClose, startTest, summarizeAtExit } from '../inspect/e2e.ts'
 import { argvOf } from '../stack/processes.ts'
 
 export interface StandOptions {
@@ -41,7 +42,7 @@ const REFUSAL = /^(?:Failed to load resource:|WebSocket connection to '(?<socket
 /* Что копится за тестом. Воркер Playwright — свой процесс, и список у каждого свой. */
 const problems: string[] = []
 
-function standRules(hosts: readonly string[], args: readonly string[]): Rules {
+export function standRules(hosts: readonly string[], args: readonly string[]): Rules {
   /* Из повторённого переключателя Chromium берёт последний, поэтому правила проекта и наши — одним значением. */
   const theirs = args.findLast((arg) => arg.startsWith(RESOLVER_RULES))?.slice(RESOLVER_RULES.length) ?? ''
   const mapped = theirs.split(',').flatMap((rule) => {
@@ -69,9 +70,22 @@ function standRules(hosts: readonly string[], args: readonly string[]): Rules {
   }
 }
 
+/** Хосты стенда сверх loopback: хранилище его сервера и названные `addresses` — адресом или хостом с портом. */
+export function standHosts(stack: StandOptions['stack'], addresses: readonly string[]): string[] {
+  const env = stack?.previewEnv() ?? {}
+  const hasStorage = env.NUXT_DO_SPACES_URL && env.NUXT_DO_SPACES_BUCKET
+  return [...addresses, ...(hasStorage ? [publicBaseUrl(storageConfigFromEnv(env))] : [])].map(
+    (entry) => new URL(entry.includes('://') ? entry : `http://${entry}`).hostname,
+  )
+}
+
 async function guard(context: playwright.BrowserContext, { own, foreign }: Rules): Promise<void> {
+  measureBeforeClose(context)
+  const complain = (problem: string): void => {
+    if (!isMeasured(context)) problems.push(problem)
+  }
   context.on('weberror', (webError: playwright.WebError) => {
-    problems.push(`ошибка на странице ${webError.page()?.url() ?? ''}: ${webError.error().message}`)
+    complain(`ошибка на странице ${webError.page()?.url() ?? ''}: ${webError.error().message}`)
   })
   context.on('console', (message: playwright.ConsoleMessage) => {
     if (message.type() !== 'error') return
@@ -80,16 +94,16 @@ async function guard(context: playwright.BrowserContext, { own, foreign }: Rules
     /* Чужой ресурс пойман перехватом, а чужой сокет из воркера WebKit виден только здесь. */
     const socket = refusal?.groups?.socket
     if (refusal && (socket === undefined || own.test(new URL(socket).hostname))) return
-    problems.push(`console.error на ${message.page()?.url() ?? ''}: ${message.text()}`)
+    complain(`console.error на ${message.page()?.url() ?? ''}: ${message.text()}`)
   })
   /* Сокеты перехват не видит, а `routeWebSocket` подменил бы и свои: их только замечаем, чужое имя не разрешится. */
   context.on('page', (page: playwright.Page) => {
     page.on('websocket', (socket: playwright.WebSocket) => {
-      if (!own.test(new URL(socket.url()).hostname)) problems.push(`чужой websocket: ${socket.url()}`)
+      if (!own.test(new URL(socket.url()).hostname)) complain(`чужой websocket: ${socket.url()}`)
     })
   })
   await context.route(foreign, async (route: playwright.Route) => {
-    problems.push(`чужой запрос: ${route.request().method()} ${route.request().url()}`)
+    complain(`чужой запрос: ${route.request().method()} ${route.request().url()}`)
     await route.abort()
   })
 }
@@ -131,6 +145,7 @@ export function standTest<
   base: playwright.TestType<TestArgs, WorkerArgs>,
   options: StandOptions = {},
 ): playwright.TestType<TestArgs & Added, WorkerArgs> {
+  summarizeAtExit()
   return base.extend<Added>(standFixtures(options))
 }
 
@@ -175,14 +190,8 @@ function standFixtures({
         use: (value: playwright.PlaywrightWorkerArgs['playwright']) => Promise<void>,
         { project }: playwright.WorkerInfo,
       ) => {
-        const env = stack?.previewEnv() ?? {}
-        const addresses = [...allow]
-        if (env.NUXT_DO_SPACES_URL && env.NUXT_DO_SPACES_BUCKET) {
-          addresses.push(publicBaseUrl(storageConfigFromEnv(env)))
-        }
-        if (project.use.baseURL !== undefined) addresses.push(project.use.baseURL)
-        /* `allow` называют и адресом, и хостом с портом. */
-        const hosts = addresses.map((entry) => new URL(entry.includes('://') ? entry : `http://${entry}`).hostname)
+        const { baseURL } = project.use
+        const hosts = standHosts(stack, baseURL === undefined ? allow : [...allow, baseURL])
         for (const type of [library.chromium, library.firefox, library.webkit]) {
           const launch = type.launch.bind(type)
           type.launch = async (options?: playwright.LaunchOptions) => {
@@ -204,8 +213,10 @@ function standFixtures({
       await use([])
     },
     standGuard: [
-      async ({ expectedErrors }: StandFixtures, use: () => Promise<void>) => {
+      async ({ expectedErrors }: StandFixtures, use: () => Promise<void>, info: playwright.TestInfo) => {
+        startTest(info)
         await use()
+        const found = await finishTest(info)
         const unexpected = problems
           .splice(0)
           .filter(
@@ -215,6 +226,7 @@ function standFixtures({
               ),
           )
         report(unexpected)
+        if (found !== undefined) throw new Error(found)
       },
       { auto: true },
     ],
