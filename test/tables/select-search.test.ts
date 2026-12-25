@@ -885,10 +885,8 @@ describe('ожидание и сбой выдачи — строкой спис�
     search.items.value.at(-1)!.onSelect!(new Event('select', { cancelable: true }))
     await until(() => search.isInitialized.value)
     expect(search.options.value).toHaveLength(20)
-    expect(search.items.value.map(({ type, label }) => [type, label])).toEqual([
-      ['label', 'Не удалось загрузить список'],
-      ['label', 'Загрузка…'],
-    ])
+    expect(labels(search)).toEqual(['Не удалось загрузить список', 'Загрузка…'])
+    expect(search.items.value.every(({ type, disabled }) => type === 'label' || disabled)).toBe(true)
     await until(() => search.items.value.length === 20)
   })
 

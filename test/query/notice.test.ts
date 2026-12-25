@@ -622,6 +622,12 @@ describe.each(engines)('$name', ({ launch }) => {
   })
 
   describe('селект читает мимо vue-query', () => {
+    /* Слова «нет данных» Nuxt UI пишет над самим списком, вне его роли. */
+    const listLines = async (): Promise<string[]> => {
+      const text = await page.locator('[data-slot="content"][data-state="open"]').last().innerText()
+      return text.split('\n').filter((line) => line.trim() !== '')
+    }
+
     test('выдача упала -> полоска та же, «Повторить» читает список заново', async () => {
       await open('/form', say(500))
       await strip().waitFor()
@@ -650,7 +656,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await field.click()
       const list = page.getByRole('listbox')
       await list.getByText('Не удалось загрузить список').waitFor()
-      expect(await list.innerText()).not.toContain('No data')
+      expect(await listLines()).toEqual(['Не удалось загрузить список', 'Повторить'])
       expect(await field.innerText()).toBe('Не выбран')
 
       answer = say(200)
@@ -670,7 +676,28 @@ describe.each(engines)('$name', ({ launch }) => {
       await field.click()
       const list = page.getByRole('listbox')
       await list.getByText('Загрузка…').first().waitFor()
-      expect(await list.innerText()).not.toContain('No data')
+      expect(await listLines()).toEqual(['Загрузка…', 'Загрузка…'])
+    })
+
+    test('пустое поле, ответа ещё нет -> только «Загрузка…», и её не выбрать', async () => {
+      await open('/window', () => new Promise<void>(() => {}))
+      const field = page.getByLabel('Получатель')
+      await field.click()
+      const row = page.getByRole('option', { name: 'Загрузка…' })
+      await row.waitFor()
+      expect(await listLines()).toEqual(['Загрузка…'])
+      const { x, y } = (await row.boundingBox())!
+      await page.mouse.click(x + 10, y + 5)
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(300)
+      expect([await listLines(), await field.innerText()]).toEqual([['Загрузка…'], 'Не выбран'])
+    })
+
+    test('нет прав на список -> сказано одно это', async () => {
+      await open('/window', say(403))
+      await page.getByLabel('Получатель').click()
+      await page.getByRole('option', { name: 'Нет доступа к списку' }).waitFor()
+      expect(await listLines()).toEqual(['Нет доступа к списку'])
     })
 
     test.each(['щелчок', 'Enter'])('второй %s по «Повторить» чужого варианта не выбирает', async (how) => {
