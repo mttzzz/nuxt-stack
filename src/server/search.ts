@@ -10,8 +10,12 @@ export interface SearchPolicy {
   robots: string
 }
 
+/* Как путь видит сервер: кириллица закодирована, слеша на конце нет. */
+const asRequested = (path: string): string => new URL(path, 'http://site').pathname.replace(/(?<=.)\/$/u, '')
+
 /** `assets` — каталог сборки: без него робот открытую страницу не нарисует. */
-export function searchPolicy(open: readonly string[], assets: string): SearchPolicy {
+export function searchPolicy(paths: readonly string[], assets: string): SearchPolicy {
+  const open = paths.map(asRequested)
   const allowed = open.length === 0 ? [] : [...open, assets]
   const lines = [
     ...SEARCH_ENGINES.map((name) => `User-agent: ${name}`),
@@ -26,6 +30,6 @@ export function searchPolicy(open: readonly string[], assets: string): SearchPol
 
 /** Свой `X-Robots-Tag` проекта остаётся. */
 export function hideFromSearch(headers: Headers, url: string, { open }: SearchPolicy): void {
-  const isOpen = open.length > 0 && open.includes(new URL(url).pathname.replace(/(?<=.)\/$/u, ''))
+  const isOpen = open.length > 0 && open.includes(asRequested(url))
   if (!isOpen && !headers.has('x-robots-tag')) headers.set('x-robots-tag', 'noindex, nofollow')
 }

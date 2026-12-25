@@ -1,3 +1,4 @@
+import { timeoutSignal } from '../../errors/index.ts'
 import type { ChunkReloadBlockedEventDetail } from '../events.ts'
 import { failedChunkUrl, isStaleChunkError } from '../stale-chunk.ts'
 
@@ -12,6 +13,8 @@ const COOLDOWN_MS = 10_000
 /* В окне выката отвечают и старые, и новые поды: одна проверка могла попасть в старый, где чанк ещё лежит. */
 const PROBES = 4
 const PROBE_PAUSE_MS = 400
+/* Замолчавшая сеть не отвечает минутами, а щелчок ждёт человек. */
+const DOCUMENT_ANSWER_MS = 5000
 
 export interface ChunkGuardOptions {
   buildId: string
@@ -31,8 +34,11 @@ interface ChunkGuard {
    * ссылке: её никто не ждёт, и вкладка со всем набранным остаётся как есть, а страницу откроет щелчок.
    */
   chunkFailed: (error: unknown, options: { isAwaited: boolean }) => Promise<void>
-  /** Не открылась страница `target`. Клик уже не сработал — перезагружаем сразу на неё. */
-  navigationFailed: (error: unknown, target: string) => void
+  /**
+   * Не открылась страница `target`. Щелчок уже не сработал, поэтому вкладка открывает её целиком. `isWanted` — её ещё ждут.
+   * `true` — не откроется и так: вкладка осталась как есть, и человеку об этом надо сказать.
+   */
+  navigationFailed: (error: unknown, target: string, isWanted: () => boolean) => Promise<boolean>
 }
 
 /* 403 — так S3 без права на список отвечает на отсутствующий файл. HTML — оболочка SPA вместо чанка. */
@@ -50,6 +56,20 @@ async function probe(url: string): Promise<string> {
     return isHtml ? `${response.status} html` : String(response.status)
   } catch {
     return ''
+  }
+}
+
+/* Дойдёт ли новый документ. Без связи от живой вкладки остался бы белый экран, а от ответа шлюза «сервера нет» — его страница. */
+async function canLoad(url: string): Promise<boolean> {
+  try {
+    const { status } = await fetch(url, {
+      method: 'HEAD',
+      cache: 'no-store',
+      signal: timeoutSignal(DOCUMENT_ANSWER_MS),
+    })
+    return status < 500
+  } catch {
+    return false
   }
 }
 
@@ -88,17 +108,19 @@ export function createChunkGuard(options: ChunkGuardOptions): ChunkGuard {
   let current: { isAwaited: boolean } | undefined
   let isPrefetchChecked = false
 
-  function reload(error: unknown, probes: string[], target?: string): void {
+  /** `false` — вкладка остаётся как есть. */
+  function reload(error: unknown, probes: string[], target?: string): boolean {
     if (options.retried && Date.now() - startedAt < COOLDOWN_MS) {
       report({ reason: 'cooldown', error, buildId })
-      return
+      return false
     }
     const attempts = countAttempt()
     if (attempts > MAX_ATTEMPTS) {
       report({ reason: 'circuit-breaker', error, probes, buildId, attempts, windowMs: ATTEMPTS_WINDOW_MS })
-      return
+      return false
     }
     options.reload(target)
+    return true
   }
 
   return {
@@ -120,21 +142,21 @@ export function createChunkGuard(options: ChunkGuardOptions): ChunkGuard {
       current = check
       const url = failedChunkUrl(error) ?? options.entryUrl
       const probes = url === undefined ? [] : await probeUntilMissing(url)
+      const isGone = probes.some(isMissing)
+      const canReload = isGone && check.isAwaited && (await canLoad(location.href))
       current = undefined
       /* Пока проверяли, вкладку уже перезагрузил упавший переход или человек ушёл сам. */
       if (options.isLeaving()) {
         return
       }
-      if (!probes.some(isMissing)) {
-        report({ reason: 'not-stale', error, probes, buildId })
-      } else if (check.isAwaited) {
-        reload(error, probes)
-      }
+      if (canReload) reload(error, probes)
+      else if (!isGone || check.isAwaited) report({ reason: 'not-stale', error, probes, buildId })
     },
-    navigationFailed(error, target) {
-      if (!options.isLeaving() && isStaleChunkError(error)) {
-        reload(error, [], target)
-      }
+    async navigationFailed(error, target, isWanted) {
+      if (options.isLeaving() || !isStaleChunkError(error)) return false
+      const canReload = await canLoad(target)
+      if (options.isLeaving() || !isWanted()) return false
+      return !canReload || !reload(error, [], target)
     },
   }
 }

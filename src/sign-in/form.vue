@@ -2,12 +2,13 @@
 /* СТРАНИЦА ВХОДА ПО КОДУ на Nuxt UI: два шага, отказы, повтор письма и возврат туда, куда человек шёл. Цвета, шрифт и скругления — темы
    проекта; логотип, фон и слова — пропсы и слоты. Значки нарисованы здесь: в набор иконок сборки названные в пакете не попадают. */
 
-import { navigateTo, useRoute } from 'nuxt/app'
+import { navigateTo, preloadRouteComponents, useRoute } from 'nuxt/app'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import { UAlert, UButton, UFormField, UInput, UPinInput, USeparator } from '#components'
 
 import { useSignInReturn } from '../access/client/index.ts'
+import { pageAfterSignIn } from '../access/client/sign-in.ts'
 import { ADDRESS } from './address.ts'
 import { type AuthAnswer, type AuthFailure, type AuthFetchOptions, type SignInStep, useOtpSignIn } from './index.ts'
 
@@ -92,7 +93,13 @@ const {
     return depart()
   },
 })
-depart = leave === undefined ? useSignInReturn({ route: useRoute(), navigate: navigateTo, busy }) : () => leave()
+const route = useRoute()
+depart = leave === undefined ? useSignInReturn({ route, navigate: navigateTo, busy }) : () => leave()
+/* Письма человек ждёт дольше, чем едет код страницы, на которую он вернётся: после последней цифры она откроется сразу. */
+watch(step, (at) => {
+  const next = leave === undefined && at === 'code' ? pageAfterSignIn(route.query) : undefined
+  if (next !== undefined) void preloadRouteComponents(next)
+})
 
 const addressError = ref<string>()
 watch(email, () => {
