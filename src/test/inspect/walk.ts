@@ -12,7 +12,7 @@ import { type Report, readKnown, reportOf, REPORTS, type Seen, updateKnown, writ
 import { checkRules } from './selfcheck.ts'
 import { ofPage, ofRequest } from './steps/finding.ts'
 import { closeQuietly, openEither, reasonOf, type Step, STEPS, visit, type WindowKind, WINDOWS } from './visit.ts'
-import { within } from './wait.ts'
+import { until, within } from './wait.ts'
 import { type InspectWindow, openWindow } from './window.ts'
 
 /** Страниц разом: дальше упор в один процесс сервера стенда. */
@@ -81,7 +81,7 @@ export async function walk<Who>(
 
   /* Раз на портал: адрес, которого нет, и сбой чтения сессии. */
   async function inspectOnce(inner: Address | undefined): Promise<void> {
-    const window = await windowOf('телефон', main)
+    const window = await windowOf('телефон с часами', main)
     await window.open('/no-such-page-of-inspect')
     const text = (await window.call('lines')).join(' ')
     if (!/[а-яё]{4}/iu.test(text) || /page not found|not found:/iu.test(text)) {
@@ -92,7 +92,12 @@ export async function walk<Who>(
     if (inner !== undefined) {
       window.faults = { session: 'refuse' }
       await window.open(inner.path, { isReady: false })
-      await delay(7_000)
+      /* Сессию перечитывают раз в несколько секунд. */
+      for (let tick = 0; tick < 6; tick += 1) {
+        await delay(200)
+        await until(window.isQuiet, 2_000)
+        await window.skip(3_000)
+      }
       if (window.path() !== inner.path) {
         const what = `${inner.path} → ${window.path()}`
         note(inner.page, 'раз на портал', [ofPage('сбой чтения сессии выбросил со страницы', '', what)])
@@ -124,6 +129,7 @@ export async function walk<Who>(
   )
   await Promise.all(scouts.map(closeQuietly))
   troubles.push(...missing.map((page) => `${page}: на страницу не ведёт ни одна ссылка — назовите её адрес в params`))
+  if (addresses.length === 0) throw new Error(troubles.join('\n'))
 
   const byLinks = addresses.toSorted((a, b) => Number(a.page.includes('[')) - Number(b.page.includes('[')))
   const checked = await within(

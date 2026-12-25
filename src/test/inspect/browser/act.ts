@@ -80,6 +80,12 @@ export const isBusy: PageApi['isBusy'] = (buttons, name) =>
 
 export const lines: PageApi['lines'] = () => document.body.innerText.split('\n').map(oneLine).filter(Boolean)
 
+/* В консоль прод-сборка об этом не пишет: без вопроса осмотр мерил бы сам экран ошибки. */
+export const crash: PageApi['crash'] = () => {
+  const error = nuxtApp()?.payload?.error
+  return error ? `${error.statusCode ?? ''} ${error.message ?? ''}`.trim() : undefined
+}
+
 export const isLoading: PageApi['isLoading'] = () =>
   [...document.querySelectorAll(`${LOADING},.animate-spin`)].some(isShown)
 

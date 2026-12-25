@@ -48,13 +48,15 @@ export const isMeasured = (context: playwright.BrowserContext): boolean => quiet
 const lookAgain = ({ file, line }: playwright.TestInfo): string =>
   `bun --bun playwright test ${relative(process.cwd(), file)}:${String(line)}`
 
-/** Делает дело со страницей и никогда не роняет тест: не вышло — строка в отчёте. */
-async function attempt(page: playwright.Page, work: () => Promise<void>): Promise<void> {
+/** Делает дело со страницей и никогда не роняет тест: не вышло — строка в отчёте и `false`. */
+async function attempt(page: playwright.Page, work: () => Promise<void>): Promise<boolean> {
   try {
     await within(LIMIT_MS, work())
+    return true
   } catch (error) {
     const reason = error instanceof Error ? error.message.split('\n')[0]! : String(error)
     record.failures.push(`${new URL(page.url()).pathname}: ${reason}`)
+    return false
   }
 }
 
@@ -94,9 +96,11 @@ async function measureContext(context: playwright.BrowserContext, { isLast }: { 
   const look = lookAgain(test)
   const pages = context.pages().filter((page: playwright.Page) => /^https?:/u.test(page.url()))
   /* Ответ страницы приходит после всего, что она сказала раньше: своё от чужого отделяет он. */
-  await Promise.all(pages.map((page: playwright.Page) => attempt(page, () => prepare(page))))
+  const answered = await Promise.all(pages.map((page: playwright.Page) => attempt(page, () => prepare(page))))
   quiet.add(context)
-  for (const page of pages) await attempt(page, () => measurePage(page, look, isLast))
+  for (const [index, page] of pages.entries()) {
+    if (answered[index]) await attempt(page, () => measurePage(page, look, isLast))
+  }
   if (!isLast) quiet.delete(context)
 }
 

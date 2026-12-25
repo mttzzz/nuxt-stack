@@ -132,6 +132,9 @@ export async function search(window: InspectWindow): Promise<Finding[]> {
   }
 
   await retype(window, field, NONSENSE)
+  /* Ищут с задержкой, и стереть набранное может уже ответ. */
+  await delay(500)
+  await until(window.isQuiet, 2_000)
   const isEmpty = async (): Promise<boolean> => (await countRows()) === 0
   /* Ищет, пока набирают, или по Enter. */
   if (!(await until(isEmpty, 2_000))) {

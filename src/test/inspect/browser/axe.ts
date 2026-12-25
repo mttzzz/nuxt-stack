@@ -32,14 +32,32 @@ interface Contrast {
   expectedContrastRatio: string
 }
 
+/* `overflow` у `body` и `html` уходит окну и никого не режет, а axe считает скрытым всё внутри `overflow: hidden` нулевой высоты. Таков `body`
+   под каркасом на `fixed inset-0`, и запирает его каждое открытое окно Nuxt UI: внутри окон axe молчал бы. */
+async function withOpenPage<T>(work: () => Promise<T>): Promise<T> {
+  const roots = [document.documentElement, document.body].map(({ style }) => ({
+    style,
+    overflow: style.getPropertyValue('overflow'),
+    priority: style.getPropertyPriority('overflow'),
+  }))
+  for (const { style } of roots) style.setProperty('overflow', 'visible', 'important')
+  try {
+    return await work()
+  } finally {
+    for (const { style, overflow, priority } of roots) style.setProperty('overflow', overflow, priority)
+  }
+}
+
 export async function axeFindings(inside?: string): Promise<Finding[]> {
-  if (!window.axe) return []
+  const { axe: engine } = window
   const root = inside === undefined ? document : [...document.querySelectorAll(inside)].at(-1)
-  if (!root) return []
-  const { violations } = await window.axe.run(root, {
-    runOnly: { type: 'rule', values: ['color-contrast', ...Object.keys(RULES)] },
-    resultTypes: ['violations'],
-  })
+  if (!engine || !root) return []
+  const { violations } = await withOpenPage(() =>
+    engine.run(root, {
+      runOnly: { type: 'rule', values: ['color-contrast', ...Object.keys(RULES)] },
+      resultTypes: ['violations'],
+    }),
+  )
   return violations.flatMap(({ id, nodes }) =>
     nodes.map(({ target, any: checks }) => {
       const element = document.querySelector(String(target.at(-1))) ?? document.body

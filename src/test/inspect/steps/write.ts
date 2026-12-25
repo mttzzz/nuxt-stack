@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { Finding, Spot } from '../browser/api.ts'
 import { until } from '../wait.ts'
 import type { InspectWindow } from '../window.ts'
-import { linesOf, SAYS, TECHNICAL } from './failures.ts'
+import { SAYS, TECHNICAL } from './failures.ts'
 import { at } from './finding.ts'
 import { numbers, retype, years } from './input.ts'
 
@@ -77,7 +77,7 @@ async function listen(window: InspectWindow, usual: ReadonlySet<string>, ms: num
   const said = new Set<string>()
   const deadline = Date.now() + ms
   do {
-    for (const line of await linesOf(window)) if (!usual.has(line)) said.add(line)
+    for (const line of await window.call('lines')) if (!usual.has(line)) said.add(line)
     await delay(150)
   } while (Date.now() < deadline)
   return [...said].join(' ')
@@ -106,7 +106,7 @@ export async function form(
   const button = await window.call('spot', anyButton, await window.call('submit', anyButton, SEND))
   if (!button) return []
   const isDialog = inside !== ''
-  const [usual, from, path] = [new Set(await linesOf(window)), window.asked.length, window.path()]
+  const [usual, from, path] = [new Set(await window.call('lines')), window.asked.length, window.path()]
   window.faults = { writes: 'slow' }
   await window.click(button)
   await window.click(button)
@@ -151,7 +151,7 @@ export async function formOffline(window: InspectWindow): Promise<Finding[]> {
   await fill(window, '')
   const button = await window.call('spot', 'button', await window.call('submit', 'button', SEND))
   if (!button) return []
-  const [usual, from] = [new Set(await linesOf(window)), window.asked.length]
+  const [usual, from] = [new Set(await window.call('lines')), window.asked.length]
   const context = window.page.context()
   window.faults = { writes: 'drop' }
   await context.setOffline(true)
@@ -171,8 +171,9 @@ export async function formOffline(window: InspectWindow): Promise<Finding[]> {
   return found
 }
 
+/* Списки и меню открывает свой шаг, а у кнопки окна (`UModal`) `aria-haspopup="dialog"`. */
 const BUTTONS =
-  'button:not([aria-haspopup],[role="combobox"],[role="tab"],[role="switch"],[role="checkbox"],[type="reset"])'
+  'button:not([aria-haspopup]:not([aria-haspopup="dialog"]),[role="combobox"],[role="tab"],[role="switch"],[role="checkbox"],[type="reset"])'
 
 /** Осматривает открытое окно: место, слова, цвета в обеих темах, числа, даты — и отправляет его форму. */
 async function inspectDialog(window: InspectWindow, name: string, usual: ReadonlySet<string>): Promise<Finding[]> {
@@ -211,7 +212,7 @@ export async function buttons(window: InspectWindow, path: string, pressed: Set<
     if (!button) continue
 
     const [lines, from, start, opened] = [
-      new Set(await linesOf(window)),
+      new Set(await window.call('lines')),
       window.asked.length,
       window.path(),
       await countDialogs(),
@@ -219,7 +220,7 @@ export async function buttons(window: InspectWindow, path: string, pressed: Set<
     await window.click(button)
     const isAnswered = async (): Promise<boolean> =>
       window.path() !== start || writesOf(window, from).length > 0 || (await countDialogs()) > opened
-    isTouched = (await until(isAnswered, 500)) || (await linesOf(window)).some((line) => !lines.has(line))
+    isTouched = (await until(isAnswered, 500)) || (await window.call('lines')).some((line) => !lines.has(line))
     if (window.path() !== start) continue
     const [request] = writesOf(window, from)
     if (request !== undefined) {

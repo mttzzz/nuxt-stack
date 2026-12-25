@@ -39,6 +39,7 @@ bun add github:mttzzz/nuxt-stack#v3.8.0
 | `/query/notice`            | `@tanstack/vue-query`, `@nuxt/ui`           |
 | `/test/component`          | `unimport`, `@happy-dom/global-registrator` |
 | `/test/e2e`                | `@playwright/test`, кроме бюджета           |
+| `/test/inspect`            | `@playwright/test`, `axe-core` (контраст)   |
 
 ## Настройка
 
@@ -105,6 +106,7 @@ export default defineNuxtConfig({
 | `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                                 |
 | `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                        |
 | `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов, вес первого экрана](docs/tests.md)                                |
+| `/test/inspect`, `nuxt-stack inspect`            | [робот осматривает страницы: в конце каждого e2e и обходом портала](docs/inspect.md)           |
 | `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                          |
 | —                                                | [интерфейс: чем из Nuxt UI заменить своё](docs/interface.md)                                   |
 

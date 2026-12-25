@@ -172,6 +172,28 @@ const READS: Record<string, Acted> = {
     html: page('Склады', '<p>Минск</p>'),
     script: () => console.error('не хватает перевода'),
   },
+  '/crash': {
+    step: 'телефон',
+    rule: 'вместо страницы — экран ошибки',
+    html: page('Склады', '<p>Минск</p>'),
+    script: () => kit.crash('list is not defined'),
+  },
+  '/crash-on-empty': {
+    step: 'нет данных',
+    rule: 'вместо страницы — экран ошибки',
+    html: page('Последний клиент', '<p id="last"></p>'),
+    script: async () => {
+      const [last] = await kit.read('/api/clients')
+      if (last === undefined) kit.crash('Cannot read properties of undefined')
+      else kit.$('last').textContent = last.name
+    },
+  },
+  '/crash-on-press': {
+    step: 'кнопки',
+    rule: 'вместо страницы — экран ошибки',
+    html: page('Склады', '<button id="open">Показать все</button>'),
+    script: () => kit.on('open', 'click', () => kit.crash('rows is not iterable')),
+  },
   '/empty-undefined': {
     step: 'нет данных',
     rule: 'мусор в тексте',
@@ -275,6 +297,17 @@ const WRITES: Record<string, Acted> = {
         kit.show('place', '')
         await kit.save().catch(() => kit.show('said', 'Не удалось создать роль'))
       })
+    },
+  },
+  '/mute-dialog': {
+    step: 'кнопки',
+    rule: 'отказ записи: молчит',
+    html: page('Города', '<button id="open" aria-haspopup="dialog">Добавить город</button><div id="place"></div>'),
+    script: () => {
+      kit.popover(
+        '<div role="dialog" aria-label="Новый город"><label>Название <input></label><button id="send">Создать</button></div>',
+      )
+      kit.on('place', 'click', ({ target }) => (target === kit.$('send') ? kit.save().catch(() => {}) : undefined))
     },
   },
   '/pale-dialog': {

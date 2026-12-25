@@ -155,7 +155,15 @@ export async function visit({ page, path }: Address, options: VisitOptions): Pro
     window.faults = step.data === undefined ? {} : { data: step.data }
     await window.open(path)
     if (!isAt(window, path)) return [ofPage('увело со страницы', '', `${path} → ${window.path()}`)]
-    return step.run(window, { path, pressed, window: take })
+    const crashed = async (): Promise<Finding[]> => {
+      const what = await window.call('crash')
+      return what === undefined ? [] : [ofPage('вместо страницы — экран ошибки', '', what)]
+    }
+    const found = await crashed()
+    if (found.length > 0) return found
+    found.push(...(await step.run(window, { path, pressed, window: take })))
+    /* Упала под руками. О сбое чтения судят по словам на экране, а не по тому, кто их сказал. */
+    return window.faults.reads === undefined ? [...found, ...(await crashed())] : found
   }
 
   try {

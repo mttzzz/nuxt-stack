@@ -100,8 +100,8 @@ describe('с файлом известных находок', () => {
     expect(errors).toContain('test/known-findings.json')
     expect(report?.causes.map(({ key, reason }) => [key, reason])).toEqual([
       [BEYOND, undefined],
-      [GLUED, undefined],
       [TRUNCATED, 'полное имя — в карточке'],
+      [GLUED, undefined],
     ])
   })
 

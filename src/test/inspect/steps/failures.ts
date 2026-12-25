@@ -34,9 +34,6 @@ const readsOf = (asked: readonly string[]): string[] => [
   ),
 ]
 
-/** Страница уходит посреди чтения — строк нет. */
-export const linesOf = (window: InspectWindow): Promise<string[]> => window.call('lines').catch(() => [])
-
 interface Minute {
   /** Все новые слова, даже мелькнувшие. */
   flashed: string
@@ -49,7 +46,7 @@ interface Minute {
 async function minute(window: InspectWindow, usual: ReadonlySet<string>): Promise<Minute> {
   const said = new Set<string>()
   const read = async (): Promise<string[]> => {
-    const lines = await linesOf(window)
+    const lines = await window.call('lines')
     for (const line of lines) if (!usual.has(line)) said.add(line)
     return lines
   }
@@ -101,7 +98,7 @@ export async function failures(window: InspectWindow, path: string): Promise<Fin
   const found: Finding[] = []
   const reads = readsOf(window.asked)
   if (reads.length === 0) return found
-  const usual = new Set(await linesOf(window))
+  const usual = new Set(await window.call('lines'))
 
   for (const [how, where] of MODES) {
     window.faults = { reads: { how } }
@@ -135,7 +132,7 @@ export async function failures(window: InspectWindow, path: string): Promise<Fin
   await window.open(path)
   await window.skip(61_000)
   await delay(300)
-  const shown = new Set(await linesOf(window))
+  const shown = new Set(await window.call('lines'))
   const asked = window.asked.length
   window.faults = { reads: { how: 'refuse' } }
   await window.call('comeBack')
@@ -166,7 +163,7 @@ const VERSION_WORDS = 'верси|обнов'
 
 /** Вышла новая версия: уведомление не закрывает кнопки и поля, а пустота вокруг него не ловит нажатий. */
 export async function version(window: InspectWindow): Promise<Finding[]> {
-  const usual = new Set(await linesOf(window))
+  const usual = new Set(await window.call('lines'))
   const idOf = ({ rule, kind, where }: Finding): string => `${rule} | ${kind} | ${where}`
   const covered = new Set((await window.call('measure', 'layout')).map(idOf))
   const headers = { 'x-app-build-id': NEW_BUILD }
@@ -178,7 +175,7 @@ export async function version(window: InspectWindow): Promise<Finding[]> {
     route.request().method() === 'HEAD' ? route.fulfill({ status: 200, headers }) : route.fallback(),
   )
   const isTold = async (): Promise<boolean> => {
-    const fresh = (await linesOf(window)).filter((line) => !usual.has(line))
+    const fresh = (await window.call('lines')).filter((line) => !usual.has(line))
     return new RegExp(VERSION_WORDS, 'iu').test(fresh.join(' '))
   }
   for (let tick = 0; tick < 12 && !(await isTold()); tick += 1) {

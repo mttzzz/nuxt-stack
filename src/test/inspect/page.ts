@@ -42,12 +42,20 @@ export async function call<Name extends keyof PageApi>(
   name: Name,
   ...args: Parameters<PageApi[Name]>
 ): Promise<Awaited<ReturnType<PageApi[Name]>>> {
-  return page.evaluate(
-    ([method, parameters]: [string, unknown[]]) => {
-      const { nuxtStackInspect: api }: { nuxtStackInspect?: Record<string, (...values: unknown[]) => unknown> } =
-        globalThis as object
-      return api![method]!(...parameters)
-    },
-    [name, args] as [string, unknown[]],
-  ) as Promise<Awaited<ReturnType<PageApi[Name]>>>
+  const ask = (): Promise<unknown> =>
+    page.evaluate(
+      ([method, parameters]: [string, unknown[]]) => {
+        const { nuxtStackInspect: api }: { nuxtStackInspect?: Record<string, (...values: unknown[]) => unknown> } =
+          globalThis as object
+        return api![method]!(...parameters)
+      },
+      [name, args] as [string, unknown[]],
+    )
+  const answer = ask().catch(async (error: unknown) => {
+    /* Нажатие увело со страницы посреди вопроса: ответит уже новая. */
+    if (!/Execution context was destroyed/u.test(String(error))) throw error
+    await page.waitForLoadState('domcontentloaded')
+    return ask()
+  })
+  return answer as Promise<Awaited<ReturnType<PageApi[Name]>>>
 }

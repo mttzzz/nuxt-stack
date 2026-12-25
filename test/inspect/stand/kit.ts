@@ -22,6 +22,8 @@ export interface Kit {
   /** Чтение со сроком: молчащий сервер — тоже сбой. */
   read: (url: string) => Promise<Row[]>
   save: () => Promise<void>
+  /** Страница упала: вместо неё — экран ошибки приложения, и в консоли об этом ни слова. */
+  crash: (message: string) => void
   /** Сборка, которую называет сервер; своя — `own`. */
   buildId: () => Promise<string>
   items: (rows: Row[]) => string
@@ -62,6 +64,12 @@ export function installKit(routes: string[]): void {
   async function save(): Promise<void> {
     const { ok, status } = await fetch('/api/save', { method: 'POST', body: '{}' })
     if (!ok) throw new Error(String(status))
+  }
+
+  const payload: { error?: { statusCode: number; message: string } } = {}
+  function crash(message: string): void {
+    payload.error = { statusCode: 500, message }
+    document.body.innerHTML = '<main><h1>Что-то пошло не так</h1><p>Попробуйте позже.</p></main>'
   }
 
   async function buildId(): Promise<string> {
@@ -109,7 +117,10 @@ export function installKit(routes: string[]): void {
     })
   }
 
-  const matched = (path: string): { path: string }[] => (routes.includes(path.split('?')[0]!) ? [{ path }] : [])
+  const matched = (path: string): { path: string }[] =>
+    routes
+      .filter((route) => new RegExp(`^${route.replaceAll(/:\w+\(\)/gu, '[^/]+')}$`, 'u').test(path.split('?')[0]!))
+      .map((route) => ({ path: route }))
 
   Object.assign(globalThis, {
     kit: {
@@ -125,6 +136,7 @@ export function installKit(routes: string[]): void {
       get,
       read,
       save,
+      crash,
       buildId,
       items,
       rows: (rows: Row[]) => rows.map(({ id, name }) => `<tr><td>${id}</td><td>${name}</td></tr>`).join(''),
@@ -133,6 +145,7 @@ export function installKit(routes: string[]): void {
       popover,
     } satisfies Kit,
     useNuxtApp: () => ({
+      payload,
       $router: {
         getRoutes: () => routes.map((path) => ({ path })),
         resolve: (path: string) => ({ matched: matched(path) }),

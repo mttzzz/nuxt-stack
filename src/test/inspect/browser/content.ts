@@ -11,6 +11,7 @@ interface Router {
 }
 
 interface NuxtApp {
+  payload?: { error?: { statusCode?: number; message?: string } | null }
   $router?: Router
   $colorMode?: { preference: string }
 }

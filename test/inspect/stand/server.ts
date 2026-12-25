@@ -66,7 +66,7 @@ export function startStand(routes: readonly string[] = Object.keys(PAGES)) {
       if (pathname === '/photos/lazy.gif') return new Response(GIF, { headers: { 'content-type': 'image/gif' } })
       if (pathname.startsWith('/api/')) return answer(pathname, url, request.headers.get('cookie') ?? '')
       const page = PAGES[pathname]
-      if (page === undefined) return new Response('not found', { status: 404 })
+      if (page === undefined) return new Response('Page not found', { status: 404 })
       return new Response(documentOf(page, routes), { headers: { 'content-type': 'text/html; charset=utf-8' } })
     },
   })
