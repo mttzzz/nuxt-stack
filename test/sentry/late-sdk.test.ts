@@ -399,6 +399,53 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(events.map(titlesOf)).toEqual([['echoed boom'], ['echoed boom']])
     })
 
+    test('one fault that repeats does not take the places of other errors, with the SDK or without it', async () => {
+      const [held, lost] = await Promise.all([openTab({ sdk: 'held' }), openTab({ sdk: LOST })])
+      for (const { page } of [held, lost]) {
+        await play(page, 'table')
+        await play(page, 'rejected')
+      }
+      held.release()
+      await sdkReady(held.page)
+      await flushSdk(held.page)
+      const events = await Promise.all([held.events(3), lost.events(3)])
+      await Promise.all([held.close(), lost.close()])
+
+      const expected = ['bad date', 'bad price', 'rejected boom']
+      expect(events.map(titlesOf)).toEqual([expected, expected])
+    })
+
+    test('a value that throws when read costs neither the rest of the queue nor the time of what comes later', async () => {
+      const tab = await openTab({ sdk: 'held' })
+      await play(tab.page, 'getter')
+      await play(tab.page, 'rejected')
+      await Bun.sleep(1500)
+      tab.release()
+      await sdkReady(tab.page)
+      const later = await tab.now()
+      await play(tab.page, 'console')
+      await flushSdk(tab.page)
+      const events = await tab.events(3)
+      await tab.close()
+
+      expect(titlesOf(events)).toEqual(['Object captured as exception with keys: code', 'raw warning', 'rejected boom'])
+      const warning = events.find(({ exception }) => exception?.values[0]?.value === 'raw warning')
+      expect(warning?.timestamp).toBeGreaterThanOrEqual(later - 0.1)
+    })
+
+    test('thrown text from before the SDK does not carry the stack of the SDK file', async () => {
+      const tab = await openTab({ sdk: 'held' })
+      await play(tab.page, 'hook-text')
+      tab.release()
+      await sdkReady(tab.page)
+      await flushSdk(tab.page)
+      const [event] = await tab.events(1)
+      await tab.close()
+
+      expect(titlesOf([event!])).toEqual(['thrown text'])
+      expect(event!.exception?.values[0]?.stacktrace).toBeUndefined()
+    })
+
     test('лавина ошибок память не копит: доходят первые тридцать', async () => {
       const tab = await openTab({ sdk: 'held' })
       await play(tab.page, 'flood')
@@ -485,6 +532,19 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(titlesOf(hidden)).toEqual(['[fixture] save failed: quota exceeded', 'same boom'])
       expect(titlesOf(events.filter((event) => !isWithoutSdk(event)))).toEqual(['raw warning'])
       expect(events).toHaveLength(3)
+      expect(tab.marks()).toHaveLength(1)
+      expect(JSON.parse(tab.marks()[0]!.split('\n')[2]!)).toMatchObject({ status: 'unhandled', errors: 1 })
+    })
+
+    test('more than the browser sends in the background -> an open tab still sends everything', async () => {
+      const tab = await openTab({ sdk: 'held' })
+      await play(tab.page, 'heavy')
+      await hide(tab.page)
+      const events = await tab.events(30)
+      await tab.close()
+
+      expect(events).toHaveLength(30)
+      expect(new Set(titlesOf(events).map((title) => title.slice(0, 8))).size).toBe(30)
     })
   })
 
@@ -654,7 +714,7 @@ describe.each(engines)('$name', ({ launch }) => {
     const tab = await openTab({ sdk })
     if (sdk === 'free') await sdkReady(tab.page)
     for (let count = 1; tab.envelopes().join('').length < 96 * 1024; count += 1) {
-      await play(tab.page, count % 2 === 0 ? 'hook' : 'console')
+      await play(tab.page, 'fresh')
       expect(await tab.events(count, 0)).toHaveLength(count)
     }
     await tab.close()

@@ -50,6 +50,32 @@ export const scenarios: Record<string, () => unknown> = {
   repeated: () => {
     for (let index = 0; index < 3; index += 1) void Promise.reject(new Error('repeated boom'))
   },
+  /* Every row of a table throws two errors, and each comes by two roads. */
+  table: async () => {
+    for (let row = 0; row < 50; row += 1) {
+      for (const error of [new RangeError('bad date'), new TypeError('bad price')]) {
+        await useNuxtApp().callHook('app:error', error)
+        console.error('render function', error)
+      }
+    }
+  },
+  /* 150 KB of events at once. */
+  heavy: () => {
+    for (let index = 0; index < 30; index += 1) void Promise.reject(new Error(`heavy ${index} ${'x'.repeat(4900)}`))
+  },
+  getter: () =>
+    useNuxtApp().callHook(
+      'app:error',
+      Object.defineProperty({}, 'code', {
+        enumerable: true,
+        get() {
+          throw new Error('do not read')
+        },
+      }),
+    ),
+  'hook-text': () => useNuxtApp().callHook('app:error', 'thrown text'),
+  /* A new error every time. */
+  fresh: () => void Promise.reject(new Error(`fresh ${performance.now()}`)),
   flood: () => {
     for (let index = 0; index < 100; index += 1) void Promise.reject(new Error(`flood ${index}`))
   },

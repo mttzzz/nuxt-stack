@@ -36,6 +36,18 @@ describe('шум фреймворка молчит у всех', () => {
   })
 })
 
+/* The helper above runs the SDK's own filter too, and an event that leaves without the SDK meets only our list. */
+test.each([
+  'Non-Error promise rejection captured with value: Object Not Found Matching Id:3, MethodName:simulateEvent, ParamCount:1',
+  'Error invoking postMessage: Java object is gone',
+  'Java exception was raised during method invocation',
+  "Can't find variable: _AutofillCallbackHandler",
+  'can\'t redefine non-configurable property "solana"',
+])('the noise of injected scripts is known without the SDK: %s', (text) => {
+  const patterns = buildIgnoreErrors(false, [])
+  expect(patterns.some((pattern) => pattern instanceof RegExp && pattern.test(text))).toBe(true)
+})
+
 describe('настоящие ошибки — события, даже когда похожи на шум', () => {
   test.each([
     "TypeError: Cannot read properties of undefined (reading 'id')",
