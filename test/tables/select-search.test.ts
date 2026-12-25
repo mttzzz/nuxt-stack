@@ -109,6 +109,33 @@ describe('выдача', () => {
     expect(search.items.value.map((item) => item.value)).toEqual([120])
   })
 
+  test('пока ответа на набранное нет, строки прежней выдачи не выбрать; с ответом и без поиска — выбираются', async () => {
+    const { search } = open({ searchDebounce: 0 })
+    const canSelect = () => {
+      const event = new Event('select', { cancelable: true })
+      search.items.value[0]!.onSelect?.(event)
+      return !event.defaultPrevented
+    }
+    await search.loadInitial()
+    expect(canSelect()).toBe(true)
+
+    const slow = gate()
+    server.intercept = () => slow.hold()
+    search.searchTerm.value = '120'
+    /* Паузы набора тоже хватило бы, чтобы нажать Enter. */
+    expect(canSelect()).toBe(false)
+    await until(() => server.hits.length === 2)
+    expect(canSelect()).toBe(false)
+    search.searchTerm.value = ''
+    await nextTick()
+    expect([search.items.value.length, canSelect()]).toEqual([20, true])
+
+    search.searchTerm.value = '120'
+    slow.release()
+    await until(() => search.items.value.length === 1)
+    expect(canSelect()).toBe(true)
+  })
+
   test('прежний поиск отменяется сигналом и у своего транспорта', async () => {
     const signals: AbortSignal[] = []
     const { search } = open({

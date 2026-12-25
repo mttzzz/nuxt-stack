@@ -25,6 +25,8 @@ import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
 export interface SelectMenuItem<V extends string | number = string | number> {
   label: string
   value: V
+  /** Пока едет ответ на набранное, отменяет выбор. Зовут `USelectMenu` и `UInputMenu`. */
+  onSelect?: (event: Event) => void
 }
 
 export interface SelectSearchOptions<V extends string | number> {
@@ -104,6 +106,9 @@ const ABSENT = 'Нет в списке'
 /* `''` и `null` в форме — «не выбрано». */
 const filled = (id: unknown): id is Value => id !== undefined && id !== null && id !== ''
 const idsOf = (value: unknown): string => JSON.stringify([value].flat().filter(filled).map(String))
+
+/* Ответа на набранное ещё нет: нажатый сразу Enter и щелчок выбрали бы строку прежней выдачи — чужую запись. Список при этом открыт. */
+const notYet = (item: SelectMenuItem): SelectMenuItem => ({ ...item, onSelect: (event) => event.preventDefault() })
 
 export function useSelectSearch<V extends Value = Value>(
   options: SelectSearchOptions<V> & { multiple: true },
@@ -296,7 +301,10 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
     return value ? [value] : []
   }
   const items = computed(() => {
-    if (searchTerm.value !== '') return found.value
+    if (searchTerm.value !== '') {
+      const isAnswered = searchTerm.value === search.value && seen.has(JSON.stringify(query()))
+      return isAnswered ? found.value : found.value.map(notYet)
+    }
     const listed = new Set(found.value.map((item) => item.value))
     return [...chosen().filter((item) => !listed.has(item.value)), ...found.value]
   })

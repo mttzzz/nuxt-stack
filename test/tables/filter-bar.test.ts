@@ -126,6 +126,32 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const slowExit = () =>
     page.addStyleTag({ content: '[role="dialog"][data-state="closed"] { animation-duration: 1s !important; }' })
 
+  test('селект формы: набрали и сразу Enter → строка прежнего списка не выбрана, а ответ выбирается тем же Enter', async () => {
+    await open('/select')
+    const { promise: isAnswered, resolve: answer } = Promise.withResolvers<undefined>()
+    await page.route(
+      (url) => url.searchParams.has('search'),
+      async (route) => {
+        await isAnswered
+        await route.continue()
+      },
+    )
+    await page.getByRole('combobox', { name: 'Ответственный' }).click()
+    await options().first().waitFor()
+    await page.keyboard.type('Мария')
+    await page.keyboard.press('Enter')
+    await until(async () => asked.at(-1)?.searchParams.get('search'), 'Мария')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(300)
+    expect([await query(), await options().count()]).toEqual([0, 7])
+
+    answer(undefined)
+    await until(names, ['Мария Лис'])
+    await page.keyboard.press('Enter')
+    await until(query, 3)
+    await until(() => options().count(), 0)
+  })
+
   describe('добавление', () => {
     test('редактор открывается и остаётся открытым, как бы долго список ни уезжал', async () => {
       await open()
