@@ -46,6 +46,8 @@ function addressesIn(source: Source, start: RegExp): Address[] {
   const { code, bare } = source
   if (!code.includes('/api/')) return []
   const calls = findCalls(source, /(?<![\w$.])\$fetch(?:<[^()]*>)?\(/gu)
+  /* `detailQueryOptions('Order', (id) => `/api/orders/${id}`)`: a query reads, whatever wrapper sends it. */
+  const queries = findCalls(source, /(?<![\w$.])\w*[qQ]uer(?:y|ies)\w*(?:<[^()]*>)?\(/gu)
   return Array.from(code.matchAll(start), ({ index }) => {
     let path = ''
     let end = index + 1
@@ -62,11 +64,13 @@ function addressesIn(source: Source, start: RegExp): Address[] {
     const method = /\bmethod\s*:\s*["'](?<name>\w+)["']/u.exec(own)?.groups?.name
     /* Options from a variable or with `...` may carry their own method. */
     const isGet = call !== undefined && options.startsWith('{') && !/\.\.\.|\bmethod\b/u.test(own)
+    const isRead =
+      code.slice(0, index).trimEnd().endsWith('=>') && queries.some(({ open, close }) => open < index && index < close)
     return {
       offset: index,
       path,
       isWhole: call !== undefined,
-      method: method?.toUpperCase() ?? (isGet ? 'GET' : undefined),
+      method: method?.toUpperCase() ?? (isGet || isRead ? 'GET' : undefined),
     }
   })
 }

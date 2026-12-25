@@ -748,6 +748,17 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'server/api/reports/export.get.ts:1: GET /api/reports/export — nobody here calls it',
     },
     {
+      /* The page reads the record through a factory of queries; nobody changes it. */
+      rule: 'every route has a caller',
+      changes: {
+        'server/api/reports/[id]/index.patch.ts': EMPTY_ROUTE,
+        'server/api/reports/[id]/index.get.ts': EMPTY_ROUTE,
+        'app/composables/useReport.ts':
+          "export const useReport = (id: string) =>\n  useQuery(detailQueryOptions<Report<string>>('Report', (key) => `/api/reports/${key}`, () => id))\n",
+      },
+      says: 'PATCH /api/reports/[id]',
+    },
+    {
       /* A record is read; nobody deletes it. */
       rule: 'every route has a caller',
       changes: {
