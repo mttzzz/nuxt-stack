@@ -917,7 +917,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await count('Ничего не нашлось')).toBe(0)
       await button('Показать все').click()
       await row(1).waitFor()
-      expect(new URL(page.url()).searchParams.has('search')).toBe(false)
+      await until(() => new URL(page.url()).searchParams.has('search'), false)
     })
 
     test('a column with `from` is there once the table is that wide, and the rest take its room', async () => {
