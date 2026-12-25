@@ -92,6 +92,15 @@ export function readFacts({ headers, body }: Answer): BuildFacts {
   }
 }
 
+/** The facts of a site: what its home page says, and the build from the manifest when neither a header nor the page names it (no scripts, no
+    deploy guard). `url` is where to ask. */
+export async function siteFacts(url: string, home: Answer, headers: Record<string, string> = {}): Promise<BuildFacts> {
+  const facts = readFacts(home)
+  if (facts.build !== undefined) return facts
+  const { body } = await ask(`${url}/_nuxt/builds/latest.json`, { headers })
+  return { ...facts, build: /"id":"(?<value>[^"]+)"/u.exec(body.toString())?.groups?.value }
+}
+
 /** Каталог команды в проекте: `result.json` в нём читает робот. */
 export function writeResult(directory: string, result: object): void {
   mkdirSync(directory, { recursive: true })

@@ -58,6 +58,14 @@ const rewrite = (answer: Passing, change: (text: string) => string): void => {
   answer.body = Buffer.from(change(answer.body.toString()))
 }
 
+/** A site without scripts and without deploy guard, as seen from outside: only the manifest names its build. */
+const unnamed: Spoil = (_path, answer) => {
+  answer.headers.delete('x-app-build-id')
+  if (answer.headers.get('content-type')?.startsWith('text/html') === true) {
+    rewrite(answer, (text) => text.replaceAll(/\bbuildId:"[^"]+",/gu, ''))
+  }
+}
+
 /** Прерывает команду, когда та дошла до боевого сайта; `during` — что проверить, пока она ждёт его ответа. */
 async function interrupt(
   start: (signal: AbortSignal) => Promise<{ code: number }>,
@@ -246,6 +254,16 @@ describe('compare: каждое отличие названо, и лишних �
 
   test('шлюз со своими заголовками и сжатием — не отличие', async () => {
     expect(await changes()).toEqual([])
+  })
+
+  test('a site that names its build only in the manifest gets no false difference', async () => {
+    live.spoil = unnamed
+    next.spoil = unnamed
+    const found = await compare(project, [live.url, '--with', next.url])
+
+    expect({ verdict: found.verdict, changes: found.changes }).toEqual({ verdict: 'same', changes: [] })
+    expect(found.live?.build).toMatch(/^[\da-f-]{36}$/u)
+    expect(found.live?.build).not.toBe(found.next?.build)
   })
 
   test('код ответа', async () => {
@@ -528,6 +546,13 @@ describe('check:live', () => {
   /** Строки, которые не зелёные: что и почему. */
   const wrong = ({ checks }: LiveResult): Record<string, string> =>
     Object.fromEntries(checks.flatMap(({ name, state, detail }) => (state === 'ok' ? [] : [[name, detail]])))
+
+  test('--build is matched against the manifest when nothing else names the build', async () => {
+    const { id }: { id: string } = await (await fetch(`${live.url}/_nuxt/builds/latest.json`)).json()
+    live.spoil = unnamed
+
+    expect(wrong(await check(live, [...ARGS.slice(2), '--build', id.slice(0, 7)]))).toEqual({})
+  })
 
   test('команду прервали — прежнего итога для робота нет', async () => {
     const result = join(project, '.tmp/check-live/result.json')

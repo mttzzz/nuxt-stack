@@ -17,6 +17,7 @@ import {
   type Question,
   readFacts,
   siteAddress,
+  siteFacts,
   writeResult,
 } from './site.ts'
 
@@ -232,7 +233,7 @@ export async function checkLive(root: string, args: readonly string[]): Promise<
   const { dependencies = {} }: { dependencies?: Record<string, string> } = JSON.parse(
     readFileSync(resolve(root, 'package.json'), 'utf8'),
   )
-  const facts = readFacts(home)
+  const facts = await siteFacts(origin, home)
   const builds = new Set<string>()
   const context: Context = {
     origin,

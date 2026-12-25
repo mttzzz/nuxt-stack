@@ -14,7 +14,7 @@ import { forEachPooled } from '../storage/pooled.ts'
 import { BUILD_HEADER } from '../version/watch.ts'
 import { compareVersions } from './deps-freshness.ts'
 import { NotBuiltError, startOutput, type Target } from './output-server.ts'
-import { type Answer, ask, askHome, type BuildFacts, maxAge, readFacts, siteAddress, writeResult } from './site.ts'
+import { type Answer, ask, askHome, type BuildFacts, maxAge, siteAddress, siteFacts, writeResult } from './site.ts'
 
 const DIRECTORY = '.tmp/compare'
 const REQUESTS_AT_ONCE = 16
@@ -129,7 +129,8 @@ async function openSide(address: string, url: string, headers: Record<string, st
   const home = await askHome(url, headers)
   if (home.status >= 400) throw new Error(`${address}: главная отвечает кодом ${String(home.status)}`)
   const cdn = /\bcdnURL:"(?<value>[^"]+)"/u.exec(home.body.toString())?.groups?.value ?? ''
-  return { address, url, headers, facts: readFacts(home), cdn, builds: new Set(), marks: new Set() }
+  const facts = await siteFacts(url, home, headers)
+  return { address, url, headers, facts, cdn, builds: new Set(), marks: new Set() }
 }
 
 /** Сайт, который уже работает. */
