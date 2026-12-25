@@ -110,6 +110,10 @@ if (import.meta.client && useNuxtApp().isHydrating) {
 }
 const isStarted = ref(false)
 
+/* Nuxt UI takes `autofocus` as its own prop and focuses from script, once the app has started. A drawn form carries the attribute too, so that the keys
+   of whoever just types before that reach it. By its `^` name: the compiler of server rendering drops the `.attr` modifier. */
+const drawnFocus = import.meta.server ? { '^autofocus': true } : {}
+
 const addressError = ref<string>()
 watch(email, () => {
   addressError.value = undefined
@@ -280,6 +284,7 @@ const openDevLogin = (address: string): unknown =>
                 name="email"
                 autocomplete="username"
                 autofocus
+                v-bind="drawnFocus"
                 aria-label="Электронная почта"
                 :placeholder="placeholder"
               />

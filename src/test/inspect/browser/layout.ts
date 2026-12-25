@@ -341,12 +341,18 @@ const iconOverLabel: Rule = ({ controls, texts }, add) => {
   }
 }
 
+const ancestorsOf = (element: Element): Element[] => {
+  const all: Element[] = []
+  for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) all.push(node)
+  return all
+}
+
 /** Opened on top of the page: everything under it is covered legitimately. */
 function openedOver(): Element | undefined {
   return [...document.querySelectorAll(POPUP)].findLast(
     (popup) =>
       isShown(popup) &&
-      [popup, popup.parentElement!].some((element) => ['fixed', 'absolute'].includes(styleOf(element).position)),
+      [popup, ...ancestorsOf(popup)].some((element) => ['fixed', 'absolute'].includes(styleOf(element).position)),
   )
 }
 

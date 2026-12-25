@@ -50,6 +50,8 @@ export interface PageApi {
   measure: (what: 'test' | 'open' | 'layout' | 'widths') => Finding[]
   /** Contrast and names, axe; `inside`: only the last opened dialog matching this selector. */
   axe: (inside?: string) => Promise<Finding[]>
+  /** The height of a window in which nothing on the page has to be scrolled. */
+  fullHeight: () => number
   /** Finishes everything that is moving: what must be measured is what will stay on screen. */
   finishAnimations: () => void
   /** Route of the open page as written in the router; without a router, the path. */
@@ -97,6 +99,10 @@ export interface PageApi {
   keyboard: (visible: number | null) => void
   /** The focused field went under the keyboard: where it is. */
   hiddenField: (visible: number) => string | undefined
+  /** Leaves the field in focus, as a tap outside of it does. */
+  leave: () => void
+  /** Addresses of failed reads that the project has marked as silent about their failure. */
+  silentReads: () => string[]
 
   /** Rules that have a deliberate breakage. */
   plants: () => string[]

@@ -27,7 +27,7 @@ Everything below is optional.
   are green. Add `"check": "nuxt-stack check"`, name your own checks in `"nuxt-stack": { "check": ["test:docs"] }`, delete home-made "run everything"
   scripts.
   - Code 0 only when everything was checked. The last line and `.tmp/check/result.json` name the commit, what is not committed, the code, seconds and number
-    of tests of every step, and skipped tests by name. What this copy of the project does not have is named too, and the code is not zero. The fields are a
+    of tests of every step, and skipped tests by name. What this copy of the project does not have is named too, and the code is 3. The fields are a
     contract, see [docs/checks.md](docs/checks.md).
   - Ctrl+C stops everything it has started, exit code 130; only a stand build that has begun is finished, and the next run gets it ready.
   - `lefthook.yml` may keep one step instead of five to seven: `LANE_PLACE=<machine with the full checkout> sh scripts/hook-run.sh bun run check`.
@@ -81,14 +81,22 @@ Everything below is optional.
     of the HTML and the `noScripts` rule.
   - The check is `/test/open-pages`: `formPage(url)` and `documentPage(url, { text, scripts, status })`, one line of a test per address.
 
+  - A page is drawn for `?redirect=`, for what counters append (`utm_*`, `gclid`, `yclid` and the like) and for the signed query of an OAuth connection, the last one for
+    its own request and at most four at once. Any other parameter gets the empty page, as without `openPages`.
+  - `nuxt-stack check:live` opens every `'form'` address and fails when the form is not in its HTML.
+
   Before you turn it on:
   - `app.vue`, the layout, the middleware and the plugins without `.client` run on the server too for these pages, where there is no `window`, `document` or
     `localStorage`;
-  - give the sign-in page a `<title>`;
+  - give the sign-in page a `<title>`, and the app `app.head.htmlAttrs.lang`;
+  - what `app.vue`, the middleware and the plugins subscribe to on the server is never released there: no `onUnmounted`, no `onScopeDispose`. Subscribe in `onMounted` or
+    under `import.meta.client`; `useSession()` of Better Auth is safe;
+  - raise a notice of a global middleware in `onNuxtReady`, or it is a hydration mismatch;
   - mark a page that your middleware opens by a condition (`signInRedirect(to, { required })`) with `definePageMeta({ access: 'public' })`, or a guest will not
     get there: your middleware no longer runs for a guest on a closed page;
   - a test that waits for the app to take a guest away from a closed page will see a 302;
   - a visible e-mail field no longer means that the app has started: wait for the button «Получить код» to become enabled, or for what your test is about;
+  - a test of the address after a retried load proves something only once the app has started: before that the address is clean for a moment by itself;
   - a test that breaks a chunk of the sign-in page: the page now names more files in `modulepreload` than the app imports at the start, so check that the chunk you
     break really is needed, or the test is green for no reason;
   - a test that forbids `console.error` and blocks chunks: let through `Hydration completed but contains mismatches.` and `[NUXT_E1005]`.
@@ -127,6 +135,16 @@ Everything below is optional.
   - The file with the table runs alone (`--parallel=1`): it would also undo what another test writes beside it.
   - Hand-written "this role gets 403 from this endpoint" tests are redundant wherever the table gives a clear verdict. Keep them for `role?…` cells and for
     endpoints it lists as not checked or without a valid request.
+  - `secrets: ['users.password_hash', 'sip_accounts.password']`: the values of these columns are looked for in every answer of every role, whatever the answer
+    calls them, `jsonb` insides included. A finding names the column, never the value. A column that proves nothing is an error or is listed above the table.
+    A whole row leaves through a relation without `columns`, `...getColumns(table)` and a bare `.returning()`: name the columns everywhere.
+  - Library selects are asked with `selectedIds` of a foreign record too. `buttons` takes one field of an endpoint, `{ route, body }`; `self` lists what nobody
+    may do to oneself; `links` names the fields with a plain link, which are not stored files.
+- **`portal()`: answers over HTTP carry no session token.** The cookie is `HttpOnly` so that a script of the page cannot read that value, and `/get-session`, the
+  sign-in and impersonation handed it out. `auth.api.*` keeps it; the client's types still promise the field, in the tab it is `undefined`.
+- **`definePeoplePolicy`: from inside an «enter as» visit both cards are view-only,** of the person visited and of the visitor. The name, the e-mail and the photo
+  of the person visited could be changed through the admin card. `peopleRules` checks it: a portal that goes red has a handler that does not ask the rule, or
+  asks it without `session.impersonatedBy`.
 
 ### Files, lists, chunks
 
@@ -160,6 +178,10 @@ Everything below is optional.
     and one person could delete another's file;
   - put `uploads.collect` into the schedule, once an hour, and `uploads.release` into the transaction that deletes a record;
   - remove your XHR with progress, `useOperation` of such writes and `isSaving` for uploads. Your own table of tickets goes one release later, when it is empty.
+  - `formerFolders: (target) => [...]` of a purpose names the folders where files of a target lay before: `release` accepts them too, nothing is written there. A
+    file outside `folder` and `formerFolders` stays in the storage and is named in the log, so name your older layout before the first deletion.
+  - An empty file is refused; `IMAGE_FORMATS` refuses SVG, HEIC and BMP (add `'HEIC'` for photos of an iPhone and re-encode them in `prepare`).
+  - A deleted file is erased by the next `collect`, so it stays reachable by its address for up to an hour longer.
 - **While `uploadFiles` is running, «Обновить» and the move to a new version wait,** as they wait for a write through `$fetch`.
 - **A request that is too large gets words.** The server refused a body over 128 MB with an empty 413; now it is «Слишком большой запрос: сервер принимает до 128 МБ»
   with the code `BODY_TOO_LARGE`. An endpoint that reads the body as a stream gets its own limit from `stack.server.bodyLimitsMb: { '/api/uploads': 500 }`.
@@ -169,7 +191,7 @@ Everything below is optional.
 - **The strip speaks about a table as soon as about any other read:** three seconds after a refusal, ten seconds of silence. `useInfiniteRows` used to tell it only when
   its own retries were over, 8–16 seconds later. A read of your own given to `watchDirectRead` may do the same with `asking`, see [docs/errors.md](docs/errors.md).
 - **The code of a notice comes within three seconds even to a busy tab.** Nuxt UI loads it when the tab is idle, and until then a click without a network looks
-  dead: neither «Страница не открылась» nor the page's own words. The first screen does not get heavier.
+  dead: neither «Страница не открылась» nor the page's own words. The first screen does not get heavier. If the network was lost even earlier, the next click brings the words.
 - **Notices do not take clicks beside themselves.** A strip of 16 px above them did. Remove your own `pointer-events-none` of `toaster.slots.viewport`.
 - **A new version of the package does not rename browser files by itself.** With `linker = "isolated"` the number of scoped styles was counted from a path that
   holds the package version, and every update made everyone download the sign-in page and the entry file again. The first build on this version still renames.

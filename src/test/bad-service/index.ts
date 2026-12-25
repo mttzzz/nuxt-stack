@@ -160,7 +160,7 @@ export function badServiceRules(
     'прислала страницу HTML с кодом 200': PAGE,
     ...own,
     /* Last: a client that holds back all its requests after a 429 would delay another rule with them. */
-    'просит зайти позже (429)': BUSY,
+    'просит зайти через минуту (429)': BUSY,
   }
 
   /* Timeout 0 means no timeout: every call ends by itself, after `withinMs`. */

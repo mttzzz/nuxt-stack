@@ -11,6 +11,8 @@ export interface Answer {
   text: string
   /** The parsed body; `undefined` if not JSON. */
   json: unknown
+  /** What the caller holds: the cookie sent and the ones the answer set. */
+  cookies?: string
 }
 type Send = (body: unknown) => Promise<Answer>
 export type Path = readonly PropertyKey[]
@@ -98,11 +100,13 @@ export function leavesOf(value: unknown, path: Path = []): Leaf[] {
   )
 }
 
-/** Отказ одной строкой: словами схемы, если она их сказала. */
-export function refusalOf({ status, text, json }: Answer): string {
+/** The refusal in one line, in the schema's words if it gave any. `hide` takes secrets out before the line is cut. */
+export function refusalOf({ status, text, json }: Answer, hide: (words: string) => string = (words) => words): string {
   const words = issuesOf(json).map(({ path = [], message = '' }) => `${path.join('.')}: ${message}`)
   const message = isFields(json) && typeof json.message === 'string' ? json.message : text
-  return `${status} «${(words.join('; ') || message).replaceAll(/\s+/gu, ' ').slice(0, 120)}»`
+  return `${status} «${hide(words.join('; ') || message)
+    .replaceAll(/\s+/gu, ' ')
+    .slice(0, 120)}»`
 }
 
 /** The schema found nothing invalid in the body, even if the endpoint refused. */

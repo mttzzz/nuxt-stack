@@ -1,6 +1,6 @@
 import { defineSessionPlugin } from '@mttzzz/nuxt-stack/access/server'
 
-/* Кто пришёл, говорит cookie `user`. */
+/* The cookie `user` says who has come. */
 export default defineSessionPlugin({
   async read(headers) {
     const id = /(?:^|; )user=(?<id>\w+)/u.exec(headers.get('cookie') ?? '')?.groups?.id

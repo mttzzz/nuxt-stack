@@ -2,8 +2,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { Browser, Page } from 'playwright-core'
+import { type Browser, chromium, type Page } from 'playwright-core'
 
+import { measureFirstScreen } from '../../src/test/e2e/first-screen.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 
@@ -39,7 +40,7 @@ afterAll(async () => {
   await removeFixture(dir)
 })
 
-describe.each(engines)('$name', ({ launch }) => {
+describe.each(engines)('$name', ({ name: engine, launch }) => {
   let browser: Browser
   let page: Page
   beforeAll(async () => {
@@ -340,14 +341,50 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(await loads()).toHaveLength(1)
     })
 
-    test('a tab that is never idle: the code of a notice comes all the same, and after the first screen', async () => {
+    /* That it does not come too early is held by the measurement of the first screen below: Chromium may ask for it ahead by a hint of its own, `prefetch`. */
+    test('a tab that is never idle: the code of a notice comes all the same', async () => {
       page = await browser.newPage()
-      await page.addInitScript(() => Object.assign(globalThis, { requestIdleCallback: () => 0 }))
+      await page.addInitScript(() => {
+        const requestIdleCallback = (run: () => void, { timeout = 1e6 }: { timeout?: number } = {}) =>
+          setTimeout(run, timeout)
+        Object.assign(globalThis, { requestIdleCallback })
+      })
       await page.goto(`${origin}/links`)
       await until(async () => (await loads('toast.close')).length > 0)
-      const [afterShown] = await loads('toast.close')
-      expect(afterShown).toBeGreaterThanOrEqual(2990)
     })
+
+    /* Safari never asks again for a module that has failed; there Nuxt UI takes this code a millisecond after the start, not when the tab is idle. */
+    test.skipIf(engine === 'webkit')(
+      'the network died before the code of a notice came: a later click still brings the words',
+      async () => {
+        const [notice, wanted] = [await chunkWith('toast.close'), await chunkWith('страница по ссылке')]
+        page = await browser.newPage()
+        let isDown = false
+        let hasNotice = false
+        await page.route('**/*', (route) => {
+          const file = route.request().url().split('/').at(-1)
+          /* What a notice is made of can be had again, the page and the site cannot. */
+          const isAlive = hasNotice ? file!.endsWith('.js') && file !== wanted : !isDown && file !== notice
+          return isAlive ? route.continue() : route.abort()
+        })
+        await page.goto(`${origin}/links`)
+        await link().waitFor()
+        isDown = true
+        const title = page.locator('[data-slot="title"]').filter({ hasText: 'Страница не открылась' })
+        const isTold = page.evaluate(
+          () => new Promise((resolve) => window.addEventListener('app:page-unreachable', resolve, { once: true })),
+        )
+        await link().click()
+        await isTold
+        await page.waitForTimeout(300)
+        expect(await title.count()).toBe(0)
+
+        hasNotice = true
+        await link().click()
+        await title.waitFor()
+        expect(await title.count()).toBe(1)
+      },
+    )
 
     test('сети нет: страница на месте, сказано почему, а «Повторить» открывает другую', async () => {
       await openLinks(true)
@@ -461,4 +498,19 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(await decimals()).toBe('12.5 пусто')
     })
   })
+})
+
+/* On a busy machine a page is slower than the pause, and its weight would depend on the machine. */
+test('what the package leaves for later is not the first screen, however slow the page is', async () => {
+  const browser = await chromium.launch()
+  const page = await browser.newPage()
+  await page.addInitScript(() => {
+    setTimeout(() => document.body.append(document.createElement('hr')), 5000)
+  })
+  const { files } = await measureFirstScreen(page, `${origin}/links`, 'hr')
+  await browser.close()
+  const names = files.map(({ url }) => url.split('/').at(-1))
+  expect(names.length).toBeGreaterThan(1)
+  expect(names).not.toContain(await chunkWith('toast.close'))
+  expect(names).not.toContain(await chunkWith('страница по ссылке'))
 })

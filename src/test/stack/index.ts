@@ -126,7 +126,7 @@ function laneServerEnv(): Record<string, string> {
   return env
 }
 
-/** Сосед по дорожке с пробой здоровья. Сон дорожки гасит его, а `lane exec` будит не всех: без проверки тесты падали бы вразнобой. */
+/** A neighbour in the lane with a health probe. The sleep of the lane stops it, and `lane exec` does not wake them all: without the check tests would fail at random. */
 export function laneService(name: string, urlKey: string, healthPath = '/health'): ReadinessCheck {
   return async (env) => {
     const url = env[urlKey]
@@ -262,8 +262,11 @@ export function defineTestStack(options: TestStackOptions): TestStack {
       stdio: ['ignore', 'inherit', 'inherit'],
     })
     server.on('exit', (code, signal) => {
-      /* `test:down` stops both, and the server may die before the signal gets here. */
-      stopping ||= signal === 'SIGTERM'
+      /* `test:down` stops both, and the server may die before the signal gets here. The log has to name the reason all the same. */
+      if (!stopping && signal === 'SIGTERM') {
+        stopping = true
+        log('получен SIGTERM — гашу стенд')
+      }
       if (!stopping) log(`сервер завершился сам: код ${code}, сигнал ${signal}`)
       process.exit(stopping ? 0 : (code ?? 1))
     })

@@ -60,6 +60,26 @@ const READS: Record<string, Acted> = {
       kit.$('list').removeAttribute('aria-busy')
     },
   },
+  /* The failure is named, and next to it the list says it is empty. */
+  '/lie-beside': {
+    step: 'сбои чтения',
+    rule: 'сбой: выдан за пустоту',
+    html: page('Заказы склада', `${LIST}<p id="empty"></p>`),
+    script: async () => {
+      try {
+        kit.show('list', kit.items(await kit.read('/api/orders')))
+      } catch {
+        kit.show('list', '<li role="alert">Не удалось загрузить</li>')
+        kit.show('empty', 'Заказы не найдены')
+      }
+    },
+  },
+  /* Text of the colour of its background: axe calls it undecided, not wrong. */
+  '/white-text': {
+    step: 'телефон',
+    rule: 'не прочесть',
+    html: page('Профиль', '<p style="color:#fff">Действие невозможно отменить</p>'),
+  },
   '/tech-read': {
     step: 'сбои чтения',
     rule: 'сбой: технический текст',
@@ -419,6 +439,38 @@ const INPUTS: Record<string, Acted> = {
       })
     },
   },
+  /* The field takes the query on Enter or on leaving, and only then shows its cross — over the text. */
+  '/search-cross-late': {
+    step: 'поиск',
+    rule: 'значок на тексте',
+    html: page(
+      'Клиенты склада',
+      `<div style="position:relative;width:240px"><input id="search" type="search" placeholder="Поиск клиента" style="width:100%;box-sizing:border-box">
+        <span id="cross" style="position:absolute;right:4px;top:4px"></span></div>
+      <table><tbody id="rows"></tbody></table>`,
+    ),
+    script: () => {
+      const search = kit.$('search')
+      const load = async () =>
+        kit.show('rows', kit.rows(await kit.get(`/api/table?q=${encodeURIComponent(search.value)}`)))
+      kit.on('search', 'change', () => {
+        kit.show(
+          'cross',
+          search.value
+            ? '<button aria-label="Очистить" style="width:24px;height:24px;min-height:24px;padding:0">×</button>'
+            : '',
+        )
+        void load()
+      })
+      return load()
+    },
+  },
+  '/search-lost': {
+    step: 'поиск',
+    rule: '«Назад» потерял поиск',
+    html: '<main></main>',
+    script: () => kit.cardList({ isKept: false }),
+  },
   '/search-dead': {
     step: 'поиск',
     rule: 'поиск не ищет',
@@ -598,6 +650,64 @@ export const ACTED: Record<string, Acted> = { ...READS, ...WRITES, ...INPUTS, ..
 
 /** Correct pages: all steps must be silent on them. */
 export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknown }> = {
+  '/ok-search-kept': {
+    html: '<main></main>',
+    script: () => kit.cardList({ isKept: true }),
+  },
+  /* The year and the calendar button are one field, as in Nuxt UI: it is left when the focus leaves both, not on Tab to the button. */
+  '/ok-year-group': {
+    html: page(
+      'Дата договора',
+      `<div id="date" style="display:flex;gap:8px"><div id="year" role="spinbutton" aria-label="Год" aria-valuenow="2026" tabindex="0" data-segment="year">2026</div>
+        <button type="button" aria-label="Открыть календарь">${ICON}</button></div>`,
+    ),
+    script: () => {
+      let [typed, saved] = ['', '2026']
+      kit.on('year', 'keydown', ({ key }) => {
+        if (!/\d/u.test(key)) return
+        typed = typed.length === 4 ? key : typed + key
+        if (typed.length === 4) saved = typed
+        kit.show('year', typed)
+      })
+      kit.on('date', 'focusout', ({ relatedTarget }) => {
+        if (relatedTarget instanceof Node && kit.$('date').contains(relatedTarget)) return
+        typed = ''
+        kit.show('year', saved)
+      })
+    },
+  },
+  /* A menu as tall as the visible part of the window allows, as Reka sizes its lists. */
+  '/ok-list-sized': {
+    html: page('Заказы склада', '<button id="open" aria-haspopup="menu">Выбор столбцов</button><div id="place"></div>'),
+    script: () => {
+      const item = '<div role="menuitem" tabindex="-1" style="height:32px">Столбец</div>'
+      kit.on('open', 'click', () => {
+        const height = visualViewport!.height - 64
+        const menu = `<div role="menu" aria-label="Столбцы" style="position:fixed;top:56px;left:16px;width:200px;max-height:${height}px;overflow:auto;background:#fff">${item.repeat(30)}</div>`
+        kit.show('place', kit.$('place').innerHTML ? '' : menu)
+      })
+      document.addEventListener('keydown', ({ key }) => {
+        if (key === 'Escape') kit.show('place', '')
+      })
+    },
+  },
+  /* Text hidden on purpose: a place kept for a time that is not there yet. */
+  '/ok-transparent-text': {
+    html: page('Смена', '<p style="color:transparent">00:00 до конца смены</p><p>Смена идёт</p>'),
+  },
+  /* The list of a Nuxt UI select: what is taken out of the flow is neither the list nor its parent, but the box around both. */
+  '/ok-select-list': {
+    html: page(
+      'Новый договор склада',
+      `${opener('Календарные дни')}<p><button style="width:260px">Открыть карту</button></p>`,
+    ),
+    script: () =>
+      kit.popover(`<div style="position:absolute;z-index:50;width:280px"><div><div>
+        <div role="listbox" aria-label="Тип дней" style="position:relative;background:#fff;border:1px solid #999;height:110px">
+          <div role="option" aria-selected="true">Календарные дни</div><div role="option" aria-selected="false">Рабочие дни</div>
+        </div>
+      </div></div></div>`),
+  },
   '/ok-lists': {
     html: page(
       'Список клиентов',

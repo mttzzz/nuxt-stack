@@ -87,6 +87,10 @@ bunx nuxt-stack inspect --update         # вписать находки в фа
 - Срок есть у каждого шага и у всего обхода. Что осмотреть не вышло, названо в конце, и код тогда тоже 1.
 - «Проверять было нечего: поиск, вкладки» — этим шагам не нашлось дела ни на одной странице. Если поиск на портале есть, осмотр его не узнал, и
   молчание о нём ничего не значит.
+- A search that is not in the address is checked on the way to a card and back: a word from the first row, Enter, the row opened, «Назад». A list
+  without cards is left alone.
+- A refresh that fails is not expected to be named when every `useQuery` showing that read has marked it `meta: { ownFailure: true }` (a menu
+  counter).
 - Первая опись бывает большой: разбирайте по странице (`--only /orders`), а решённое записывайте `--update` и причиной.
 - **Перед обходом — самопроверка.** В две страницы портала по очереди вставляются нарочные поломки, и увидеть нужно каждую. Ослепло правило — обход не
   начнётся и назовёт его: иначе его молчание сошло бы за чистый портал.

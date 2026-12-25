@@ -20,6 +20,7 @@ import type { AnyPgColumn, PgAsyncDatabase, PgQueryResultHKT, PgTable } from 'dr
 
 import { forbiddenAppError, notFoundAppError, unauthorizedAppError } from '../errors/server.ts'
 import { fits } from '../lists/columns.ts'
+import { OWN_VISIT } from '../people/visit.ts'
 
 /** Better Auth `session` table: keys are Better Auth field names, the other columns are the project's. */
 export type SessionTable = PgTable & {
@@ -76,7 +77,7 @@ export interface CurrentSession {
  */
 export function assertOwnVisit({ impersonatedBy }: Pick<CurrentSession, 'impersonatedBy'>): void {
   if (typeof impersonatedBy !== 'string') return
-  throw forbiddenAppError('Вы вошли как этот человек: имя, фото и устройства меняет только он сам')
+  throw forbiddenAppError(OWN_VISIT)
 }
 
 export function createSessions<TTable extends SessionTable>({

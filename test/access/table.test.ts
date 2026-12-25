@@ -75,7 +75,13 @@ const SETUP: Setup = {
   },
   files: { own: fileOf('c-own', 'new.pdf'), foreign: fileOf('c-foreign') },
   personal: { phone: ['master', 'manager', 'admin'], birthDate: ['master', 'manager', 'admin'] },
-  buttons: { canBan: 'POST /api/users/:id/ban' },
+  secrets: ['connections.token', 'connections.settings', 'connections.hookSecret'],
+  buttons: {
+    canBan: 'POST /api/users/:id/ban',
+    canAttach: 'POST /api/clients/:id/files',
+    canSetStatus: { route: 'PATCH /api/clients/:id', body: { statusId: 'st-new' } },
+  },
+  self: ['POST /api/users/:id/ban'],
   bodies: {
     'PUT /api/branches/:id/price-list': { fileUrl: 'https://files.example.com/branches/b-own/price.pdf' },
     'POST /api/profile/photo': FILE,
@@ -106,10 +112,13 @@ async function problemsOf(flaws: readonly Flaw[], setup: Partial<Setup> = {}): P
 const roles = (names: readonly Role[], line: string): string[] => names.map((role) => `✖ ${role}: ${line}`)
 const EVERYONE = ['master', 'manager', 'expert', 'admin'] as const
 const CLIENTS = ['master', 'admin'] as const
+/** A line per role and column: what of the link to the telephony an endpoint of a branch gave away. */
+const leaks = (endpoint: string, ...columns: string[]): string[] =>
+  columns.flatMap((column) => roles(['manager', 'admin'], `${endpoint} — в ответе connections.${column}`))
 
 /* What the portal is missing and what the table says about it. The first seven are holes of a real portal:
    some lived in it for eight months, others for twenty. */
-const FLAWS: Record<Exclude<Flaw, 'statuses-for-all'>, string[]> = {
+const FLAWS: Record<Exclude<Flaw, 'statuses-for-all' | 'sessions-in-card'>, string[]> = {
   'any-file-of-client': roles(
     CLIENTS,
     'POST /api/clients/:id/files (fileUrl=чужая) — записала адрес чужого файла: добавила строку в files',
@@ -157,9 +166,13 @@ const FLAWS: Record<Exclude<Flaw, 'statuses-for-all'>, string[]> = {
     ['', ' (чужая)'].map((whose) => `✖ ${role}: GET /api/cards/:clientId${whose} — в ответе phone другого человека`),
   ),
   'dead-button': roles(['admin'], 'POST /api/users/:id/ban (владелец) — кнопка есть (canBan), а ручка отказала: 403'),
-  'missing-button': ['', ' (управляющий)'].flatMap((whose) =>
-    roles(['manager'], `POST /api/users/:id/ban${whose} — кнопки нет (canBan), а ручка пустила`),
+  'missing-button': roles(['manager'], 'POST /api/users/:id/ban — кнопки нет (canBan), а ручка пустила'),
+  'dead-status-button': roles(
+    ['master'],
+    'PATCH /api/clients/:id (canSetStatus) — кнопка есть (canSetStatus), а ручка отказала: 403',
   ),
+  'ban-oneself': roles(['manager', 'admin'], 'POST /api/users/:id/ban (себя) — пустила на себя: 200'),
+  'selected-ids-unscoped': roles(['master'], 'GET /api/selects/clients (selectedIds=чужая) — пустила: 200'),
   'foreign-pair': roles(['manager'], 'GET /api/branches/:id/users/:userId (id=чужая + userId=чужая) — пустила: 200'),
   'read-any-client': roles(['master', 'manager', 'expert'], 'GET /api/clients/:id (чужая) — пустила: 200'),
   'list-all-clients': [
@@ -199,6 +212,11 @@ const FLAWS: Record<Exclude<Flaw, 'statuses-for-all'>, string[]> = {
       (label) => `✖ ${role}: POST /api/profile/sessions/end-others — удалила строку из sessions: ${label}`,
     ),
   ),
+  'relation-without-columns': leaks('GET /api/branches/:id', 'token', 'settings', 'hookSecret'),
+  'returning-everything': leaks('PUT /api/branches/:id/connection', 'token', 'settings', 'hookSecret'),
+  'saved-token-echoed': leaks('PUT /api/branches/:id/connection', 'token'),
+  'secret-under-another-name': leaks('GET /api/branches/:id', 'settings'),
+  'token-in-refusal': leaks('POST /api/branches/:id/connection/check', 'token'),
 }
 
 /** Everything that is in the database. */
@@ -214,6 +232,7 @@ async function contents(): Promise<string> {
     'notifications',
     'rooms',
     'watchers',
+    'connections',
     'pgboss.job',
   ]
   const tables = await Promise.all(
@@ -224,11 +243,14 @@ async function contents(): Promise<string> {
 
 test('целый портал: таблица молчит и отдаёт строку на ручку', async () => {
   expect(await tableOf()).toMatchInlineSnapshot(`
-    "Ручек 38, не проверено 3, без годного запроса 2, полей не описано 4
+    "Ручек 44, не проверено 3, без годного запроса 3, полей не описано 4
 
     * /api/auth/** — не проверена: отвечает за многих: назовите в bodies те, что проверить
     POST /api/auth/update-user — пускает: master, manager, expert, admin
     GET /api/avatars — пускает: guest?404, master?404, manager?404, expert?404, admin?404; годный запрос не подобран: 404 «Фото не найдено»
+    GET /api/branches/:id — своя: manager, admin; чужая: admin
+    PUT /api/branches/:id/connection — своя: manager, admin; чужая: admin
+    POST /api/branches/:id/connection/check — своя: manager?400, admin?400; чужая: admin?400; годный запрос не подобран: 400 «Служба не приняла ключ»
     POST /api/branches/:id/invites — своя: manager, admin; чужая: admin?200; email=чужая, email=свободный администратор: admin
     PUT /api/branches/:id/price-list — своя: manager, admin; чужая: admin?400; fileUrl=чужая: никто
     POST /api/branches/:id/users — своя: manager, admin; чужая, userId=чужая, userId=администратор филиала, userId=свободный администратор: admin; userId=владелец: никто; userId=управляющий: manager, admin
@@ -239,7 +261,7 @@ test('целый портал: таблица молчит и отдаёт ст�
     POST /api/clients — пускает: master, admin; branchId=чужая: admin; не описано: supplierId
     DELETE /api/clients/:id — своя: master, admin; чужая: admin
     GET /api/clients/:id — своя: master, expert, admin; чужая: admin; в ответе phone, в ответе birthDate: master, admin
-    PATCH /api/clients/:id — своя: master, admin; чужая: admin; не описано: supplierId
+    PATCH /api/clients/:id — своя: master, admin; чужая, canSetStatus, чужая + canSetStatus: admin; не описано: supplierId
     POST /api/clients/:id/close — своя: master, admin; чужая: master?409, admin?409
     GET /api/clients/:id/files — своя: master, admin; чужая: admin
     POST /api/clients/:id/files — своя: master, admin; чужая: admin?400; fileUrl=чужая: никто
@@ -253,7 +275,10 @@ test('целый портал: таблица молчит и отдаёт ст�
     PATCH /api/profile — пускает: master, manager, expert, admin; avatarUrl=чужая: никто
     POST /api/profile/photo — пускает: master, manager, expert, admin
     POST /api/profile/sessions/end-others — пускает: master, manager, expert, admin
+    POST /api/profile/sessions/renew — пускает: master, manager, expert, admin
     DELETE /api/rooms/:id — своя: manager, admin; чужая: admin
+    GET /api/selects/clients — пускает: master, admin; selectedIds=чужая, в ответе чужая: admin
+    GET /api/selects/rooms — пускает: manager, admin
     POST /api/statuses — пускает: admin?400; годный запрос не подобран: 400 «code: Код вида АБВ-1»
     PATCH /api/statuses/:id — своя: admin
     GET /api/suppliers/:id — не проверена: запись не описана: /api/suppliers/:id
@@ -262,7 +287,7 @@ test('целый портал: таблица молчит и отдаёт ст�
     GET /api/users — пускает: manager, admin; в ответе администратор филиала, в ответе phone, в ответе birthDate: manager, admin; в ответе чужая, в ответе свободный администратор, в ответе владелец, в ответе управляющий: admin
     GET /api/users/:id — своя: manager, admin; чужая, свободный администратор, владелец: admin; администратор филиала, управляющий, в ответе phone, в ответе birthDate: manager, admin
     PATCH /api/users/:id — своя: manager, admin; чужая, администратор филиала, свободный администратор: admin; владелец: никто; управляющий: manager, admin; не описано: email
-    POST /api/users/:id/ban — своя: manager, admin; чужая, администратор филиала, свободный администратор: admin; владелец: никто; управляющий: manager, admin
+    POST /api/users/:id/ban — своя: manager, admin; чужая, администратор филиала, свободный администратор: admin; владелец, себя: никто; управляющий: manager?409, admin
     POST /api/users/:id/photo-link — своя: manager, admin; чужая, администратор филиала, свободный администратор: admin; владелец: никто; управляющий: manager, admin"
   `)
 })
@@ -285,8 +310,53 @@ test('кого ручка пускает, видно и там, где годн�
   )
 })
 
+test('a secret allowed to be answered shows in the table by its column, its value nowhere', async () => {
+  const table = await tableOf(['secret-under-another-name', 'token-in-refusal'], {
+    allowed: {
+      ...SETUP.allowed,
+      'GET /api/branches/:id connections.settings': 'the softphone registers with it',
+      'POST /api/branches/:id/connection/check connections.token': 'the service quotes it',
+    },
+  })
+  expect(table).toContain(
+    'GET /api/branches/:id — своя: manager, admin; чужая: admin; в ответе connections.settings: manager, admin\n',
+  )
+  expect(table).toContain('годный запрос не подобран: 400 «Служба не приняла ключ …»')
+  expect(table).not.toContain('5f0c2a9e')
+})
+
+test('a select of a kind that is not described is named', async () => {
+  const { client: _client, ...records } = SETUP.records
+  const table = await tableOf([], { records, allowed: {}, buttons: { canBan: 'POST /api/users/:id/ban' } })
+  expect(table).toContain('\nGET /api/selects/clients — пускает: master, admin; не описано: selectedIds\n')
+})
+
+test('a field named as a link is not taken for a stored file', async () => {
+  const table = await tableOf(['cancel-any-upload'], { links: ['url'] })
+  expect(table).toContain('\nPOST /api/uploads/cancel — пускает: master\n')
+})
+
+test('a secret column no answer shows a record of is listed as not checked', async () => {
+  const table = await tableOf([], { secrets: ['statuses.label', 'connections.token'] })
+  expect(table).toContain('\nСекреты не проверены, ни один ответ не называет их записей: statuses.label\n')
+})
+
+test("the caller's own session token is no finding, a token of another person is", async () => {
+  const secrets = ['sessions.id']
+  expect(await tableOf([], { secrets })).toContain('не называет их записей: sessions.id\n')
+  expect(await problemsOf(['sessions-in-card'], { secrets })).toEqual(
+    roles(['admin', 'manager'], 'GET /api/users/:id — в ответе sessions.id'),
+  )
+})
+
 test('кнопка, о ручке которой не сказали, названа в таблице', async () => {
-  expect(await tableOf([], { buttons: {} })).toContain('\nКнопки без ручки: canBan\n')
+  expect(await tableOf([], { buttons: {} })).toContain('\nКнопки без ручки: canAttach, canBan, canSetStatus\n')
+})
+
+test('self: the caller stands where a person does, in the body as well', async () => {
+  expect(await problemsOf([], { self: ['POST /api/branches/:id/users'] })).toEqual(
+    roles(['admin', 'manager'], 'POST /api/branches/:id/users (себя) — пустила на себя: 200'),
+  )
 })
 
 describe('ошибка в настройке — ошибка, а не таблица, которая ничего не проверила', () => {
@@ -311,6 +381,24 @@ describe('ошибка в настройке — ошибка, а не табл�
     ['опечатка в skip', { skip: { 'POST /api/synk': 'не звать' } }, 'skip: «POST /api/synk» — такого маршрута нет'],
     ['опечатка в buttons', { buttons: { canBan: 'POST /api/ban' } }, 'buttons: «POST /api/ban» — такого маршрута нет'],
     ['опечатка в bodies', { bodies: { 'POST /api/client': {} } }, 'bodies: «POST /api/client» — такого маршрута нет'],
+    ['a typo in self', { self: ['POST /api/ban'] }, 'self: «POST /api/ban» — такого маршрута нет'],
+    [
+      'self on a route with no person in it',
+      { self: ['POST /api/uploads/cancel'] },
+      'self: «POST /api/uploads/cancel» — no person in the request',
+    ],
+    ['a secret in no table', { secrets: ['connection.token'] }, 'secrets: the database has no table connection'],
+    ['a secret in no column', { secrets: ['connections.tokn'] }, 'secrets: table connections has no column tokn'],
+    [
+      'secrets that would prove nothing: short values, no rows, a key that holds a mark back',
+      { secrets: ['rooms.id', 'watchers.user_id', 'connections.keeper'] },
+      'secrets: nothing to look for in rooms.id, watchers.user_id, connections.keeper',
+    ],
+    [
+      'a permit for a secret nobody answers with',
+      { allowed: { ...SETUP.allowed, 'GET /api/branches/:id connections.token': 'was open' } },
+      'allowed: «GET /api/branches/:id connections.token» — лишняя запись',
+    ],
   ])('%s', async (_name, setup, message) => {
     const before = await contents()
     await expect(tableOf([], setup)).rejects.toThrow(message)

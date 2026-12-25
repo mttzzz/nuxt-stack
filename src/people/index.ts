@@ -3,6 +3,7 @@
    database, Vue or `nitro/h3`: the file also ships to the browser tab. */
 
 import { isBanned } from './banned.ts'
+import { OWN_VISIT } from './visit.ts'
 
 export type PeopleAction =
   /** Name and everything that has no action of its own: phone, position, photo. */
@@ -156,6 +157,9 @@ export function definePeoplePolicy<Rank>(options: PeoplePolicyOptions<Rank>): Pe
     }
     const isEntry = action === 'impersonate'
     const isVisit = typeof impersonatedBy === 'string'
+    const isOneself = target.id === user.id || target.id === impersonatedBy
+    /* From inside a visit both cards are view-only: of the person visited and of the one who came. */
+    if (isVisit && isOneself) return OWN_VISIT
     /* Logging in from here would write the impersonated person into the session, and the real person could not be identified. */
     if (isEntry && isVisit) return 'Вы уже вошли под чужим именем, сначала вернитесь к себе'
     /* The form sends the whole card: the previous role and email in it are not an edit. */
@@ -164,14 +168,13 @@ export function definePeoplePolicy<Rank>(options: PeoplePolicyOptions<Rank>): Pe
       Object.entries(next).every(([field, value]) =>
         field === 'email' ? normalized(value) === normalized(target.email) : isSame(Reflect.get(target, field), value),
       )
-    const isOneself = target.id === user.id || target.id === impersonatedBy
     if (isOneself && action in ONESELF && !isUnchanged) return ONESELF[action]
     /* Someone signed in "as the owner" is not the owner. */
     if (isOwner(target) && (isVisit || !isOwner(user))) {
       return isEntry ? 'Под владельцем портала войти нельзя' : 'Владельца портала меняет только он сам'
     }
     /* People change their own name and email even where an equal is no longer lower in rank. */
-    const isOwnCard = target.id === user.id && !isVisit && (action === 'rename' || action === 'email' || isUnchanged)
+    const isOwnCard = target.id === user.id && (action === 'rename' || action === 'email' || isUnchanged)
     if (!isOwnCard && !outranks(user, target)) {
       return `У этого человека есть права, которых нет у вас: ${isEntry ? 'войти под ним' : 'менять его'} нельзя`
     }

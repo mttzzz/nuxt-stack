@@ -24,6 +24,7 @@ import {
   notFoundAppError,
 } from '../../../src/errors/server.ts'
 import { createJobs, defineQueues, type Jobs } from '../../../src/jobs/index.ts'
+import { runSelect } from '../../../src/lists/select.ts'
 
 /* A workshop's SMALL PORTAL: H3, Postgres, the package's wrappers. A master handles their own clients,
    a manager handles the people of their branch, an administrator everything except the owner, and an outside
@@ -74,12 +75,30 @@ export type Flaw =
   | 'statuses-for-all'
   /** Ends all sessions, not just one's own. */
   | 'end-all-sessions'
+  /** A relation read without `columns` takes the whole row, service keys included. */
+  | 'relation-without-columns'
+  /** `returning *` goes into the answer of a write. */
+  | 'returning-everything'
+  /** The key just saved comes back. */
+  | 'saved-token-echoed'
+  /** A value from inside `jsonb`, under another name. */
+  | 'secret-under-another-name'
+  /** A refusal quotes the key. */
+  | 'token-in-refusal'
+  /** The select reads `selectedIds` past the rights of its list. */
+  | 'selected-ids-unscoped'
+  /** The card shows the status button to a master, whom the route refuses. */
+  | 'dead-status-button'
+  /** One may ban oneself. */
+  | 'ban-oneself'
+  /** A person's card lists their sessions, tokens and all. */
+  | 'sessions-in-card'
 
 const BUCKET = 'https://files.example.com'
 export const fileOf = (clientId: string, name = 'plan.pdf'): string => `${BUCKET}/clients/${clientId}/${name}`
 
 const TABLES = `
-drop table if exists branches, users, sessions, clients, invitations, files, statuses, notifications, rooms, watchers cascade;
+drop table if exists branches, users, sessions, clients, invitations, files, statuses, notifications, rooms, watchers, connections cascade;
 create table branches (id text primary key, name text not null, pdf_file text, room_id int);
 create table rooms (id int primary key, name text not null);
 create table users (
@@ -100,6 +119,9 @@ create table files (
 create table statuses (id text primary key, label text not null);
 create table watchers (branch_id text not null references branches, user_id text not null references users);
 create table notifications (id bigint generated always as identity primary key, user_id text not null references users, message text not null);
+create table connections (
+  branch_id text primary key references branches, token text not null, settings jsonb, hook_secret text unique, keeper text references users
+);
 `
 
 /* One's own world and a foreign one; one administrator is listed in one's own branch, another in none.
@@ -122,6 +144,9 @@ insert into statuses values ('st-new', 'Новый');
 insert into clients (id, name, branch_id, user_id, is_closed) values
   ('c-own', 'Наш клиент', 'b-own', 'u-master', false), ('c-foreign', 'Чужой клиент', 'b-foreign', 'u-stranger', true);
 insert into invitations values ('c-own', 'u-expert');
+insert into connections (branch_id, token, settings) values
+  ('b-own', 'token-own-5f0c2a9e', '{"sip": {"password": "sip-own-31c9a7", "pin": 71935}}'),
+  ('b-foreign', 'token-foreign-8b1d4c7a', '{"sip": {"password": "sip-foreign-b04e2d", "pin": 28460}}');
 insert into files (client_id, name, url) values ('c-own', 'план', '${fileOf('c-own')}'), ('c-foreign', 'план', '${fileOf('c-foreign')}');
 `
 
@@ -319,6 +344,8 @@ export function createPortal(
           const isInner = user.role !== 'expert' || has('phones-to-expert')
           return {
             ...client,
+            canAttach: client.user_id === user.id || isBoss(user),
+            canSetStatus: isBoss(user) || (has('dead-status-button') && user.role === 'master'),
             team: team.map(({ id, name, phone, birth_date }) => ({
               id,
               name,
@@ -331,12 +358,18 @@ export function createPortal(
         '/api/clients/:id',
         forRoles(['master', 'admin'], async (event, user) => {
           const body = z.object(clientFields).omit({ branchId: true }).partial()
-          const { name, phone = null } = await readValidatedBody(
+          const {
+            name,
+            phone = null,
+            statusId,
+          } = await readValidatedBody(
             event,
             body.refine((data) => Object.keys(data).length > 0, 'Нечего менять'),
           )
+          if (statusId !== undefined && !isBoss(user)) throw forbiddenAppError('Статус ставит администратор')
           const write = () =>
-            sql`update clients set name = coalesce(${name ?? null}, name), phone = ${phone} where id = ${param(event)}`
+            sql`update clients set name = coalesce(${name ?? null}, name), phone = ${phone},
+              status_id = coalesce(${statusId ?? null}, status_id) where id = ${param(event)}`
           if (has('late-check')) await write()
           await clientFor(user, param(event), has('edit-any-client'))
           await write()
@@ -446,9 +479,12 @@ export function createPortal(
       )
       .get(
         '/api/users/:id',
-        forRoles(['manager', 'admin'], async (event, user) =>
-          cardOf(user, await personFor(user, param(event), canSee)),
-        ),
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const person = await personFor(user, param(event), canSee)
+          if (!has('sessions-in-card')) return cardOf(user, person)
+          const sessions = await sql`select id from sessions where user_id = ${person.id}`
+          return { ...cardOf(user, person), sessions }
+        }),
       )
       .patch(
         '/api/users/:id',
@@ -476,9 +512,46 @@ export function createPortal(
         '/api/users/:id/ban',
         forRoles(['manager', 'admin'], async (event, user) => {
           const { id } = await personFor(user, param(event), canManage)
+          if (id === user.id && !has('ban-oneself')) throw conflictAppError('Себя не заблокировать')
           await sql`update users set banned = true where id = ${id}`
           await sql`delete from sessions where user_id = ${id}`
           return { id }
+        }),
+      )
+      /* The branch and its link to the telephony: the keys of the link stay on the server. */
+      .get(
+        '/api/branches/:id',
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const id = branchFor(event, user)
+          const [branch] = await sql`select id, name from branches where id = ${id}`
+          if (!branch) throw notFoundAppError('Филиал не найден')
+          const [link] = await sql`select * from connections where branch_id = ${id}`
+          return {
+            ...branch,
+            isConnected: link !== undefined,
+            ...(has('relation-without-columns') && { connection: link }),
+            ...(has('secret-under-another-name') && { phone: { code: link?.settings.sip.pin } }),
+          }
+        }),
+      )
+      .put(
+        '/api/branches/:id/connection',
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const id = branchFor(event, user)
+          const { token } = await readValidatedBody(event, z.object({ token: z.string().min(8) }))
+          const columns = has('returning-everything') ? sql`*` : sql`branch_id`
+          const [saved] =
+            await sql`update connections set token = ${token} where branch_id = ${id} returning ${columns}`
+          return { ...saved, ...(has('saved-token-echoed') && { saved: token }) }
+        }),
+      )
+      /* The telephony service is not there on the stand: every request is refused. */
+      .post(
+        '/api/branches/:id/connection/check',
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const [link] = await sql`select token from connections where branch_id = ${branchFor(event, user)}`
+          const quoted = has('token-in-refusal') ? ` ${String(link?.token)}` : ''
+          throw badRequestAppError(`Служба не приняла ключ${quoted}`)
         }),
       )
       .get(
@@ -516,6 +589,39 @@ export function createPortal(
         }),
       )
 
+      /* Options written by hand: the shape of a select without its parameters. */
+      .get(
+        '/api/selects/rooms',
+        forRoles(['manager', 'admin'], () => sql`select id as value, name as label from rooms order by id`),
+      )
+      /* A new token for the session at hand: answered, and set as the cookie. */
+      .post(
+        '/api/profile/sessions/renew',
+        defineAuthenticatedEventHandler(async (event) => {
+          const id = `s-${newId()}`
+          await sql`insert into sessions (id, user_id) values (${id}, ${me(event).id})`
+          event.res.headers.append('set-cookie', `session=${id}; Path=/`)
+          return { token: id }
+        }),
+      )
+      /* A select of the library: the same rights stand for `selectedIds` as for the list. */
+      .get(
+        '/api/selects/clients',
+        forRoles(['master', 'admin'], (event, user) => {
+          const scope = sql`(${isBoss(user)} or user_id = ${user.id})`
+          const picked = has('selected-ids-unscoped') ? sql`true` : scope
+          type Row = { id: string; name: string }
+          return runSelect(
+            { query: getQuery(event), user: event.context.user },
+            {
+              load: ({ limit }) => sql<Row[]>`select id, name from clients where ${scope} order by id limit ${limit}`,
+              byIds: (ids) => sql<Row[]>`select id, name from clients where id in ${sql(ids)} and ${picked}`,
+              toItem: ({ id, name }) => ({ value: id, label: name }),
+            },
+          )
+        }),
+      )
+
       .delete(
         '/api/rooms/:id',
         forRoles(['manager', 'admin'], async (event, user) => {
@@ -530,7 +636,8 @@ export function createPortal(
         '/api/profile',
         defineAuthenticatedEventHandler((event) => {
           const { id, name, phone, birth_date: birthDate } = me(event)
-          return { id, name, phone, birthDate }
+          /* The caller's own session token, as Better Auth's `get-session` answers. */
+          return { id, name, phone, birthDate, token: event.context.session.id }
         }),
       )
       .patch(

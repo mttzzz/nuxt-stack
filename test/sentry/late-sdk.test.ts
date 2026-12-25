@@ -539,7 +539,14 @@ describe.each(engines)('$name', ({ launch }) => {
 
     test('more than the browser sends in the background -> an open tab still sends everything', async () => {
       const tab = await openTab({ sdk: 'held' })
+      /* The browser tells about a rejection later than the code that caused it has returned. */
+      const isTold = await tab.page.evaluateHandle(() => {
+        const told = { count: 0 }
+        window.addEventListener('unhandledrejection', () => (told.count += 1))
+        return told
+      })
       await play(tab.page, 'heavy')
+      await tab.page.waitForFunction(({ count }) => count === 30, isTold)
       await hide(tab.page)
       const events = await tab.events(30)
       await tab.close()

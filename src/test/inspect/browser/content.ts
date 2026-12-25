@@ -14,6 +14,7 @@ interface NuxtApp {
   payload?: { error?: { statusCode?: number; message?: string } | null }
   $router?: Router
   $colorMode?: { preference: string }
+  vueApp?: { _context: { provides: Record<string, unknown> } }
 }
 
 declare global {
@@ -111,6 +112,14 @@ function brightnessOf(color: string, canvas: CanvasRenderingContext2D): number |
   return alpha < 242 ? undefined : (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
 }
 
+/** A picture fills the element: its background is seen only until the picture has come. */
+function isUnderPicture(element: Element, { width, height }: DOMRect): boolean {
+  return [...element.querySelectorAll('img,video,canvas')].some((picture) => {
+    const box = picture.getBoundingClientRect()
+    return box.width * box.height >= width * height * 0.8
+  })
+}
+
 const foreignTheme: Rule = ({ width, height }: Scene, add) => {
   const theme = ['light', 'dark'].find((name) => document.documentElement.classList.contains(name))
   const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
@@ -121,6 +130,7 @@ const foreignTheme: Rule = ({ width, height }: Scene, add) => {
     if (!isShown(element) || element.closest('canvas,img,video,iframe,svg')) continue
     const brightness = brightnessOf(styleOf(element).backgroundColor, canvas)
     if (brightness === undefined || (theme === 'light' ? brightness >= 0.25 : brightness <= 0.75)) continue
+    if (isUnderPicture(element, box)) continue
     add('чужая тема', element, `яркость ${brightness.toFixed(2)} в теме ${theme}`)
   }
 }

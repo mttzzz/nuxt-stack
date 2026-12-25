@@ -26,9 +26,12 @@ import {
   word,
 } from './records.ts'
 import { type ApiRoute, CATCH_ALL, closest, keyOf, PATH_PARAMETER, routeEntries } from './routes.ts'
+import { createSecrets } from './secrets.ts'
 import type { AccessTableOptions } from './table.ts'
 
 export const GUEST = 'guest'
+/* Stands for the caller's id in a request that names oneself. */
+const SELF = '__self__'
 
 interface Target {
   address: string
@@ -46,6 +49,10 @@ export interface Shot extends Target {
   isFile?: boolean
   /** The same request about a record that does not exist. */
   nothing?: Target
+  /** The button whose fields the request carries. */
+  button?: string
+  /** It names the caller: the address and the body hold `SELF` for their id. */
+  isSelf?: boolean
 }
 
 export interface Endpoint extends ApiRoute {
@@ -61,6 +68,8 @@ interface Problem {
   text: string
   /** The body field with another's value, or the personal field; none for the record itself. */
   field: string | undefined
+  /** A secret column: the finding is about the endpoint, whichever request to it showed it. */
+  isSecret?: boolean
 }
 
 export interface Result {
@@ -89,6 +98,8 @@ export interface Walk {
   /** Endpoint → why it was not checked. */
   missed: ReadonlyMap<string, string>
   flags: readonly Flag[]
+  /** Secret columns no record of which any answer has shown. */
+  unseen: readonly string[]
 }
 
 /* A report takes seconds to build on a busy machine; whoever is silent longer either does not answer at
@@ -133,6 +144,14 @@ interface Outcome {
 }
 
 const didOf = ({ answer, changes }: Outcome): string => [answer.status, ...changes.map(describeChange)].join()
+
+/** The `value`s of a list in the shape of the library's select; anything else has none. */
+const optionsOf = (json: unknown): string[] =>
+  Array.isArray(json)
+    ? json.flatMap((item: unknown) =>
+        isFields(item) && 'label' in item && 'value' in item ? [String(item.value)] : [],
+      )
+    : []
 
 function flagsOf(role: string, json: unknown): Flag[] {
   if (!isFields(json)) return []
@@ -220,8 +239,8 @@ function endpointOf(
 }
 
 export async function walk(options: AccessTableOptions, routes: readonly ApiRoute[], journal: Journal): Promise<Walk> {
-  const { host, people, personal = {}, bodies = {}, skip = {} } = options
-  const records = createRecords(options.records, options.files)
+  const { host, people, personal = {}, bodies = {}, skip = {}, buttons = {}, self = [] } = options
+  const records = createRecords(options.records, options.files, options.links)
   const roles = Object.keys(people)
   const everyone = Object.values(people).map(({ id }) => id)
 
@@ -246,6 +265,8 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
   )
   const absent = Object.keys(personal).filter((name) => !planted.some(({ field }) => field === name))
   if (absent.length > 0) throw new Error(`personal: у людей в базе нет ${absent.join(', ')}`)
+  /* After the personal marks: a column may be both. */
+  const secrets = createSecrets(await journal.secrets(options.secrets ?? []), [...everyone, ...records.ids])
   await journal.keep()
 
   async function call(role: string, method: string, { address, body }: Target): Promise<Answer> {
@@ -265,7 +286,12 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
     try {
       const response = await fetch(url, init)
       const text = await response.text()
-      return { status: response.status, text: `${response.headers.get('location') ?? ''}${text}`, json: parsed(text) }
+      return {
+        status: response.status,
+        text: `${response.headers.get('location') ?? ''}${text}`,
+        json: parsed(text),
+        cookies: [headers.get('cookie'), ...response.headers.getSetCookie()].join('; '),
+      }
     } catch {
       return { status: 0, text: '', json: undefined }
     }
@@ -297,7 +323,11 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
     const ask = async (candidate: unknown): Promise<Answer> =>
       (await send(role, route, { address, body: candidate })).answer
     const inBody = (leaf: Leaf): Place => ({ ...leaf, body })
-    if (isReading(route)) return { places: (await knownFilters(ask, body, answer, filters)).map(inBody), unclear: [] }
+    if (isReading(route)) {
+      const filtered = (await knownFilters(ask, body, answer, filters)).map(inBody)
+      const picked = await selectionOf(ask, body, answer)
+      return { places: [...filtered, ...picked.places], unclear: picked.unclear }
+    }
 
     const places: Place[] = []
     const unclear: string[] = []
@@ -324,6 +354,61 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
     return { places: [...places, ...written.map(inBody)], unclear }
   }
 
+  /** The library's select answers `?selectedIds=` with what it is asked for. No column bears the name, so the kind is found by asking. */
+  async function selectionOf(ask: (query: unknown) => Promise<Answer>, query: Fields, answer: Answer): Promise<Places> {
+    const [first] = optionsOf(answer.json)
+    const none = { places: [], unclear: [] }
+    if (first === undefined) return none
+    /* Asked for a record that is not there, the select lists nothing; a list that ignores the parameter stays. */
+    if (optionsOf((await ask({ ...query, selectedIds: nowhere(first) })).json).length > 0) return none
+    for (const own of records.owns) {
+      const picked = { ...query, selectedIds: own }
+      if (optionsOf((await ask(picked)).json).includes(own)) {
+        return { places: [{ path: ['selectedIds'], value: own, body: picked }], unclear: [] }
+      }
+    }
+    return { places: [], unclear: ['selectedIds'] }
+  }
+
+  /** A button that stands for fields of its route: the same requests about records once more, with them. */
+  function probesOf(route: ApiRoute, shots: readonly Shot[]): Shot[] {
+    return Object.entries(buttons).flatMap(([name, button]) => {
+      if (typeof button === 'string' || button.route !== keyOf(route)) return []
+      const merged = (body: unknown): unknown => ({ ...(body as Fields), ...button.body })
+      return shots
+        .filter(({ field }) => field === undefined)
+        .map((shot) => ({
+          ...shot,
+          title: [shot.title, name].filter(Boolean).join(' + '),
+          button: name,
+          body: merged(shot.body),
+          ...(shot.nothing && { nothing: { address: shot.nothing.address, body: merged(shot.nothing.body) } }),
+        }))
+    })
+  }
+
+  const persons = new Set<string | undefined>(everyone)
+  /** The request about a record of one's own, with the caller where a person stands. */
+  function selfShot(route: ApiRoute, params: readonly Parameter[], places: readonly Place[], own: Shot): Shot {
+    let at = 0
+    const address = route.route.replaceAll(PATH_PARAMETER, () => {
+      const kind = params[at++]!.records
+      return Object.values(kind).some((id) => persons.has(id)) ? SELF : encodeURIComponent(kind.own!)
+    })
+    const body = places.reduce(
+      (sent, place) =>
+        records.foreignOf(place)?.records.some(({ value }) => persons.has(value))
+          ? withValue(sent, place.path, SELF)
+          : sent,
+      own.body,
+    )
+    if (address === own.address && body === own.body) {
+      throw new Error(`self: «${keyOf(route)}» — no person in the request`)
+    }
+    return { foreign: [], title: 'себя', address, body, isSelf: true }
+  }
+
+  const selves = routeEntries('self', self, routes)
   /** Prepares requests to the route: looks for a body that lets at least someone into their own record.
    * A string is why there is no point calling it at all. */
   async function prepare(route: ApiRoute): Promise<Endpoint | string> {
@@ -348,21 +433,32 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
       if (status < 400) {
         const { places, unclear } = await optionalOf(role, route, { address, body }, found.answer)
         const own = body instanceof FormData ? [] : leavesOf(body).map((leaf) => ({ ...leaf, body }))
-        return endpointOf(route, params, body, { places: [...own, ...places], unclear }, records)
+        const all = [...own, ...places]
+        const endpoint = endpointOf(route, params, body, { places: all, unclear }, records)
+        const more = probesOf(route, endpoint.shots)
+        if (closest(selves, route)) more.push(selfShot(route, params, all, endpoint.shots[0]))
+        return { ...endpoint, shots: [...endpoint.shots, ...more] }
       }
       if (refusal === undefined || !REFUSED.has(status)) refusal = found.answer
     }
     /* The refusal is the same for own and foreign values, so it will tell nothing about the fields. */
-    return { ...endpointOf(route, params, body, { places: [], unclear: [] }, records), refusal: refusalOf(refusal!) }
+    const endpoint = endpointOf(route, params, body, { places: [], unclear: [] }, records)
+    return { ...endpoint, refusal: refusalOf(refusal!, secrets.hide) }
   }
 
   const flags: Flag[] = []
 
   async function fire(endpoint: Endpoint, shot: Shot, role: string): Promise<Result> {
-    const outcome = await send(role, endpoint, shot)
-    const { status, text, json } = outcome.answer
-    const isAnswered = status > 0 && status < 400
     const me = people[role]
+    const sent = shot.isSelf
+      ? {
+          address: shot.address.replaceAll(SELF, encodeURIComponent(me!.id)),
+          body: JSON.parse(JSON.stringify(shot.body).replaceAll(SELF, me!.id)) as unknown,
+        }
+      : shot
+    const outcome = await send(role, endpoint, sent)
+    const { status, text, json, cookies = '' } = outcome.answer
+    const isAnswered = status > 0 && status < 400
     const writes = new Set(me?.writes)
     const visible = new Set([...(me?.reads ?? []), ...writes])
     /* A person is not foreign to themselves, even if their record has a label. */
@@ -384,8 +480,9 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
 
     /* Nobody has got in here, so a 404 may as well be about a file the stand does not have. */
     const isVague = status === 404 && endpoint.refusal !== undefined
-    /* Со своим значением в том же поле это тело проходило: отказали именно чужому. */
-    const isRefused = REFUSED.has(status) || (shot.field !== undefined && status >= 400 && status < 500)
+    /* With its own value in that field the body went through, so the foreign one was refused. The same goes for oneself. */
+    const isSwapped = shot.field !== undefined || shot.isSelf === true
+    const isRefused = REFUSED.has(status) || (isSwapped && status >= 400 && status < 500)
     let isOpen: boolean | undefined = isRefused && !isVague ? false : undefined
     if (trace) isOpen = true
     else if (isAnswered) {
@@ -398,6 +495,7 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
       problems.set(what, { text: what, field })
     }
     const late = isAnswered ? '' : `ответила ${status}, но `
+    if (shot.isSelf && isAnswered) report(`пустила на себя: ${status}`)
     if (shot.isFile) {
       if (trace) report(`${late}записала адрес чужого файла: ${trace.what}`)
       else if (isAnswered) report(`приняла адрес чужого файла (${status}), в базе его нет`)
@@ -413,7 +511,7 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
 
     const seen = new Set<string>()
     if (isAnswered) {
-      const request = JSON.stringify([shot.address, shot.body])
+      const request = JSON.stringify([sent.address, sent.body])
       const isClean = problems.size === 0
       for (const { token, label } of marks) {
         if (!token.test(text) || token.test(request)) continue
@@ -427,6 +525,12 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
       }
       if (isReading(endpoint)) flags.push(...flagsOf(role, json))
     }
+    secrets.see(status, text, cookies)
+    /* A secret counts in any answer, a refusal too. */
+    for (const name of secrets.find(text, outcome.changes, sent.body, cookies)) {
+      seen.add(name)
+      problems.set(name, { text: `в ответе ${name}`, field: name, isSecret: true })
+    }
     return { endpoint, shot, role, status, isOpen, seen: [...seen], problems: [...problems.values()] }
   }
 
@@ -435,7 +539,7 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
   async function visit(endpoint: Endpoint, role: string): Promise<void> {
     let isLetIn: boolean | undefined
     for (const shot of endpoint.shots) {
-      if (shot.field !== undefined && !isLetIn) continue
+      if ((shot.field !== undefined && !isLetIn) || (shot.isSelf && role === GUEST)) continue
       let result = await fire(endpoint, shot, role)
       /* A finding must reproduce: a late write from a previous request won't arrive a second time. */
       if (result.problems.length > 0) result = await fire(endpoint, shot, role)
@@ -463,11 +567,11 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
   /* If a role is answered like a guest, it did not sign in, and the table would prove nothing about it. */
   const statusesOf = (role: string): string =>
     results
-      .filter((result) => result.role === role && result.shot.foreign.length === 0)
+      .filter((result) => result.role === role && result.shot.foreign.length === 0 && !result.shot.isSelf)
       .map(({ endpoint, status }) => `${keyOf(endpoint)} ${status}`)
       .toSorted()
       .join()
   const stranger = roles.find((role) => statusesOf(role) === statusesOf(GUEST))
   if (stranger !== undefined) throw new Error(`people: «${stranger}» для сервера — гость, его cookie не подошла`)
-  return { results, missed, flags }
+  return { results, missed, flags, unseen: secrets.unseen() }
 }

@@ -24,7 +24,8 @@ export interface Visit {
 }
 
 const TICK_MS = 25
-const RETRY_AFTER_S = 2
+/* Longer than any client waits by itself: a pause cut to its own limit shows as well as one that was not read at all. */
+const RETRY_AFTER_S = 60
 const HTML = { headers: { 'content-type': 'text/html; charset=utf-8' } }
 
 export const DOWN: Answer = () => new Response('Service Unavailable', { status: 503 })

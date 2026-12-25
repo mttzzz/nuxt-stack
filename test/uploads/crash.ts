@@ -1,5 +1,5 @@
-/* Уборка, которую убили на полпути: у первого файла объект уже стёрт, а строка ещё есть, до второго очередь дошла, но объект на месте.
-   Аргументы — адрес базы и каталог файлов. */
+/* A clean-up killed halfway: the object of the first file is erased while its row is still there, the second one has been reached but its object
+   is in place. Arguments: the database URL and the folder of the files. */
 
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'

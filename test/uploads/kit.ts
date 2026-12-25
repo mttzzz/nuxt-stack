@@ -7,11 +7,11 @@ import type { UploadTicket } from '../../src/uploads/index.ts'
 import { uploadsSchema } from '../../src/uploads/migrate.ts'
 import { openTestDatabase } from '../jobs/database.ts'
 
-/* Настоящие Postgres и S3 дорожки. */
+/* The real Postgres and S3 of the lane. */
 
 export const storageEnv: Record<string, string> = JSON.parse(process.env.HOSTSTACK_SERVER_ENV_JSON ?? '{}')
 
-/** Хранилище дорожки; `host` — чужой адрес, где его нет. */
+/** The lane's storage; `host` is a wrong address where there is none. */
 export const openStorage = (acl: StorageAcl = 'private', host?: string): Storage =>
   createStorage(() => ({ ...storageConfigFromEnv(storageEnv), ...(host !== undefined && { doSpacesUrl: host }) }), {
     acl,
@@ -24,7 +24,7 @@ export interface UploadsTestDatabase {
   close: () => Promise<void>
 }
 
-/** База со свежими билетами и таблицей записей проекта. */
+/** A database with fresh tickets and the project's table of records. */
 export async function openUploadsDatabase(number: number): Promise<UploadsTestDatabase> {
   const { client, url } = await openTestDatabase(number)
   await client`set client_min_messages = warning`
@@ -45,7 +45,7 @@ export async function openUploadsDatabase(number: number): Promise<UploadsTestDa
   }
 }
 
-/** Запрос вошедшего человека. */
+/** A request of a signed-in person. */
 export const eventOf = (userId: string, path = '/api/deals/1/files') =>
   Object.assign(mockEvent(`http://localhost${path}`, { method: 'POST' }), { context: { user: { id: userId } } })
 
@@ -57,7 +57,7 @@ export interface Sample {
 
 const bytes = (text: string): Uint8Array<ArrayBuffer> => Uint8Array.from(Buffer.from(text, 'latin1'))
 
-/** Файлы, у которых от формата только начало: остального пакет не смотрит. */
+/** Files that have only the start of their format: the package looks no further. */
 export const SAMPLES = {
   pdf: { name: 'договор № 7.pdf', type: 'application/pdf', body: bytes('%PDF-1.7\n1 0 obj') },
   png: { name: 'фото.png', type: 'image/png', body: bytes('\u0089PNG\r\n\u001A\n\u0000\u0000\u0000\rIHDR') },
@@ -66,7 +66,7 @@ export const SAMPLES = {
   zeros: { name: 'договор.pdf', type: 'application/pdf', body: new Uint8Array(5_000) },
 } satisfies Record<string, Sample>
 
-/** Кладёт файл по билету, как браузер; отвечает статусом хранилища. */
+/** Puts a file by a ticket, as a browser does; answers with the storage's status. */
 export async function putBy(ticket: UploadTicket, body: Uint8Array<ArrayBuffer>, headers = {}): Promise<number> {
   const response = await fetch(ticket.uploadUrl, { method: 'PUT', headers: { ...ticket.headers, ...headers }, body })
   await response.arrayBuffer()

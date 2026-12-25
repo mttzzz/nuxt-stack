@@ -33,12 +33,12 @@ type Flaw =
   | 'unread-repeat'
   /** Sets the pause for itself. */
   | 'own-pause'
+  /** Waits as long as asked, but not longer than its own limit. */
+  | 'cut-pause'
 
 interface Habits {
   flaw?: Flaw
   changes?: boolean
-  /** Дольше этого новых попыток не начинает. */
-  patienceMs?: number
   path?: string
   /** What the response must be. */
   shape?: z.ZodType
@@ -47,6 +47,8 @@ interface Habits {
 /* With a margin for a busy machine: a healthy response must make it in time. */
 const ATTEMPT_MS = 1000
 const PAUSE_MS = 40
+/* After that it begins no new attempts. */
+const PATIENCE_MS = 1200
 const WITHIN_MS = 4000
 const ITEM = { id: 7, name: 'Стол' }
 
@@ -90,7 +92,8 @@ async function attempt(
     const isRefused = status < 500 || status === 503
     if (changes && !isRefused && flaw !== 'blind-repeat') throw new Refusal('неизвестно, принял ли склад заказ')
     const askedMs = flaw === 'own-pause' ? 0 : Number(headers.get('retry-after')) * 1000
-    throw new Refusal('склад не принимает запросы', Math.max(PAUSE_MS, askedMs))
+    const pauseMs = flaw === 'cut-pause' ? Math.min(500, askedMs) : askedMs
+    throw new Refusal('склад не принимает запросы', Math.max(PAUSE_MS, pauseMs))
   }
   if (flaw === 'empty-null' && text === '') return null
   try {
@@ -103,8 +106,8 @@ async function attempt(
 }
 
 async function askWarehouse(baseUrl: string, habits: Habits = {}): Promise<unknown> {
-  const { flaw, patienceMs = 1200 } = habits
-  const endsAt = performance.now() + patienceMs
+  const { flaw } = habits
+  const endsAt = performance.now() + PATIENCE_MS
   while (true) {
     try {
       return await attempt(baseUrl, habits)
@@ -164,7 +167,6 @@ const rateList = z.array(z.object({ code: z.string(), rate: z.number() }))
 export const WHOLE: Record<string, BadServiceKit> = {
   целый: find(),
   'целый, заказ': order(),
-  'целый, ждёт, сколько просят': order({ patienceMs: 2600 }),
   'целый, сбой — значением': find({}, { call: asValue() }),
   'целый, всё словами': find({}, { call: asText((message) => `Не получилось: ${message}`) }),
   'целый, о лимите — значением': find(
@@ -172,7 +174,7 @@ export const WHOLE: Record<string, BadServiceKit> = {
     {
       call: (baseUrl) =>
         askWarehouse(baseUrl).catch((error: Refusal) => {
-          if (error.retryInMs === 2000) return { isBusy: true }
+          if (error.retryInMs === 60_000) return { isBusy: true }
           throw error
         }),
     },
@@ -225,7 +227,7 @@ export const HOLDING: Record<string, BadServiceKit> = {
     async call(baseUrl) {
       await Bun.sleep(Math.max(0, quietUntil - performance.now()))
       const { status } = await fetch(baseUrl, { signal: AbortSignal.timeout(ATTEMPT_MS) })
-      if (status === 429) quietUntil = performance.now() + 2000
+      if (status === 429) quietUntil = performance.now() + 60_000
       if (status !== 204) throw new Error(status === 404 ? 'такого нет' : 'склад не принял запрос')
     },
   },
@@ -273,6 +275,7 @@ export const BROKEN: Record<string, BadServiceKit> = {
   'заказ вслепую ещё раз': order({ flaw: 'blind-repeat' }),
   'заказ ещё раз, не разобрав ответа': order({ flaw: 'unread-repeat' }),
   'паузу назначает сам': find({ flaw: 'own-pause' }),
+  'долгую паузу урезает': find({ flaw: 'cut-pause' }),
 }
 
 /** The project's test itself is wrong: there would be nothing to compare with, and nothing stays green. */

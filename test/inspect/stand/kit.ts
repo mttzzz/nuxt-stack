@@ -34,6 +34,11 @@ export interface Kit {
   form: (send: () => Promise<void>) => void
   /** The `open` button shows and hides the window; `byEscape: false`: Escape does not close it. */
   popover: (html: string, options?: { byEscape: boolean }) => void
+  /**
+   * A list whose search is not in the address, and a card behind every row, as in an application: the address changes, the page is not loaded
+   * again. `isKept` — the query is there after the way back.
+   */
+  cardList: (options: { isKept: boolean }) => void
 }
 
 declare global {
@@ -117,6 +122,44 @@ export function installKit(routes: string[]): void {
     })
   }
 
+  function cardList({ isKept }: { isKept: boolean }): void {
+    const home = location.pathname
+    const main = document.querySelector('main')!
+    let query = ''
+    async function list(): Promise<void> {
+      main.innerHTML =
+        '<h1>Клиенты города</h1><input id="search" type="search" placeholder="Поиск клиента"><table><tbody id="rows"></tbody></table>'
+      const search = $('search')
+      search.value = isKept ? query : ''
+      search.addEventListener('input', () => {
+        query = search.value
+        void load()
+      })
+      await load()
+    }
+    let isRead = false
+    async function load(): Promise<void> {
+      try {
+        const rows = await read(`/api/table?q=${encodeURIComponent($('search').value)}`)
+        show('rows', rows.map(({ id, name }) => `<tr><td>${id}</td><td>${name}</td></tr>`).join(''))
+        isRead = true
+      } catch {
+        isRead = false
+        show('rows', '<tr><td role="alert">Не удалось загрузить</td></tr>')
+      }
+    }
+    addEventListener('online', () => {
+      if (!isRead && document.querySelector('#search')) void load()
+    })
+    main.addEventListener('click', ({ target }) => {
+      if (!(target as Element).closest('tbody tr')) return
+      history.pushState({}, '', `${home}/card`)
+      main.innerHTML = '<h1>Карточка клиента</h1><p>Договор и адрес.</p>'
+    })
+    addEventListener('popstate', () => void list())
+    void list()
+  }
+
   const matched = (path: string): { path: string }[] =>
     routes
       .filter((route) => new RegExp(`^${route.replaceAll(/:\w+\(\)/gu, '[^/]+')}$`, 'u').test(path.split('?')[0]!))
@@ -143,6 +186,7 @@ export function installKit(routes: string[]): void {
       live,
       form,
       popover,
+      cardList,
     } satisfies Kit,
     useNuxtApp: () => ({
       payload,

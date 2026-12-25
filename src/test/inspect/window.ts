@@ -59,6 +59,11 @@ export interface InspectWindow {
   ready: () => Promise<void>
   /** No request is waiting for a response. */
   isQuiet: () => boolean
+  /**
+   * After a click: whether the address has changed. It waits while anything is loading, since the first way to a page loads its code too, and
+   * gives up after half a second in which nothing does.
+   */
+  moved: (from: string) => Promise<boolean>
   call: <Name extends keyof PageApi>(
     name: Name,
     ...args: Parameters<PageApi[Name]>
@@ -166,6 +171,15 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     faults: {},
     ready,
     isQuiet: () => waiting.size === 0,
+    async moved(from) {
+      const deadline = Date.now() + READY_MS
+      for (let calm = 0; calm < CALM_MS && Date.now() < deadline; calm += TICK_MS) {
+        await delay(TICK_MS)
+        if (window.path() !== from) return true
+        if (waiting.size > 0) calm = -TICK_MS
+      }
+      return false
+    },
     async open(path, { isReady = true } = {}) {
       await page.goto('about:blank')
       waiting.clear()
@@ -180,7 +194,18 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
       const code = await axeCode()
       if (code === undefined) return []
       if (!(await page.evaluate('Boolean(globalThis.axe)'))) await page.evaluate(code)
-      return call(page, 'axe', inside)
+      /* Inside a `position: fixed` shell, and every Nuxt UI dashboard is one, axe counts all below the window as off the screen and says
+         nothing about its colours. So for axe the window grows to the whole page. A resize closes an open list, so there it stays. */
+      const size = page.viewportSize()
+      const height = inside === undefined ? await call(page, 'fullHeight') : 0
+      if (!size || height <= size.height) return call(page, 'axe', inside)
+      await page.setViewportSize({ ...size, height })
+      try {
+        await call(page, 'finishAnimations')
+        return await call(page, 'axe')
+      } finally {
+        await page.setViewportSize(size)
+      }
     },
     click({ x, y }) {
       window.faults.writes ??= 'refuse'

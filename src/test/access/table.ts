@@ -15,6 +15,9 @@ export interface AccessPerson {
   writes?: readonly string[]
 }
 
+/** A button is a route, or a route with the fields the button stands for. */
+export type AccessButton = string | { route: string; body: Readonly<Record<string, unknown>> }
+
 /** Keys are the method and route of the build, as in `guestAccess`: `'GET /api/clients/:id'`, `'* /api/internal/**'`. */
 export interface AccessTableOptions<Role extends string = string> {
   /** Address of the test server; the build is the one in `.output`. */
@@ -33,10 +36,25 @@ export interface AccessTableOptions<Role extends string = string> {
   records: Readonly<Record<string, string | AccessRecords>>
   /** File addresses: for the fields `fileUrl`, `image`, `pdfKey`. No endpoint may accept another's, whoever sends it. */
   files?: AccessRecords
+  /** Fields whose address is a plain link, not a stored file: `['website', 'feedbackUrl']`. */
+  links?: readonly string[]
   /** People's personal fields and the roles that see them on others: `{ phone: ['admin'] }`. */
   personal?: Readonly<Record<string, readonly (NoInfer<Role> | typeof GUEST)[]>>
-  /** Признак, который приходит с записью и показывает кнопку, → ручка этой кнопки: `{ canBan: 'POST /api/users/:id/ban' }`. */
-  buttons?: Readonly<Record<string, string>>
+  /**
+   * A flag that comes with a record and shows a button → the route of that button: `{ canBan: 'POST /api/users/:id/ban' }`. A button that
+   * is one field of a wider route names it: `{ canPromote: { route: 'PATCH /api/users/:id', body: { role: 'admin' } } }`.
+   */
+  buttons?: Readonly<Record<string, AccessButton>>
+  /**
+   * Routes nobody may call on oneself: `['POST /api/users/:id/ban']`. The table sends each one with the caller's own id where a person
+   * stands and expects a refusal.
+   */
+  self?: readonly string[]
+  /**
+   * Columns whose values no answer may carry, `table.column`: `['users.password_hash', 'sip_accounts.password']`. A value is looked for
+   * whatever it is called in the answer. An exception is a line of `allowed`: `'GET /api/phone sip_accounts.password'`.
+   */
+  secrets?: readonly string[]
   /** Bodies not derived automatically: JSON, `FormData`, query params for reads.
    * Also how a route under the `[...all].ts` catch-all is named. */
   bodies?: Readonly<Record<string, unknown>>
@@ -47,7 +65,11 @@ export interface AccessTableOptions<Role extends string = string> {
 }
 
 /** One line per route: whom it lets in and to what. */
-function textOf({ results, missed, flags }: Walk, visitors: readonly string[], buttons: readonly string[]): string {
+function textOf(
+  { results, missed, flags, unseen }: Walk,
+  visitors: readonly string[],
+  buttons: readonly string[],
+): string {
   const nameAll = (roles: readonly string[]): string =>
     visitors.every((visitor) => roles.includes(visitor)) ? 'все' : roles.join(', ') || 'никто'
 
@@ -98,21 +120,28 @@ function textOf({ results, missed, flags }: Walk, visitors: readonly string[], b
   return [
     `Ручек ${lines.size}, не проверено ${missed.size}, без годного запроса ${refused}, полей не описано ${undescribed}`,
     ...(unknown.length > 0 ? [`Кнопки без ручки: ${unknown.join(', ')}`] : []),
+    ...(unseen.length > 0 ? [`Секреты не проверены, ни один ответ не называет их записей: ${unseen.join(', ')}`] : []),
     '',
     ...[...lines].toSorted(([a], [b]) => (byRoute(a) < byRoute(b) ? -1 : 1)).map(([key, line]) => `${key} — ${line}`),
   ].join('\n')
 }
 
 /** Checks buttons against their routes; a mismatch is added to the findings. */
-function checkButtons({ results, flags }: Walk, buttons: Readonly<Record<string, string>>): void {
-  for (const [name, key] of Object.entries(buttons)) {
+function checkButtons({ results, flags }: Walk, buttons: Readonly<Record<string, AccessButton>>): void {
+  for (const [name, button] of Object.entries(buttons)) {
+    const [key, probe] = typeof button === 'string' ? [button, undefined] : [button.route, name]
     const own = flags.filter((flag) => flag.name === name)
     if (own.length === 0) throw new Error(`buttons: признак ${name} ни в одном ответе не пришёл`)
     for (const { role, id, isShown } of own) {
       const token = tokenOf(id)
       for (const { endpoint, shot, isOpen, status, problems, ...result } of results) {
         const isAbout =
-          result.role === role && keyOf(endpoint) === key && token.test(JSON.stringify([shot.address, shot.body]))
+          result.role === role &&
+          keyOf(endpoint) === key &&
+          shot.button === probe &&
+          token.test(JSON.stringify([shot.address, shot.body])) &&
+          /* Anything else foreign in the request is a reason of its own to refuse. */
+          shot.foreign.every(({ value }) => value === id)
         if (!isAbout || isOpen === undefined || isOpen === isShown) continue
         const text = isShown
           ? `кнопка есть (${name}), а ручка отказала: ${status}`
@@ -153,10 +182,12 @@ export async function accessTable<Role extends string>(options: AccessTableOptio
     const [method, path, field] = key.split(' ')
     return { key, field, entry: routeEntries('allowed', [`${method} ${path}`], routes)[0]! }
   })
+  const buttonRoutes = Object.values(buttons).map((button) => (typeof button === 'string' ? button : button.route))
   for (const [option, entries] of [
     ['allowed', permits.map(({ entry }) => entry)],
     ['skip', routeEntries('skip', Object.keys(skip), routes)],
-    ['buttons', routeEntries('buttons', Object.values(buttons), routes)],
+    ['buttons', routeEntries('buttons', buttonRoutes, routes)],
+    ['self', routeEntries('self', options.self ?? [], routes)],
   ] as const) {
     const stray = entries.find((entry) => !routes.some((route) => covers(entry, route)))
     if (stray) throw new Error(`${option}: «${stray.key}» — такого маршрута нет`)
@@ -175,10 +206,10 @@ export async function accessTable<Role extends string>(options: AccessTableOptio
   const used = new Set<string>()
   const lines = new Set<string>()
   for (const { endpoint, shot, role, problems } of found.results) {
-    for (const { text, field } of problems) {
+    for (const { text, field, isSecret } of problems) {
       const permit = permits.find((candidate) => covers(candidate.entry, endpoint) && candidate.field === field)
       if (permit) used.add(permit.key)
-      else lines.add(`${role}: ${keyOf(endpoint)}${shot.title && ` (${shot.title})`} — ${text}`)
+      else lines.add(`${role}: ${keyOf(endpoint)}${shot.title && !isSecret ? ` (${shot.title})` : ''} — ${text}`)
     }
   }
   for (const { key } of permits) {

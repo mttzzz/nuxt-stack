@@ -83,6 +83,16 @@ export const DEFECTS: Record<string, Defect> = {
     rule: 'текст обрезан',
     html: `<main><h1>Выручка по месяцам</h1><svg width="300" height="80"><text x="20" y="40" text-anchor="end">200 тыс.</text></svg></main>`,
   },
+  /* The page scrolls sideways, the card does not: what the card has cut off, the page cannot bring back. */
+  '/button-cut-by-card': {
+    rule: 'за краем',
+    html: `<main style="width:300px;overflow-x:auto">
+      <h1>Файлы договора</h1><div style="width:700px;height:20px;background:#eee"></div>
+      <div style="width:280px;overflow:hidden">
+        <button aria-label="Удалить" style="margin-left:100%;width:40px;height:40px"><svg width="20" height="20"><rect width="20" height="20"/></svg></button>
+      </div>
+    </main>`,
+  },
   '/out-of-plate': {
     rule: 'текст вылез из плашки',
     html: `<main>
@@ -225,6 +235,14 @@ export const CORRECT: Record<string, string> = {
   /* An icon button whose caption is left to a screen reader on a phone. */
   '/ok-reader-caption': `<main><h1>Заказ</h1><button style="position:relative;width:60px;height:60px;padding:0"><svg width="20" height="20"><rect width="20" height="20"/></svg><span
     style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;text-overflow:ellipsis">Войти как пользователь</span></button></main>`,
+  /* Every cell hides what is longer than itself, and the button is whole inside its cell. */
+  '/ok-hiding-cells': `<main>
+    <h1>Статусы склада</h1>
+    <div style="overflow-x:auto"><table style="table-layout:fixed;width:1600px"><tbody><tr>
+      <td style="overflow:hidden">Новая заявка</td><td style="overflow:hidden">В работе</td>
+      <td style="overflow:hidden"><button aria-label="Удалить статус" style="width:40px;height:40px">×</button></td>
+    </tr></tbody></table></div>
+  </main>`,
   '/ok-table': `<main>
     <h1>Клиенты области</h1>
     <div style="overflow-x:auto"><table><tbody><tr>

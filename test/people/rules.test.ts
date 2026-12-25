@@ -15,6 +15,8 @@ const USER = 'user людьми не управляет'
 const SENIOR = 'admin и старший (chief)'
 const OWNER = 'закреплённый владелец и равный ему'
 const VISIT = 'вход «как»'
+const CARDS = 'a visit leaves both cards as they are'
+const CARD_RULES = ['rename', 'edit', 'change email', 'ban', 'remove', 'demote', 'save the card']
 
 const under = (group: string, ...rules: string[]): string[] => rules.map((rule) => `${group} > ${rule}`)
 
@@ -40,12 +42,7 @@ const ONESELF = ['admin', 'chief'].flatMap((role) =>
 const AS_ONESELF = ['admin: под собой не войти', 'chief: под собой не войти']
 const OWN_CARD = 'admin: своя карточка с прежней ролью сохраняется'
 const UNKNOWN = ['роли, которой нет, не назначить', 'с ролью, которой нет, никого не завести']
-const FROM_VISIT = [
-  'из него себя настоящего не заблокировать',
-  'из него себя настоящего не удалить',
-  ...both('из него себя настоящего не понизить'),
-  'из него под третьим не войти',
-]
+const FROM_VISIT = [...under(CARDS, ...CARD_RULES), ...under(VISIT, 'из него под третьим не войти')]
 const ENDS = ['блокировка', 'удаление', 'понижение'].map(
   (what) => `${what} кончает входы, открытые человеком под чужим именем`,
 )
@@ -76,7 +73,8 @@ const FLAWS: Record<string, string[]> = {
     ...AS_ONESELF,
     ...UNKNOWN,
     ...under(OWNER, ...PROTECTED),
-    ...under(VISIT, 'под заблокированным не войти', ...FROM_VISIT),
+    ...under(VISIT, 'под заблокированным не войти'),
+    ...FROM_VISIT,
   ],
   'late-check': [
     ...under(GUEST, 'ни под кем не войти'),
@@ -104,12 +102,8 @@ const FLAWS: Record<string, string[]> = {
       'не удалить',
       OWN_EMAIL,
     ),
-    ...under(
-      VISIT,
-      'под заблокированным не войти',
-      ...both('из него себя настоящего не понизить'),
-      'из него под третьим не войти',
-    ),
+    ...under(VISIT, 'под заблокированным не войти', 'из него под третьим не войти'),
+    ...under(CARDS, 'rename', 'edit', 'change email', 'demote', 'save the card'),
   ],
   'late-create': under(SENIOR, 'не завести такого'),
   'no-session': under(GUEST, ...STRANGE),
@@ -121,20 +115,27 @@ const FLAWS: Record<string, string[]> = {
     ...ONESELF,
     ...AS_ONESELF,
     ...under(OWNER, OWN_EMAIL),
+    ...under(CARDS, ...CARD_RULES),
   ],
   'listed-id': [...under(SENIOR, ENTRY[1]!), ...under(OWNER, ENTRY[1]!)],
   'self-entry': AS_ONESELF,
-  'only-named': [...under(SENIOR, 'не изменить карточку'), ...under(OWNER, 'не изменить карточку')],
+  'only-named': [
+    ...under(SENIOR, 'не изменить карточку'),
+    ...under(OWNER, 'не изменить карточку'),
+    ...under(CARDS, 'edit'),
+  ],
   'else-if': [
     ...under(SENIOR, 'никого до него не поднять вместе с именем', 'себя до него не поднять вместе с именем'),
-    ...under(VISIT, 'из него себя настоящего не понизить вместе с именем'),
     'admin: себя не понизить вместе с именем',
     'chief: себя не понизить вместе с именем',
   ],
-  oneself: [...ONESELF, ...AS_ONESELF],
-  visit: under(VISIT, ...FROM_VISIT),
+  oneself: [...ONESELF, ...AS_ONESELF, ...under(CARDS, ...CARD_RULES)],
+  visit: FROM_VISIT,
   /* Can't sign in as an equal, but can as a junior manager, and from there a third one is one step away. */
-  'strict-entry visit': under(VISIT, 'из него под третьим не войти'),
+  'strict-entry visit': [
+    ...under(VISIT, 'из него под третьим не войти'),
+    ...under(CARDS, 'rename', 'edit', 'change email', 'save the card'),
+  ],
   owner: under(OWNER, ...PROTECTED),
   /* Without the new role the rule won't tell the old one apart either. */
   grant: [...under(SENIOR, ...both('никого до него не поднять')), OWN_CARD],
@@ -144,17 +145,19 @@ const FLAWS: Record<string, string[]> = {
   'unchecked-rename': [
     ...under(SENIOR, 'не переименовать', 'не изменить карточку'),
     ...under(OWNER, 'не переименовать', 'не изменить карточку'),
+    ...under(CARDS, 'rename', 'edit'),
   ],
   'only-named unchecked-email': [
     ...under(SENIOR, 'не изменить карточку', 'не сменить почту'),
     /* The owner is left without their address, and can now be removed. */
     ...under(OWNER, 'не изменить карточку', 'не сменить почту', 'не удалить', OWN_EMAIL),
+    ...under(CARDS, 'edit', 'change email'),
   ],
   'unchecked-ban': [
     ...under(SENIOR, 'не заблокировать'),
     /* The ban ended the owner's sessions, so the last rule can no longer be checked in their name. */
     ...under(OWNER, 'не заблокировать', OWN_EMAIL),
-    ...under(VISIT, 'из него себя настоящего не заблокировать'),
+    ...under(CARDS, 'ban'),
     'admin: себя не заблокировать',
     'chief: себя не заблокировать',
   ],
@@ -164,14 +167,14 @@ const FLAWS: Record<string, string[]> = {
     ...under(SENIOR, 'не удалить'),
     /* The owner is already gone, and the last rule has no one to check. */
     ...under(OWNER, 'не удалить', OWN_EMAIL),
-    ...under(VISIT, 'из него себя настоящего не удалить'),
+    ...under(CARDS, 'remove'),
     'admin: себя не удалить',
     'chief: себя не удалить',
   ],
   'only-named unchecked-role': [
     ...under(SENIOR, 'не изменить карточку', 'не понизить', ...both('никого до него не поднять'), ...RAISE_SELF),
     ...under(OWNER, 'не изменить карточку', 'не понизить'),
-    ...under(VISIT, ...both('из него себя настоящего не понизить')),
+    ...under(CARDS, 'edit', 'demote'),
     ...both('admin: себя не понизить'),
     ...both('chief: себя не понизить'),
   ],
@@ -189,7 +192,7 @@ const FLAWS: Record<string, string[]> = {
 
   /* The project's test itself erred: such a refusal would prove nothing, and the rule does not stay green. */
   'test-lost-owner': [...under(OWNER, ...PROTECTED), ...ENDS],
-  'test-lost-cookie': under(VISIT, ...FROM_VISIT),
+  'test-lost-cookie': FROM_VISIT,
   'test-own-sessions': [...under(ALLOWED, 'войти под ним'), ...ENDS],
   'test-blind-read': under(ALLOWED, 'изменить карточку'),
   'test-own-email': under(ALLOWED, 'завести нового'),

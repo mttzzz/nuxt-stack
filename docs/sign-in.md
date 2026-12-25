@@ -110,6 +110,10 @@ export const auth = betterAuth({
 - Вход открыт и так: `/get-session`, `/sign-out`, `/email-otp/send-verification-otp`, `/sign-in/email-otp`. Остальное, что зовёт вкладка, назовите в
   `open`; `:имя` в записи — любой один кусок пути.
 - Прочее — 404 без тела, и ручка нового плагина или новой версии сама не откроется. Серверным вызовам `auth.api.*` это не мешает.
+- **Answers over HTTP carry no session token.** `/get-session`, the sign-in and impersonation answer without `session.token` and `token`: the
+  cookie is `HttpOnly` so that a script of the page cannot read that value. The client's types still promise the field, in the tab it is
+  `undefined`. `auth.api.*` keeps it. A list of sessions named in `open` comes without tokens too: end sessions by `id`
+  ([docs/sessions.md](sessions.md)).
 - **Свои роли назовите плагину `admin`:** сам он знает только `user` и `admin`, и супер-админу во входе «как» отказал бы. Входить под теми, кто в
   `adminRoles`, даёт `impersonate-admins`. Тоньше — [правило людей](people.md#вход-как).
 - Внутри — [предел писем на адрес](#предел-писем-на-адрес) (`codeQuota`), [отказ незнакомому](#незнакомый-адрес) (`unknownEmail`) и адрес клиента за

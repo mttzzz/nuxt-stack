@@ -46,7 +46,9 @@ function countTests(output: string): Partial<TestCounts> {
     )
   const skips: string[] = []
   let file = ''
-  for (const line of output.split('\n')) {
+  /* After the last file of a big run Bun lists the skipped tests once more, without their files. */
+  const listed = output.replaceAll(/^\d+ tests? (?:skipped|todo):\n(?:\((?:skip|todo)\) .+\n)+/gmu, '')
+  for (const line of listed.split('\n')) {
     file = /^(?<file>\S+\.[cm]?[jt]sx?):$/u.exec(line)?.groups?.file ?? file
     const name = /^\((?:skip|todo)\) (?<name>.+)$/u.exec(line)?.groups?.name
     if (name !== undefined) skips.push(`${file} › ${name}`)
@@ -134,6 +136,9 @@ const git = (...args: string[]): string => execFileSync('git', args, { encoding:
 const isDirty = (): boolean => git('status', '--porcelain') !== ''
 
 /** What is missing from this copy of the project although git tracks it. */
+/* A copy on another machine never has everything, and there a script tells this apart from red. */
+const EXIT_CODES = { green: 0, red: 1, incomplete: 3 } as const
+
 function missingFiles(): string[] {
   /* The lane takes a snapshot to another machine: the documents are not in its HEAD either, so git does not
      see them as missing. Only the number of the real commit reveals that it is a snapshot. */
@@ -237,5 +242,5 @@ export async function main(args: readonly string[], loadStack: () => Promise<Tes
     incomplete: `ПРОВЕРЕНО НЕ ВСЁ, здесь нет: ${gap}`,
   }
   console.log(`${verdict[outcome]} — ${facts.join(', ')}`)
-  process.exit(outcome === 'green' ? 0 : 1)
+  process.exit(EXIT_CODES[outcome])
 }

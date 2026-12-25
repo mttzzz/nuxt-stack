@@ -31,11 +31,25 @@ interface Page {
   lang: string
   /** The mark of each script, or the start of the tag if it has none. */
   scripts: string[]
+  hasManifest: boolean
+  /** The page brings styles of its own, marked `data-stack-keep`. */
+  hasOwnStyles: boolean
+  /** What styles and fonts it links. */
+  styles: string[]
 }
 
 async function open(url: string): Promise<Page> {
   const response = await fetch(url, { headers: { accept: 'text/html' }, redirect: 'manual' })
-  const page: Page = { status: response.status, html: await response.text(), title: '', lang: '', scripts: [] }
+  const page: Page = {
+    status: response.status,
+    html: await response.text(),
+    title: '',
+    lang: '',
+    scripts: [],
+    hasManifest: false,
+    hasOwnStyles: false,
+    styles: [],
+  }
   new HTMLRewriter()
     .on('html', {
       element(tag) {
@@ -51,6 +65,21 @@ async function open(url: string): Promise<Page> {
       element(tag) {
         const attributes = [...tag.attributes].map(([name, value]) => ` ${name}="${value}"`).join('')
         page.scripts.push(tag.getAttribute('data-stack-keep') ?? `<script${attributes}>`)
+      },
+    })
+    .on('link[rel~="manifest" i]', {
+      element() {
+        page.hasManifest = true
+      },
+    })
+    .on('style[data-stack-keep]', {
+      element() {
+        page.hasOwnStyles = true
+      },
+    })
+    .on('link[rel~="stylesheet" i], link[as="style" i], link[as="font" i]', {
+      element(link) {
+        page.styles.push(link.getAttribute('href') ?? '')
       },
     })
     .transform(page.html)
@@ -71,6 +100,8 @@ export async function documentPage(
 ): Promise<void> {
   const page = await open(url)
   const files = [...new Set(page.html.match(APP_FILE))]
+  /* A page with styles of its own needs none of the app's, and its first frame would wait for them. */
+  const appStyles = page.hasOwnStyles ? page.styles.filter((href) => href.includes('/_nuxt/')) : []
   report(url, [
     page.status !== status && `код ${String(page.status)} вместо ${String(status)}`,
     page.title.trim() === '' && 'нет <title>',
@@ -78,6 +109,9 @@ export async function documentPage(
     page.scripts.join('\n') !== scripts.join('\n') &&
       `скрипты ${JSON.stringify(page.scripts)} вместо ${JSON.stringify(scripts)}`,
     files.length > 0 && `файлы приложения: ${files.join(', ')}`,
+    page.lang === '' && 'no language of the page: <html lang>',
+    page.hasManifest && 'the manifest of the app: an icon saved from this page would open the sign-in',
+    appStyles.length > 0 && `files of the app beside the styles of the page: ${appStyles.join(', ')}`,
   ])
 }
 

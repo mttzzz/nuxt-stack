@@ -22,6 +22,15 @@ export interface PersonalMark {
   value: string
 }
 
+/** A secret column: the name the project gave it, the tables its rows live in, and what stands there. */
+export interface SecretColumn {
+  name: string
+  tables: readonly string[]
+  column: string
+  /** Rows that hold something: the primary key and every string and number of the column. */
+  rows: readonly { keys: readonly (string | null)[]; values: readonly string[] }[]
+}
+
 export interface Journal {
   /** Column names as they are called in requests. */
   names: () => Promise<string[]>
@@ -29,6 +38,8 @@ export interface Journal {
   missing: (values: readonly string[]) => Promise<string[]>
   /** Gives people unique values of personal fields: by them the field is recognized in a response, whatever it is named there. */
   plant: (fields: readonly string[], people: readonly string[], others: readonly string[]) => Promise<PersonalMark[]>
+  /** What stands in the `table.column` of the project. A column empty in every row gets marks first, if its type and keys let them in. */
+  secrets: (entries: readonly string[]) => Promise<SecretColumn[]>
   /** What has been written so far remains until `close`. */
   keep: () => Promise<void>
   /** What has been written since the last time, in order; the database is reverted to its previous state. */
@@ -144,6 +155,50 @@ begin
   end loop;
 end $$;
 
+/* Every string and number of a secret column, at any depth, row by row with the row's primary key. Empty in every row, the column gets a
+   mark per row first: the project's own triggers and keys are in force, and a key, a check or the type saying no leaves it as it was. */
+create function nuxt_stack_access.held(relation regclass, attribute text) returns table (keys jsonb, leaves jsonb)
+language plpgsql as $$
+declare
+  is_filled boolean;
+  target record;
+  kind record;
+  key_columns text;
+begin
+  execute format('select exists (select from %s where %I::text not in ('''', ''{}'', ''[]'', ''null''))', relation, attribute)
+  into is_filled;
+  if not is_filled then
+    select format_type(a.atttypid, a.atttypmod) as name, t.typcategory as category into kind
+    from pg_attribute a join pg_type t on t.oid = a.atttypid where a.attrelid = relation and a.attname = attribute;
+    begin
+      for target in execute format('select tableoid, ctid from %s limit 100', relation) loop
+        execute format('update %s set %I = $1::%s where tableoid = $2 and ctid = $3', relation, attribute, kind.name)
+        using case
+          when kind.name = 'uuid' then gen_random_uuid()::text
+          when kind.name in ('json', 'jsonb') then jsonb_build_object('mark', gen_random_uuid())::text
+          when kind.category = 'N' then (100000000 + floor(random() * 900000000))::bigint::text
+          when kind.category = 'A' then '{' || md5(random()::text) || '}'
+          else md5(random()::text)
+        end, target.tableoid, target.ctid;
+      end loop;
+    exception when others then
+      null;
+    end;
+  end if;
+  select string_agg(format('%I::text', a.attname), ', ') into key_columns
+  from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any (i.indkey)
+  where i.indrelid = relation and i.indisprimary;
+  return query execute format(
+    'select * from (
+       select jsonb_build_array(%1$s), (
+         select jsonb_agg(leaf #>> ''{}'') from jsonb_path_query(to_jsonb(%3$I), ''strict $.**'') leaf
+         where jsonb_typeof(leaf) in (''string'', ''number'') and leaf #>> ''{}'' <> ''''
+       ) as leaves
+       from %2$s where %3$I is not null limit 1000
+     ) held where leaves is not null',
+    key_columns, relation, attribute);
+end $$;
+
 do $$
 declare
   relation regclass;
@@ -187,6 +242,30 @@ export async function openJournal(url: string): Promise<Journal> {
     },
     plant: async (fields, people, others) =>
       sql`select * from nuxt_stack_access.plant(${JSON.stringify(fields)}, ${JSON.stringify(people)}, ${JSON.stringify(others)})`,
+    async secrets(entries) {
+      const columns: SecretColumn[] = []
+      for (const entry of entries) {
+        const dot = entry.lastIndexOf('.')
+        const [table, column] = [entry.slice(0, dot), entry.slice(dot + 1)]
+        /* `oauth_clients`, `oauthClients` and `"oauthClients"` are one name. */
+        const [found]: { relation: string; attribute: string | null }[] = await sql`
+          select t.relation::text as relation, a.attname as attribute
+          from nuxt_stack_access.tables t
+          left join pg_attribute a on a.attrelid = t.relation and a.attnum > 0 and not a.attisdropped
+            and lower(translate(a.attname, '_', '')) = lower(translate(${column}, '_"', ''))
+          where lower(translate(t.relation::text, '_"', '')) = lower(translate(${table}, '_"', ''))
+          order by a.attname`
+        if (!found) throw new Error(`secrets: the database has no table ${table}`)
+        if (found.attribute === null) throw new Error(`secrets: table ${table} has no column ${column}`)
+        const tables: { name: string }[] = await sql`
+          select ${found.relation}::regclass::text as name
+          union select relid::regclass::text from pg_partition_tree(${found.relation}::regclass)`
+        const rows: SecretColumn['rows'] = await sql`
+          select keys, leaves as "values" from nuxt_stack_access.held(${found.relation}::regclass, ${found.attribute})`
+        columns.push({ name: entry, tables: tables.map((row) => row.name), column: found.attribute, rows })
+      }
+      return columns
+    },
     async keep() {
       const [row]: { id: number }[] = await sql`select coalesce(max(id), 0)::int as id from nuxt_stack_access.changes`
       kept = row!.id
