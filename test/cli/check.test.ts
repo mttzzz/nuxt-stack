@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { processesOf } from '../../src/test/stack/processes.ts'
@@ -287,6 +287,23 @@ describe('забытый .only', () => {
 })
 
 describe('пропущенные тесты', () => {
+  it('a big run, where Bun lists them once more at the end: each is named once, with its own file', async () => {
+    const files = Array.from({ length: 30 }, (_, index) => [`test/unit/f${index}.test.ts`, GREEN_TEST])
+    const project = createProject({
+      scripts: { 'test:unit': 'bun test ./test/unit' },
+      files: {
+        ...Object.fromEntries(files),
+        'test/unit/a.test.ts': "import { it } from 'bun:test'\n\nit.skip('no key', () => {})\nit.todo('some day')\n",
+      },
+    })
+    const { output } = await run(project, ['check'])
+    expect(readFileSync(join(project.root, '.tmp/check/test-unit.log'), 'utf8')).toContain('tests skipped:')
+    expect(output).toContain('пропущено 2')
+    expect(project.result().steps).toMatchObject([
+      { skipped: 2, skips: ['test/unit/a.test.ts › no key', 'test/unit/a.test.ts › some day'] },
+    ])
+  })
+
   it('bun test: посчитаны и названы, в нескольких прогонах одной команды тоже', async () => {
     const project = createProject({
       scripts: { 'test:unit': 'bun test ./test/unit/a.test.ts && bun test ./test/unit/b.test.ts --parallel=2' },

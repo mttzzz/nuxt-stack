@@ -45,7 +45,9 @@ function countTests(output: string): Partial<TestCounts> {
     )
   const skips: string[] = []
   let file = ''
-  for (const line of output.split('\n')) {
+  /* After the last file of a big run Bun lists the skipped tests once more, without their files. */
+  const listed = output.replaceAll(/^\d+ tests? (?:skipped|todo):\n(?:\((?:skip|todo)\) .+\n)+/gmu, '')
+  for (const line of listed.split('\n')) {
     file = /^(?<file>\S+\.[cm]?[jt]sx?):$/u.exec(line)?.groups?.file ?? file
     const name = /^\((?:skip|todo)\) (?<name>.+)$/u.exec(line)?.groups?.name
     if (name !== undefined) skips.push(`${file} › ${name}`)

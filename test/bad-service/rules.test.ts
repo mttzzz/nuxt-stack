@@ -17,7 +17,7 @@ const BLANK = 'служба прислала пустой ответ'
 const GATEWAY = 'служба не успела ответить шлюзу (504)'
 const DOWN = 'служба лежит (503)'
 const PAGE = 'служба прислала страницу HTML с кодом 200'
-const BUSY = 'служба просит зайти позже (429)'
+const BUSY = 'служба просит зайти через минуту (429)'
 const FAILURES = [SILENT, DRIPS, TORN, BLANK, GATEWAY, DOWN, PAGE, BUSY]
 const RULES = [DIFFERENT, RENAMED, ...FAILURES]
 /* Свои правила клиентов. */
@@ -27,7 +27,7 @@ const OCCUPIED = 'служба занята другим заказом (409)'
 const WAITS = 'и клиент за 4000 мс не сказал ничего: человек всё ещё ждёт'
 const FROM_MEMORY = 'а клиент к ней не обратился: ответил из памяти?'
 const AGAIN = 'а клиент послал POST /items/7 ещё раз: сделанное человеком может задвоиться'
-const HASTY = 'а клиент вернулся через … мс вместо 2000: его закроют надолго, и ответа не получит никто'
+const HASTY = 'а клиент вернулся через … мс вместо 60000: его закроют надолго, и ответа не получит никто'
 const asNone = (words: string): string => `а клиент отвечает как на «такого нет»: ${words}`
 const asHealthy = (words: string): string => `а клиент отвечает, будто всё в порядке: ${words}`
 
@@ -73,6 +73,7 @@ const FLAWS: Record<string, Failures> = {
   'заказ вслепую ещё раз': says(AGAIN, [SILENT, DRIPS, TORN, GATEWAY]),
   'заказ ещё раз, не разобрав ответа': { ...both(AGAIN), ...says(AGAIN, [BLANK, PAGE]) },
   'паузу назначает сам': says(HASTY, [BUSY]),
+  'долгую паузу урезает': says(HASTY, [BUSY]),
 }
 
 /** Ошибся сам тест проекта: сравнивать не с чем, и об этом говорит каждое правило. */
