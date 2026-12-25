@@ -1,6 +1,8 @@
 <script setup lang="ts">
-/* THE SIGN-IN BY CODE PAGE on Nuxt UI: two steps, refusals, resending the email and the way back to where the person was going. Colours, font and
-   radii are the project's theme; logo, background and words are props and slots. Icons are drawn here: those named in the package are not built. */
+/* CODE SIGN-IN PAGE on Nuxt UI: two steps, refusals, resending the email and returning to where
+   the person was heading. Colors, font and corner radii come from the project's themes; logo, background
+   and wording are props and slots. The icons are drawn here: those named in the package do not get into
+   the build's icon set. */
 
 import { navigateTo, preloadRouteComponents, useNuxtApp, useRoute } from 'nuxt/app'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'

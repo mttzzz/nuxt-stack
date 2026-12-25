@@ -1,5 +1,6 @@
-/* STYLES OF THE PACKAGE'S COMPONENTS: they are written in plain Tailwind and Nuxt UI classes. A project's Tailwind does not read `node_modules`,
-   and `componentDetection` keeps the themes of only the Nuxt UI components the project names: those only the package uses would be unstyled. */
+/* STYLES OF THE PACKAGE COMPONENTS: they are written with ordinary Tailwind and Nuxt UI classes. The project's Tailwind
+   itself does not read `node_modules`, and `componentDetection` keeps themes only for the Nuxt UI components named in
+   the project: those used by the package would be left unstyled. */
 
 import { readFile } from 'node:fs/promises'
 
@@ -10,7 +11,8 @@ import { isFields } from '../errors/fields.ts'
 
 const SOURCES = createResolver(import.meta.url).resolve('..')
 
-/** Everything the package takes from Nuxt UI: `Button`, `Table`. Which of its screens a project needs cannot be told from foreign code. */
+/** Everything the package uses from Nuxt UI: `Button`, `Table`.
+ * Which of the package's screens a project needs cannot be told exactly from someone else's code. */
 async function usedComponents(): Promise<string[]> {
   const files = await resolveFiles(SOURCES, '**/*.{vue,ts}')
   const texts = await Promise.all(files.map((file) => readFile(file, 'utf8')))
@@ -30,7 +32,7 @@ export function setupPackageClasses(nuxt: Nuxt): void {
         '[nuxt-stack] Nuxt UI has no `ui.css` template: the classes of the package components have nowhere to go',
       )
     }
-    /* `.vue` only: in the words of `.ts` files Tailwind would find hundreds of extra classes. */
+    /* Only `.vue`: in words from `.ts` Tailwind would find hundreds of extra classes. */
     template.getContents = async (data) =>
       `@source ${JSON.stringify(`${SOURCES}/**/*.vue`)};\n${await getContents(data)}`
 

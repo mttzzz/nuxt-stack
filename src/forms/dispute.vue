@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* THE NEW VALUE OF A DISPUTED FIELD: a line under a field that someone else changed while the person was editing it. The button puts their value
-   into the field itself, so any kind shows: the name for a list, the date for a date. */
+/* NEW VERSION OF A DISPUTED FIELD: a line under a field that someone else changed while the user was editing it. The button puts the other
+   person's value into the field itself, so any value can be seen: a list shows the name, a date field shows the date. */
 
 import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
 

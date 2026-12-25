@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* THE «FAILED TO LOAD» STRIP under the page header: without it a server failure looks like «nothing found». trouble.ts decides when it is
-   needed. */
+/* THE «НЕ УДАЛОСЬ ЗАГРУЗИТЬ» BANNER under the page header: without it a server failure looks like «ничего не найдено». trouble.ts
+   decides when it is needed. */
 
 import UAlert from '@nuxt/ui/components/Alert.vue'
 import { computed } from 'vue'
