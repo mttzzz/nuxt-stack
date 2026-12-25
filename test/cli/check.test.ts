@@ -62,19 +62,25 @@ describe('итог', () => {
     expect(code).toBe(1)
   })
 
-  it('причина падения не тонет в прошедших тестах, а в журнале лежит всё', async () => {
+  /* `bun test` takes the files in the order of the disk: the red one is first or last. */
+  it.each(['a', 'e'])('причина падения не тонет в прошедших тестах, а в журнале лежит всё: %s.test.ts', async (red) => {
     const many = Array.from({ length: 100 }, (_, index) => `it('зелёный ${index}', () => {})`).join('\n')
     const project = createProject({
-      scripts: { 'test:unit': 'bun test ./test/unit' },
+      scripts: {
+        'test:unit': `bun test ${[red, 'b', 'c', 'd']
+          .toSorted()
+          .map((name) => `./test/unit/${name}.test.ts`)
+          .join(' ')}`,
+      },
       files: Object.fromEntries(
         ['b', 'c', 'd'].map((name) => [`test/unit/${name}.test.ts`, `import { it } from 'bun:test'\n${many}\n`]),
       ),
     })
-    project.write('test/unit/a.test.ts', RED_TEST)
+    project.write(`test/unit/${red}.test.ts`, RED_TEST)
     const { output } = await run(project, ['check'])
 
     expect(output).toContain('(fail) считает НДС')
-    expect(output).toContain('test/unit/a.test.ts:')
+    expect(output).toContain(`test/unit/${red}.test.ts:`)
     expect(output).not.toMatch(/\(pass\)|test\/unit\/[bcd]\.test\.ts:/u)
     expect(project.read('.tmp/check/test-unit.log')).toContain('(pass) зелёный 99')
   })

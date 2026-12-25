@@ -472,6 +472,16 @@ describe('браузер', () => {
     await page.route('**/unreachable', (route) => route.abort())
     await play(page, 'noise')
     await page.addScriptTag({ content: 'void Promise.reject(new Error("вставлено браузером"))' })
+    /* Whatever way it runs its code later, none of our frames may get into the stack. */
+    await page.addScriptTag({
+      content: `
+        setTimeout(() => { throw new Error('foreign timeout') }, 0)
+        requestAnimationFrame(() => { throw new Error('foreign frame') })
+        const id = setInterval(() => { clearInterval(id); throw new Error('foreign interval') }, 1)
+        addEventListener('foreign', () => { throw new Error('foreign handler') })
+        dispatchEvent(new Event('foreign'))`,
+    })
+    await page.waitForTimeout(300)
     expect(await eventsOf(page)).toEqual([])
   })
 

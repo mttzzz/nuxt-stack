@@ -317,7 +317,8 @@ describe.each(engines)('$name', ({ launch }) => {
         await page.addInitScript(() => {
           const { setTimeout: start } = globalThis
           const skip = (run: () => void, ms: number) => (ms === 3000 ? (document.title = 'ждём') : start(run, ms))
-          Object.assign(globalThis, { setTimeout: skip })
+          /* Nor is the tab ever idle. */
+          Object.assign(globalThis, { setTimeout: skip, requestIdleCallback: () => 0 })
         })
       }
       await page.goto(`${origin}/links`)
@@ -342,8 +343,7 @@ describe.each(engines)('$name', ({ launch }) => {
 
     test('сети нет: страница на месте, сказано почему, а «Повторить» открывает другую', async () => {
       await openLinks(true)
-      /* Код самого уведомления Nuxt UI берёт отдельно, когда страница открылась. */
-      await until(async () => (await loads('toast.swipeStart')).length > 0)
+      await page.waitForLoadState('networkidle')
       const documents: string[] = []
       page.on('request', (request) => {
         if (request.isNavigationRequest()) documents.push(request.url())
@@ -355,6 +355,15 @@ describe.each(engines)('$name', ({ launch }) => {
       await slot('title', 'Страница не открылась').waitFor()
       await slot('description', 'Нет сети.').waitFor()
       expect(await link().isVisible()).toBe(true)
+      /* Above the notice the page takes the click, on the notice the notice does. */
+      const isNotice = (dy: number) =>
+        page.locator('[data-slot="base"][data-front]').evaluate((notice, offset) => {
+          const { x, y } = notice.getBoundingClientRect()
+          return (
+            document.elementFromPoint(x + 20, y + offset)!.closest('[role="region"], [data-slot="viewport"]') !== null
+          )
+        }, dy)
+      expect([await isNotice(-8), await isNotice(8)]).toEqual([false, true])
 
       /* Still offline: the notice must stay. Nuxt UI drops a toast 200 ms after its button closed it. */
       await page.getByRole('button', { name: 'Повторить' }).click()

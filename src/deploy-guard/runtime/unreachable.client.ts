@@ -13,9 +13,15 @@ declare global {
 const TOAST_ID = 'nuxt-stack:page-unreachable'
 
 /* Щелчок не открыл страницу, потому что нет связи: вкладка цела, но без слов это выглядит как сломанная ссылка. */
-export default defineNuxtPlugin(() => {
+export default defineNuxtPlugin((nuxtApp) => {
   const toast = useToast()
   let isShown = false
+
+  /* Nuxt UI leaves the code of a notice until the tab is idle. The network may be gone by then, and no notice would appear at all, the page's own
+     «not saved» included. */
+  nuxtApp.hook('app:mounted', () => {
+    import('@nuxt/ui/components/Toast.vue').catch(() => {})
+  })
 
   window.addEventListener(PAGE_UNREACHABLE_EVENT, ({ detail: { retry } }) => {
     isShown = true

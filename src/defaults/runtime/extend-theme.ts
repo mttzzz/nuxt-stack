@@ -13,7 +13,7 @@ function extend(theme: unknown, factory: unknown): unknown {
 }
 
 /** Тема Nuxt UI с заводскими классами пакета после её собственных. */
-export function extendTheme<T extends object>(theme: T, factory: object): T {
+export function extendTheme<T extends object>(theme: T, factories: readonly object[]): T {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- добавлены только классы, вид темы прежний
-  return extend(theme, factory) as T
+  return factories.reduce<unknown>(extend, theme) as T
 }

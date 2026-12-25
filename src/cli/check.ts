@@ -57,7 +57,7 @@ function countTests(output: string): Partial<TestCounts> {
 const endOf = (output: string): string =>
   output
     .replaceAll(/^(?:\((?:pass|skip|todo)\) |\$ |error: script ".+" exited with code ).*\n/gmu, '')
-    .replaceAll(/^\S+\.[cm]?[jt]sx?:\n(?=\n*(?:\S+\.[cm]?[jt]sx?:\n| *\d+ pass\n))/gmu, '')
+    .replaceAll(/^\S+\.[cm]?[jt]sx?:\n(?=\n*(?:\S+\.[cm]?[jt]sx?:\n| *\d+ pass\n|\d+ tests? failed:\n))/gmu, '')
     .replaceAll(/\n{3,}/gu, '\n\n')
     .trim()
     .split('\n')

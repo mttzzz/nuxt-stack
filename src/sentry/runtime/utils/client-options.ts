@@ -1,5 +1,4 @@
 import {
-  browserApiErrorsIntegration,
   browserSessionIntegration,
   captureConsoleIntegration,
   type init,
@@ -46,11 +45,12 @@ export function buildClientSentryOptions({
     integrations: [
       vueIntegration({ app: identity.app, attachErrorHandler: false }),
       captureConsoleIntegration({ levels: ['warn', 'error'] }),
-      /* SDK приходит, когда обработчики страницы уже стоят, и оборачивать `addEventListener` поздно: тот же обработчик, поставленный снова,
-         был бы для браузера другим, и событие пришло бы ему дважды. Брошенное в обработчике SDK видит и так — событием окна. */
-      browserApiErrorsIntegration({ eventTarget: false }),
+      /* Off: it wraps timers and event handlers. A handler set before the SDK arrived and set again after would be another one for the browser and run
+         twice; a foreign script's timer would get a frame of our bundle and pass for our code. The SDK sees what they throw anyway, as a window event.
+         An empty integration of the same name replaces the default one. */
+      { name: 'BrowserApiErrors' },
       /* Отметка для Release Health — одна на загрузку страницы. С `route` она уходила бы на каждую смену адреса, в том числе на букву в
-         поиске, и занимала бы заметную долю запросов к серверу. Пустая интеграция с тем же именем отменяет ту, что стоит у SDK сама. */
+         поиске, и занимала бы заметную долю запросов к серверу. */
       isMarked ? { name: 'BrowserSession' } : browserSessionIntegration({ lifecycle: 'page' }),
     ],
     beforeSend: (event, { originalException }) =>

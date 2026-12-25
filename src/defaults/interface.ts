@@ -41,6 +41,8 @@ const THEME: Theme = {
   table: { slots: { empty: inView, loading: inView } },
   /* Скрытая строка для диктора «Step 2 of 5» зашита в reka-ui по-английски; сами шаги он читает и так. */
   stepper: { slots: { root: '[&>[role=status]]:hidden' } },
+  /* The area of the notices is 16 px taller than they are and would take the clicks there; the notices themselves have their own `pointer-events-auto`. */
+  toaster: { slots: { viewport: 'pointer-events-none' } },
 }
 
 /**

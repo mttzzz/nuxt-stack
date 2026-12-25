@@ -134,6 +134,8 @@ export default defineNuxtPlugin((nuxtApp) => {
 - **Заготовку показывайте, пока нет данных, а не пока идёт запрос:** `v-else-if="!data"`, а не `isPending`. Чтение упало — запроса уже нет, и
   следующая ветка скажет под полоской «Заказов нет». Раньше это место закрывала панель ошибки, поэтому тесты молчат: проверьте страницу с
   ответом 500.
+- `placeholderData: keepPreviousData` brings the previous numbers back with every retry after a failure, now under the new period: the status is `pending`
+  again and `failureReason` is cleared. Drop the placeholder until an answer comes: `failureReason !== null || errorUpdatedAt > dataUpdatedAt`.
 - Неважное чтение, которое есть на каждой странице (меню, профиль, счётчик), пометьте `ownFailure`, даже если оно не падает: иначе полоска
   скажет «Часть данных не загрузилась», когда на странице не загрузилось ничего.
 - `meta` действует у места: у `useQuery` со своей пометкой, а не у всех, кто читает тот же ключ. Счётчик в меню молчит, а вкладка, которая эти

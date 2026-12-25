@@ -101,6 +101,11 @@ Everything below is optional.
 - **A request that is too large gets words.** The server refused a body over 128 MB with an empty 413; now it is «Слишком большой запрос: сервер принимает до 128 МБ»
   with the code `BODY_TOO_LARGE`. An endpoint that reads the body as a stream gets its own limit from `stack.server.bodyLimitsMb: { '/api/uploads': 500 }`.
 - **Filters: Enter takes the found row even when the mouse lies on the list.** The list shrank from under the pointer, the highlight was gone, and Enter did nothing.
+- **Errors of a foreign script on the page do not come to Sentry from its timers either.** The SDK wrapped `setTimeout` and the like, a frame of our bundle got
+  into the stack, and the script passed for ours. The wrapping is off; what your own code throws there still arrives, as an error of the window.
+- **A notice appears even when the network is lost right after the page has opened.** Nuxt UI loads its code when the tab is idle, and until then a click without
+  a network looked dead: neither «Страница не открылась» nor the page's own words. Now it comes right after the first screen.
+- **Notices do not take clicks beside themselves.** A strip of 16 px above them did. Remove your own `pointer-events-none` of `toaster.slots.viewport`.
 - **A new version of the package does not rename browser files by itself.** With `linker = "isolated"` the number of scoped styles was counted from a path that
   holds the package version, and every update made everyone download the sign-in page and the entry file again. The first build on this version still renames.
 
