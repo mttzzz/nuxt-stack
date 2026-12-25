@@ -6,6 +6,7 @@ import { build, createNitro, prepare } from 'nitro/builder'
 
 import { registerUnknownApi, UNKNOWN_API_HANDLER } from '../../src/version/unknown-api.ts'
 import { until } from '../deploy-guard/helpers/app.ts'
+import { listeningUrl } from '../sentry/helpers/app.ts'
 
 /* Чья ручка отвечает на `/api/**`: настоящая сборка Nitro с файлами «проекта», своя на вариант. */
 
@@ -51,17 +52,14 @@ async function serve(name: string, files: Record<string, string>, routes: Record
     .some(({ handler }) => handler === UNKNOWN_API_HANDLER)
   await nitro.close()
 
-  const probe = Bun.serve({ port: 0, fetch: () => new Response() })
-  const { port } = probe
-  await probe.stop(true)
   const server = Bun.spawn(['bun', '.output/server/index.mjs'], {
     cwd: dir,
-    env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: String(port) },
-    stdout: 'ignore',
+    env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '0' },
+    stdout: 'pipe',
     stderr: 'inherit',
   })
   servers.push(server)
-  const url = `http://127.0.0.1:${String(port)}`
+  const url = await listeningUrl(server)
   await until(async () => (await fetch(url).catch(() => undefined)) !== undefined, 'сервер не ответил', 30_000)
   return {
     url,
