@@ -24,7 +24,7 @@
 | `<dialog>`, свой слой, `role="dialog"`                     | `UModal`, `USlideover`, `UPopover`                                                      |
 | `animate-pulse` на `div`                                   | `USkeleton`                                                                             |
 | график из `div`, своего SVG или `UChart`                   | Unovis (`@unovis/vue`) — исключение из правила, см. ниже                                |
-| подсказка браузера, `title`                                | `UTooltip`                                                                              |
+| подсказка браузера, `title`                                | `UTooltip`, its text as `aria-label` for a bare icon; guard `browserTooltips`           |
 | `confirm()`, `alert()`                                     | `UModal` через `useOverlay`                                                             |
 | карточка из `div` со своим классом                         | `UCard`, вид — в теме; кликабельная целиком — `UPageCard`                               |
 | плитка показателя                                          | `UPageCard`                                                                             |

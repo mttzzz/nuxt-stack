@@ -527,6 +527,8 @@ import FindField from '../components/search-field.vue'
   <label for="city">Город</label><UInput id="city" />
   <UInput placeholder="Поиск" />
   <UModal title="Заказ" />
+  <iframe src="https://example.com" title="Карта" />
+  <OrderTitle title="Заказ" />
   <USlideover><template #title>Заказ</template></USlideover>
 </template>
 `,

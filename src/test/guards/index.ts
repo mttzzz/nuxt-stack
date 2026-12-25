@@ -2,6 +2,7 @@ import { describe, it } from 'bun:test'
 
 import { apiRoutesGuard, idleRoutesGuard } from './api-routes.ts'
 import { authLogGuard } from './auth-log.ts'
+import { browserTooltipsGuard } from './browser-tooltips.ts'
 import { checkScriptsGuard } from './check-scripts.ts'
 import { controlNamesGuard } from './control-names.ts'
 import {
@@ -51,6 +52,7 @@ import { floatingExpectsGuard, prePushGuard } from './test-code.ts'
 
 export * from './api-routes.ts'
 export * from './auth-log.ts'
+export * from './browser-tooltips.ts'
 export * from './check-scripts.ts'
 export * from './control-names.ts'
 export * from './delivery.ts'
@@ -80,6 +82,7 @@ export * from './test-code.ts'
 export const STANDARD_GUARDS = {
   apiRoutes: apiRoutesGuard,
   authLog: authLogGuard,
+  browserTooltips: browserTooltipsGuard,
   bunVersion: bunVersionGuard,
   checkScripts: checkScriptsGuard,
   clientData: clientDataGuard,

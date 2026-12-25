@@ -247,6 +247,18 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'app/pages/share.vue: исключение больше не нужно',
     },
   ],
+  browserTooltips: [
+    ...[
+      '<UButton icon="i-lucide-x" title="Удалить" />',
+      '<span :title="order.note">Заказ</span>',
+      '<u-icon name="i-lucide-info" title="Срок" />',
+    ].map((markup) => ({
+      rule: 'every tooltip is `UTooltip`, not `title`',
+      changes: screen(markup),
+      says: `${SCREEN}:2: <`,
+    })),
+    unused('browserTooltips'),
+  ],
   controlNames: [
     ...(
       [
