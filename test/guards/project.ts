@@ -576,11 +576,15 @@ import { VisXYContainer } from '@unovis/vue/containers/xy-container'
   'app/queries/orders.ts': `/* $fetch('/api/nope') здесь — только слова. */
 export const orders = () => $fetch<string[]>('/api/orders')
 export const add = (body: object) => $fetch('/api/orders', { method: 'POST', body })
+export const pay = () => $fetch('/api/orders', { body: { method: 'card' }, method: 'POST' })
 export const send = (options: object) => $fetch('/api/orders', options)
 export const order = (id: number, query: string) => $fetch(\`/api/orders/\${id}\${query}\`)
 export const file = (key: string) => '/api/files/' + key
 export const page = (kind: string) => (kind === 'files' ? '/api/files' : '/api/orders')
 export const isOwn = (url: string) => url.startsWith('/api/')
+/* Начало адреса, а не адрес. */
+const HEALTH = '/api/health'
+export const ready = () => $fetch(\`\${HEALTH}/ready\`)
 `,
   'app/pages/files.vue': `<template>
   <img src="/api/files/a/b.png" alt="Схема" />

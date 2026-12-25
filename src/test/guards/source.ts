@@ -207,6 +207,16 @@ export function findCalls({ code, bare }: Source, pattern: RegExp): Call[] {
   })
 }
 
+/** Текст объекта без вложенного: `...headers` и `method` в теле — не настройки самого запроса. */
+export function topLevel(object: string): string {
+  let text = object.slice(1, -1)
+  for (let before = ''; before !== text;) {
+    before = text
+    text = text.replaceAll(/\{[^{}]*\}|\([^()]*\)|\[[^[\]]*\]/gu, '')
+  }
+  return text
+}
+
 /* Строка-спецификатор после `from`, `import`, `import(`, `require(` и `mock.module(`. */
 const SPECIFIER =
   /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*|\bmock\.module\s*\(\s*)(?<quote>["'])(?<specifier>[^"'\n]+)\k<quote>/gu

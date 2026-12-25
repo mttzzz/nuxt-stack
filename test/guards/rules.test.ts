@@ -96,6 +96,8 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     ...(
       [
         ["$fetch<string>('/api/order')", 'GET /api/order — такой ручки нет'],
+        /* Ручка есть только глубже: /api/health/ready. */
+        ["$fetch('/api/health')", 'GET /api/health — такой ручки нет'],
         ["$fetch('/api/orders', { method: 'DELETE' })", 'DELETE /api/orders — такой ручки нет'],
         ["$fetch(`/api/files/${key}`, { method: 'PUT', body })", 'PUT /api/files/* — такой ручки нет'],
         ['`/api/orders/${id}/lines`', '/api/orders/*/lines — такой ручки нет'],
@@ -1930,9 +1932,7 @@ it('migrations: миграция есть — зелёный, в схему до
 
   const schema = join(cwd, 'server/db/schema.ts')
   writeFileSync(schema, readFileSync(schema, 'utf8').replace('meta: jsonb(),', 'meta: jsonb(),\n  note: text(),'))
-  expect(await check()).toMatch(
-    /^drizzle\.config\.ts: схема ушла от миграций, последняя — drizzle\/\d+_init — bun run db:generate$/u,
-  )
+  expect(await check()).toBe('drizzle.config.ts: схема ушла от миграций — bun run db:generate')
   project.remove()
 })
 

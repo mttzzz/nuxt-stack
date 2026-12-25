@@ -1,6 +1,6 @@
 import type { Checkout } from './checkout.ts'
 import { definePlacesGuard } from './guard.ts'
-import { closing, findCalls, lineOf, readSource, type Source } from './source.ts'
+import { closing, findCalls, lineOf, readSource, type Source, topLevel } from './source.ts'
 import { tagsOf } from './template.ts'
 
 interface Route {
@@ -48,9 +48,10 @@ function addressesIn(source: Source): Address[] {
 
     const call = calls.find(({ open }) => open < index && code.slice(open + 1, index).trim() === '')
     const options = call?.args[1] ?? '{}'
-    const method = /\bmethod\s*:\s*["'](?<name>\w+)["']/u.exec(options)?.groups?.name
+    const own = topLevel(options)
+    const method = /\bmethod\s*:\s*["'](?<name>\w+)["']/u.exec(own)?.groups?.name
     /* Настройки из переменной или с `...` могут нести свой метод. */
-    const isGet = call !== undefined && options.startsWith('{') && !/\.\.\.|\bmethod\b/u.test(options)
+    const isGet = call !== undefined && options.startsWith('{') && !/\.\.\.|\bmethod\b/u.test(own)
     return {
       offset: index,
       path,
@@ -62,12 +63,10 @@ function addressesIn(source: Source): Address[] {
 
 function isServed({ path, isWhole, method }: Address, routes: readonly Route[]): boolean {
   const address = path.split('/').filter(Boolean)
-  /* `/api/orders${query}`: в приписанном бывает и продолжение адреса. */
-  const isOpen = !isWhole || /[^/]\*$/u.test(path)
   return routes.some((route) => {
     if (method !== undefined && route.method !== undefined && route.method !== method) return false
     const catchAll = route.segments.findIndex((segment) => segment.startsWith('[...'))
-    if (catchAll === -1 && !isOpen && route.segments.length !== address.length) return false
+    if (catchAll === -1 && isWhole && route.segments.length !== address.length) return false
     return address.slice(0, catchAll === -1 ? undefined : catchAll).every((segment, index) => {
       const own = route.segments[index]
       if (own === undefined || own.includes('[')) return own !== undefined
@@ -83,7 +82,6 @@ function isServed({ path, isWhole, method }: Address, routes: readonly Route[]):
  */
 export const apiRoutesGuard = definePlacesGuard('Адреса API', 'у каждого адреса есть ручка', (project) => {
   const routes = routesOf(project)
-  if (routes.length === 0) return []
   const missing = (source: Source): Address[] => addressesIn(source).filter((address) => !isServed(address, routes))
   const report = (file: string, line: number, { path, method }: Address): string =>
     `${file}:${line}: ${method === undefined ? '' : `${method} `}${path} — такой ручки нет`

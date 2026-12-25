@@ -1,20 +1,10 @@
 import { definePlacesGuard } from './guard.ts'
-import { findCalls } from './source.ts'
+import { findCalls, topLevel } from './source.ts'
 
 /* Глобалы, а не методы: `ctx.fetch(…)` отвечает за свой срок сам. */
 const REQUEST = /(?<![\w$.#])\$?fetch(?:<[^()]*>)?\(/gu
 /* `async fetch(request) {` — объявление метода. */
 const DECLARED = /^\)\s*(?::[^=;{]*)?\{/u
-
-/* Без вложенного: `...headers` и `timeout` в теле к сроку запроса не относятся. */
-function ownKeys(options: string): string {
-  let text = options.slice(1, -1)
-  for (let before = ''; before !== text;) {
-    before = text
-    text = text.replaceAll(/\{[^{}]*\}|\([^()]*\)|\[[^[\]]*\]/gu, '')
-  }
-  return text
-}
 
 /**
  * У исходящего запроса есть срок. Адресата, который принял соединение и молчит, Bun сам ждёт пять минут, а того, кто шлёт по капле, — без конца.
@@ -28,7 +18,7 @@ export const fetchDeadlineGuard = definePlacesGuard('Исходящие запр
         if (DECLARED.test(source.bare.slice(close, close + 200))) return false
         /* Свой маршрут Nitro зовёт внутри процесса, а настройки из переменной по месту вызова не видны. */
         if (/^["'`]\//u.test(address) || !options.startsWith('{')) return false
-        return !/\b(?:signal|timeout)\b|\.\.\./u.test(ownKeys(options))
+        return !/\b(?:signal|timeout)\b|\.\.\./u.test(topLevel(options))
       })
       .map(({ line }) => `${file}:${line}: запрос без срока — signal: AbortSignal.timeout(…), у $fetch — timeout`)
   }),

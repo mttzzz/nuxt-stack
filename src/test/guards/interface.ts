@@ -72,7 +72,6 @@ const ERROR_PAGE = 'app/error.vue'
 /** Текст 404 у Nuxt и `message` упавшего кода — английские и человеку ничего не объясняют. */
 export const errorPageGuard = defineGuard('Страница ошибки', (project) => ({
   'слова на ней свои'() {
-    if (project.files('app/**/*.vue').length === 0) return []
     if (!project.exists(ERROR_PAGE)) return [`${ERROR_PAGE}: файла нет — человек увидит английскую страницу Nuxt`]
     const tags = tagsOf(project, ERROR_PAGE)
     const markup = tags.flatMap(({ props, children }) => [
@@ -83,8 +82,8 @@ export const errorPageGuard = defineGuard('Страница ошибки', (proj
     const isRaw =
       /\berror\.(?:message|status(?:Message|Text))\b/u.test(text) ||
       tags.some(({ name, props }) => name === 'UError' && props.get('error') === 'error')
-    /* `failureText` пропускает только слова своих отказов; без него свои нужны и упавшему коду, а это 500. */
-    return isRaw && !/\bfailureText\(|(?<![-\w])500\b/u.test(text)
+    /* Упавший код — это 500: со своими словами и у него на экран попадёт только текст своих отказов. */
+    return isRaw && !/(?<![-\w])500\b/u.test(text)
       ? [`${ERROR_PAGE}: показан текст самой ошибки — failureText(error, { fallback }) из /errors и свои слова у 404`]
       : []
   },

@@ -34,7 +34,7 @@ export const migrationsGuard = defineGuard('Миграции', (project) => ({
       ...(at(report, 'status') === 'ok' ? [] : [`${CONFIG}: ${JSON.stringify(at(report, 'error'))}`]),
       ...list(at(report, 'warnings')).map((warning) =>
         textAt(warning, 'kind') === 'schema_changed'
-          ? `${CONFIG}: схема ушла от миграций, последняя — ${newest} — bun run db:generate`
+          ? `${CONFIG}: схема ушла от миграций — bun run db:generate`
           : `${CONFIG}: ${textAt(warning, 'message')}`,
       ),
     ]
