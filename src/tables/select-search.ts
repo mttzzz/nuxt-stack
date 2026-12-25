@@ -30,7 +30,7 @@ export interface SelectMenuItem<V extends string | number = string | number> {
   label: string
   value: V
   /* Ниже — у служебных строк («Загрузка…», «Не удалось загрузить список», «Повторить»), а `onSelect` ещё у вариантов, пока едет ответ на
-     набранное: выбор он отменяет. Читают их `USelectMenu` и `UInputMenu`. */
+     набранное: Enter он отменяет. Читают их `USelectMenu` и `UInputMenu`. */
   type?: 'label'
   icon?: Component
   onSelect?: (event: Event) => void

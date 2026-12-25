@@ -37,6 +37,15 @@ function detailOf({ staleSince, isSlow }: ReadTrouble): string | undefined {
   return staleSince === undefined ? 'Это не значит, что их нет. Попробуем ещё раз сами.' : undefined
 }
 
+function ask(query: Query, isCut: boolean): Promise<unknown> {
+  /* Помнит, что просили: у бесконечного списка — следующую страницу. Отмена это стирает. */
+  const { fetchMeta: meta, fetchStatus } = query.state
+  /* Идущий запрос vue-query второй раз не отправит: ни замолчавший, ни тот, что ждёт паузы между повторами. Конца отмены не ждём: до новой
+     отправки не было бы видно ни запроса, ни сбоя, и прошлое нажатие, которое ещё ждёт ответа, погасило бы полоску. */
+  if (isCut && fetchStatus !== 'idle') void query.cancel({ revert: true })
+  return query.fetch(undefined, meta === null ? {} : { meta })
+}
+
 /** Что сказать полоске `notice.vue` и что делает её кнопка. */
 export function useReadNotice() {
   const client = inject<QueryClient | undefined>(VUE_QUERY_CLIENT, undefined)
@@ -87,14 +96,6 @@ export function useReadNotice() {
   }
   function lookLater(): void {
     looking ??= setTimeout(look, LOOK_MS)
-  }
-
-  async function ask(query: Query, isCut: boolean): Promise<void> {
-    /* Помнит, что просили: у бесконечного списка — следующую страницу. Отмена это стирает. */
-    const { fetchMeta: meta, fetchStatus } = query.state
-    /* Идущий запрос vue-query второй раз не отправит: ни замолчавший, ни тот, что ждёт паузы между повторами. */
-    if (isCut && fetchStatus !== 'idle') await query.cancel({ revert: true })
-    await query.fetch(undefined, meta === null ? {} : { meta })
   }
 
   /** `isAsked` — попросил человек или вернулась сеть: спрашиваем и о том, что просто долго молчит. `isCut` — какой из идущих запросов прервать. */

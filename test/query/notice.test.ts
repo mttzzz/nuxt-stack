@@ -227,6 +227,30 @@ describe.each(engines)('$name', ({ launch }) => {
       await page.getByText('Заказ 1').waitFor()
     })
 
+    test('сервер молчит и на повтор -> второе нажатие спрашивает снова, а полоска остаётся', async () => {
+      await open('/', hang)
+      await pass(12_000)
+      await askAgain()
+      await pass(11_000)
+      const seen = page.evaluate(
+        () =>
+          new Promise<boolean>((resolve) => {
+            const watcher = new MutationObserver(() => {
+              if (document.querySelector('[role="alert"]') === null) resolve(false)
+            })
+            watcher.observe(document.body, { childList: true, subtree: true })
+            /* Часы страницы стоят: ждёт сам тест. */
+            Object.assign(globalThis, { finish: () => resolve(true) })
+          }),
+      )
+      await askAgain()
+      await page.waitForTimeout(500)
+      await page.evaluate(() => void Reflect.apply(Reflect.get(globalThis, 'finish'), undefined, []))
+      expect(await seen, 'полоска не пропадала').toBe(true)
+      expect(reads).toBe(3)
+      expect((await words())[0]).toBe('Сервер отвечает дольше обычного')
+    })
+
     test('нажали «Повторить», ушли на соседнюю вкладку и вернулись -> запрос жив, ответ на экране', async () => {
       const { promise: isLet, resolve: letGo } = Promise.withResolvers<undefined>()
       await open('/', async (route) => {

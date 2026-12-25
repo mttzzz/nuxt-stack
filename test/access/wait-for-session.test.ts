@@ -34,10 +34,9 @@ async function answerOf(required: boolean): Promise<{ answer: unknown; waitedMs:
 }
 
 /** С этого запроса сервер молчит на каждый. */
-function silence(server: AuthServer): void {
-  void server.hold().reached.then(() => {
-    silence(server)
-  })
+async function silence(server: AuthServer): Promise<void> {
+  await server.hold().reached
+  void silence(server)
 }
 
 test.each([
@@ -86,8 +85,8 @@ test('сервис лежит дольше двух минут — страни�
 })
 
 test.each<[string, AuthServer['session'], (server: AuthServer) => void]>([
-  ['с первого чтения', signedIn(), silence],
-  ['после сбоя', 503, (server) => void setTimeout(silence, 1_000, server)],
+  ['с первого чтения', signedIn(), (server) => void silence(server)],
+  ['после сбоя', 503, (server) => void setTimeout(() => void silence(server), 1_000)],
 ])(
   'сервер принимает запросы и молчит, %s — через две минуты страница ошибки 503',
   async (_name, session, fallSilent) => {
@@ -126,7 +125,7 @@ test('медленный ответ не сбиваем: второй срок �
 })
 
 test('открытая всем страница не ждёт молчащий сервер вечно: через две минуты открывается', async () => {
-  silence(start(null).server)
+  void silence(start(null).server)
   const { answer, waitedMs } = await answerOf(false)
   expect(answer).toBe(false)
   expect(waitedMs).toBeWithin(120_000, 120_010)

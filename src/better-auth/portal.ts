@@ -115,6 +115,9 @@ export function portal({ open = [], codeQuota, unknownEmail = 'refuse', onClosed
       }
       return { response: new Response(null, { status: 404 }) }
     },
+    /* Общий предел Better Auth — на адрес, то есть на весь офис, и снимает его только пауза: вкладка соседа открылась бы с белым экраном. Ту же
+       сессию без предела читает любая ручка портала. Число — наибольшее, что поместится в базу, если счётчик проекта там. */
+    rateLimit: [{ pathMatcher: (path) => path === '/get-session', window: 10, max: 2 ** 31 - 1 }],
     hooks: {
       before: [
         {
