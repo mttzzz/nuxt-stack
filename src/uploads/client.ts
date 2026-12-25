@@ -2,7 +2,7 @@
 
 import { describeFailure, type Failure, type FailureKind } from '../errors/index.ts'
 import { countWrite } from '../version/state.ts'
-import { type FileFacts, fileTypeOf, type UploadTicket } from './rules.ts'
+import type { FileFacts, UploadTicket } from './rules.ts'
 
 /* Хранилище, до которого не пускает сеть, чаще молчит, чем отказывает, и браузер ждал бы его минутами. */
 const SILENCE_MS = 5_000
@@ -118,7 +118,7 @@ export function uploadFiles<Saved>(
     }
 
     async function upload(file: File, before: number): Promise<string> {
-      const issued = await ticket({ name: file.name, size: file.size, type: fileTypeOf(file) })
+      const issued = await ticket({ name: file.name, size: file.size, type: file.type })
       await send(file, issued, { signal, onSent: (sent) => show(Math.floor(((before + sent) / total) * 99)) })
       return issued.key
     }

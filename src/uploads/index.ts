@@ -8,10 +8,10 @@ import { createHash, randomUUID } from 'node:crypto'
 
 import { and, type AnyRelations, eq, gt, inArray, lt, sql } from 'drizzle-orm'
 import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
-import { HTTPError } from 'nitro/h3'
 
 import { defineAuthenticatedEventHandler } from '../access/server/index.ts'
 import { isFields } from '../errors/fields.ts'
+import { describeFailure } from '../errors/index.ts'
 import { badRequestAppError, conflictAppError, createAppError, validationAppError } from '../errors/server.ts'
 import { KEY_HEADER } from '../operations/headers.ts'
 import { createOperations, type OperationEvent, type OperationsDatabase } from '../operations/index.ts'
@@ -113,13 +113,15 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
   relayUrl,
 }: UploadsOptions<Db, Purpose>) {
   const { runOnceInTransaction } = createOperations({ db })
-  const known = new Map(Object.entries<UploadPurpose>(purposes))
+  const known = new Map(
+    Object.entries<UploadPurpose>(purposes).map(([name, purpose]) => [name, { storage, ...purpose }]),
+  )
 
   /* В таблице встречаются и цели соседней сборки: такую строку уборка оставляет той. */
-  function purposeOf(name: string): UploadPurpose & { storage: Storage } {
+  function purposeOf(name: string) {
     const purpose = known.get(name)
     if (purpose === undefined) throw new Error(`[nuxt-stack] у загрузок нет цели «${name}»`)
-    return { ...purpose, storage: purpose.storage ?? storage }
+    return purpose
   }
 
   /* Пустая цель дала бы каталог, общий для всех: через него дотянулись бы до чужого. */
@@ -223,7 +225,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
         },
       )
     } catch (error) {
-      if (!HTTPError.isError(error) || !isFields(error.data) || error.data.code !== 'OPERATION_KEY_REUSED') throw error
+      if (describeFailure(error).code !== 'OPERATION_KEY_REUSED') throw error
       throw conflictAppError('Эти файлы уже сохранены. Обновите страницу, чтобы увидеть, с чем', { cause: error })
     }
   }
@@ -272,8 +274,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     const recorded = new Set<string>()
     const stored = new Map<string, Date | null>()
     const addresses = [...refs]
-    for (const name of known.keys()) {
-      const { folder, storage: own } = purposeOf(name)
+    for (const { folder, storage: own } of known.values()) {
       /* Общее начало каталогов этой цели: `deals/<цель>/files` → `deals/`. */
       const prefix = `${folder('\0').split('\0')[0]!.replace(/\/$/u, '')}/`
       for (const address of addresses) {
