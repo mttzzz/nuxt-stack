@@ -108,6 +108,38 @@ describe('клиенты Redis', () => {
     proxy.close()
   }, 20_000)
 
+  test('Redis замолчал, и новые соединения молчат тоже: команда отвечает отказом, а не висит', async () => {
+    let isSilent = false
+    const proxy = createServer((socket) => {
+      const upstream = connect(server)
+      socket.pipe(upstream)
+      upstream.on('data', (chunk) => {
+        if (!isSilent) socket.write(chunk)
+      })
+      for (const side of [socket, upstream]) {
+        side.on('error', () => {})
+        side.on('close', () => {
+          socket.destroy()
+          upstream.destroy()
+        })
+      }
+    }).listen(0)
+    await once(proxy, 'listening')
+    const bound = proxy.address()
+    if (bound === null || typeof bound === 'string') throw new Error('прокси без порта')
+    const client = createRedisClient('shared', { host: '127.0.0.1', port: bound.port })
+    expect(await client.ping()).toBe('PONG')
+
+    isSilent = true
+    const outcome = client.ping().then(
+      () => 'ответ',
+      (error: Error) => error.message,
+    )
+    expect(await Promise.race([outcome, Bun.sleep(12_000).then(() => 'висит')])).toBe('Command timed out')
+    client.disconnect()
+    proxy.close()
+  }, 20_000)
+
   test('подписчик сам решает, когда он восстановился: живой коннект без подписки — ещё обрыв', () => {
     const subscriber = Object.assign(new EventEmitter(), {
       status: 'end',

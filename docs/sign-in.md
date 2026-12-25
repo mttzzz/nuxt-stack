@@ -121,6 +121,8 @@ before: createAuthMiddleware(async (ctx) => {
   есть в списке».
 - Список доступа не в таблице людей — нужна своя проверка: тот же `throw ctx.error('FORBIDDEN', { code: 'EMAIL_NOT_ALLOWED', message: '…' })`.
 - В журнале остаётся строка с доменом адреса: опечатка чаще всего в нём.
+- `logger.level` у `betterAuth` не задавайте: с ним Better Auth печатает каждый отказ ещё и сам, ошибкой, и опечатка приходит в Sentry. Умолчание —
+  тот же `warn`. Держит гард `authLog`.
 
 ## Своя форма — `/sign-in`
 

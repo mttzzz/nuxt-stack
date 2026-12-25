@@ -7,10 +7,14 @@ export interface Theme {
   readonly [name: string]: string | boolean | Theme | readonly (string | Theme)[]
 }
 
-/* Своё главнее; списки сочетаний складываются, и своё — последним. */
+/* Классы складываются, как в самом Nuxt UI: из двух на одно место остаётся последний, свой. Замена целиком теряла бы заводское молча: проект,
+   который задал окну скругление, остался бы без его ширины. */
 function under(own: unknown, factory: unknown): unknown {
-  if (Array.isArray(own) && Array.isArray(factory)) return [...(factory as unknown[]), ...(own as unknown[])]
-  if (!isFields(own) || !isFields(factory)) return own === undefined ? factory : own
+  if (own === undefined || factory === undefined) return own ?? factory
+  if (typeof own === 'string' && typeof factory === 'string') return `${factory} ${own}`
+  if (Array.isArray(own))
+    return [...(Array.isArray(factory) ? (factory as unknown[]) : [factory]), ...(own as unknown[])]
+  if (!isFields(own) || !isFields(factory)) return own
   const names = new Set([...Object.keys(factory), ...Object.keys(own)])
   return Object.fromEntries(Array.from(names, (name) => [name, under(own[name], factory[name])]))
 }

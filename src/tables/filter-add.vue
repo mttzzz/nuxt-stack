@@ -6,8 +6,8 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
 import { UButton, UListbox, UPopover, USwitch, UTooltip } from '#components'
 
+import { AddFilterIcon, FilterIcon } from '../icons.ts'
 import type { FilterDefinition } from './filters.ts'
-import { AddFilterIcon, FilterIcon } from './icons.ts'
 import type { Filters } from './use-filters.ts'
 
 const { filters } = defineProps<{ filters: Filters }>()

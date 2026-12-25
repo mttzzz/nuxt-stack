@@ -10,7 +10,7 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v3.6.0
+bun add github:mttzzz/nuxt-stack#v3.7.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
@@ -36,6 +36,7 @@ bun add github:mttzzz/nuxt-stack#v3.6.0
 | `/lists`                   | `drizzle-orm`, `zod`                        |
 | `/sessions`, `/operations` | `drizzle-orm`                               |
 | `/query`                   | `@tanstack/vue-query`                       |
+| `/query/notice`            | `@tanstack/vue-query`, `@nuxt/ui`           |
 | `/test/component`          | `unimport`, `@happy-dom/global-registrator` |
 | `/test/e2e`                | `@playwright/test`, только для `standTest`  |
 
@@ -87,22 +88,22 @@ export default defineNuxtConfig({
 
 ## Части с отдельным описанием
 
-| Подпуть                                          | Что в нём                                                                              |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| `/errors`, `/errors/server`, `/query`            | [разбор сбоя запроса, отказы сервера, клиент vue-query](docs/errors.md)                |
-| `/forms`, `/forms/dispute`                       | [форма правки, которая не возвращает старое, и чужой вариант под полем](docs/forms.md) |
-| `/version`                                       | [новая версия во вкладке](docs/version.md)                                             |
-| `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)                        |
-| `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)                              |
-| `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)                      |
-| `/tables`, `/tables/filter-bar`                  | [строки, адрес и фильтры на экране, панель фильтров](docs/tables.md)                   |
-| `/money`, `/money/byn.css`                       | [сумма в белорусских рублях и её знак](docs/money.md)                                  |
-| `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                    |
-| `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                         |
-| `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                |
-| `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов](docs/tests.md)                                            |
-| `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                  |
-| —                                                | [интерфейс: чем из Nuxt UI заменить своё](docs/interface.md)                           |
+| Подпуть                                          | Что в нём                                                                                      |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `/errors`, `/errors/server`, `/query`            | [разбор сбоя запроса, отказы сервера, клиент vue-query, полоска о сбое чтения](docs/errors.md) |
+| `/forms`, `/forms/dispute`                       | [форма правки, которая не возвращает старое, и чужой вариант под полем](docs/forms.md)         |
+| `/version`                                       | [новая версия во вкладке](docs/version.md)                                                     |
+| `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)                                |
+| `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)                                      |
+| `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)                              |
+| `/tables`, `/tables/filter-bar`                  | [строки, адрес и фильтры на экране, панель фильтров](docs/tables.md)                           |
+| `/money`, `/money/byn.css`                       | [сумма в белорусских рублях и её знак](docs/money.md)                                          |
+| `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                            |
+| `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                                 |
+| `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                        |
+| `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов](docs/tests.md)                                                    |
+| `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                          |
+| —                                                | [интерфейс: чем из Nuxt UI заменить своё](docs/interface.md)                                   |
 
 ## Sentry
 
@@ -411,8 +412,8 @@ import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
   `isUniqueViolation`, `isForeignKeyViolation`, `isDatabaseQueryFailure`, `isTransientPgError`, `rootCauseMessage`. `createTransientGate`
   говорит, молчать ли об обрыве: первую минуту — да, плановое переключение пулера или мастера проходит само.
 - `createRedisClient(role, options)` пишет обрыв одной строкой и поднимает тревогу, если связи нет минуту. Узел, который замолчал, не
-  закрыв соединение, замечает за 5 секунд; командам, которые ждут дольше (`BLPOP`, `XREAD BLOCK`), задайте свой
-  `socketTimeout`. `closeRedisClients` закрывает всех.
+  закрыв соединение, замечает за 5 секунд; через 8 команда отвечает отказом, даже если молчат и новые соединения. Командам, которые ждут
+  дольше (`BLPOP`, `XREAD BLOCK`), задайте свои `socketTimeout` и `commandTimeout`. `closeRedisClients` закрывает всех.
 - `retryOnFreshConnection` повторяет запрос ровно раз, когда сервер закрыл keep-alive соединение, не ответив. Получил ли он запрос, при этом
   не видно, поэтому запрос обязан переживать повтор.
 - `createMailer(() => gatewayTransport(…))` или `smtpTransport(…)`: настройки читает первая отправка.

@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs'
-import { createRequire } from 'node:module'
 
 import {
   addNitroPlugin,
@@ -14,6 +13,7 @@ import type { Nuxt } from 'nuxt/schema'
 
 import packageJson from '../../package.json' with { type: 'json' }
 import { addInlineScript } from '../inline-scripts/setup.ts'
+import { isInstalled } from '../installed.ts'
 import { serializeBuildLiteral } from './build/build-literal.ts'
 import { buildEarlyBeaconScript } from './build/early-beacon.ts'
 import { routePatternSource } from './build/route-patterns.ts'
@@ -35,16 +35,6 @@ function resolveErrorFilter(path: string, nuxt: Nuxt): string {
     )
   }
   return found
-}
-
-/* Видна ли пакету необязательная зависимость проекта. */
-function isInstalled(name: string): boolean {
-  try {
-    createRequire(import.meta.url).resolve(name)
-    return true
-  } catch {
-    return false
-  }
 }
 
 /** Ошибки сервера и браузера — в Sentry. Только в прод-сборке: в dev нет ни SDK, ни туннеля, логгеры пишут в консоль. */

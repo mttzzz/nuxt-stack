@@ -66,6 +66,13 @@ interface Red {
 }
 
 /* На каждое правило — хотя бы одна поломка, которую оно обязано поймать. */
+const QUERY_CLIENT: Changes = {
+  'app/plugins/query.client.ts': `import { createQueryClient } from '@mttzzz/nuxt-stack/query'
+
+export const queryClient = createQueryClient({ staleTime: 0, refetchOnReturn: true })
+`,
+}
+
 const RED: Readonly<Record<Name, readonly Red[]>> = {
   bunVersion: [
     {
@@ -1158,6 +1165,23 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: "и access: 'public', и ability",
     },
   ],
+  authLog: [
+    {
+      rule: 'у betterAuth не задан logger.level',
+      changes: {
+        'server/utils/sign-in.ts':
+          "export const auth = betterAuth({\n  logger: { log: (level: string) => print({ level }), level: 'warn' },\n})\n",
+      },
+      says: 'server/utils/sign-in.ts:1: logger.level у betterAuth',
+    },
+  ],
+  readNotice: [
+    {
+      rule: 'в каркасе есть полоска «Не удалось загрузить»',
+      changes: QUERY_CLIENT,
+      says: 'app/: нет ни <UDashboardNavbar>, ни полоски из @mttzzz/nuxt-stack/query/notice',
+    },
+  ],
   routerParams: [
     {
       rule: 'сегмент читается с { decode: true }',
@@ -1496,6 +1520,15 @@ it.each<[string, Name, string, Changes]>([
     },
   ],
   [
+    '`level` чужого журнала и внутри обработчика',
+    'authLog',
+    'у betterAuth не задан logger.level',
+    {
+      'server/utils/sign-in.ts':
+        "export const log = createLog({ level: 'warn' })\nexport const auth = betterAuth({\n  logger: { log: (level: string) => print({ level: level }) },\n})\n",
+    },
+  ],
+  [
     'жёсткий пол по NODE_ENV',
     'devSignIn',
     'dev-вход отказывает всем, кроме dev и тестов',
@@ -1708,6 +1741,17 @@ describe('проект без Dockerfile.host: образ собирает Docke
   ])('ловит: %s', async (_, changes, says) => {
     expect((await violations(changes)).join('\n')).toContain(says)
   })
+})
+
+it.each([
+  ['шапка Nuxt UI', '<template><UDashboardNavbar title="Заказы" /></template>\n'],
+  [
+    'своя полоска',
+    `<script setup lang="ts">\nimport ReadNotice from '@mttzzz/nuxt-stack/query/notice'\n</script>\n\n<template><ReadNotice /></template>\n`,
+  ],
+])('readNotice молчит: %s', async (_, page) => {
+  const project = broken.change({ ...QUERY_CLIENT, 'app/layouts/default.vue': page })
+  for (const check of Object.values(rulesOf('readNotice', project))) expect(await check()).toEqual([])
 })
 
 const isName = (name: string): name is Name => name in STANDARD_GUARDS

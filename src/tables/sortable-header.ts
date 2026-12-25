@@ -4,8 +4,8 @@ import { type Component, h, type VNode } from 'vue'
 
 import { UButton } from '#components'
 
+import { SortAscendingIcon, SortDescendingIcon, SortIcon } from '../icons.ts'
 import type { ListAddress } from './address.ts'
-import { SortAscendingIcon, SortDescendingIcon, SortIcon } from './icons.ts'
 
 /* `h(UButton, …)` роняет проверку типов проекта: «union type that is too complex» (TS2590). */
 const SortButton: Component = UButton

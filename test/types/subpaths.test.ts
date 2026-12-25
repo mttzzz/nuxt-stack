@@ -17,6 +17,7 @@ const BROWSER = [
   './forms',
   './forms/dispute',
   './query',
+  './query/notice',
   './version',
   './sign-in',
   './sign-in/form',

@@ -2,6 +2,7 @@
    показывает сам: тост или текст на странице рисует проект. Без зависимостей: файл едет во вход приложения и грузится в `bun test`. */
 
 import { type Fields, isFields } from './fields.ts'
+import { rememberSaid } from './said.ts'
 
 /** Коды проекта он дополняет сам: `declare module '@mttzzz/nuxt-stack/errors' { interface Register { errorCode: 'STALE_RECORD' } }`. */
 export interface Register {}
@@ -254,6 +255,7 @@ export function createFailureText({ kinds, codes, unknownOutcome = UNKNOWN_OUTCO
     const failure = describeFailure(error)
     const { kind, code, text } = failure
     if (kind === 'aborted') return undefined
+    rememberSaid(failure.cause)
     if (codes && code !== undefined && Object.hasOwn(codes, code)) return codes[code]
     if (text !== undefined) return text
     const unknown = isWrite === undefined ? failure.isOutcomeUnknown : isWrite && mayHaveRun(failure)

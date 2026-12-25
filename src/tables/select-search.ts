@@ -375,7 +375,8 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
       () => {
         /* Подпись прежнего значения, что ещё в пути, уже не нужна. */
         choice += 1
-        follow()
+        /* Окно закрыто: подпись спросит открытие. */
+        if (options.immediate || openRef?.value !== false) follow()
       },
       { flush: 'sync' },
     )

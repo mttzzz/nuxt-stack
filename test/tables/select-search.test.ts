@@ -465,6 +465,31 @@ describe('модель формы — в обе стороны', () => {
   })
 })
 
+describe('закрытое окно', () => {
+  test('запись пришла, а окно закрыто — ни запроса; открыли — подпись на месте', async () => {
+    const model = ref<number>()
+    const openRef = ref(false)
+    const { search } = open({ openRef, modelValue: model })
+    model.value = 120
+    await settle()
+    expect(server.hits.length).toBe(0)
+
+    openRef.value = true
+    await until(() => search.selected.value !== undefined)
+    expect(search.selected.value).toEqual({ value: 120, label: 'человек 120' })
+    expect(model.value).toBe(120)
+  })
+
+  test('селект с `immediate` на экране и при закрытом списке: новое значение подписано', async () => {
+    const model = ref<number>()
+    const { search } = open({ openRef: ref(false), modelValue: model, immediate: true })
+    await until(() => search.isInitialized.value)
+    model.value = 120
+    await until(() => search.selected.value !== undefined)
+    expect(search.selected.value).toEqual({ value: 120, label: 'человек 120' })
+  })
+})
+
 describe('выбранное и форма', () => {
   test('значение дальше первой выдачи дочитывается по selectedIds, модель формы цела', async () => {
     const modelValue = ref<number | number[] | undefined>(120)

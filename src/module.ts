@@ -8,6 +8,7 @@ import { defaultsDependencies, setupDefaults } from './defaults/setup.ts'
 import { setupDeployGuard } from './deploy-guard/setup.ts'
 import type { DeployGuardOptions } from './deploy-guard/types.ts'
 import { setupFetch } from './errors/setup.ts'
+import { setupReadNotice } from './query/setup.ts'
 import { setupSentry } from './sentry/setup.ts'
 import type { PublicSentryConfig, SentryOptions } from './sentry/types.ts'
 import { setupHeaders, setupServer } from './server/setup.ts'
@@ -59,6 +60,7 @@ export default defineNuxtModule<ModuleOptions>({
     }
     setupDefaults(nuxt)
     setupInterface(nuxt)
+    setupReadNotice(nuxt)
     if (options.mobile !== false) setupMobile(nuxt)
     if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)
     /* Sentry — первым: его хук ошибок обязан стоять раньше любого кода, который может упасть. */

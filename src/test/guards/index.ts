@@ -1,5 +1,6 @@
 import { describe, it } from 'bun:test'
 
+import { authLogGuard } from './auth-log.ts'
 import { checkScriptsGuard } from './check-scripts.ts'
 import {
   deployWorkflowsGuard,
@@ -31,6 +32,7 @@ import {
 } from './packages.ts'
 import { pinnedVersionsGuard } from './pins.ts'
 import { publicPagesGuard } from './public-pages.ts'
+import { readNoticeGuard } from './read-notice.ts'
 import { manifestReloadGuard } from './reload.ts'
 import {
   drizzleFiltersGuard,
@@ -41,6 +43,7 @@ import {
 } from './server-code.ts'
 import { floatingExpectsGuard, prePushGuard } from './test-code.ts'
 
+export * from './auth-log.ts'
 export * from './check-scripts.ts'
 export * from './delivery.ts'
 export * from './dev-sign-in.ts'
@@ -56,12 +59,14 @@ export * from './nuxt-config.ts'
 export * from './packages.ts'
 export * from './pins.ts'
 export * from './public-pages.ts'
+export * from './read-notice.ts'
 export * from './reload.ts'
 export * from './server-code.ts'
 export * from './test-code.ts'
 
 /** Набор, который гоняет `stackGuards`. */
 export const STANDARD_GUARDS = {
+  authLog: authLogGuard,
   bunVersion: bunVersionGuard,
   checkScripts: checkScriptsGuard,
   clientData: clientDataGuard,
@@ -94,6 +99,7 @@ export const STANDARD_GUARDS = {
   playwright: playwrightGuard,
   prePush: prePushGuard,
   publicPages: publicPagesGuard,
+  readNotice: readNoticeGuard,
   routerParams: routerParamsGuard,
   routeShape: routeShapeGuard,
   selfHostedFonts: selfHostedFontsGuard,

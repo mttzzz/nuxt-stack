@@ -22,9 +22,10 @@
 - `autoImport: false` выключает только подстановку имён: `server/utils` в `#imports` остаётся.
 - Свой вход сервера (`stack.server`) работает только с пресетом `bun`; другой пресет — ошибка сборки.
 - Если статику сжимает шлюз, ставьте `compressPublicAssets: false`: сборка будет быстрее.
-- **Nuxt UI:** подсказка `UTooltip` не шире 256 пикселей и с переносом строк. Свои `content` и `text` в `ui.tooltip.slots` заменяют заводские.
+- **Nuxt UI:** подсказка `UTooltip` не шире 256 пикселей и с переносом строк. Свои классы в `app.config.ts`
+  здесь и ниже складываются с заводскими, в споре главнее свой.
 - **Список выбора** (`USelect`, `USelectMenu`, `UInputMenu`) растёт по самому длинному названию, но не шире экрана и 48rem; что не поместилось,
-  переносится. Свои `content`, `itemLabel` и `itemDescription` в теме заменяют заводские.
+  переносится.
 - **Полоса прокрутки** тонкая, цвета приглушённого текста, у всего, что прокручивается. Правило стоит в слое `base`: спрячет её утилита
   `[scrollbar-width:none]`.
 - **Телефон:** каркас, окна и уведомления Nuxt UI не уходят под клавиатуру и вырез, [подробно](interface.md#телефон-и-планшет).
@@ -82,16 +83,18 @@ stackGuards({
 })
 ```
 
-| Гард             | Краснеет, когда                                                                                | Данные                          |
-| ---------------- | ---------------------------------------------------------------------------------------------- | ------------------------------- |
-| `mutationFrames` | ручка `post`/`put`/`patch`/`delete` или плагин без кадра; кадр внутри транзакции               | без настройки молчит            |
-| `iconNames`      | имени нет в наборе; иконка из `app/`, `shared/` не едет со сборкой                             | наборы `@iconify-json/*` и свои |
-| `emailCase`      | у таблицы с `email` и `emailVerified` почта уникальна с учётом регистра                        | таблицы drizzle в `server/`     |
-| `devSignIn`      | ручка `dev-login`, `dev/login`, `dev-sign-in`, `dev-otp` открыта; прод задаёт `NUXT_TEST_MODE` | такие ручки                     |
-| `laneReset`      | в `lanes/db-reset.sql` нет эталонных блоков pg-boss                                            | `pg-boss` и `lanes/lane.toml`   |
-| `manifestReload` | обработчик `app:manifest:update` сам перезагружает: `reloadNuxtApp`, `location.reload`         | `app/`                          |
-| `playwright`     | Playwright не той версии, что у пакета: от неё зависит Chromium                                | `package.json`, свои пакеты     |
-| `formatConfig`   | формат разошёлся с общим                                                                       | `.oxfmtrc.json`                 |
+| Гард             | Краснеет, когда                                                                                      | Данные                          |
+| ---------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `mutationFrames` | ручка `post`/`put`/`patch`/`delete` или плагин без кадра; кадр внутри транзакции                     | без настройки молчит            |
+| `iconNames`      | имени нет в наборе; иконка из `app/`, `shared/` не едет со сборкой                                   | наборы `@iconify-json/*` и свои |
+| `emailCase`      | у таблицы с `email` и `emailVerified` почта уникальна с учётом регистра                              | таблицы drizzle в `server/`     |
+| `devSignIn`      | ручка `dev-login`, `dev/login`, `dev-sign-in`, `dev-otp` открыта; прод задаёт `NUXT_TEST_MODE`       | такие ручки                     |
+| `authLog`        | у `betterAuth` задан `logger.level`: каждый отказ входа уходит в Sentry ошибкой                      | `betterAuth(` в `server/`       |
+| `laneReset`      | в `lanes/db-reset.sql` нет эталонных блоков pg-boss                                                  | `pg-boss` и `lanes/lane.toml`   |
+| `manifestReload` | обработчик `app:manifest:update` сам перезагружает: `reloadNuxtApp`, `location.reload`               | `app/`                          |
+| `readNotice`     | каркасу без `UDashboardNavbar` не поставили [полоску о сбое чтения](errors.md#полоска-о-сбое-чтения) | `createQueryClient` в `app/`    |
+| `playwright`     | Playwright не той версии, что у пакета: от неё зависит Chromium                                      | `package.json`, свои пакеты     |
+| `formatConfig`   | формат разошёлся с общим                                                                             | `.oxfmtrc.json`                 |
 
 - `mutationFrames` смотрит саму ручку, модуль за её реэкспортом и фабрику в `export default make(…)`; кадр из службы глубже — это `except`
   с причиной или имя службы в `call`.

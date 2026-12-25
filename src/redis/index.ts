@@ -51,11 +51,14 @@ export function watchRedisClient(
 /* Узел умер молча, без FIN: соединение для ioredis живо, и команды ждали бы ответа до TCP-таймаута. Срок идёт, только пока команда ждёт
    ответа, — простаивающего подписчика он не рвёт. */
 const SOCKET_TIMEOUT_MS = 5_000
+/* Молчит и новое соединение: команду, отправленную до обрыва, ioredis откладывает для повтора, и `maxRetriesPerRequest` её не считает —
+   без своего срока она не ответила бы никогда. Запас над сроком соединения — на одно переподключение. */
+const COMMAND_TIMEOUT_MS = 8_000
 
 /** Клиент ioredis с журналом обрывов, которого закроет выключение. Ответа нет 5 секунд — соединение рвётся и поднимается заново;
- *  командам, которые ждут дольше (`BLPOP`), задайте свой `socketTimeout`. */
+ *  командам, которые ждут дольше (`BLPOP`), задайте свои `socketTimeout` и `commandTimeout`. */
 export function createRedisClient(role: string, options: RedisOptions): Redis {
-  const client = new Redis({ socketTimeout: SOCKET_TIMEOUT_MS, ...options })
+  const client = new Redis({ socketTimeout: SOCKET_TIMEOUT_MS, commandTimeout: COMMAND_TIMEOUT_MS, ...options })
   watchRedisClient(role, client)
   return client
 }
