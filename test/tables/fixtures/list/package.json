@@ -1,0 +1,15 @@
+{
+  "name": "nuxt-stack-data-table-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@iconify-json/lucide": "*",
+    "@internationalized/date": "*",
+    "@mttzzz/nuxt-stack": "*",
+    "@nuxt/ui": "*",
+    "@tanstack/vue-query": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "tailwindcss": "*"
+  }
+}

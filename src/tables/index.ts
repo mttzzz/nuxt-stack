@@ -24,6 +24,7 @@ export {
   serializeFilter,
   serializeFilters,
 } from './filters.ts'
+export { type List, type ListOptions, useList } from './list.ts'
 export { type ScrolledList, useListScroll } from './list-scroll.ts'
 export { type ReadOptions, type ReadRequest } from './read.ts'
 export { type InfiniteRows, type InfiniteRowsOptions, type ListPage, type RowsStatus, useInfiniteRows } from './rows.ts'

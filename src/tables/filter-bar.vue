@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /* ПАНЕЛЬ ФИЛЬТРОВ над таблицей на Nuxt UI: добавить, сбросить и чипы выбранного в одну строку, у каждого — редактор по типу. Состояние —
-   `useFilters`. Свои стили — обычный CSS: Tailwind проекта классов пакета не читает. */
+   `useFilters`. */
 
 import { useAppConfig } from 'nuxt/app'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'

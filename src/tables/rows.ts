@@ -42,6 +42,11 @@ export interface InfiniteRowsOptions<Row, Extra> {
   rowKey?: (row: Row) => unknown
   /** Чей кеш первой страницы: id пользователя и аккаунта. `undefined` — кеш не читается и не пишется. */
   cacheKey?: () => string | undefined
+  /**
+   * The strip (`/query/notice`) stays silent about this list, and what draws it names every failure, an outage too. For a list in a modal or
+   * a panel, or on a page without the strip.
+   */
+  ownFailure?: boolean
 }
 
 export interface InfiniteRows<Row, Extra = unknown> {
@@ -106,7 +111,7 @@ const isHidden = () => globalThis.document?.visibilityState === 'hidden'
 export function useInfiniteRows<Row, Extra = unknown>(
   options: InfiniteRowsOptions<Row, Extra>,
 ): InfiniteRows<Row, Extra> {
-  const { rowKey = idOf, cacheKey } = options
+  const { rowKey = idOf, cacheKey, ownFailure = false } = options
 
   const rows = shallowRef<Row[]>([])
   const totalItems = shallowRef<number>()
@@ -479,7 +484,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
   }
   /* На сервере область компонента не закрывается: слушатель копился бы на каждый запрос. */
   watchDirectRead({
-    error: () => unanswered.value?.error,
+    error: () => (ownFailure ? undefined : unanswered.value?.error),
     hasData: () => shown.value !== undefined,
     staleSince: () => unanswered.value?.staleSince,
     retry() {

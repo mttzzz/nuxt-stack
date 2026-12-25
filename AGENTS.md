@@ -20,6 +20,8 @@ or clients, no addresses, IPs or buckets, no numbers of their issues and PRs, no
   copy. Do not change the migrator's default `lockKey`: during a rollout the old and new migrators must see each other.
 - **`src/server/entry.ts` replicates the entry of Nitro's `bun` preset.** When you bump `nitro`, the fingerprint test (`upstream.ts`) goes red: compare the files,
   port the upstream edits, update the version and hash.
+- **Components use Tailwind and Nuxt UI classes.** `src/defaults/package-classes.ts` shows them to the project, and only from `.vue`: a class written
+  in a `.ts` file may be missing from its styles. Import Nuxt UI components by name from `#components`: that import is how their themes are found.
 - **What agents read is in English, what people see in a portal is in Russian.** Comments, test names, guard messages, `docs/`, `CHANGELOG.md` and
   commit messages: new text is in English. Old Russian text is not translated in bulk — rewrite a passage in English when you change it.
 - A comment gives only the reason the code does not show, without the history of edits.

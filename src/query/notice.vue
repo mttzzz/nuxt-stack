@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /* ПОЛОСКА «НЕ УДАЛОСЬ ЗАГРУЗИТЬ» под шапкой страницы: без неё сбой сервера выглядит как «ничего не найдено». Когда она нужна, решает
-   trouble.ts. Свои стили — обычный CSS: Tailwind проекта классов пакета не читает. */
+   trouble.ts. */
 
 import UAlert from '@nuxt/ui/components/Alert.vue'
 import { computed } from 'vue'

@@ -100,6 +100,27 @@ Everything below is optional.
 
 ### Files, lists, chunks
 
+- **New: the list table — `useList` and `/tables/data-table`.** The page's list is one object (rows, the selection in the address, filters) and the table
+  takes it whole, so a failure cannot be forgotten. A refusal on the merits (403, 404) stands instead of the rows with its reason, not «Ничего не найдено».
+  When the server or the network is down, the table says nothing and keeps looking unanswered: the strip under the page header speaks, retries by itself
+  and re-reads the table. Also in it: empty and empty-because-of-filters in different words, loading on scroll with «Показано 200 из 12 363», row selection
+  that survives loading, search and sorting, «Новых: 3», «Back» to the same row, column widths that do not jump, and phones. Your own wrapper over `UTable`
+  (scroll loading, «Наверх», the new-rows pill, footer, empty state, failure panel, column widths) is not needed: remove it. How to move:
+  - `useFilters` + `useListAddress` + `useInfiniteRows` + `onMounted(rows.refresh)` → `useList({ route, router, url, defaultSort, filters, cacheKey })`; what
+    the page limits the list to (`limit`, `partnerId`) goes to `scope`;
+  - `<DataTable :list="list" :columns="columns" :to="({ id }) => `/orders/${id}`" caption="Заказы" empty="Заказов пока нет">`; cells are `UTable` slots:
+    `#client-cell="{ row }"`;
+  - a column's width is `meta: { width: '150px' }` or `meta: { weight: 2, minWidth: '180px' }`; keep your presets as plain objects of yours;
+  - remove `@click.stop` on links and buttons inside rows, `rowEstimateSize`, `get-row-id` and your own `useListScroll`;
+  - a table in a modal or a panel, on a page without `UDashboardNavbar`, or in a project without `createQueryClient`: `useList({ ownFailure: true })`, and
+    it names every failure itself.
+
+  A list with page numbers moves together with its handler: it needs the `/lists` protocol (`defineListHandler`). [docs/tables.md](docs/tables.md#таблица-списка).
+
+- **The package's components are written in ordinary Tailwind and Nuxt UI classes, with `ui.experimental.componentDetection` too.** The module shows the
+  project's Tailwind its components and tells Nuxt UI what they are built from: listing `'Alert'`, `'Button'`, `'Calendar'` and the rest in
+  `componentDetection` for the sake of the filter bar, the failure strip and sign-in is no longer needed — remove it. Styles grow by 0.1 KB (brotli), with
+  `componentDetection` by up to 3 KB.
 - **People's files: `/uploads`.** A file goes from the browser straight to the storage, and the write takes the key of a ticket, not an address: nobody can name
   a file of someone else, an abandoned one is removed by itself, a repeated write does not add a second file. On the server a write is one call of
   `uploads.write`; in the browser `uploadFiles` uploads, shows the percentage and does not resend what has arrived; when the storage cannot be reached, the
