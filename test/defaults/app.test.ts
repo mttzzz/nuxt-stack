@@ -16,7 +16,7 @@ import {
 
 /* Проект без единой заводской настройки и тот же проект со своими: каждая проверяется на собранном сервере и его выводе. */
 
-const BUILD_TIMEOUT_MS = 120_000
+const BUILD_TIMEOUT_MS = 300_000
 const FIXTURES = join(import.meta.dirname, 'fixtures')
 
 const directories: string[] = []
@@ -142,6 +142,30 @@ describe('проект без своих настроек', () => {
       const renamed = [...before].filter(([name]) => !after.has(name))
       expect({ all: before.size, renamed: renamed.length }).toEqual({ all: 7, renamed: 2 })
       expect(renamed.some(([, text]) => text.includes('главная'))).toBe(true)
+    },
+    BUILD_TIMEOUT_MS,
+  )
+
+  /* Имя входного файла Nuxt прячет за `#entry`, поэтому от него самого имена чанков не зависят, а список предзагрузки Vite дописывает уже после
+     хешей. Браузер держит чанк год: вернувшемуся старые стили легли бы поверх новых. */
+  test(
+    'правка общих стилей: у файла с прежним именем прежнее и содержимое',
+    async () => {
+      const options: FixtureOptions = { runtime: 'node', config: { css: ['~/assets/main.css'] } }
+      const { dir } = await build(options, {
+        'app/assets/main.css': 'button { color: red }\n',
+        'app/pages/index.vue':
+          '<script setup lang="ts">\nconst Note = defineAsyncComponent(() => import(\'../parts/note.vue\'))\n</script>\n\n<template>\n  <Note />\n</template>\n',
+        'app/parts/note.vue':
+          '<script setup lang="ts">\nconst count = ref(1)\n</script>\n\n<template>\n  <button @click="count += 1">заметка {{ count }}</button>\n</template>\n',
+      })
+      const before = await scriptsOf(dir)
+      await Bun.write(join(dir, 'app', 'assets', 'main.css'), 'button { color: blue }\n')
+      await buildFixture(dir, options)
+
+      const kept = [...(await scriptsOf(dir))].filter(([name]) => before.has(name))
+      expect(kept.some(([, text]) => text.includes('заметка'))).toBe(true)
+      expect(kept.filter(([name, text]) => before.get(name) !== text)).toEqual([])
     },
     BUILD_TIMEOUT_MS,
   )

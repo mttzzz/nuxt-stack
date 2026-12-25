@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 
-import { searchPolicy } from '../../src/server/search.ts'
+import { hideFromSearch, searchPolicy } from '../../src/server/search.ts'
 import {
   buildFixture,
   installFixture,
@@ -235,6 +235,16 @@ Disallow: /
 
 test('закрыт весь сайт — остальных сборщиков не пускаем никуда', () => {
   expect(searchPolicy([], '/_nuxt/').robots).toEndWith('\n\nUser-agent: *\nDisallow: /\n')
+})
+
+test.each([
+  ['слеш на конце', '/about/', '/about'],
+  ['кириллица', '/о-компании', '/о-компании'],
+  ['пробел', '/our team', '/our%20team'],
+])('путь записан как в адресной строке (%s) — страница открыта', (_name, path, asked) => {
+  const headers = new Headers()
+  hideFromSearch(headers, new URL(asked, 'https://example.com').href, searchPolicy([path], '/_nuxt/'))
+  expect(headers.get('x-robots-tag')).toBeNull()
 })
 
 test(

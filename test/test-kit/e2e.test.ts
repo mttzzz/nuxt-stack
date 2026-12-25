@@ -1,10 +1,9 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { networkInterfaces } from 'node:os'
-import { join } from 'node:path'
 
 import { engines } from '../errors/helpers/browsers.ts'
 import { removeFixture } from '../sentry/helpers/app.ts'
-import { installProject, run } from './project.ts'
+import { installProject, runPlaywright } from './project.ts'
 
 /* Настоящий `playwright test` проекта отдельным процессом, стенд и «чужой» сервер — здесь. Чужой слушает не loopback: не стой запрет,
    браузер бы до него достал, и тест увидел бы запрос. */
@@ -58,46 +57,15 @@ afterAll(async () => {
   await removeFixture(dir)
 })
 
-interface Suite {
-  suites?: Suite[]
-  specs?: { title: string; tests: { results: { status: string; errors: { message: string }[] }[] }[] }[]
-}
-
-interface Outcome {
-  status: string
-  errors: string
-}
-
-function outcomesOf(suite: Suite): [string, Outcome][] {
-  const own = (suite.specs ?? []).map((spec): [string, Outcome] => {
-    const result = spec.tests[0]?.results[0]
-    const errors = result?.errors.map(({ message }) => message).join('\n') ?? ''
-    return [spec.title, { status: result?.status ?? 'none', errors }]
-  })
-  return [...own, ...(suite.suites ?? []).flatMap(outcomesOf)]
-}
-
 async function playwright(files: string[], env: Record<string, string> = {}) {
   reached.length = 0
-  const result = await run(
-    dir,
-    ['bun', '--bun', 'node_modules/@playwright/test/cli.js', 'test', ...files.map((file) => `e2e/${file}.e2e.ts`)],
-    {
-      STAND_URL: `http://127.0.0.1:${String(stand.port)}`,
-      FOREIGN: `${String(address)}:${String(other.port)}`,
-      ...env,
-    },
-  )
-  const report: Suite & { errors: { message: string }[] } = await Bun.file(join(dir, 'report.json'))
-    .json()
-    .catch(() => {
-      throw new Error(`Playwright не дал отчёта:\n${result.output}`)
-    })
-  return {
-    code: result.code,
-    tests: Object.fromEntries(outcomesOf(report)),
-    errors: report.errors.map(({ message }) => message).join('\n'),
-  }
+  const { code, tests, errors } = await runPlaywright(dir, files, {
+    STAND_URL: `http://127.0.0.1:${String(stand.port)}`,
+    FOREIGN: `${String(address)}:${String(other.port)}`,
+    ...env,
+  })
+  const outcomes = tests.map(({ title, status, errors: found }) => [title, { status, errors: found }] as const)
+  return { code, errors, tests: Object.fromEntries(outcomes) }
 }
 
 describe('браузер не выходит за пределы стенда', () => {

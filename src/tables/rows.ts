@@ -292,7 +292,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
       remember(request, page)
     } catch (error) {
       /* Строки остаются, а событие уже учтено и второй раз не придёт: догонит полоска. */
-      if (mine === epoch) staleFailure.value = error
+      if (mine === epoch && shown.value !== undefined) staleFailure.value = error
     }
   }
 

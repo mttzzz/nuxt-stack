@@ -12,7 +12,7 @@ declare global {
 /* Сбой чанка, после которого перезагрузки не будет. Сама ошибка исключением не уходит: её текст стоит в `ignoreErrors`, и вместе с ней
    пропал бы отчёт. Она лежит в теге и в контексте. */
 
-const TITLES = {
+export const BLOCKED_CHUNK_TITLES = {
   'circuit-breaker': 'Чанк не загрузился, перезагрузки исчерпаны',
   cooldown: 'Чанк не загрузился сразу после перезагрузки',
 }
@@ -45,7 +45,7 @@ export function reportBlockedChunks(sdk: ChunkReportSdk): void {
       return
     }
     sdk.captureEvent({
-      message: TITLES[detail.reason],
+      message: BLOCKED_CHUNK_TITLES[detail.reason],
       level: 'error',
       fingerprint: ['chunk-reload-blocked', detail.reason],
       tags: { 'chunk.reason': detail.reason, 'chunk.error': error },
