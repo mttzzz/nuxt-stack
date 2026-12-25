@@ -406,6 +406,34 @@ test('сайт принял запрос и молчит — отказ, а не
   }
 })
 
+/* Bun, which plays the gateway in the other tests, writes these headers itself. Here every byte of the answer is ours. */
+test('compare: what a connection adds to an answer is not a difference', async () => {
+  const page = '<!DOCTYPE html><p>page</p>'
+  const site = (head: string, body: string) =>
+    Bun.listen({
+      hostname: '127.0.0.1',
+      port: 0,
+      socket: {
+        data(socket) {
+          socket.write(`HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n${head}\r\n\r\n${body}`)
+        },
+      },
+    })
+  const gateway = site(
+    'connection: keep-alive\r\nkeep-alive: timeout=5\r\naccept-ranges: bytes\r\ntransfer-encoding: chunked',
+    `${page.length.toString(16)}\r\n${page}\r\n0\r\n\r\n`,
+  )
+  const plain = site(`content-length: ${String(page.length)}`, page)
+  const { verdict, changes } = await compare(project, [
+    `http://127.0.0.1:${String(gateway.port)}`,
+    '--with',
+    `http://127.0.0.1:${String(plain.port)}`,
+  ])
+  for (const server of [gateway, plain]) server.stop(true)
+
+  expect({ verdict, changes }).toEqual({ verdict: 'same', changes: [] })
+})
+
 test('соединение оборвалось один раз — запрос повторяется', async () => {
   let connections = 0
   const server = Bun.listen({
@@ -522,7 +550,8 @@ describe('check:live', () => {
   test('из нескольких файлов сборки сломан один — строка о нём', async () => {
     const home = await (await fetch(live.url)).text()
     const entry = /<script type="module" src="(?<path>[^"]+)"/u.exec(home)?.groups?.path ?? ''
-    const links = new Set((await (await fetch(live.url + entry)).text()).match(/(?<=`)\.\/[\w-]+\.js(?=`)/gu))
+    /* The same pattern as in the check: it asks for the first five files the entry names. */
+    const links = new Set((await (await fetch(live.url + entry)).text()).match(/(?<=["'`])\.\/[\w-]+\.js(?=["'`])/gu))
     const [, second = ''] = links
     live.spoil = (path, answer) => {
       if (path === `/_nuxt/${second.slice(2)}`) answer.status = 404

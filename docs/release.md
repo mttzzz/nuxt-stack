@@ -15,10 +15,10 @@ nuxt-stack check:live https://my-app.example.com --build 1f2e3d4 --closed /api/o
 `sitemap.xml` и строк `Allow` в `robots.txt`; файлы — всё из `.output/public` и то, на что ссылается боевой сайт. Свои пути дописывают в конец:
 `nuxt-stack compare https://my-app.example.com /price /docs`.
 
-Сборку команда не делает: какой она должна быть, знает только выкатка. Готовит её строка выше — тот же `nuxt build`, что в образе. Ключ
-Sentry нужен ради меток, которые входят в имена файлов браузера; годится и ненастоящий, карты с ним просто не загрузятся. Переменные, которые
-выкатка передаёт своей сборке, допишите туда же. Сборка тестового стенда не подходит: меток в ней нет, а значения запечены из `.env.test`.
-Сборки нет или исходники правили после неё — код `3` и эта же строка в ответ: прежняя сборка сошлась бы с сайтом и выдала себя за новую.
+The command does not build: only the deployment knows what a build has to be. The first line above prepares it, with the same `nuxt build` the
+image runs. The Sentry token is needed for the marks that are part of the browser files' names; a fake one will do, the source maps are simply
+not uploaded. Add the variables your deployment passes to its own build. No build, sources edited after it, or a build made by the test stand
+(no marks, values from `.env.test`) — code `3` and that very line in the answer: an earlier build would match the site and pass for the new one.
 
 | Код | `verdict` | Что значит                                                                         |
 | --- | --------- | ---------------------------------------------------------------------------------- |
