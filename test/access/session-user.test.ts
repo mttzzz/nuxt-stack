@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { provideAccess, updateSessionUser, waitForSession } from '../../src/access/client/index.ts'
 import { signedIn, startAuth } from './helpers/auth-store.ts'
 
-/* На настоящем сторе Better Auth: порядок записи и сигнала важен только для него. */
+/* On the real Better Auth store: the order of write and signal matters only for it. */
 
 const nameOf = (data: unknown): unknown =>
   typeof data === 'object' && data !== null ? Reflect.get(Object(Reflect.get(data, 'user')), 'name') : undefined
@@ -25,7 +25,7 @@ test('новое имя видно сразу, остальное в сесси�
 
   updateSessionUser(client, { id: 'u1', name: 'Борис' })
   expect(nameOf(session.value.data)).toBe('Борис')
-  /* Копия: `toMatchObject` не разбирает прокси Vue. */
+  /* A copy: `toMatchObject` can't see through Vue proxies. */
   expect(JSON.parse(JSON.stringify(session.value.data))).toMatchObject({
     session: { id: 's1' },
     user: { permissions: ['viewUsers'] },

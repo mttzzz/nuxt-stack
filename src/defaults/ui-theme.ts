@@ -1,7 +1,7 @@
 import { createResolver } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
-/** Кусок темы Nuxt UI: слоты, варианты и сочетания вариантов. */
+/** A piece of a Nuxt UI theme: slots, variants and compound variants. */
 export interface Theme {
   readonly [name: string]: string | boolean | Theme | readonly (string | Theme)[]
 }
@@ -12,8 +12,9 @@ const fileOf = (component: string): string =>
 const added = new WeakMap<Nuxt, Theme[]>()
 
 /**
- * Дописывает заводские классы в темы самого Nuxt UI (`.nuxt/ui/*.ts`). Класть их в `appConfig` нельзя: строку из `app.config.ts` проекта Nuxt ставит
- * вместо заводской. А поверх темы Nuxt UI складывает классы проекта сам, и в споре главнее последний — свой. Tailwind эти файлы читает.
+ * Appends the factory classes to the themes of Nuxt UI itself (`.nuxt/ui/*.ts`). They can't be put into `appConfig`: Nuxt uses a string from the
+ * project's `app.config.ts` instead of the factory one. And Nuxt UI itself adds the project's classes on top of the theme, and in a conflict the
+ * last one, the project's own, wins. Tailwind reads these files.
  */
 export function addTheme(theme: Theme, nuxt: Nuxt): void {
   const themes = added.get(nuxt)

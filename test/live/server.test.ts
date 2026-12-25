@@ -4,10 +4,10 @@ import { registerReader } from '../../src/access/server/session.ts'
 import { defineLiveSocket, type LiveSocket, type LiveSocketOptions } from '../../src/live/server.ts'
 import { closeSockets, connectSocket as connect, serveSockets, until } from './sockets.ts'
 
-/* Настоящий сервер и клиенты (`sockets.ts`); сессию читает поддельный читатель вместо Better Auth. */
+/* A real server and clients (`sockets.ts`); the session is read by a fake reader instead of Better Auth. */
 
 let reads = 0
-/** Пока не разрешён, чтение сессии висит. */
+/** Until it resolves, the session read hangs. */
 let gate: Promise<unknown> | undefined
 
 registerReader({
@@ -52,7 +52,7 @@ afterEach(async () => {
   jest.restoreAllMocks()
 })
 
-/** Каналы — `all` и `user:<id>`, данные пира — `session` из адреса. */
+/** Channels are `all` and `user:<id>`, the peer data is `session` from the URL. */
 const authorize: LiveSocketOptions<Data>['authorize'] = ({ request, user }) => ({
   channels: ['all', `user:${user.id}`],
   data: { sessionId: new URL(request.url).searchParams.get('session') ?? 's1' },
@@ -63,7 +63,7 @@ function serve(options: Partial<LiveSocketOptions<Data>> = {}): { live: LiveSock
   return { live, port: serveSockets(live) }
 }
 
-/* Апгрейд без клиента WebSocket: видно, чем сервер отказал. */
+/* An upgrade without a WebSocket client: shows what the server refused with. */
 const refusal = (port: number, cookie: string, headers: Record<string, string> = {}): Promise<Response> =>
   fetch(`http://127.0.0.1:${port}/api/ws`, {
     headers: {
@@ -76,7 +76,7 @@ const refusal = (port: number, cookie: string, headers: Record<string, string> =
     },
   })
 
-/** Рукопожатие по голому TCP: заголовки ответа 101 и обрыв в нужный миг. */
+/** A handshake over bare TCP: the headers of the 101 response and a disconnect at the right moment. */
 async function handshake(port: number, cookie: string) {
   const head = Promise.withResolvers<string>()
   let received = ''
@@ -174,7 +174,8 @@ describe('отказ приходит HTTP-ответом до 101', () => {
     const asked = Promise.withResolvers<void>()
     const { live, port } = serve({
       limits: { pod: 1 },
-      /* alice отвечаем, когда сервер уже заметил обрыв: тогда Bun не поднимет сокет и не позовёт ни open, ни close. */
+      /* We answer alice after the server has noticed the disconnect: then Bun will not bring up the socket
+         and will call neither open nor close. */
       authorize: async (authorization) => {
         if (authorization.user.id === 'alice') {
           const gone = Promise.withResolvers<void>()
@@ -201,7 +202,7 @@ describe('отказ приходит HTTP-ответом до 101', () => {
   })
 
   test('гостю cookie не уходит, а вошедшему без права продлённая — уходит', async () => {
-    /* Chromium применяет Set-Cookie и отказанного рукопожатия: удаление мёртвой cookie стёрло бы новую, только что поставленную. */
+    /* Chromium applies Set-Cookie even from a refused handshake: deleting a dead cookie would wipe a new one that was just set. */
     const { port } = serve({ authorize: () => false })
 
     const guest = await refusal(port, 'renew=1')
@@ -224,7 +225,7 @@ describe('отказ приходит HTTP-ответом до 101', () => {
   })
 })
 
-/** `onOpen`, который ждёт: `started` — начался, `finish` — отпускает. */
+/** An `onOpen` that waits: `started` means it has begun, `finish` releases it. */
 function slowOpen(outcome: 'answers' | 'fails' = 'answers') {
   const started = Promise.withResolvers<void>()
   const released = Promise.withResolvers<void>()
@@ -353,7 +354,7 @@ describe('close и send', () => {
     const response = await head
     end()
     expect(response).toStartWith(`HTTP/1.1 ${status}`)
-    /* Отозванной сессии продлённая cookie не нужна, а пришедшая поздно затёрла бы новую. */
+    /* A revoked session needs no renewed cookie, and one arriving late would overwrite the new one. */
     expect(response.toLowerCase().includes('set-cookie')).toBe(status === 101)
   })
 

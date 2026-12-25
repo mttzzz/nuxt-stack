@@ -10,8 +10,8 @@ import { captureLogs } from './logs.ts'
 import { LOST, type PodQueue, QUEUES, startPod } from './pod.ts'
 import { until } from './until.ts'
 
-/* Что шина сообщает о проваленных задачах: настоящий Postgres, а убитый под — настоящий процесс. Запись `error` — это событие в Sentry:
-   на потерю оно ровно одно, на обычную неудачу — тоже. */
+/* What the bus reports about failed jobs: a real Postgres, and the killed pod is a real process. An `error`
+   record is an event in Sentry: there is exactly one for a loss, and also one for an ordinary failure. */
 
 setDefaultTimeout(40_000)
 
@@ -35,20 +35,20 @@ afterAll(() => database.client.end())
 
 const succeed = async (): Promise<void> => {}
 const fail = (): Promise<never> => Promise.reject(new Error('отказ сервера'))
-/* Как `fetch` с этим сигналом: ждёт ответа, пока попытку не прервут, и отказывает. */
+/* Like `fetch` with this signal: waits for a response until the attempt is aborted, then rejects. */
 async function waitUntilAborted(_body: object, { signal }: JobInfo): Promise<void> {
   const { promise, reject } = Promise.withResolvers<void>()
   signal.addEventListener('abort', () => reject(new Error('запрос прерван')))
   await promise
 }
 
-/* Очередь потерянных дочитана до конца: опроса раз в 15 секунд тест не ждёт. */
+/* The queue of lost jobs is drained to the end: the test does not wait for the poll every 15 seconds. */
 async function readLost(reader: Pod): Promise<void> {
   await logs.attached([LOST])
   await (await reader.get()).drain(LOST)
 }
 
-/* Под берёт задачу, и его убивают: ни отказа, ни остановки шины. Отдаёт id задачи. */
+/* A pod takes a job and gets killed: no failure, no bus shutdown. Returns the job id. */
 async function killMidJob(queue: PodQueue, on: TestDatabase = database): Promise<string | null> {
   const doomed = Bun.spawn([process.execPath, join(import.meta.dirname, 'doomed-pod.ts'), on.url], {
     stdout: 'ignore',
@@ -64,7 +64,7 @@ async function killMidJob(queue: PodQueue, on: TestDatabase = database): Promise
   }
 }
 
-/* Час прошёл: срок и отметка задачи — в прошлом. */
+/* An hour has passed: the job's deadline and heartbeat are in the past. */
 const anHourLater = (id: string | null, { client }: TestDatabase = database) => client`
   update pgboss.job set started_on = started_on - interval '1 hour', heartbeat_on = heartbeat_on - interval '1 hour'
   where id = ${id}`
@@ -77,7 +77,7 @@ const loss = (queue: PodQueue, jobId: string | null, attempts: number, reason: s
 })
 
 describe('потеря — ровно одно событие', () => {
-  /* Обработчик, прерванный по сроку, отказывает и сам: его строка второго события не даёт. */
+  /* A handler aborted on deadline also fails by itself: its log line produces no second event. */
   it.each([
     ['mail.short', 2],
     ['tick.short', 1],
@@ -116,7 +116,8 @@ describe('потеря — ровно одно событие', () => {
     expect(logs.of('error')).toEqual([loss('mail.pulse', id, 1, 'job heartbeat timeout')])
   })
 
-  /* Проход надзора — раз в 15 секунд, и здесь он свой, а не вызванный тестом: иначе не видно, что под его вообще ведёт. */
+  /* The supervision pass runs every 15 seconds, and here it is the pod's own, not one called by the test:
+     otherwise it is not visible that the pod runs it at all. */
   it('под убит, вышел срок: задачу снимает надзор живого пода, а процесс, который задач не берёт, надзора не ведёт', async () => {
     const other = await openTestDatabase(78)
     try {
@@ -124,7 +125,7 @@ describe('потеря — ровно одно событие', () => {
       const [lost, untouched] = await Promise.all([killMidJob('mail.send'), killMidJob('mail.send', other)])
       await Promise.all([anHourLater(lost), anHourLater(untouched, other)])
 
-      /* Его проход, будь он, начался бы раньше. */
+      /* Its pass, if it had one, would have started earlier. */
       const sender = pod(succeed, { on: other, consumes: false })
       await sender.get()
       const next = pod(succeed)
@@ -198,7 +199,7 @@ describe('проваленная задача — ровно одно событ
     expect(logs.of('error')).toEqual([failure(id, 'отказ сервера')])
   })
 
-  /* `jsonb` не принимает ни нулевого знака, ни половины суррогатной пары. */
+  /* `jsonb` accepts neither a null character nor half of a surrogate pair. */
   it('причина с нулевым знаком, а граница обрезки — посреди эмодзи: итог записан', async () => {
     const live = pod(() => Promise.reject(new Error(`\0${'ж'.repeat(498)}🎄 хвост`)))
 
@@ -235,7 +236,8 @@ describe('событие не нужно', () => {
     expect(logs.of('info')).toContainEqual(loss('tick.check', id, 1, 'pg-boss shut down while active'))
   })
 
-  /* Обновляется отметка раз в половину срока. Не дойди её ответ от драйвера, под сам прервал бы каждую задачу длиннее. */
+  /* The heartbeat is updated once every half of its lifetime. If the driver's response to that update never
+     arrived, the pod itself would abort every job that runs longer than the heartbeat lifetime. */
   it('воркер жив: отметку обновляет сам и задачу не прерывает', async () => {
     const release = Promise.withResolvers<void>()
     const signals: AbortSignal[] = []
@@ -256,7 +258,8 @@ describe('событие не нужно', () => {
     await reaches(database, id, 'completed')
   })
 
-  /* Обе очереди стоят на готовых политиках: без отметки в них задача мёртвого пода держала бы очередь до конца бюджета. */
+  /* Both queues use ready-made policies: without a heartbeat in them, a dead pod's job would hold the queue
+     until the end of the budget. */
   it('ротация убитого пода: снята по отметке и ждёт повтора', async () => {
     const id = await killMidJob('assets.gc')
     await database.client`update pgboss.job set heartbeat_on = heartbeat_on - interval '3 minutes' where id = ${id}`
@@ -284,7 +287,7 @@ describe('событие не нужно', () => {
   })
 })
 
-/* Хранится ли каждая копия недолго; ноль в `deletion_seconds` — «вечно». */
+/* Whether each copy is kept only briefly; zero in `deletion_seconds` means "forever". */
 const copies = async (): Promise<object[]> => [
   ...(await database.client<object[]>`
     select keep_until <= created_on + interval '1 day' and deletion_seconds between 1 and 3600 as short

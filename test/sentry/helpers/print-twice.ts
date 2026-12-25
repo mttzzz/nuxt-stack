@@ -1,9 +1,9 @@
 import { createLogger } from '../../../src/sentry/runtime/logger.ts'
 import { BOT_URL } from './secrets.ts'
 
-/* Процесс для logger.test.ts: об одном и том же пишут в stderr сама консоль и логгер, после каждой записи — черта. */
+/* Process for logger.test.ts: the console itself and the logger write the same things to stderr, with a divider line after each write. */
 
-/* Через `await` в своей функции: иначе у ошибки нет ни одного кадра, а с ним и строк исходника. */
+/* Via `await` in its own function: otherwise the error has not a single frame, nor the source lines that come with it. */
 async function failedFetch(): Promise<unknown> {
   try {
     return await fetch(BOT_URL)

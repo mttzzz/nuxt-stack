@@ -12,7 +12,7 @@ export function render(component: Component, props: Record<string, unknown> = {}
   return text
 }
 
-/** Разметка без служебных комментариев Vue. */
+/** Markup without Vue's internal comments. */
 export function mount(component: Component, setup?: (app: App) => void): string {
   const host = document.createElement('div')
   const app = createApp(component)

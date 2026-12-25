@@ -16,9 +16,9 @@ import type { operationKit as Kit } from './browser-kit.ts'
 import { openCommitCut } from './commit-cut.ts'
 import { type Front, startFront } from './front.ts'
 
-/* Прод-сборка потребителя: два процесса за HTTP/2-шлюзом, настоящие Postgres и браузеры. */
+/* A consumer's production build: two processes behind an HTTP/2-gateway, real Postgres and browsers. */
 
-/* Глобал страницы: им пользуется только код внутри `page.evaluate`. */
+/* A page global: only code inside `page.evaluate` uses it. */
 declare const operationKit: typeof Kit
 
 setDefaultTimeout(60_000)
@@ -122,14 +122,14 @@ describe('два процесса', () => {
   })
 })
 
-/** Форма с `useOperation` и транспортом по умолчанию — `$fetch` приложения: вызов — щелчок по её кнопке. */
+/** A form with `useOperation` and the default transport, the app's `$fetch`: a call is a click on its button. */
 function order(server: RunningServer, path: string, body: Record<string, unknown>) {
   const { run } = useOperation()
   return () => run(server.origin + path, { body })
 }
 
 describe('`useOperation` и ofetch', () => {
-  /* Nuxt кладёт свой `$fetch` в `globalThis`; повторов у него в проекте нет. */
+  /* Nuxt puts its `$fetch` into `globalThis`; in the project it has no retries. */
   beforeAll(() => {
     Reflect.set(globalThis, '$fetch', ofetch.create({ retry: 0 }))
   })
@@ -196,7 +196,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s, H
       entrypoints: [join(import.meta.dir, 'browser-kit.ts')],
       target: 'browser',
       format: 'iife',
-      /* Как в клиентской сборке Nuxt. */
+      /* As in the Nuxt client build. */
       define: { 'import.meta.server': 'false' },
     })
     await page.addScriptTag({ content: await bundle.outputs[0]!.text() })
@@ -218,7 +218,8 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s, H
     await page.click('button')
     let answer = await shown()
     if (name === 'webkit') {
-      /* WebKit POST сам не переотправляет: человек видит обрыв и жмёт ещё раз, а `useOperation` шлёт прежний ключ. */
+      /* WebKit does not resend a POST by itself: the user sees the failure and clicks again, and
+         `useOperation` sends the same key. */
       expect(answer).toBe('обрыв')
       await page.click('button')
       answer = await shown()

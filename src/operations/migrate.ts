@@ -23,8 +23,8 @@ const INSTALL = `
 `
 
 /**
- * Шаг мигратора: ставит схему ключей операций, владелец — роль мигратора. `appRole` — роль подов, если это другая роль: ей даются
- * только чтение и запись строк.
+ * Migrator step: installs the schema of operation keys, owned by the migrator role. `appRole` is the role of
+ * the pods, if it is a different role: it is granted only reading and writing rows.
  */
 export function operationsSchema({ appRole }: { appRole?: string } = {}): MigrationStep {
   return {
@@ -32,8 +32,8 @@ export function operationsSchema({ appRole }: { appRole?: string } = {}): Migrat
     async run(client, log) {
       const [found] = await client<Array<{ installed: boolean }>>`
         select to_regclass(${TABLE}) is not null as installed`
-      /* Только когда таблицы нет: `create index if not exists` берёт лок таблицы и тогда, когда строить нечего, — он встал бы в
-         очередь за долгой транзакцией с ключом и остановил бы все записи после себя. */
+      /* Only when the table is missing: `create index if not exists` takes a table lock even when there is nothing
+         to build; it would queue behind a long transaction with a key and stop all writes after itself. */
       if (found?.installed === true) log('схема актуальна')
       else {
         await client.begin((sql) => sql.unsafe(INSTALL))

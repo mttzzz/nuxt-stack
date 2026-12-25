@@ -11,7 +11,7 @@ import {
   startServer,
 } from './helpers/fixture.ts'
 
-/* Заголовки проверяются на собранном сервере: там и статика, и рендерер Nuxt, и `routeRules`, и хуки плагинов проекта. */
+/* Headers are checked on the built server: it has static files, the Nuxt renderer, `routeRules` and the project's plugin hooks. */
 
 const BUILD_TIMEOUT_MS = 120_000
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'headers')
@@ -28,7 +28,7 @@ const NAMES = [
   'x-robots-tag',
 ]
 
-/* Заголовки ответа из списка выше; `null` — заголовка нет. */
+/* Response headers from the list above; `null` means the header is absent. */
 async function headersOf(server: RunningServer, path: string): Promise<[number, Record<string, string | null>]> {
   const response = await fetch(server.origin + path)
   await response.arrayBuffer()
@@ -82,7 +82,7 @@ describe('заголовки по умолчанию', () => {
     expect(await headersOf(server, path)).toEqual([200, SECURE])
   })
 
-  /* Ответы об ошибке Nuxt сам делает строже — их и оставляем, добавляя только недостающее. */
+  /* Nuxt itself makes error responses stricter: we keep those and add only what is missing. */
   test('404 с JSON: строгие заголовки обработчика ошибок на месте, HSTS добавлен', async () => {
     expect(await headersOf(server, '/api/missing')).toEqual([
       404,
@@ -102,7 +102,7 @@ describe('заголовки по умолчанию', () => {
     ])
   })
 
-  /* Две политики браузер исполняет обе: чужая про своё, наша — про фрейм. */
+  /* The browser enforces both policies: the other one covers its own matters, ours covers framing. */
   test('заголовки ручки остаются, а к её политике без frame-ancestors добавляется вторая — только с ним', async () => {
     expect(await headersOf(server, '/api/own')).toEqual([
       200,
@@ -162,12 +162,12 @@ describe('проект со своим входом сервера и чужим
         server: false,
         headers: { frameAncestors: ["'self'", 'https://client.example.com'] },
       })
-      /* Вход пресета слушает `HOST` из окружения, а `localhost` здесь — только `::1`. */
+      /* The preset's entry listens on `HOST` from the environment, and `localhost` here is only `::1`. */
       const server = await startServer(dir, { HOST: '127.0.0.1', NITRO_HOST: '127.0.0.1' })
       servers.push(server)
 
       expect(server.output()).not.toContain('[nuxt-stack]')
-      /* `X-Frame-Options` чужой адрес не выразит: без второй политики ручку со своей CSP не защищало бы ничего. */
+      /* `X-Frame-Options` cannot express a foreign origin: without a second policy nothing would protect an endpoint with its own CSP. */
       const [, own] = await headersOf(server, '/api/own')
       expect([own['content-security-policy'], own['x-frame-options']]).toEqual([
         "default-src 'self', frame-ancestors 'self' https://client.example.com",

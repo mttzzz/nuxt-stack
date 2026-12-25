@@ -3,15 +3,15 @@ import type { Nuxt } from 'nuxt/schema'
 
 import { minifyInline } from './minify.ts'
 
-/* Скрипты прямо в разметке страницы. Вставляет их сервер, а не `app.head`: тот целиком едет и в браузерную сборку. Там скрипты лежали бы
-   вторым экземпляром, а номер выпуска внутри них менял бы на каждой выкатке имя входного файла и всех, кто на него ссылается: вкладка
-   качала бы заново код, в котором ничего не изменилось. */
+/* Scripts placed directly in the page markup. The server inserts them, not `app.head`: the latter goes whole into the browser build too.
+   There the scripts would exist as a second copy, and the release number inside them would on every rollout change the name of the entry
+   file and of everything that references it: a tab would re-download code in which nothing had changed. */
 
 export interface InlineScript {
-  /** Значение `data-nuxt-stack`: по нему скрипт узнают в разметке. */
+  /** Value of `data-nuxt-stack`: the script is recognized by it in the markup. */
   name: string
   code: string
-  /** `head` — раньше всего, что страница грузит: слушатели обязаны стоять до entry. */
+  /** `head`: before anything the page loads: the listeners must be in place before the entry. */
   position: 'head' | 'bodyClose'
 }
 
@@ -25,7 +25,7 @@ export function addInlineScript(script: InlineScript, nuxt: Nuxt): void {
   }
   const own = [script]
   added.set(nuxt, own)
-  /* `code` читается здесь, а не при добавлении: чей-то текст известен, только когда отработали все модули. */
+  /* `code` is read here, not when added: the text of some scripts is known only after all modules have run. */
   async function tagsAt(position: InlineScript['position']): Promise<string> {
     const tags = own
       .filter((item) => item.position === position)

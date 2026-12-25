@@ -1,16 +1,16 @@
-/* Политика заголовков, которую `setupHeaders` кладёт в сборку. */
+/* The header policy that `setupHeaders` puts into the build. */
 declare module '#nuxt-stack/headers' {
-  /* oxlint-disable-next-line typescript/consistent-type-imports -- обычный импорт по относительному пути здесь запрещён (TS2439) */
+  /* oxlint-disable-next-line typescript/consistent-type-imports -- a regular import by relative path is forbidden here (TS2439) */
   export const policy: import('../headers.ts').HeaderPolicy
 }
 
-/* Кого видно в поиске: `setupSearch`. */
+/* Who is visible in search: `setupSearch`. */
 declare module '#nuxt-stack/search' {
-  /* oxlint-disable-next-line typescript/consistent-type-imports -- обычный импорт по относительному пути здесь запрещён (TS2439) */
+  /* oxlint-disable-next-line typescript/consistent-type-imports -- a regular import by relative path is forbidden here (TS2439) */
   export const policy: import('../search.ts').SearchPolicy
 }
 
-/* Без чего сервер не стартует: `setupBootCheck`. */
+/* What the server does not start without: `setupBootCheck`. */
 declare module '#nuxt-stack/boot-check' {
   export const requiredEnv: readonly string[]
 }

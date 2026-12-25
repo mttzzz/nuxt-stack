@@ -1,4 +1,4 @@
-/** Кому апгрейд отказывает, хотя `/api/session` считает вошедшим, и сколько раз апгрейд читал сессию. */
+/** Whom the upgrade refuses although `/api/session` treats them as signed in, and how many times the upgrade read the session. */
 export const fixtureState = { refused: new Set<string>(), reads: 0 }
 
 export const userOf = (headers: Headers): string | undefined =>

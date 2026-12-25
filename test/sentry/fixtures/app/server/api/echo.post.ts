@@ -3,8 +3,8 @@ import { createServer, request } from 'node:http'
 import { captureException } from '@sentry/bun'
 import { defineHandler, readBody } from 'nuxt/server'
 
-/* Запрос с телом, который сам ходит наружу обоими клиентами и держит свой сервер на node:http. Секрет — из окружения: строки кода вокруг
-   кадра SDK кладёт в событие. */
+/* A request with a body, where the request itself calls out with both clients and runs its own server on node:http.
+   The secret comes from the environment: the SDK puts the code lines around a frame into the event. */
 export default defineHandler(async (event) => {
   await readBody(event)
   const { INNER_SECRET, UPSTREAM_URL } = process.env

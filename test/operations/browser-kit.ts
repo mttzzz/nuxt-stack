@@ -1,5 +1,5 @@
-/* Вход страницы теста: `useOperation` собран, как в приложении. `FormData` и `URLSearchParams` проверяются только в браузере: у Bun
-   они, в отличие от движков, раскрываются в JSON сами. */
+/* The test page's entry: `useOperation` is built as in the app. `FormData` and `URLSearchParams` are checked
+   only in the browser: in Bun, unlike in the browser engines, they expand into JSON by themselves. */
 
 import { type OperationRequestOptions, useOperation } from '../../src/operations/client.ts'
 
@@ -15,7 +15,7 @@ const form = (...files: (Blob | [Blob, string])[]) => {
   return data
 }
 
-/* Пары «одно и то же действие» и «другое»: второе отличается от первого ровно одним. */
+/* Pairs of "the same action" and "another one": the second differs from the first in exactly one thing. */
 const pairs: Record<string, [() => unknown, () => unknown]> = {
   'размер файла': [() => form(file('1')), () => form(file('12'))],
   'имя файла': [() => form(file('1')), () => form(file('1', 'b.txt'))],
@@ -25,7 +25,7 @@ const pairs: Record<string, [() => unknown, () => unknown]> = {
   'параметры формы': [() => new URLSearchParams('a=1'), () => new URLSearchParams('a=2')],
 }
 
-/* Части одного файла: имя, размер и тип у них одни, а движок кладёт в `FormData` с временем самого добавления. */
+/* Parts of one file: same name, size and type, and the engine puts them into `FormData` with the time of the adding itself. */
 const source = file('abcdef', 'big.bin')
 const parts: Record<string, (n: number) => unknown> = {
   'сам кусок': (n) => source.slice(n * 3, n * 3 + 3),
@@ -33,7 +33,7 @@ const parts: Record<string, (n: number) => unknown> = {
   'кусок в форме под именем файла': (n) => form([source.slice(n * 3, n * 3 + 3), 'big.bin']),
 }
 
-/** Транспорт, который запоминает ключ и обрывается. */
+/** A transport that remembers the key and breaks off. */
 function lost(sent: string[]) {
   return async (_url: string, { headers }: OperationRequestOptions) => {
     sent.push(headers['idempotency-key']!)
@@ -43,7 +43,7 @@ function lost(sent: string[]) {
 
 const ignore = () => undefined
 
-/** Для каждой пары: ключ первого действия, его повтора после обрыва и другого действия. */
+/** For each pair: the key of the first action, of its retry after a break, and of the other action. */
 async function keysOfPairs(): Promise<Record<string, { repeated: boolean; distinct: boolean }>> {
   const results = await Promise.all(
     Object.entries(pairs).map(async ([name, [first, other]]) => {
@@ -58,7 +58,8 @@ async function keysOfPairs(): Promise<Record<string, { repeated: boolean; distin
   return Object.fromEntries(results)
 }
 
-/** Две части разом; потом повтор первой тем же объектом, после паузы: WebKit у куска в форме отдаёт текущее время. */
+/** Two parts in parallel; then a retry of the first with the same object, after a pause:
+ * for a chunk in a form WebKit returns the current time. */
 async function keysOfParts(): Promise<Record<string, { sent: number; distinct: boolean; repeated: boolean }>> {
   const results = await Promise.all(
     Object.entries(parts).map(async ([name, make]) => {

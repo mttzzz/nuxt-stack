@@ -7,14 +7,14 @@ const LANE = 'lanes/imgproxy.yaml'
 const SERVICE = 'services/imgproxy/Dockerfile'
 const IMAGE = /^ghcr\.io\/imgproxy\/imgproxy:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/u
 
-/* Своё у прода и у дорожки: адреса, доступы, число воркеров. */
+/* Specific to production and to the lane: addresses, credentials, number of workers. */
 const OWN_KEYS =
   /^(?:AWS_\w+|IMGPROXY_(?:KEY|SALT|WORKERS|USE_S3|S3_\w+|ALLOWED_SOURCES|ALLOW_PRIVATE_SOURCE_ADDRESSES))$/u
-/* Поворот по EXIF, срез метаданных и размеры результата в заголовках ответа. */
+/* EXIF rotation, metadata stripping and the result's dimensions in the response headers. */
 const REQUIRED_FLAGS = ['IMGPROXY_AUTO_ROTATE', 'IMGPROXY_STRIP_METADATA', 'IMGPROXY_ENABLE_DEBUG_HEADERS']
-/* Снимок iPhone в 48 Мп: 8064 × 6048. */
+/* A 48 MP iPhone shot: 8064 × 6048. */
 const LARGEST_PHOTO_PIXELS = 8064 * 6048
-/* Худшая скорость, с которой хранилище отдаёт файл. */
+/* The worst speed at which the storage serves a file. */
 const STORAGE_BYTES_PER_S = 5_000_000
 
 interface Container {
@@ -45,19 +45,19 @@ function prodEnv(project: Checkout): Record<string, string> {
 }
 
 export interface ImgproxyOptions {
-  /** Сколько клиент в приложении ждёт ответа imgproxy. */
+  /** How long the client in the app waits for an imgproxy response. */
   clientTimeoutMs: number
-  /** Самый большой файл, который приложение принимает. */
+  /** The largest file the app accepts. */
   maxFileBytes: number
-  /** Адрес, с которого imgproxy читает в проде: `https://my-app.example.com/` или `s3://my-app/`. */
+  /** The address imgproxy reads from in production: `https://my-app.example.com/` or `s3://my-app/`. */
   prodSource: string
-  /** То же для дорожки. */
+  /** The same for the lane. */
   laneSource?: string
 }
 
 /**
- * imgproxy в проде и в дорожке один и тот же: на расхождении зелёные тесты ничего не значат. Сроки и потолки — одна цепочка в трёх местах:
- * сервис, его под и клиент в приложении.
+ * imgproxy is the same in production and in the lane: if they diverge, green tests mean nothing.
+ * Deadlines and ceilings are one chain in three places: the service, its pod and the client in the app.
  */
 export const imgproxyGuard = defineGuard(
   'imgproxy',
@@ -89,7 +89,7 @@ export const imgproxyGuard = defineGuard(
         return REQUIRED_FLAGS.filter((key) => prod[key] !== 'true').map((key) => `${VALUES}: ${key}: 'true'`)
       },
       'потолки пропускают всё, что принимает приложение'() {
-        /* На превышении imgproxy отвечает той же ошибкой, что и на битый файл. */
+        /* When the limit is exceeded, imgproxy responds with the same error as for a broken file. */
         const size = limit('IMGPROXY_MAX_SRC_FILE_SIZE')
         const problems: string[] = []
         if (size < maxFileBytes) {
@@ -113,7 +113,7 @@ export const imgproxyGuard = defineGuard(
         const client = clientTimeoutMs / 1000
         const rules: [holds: boolean, problem: string][] = [
           [download < total, `скачивание ${download} с не меньше всей обработки ${total} с`],
-          /* Иначе клиент повторит запрос, который воркер ещё считает. */
+          /* Otherwise the client retries a request that the worker is still processing. */
           [total < client, `клиент ждёт ${client} с, а обработка идёт до ${total} с`],
           [client < grace, `грейс пода ${grace} с не вмещает запрос клиента ${client} с`],
           [stop >= total * 2, `IMGPROXY_GRACEFUL_STOP_TIMEOUT ${stop} с меньше двух обработок по ${total} с`],
@@ -132,8 +132,9 @@ export const imgproxyGuard = defineGuard(
             `prodSource: ${prodSource} — нужен один хост и косая после него, иначе приставке подойдёт и чужой`,
           )
         }
-        /* Адрес DigitalOcean Spaces изнутри VPC — частный: с запретом imgproxy отвечает 404 на каждое фото. Периметр держат источник и запрет
-           редиректов: список источников на них не распространяется. У `s3://` адрес не проверяется, и запрет ничему не мешает. */
+        /* The DigitalOcean Spaces address from inside the VPC is private: with the ban, imgproxy responds 404 to
+           every photo. The perimeter is enforced by the source and the ban on redirects: the source list does not
+           apply to them. For `s3://` the address is not checked, and the ban does not get in the way. */
         const perimeter: [key: string, value: string, why: string][] = isHttp
           ? [
               [
@@ -149,7 +150,7 @@ export const imgproxyGuard = defineGuard(
         }
         for (const { env } of laneContainers(project)) {
           const sources = env.IMGPROXY_ALLOWED_SOURCES?.split(',') ?? []
-          /* Источник — приставка адреса: `https://` пустил бы и к проду. */
+          /* A source is an address prefix: `https://` would let requests reach production too. */
           if (sources.length === 0 || sources.some((source) => prodSource.startsWith(source))) {
             problems.push(`${LANE}: IMGPROXY_ALLOWED_SOURCES — только бакеты дорожки, без ${prodSource}`)
           }
@@ -164,7 +165,7 @@ export const imgproxyGuard = defineGuard(
         const problems: string[] = []
         for (const name of ['IMGPROXY_KEY', 'IMGPROXY_SALT']) {
           const value = test[`NUXT_${name}`] ?? ''
-          /* `Buffer.from(…, 'hex')` молча обрывает ключ на первом чужом символе, и подпись не сходится. */
+          /* `Buffer.from(…, 'hex')` silently cuts the key off at the first foreign character, and the signature does not match. */
           if (!/^(?:[0-9a-f]{2})+$/iu.test(value)) {
             problems.push(`.env.test: NUXT_${name} — нужна строка hex`)
           } else if (laneContainers(project).some(({ env }) => env[name] !== value)) {

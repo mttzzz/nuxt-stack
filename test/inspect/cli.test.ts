@@ -6,7 +6,7 @@ import type { Known, Report } from '../../src/test/inspect/findings.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 import { run } from '../test-kit/project.ts'
 
-/* `nuxt-stack inspect` в собранном портале с каркасом Nuxt UI, входом, таблицей, формой и окном. */
+/* `nuxt-stack inspect` in a built portal with the Nuxt UI shell, sign-in, a table, a form and a window. */
 setDefaultTimeout(900_000)
 
 const CLI = 'node_modules/@mttzzz/nuxt-stack/src/cli/index.ts'
@@ -43,14 +43,14 @@ async function inspect(...args: string[]) {
 
 /* What is broken in the pages of the fixture on purpose, and one that the notice of Nuxt UI brings along. */
 const PLANTED = [
-  /* `/orders`: кнопки шапки не оставили места заголовку. */
+  /* `/orders`: the header buttons left no room for the title. */
   'за краем | /orders | div{root} > div{right} > button{base}',
   'заголовок пропал | /orders | div{root} > div{left} > h1{title}',
-  /* `/orders/[id]`: забытое поле. */
+  /* `/orders/[id]`: a forgotten field. */
   'мусор в тексте | /orders/[id] | div{root} > div{body} > p',
-  /* `/orders`: полоске о сбое чтения велели молчать, а слов о нём нет. */
+  /* `/orders`: the read failure banner was told to stay silent, and there are no words about the failure. */
   'обновление упало: молчит | * | /api/orders',
-  /* `/settings`: окно, которое молчит. */
+  /* `/settings`: a modal that stays silent. */
   'отказ записи: молчит | /settings | div{content} > div{footer} > button{base}',
   'подпись усечена | /orders | div{root} > div{left} > h1{title}',
   'сбой: выдан за пустоту | /orders | страница',

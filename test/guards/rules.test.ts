@@ -24,7 +24,7 @@ function rulesOf(name: Name, root: string, options: Partial<StackGuardsOptions> 
   ])
 }
 
-/** Правка файла зелёного проекта. */
+/** An edit of a file of the green project. */
 function edit(file: string, from: string, to: string): Changes {
   const text = GREEN[file]
   if (!text?.includes(from)) throw new Error(`${file}: нет «${from}»`)
@@ -46,7 +46,7 @@ const PLUGIN = 'app/plugins/reload.client.ts'
 const RESET = 'lanes/db-reset.sql'
 const USERS = 'server/db/users.ts'
 
-/** Проект, у которого в pre-push один шаг; `scripts` дописаны к общим, `own` — свои проверки в `package.json`. */
+/** A project with a single step in pre-push; `scripts` are appended to the shared ones, `own` are its own checks in `package.json`. */
 function oneStep(run: string, scripts: Record<string, string> = {}, own: string[] = ['test:project']): Changes {
   const manifest: { scripts: Record<string, string> } = JSON.parse(GREEN['package.json'] ?? '')
   const all = { ...manifest.scripts, 'test:unit': 'bun test ./test/unit', check: 'nuxt-stack check', ...scripts }
@@ -68,7 +68,7 @@ export default { dialect: 'postgresql', schema: './server/db/schema.ts', out: '.
 const OLD_CHUNKS = "    deployGuard: { oldChunksFrom: 'https://my-app-files.example.com' },\n"
 const SPACES = edit('nuxt.config.ts', 'my-app-files.example.com', 'my-app-files.fra1.digitaloceanspaces.com')
 
-/* Правила egress, какими их пишут в values. */
+/* Egress rules the way they are written in values. */
 const INTERNET =
   '{ to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 192.168.0.0/16] } }], ports: [{ protocol: TCP, port: 443 }] }'
 const VPC_SPACES = '{ to: [{ ipBlock: { cidr: 10.20.30.40/32 } }], ports: [{ protocol: TCP, port: 443 }] }'
@@ -81,12 +81,12 @@ const screen = (markup: string): Changes => ({ [SCREEN]: `<template>\n  ${markup
 interface Red {
   rule: string
   changes: Changes
-  /** Часть строки, которую увидит разработчик: место поломки и что исправить. */
+  /** The part of the line the developer will see: where the breakage is and what to fix. */
   says: string
   options?: Partial<StackGuardsOptions>
 }
 
-/* На каждое правило — хотя бы одна поломка, которую оно обязано поймать. */
+/* Each rule has at least one breakage that it must catch. */
 const QUERY_CLIENT: Changes = {
   'app/plugins/query.client.ts': `import { createQueryClient } from '@mttzzz/nuxt-stack/query'
 
@@ -94,7 +94,7 @@ export const queryClient = createQueryClient({ staleTime: 0, refetchOnReturn: tr
 `,
 }
 
-/* Общее у гардов по местам: исключение, под которым ничего нет. */
+/* Common to the per-location guards: an exception that covers nothing. */
 const EMPTY_ROUTE = 'export default defineHandler(() => null)\n'
 
 const unused = (name: Name): Red => ({
@@ -109,7 +109,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     ...(
       [
         ["$fetch<string>('/api/order')", 'GET /api/order — такой ручки нет'],
-        /* Ручка есть только глубже: /api/health/ready. */
+        /* An endpoint exists only deeper: /api/health/ready. */
         ["$fetch('/api/health')", 'GET /api/health — такой ручки нет'],
         ["$fetch('/api/orders', { method: 'DELETE' })", 'DELETE /api/orders — такой ручки нет'],
         ["$fetch(`/api/files/${key}`, { method: 'PUT', body })", 'PUT /api/files/* — такой ручки нет'],
@@ -137,7 +137,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: `${SCREEN}:2: GET /api/export — такой ручки нет`,
     },
     {
-      /* Ловушка всего `/api` за ручку не считается. */
+      /* A catch-all for the whole `/api` does not count as an endpoint. */
       rule: 'у каждого адреса есть ручка',
       changes: {
         'server/api/[...path].ts': "export { ordersList as default } from '~~/server/modules/orders'\n",
@@ -268,13 +268,13 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: `${SCREEN}:2: ${says}`,
     })),
     {
-      /* Знак свой, и слов в нём нет, а назвать ссылку снаружи забыли. */
+      /* The icon is a custom one with no words in it, and the caller forgot to name the link from outside. */
       rule: 'у каждой кнопки, ссылки, поля и окна есть имя',
       changes: edit('app/pages/names.vue', '<AppLogo aria-label="На главную" />', '<AppLogo />'),
       says: 'app/components/app-logo.vue:2: <NuxtLink> из одного значка',
     },
     {
-      /* Имя снаружи ложится на корень, а не на ссылку внутри него. */
+      /* A name passed from outside lands on the root, not on the link inside it. */
       rule: 'у каждой кнопки, ссылки, поля и окна есть имя',
       changes: {
         'app/components/app-logo.vue': '<template>\n  <div><NuxtLink to="/"><svg /></NuxtLink></div>\n</template>\n',
@@ -512,7 +512,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'server/api/dev-login.get.ts: вход без письма открыт всем',
     },
     {
-      /* Закомментированная проверка — не проверка. */
+      /* A commented-out check is not a check. */
       rule: 'dev-вход отказывает всем, кроме dev и тестов',
       changes: edit('server/utils/dev-only.ts', 'if (!isDev && !getRuntimeConfig().testMode) {', 'if (false) {'),
       says: 'server/api/dev-login.get.ts: вход без письма открыт всем',
@@ -523,7 +523,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'server/api/dev/login.get.ts: вход без письма открыт всем',
     },
     {
-      /* Отрицание перечня, где есть не только dev и тесты, пускает и в проде. */
+      /* Negating a list that holds more than just dev and tests lets requests through in production too. */
       rule: 'dev-вход отказывает всем, кроме dev и тестов',
       changes: edit(
         'server/utils/dev-only.ts',
@@ -550,7 +550,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: `${USERS}:4: таблица «users»`,
     },
     {
-      /* Проверка регистра без уникального индекса не мешает двум одинаковым адресам. */
+      /* A case check without a unique index does not prevent two identical addresses. */
       rule: 'у таблицы входа почта уникальна без учёта регистра',
       changes: edit(USERS, "  uniqueIndex('admins_email_key').on(t.email),\n", ''),
       says: `${USERS}:8: таблица «admins»`,
@@ -561,13 +561,13 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'таблица «admins»',
     },
     {
-      /* Частичный индекс держит только свою часть строк. */
+      /* A partial index enforces only its own subset of rows. */
       rule: 'у таблицы входа почта уникальна без учёта регистра',
       changes: edit(USERS, '.on(sql`lower(${t.email})`)', '.on(sql`lower(${t.email})`).where(sql`true`)'),
       says: 'таблица «users»',
     },
     {
-      /* Составной — только пару. */
+      /* A composite one enforces only the pair. */
       rule: 'у таблицы входа почта уникальна без учёта регистра',
       changes: edit(USERS, '.on(sql`lower(${t.email})`)', '.on(t.id, sql`lower(${t.email})`)'),
       says: 'таблица «users»',
@@ -674,7 +674,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: `${MENU}: i-lucide-rocket не видит скан`,
     },
     {
-      /* Без модуля пакета скана нет вовсе — заводской гард видит только вместе с модулем. */
+      /* Without the package module there is no scan at all: the stock guard only sees it along with the module. */
       rule: 'иконка из app/ и shared/ едет со сборкой',
       changes: edit('nuxt.config.ts', ", '@mttzzz/nuxt-stack'", ''),
       says: `${MENU}: i-lucide-rocket не видит скан`,
@@ -985,7 +985,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'NUXT_TELEGRAM_TOKEN: исключение больше не нужно',
     },
     {
-      /* В `.env.test` его нет, а дорожке он достаётся из секретов и так. */
+      /* It is not in `.env.test`, and the lane gets it from the secrets anyway. */
       rule: 'дорожка не пишет в Telegram',
       changes: edit(
         'nuxt.config.ts',
@@ -1012,7 +1012,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'lanes/db-reset.sql: нет — копия прода несёт живые задачи',
     },
     {
-      /* Фильтр по очереди оставил бы задачи `.lost` живыми. */
+      /* A filter by queue would leave the `.lost` jobs alive. */
       rule: 'сброс гасит задачи и расписания pg-boss',
       changes: edit(RESET, "'active');", "'active') and name not like '%.lost';"),
       says: 'нет эталонного блока про pgboss.job',
@@ -1079,7 +1079,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: '.oxlintrc.json: categories.style: "off"',
     },
     {
-      /* Через `extends` этот ключ не приезжает, даже если в основе он есть. */
+      /* This key does not come through `extends`, even if the base has it. */
       rule: 'категории и строгость — общие',
       changes: {
         '.oxlintrc.json': `{ "extends": ["${PRESET}", "./lint-base.json"] }\n`,
@@ -1115,7 +1115,8 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: '.oxlintrc.json: typescript/no-explicit-any — его категория выключена целиком',
     },
   ],
-  /* Все формы записи: стрелкой, ссылкой, своей функцией, своей стрелкой из обработчика, свойством и методом объекта. */
+  /* All the ways to write it: as an arrow, a reference, a function of one's own, one's own arrow called from
+     the handler, an object property and an object method. */
   manifestReload: [
     "nuxtApp.hook('app:manifest:update', () => reloadNuxtApp())\n",
     "nuxtApp.hooks.hook('app:manifest:update', reloadNuxtApp)\n",
@@ -1283,7 +1284,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: `${SCREEN}:2: ${says}`,
     })),
     {
-      /* Правят само поле даты, а не каждое окно, где оно стоит. */
+      /* The fix goes into the date field itself, not into every window that contains it. */
       rule: 'страница не ждёт графиков и содержимого закрытых окон',
       changes: {
         ...screen('<UModal title="Срок"><template #body><OrderTitle /></template></UModal>'),
@@ -1411,7 +1412,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: edit('lefthook.yml', '    - name: project', '    - name: project\n      skip: true'),
       says: 'test/unit/infra/guards.test.ts: читает файлы проекта',
     },
-    /* Набор, который видит `nuxt-stack check`, — те же команды: правила о них действуют и здесь. */
+    /* The set that `nuxt-stack check` sees is the same commands: the rules about them apply here too. */
     {
       rule: 'пути команд существуют',
       changes: oneStep('bun run check', { 'test:component': 'bun test ./test/component' }),
@@ -1598,7 +1599,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'nuxt.config.ts: nitro.imports.autoImport должен быть false',
     },
     {
-      /* Без модуля пакета выключить автоимпорт некому. */
+      /* Without the package module nothing turns auto-import off. */
       rule: 'автоимпорт Nitro выключен',
       changes: {
         'nuxt.config.ts': GREEN['nuxt.config.ts']
@@ -1683,7 +1684,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: edit(REGISTRY, "'./admins'", "'./current-user'"),
       says: `${REGISTRY}: тянет server/db/client.ts`,
     },
-    /* Через два файла от входа. */
+    /* Two files away from the entry point. */
     ...[
       '#imports',
       '#my-module/config',
@@ -1704,7 +1705,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
         ['server/utils/report.ts', "export { ordersList } from '~~/server/modules/orders'", '~~/server/modules/orders'],
         ['server/db/stored.ts', "export type { StoredFile } from '../modules/files'", '../modules/files'],
         ['server/utils/socket.ts', "export const load = () => import('../routes/feed.get')", '../routes/feed.get'],
-        /* Обход: модуль берёт сессию, она — вход, а вход — снова модуль. */
+        /* A way around: the module uses the session, the session uses sign-in, and sign-in uses the module again. */
         ['server/utils/session.ts', "export { auth } from './auth'", './auth'],
         ['shared/types/session.d.ts', "export type { auth } from '~~/server/utils/auth'", '~~/server/utils/auth'],
       ] as const
@@ -1734,7 +1735,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'server/utils/auth.ts: исключение больше не нужно',
     },
     {
-      /* Плагин стоит над модулями и без списка. */
+      /* The plugin is above the modules even without the list. */
       rule: 'исключения ещё нужны',
       changes: {},
       options: { serverModules: { ...MODULES, above: { ...MODULES.above, 'server/plugins/auth.ts': 'плагин' } } },
@@ -1859,7 +1860,7 @@ it.each<[string, Changes]>([
   expect(await rules['своя сетевая политика пускает под к бакету']?.()).toEqual([])
 })
 
-/* Формы, на которых гард не должен ошибаться: нарушения в них нет. */
+/* Shapes the guard must not get wrong: there is no violation in them. */
 it.each<[string, Name, string, Changes]>([
   [
     'сервер без своего nitro.imports под модулем пакета',
@@ -2027,7 +2028,7 @@ it.each<[string, Name, string, Changes]>([
 })
 
 it('migrations: миграция есть — зелёный, в схему дописали колонку — красный', async () => {
-  /* Свой проект: `change` не знает о файлах, которые заведёт drizzle-kit. */
+  /* A project of its own: `change` does not know about the files that drizzle-kit will create. */
   const project = createProject()
   const cwd = project.change({ 'drizzle.config.ts': DRIZZLE_CONFIG, 'drizzle/0000_init/migration.sql': undefined })
   const generate = ['node_modules/drizzle-kit/bin.js', 'generate', '--name', 'init']

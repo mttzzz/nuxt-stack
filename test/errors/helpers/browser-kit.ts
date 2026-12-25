@@ -1,4 +1,4 @@
-/* Вход страницы теста: ofetch и пакет собраны, как в приложении, а сбои настоящие — от сервера `fault-server.ts` и движка. */
+/* Test page entry: ofetch and the package are bundled as in the app; failures are real, from `fault-server.ts` and the engine. */
 
 import {
   MutationObserver,
@@ -23,7 +23,7 @@ const after = (ms: number) => {
 const get = (path: string, signal?: AbortSignal) => ofetch(path, { retry: 0, ...(signal && { signal }) })
 const send = (path: string, method: 'POST' | 'PATCH') => ofetch(path, { method, body: { name: 'x' }, retry: 0 })
 
-/* Сроки и отмены настоящие: проверяется, что бросает движок. */
+/* Deadlines and cancellations are real: what is checked is what the engine throws. */
 const scenarios = {
   drop: () => get('/drop'),
   dropPost: () => send('/drop', 'POST'),
@@ -52,7 +52,7 @@ const scenarios = {
 export type Scenario = keyof typeof scenarios
 
 export interface Observed {
-  /* Что бросил движок. */
+  /* What the engine threw. */
   thrown: string
   cause?: string
   kind: string
@@ -84,7 +84,7 @@ async function observe(scenario: Scenario): Promise<Observed | undefined> {
   }
 }
 
-/* Клиент запросов приложения: состояние читает тест. */
+/* The application's query client: the test reads its state. */
 let client: QueryClient
 const reads = new Map<string, { getCurrentResult: () => QueryObserverResult }>()
 const writes = new Map<string, { getCurrentResult: () => MutationObserverResult }>()
@@ -119,7 +119,7 @@ const query = {
   },
 }
 
-/* Чтение мимо vue-query: первая попытка обрывается, дальше — удачная. */
+/* A read that bypasses vue-query: the first attempt is cut off, the next one succeeds. */
 const retried = { attempts: 0, failed: 0, result: undefined as unknown }
 
 function retry() {

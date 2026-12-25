@@ -10,7 +10,7 @@ test('заглушки проекта главнее, а названный ка
   expect(render(ToastButton)).toBe('тост проекта конфиг проекта «шапка»')
 })
 
-/* Молча принятая подмена ничего бы не подменила: авто-импорт ведёт в файл проекта. */
+/* A silently accepted substitution would substitute nothing: the auto-import points to a project file. */
 test('имя из файла stubs через mockNuxtRuntime не подменяется молча', () => {
   expect(() => mockNuxtRuntime({ useRuntimeConfig: () => ({}) })).toThrow('useRuntimeConfig')
 })

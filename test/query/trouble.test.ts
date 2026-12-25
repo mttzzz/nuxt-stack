@@ -7,7 +7,7 @@ import { createQueryClient } from '../../src/query/index.ts'
 import { type ReadTrouble, readTrouble } from '../../src/query/trouble.ts'
 import { refused } from '../errors/helpers/fetch-errors.ts'
 
-/* Сроки, которые обещает полоска, до секунды: в браузере часы страницы идут и сами. */
+/* The deadlines the banner promises, to the second: in a browser the page clock also runs on its own. */
 
 beforeEach(() => {
   jest.useFakeTimers()
@@ -30,7 +30,7 @@ test.each([
   const client = createQueryClient({ staleTime: 0, refetchOnReturn: false })
   const observer = new QueryObserver(client, { queryKey: ['orders'], queryFn, retryDelay: 60_000 })
   const leave = observer.subscribe(() => {})
-  /* Полоска осматривает раз в секунду, и первый раз — через секунду после запроса. */
+  /* The banner checks once a second, and the first time is one second after the request. */
   let found: ReadTrouble | undefined
   let passed = 0
   while (found === undefined && passed < 30) {

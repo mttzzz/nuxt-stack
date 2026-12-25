@@ -19,9 +19,9 @@ export function lines(user: User): unknown[] {
     EditDispute({ form, name: 'name', text: true }),
     EditDispute({ form, name: 'roleId', text: (id) => id.toFixed() }),
     EditDispute({ form, name: 'name' }),
-    // @ts-expect-error -- такого поля в форме нет
+    // @ts-expect-error -- the form has no such field
     EditDispute({ form, name: 'phone' }),
-    // @ts-expect-error -- значение поля — число
+    // @ts-expect-error -- the field value is a number
     EditDispute({ form, name: 'roleId', text: (id: string) => id }),
   ]
 }

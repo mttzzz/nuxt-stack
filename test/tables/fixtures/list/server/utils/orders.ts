@@ -17,7 +17,7 @@ const STATUSES = ['new', 'work', 'done'] as const
 const HOUR = 3_600_000
 const NEWEST = Date.UTC(2026, 11, 1)
 
-/* Свежие — первыми; id растут вместе с давностью: у строки № N на экране id N. */
+/* Newest first; ids grow with age: the row with № N on screen has id N. */
 const ORDERS: Order[] = Array.from({ length: 12_363 }, (_, index) => ({
   id: index + 1,
   number: `З-${String(index + 1).padStart(5, '0')}`,
@@ -27,7 +27,7 @@ const ORDERS: Order[] = Array.from({ length: 12_363 }, (_, index) => ({
   createdAt: new Date(NEWEST - index * HOUR).toISOString(),
 }))
 
-/* У каждого теста своя книга (заголовок `x-book`): его новые и удалённые заказы другим не видны. */
+/* Each test has its own book (`x-book` header): others do not see its new and deleted orders. */
 interface Book {
   added: Order[]
   removed: Set<number>

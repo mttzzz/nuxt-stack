@@ -5,26 +5,30 @@ import { isRead } from '../../request-kind.ts'
 import { sessionProblem, type UnavailableKind, unavailableKind } from '../session-problem.ts'
 import { currentAccess, isReadFailure, isSignedIn, whenAnswered } from './store.ts'
 
-/* Столько ждём слов самого действия: ответ ещё дочитывают и разбирают, а человек такой паузы не заметит. */
+/* How long we wait for the action's own words: the response is still being read and parsed,
+ * and a person will not notice such a pause. */
 const OWN_WORDS_MS = 300
 
 export interface SessionHandlers {
   /**
-   * Сервис временно недоступен, и действие человека не прошло, а страница об этом промолчала: назвала отказ словами `createFailureText` —
-   * не приходит. Сессия, скорее всего, жива: вкладку не уводим, действие можно повторить. О чтениях не приходит: о них говорит сам экран, а
-   * читают вкладки и без человека.
+   * The service is temporarily unavailable, the person's action failed, and the page kept quiet
+   * about it: if it named the failure with the words of `createFailureText`, this does not arrive.
+   * The session is most likely alive: the tab is not redirected, the action can be retried.
+   * It does not arrive for reads: the screen itself reports those,
+   * and tabs read even with no person there.
    */
   unavailable: (kind: UnavailableKind) => void
   /**
-   * Человек был вошедшим, а сессии больше нет — по любой причине: отозвана, истекла, пользователя удалили, вышли в соседней вкладке. Выход в
-   * этой вкладке — такая же потеря: отличить его может только проект, своим флагом. Гостю не приходит; вошёл снова и потерял опять — придёт
-   * ещё раз.
+   * The person was signed in, and the session is gone, for any reason: revoked, expired,
+   * the user was deleted, signed out in a neighboring tab. Sign-out in this tab is the same kind
+   * of loss: only the project can tell it apart, with its own flag. Does not arrive for a guest;
+   * if they sign in again and lose the session again, it arrives once more.
    */
   ended: () => void
 }
 
-/* Адрес того, кто ответил: после редиректа это может быть хранилище, а не мы. У ответа, собранного руками, его нет. `/api/auth/**` — ручки
-   самого Better Auth, их отказы разбирает его клиент. */
+/* The address of whoever answered: after a redirect it may be the storage, not us. A hand-built response has none. `/api/auth/**` are
+   the endpoints of Better Auth itself, their failures are handled by its client. */
 function isOurApi(input: RequestInfo | URL, response: Response): boolean {
   const { href, origin } = globalThis.location
   const requested = input instanceof Request ? input.url : input
@@ -32,7 +36,7 @@ function isOurApi(input: RequestInfo | URL, response: Response): boolean {
   return url.origin === origin && /^\/api\/(?!auth(?:\/|$))/u.test(url.pathname)
 }
 
-/* Копия: оригинал читает вызвавший код. */
+/* A copy: the calling code reads the original. */
 const jsonOf = (response: Response): Promise<unknown> =>
   response
     .clone()
@@ -40,9 +44,10 @@ const jsonOf = (response: Response): Promise<unknown> =>
     .catch(() => undefined)
 
 /**
- * Следит за стором сессии и за ответами нашего API; что узнал из ответа, сообщает раньше, чем его получит вызвавший код. Оборачивает
- * `globalThis.fetch`, а не `$fetch`: автоимпорт `$fetch` захвачен до плагинов, а `fetch` все берут в момент запроса. XMLHttpRequest — мимо:
- * для него `sessionProblem` и `unavailableKind`.
+ * Watches the session store and the responses of our API; what it learns from a response
+ * it reports before the calling code receives it. Wraps `globalThis.fetch`, not `$fetch`:
+ * the `$fetch` auto-import is captured before plugins, while everyone reads `fetch`
+ * at request time. XMLHttpRequest bypasses it: use `sessionProblem` and `unavailableKind` for that.
  */
 export function watchSession({ unavailable, ended }: SessionHandlers): void {
   const { session } = currentAccess()
@@ -50,8 +55,8 @@ export function watchSession({ unavailable, ended }: SessionHandlers): void {
   let wasSignedIn = isSignedIn(session.value)
   let checking: Promise<void> | undefined
 
-  /* Ожидание и сбой чтения — не ответы: вышедшим по ним никого не считаем. `sync` — чтобы обработчик отработал раньше, чем код, чей отказ
-     и заставил перечитать сессию, получит свой ответ. */
+  /* Waiting and a read failure are not answers: nobody is considered signed out because of them. `sync` makes the handler run before
+     the code whose failure forced the session re-read gets its response. */
   watch(
     () => session.value,
     (store) => {
@@ -63,14 +68,16 @@ export function watchSession({ unavailable, ended }: SessionHandlers): void {
     { flush: 'sync' },
   )
 
-  /* Сам отказ ничего не решает: он мог опоздать, и сессия уже другая. Решает новое чтение, а потерю увидит наблюдение выше. */
+  /* The refusal itself decides nothing: it could be late, with the session already different.
+   * A new read decides, and the watcher above will see the loss. */
   async function check(response: Response): Promise<void> {
     await session.value.refetch()
     if (isReadFailure(await whenAnswered(session, { fresh: true }))) sayUnlessSaid(response, 'session')
   }
 
-  /* Действие назовёт свой отказ само, и точнее: «неизвестно, выполнилось ли». Ждём этих слов и говорим, только если их нет. Записи, ушедшие
-     вместе, — одно действие: назван отказ одной, об остальных молчим. */
+  /* The action reports its refusal itself, and more precisely: "unknown whether it went through". We wait for
+     those words and speak only if they are absent. Writes sent together are one action: if the refusal of one
+     is reported, we keep quiet about the rest. */
   const refused = new Set<Response>()
   function sayUnlessSaid(response: Response, kind: UnavailableKind): void {
     refused.add(response)
@@ -88,7 +95,8 @@ export function watchSession({ unavailable, ended }: SessionHandlers): void {
     if (kind !== undefined) {
       if (!wasRead) sayUnlessSaid(response, kind)
     } else if (sessionProblem(response.status, body) === 'ended' && isSignedIn(session.value)) {
-      /* Отказ приходит пачкой, а каждое новое чтение отменяло бы предыдущее. Гостю перечитывать нечего: для него 401 — не новость. */
+      /* Refusals arrive in a batch, and each new read would cancel the previous one. A guest has nothing to
+         re-read: for them a 401 is not news. */
       checking ??= check(response).finally(() => {
         checking = undefined
       })

@@ -1,6 +1,6 @@
 export const EXPIRED = Symbol('expired')
 
-/** Исход работы либо `EXPIRED`, если она не уложилась в срок. Саму работу не отменяет. */
+/** The result of the work, or `EXPIRED` if it did not meet the deadline. Does not cancel the work itself. */
 export async function withDeadline<T>(work: Promise<T>, timeoutMs: number): Promise<T | typeof EXPIRED> {
   const { promise: expired, resolve } = Promise.withResolvers<typeof EXPIRED>()
   const timer = setTimeout(resolve, timeoutMs, EXPIRED)

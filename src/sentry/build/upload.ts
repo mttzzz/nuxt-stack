@@ -5,8 +5,9 @@ import type { Glob } from 'bun'
 
 import type { UploadManifest } from './sourcemaps.ts'
 
-/* Загрузчик карт исходников, отдельный процесс: `bun upload.ts <манифест>`, `SENTRY_AUTH_TOKEN` — в окружении. Делает то же, что плагин
-   Sentry внутри сборки, и тем же кодом: релиз, затем чанки с картами. Код выхода 0 — карты загружены. */
+/* Source map uploader, a separate process: `bun upload.ts <manifest>`, `SENTRY_AUTH_TOKEN` in the
+   environment. Does the same as the Sentry plugin inside the build, and with the same code: the release,
+   then the chunks with maps. Exit code 0: the maps are uploaded. */
 
 function print(text: string): void {
   process.stdout.write(`[nuxt-stack sentry] ${text}\n`)
@@ -14,10 +15,10 @@ function print(text: string): void {
 
 async function upload(manifestPath: string): Promise<boolean> {
   const { org, project, url, release, dirs }: UploadManifest = await Bun.file(manifestPath).json()
-  /* Пакет — зависимость `@sentry/vite-plugin`, а не наша: при изолированной раскладке node_modules виден он только оттуда. */
+  /* The package is a dependency of `@sentry/vite-plugin`, not ours: with an isolated node_modules layout it is visible only from there. */
   const plugin = Bun.resolveSync('@sentry/vite-plugin', import.meta.dir)
   const core: typeof BuildPlugins = await import(Bun.resolveSync('@sentry/bundler-plugins/core', dirname(plugin)))
-  /* Неглубокий клон не даёт найти коммиты релиза, но карты от них не зависят. */
+  /* A shallow clone makes finding the release commits impossible, but the maps don't depend on them. */
   const setCommits = { ...release?.setCommits, auto: true as const, shouldNotThrowOnFailure: true }
 
   let failed = false
@@ -48,5 +49,5 @@ async function upload(manifestPath: string): Promise<boolean> {
 
 const [manifestPath] = process.argv.slice(2)
 if (manifestPath === undefined) throw new Error('использование: bun upload.ts <манифест>')
-/* Выходит сам: соединения CLI Sentry держат процесс живым. */
+/* Calls exit itself: the Sentry CLI connections keep the process alive. */
 process.exit((await upload(manifestPath)) ? 0 : 1)

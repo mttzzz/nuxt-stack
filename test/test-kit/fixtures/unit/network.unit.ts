@@ -1,4 +1,4 @@
-/* Каждый выход наружу проглочен, как это делает отправка уведомления: сам по себе такой тест прошёл бы. */
+/* Every outbound attempt is swallowed, as notification sending does: on its own such a test would pass. */
 import { test } from 'bun:test'
 import { request } from 'node:http'
 import net from 'node:net'

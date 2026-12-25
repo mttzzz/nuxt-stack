@@ -6,7 +6,8 @@ import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { authenticate, defineSessionPlugin, readSession, type SessionReader } from '../../src/access/server/index.ts'
 import { startSdk } from '../sentry/helpers/sdk.ts'
 
-/* Что увидит Sentry, когда сессию не прочитать: сбой приходит на каждый запрос, и без шумоподавления каждый стал бы событием. */
+/* What Sentry will see when the session cannot be read: the failure arrives on every request,
+   and without noise suppression each one would become an event. */
 
 const START = Date.UTC(2030, 0, 1)
 const sentry = startSdk({ integrations: [captureConsoleIntegration({ levels: ['warn', 'error'] })] })
@@ -20,7 +21,7 @@ const outage = new DrizzleQueryError('select * from "sessions" where "token" = $
 const bug = new TypeError("undefined is not an object (evaluating 'row.id')")
 
 function register(cause: unknown, options: Partial<SessionReader> = {}): void {
-  /* Регистрация новая — и счёт минут с начала. */
+  /* A new registration also starts the minute count over. */
   defineSessionPlugin({ read: mock().mockRejectedValue(cause), ...options })()
 }
 

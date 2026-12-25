@@ -2,14 +2,14 @@
 import { CalendarDate } from '@internationalized/date'
 import { useQuery } from '@tanstack/vue-query'
 
-/* Поломка: забытое поле показано как `undefined`. Форма сделана верно, а о сбое чтения говорит полоска пакета. */
+/* Breakage: a forgotten field is shown as `undefined`. The form is done right, and the package's banner reports the read failure. */
 const { id } = useRoute('orders-id').params
 const { data } = useQuery({
   queryKey: ['orders', id],
   queryFn: () => $fetch<{ client: string; store: string }>(`/api/orders/${id}`),
 })
 const state = reactive({ client: '', sum: 1250.5, store: 'Минск' })
-/* Пока год недобран, набранное живёт только в поле. */
+/* Until the year is fully typed, the input is kept only in the field. */
 const saved = ref(new CalendarDate(2026, 12, 14))
 const day = shallowRef(saved.value)
 watch(day, (value) => {

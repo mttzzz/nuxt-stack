@@ -1,18 +1,18 @@
 import { rootCauseMessage } from '../postgres/root-cause.ts'
 
-/** Обход пулом фиксированной ширины: следующий элемент берёт тот, кто освободился. `Promise.all` по всему списку выслал бы тысячу
- *  запросов разом и упёрся в лимиты хранилища. */
+/** Traversal by a fixed-width pool: whoever is free takes the next item. `Promise.all` over the whole list would send a thousand
+ *  requests in one go and hit the storage limits. */
 export async function forEachPooled<T>(
   items: readonly T[],
   width: number,
   run: (item: T) => Promise<void>,
 ): Promise<void> {
-  /* Итератор один на всех, а `fromAsync` берёт из него следующий элемент, закончив с предыдущим. */
+  /* One iterator is shared by all, and `fromAsync` takes the next item from it after finishing the previous one. */
   const queue = items.values()
   await Promise.all(Array.from({ length: width }, () => Array.fromAsync(queue, (item) => run(item))))
 }
 
-/** То же, но отказ на одном элементе не останавливает остальные: ошибка одна на всех, в конце. `what` — начало её текста. */
+/** Same, but a failure on one item does not stop the rest: one error for all, at the end. `what` is the start of its text. */
 export async function settlePooled<T>(
   what: string,
   items: readonly T[],

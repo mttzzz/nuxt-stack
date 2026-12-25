@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const EXIT_TIMEOUT_MS = 2_000
 
-/* Браузер Playwright живёт в его кэше либо приходит из образа; номер ревизии в пути меняется с версией Playwright. */
+/* The Playwright browser is in its cache or comes from the image; the path's revision number changes with Playwright's version. */
 const BROWSER = /\/ms-playwright\/|chrome-headless-shell|\/usr\/lib\/chromium\//u
 
 export const isBrowser = (argv: readonly string[]): boolean => BROWSER.test(argv[0] ?? '')
@@ -14,7 +14,7 @@ export const isPreview = (argv: readonly string[]): boolean =>
 export const isTestServer = (argv: readonly string[]): boolean =>
   argv.some((arg, index) => arg.includes('nuxt-stack') && argv[index + 1] === 'test:server')
 
-/** Окружение, с которым процесс запустили; процесса уже нет — пусто. */
+/** The environment the process was started with; empty if the process is already gone. */
 export function environOf(pid: number): Record<string, string> {
   const env: Record<string, string> = {}
   try {
@@ -23,21 +23,21 @@ export function environOf(pid: number): Record<string, string> {
       if (eq > 0) env[pair.slice(0, eq)] = pair.slice(eq + 1)
     }
   } catch {
-    /* уже завершился */
+    /* already exited */
   }
   return env
 }
 
-/** С этим ключом стенд запускает свою сборку; значение — отпечаток исходников. */
+/** The stand starts its build with this key; the value is the fingerprint of the sources. */
 export const BUILD_KEY = 'TEST_STACK_BUILD'
 
-/** Отпечаток исходников, из которых процесс собирает стенд. У сборки, которую в этом же чекауте запустил человек, его нет. */
+/** Fingerprint of the sources the process is building the stand from. A build that a person started in this same checkout has none. */
 export const standBuildOf = (argv: readonly string[], pid: number): string | undefined =>
   argv.some((arg, index) => /(?:^|\/)nuxt$/u.test(arg) && argv[index + 1] === 'build')
     ? environOf(pid)[BUILD_KEY]
     : undefined
 
-/** Командная строка процесса по аргументам; процесса нет — пусто. */
+/** The process command line split into arguments; empty if there is no process. */
 export function argvOf(pid: number): string[] {
   try {
     return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')
@@ -46,8 +46,8 @@ export function argvOf(pid: number): string[] {
   }
 }
 
-/** Живые процессы этого чекаута. По отдельным аргументам: `pkill -f` сравнивает всю командную строку и гасит заодно оболочку, в тексте
- *  которой стоит тот же образец. */
+/** Live processes of this checkout. By separate arguments: `pkill -f` compares the whole command line and also shuts down a shell whose
+ *  text contains the same pattern. */
 export function processesOf(root: string): { pid: number; argv: string[] }[] {
   return readdirSync('/proc').flatMap((name) => {
     if (!/^\d+$/u.test(name)) return []
@@ -56,12 +56,12 @@ export function processesOf(root: string): { pid: number; argv: string[] }[] {
       if (cwd !== root && !cwd.startsWith(`${root}/`)) return []
       return [{ pid: Number(name), argv: readFileSync(`/proc/${name}/cmdline`, 'utf8').split('\0') }]
     } catch {
-      return [] /* процесс завершился между чтениями или принадлежит другому пользователю */
+      return [] /* the process exited between reads or belongs to another user */
     }
   })
 }
 
-/** Кто слушает порт; процессов другого пользователя не видит. */
+/** Who is listening on the port; does not see another user's processes. */
 export function listenerOf(port: number): number | undefined {
   const suffix = `:${port.toString(16).toUpperCase().padStart(4, '0')}`
   const inode = ['/proc/net/tcp', '/proc/net/tcp6']
@@ -74,13 +74,13 @@ export function listenerOf(port: number): number | undefined {
       const links = /^\d+$/u.test(name) ? readdirSync(`/proc/${name}/fd`) : []
       return links.some((link) => readlinkSync(`/proc/${name}/fd/${link}`) === `socket:[${inode}]`)
     } catch {
-      return false /* процесс завершился между чтениями или принадлежит другому пользователю */
+      return false /* the process exited between reads or belongs to another user */
     }
   })
   return pid === undefined ? undefined : Number(pid)
 }
 
-/* Имя процесса стоит в скобках и само бывает со скобками и пробелами: поля отсчитываются от последней. */
+/* The process name is in parentheses and may itself contain parentheses and spaces: fields are counted from the last one. */
 function statOf(pid: number): string[] {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
@@ -93,8 +93,9 @@ function statOf(pid: number): string[] {
 export const parentOf = (pid: number): number => Number(statOf(pid)[1] ?? 0)
 
 /**
- * pid вместе со временем старта: освободившийся pid система отдаёт другому процессу. `undefined` — процесса нет; зомби — тоже нет. Процесс 1
- * считается, только когда раннер — он сам: в поде ему достаются осиротевшие воркеры, а живёт он дольше всех.
+ * pid together with the start time: the system gives a freed pid to another process. `undefined`: there is
+ * no process; a zombie counts as no process too. Process 1 counts only when it is the runner itself: in a pod
+ * it gets the orphaned workers, and it lives longer than all of them.
  */
 export function identify(pid: number): string | undefined {
   if (pid === 1 && !argvOf(pid).includes('test')) return undefined
@@ -102,7 +103,7 @@ export function identify(pid: number): string | undefined {
   return startedAt === undefined || state === 'Z' ? undefined : `${pid}-${startedAt}`
 }
 
-/** Команда с выводом в журнал стенда; отдаёт код. Не `spawnSync`: пока она идёт, держатель слышит сигналы и следит за прогонами. */
+/** Runs a command, output to the stand log; returns the code. Not `spawnSync`: the holder must hear signals and watch runs meanwhile. */
 export async function execute(
   root: string,
   env: Record<string, string>,
@@ -117,11 +118,11 @@ function signal(pid: number, name: NodeJS.Signals): void {
   try {
     process.kill(pid, name)
   } catch {
-    /* уже завершился */
+    /* already exited */
   }
 }
 
-/** Гасит процессы чекаута: SIGTERM, а тем, кто не вышел сам, — SIGKILL. */
+/** Shuts down the checkout's processes: SIGTERM, and SIGKILL for those that did not exit on their own. */
 export async function terminate(
   root: string,
   matches: (argv: readonly string[], pid: number) => boolean,

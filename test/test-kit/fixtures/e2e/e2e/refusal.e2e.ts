@@ -1,13 +1,14 @@
-/* Об отказе своего сервера браузер пишет в консоль сам — это не роняет. Те же слова от страницы, чужой сокет и прочее от браузера — роняют. */
+/* The browser logs our own server's refusal itself: no failure. The same words from the page,
+   a foreign socket and other browser messages do fail. */
 import { ask, expect, test } from '../fixtures'
 
 test('отказ своего сервера ресурсу и сокету', async ({ page, baseURL }) => {
   const socket = String(baseURL).replace('http', 'ws')
   await page.goto('/')
   expect(await ask(page, '/missing')).toBe('нет такого')
-  /* Сессию отозвали, вкладка переподключается: 401 на upgrade. */
+  /* The session was revoked, the tab reconnects: 401 on upgrade. */
   expect(await ask(page, `${socket}/refused`)).toBe('отказ')
-  /* Страница ушла, не дождавшись рукопожатия. */
+  /* The page left without waiting for the handshake. */
   await page.evaluate((url) => new WebSocket(url).close(), `${socket}/socket`)
 })
 
@@ -24,7 +25,7 @@ test('слова браузера о сокете от самой страниц
   )
 })
 
-/* В WebKit сокет воркера виден только по сообщению браузера. */
+/* In WebKit a worker's socket is visible only through the browser's message. */
 test('чужой сокет из воркера', async ({ page }) => {
   await page.goto('/')
   await page.evaluate(

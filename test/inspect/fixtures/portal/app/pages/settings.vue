@@ -2,7 +2,7 @@
 import { createFailureText } from '@mttzzz/nuxt-stack/errors'
 import { useQuery } from '@tanstack/vue-query'
 
-/* Поломки: окно молчит об отказе записи, а менеджеру страница открыта, хотя настройки ему не отдают. */
+/* Defects: the modal is silent about a failed write, and the page is open to a manager although the settings are not served to them. */
 const failureText = createFailureText()
 const { data, error } = useQuery({
   queryKey: ['settings'],

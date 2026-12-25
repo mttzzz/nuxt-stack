@@ -8,8 +8,9 @@ export interface SentryTaskMeta {
 }
 
 /**
- * Задача Nitro (`server/tasks/<имя>.ts`), чей сбой заводит issue с тегом `source: task:<имя>`. Ошибка не пробрасывается: планировщик
- * Nitro хук `error` не зовёт, и она пропала бы молча. `run` получает логгер задачи.
+ * A Nitro task (`server/tasks/<name>.ts`) whose failure creates an issue with the tag `source: task:<name>`.
+ * The error is not rethrown: the Nitro scheduler does not call the `error` hook, so it would be lost silently.
+ * `run` receives the task's logger.
  */
 export function defineSentryTask<R extends Record<string, unknown>>({
   meta: { name, description },

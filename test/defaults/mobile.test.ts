@@ -6,8 +6,9 @@ import type { Browser, BrowserContextOptions, Locator, Page } from 'playwright-c
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 
-/* Телефон в прод-сборке проекта, который ничего для этого не настроил. Экранной клавиатуры и системных зон у безголового движка нет:
-   числа `visualViewport` и `--safe-*` здесь подставные, сняты с iOS 27.3. */
+/* A phone in a production build of a project that configured nothing for it. A headless engine has no
+   on-screen keyboard or safe areas: the `visualViewport` and `--safe-*` numbers here are fake ones, taken
+   from iOS 27.3. */
 setDefaultTimeout(120_000)
 
 let dir: string
@@ -72,7 +73,7 @@ describe.each(engines)('$name', ({ launch }) => {
     await page.goto(origin + path)
   }
 
-  /* `null` — клавиатура закрыта. */
+  /* `null`: the keyboard is closed. */
   const keyboard = (area: Area | null): Promise<void> =>
     page.evaluate((next) => {
       Object.assign(visualViewport!, {
@@ -83,7 +84,7 @@ describe.each(engines)('$name', ({ launch }) => {
       visualViewport!.dispatchEvent(new Event('resize'))
     }, area)
 
-  /* Системные зоны лежащего iPhone. */
+  /* Safe areas of an iPhone in landscape. */
   const safeAreas = () =>
     page.addStyleTag({ content: ':root { --safe-left: 62px; --safe-right: 62px; --safe-bottom: 21px }' })
 
@@ -107,7 +108,7 @@ describe.each(engines)('$name', ({ launch }) => {
       },
       () => edges(target),
     )
-  /* Два поворота подряд движок под нагрузкой сводит к одному размеру: страница поворота не увидит. */
+  /* Under load the engine collapses two rotations in a row into one size: the page will not see a rotation. */
   const turned = () => page.waitForFunction(() => sessionStorage.getItem('nuxt-stack:screen-turned') !== null)
   const field = (name: string) => page.getByLabel(name, { exact: true })
   const header = () => page.getByTestId('header')
@@ -123,7 +124,7 @@ describe.each(engines)('$name', ({ launch }) => {
       () => edges(header()),
     )
 
-    /* Клавиатура закрыта, а телефон оставил прежний сдвиг: без поля в фокусе он не в счёт. */
+    /* The keyboard is closed but the phone kept the old offset: with no focused field it does not count. */
     await field('сообщение').blur()
     await until(
       async () => (await edges(header())).top === 0,
@@ -154,7 +155,8 @@ describe.each(engines)('$name', ({ launch }) => {
     await inside(page.getByRole('dialog'), KEYBOARD)
   })
 
-  /* iOS обычно сдвигает страницу до низа, и закреплённое внизу само встаёт над клавишами. Но не всегда: на iPad с открытым окном сдвига нет. */
+  /* iOS usually shifts the page all the way down, and whatever is pinned to the bottom ends up above the keys
+     by itself. But not always: on an iPad with a window open there is no shift. */
   test.each([
     ['страница сдвинута до низа', { top: 336, height: 508 }],
     ['страница на месте', { top: 0, height: 508 }],
@@ -164,7 +166,7 @@ describe.each(engines)('$name', ({ launch }) => {
     await press('Уведомить')
     const toast = page.locator('[data-slot="base"], li').filter({ hasText: 'Уведомление' }).last()
     await toast.waitFor()
-    /* Не щелчком: уведомление лежит на поле. */
+    /* Not by clicking: the toast lies on top of the field. */
     await field('сообщение').focus()
     await keyboard(area)
     await inside(toast, area)
@@ -244,7 +246,7 @@ describe.each(engines)('$name', ({ launch }) => {
     await turned()
     await page.setViewportSize({ width: 402, height: 812 })
     await field('сообщение').click()
-    /* Телефон называет закрытой одну полоску над клавишами. */
+    /* The phone reports only the bar above the keys as covered. */
     await keyboard({ top: 68, height: 744 })
     await inside(field('сообщение'), { top: 68, height: 443 })
   })
@@ -268,13 +270,13 @@ describe.each(engines)('$name', ({ launch }) => {
       await inside(field('код'), SEEN)
 
       await page.waitForTimeout(600)
-      /* Человек листает страницу, не уходя из поля: назад её не тянем. */
+      /* The user scrolls the page without leaving the field: we do not pull it back. */
       await page.evaluate(() => scrollTo(0, 0))
       await keyboard(SAID)
       await page.waitForTimeout(600)
       expect(await page.evaluate(() => scrollY)).toBe(0)
 
-      /* Телефон опомнился: страницу двигает он, и наш запас лишний. */
+      /* The phone came to its senses: it moves the page itself, and our extra margin is not needed. */
       await field('почта').focus()
       await until(
         () => page.evaluate(() => document.body.style.paddingBottom !== ''),

@@ -1,4 +1,4 @@
-/* ОДНА СТРАНИЦА: шаги осмотра в четырёх окнах — телефон, телефон с клавиатурой, телефон с часами, компьютер. */
+/* ONE PAGE: inspection steps in four windows: phone, phone with keyboard, phone with clock, computer. */
 import type { Address } from './addresses.ts'
 import type { Finding } from './browser/api.ts'
 import type { Seen } from './findings.ts'
@@ -23,7 +23,7 @@ export type WindowKind = keyof typeof WINDOWS
 
 interface StepTools {
   path: string
-  /** Кнопки меню и шапки, нажатые на прежних страницах. */
+  /** Menu and header buttons pressed on earlier pages. */
   pressed: Set<string>
   window: (kind: WindowKind) => Promise<InspectWindow>
 }
@@ -31,11 +31,11 @@ interface StepTools {
 export interface Step {
   name: string
   window: WindowKind
-  /** Входит в быстрый осмотр. */
+  /** Part of the quick inspection. */
   isQuick?: true
   data?: Stretch
   size?: { width: number; height: number }
-  /** Страница уже открыта и стоит. `undefined` — делать на ней нечего: нет, скажем, вкладок. */
+  /** The page is already open and settled. `undefined`: nothing to do on it, e.g. there are no tabs. */
   run: (window: InspectWindow, tools: StepTools) => Promise<Finding[] | undefined>
 }
 
@@ -82,21 +82,21 @@ export const STEPS: readonly Step[] = [
 ]
 
 export interface VisitOptions {
-  /** Открывает окно; `asGuest` — без входа. */
+  /** Opens a window; `asGuest`: without signing in. */
   open: (kind: WindowKind, asGuest: boolean) => Promise<InspectWindow>
   steps: readonly Step[]
   pressed: Set<string>
-  /** Когда кончается срок всего обхода. */
+  /** When the deadline of the whole crawl expires. */
   deadline: number
 }
 
 export interface Visit {
   seen: Seen[]
-  /** Шаги, которые не удались. */
+  /** Steps that failed. */
   failures: string[]
-  /** Шаги, которым на странице нашлось дело. */
+  /** Steps that found something to do on the page. */
   tried: string[]
-  /** Вошедший на странице остаётся: это не вход и не развилка. */
+  /** A signed-in user stays on the page: it is neither a sign-in page nor a fork. */
   isInner: boolean
 }
 
@@ -111,7 +111,7 @@ const isAt = (window: InspectWindow, path: string): boolean => window.path().spl
 
 type Opened = { window: InspectWindow; isForGuest: boolean } | { window: undefined; ledTo: string }
 
-/** Открывает страницу окном гостя, если вошедшего она уводит; увела и гостя — отдаёт, куда. */
+/** Opens the page in a guest window if it redirects a signed-in user; if it redirects a guest too, returns where to. */
 export async function openEither(path: string, open: (asGuest: boolean) => Promise<InspectWindow>): Promise<Opened> {
   let ledTo = ''
   for (const isForGuest of [false, true]) {
@@ -159,7 +159,7 @@ export async function visit({ page, path }: Address, options: VisitOptions): Pro
     const own = await step.run(window, { path, pressed, window: take })
     if (own === undefined) return found
     result.tried.push(step.name)
-    /* Упала под руками. О сбое чтения судят по словам на экране, а не по тому, кто их сказал. */
+    /* Crashed while being worked on. A read failure is judged by the words on screen, not by who said them. */
     return window.faults.reads === undefined ? [...own, ...(await crashed())] : own
   }
 
@@ -188,7 +188,7 @@ export async function visit({ page, path }: Address, options: VisitOptions): Pro
       note(step.name, await within(limits.stepMs, run(step)))
     } catch (error) {
       result.failures.push(`${page}, ${step.name}: ${reasonOf(error)}`)
-      /* Начатое в этих окнах ещё идёт и мешало бы следующему шагу. */
+      /* What was started in these windows is still running and would disrupt the next step. */
       await drop()
     }
   }

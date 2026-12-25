@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, jest, mock, test } from 'bun:test'
 
 import { storedPage } from '../../src/open-pages/stored-page.ts'
 
-/* Одна страница на всех гостей. Часы здесь свои: сроки проверяются точно, как бы ни была занята машина. */
+/* One page for all guests. The tests here use their own clock: lifetimes are checked exactly,
+   however busy the machine is. */
 
 const HTML = '<input>'
 
@@ -13,7 +14,7 @@ afterEach(() => {
   jest.useRealTimers()
 })
 
-/** Дать отработать всему, что уже готово. */
+/** Let everything that is already ready run. */
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 20; turn += 1) {
     await Promise.resolve()
@@ -24,7 +25,7 @@ async function pass(ms: number): Promise<void> {
   await settle()
 }
 
-/** Отрисовка, которую заканчивает тест. */
+/** A render that the test finishes. */
 function drawing() {
   const calls: PromiseWithResolvers<string>[] = []
   const draw = mock(() => {
@@ -34,7 +35,7 @@ function drawing() {
   })
   const onFailure = mock((_error: unknown) => {})
   const get = storedPage(draw, onFailure)
-  /* Что получил гость; `'ждёт'` — ответа ещё нет. */
+  /* What the guest got; `'ждёт'`: no response yet. */
   const guest = (): { got: string | undefined } => {
     const visit: { got: string | undefined } = { got: 'ждёт' }
     void get().then((page) => (visit.got = page))

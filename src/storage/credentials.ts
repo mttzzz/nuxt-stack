@@ -1,15 +1,16 @@
-/** Поля хранилища в `runtimeConfig` проекта; Nitro заполняет их из `NUXT_DO_SPACES_*`. */
+/** Storage fields in the project's `runtimeConfig`; Nitro fills them from `NUXT_DO_SPACES_*`. */
 export interface StorageConfig {
   doSpacesBucket?: string
-  /** `хост[:порт]` без схемы и бакета. */
+  /** `host[:port]` without scheme and bucket. */
   doSpacesUrl?: string
   doSpacesKey?: string
   doSpacesSecret?: string
-  /** Адресация бакета путём по http (RustFS дорожки) вместо поддомена по https (DO Spaces). Из окружения приходит строкой. */
+  /** Path-style bucket addressing over http (the lane's RustFS) instead of a subdomain over https
+   *  (DO Spaces). Comes from the environment as a string. */
   doSpacesForcePathStyle?: boolean | string
 }
 
-/** Конфиг из окружения — для скриптов и тестов, где `runtimeConfig` нет. */
+/** Config from the environment, for scripts and tests, which have no `runtimeConfig`. */
 export function storageConfigFromEnv(env: Record<string, string | undefined> = process.env): StorageConfig {
   return {
     doSpacesBucket: env.NUXT_DO_SPACES_BUCKET,
@@ -25,12 +26,12 @@ export interface Credentials {
   host: string
   key: string
   secret: string
-  /** Регион подписи. */
+  /** Signing region. */
   region: string
   pathStyle: boolean
 }
 
-/** Проверенные креды. Пустое поле — ошибка с именами переменных: с пустым ключом хранилище ответило бы голым 403. */
+/** Validated credentials. An empty field is an error naming the variables: with an empty key the storage would return a bare 403. */
 export function credentialsOf(config: StorageConfig): Credentials {
   const { doSpacesBucket: bucket, doSpacesUrl: host, doSpacesKey: key, doSpacesSecret: secret } = config
   if (!bucket || !host || !key || !secret) {
@@ -46,7 +47,7 @@ function isPathStyle({ doSpacesForcePathStyle: flag }: StorageConfig): boolean {
   return flag === true || flag === 'true'
 }
 
-/** Публичный адрес бакета без завершающего слэша. Ключ и секрет ему не нужны, поэтому конфиг не проверяется. */
+/** Public bucket URL without a trailing slash. It needs no key or secret, so the config is not validated. */
 export function publicBaseUrl(config: StorageConfig): string {
   const { doSpacesBucket: bucket = '', doSpacesUrl: host = '' } = config
   return isPathStyle(config) ? `http://${host}/${bucket}` : `https://${bucket}.${host}`

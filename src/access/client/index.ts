@@ -10,9 +10,9 @@ export { type SessionHandlers, watchSession } from './watch-session.ts'
 
 declare module 'nuxt/app' {
   interface PageMeta {
-    /** `'public'` — страница открыта без входа: это читает `signInRedirect`. */
+    /** `'public'`: the page is open without sign-in; `signInRedirect` reads this. */
     access?: PageAccess
-    /** Кому открыта страница. Нет права — страница ошибки 403 либо переход на `stack.access.deniedRedirect`. */
+    /** Who the page is open to. Without the permission: the 403 error page or a redirect to `stack.access.deniedRedirect`. */
     ability?: PageAbility
   }
 }

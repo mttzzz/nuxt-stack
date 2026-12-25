@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { describeDevice } from '../../src/sessions/device.ts'
 
-/* Настоящие строки браузеров: каждая выдаёт себя и за соседей, поэтому здесь те, на которых разбор путается. */
+/* Real browser strings: each one also poses as its neighbors, so these are the ones that confuse parsing. */
 
 const WEBKIT = 'AppleWebKit/537.36 (KHTML, like Gecko)'
 const WINDOWS = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${WEBKIT} Chrome/120.0.0.0 Safari/537.36`

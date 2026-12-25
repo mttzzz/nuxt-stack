@@ -1,15 +1,15 @@
-/* Бюджет критического пути: сколько байт по сети браузер качает до старта приложения. */
+/* Critical path budget: how many bytes over the network the browser downloads before the app starts. */
 import { request as requestHttp } from 'node:http'
 import { request as requestHttps } from 'node:https'
 
 export interface CriticalPathBudgetOptions {
-  /** Адрес сервера стенда: `stack.host`. */
+  /** Address of the test stand server: `stack.host`. */
   host: string
-  /** Страница, чья оболочка меряется. */
+  /** The page whose shell is measured. */
   path?: string
-  /** Потолки в байтах сжатого ответа. */
+  /** Ceilings in bytes of the compressed response. */
   budgets: { js: number; css: number }
-  /** Чужие источники, которым можно блокировать отрисовку (`https://example.org`). В сумму не входят. */
+  /** Foreign origins allowed to block rendering (`https://example.org`). Not included in the total. */
   allow?: readonly string[]
 }
 
@@ -30,7 +30,7 @@ interface Wire {
   body: Buffer
 }
 
-/* Ответ как он пришёл по сети: `fetch` разжимает br и gzip, а `node:http` тело не трогает. */
+/* The response as it came over the network: `fetch` decompresses br and gzip, `node:http` leaves the body alone. */
 function wireGet(url: URL, headers: Record<string, string>): Promise<Wire> {
   const request = url.protocol === 'https:' ? requestHttps : requestHttp
   const { promise, resolve, reject } = Promise.withResolvers<Wire>()
@@ -51,7 +51,7 @@ function wireGet(url: URL, headers: Record<string, string>): Promise<Wire> {
   return promise
 }
 
-/* Что блокирует старт: entry, `modulepreload`, стили и синхронные или модульные `<script src>`. */
+/* What blocks startup: entry, `modulepreload`, styles and synchronous or module `<script src>`. */
 function criticalAssets(html: string): { entry: string; scripts: string[]; styles: string[] } {
   const entry = /"#entry"\s*:\s*"(?<src>[^"]+)"/u.exec(html)?.groups?.src
   if (entry === undefined) throw new Error('в оболочке нет import map с #entry: это не сборка Nuxt')
@@ -76,8 +76,8 @@ function criticalAssets(html: string): { entry: string; scripts: string[]; style
 }
 
 /**
- * Меряет критический путь страницы собранного сервера и падает, если JS или CSS тяжелее потолка, entry отдан не в brotli или
- * оболочка ждёт чужой сервер. Возвращает замер по файлам.
+ * Measures the critical path of a page on the built server and fails if JS or CSS is over its ceiling, entry
+ * is not served in brotli, or the shell waits for a foreign server. Returns the measurement per file.
  */
 export async function criticalPathBudget({
   host,
@@ -93,7 +93,7 @@ export async function criticalPathBudget({
     throw new Error(`${page.href}: статус ${String(shell.status)}, а нужна оболочка со статусом 200`)
   }
   const { entry, scripts, styles } = criticalAssets(shell.body.toString('utf8'))
-  /* Браузер качает файл один раз, где бы тот ни был назван: Nuxt пишет entry и в import map, и в modulepreload. */
+  /* The browser downloads a file once, wherever it is named: Nuxt puts entry in both import map and modulepreload. */
   const unique = (links: readonly string[]): URL[] =>
     Array.from(new Set(links.map((link) => new URL(link, page).href)), (href) => new URL(href))
   const allowed = new Set(allow.map((source) => new URL(source).origin))
@@ -102,7 +102,7 @@ export async function criticalPathBudget({
     const list = foreign.map(({ href }) => href).join(', ')
     throw new Error(`${page.href} ждёт чужой сервер: ${list}. Нужное намеренно — в allow`)
   }
-  /* Разрешённый чужой entry выпал бы из суммы, и бюджет мерил бы пустоту. */
+  /* An allowed foreign entry would drop out of the total, and the budget would be measuring nothing. */
   const entryUrl = new URL(entry, page)
   if (entryUrl.origin !== page.origin) throw new Error(`entry с чужого адреса (${entry}): стенд отдаёт сборку сам`)
 

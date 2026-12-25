@@ -8,7 +8,8 @@ import { captureException, captureMessage, continueTrace } from '@sentry/bun'
 import { traceLinkIntegration } from '../../src/sentry/runtime/utils/trace-link.ts'
 import { startSdk } from './helpers/sdk.ts'
 
-/* Настоящие SDK Sentry и OpenTelemetry. Браузер прислал свою трассу — Sentry её продолжает, и без интеграции событие несло бы её. */
+/* Real Sentry and OpenTelemetry SDKs. The browser sent its trace: Sentry continues it,
+   and without the integration the event would carry it. */
 
 const BROWSER = { traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) }
 const sdk = startSdk({ integrations: [traceLinkIntegration()] })

@@ -3,10 +3,10 @@ import { betterAuth } from 'better-auth'
 import { memoryAdapter } from 'better-auth/adapters/memory'
 import { emailOTP } from 'better-auth/plugins'
 
-/* Что в портале забыли или настроили иначе: называет тест, при запуске сервера. */
+/* What is forgotten or configured differently in the portal: the test names it when starting the server. */
 const has = (flaw: string): boolean => process.env.FIXTURE_FLAWS?.split(' ').includes(flaw) === true
 
-/* Письма и записи в базу видно в журнале сервера. */
+/* Emails and database writes are visible in the server log. */
 const written = (what: string) => ({
   create: {
     after: async () => {

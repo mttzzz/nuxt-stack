@@ -3,10 +3,11 @@ import { createHash, createHmac } from 'node:crypto'
 
 import type { Credentials } from './credentials.ts'
 
-/* SigV4 своими руками: Bun.S3Client не ставит Cache-Control, не копирует объект на себя и не закрепляет подписью размер, тип и
-   ACL загрузки. Ошибка в канонизации видна только как 403 хранилища, поэтому подписи сверяются с эталонами AWS. */
+/* SigV4 by hand: Bun.S3Client does not set Cache-Control, does not copy an object onto itself and does not
+   lock the upload's size, type and ACL with the signature. A canonicalization error shows only as a 403
+   from the storage, so signatures are checked against AWS reference ones. */
 
-/* Предел SigV4 — 7 суток. */
+/* The SigV4 limit is 7 days. */
 const MAX_EXPIRES_SECONDS = 604_800
 
 export type Method = 'GET' | 'PUT' | 'HEAD' | 'DELETE'
@@ -17,12 +18,12 @@ interface RequestToSign {
   headers?: Record<string, string>
 }
 
-/** Путь объекта по правилам SigV4: `encodeURIComponent` оставляет `!'()*` сырыми, а хранилище при проверке их кодирует. */
+/** Object path by SigV4 rules: `encodeURIComponent` leaves `!'()*` raw, while the storage encodes them when verifying. */
 export function encodeKey(key: string): string {
   return key.split('/').map(encode).join('/')
 }
 
-/** Запрос с подписью в заголовке. Хэш тела обязателен: по http хранилища S3 отвергают неподписанное тело. */
+/** A request signed in the header. The body hash is required: over http, S3 storages reject an unsigned body. */
 export function signRequest(
   credentials: Credentials,
   request: RequestToSign & { query?: Record<string, string>; body?: Uint8Array },
@@ -49,8 +50,8 @@ export function signRequest(
   }
 }
 
-/** Подписанная ссылка. `headers` закреплены подписью: клиент обязан прислать ровно их, иначе хранилище ответит 403. Срок —
- *  целые секунды до 7 суток, иначе TypeError: такую ссылку хранилище не примет. */
+/** A signed URL. `headers` are locked by the signature: the client must send exactly these, or the storage answers 403. The lifetime is
+ *  whole seconds up to 7 days, otherwise TypeError: the storage will not accept such a URL. */
 export function presignRequest(
   credentials: Credentials,
   request: RequestToSign & { expiresIn: number; query?: Record<string, string> },
@@ -83,7 +84,7 @@ function locate({ bucket, host, pathStyle }: Credentials, key: string) {
     : { origin: `https://${bucket}.${host}`, host: `${bucket}.${host}`, path }
 }
 
-/* Значения нормализуются так же, как их нормализует проверяющий (пробелы по краям и подряд), и отправляются нормализованными. */
+/* Values are normalized the same way the verifier normalizes them (leading, trailing and repeated spaces), and are sent normalized. */
 function canonicalHeaders(raw: Record<string, string>) {
   const entries = Object.entries(raw)
     .map(([name, value]) => [name.toLowerCase(), value.trim().replaceAll(/[ \t]+/gu, ' ')] as const)
@@ -109,7 +110,7 @@ function encode(value: string): string {
   )
 }
 
-/* `20260115T120000Z`: день — первые восемь знаков. */
+/* `20260115T120000Z`: the day is the first eight characters. */
 function timestamp(): string {
   return new Date().toISOString().replaceAll(/[-:]|\.\d{3}/gu, '')
 }

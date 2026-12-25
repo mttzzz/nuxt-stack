@@ -1,15 +1,15 @@
-/* Процесс, который выключается по сценарию из аргумента (shutdown.test.ts): `process.exit` и признак выключения — на процесс.
-   Готовность к сигналу и каждый шаг он печатает в stdout. */
+/* A process that shuts down following the scenario from its argument (shutdown.test.ts): `process.exit` and
+   the shutdown flag are per process. It prints its readiness for the signal and every step to stdout. */
 import { trackBackgroundWork, trackRequest } from '../../../src/server/requests.ts'
 import { defineGracefulShutdown, installDefaultShutdown, type ShutdownStep } from '../../../src/server/shutdown.ts'
 
 export interface Scenario {
-  /** Кто подключил обработчики сигнала, по порядку: плагин пакета, вход пакета, сам проект. По умолчанию — один плагин. */
+  /** Who attached the signal handlers, in order: the package plugin, the package entry, the project itself. By default only the plugin. */
   handlers?: ('plugin' | 'default' | 'own')[]
   requestsTimeoutMs?: number
-  /** Запрос в работе, который не завершится никогда. */
+  /** An in-flight request that will never finish. */
   hangingRequest?: boolean
-  /** Работа после ответа, которая не завершится никогда. */
+  /** After-response work that will never finish. */
   hangingWork?: boolean
   drain?: StepScenario[]
   close?: StepScenario[]
@@ -40,12 +40,12 @@ const { plugin } = defineGracefulShutdown({
   drain: scenario.drain?.map(step) ?? [],
   close: scenario.close?.map(step) ?? [],
 })
-/* Расписаний Nitro здесь нет: их проверяет собранный сервер (build.test.ts). */
+/* No Nitro schedules here: the built server checks them (build.test.ts). */
 const nitroApp = { hooks: { callHook: () => {} } }
 const install = {
   plugin: () => Reflect.apply(plugin, undefined, [nitroApp]),
   default: () => Reflect.apply(installDefaultShutdown, undefined, [nitroApp.hooks]),
-  /* Дренаж проекта, посреди которого сигнал повторился: обработчик `once` к этому времени уже снят. */
+  /* A project drain during which the signal repeated: the `once` handler is already removed by then. */
   own: () =>
     process.once('SIGTERM', () => {
       process.kill(process.pid, 'SIGTERM')
@@ -59,6 +59,6 @@ for (const handler of scenario.handlers ?? ['plugin']) install[handler]()
 
 if (scenario.hangingRequest === true) void trackRequest(() => Promise.withResolvers<Response>().promise)
 if (scenario.hangingWork === true) trackBackgroundWork(() => Promise.withResolvers<void>().promise)
-/* Без открытого дела процесс вышел бы сам. */
+/* Without an open handle the process would exit on its own. */
 setInterval(() => {}, 1_000)
 process.stdout.write('ready\n')

@@ -6,7 +6,7 @@ import { call, prepare } from '../../src/test/inspect/page.ts'
 import { CORRECT, DEFECTS } from './stand/look.ts'
 import { startStand } from './stand/server.ts'
 
-/* Один взгляд на страницу: каждая поломка названа своим правилом, на правильных страницах правила молчат. */
+/* A single look at a page: each defect is named by its own rule, and on correct pages the rules are silent. */
 setDefaultTimeout(60_000)
 
 const PHONE: BrowserContextOptions = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }

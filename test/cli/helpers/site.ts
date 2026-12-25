@@ -3,13 +3,14 @@ import { join } from 'node:path'
 
 import { buildFixture, installFixture } from '../../sentry/helpers/app.ts'
 
-/* Портал на проде: собранная фикстура, её сервер и шлюз перед ним. */
+/* A portal in production: the built fixture, its server and a gateway in front of it. */
 
 const CLI = join(import.meta.dir, '../../../src/cli/index.ts')
 
 /**
- * Собирает портал на этой версии пакета, каждый раз в новом каталоге: боевую сборку делает другая машина. Версия стоит и в пути к пакету,
- * как у потребителей с `linker = "isolated"`. Отдаёт каталог проекта.
+ * Builds the portal on this version of the package, in a new directory every time: the production build is made
+ * by another machine. The version is also in the path to the package, as for consumers with
+ * `linker = "isolated"`. Returns the project directory.
  */
 export async function buildSite(version: string, env: Record<string, string>): Promise<string> {
   const dir = await installFixture({
@@ -30,23 +31,23 @@ export async function buildSite(version: string, env: Record<string, string>): P
   return dir
 }
 
-/** Ответ сервера, каким его отдаст шлюз. */
+/** The server's response as the gateway will return it. */
 export interface Passing {
   status: number
   headers: Headers
   body: Buffer<ArrayBuffer>
-  /** Сжимает ли его шлюз. */
+  /** Whether the gateway compresses it. */
   isCompressed: boolean
 }
 
 export type Spoil = (path: string, answer: Passing) => void | Promise<void>
 
 export interface Site {
-  /** Адрес сайта: шлюз. */
+  /** The site address: the gateway. */
   url: string
-  /** Портит ответы по дороге. */
+  /** Corrupts responses on the way. */
   spoil: Spoil | undefined
-  /** Что сервер записал в журнал за время `run`. */
+  /** What the server wrote to the log during `run`. */
   journalOf: (run: () => Promise<unknown>) => Promise<string>
   stop: () => Promise<void>
 }
@@ -61,11 +62,12 @@ const GATEWAY_HEADERS = {
   'x-request-id': '7c1e8f0a',
 }
 
-/** О чём попросили сервер, по алфавиту: `POST /api/… "тело"`. */
+/** What the server was asked for, in alphabetical order: `POST /api/… "body"`. */
 export const requestsIn = (log: string): string[] =>
   Array.from(log.matchAll(/^\[request\] (?<line>.+)$/gmu), ({ groups }) => groups?.line ?? '').toSorted()
 
-/** Сервер сборки из каталога проекта `dir`, за шлюзом. Что в портале сломано или настроено иначе, говорит `FIXTURE_FLAWS`. */
+/** The server of the build from project directory `dir`, behind the gateway. `FIXTURE_FLAWS` says what in the
+ * portal is broken or configured differently. */
 export async function startSite(
   dir: string,
   env: Record<string, string | undefined> = {},
@@ -91,7 +93,8 @@ export async function startSite(
         body: Buffer.from(await answer.arrayBuffer()),
         isCompressed: true,
       }
-      /* Настоящий шлюз делает это со всяким ответом: сжимает сам, поверх того, что сжала сборка, и подписывается. */
+      /* The real gateway does this to every response: compresses it itself, on top of what the build compressed, and
+         leaves its own mark on it. */
       passing.headers.delete('etag')
       for (const [name, value] of Object.entries(GATEWAY_HEADERS)) passing.headers.set(name, value)
       await damage.spoil?.(pathname, passing)
@@ -112,7 +115,7 @@ export async function startSite(
     stderr: 'pipe',
   })
   let log = ''
-  /** Ждёт строку журнала: проверяют его на каждом куске, который сервер написал. */
+  /** Those waiting for a log line: they check the log on every chunk the server has written. */
   const waiting = new Set<() => void>()
   const read = async (stream: ReadableStream<Uint8Array<ArrayBuffer>>): Promise<void> => {
     for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
@@ -123,7 +126,7 @@ export async function startSite(
   const ended = Promise.all([read(child.stdout), read(child.stderr)]).then((): never => {
     throw new Error(`сервер вышел раньше времени:\n${log}`)
   })
-  /* Сервер, который остановил сам тест, — не ошибка: ждать его уже некому. */
+  /* A server stopped by the test itself is not an error: there is no one left to wait for it. */
   ended.catch(() => undefined)
   async function logged(pattern: RegExp): Promise<RegExpExecArray> {
     const { promise, resolve } = Promise.withResolvers<RegExpExecArray>()
@@ -146,7 +149,7 @@ export async function startSite(
     async journalOf(run: () => Promise<unknown>) {
       const from = log.length
       await run()
-      /* Последний запрос — свой: его строка говорит, что журнал дочитан. */
+      /* The last request is our own: its line shows that the log has been read to the end. */
       const end = crypto.randomUUID()
       await fetch(`${url}/${end}`)
       const { index } = await logged(new RegExp(`^\\[request\\] GET /${end}$`, 'mu'))
@@ -159,7 +162,7 @@ export async function startSite(
   })
 }
 
-/** Команда пакета из каталога проекта, как её зовёт человек или робот; `signal` её прерывает. */
+/** A package command run from the project directory, as a person or a robot calls it; `signal` aborts it. */
 export async function runCommand(
   dir: string,
   args: readonly string[],

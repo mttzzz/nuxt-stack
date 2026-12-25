@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { removeFixture } from '../sentry/helpers/app.ts'
 import { installProject, type Run, run } from './project.ts'
 
-/* Проект Nuxt с `nuxt prepare` и настоящий `bun test` с прелоадом компонентов отдельным процессом. */
+/* A Nuxt project with `nuxt prepare` and a real `bun test` with the component preload in a separate process. */
 
 setDefaultTimeout(120_000)
 
@@ -13,7 +13,7 @@ let dir: string
 
 beforeAll(async () => {
   dir = await installProject('component', ['unimport', '@happy-dom/global-registrator'])
-  /* Пакеты проекта, которых нет в репозитории. */
+  /* Project packages that are not in the repository. */
   await cp(join(dir, 'vendor'), join(dir, 'node_modules'), { recursive: true })
   const prepared = await run(dir, ['bun', '--bun', 'node_modules/nuxt/bin/nuxt.mjs', 'prepare'], {
     NUXT_TELEMETRY_DISABLED: '1',
@@ -33,7 +33,7 @@ const components = (files: string[], preload = 'preload'): Promise<Run> =>
     ...files.map((file) => `./test/${file}.dom.ts`),
   ])
 
-/** Проект без одной зависимости: ссылка убрана на время запуска. */
+/** The project without one dependency: the link is removed for the duration of the run. */
 async function without(name: string): Promise<Run> {
   const link = join(dir, 'node_modules', name)
   const target = await readlink(link)

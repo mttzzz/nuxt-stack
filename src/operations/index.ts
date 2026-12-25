@@ -1,6 +1,6 @@
-/* КЛЮЧ ОПЕРАЦИИ НА СЕРВЕРЕ. Браузер сам переотправляет POST, и человек повторяет после «неизвестно, выполнилось ли»: повтор
-   обязан получить исход первой попытки, а не выполнить работу второй раз. Строка `(userId, маршрут, ключ)` занимается до работы
-   отдельной короткой транзакцией, поэтому на чужие API соединение с базой не держится, а повтор на другом поде находит её. */
+/* OPERATION KEY ON THE SERVER. The browser resends a POST on its own, and a person retries after "unknown whether it went through": a retry
+   must get the outcome of the first attempt, not do the work a second time. The `(userId, route, key)` row is claimed before the work
+   in a separate short transaction, so no database connection is held during calls to external APIs, and a retry on another pod finds it. */
 
 import { createHash } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -17,15 +17,15 @@ import { operations, type Refusal } from './schema.ts'
 
 const logger = createLogger('operations')
 
-/* Ключ идёт в первичный ключ таблицы. */
+/* The key goes into the table's primary key. */
 const MAX_KEY_LENGTH = 200
 const WAIT_MS = 30_000
 const HEARTBEAT_MS = 3_000
-/* Пять пропущенных ударов: занятый цикл событий или очередь в пуле не должны выдать живую попытку за мёртвую. */
+/* Five missed heartbeats: a busy event loop or a queue in the pool must not make a live attempt look dead. */
 const STALE_SECONDS = 15
 const SWEEP_EVERY_MS = 60_000
 
-/** База drizzle поверх postgres.js или Bun.SQL. */
+/** A drizzle database on top of postgres.js or Bun.SQL. */
 export type OperationsDatabase = Pick<
   PgAsyncDatabase<PgQueryResultHKT, AnyRelations>,
   'execute' | 'insert' | 'select' | 'transaction' | 'update'
@@ -33,7 +33,7 @@ export type OperationsDatabase = Pick<
 
 type TransactionOf<Db extends OperationsDatabase> = Parameters<Parameters<Db['transaction']>[0]>[0]
 
-/** Всё, что ключу нужно от события: подходят событие h3, событие `nuxt/server` и собранное руками в тесте. */
+/** Everything the key needs from an event: an h3 event, a `nuxt/server` event and one built by hand in a test all fit. */
 export interface OperationEvent {
   readonly req: { readonly method: string; readonly url: string; readonly headers: Headers }
   readonly url?: URL
@@ -42,14 +42,15 @@ export interface OperationEvent {
 
 interface RequestOptions {
   userId: string
-  /** Тело, которое прочла ручка: тот же ключ с другим — 409. Загрузке (multipart) не нужно, у неё сверяется `content-length`. */
+  /** The body the endpoint read: same key with a different one is a 409.
+   * An upload (multipart) doesn't need it, its `content-length` is compared. */
   body?: unknown
-  /** Сколько повтор ждёт первую попытку, по умолчанию 30 секунд. */
+  /** How long a retry waits for the first attempt, 30 seconds by default. */
   waitMs?: number
 }
 
-/* Без `reply` в базе только «сделано», и ответом служит то, что вернул `run`. С `reply` хранится это значение, а ответ каждый раз
-   собирает `reply`. */
+/* Without `reply` the database holds only "done", and the response is what `run` returned. With `reply` that value is stored, and `reply`
+   builds the response every time. */
 type Reply<Ref, T> = (ref: Ref) => T | Promise<T>
 
 export interface RunOnce {
@@ -77,25 +78,26 @@ export interface ReplayOperation {
 }
 
 export interface Operations<Db extends OperationsDatabase> {
-  /** `run` один раз на ключ. Без ключа — `run` и `reply` подряд. */
+  /** `run` once per key. Without a key, `run` and `reply` back to back. */
   runOnce: RunOnce
-  /** Работа только в своей базе: строка ключа и она в одной транзакции, поэтому неизвестного исхода не бывает. */
+  /** Work in our own database only: the key row and the work are in one transaction, so there is never an unknown outcome. */
   runOnceInTransaction: RunOnceInTransaction<TransactionOf<Db>>
-  /** Исход занятого ключа до чтения тела и своей очереди; `undefined` — ключ свободен или его нет. */
+  /** The outcome of a claimed key before reading the body and before one's own queue; `undefined`: the key is free or there is none. */
   replayOperation: ReplayOperation
 }
 
-/* Отказ, после которого ключ отработал: с ним повтор получил бы то же самое. Всё без этой пометки вкладка повторяет прежним ключом —
-   503 сессии, лимит, сбой базы: первая попытка могла уже сделать работу. Помечается ответ, а не ошибка: сама ошибка, её группа в
-   Sentry и `cause` остаются как есть. */
+/* A refusal after which the key is spent: a retry with it would get the same thing. Anything without this mark
+   the tab retries with the same key: a session 503, a rate limit, a database failure: the first attempt
+   may have already done the work. The response is marked, not the error: the error itself, its group in
+   Sentry and `cause` stay as they are. */
 function asOutcome<E>(event: OperationEvent, error: E): E {
-  /* В собранном сервере `errHeaders` есть всегда, и у события `nuxt/server` тоже: его тип о них молчит. */
+  /* In a built server `errHeaders` is always there, on a `nuxt/server` event too: its type just doesn't mention them. */
   const { errHeaders, headers } = event.res
   ;(errHeaders ?? headers).set(OUTCOME_HEADER, 'final')
   return error
 }
 
-/** Ключ операции запроса: свой сервис, идемпотентный по id, может взять его же. */
+/** The request's operation key: the app's own service, idempotent by id, can use the same one. */
 export function operationKey(event: OperationEvent): string | undefined {
   const key = event.req.headers.get(KEY_HEADER)
   if (!key) return undefined
@@ -119,7 +121,7 @@ function refusalOf(error: unknown): Refusal {
     const code = typeof data === 'object' && data !== null && 'code' in data ? data.code : undefined
     return { status: error.status, message: error.message, ...(typeof code === 'string' && { code }) }
   }
-  /* Сбой кода или чужого API: его текст не для человека и в базу не пишется. */
+  /* A failure of the code or of a foreign API: its text is not meant for people and is not written to the database. */
   return { status: 500, code: 'INTERNAL_ERROR', message: 'Произошла внутренняя ошибка. Попробуйте позже.' }
 }
 
@@ -132,7 +134,7 @@ interface Row {
   key: string
 }
 
-/* Маршрут — метод и адрес как есть: один ключ на двух разных записях — два разных действия. */
+/* The route is the method and address as is: one key on two different writes means two different actions. */
 function rowOf(event: OperationEvent, userId: string, key: string): Row {
   const { pathname, search } = event.url ?? new URL(event.req.url)
   return { userId, route: `${event.req.method} ${pathname}${search}`, key }
@@ -143,7 +145,7 @@ const idOf = ({ userId, route, key }: Row): string => JSON.stringify([userId, ro
 const matching = ({ userId, route, key }: Row) =>
   and(eq(operations.userId, userId), eq(operations.route, route), eq(operations.key, key))
 
-/* Чем тело одного запроса отличается от другого. */
+/* What distinguishes one request body from another. */
 interface Print {
   bodyLength: number | null
   boundaryLength: number
@@ -155,21 +157,23 @@ function printOf(event: OperationEvent, body: unknown): Print {
   const length = headers.get('content-length')
   const boundary = /boundary="?(?<boundary>[^";]+)/u.exec(headers.get('content-type') ?? '')?.groups?.boundary
   return {
-    /* Тело названо ручкой — сверяется оно: в настоящем бывает секрет, а длина о нём рассказала бы. */
+    /* If the endpoint specifies the body, that is what gets compared:
+       the real one may hold a secret, and its length would reveal something about it. */
     bodyLength: length === null || body !== undefined ? null : Number(length),
     boundaryLength: boundary?.length ?? 0,
     bodyHash: body === undefined ? null : createHash('sha256').update(JSON.stringify(body)).digest('hex'),
   }
 }
 
-/* Firefox собирает разделитель multipart каждый раз новый и не всегда той же длины: тогда длины тел сравнивать нечего. */
+/* Firefox builds a new multipart boundary every time, not always of the same length: then body lengths cannot be compared. */
 function isOtherBody(stored: Print, sent: Print): boolean {
   if (stored.bodyHash !== null && sent.bodyHash !== null && stored.bodyHash !== sent.bodyHash) return true
   if (stored.boundaryLength !== sent.boundaryLength) return false
   return stored.bodyLength !== null && sent.bodyLength !== null && stored.bodyLength !== sent.bodyLength
 }
 
-/* `false` — ключ уже занят. Вставка в чужую незакоммиченную строку ждёт конца той транзакции. */
+/* `false` means the key is already taken. An insert that conflicts with another transaction's uncommitted row
+   waits for that transaction to end. */
 async function claim(db: Pick<OperationsDatabase, 'insert'>, row: Row, print: Print): Promise<boolean> {
   const inserted = await db
     .insert(operations)
@@ -179,7 +183,7 @@ async function claim(db: Pick<OperationsDatabase, 'insert'>, row: Row, print: Pr
   return inserted.length > 0
 }
 
-/* Внутри типы ответа не различаются: их держат подписи `RunOnce` и соседних. */
+/* Response types are not distinguished inside: the signatures of `RunOnce` and its neighbors enforce them. */
 interface Call {
   userId: string
   body?: unknown
@@ -187,12 +191,12 @@ interface Call {
   reply?: (ref: unknown) => unknown
 }
 
-/* Что хранится от `run` у ручки с `reply`. `reply` первой попытки получает то же самое, что получит повтор. */
+/* What is stored from `run` for an endpoint with `reply`. The first attempt's `reply` gets the same thing a retry will get. */
 function roundTrip(ref: unknown): { ref?: unknown } {
   return JSON.parse(JSON.stringify({ ref }))
 }
 
-/* SQLSTATE: у postgres.js в `code`, у Bun.SQL в `errno`, drizzle заворачивает ошибку драйвера в `cause`. */
+/* SQLSTATE: postgres.js has it in `code`, Bun.SQL in `errno`, drizzle wraps the driver error in `cause`. */
 function isLockTimeout(error: unknown): boolean {
   let current = error
   for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
@@ -203,8 +207,8 @@ function isLockTimeout(error: unknown): boolean {
   return false
 }
 
-/* Отказ `reply` нарочно («запись удалена») — тоже исход: работа за ключом сделана, и с ним он повторялся бы. Сбой и 5xx — нет:
-   следующая попытка может и прочитать. */
+/* A deliberate refusal by `reply` ("the record has been deleted") is also an outcome: the work behind the key is done,
+   and a retry with it would get the refusal again. A failure or a 5xx is not: the next attempt may well manage to read. */
 async function answer(event: OperationEvent, reply: NonNullable<Call['reply']>, ref: unknown): Promise<unknown> {
   try {
     return await reply(ref)
@@ -214,17 +218,18 @@ async function answer(event: OperationEvent, reply: NonNullable<Call['reply']>, 
 }
 
 /**
- * Ключи операций в базе проекта; таблицу ставит `operationsSchema` из `/operations/migrate`.
+ * Operation keys in the project's database; the table is created by `operationsSchema` from `/operations/migrate`.
  *
  *     export const { runOnce, runOnceInTransaction, replayOperation } = createOperations({ db })
  */
 export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db }): Operations<Db> {
-  /* Попытки этого процесса: повтор берёт ответ отсюда, а без `reply` больше взять его негде. */
+  /* This process's attempts: a retry gets the response from here, and without `reply` there is nowhere else to get it. */
   const running = new Map<string, Promise<unknown>>()
   const inTransaction = new Map<string, Promise<unknown>>()
   let sweptAt = Number.NEGATIVE_INFINITY
 
-  /* Строки живут сутки. Планировщика у пакета нет: чистит тот, кто занимает ключ, не чаще раза в минуту и не больше тысячи. */
+  /* Rows live for a day. The package has no scheduler: whoever claims a key cleans up,
+     at most once a minute and no more than a thousand rows. */
   async function sweep(): Promise<void> {
     if (performance.now() - sweptAt < SWEEP_EVERY_MS) return
     sweptAt = performance.now()
@@ -253,8 +258,8 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     return found
   }
 
-  /* Работа уже сделана или уже отказала: не записавшийся итог не повод ронять ответ. Повтор увидит замолчавшую попытку и получит
-     «неизвестно». */
+  /* The work is already done or has already refused: an outcome that failed to be written is no reason to fail the response. A retry
+     will see an attempt that went silent and get "unknown". */
   async function save(row: Row, outcome: Partial<typeof operations.$inferInsert>): Promise<void> {
     try {
       await db.update(operations).set(outcome).where(matching(row))
@@ -263,7 +268,7 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     }
   }
 
-  /* Сорвавшийся `run` вне транзакции — записанный исход ключа, нарочный он или нет: повтор с ним получил бы только его. */
+  /* A `run` that fails outside a transaction is the key's recorded outcome, deliberate or not: a retry with the key would only get it. */
   async function execute(
     event: OperationEvent,
     row: Row,
@@ -303,7 +308,7 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     try {
       value = await withDeadline(attempt, deadline - performance.now())
     } catch (error) {
-      /* Исход ключа — только записанный отказ `run`: сбой после него работу не отменил. */
+      /* Only a recorded refusal from `run` is the key's outcome: a failure after `run` did not undo the work. */
       const refusal = replayed(refusalOf(error))
       throw (await read(row))?.state === 'failed' ? asOutcome(event, refusal) : refusal
     }
@@ -311,7 +316,7 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     return value
   }
 
-  /* Ключ занят: исход решает первая попытка, повтор только дожидается его. */
+  /* The key is taken: the first attempt decides the outcome, a retry only waits for it. */
   async function repeat(
     event: OperationEvent,
     row: Row,
@@ -322,11 +327,11 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     const deadline = performance.now() + waitMs
     const poll = async (pause: number): Promise<unknown> => {
       const found = await read(row)
-      /* Строку могла унести только суточная чистка. */
+      /* Only the daily cleanup could have removed the row. */
       if (!found) throw asOutcome(event, outcomeUnknown())
       if (isOtherBody(found, print)) {
         const reused = conflict('OPERATION_KEY_REUSED', 'Под этим ключом уже отправляли другие данные')
-        /* Пока первая жива, ключ не отпускаем: с новым рядом с ней пошла бы вторая. */
+        /* While the first one is alive, we don't release the key: with a new key a second one would run next to it. */
         throw found.state === 'running' && !found.stale ? reused : asOutcome(event, reused)
       }
       const attempt = running.get(idOf(row)) ?? sibling
@@ -371,8 +376,8 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     return reply ? answer(event, reply, value) : value
   }
 
-  /* Сорвавшийся `run` здесь ключ не отпускает: транзакция откатилась, и повтор с ним выполнит заново, а оборванный COMMIT мог и
-     пройти. */
+  /* A failed `run` does not release the key here: the transaction rolled back, and a repeat with this key
+     executes it anew, while an interrupted COMMIT may also have gone through. */
   async function runOnceInTransaction(
     event: OperationEvent,
     { userId, body, waitMs = WAIT_MS, run, reply }: Call & { run: (tx: TransactionOf<Db>) => Promise<unknown> },
@@ -390,14 +395,14 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
 
     const taken = Symbol('taken')
     const attempt = db.transaction(async (tx) => {
-      /* Первый с этим ключом ещё в своей транзакции — вставка ждёт её конца на уникальном индексе и держит соединение пула.
-         Откатился — ключ наш. */
+      /* The first one with this key is still in its transaction: the insert waits for it to end on the unique index
+         and holds a pool connection. If it rolls back, the key is ours. */
       await tx.execute(sql`select set_config('lock_timeout', ${String(waitMs)}, true)`)
       const claimed = await claim(tx, row, print).catch((error: unknown) => {
         throw isLockTimeout(error) ? stillRunning() : error
       })
       if (!claimed) return taken
-      /* Сроком ограничено только ожидание ключа, а не блокировки самой работы. */
+      /* The deadline limits only the wait for the key, not the locks of the work itself. */
       await tx.execute(sql`set local lock_timeout to default`)
       const value = await run(tx)
       const result = reply ? roundTrip(value) : undefined
@@ -412,7 +417,7 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
     if (value !== taken) return reply ? answer(event, reply, value) : value
 
     if (!reply && sibling) {
-      /* Его транзакция могла откатиться: тогда строка не его. */
+      /* Its transaction could have rolled back: then the row is not its own. */
       const first = await sibling.catch(() => taken)
       if (first !== taken) return first
     }

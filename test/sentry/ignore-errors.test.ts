@@ -5,7 +5,7 @@ import { captureEvent, eventFiltersIntegration } from '@sentry/bun'
 import { buildIgnoreErrors } from '../../src/sentry/ignore-errors.ts'
 import { startSdk } from './helpers/sdk.ts'
 
-/* Решает тот же фильтр SDK, что и в браузере. */
+/* The decision is made by the same SDK filter as in the browser. */
 async function isIgnored(title: string, { network = false, own = [] as (string | RegExp)[] } = {}): Promise<boolean> {
   const sdk = startSdk({
     integrations: [eventFiltersIntegration({ disableErrorDefaults: true })],

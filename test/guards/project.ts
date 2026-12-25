@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path'
 import packageJson from '../../package.json' with { type: 'json' }
 import type { StackGuardsOptions } from '../../src/test/guards/index.ts'
 
-/* Маленький проект, в котором каждое правило выполнено. Рядом с правильным кодом стоят формы, на которых гард легко ошибся бы: слово из
-   правила в комментарии и строке, вложенный пакет со scope, законное исключение. */
+/* A small project in which every rule is satisfied. Next to the correct code are forms that a guard could easily get wrong: a word from
+   a rule in a comment and in a string, a nested package with a scope, a legitimate exception. */
 
 const PACKAGE_MODULES = join(import.meta.dirname, '../../node_modules')
 const NITRO_ENTRY = 'nitro/dist/presets/bun/runtime/bun.mjs'
@@ -43,7 +43,7 @@ export const GREEN: Readonly<Record<string, string>> = {
       'lint:fix': 'bun lint --no-script --fix --type-aware --type-check -f unix',
       'lint:vue': 'vue-typecheck lint -p .nuxt/tsconfig.app.json',
       typecheck: 'nuxt-stack prepare && bun run typecheck:ts && bun run typecheck:vue',
-      /* Свои пакеты — в конце общей команды. */
+      /* The project's own packages go at the end of the shared command. */
       'typecheck:ts':
         'bun check --no-script -p .nuxt/tsconfig.server.json && bun check --no-script -p .nuxt/tsconfig.shared.json && bun check --no-script -p .nuxt/tsconfig.node.json && bun run typecheck:packages',
       'typecheck:vue': 'vue-typecheck -p .nuxt/tsconfig.app.json --checker bun',
@@ -375,7 +375,7 @@ NUXT_IMGPROXY_SALT=bb22
     sortTailwindcss: {},
     ignorePatterns: ['node_modules', '.nuxt', '.output', 'dist', 'docs'],
   }),
-  /* Свой блок проекта рядом с эталонными, ключевые слова — заглавными: так пишут и так. */
+  /* The project's own block next to the reference ones, keywords in capitals: people write it that way too. */
   'lanes/db-reset.sql': `-- Гигиена копии прода.
 DO $$
 BEGIN
@@ -386,7 +386,7 @@ END
 $$;
 
 ${readFileSync(join(REFERENCE, 'lane-reset.sql'), 'utf8')
-  /* Комментарии у проекта свои: сверка их не видит. */
+  /* The project has its own comments: the comparison does not see them. */
   .replaceAll(/^ *--.*\n/gmu, '')
   .replace('do $$', () => 'DO $$')
   .replace('begin\n', 'begin\n  -- гасим очередь копии\n  /* и расписания */\n')}`,
@@ -500,7 +500,7 @@ const text = error.statusCode === 404 ? 'Такой страницы нет' : f
   <UError :error="{ statusCode: error.statusCode, statusMessage: text }" />
 </template>
 `,
-  /* Имя у каждого есть, но у каждого — по-своему. */
+  /* Each one has a name, but each in its own way. */
   'app/pages/names.vue': `<script setup lang="ts">
 /* <UButton icon="i-lucide-x" /> здесь — только слова. */
 import FindField from '../components/search-field.vue'
@@ -532,7 +532,7 @@ import FindField from '../components/search-field.vue'
 `,
   'app/components/app-logo.vue': '<template>\n  <NuxtLink to="/"><svg><path /></svg></NuxtLink>\n</template>\n',
   'app/components/order-title.vue': '<template>\n  <span>Заказ</span>\n</template>\n',
-  /* Вложен сам в себя. */
+  /* Nested in itself. */
   'app/components/order-tree.vue': '<template>\n  <ul><OrderTitle /><OrderTree /></ul>\n</template>\n',
   'app/components/order-link.vue': '<template>\n  <NuxtLink to="/orders"><slot /></NuxtLink>\n</template>\n',
   'app/components/order-fields.vue': '<template>\n  <form><slot name="price" /></form>\n</template>\n',
@@ -620,7 +620,7 @@ export const sendCode = (to: Address): string => to.email
   'server/utils/live.ts': `/* Запасной путь: ручка нужна, только когда шина молчит. */
 export const deliver = async (): Promise<unknown> => import('../api/legacy.get')
 `,
-  /* Каталог api, который маршрутами не занимается. */
+  /* An api directory that has nothing to do with routes. */
   'shared/api/types.ts': `export interface Account {\n  email: string\n}\n`,
   'shared/utils/address.ts': `import type { Account } from '../api/types'\n\nexport type Address = Account\nexport const normalize = (email: string): string => email.trim().toLowerCase()\n`,
   'server/db/client.ts': `import { drizzle } from 'drizzle-orm/postgres-js'
@@ -718,7 +718,7 @@ export { sendCode } from '~~/server/utils/mail'
 
 export const ordersFeed = defineEventHandler(() => $fetch('https://example.com/feed', { signal: AbortSignal.timeout(10_000) }))
 `,
-  /* Срок есть у каждого, кто ходит наружу сам. */
+  /* Each one that makes outbound calls itself has a deadline. */
   'server/utils/requests.ts': `import { $fetch } from 'ofetch'
 
 export const local = () => $fetch('/api/orders')
@@ -812,10 +812,10 @@ export const OPTIONS: StackGuardsOptions = {
   vueSingletons: { except: { 'radix-vue/@floating-ui/vue': 'своя копия внутри пакета' } },
 }
 
-/* Настоящие пакеты нужны только проверке типов и сверке миграций. */
+/* Real packages are needed only by the type check and the migration comparison. */
 const LINKED = ['drizzle-kit', 'drizzle-orm', 'postgres']
 
-/** Новое содержимое файлов: `undefined` удаляет файл. */
+/** New contents of files: `undefined` deletes the file. */
 export type Changes = Readonly<Record<string, string | undefined>>
 
 function apply(root: string, changes: Changes): void {
@@ -833,8 +833,8 @@ function apply(root: string, changes: Changes): void {
 export interface Project {
   root: string
   /**
-   * Проект с правками. Гарды и Bun помнят прочитанное по пути, поэтому каталог каждый раз получает новое имя: это дешевле, чем писать
-   * проект заново.
+   * A project with edits. The guards and Bun remember what they have read by path, so the directory gets
+   * a new name every time: this is cheaper than writing the project anew.
    */
   change: (changes: Changes) => string
   remove: () => void

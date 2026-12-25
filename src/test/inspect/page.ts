@@ -1,7 +1,7 @@
-/* Мост к коду, который выполняется на странице. */
+/* Bridge to the code that runs on the page. */
 import { fileURLToPath } from 'node:url'
 
-// @ts-ignore: у проекта без Playwright модуля нет
+// @ts-ignore: a project without Playwright does not have the module
 import type * as playwright from '@playwright/test'
 
 import type { PageApi } from './browser/api.ts'
@@ -16,12 +16,12 @@ async function build(): Promise<string> {
 
 let built: Promise<string> | undefined
 
-/** Код осмотра одним скриптом: на странице он обычные модули, поэтому собирается, раз на процесс. */
+/** The inspection code as a single script: the code for the page is ordinary modules, so it is bundled, once per process. */
 export const browserCode = (): Promise<string> => (built ??= build())
 
 let axe: Promise<string> | undefined
 
-/** `axe-core` проекта; не поставлен — `undefined`, и контраст с именами никто не считает. */
+/** The project's `axe-core`; if not installed, `undefined`, and then nobody checks contrast and names. */
 export async function axeCode(): Promise<string | undefined> {
   try {
     axe ??= Bun.file(fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))).text()
@@ -31,14 +31,14 @@ export async function axeCode(): Promise<string | undefined> {
   }
 }
 
-/** Кладёт код осмотра на открытую страницу; после перехода его нет, и класть нужно снова. */
+/** Puts the inspection code onto the open page; it is gone after navigation and has to be put there again. */
 export async function prepare(page: playwright.Page): Promise<void> {
   const isOpen = await page.evaluate(() => Boolean(globalThis.document.body))
   if (!isOpen) throw new Error('страница не успела открыться, осматривать нечего')
   await page.evaluate(await browserCode())
 }
 
-/** Зовёт на странице функцию из `PageApi`. */
+/** Calls a function from `PageApi` on the page. */
 export async function call<Name extends keyof PageApi>(
   page: playwright.Page,
   name: Name,
@@ -54,7 +54,7 @@ export async function call<Name extends keyof PageApi>(
       [name, args] as [string, unknown[]],
     )
   const answer = ask().catch(async (error: unknown) => {
-    /* Нажатие увело со страницы посреди вопроса: ответит уже новая. */
+    /* A click navigated away from the page in the middle of the question: the new page will answer. */
     if (!/Execution context was destroyed/u.test(String(error))) throw error
     await page.waitForLoadState('domcontentloaded')
     return ask()

@@ -6,8 +6,8 @@ import { startBun } from '../stack/helpers/process.ts'
 import { until } from '../stack/helpers/stands.ts'
 import { createProject, type Project, removeProjects, run, start } from './helpers/project.ts'
 
-/* Когда `nuxt-stack prepare` готовит `.nuxt`, а когда нет. Вместо Nuxt — программа, которая считает запуски; что `.nuxt` после пропуска верен,
-   проверяет настоящий Nuxt в prepare-nuxt.test.ts. */
+/* When `nuxt-stack prepare` prepares `.nuxt` and when it does not. Instead of Nuxt there is a program that
+   counts launches; that `.nuxt` is correct after a skip is checked by real Nuxt in prepare-nuxt.test.ts. */
 
 setDefaultTimeout(300_000)
 afterEach(removeProjects)
@@ -25,7 +25,7 @@ const FILES = {
 
 export default defineNuxtConfig({ modules: ['@nuxt/ui'], runtimeConfig: { mail: process.env.MAIL_FROM, limits } })
 `,
-  /* За scripts сам Nuxt не следит, но этот файл — часть конфига. */
+  /* Nuxt itself does not watch `scripts`, but this file is part of the config. */
   'config/limits.ts': "import { MAX } from '../scripts/max.ts'\n\nexport const limits = { MAX }\n",
   'scripts/max.ts': 'export const MAX = 1\n',
   'modules/audit.ts': 'export default () => {}\n',
@@ -44,7 +44,7 @@ export default defineNuxtConfig({ modules: ['@nuxt/ui'], runtimeConfig: { mail: 
   'node_modules/@nuxt/ui/package.json': '{ "version": "1.0.0" }\n',
 }
 
-/** Проект, в котором `.nuxt` уже готов. */
+/** A project in which `.nuxt` is already prepared. */
 async function prepared(): Promise<Project> {
   const project = createProject({ files: FILES })
   expect(await run(project, ['prepare'])).toMatchObject({ code: 0 })
@@ -98,7 +98,7 @@ describe('готовит заново', () => {
     change(project)
     expect(await run(project, ['prepare'])).toMatchObject({ code: 0 })
     expect(project.prepares()).toBe(2)
-    /* И снова не нужен. */
+    /* And again `nuxt prepare` is not needed. */
     await run(project, ['prepare'])
     expect(project.prepares()).toBe(2)
   })
@@ -166,7 +166,7 @@ describe('готовит заново', () => {
     expect([await prepare(), project.prepares()]).toEqual([0, 2])
   })
 
-  /* Такого отпечаток не видит, поэтому не пропускает вовсе. */
+  /* The fingerprint does not see such things, so it does not skip at all. */
   it.each<[string, string, (project: Project) => void]>([
     ['слой вне проекта', '../base/app/utils/price', added('.tmp/import', '../../../base/app/utils/price')],
     ['файл из каталога, где Nuxt искать не должен', 'test/price', added('.tmp/import', '../../test/price')],

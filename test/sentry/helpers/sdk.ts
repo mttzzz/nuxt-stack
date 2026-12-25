@@ -2,7 +2,7 @@ import { type BunOptions, close, flush, initWithoutDefaultIntegrations } from '@
 
 import type { SentryEvent } from './fake-sentry.ts'
 
-/** Настоящий SDK в процессе теста: события остаются в памяти в том виде, в каком ушли бы на провод. */
+/** The real SDK in the test process: events stay in memory in the form in which they would have gone over the wire. */
 export function startSdk(options: BunOptions) {
   const events: SentryEvent[] = []
   initWithoutDefaultIntegrations({
@@ -19,7 +19,7 @@ export function startSdk(options: BunOptions) {
     ...options,
   })
   return {
-    /** События, отправленные с прошлого вызова. */
+    /** Events sent since the previous call. */
     async take(): Promise<SentryEvent[]> {
       await flush(1000)
       return events.splice(0)

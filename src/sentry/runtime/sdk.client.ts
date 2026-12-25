@@ -10,10 +10,10 @@ import { buildClientSentryOptions } from './utils/client-options.ts'
 import { reportProblem } from './utils/logger-report.ts'
 import { type Noticed, outlet, type Problem } from './utils/outlet.ts'
 
-/* SDK Sentry — отдельный чанк: всё, что импортирует `@sentry`, стоит здесь и ниже. Загружает его plugin.client.ts.
+/* The Sentry SDK is a separate chunk: everything that imports `@sentry` is here and below. plugin.client.ts loads it.
 
-   Имена поимённо, а не `import * as Sentry`: объект пространства имён, взятый значением, удерживает в сборке весь пакет вместе с replay и
-   feedback — десятки килобайт. */
+   Names are imported one by one, not as `import * as Sentry`: a namespace object used as a value keeps the whole package in the build,
+   including replay and feedback — tens of kilobytes. */
 
 /* For something thrown that is not an `Error` the SDK takes the stack of its own call. While it sends what happened before it, that stack is the same
    for all of them, and Sentry would merge different faults into one issue. */
@@ -31,7 +31,7 @@ function send({ level, mechanism, thrown, line, frame }: Problem, syntheticExcep
   }
   const isError = thrown instanceof Error
   if (line === undefined && mechanism !== undefined && !isError) {
-    /* Непойманное не-исключение — обработчикам самого SDK: в `captureException` не сказать, что это отклонённый промис. */
+    /* An uncaught non-exception goes to the SDK's own handlers: `captureException` cannot say that it is a rejected promise. */
     if (frame === undefined) triggerHandlers('unhandledrejection', { reason: thrown })
     else triggerHandlers('error', { msg: thrown, url: frame.filename, line: frame.lineno, column: frame.colno })
     return
@@ -46,16 +46,16 @@ function send({ level, mechanism, thrown, line, frame }: Problem, syntheticExcep
 
 export interface SdkStart {
   nuxtApp: NuxtApp
-  /** Адреса, которые носил документ, вместе с нынешним. */
+  /** URLs the document has had, including the current one. */
   documentUrls: () => ReadonlySet<string>
-  /** Замеченное до SDK; забирается, когда SDK поднялся. */
+  /** What was noticed before the SDK; taken once the SDK is up. */
   noticed: Noticed[]
-  /** Отметка Release Health от этой страницы уже ушла. */
+  /** The Release Health mark from this page has already been sent. */
   isMarked: boolean
 }
 
 export function startSdk({ nuxtApp, documentUrls, noticed, isMarked }: SdkStart): void {
-  /* Пока отправляется замеченное, часы и адрес у событий и крошек — той минуты, когда это случилось. */
+  /* While what was noticed is being sent, the clock and URL of events and breadcrumbs are those of the moment it happened. */
   let past: Noticed | undefined
 
   const { __nuxtStackSentry: sender } = window
@@ -81,7 +81,7 @@ export function startSdk({ nuxtApp, documentUrls, noticed, isMarked }: SdkStart)
   })
 
   outlet.take = (problem) => send(problem)
-  /* О сбоях чанков дальше говорит SDK, а не скрипт из <head>. */
+  /* From here on the SDK reports chunk failures, not the script from <head>. */
   Reflect.deleteProperty(window, '__nuxtStackSentry')
   reportBlockedChunks({ captureEvent, addBreadcrumb })
   for (const problem of noticed.splice(0)) {

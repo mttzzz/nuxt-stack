@@ -5,8 +5,8 @@ const NOTICE = '@mttzzz/nuxt-stack/query/notice'
 const NAVBAR = /<(?:UDashboardNavbar|u-dashboard-navbar)\b/u
 
 /**
- * Без полоски сбой сервера выглядит как «ничего не найдено». Под `UDashboardNavbar` её ставит сам модуль, а каркас без этой шапки обязан
- * поставить свою.
+ * Without the bar a server failure looks like "nothing found". Under `UDashboardNavbar` the module
+ * places it itself, while a shell without this header must place its own.
  */
 export const readNoticeGuard = defineGuard('Сбой чтения', (project) => ({
   'в каркасе есть полоска «Не удалось загрузить»'() {

@@ -1,4 +1,4 @@
-/* ЖИВОЕ СОЕДИНЕНИЕ, БРАУЗЕР: переподключение, пинг и жизнь вместе со страницей. Только Vue; на сервере молчит. */
+/* LIVE CONNECTION, BROWSER: reconnect, ping and a lifetime tied to the page. Vue only; does nothing on the server. */
 
 import {
   getCurrentScope,
@@ -14,27 +14,30 @@ import {
 import { PING, PONG } from './protocol.ts'
 
 export interface LiveSocketClientOptions {
-  /** Путь сокета — тот же, что в `stack.server.websocket`, вместе с `app.baseURL`. */
+  /** Socket path: the same as in `stack.server.websocket`, including `app.baseURL`. */
   path?: `/${string}`
-  /** Есть кого подключать: обычно «сессия есть». `false` закрывает сокет. */
+  /** There is someone to connect: usually "there is a session". `false` closes the socket. */
   enabled: MaybeRefOrGetter<boolean>
-  /** Параметры адреса; изменились — новое соединение. */
+  /** URL parameters; when they change, a new connection is made. */
   query?: MaybeRefOrGetter<Record<string, string> | undefined>
   onMessage: (data: string) => void
-  /** Соединение поднято после перерыва, раньше первого кадра: кадры за это время потеряны. */
+  /** The connection is up after a break, called before the first frame: frames from that time are lost. */
   onReconnect?: () => unknown
-  /** Сервер не пустил (сокет так и не открылся) или выгнал кодом 4401/4403: перечитайте сессию. */
+  /** The server refused (the socket never opened) or kicked out with code 4401/4403: re-read the session. */
   onRefused: () => unknown
 }
 
-/* С секундой на ответ фоновая вкладка и медленная сеть рвали соединение сами: половина сокетов жила меньше минуты. */
+/* With one second to reply, a background tab and a slow network broke the connection on their own:
+ * half of the sockets lived less than a minute. */
 const PING_MS = 30_000
 const PONG_MS = 10_000
 const MAX_DELAY_MS = 30_000
-/* Счётчик попыток сбрасывает только соединение, прожившее столько: иначе сервер, что пускает и тут же рвёт, долбили бы раз в секунду. */
+/* Only a connection that lasted this long resets the attempt counter: otherwise a server that lets us in and
+   immediately drops us would be hammered once a second. */
 const STABLE_MS = 30_000
 const REFUSAL_CODES: ReadonlySet<number> = new Set([4401, 4403])
-/* Пауза после них по прежнему адресу. Совсем не стучаться нельзя: не дойди перечитывание сессии, вкладка так и не узнала бы, что вышла. */
+/* The pause after them when the address is unchanged. Not knocking at all is not an option: if the session
+   re-read did not get through, the tab would never learn that it had been logged out. */
 const REFUSED_DELAY_MS = 60_000
 
 function address(path: string, query: Record<string, string> | undefined): string {
@@ -44,7 +47,7 @@ function address(path: string, query: Record<string, string> | undefined): strin
   return url.href
 }
 
-/** Один сокет на область вызова (`app.vue`, компонент): закрывается вместе с ней. */
+/** One socket per calling scope (`app.vue`, a component): closed together with it. */
 export function useLiveSocket({
   path = '/api/ws',
   enabled,
@@ -58,20 +61,21 @@ export function useLiveSocket({
 
   let url: string | undefined
   let socket: WebSocket | undefined
-  /* Обработчики текущего сокета. */
+  /* Handlers of the current socket. */
   let wired: AbortController | undefined
   let retry: number | undefined
   let ping: number | undefined
   let deadline: number | undefined
   let openedAt: number | undefined
   let attempt = 0
-  /* Пауза после сбоя переживает выключение и включение: стор сессии, моргающий на перечитывании, не должен сбивать её в ноль. */
+  /* The pause after a failure survives disabling and enabling: a session store that flickers during a re-read
+     must not reset it to zero. */
   let notBefore = 0
   let isRefused = false
   let isAway = false
   let hasGap = false
 
-  /* Отвязывает обработчики до `close`: закрытое нами не зовёт ни `onRefused`, ни переподключение. */
+  /* Detaches the handlers before `close`: what we close ourselves calls neither `onRefused` nor a reconnect. */
   function release(): void {
     clearTimeout(retry)
     clearTimeout(deadline)
@@ -97,7 +101,7 @@ export function useLiveSocket({
     const wasOpen = openedAt !== undefined
     if (openedAt !== undefined && Date.now() - openedAt >= STABLE_MS) attempt = 0
     release()
-    /* Рукопожатие, прерванное уходом со страницы, — не отказ сервера. */
+    /* A handshake interrupted by leaving the page is not a refusal by the server. */
     if (isAway) return
     const isKicked = REFUSAL_CODES.has(code)
     isRefused ||= isKicked
@@ -105,8 +109,8 @@ export function useLiveSocket({
     attempt += 1
     notBefore = Date.now() + delay * (0.5 + Math.random() * 0.5)
     schedule()
-    /* Статус отказа браузер не показывает: 401 неотличим от обрыва, и решает перечитанная сессия. Последним: бросок здесь не
-       должен остановить переподключение. */
+    /* The browser does not show the refusal status: a 401 is indistinguishable from a dropped connection, and the
+       re-read session decides. Last: a throw here must not stop the reconnect. */
     if (!wasOpen || isKicked) onRefused()
   }
 
@@ -138,7 +142,8 @@ export function useLiveSocket({
     opened.addEventListener(
       'message',
       ({ data }) => {
-        /* Любой кадр — признак жизни; снимаем срок до вызова проекта, чтобы его бросок не порвал соединение. */
+        /* Any frame is a sign of life; clear the deadline before calling the project's code, so that its throw does
+           not break the connection. */
         clearTimeout(deadline)
         deadline = undefined
         if (data !== PONG) onMessage(String(data))
@@ -159,7 +164,7 @@ export function useLiveSocket({
     (next) => {
       release()
       url = next
-      /* Новый адрес — новая сессия: долгая пауза после отказа к ней не относится. */
+      /* A new address is a new session: the long pause after a refusal does not apply to it. */
       if (isRefused) notBefore = 0
       isRefused = false
       schedule()
@@ -167,8 +172,9 @@ export function useLiveSocket({
     { immediate: true },
   )
 
-  /* УХОД СО СТРАНИЦЫ И ЗАМОРОЗКА. Живой сокет замершей страницы браузер рвёт сам, с ошибкой в консоли: закрываем и поднимаем своими
-     руками. Незавершённое рукопожатие не трогаем: закрывать ещё нечего. `beforeunload` не слушаем: он приходит и на скачивание. */
+  /* LEAVING THE PAGE AND FREEZING. The browser itself drops the live socket of a frozen page, with an error in the
+     console: we close and bring it back up ourselves. An unfinished handshake is left alone: there is nothing to
+     close yet. We do not listen to `beforeunload`: it also fires on a download. */
   function leave(): void {
     isAway = true
     if (socket?.readyState !== WebSocket.CONNECTING) release()

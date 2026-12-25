@@ -1,5 +1,5 @@
 import { env } from 'bun'
 import { defineHandler } from 'nitro'
 
-/* Без импорта: виден `greet`, только если Nitro подставляет имена из `server/utils`. */
+/* No import: `greet` is visible only if Nitro injects the names from `server/utils`. */
 export default defineHandler(() => ({ greet: typeof greet, env: typeof env }))

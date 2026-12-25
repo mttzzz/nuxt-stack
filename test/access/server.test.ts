@@ -15,7 +15,7 @@ import {
 } from '../../src/access/server/index.ts'
 import { createAppError } from '../../src/errors/server.ts'
 
-/* Обёртки на настоящем приложении h3: что получит браузер на каждый исход чтения сессии. Сборку Nitro целиком проверяет app.test.ts. */
+/* Wrappers on a real h3 app: what the browser gets for each outcome of a session read. app.test.ts checks the whole Nitro build. */
 
 const viewUsers = permission('viewUsers')
 const ownPartner = defineAbility((user, partnerId: string) => user.id === partnerId, 'Это не ваш партнёр')
@@ -23,7 +23,7 @@ const ownPartner = defineAbility((user, partnerId: string) => user.id === partne
 const RENEWED = 'session=renewed; Path=/; HttpOnly'
 const viewer = { id: 'u1', name: 'Имя', permissions: ['viewUsers'] }
 
-/* Каждый запрос проверяющего продлевает сессию: новая cookie обязана уйти с любым ответом вошедшему. */
+/* Every request by the checker extends the session: the new cookie must go out with any response to a signed-in user. */
 const session = (user: object | null, fields = {}): SessionRead => ({
   headers: new Headers([
     ['set-cookie', RENEWED],
@@ -198,7 +198,7 @@ describe('чтение сессии', () => {
   })
 
   test('готовому пользователю в контексте обёртка не верит', async () => {
-    /* Забытый старый плагин: он не знает ни о бане, ни о сбое чтения. */
+    /* A forgotten old plugin: it knows nothing about bans or read failures. */
     const legacy = ({ context }: H3Event): void => {
       Object.assign(context, { user: { ...viewer, id: 'admin' }, session: { token: 'legacy' } })
     }

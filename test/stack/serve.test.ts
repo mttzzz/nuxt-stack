@@ -9,10 +9,10 @@ import { stackAddress } from '../../src/test/stack/address.ts'
 import { createFakeProject, type FakeProject } from './helpers/fake-project.ts'
 import { freePort, runCli, type Running, startBun, startCli } from './helpers/process.ts'
 
-/* Команды `test:server` и `test:down` целиком, с настоящим Postgres дорожки. */
+/* The `test:server` and `test:down` commands end to end, with the lane's real Postgres. */
 
 const DB_BASE = `${process.env.HOSTSTACK_DB_BASE ?? 'nuxt_stack'}_serve`
-/* Так окружение выглядит у разработчика: настоящие секреты рядом с адресами дорожки. */
+/* This is what a developer's environment looks like: real secrets next to the lane's addresses. */
 const ENV = { HOSTSTACK_DB_BASE: DB_BASE, NUXT_SECRET: 'real', NUXT_KEPT: 'real', API_KEY: 'real', POSTGRES_URL: 'dev' }
 
 const projects: FakeProject[] = []
@@ -41,7 +41,7 @@ const serverEnv = async ({ port }: FakeProject): Promise<Record<string, string>>
   return env
 }
 
-/* Прогон e2e, который ещё держит браузер. На SIGTERM открывает страницу: это доказывает, что браузер жив. */
+/* An e2e run that still holds a browser. On SIGTERM it opens a page: this proves the browser is alive. */
 const BROWSER_RUN = `import { chromium } from '${join(import.meta.dirname, '../../node_modules/playwright-core')}'
 const browser = await chromium.launch({ handleSIGTERM: false })
 browser.on('disconnected', () => process.exit(0))
@@ -77,7 +77,7 @@ describe('nuxt-stack test:down', () => {
 describe('nuxt-stack test:server', () => {
   it('собирает, мигрирует и поднимает сервер; настоящие секреты не попадают ни в сборку, ни в базу, ни в сервер', async () => {
     const project = await createProject()
-    /* Не `0`, как в дорожке: вписанное в код значение прошло бы проверку и без окружения. */
+    /* Not `0` as in the lane: a value hardcoded in the code would pass the check even without the environment. */
     const cache = { BUN_RUNTIME_TRANSPILER_CACHE_PATH: join(project.root, '.tmp/transpiler') }
     const server = startCli(project.root, ['test:server'], { ...ENV, ...cache })
     await server.printed(`preview ready on :${project.port}`)
@@ -93,7 +93,7 @@ describe('nuxt-stack test:server', () => {
     const served = await serverEnv(project)
     expect(built).toMatchObject({ ...expected, NODE_ENV: 'production' })
     expect(served).toMatchObject({ ...expected, ...cache, NODE_ENV: 'test', PREPARED_FOR: `${DB_BASE}_w1` })
-    /* Ключ, которого в `.env.test` нет: своё значение ему взять неоткуда, а настоящего быть не должно. */
+    /* A key that `.env.test` lacks: it has nowhere to get its own value from, and the real one must not be there. */
     expect([built.API_KEY, served.API_KEY]).toEqual([undefined, undefined])
 
     const sql = postgres(stackAddress(0, '').postgresUrlFor(`${DB_BASE}_w1`), { max: 1 })
@@ -109,7 +109,7 @@ describe('nuxt-stack test:server', () => {
     await second.printed('preview ready')
     expect(second.output()).toContain('сборка актуальна')
 
-    /* Без таймера, который держит процесс, Bun вышел бы здесь сам. */
+    /* Without a timer that keeps the process alive, Bun would exit here on its own. */
     expect(await Promise.race([second.exited, delay(700, 'держится')])).toBe('держится')
 
     const { code } = await runCli(project.root, ['test:down'], ENV)

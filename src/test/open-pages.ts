@@ -1,20 +1,20 @@
-/* СТРАНИЦЫ ИЗ `stack.openPages` на собранном сервере: в тесте проекта — по строке на адрес. */
+/* PAGES FROM `stack.openPages` on the built server: in the project's test, one line per address. */
 
 export interface DocumentPageOptions {
-  /** Слова, которые человек обязан прочесть на странице. */
+  /** Words that a person must be able to read on the page. */
   text: string
-  /** Значения `data-stack-keep` у своих скриптов страницы, по порядку. Без списка их быть не должно. */
+  /** `data-stack-keep` values of the page's own scripts, in order. Without the list there must be none. */
   scripts?: readonly string[]
-  /** Код ответа: 404, если проверяется страница ошибки. */
+  /** Response status: 404 if the error page is being checked. */
   status?: number
 }
 
-/* Первую отрисовку занятая машина делает дольше, чем её ждёт гость, и он получает пустую оболочку. */
+/* A busy machine takes longer over the first render than a guest request waits for it, and the guest gets an empty shell. */
 const FORM_WAIT_MS = 10_000
 const RETRY_MS = 250
 
 const APP_FILE = /[^"'\s(]*\/_nuxt\/[^"'\s)]+\.js\b/gu
-/* Так текст экранирует Vue. */
+/* This is how Vue escapes text. */
 const ESCAPED: Readonly<Record<string, string>> = {
   '&': '&amp;',
   '<': '&lt;',
@@ -29,7 +29,7 @@ interface Page {
   html: string
   title: string
   lang: string
-  /** Метка каждого скрипта, а без неё — начало тега. */
+  /** The mark of each script, or the start of the tag if it has none. */
   scripts: string[]
   hasManifest: boolean
   /** The page brings styles of its own, marked `data-stack-keep`. */
@@ -93,7 +93,7 @@ function report(url: string, problems: readonly (string | false)[]): void {
   if (found.length > 0) throw new Error(`${url}:\n${found.map((problem) => `  ✖ ${problem}`).join('\n')}`)
 }
 
-/** Страница `'document'`: код, заголовок и текст на месте, скрипты — ровно свои, ни одного файла приложения. */
+/** A `'document'` page: status, title and text in place, exactly its own scripts, not a single app file. */
 export async function documentPage(
   url: string,
   { text, scripts = [], status = 200 }: DocumentPageOptions,
@@ -115,7 +115,7 @@ export async function documentPage(
   ])
 }
 
-/** Страница `'form'` у гостя: поле ввода, заголовок и язык приходят в HTML, до всякого JavaScript. */
+/** A `'form'` page for a guest: the input, title and language arrive in the HTML, before any JavaScript. */
 export async function formPage(url: string): Promise<void> {
   const deadline = Date.now() + FORM_WAIT_MS
   let page = await open(url)

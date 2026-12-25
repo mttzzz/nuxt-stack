@@ -18,8 +18,8 @@ import {
 import { captureLogs } from './logs.ts'
 import { until } from './until.ts'
 
-/* Выключение в две фазы: `stop` закрывает приём, `close` — отправку и соединения. Обрыв сети в каждой из них — в deadline.test.ts,
-   SIGTERM собранному серверу — в app.test.ts. */
+/* Shutdown in two phases: `stop` closes intake, `close` closes sending and connections. A network break in
+   each of them is in deadline.test.ts, SIGTERM to the built server is in app.test.ts. */
 
 setDefaultTimeout(30_000)
 
@@ -43,7 +43,7 @@ const QUEUES = defineQueues({
 })
 const SCHEDULES = defineSchedules({ 'report.daily': { cron: '15 4 * * *', missed: 'once' } }, QUEUES)
 
-/* Имя — своё на каждый случай: по нему в `pg_stat_activity` видно соединения именно этой шины. */
+/* Each case has its own name: by it, the connections of exactly this bus are visible in `pg_stat_activity`. */
 const createTestJobs = (name: string, consumes?: () => boolean) =>
   createJobs({ name, queues: QUEUES, schedules: SCHEDULES, url: () => database.url, consumes })
 type TestJobs = ReturnType<typeof createTestJobs>
@@ -59,7 +59,8 @@ afterAll(async () => {
   await client.end()
 })
 
-/* Сигнал застал под посреди обработчика: тот работает ещё полторы секунды, а потом ставит следующую задачу. */
+/* The signal caught the pod in the middle of a handler: it runs for another second and a half,
+   then enqueues the next job. */
 async function podMidJob(name: string) {
   const jobs = createTestJobs(name)
   const started = Promise.withResolvers<void>()
@@ -75,7 +76,8 @@ async function podMidJob(name: string) {
   return { jobs, states }
 }
 
-/* Расписание записал живой под, а следующие два дня его никто не вёл: первый же проход положит пропущенный тик в очередь. */
+/* A live pod wrote the schedule, then nobody ran it for two days: the very first pass will put the
+   missed tick into the queue. */
 async function leaveOverdueSchedule(): Promise<void> {
   const live = createTestJobs('late')
   await live.get()
@@ -85,12 +87,12 @@ async function leaveOverdueSchedule(): Promise<void> {
   await client`delete from pgboss.job`
 }
 
-/* Когда расписания и надзор проходили в последний раз. */
+/* When the schedules and supervision last ran. */
 const lastPasses = async (): Promise<object[]> => [
   ...(await client<object[]>`select cron_on, flow_on from pgboss.version`),
 ]
 
-/* Шина, чей pg-boss при остановке бросает. */
+/* A bus whose pg-boss throws on stop. */
 async function brokenOnStop(name: string): Promise<TestJobs> {
   const jobs = createTestJobs(name)
   spyOn(await jobs.get(), 'stop').mockRejectedValueOnce(new Error('поломка остановки'))
@@ -152,13 +154,13 @@ describe('stop: приём закрыт, отправка работает', () 
     await expect(boss.work('inner', async () => {})).rejects.toThrow('stopped')
     expect(await jobs.work('inner', z.object({}), async () => {})).toBe(false)
     expect(jobs.startupBarrier()).toBe(false)
-    /* Дольше опроса и немедленных проходов, с которых pg-boss начинает расписания и надзор. */
+    /* Longer than the polling and the immediate passes with which pg-boss starts schedules and supervision. */
     await Bun.sleep(1_000)
     expect([...(await client`select id, state from pgboss.job`)]).toEqual([{ id, state: 'created' }])
     expect(await lastPasses()).toEqual(passes)
     await jobs.close(1_000)
 
-    /* А тик ждал: следующий живой под кладёт его сразу. */
+    /* And the tick was waiting: the next live pod enqueues it immediately. */
     const next = createTestJobs('late')
     await next.get()
     await until('пропущенный тик', async () => {
@@ -168,7 +170,7 @@ describe('stop: приём закрыт, отправка работает', () 
     await next.close(1_000)
   })
 
-  /* На выкатке первым поднимается новый под, а старый ставит свою первую задачу уже после него. */
+  /* During a rollout the new pod comes up first, and the old one enqueues its first job only after that. */
   it.each<[string, boolean, (old: TestJobs) => Promise<void>]>([
     ['получил сигнал', true, (old) => old.stop(1_000)],
     ['только отправляет', false, async () => {}],
@@ -185,7 +187,7 @@ describe('stop: приём закрыт, отправка работает', () 
       })
       await next.get()
       await next.close(1_000)
-      /* Служебную очередь тоже мог настроить новый пакет. */
+      /* The new package could have configured the service queue too. */
       await client`update pgboss.queue set retention_seconds = 777 where name = 'rollout.lost'`
       const registry = async (): Promise<object[]> => [
         ...(await client<object[]>`
@@ -230,7 +232,8 @@ describe('stop: приём закрыт, отправка работает', () 
     await jobs.close(1_000)
   })
 
-  /* Проект обновился, а `close` не позвал: ни таймер, ни соединение не должны держать процесс. */
+  /* The project was updated but did not call `close`: neither a timer nor a connection
+     must keep the process alive. */
   it('скрипт, который зовёт только `stop`, выходит сам, и задача его в базе', async () => {
     const script = Bun.spawn([process.execPath, join(import.meta.dir, 'forgetful-script.ts'), database.url], {
       stdout: 'ignore',

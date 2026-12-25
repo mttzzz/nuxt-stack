@@ -5,7 +5,7 @@ import { z } from 'zod'
 
 import { type Answer, fieldOf, findBody, knownFields, knownFilters, refusalOf } from '../../src/test/access/body.ts'
 
-/* Тело подбирается по отказам настоящей схемы, в том виде, в каком их отдаёт сервер. */
+/* The body is built up from the refusals of a real schema, in the form the server returns them. */
 
 function serverOf(schema: z.ZodType): (body: unknown) => Promise<Answer> {
   const app = new H3({ silent: true }).post(

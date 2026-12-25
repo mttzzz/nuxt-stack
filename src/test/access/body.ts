@@ -1,14 +1,15 @@
-/* ТЕЛО ПО ОТКАЗАМ. Чего ручке не хватает, говорит она сама: в отказе схемы есть `issues` — путь поля и что в нём ожидалось. Годное тело
-   подбирается за несколько запросов, и проекту остаётся написать только те, что не подобрались. */
+/* BODY FROM REFUSALS. The endpoint itself says what it is missing: a schema refusal has `issues`, the field
+   path and what was expected there. A valid body is found in a few requests, and the project only has to
+   write the ones that were not found. */
 
 import { type Fields, isFields } from '../../errors/fields.ts'
 
 export interface Answer {
-  /** 0 — ответа не дождались. */
+  /** 0: no response arrived. */
   status: number
-  /** Тело вместе с адресом перенаправления. */
+  /** The body together with the redirect address. */
   text: string
-  /** Разобранное тело; не JSON — `undefined`. */
+  /** The parsed body; `undefined` if not JSON. */
   json: unknown
   /** What the caller holds: the cookie sent and the ones the answer set. */
   cookies?: string
@@ -23,14 +24,15 @@ export interface Leaf {
 interface Issue {
   path?: Path
   code?: string
-  /** Тип, которого не хватает. */
+  /** The type that is missing. */
   expected?: string
-  /** Все годные значения. */
+  /** All valid values. */
   values?: readonly unknown[]
   message?: string
 }
 
-/* Что подставлять, пока схема не согласится. Строки — от простой к редким видам: почта, адрес, день, момент, uuid, телефон, код страны. */
+/* What to substitute until the schema accepts. Strings go from plain to rarer kinds: email, URL, day,
+   instant, uuid, phone, country code. */
 const SAMPLES: readonly unknown[] = [
   'Проба',
   'sample',
@@ -50,7 +52,8 @@ const SAMPLES: readonly unknown[] = [
   {},
 ]
 export const isSample = (value: unknown): boolean => SAMPLES.includes(value)
-/* Больше десятка проб на поле и несколько уровней вложенности: схема, которой и этого мало, ждёт тела из `bodies`. */
+/* Over a dozen probes per field and several nesting levels: a schema that needs even more
+   expects a body from `bodies`. */
 const MAX_ROUNDS = 60
 
 const kindOf = (value: unknown): string => (Array.isArray(value) ? 'array' : typeof value)
@@ -60,7 +63,7 @@ const KINDS = new Map([
 ])
 const SAMPLE_KINDS = new Set(SAMPLES.map(kindOf))
 
-/** Отказ схемы, где бы он в ответе ни лежал: `data.issues` у `readValidatedBody`, `data.details.issues` у своих отказов. */
+/** A schema refusal wherever it sits in the response: `data.issues` for `readValidatedBody`, `data.details.issues` for our own refusals. */
 function issuesOf(json: unknown): readonly Issue[] {
   if (!isFields(json)) return []
   if (Array.isArray(json.issues)) return json.issues
@@ -80,11 +83,11 @@ export function withValue(body: unknown, [key, ...rest]: Path, value: unknown): 
   return Object.assign(copy, { [key]: withValue(Reflect.get(copy, key), rest, value) })
 }
 
-/** Находит значение целиком: `c-1` — не часть `c-10`. */
+/** Finds the value as a whole: `c-1` is not part of `c-10`. */
 export const tokenOf = (value: string): RegExp =>
   new RegExp(String.raw`(?<![\p{L}\d])${RegExp.escape(value)}(?![\p{L}\d])`, 'u')
 
-/** Имя поля; у элемента списка — имя списка, у `id` внутри `client` — `clientId`. */
+/** The field name; for a list element, the list name; for `id` inside `client`, `clientId`. */
 export function fieldOf(path: Path): string {
   const [last = '', parent] = path.filter((part) => typeof part === 'string').toReversed()
   return last === 'id' && parent !== undefined ? `${parent}Id` : last
@@ -106,10 +109,10 @@ export function refusalOf({ status, text, json }: Answer, hide: (words: string) 
     .slice(0, 120)}"`
 }
 
-/** Схема не нашла в теле ничего негодного, даже если ручка отказала. */
+/** The schema found nothing invalid in the body, even if the endpoint refused. */
 export const isWellFormed = ({ json }: Answer): boolean => issuesOf(json).length === 0
 
-/** Поля, которых в теле нет, а схема их знает: негодное значение она назовёт, а незнакомое поле молча выбросит. */
+/** Fields absent from the body but known to the schema: it will name an invalid value, but silently drop an unknown field. */
 export async function knownFields(send: Send, body: Fields, names: readonly string[]): Promise<string[]> {
   const absent = names.filter((name) => !Object.hasOwn(body, name))
   const { json } = await send({ ...Object.fromEntries(absent.map((name) => [name, {}])), ...body })
@@ -117,7 +120,8 @@ export async function knownFields(send: Send, body: Fields, names: readonly stri
   return absent.filter((name) => named.has(name))
 }
 
-/** Поля, о которых схема промолчала, а ручка их пишет: у ручки без схемы узнать о них можно только из базы. `send` отдаёт и записанное. */
+/** Fields the schema omits but the endpoint writes: without a schema, only the database reveals them.
+ * `send` also returns what was written. */
 export async function writtenFields(
   send: (body: unknown) => Promise<{ answer: Answer; written: string }>,
   body: Fields,
@@ -129,9 +133,9 @@ export async function writtenFields(
   const { answer, written } = await sendWith(others)
   const isIn = (text: string, { value }: Leaf): boolean => tokenOf(String(value)).test(text)
   const isDropped = answer.status < 400 && !others.some((field) => isIn(written, field))
-  /* Схема, которая отказывает лишнему, о своих полях уже сказала. */
+  /* A schema that refuses extra fields has already told us its fields. */
   if (isDropped || !isWellFormed(answer)) return []
-  /* Одно запретное поле закрыло бы остальные. */
+  /* One forbidden field would block the rest. */
   const found: Leaf[] = []
   for (const field of others) {
     if (isIn((await sendWith([field])).written, field)) found.push(field)
@@ -139,7 +143,7 @@ export async function writtenFields(
   return found
 }
 
-/** Содержимое ответа без `ids`. Порядок строк не важен: база без `order by` отдаёт их как лежат. */
+/** The response content without `ids`. Row order does not matter: without `order by` the database returns rows as they lie. */
 export const contentOf = ({ text }: Answer, ids: readonly string[] = []): string =>
   ids
     .reduce((rest, id) => rest.replaceAll(id, ''), text)
@@ -147,7 +151,8 @@ export const contentOf = ({ text }: Answer, ids: readonly string[] = []): string
     .toSorted()
     .join()
 
-/** Параметры чтения, которые ручка знает. О незнакомых схема молчит, поэтому смотрим на ответ: с id, под которым ничего нет, он другой. */
+/** Read parameters the endpoint knows. The schema is silent about unknown ones, so we look
+ * at the response: with an id that matches nothing, it differs. */
 export async function knownFilters(
   send: Send,
   query: Fields,
@@ -158,7 +163,7 @@ export async function knownFilters(
   const others = filters.filter(({ path }) => !Object.hasOwn(query, path[0]!))
   const answerTo = (chosen: readonly Leaf[]): Promise<Answer> =>
     send({ ...query, ...Object.fromEntries(chosen.map(({ path, value }) => [path[0], value])) })
-  /* Ответ, который каждый раз новый, сравнивать не с чем. */
+  /* A response that is different every time leaves nothing to compare with. */
   if (contentOf(await answerTo([])) !== content || contentOf(await answerTo(others)) === content) return []
   const known: Leaf[] = []
   for (const filter of others) {
@@ -171,7 +176,7 @@ export async function knownFilters(
   return known
 }
 
-/** Подбирает тело, которое ручка примет. `valuesFor` — чем заполнять поле в первую очередь, `names` — какие поля бывают. */
+/** Finds a body the endpoint will accept. `valuesFor` is what to fill a field with first, `names` is which fields exist. */
 export async function findBody(
   send: Send,
   valuesFor: (field: string) => readonly unknown[],
@@ -185,9 +190,9 @@ export async function findBody(
     const issues = answer.status < 400 || round === MAX_ROUNDS ? [] : issuesOf(answer.json)
     const next = new Map<string, Leaf>()
     for (const { path: at = [], code, expected = '', values = [] } of issues) {
-      /* Отказ называет вид значения не всегда: бывает, что в нём только поле и слова. */
+      /* A rejection does not always name the kind of value: sometimes it holds only the field and a message. */
       const isBrief = code === undefined && expected === ''
-      /* «Передайте хотя бы одно поле» — отказ обо всём теле. */
+      /* «Pass at least one field» is a rejection of the whole body. */
       const isAboutAll = at.length === 0 && (isBrief || code === 'custom')
       const path = isAboutAll && isFields(body) ? (await knownFields(send, body, names)).slice(0, 1) : at
       if (isAboutAll && path.length === 0) continue

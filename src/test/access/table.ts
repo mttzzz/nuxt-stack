@@ -14,9 +14,9 @@ export type { AccessRecords } from './records.ts'
 export interface AccessPerson {
   id: string
   cookie: string
-  /** Чужое, которое этой роли положено видеть: ярлыки из `records`. */
+  /** Others' data that this role is supposed to see: labels from `records`. */
   reads?: readonly string[]
-  /** Чужое, которое ей положено менять, а значит, и видеть. */
+  /** Others' data that this role is supposed to change, and therefore to see as well. */
   writes?: readonly string[]
 }
 
@@ -44,23 +44,23 @@ export interface AccessPermit<Role extends string = string> {
   reason: string
 }
 
-/** Ключи — метод и маршрут сборки, как в `guestAccess`: `'GET /api/clients/:id'`, `'* /api/internal/**'`. */
+/** Keys are the method and route of the build, as in `guestAccess`: `'GET /api/clients/:id'`, `'* /api/internal/**'`. */
 export interface AccessTableOptions<Role extends string = string> {
-  /** Адрес сервера тестов; сборка — та, что лежит в `.output`. */
+  /** Address of the test server; the build is the one in `.output`. */
   host: string
   /**
-   * База этого сервера, вход — суперпользователем. Таблица пишет в неё и всё возвращает — и то, что рядом записал другой тест, поэтому гоняют
-   * её одну.
+   * The database of this server, logged in as superuser. The table writes to it and reverts everything, including
+   * what another test wrote alongside, so it is run alone.
    */
   database: string
-  /** Роль → человек с ней, уже вошедший. Гость есть всегда. */
+  /** Role → a person who has it, already logged in. A guest is always there. */
   people: Readonly<Record<Role, AccessPerson>>
   /**
-   * Записи по видам: `client` — это и параметр `/clients/:id`, и поля `clientId`, `toClientId`, `clientIds`. Строка вместо записей — у такой
-   * хозяина нет: статус, валюта.
+   * Records by kind: `client` is both the parameter of `/clients/:id` and the fields `clientId`, `toClientId`,
+   * `clientIds`. A string instead of records means this kind has no owner: status, currency.
    */
   records: Readonly<Record<string, string | AccessRecords>>
-  /** Адреса файлов: для полей `fileUrl`, `image`, `pdfKey`. Чужой не вправе принять ни одна ручка, кто бы его ни прислал. */
+  /** File addresses: for the fields `fileUrl`, `image`, `pdfKey`. No endpoint may accept another's, whoever sends it. */
   files?: AccessRecords
   /** Fields whose address is a plain link, not a stored file: `['website', 'feedbackUrl']`. */
   links?: readonly string[]
@@ -81,7 +81,8 @@ export interface AccessTableOptions<Role extends string = string> {
    * whatever it is called in the answer. An exception is a line of `allowed`: `'GET /api/phone sip_accounts.password'`.
    */
   secrets?: readonly string[]
-  /** Тела, которые не подобрались сами: JSON, `FormData`, у чтения — параметры запроса. Так же называют ручку под ловушкой `[...all].ts`. */
+  /** Bodies not derived automatically: JSON, `FormData`, query params for reads.
+   * Also how a route under the `[...all].ts` catch-all is named. */
   bodies?: Readonly<Record<string, unknown>>
   /**
    * Records of the path for single endpoints, keyed like `bodies`, by the name of the parameter:
@@ -94,7 +95,7 @@ export interface AccessTableOptions<Role extends string = string> {
    * covers nothing is an error.
    */
   allowed?: Readonly<Record<string, AccessPermit<NoInfer<Role>>>>
-  /** Чего не звать и почему. */
+  /** What not to call, and why. */
   skip?: Readonly<Record<string, string>>
 }
 
@@ -112,7 +113,7 @@ function textOf(
   for (const [{ shots, undescribed, refusal, ...route }, answers] of endpoints) {
     const rolesOf = (shot: Shot): string => {
       const own = answers.filter((answer) => answer.shot === shot && answer.isOpen !== false)
-      /* Кому-то есть что показать — значит, остальным, кому ответили пустым, закрыто. */
+      /* Someone has something shown to them, so it is closed to the others, who got an empty answer. */
       const isShown = own.some(({ isOpen }) => isOpen)
       return nameAll(
         own.flatMap(({ role, status, isOpen }) => {
@@ -186,7 +187,7 @@ function checkButtons({ results, flags }: Walk, buttons: Readonly<Record<string,
   }
 }
 
-/** Ручки под ловушкой `[...all].ts` и под «любым методом»: сборка их не знает, называет проект. */
+/** Routes under the `[...all].ts` catch-all and under "any method": the build doesn't know them, the project names them. */
 function namedRoutes(keys: readonly string[], routes: readonly ApiRoute[]): ApiRoute[] {
   return keys.flatMap((key) => {
     const [method = '', route = ''] = key.split(' ')

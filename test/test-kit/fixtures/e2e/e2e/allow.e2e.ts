@@ -1,4 +1,4 @@
-/* Чужой адрес, названный в `allow` или хранилищем стенда, открыт и запросам, и сокетам. */
+/* A foreign address named in `allow` or by the test stand's storage is open to both requests and sockets. */
 import { ask, expect, foreign, test } from '../fixtures'
 
 test('названный чужой адрес открыт', async ({ page }) => {

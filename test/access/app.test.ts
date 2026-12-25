@@ -13,17 +13,17 @@ import { flushSdk, sdkReady } from '../sentry/helpers/tab.ts'
 import { type DatabaseProxy, openAccessDatabase, startDatabaseProxy } from './helpers/database.ts'
 import { afterHtml, isReadBeforeCode } from './helpers/early-read.ts'
 
-/* Прод-сборка потребителя: настоящие Better Auth, Postgres за прокси, который можно оборвать, Chromium и приёмник Sentry. */
+/* A consumer's production build: real Better Auth, Postgres behind a proxy that can be cut off, Chromium and a Sentry receiver. */
 
 setDefaultTimeout(60_000)
 
-/* На localhost браузерный Sentry молчит, поэтому страница открыта под другим именем. */
+/* Browser Sentry stays silent on localhost, so the page is opened under another name. */
 const HOST = 'app.example.test'
 
 interface App {
-  /** Адрес для запросов из теста. */
+  /** Address for requests from the test. */
   url: string
-  /** Адрес для браузера. */
+  /** Address for the browser. */
   origin: string
   database: DatabaseProxy
   stop: () => Promise<void>
@@ -41,7 +41,7 @@ async function start(from: string, host = HOST): Promise<App> {
   const server = spawnServer(from, {
     POSTGRES_URL: proxy.url,
     BETTER_AUTH_SECRET: 'fixture-secret-fixture-secret-fixture',
-    /* Без адреса Better Auth в проде ставит cookie с `Secure`, а страница открыта по http. */
+    /* Without the address Better Auth in production sets the cookie with `Secure`, but the page is opened over http. */
     BETTER_AUTH_URL: `http://${host}`,
   })
   const url = await listeningUrl(server)
@@ -56,7 +56,7 @@ async function start(from: string, host = HOST): Promise<App> {
   }
 }
 
-/** Свой сервер: сбой базы и отчёт о нём раз в минуту не должны задевать соседние тесты. */
+/** A server of its own: a database failure and its once-a-minute report must not affect neighboring tests. */
 async function startOwn({ from = dir } = {}): Promise<App> {
   const own = await start(from)
   cleanups.push(own.stop)
@@ -104,7 +104,7 @@ interface Person {
 }
 let people = 0
 
-/** Новый человек со своей живой сессией. */
+/** A new person with their own live session. */
 async function signUp({ permissions = [] as string[], partnerId = null as string | null } = {}): Promise<Person> {
   people += 1
   const email = `user${people}@example.com`
@@ -125,13 +125,13 @@ async function signUp({ permissions = [] as string[], partnerId = null as string
 const send = (path: string, { cookie = '', ...init }: RequestInit & { cookie?: string } = {}, to = app) =>
   fetch(to.url + path, { ...init, headers: { cookie, ...(init.body && { 'content-type': 'application/json' }) } })
 
-/** События, которые сервер отправил к этому моменту. */
+/** Events the server has sent by this moment. */
 async function serverEvents(of = app): Promise<SentryEvent[]> {
   await fetch(`${of.url}/api/flush`, { method: 'POST' })
   return sentry.takeEvents()
 }
 
-/** Событие браузера, как его шлёт SDK. */
+/** A browser event as the SDK sends it. */
 const report = (message: string, cookie = '') => ({
   cookie,
   method: 'POST',
@@ -201,7 +201,7 @@ describe('сервер', () => {
     const title = crypto.randomUUID()
     const journal = async (): Promise<string[]> => (await send('/api/journal')).json()
 
-    /* Работа ещё ждёт разрешения, а ответ уже пришёл: его она не держит. */
+    /* The work is still waiting for permission, but the response has already arrived: the work does not hold it up. */
     const response = await send('/api/reports', { ...person, method: 'POST', body: JSON.stringify({ title }) })
     expect(await response.json()).toEqual({ title })
     expect(await journal()).not.toContain(title)
@@ -238,7 +238,7 @@ describe('сервер', () => {
       expect(response.headers.get('retry-after')).toBe('5')
     }
     expect(await refused[0]?.json()).toMatchObject(envelope(503, 'SESSION_UNAVAILABLE'))
-    /* Публичной ручке сессия не нужна, гостю без cookie — тоже. */
+    /* A public endpoint needs no session, and neither does a guest without a cookie. */
     expect((await send('/api/journal', person, own)).status).toBe(200)
     expect((await send('/api/reports', {}, own)).status).toBe(401)
     expect((await send('/api/auth/get-session', person, own)).status).toBe(500)
@@ -304,7 +304,7 @@ describe('сервер', () => {
   })
 
   test('accessTable обходит эту сборку: сессии Better Auth, права из базы, ручка под ловушкой', async () => {
-    /* Better Auth пускает запись только со своего адреса. */
+    /* Better Auth allows a write only from its own address. */
     const own = await start(dir, 'localhost')
     cleanups.push(own.stop)
     const [partner, newcomer] = [
@@ -341,11 +341,11 @@ describe('сервер', () => {
 
 interface Tab {
   page: Page
-  /** Пути, на которых вкладка побывала, по порядку; повторы подряд — один раз. */
+  /** Paths the tab has visited, in order; consecutive repeats count once. */
   visited: string[]
-  /** Что сообщил `watchSession`, за всю жизнь вкладки. */
+  /** What `watchSession` reported over the whole life of the tab. */
   journal: () => Promise<string[]>
-  /** Всё, что вкладка отправила в Sentry. Последним уходит отчёт-метка: пришёл он — пришло и остальное. */
+  /** Everything the tab sent to Sentry. A marker report goes last: once it has arrived, so has the rest. */
   events: () => Promise<SentryEvent[]>
 }
 
@@ -355,11 +355,11 @@ async function openTab(
 ): Promise<Tab> {
   const context = await engine.newContext()
   cleanups.push(() => context.close())
-  /* Метки, по которым фикстура меняет поведение: до первого скрипта страницы. */
+  /* Flags by which the fixture changes behavior: set before the page's first script. */
   await context.addInitScript((names) => {
     for (const name of names) localStorage.setItem(name, '1')
   }, marks)
-  /* Safari на iOS не шлёт `beforeunload`: по нему приложение узнаёт, что вкладка уходит. */
+  /* Safari on iOS does not send `beforeunload`: the app uses it to learn that the tab is leaving. */
   if (!unloadEvents) {
     await context.addInitScript(() => {
       const listen = window.addEventListener.bind(window)
@@ -386,7 +386,7 @@ async function openTab(
     visited,
     journal: () => page.evaluate(() => JSON.parse(sessionStorage.journal ?? '[]')),
     async events() {
-      /* SDK приходит после первого экрана и забирает всё, что вкладка заметила до него. */
+      /* The SDK arrives after the first screen and picks up everything the tab noticed before it. */
       await sdkReady(page)
       await flushSdk(page)
       await page.evaluate(() => {
@@ -411,14 +411,14 @@ async function until(isDone: () => Promise<boolean>): Promise<void> {
   }
 }
 
-/* Часы вкладки идут рывками: настоящих минут тест не ждёт, а ответы между рывками приходят по сети. */
+/* The tab's clock advances in jumps: the test does not wait real minutes, while responses between jumps arrive over the network. */
 async function passSeconds(page: Page, seconds: number): Promise<void> {
   for (let passed = 0; passed < seconds; passed += 5) {
     await page.clock.runFor(5_000)
   }
 }
 
-/** Файл сборки, в котором есть `text`. */
+/** The build file that contains `text`. */
 async function chunkWith(text: string): Promise<string> {
   const files = [...new Bun.Glob('*.js').scanSync(join(dir, '.output/public/_nuxt'))]
   const texts = await Promise.all(files.map((file) => Bun.file(join(dir, '.output/public/_nuxt', file)).text()))
@@ -428,7 +428,7 @@ async function chunkWith(text: string): Promise<string> {
 describe('вход и выход', () => {
   test('гостя ведёт на вход — и со страницы, которой нужно право; после входа — одним переходом туда, куда шёл', async () => {
     const person = await signUp({ permissions: ['viewReports'] })
-    /* Гейт стоит после проверки входа: иначе гость увидел бы «нет доступа». */
+    /* The gate comes after the sign-in check: otherwise a guest would see «нет доступа». */
     const { page, visited } = await openTab(undefined, { path: '/reports?year=2026#total' })
     await heading(page, 'Вход').waitFor()
     const before = await transitionsOf(page)
@@ -453,7 +453,7 @@ describe('вход и выход', () => {
     await button(neighbour, 'войти').click()
     await neighbour.getByText(`Вошёл: ${person.name}`).waitFor()
 
-    /* Возврат человека к вкладке: браузер без окна сам этого события не шлёт. */
+    /* The person returning to the tab: a headless browser does not send this event itself. */
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await heading(page, 'Отчёты').waitFor()
     expect(new URL(page.url()).pathname).toBe('/reports')
@@ -466,7 +466,7 @@ describe('вход и выход', () => {
   test('адрес возврата — ручка API: вошедший получает её ответ, а не 404 роутера', async () => {
     const { page } = await openTab(await signUp())
     await page.goto(`${app.origin}/auth/signin?redirect=/api/journal`)
-    /* Адрес в строке ничего не доказывает: роутер показал бы под ним свою 404. */
+    /* The URL in the address bar proves nothing: the router would show its own 404 under it. */
     await page.waitForFunction(() => document.contentType === 'application/json')
     expect(new URL(page.url()).pathname).toBe('/api/journal')
   })
@@ -502,7 +502,7 @@ describe('вход и выход', () => {
     await page.evaluate('refetch()')
 
     expect(visited).toEqual(['/', '/auth/signin'])
-    /* `ended` приходит и на свой выход; отличил его флаг проекта. */
+    /* `ended` also arrives on one's own sign-out; the project's flag told that case apart. */
     expect(await journal()).toEqual(['вышел сам'])
   })
 
@@ -541,14 +541,14 @@ describe('вход и выход', () => {
   })
 })
 
-/** Код, который сервер сейчас ждёт: писать его фикстуре некуда. */
+/** The code the server is expecting now: the fixture has nowhere to write it. */
 async function codeOf(email: string): Promise<string> {
   const [row] = await database.client<{ value: string }[]>`
     select value from verification where identifier = ${`sign-in-otp-${email}`}`
   return row!.value.split(':')[0]!
 }
 
-/** Шаг адреса: попросить код и получить его из базы. */
+/** The address step: request a code and get it from the database. */
 async function requestCode(page: Page, email: string): Promise<string> {
   await page.getByRole('textbox', { name: 'адрес' }).fill(email)
   await button(page, 'получить код').click()
@@ -566,7 +566,7 @@ async function enterCode(page: Page, code: string): Promise<void> {
 
 const wrongFor = (code: string): string => (code === '111111' ? '222222' : '111111')
 
-/** Что вкладка сделала с выгрузкой: сколько раз её просили и сколько файлов скачали. */
+/** What the tab did with the export: how many times it was requested and how many files were downloaded. */
 function watchFile(page: Page) {
   const seen = { requests: 0, downloads: 0 }
   page.on('request', (request) => {
@@ -578,10 +578,12 @@ function watchFile(page: Page) {
   return seen
 }
 
-/* Что чего-то не случилось, в браузере можно только выждать: его часы и сеть тесту не остановить. */
+/* In a browser, the only way to check that something did not happen is to wait: a test cannot stop the
+   browser's clock and network. */
 const settle = (): Promise<void> => Bun.sleep(500)
 
-/* Файл скачан и вкладка ушла на главную; второй запрос, будь он, к концу ожидания тоже ушёл бы. */
+/* The file is downloaded and the tab has left for the home page; a second request, if there were one,
+   would also have gone out by the end of the wait. */
 async function leftWithFile(page: Page, seen: { downloads: number }): Promise<void> {
   await until(async () => seen.downloads > 0)
   await page.getByRole('heading', { name: 'Главная' }).waitFor()
@@ -633,8 +635,8 @@ describe('вход по коду', () => {
   })
 })
 
-/* Ответ-файл не меняет вкладку, а WebKit обрывает всё, что грузится, пока переход браузера без ответа: порядок важен, и проверяется он
-   в обоих движках. */
+/* A file response does not change the tab, and WebKit aborts everything that is loading while a browser
+   navigation has no response: the order matters, and it is checked in both engines. */
 describe.each(engines.map(({ name, launch }) => [name, launch] as const))('возврат на файл, %s', (_name, launch) => {
   let engine: Browser
   let own: App
@@ -651,7 +653,8 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('во�
   ])('%s', (_title, unloadEvents) => {
     async function open(person?: Person, path = '/', marks: string[] = []): Promise<Tab> {
       const tab = await openTab(person, { path, at: own, engine, unloadEvents, marks })
-      /* Сеть не мгновенна: с localhost чанк успевает приехать раньше, чем начнётся переход браузера, и порядок не проверялся бы. */
+      /* A network is not instant: from localhost the chunk manages to arrive before the browser navigation starts,
+         and the order would not be checked. */
       await tab.page.route('**/_nuxt/*.js', async (route) => {
         await Bun.sleep(200)
         await route.continue()
@@ -660,8 +663,8 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('во�
     }
     const codeForm = (redirect: string, marks?: string[]) =>
       open(undefined, `/auth/signin?otp&redirect=${redirect}`, marks)
-    /* Две формы приложения: переход на главную ждёт в middleware — с тем же компонентом страницы или смонтированным заново. Главная
-       при этом ждёт свои данные: открытый раньше времени файл оборвал бы и их. */
+    /* Two shapes of the app: the navigation to the home page waits in middleware, with the same page component
+       or one mounted anew. The home page also waits for its data: a file opened too early would abort that too. */
     const shapes = [
       ['переход ждёт в middleware', ['homeSlow', 'homeData']],
       ['а страницу входа тем временем монтируют заново', ['homeSlow', 'homeData', 'keyedPage']],
@@ -700,7 +703,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('во�
     test('вошедший открыл страницу входа: один файл, главная, и обновление его не качает', async () => {
       const { page } = await open(await signUp())
       const seen = watchFile(page)
-      /* Ответ-файл приходит, пока страница грузится: событие `load` её может уже не дождаться. */
+      /* The file response arrives while the page is loading: the page may then never get its `load` event. */
       await page.goto(`${own.origin}/auth/signin?redirect=/api/file`, { waitUntil: 'commit' })
       await leftWithFile(page, seen)
       expect(seen).toEqual({ requests: 1, downloads: 1 })
@@ -744,7 +747,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('во�
       const asked = page.waitForRequest(`**/_nuxt/${chunk}`)
       await enterCode(page, code)
       await asked
-      /* Новая форма видит вошедшего и уходит сама: второй переход перебивает первый. */
+      /* The new form sees a signed-in user and leaves on its own: the second navigation supersedes the first. */
       await page.evaluate('remount()')
       await settle()
       expect(seen).toEqual({ requests: 0, downloads: 0 })
@@ -775,7 +778,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('во�
   })
 })
 
-/** Вошёл по коду с возвратом на файл, а на главной — то, что включает метка. */
+/** Signed in by code with a return to a file, and the home page has whatever the mark turns on. */
 async function leaveBroken(mark: string): Promise<{ page: Page; seen: { requests: number; downloads: number } }> {
   const person = await signUp()
   const { page } = await openTab(undefined, { path: '/auth/signin?otp&redirect=/api/file' })
@@ -792,8 +795,8 @@ async function goTo(page: Page, path: '/' | '/about'): Promise<void> {
   await settle()
 }
 
-/* Переход на главную не случился: файл не ждёт следующего — ни на чужой странице, ни на главной, куда человек зайдёт потом, он не должен
-   свалиться из ниоткуда. */
+/* The navigation to the home page did not happen: the file does not wait for the next one. It must not drop
+   out of nowhere, either on another page or on the home page the person visits later. */
 describe('возврат на файл, а на главную не попали', () => {
   test.each([
     ['middleware отменил переход', 'homeClosed'],
@@ -806,7 +809,7 @@ describe('возврат на файл, а на главную не попали
   })
 
   test('главная упала с фатальной ошибкой', async () => {
-    /* Ошибка показана, и человек уходит с неё. */
+    /* The error is shown, and the person leaves it. */
     const { page, seen } = await leaveBroken('homeCrash')
     await page.getByText('Ошибка 500: главная упала').waitFor()
     await goTo(page, '/')
@@ -817,7 +820,7 @@ describe('возврат на файл, а на главную не попали
     const { page, seen } = await leaveBroken('homeSlow')
     await page.waitForFunction('globalThis.isHomeWaiting === true')
     await goTo(page, '/about')
-    /* Прерванный переход дожидается своего middleware позже. */
+    /* The interrupted navigation gets through its middleware later. */
     await settle()
     expect(seen).toEqual({ requests: 0, downloads: 0 })
   })
@@ -844,7 +847,8 @@ describe('возврат на файл, а на главную не попали
 })
 
 describe('запрос «кто вошёл» вместе с HTML', () => {
-  /* Признак открытой страницы стоит в её `definePageMeta` или приходит из `publicPages`: в скрипт он попадает при сборке. */
+  /* The public-page flag is in the page's `definePageMeta` or comes from `publicPages`: it gets into
+     the script at build time. */
   test.each([
     ['закрытая страница', '/', true],
     ['адрес, которого нет', '/nowhere', true],
@@ -869,7 +873,7 @@ describe('запрос «кто вошёл» вместе с HTML', () => {
     code.resolve()
     await page.waitForFunction('globalThis.isMounted === true')
 
-    /* Открытая страница ответа не ждёт, но спрашивает и она: стор сессии заводит плагин проекта. */
+    /* A public page does not wait for the answer, but it asks too: the project's plugin creates the session store. */
     expect(await isReadBeforeCode(page, '/_nuxt/')).toBe(isEarly)
     expect(reads).toBe(1)
   })
@@ -881,7 +885,7 @@ describe('запрос «кто вошёл» вместе с HTML', () => {
 
     const answered = await page.evaluate(() => performance.getEntriesByType('resource').map(({ name }) => name))
     expect(answered.filter((url) => url.endsWith('/api/auth/get-session'))).toHaveLength(1)
-    /* Тест ставил её без срока. */
+    /* The test had set the cookie without an expiry. */
     const [cookie] = await page.context().cookies()
     expect(cookie!.expires).toBeGreaterThan(Date.now() / 1000)
   })
@@ -931,7 +935,7 @@ describe('гейт страниц', () => {
     const reports = await open(await signUp(), 'отчёты', '/reports')
     await heading(reports.page, 'Ошибка 403: У вас нет доступа к этому ресурсу').waitFor()
     expect(new URL(reports.page.url()).pathname).toBe('/reports')
-    /* Отказ намеренный: Sentry о нём знать незачем. */
+    /* The denial is intentional: Sentry has no need to know about it. */
     expect([...(await partner.events()), ...(await reports.events())]).toEqual([])
   })
 
@@ -968,7 +972,8 @@ describe('вторая сборка фикстуры: deniedRedirect и стра
 
   test('отказ уводит на свою страницу; закрыта и та — ошибка 403, а не круг', async () => {
     const own = await startOwn({ from })
-    /* `/start` сам ведёт на `/reports`: круг замкнулся бы через переход, который делает проект. На `/old-partner` проект уводит первым. */
+    /* `/start` itself redirects to `/reports`: the loop would close through a redirect that the project makes.
+       On `/old-partner` the project redirects first. */
     const person = await signUp({ permissions: ['viewReports'] })
     for (const path of ['/partners/p1', '/old-partner']) {
       const { page } = await openTab(person, { path, at: own })
@@ -1016,7 +1021,7 @@ describe('база пропала посреди работы', () => {
     await own.database.cut()
     await button(page, 'загрузить').click()
     await page.getByText('отказ 503').waitFor()
-    /* Права известны: переход по приложению базы не требует. */
+    /* The permissions are known: navigation within the app does not need the database. */
     await link(page, 'отчёты').click()
     await heading(page, 'Отчёты').waitFor()
     await page.goBack()
@@ -1079,7 +1084,7 @@ describe('база пропала посреди работы', () => {
     })
     await page.clock.install()
     const session = page.waitForResponse('**/api/auth/get-session')
-    /* Со стартовой страницы проект уводит в раздел, и чанк раздела грузится уже после ответа о сессии. */
+    /* The project redirects from the start page to a section, and the section's chunk loads only after the session answer. */
     await page.goto(`${app.origin}/start`)
     expect((await session).ok()).toBe(true)
     await passSeconds(page, 60)
@@ -1096,7 +1101,7 @@ describe('база пропала посреди работы', () => {
     await page.getByText(`Вошёл: ${person.name}`).waitFor()
 
     await own.database.cut()
-    /* Часы вкладки идут рывками: настоящих двух минут тест не ждёт, а ответы приходят по сети. */
+    /* The tab's clock advances in jumps: the test does not wait two real minutes, while the answers come over the network. */
     await page.clock.install()
     await page.reload()
     await until(async () => {

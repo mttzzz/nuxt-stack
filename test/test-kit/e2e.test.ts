@@ -5,8 +5,9 @@ import { engines } from '../errors/helpers/browsers.ts'
 import { removeFixture } from '../sentry/helpers/app.ts'
 import { installProject, runPlaywright } from './project.ts'
 
-/* Настоящий `playwright test` проекта отдельным процессом, стенд и «чужой» сервер — здесь. Чужой слушает не loopback: не стой запрет,
-   браузер бы до него достал, и тест увидел бы запрос. */
+/* The project's real `playwright test` in a separate process; the test stand and the "foreign" server are
+   here. The foreign one does not listen on loopback: without the block the browser would reach it, and the
+   test would see the request. */
 
 setDefaultTimeout(180_000)
 

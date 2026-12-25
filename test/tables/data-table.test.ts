@@ -7,12 +7,13 @@ import type { List } from '../../src/tables/index.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 
-/* Таблица списка в сборке проекта на Nuxt UI, который ни её классов, ни того, из чего она собрана, нигде не называет. Сборок две: обычная, с
-   `componentDetection`, и без него, зато с предупреждениями Vue. Каждый движок смотрит свою, а что вид у них один — сверяет последний тест. */
+/* The list table in a build of a Nuxt UI project that nowhere mentions the table's classes or what the table
+   is built from. There are two builds: a regular one, with `componentDetection`, and one without it but with
+   Vue warnings. Each engine looks at its own one, and the last test checks that they look the same. */
 setDefaultTimeout(60_000)
 
 type Order = { id: number; number: string; amount: number; client: string }
-/* Глобал страницы: им пользуется только код внутри `page.evaluate`. */
+/* A page global: only code inside `page.evaluate` uses it. */
 declare const list: List<Order>
 
 interface Stand {
@@ -92,7 +93,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     context = await browser.newContext({
       viewport: { width, height },
       hasTouch,
-      /* Свои заказы у каждого открытия: новые и удалённые соседям не видны. */
+      /* Every opening gets its own orders: new and deleted ones are not visible to the others. */
       extraHTTPHeaders: { 'x-book': crypto.randomUUID() },
     })
     await context.route('**/api/orders?*', (route) => {
@@ -103,7 +104,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     if (clock) await page.clock.install()
     page.setDefaultTimeout(15_000)
     page.on('console', (message) => {
-      /* О самом отказе сервера браузер пишет сам. */
+      /* The browser itself reports the server's refusal. */
       const isRefusal = message.location().url.includes('/api/orders')
       if (['error', 'warning'].includes(message.type()) && !isRefusal) noise.push(message.text())
     })
@@ -126,7 +127,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const panel = () => table().getByRole('alert')
   const path = () => new URL(page.url()).pathname
 
-  /** Дождаться значения; не дождались — сравнение покажет, что там. */
+  /** Wait for the value; if it never comes, the comparison shows what is there. */
   async function until(read: () => unknown, expected: unknown): Promise<void> {
     for (let attempt = 0; attempt < 200; attempt += 1) {
       if (Bun.deepEquals(await read(), expected, true)) return
@@ -135,7 +136,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     expect(await read()).toEqual(expected)
   }
 
-  /** Придержать ответы на запросы, у которых в адресе есть `part`, пока тест не отпустит. */
+  /** Hold the responses to requests whose URL contains `part` until the test releases them. */
   function hold(part = ''): () => void {
     const { promise, resolve } = Promise.withResolvers<void>()
     answer = async (route) => {
@@ -151,7 +152,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const scroller = () => page.locator('[data-slot="root"]:has(> table)')
   const scrollTo = (top: number) => scroller().evaluate((element, y) => element.scrollTo({ top: y }), top)
   const scrolled = () => scroller().evaluate((element) => Math.round(element.scrollTop))
-  /** Листать до конца, пока внизу не появится нужное: высоту невиденных строк таблица прикидывает, и конец отъезжает. */
+  /** Scroll toward the end until the wanted thing appears at the bottom: the table estimates the height of
+   * unseen rows, so the end moves away. */
   const scrollUntil = (isDone: (footer: string) => boolean) =>
     until(async () => {
       await scrollTo(1_000_000)
@@ -160,7 +162,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const loadRows = (wanted: number) =>
     scrollUntil((footer) => Number(/Показано (?<rows>\d+) из/u.exec(footer)?.groups?.rows) >= wanted)
 
-  /** Какая строка по счёту, где стоит и на ней ли фокус; нет на экране — ничего. */
+  /** The row's index, where it is and whether it has focus; if it is not on screen, nothing. */
   const placeOf = async (id: number) => {
     const [place] = await row(id).evaluateAll((found) =>
       found.map((element) => ({
@@ -172,7 +174,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     return place
   }
 
-  /** Поставить строку посреди экрана и дождаться, пока прокрутка и догрузка улягутся. */
+  /** Put the row in the middle of the screen and wait until scrolling and lazy loading settle. */
   async function show(id: number) {
     for (let last; ;) {
       const now = await placeOf(id)
@@ -449,7 +451,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await row(1).waitFor()
       expect(await row(1).getByRole('checkbox').isChecked()).toBe(true)
       expect(await row(3).getByRole('checkbox').isChecked()).toBe(false)
-      /* Своя правка строки меняет и сумму. */
+      /* Our own edit of a row changes the sum too. */
       await page.evaluate(() => list.updateRow(({ id }) => id === 1, { amount: 1_000_000 }))
       await until(
         () =>
@@ -469,7 +471,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const all = checkbox('Выбрать все показанные')
       await all.click()
       await chosen('50')
-      /* Третья страница не придёт: число строк под галочкой не меняется. */
+      /* The third page will not arrive: the number of rows the checkbox covers does not change. */
       answer = async (route) => {
         if (route.request().url().includes('cursor=50')) await pass(route)
       }
@@ -569,19 +571,19 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   })
 
   describe('место в списке', () => {
-    /** Открыть строку третьей страницы. Под 150-й, последней на ней, на экране стояла уже четвёртая. */
+    /** Open a row of the third page. Below row 150, the last one on that page, the fourth page was already on screen. */
     async function openDeep(id = 150) {
       await open()
       await loadRows(200)
       const left = await show(id)
       await row(id).getByText(numberOf(id)).click()
       await page.getByRole('heading', { name: `Заказ ${id}` }).waitFor()
-      /* У страницы строки свой список: место прежнего он не занимает. */
+      /* The row's page has its own list: it does not take over the previous one's position. */
       await page.locator('tr[data-index]').first().waitFor()
       return { ...left, isFocused: true }
     }
     const isBusy = () => table().getAttribute('aria-busy')
-    /** Страница с этим курсором ещё едет: стоит бледное начало списка, а не то, что успело приехать. */
+    /** The page with this cursor is still in flight: the faded start of the list shows, not what has arrived. */
     async function expectWaiting(cursor: string): Promise<void> {
       await until(() => asked.at(-1)?.searchParams.get('cursor'), cursor)
       expect([await isBusy(), await scrolled()]).toEqual(['true', 0])
@@ -701,7 +703,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       for (const [index, width] of before.entries()) expect(Math.abs(width - expected[index]!)).toBeLessThanOrEqual(1)
       await page.evaluate((word) => list.updateRow(() => true, { client: word, number: word }), LONG)
       const client = page.locator('tr[data-index="0"] td', { hasText: 'Переписка' })
-      /* Насколько текст вылез из своей ячейки на соседнюю. */
+      /* How far the text has spilled out of its cell into the neighbouring one. */
       const spill = () =>
         client.evaluate((cell) => {
           const text = document.createRange()

@@ -2,20 +2,21 @@ import { defineNuxtPlugin, useHead } from 'nuxt/app'
 
 import { type KeyboardMemory, rememberKeyboard, visibleAreaOf } from './visible-area.ts'
 
-/* Пока человек печатает, каркас и окна стоят на видимой части страницы: `--view-top` и `--view-h` (умолчания — в mobile.css). Без поля в
-   фокусе ничего не держим, что бы ни говорили числа: закрыв клавиатуру, iOS оставляет сдвиг (WebKit 297779), а после поворота — чужую
-   высоту (WebKit 218983). */
+/* While the person is typing, the shell and the dialogs sit on the visible part of the page: `--view-top` and
+   `--view-h` (defaults are in mobile.css). With no field focused we hold nothing, whatever the numbers say:
+   after the keyboard is closed, iOS leaves an offset (WebKit 297779), and after a rotation, a wrong height
+   (WebKit 218983). */
 const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
 
-/* Клавиатура едет примерно столько: числа перечитываем ещё раз, а поле, из которого ушли, пока считаем активным — иначе кнопка отправки
-   убежит из-под пальца. */
+/* The keyboard takes about this long to slide: we re-read the numbers once more, and until then still treat
+   the field just left as active — otherwise the submit button slips out from under the finger. */
 const SETTLE_MS = 400
 
-/* Память о высоте переживает перезапуск, а сам сбой после поворота — нет: он живёт столько же, сколько сеанс. */
+/* The height memory survives a restart, but the glitch after a rotation does not: it lasts as long as the session. */
 const KEYBOARDS = 'nuxt-stack:keyboards'
 const TURNED = 'nuxt-stack:screen-turned'
 
-/* Хранилище бывает закрыто: тогда запас вместо памяти. */
+/* Storage may be unavailable: then a margin is used instead of the memory. */
 function readKeyboards(): KeyboardMemory {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(KEYBOARDS) ?? '{}')
@@ -38,9 +39,10 @@ function wasTurned(): boolean {
   }
 }
 
-/* По этой полосе iOS красит строку состояния у значка на экране «Домой». Без неё та навсегда остаётся цвета, с которым приложение
-   запустилось: его даёт экран загрузки во весь экран, и после смены темы он уже не меняется. Почти прозрачна: сквозь такую iOS берёт фон
-   страницы. Непрозрачная под страницей не помогает. */
+/* iOS uses this bar to paint the status bar of the Home Screen icon app. Without it the status bar keeps
+   forever the color the app launched with: the full-screen loading screen provides it, and after a theme
+   change it no longer changes. It is almost transparent: through such a bar iOS uses the page background.
+   An opaque one under the page does not help. */
 function addStatusStrip(): void {
   const strip = document.createElement('div')
   strip.className = 'nuxt-stack-status-strip'
@@ -48,8 +50,9 @@ function addStatusStrip(): void {
   document.body.append(strip)
 }
 
-/* iPhone приближает страницу на поле мельче 16 px, и та остаётся приближённой. Предел масштаба это снимает; только на iPhone: Android по
-   нему запретил бы человеку увеличить страницу самому. Через `useHead`: правку самого тега Nuxt при запуске вернул бы назад. */
+/* iPhone zooms the page in on a field smaller than 16 px, and the page stays zoomed. A scale limit prevents
+   this; iPhone only: on Android it would stop the person from zooming the page themselves. Done via `useHead`:
+   Nuxt would revert an edit of the tag itself at startup. */
 function keepScale(): void {
   const content = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')?.content
   if (content === undefined || content.includes('maximum-scale')) return
@@ -61,7 +64,7 @@ const isInField = (): boolean => document.activeElement?.matches(FIELD) === true
 export default defineNuxtPlugin(() => {
   const isPhone = navigator.userAgent.includes('iPhone')
   if (isPhone) keepScale()
-  /* Условие — в скрипте: в стилях `display-mode` у значка не срабатывает. */
+  /* The condition is in the script: in styles, `display-mode` does not match in the icon app. */
   const isInstalled = matchMedia('(display-mode: standalone)').matches
   if (isInstalled) addStatusStrip()
 
@@ -80,7 +83,7 @@ export default defineNuxtPlugin(() => {
     const styles = area && {
       '--view-top': `${String(area.top)}px`,
       '--view-h': `${String(area.height)}px`,
-      /* Полоску внизу экрана клавиатура закрывает. */
+      /* The keyboard covers the bar at the bottom of the screen. */
       '--safe-bottom': '0px',
     }
     for (const name of ['--view-top', '--view-h', '--safe-bottom'] as const) {
@@ -88,15 +91,17 @@ export default defineNuxtPlugin(() => {
       else root.style.removeProperty(name)
     }
   }
-  /* Окно под клавиатурой стало ниже, а прокрутка в нём прежняя: поле, на которое нажали, осталось бы за его нижним краем. */
+  /* The dialog above the keyboard got shorter, but its scroll position is unchanged: the tapped field would
+     stay below its bottom edge. */
   let shownHeight = ''
-  /* Повёрнутый iPhone считает закрытой одну полоску над клавишами и страницу к полю не сдвигает. Каркас и окна стоят на видимой части сами, а
-     странице без них (вход) прокручиваться некуда: даём запас снизу. Один раз на поле — дальше человек листает сам. */
+  /* A rotated iPhone counts only the bar above the keys as covered and does not shift the page to the field.
+     The shell and the dialogs sit on the visible part by themselves, but a page without them (sign-in) has
+     nowhere to scroll: we add room at the bottom. Once per field — after that the person scrolls on their own. */
   let revealed: Element | null = null
   function revealField(): void {
     const field = document.activeElement
     const height = Number.parseFloat(root.style.getPropertyValue('--view-h'))
-    /* Назвал верную высоту — значит, и к полю сдвинул сам. */
+    /* If the phone reported the correct height, then it has also shifted the page to the field itself. */
     const isWrong = viewport!.height - height > 1
     if (!isInField() || field === null || !isWrong) {
       revealed = null
@@ -112,7 +117,7 @@ export default defineNuxtPlugin(() => {
     scrollBy({ top: top + box.height / 2 - height / 2, behavior: 'instant' })
   }
   function onSettled(): void {
-    /* Не на каждом событии: в памяти осталась бы высота посреди закрытия. */
+    /* Not on every event: the memory would end up with a height from the middle of closing. */
     if (isPhoneApp && !isTurned && isInField()) {
       const known = rememberKeyboard(keyboards, viewport!, root.clientHeight)
       if (known !== keyboards) save(() => localStorage, KEYBOARDS, JSON.stringify(known))

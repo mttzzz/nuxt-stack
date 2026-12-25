@@ -2,9 +2,10 @@ import { isDatabaseQueryFailure } from '../postgres/errors.ts'
 import { rootCauseMessage } from '../postgres/root-cause.ts'
 import type { Logger } from '../sentry/runtime/logger.ts'
 
-/* ЖУРНАЛ BETTER AUTH. Исключения своих ручек и хуков он ловит сам и только пишет в лог: до хука ошибок Nitro они не доходят, и без
-   этого обработчика Sentry о них не узнал бы. warn и error логгера — события Sentry, поэтому штатные исходы понижены до info. Якоря
-   точечные: всё остальное идёт своим уровнем. */
+/* BETTER AUTH LOG. Better Auth catches exceptions of its own endpoints and hooks itself and only writes them
+   to the log: they do not reach the Nitro error hook, and without this handler Sentry would not learn of them.
+   The logger's warn and error are Sentry events, so expected outcomes are lowered to info. The anchors are
+   narrow: everything else goes at its own level. */
 
 export type BetterAuthLogHandler = (
   level: 'debug' | 'info' | 'warn' | 'error',
@@ -12,16 +13,17 @@ export type BetterAuthLogHandler = (
   ...args: unknown[]
 ) => void
 
-/* Пишется раз за жизнь процесса, на первый запрос мимо шлюза (проба пода): так после каждой выкатки. */
+/* Written once per process lifetime, on the first request that bypasses the gateway (pod probe): so this happens after every rollout. */
 const RATE_LIMIT_IP_WARNING = 'Rate limiting could not determine a client IP'
 
-/* Отказ чтения сессии. Пока база не отвечает, он приходит на каждый запрос, а о самом сбое сообщает проект. */
+/* Session read failure. While the database is not responding, it comes on every request, and the project reports the outage itself. */
 const SESSION_READ_FAILURE = 'INTERNAL_SERVER_ERROR'
 
 const REFUSED_ADDRESS = /^Invalid (?:origin|\w+URL): (?<address>.+)$/su
 
-/* Способ входа выключен, но ручка у Better Auth есть всё равно, и стучит в неё любой сканер; отсюда же переходы с чужих сайтов и возвраты
-   «от провайдера» с выдуманным `state`. Клиент уже получил 4xx или страницу ошибки, а проекту чинить нечего. */
+/* The sign-in method is disabled, but Better Auth has the endpoint anyway, and any scanner knocks on it; this is
+   also where navigations from other sites and callbacks "from the provider" with a made-up `state` come from.
+   The client has already received a 4xx or an error page, and the project has nothing to fix. */
 const REFUSED_REQUESTS: readonly string[] = [
   'Email and password is not enabled',
   "Verification email isn't enabled",
@@ -38,11 +40,12 @@ const REFUSED_REQUESTS: readonly string[] = [
   'Email is the same',
 ]
 
-/* Под этим текстом приходит и негодный `state`, и сбой самого разбора — например, базы: различает их только класс ошибки. */
+/* This text comes both with a bad `state` and with a failure of the parsing itself, e.g. of the database:
+   only the error class tells them apart. */
 const STATE_FAILURE = 'Failed to parse state'
 const isRefusedState = (error: unknown): boolean => error instanceof Error && error.name === 'BetterAuthError'
 
-/* Текст отказа несёт клиент, причину сбоя — драйвер: длина обоих ничем не ограничена. */
+/* The refusal text comes from the client, the failure reason from the driver: the length of both is unlimited. */
 const MAX_CHARS = 200
 
 export function createBetterAuthLogHandler({
@@ -50,7 +53,7 @@ export function createBetterAuthLogHandler({
   publicOrigin,
 }: {
   logger: Logger
-  /** Публичный адрес приложения (`https://example.com`). */
+  /** Public address of the application (`https://example.com`). */
   publicOrigin: string
 }): BetterAuthLogHandler {
   const { origin } = new URL(publicOrigin)
@@ -60,8 +63,8 @@ export function createBetterAuthLogHandler({
       return
     }
     if (level === 'error') {
-      /* Чужой Origin или адрес возврата прислал клиент, и 403 — штатный ответ. Отказ собственному адресу остаётся ошибкой: значит,
-         настройка с ним разошлась, и войти не может никто. */
+      /* A foreign Origin or return address was sent by the client, and 403 is the expected response. A refusal to our own
+         address stays an error: it means the configuration diverged from it, and nobody can sign in. */
       const refused = REFUSED_ADDRESS.exec(message)?.groups?.address
       if (refused !== undefined && URL.parse(refused)?.origin !== origin) {
         logger.info(message.slice(0, MAX_CHARS))

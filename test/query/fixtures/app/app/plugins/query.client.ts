@@ -8,6 +8,6 @@ export default defineNuxtPlugin((nuxtApp) => {
     retries: new URLSearchParams(location.search).has('retrying') ? undefined : 0,
   })
   nuxtApp.vueApp.use(VueQueryPlugin, { queryClient })
-  /* Правка коллеги: тест зовёт перечитать. */
+  /* A colleague's edit: the test calls `reread`. */
   Object.assign(globalThis, { reread: () => queryClient.invalidateQueries() })
 })

@@ -2,12 +2,13 @@ import { defineHandler } from 'nitro'
 
 import { createAppError } from '../../../errors/server.ts'
 
-/* Без этой ручки на неизвестный путь отвечает рендерер: старая вкладка вместо данных получает HTML с кодом 200, а чужой вебхук с опечаткой
-   в адресе — «успех». `defineHandler` из `nitro`: обёртка `nuxt/server` копит тело, а сюда может прийти загрузка любого размера. */
+/* Without this endpoint the renderer answers an unknown path: an old tab gets HTML with code 200 instead of
+   data, and someone else's webhook with a typo in the address gets "success". `defineHandler` from `nitro`:
+   the `nuxt/server` wrapper buffers the body, and an upload of any size can arrive here. */
 export default defineHandler(() => {
   throw createAppError({
     statusCode: 404,
-    /* Читают двое: человек со старой вкладкой и программист чужой системы, ошибшийся адресом. */
+    /* Two readers: a user with an old tab and a programmer of an external system who got the address wrong. */
     message: 'Такого адреса или метода нет. Если страница открыта давно, обновите её',
     code: 'ROUTE_NOT_FOUND',
   })

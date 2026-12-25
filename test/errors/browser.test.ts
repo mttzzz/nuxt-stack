@@ -7,11 +7,12 @@ import { engines } from './helpers/browsers.ts'
 import type { FaultServer } from './helpers/fault-server.ts'
 import { openKit, startKitServer } from './helpers/page.ts'
 
-/* Таблица форм сбоя: настоящие ofetch, движок и сервер, который обрывает соединение там, где сказано. */
+/* A table of failure forms: a real ofetch, a real engine and a real server that drops the
+   connection where told to. */
 
 setDefaultTimeout(60_000)
 
-/* Глобал страницы: им пользуется только код внутри `page.evaluate`. */
+/* A page global: only code inside `page.evaluate` uses it. */
 declare const kit: typeof Kit
 
 const NO_LINK = 'Нет связи, попробуйте ещё раз'
@@ -28,13 +29,13 @@ const rows: [string, Scenario, Expected][] = [
   ['тело оборвалось после 200', 'cut', { thrown: 'TypeError', kind: 'network', shown: NO_LINK }],
   ['обрезанный JSON строкой', 'truncated', { thrown: 'MalformedResponseError', kind: 'network', shown: NO_LINK }],
   ['отмена до ответа', 'abortBefore', { thrown: 'FetchError', cause: 'AbortError', kind: 'aborted' }],
-  /* Голый AbortError: сигнала в нём нет, и Firefox так же называет оборванное тело. */
+  /* A bare AbortError: there is no signal in it, and Firefox names a cut-off body the same way. */
   ['отмена посреди тела', 'abortMid', { thrown: 'AbortError', kind: 'network', shown: NO_LINK }],
   ['отмена вызывающим при заданном сроке', 'abortCombined', { thrown: 'FetchError', kind: 'aborted' }],
   ['вышел срок timeoutSignal', 'timeoutSignal', { thrown: 'FetchError', kind: 'timeout', shown: NO_ANSWER }],
   ['вышел срок опции timeout', 'timeoutOption', { thrown: 'FetchError', kind: 'timeout', shown: NO_ANSWER }],
   ['вышел срок вместе с сигналом', 'timeoutCombined', { thrown: 'FetchError', kind: 'timeout', shown: NO_ANSWER }],
-  /* WebKit называет и это `AbortError`: вид другой, но человек что-то видит. */
+  /* WebKit calls this `AbortError` too: the kind differs, but the user does see something. */
   [
     'вышел срок посреди тела',
     'timeoutMid',

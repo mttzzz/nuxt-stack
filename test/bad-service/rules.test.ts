@@ -5,8 +5,9 @@ import { join } from 'node:path'
 
 import { BODILESS, BROKEN, HOLDING, MISTAKEN, WHOLE } from './sample/clients.ts'
 
-/* ПРАВИЛА ПРОВЕРЕНЫ ПОЛОМКОЙ. Целый клиент проходит их все. Забыли в нём одно — краснеют правила, которые держатся на этом одном, только они и
-   теми словами, что стоят ниже. Прогон идёт под прелоадом юнитов, как в проекте. */
+/* THE RULES ARE VERIFIED BY BREAKING THE CLIENT. An intact client passes them all. Forget one thing in it,
+   and the rules that rest on that one thing turn red, only they, and with the words given below.
+   The run goes under the unit preload, as in a project. */
 
 const DIFFERENT = 'ответ и «такого нет» звучат по-разному'
 const RENAMED = 'служба переименовала поле'
@@ -20,7 +21,7 @@ const PAGE = 'служба прислала страницу HTML с кодом 
 const BUSY = 'служба просит зайти через минуту (429)'
 const FAILURES = [SILENT, DRIPS, TORN, BLANK, GATEWAY, DOWN, PAGE, BUSY]
 const RULES = [DIFFERENT, RENAMED, ...FAILURES]
-/* Свои правила клиентов. */
+/* The clients' own rules. */
 const NO_RATES = 'служба прислала пустой список'
 const OCCUPIED = 'служба занята другим заказом (409)'
 
@@ -31,7 +32,7 @@ const HASTY = 'а клиент вернулся через … мс вместо
 const asNone = (words: string): string => `а клиент отвечает как на «такого нет»: ${words}`
 const asHealthy = (words: string): string => `а клиент отвечает, будто всё в порядке: ${words}`
 
-/** Правило → что в нём сказано. */
+/** Rule → what is said in it. */
 type Failures = Record<string, string>
 
 const says = (words: string, rules: readonly string[]): Failures =>
@@ -76,7 +77,7 @@ const FLAWS: Record<string, Failures> = {
   'долгую паузу урезает': says(HASTY, [BUSY]),
 }
 
-/** Ошибся сам тест проекта: сравнивать не с чем, и об этом говорит каждое правило. */
+/** The project's test itself is wrong: there is nothing to compare with, and every rule says so. */
 const MISTAKES: Record<string, string> = {
   'ответы одинаковы': 'здоровый ответ и «такого нет» у клиента звучат одинаково: { id: 7, name: "Стол" }',
   'слова каждый раз другие':
@@ -101,14 +102,14 @@ interface Outcome {
   failed: Failures
 }
 
-/** Все клиенты одним прогоном: имя клиента → его правила. */
+/** All clients in one run: client name → its rules. */
 async function runSample(): Promise<Map<string, Outcome>> {
   const [sample, preload, report] = [
     './test/bad-service/sample/rules.ts',
     './test/bad-service/sample/preload.ts',
     join(dir, 'report.xml'),
   ]
-  /* Срок теста короче, чем ждут правила: кончить их обязан `withinMs`, а не он. */
+  /* The test timeout is shorter than the rules wait: `withinMs` must end them, not the timeout. */
   const flags = ['--timeout=3000', '--max-concurrency=100', '--reporter=junit', `--reporter-outfile=${report}`]
   const child = Bun.spawn(['bun', 'test', sample, '--preload', preload, ...flags], {
     cwd: join(import.meta.dir, '../..'),

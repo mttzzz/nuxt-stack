@@ -1,5 +1,6 @@
-/** Отказ хранилища: `name` — код S3 (`AccessDenied`, `NoSuchBucket`…), `status` — статус ответа. Если тело ответил не S3, а
- *  прокси перед ним, `name` — имя операции, а текст — начало тела. */
+/** Storage failure: `name` is the S3 code (`AccessDenied`, `NoSuchBucket`…), `status` is the response
+ *  status. If the body came not from S3 but from a proxy in front of it, `name` is the operation name
+ *  and the message is the start of the body. */
 export class StorageError extends Error {
   readonly status: number
 
@@ -10,7 +11,8 @@ export class StorageError extends Error {
   }
 }
 
-/** Объект больше потолка чтения. Это ответ про сам объект, а не сбой хранилища: не повторяется и доходит до вызывающего как есть. */
+/** The object exceeds the read limit. This is an answer about the object itself, not a storage failure:
+ *  it is not retried and reaches the caller as is. */
 export class StorageObjectTooLargeError extends Error {
   override readonly name = 'StorageObjectTooLargeError'
 

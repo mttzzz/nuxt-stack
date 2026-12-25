@@ -1,5 +1,5 @@
-/* Трекер ошибок. Сам он приезжает в простое, а отчёты шлёт сразу, и ответа на них никто не ждёт. `fetch` берёт из пустого фрейма: на странице
-   тот бывает подменён. */
+/* Error tracker. The tracker itself arrives at idle time, but it sends reports immediately, and nobody waits for a response to them. It takes
+   `fetch` from an empty frame: on the page it may be replaced. */
 export default defineNuxtPlugin(() => {
   onNuxtReady(async () => {
     Object.assign(globalThis, { tracker: await import('weight:tracker:20') })

@@ -2,23 +2,24 @@ import { isConnectionClosed, isNotConnected, retryOnFreshConnection } from '../n
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { clipHtml, escapeHtml } from './html.ts'
 
-/* ОТПРАВКА В TELEGRAM. Токен стоит в адресе запроса, а адрес Bun кладёт в поле `path` своих ошибок: наружу они не выходят,
-   вместо них — `BotApiError` без адреса. Здесь пишется только `info`: стоит ли отказ issue в Sentry, решает
-   тот, кто зовёт, — `send` возвращает исход. */
+/* SENDING TO TELEGRAM. The token is in the request address, and Bun puts the address into the `path`
+   field of its errors: they don't get out, `BotApiError` without the address is thrown instead.
+   Only `info` is logged here: whether a failure deserves a Sentry issue is decided by the caller —
+   `send` returns the outcome. */
 
 const logger = createLogger('telegram')
 
 export interface BotApiFailure {
-  /** `error_code` ответа Telegram. */
+  /** `error_code` of the Telegram response. */
   status?: number | undefined
   description?: string | undefined
-  /** Секунды из `parameters.retry_after` при 429. */
+  /** Seconds from `parameters.retry_after` on 429. */
   retryAfter?: number | undefined
-  /** Код сетевой ошибки (`ECONNRESET`, `ECONNREFUSED`): по нему узнают обрыв `isConnectionClosed` из `/net`. */
+  /** Network error code (`ECONNRESET`, `ECONNREFUSED`): `isConnectionClosed` from `/net` recognizes a dropped connection by it. */
   code?: string | undefined
 }
 
-/** Отказ метода Bot API. Без `status` ответа не было: дошёл ли запрос, неизвестно. */
+/** Failure of a Bot API method. Without `status` there was no response: whether the request arrived is unknown. */
 export class BotApiError extends Error {
   override name = 'BotApiError'
   readonly status: number | undefined
@@ -35,7 +36,7 @@ export class BotApiError extends Error {
   }
 }
 
-/* Ответ любого метода Bot API. */
+/* Response of any Bot API method. */
 interface BotApiAnswer {
   ok?: boolean
   result?: unknown
@@ -45,9 +46,10 @@ interface BotApiAnswer {
 }
 
 /**
- * POST метода Bot API: отдаёт `result`, на любом отказе бросает `BotApiError`. `budgetMs` — один срок на обе попытки и чтение
- * ответа. Повтор один, на новом соединении, и только если соединение отказало раньше ответа; после срока повтора нет — сообщение
- * могло уйти.
+ * POST of a Bot API method: returns `result`, throws `BotApiError` on any failure. `budgetMs` is a single
+ * deadline for both attempts and for reading the response. There is one retry, on a new connection,
+ * and only if the connection failed before the response; after the deadline there is no retry —
+ * the message may have been sent.
  */
 export async function callBotApi(
   token: string,
@@ -60,7 +62,7 @@ export async function callBotApi(
   const json = JSON.stringify(body)
 
   let response: Response | undefined
-  /* Шлюз перед Bot API отвечает и `null`, и страницей. */
+  /* The gateway in front of the Bot API answers with `null` as well as with a page. */
   let answer: BotApiAnswer | null | undefined
   try {
     response = await retryOnFreshConnection(
@@ -85,13 +87,13 @@ export async function callBotApi(
         code,
       })
     }
-    /* Ответ есть, но не разобрался: страница шлюза или обрыв посреди тела. */
+    /* There is a response, but it failed to parse: a gateway page or a break in the middle of the body. */
   }
 
   if (answer?.ok === true) return answer.result
   const status = answer?.error_code ?? response.status
-  /* В ошибке разбора разметки Telegram цитирует тег из самого текста (`Unsupported start tag "…"`), а в тексте бывает код
-     входа. */
+  /* In a markup parsing error Telegram quotes a tag from the text itself (`Unsupported start tag "…"`), and the text
+     may contain a login code. */
   const description = answer?.description && hide(answer.description.replaceAll(/"[^"]*"/gu, '"…"'))
   throw new BotApiError(`Telegram ${method}: ${status} ${description ?? 'ответ не от Bot API'}`, {
     status,
@@ -102,23 +104,23 @@ export async function callBotApi(
 
 export interface TelegramSettings {
   token: string | undefined
-  /** Числовой chat id Nuxt приводит из окружения к числу. */
+  /** Nuxt casts a numeric chat id from the environment to a number. */
   chatId: string | number | undefined
 }
 
 export type TelegramSendResult = { status: 'sent' | 'skipped' } | { status: 'failed'; reason: string }
 
 export interface Telegram {
-  /** Сообщение с разметкой HTML в чат из настроек; длиннее 4096 знаков обрезается. Не бросает. */
+  /** A message with HTML markup to the chat from the settings; clipped if longer than 4096 characters. Does not throw. */
   send: (html: string) => Promise<TelegramSendResult>
-  /** Подстановки в `send`. */
+  /** Substitutions in `send`. */
   escape: (text: string) => string
 }
 
-/* Пустой токен — обычное состояние дорожки и стенда: одна строка на процесс, а не на каждое сообщение. */
+/* An empty token is the normal state of a lane and a test stand: one line per process, not per message. */
 let skipLogged = false
 
-/** `settings` читается на каждой отправке. `budgetMs` — срок одной отправки вместе с повтором. */
+/** `settings` is read on every send. `budgetMs` is the deadline for one send, retry included. */
 export function createTelegram(
   settings: () => TelegramSettings,
   { budgetMs = 10_000 }: { budgetMs?: number } = {},

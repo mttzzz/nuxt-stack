@@ -7,11 +7,12 @@ import { fatalError } from '../client/fatal-error.ts'
 import { abilityNamed } from '../client/store.ts'
 import { waitForSession } from '../client/wait-for-session.ts'
 
-/* ГЕЙТ СТРАНИЦ по `definePageMeta({ ability })`. Стоит последним из глобальных middleware — после проверки входа проекта. Открытая всем
-   (`access: 'public'`) страница права требовать не может. */
+/* PAGE GATE by `definePageMeta({ ability })`. Runs last of the global middleware, after the project's
+   sign-in check. A page open to everyone (`access: 'public'`) cannot require a permission. */
 
-/* Переходы, которые гейт уже увёл: нельзя и там — второй раз не уводит, иначе получился бы круг. Ключ — начало цепочки перенаправлений:
-   оно у всех её звеньев общее, даже если часть из них сделал проект. */
+/* Navigations the gate has already redirected: if access is denied there too, it doesn't redirect again,
+   or there would be a loop. The key is the start of the redirect chain:
+   all its links share it, even if the project made some of them. */
 const redirected = new WeakSet<object>()
 
 interface Requirement {
@@ -23,7 +24,7 @@ const requirementOf = (ability: string | Requirement): Requirement =>
   typeof ability === 'string' ? { name: ability, params: [] } : ability
 
 export default defineNuxtRouteMiddleware(async (to) => {
-  /* На сервере гейта нет: сессию знает браузер, и при гидратации Nuxt прогоняет middleware там ещё раз. */
+  /* No gate on the server: the browser knows the session, and on hydration Nuxt runs the middleware there once more. */
   if (import.meta.server || to.meta.ability === undefined) return
   if (to.meta.access === 'public') {
     throw fatalError(500, `[nuxt-stack] у страницы ${to.path} и access: 'public', и ability — оставьте одно`)
@@ -33,7 +34,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const routeParams = new Map<string, unknown>(Object.entries(to.params))
   const args = params.map((param) => {
     const value = routeParams.get(param)
-    /* Параметра нет, он пустой или составной (`[...path]`): способность с необязательным аргументом ответила бы без него на другой вопрос. */
+    /* The parameter is missing, empty or composite (`[...path]`): without it an ability with an optional
+       argument would answer a different question. */
     if (typeof value !== 'string' || value === '') {
       throw fatalError(500, `[nuxt-stack] у страницы ${to.path} нет параметра «${param}»`)
     }

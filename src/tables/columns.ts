@@ -1,13 +1,14 @@
-/* ШИРИНЫ КОЛОНОК считаются от ширины таблицы, а не от содержимого: при догрузке колонки стоят. */
+/* COLUMN WIDTHS are computed from the table width, not from the content: columns stay put while more is loaded. */
 
 import type { TableColumn } from '@nuxt/ui'
 
 export interface ColumnWidth {
-  /** Своя ширина в CSS (`'150px'`): дате, числу, значку, кнопкам. Без неё колонка делит остаток таблицы с другими такими же. */
+  /** Own CSS width (`'150px'`): for a date, number, icon, buttons. Without it the column shares
+   * the rest of the table with others like it. */
   width?: string
-  /** Доля остатка, по умолчанию 1. */
+  /** Share of the remainder, 1 by default. */
   weight?: number
-  /** Уже этого колонка не станет, по умолчанию `'8rem'`. Не поместились все — таблица прокручивается вбок. */
+  /** The column will not get narrower than this, `'8rem'` by default. If not all fit, the table scrolls sideways. */
   minWidth?: string
 }
 
@@ -15,7 +16,7 @@ export type DataTableColumn<Row> = TableColumn<Row> & { meta?: ColumnWidth }
 
 const MIN_WIDTH = '8rem'
 
-/* `cqw`, а не проценты: `calc()` с процентами у ячеек браузеры считают за `auto`, и доли пропали бы. */
+/* `cqw`, not percent: browsers treat `calc()` with percentages on cells as `auto`, and the shares would be lost. */
 export function sized<Row>(columns: readonly DataTableColumn<Row>[]): TableColumn<Row>[] {
   const narrowest = columns.map(({ meta }) => meta?.width ?? meta?.minWidth ?? MIN_WIDTH).join(' + ')
   const shares = columns.reduce((sum, { meta }) => sum + (meta?.width === undefined ? (meta?.weight ?? 1) : 0), 0)

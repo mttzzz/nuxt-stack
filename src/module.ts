@@ -24,31 +24,34 @@ export type { SentryOptions } from './sentry/types.ts'
 export type { HeadersOptions, ServerOptions } from './server/types.ts'
 
 export interface ModuleOptions {
-  /** Ошибки сервера и браузера в Sentry. `false` — проект без Sentry. */
+  /** Server and browser errors to Sentry. `false` means a project without Sentry. */
   sentry: SentryOptions | false
-  /** Вкладка переживает выкатку и сбой CDN. */
+  /** A tab survives a rollout and a CDN failure. */
   deployGuard?: DeployGuardOptions | false
-  /** Свой вход Bun: простой соединений, лимиты сокета, счёт запросов в работе. Нужен пресет `bun`. */
+  /** Custom Bun entry: connection idle time, socket limits, in-flight request count. Requires the `bun` preset. */
   server?: ServerOptions | false
-  /** Переменные окружения, без которых прод-сборка в кластере не стартует: выкатка встаёт, и журнал называет все недостающие разом. */
+  /** Environment variables without which a production build in the cluster does not start: the rollout
+   *  stops, and the log names all the missing ones in one go. */
   requiredEnv?: readonly string[]
-  /** Защитные заголовки каждого ответа. `false` — без них. */
+  /** Security headers on every response. `false` — without them. */
   headers?: HeadersOptions | false
-  /** Виден ли сайт поисковикам: `false` — `X-Robots-Tag: noindex` на каждом ответе и `robots.txt` пакета, список путей — видны только эти
-   *  страницы, `true` — весь. Ответить обязан проект: без ответа запрета нет, а гард `search` краснеет. */
+  /** Whether search engines see the site: `false` — `X-Robots-Tag: noindex` on every response and the
+   *  package's `robots.txt`, a list of paths — only these pages are visible, `true` — the whole site. The
+   *  project must answer: without an answer there is no ban, and the `search` guard goes red. */
   search?: boolean | readonly `/${string}`[]
-  /** `<Can>`, `<Cannot>`, гейт страниц по `definePageMeta({ ability })` и запрос сессии вместе с HTML. По умолчанию выключены. */
+  /** `<Can>`, `<Cannot>`, page gate by `definePageMeta({ ability })` and the session request along with the HTML. Off by default. */
   access?: true | AccessOptions | false
-  /** Свой опрос новой сборки вместо опроса Nuxt, полная загрузка на переходе и `useNewVersion`. `false` — всё это за проектом. */
+  /** Own polling for a new build instead of Nuxt's, a full load on navigation and `useNewVersion`.
+   *  `false` — all of this is up to the project. */
   version?: false
-  /** Каркас и окна Nuxt UI не уходят под клавиатуру и вырез телефона. `false` — отступы держит сам проект. */
+  /** The Nuxt UI shell and windows do not go under the keyboard or the phone's notch. `false` — the project maintains the insets itself. */
   mobile?: false
-  /** Неизвестный `/api/**` — JSON 404 `ROUTE_NOT_FOUND` вместо страницы приложения. `false` — выключить. */
+  /** An unknown `/api/**` — JSON 404 `ROUTE_NOT_FOUND` instead of the app page. `false` — turn off. */
   unknownApi?: false
-  /** Открытые страницы, которые рисует сервер: `'document'` — готовый HTML без единого скрипта, `'form'` — форма в HTML, а приложение
-   *  запускается поверх. Остальные — SPA, как и были. */
+  /** Public pages rendered by the server: `'document'` — ready HTML without a single script, `'form'` — a form in the HTML, with the app
+   *  starting on top of it. The rest are SPA, as before. */
   openPages?: OpenPages
-  /** Оставить повторы `$fetch`, как у ofetch. Без настройки модуль ставит `retry: 0`. */
+  /** Keep `$fetch` retries, as in ofetch. Without this option the module sets `retry: 0`. */
   keepFetchRetry?: boolean
 }
 
@@ -56,12 +59,12 @@ export default defineNuxtModule<ModuleOptions>({
   meta: {
     name: '@mttzzz/nuxt-stack',
     configKey: 'stack',
-    /* Серверный код пакета написан под Nitro 3: обёртки h3 v1 ему не нужны. */
+    /* The package's server code is written for Nitro 3: it does not need the h3 v1 wrappers. */
     compatibility: { nuxt: '>=4.7.1', server: 'nitro3' },
   },
   moduleDependencies: defaultsDependencies,
   setup(options, nuxt) {
-    /* `meta.compatibility` при несовпадении лишь отключает модуль с предупреждением — проект молча остался бы без Sentry. */
+    /* On a mismatch `meta.compatibility` only disables the module with a warning — the project would silently be left without Sentry. */
     if (getNitroVersion(nuxt) !== 3) {
       throw new Error('[nuxt-stack] нужен Nitro 3: добавьте `nitro` в dependencies проекта')
     }
@@ -74,9 +77,9 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.mobile !== false) setupMobile(nuxt)
     if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)
     if (options.search !== undefined && options.search !== true) setupSearch(options.search || [], nuxt)
-    /* Sentry — первым: его хук ошибок обязан стоять раньше любого кода, который может упасть. */
+    /* Sentry goes first: its error hook must be in place before any code that can crash. */
     if (options.sentry !== false) setupSentry(options.sentry, nuxt)
-    /* После Sentry: отказ стартовать уходит и туда. */
+    /* After Sentry: a refusal to start is reported there too. */
     if (options.requiredEnv !== undefined) setupBootCheck(options.requiredEnv, nuxt)
     if (options.deployGuard !== false) setupDeployGuard(options.deployGuard ?? {}, nuxt)
     if (!options.keepFetchRetry) setupFetch(nuxt)

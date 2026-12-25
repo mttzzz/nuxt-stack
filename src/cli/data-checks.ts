@@ -15,7 +15,8 @@ function lineOf({ name, says, ids, unneeded, failure }: Answer): string {
   return `✗ ${name}: ${[...rows, ...spare].join('; ')}`
 }
 
-/** Задаёт вопросы проекта базе из `POSTGRES_URL` и печатает ответы: без записи в базу и без Sentry. Код 1 — чисто не всё. */
+/** Asks the project's questions of the database from `POSTGRES_URL` and prints the answers:
+ *  no database writes and no Sentry. Code 1: not all clean. */
 export async function main([file = DEFAULT_CHECKS]: readonly string[]): Promise<void> {
   if (!existsSync(file)) throw new Error(`Нет ${file}: export default { … } satisfies Checks из /checks`)
   const { default: checks }: { default?: Checks } = await import(resolve(file))

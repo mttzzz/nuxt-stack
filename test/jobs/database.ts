@@ -3,14 +3,16 @@ import postgres from 'postgres'
 import { pgBossSchema } from '../../src/jobs/migrate.ts'
 import { until } from './until.ts'
 
-/* Своя база на каждый файл тестов: файлы идут параллельно, а схему pgboss каждый ставит и сносит сам. Имя с хвостом `_w<N>` движок
-   дорожек убирает вместе с ней. Занятые номера: 71–74 и 77–81 — `test/jobs`, 75 — `test/migrate`, 76 и 120–121 — `test/access`,
+/* A separate database for each test file: the files run in parallel, and each one installs and drops the
+   pgboss schema itself. The lane engine removes a database whose name has the `_w<N>` suffix along with the
+   lane. Numbers taken: 71–74 and 77–81 — `test/jobs`, 75 — `test/migrate`, 76 and 120–121 — `test/access`,
    82–83 — `test/sessions`, 84–85 — `test/operations`, 86–88 — `test/lists`, 97–98 — `test/uploads`,
-   89–91 — `test/tables`, 92 — `test/better-auth`, 93 — `test/flows`, 94 — `test/test-kit`, 95 — `test/people`, 110–114 — `test/checks`. */
+   89–91 — `test/tables`, 92 — `test/better-auth`, 93 — `test/flows`, 94 — `test/test-kit`,
+   95 — `test/people`, 110–114 — `test/checks`. */
 
 export interface TestDatabase {
   url: string
-  /** Соединение для проверок: два, чтобы одно могло держать транзакцию. */
+  /** Connection for assertions: two, so that one can hold a transaction. */
   client: postgres.Sql
 }
 
@@ -33,7 +35,7 @@ export async function dropPgBossSchema({ client }: TestDatabase): Promise<void> 
   await client`drop schema if exists pgboss cascade`
 }
 
-/** Схема с нуля: прошлый прогон мог оставить задачи и расписания. */
+/** Schema from scratch: the previous run may have left jobs and schedules behind. */
 export async function reinstallPgBossSchema(database: TestDatabase): Promise<void> {
   await dropPgBossSchema(database)
   await pgBossSchema({ name: 'test' }).run(database.client, () => {})
@@ -44,7 +46,7 @@ export async function stateOf({ client }: TestDatabase, id: string | null): Prom
   return row?.state
 }
 
-/** Сколько соединений держит шина с этим именем. */
+/** How many connections the bus with this name holds. */
 export async function connections({ client }: TestDatabase, name: string): Promise<number> {
   const rows = await client`
     select 1 from pg_stat_activity
@@ -52,14 +54,14 @@ export async function connections({ client }: TestDatabase, name: string): Promi
   return rows.length
 }
 
-/** Ждёт, пока шина их не закроет: сервер узнаёт об этом чуть позже неё. */
+/** Waits until the bus's connections are closed by it: the server learns of it slightly later than the bus. */
 export function disconnected(database: TestDatabase, name: string): Promise<true> {
   return until(`закрытие соединений ${name}`, async () =>
     (await connections(database, name)) === 0 ? true : undefined,
   )
 }
 
-/** Ждёт, пока задача не дойдёт до состояния. */
+/** Waits until the job reaches the state. */
 export function reaches(database: TestDatabase, id: string | null, state: string): Promise<true> {
   return until(`задача ${String(id)}: ${state}`, async () =>
     (await stateOf(database, id)) === state ? true : undefined,

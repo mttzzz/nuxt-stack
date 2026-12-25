@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 
-/** Видна ли пакету необязательная зависимость проекта. */
+/** Whether the package can see an optional dependency of the project. */
 export function isInstalled(name: string): boolean {
   try {
     createRequire(import.meta.url).resolve(name)

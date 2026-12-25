@@ -7,13 +7,14 @@ import { viewReports } from '~~/shared/utils/abilities/reports'
 const session = useSession()
 const answer = ref('')
 
-/* Тест включает метками: главная, которая сама уводит дальше (из setup или после отрисовки), и главная, которая падает. */
+/* The test turns these on with flags: a home page that itself navigates further (from setup or after
+   rendering), and a home page that crashes. */
 if (localStorage.getItem('homeCrash')) {
   localStorage.removeItem('homeCrash')
   throw createError({ statusCode: 500, message: 'главная упала', fatal: true })
 }
 if (localStorage.getItem('homeSetup')) await navigateTo('/reports')
-/* Данные страницы: пока они идут, её не показывают. */
+/* Page data: while it is loading, the page is not shown. */
 if (localStorage.getItem('homeData')) await $fetch('/api/journal', { retry: 0 })
 onMounted(() => {
   if (localStorage.getItem('homeRedirect')) void navigateTo('/reports')
@@ -26,7 +27,7 @@ async function load() {
     (error) => `отказ ${error.status}`,
   )
 }
-/* Отказ не ловит никто: его увидит обработчик ошибок Vue. */
+/* Nobody catches the refusal: the Vue error handler will see it. */
 async function loadUnguarded() {
   await $fetch('/api/scripted', { retry: 0 })
 }

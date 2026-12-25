@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { removeFixture } from '../sentry/helpers/app.ts'
 import { installProject, run } from '../test-kit/project.ts'
 
-/* Таблицу пакета проекты рисуют и в своих компонентных тестах: ей должно хватать их заглушек. */
+/* Projects also render the package's table in their own component tests: their stubs must be enough for it. */
 setDefaultTimeout(120_000)
 
 let dir: string

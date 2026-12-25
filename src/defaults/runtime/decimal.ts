@@ -1,10 +1,10 @@
-/* Разделитель, поставленный чужой привычкой: `1234.56` там, где поле пишет `1 234,56`. */
+/* A separator typed out of another habit: `1234.56` where the field writes `1 234,56`. */
 
 const NUMBER = /^(?<sign>[-−]?)(?<digits>[\d.,]+)$/u
 
 /**
- * Та же запись с другим разделителем дробной части — варианты по порядку, первым подойдёт тот, который примет поле. Пусто — это не
- * число или понять его нельзя: `1.500` и полторы тысячи, и полтора, а угадывать сумму нельзя.
+ * The same number with a different decimal separator: variants in order, the first one the field accepts wins. Empty means it is not
+ * a number or cannot be understood: `1.500` is both one and a half thousand and one and a half, and an amount must not be guessed.
  */
 export function decimalVariants(text: string): string[] {
   const { sign = '', digits = '' } = NUMBER.exec(text.replaceAll(/\s/gu, ''))?.groups ?? {}
@@ -15,7 +15,7 @@ export function decimalVariants(text: string): string[] {
   const separators = digits.replaceAll(/\d/gu, '')
   const last = separators.at(-1)!
   const isGrouped = separators.length > 1
-  /* `1.234.567`: дробной части тут нет, а `1.234.56` — опечатка. */
+  /* `1.234.567`: there is no fractional part here, and `1.234.56` is a typo. */
   if (isGrouped && separators.indexOf(last) < separators.length - 1) {
     return /^\d{1,3}(?<rest>[.,]\d{3})+$/u.test(digits) ? [sign + whole + fraction] : []
   }

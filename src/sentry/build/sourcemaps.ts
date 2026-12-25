@@ -8,17 +8,20 @@ import { useLogger } from '@nuxt/kit'
 import { type SentryVitePluginOptions, sentryVitePlugin } from '@sentry/vite-plugin'
 import type { Nuxt } from 'nuxt/schema'
 
-/* КАРТЫ ИСХОДНИКОВ браузера в Sentry; ни в образ, ни на CDN они не попадают. Нужен `SENTRY_AUTH_TOKEN`, без него карт нет.
+/* Browser SOURCE MAPS in Sentry; they end up neither in the image nor on the CDN.
+   `SENTRY_AUTH_TOKEN` is required, without it there are no maps.
 
-   Обычно их грузит плагин Sentry внутри сборки, и сборка ждёт Sentry. С `SENTRY_DEFERRED_UPLOAD_FILE` сборка в Sentry не ходит: когда
-   браузерная часть записана, отдельный процесс (upload.ts) грузит карты параллельно с остальной сборкой.
+   Usually the Sentry plugin uploads them inside the build, and the build waits for Sentry.
+   With `SENTRY_DEFERRED_UPLOAD_FILE` the build does not call Sentry: once the browser part is written,
+   a separate process (upload.ts) uploads the maps in parallel with the rest of the build.
 
-   Файлы рядом с путём из переменной — контракт с процессом выкатки, который ждёт конца загрузки:
-     <путь>        манифест; токена в нём нет, он остаётся в окружении
-     <путь>.log    вывод загрузчика
-     <путь>.pid    PID оболочки, она же — лидер группы процессов
-     <путь>.exit   код выхода: 0 — загружено
-   Сбой загрузки не роняет ни сборку, ни выкатку. */
+   The files next to the path from the variable are a contract with the rollout process,
+   which waits for the upload to finish:
+     <path>        manifest; it holds no token, the token stays in the environment
+     <path>.log    uploader output
+     <path>.pid    PID of the shell, which is also the process group leader
+     <path>.exit   exit code: 0 means uploaded
+   An upload failure breaks neither the build nor the rollout. */
 
 export interface UploadIdentity {
   org: string
@@ -31,9 +34,9 @@ export interface UploadManifest {
   org: string
   project: string
   release?: { name: string; setCommits: { auto: true; ignoreMissing: true }; deploy: { env: string } }
-  /** `SENTRY_URL` сборки: свой сервер Sentry. */
+  /** `SENTRY_URL` of the build: a self-hosted Sentry server. */
   url?: string
-  /** Каталоги браузерной сборки. */
+  /** Browser build directories. */
   dirs: string[]
 }
 
@@ -41,8 +44,10 @@ function releaseOptions(name: string): NonNullable<UploadManifest['release']> {
   return { name, setCommits: { auto: true, ignoreMissing: true }, deploy: { env: 'production' } }
 }
 
-/** Плагин Sentry. В отложенном режиме он только вписывает в чанки debug-id: по нему Sentry находит карту.
- *  Номер выпуска в чанки не вписывает никогда (`inject`): он менял бы их имена на каждой выкатке, а `Sentry.init` получает его и так. */
+/** The Sentry plugin. In deferred mode it only writes a debug-id into the chunks:
+ *  Sentry uses it to find the map.
+ *  It never writes the release number into chunks (`inject`): that would change their names
+ *  on every rollout, and `Sentry.init` gets it anyway. */
 export function uploadPluginOptions(
   { org, project, release }: UploadIdentity,
   { deferred }: { deferred: boolean },
@@ -62,15 +67,15 @@ export function uploadPluginOptions(
   }
 }
 
-/* `$0` — bun, `$1` — загрузчик, `$2` — манифест. */
+/* `$0` is bun, `$1` the uploader, `$2` the manifest. */
 const WRAPPER = '"$0" "$1" "$2"; echo $? > "$2.exit"'
 
 function startUpload(file: string, manifest: UploadManifest): void {
   const logger = useLogger('nuxt-stack')
   const log = openSync(`${file}.log`, 'a')
   writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`)
-  /* Своя сессия и вывод в файл: сборка заканчивается раньше, а шаг CI ждёт, пока её трубу держит хоть один процесс. Загрузчик — TypeScript
-     из node_modules, его исполняет только Bun. */
+  /* Its own session and output to a file: the build finishes earlier, and a CI step waits as long as at least
+     one process holds its pipe. The uploader is TypeScript from node_modules, only Bun runs it. */
   const child = spawn(
     '/bin/sh',
     [
@@ -94,14 +99,14 @@ function startUpload(file: string, manifest: UploadManifest): void {
 }
 
 export function setupSourcemaps(nuxt: Nuxt, identity: UploadIdentity): void {
-  /* Карты сервера никто не читает, а в образе это десятки мегабайт. */
+  /* Nobody reads the server maps, and in the image they are tens of megabytes. */
   nuxt.options.sourcemap.server = false
   if (!process.env.SENTRY_AUTH_TOKEN) return
 
-  /* Без ссылки на карту в самом чанке. `vite.build.sourcemap` Nuxt берёт раньше `sourcemap.client`. */
+  /* No link to the map in the chunk itself. Nuxt uses `vite.build.sourcemap` in preference to `sourcemap.client`. */
   nuxt.options.sourcemap.client = 'hidden'
   nuxt.options.vite.build = { ...nuxt.options.vite.build, sourcemap: 'hidden' }
-  /* CLI Sentry внутри плагина шлёт свою телеметрию, и опция плагина её не выключает. */
+  /* The Sentry CLI inside the plugin sends its own telemetry, and the plugin option doesn't turn it off. */
   process.env.SENTRY_CLI_NO_TELEMETRY ??= '1'
 
   const file =
@@ -113,7 +118,7 @@ export function setupSourcemaps(nuxt: Nuxt, identity: UploadIdentity): void {
   if (!file) return
 
   mkdirSync(dirname(file), { recursive: true })
-  /* Файлы прошлой сборки: ждущий принял бы её код выхода за нынешний. */
+  /* Files of the previous build: whoever is waiting would take its exit code for the current one. */
   for (const suffix of ['.exit', '.pid']) rmSync(`${file}${suffix}`, { force: true })
 
   const { org, project, release } = identity
@@ -137,8 +142,8 @@ export function setupSourcemaps(nuxt: Nuxt, identity: UploadIdentity): void {
       },
     },
   })
-  /* Загрузчику карты нужны на диске, и Nitro копирует их вместе с чанками. Хук идёт сразу за копированием, раньше списка публичных файлов
-     сервера. Рядом с картой лежат её сжатые копии. */
+  /* The uploader needs the maps on disk, and Nitro copies them along with the chunks. The hook runs right after
+     the copying, before the server's list of public files is built. Compressed copies of a map lie next to it. */
   nuxt.hook('nitro:build:public-assets', async ({ options: { output } }) => {
     const files = await readdir(output.publicDir, { recursive: true })
     const maps = files.filter((name) => /\.map(?:\.(?:gz|br|zst))?$/u.test(name))

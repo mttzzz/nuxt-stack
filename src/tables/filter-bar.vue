@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* ПАНЕЛЬ ФИЛЬТРОВ над таблицей на Nuxt UI: добавить, сбросить и чипы выбранного в одну строку, у каждого — редактор по типу. Состояние —
-   `useFilters`. */
+/* FILTER BAR above a table, on Nuxt UI: add, reset and the chips of the selection in one line,
+   each with an editor for its type. State is in `useFilters`. */
 
 import { useAppConfig } from 'nuxt/app'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
@@ -12,7 +12,7 @@ import FilterChip from './filter-chip.vue'
 import type { PresetAs } from './preset-value.ts'
 import type { Filters } from './use-filters.ts'
 
-/* Что значит каждый проп — в filter-bar.d.vue.ts. */
+/* What each prop means is in filter-bar.d.vue.ts. */
 const {
   filters,
   presetAs = 'token',
@@ -26,7 +26,7 @@ const {
 const { icons } = useAppConfig().ui
 const tokens = computed(() => filters.activeTokens.value)
 
-/* Ключ только что добавленного: его чип открывает свой редактор сам. */
+/* Key of the just added filter: its chip opens its editor by itself. */
 const added = ref<string>()
 function add(key: string): void {
   filters.addFilter(key)
@@ -37,10 +37,11 @@ const tools = useTemplateRef<HTMLElement>('tools')
 const strip = useTemplateRef<HTMLElement>('strip')
 const track = useTemplateRef<HTMLElement>('track')
 
-/* Кнопка, на которой стоял фокус, исчезает или гаснет вместе с чипом: без этого клавиатура начинала бы со страницы заново. */
+/* The focused button disappears or gets disabled with the chip: without this the keyboard
+   would start over from the top of the page. */
 async function restoreFocus(index: number): Promise<void> {
   await nextTick()
-  /* Проект мог убрать саму панель вместе с последним чипом. */
+  /* The project may have removed the bar itself along with the last chip. */
   if (!track.value || !tools.value) return
   const chips = track.value.querySelectorAll<HTMLElement>('[data-chip-main]')
   const addButton = tools.value.querySelector<HTMLElement>('[data-testid="mega-filter-add"]')
@@ -76,12 +77,13 @@ function scroll(direction: -1 | 1): void {
 let observer: ResizeObserver | undefined
 let frame = 0
 onMounted(() => {
-  /* Кадром позже: стрелки меняют ширину полосы, и правка из самого наблюдателя — это «ResizeObserver loop» в ошибках окна. */
+  /* A frame later: the arrows change the strip width, and making a change from the observer itself
+     yields "ResizeObserver loop" in window errors. */
   observer = new ResizeObserver(() => {
     cancelAnimationFrame(frame)
     frame = requestAnimationFrame(measure)
   })
-  /* Полоса — ширина окна, дорожка внутри — сами чипы. */
+  /* The strip is the width of the visible window, the track inside it is the chips themselves. */
   for (const element of [strip.value!, track.value!]) observer.observe(element)
 })
 onBeforeUnmount(() => {
@@ -191,7 +193,7 @@ onBeforeUnmount(() => {
   visibility: hidden;
 }
 
-/* Поля и такой же отрицательный отступ — место рамке фокуса: прокручиваемый блок обрезал бы её. */
+/* The padding and the equal negative margin make room for the focus ring: the scrollable block would clip it. */
 .strip {
   --fade-start: 0px;
   --fade-end: 0px;

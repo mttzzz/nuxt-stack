@@ -2,7 +2,7 @@ import { lineOf } from './utils/log-call.ts'
 import type { LogMethod } from './utils/logger-report.ts'
 import { outlet } from './utils/outlet.ts'
 
-/* Логгер браузера: те же правила, что у серверного, но только `warn` и `error`. */
+/* Browser logger: same rules as the server one, but only `warn` and `error`. */
 
 export interface ClientLogger {
   warn: LogMethod

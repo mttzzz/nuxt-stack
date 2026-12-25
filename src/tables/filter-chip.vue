@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* ЧИП выбранного фильтра: кнопка с названием и значением открывает редактор по типу, рядом — «удалить». */
+/* CHIP of a selected filter: the button with the name and value opens the editor for its type, next to it is "remove". */
 
 import { useAppConfig } from 'nuxt/app'
 import { computed, defineAsyncComponent, onMounted, ref, useTemplateRef, watch } from 'vue'
@@ -11,7 +11,7 @@ import type { PresetAs } from './preset-value.ts'
 import { useSelectSearch } from './select-search.ts'
 import type { FilterToken, Filters } from './use-filters.ts'
 
-/* Календарь и поле числа тяжёлые, а нужны только тому, кто открыл такой фильтр. */
+/* The calendar and the number input are heavy, and only those who open such a filter need them. */
 const FilterPeriod = defineAsyncComponent(() => import('./filter-period.vue'))
 const FilterInput = defineAsyncComponent(() => import('./filter-input.vue'))
 
@@ -30,13 +30,13 @@ const emit = defineEmits<{ opened: []; remove: [] }>()
 
 const { icons } = useAppConfig().ui
 const isOpen = ref(false)
-/* Знак рубля, если проект подключил `/money/byn.css`; без него класс ничего не значит. */
+/* The ruble sign, if the project has included `/money/byn.css`; without it the class means nothing. */
 const isByn = 'numberLabel' in token.definition && token.definition.numberLabel === 'BYN'
 
-/* Поиск вариантов — здесь, а не в редакторе: тот снимается при закрытии, и каждое открытие начиналось бы с пустого списка. */
+/* The option search is here, not in the editor: that one is unmounted on close, and every opening would start with an empty list. */
 const source = token.definition.type === 'select' ? token.definition.asyncOptions : undefined
 const search = source && useSelectSearch({ ...source, openRef: isOpen, ownFailure: true })
-/* Подпись, которую не дал свой запрос, приносит выдача. */
+/* A label that its own query did not provide comes with the search results. */
 if (search) {
   watch(search.options, (options) => {
     const chosen = new Set([token.value].flat().map(String))
@@ -67,7 +67,7 @@ onMounted(() => {
   if (!autoOpen) return
   isOpen.value = true
   emit('opened')
-  /* Новый чип бывает за краем строки. Два кадра: в первом появляются стрелки и строка сужается. */
+  /* A new chip can be past the edge of the row. Two frames: in the first the arrows appear and the row narrows. */
   requestAnimationFrame(() =>
     requestAnimationFrame(() => element.value?.scrollIntoView({ block: 'nearest', inline: 'nearest' })),
   )

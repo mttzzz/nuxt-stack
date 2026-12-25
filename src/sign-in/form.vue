@@ -1,6 +1,8 @@
 <script setup lang="ts">
-/* СТРАНИЦА ВХОДА ПО КОДУ на Nuxt UI: два шага, отказы, повтор письма и возврат туда, куда человек шёл. Цвета, шрифт и скругления — темы
-   проекта; логотип, фон и слова — пропсы и слоты. Значки нарисованы здесь: в набор иконок сборки названные в пакете не попадают. */
+/* CODE SIGN-IN PAGE on Nuxt UI: two steps, refusals, resending the email and returning to where
+   the person was heading. Colors, font and corner radii come from the project's themes; logo, background
+   and wording are props and slots. The icons are drawn here: those named in the package do not get into
+   the build's icon set. */
 
 import { navigateTo, preloadRouteComponents, useNuxtApp, useRoute } from 'nuxt/app'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
@@ -12,7 +14,7 @@ import { pageAfterSignIn } from '../access/client/sign-in.ts'
 import { ADDRESS } from './address.ts'
 import { type AuthAnswer, type AuthFailure, type AuthFetchOptions, type SignInStep, useOtpSignIn } from './index.ts'
 
-/* Что значит каждый проп — в form.d.vue.ts. */
+/* What each prop means is in form.d.vue.ts. */
 const {
   title = '',
   gradient,
@@ -43,13 +45,13 @@ const {
 
 const CODE_LENGTH = 6
 
-/* Пароля нет, и сохранить один логин менеджеры паролей сами не предлагают. */
+/* There is no password, and password managers do not offer to save a login alone on their own. */
 const LAST_EMAIL = 'nuxt-stack:last-email'
-/* Телефон выгружает вкладку, пока человек в почте: он вернулся с кодом, а форма снова просит адрес. */
+/* The phone unloads the tab while the person is in their mail: they return with the code, and the form asks for the address again. */
 const SENT_CODE = 'nuxt-stack:sent-code'
 const SENT_CODE_MS = 10 * 60_000
 
-/* Хранилище бывает закрыто: вход важнее. */
+/* Storage can be blocked: signing in matters more. */
 function keep(key: string, value: string): void {
   try {
     localStorage.setItem(key, value)
@@ -63,7 +65,7 @@ function kept(key: string): string {
   }
 }
 
-/* Переходу нужен `busy` формы, а форме — переход: он назначается следом. */
+/* The navigation needs the form's `busy`, and the form needs the navigation: it is assigned right after. */
 let depart: () => unknown
 const {
   step,
@@ -95,14 +97,16 @@ const {
 })
 const route = useRoute()
 depart = leave === undefined ? useSignInReturn({ route, navigate: navigateTo, busy }) : () => leave()
-/* Письма человек ждёт дольше, чем едет код страницы, на которую он вернётся: после последней цифры она откроется сразу. */
+/* A person waits longer for the email than it takes to load the code of the page they will return to:
+   after the last digit it opens immediately. */
 watch(step, (at) => {
   const next = leave === undefined && at === 'code' ? pageAfterSignIn(route.query) : undefined
   if (next !== undefined) void preloadRouteComponents(next)
 })
 
-/* Форма бывает и в готовом HTML, и пока едет приложение, в ней уже печатают, а менеджер паролей — подставляет. Читаем поле раньше, чем Vue
-   запишет в него своё. Только при первом открытии: при переходе на экране ещё прежняя страница. */
+/* The form can also be in the server-rendered HTML, and while the app is loading, people already type in it,
+   and a password manager fills it in. We read the field before Vue writes its own value into it.
+   Only on the first open: during a navigation the previous page is still on screen. */
 if (import.meta.client && useNuxtApp().isHydrating) {
   email.value = document.querySelector<HTMLInputElement>('input[name="email"]')?.value ?? ''
 }
@@ -117,21 +121,22 @@ watch(email, () => {
   addressError.value = undefined
 })
 const refusal = computed(() => addressError.value ?? error.value)
-/* Красное поле говорит «исправьте введённое»: обрыв, лимит и 5xx — не про него. */
+/* A red field says "fix what you entered": a dropped connection, a rate limit and 5xx are not about it. */
 const isFieldWrong = computed(
   () => addressError.value !== undefined || (step.value === 'email' ? isEmailRejected.value : isCodeRejected.value),
 )
 
 const field = useTemplateRef<{ inputRef: HTMLInputElement | null }>('field')
 const pin = useTemplateRef<{ inputsRef: { $el: HTMLElement }[] }>('pin')
-/** Курсор — в первую пустую ячейку. */
+/** Cursor goes to the first empty cell. */
 function focusCode(): void {
   const filled = code.value.filter((cell) => cell !== '').length
   pin.value?.inputsRef[Math.min(filled, CODE_LENGTH - 1)]?.$el.focus()
 }
 
-/* Код из Почты macOS и Safari предлагают полю, в которое вошёл сам человек: щелчком или нажатием. Курсор, поставленный скриптом после
-   ответа сервера, они не считают. Поэтому ячейки появляются и берут фокус внутри нажатия «Получить код», а видны — когда код ушёл. */
+/* macOS Mail and Safari offer the code to a field that the user entered themselves: by click or key press.
+   A cursor placed by a script after the server response doesn't count for them. So the cells appear
+   and take focus within the «Получить код» press, and become visible once the code is sent. */
 const isRequesting = ref(false)
 async function requestCode(): Promise<void> {
   if (busy.value) return
@@ -148,13 +153,13 @@ async function requestCode(): Promise<void> {
     digits.value = []
     field.value?.inputRef?.focus()
   } else {
-    /* Пока письмо уходило, человек мог щёлкнуть мимо. */
+    /* While the email was being sent, the user could have clicked elsewhere. */
     focusCode()
     await submitWhole()
   }
 }
 
-/* Прошлый код могут подставить и раньше, чем ушёл новый. */
+/* The previous code may get filled in even before the new one is sent. */
 async function submitWhole(): Promise<void> {
   if (step.value === 'code' && code.value.join('').length === CODE_LENGTH) await submitCode()
 }
@@ -164,13 +169,13 @@ async function requestAgain(): Promise<void> {
   await resend()
 }
 
-/* Подсказку закрыли или письмо пришло позже: щелчок в пустое место зовёт её снова. Выделенный мышью текст не сбиваем. */
+/* The suggestion was closed or the email arrived later: a click on empty space brings it up again. Don't break a mouse text selection. */
 function onPageClick({ target }: MouseEvent): void {
   if (step.value !== 'code' || !(target instanceof Element) || target.closest('a, button, input') !== null) return
   if (getSelection()?.isCollapsed !== false) focusCode()
 }
 
-/* Отвергнутый код стёрт — курсор в первую ячейку. */
+/* The rejected code is erased: cursor goes to the first cell. */
 watch(
   isCodeRejected,
   (isRejected) => {
@@ -196,7 +201,7 @@ onMounted(async () => {
   if (typed !== '' || !ADDRESS.test(last)) return
   email.value = last
   await nextTick()
-  /* Другой человек просто печатает свой адрес поверх. */
+  /* A different person just types their address over it. */
   field.value?.inputRef?.select()
 })
 
@@ -205,7 +210,7 @@ function changeEmail(): void {
   back()
 }
 
-/* Своя пауза — минута, а предел писем на адрес просит ждать до суток: такой срок в секундах не прочитать. */
+/* Our own pause is a minute, but the per-address email limit asks to wait up to a day: such a wait is unreadable in seconds. */
 const waitLabel = computed((): string => {
   const seconds = cooldown.value
   if (seconds <= 60) return `Ещё раз через ${seconds} с`
@@ -255,7 +260,7 @@ const openDevLogin = (address: string): unknown =>
         />
 
         <div class="steps">
-          <!-- С `novalidate` об ошибке в адресе говорит форма, а не подсказка браузера на его языке. -->
+          <!-- With `novalidate`, the form reports an address error, not the browser's tooltip in the browser's language. -->
           <form
             v-if="step === 'email'"
             novalidate
@@ -272,7 +277,7 @@ const openDevLogin = (address: string): unknown =>
               size="xl"
               :error="isFieldWrong ? refusal : undefined"
             >
-              <!-- `username`: для менеджера паролей адрес — это логин. -->
+              <!-- `username`: to a password manager, the address is the login. -->
               <UInput
                 ref="field"
                 v-model="email"
@@ -299,14 +304,15 @@ const openDevLogin = (address: string): unknown =>
             >
               {{ refusal }}
             </p>
-            <!-- Не внутри `alert`: обратный отсчёт программа чтения с экрана повторяла бы каждую секунду. -->
+            <!-- Not inside `alert`: a screen reader would repeat the countdown every second. -->
             <p
               v-if="refusal && cooldown > 0"
               class="line small"
             >
               {{ waitLabel }}
             </p>
-            <!-- До запуска выключена: включённую по Enter отправил бы сам браузер, и адрес человека остался бы в журнале сервера. -->
+            <!-- Disabled until the app has started: if enabled, Enter would make the browser itself submit,
+                 and the user's address would end up in the server log. -->
             <UButton
               type="submit"
               label="Получить код"
@@ -330,7 +336,8 @@ const openDevLogin = (address: string): unknown =>
             :class="{ waiting: step === 'email' }"
             @submit.prevent="submitWhole"
           >
-            <!-- Без логина в форме менеджер паролей принял бы за него первую ячейку, а спрятанное через `display` он не считает. -->
+            <!-- Without a login in the form, a password manager would take the first cell for the login,
+                 and it ignores a login field hidden with `display`. -->
             <input
               class="login"
               type="email"
@@ -549,7 +556,7 @@ const openDevLogin = (address: string): unknown =>
   }
 }
 
-/* Там же, где Nuxt UI пишет ошибку поля. */
+/* Same place where Nuxt UI shows a field error. */
 .refusal {
   margin: -0.75rem 0 0;
   color: var(--ui-error);
@@ -619,14 +626,14 @@ const openDevLogin = (address: string): unknown =>
     );
 }
 
-/* Размер — по длине названия: на телефоне оно занимает ширину формы и не вылезает за неё. */
+/* Size follows the name's length: on a phone it fills the form width and doesn't overflow it. */
 .wordmark {
   --from: var(--ui-color-primary-400);
   --to: var(--ui-color-primary-700);
   --shine: rgb(0 0 0 / 35%);
   --spread: 70px;
 
-  /* Фон — это и есть буквы: хвосты «р» и «у» ниже строки без запаса срезало бы. */
+  /* The background is the letters themselves: without spare room, the descenders of «р» and «у» below the line would be cut off. */
   margin: 0 0 -0.2em;
   padding-bottom: 0.2em;
   font-size: clamp(1.25rem, min(13vw, 180vw / var(--chars)), 4.75rem);

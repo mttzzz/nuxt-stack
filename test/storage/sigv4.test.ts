@@ -3,8 +3,9 @@ import { afterAll, beforeAll, describe, expect, it, setSystemTime } from 'bun:te
 import type { Credentials } from '../../src/storage/credentials.ts'
 import { presignRequest, signRequest } from '../../src/storage/sigv4.ts'
 
-/* Ошибка в канонизации видна только как 403 хранилища. Подписи сверяются с примерами из документации AWS (Signature Version 4,
-   «Examples: Signature Calculations» и «Using Query Parameters»): ключи, бакет и дата — оттуда. */
+/* A canonicalization error shows up only as a 403 from the storage. Signatures are checked against the
+   examples in the AWS documentation (Signature Version 4, «Examples: Signature Calculations» and
+   «Using Query Parameters»): keys, bucket and date are from there. */
 
 const AWS: Credentials = {
   bucket: 'examplebucket',
@@ -76,7 +77,7 @@ describe('подписанная ссылка', () => {
     )
   })
 
-  /* `encodeURIComponent` оставляет `!'()*` сырыми, а хранилище их кодирует: подпись считалась бы над другим путём. */
+  /* `encodeURIComponent` leaves `!'()*` raw, but the storage encodes them: the signature would be computed over a different path. */
   it('ключ с пробелом, кириллицей и `!*()` закодирован по правилам SigV4, «/» остаётся разделителем', () => {
     const url = presignRequest(AWS, { method: 'GET', key: "a b/№1 (x)!*'.pdf", expiresIn: 60 })
 

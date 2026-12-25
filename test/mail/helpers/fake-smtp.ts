@@ -1,21 +1,21 @@
 import type { Socket } from 'bun'
 
-/* SMTP-сервер ровно с тем протоколом, который нужен настоящему nodemailer, и с поведением, которым управляет тест. */
+/* An SMTP server with exactly the protocol that real nodemailer needs, and with behavior the test controls. */
 
 export interface FakeSmtpScript {
-  /** Возможности в ответе на EHLO: `STARTTLS`, `AUTH PLAIN`. */
+  /** Capabilities in the EHLO reply: `STARTTLS`, `AUTH PLAIN`. */
   extensions?: string[]
-  /** Ответ на RCPT TO; по умолчанию согласие. */
+  /** Reply to RCPT TO; accepts by default. */
   rcpt?: string
-  /** Ответ на конец письма по его номеру (с единицы); `null` — молчит, как зависший сервер. */
+  /** Reply to the end of a message by its number (from one); `null`: stays silent, like a hung server. */
   data?: (number: number) => string | null
 }
 
 export interface FakeSmtp {
   port: number
-  /** Письма, дошедшие до конца DATA, — ответил им сервер или нет. */
+  /** Messages that reached the end of DATA, whether or not the server replied to them. */
   messages: { from: string; to: string[]; raw: string }[]
-  /** Команды клиента по порядку, без тел писем. */
+  /** Client commands in order, without message bodies. */
   commands: string[]
   connections: number
   closed: number

@@ -9,8 +9,8 @@ import { accessTable, type AccessTableOptions } from '../../src/test/access/inde
 import { openTestDatabase, reinstallPgBossSchema, type TestDatabase } from '../jobs/database.ts'
 import { createPortal, fileOf, type Flaw, openPortalJobs, seedPortal } from './sample/portal.ts'
 
-/* ТАБЛИЦА ПРОВЕРЕНА ПОЛОМКОЙ. Целый портал (sample/portal.ts) проходит её молча. Забыли в нём одно — таблица называет роль, ручку и чужую
-   запись, и только её. */
+/* THE TABLE IS VERIFIED BY BREAKING THINGS. An intact portal (sample/portal.ts) passes it silently. Forget
+   one thing in it, and the table names the role, the endpoint and the other user's record, and only that. */
 
 const cwd = process.cwd()
 let dir: string
@@ -24,7 +24,7 @@ beforeAll(async () => {
   await seedPortal(database.client)
   await reinstallPgBossSchema(database)
   jobs = openPortalJobs(database.url)
-  /* Список маршрутов — тот, что знает сам портал: в сборке его пишет `stack.access`. */
+  /* The route list is the one the portal itself knows: in a build `stack.access` writes it. */
   const routes = createPortal(database.client, jobs)['~routes'].map(({ route, method }) => ({
     route,
     method: method || undefined,
@@ -96,13 +96,13 @@ const SETUP: Setup = {
   skip: { 'POST /api/sync': 'ходит в чужую службу' },
 }
 
-/** Таблица портала, в котором что-то забыли. */
+/** The table of a portal in which something was forgotten. */
 async function tableOf(flaws: readonly Flaw[] = [], setup: Partial<Setup> = {}, sql: postgres.Sql = database.client) {
   const app = createPortal(sql, jobs, flaws)
   using server = Bun.serve({ port: 0, fetch: (request) => app.fetch(request) })
   return await accessTable({ host: server.url.origin, database: database.url, ...SETUP, ...setup })
 }
-/** Строки об открытом чужом. */
+/** Lines about other users' data left open. */
 async function problemsOf(flaws: readonly Flaw[], setup: Partial<Setup> = {}): Promise<string[]> {
   const { message } = await tableOf(flaws, setup).then(
     () => new Error(''),
@@ -124,7 +124,8 @@ const CLIENTS = ['master', 'admin'] as const
 const leaks = (endpoint: string, ...columns: string[]): string[] =>
   columns.flatMap((column) => roles(['manager', 'admin'], `${endpoint} — shows connections.${column}`))
 
-/* Чего в портале нет и что об этом говорит таблица. Первые семь — дыры настоящего портала: одни жили в нём восемь месяцев, другие двадцать. */
+/* What the portal is missing and what the table says about it. The first seven are holes of a real portal:
+   some lived in it for eight months, others for twenty. */
 const FLAWS: Record<
   Exclude<Flaw, 'statuses-for-all' | 'sessions-in-card' | 'card-phone' | 'curator-in-card' | 'upload-notifies-admin'>,
   string[]
@@ -190,7 +191,7 @@ const FLAWS: Record<
     ...roles(['master'], 'GET /api/clients (userId=foreign) — let in: 200'),
   ],
   'filter-instead-of-scope': roles(['master', 'manager', 'expert'], 'GET /api/clients (userId=foreign) — let in: 200'),
-  /* Вторая строка — работа после ответа: таблица повторила находку, и она дошла. */
+  /* The second line is work done after the response: the table repeated the finding, and it got through. */
   'edit-any-client': [
     ...roles(['master'], 'PATCH /api/clients/:id (foreign) — changed clients (name)'),
     ...roles(['master'], 'PATCH /api/clients/:id (foreign) — changed clients (same values)'),
@@ -229,7 +230,7 @@ const FLAWS: Record<
   'token-in-refusal': leaks('POST /api/branches/:id/connection/check', 'token'),
 }
 
-/** Всё, что лежит в базе. */
+/** Everything that is in the database. */
 async function contents(): Promise<string> {
   const names = [
     'branches',

@@ -1,49 +1,54 @@
-/* КЛЮЧ ОПЕРАЦИИ В БРАУЗЕРЕ: один на действие человека, а не на `fetch`. Переотправка самим браузером, повтор после обрыва и двойной
-   щелчок доходят до сервера с одним ключом, и тот не выполняет работу дважды (`./index.ts`). */
+/* OPERATION KEY IN THE BROWSER: one per user action, not per `fetch`. A resend by the browser itself, a retry
+   after a dropped connection and a double click reach the server with one key, and it does not do the work
+   twice (`./index.ts`). */
 
 import { readonly, shallowRef } from 'vue'
 
 import { KEY_HEADER, OUTCOME_HEADER } from './headers.ts'
 
 export interface OperationOptions {
-  /** По умолчанию POST. */
+  /** POST by default. */
   method?: string
   query?: Record<string, unknown>
   body?: unknown
-  /** К ним добавляется ключ операции. */
+  /** The operation key is added to them. */
   headers?: HeadersInit
   signal?: AbortSignal
   timeout?: number
 }
 
-/** Что получает транспорт: метод проставлен, ключ операции — среди заголовков. */
+/** What the transport receives: the method is set, the operation key is among the headers. */
 export interface OperationRequestOptions extends OperationOptions {
   method: string
   headers: Record<string, string>
 }
 
-/** Свой транспорт вместо `$fetch`: загрузка с прогрессом, свой клиент API. При сбое бросает ошибку с ответом (`error.response`). */
+/** A custom transport instead of `$fetch`: upload with progress, your own API client. On failure it throws
+ * an error with the response (`error.response`). */
 export type OperationRequest<T> = (url: string, options: OperationRequestOptions) => Promise<T>
 
 interface UnsettledKey {
   key: string
-  /** Когда сорвалась последняя попытка; `Infinity` — ещё идёт, а большая загрузка идёт и дольше срока ключа. */
+  /** When the last attempt failed; `Infinity`: still in flight, and a large upload runs even longer than the key lifetime. */
   at: number
 }
 
-/* Ключи действий, чей исход вкладке неизвестен: от отправки до удачи или отказа, помеченного исходом. Они на всю вкладку — форму
-   закрыли, открыли снова и отправили то же. */
+/* Keys of actions whose outcome the tab does not know: from sending until success or a failure marked with an outcome. They are shared
+   by the whole tab: the form was closed, opened again and the same thing was sent. */
 const tabKeys = new Map<string, UnsettledKey>()
-/* Столько незакрытых действий у одного человека не набирается: сверх этого забывается самое давнее. */
+/* One person does not accumulate this many unsettled actions: beyond this the oldest one is forgotten. */
 const MAX_KEYS = 100
-/* Сервер помнит исход сутки, а вкладка ключ — недолго: повтор браузера приходит за секунды, повтор человека — за минуты. Такое же
-   действие через час — уже новое («ок» в чат), и прежний ответ выдал бы невыполненное за сделанное. */
+/* The server remembers the outcome for a day, but the tab keeps the key only briefly: a browser retry arrives within seconds, a person's
+   retry within minutes. The same action an hour later is already a new one («ок» in a chat), and the previous response would pass off
+   something not performed as done. */
 const KEY_LIFE_MS = 10 * 60_000
 
-/* Содержимое того, что по нему можно сравнить: значения JSON, `FormData`, `URLSearchParams`, файлы. `undefined` — нельзя: буфер,
-   поток, `Map`, `Set`, `Blob` и чужой класс в JSON пусты или неотличимы, и два разных тела сошлись бы в одно действие. Файл со временем
-   правки позже открытия страницы — тоже: его мог собрать код (так кладётся в `FormData` любой кусок файла), и части одного файла этим
-   временем не различить. */
+/* The content of anything that can be compared by its content: JSON values, `FormData`, `URLSearchParams`,
+   files. `undefined` means it cannot be compared this way: a buffer, a stream, `Map`, `Set`, `Blob` and a
+   foreign class are empty or indistinguishable in JSON, and two different bodies would merge into one action.
+   A file with a modification time later than the page opening cannot be compared this way either: code could
+   have built it (this is how any file chunk is put into `FormData`), and chunks of one file cannot be told
+   apart by this time. */
 function contentOf(value: unknown): string | undefined {
   let readable = true
   const content = JSON.stringify([value], (_, item: unknown) => {
@@ -62,11 +67,13 @@ function contentOf(value: unknown): string | undefined {
   return readable ? content : undefined
 }
 
-/* Что не сравнить по содержимому, то же только тем же объектом: двойной щелчок и повтор с ним идут с одним ключом. */
+/* What cannot be compared by content counts as the same only if it is the same object: a double click and a
+   retry with that object go with one key. */
 const objects = new WeakMap<object, number>()
 let lastObject = 0
 
-/* Действие — это метод, адрес с query и тело. Заголовки в него не входят: новый токен не делает повтор другим действием. */
+/* An action is the method, the URL with query and the body. Headers are not part of it: a new token does
+   not make a retry a different action. */
 function identityOf(url: string, method: string, { query, body }: OperationOptions): string {
   const [ofQuery, ofBody] = [query, body].map((value: unknown) => {
     const content = contentOf(value)
@@ -79,24 +86,26 @@ function identityOf(url: string, method: string, { query, body }: OperationOptio
   return JSON.stringify([method, url, ofQuery, ofBody])
 }
 
-/* Сервер пометил отказ исходом этого ключа (`./index.ts`). Всё прочее — обрыв, шлюз, 503 сессии, лимит, сбой базы — ключ оставляет:
-   повтор с прежним ничего не выполнит дважды, а изменённое тело и так берёт новый. Заголовок виден у ответа в `FetchError`. */
+/* The server marked the failure as this key's outcome (`./index.ts`). Everything else (a dropped
+   connection, the gateway, a session 503, a limit, a database failure) keeps the key: a retry with the old
+   one will not perform anything twice, and a changed body gets a new one anyway. The header is visible on
+   the response in `FetchError`. */
 function isOutcome(error: unknown): boolean {
   const response = typeof error === 'object' && error !== null && 'response' in error ? error.response : undefined
   return response instanceof Response && response.headers.has(OUTCOME_HEADER)
 }
 
 /**
- * Запись, которую нельзя выполнить дважды:
+ * A write that must not be performed twice:
  *
  *     const { run, isRunning } = useOperation()
  *     const order = await run<Order>('/api/orders', { body: input })
  *     await run(`/api/orders/${id}/files`, { body: form }, (url, options) => upload(url, options))
  *
- * Без третьего аргумента запрос идёт через `$fetch` приложения.
+ * Without the third argument the request goes through the app's `$fetch`.
  */
 export function useOperation() {
-  /* На сервере (SSR) модуль общий для всех людей: там ключи — только этого вызова. */
+  /* On the server (SSR) the module is shared by all people: there the keys belong to this call only. */
   const keys = import.meta.server ? new Map<string, UnsettledKey>() : tabKeys
   const running = new Map<string, Promise<unknown>>()
   const isRunning = shallowRef(false)
@@ -115,23 +124,23 @@ export function useOperation() {
     const method = (options.method ?? 'POST').toUpperCase()
     const id = identityOf(url, method, options)
     const joined = running.get(id)
-    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- тип ответа у одного действия один */
+    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- one action has one response type */
     if (joined) return joined as Promise<T>
 
     const known = keys.get(id)
-    /* Не `randomUUID`: на `http` его нет. */
+    /* Not `randomUUID`: it is not available on `http`. */
     const key =
       known !== undefined && Date.now() - known.at < KEY_LIFE_MS
         ? known.key
         : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
-    /* До отправки: открытая заново форма обязана взять тот же ключ, пока этот запрос ещё идёт. */
+    /* Before sending: a reopened form must get the same key while this request is still in flight. */
     remember(id, key, Number.POSITIVE_INFINITY)
-    /* Под действием уже может лежать ключ новее: чужой не забываем. */
+    /* A newer key may already be stored for the action: we do not forget a key that is not ours. */
     const forget = () => {
       if (keys.get(id)?.key === key) keys.delete(id)
     }
-    /* Nuxt кладёт свой `$fetch` в `globalThis`; автоимпорта и его типа у пакета нет. */
-    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- тип ответа называет вызывающий, как у `$fetch<T>` */
+    /* Nuxt puts its `$fetch` into `globalThis`; the package has neither its auto-import nor its type. */
+    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the caller names the response type, as with `$fetch<T>` */
     const send = request ?? (Reflect.get(globalThis, '$fetch') as OperationRequest<T>)
     const headers = { ...Object.fromEntries(new Headers(options.headers)), [KEY_HEADER]: key }
     const attempt = (async () => send(url, { ...options, method, headers }))()
@@ -141,7 +150,7 @@ export function useOperation() {
           return result
         },
         (error: unknown) => {
-          /* Другой экземпляр мог успеть закрыть этот ключ своей удачей: незнание возвращаем. */
+          /* Another instance may have already closed this key with its own success: we restore the uncertainty. */
           if (isOutcome(error)) forget()
           else remember(id, key, Date.now())
           throw error

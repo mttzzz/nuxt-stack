@@ -3,10 +3,10 @@ import { z } from 'zod'
 import { type CursorV1, decodeCursor, type SortOrder } from './cursor.ts'
 import { refuseQuery } from './refusal.ts'
 
-/* РАЗБОР АДРЕСА без базы: пагинация, сортировка, поиск и фильтры. Повторённый ключ там, где ждут одно значение, `limit=abc` и NUL — 400:
-   дальше они стали бы 500 от Postgres. */
+/* URL PARSING without the database: pagination, sorting, search and filters. A repeated key where one value
+   is expected, `limit=abc` and NUL give 400: further on they would become a 500 from Postgres. */
 
-/** Query запроса: у h3 значение — строка, у повторённого ключа — массив строк. */
+/** Request query: in h3 a value is a string, for a repeated key it is an array of strings. */
 export type RawQuery = Readonly<Record<string, unknown>>
 
 export const MAX_LIMIT = 200
@@ -14,14 +14,14 @@ export const MAX_LIMIT = 200
 export type NoFilters = z.ZodType<Record<string, never>>
 
 export interface ListQueryOptions<TSortKey extends string, TSchema extends z.ZodType> {
-  /** Ключи сортировок; значения здесь не читаются, поэтому подходят и настройки списка. */
+  /** Sort keys; the values are not read here, so the list settings fit too. */
   sort: Readonly<Record<TSortKey, unknown>>
   defaultSort: { sortBy: NoInfer<TSortKey>; sortOrder: SortOrder }
-  /** Схема остальных ключей адреса. */
+  /** Schema of the other URL keys. */
   filters?: TSchema
-  /** Размер страницы, когда его не прислали: от 1 до 200, по умолчанию 50. */
+  /** Page size when none was sent: from 1 to 200, default 50. */
   limit?: number
-  /** `'page'` — страницы с номерами: `?page=` вместо курсора. */
+  /** `'page'` — numbered pages: `?page=` instead of a cursor. */
   mode?: 'page'
 }
 
@@ -30,14 +30,14 @@ export interface ListQuery<TFilters, TSortKey extends string> {
   sortOrder: SortOrder
   limit: number
   search: string | null
-  /** Курсор этой сортировки; `null` — первая страница. */
+  /** Cursor of this sort; `null` — the first page. */
   cursor: CursorV1 | null
-  /** Номер страницы режима `page`; в остальных случаях 1. */
+  /** Page number in `page` mode; 1 otherwise. */
   page: number
   filters: TFilters
 }
 
-/** NUL Postgres не хранит: любое такое значение — ошибка запроса. */
+/** Postgres does not store NUL: any such value is a query error. */
 export function assertNoNul(query: RawQuery): void {
   for (const value of Object.values(query)) {
     for (const part of Array.isArray(value) ? value : [value]) {
@@ -46,14 +46,14 @@ export function assertNoNul(query: RawQuery): void {
   }
 }
 
-/** Значение ключа, который не повторяют. */
+/** Value of a key that must not be repeated. */
 export function single(query: RawQuery, key: string): string | undefined {
   const value = query[key]
   if (value === undefined || typeof value === 'string') return value
   return refuseQuery(`Параметр «${key}» указан несколько раз`)
 }
 
-/** Ключи адреса, кроме служебных, — по схеме фильтров. */
+/** URL keys, except the reserved ones, parsed by the filter schema. */
 export function parseFilters<TSchema extends z.ZodType>(
   query: RawQuery,
   reserved: readonly string[],
@@ -62,11 +62,11 @@ export function parseFilters<TSchema extends z.ZodType>(
   const rest = Object.fromEntries(Object.entries(query).filter(([key]) => !reserved.includes(key)))
   const parsed = (schema ?? z.object({})).safeParse(rest)
   if (!parsed.success) refuseQuery('Некорректные параметры фильтра', { issues: parsed.error.issues })
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- без схемы фильтров вывод — пустой объект, как и тип */
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- no filter schema: output is an empty object, as is the type */
   return parsed.data as z.output<TSchema>
 }
 
-/** Целое от 1 из адреса. */
+/** Integer from 1 up, taken from the URL. */
 function positive(text: string, name: string, max: number): number {
   const value = /^\d+$/u.test(text) ? Number(text) : 0
   if (value < 1 || value > max) refuseQuery(`Некорректный параметр «${name}»`)

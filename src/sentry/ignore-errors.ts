@@ -1,28 +1,29 @@
 import { STALE_CHUNK_PATTERNS } from '../deploy-guard/stale-chunk.ts'
 
-/* Шум браузера, который не чинится в приложении. Sentry сверяет шаблоны с текстом сообщения, со значением исключения и с
-   `Тип: значение`. */
+/* Browser noise that can't be fixed in the application. Sentry matches the patterns against the message text,
+   the exception value and `Type: value`. */
 
 const FRAMEWORK_NOISE: readonly RegExp[] = [
-  /* Прерванный переход страниц: промис `startViewTransition()` Nuxt не ловит. */
+  /* Interrupted page transition: Nuxt doesn't catch the `startViewTransition()` promise. */
   /Transition was aborted/u,
   /Transition was skipped/u,
   /skipTransition\(\) was called/u,
   /View transition update callback timed out/u,
   /document visibility state/u,
   /Skipped ViewTransition/iu,
-  /* Манифест сборки не скачался: вкладка в фоне, смена сети, старая сборка после выкатки. Nuxt повторит сам. Другие коды NUXT_E500x —
-     настоящие поломки, их не глушим. */
+  /* The build manifest failed to download: tab in the background, network change, old build after a rollout.
+     Nuxt will retry by itself. Other NUXT_E500x codes are real breakages, we don't mute them. */
   /\/_nuxt\/builds\/(?:meta\/[\w-]+|latest)\.json/iu,
   /^\[NUXT_E5002\]$/u,
-  /* Голый код без причины вслед за ошибкой старта. Саму ошибку шлёт хук `app:error`, со стеком. */
+  /* A bare code with no reason following a startup error. The `app:error` hook sends the error itself, with a stack. */
   /^\[NUXT_E1005\]$/u,
   /* A password manager or a translator has touched the ready-made HTML before the app started. Vue rebuilds the place, and a mismatch of the
      project's own shows in a test. */
   /^Hydration completed but contains mismatches\.$/u,
-  /* @nuxt/icon не достучался до публичного CDN иконок: иконка просто не нарисована. */
+  /* @nuxt/icon couldn't reach the public icon CDN: the icon is just not drawn. */
   /\[Icon\] (?:failed to load|loading) icon/u,
-  /* Storage и cookie запрещены самой средой — Safari в приватном режиме, браузер внутри мессенджера, — а трогает их код фреймворка. */
+  /* Storage and cookies are forbidden by the environment itself (Safari in private mode,
+     a browser inside a messenger), and framework code touches them. */
   /^(?:SecurityError: )?The operation is insecure\.?$/u,
   /Failed to read the '(?:session|local)Storage' property from 'Window': Access is denied for this document/u,
   /* Injected scripts and in-app browsers. The SDK drops these itself, but an event may leave without it. */
@@ -34,28 +35,30 @@ const FRAMEWORK_NOISE: readonly RegExp[] = [
   /^Cannot redefine property: googletag$/u,
   /vv\(\)\.getRestrictions is not a function/u,
   /^undefined is not an object \(evaluating 'a\.[A-Z]'\)$/u,
-  /* Штатная отмена запроса без причины. Необработанной её делает чужой код, обернувший fetch: расширение или антивирус. */
+  /* A normal request abort without a reason. Foreign code that wrapped fetch makes it unhandled: an extension or antivirus. */
   /^AbortError: signal is aborted without reason$/u,
 ]
 
-/* Хвост ` (host)` дописывает к значению события сам SDK. Текст с чем-то ещё после «Failed to fetch» — другая ошибка, её не глушим. */
+/* The SDK itself appends the ` (host)` tail to the event value.
+   Text with anything else after «Failed to fetch» is a different error, we do not suppress it. */
 const NETWORK_NOISE: readonly RegExp[] = [
   /^(?:TypeError: )?Failed to fetch(?: \([^()\s]+\))?$/u,
   /^(?:TypeError: )?Load failed(?: \([^()\s]+\))?$/u,
   /NetworkError when attempting to fetch resource/u,
-  /* Тот же обрыв через `$fetch`. Истёкший срок и отмена выглядят так же, но с другим текстом: о них решает приложение. */
+  /* The same network failure via `$fetch`. An expired timeout and an abort look like this too,
+     but with different text: the app decides on those. */
   /^(?:FetchError: )?\[[A-Z]+\] "[^"]*": <no response> (?:Failed to fetch|Load failed)/u,
   /^Page not found: /u,
 ]
 
-/** `ignoreErrors` браузерного SDK. */
+/** `ignoreErrors` of the browser SDK. */
 export function buildIgnoreErrors(
   ignoreNetworkErrors: boolean,
   additional: readonly (string | RegExp)[],
 ): (string | RegExp)[] {
   return [
     ...FRAMEWORK_NOISE,
-    /* Сбой загрузки чанка ведёт deploy guard: он перезагружает вкладку, а о неудаче сообщает событиями окна (events.ts). */
+    /* Chunk load failures are handled by deploy guard: it reloads the tab and reports a failure through window events (events.ts). */
     ...STALE_CHUNK_PATTERNS,
     ...(ignoreNetworkErrors ? NETWORK_NOISE : []),
     ...additional,

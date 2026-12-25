@@ -2,7 +2,7 @@ import { betterAuth } from 'better-auth'
 import { memoryAdapter } from 'better-auth/adapters/memory'
 import { emailOTP } from 'better-auth/plugins'
 
-/** Последний код на каждый адрес: писем фикстура не шлёт. */
+/** The latest code for each address: the fixture sends no emails. */
 export const codes = new Map<string, string>()
 
 export const auth = betterAuth({
@@ -10,7 +10,7 @@ export const auth = betterAuth({
   baseURL: 'http://127.0.0.1',
   database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
   rateLimit: { enabled: false },
-  /* Порт сервера заранее не известен. Приставка своя: имени cookie пакет не спрашивает. */
+  /* The server port is not known in advance. The prefix is custom: the package does not ask for the cookie name. */
   advanced: { cookiePrefix: 'my-app', disableOriginCheck: true, disableCSRFCheck: true },
   logger: { disabled: true },
   plugins: [

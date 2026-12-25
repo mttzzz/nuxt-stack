@@ -8,7 +8,7 @@ import { registerUnknownApi, UNKNOWN_API_HANDLER } from '../../src/version/unkno
 import { until } from '../deploy-guard/helpers/app.ts'
 import { listeningUrl } from '../sentry/helpers/app.ts'
 
-/* Чья ручка отвечает на `/api/**`: настоящая сборка Nitro с файлами «проекта», своя на вариант. */
+/* Whose endpoint answers `/api/**`: a real Nitro build with the "project's" files, one per variant. */
 
 setDefaultTimeout(60_000)
 
@@ -25,7 +25,7 @@ afterAll(async () => {
 const answers = (name: string) =>
   `import { defineHandler } from 'nitro'\n\nexport default defineHandler(() => '${name}')\n`
 
-/** Собирает проект из этих файлов с ручкой пакета и отвечает его сервером: тело ответа или код отказа. */
+/** Builds a project from these files with the package's endpoint and answers with its server: the response body or the error code. */
 async function serve(name: string, files: Record<string, string>, routes: Record<string, string> = {}) {
   const dir = join(ROOT, name)
   await rm(dir, { recursive: true, force: true })
@@ -63,7 +63,7 @@ async function serve(name: string, files: Record<string, string>, routes: Record
   await until(async () => (await fetch(url).catch(() => undefined)) !== undefined, 'сервер не ответил', 30_000)
   return {
     url,
-    /** Есть ли пакетная ручка в таблице маршрутов: по ней сверяются гарды и тесты доступа. */
+    /** Whether the package endpoint is in the route table: the guards and access tests check against it. */
     registered,
     async ask(path: string, method = 'GET'): Promise<string> {
       const response = await fetch(url + path, { method })

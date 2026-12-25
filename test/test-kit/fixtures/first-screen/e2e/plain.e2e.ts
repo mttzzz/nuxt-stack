@@ -1,4 +1,4 @@
-/* Числа те же, что у проекта со `standTest`. */
+/* The numbers are the same as for the project with `standTest`. */
 import { firstScreenTest } from '@mttzzz/nuxt-stack/test/e2e'
 
 import { plain } from '../fixtures'

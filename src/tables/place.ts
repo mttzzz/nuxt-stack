@@ -1,4 +1,5 @@
-/* МЕСТО В СПИСКЕ: «Назад» и «Вперёд» возвращают к той же строке, даже если она глубже первой страницы. Помнит вкладка, до перезагрузки. */
+/* PLACE IN THE LIST: "Back" and "Forward" return to the same row, even one deeper than the first page.
+   The tab remembers it until reload. */
 
 import { computed, type ComputedRef, onBeforeUnmount, shallowRef, watch } from 'vue'
 
@@ -6,20 +7,20 @@ import type { List } from './list.ts'
 
 interface Place {
   id: string | number
-  /** Номер строки: если её самой уже нет, встаём на ту, что теперь на её месте. */
+  /** Row number: if the row itself is gone, we land on the one now in its position. */
   index: number
-  /** От верха таблицы до верха строки, px. */
+  /** From the top of the table to the top of the row, px. */
   top: number
-  /** Строку открыли щелчком или с клавиатуры: фокус вернётся на неё. */
+  /** The row was opened by click or keyboard: focus will return to it. */
   isFocused: boolean
 }
 
 const places = new Map<string, Place>()
 
 const MARK = 'nuxt-stack:visit'
-/** Метка записи в истории браузера. По ссылке запись всегда новая, и список в ней открывается с начала. */
+/** Mark of a browser history entry. Following a link always makes a new entry, and its list opens from the start. */
 function visit(): number {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- рядом лежит своё у роутера, а под этим именем — только метка
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- router's data sits alongside; this name holds only the mark
   const state = history.state as Record<string, number> | null
   const known = state?.[MARK]
   if (known !== undefined) return known
@@ -28,9 +29,9 @@ function visit(): number {
   return mark
 }
 
-/* Пока человек смотрел другую страницу, сверху могли встать новые строки: ищем и чуть дальше прежнего номера. */
+/* While the user was on another page, new rows may have appeared above: we also search a bit past the old number. */
 const BEYOND = 50
-/* Высоту строк вне экрана таблица прикидывает: до места добираемся в несколько подходов. */
+/* The table estimates the height of off-screen rows: we reach the place in several passes. */
 const STEPS = 20
 
 const rowsOf = (table: HTMLElement) => [...table.querySelectorAll<HTMLElement>('tr[data-index]')]
@@ -38,7 +39,7 @@ const indexOf = (row: HTMLElement) => Number(row.dataset.index)
 const topOf = (row: HTMLElement, table: HTMLElement) =>
   row.getBoundingClientRect().top - table.getBoundingClientRect().top
 
-/** `true` — строка ещё догружается: на экране начало списка, а не место, к которому возвращаются. */
+/** `true`: the row is still being loaded, so the screen shows the start of the list, not the place being returned to. */
 export function usePlace<Row extends { id: string | number }>(
   scroller: () => HTMLElement | undefined,
   { rows, status, hasMore, key, loadMore }: List<Row>,
@@ -63,13 +64,13 @@ export function usePlace<Row extends { id: string | number }>(
         table.scrollTop += topOf(near, table) - top + (index - indexOf(near)) * near.offsetHeight
         if (indexOf(near) === index && Math.abs(table.scrollTop - before) < 1) {
           if (isFocused) near.focus({ preventScroll: true })
-          /* По строкам из кеша место только показываем: свежий ответ мог их сдвинуть. */
+          /* With rows from the cache we only show the place: a fresh response may have shifted them. */
           if (isFresh) place.value = undefined
           return
         }
       }
-      /* На первом кадре доедет прокрутка, на втором — строки нового места. */
-      // oxlint-disable-next-line no-await-in-loop -- следующий подход считает от нового места
+      /* The scroll catches up on the first frame, the rows of the new place arrive on the second. */
+      // oxlint-disable-next-line no-await-in-loop -- the next pass counts from the new place
       await new Promise((resolve) => {
         requestAnimationFrame(() => requestAnimationFrame(resolve))
       })
@@ -97,7 +98,8 @@ export function usePlace<Row extends { id: string | number }>(
     { flush: 'post' },
   )
 
-  /* Человек начал действовать сам, где бы то ни было: прокрутка вырвалась бы из рук, а фокус — у того, кто уже пишет в поиск. */
+  /* The user started acting on their own, anywhere: scrolling would be yanked out of their hands,
+     and focus taken from someone already typing in the search. */
   const listening = new AbortController()
   function leave(): void {
     listening.abort()

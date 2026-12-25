@@ -8,13 +8,15 @@ import { jwt } from 'better-auth/plugins'
 import { openPaths, portal } from '../../src/better-auth/index.ts'
 import { ORIGIN, startServer } from './helpers/server.ts'
 
-/* ПОРТАЛ, К КОТОРОМУ ПОДКЛЮЧАЕТСЯ ВНЕШНЕЕ ПРИЛОЖЕНИЕ (OAuth 2.1, плагин `mcp`). Приложение знает один адрес, `/mcp`, остальное находит само.
-   Поэтому список из docs/sign-in.md проверяет настоящее подключение: с ним оно проходит, а без любой записи обрывается. */
+/* A PORTAL THAT AN EXTERNAL APP CONNECTS TO (OAuth 2.1, `mcp` plugin). The app knows one address, `/mcp`,
+   and finds the rest itself.
+   So the list from docs/sign-in.md is checked by a real connection: with it the connection succeeds, and
+   without any one entry it breaks off. */
 
 const RESOURCE = `${ORIGIN}/mcp`
 const REDIRECT = 'https://assistant.example.com/callback'
 
-/** Без них приложение не подключится. */
+/** Without these the app will not connect. */
 const NEEDED = [
   '/.well-known/oauth-protected-resource/mcp',
   '/.well-known/oauth-authorization-server/api/auth',
@@ -23,7 +25,7 @@ const NEEDED = [
   '/oauth2/token',
   '/oauth2/revoke',
 ]
-/** Те же документы под адресами, которые приложение пробует, если первых нет. */
+/** The same documents at the addresses the app tries if the first ones are missing. */
 const FALLBACKS = [
   '/.well-known/oauth-protected-resource',
   '/.well-known/oauth-authorization-server',
@@ -62,18 +64,18 @@ async function createClient({ auth, signIn }: Server): Promise<string> {
     scope: 'offline_access data:read',
     resources: [RESOURCE],
   }
-  // @ts-expect-error -- список плагинов у помощника без имён, и серверных ручек `mcp` тип не знает
+  // @ts-expect-error -- the helper's plugin list has no names, and the type does not know `mcp` server endpoints
   const client: { client_id: string } = await auth.api.adminCreateOAuthClient({ headers, body })
   return client.client_id
 }
 
-/** Подключение от первого запроса без токена до отзыва доступа. Человек в портал ещё не вошёл. */
+/** The connection from the first request without a token to access revocation. The person has not yet signed in to the portal. */
 async function connect(server: Server, verification: { jwksUrl?: string } = {}): Promise<void> {
   const { auth, call, askCode, letters } = server
   const client = await createClient(server)
   const readData = requireMcpAuth(auth, () => new Response('данные'), { resource: RESOURCE, ...verification })
 
-  /* Где что лежит. */
+  /* Where everything is. */
   const refusal = await readData(new Request(RESOURCE))
   const resourceUrl = /resource_metadata="(?<url>[^"]+)"/u.exec(refusal.headers.get('www-authenticate') ?? '')
   const about = await json<{ authorization_servers: string[] }>(await call(resourceUrl!.groups!.url!), 'ресурс')
@@ -84,7 +86,7 @@ async function connect(server: Server, verification: { jwksUrl?: string } = {}):
     'сервер авторизации',
   )
 
-  /* Человек: вход, согласие и возврат в приложение с кодом. */
+  /* The person: sign-in, consent and return to the app with a code. */
   const verifier = randomBytes(32).toString('base64url')
   const query = new URLSearchParams({
     response_type: 'code',
@@ -115,7 +117,7 @@ async function connect(server: Server, verification: { jwksUrl?: string } = {}):
   })
   const { url } = await json<{ url: string }>(consent, 'согласие')
 
-  /* Приложение: токен, данные, продление, отзыв. */
+  /* The app: token, data, refresh, revocation. */
   const post = (address: string, form: Record<string, string>) =>
     auth.handler(new Request(address, { method: 'POST', body: new URLSearchParams({ client_id: client, ...form }) }))
   const askToken = async (form: Record<string, string>) =>

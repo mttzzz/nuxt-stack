@@ -3,8 +3,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import { loadPins, type Pin, type PinReading, readPin, type Sources } from './pins.ts'
 
-/* СВЕЖЕСТЬ ПИНОВ. Ничего не правит: Bun — рантайм прода, шаблон — вся выкатка, такой бамп решает человек. Отставание — не отказ: код 0, о нём
-   говорит текст issue. Код 1 — пин не прочитан или источник молчит: «сравнили, что смогли» закрыло бы issue при отставшем пине. */
+/* PIN FRESHNESS. Changes nothing: Bun is the production runtime, the template is the whole rollout,
+   a human decides on such a bump. Lagging behind is not a failure: code 0, the issue text reports it.
+   Code 1 means a pin was not read or a source is silent: "compared what we could" would close the issue
+   while a pin lags behind. */
 
 const ATTEMPTS = 3
 
@@ -15,12 +17,12 @@ async function getJson(url: string): Promise<Json> {
   const headers = {
     accept: 'application/vnd.github+json',
     'user-agent': 'nuxt-stack-deps-freshness',
-    /* Токен необязателен: он лишь поднимает лимит запросов. */
+    /* The token is optional: it only raises the request limit. */
     ...(token ? { authorization: `Bearer ${token}` } : {}),
   }
   let failure = ''
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    /* oxlint-disable no-await-in-loop -- попытки по очереди, с паузой */
+    /* oxlint-disable no-await-in-loop -- attempts go one by one, with a pause */
     try {
       const response = await fetch(url, { headers, signal: AbortSignal.timeout(30_000) })
       if (response.ok) {
@@ -52,7 +54,7 @@ const GITHUB: Sources = {
 
 const numbersOf = (version: string): number[] => (version.match(/\d+/gu) ?? []).map(Number)
 
-/** Больше нуля — `a` новее. По числам, а не строкой: `1.10.0` новее `1.9.0`. */
+/** Greater than zero: `a` is newer. Compared as numbers, not as a string: `1.10.0` is newer than `1.9.0`. */
 export function compareVersions(a: string, b: string): number {
   const [left, right] = [numbersOf(a), numbersOf(b)]
   for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
@@ -94,7 +96,7 @@ export async function checkPins(root: string, pins: readonly Pin[], sources: Sou
 
 const short = (version: string): string => (/^[0-9a-f]{40}$/u.test(version) ? version.slice(0, 7) : version)
 
-/** Тело issue: что отстало и как обновлять. Пусто — отставших нет. */
+/** Issue body: what lags behind and how to update it. Empty: nothing lags behind. */
 export function issueBody(report: Report): string {
   const behind = report.states.filter((state) => state.behind)
   if (behind.length === 0) return ''
@@ -120,7 +122,7 @@ export async function main(args: readonly string[]): Promise<void> {
   if (output) {
     const body = issueBody(report)
     const count = report.states.filter((state) => state.behind).length
-    /* Случайный разделитель: текст из чужих релизов не подделает конец значения. */
+    /* Random delimiter: text from other projects' releases cannot forge the end of the value. */
     const end = `END_${crypto.randomUUID()}`
     appendFileSync(output, `count=${count}\nbody<<${end}\n${body}\n${end}\n`)
   }

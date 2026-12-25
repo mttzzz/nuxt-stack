@@ -5,11 +5,11 @@ import { at, type Checkout, list, record, textAt, usesStack } from './checkout.t
 import { defineGuard } from './guard.ts'
 import { readVueSource } from './source.ts'
 
-/* Умолчания сканера `@nuxt/icon` при `scan: true` и без своих списков. */
+/* Defaults of the `@nuxt/icon` scanner with `scan: true` and no lists of your own. */
 const SCAN_INCLUDE = ['**/*.{vue,jsx,tsx,md,mdc,mdx,yml,yaml}']
 const SCAN_EXCLUDE = ['node_modules', 'dist', 'build', 'coverage', 'test', 'tests', '.*']
 
-/** Набор → имена в нём; `undefined` — набор из каталога файлов, имена его не проверить. */
+/** Collection → names in it; `undefined` — a collection from a directory of files, its names cannot be checked. */
 type Collections = Map<string, Set<string> | undefined>
 
 function collections(project: Checkout, config: unknown): Collections {
@@ -27,9 +27,9 @@ function collections(project: Checkout, config: unknown): Collections {
   return found
 }
 
-/* Имя в `i-<набор>-<имя>` или `<набор>:<имя>`. Собранное в рантайме (`i-lucide-${…}`) литералом не является. */
+/* A name in `i-<collection>-<name>` or `<collection>:<name>`. One built at runtime (`i-lucide-${…}`) is not a literal. */
 function iconPattern(prefixes: Iterable<string>): RegExp {
-  /* Длинный префикс раньше короткого: иначе `simple-icons` распался бы. */
+  /* The longer prefix goes before the shorter one: otherwise `simple-icons` would fall apart. */
   const names = [...prefixes].toSorted((a, b) => b.length - a.length).join('|')
   const icon = String.raw`[a-z0-9]+(?:-[a-z0-9]+)*`
   return new RegExp(
@@ -45,7 +45,7 @@ interface Usage {
   name: string
 }
 
-/* Текст без комментариев: пример неверного имени в комментарии — не поломка. Разметка `.vue` берётся вместе со скриптами. */
+/* Text without comments: a wrong name shown as an example in a comment is not a breakage. `.vue` markup is taken along with the scripts. */
 function codeText(project: Checkout, file: string): string {
   if (!file.endsWith('.vue')) return project.source(file).code
   const text = project.text(file)
@@ -69,7 +69,7 @@ function usagesOf(project: Checkout, files: string, found: Collections): Usage[]
     )
 }
 
-/** Файлы, которые прочитает сканер. `false` — проект скан выключил. */
+/** Files the scanner will read. `false` — the project has turned scanning off. */
 function scannedFiles(project: Checkout, config: unknown): Set<string> {
   const scan = at(config, 'icon.clientBundle.scan') ?? (usesStack(config) ? FACTORY_ICON_SCAN : false)
   if (scan === false) return new Set()
@@ -87,8 +87,9 @@ function scannedFiles(project: Checkout, config: unknown): Set<string> {
 }
 
 /**
- * Имена иконок. Опечатка в имени — пустое место на экране и `failed to load icon` в Sentry. Иконка, которой нет в сборке, приезжает
- * отдельным запросом после первого кадра, а без сети или CDN не приезжает вовсе.
+ * Icon names. A typo in a name means a blank spot on the screen and `failed to load icon` in Sentry. An icon
+ * that is not in the build arrives by a separate request after the first frame, and without a network or CDN
+ * it never arrives at all.
  */
 export const iconNamesGuard = defineGuard('Иконки', (project) => ({
   async 'имя есть в установленном наборе'() {
@@ -104,7 +105,7 @@ export const iconNamesGuard = defineGuard('Иконки', (project) => ({
     const config = await project.nuxtConfig()
     const found = collections(project, config)
     if (found.size === 0) return []
-    /* Свои наборы модуль кладёт в сборку целиком. */
+    /* The module puts custom collections into the build in full. */
     const own = new Set(list(at(config, 'icon.customCollections')).map((set) => textAt(set, 'prefix')))
     const pattern = iconPattern(found.keys())
     const listed = new Set(

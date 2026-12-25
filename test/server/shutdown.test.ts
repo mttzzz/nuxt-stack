@@ -4,14 +4,14 @@ import { join } from 'node:path'
 import { defineGracefulShutdown, type ShutdownStep } from '../../src/server/shutdown.ts'
 import type { Scenario } from './helpers/shutdown-process.ts'
 
-/* Настоящий процесс и настоящий сигнал. Порядок шагов и ответ на запрос посреди выключения проверяет собранный сервер
-   (build.test.ts), здесь — что бывает, когда шаг или запрос не завершается. */
+/* A real process and a real signal. The built server checks the order of steps and the response to a request
+   in the middle of shutdown (build.test.ts); here we check what happens when a step or a request does not finish. */
 
 interface Outcome {
   code: number
-  /** Завершённые шаги по порядку. */
+  /** Completed steps, in order. */
   steps: string[]
-  /** Что ушло уровнями ниже ошибки и что — ошибкой (в проде — событие Sentry). */
+  /** What went out at levels below error and what as an error (in production, a Sentry event). */
   info: string
   errors: string
 }

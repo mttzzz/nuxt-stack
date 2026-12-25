@@ -4,18 +4,18 @@ import { createAuthClient } from 'better-auth/client'
 import { emailOTPClient } from 'better-auth/client/plugins'
 import { emailOTP } from 'better-auth/plugins'
 
-/* Настоящий Better Auth в процессе теста, сервер и клиент; подделывается только сбой между ними. */
+/* A real Better Auth in the test process, server and client; only the failure between them is faked. */
 
 const ORIGIN = 'https://app.example.com'
 
 let visitors = 0
 
 export interface Server {
-  /** Пока задано, запросы до Better Auth не доходят: отвечает это. */
+  /** While set, requests do not reach Better Auth: this answers instead. */
   fault: (() => Response) | undefined
-  /** Пути запросов, по порядку. */
+  /** Request paths, in order. */
   requests: string[]
-  /** Код, отправленный на адрес последним. */
+  /** The code last sent to the address. */
   codes: Map<string, string>
 }
 
@@ -24,7 +24,7 @@ export const VERIFY = '/api/auth/sign-in/email-otp'
 
 export function startAuth({ rateLimit = false } = {}) {
   const server: Server = { fault: undefined, requests: [], codes: new Map() }
-  /* Счётчики лимита живут на процесс: у каждого стенда свой посетитель. */
+  /* The rate limit counters last for the whole process: each test stand has its own visitor. */
   visitors += 1
   const visitor = `203.0.113.${visitors}`
   const auth = betterAuth({
@@ -58,7 +58,7 @@ export function startAuth({ rateLimit = false } = {}) {
   return { server, client }
 }
 
-/** Обрыв сети: тексты у браузеров разные, тут — ничей. */
+/** A network drop: browsers word the error differently, the text here matches no browser's. */
 export const cut = (): Response => {
   throw new TypeError('оборвалось как угодно')
 }

@@ -4,9 +4,10 @@ import { createStorage, storageConfigFromEnv } from '../storage/index.ts'
 const DEFAULT_CONCURRENCY = 8
 
 /**
- * Заливает чанки сборки в бакет CDN. Шаг выкатки стоит до helm: упавшая заливка останавливает её, и поды не отдадут HTML со ссылками на
- * чанки, которых в бакете ещё нет. Всегда полная заливка: повторная обновляет дату живых чанков, по ней ротация отличает мёртвые.
- * Рабочий каталог — `.output`.
+ * Uploads the build chunks to the CDN bucket. The rollout step runs before helm: a failed upload stops the
+ * rollout, so pods won't serve HTML linking to chunks that are not yet in the bucket. Always a full upload:
+ * re-uploading refreshes the date of live chunks, and rotation uses it to tell dead ones apart.
+ * The working directory is `.output`.
  */
 export async function publishAssets(): Promise<void> {
   const storage = createStorage(() => storageConfigFromEnv(), { acl: 'public-read' })

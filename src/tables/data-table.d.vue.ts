@@ -1,5 +1,5 @@
-/* Объявление `data-table.vue`: чужих `.vue` проверка типов проекта не разбирает. Пропсы записаны и там — рантайм Vue строит по ним; что
-   записи совпадают, сверяет test/tables/data-table-types.test.ts. */
+/* Declaration of `data-table.vue`: the project's type check does not parse other packages' `.vue` files. The props are written there too,
+   since the Vue runtime builds from them; test/tables/data-table-types.test.ts verifies that the two match. */
 
 import type { TableProps, TableRow } from '@nuxt/ui'
 import type { navigateTo } from 'nuxt/app'
@@ -13,36 +13,37 @@ export type { DataTableColumn } from './columns.ts'
 type Identified = { id: string | number }
 
 export interface DataTableProps<Row extends Identified> {
-  /** То, что вернул `useList`. */
+  /** What `useList` returned. */
   list: List<Row>
   columns: DataTableColumn<Row>[]
-  /** Имя таблицы для программы чтения с экрана: «Заказы». */
+  /** Table name for a screen reader: «Заказы». */
   caption?: string
   /** Words of a list with nothing in it: «Заказов пока нет». Under a search or filters the table has its own, and a failure never shows them. */
   empty?: string
-  /** Страница строки. С Ctrl и колесом открывается в новой вкладке, а выделение текста и кнопки внутри строки её не открывают. */
+  /** The row's page. Opens in a new tab with Ctrl or the wheel button, while text selection and buttons inside the row do not open it. */
   to?: (row: Row) => NonNullable<Parameters<typeof navigateTo>[0]>
-  /** Вместо `to`: строка открывает окно или панель. */
+  /** Instead of `to`: the row opens a window or a panel. */
   onOpen?: (row: Row) => void
-  /** Отмеченные строки, и те, что ушли с экрана. Задан — в таблице есть галочки, а без `to` и `@open` строку отмечает и щелчок по ней. */
+  /** Selected rows, including those that left the screen. When set, the table has checkboxes,
+   * and without `to` and `@open` a click on a row also selects it. */
   selected?: Row[]
   'onUpdate:selected'?: (selected: Row[]) => void
 }
 
-/** Уходит в `UTable` как есть: классы строк и раскрытые строки. */
+/** Passed to `UTable` as is: row classes and expanded rows. */
 type Passed<Row extends Identified> = Pick<TableProps<Row>, 'meta'> & {
   expanded?: true | Record<string, boolean>
   'onUpdate:expanded'?: (expanded: true | Record<string, boolean>) => void
 }
 
 export interface DataTableSlots<Row extends Identified> {
-  /** Ячейка колонки: `#client-cell="{ row }"`, запись — в `row.original`. */
+  /** Column cell: `#client-cell="{ row }"`, the record is in `row.original`. */
   [cell: `${string}-cell`]: (props: { row: TableRow<Row> }) => unknown
-  /** Вместо слов `empty`: своя картинка, кнопка «Создать». */
+  /** Instead of the `empty` text: your own picture, a «Создать» button. */
   empty?: () => unknown
-  /** Рядом со словами «Выбрано 3»: сумма, кнопки над выбранным. */
+  /** Next to the words «Выбрано 3»: a total, buttons that act on the selection. */
   selected?: (props: { rows: Row[] }) => unknown
-  /** Раскрытая строка (`v-model:expanded`). */
+  /** Expanded row (`v-model:expanded`). */
   expanded?: (props: { row: TableRow<Row> }) => unknown
 }
 

@@ -1,12 +1,13 @@
-/* Первый экран живого сайта глазами гостя: сколько пришло по сети и сколько пришло бы, дойди до браузера сжатие сборки.
-   `bun scripts/first-screen.ts <адрес> <селектор готового экрана>…` — пар сколько угодно. */
+/* The first screen of a live site as a guest sees it: how much came over the network and how much would have
+   come if the build's compression had reached the browser.
+   `bun scripts/first-screen.ts <url> <ready screen selector>…`: any number of pairs. */
 import { brotliCompressSync, constants } from 'node:zlib'
 
 import { chromium } from '@playwright/test'
 
 import { describeFirstScreen, measureFirstScreen } from '../src/test/e2e/first-screen.ts'
 
-/* Как `compressPublicAssets` у Nitro: brotli 11, а файл меньше килобайта едет как есть. */
+/* Like Nitro's `compressPublicAssets`: brotli 11, and a file under a kilobyte is sent as is. */
 async function builtSize(url: string): Promise<number> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`${url}: статус ${String(response.status)}`)

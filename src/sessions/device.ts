@@ -1,17 +1,18 @@
-/* ЧТО ЗА УСТРОЙСТВО — по строке User-Agent, для списка сессий; на сервере и в браузере. Каждый браузер выдаёт себя и за тех, кто был до
-   него, поэтому порядок проверок — часть разбора. */
+/* WHAT KIND OF DEVICE, judged by the User-Agent string, for the session list; on the server and in the
+   browser. Each browser also claims to be all those that came before it, so the order of the checks
+   is part of the parsing. */
 
 export type DeviceKind = 'desktop' | 'mobile' | 'tablet' | 'unknown'
 
 export interface Device {
-  /** «Chrome 120», у встроенного в приложение — «Instagram»; `null` — не узнали. */
+  /** «Chrome 120», for one built into an app: «Instagram»; `null` means not recognized. */
   browser: string | null
-  /** «Windows 11», «iOS 17.4»; `null` — не узнали. */
+  /** «Windows 11», «iOS 17.4»; `null` means not recognized. */
   os: string | null
   kind: DeviceKind
 }
 
-/* Edge — только со слэшем: «motorola edge 30» в модели телефона не он. Chrome без `\b`: безголовый пишется `HeadlessChrome/`. */
+/* Edge only with a slash: «motorola edge 30» in a phone model is not Edge. Chrome has no `\b`: headless is written `HeadlessChrome/`. */
 const BROWSERS: ReadonlyArray<readonly [name: string, pattern: RegExp]> = [
   ['Edge', /\b(?:Edge|Edg|EdgA|EdgiOS)\/(?<version>[\d.]+)/u],
   ['Opera', /\b(?:OPR|OPT|OPiOS|Opera)\/(?<version>[\d.]+)/u],
@@ -22,7 +23,7 @@ const BROWSERS: ReadonlyArray<readonly [name: string, pattern: RegExp]> = [
   ['Safari', /\bVersion\/(?<version>[\d.]+).*\bSafari\//u],
 ]
 
-/* Встроенные браузеры приложений: человек помнит приложение, а не версию. Раньше остальных: на Android в строке есть и `Chrome/`. */
+/* In-app browsers: a person remembers the app, not a version. Before the rest: on Android the string also has `Chrome/`. */
 const APPS: ReadonlyArray<readonly [name: string, pattern: RegExp]> = [
   ['Instagram', /\bInstagram \d/u],
   ['Facebook', /\b(?:FBAN|FB_IAB)\/FB/u],
@@ -40,14 +41,15 @@ function browserOf(ua: string): string | null {
   return null
 }
 
-/* Версии в самой строке настольные браузеры и Android заморозили: «Windows NT 10.0» у одиннадцатой, «Mac OS X 10_15_7» у любого Mac,
-   «Android 10; K» у любого телефона. Настоящую Chromium присылает подсказкой, а без неё версию не называем. */
+/* Desktop browsers and Android froze the versions in the string itself: «Windows NT 10.0» on Windows 11, «Mac OS X 10_15_7» on any Mac,
+   «Android 10; K» on any phone. Chromium sends the real one as a hint, and without it we don't name a version. */
 function osOf(ua: string, hint: string): string | null {
   const major = Number.parseInt(hint, 10)
-  /* iPhone раньше macOS: в его строке есть «like Mac OS X». */
+  /* iPhone before macOS: its string contains «like Mac OS X». */
   if (/iPhone|iPad|iPod/u.test(ua)) {
     const name = ua.includes('iPad') ? 'iPadOS' : 'iOS'
-    /* Safari версию системы заморозил, а свою называет верно; Edge — наоборот: в `Version/` только старшая. Верна большая. */
+    /* Safari froze the OS version but reports its own correctly; Edge is the reverse: only the major
+       in `Version/`. The larger one is right. */
     const system = / OS (?<version>[\d_]+)/u.exec(ua)?.groups?.version?.replaceAll('_', '.') ?? ''
     const safari = /\bVersion\/(?<version>[\d.]+)/u.exec(ua)?.groups?.version ?? ''
     const version = safari.localeCompare(system, 'en', { numeric: true }) > 0 ? safari : system
@@ -74,8 +76,8 @@ function kindOf(ua: string): DeviceKind {
 }
 
 /**
- * `platformVersion` — заголовок `Sec-CH-UA-Platform-Version` того запроса, что создал сессию, как есть или без кавычек. Без него
- * Windows 10 не отличить от 11.
+ * `platformVersion` is the `Sec-CH-UA-Platform-Version` header of the request that created the session, as is or without quotes. Without it
+ * Windows 10 cannot be told apart from 11.
  */
 export function describeDevice(userAgent: string | null | undefined, platformVersion?: string | null): Device {
   const ua = userAgent ?? ''

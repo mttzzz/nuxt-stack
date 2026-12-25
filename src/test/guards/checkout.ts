@@ -5,34 +5,34 @@ import type * as BunRuntime from 'bun'
 
 import { readSource, readVueSource, type Source } from './source.ts'
 
-/* Тип назван явно: у потребителя глобал `Bun` без него может быть не объявлен. */
+/* The type is named explicitly: without it the `Bun` global may be undeclared in a consumer project. */
 const { JSONC, TOML, YAML }: typeof BunRuntime = Bun
 
-/** Чекаут проекта, который проверяют гарды. Пути — от корня. */
+/** The project checkout that the guards check. Paths are relative to the root. */
 export interface Checkout {
   root: string
   exists: (file: string) => boolean
   text: (file: string) => string
-  /** Код без комментариев; у `.vue` — только скрипты. */
+  /** Code without comments; for `.vue`, only the scripts. */
   source: (file: string) => Source
   json: (file: string) => unknown
-  /** JSON с комментариями и висячими запятыми, как `bun.lock`. */
+  /** JSON with comments and trailing commas, like `bun.lock`. */
   jsonc: (file: string) => unknown
   toml: (file: string) => unknown
   yaml: (file: string) => unknown
-  /** Файлы по глобу, по алфавиту. */
+  /** Files by glob, in alphabetical order. */
   files: (pattern: string) => string[]
-  /** Весь код проекта: зависимости, сборка и каталоги с точки не входят. */
+  /** All project code: dependencies, the build and dot directories are not included. */
   codeFiles: () => string[]
-  /** Версии из `dependencies` и `devDependencies`. */
+  /** Versions from `dependencies` and `devDependencies`. */
   dependencies: () => Record<string, string>
-  /** Настоящий `nuxt.config.ts` объектом, а не текстом. */
+  /** The real `nuxt.config.ts` as an object, not as text. */
   nuxtConfig: () => Promise<unknown>
 }
 
 const CODE = '*.{ts,mts,cts,js,mjs,cjs,vue}'
 
-/** Значение по пути `app.migrations.enabled`; путь оборвался — `undefined`. */
+/** The value at a path like `app.migrations.enabled`; `undefined` if the path breaks off. */
 export function at(value: unknown, path: string): unknown {
   let current = value
   for (const key of path.split('.')) {
@@ -42,13 +42,13 @@ export function at(value: unknown, path: string): unknown {
   return current
 }
 
-/** Строка по пути или пусто. */
+/** The string at the path, or empty. */
 export function textAt(value: unknown, path: string): string {
   const found = at(value, path)
   return typeof found === 'string' ? found : ''
 }
 
-/** Объект или пусто: у YAML и JSON форму никто не обещал. */
+/** An object or empty: nobody promised a shape for YAML and JSON. */
 export function record(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? { ...value } : {}
 }
@@ -57,14 +57,14 @@ export function list(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
-/** Подключён ли этот пакет модулем — значит, действуют его заводские настройки. */
+/** Whether this package is registered as a module, which means its factory settings apply. */
 export function usesStack(nuxtConfig: unknown): boolean {
   return list(at(nuxtConfig, 'modules')).some((entry) => [entry, list(entry)[0]].includes('@mttzzz/nuxt-stack'))
 }
 
 const checkouts = new Map<string, Checkout>()
 
-/* Файлы сервера читает десяток гардов, поэтому чекаут и разобранные исходники — одни на процесс. */
+/* About a dozen guards read the server files, so the checkout and the parsed sources are one per process. */
 export function checkout(root: string): Checkout {
   const known = checkouts.get(root)
   if (known !== undefined) return known
@@ -82,7 +82,7 @@ export function checkout(root: string): Checkout {
     return content
   }
 
-  /* Не `Bun.Glob`: шаблон со `/` внутри фигурных скобок у него молча ничего не находит. */
+  /* Not `Bun.Glob`: with it, a pattern with `/` inside curly braces silently finds nothing. */
   const files = (pattern: string): string[] =>
     globSync(pattern, { cwd: root, exclude: (path) => path.includes('node_modules') })
       .filter((file) => statSync(join(root, file)).isFile())
@@ -120,7 +120,7 @@ export function checkout(root: string): Checkout {
       return all
     },
     async nuxtConfig() {
-      /* `defineNuxtConfig` — глобал Nuxt; здесь он тождество и должен появиться раньше, чем загрузится конфиг. */
+      /* `defineNuxtConfig` is a Nuxt global; here it is an identity function and must exist before the config is loaded. */
       Object.assign(globalThis, { defineNuxtConfig: (config: unknown) => config })
       const { default: config }: { default: unknown } = await import(join(root, 'nuxt.config.ts'))
       return config

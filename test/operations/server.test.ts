@@ -14,7 +14,7 @@ import { until } from '../jobs/until.ts'
 import { openCommitCut } from './commit-cut.ts'
 import { openOperationsDatabase, type OperationsTestDatabase } from './database.ts'
 
-/* Настоящие Postgres и события h3; «другой под» — второй `createOperations` на своём пуле. */
+/* Real Postgres and h3 events; the "other pod" is a second `createOperations` on its own pool. */
 
 setDefaultTimeout(30_000)
 
@@ -22,16 +22,16 @@ let database: OperationsTestDatabase
 let secondPool: postgres.Sql
 let one: Operations<PostgresJsDatabase>
 let two: Operations<PostgresJsDatabase>
-/* Сколько раз читали строку ключа: читает только тот, кто застал его занятым. */
+/* How many times the key row was read: only a caller that found the key taken reads it. */
 let reads = 0
 const logger = {
   logQuery(query: string) {
     if (query.startsWith('select') && query.includes('nuxt_stack_operations')) reads += 1
   },
 }
-/** Ждёт, пока повторы не начнут ждать первую попытку. */
+/** Waits until the repeats start waiting for the first attempt. */
 const repeatsWaiting = (count = 1) => until('повтор ждёт', async () => (reads >= count ? true : undefined))
-/** Ждёт, пока вставка повтора не встанет на уникальном индексе. */
+/** Waits until the repeat's insert blocks on the unique index. */
 const blockedOnIndex = () =>
   until('повтор на индексе', async () => {
     const [row] = await database.client<Array<{ blocked: boolean }>>`
@@ -64,7 +64,7 @@ interface Sent {
   headers?: Record<string, string>
 }
 
-/** POST с ключом, каким его шлёт браузер: с `content-length`. */
+/** A POST with a key, as the browser sends it: with `content-length`. */
 function post({ key = 'key-1', path = '/api/orders', body, headers = {} }: Sent = {}): H3Event {
   const text = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)
   return mockEvent(`http://localhost${path}`, {
@@ -81,7 +81,7 @@ function post({ key = 'key-1', path = '/api/orders', body, headers = {} }: Sent 
   })
 }
 
-/** Событие из одного запроса: так его собирают юниты проектов. */
+/** An event made from the request alone: this is how the projects' unit tests build it. */
 const bareEvent = (key: string, path = '/api/orders') => ({
   req: new Request(`http://localhost${path}`, { method: 'POST', headers: { 'idempotency-key': key } }),
   res: { headers: new Headers() },
@@ -114,13 +114,13 @@ const itemById = async (id: number) => {
   return item
 }
 
-/** Пометил ли сервер отказ исходом ключа: без пометки вкладка повторяет тем же ключом. */
+/** Did the server mark the refusal as the key's outcome: without the mark the tab retries with the same key. */
 const isOutcome = (event: H3Event) => event.res.errHeaders.get('x-operation-outcome') === 'final'
 
-/** Ждёт, пока первая попытка займёт ключ. */
+/** Waits until the first attempt claims the key. */
 const claimed = () => until('занятый ключ', async () => ((await rows()).length > 0 ? true : undefined))
 
-/** Отказ ручки: статус, код, текст. */
+/** The endpoint's refusal: status, code, text. */
 async function refusalOf(work: Promise<unknown>) {
   try {
     await work
@@ -131,7 +131,7 @@ async function refusalOf(work: Promise<unknown>) {
   throw new Error('ожидали отказ')
 }
 
-/* Работа, которую тест держит сколько ему нужно. */
+/* Work that the test holds for as long as it needs. */
 function held<T>(value: T) {
   const gate = Promise.withResolvers<void>()
   const state = { runs: 0, release: () => gate.resolve() }
@@ -145,15 +145,15 @@ function held<T>(value: T) {
   }
 }
 
-/** Записи ручек, которая назвала тело и которая промолчала. */
+/** Writes of an endpoint that specified the body in `body` and of one that did not. */
 const named = (body: unknown, parsed: unknown = body) =>
   one.runOnce(post({ body }), { userId: 'u1', body: parsed, run: () => insertItem('один') })
 const unnamed = (body: unknown) =>
   one.runOnce(post({ key: 'key-2', body }), { userId: 'u1', run: () => insertItem('два') })
-/** Тело с секретом, которого ручка в `body` не называет. */
+/** A body with a secret that the endpoint does not name in `body`. */
 const sent = (password: string) => post({ body: { host: 'a', password } })
 
-/** Загрузка с такими разделителем и длиной тела. */
+/** An upload with the given boundary and body length. */
 const upload = (boundary: string, length: number) =>
   one.runOnce(
     post({ headers: { 'content-type': `multipart/form-data; boundary=${boundary}`, 'content-length': `${length}` } }),
@@ -204,17 +204,17 @@ describe('ключ', () => {
 
   test('тот же ключ с другим телом — 409', async () => {
     await named({ sum: 1 })
-    /* Та же длина: различает только хеш. */
+    /* Same length: only the hash tells them apart. */
     expect(await refusalOf(named({ sum: 2 }))).toEqual({
       status: 409,
       message: 'Под этим ключом уже отправляли другие данные',
       data: { code: 'OPERATION_KEY_REUSED' },
     })
-    /* Тело ручка не передала: различает длина. */
+    /* The endpoint did not pass the body: the length tells them apart. */
     await unnamed({ sum: 1 })
     expect(await refusalOf(unnamed({ sum: 100 }))).toMatchObject({ data: { code: 'OPERATION_KEY_REUSED' } })
     expect(await itemNames()).toEqual(['один', 'два'])
-    /* Хранится хеш, а не тело. */
+    /* The hash is stored, not the body. */
     expect(JSON.stringify(await rows())).not.toContain('sum')
   })
 
@@ -224,7 +224,7 @@ describe('ключ', () => {
     const [stored] = await database.client`select body_length, body_hash from nuxt_stack_operations.operations`
     expect(stored).toEqual({ body_length: null, body_hash: expect.any(String) })
 
-    /* Сверяется названное: другой секрет — то же действие, другой `host` — нет. */
+    /* What was named is compared: a different secret is the same action, a different `host` is not. */
     expect(
       await one.runOnce(sent('much-longer'), { userId: 'u1', body: { host: 'a' }, run, reply: (ref) => ref }),
     ).toBe('ok')
@@ -385,7 +385,7 @@ describe('runOnce', () => {
     const options = { userId: 'u1', run: work.run, reply: (ref: string) => ref }
     const first = one.runOnce(post(), options)
     await claimed()
-    /* Срок ожидания настоящий: проверяется он сам. */
+    /* The wait deadline is real: it is what is being tested. */
     for (const pod of [one, two]) {
       const started = performance.now()
       expect(await refusalOf(pod.runOnce(post(), { ...options, waitMs: 400 }))).toEqual({
@@ -406,7 +406,7 @@ describe('runOnce', () => {
     const first = one.runOnce(post(), { userId: 'u1', run: work.run })
     await claimed()
     await database.client`update nuxt_stack_operations.operations set heartbeat_at = now() - interval '1 hour'`
-    /* Удар раз в три секунды настоящими часами: сравнивает их база, поддельные таймеры её не сдвинут. */
+    /* A beat every three seconds by the real clock: the database compares them, fake timers won't move it. */
     await until('удар сердца', async () => {
       const [row] = await database.client<Array<{ fresh: boolean }>>`
         select heartbeat_at > now() - interval '5 seconds' as fresh from nuxt_stack_operations.operations`
@@ -418,7 +418,7 @@ describe('runOnce', () => {
     work.state.release()
     await first
 
-    /* Строка пода, который погиб: удары кончились, итога нет. */
+    /* The row of a pod that died: the beats have stopped, there is no outcome. */
     await database.client`
       update nuxt_stack_operations.operations set state = 'running', heartbeat_at = now() - interval '20 seconds'`
     let reran = false
@@ -489,7 +489,7 @@ describe('replayOperation', () => {
     await claimed()
     const waiting = post({ body })
     const repeat = two.replayOperation(waiting, { userId: 'u1', reply: (ref: number) => ref * 2 })
-    /* Первое чтение — «есть ли строка», второе — уже ожидание. */
+    /* The first read is "is there a row", the second is already the wait. */
     await repeatsWaiting(2)
     work.state.release()
     expect([await first, await repeat]).toEqual([7, 14])
@@ -500,7 +500,7 @@ describe('replayOperation', () => {
   })
 })
 
-/** Три пути к ответу на занятый ключ: первая попытка, поздний повтор и `replayOperation`. */
+/** Three paths to the response for a claimed key: the first attempt, a late repeat and `replayOperation`. */
 async function refusedThrice(reply: (ref: number) => Promise<unknown>, message: string): Promise<boolean[]> {
   const options = { userId: 'u1', run: () => insertItem('заказ'), reply }
   const [first, late, early] = [post(), post(), post()]
@@ -670,7 +670,7 @@ describe('runOnceInTransaction', () => {
     const options = {
       userId: 'u1',
       run: async (tx: Tx) => {
-        /* Срок ожидания ключа на блокировки самой работы не действует. */
+        /* The key wait deadline does not apply to the locks of the work itself. */
         const [setting] = await tx.execute<{ lock_timeout: string }>(sql`show lock_timeout`)
         seen = setting?.lock_timeout
         return insertIn(tx, 'платёж')

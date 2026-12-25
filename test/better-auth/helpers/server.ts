@@ -2,11 +2,11 @@ import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from 'bette
 import { memoryAdapter } from 'better-auth/adapters/memory'
 import { emailOTP } from 'better-auth/plugins'
 
-/* Настоящий Better Auth с входом по коду, люди заведены заранее. База в памяти: `portal()` о ней ничего не знает. */
+/* Real Better Auth with code sign-in, people created in advance. In-memory database: `portal()` knows nothing about it. */
 
 export const ORIGIN = 'https://app.example.com'
 
-/* Better Auth и плагины `organization`, `jwt` и `mcp`. */
+/* Better Auth and the `organization`, `jwt` and `mcp` plugins. */
 const TABLES = [
   'session',
   'account',
@@ -31,7 +31,7 @@ interface CallOptions {
 }
 
 type Options = Omit<BetterAuthOptions, 'plugins'> & {
-  /** Войти может и тот, кого в базе нет. */
+  /** Even someone who is not in the database can sign in. */
   signUp?: boolean
 }
 
@@ -71,7 +71,7 @@ export function startServer(plugins: BetterAuthPlugin[], { signUp = false, ...op
     ],
   })
 
-  /** Запрос снаружи: `path` — под `/api/auth`, а адрес целиком — как есть. */
+  /** A request from outside: `path` is under `/api/auth`, while a full URL is used as is. */
   const call = (path: string, { method = 'GET', body, headers }: CallOptions = {}): Promise<Response> =>
     auth.handler(
       new Request(path.startsWith('https:') ? path : `${ORIGIN}/api/auth${path}`, {
@@ -83,7 +83,7 @@ export function startServer(plugins: BetterAuthPlugin[], { signUp = false, ...op
   const askCode = (email: string, headers: Record<string, string> = {}): Promise<Response> =>
     call('/email-otp/send-verification-otp', { method: 'POST', body: { email, type: 'sign-in' }, headers })
 
-  /** Вход во вкладке. Код выдаёт сервер, а не письмо: их число ограничено. Ответ — cookie. */
+  /** Sign-in in a tab. The server issues the code, not an email: their number is limited. Returns the cookie. */
   async function signIn(email: string, headers: Record<string, string> = {}): Promise<string> {
     const otp = await auth.api.createVerificationOTP({ body: { email, type: 'sign-in' } })
     const response = await call('/sign-in/email-otp', { method: 'POST', body: { email, otp }, headers })

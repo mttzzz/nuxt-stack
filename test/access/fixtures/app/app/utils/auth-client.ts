@@ -4,7 +4,7 @@ import { createAuthClient } from 'better-auth/vue'
 export const authClient = createAuthClient({ plugins: [emailOTPClient()] })
 export const useSession = () => authClient.useSession()
 
-/* `ended` придёт и на свой выход: что человек ушёл сам, помнит вкладка. */
+/* `ended` also arrives for one's own sign-out: the tab remembers that the user left on their own. */
 let isLeaving = false
 
 export async function signOut(): Promise<void> {
@@ -12,7 +12,7 @@ export async function signOut(): Promise<void> {
   await authClient.signOut()
 }
 
-/** Сам ли человек вышел; отвечает про один выход. */
+/** Whether the user signed out on their own; answers for one sign-out. */
 export function leftByUser(): boolean {
   const answer = isLeaving
   isLeaving = false
