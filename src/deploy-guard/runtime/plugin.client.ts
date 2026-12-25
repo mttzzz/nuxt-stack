@@ -57,8 +57,11 @@ export default defineNuxtPlugin((nuxtApp) => {
   /* Код страниц, макетов и именованных middleware грузит переход, а вне перехода — только предзагрузка по ссылке. Отличить её сбой от сбоя
      ленивого компонента больше не по чему: ошибка у них одна, а Safari не называет в ней и файла. */
   let pageLoads = 0
+  /* Не сразу: пока грузится SDK Sentry, о сбое объявляют на несколько микрозадач позже самого сбоя (src/sentry/runtime/utils/quiet-import.ts). */
   const loaded = (): void => {
-    pageLoads -= 1
+    setTimeout(() => {
+      pageLoads -= 1
+    })
   }
   /* Прокси, а не обёртка: функцией бывает и сам компонент страницы, и он обязан остаться собой. */
   function watchLoads(holder: Record<string, unknown>, keys = Object.keys(holder)): void {

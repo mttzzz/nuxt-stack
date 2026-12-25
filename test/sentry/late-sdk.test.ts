@@ -537,6 +537,31 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(tab.documents).toHaveLength(1)
     })
 
+    test('предзагрузка по ссылке, упавшая, пока он грузится, → вкладка цела: этой страницы никто не ждёт', async () => {
+      const pageFile = await fileWith((source) => source.endsWith('app/pages/styled.vue'))
+      let probes = 0
+      const tab = await openTab({
+        sdk: 'held',
+        before: (page) =>
+          page.route('**/_nuxt/*.js', async (route) => {
+            /* Safari не называет упавший файл, и guard проверяет входной: пропал должен быть и он. */
+            const isProbe = route.request().resourceType() === 'fetch'
+            if (isProbe) probes += 1
+            if (isProbe || route.request().url().endsWith(pageFile)) await route.fulfill({ status: 404, body: '' })
+            else await route.fallback()
+          }),
+      })
+      await play(tab.page, 'rejected')
+      await tab.page.getByRole('link', { name: 'styled' }).hover()
+      for (let attempt = 0; probes === 0 && attempt < 800; attempt += 1) await Bun.sleep(25)
+      /* Вердикт вынесен, а перезагрузка, если бы её начали, успела бы. */
+      await Bun.sleep(700)
+      await tab.close()
+
+      expect(probes).toBeGreaterThan(0)
+      expect(tab.documents).toHaveLength(1)
+    })
+
     test('чанк страницы, упавший вместе с ним до монтирования, → автоповтор guard, как обычно', async () => {
       const pageFile = await fileWith((source) => source.endsWith('app/pages/[...path].vue'))
       let documents = 0
