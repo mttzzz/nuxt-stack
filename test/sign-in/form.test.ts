@@ -327,7 +327,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.reload()
     await focused(page, field)
     await page.keyboard.press('Enter')
-    await focused(page, cells(page).first())
+    /* Отправку форма запоминает с ответом сервера: раньше него чужая запись не последняя. */
+    await field.waitFor({ state: 'detached' })
 
     await page.evaluate(() => {
       for (const key of Object.keys(localStorage)) localStorage.setItem(key, 'не адрес')
