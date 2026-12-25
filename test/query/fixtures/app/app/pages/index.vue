@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /* Страница, которая ошибку чтения не читает; `?own` — говорит о ней сама, `?described` — и говорит о её разборе, `?known` — предупредила,
-   что скажет, `?menu` — рядом есть чтение, которое удалось, `?wrapped` — ошибку запроса проект оборачивает своей, `?counter` — то же чтение
-   нужно ещё и неважному счётчику, который смонтировался позже. */
+   что скажет, `?menu` — рядом есть чтение, которое удалось, `?quiet` — и оно неважное, `?wrapped` — ошибку запроса проект оборачивает своей,
+   `?counter` — то же чтение нужно ещё и неважному счётчику, который смонтировался позже. */
 import { createFailureText, describeFailure } from '@mttzzz/nuxt-stack/errors'
 import { useQuery } from '@tanstack/vue-query'
 
@@ -19,7 +19,12 @@ const { data, error } = useQuery({
   meta: { ownFailure: 'known' in route.query },
 })
 if ('counter' in route.query) useQuery({ queryKey: ['orders'], queryFn: read, meta: { ownFailure: true } })
-useQuery({ queryKey: ['menu'], queryFn: () => ['Заказы'], enabled: 'menu' in route.query })
+useQuery({
+  queryKey: ['menu'],
+  queryFn: () => ['Заказы'],
+  enabled: 'menu' in route.query,
+  meta: { ownFailure: 'quiet' in route.query },
+})
 </script>
 
 <template>

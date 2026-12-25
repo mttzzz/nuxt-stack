@@ -1,4 +1,4 @@
-import { at, record, textAt } from './checkout.ts'
+import { at, list, record, textAt } from './checkout.ts'
 import { defineGuard } from './guard.ts'
 import { prePushCommands } from './test-code.ts'
 
@@ -37,6 +37,13 @@ export const checkScriptsGuard = defineGuard('Команды проверок', 
     return BEFORE_PUSH.filter((name) => !steps.some((step) => step.includes(COMMANDS[name] ?? ''))).map(
       (name) => `lefthook.yml: в pre-push нет «bun run ${name}»`,
     )
+  },
+  /* Дорожка на другой машине держит не все файлы (`AGENTS.md`, `docs/` остаются дома), а формат того, чего нет, всегда верен. */
+  'формат проверяется там, где лежат все файлы'() {
+    return list(at(project.yaml('lefthook.yml'), 'pre-push.jobs'))
+      .map((job) => textAt(job, 'run'))
+      .filter((run) => /\bfmt:check\b/u.test(run) && run.includes('hook-run.sh') && !/^LANE_PLACE=\S+ /u.test(run))
+      .map((run) => `lefthook.yml: «${run}» — начните с LANE_PLACE=<машина с полным чекаутом>`)
   },
   'других линтеров и форматтеров нет, а .vue проверяет одна версия'() {
     const manifest = project.json('package.json')

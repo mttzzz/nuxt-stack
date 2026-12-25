@@ -945,7 +945,7 @@ describe('база пропала посреди работы', () => {
       return page.getByText(`отчёты для ${person.name}`).isVisible()
     })
     expect(visited).toEqual(['/', '/reports', '/'])
-    expect(new Set(await journal())).toEqual(new Set(['unavailable: session']))
+    expect(await journal()).toEqual([])
   })
 
   test('перезагрузка без базы: страница ждёт, на вход не уводит и открывается сама', async () => {

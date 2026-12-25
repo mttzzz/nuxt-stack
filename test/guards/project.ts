@@ -448,7 +448,7 @@ export const ordersCreate = defineHandler(async () => {
   'lefthook.yml': `pre-push:
   jobs:
     - name: format
-      run: sh scripts/hook-run.sh bun run fmt:check
+      run: LANE_PLACE=home sh scripts/hook-run.sh bun run fmt:check
     - name: lint
       run: sh scripts/hook-run.sh bun run lint
     - name: typecheck

@@ -5,6 +5,7 @@ import { emitManifestUpdate, navigationReload } from '#nuxt-stack/version/config
 
 import { loadState } from '../../deploy-guard/runtime/load-state.ts'
 import { describeFailure } from '../../errors/index.ts'
+import { isRead } from '../../request-kind.ts'
 import { announce, state } from '../state.ts'
 import { BUILD_HEADER, createBuildWatch } from '../watch.ts'
 import { holdPage } from './hold-page.ts'
@@ -66,9 +67,8 @@ const writes = { inFlight: 0, endedAt: 0, failed: 0 }
 
 /* `keepalive` доходит и после ухода страницы; отметки Sentry идут так же. */
 function isWrite(input: RequestInfo | URL, init: RequestInit | undefined): boolean {
-  const given = input instanceof Request ? input : undefined
-  if (init?.keepalive ?? given?.keepalive) return false
-  return !['GET', 'HEAD'].includes((init?.method ?? given?.method ?? 'GET').toUpperCase())
+  const isDetached = init?.keepalive ?? (input instanceof Request && input.keepalive)
+  return !isDetached && !isRead(input, init)
 }
 
 const isSaving = (): boolean => writes.inFlight > 0 || state.options?.isSaving?.() === true

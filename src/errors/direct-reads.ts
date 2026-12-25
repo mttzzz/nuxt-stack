@@ -1,4 +1,4 @@
-/* ЧТЕНИЯ МИМО VUE-QUERY (селекты): о сбое, про который страница молчит, скажет та же полоска `/query/notice`. */
+/* ЧТЕНИЯ МИМО VUE-QUERY (селекты и строки таблиц): о сбое, про который страница молчит, скажет та же полоска `/query/notice`. */
 
 import { getCurrentScope, onScopeDispose, shallowReactive } from 'vue'
 
@@ -6,6 +6,8 @@ export interface DirectRead {
   /** Ошибка, пока чтение на экране; нет — ответ пришёл или ещё едет. */
   error: () => unknown
   hasData: () => boolean
+  /** Данные на экране есть, но прежние: когда пришли. Нет — их нет вовсе. */
+  staleSince?: () => number
   retry: () => Promise<void>
 }
 

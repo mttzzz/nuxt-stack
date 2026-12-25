@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, jest, test } from 'b
 
 import { effectScope, type EffectScope, nextTick, shallowRef, watch } from 'vue'
 
+import { directReads } from '../../src/errors/direct-reads.ts'
 import type { ListResponse } from '../../src/lists/index.ts'
 import { clearListCache, type InfiniteRows, type InfiniteRowsOptions, useInfiniteRows } from '../../src/tables/index.ts'
 import { gate, items, openTablesServer, settle, until } from './server.ts'
@@ -511,6 +512,37 @@ describe('один запрос первой страницы', () => {
 })
 
 const broken = () => Response.json({ statusCode: 500, message: 'Сломалось' }, { status: 500 })
+
+/* Событие уже учтено и второй раз не придёт: без полоски строки остались бы прежними, и об этом не сказал бы никто. */
+test('тихое обновление упало — о нём узнаёт общая полоска; её повтор догоняет, удача снимает', async () => {
+  const { list } = open()
+  await list.refresh()
+  const read = [...directReads].at(-1)!
+  expect(read.error()).toBeUndefined()
+  const loadedAt = read.staleSince?.()
+
+  await touch(7, '2026-03-05T00:00:00Z')
+  server.intercept = broken
+  await list.refreshHead()
+  expect(list.status.value).toBe('success')
+  expect(list.failure.value).toBeUndefined()
+  expect(read.error()).toMatchObject({ status: 500 })
+  expect(read.hasData()).toBe(true)
+  expect(read.staleSince?.()).toBe(loadedAt)
+
+  server.intercept = undefined
+  await read.retry()
+  expect(ids(list)[0]).toBe(7)
+  expect(read.error()).toBeUndefined()
+
+  /* Новая загрузка говорит о сбое сама: второй раз не нужно. */
+  server.intercept = broken
+  await list.refreshHead()
+  expect(read.error()).toBeDefined()
+  await list.refresh()
+  expect(list.failure.value?.status).toBe(500)
+  expect(read.error()).toBeUndefined()
+})
 
 describe('сбой', () => {
   test('упавшая следующая страница — один запрос, дальше только по `retry()`', async () => {
