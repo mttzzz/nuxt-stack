@@ -82,12 +82,23 @@ await mailer.send({ from, to: email, subject, html, text })
 ```ts
 // server/utils/auth.ts
 import { portal, rethrowSessionReadFailure } from '@mttzzz/nuxt-stack/better-auth'
+import { admin, createAccessControl, customSession, emailOTP } from 'better-auth/plugins'
+
+const ac = createAccessControl({ user: ['impersonate', 'impersonate-admins'] })
 
 export const auth = betterAuth({
   // logger, baseURL, database, cookie, session — ваши
   plugins: [
     portal({ open: ['/admin/impersonate-user', '/admin/stop-impersonating'] }),
-    admin(),
+    admin({
+      ac,
+      adminRoles: ['admin', 'super-admin'],
+      roles: {
+        user: ac.newRole({ user: [] }),
+        admin: ac.newRole({ user: ['impersonate'] }),
+        'super-admin': ac.newRole({ user: ['impersonate', 'impersonate-admins'] }),
+      },
+    }),
     customSession((data) => withPortalFields(data).catch(rethrowSessionReadFailure)),
     emailOTP({ disableSignUp: true, sendVerificationOTP }),
   ],
@@ -97,6 +108,8 @@ export const auth = betterAuth({
 - Вход открыт и так: `/get-session`, `/sign-out`, `/email-otp/send-verification-otp`, `/sign-in/email-otp`. Остальное, что зовёт вкладка, назовите в
   `open`; `:имя` в записи — любой один кусок пути.
 - Прочее — 404 без тела, и ручка нового плагина или новой версии сама не откроется. Серверным вызовам `auth.api.*` это не мешает.
+- **Свои роли назовите плагину `admin`:** сам он знает только `user` и `admin`, и супер-админу во входе «как» отказал бы. Входить под теми, кто в
+  `adminRoles`, даёт `impersonate-admins`. Тоньше — [правило людей](people.md#вход-как).
 - Внутри — [предел писем на адрес](#предел-писем-на-адрес) (`codeQuota`), [отказ незнакомому](#незнакомый-адрес) (`unknownEmail`) и адрес клиента за
   шлюзом. `disabledPaths`, `clientAddressOptions`, `createCodeQuota` и `refuseUnknownEmail` из конфига уберите. Своя `advanced.ipAddress` главнее.
 - **Стоит первым в `plugins`**: плагин до него ответил бы сам. Не на месте — Better Auth не запустится.

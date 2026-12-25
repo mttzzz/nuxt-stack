@@ -37,7 +37,7 @@ export default defineAuthenticatedEventHandler((event) =>
 import { portal } from '@mttzzz/nuxt-stack/better-auth'
 
 betterAuth({
-  plugins: [portal({ open: ['/admin/impersonate-user', '/admin/stop-impersonating'] }), admin(), emailOTP(…)],
+  plugins: [portal({ open: ['/admin/impersonate-user', '/admin/stop-impersonating'] }), admin(…), emailOTP(…)],
   databaseHooks: {
     /* Бан из любой ручки. Здесь, а не после `banUser`: тот к ответу уже стёр строки, и `onEnded` не назвал бы сессии. */
     user: {

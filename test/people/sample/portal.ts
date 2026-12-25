@@ -2,7 +2,7 @@ import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
 import { admin, createAccessControl, emailOTP } from 'better-auth/plugins'
-import { eq, or } from 'drizzle-orm'
+import { defineRelations, eq, or } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { H3, type H3Event, readBody } from 'nitro/h3'
 import postgres from 'postgres'
@@ -11,6 +11,7 @@ import { z } from 'zod'
 import { portal } from '../../../src/better-auth/index.ts'
 import {
   badRequestAppError,
+  conflictAppError,
   forbiddenAppError,
   notFoundAppError,
   unauthorizedAppError,
@@ -38,6 +39,7 @@ export type Flaw =
   | 'refusal-200'
   /** Сначала пишет, потом отказывает. */
   | 'late-check'
+  | 'late-create'
   /** Не спрашивает, вошёл ли человек, и управляет ли он людьми. */
   | 'no-session'
   | 'no-gate'
@@ -55,17 +57,31 @@ export type Flaw =
   | 'banned-entry'
   /** Человека для входа «как» ищут по `userId` из тела как есть. */
   | 'listed-id'
+  /** Войти «как» можно и под собой. */
+  | 'self-entry'
+  /** Правило спрашивают об имени, почте и роли, а прочие поля карточки меняет любой управляющий. */
+  | 'only-named'
+  /** Поля карточки проверяют цепочкой `else if`: вместе с именем проходит любая роль. */
+  | 'else-if'
   /** Ручка правило не спрашивает. */
   | `unchecked-${PeopleAction}`
   /** После действия входы «как» остались. */
   | `sessions-after-${'ban' | 'remove' | 'role'}`
-  /** Ошибки не портала, а его теста: люди без сессии, владельца нет в базе, cookie входа «как» потеряна, входы «как» не сосчитаны. */
+  /** Ошибки не портала, а его теста: люди без сессии, владельца нет в базе, cookie входа «как» потеряна, входы «как» не сосчитаны, в `read` нет
+   *  поля, которое меняет `edit`, `create` берёт свой адрес, а `saveCard` забыла имя. */
   | 'test-outsiders'
   | 'test-lost-owner'
   | 'test-lost-cookie'
   | 'test-own-sessions'
+  | 'test-blind-read'
+  | 'test-own-email'
+  | 'test-nameless-card'
   /** Не поломка: из всего этого у портала есть одна блокировка. */
   | 'only-ban'
+  /** Не поломка: тесты идут разом, а владелец рядом с ними входит и сам. */
+  | 'parallel'
+  /** Не поломка: равного менять можно, а войти под ним — нет. */
+  | 'strict-entry'
 
 type Rank = { role?: string | null | undefined }
 
@@ -77,25 +93,29 @@ export const newEmail = (name: string): string => `${name}-${crypto.randomUUID()
 
 const POLITE_REFUSAL = Response.json({ message: 'Нельзя' })
 
-const fields = z.object({ name: z.string().min(1), email: z.email(), role: z.enum(ROLES) }).partial()
+/* `image` — поле, у которого своего действия нет. */
+const fields = z.object({ name: z.string().min(1), image: z.url(), email: z.email(), role: z.enum(ROLES) }).partial()
 
 export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = []) {
   const has = (flaw: Flaw): boolean => flaws.includes(flaw)
   const client = postgres(databaseUrl, { max: 4, prepare: false, onnotice: () => {} })
-  const db = drizzle({ client })
+  const db = drizzle({ client, relations: defineRelations(schema) })
   const sessions = createSessions({ db, table: session, onEnded: () => undefined })
   /* Порталы разных поломок делят одну базу: владелец у каждого свой. */
   const owner = newEmail('owner')
+  const ladder = byRank(ROLES)
   const policy = definePeoplePolicy({
-    outranks: has('senior') ? () => true : byRank(ROLES),
+    outranks: has('senior') ? () => true : ladder,
+    mayImpersonate: has('strict-entry') ? (me, other) => !ladder(other, me) : undefined,
     owner: has('owner') ? '' : owner,
   })
 
   const can: PeoplePolicy<Rank>['can'] = (me, target, action, ...next) => {
-    if (!me || has(`unchecked-${action}`) || (has('self-service') && target.id === me.user.id)) return true
+    if (!me) return false
+    if (has(`unchecked-${action}`) || (has('self-service') && target.id === me.user.id)) return true
     const actor = {
       user: has('oneself') ? { ...me.user, id: 'somebody-else' } : me.user,
-      session: has('visit') ? { id: me.session.id } : me.session,
+      session: has('visit') ? { ...me.session, impersonatedBy: null } : me.session,
     }
     if (has('grant')) next.length = 0
     return policy.can(actor, target, action, ...next)
@@ -105,8 +125,8 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
   }
 
   const find = async (id = '') => (await db.select().from(user).where(eq(user.id, id)))[0]
-  /** Вход «как», написанный мимо Better Auth. */
-  async function enterDirectly(userId: string, impersonatedBy: string) {
+  /** Вход мимо Better Auth. */
+  async function enterDirectly(userId: string, impersonatedBy: string | null) {
     const [id, now] = [crypto.randomUUID(), new Date()]
     const expiresAt = new Date(now.getTime() + 60_000)
     await db
@@ -127,14 +147,15 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== '/admin/impersonate-user') return undefined
-        const me = await getSessionFromCtx<Rank>(ctx)
+        const me = await getSessionFromCtx<Rank, { impersonatedBy: string | null }>(ctx)
         if (has('listed-id') && typeof ctx.body.userId !== 'string') return undefined
         const target = await find(String(ctx.body.userId))
-        if (target === undefined) return undefined
-        if (me === null) return has('no-session') ? enterDirectly(target.id, 'guest') : undefined
+        if (target === undefined) throw ctx.error('FORBIDDEN')
+        if (has('no-session') && me === null) return enterDirectly(target.id, 'guest')
+        if (has('self-entry') && target.id === me?.user.id) return undefined
         const seen = has('banned-entry') ? { ...target, banned: false } : target
-        if (has('refuse-all') || !can(me, seen, 'impersonate')) {
-          if (has('late-check')) await enterDirectly(target.id, me.user.id)
+        if (has('refuse-all') || !me || !can(me, seen, 'impersonate')) {
+          if (has('late-check')) await enterDirectly(target.id, me?.user.id ?? null)
           throw ctx.error('FORBIDDEN')
         }
         /* Этих плагин `admin` остановил бы сам. */
@@ -158,13 +179,15 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
     if (has('refuse-all')) throw forbiddenAppError()
     const me = await auth.api.getSession({ headers: req.headers })
     if (me === null) {
-      if (has('no-session')) return { user: { id: 'guest', role: 'chief' }, session: { id: 'guest' } }
+      if (has('no-session')) {
+        return { user: { id: 'guest', role: 'chief' }, session: { id: 'guest', impersonatedBy: null } }
+      }
       throw unauthorizedAppError()
     }
     const isManager = MANAGERS.some((role) => role === me.user.role)
     const isOwnPage = has('self-service') && context.params?.id === me.user.id
     if (!isManager && !isOwnPage && !has('no-gate')) throw forbiddenAppError()
-    return me
+    return { user: me.user, session: { ...me.session, impersonatedBy: me.session.impersonatedBy } }
   }
   async function targetOf({ context }: H3Event) {
     const target = await find(context.params?.id)
@@ -198,17 +221,20 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
     .post('/api/people', async (event) => {
       const me = await manager(event)
       const { name = '', email = '', role = 'user' } = await parse(event)
-      if (isListed(role)) check(me, { role }, 'create')
-      return { id: await insert(role, email, name) }
+      const early = has('late-create') ? await insert(role, email, name) : undefined
+      if (isListed(role)) check(me, { role, email }, 'create')
+      return { id: early ?? (await insert(role, email, name)) }
     })
     .patch('/api/people/:id', async (event) => {
       const [me, target, patch] = [await manager(event), await targetOf(event), await parse(event)]
+      const { name, email, role } = patch
       if (has('late-check')) await change(target.id, patch)
-      if (patch.name !== undefined) check(me, target, 'rename')
-      if (patch.email !== undefined) check(me, target, 'email', { email: patch.email })
-      if (patch.role !== undefined && isListed(patch.role)) check(me, target, 'role', { role: patch.role })
+      if (!has('only-named') || name !== undefined) check(me, target, 'rename')
+      const isChecked = has('else-if') && name !== undefined
+      if (email !== undefined && !isChecked) check(me, target, 'email', { email })
+      if (role !== undefined && !isChecked && isListed(role)) check(me, target, 'role', { role })
       await change(target.id, patch)
-      if (patch.role !== undefined && !has('sessions-after-role')) await sessions.endImpersonated(target.id)
+      if (role !== undefined && !has('sessions-after-role')) await sessions.endImpersonated(target.id)
       return { id: target.id }
     })
     .post('/api/people/:id/ban', async (event) => {
@@ -221,6 +247,7 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
     .post('/api/people/:id/unban', async (event) => {
       const [me, target] = [await manager(event), await targetOf(event)]
       check(me, target, 'unban')
+      if (target.banned !== true) throw conflictAppError('Человек не заблокирован')
       await change(target.id, { banned: false })
       return { id: target.id }
     })
@@ -235,7 +262,15 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
   return {
     origin,
     owner,
-    find,
+    read: (where: { id: string } | { email: string }) =>
+      db.query.user.findFirst({
+        where,
+        columns: { name: true, email: true, role: true, banned: true, image: !has('test-blind-read') },
+      }),
+    async ownerEntersElsewhere(): Promise<void> {
+      const [found] = await db.select({ id: user.id }).from(user).where(eq(user.email, owner))
+      if (found) await enterDirectly(found.id, null)
+    },
     /** Новый человек, вошедший по коду. */
     async person(role: string, email = newEmail(role)): Promise<Person> {
       const id = await insert(role, email)
