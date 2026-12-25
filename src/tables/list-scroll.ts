@@ -29,10 +29,15 @@ export function useListScroll(
 
   let observer: ResizeObserver | undefined
   let watched: HTMLElement | undefined
+  /* The position of the last scroll event. */
+  let told = 0
 
   /* Own listener, run on every event: throttling loses a lone event, and a return to the start produces exactly one. */
   function onScroll(): void {
-    if (watched) list.nearTop.value = watched.scrollTop < TOP_DISTANCE
+    if (watched) {
+      told = watched.scrollTop
+      list.nearTop.value = told < TOP_DISTANCE
+    }
     check()
   }
 
@@ -49,7 +54,8 @@ export function useListScroll(
       if (!element) return
       watched = element
       /* A new container (the list swapped in an error block and back) is wherever it is: the earlier "scrolled deep" is not about it. */
-      list.nearTop.value = element.scrollTop < TOP_DISTANCE
+      told = element.scrollTop
+      list.nearTop.value = told < TOP_DISTANCE
       element.addEventListener('scroll', onScroll, { passive: true })
       observer = new ResizeObserver(check)
       observer.observe(element)
@@ -65,6 +71,9 @@ export function useListScroll(
          already gone. And before asking about the end: at the old scroll position a short new selection
          is entirely "near the end", and a needless second page would be requested. */
       if (seq !== shownSeq) container()?.scrollTo({ top: 0 })
+      /* WebKit can raise no scroll event when shorter rows clamp the position, and a virtualizer would keep drawing the old place. */
+      const element = container()
+      if (element && element.clientHeight > 0 && element.scrollTop !== told) element.dispatchEvent(new Event('scroll'))
       check()
     },
     { flush: 'post' },

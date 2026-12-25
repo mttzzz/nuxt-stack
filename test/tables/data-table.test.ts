@@ -714,6 +714,33 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await says('Всего 4')
     })
 
+    test('a shorter selection is drawn from its start even if the browser tells of no scroll', async () => {
+      await open()
+      await row(1).waitFor()
+      await loadRows(100)
+      /* WebKit can clamp the position of a shorter list without a scroll event: here no event of the browser's arrives at all. */
+      await page.evaluate(() => {
+        for (const type of ['scroll', 'scrollend']) {
+          addEventListener(
+            type,
+            (event) => {
+              if (event.isTrusted) event.stopImmediatePropagation()
+            },
+            true,
+          )
+        }
+      })
+      const search = page.getByRole('textbox', { name: 'Поиск' })
+      await search.fill('З-1236')
+      await page.keyboard.press('Enter')
+      await says('Всего 4')
+      await search.fill('')
+      await page.keyboard.press('Enter')
+      await says('Показано 50 из 12 363')
+      await row(1).waitFor()
+      expect(await scrolled()).toBe(0)
+    })
+
     test('new rows wait under a button while those on the screen stay', async () => {
       await open()
       await loadRows(100)
