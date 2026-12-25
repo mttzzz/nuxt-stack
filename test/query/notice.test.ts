@@ -683,7 +683,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await open('/window', () => new Promise<void>(() => {}))
       const field = page.getByLabel('Получатель')
       await field.click()
-      const row = page.getByRole('option', { name: 'Загрузка…' })
+      const row = page.getByRole('listbox').getByText('Загрузка…')
       await row.waitFor()
       expect(await listLines()).toEqual(['Загрузка…'])
       const { x, y } = (await row.boundingBox())!
@@ -693,10 +693,25 @@ describe.each(engines)('$name', ({ launch }) => {
       expect([await listLines(), await field.innerText()]).toEqual([['Загрузка…'], 'Не выбран'])
     })
 
+    test('the answer comes into an open list -> Enter takes its first option', async () => {
+      const { promise: isAnswered, resolve: release } = Promise.withResolvers<undefined>()
+      await open('/window', async (route) => {
+        await isAnswered
+        await say(200)(route)
+      })
+      const field = page.getByLabel('Получатель')
+      await field.click()
+      await page.getByRole('listbox').getByText('Загрузка…').waitFor()
+      release(undefined)
+      await page.getByRole('option', { name: 'Заказ 1' }).waitFor()
+      await page.keyboard.press('Enter')
+      await field.getByText('Заказ 1').waitFor()
+    })
+
     test('нет прав на список -> сказано одно это', async () => {
       await open('/window', say(403))
       await page.getByLabel('Получатель').click()
-      await page.getByRole('option', { name: 'Нет доступа к списку' }).waitFor()
+      await page.getByRole('listbox').getByText('Нет доступа к списку').waitFor()
       expect(await listLines()).toEqual(['Нет доступа к списку'])
     })
 
