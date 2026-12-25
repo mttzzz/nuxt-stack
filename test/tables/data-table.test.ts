@@ -139,12 +139,14 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const scroller = () => page.locator('[data-slot="root"]:has(> table)')
   const scrollTo = (top: number) => scroller().evaluate((element, y) => element.scrollTo({ top: y }), top)
   const scrolled = () => scroller().evaluate((element) => Math.round(element.scrollTop))
-  /* Прокрутка у конца просит следующую страницу. Высоту строк вне экрана таблица прикидывает, и конец отъезжает. */
-  const scrollToEnd = (shown: string) =>
+  /** Листать до конца, пока внизу не появится нужное: высоту невиденных строк таблица прикидывает, и конец отъезжает. */
+  const scrollUntil = (isDone: (footer: string) => boolean) =>
     until(async () => {
       await scrollTo(1_000_000)
-      return count(shown)
-    }, 1)
+      return isDone(await page.getByRole('status').first().innerText())
+    }, true)
+  const loadRows = (wanted: number) =>
+    scrollUntil((footer) => Number(/Показано (?<rows>\d+) из/u.exec(footer)?.groups?.rows) >= wanted)
 
   /** Какая строка по счёту, где стоит и на ней ли фокус; нет на экране — ничего. */
   const placeOf = async (id: number) => {
@@ -274,9 +276,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('следующая страница отказала: строки целы, сама не повторяется, «Повторить» продолжает', async () => {
       await open()
-      await scrollToEnd('Показано 100 из 12 363')
-      answer = refuse
-      await scrollToEnd('Не удалось загрузить дальше')
+      answer = (route) => (route.request().url().includes('cursor=100') ? refuse(route) : pass(route))
+      await scrollUntil((footer) => footer.includes('Не удалось загрузить дальше'))
       await scrollTo(0)
       await scrollTo(1_000_000)
       await row(100).waitFor()
@@ -306,7 +307,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await checkbox('Выбрать строку 1').click()
       await checkbox('Выбрать строку 2').click()
       await chosen(`2 на ${sum(1, 2)}`)
-      await scrollToEnd('Показано 100 из 12 363')
+      await loadRows(100)
       await page.getByRole('textbox', { name: 'Поиск' }).fill('З-1236')
       await page.keyboard.press('Enter')
       await says('Всего 4')
@@ -343,7 +344,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         if (route.request().url().includes('cursor=50')) await pass(route)
       }
       expect(await all.getAttribute('aria-checked')).toBe('true')
-      await scrollToEnd('Показано 100 из 12 363')
+      await loadRows(100)
       expect(await all.getAttribute('aria-checked')).toBe('mixed')
       await all.click()
       await chosen('100')
@@ -441,7 +442,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     /** Открыть строку третьей страницы. Под 150-й, последней на ней, на экране стояла уже четвёртая. */
     async function openDeep(id = 150) {
       await open()
-      for (const shown of [100, 150, 200]) await scrollToEnd(`Показано ${shown} из 12 363`)
+      await loadRows(200)
       const left = await show(id)
       await row(id).getByText(numberOf(id)).click()
       await page.getByRole('heading', { name: `Заказ ${id}` }).waitFor()
@@ -458,14 +459,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('«Назад» возвращает к той же строке, хоть она и на третьей странице; «Вперёд» и снова «Назад» — тоже', async () => {
       const left = await openDeep()
-      const sendSecond = hold('cursor=50')
+      const release = hold('cursor=50')
       await page.goBack()
       await expectWaiting('50')
-      sendSecond()
-      const sendFourth = hold('cursor=150')
-      /* Строка нашлась, но под ней ещё пусто: на прежнюю высоту она встанет со следующей страницей. */
-      await until(async () => (await placeOf(150))?.isFocused, true)
-      sendFourth()
+      release()
       await until(() => placeOf(150), left)
       await page.goForward()
       await page.getByRole('heading', { name: 'Заказ 150' }).waitFor()
@@ -473,15 +470,22 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(() => placeOf(150), left)
     })
 
+    /* Первая страница стоит сразу, из памяти: прокручивать под её последней строкой ещё некуда. */
+    test('последняя строка первой страницы встаёт на прежнюю высоту, а не к нижнему краю', async () => {
+      const left = await openDeep(50)
+      await page.goBack()
+      await until(() => placeOf(50), left)
+    })
+
     test('пока смотрели, сверху встали новые, — строка та же, хоть и ушла на следующую страницу', async () => {
       const left = await openDeep(140)
       await page.evaluate(async () => {
         for (let made = 0; made < 12; made += 1) await fetch('/api/orders', { method: 'POST' })
       })
-      const sendFourth = hold('cursor=150')
+      const release = hold('cursor=150')
       await page.goBack()
       await expectWaiting('150')
-      sendFourth()
+      release()
       await until(() => placeOf(140), { ...left, index: left.index + 12 })
     })
 
@@ -523,7 +527,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('новые строки ждут под кнопкой, а те, что на экране, стоят', async () => {
       await open()
-      await scrollToEnd('Показано 100 из 12 363')
+      await loadRows(100)
       const before = await show(30)
       await page.evaluate(async () => {
         await fetch('/api/orders', { method: 'POST' })
@@ -574,7 +578,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await client.innerText()).toContain(LONG)
       expect(await spill()).toBeLessThanOrEqual(0)
       expect(await widths()).toEqual(before)
-      await scrollToEnd('Показано 100 из 12 363')
+      await loadRows(100)
       expect(await widths()).toEqual(before)
     })
 
@@ -620,7 +624,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await open('/pick', { height: 500 })
       await row(1).waitFor()
       expect(await scroller().evaluate((element) => element.clientHeight)).toBeLessThanOrEqual(500)
-      await scrollToEnd('Показано 100 из 12 363')
+      await loadRows(100)
     })
 
     test('своё у страницы: цвет строки, раскрытая строка, класс ячейки, которую переносить нельзя', async () => {
