@@ -307,7 +307,9 @@ describe('раз на портал', () => {
   })
 
   test('a page that turns the role away may refuse its request', async () => {
-    const { report, keys } = await inspect(['/payroll', '/ok-lists'], { roles: { админ: 'admin', менеджер: 'manager' } })
+    const { report, keys } = await inspect(['/payroll', '/ok-lists'], {
+      roles: { админ: 'admin', менеджер: 'manager' },
+    })
     expect(report.failures).toEqual([])
     expect(keys).not.toContainEqual(expect.stringContaining('страница роли открыта'))
   })

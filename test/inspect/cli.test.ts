@@ -33,7 +33,11 @@ beforeEach(() => rm(join(dir, 'test/known-findings.json'), { force: true }))
 
 async function inspect(...args: string[]) {
   const { code, output } = await run(dir, ['bun', CLI, 'inspect', ...args], { STAND_URL: origin })
-  const report: Report = await Bun.file(join(dir, '.tmp/inspect/pages.json')).json()
+  const report: Report = await Bun.file(join(dir, '.tmp/inspect/pages.json'))
+    .json()
+    .catch(() => {
+      throw new Error(`the walk left no report:\n${output}`)
+    })
   return { code, output, report, keys: report.causes.map(({ key }) => key) }
 }
 
