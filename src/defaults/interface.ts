@@ -1,6 +1,7 @@
 import { addPlugin, createResolver, hasNuxtModule } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
+import { setupPackageClasses } from './package-classes.ts'
 import { addTheme, type Theme } from './ui-theme.ts'
 
 /* Список выбора у Nuxt UI — шириной с поле, и длинные названия обрезаны до одинаковых. Растёт по самому длинному, но не шире экрана; что не
@@ -53,4 +54,5 @@ export function setupInterface(nuxt: Nuxt): void {
   if (!hasNuxtModule('@nuxt/ui', nuxt)) return
   nuxt.options.css.unshift(runtime.resolve('./runtime/scrollbar.css'))
   addTheme(THEME, nuxt)
+  setupPackageClasses(nuxt)
 }

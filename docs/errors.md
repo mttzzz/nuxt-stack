@@ -135,7 +135,6 @@ export default defineNuxtPlugin((nuxtApp) => {
 - Шапок на странице несколько — полоска одна, в первой видимой.
 - Таблица `useInfiniteRows`: о первой загрузке и о следующей странице говорит её `failure`, а упавшее тихое обновление (`refreshHead` по событию)
   называет полоска: «Данные не обновляются с 12:40». Записей она не касается: там `onWriteFailure`.
-- С `componentDetection` у Nuxt UI назовите в нём `'Alert'` и `'Button'`.
 
 ## `$fetch` без повторов
 
