@@ -1,20 +1,20 @@
 import { addPlugin, createResolver, hasNuxtModule } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
+import { LIST_STATUS } from '../list-status.ts'
 import { setupPackageClasses } from './package-classes.ts'
 import { addTheme, type Theme } from './ui-theme.ts'
 
 /* Список выбора у Nuxt UI — шириной с поле, и длинные названия обрезаны до одинаковых. Растёт по самому длинному, но не шире экрана; что не
    поместилось, переносится: похожие записи различаются последними словами. */
-const selectTheme = (component: 'select' | 'combobox'): Theme => ({
-  slots: {
-    content: `w-max min-w-(--reka-${component}-trigger-width) max-w-[min(calc(100vw-1rem),48rem)]`,
-    itemLabel: 'text-clip whitespace-normal wrap-anywhere',
-    itemDescription: 'text-clip whitespace-normal wrap-anywhere',
-  },
+const selectSlots = (component: 'select' | 'combobox') => ({
+  content: `w-max min-w-(--reka-${component}-trigger-width) max-w-[min(calc(100vw-1rem),48rem)]`,
+  itemLabel: 'text-clip whitespace-normal wrap-anywhere',
+  itemDescription: 'text-clip whitespace-normal wrap-anywhere',
 })
 const comboboxTheme: Theme = {
-  ...selectTheme('combobox'),
+  /* A list of headings is an empty list to Nuxt UI: it would write «Нет данных» above «Загрузка…». */
+  slots: { ...selectSlots('combobox'), empty: `[&:has(~*_.${LIST_STATUS})]:hidden` },
   /* Высоту строк `virtualize` не меряет, а назначает: перенесённая вторая строка легла бы на следующую. */
   variants: {
     virtualize: { true: { itemLabel: 'truncate whitespace-nowrap', itemDescription: 'truncate whitespace-nowrap' } },
@@ -36,7 +36,7 @@ const THEME: Theme = {
       text: 'text-clip whitespace-pre-line wrap-anywhere text-pretty',
     },
   },
-  select: selectTheme('select'),
+  select: { slots: selectSlots('select') },
   selectMenu: comboboxTheme,
   inputMenu: comboboxTheme,
   table: { slots: { empty: inView, loading: inView } },

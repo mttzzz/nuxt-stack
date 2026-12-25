@@ -7,7 +7,6 @@ import {
   type ComputedRef,
   getCurrentInstance,
   getCurrentScope,
-  nextTick,
   type MaybeRefOrGetter,
   onMounted,
   onScopeDispose,
@@ -22,7 +21,8 @@ import {
 import { watchDirectRead } from '../errors/direct-reads.ts'
 import { isFields } from '../errors/fields.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
-import { NoAccessIcon, RetryIcon, WaitIcon } from '../icons.ts'
+import { RetryIcon } from '../icons.ts'
+import { LIST_STATUS } from '../list-status.ts'
 import { cacheGeneration } from './cache.ts'
 import type { SelectOption } from './filters.ts'
 import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
@@ -30,12 +30,11 @@ import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
 export interface SelectMenuItem<V extends string | number = string | number> {
   label: string
   value: V
-  /* Ниже — у служебных строк («Загрузка…», «Не удалось загрузить список», «Повторить»), а `onSelect` ещё у вариантов, пока едет ответ на
-     набранное: Enter он отменяет. Читают их `USelectMenu` и `UInputMenu`. */
+  /* Read by `USelectMenu` and `UInputMenu`. Only the status rows and «Повторить» have them; `onSelect` is also on the options while the answer to
+     the typed text is on its way, to cancel Enter. */
   type?: 'label'
+  class?: string
   icon?: Component
-  ui?: { itemLeadingIcon: string }
-  disabled?: boolean
   onSelect?: (event: Event) => void
 }
 
@@ -128,27 +127,17 @@ const isOptions = (body: unknown): body is SelectOption[] => Array.isArray(body)
 const LOADING = 'Загрузка…'
 const UNREAD = 'Не загружено'
 const ABSENT = 'Нет в списке'
-/* Строки, которые не выбрать: значения у них свои, пустое нашёл бы поиск варианта по незаполненному полю. Хотя бы одна — пункт, пусть и
-   недоступный: список из одних заголовков Nuxt UI считает пустым и пишет над ним «Нет данных». */
-const loadingRow: SelectMenuItem = {
-  value: 'nuxt-stack:loading',
-  label: LOADING,
-  icon: WaitIcon,
-  /* Класс есть в теме самого списка: так крутится его значок загрузки. */
-  ui: { itemLeadingIcon: 'animate-spin' },
-  disabled: true,
-}
-const forbiddenRow: SelectMenuItem = {
-  value: 'nuxt-stack:failure',
-  label: 'Нет доступа к списку',
-  icon: NoAccessIcon,
-  disabled: true,
-}
-const unreadRow: SelectMenuItem = {
+/* Rows nobody can pick. Headings, not disabled options: Nuxt UI highlights the first option only when the list had none before it, and without the
+   highlight Enter picks nothing or a neighbour. Their `value` is never empty: the menu would find it as the option of a blank field. */
+const statusRow = (value: string, label: string): SelectMenuItem => ({
   type: 'label',
-  value: 'nuxt-stack:failure',
-  label: 'Не удалось загрузить список',
-}
+  value: `nuxt-stack:${value}`,
+  label,
+  class: LIST_STATUS,
+})
+const loadingRow = statusRow('loading', LOADING)
+const unreadRow = statusRow('failure', 'Не удалось загрузить список')
+const forbiddenRow = statusRow('failure', 'Нет доступа к списку')
 
 /* Второй щелчок по «Повторить» и второй Enter приходят, когда ответ уже есть: на месте строки стоял бы чужой вариант. */
 const HOLD_MS = 500
@@ -159,17 +148,9 @@ const MUTE_MS = 30_000
 const filled = (id: unknown): id is Value => id !== undefined && id !== null && id !== ''
 
 /* Строка исчезнет вместе с фокусом, и стрелки замолчали бы: он возвращается в поле поиска. */
-function focusInput({ target }: Event): HTMLElement | null {
+function focusInput({ target }: Event): void {
   const list = globalThis.Element !== undefined && target instanceof Element && target.closest('[role="listbox"]')
-  const input = list ? document.querySelector<HTMLElement>(`input[aria-controls="${CSS.escape(list.id)}"]`) : null
-  input?.focus()
-  return input
-}
-
-/* Пункты Nuxt UI различает по номеру строки: подсветка осталась бы на той, где стояла кнопка, и Enter взял бы второй вариант вместо первого. */
-async function highlightFirst(input: HTMLElement | null): Promise<void> {
-  await nextTick()
-  input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }))
+  if (list) document.querySelector<HTMLElement>(`input[aria-controls="${CSS.escape(list.id)}"]`)?.focus()
 }
 
 export function useSelectSearch<V extends Value = Value>(
@@ -468,15 +449,12 @@ export function useSelectSearch(settings: SelectSearchOptions<Value>): AnySelect
     onSelect(event) {
       /* Отменённый выбор не закрывает список и не трогает поле. */
       event.preventDefault()
-      const input = focusInput(event)
+      focusInput(event)
       isHeld.value = true
-      const isReleased = new Promise<void>((release) => {
-        hold = setTimeout(() => {
-          isHeld.value = false
-          release()
-        }, HOLD_MS)
-      })
-      void Promise.all([isReleased, retry()]).then(async () => highlightFirst(input))
+      hold = setTimeout(() => {
+        isHeld.value = false
+      }, HOLD_MS)
+      void retry()
     },
   }
   /* Ответа на набранное ещё нет, на экране прежняя выдача. Enter взял бы подсвеченную в ней строку вслепую, а щелчком человек берёт ту, что
