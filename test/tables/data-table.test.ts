@@ -361,11 +361,14 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(path()).toBe('/')
     })
 
-    test('строке идти некуда — её отмечает и щелчок', async () => {
+    test('строке идти некуда — её отмечают щелчок и пробел', async () => {
       await open('/pick')
       await row(3).click()
       await chosen('1')
       expect(await row(3).getByRole('checkbox').isChecked()).toBe(true)
+      await row(4).focus()
+      await page.keyboard.press('Space')
+      await chosen('2')
     })
   })
 
@@ -447,15 +450,22 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       return { ...left, isFocused: true }
     }
     const isBusy = () => table().getAttribute('aria-busy')
+    /** Страница с этим курсором ещё едет: стоит бледное начало списка, а не то, что успело приехать. */
+    async function expectWaiting(cursor: string): Promise<void> {
+      await until(() => asked.at(-1)?.searchParams.get('cursor'), cursor)
+      expect([await isBusy(), await scrolled()]).toEqual(['true', 0])
+    }
 
     test('«Назад» возвращает к той же строке, хоть она и на третьей странице; «Вперёд» и снова «Назад» — тоже', async () => {
       const left = await openDeep()
-      const release = hold('cursor=')
+      const sendSecond = hold('cursor=50')
       await page.goBack()
-      await until(() => asked.at(-1)?.searchParams.get('cursor'), '50')
-      /* Пока строка догружается, стоит бледное начало списка, а не то, что успело приехать. */
-      expect([await isBusy(), await scrolled()]).toEqual(['true', 0])
-      release()
+      await expectWaiting('50')
+      sendSecond()
+      const sendFourth = hold('cursor=150')
+      /* Строка нашлась, но под ней ещё пусто: на прежнюю высоту она встанет со следующей страницей. */
+      await until(async () => (await placeOf(150))?.isFocused, true)
+      sendFourth()
       await until(() => placeOf(150), left)
       await page.goForward()
       await page.getByRole('heading', { name: 'Заказ 150' }).waitFor()
@@ -468,7 +478,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await page.evaluate(async () => {
         for (let made = 0; made < 12; made += 1) await fetch('/api/orders', { method: 'POST' })
       })
+      const sendFourth = hold('cursor=150')
       await page.goBack()
+      await expectWaiting('150')
+      sendFourth()
       await until(() => placeOf(140), { ...left, index: left.index + 12 })
     })
 
@@ -610,7 +623,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await scrollToEnd('Показано 100 из 12 363')
     })
 
-    test('своё у страницы: цвет строки, раскрытая строка; дата в колонке своей ширины не переносится', async () => {
+    test('своё у страницы: цвет строки, раскрытая строка, класс ячейки, которую переносить нельзя', async () => {
       await open('/panel')
       await says('Сумма 0.5')
       const color = (id: number) => row(id).evaluate((element) => getComputedStyle(element).backgroundColor)
@@ -622,6 +635,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
           return range.getBoundingClientRect().height
         }, cell)
       expect(await height(2)).toBe(await height(0))
+      expect((await widths()).at(-1)).toBe(110)
     })
   })
 

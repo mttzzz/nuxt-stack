@@ -25,7 +25,7 @@ const list = useList<Order>({
 const columns: DataTableColumn<Order>[] = [
   { accessorKey: 'number', header: 'Номер' },
   { accessorKey: 'status', header: 'Статус' },
-  { id: 'date', header: 'Дата', meta: { width: '110px', class: { td: 'text-right' } } },
+  { id: 'date', header: 'Дата', meta: { width: '110px', class: { td: 'text-right whitespace-nowrap' } } },
 ]
 const opened = ref<Order>()
 const expanded = ref<Record<string, boolean>>({ 1: true })
