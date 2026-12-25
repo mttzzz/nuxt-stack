@@ -22,9 +22,11 @@ const chainOf = ({ files }: FirstScreen) => files.map(({ step, url }) => `${Stri
 const show = "document.body.append(document.createElement('input'))"
 const site: Record<string, string> = {
   '/landed': `await fetch('/api/data'); ${show}`,
+  /* Уходит чуть погодя: первый запрос тогда уже остановлен и ждёт волны, а не соревнуется с переходом. */
   '/leaving': `
     await fetch('/api/session')
     fetch('/api/unsent')
+    await new Promise((done) => setTimeout(done, 20))
     location.replace('/landed')
     setTimeout(() => fetch('/api/abandoned'), 5)`,
   '/apart': `
@@ -68,13 +70,12 @@ const site: Record<string, string> = {
       fetch('/api/visible').then(() => ${show})
     }).observe(document.body.appendChild(document.createElement('p')))`,
   '/endless': "fetch('/api/endless')",
+  '/bare': "fetch('/api/data')",
 }
 /* Сессия приходит посреди ожидания тишины, а код последней волны — когда экран уже виден. */
 const DELAYS: Record<string, number> = { '/api/session': 60, '/slow.js': 300 }
 
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
-
-const reached = new Set<string>()
 
 const siteServer = Bun.serve({
   port: 0,
@@ -82,7 +83,6 @@ const siteServer = Bun.serve({
   idleTimeout: 0,
   async fetch(request) {
     const { pathname } = new URL(request.url)
-    reached.add(pathname)
     if (pathname === '/moved') return Response.redirect(new URL('/landed', request.url).href, 302)
     if (pathname === '/api/endless') {
       const isEvents = request.headers.get('accept') === 'text/event-stream'
@@ -291,19 +291,21 @@ describe('первый экран собранного проекта', () => {
     const assets = join(dir, '.output/public')
     const names = await readdir(join(assets, '_nuxt'))
     const scripts = names.filter((name) => name.endsWith('.js'))
-    const chunkOf = async (name: string, kb: number): Promise<string> => {
-      const texts = await Promise.all(scripts.map((script) => Bun.file(join(assets, '_nuxt', script)).text()))
-      return `/_nuxt/${String(scripts[texts.findIndex((text) => text.includes(randomText(name, kb)))])}`
-    }
-    const tracker = await chunkOf('tracker', 20)
+    const texts = await Promise.all(scripts.map((script) => Bun.file(join(assets, '_nuxt', script)).text()))
+    const chunkWith = (part: string) => `/_nuxt/${String(scripts[texts.findIndex((text) => text.includes(part))])}`
+    /* Трекер и страница, на которую ведёт ссылка. */
+    const later = [chunkWith(randomText('tracker', 20)), chunkWith('/api/orders')]
     /* Обычное открытие просит и их: иначе проверка ничего не держала бы. */
     const page = await browser.newPage()
-    const asked: string[] = []
-    page.on('request', (request) => asked.push(pathOf(request.url())))
-    await page.goto(host + SIGN_IN, { waitUntil: 'networkidle' })
+    const asked = (path: string, type: string) =>
+      page.waitForRequest((request) => pathOf(request.url()) === path && request.resourceType() === type)
+    await Promise.all([
+      ...later.map((path) => asked(path, 'script')),
+      asked('/api/reports', 'fetch'),
+      asked('/api/reports', 'ping'),
+      page.goto(host + SIGN_IN),
+    ])
     await page.close()
-    expect(asked).toContain(tracker)
-    expect(asked.filter((path) => path === '/api/reports')).toHaveLength(2)
 
     const screen = await measure(host + SIGN_IN, 'input')
 
@@ -312,8 +314,8 @@ describe('первый экран собранного проекта', () => {
       const file = join(assets, pathOf(url))
       expect([url, kb * 1024]).toEqual([url, statSync(existsSync(`${file}.br`) ? `${file}.br` : file).size])
     }
-    expect(chainOf(screen)).toContain(`4 ${await chunkOf('icons', 6)}`)
-    expect(code.map(({ url }) => pathOf(url))).not.toContain(tracker)
+    expect(chainOf(screen)).toContain(`4 ${chunkWith(randomText('icons', 6))}`)
+    expect(code.map(({ url }) => pathOf(url)).filter((path) => later.includes(path))).toEqual([])
     const others = screen.files.filter((file) => !code.includes(file))
     expect(others.map(({ kind, step, url }) => [kind, step, pathOf(url)])).toEqual([
       ['html', 1, SIGN_IN],
@@ -424,10 +426,15 @@ describe('что считается ожиданием', () => {
   test('в браузере с окном favicon — не ожидание', async () => {
     const full = await chromium.launch({ channel: 'chromium' })
     try {
-      const screen = await measureFirstScreen(await full.newPage(), `${pages}/more`, 'input')
-      expect(chainOf(screen)).toEqual(['1 /more', '2 /api/data', '3 /api/more'])
-      /* Был ли он, знает сервер: Playwright о нём молчит. */
-      expect(reached).toContain('/favicon.ico')
+      const page = await full.newPage()
+      const cdp = await page.context().newCDPSession(page)
+      /* Экран появляется, когда браузер попросил favicon: раньше этого замер не кончится. */
+      cdp.on('Network.requestWillBeSent', ({ request }) => {
+        if (pathOf(request.url) === '/favicon.ico') void page.evaluate(show)
+      })
+      await cdp.send('Network.enable')
+      const screen = await measureFirstScreen(page, `${pages}/bare`, 'input')
+      expect(chainOf(screen)).toEqual(['1 /bare', '2 /api/data'])
     } finally {
       await full.close()
     }
