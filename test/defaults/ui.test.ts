@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { Browser, Page } from 'playwright-core'
@@ -12,6 +13,15 @@ setDefaultTimeout(120_000)
 let dir: string
 let server: ReturnType<typeof spawnServer>
 let origin: string
+
+/* Имя файла сборки с этим текстом. */
+async function chunkWith(text: string): Promise<string> {
+  const assets = join(dir, '.output/public/_nuxt')
+  for (const name of await readdir(assets)) {
+    if (name.endsWith('.js') && (await Bun.file(join(assets, name)).text()).includes(text)) return name
+  }
+  throw new Error(`в сборке нет файла с текстом «${text}»`)
+}
 
 beforeAll(async () => {
   dir = await installFixture({
@@ -29,7 +39,7 @@ afterAll(async () => {
   await removeFixture(dir)
 })
 
-describe.each(engines)('$name', ({ launch }) => {
+describe.each(engines)('$name', ({ name: engine, launch }) => {
   let browser: Browser
   let page: Page
   beforeAll(async () => {
@@ -232,6 +242,65 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(await amount('2 500,50')).toEqual({ isSign: true, isMono: false, copied: '2\u00A0500,50\u00A0BYN' })
     expect(await amount('3 500,50')).toEqual({ isSign: false, isMono: false, copied: '3\u00A0500,50\u00A0BYN' })
     expect(await amount('4 500,50')).toEqual({ isSign: true, isMono: true, copied: '4\u00A0500,50\u00A0BYN' })
+  })
+
+  describe('код страницы, на которую ведёт ссылка', () => {
+    const KINDS = ['простая', 'ссылка', 'кнопка', 'пункт меню']
+    const link = (name: string) => page.getByRole('link', { name, exact: true })
+
+    /* Страница со ссылками, у которой предзагрузка по видимости уже прошла: две последние ссылки её просят. Отдаёт запросы файла страницы. */
+    async function openLinks(): Promise<string[]> {
+      const target = await chunkWith('страница по ссылке')
+      const requests: string[] = []
+      page = await browser.newPage({ hasTouch: true })
+      page.on('request', (request) => {
+        if (request.url().endsWith(target)) requests.push(request.url())
+      })
+      await page.goto(`${origin}/links`)
+      const prefetched = page.getByTestId('prefetched')
+      await prefetched.filter({ hasText: '/visible?by=nuxt' }).filter({ hasText: '/visible?by=ui' }).waitFor()
+      expect((await prefetched.innerText()).split(' ').toSorted()).toEqual(['/visible?by=nuxt', '/visible?by=ui'])
+      expect(requests).toEqual([])
+      return requests
+    }
+    async function requested(requests: string[]): Promise<void> {
+      for (let attempt = 0; attempt < 100 && requests.length === 0; attempt += 1) await page.waitForTimeout(20)
+      expect(requests).toHaveLength(1)
+    }
+    async function follow(name: string): Promise<void> {
+      await link(name).click()
+      await page.getByText('страница по ссылке').waitFor()
+    }
+
+    test.each(KINDS)('%s: едет, когда навели мышь, и переход работает', async (name) => {
+      const requests = await openLinks()
+      await link(name).hover()
+      await requested(requests)
+      await follow(name)
+    })
+
+    test.each(KINDS)('%s: едет, когда дошли с клавиатуры', async (name) => {
+      const requests = await openLinks()
+      await link(name).focus()
+      await requested(requests)
+      await page.keyboard.press('Enter')
+      await page.getByText('страница по ссылке').waitFor()
+    })
+
+    /* Начать касание, не закончив его, можно только через протокол Chromium. */
+    test.each(KINDS)('%s: едет с касания, а не с отпускания пальца', async (name) => {
+      const requests = await openLinks()
+      if (engine === 'chromium') {
+        const { x, y } = (await link(name).boundingBox())!
+        const devtools = await page.context().newCDPSession(page)
+        await devtools.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 4, y: y + 4 }] })
+        await requested(requests)
+        await devtools.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      } else {
+        await link(name).tap()
+      }
+      await page.getByText('страница по ссылке').waitFor()
+    })
   })
 
   describe('точка и запятая в числе', () => {

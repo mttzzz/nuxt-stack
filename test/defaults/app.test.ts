@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { cp, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { parse } from 'acorn'
+
 import { FACTORY_ICON_SCAN } from '../../src/defaults/setup.ts'
 import {
   buildFixture,
@@ -20,12 +22,12 @@ const FIXTURES = join(import.meta.dirname, 'fixtures')
 const directories: string[] = []
 const servers: RunningServer[] = []
 
-/* `files` — то, что проект держит сверх общей фикстуры. */
+/* `files` — то, что проект держит сверх общей фикстуры. Сборщика пакет в своих зависимостях не видит, как и у проекта: тот приходит с Nuxt. */
 async function build(
   options: FixtureOptions,
   files: Record<string, string> = {},
 ): Promise<{ dir: string; output: string }> {
-  const dir = await installFixture([], { fixture: join(FIXTURES, 'app'), extra: ['@nuxt/kit'] })
+  const dir = await installFixture(['vite', 'rolldown'], { fixture: join(FIXTURES, 'app'), extra: ['@nuxt/kit'] })
   directories.push(dir)
   await cp(join(FIXTURES, 'icon'), join(dir, 'node_modules', '@nuxt', 'icon'), { recursive: true })
   await Promise.all(Object.entries(files).map(([file, text]) => Bun.write(join(dir, file), text)))
@@ -44,13 +46,36 @@ interface Built {
   server: RunningServer
 }
 
-/* В одном ли файле с меню макета лежит то, что нужно и странице входа без макета. */
-async function isLayoutWhole(chunks: string): Promise<boolean> {
-  const scripts = (await readdir(chunks)).filter((file) => file.endsWith('.js'))
-  const texts = await Promise.all(scripts.map((file) => Bun.file(join(chunks, file)).text()))
+/* Скрипты браузера: имя → текст. */
+async function scriptsOf(dir: string): Promise<Map<string, string>> {
+  const assets = join(dir, '.output', 'public', '_nuxt')
+  const names = (await readdir(assets)).filter((name) => name.endsWith('.js'))
+  return new Map(
+    await Promise.all(names.map(async (name) => [name, await Bun.file(join(assets, name)).text()] as const)),
+  )
+}
+
+/* Чем стали настройки в скриптах браузера. Общее для макета и страницы входа без макета: лежит ли оно в одном файле с меню и под своим ли
+   именем вышло из него. Ссылки: когда `NuxtLink` качает код страницы. */
+async function scriptsOutcome(dir: string) {
+  const texts = [...(await scriptsOf(dir)).values()]
   const brand = texts.filter((text) => text.includes('марка с '))
   expect(brand).toHaveLength(1)
-  return brand[0]!.includes('меню из ')
+  return {
+    layoutChunk: brand[0]!.includes('меню из '),
+    fullExportNames: brand[0]!.includes(' as brand'),
+    prefetchOn: /prefetchOn:(?<value>\{(?:interaction|visibility)[^}]*\})/u.exec(texts.join('\n'))?.groups?.value,
+  }
+}
+
+/* Скрипты, которые пакет вставил в страницу: разобранные как ES5, они обязаны быть без отступов. */
+async function inlineScripts(server: RunningServer): Promise<string[]> {
+  const html = await (await fetch(server.origin)).text()
+  return Array.from(html.matchAll(/<script data-nuxt-stack="(?<name>[^"]+)">(?<code>.*?)<\/script>/gsu), (match) => {
+    const { name = '', code = '' } = match.groups ?? {}
+    parse(code, { ecmaVersion: 5 })
+    return code.includes('\n') ? `${name}: не минифицирован` : name
+  })
 }
 
 /* Что получилось из сборки: пресет Nitro, сжатые копии статики, куски макета и опции модуля иконок. */
@@ -66,7 +91,8 @@ async function outcome({ dir, server }: Built) {
     greet: await (await fetch(`${server.origin}/api/greet`)).json(),
     hidden: hidden.status,
     scan: icon.clientBundle.scan,
-    layoutChunk: await isLayoutWhole(assets),
+    inline: await inlineScripts(server),
+    ...(await scriptsOutcome(dir)),
   }
 }
 
@@ -75,6 +101,8 @@ async function start(built: { dir: string; output: string }): Promise<Built> {
   servers.push(server)
   return { ...built, server }
 }
+
+const GUARD_SCRIPTS = ['deploy-guard-dead-load', 'deploy-guard-load-watchdog', 'deploy-guard-importmap-check']
 
 describe('проект без своих настроек', () => {
   let built: Built
@@ -92,9 +120,31 @@ describe('проект без своих настроек', () => {
       greet: { greet: 'undefined', env: 'object' },
       hidden: 200,
       scan: FACTORY_ICON_SCAN,
+      inline: GUARD_SCRIPTS,
       layoutChunk: false,
+      fullExportNames: true,
+      prefetchOn: '{interaction:!0,visibility:!1}',
     })
   })
+
+  /* Правка берёт из входного файла то, чего не брал никто: при коротких именах экспорта они сдвинулись бы у всех, кто на него ссылается. */
+  test(
+    'правка одной страницы меняет имена только ей и входному файлу',
+    async () => {
+      const before = await scriptsOf(built.dir)
+      await Bun.write(
+        join(built.dir, 'app', 'pages', 'index.vue'),
+        '<script setup lang="ts">\nconst count = ref(1)\nconst double = computed(() => count.value * 2)\n</script>\n\n<template>\n  <button @click="count += 1">главная {{ double }}</button>\n</template>\n',
+      )
+      await buildFixture(built.dir, { runtime: 'node' })
+      const after = await scriptsOf(built.dir)
+
+      const renamed = [...before].filter(([name]) => !after.has(name))
+      expect({ all: before.size, renamed: renamed.length }).toEqual({ all: 7, renamed: 2 })
+      expect(renamed.some(([, text]) => text.includes('главная'))).toBe(true)
+    },
+    BUILD_TIMEOUT_MS,
+  )
 })
 
 describe('проект со своими настройками', () => {
@@ -110,7 +160,8 @@ describe('проект со своими настройками', () => {
             config: {
               nitro: { imports: { autoImport: true }, compressPublicAssets: false, ignore: ['api/hidden.get.ts'] },
               icon: { clientBundle: { scan } },
-              experimental: { layoutChunk: true },
+              experimental: { layoutChunk: true, defaults: { nuxtLink: { prefetchOn: { visibility: true } } } },
+              vite: { build: { rolldownOptions: { output: { minifyInternalExports: true } } } },
             },
           },
           { 'nitro.config.ts': "export default { preset: 'node-server' }\n" },
@@ -124,7 +175,10 @@ describe('проект со своими настройками', () => {
         greet: { greet: 'function', env: 'object' },
         hidden: 404,
         scan,
+        inline: GUARD_SCRIPTS,
         layoutChunk: true,
+        fullExportNames: false,
+        prefetchOn: '{visibility:!0}',
       })
     },
     BUILD_TIMEOUT_MS,

@@ -1,5 +1,6 @@
 /* ЗАВОДСКИЕ НАСТРОЙКИ. Ставится только то, чего проект не задал; массивы дополняются, а не заменяются. */
 
+import { addVitePlugin } from '@nuxt/kit'
 import type { ModuleDependencies, Nuxt } from 'nuxt/schema'
 
 /* Набор файлов самого сканера `@nuxt/icon` плюс `.ts`: имя иконки строкой в конфиге меню или таблицы он не видит, и браузер идёт за ней
@@ -8,11 +9,24 @@ export const FACTORY_ICON_SCAN = { globInclude: ['**/*.{vue,jsx,tsx,md,mdc,mdx,y
 
 export function setupDefaults(nuxt: Nuxt): void {
   const { nitro, experimental } = nuxt.options
-  /* С единственным макетом Nuxt склеивает всё, что тот импортирует, в один файл, и страница без макета качает меню ради общей мелочи. Своё
-     значение видно только в слоях: в самих настройках уже стоит умолчание Nuxt. */
+  /* Своё значение проекта видно только в слоях: в самих настройках уже стоит умолчание Nuxt. */
   // oxlint-disable-next-line no-underscore-dangle -- другого списка слоёв у Nuxt нет
-  const isOwnLayoutChunk = nuxt.options._layers.some(({ config }) => config.experimental?.layoutChunk !== undefined)
-  if (!isOwnLayoutChunk) experimental.layoutChunk = false
+  const own = nuxt.options._layers.map(({ config }) => config.experimental)
+  /* С единственным макетом Nuxt склеивает всё, что тот импортирует, в один файл, и страница без макета качает меню ради общей мелочи. */
+  if (own.every((layer) => layer?.layoutChunk === undefined)) experimental.layoutChunk = false
+  /* По видимости меню на первой же загрузке качает код всех своих страниц, а логотип над формой входа — код главной. */
+  if (own.every((layer) => layer?.defaults?.nuxtLink?.prefetchOn === undefined)) {
+    experimental.defaults.nuxtLink.prefetchOn = { interaction: true, visibility: false }
+  }
+  /* Экспорт с коротким именем (`t`, `n`, `r`) при правке одной страницы сдвигается у всех, кто берёт из того же файла, и вкладка после выкатки
+     качает почти всё заново. Плагин, а не `vite.build`: в настройках, которые он видит, уже стоит своё значение проекта. */
+  addVitePlugin(
+    {
+      name: 'nuxt-stack:export-names',
+      outputOptions: (options) => ({ ...options, minifyInternalExports: options.minifyInternalExports ?? false }),
+    },
+    { server: false, dev: false },
+  )
   /* Не `preset`: тот перебил бы `NITRO_PRESET`, `--preset` и `nitro.config.ts`. */
   nitro.defaultPreset ??= 'bun'
   /* Только подстановка имён: `server/utils` в `#imports` остаётся. */
