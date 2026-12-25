@@ -66,10 +66,15 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
   const reserved = tabKey === undefined ? RESERVED : [...RESERVED, tabKey]
 
   const isSortKey = (by: string) => sortKeys === undefined || sortKeys.includes(by)
+  /* Another list on this page has been seen writing its sort. */
+  let hasNeighbour = false
   function readSort(query: AddressQuery, current: ListSort): ListSort {
     const by = firstValue(query.sortBy)
-    /* Чужой ключ — сортировка второго списка на этой странице: своя не меняется. */
-    if (by !== undefined && !isSortKey(by)) return { ...current }
+    /* A foreign key is the sort of a second list on this page: one's own does not change. */
+    if (by !== undefined && !isSortKey(by)) {
+      hasNeighbour = true
+      return { ...current }
+    }
     const order = firstValue(query.sortOrder)
     return { by: by ?? defaultSort.by, order: order === 'asc' || order === 'desc' ? order : defaultSort.order }
   }
@@ -89,6 +94,18 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
     ...filters?.apiFilters.value,
   }))
 
+  /* Only a choice is written: an address without a sort means the default one. */
+  function sortInAddress(): AddressQuery {
+    const { by, order } = sort.value
+    const isDefault = by === defaultSort.by && order === defaultSort.order
+    const held = firstValue(route.query.sortBy)
+    /* A second list's sort stays where it is. */
+    if (isDefault && held !== undefined && !isSortKey(held)) return { sortBy: held, sortOrder: route.query.sortOrder }
+    /* With a second list the default is written out instead of leaving: without a sort the other would take its own default. */
+    if (isDefault && (held === undefined || !hasNeighbour)) return { sortBy: undefined, sortOrder: undefined }
+    return { sortBy: by, sortOrder: order }
+  }
+
   /* The address names the tab only while it is not the initial one. */
   function tabInAddress(): AddressQuery {
     if (tabKey === undefined) return {}
@@ -102,7 +119,7 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
   function write(): void {
     /* Страницу покидают: писать пришлось бы уже в чужой адрес. */
     if (pageOf(route) !== page) return
-    const own = { ...query.value, ...filters?.addressFilters.value, ...tabInAddress() }
+    const own = { ...query.value, ...filters?.addressFilters.value, ...sortInAddress(), ...tabInAddress() }
     /* Тогда дописывается только то, чего в нём нет. Переписать названное — значит ответить второму списку на той же странице, а он
        ответит нам, и так без конца. */
     const next = fromAddress
@@ -118,7 +135,7 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
     (changed) => {
       if (pageOf(route) !== page) return
       fromAddress = true
-      /* Новый объект и при тех же значениях: `query` пересчитается, и `write` вернёт в адрес то, чего ссылка не принесла. */
+      /* A new object even with the same values: `query` is recomputed and `write` puts back into the address what the link did not bring. */
       sort.value = readSort(changed, sort.value)
       search.value = firstValue(changed.search) ?? ''
       tab.value = readTab(changed)

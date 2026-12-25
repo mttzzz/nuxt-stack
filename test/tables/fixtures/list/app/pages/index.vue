@@ -24,7 +24,7 @@ const list = useList<Order>({
   cacheKey: () => 'me',
   ownFailure: useRoute().query.own !== undefined,
 })
-/* Живое событие и свои правки строк зовёт тест. */
+/* The test calls the live event and its own row edits. */
 Object.assign(window, { list })
 
 const columns: DataTableColumn<Order>[] = [

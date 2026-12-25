@@ -1,5 +1,5 @@
-/* СПИСОК ЦЕЛИКОМ: фильтры, выборка в адресе и строки одним объектом. Рисует его `/tables/data-table`, а поиск, панель фильтров и заголовки
-   колонок берут из него своё. Маршрут, роутер и чей это кеш — от проекта. */
+/* THE WHOLE LIST: filters, the selection in the address and the rows as one object. `/tables/data-table` draws it, and the search, the filter bar
+   and the column headers take their parts from it. The route, the router and whose cache it is come from the project. */
 
 import { computed, type ComputedRef, onMounted, onScopeDispose, type Ref, shallowRef, toValue, watch } from 'vue'
 
@@ -12,15 +12,15 @@ import { type Filters, useFilters } from './use-filters.ts'
 export interface ListOptions<Row, Extra>
   extends Omit<ListAddressOptions, 'filters'>, Omit<InfiniteRowsOptions<Row, Extra>, 'query'> {
   filters?: readonly FilterDefinition[]
-  /** Чем список ограничен страницей (`partnerId`, `limit`): уходит в запрос, а в адрес и фильтры — нет. Сильнее фильтра с тем же ключом. */
+  /** What the page limits the list to (`partnerId`, `limit`): in the request, not in the address or filters. Stronger than a filter of the same key. */
   scope?: () => Record<string, unknown>
 }
 
 export interface List<Row, Extra = unknown> extends InfiniteRows<Row, Extra>, ListAddress {
   filters: Filters
-  /** Ответ на новую выборку едет заметное время, а на экране прежние строки: пора показать, что они прежние. */
+  /** The answer to a new selection is taking a noticeable time while the previous rows are on the screen: time to show they are the previous ones. */
   isLate: Readonly<Ref<boolean>>
-  /** Ручка и выборка одной строкой: тот же ли это список. */
+  /** The URL and the selection as one string: whether it is the same list. */
   key: ComputedRef<string>
   /** The screen waits for an answer: a late one over the previous rows, or the first, an outage included. For a spinner beside the table. */
   isLoading: ComputedRef<boolean>
@@ -28,10 +28,10 @@ export interface List<Row, Extra = unknown> extends InfiniteRows<Row, Extra>, Li
   refusal: ComputedRef<Failure | undefined>
 }
 
-/* Ответ почти всегда приходит быстрее: полоса и бледные строки, мелькнув на кадр, выглядели бы дрожанием. */
+/* The answer almost always comes sooner: a bar and faded rows flashing for a frame would look like jitter. */
 const LATE_MS = 200
 
-/** Зовут в `setup` страницы: первая загрузка — при монтировании. */
+/** Called in a page's `setup`: the first load happens on mount. */
 export function useList<Row, Extra = unknown>({
   filters: definitions = [],
   scope,

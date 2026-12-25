@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* ПАНЕЛЬ ФИЛЬТРОВ над таблицей на Nuxt UI: добавить, сбросить и чипы выбранного в одну строку, у каждого — редактор по типу. Состояние —
+/* THE FILTER BAR over a table on Nuxt UI: add, reset and the chips of the chosen in one line, each with an editor for its type. The state is
    `useFilters`. */
 
 import { useAppConfig } from 'nuxt/app'

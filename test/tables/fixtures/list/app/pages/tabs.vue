@@ -20,7 +20,7 @@ const list = useList<Order>({
 const typed = ref(list.search.value)
 watch(list.search, (value) => (typed.value = value))
 const columns: DataTableColumn<Order>[] = [
-  { accessorKey: 'number', header: 'Номер' },
+  { accessorKey: 'number', header: 'Номер', meta: { width: '120px' } },
   { accessorKey: 'client', header: 'Клиент', meta: { from: 'sm' } },
   { accessorKey: 'amount', header: 'Сумма', meta: { from: 'lg', width: '130px' } },
 ]

@@ -154,7 +154,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 - Таблица `useInfiniteRows`: полоска говорит о первой загрузке, о следующей странице и об упавшем тихом обновлении (`refreshHead` по событию). Свою
   панель под таблицей покажите только об отказе по делу: `list.failure.value && !isOutage(list.failure.value)`. Записей полоска не касается: там
   `onWriteFailure`.
-- [`DataTable`](tables.md#таблица-списка) leaves an outage to the strip and names a refusal on the merits itself. In a modal, on a page without the
+- [`DataTable`](tables.md#the-list-table) leaves an outage to the strip and names a refusal on the merits itself. In a modal, on a page without the
   strip or in a project without `createQueryClient`, pass `ownFailure: true` to `useList`.
 - Чтение своего хранилища, мимо vue-query и `/tables`, отдайте ей сами, внутри `setup` или своей области эффектов:
 

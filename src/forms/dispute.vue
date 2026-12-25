@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* НОВЫЙ ВАРИАНТ СПОРНОГО ПОЛЯ: строка под полем, которое, пока человек его правил, изменил кто-то другой. Кнопка подставляет чужое значение в
-   само поле, поэтому видно любое: у списка — название, у даты — дата. */
+/* THE NEW VALUE OF A DISPUTED FIELD: a line under a field that someone else changed while the person was editing it. The button puts their value
+   into the field itself, so any kind shows: the name for a list, the date for a date. */
 
 import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
 

@@ -13,7 +13,7 @@
 | переключатель из кнопок, `role="radiogroup"`               | `UToggleGroup`; разделы страницы — `UTabs :content="false"`                             |
 | карточки выбора, `<input type="radio">`                    | `URadioGroup variant="card"` или `"table"`                                              |
 | `<input type="checkbox">`, список с галками                | `UCheckbox`, `UCheckboxGroup`; с поиском — `USelectMenu multiple`                       |
-| `<table>`                                                  | `UTable`; список с сервера — [`DataTable`](tables.md#таблица-списка)                    |
+| `<table>`                                                  | `UTable`; a list from the server — [`DataTable`](tables.md#the-list-table)              |
 | полоса шириной в процентах, `role="progressbar"`           | `UProgress`; несколько частей — `UProgressGroup`                                        |
 | поле с «+» и «−», `<input type="number">`                  | `UInputNumber`                                                                          |
 | `<input type="date">`, свой календарь                      | `UInputDate`, `UCalendar`                                                               |

@@ -7,12 +7,12 @@ import type { List } from '../../src/tables/index.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 
-/* Таблица списка в сборке проекта на Nuxt UI, который ни её классов, ни того, из чего она собрана, нигде не называет. Сборок две: обычная, с
-   `componentDetection`, и без него, зато с предупреждениями Vue. Каждый движок смотрит свою, а что вид у них один — сверяет последний тест. */
+/* The list table in the build of a Nuxt UI project that names neither its classes nor what it is built of. There are two builds: the usual one,
+   with `componentDetection`, and one without it but with Vue's warnings. Each engine looks at its own; the last test checks they look the same. */
 setDefaultTimeout(60_000)
 
 type Order = { id: number; number: string; amount: number; client: string }
-/* Глобал страницы: им пользуется только код внутри `page.evaluate`. */
+/* A global of the page: only code inside `page.evaluate` uses it. */
 declare const list: List<Order>
 
 interface Stand {
@@ -92,7 +92,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     context = await browser.newContext({
       viewport: { width, height },
       hasTouch,
-      /* Свои заказы у каждого открытия: новые и удалённые соседям не видны. */
+      /* Each opening gets its own orders: the ones it adds or deletes are not seen by the others. */
       extraHTTPHeaders: { 'x-book': crypto.randomUUID() },
     })
     await context.route('**/api/orders?*', (route) => {
@@ -103,13 +103,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     if (clock) await page.clock.install()
     page.setDefaultTimeout(15_000)
     page.on('console', (message) => {
-      /* О самом отказе сервера браузер пишет сам. */
+      /* The browser reports the server's refusal itself. */
       const isRefusal = message.location().url.includes('/api/orders')
       if (['error', 'warning'].includes(message.type()) && !isRefusal) noise.push(message.text())
     })
     page.on('pageerror', (error) => noise.push(error.message))
     page.on('request', (request) => {
-      if (/_nuxt_icon|iconify/u.test(request.url())) noise.push(`значок из сети: ${request.url()}`)
+      if (/_nuxt_icon|iconify/u.test(request.url())) noise.push(`an icon from the network: ${request.url()}`)
     })
     await page.goto(`${stand.origin}${path}`)
   }
@@ -126,7 +126,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const panel = () => table().getByRole('alert')
   const path = () => new URL(page.url()).pathname
 
-  /** Дождаться значения; не дождались — сравнение покажет, что там. */
+  /** Wait for a value; if it never comes, the comparison shows what is there. */
   async function until(read: () => unknown, expected: unknown): Promise<void> {
     for (let attempt = 0; attempt < 200; attempt += 1) {
       if (Bun.deepEquals(await read(), expected, true)) return
@@ -135,7 +135,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     expect(await read()).toEqual(expected)
   }
 
-  /** Придержать ответы на запросы, у которых в адресе есть `part`, пока тест не отпустит. */
+  /** Hold the answers to requests whose address contains `part` until the test lets them go. */
   function hold(part = ''): () => void {
     const { promise, resolve } = Promise.withResolvers<void>()
     answer = async (route) => {
@@ -151,7 +151,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const scroller = () => page.locator('[data-slot="root"]:has(> table)')
   const scrollTo = (top: number) => scroller().evaluate((element, y) => element.scrollTo({ top: y }), top)
   const scrolled = () => scroller().evaluate((element) => Math.round(element.scrollTop))
-  /** Листать до конца, пока внизу не появится нужное: высоту невиденных строк таблица прикидывает, и конец отъезжает. */
+  /** Scroll to the end until what is needed shows below: the table estimates the height of unseen rows, and the end moves away. */
   const scrollUntil = (isDone: (footer: string) => boolean) =>
     until(async () => {
       await scrollTo(1_000_000)
@@ -160,7 +160,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const loadRows = (wanted: number) =>
     scrollUntil((footer) => Number(/Показано (?<rows>\d+) из/u.exec(footer)?.groups?.rows) >= wanted)
 
-  /** Какая строка по счёту, где стоит и на ней ли фокус; нет на экране — ничего. */
+  /** Which row by number, where it stands and whether it has focus; nothing when it is not on the screen. */
   const placeOf = async (id: number) => {
     const [place] = await row(id).evaluateAll((found) =>
       found.map((element) => ({
@@ -172,7 +172,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     return place
   }
 
-  /** Поставить строку посреди экрана и дождаться, пока прокрутка и догрузка улягутся. */
+  /** Put the row in the middle of the screen and wait for scrolling and loading to settle. */
   async function show(id: number) {
     for (let last; ;) {
       const now = await placeOf(id)
@@ -191,8 +191,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     }
   }
 
-  describe('состояния', () => {
-    test('первая загрузка — полоса, а не «пусто»; затем строки и счёт', async () => {
+  describe('states', () => {
+    test('the first load shows a bar, not «empty»; then rows and the count', async () => {
       const release = hold()
       await open()
       await page.locator('table[aria-busy="true"]').waitFor()
@@ -202,7 +202,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await table().getAttribute('aria-busy')).toBeNull()
     })
 
-    test('пусто — слова страницы, сбрасывать нечего', async () => {
+    test('an empty list shows the words of the page and nothing to reset', async () => {
       answer = nothing
       await open()
       await says('Заказов пока нет')
@@ -210,7 +210,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await count('Не удалось')).toBe(0)
     })
 
-    test('пусто из-за поиска и фильтра — сказано, и кнопка снимает их', async () => {
+    test('empty because of search and a filter says so, and a button clears them', async () => {
       await open('/?search=такого-нет&status=new')
       await says('Ничего не нашлось')
       expect(await count('Заказов пока нет')).toBe(0)
@@ -219,13 +219,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(() => /search|status/u.test(new URL(page.url()).search), false)
     })
 
-    test('фильтр, стоящий с самого начала, снимается тоже; без него — слот страницы', async () => {
+    test('a filter set from the start is cleared too; without it, the slot of the page', async () => {
       await open('/panel?of=Никто')
       await button('Сбросить поиск и фильтры').click()
       await button('Создать заказ').waitFor()
     })
 
-    test('отказ назван словами сервера вместо «пусто», «Повторить» возвращает строки', async () => {
+    test('a refusal is named in the words of the server, not «empty», and «Повторить» brings the rows back', async () => {
       answer = denied
       await open()
       const alert = page.getByRole('alert')
@@ -238,7 +238,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await alert.count()).toBe(0)
     })
 
-    test('отказ на новую выборку: прежние строки за ответ себя не выдают', async () => {
+    test('a refused new selection: the previous rows do not pose as the answer', async () => {
       await open()
       await row(1).waitFor()
       answer = denied
@@ -247,7 +247,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await page.locator('tr[data-index]').count()).toBe(0)
     })
 
-    test('ответ задержался — прежние строки бледнеют, но открываются; быстрому ответу бледнеть не с чего', async () => {
+    test('a late answer: the previous rows fade but still open; a quick one has nothing to fade', async () => {
       await open()
       await row(1).waitFor()
       await page.clock.install()
@@ -274,7 +274,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(new URL(page.url()).searchParams.get('sortBy')).toBe('number')
     })
 
-    test('пустой ответ, пока едет следующий, не меняет слов', async () => {
+    test('an empty answer keeps its words while the next one is on its way', async () => {
       await open('/?search=такого-нет')
       await says('Ничего не нашлось')
       const release = hold()
@@ -286,7 +286,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await row(1).waitFor()
     })
 
-    test('следующая страница отказала: строки целы, сама не повторяется, «Повторить» продолжает', async () => {
+    test('a refused next page: rows stay, it does not retry by itself, «Повторить» goes on', async () => {
       await open()
       answer = (route) => (route.request().url().includes('cursor=100') ? denied(route) : pass(route))
       await scrollUntil((footer) => footer.includes('Не удалось загрузить дальше. Заказы временно недоступны'))
@@ -417,13 +417,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await silent()
     })
 
-    test('показаны все — «Всего»', async () => {
+    test('all shown says «Всего»', async () => {
       await open('/?search=З-1236')
       await says('Всего 4')
     })
   })
 
-  describe('выбор', () => {
+  describe('selection', () => {
     const sum = (...ids: number[]) =>
       ids.reduce((total, id) => total + (((id - 1) * 7919) % 100_000) + 0.5, 0).toLocaleString('ru')
     const chosen = (text: string) =>
@@ -432,7 +432,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         .filter({ hasText: `Выбрано ${text}` })
         .waitFor()
 
-    test('переживает догрузку, порядок и поиск, а сумма знает и ушедшие строки', async () => {
+    test('survives loading, order and search, and the sum knows the rows that left', async () => {
       await open()
       await checkbox('Выбрать строку 1').click()
       await checkbox('Выбрать строку 2').click()
@@ -449,7 +449,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await row(1).waitFor()
       expect(await row(1).getByRole('checkbox').isChecked()).toBe(true)
       expect(await row(3).getByRole('checkbox').isChecked()).toBe(false)
-      /* Своя правка строки меняет и сумму. */
+      /* An edit of one's own row changes the sum too. */
       await page.evaluate(() => list.updateRow(({ id }) => id === 1, { amount: 1_000_000 }))
       await until(
         () =>
@@ -464,12 +464,12 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await page.getByRole('checkbox', { checked: true }).count()).toBe(0)
     })
 
-    test('«Выбрать все» — показанные; догрузились ещё — уже не все', async () => {
+    test('«Выбрать все» takes what is shown; after more has loaded it is no longer all', async () => {
       await open()
       const all = checkbox('Выбрать все показанные')
       await all.click()
       await chosen('50')
-      /* Третья страница не придёт: число строк под галочкой не меняется. */
+      /* The third page never comes: the number of rows under the checkbox does not change. */
       answer = async (route) => {
         if (route.request().url().includes('cursor=50')) await pass(route)
       }
@@ -482,7 +482,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(() => count('Выбрано'), 0)
     })
 
-    test('промах мимо галочки в её ячейке отмечает строку, а не открывает', async () => {
+    test('a near miss of the checkbox in its cell checks the row instead of opening it', async () => {
       await open()
       await row(2)
         .locator('td')
@@ -492,7 +492,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(path()).toBe('/')
     })
 
-    test('строке идти некуда — её отмечают щелчок и пробел', async () => {
+    test('with nowhere to go, a click and Space check the row', async () => {
       await open('/pick')
       await row(3).click()
       await chosen('1')
@@ -503,7 +503,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
-  describe('щелчок по строке', () => {
+  describe('a click on a row', () => {
     const client = (id: number) => row(id).getByText('Ромашка')
     async function newTab(act: () => Promise<void>): Promise<string> {
       const [opened] = await Promise.all([context!.waitForEvent('page'), act()])
@@ -512,7 +512,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       return `${pathname}${search}`
     }
 
-    test('открывает страницу, с клавиатуры тоже', async () => {
+    test('opens the page, from the keyboard too', async () => {
       await open()
       await client(1).click()
       await page.getByRole('heading', { name: 'Заказ 1' }).waitFor()
@@ -522,7 +522,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await page.getByRole('heading', { name: 'Заказ 2' }).waitFor()
     })
 
-    test('колесо и Ctrl открывают новую вкладку, эта остаётся', async () => {
+    test('the wheel and Ctrl open a new tab and this one stays', async () => {
       await open()
       expect(await newTab(() => client(1).click({ button: 'middle' }))).toBe('/orders/1')
       expect(await newTab(() => client(5).click({ modifiers: ['Control'] }))).toBe('/orders/5')
@@ -530,7 +530,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(context!.pages()).toHaveLength(3)
     })
 
-    test('выделение текста строку не открывает', async () => {
+    test('selecting text does not open the row', async () => {
       await open()
       const box = (await client(1).boundingBox())!
       await page.mouse.move(box.x + 1, box.y + box.height / 2)
@@ -542,7 +542,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await page.getByRole('heading', { name: 'Заказ 1' }).waitFor()
     })
 
-    test('ссылка и кнопка внутри строки — сами по себе', async () => {
+    test('a link and a button inside a row act on their own', async () => {
       await open()
       const link = (id: number) => row(id).getByRole('link', { name: 'Переписка' })
       expect(await newTab(() => link(1).click({ button: 'middle' }))).toBe('/orders/1?tab=chat')
@@ -554,40 +554,40 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await page.waitForURL('**/orders/2?tab=chat')
     })
 
-    test('вместо страницы — панель', async () => {
+    test('a panel instead of a page', async () => {
       await open('/panel')
       await row(13).click()
       await page.getByRole('dialog', { name: numberOf(13) }).waitFor()
       expect(path()).toBe('/panel')
     })
 
-    test('палец', async () => {
+    test('a tap', async () => {
       await open('/', { width: 390, height: 700, hasTouch: true })
       await row(3).getByText(numberOf(3)).tap()
       await page.getByRole('heading', { name: 'Заказ 3' }).waitFor()
     })
   })
 
-  describe('место в списке', () => {
-    /** Открыть строку третьей страницы. Под 150-й, последней на ней, на экране стояла уже четвёртая. */
+  describe('the place in the list', () => {
+    /** Open a row of the third page. Under the 150th, the last of it, the screen already showed the fourth. */
     async function openDeep(id = 150) {
       await open()
       await loadRows(200)
       const left = await show(id)
       await row(id).getByText(numberOf(id)).click()
       await page.getByRole('heading', { name: `Заказ ${id}` }).waitFor()
-      /* У страницы строки свой список: место прежнего он не занимает. */
+      /* The page of a row has its own list: it does not take the place of the previous one. */
       await page.locator('tr[data-index]').first().waitFor()
       return { ...left, isFocused: true }
     }
     const isBusy = () => table().getAttribute('aria-busy')
-    /** Страница с этим курсором ещё едет: стоит бледное начало списка, а не то, что успело приехать. */
+    /** The page with this cursor is still on its way: the faded start of the list stands, not what has already arrived. */
     async function expectWaiting(cursor: string): Promise<void> {
       await until(() => asked.at(-1)?.searchParams.get('cursor'), cursor)
       expect([await isBusy(), await scrolled()]).toEqual(['true', 0])
     }
 
-    test('«Назад» возвращает к той же строке, хоть она и на третьей странице; «Вперёд» и снова «Назад» — тоже', async () => {
+    test('«Back» returns to the same row, even on the third page; «Forward» and «Back» again too', async () => {
       const left = await openDeep()
       const release = hold('cursor=50')
       await page.goBack()
@@ -610,7 +610,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(() => placeOf(50), left)
     })
 
-    test('пока смотрели, сверху встали новые, — строка та же, хоть и ушла на следующую страницу', async () => {
+    test('new rows came on top meanwhile: the same row, though it moved to the next page', async () => {
       const left = await openDeep(140)
       await page.evaluate(async () => {
         for (let made = 0; made < 12; made += 1) await fetch('/api/orders', { method: 'POST' })
@@ -622,14 +622,14 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(() => placeOf(140), { ...left, index: left.index + 12 })
     })
 
-    test('строки больше нет — на её месте следующая', async () => {
+    test('the row is gone: the next one takes its place', async () => {
       const left = await openDeep()
       await page.evaluate(() => fetch('/api/orders/150', { method: 'DELETE' }))
       await page.goBack()
       await until(() => placeOf(151), left)
     })
 
-    test('ссылка и F5 открывают список с начала', async () => {
+    test('a link and F5 open the list from the start', async () => {
       const left = await openDeep()
       const expectTop = async () => {
         await row(1).waitFor()
@@ -646,19 +646,22 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await expectTop()
     })
 
-    test('«Назад» — и сразу в поиск: опоздавшая строка фокуса не уводит', async () => {
+    test('«Back» and straight into the search: the late row takes neither the focus nor what was typed', async () => {
       await openDeep()
       const release = hold()
       await page.goBack()
       await page.getByRole('textbox', { name: 'Поиск' }).click()
+      await page.keyboard.type('З-12')
+      /* The answer is late by now: its arrival stops the spinner beside the field, and the rerender must keep what was typed. */
+      await until(isBusy, 'true')
       release()
       await until(isBusy, null)
-      await page.keyboard.type('З-1236')
+      await page.keyboard.type('36')
       await page.keyboard.press('Enter')
       await says('Всего 4')
     })
 
-    test('новые строки ждут под кнопкой, а те, что на экране, стоят', async () => {
+    test('new rows wait under a button while those on the screen stay', async () => {
       await open()
       await loadRows(100)
       const before = await show(30)
@@ -675,7 +678,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await count('Новых')).toBe(0)
     })
 
-    test('«Наверх» — только в глубине', async () => {
+    test('«Наверх» only deep down', async () => {
       await open()
       await row(1).waitFor()
       expect(await button('Наверх').count()).toBe(0)
@@ -686,12 +689,12 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
-  describe('раскладка', () => {
+  describe('layout', () => {
     const widths = () =>
       page.locator('th').evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().width)))
     const LONG = 'Оченьдлинноеназваниебезединогопробела'.repeat(8)
 
-    test('колонки: своя ширина, остаток по долям; ни догрузка, ни длинное слово их не двигают', async () => {
+    test('columns: own widths, the rest by shares; neither loading nor a long word moves them', async () => {
       await open()
       await row(1).waitFor()
       const inner = await scroller().evaluate((element) => element.clientWidth)
@@ -701,7 +704,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       for (const [index, width] of before.entries()) expect(Math.abs(width - expected[index]!)).toBeLessThanOrEqual(1)
       await page.evaluate((word) => list.updateRow(() => true, { client: word, number: word }), LONG)
       const client = page.locator('tr[data-index="0"] td', { hasText: 'Переписка' })
-      /* Насколько текст вылез из своей ячейки на соседнюю. */
+      /* How far the text sticks out of its cell onto the next one. */
       const spill = () =>
         client.evaluate((cell) => {
           const text = document.createRange()
@@ -715,7 +718,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await widths()).toEqual(before)
     })
 
-    test('ширина окна сменилась — прокрутка на месте', async () => {
+    test('the window width changes and the scroll stays', async () => {
       await open()
       await show(30)
       const before = await scrolled()
@@ -726,7 +729,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await row(30).waitFor()
     })
 
-    test('телефон: колонки не уже своего предела, вбок листается таблица, а не страница', async () => {
+    test('a phone: columns no narrower than their limit, the table scrolls sideways, not the page', async () => {
       await open('/', { width: 390, height: 700 })
       await row(1).waitFor()
       expect(await widths()).toEqual([48, 120, 180, 110, 130, 64])
@@ -735,7 +738,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(footer.y + footer.height).toBeLessThanOrEqual(700)
     })
 
-    test('телефон: слова и кнопки вместо строк — на экране, а не за краем широкой таблицы', async () => {
+    test('a phone: words and buttons instead of rows are on the screen, not past the edge of a wide table', async () => {
       const inside = async (part: Locator) => {
         const { x, width } = (await part.boundingBox())!
         return x >= 0 && x + width <= 390
@@ -753,14 +756,14 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await inside(page.getByText('Заказов пока нет'))).toBe(true)
     })
 
-    test('страница не дала высоты — таблица листается сама, не выше экрана', async () => {
+    test('a page with no height to give: the table scrolls by itself, no taller than the screen', async () => {
       await open('/pick', { height: 500 })
       await row(1).waitFor()
       expect(await scroller().evaluate((element) => element.clientHeight)).toBeLessThanOrEqual(500)
       await loadRows(100)
     })
 
-    test('своё у страницы: цвет строки, раскрытая строка, класс ячейки, которую переносить нельзя', async () => {
+    test('what belongs to the page: a row colour, an expanded row, a cell class that must not wrap', async () => {
       await open('/panel')
       await says('Сумма 0.5')
       const color = (id: number) => row(id).evaluate((element) => getComputedStyle(element).backgroundColor)
@@ -789,9 +792,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     test('the initial tab is asked for at once and stays out of the address; its cached rows show on return', async () => {
       await open('/tabs')
       await row(5).waitFor()
-      await until(() => new URL(page.url()).searchParams.has('sortBy'), true)
       expect(asked.map((url) => url.searchParams.get('client'))).toEqual(['Ромашка'])
-      expect(new URL(page.url()).searchParams.has('client')).toBe(false)
+      /* Neither the initial tab nor the default sort is written. */
+      expect(new URL(page.url()).search).toBe('')
       await page.getByRole('link', { name: 'Выбор' }).click()
       await page.getByRole('heading', { name: 'Выберите заказы' }).waitFor()
       const release = hold('client=')
@@ -818,25 +821,31 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     test('a column with `from` is there once the table is that wide, and the rest take its room', async () => {
       await open('/tabs', { width: 390, height: 700 })
       await row(1).waitFor()
-      expect(await headers()).toEqual(['Номер'])
+      /* The table is measured before the first paint, which a script may get ahead of. */
+      await until(headers, ['Номер'])
       expect(await row(1).locator('td').count()).toBe(1)
       expect(Math.abs(await gap())).toBeLessThanOrEqual(1)
       await page.setViewportSize({ width: 800, height: 700 })
       await until(headers, ['Номер', 'Клиент'])
       await until(() => row(1).locator('td').count(), 2)
+      /* The fixed column keeps its width: the room of a column left out is counted again, not spread over all by the browser. */
+      const inner = await scroller().evaluate((element) => element.clientWidth)
+      const widths = () =>
+        page.locator('th').evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().width)))
+      await until(widths, [120, inner - 120])
       await page.setViewportSize({ width: 1280, height: 700 })
       await until(headers, ['Номер', 'Клиент', 'Сумма'])
       /* The table decides, not the window: a narrow panel on a wide screen leaves them out too. */
       await open('/tabs?narrow')
       await row(1).waitFor()
-      expect(await headers()).toEqual(['Номер'])
+      await until(headers, ['Номер'])
     })
 
     test('the loading and the empty row span the columns that are left', async () => {
       const span = (slot: string) => page.locator(`td[data-slot="${slot}"]`).getAttribute('colspan')
       const release = hold()
       await open('/tabs', { width: 800, height: 700 })
-      expect(await span('loading')).toBe('2')
+      await until(() => span('loading'), '2')
       release()
       await row(1).waitFor()
       answer = nothing
@@ -896,7 +905,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     expect(Math.max(...spills)).toBeLessThanOrEqual(0)
   })
 
-  test('имена и роли — те, что слышит диктор', async () => {
+  test('names and roles are what a screen reader hears', async () => {
     await open('/?search=12363')
     await says('Всего 1')
     expect(await region().ariaSnapshot()).toBe(`- region "Заказы":
@@ -930,7 +939,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
           - button "Удалить З-12363"`)
   })
 
-  test('тысяча строк на экран не ложится: в странице только видимые и запас', async () => {
+  test('a thousand rows do not go to the screen: the page holds only the visible ones and a margin', async () => {
     await open()
     await row(1).waitFor()
     await page.evaluate(async () => {
@@ -940,20 +949,51 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     expect(await page.locator('tr[data-index]').count()).toBeLessThan(60)
   })
 
-  test('сборка с `componentDetection` выглядит так же, как без него', async () => {
+  /** A screenshot of a page that stopped changing: nothing loads or spins, every icon is drawn, and two frames in a row are alike. */
+  async function stillScreenshot(): Promise<Buffer> {
+    /* An icon is a mask from a `data:` URL: its rule is added after the icon mounts, and WebKit decodes it after the first frame asks. */
+    await until(
+      () =>
+        page.evaluate(async () => {
+          if (document.querySelector('[aria-busy="true"], .animate-spin')) return false
+          const masks = [...document.querySelectorAll('.iconify')].map((icon) => getComputedStyle(icon).maskImage)
+          if (masks.includes('none')) return false
+          await document.fonts.ready
+          await Promise.all(
+            masks.map((mask) => {
+              const image = new Image()
+              image.src = mask.slice('url("'.length, -'")'.length)
+              return image.decode()
+            }),
+          )
+          return true
+        }),
+      true,
+    )
+    const frame = () => page.screenshot({ animations: 'disabled', caret: 'hide' })
+    let last = await frame()
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const next = await frame()
+      if (next.equals(last)) return next
+      last = next
+    }
+    throw new Error('the page never stopped changing')
+  }
+
+  test('the build with `componentDetection` looks the same as without it', async () => {
     const screens: Record<string, () => Promise<unknown>> = {
       '/': () => checkbox('Выбрать строку 2').click(),
       '/?search=такого-нет&status=new': () => button('Сбросить поиск и фильтры').waitFor(),
       '/panel': () => row(13).waitFor(),
     }
     for (const [address, act] of Object.entries(screens)) {
-      const looks: unknown[] = []
+      const looks: Buffer[] = []
       for (const name of ['usual', 'warning'] as const) {
         await open(address, { stand: await standOf(name) })
         await act()
-        looks.push(Bun.hash(await page.screenshot({ animations: 'disabled', caret: 'hide' })))
+        looks.push(await stillScreenshot())
       }
-      expect(looks[0]).toBe(looks[1])
+      expect(looks[0]!.equals(looks[1]!)).toBe(true)
     }
   }, 600_000)
 })

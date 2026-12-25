@@ -100,15 +100,9 @@ async function mount(router: Router, options: Partial<ListAddressOptions>) {
 const url = (router: Router) => router.currentRoute.value.fullPath
 
 describe('запись', () => {
-  test('при открытии дописывает сортировку и умолчания фильтров; чужие ключи и якорь на месте', async () => {
+  test('on open it appends the filter defaults but not the default sort; foreign keys and the anchor stay', async () => {
     const { router, address } = await open('/items?view=grid&flag#top')
-    expect(router.currentRoute.value.query).toEqual({
-      view: 'grid',
-      flag: null,
-      sortBy: 'createdAt',
-      sortOrder: 'desc',
-      datePreset: 'thisMonth',
-    })
+    expect(router.currentRoute.value.query).toEqual({ view: 'grid', flag: null, datePreset: 'thisMonth' })
     expect(router.currentRoute.value.hash).toBe('#top')
     expect(address.query.value).toEqual({ sortBy: 'createdAt', sortOrder: 'desc', datePreset: 'thisMonth' })
   })
@@ -133,8 +127,6 @@ describe('запись', () => {
     await flush()
     expect(router.currentRoute.value.query).toEqual({
       view: 'grid',
-      sortBy: 'createdAt',
-      sortOrder: 'desc',
       search: 'стол',
       kind: 'a',
       status: 'open,done',
@@ -143,7 +135,7 @@ describe('запись', () => {
     address.search.value = ''
     address.tab.value = null
     await flush()
-    expect(Object.keys(router.currentRoute.value.query)).toEqual(['view', 'sortBy', 'sortOrder', 'status'])
+    expect(Object.keys(router.currentRoute.value.query)).toEqual(['view', 'status'])
     router.back()
     await flush()
     expect(url(router)).toBe('/other')
@@ -160,25 +152,19 @@ describe('запись', () => {
     expect(navigations).toBe(0)
   })
 
-  test('щелчки по заголовку: по возрастанию, по убыванию, порядок списка; чужой ключ не принимается', async () => {
-    const { router, address } = await open('/items?sortBy=password&sortOrder=up')
-    expect(router.currentRoute.value.query).toMatchObject({ sortBy: 'createdAt', sortOrder: 'desc' })
+  test('header clicks: ascending, descending, the list order; only a choice is written; a foreign key is not taken', async () => {
+    const foreign = await open('/items?sortBy=password&sortOrder=up')
+    expect([foreign.address.sortBy.value, foreign.address.sortOrder.value]).toEqual(['createdAt', 'desc'])
+    const { router, address } = await open('/items')
     const seen: string[] = []
     for (const by of ['title', 'title', 'title', 'createdAt', 'createdAt', 'password']) {
       address.toggleSort(by)
       await flush()
-      seen.push(
-        `${String(router.currentRoute.value.query.sortBy)} ${String(router.currentRoute.value.query.sortOrder)}`,
-      )
+      const { sortBy, sortOrder } = router.currentRoute.value.query
+      seen.push(typeof sortBy === 'string' ? `${sortBy} ${String(sortOrder)}` : 'default')
     }
-    expect(seen).toEqual([
-      'title asc',
-      'title desc',
-      'createdAt desc',
-      'createdAt asc',
-      'createdAt desc',
-      'createdAt desc',
-    ])
+    /* The third click on «title» and the second on «createdAt» come back to the default, which leaves the address. */
+    expect(seen).toEqual(['title asc', 'title desc', 'default', 'createdAt asc', 'default', 'default'])
     expect(address.sortBy.value).toBe('createdAt')
   })
 })
@@ -223,7 +209,21 @@ describe('два списка на одной странице', () => {
       'desc',
       'desc',
     ])
-    expect(navigations).toBeLessThan(10)
+    /* The first returns to its default and writes it out: the second keeps its own. */
+    first.setSort('title', 'asc')
+    await flush()
+    expect([first.sortOrder.value, second.sortOrder.value]).toEqual(['asc', 'desc'])
+    expect(router.currentRoute.value.query).toMatchObject({ sortBy: 'title', sortOrder: 'asc' })
+    /* The second, back on its default, writes its search: the sort of the first stays in the address. */
+    second.setSort('createdAt', 'asc')
+    await flush()
+    first.setSort('title', 'desc')
+    await flush()
+    second.search.value = 'y'
+    await flush()
+    expect([first.sortOrder.value, second.sortOrder.value, first.search.value]).toEqual(['desc', 'asc', 'y'])
+    expect(router.currentRoute.value.query).toMatchObject({ sortBy: 'title', sortOrder: 'desc', search: 'y' })
+    expect(navigations).toBeLessThan(20)
   })
 })
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* СТРАНИЦА ВХОДА ПО КОДУ на Nuxt UI: два шага, отказы, повтор письма и возврат туда, куда человек шёл. Цвета, шрифт и скругления — темы
-   проекта; логотип, фон и слова — пропсы и слоты. Значки нарисованы здесь: в набор иконок сборки названные в пакете не попадают. */
+/* THE SIGN-IN BY CODE PAGE on Nuxt UI: two steps, refusals, resending the email and the way back to where the person was going. Colours, font and
+   radii are the project's theme; logo, background and words are props and slots. Icons are drawn here: those named in the package are not built. */
 
 import { navigateTo, preloadRouteComponents, useNuxtApp, useRoute } from 'nuxt/app'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
