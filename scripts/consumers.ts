@@ -96,7 +96,8 @@ async function check(project: string, commit: string): Promise<string[]> {
     }
     await assertInstalled(copy, commit)
     if (red.size === 0) return [`✓ ${name}: ${CHECKS.filter((item) => scripts[item] !== undefined).join(', ')}`]
-    await install(copy, `v${version}`)
+    /* The version of the project again, over the candidate. */
+    await must(copy, 'lane', 'exec', '--', 'bun', 'install', '--frozen-lockfile', '--force')
     const lines: string[] = []
     for (const [script, errors] of red) {
       const before = await verify(script, `v${version}`)
