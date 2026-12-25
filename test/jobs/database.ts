@@ -4,7 +4,7 @@ import { pgBossSchema } from '../../src/jobs/migrate.ts'
 import { until } from './until.ts'
 
 /* Своя база на каждый файл тестов: файлы идут параллельно, а схему pgboss каждый ставит и сносит сам. Имя с хвостом `_w<N>` движок
-   дорожек убирает вместе с ней. Занятые номера: 71–74 и 77–81 — `test/jobs`, 75 — `test/migrate`, 76 — `test/access`,
+   дорожек убирает вместе с ней. Занятые номера: 71–74 и 77–81 — `test/jobs`, 75 — `test/migrate`, 76 и 120–121 — `test/access`,
    82–83 — `test/sessions`, 84–85 — `test/operations`, 86–88 — `test/lists`,
    89–91 — `test/tables`, 92 — `test/better-auth`, 94 — `test/test-kit`. */
 

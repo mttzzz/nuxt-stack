@@ -1,6 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+/** Имена баз, которые тесту можно ломать: дорожки (`_dev`, `_w<N>`) и тестовые. */
+export const TEST_DATABASE = /(?:^|_)(?:dev|test|w\d+)$/u
+
 /** Пары `KEY=VALUE` из `.env.test`; файла нет — пусто. */
 export function readEnvTest(root = process.cwd()): Record<string, string> {
   const file = join(root, '.env.test')

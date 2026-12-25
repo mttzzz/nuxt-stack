@@ -1,0 +1,86 @@
+import { describe, expect, test } from 'bun:test'
+
+import { createRecords, nowhere } from '../../src/test/access/records.ts'
+
+const records = createRecords(
+  {
+    client: { own: 'c-own', foreign: 'c-foreign' },
+    company: { own: 'co-own', foreign: 'co-foreign' },
+    status: 'st-common',
+    projectStatus: { own: 'ps-own', foreign: 'ps-foreign' },
+    lead: { own: '100500', foreign: '100501' },
+    email: { foreign: 'stranger@example.com' },
+  },
+  { own: 'https://files.example.com/own.pdf', foreign: 'https://files.example.com/foreign.pdf' },
+)
+const CLIENT = [{ label: 'foreign', value: 'c-foreign' }]
+const LEAD = [{ label: 'foreign', value: '100501' }]
+
+describe('вид записи узнаётся по имени', () => {
+  test.each([
+    ['/api/clients/', 'id', 'c-own'],
+    ['/api/admin/my-clients/', 'id', 'c-own'],
+    ['/api/orders/', 'clientId', 'c-own'],
+    ['/api/companies/', 'id', 'co-own'],
+    ['/api/statuses/', 'id', 'st-common'],
+    ['/api/project-statuses/', 'id', 'ps-own'],
+    ['/api/projects/:id/statuses/', 'id', 'st-common'],
+    ['/api/project/statuses/', 'id', 'ps-own'],
+    ['/api/leads/', '', '100500'],
+  ])('%s:%s', (path, name, own) => {
+    expect(records.ofParameter(path, name)?.own).toBe(own)
+  })
+
+  test.each([
+    ['/api/profile/', 'id'],
+    ['/api/subclients/', 'id'],
+  ])('%s:%s — не описан', (path, name) => {
+    expect(records.ofParameter(path, name)).toBeUndefined()
+  })
+
+  test.each<[string, unknown, { label: string; value: string }[]]>([
+    ['clientId', 'c-own', CLIENT],
+    ['toClientId', '', CLIENT],
+    ['client_id', '', CLIENT],
+    ['clientIds', [], CLIENT],
+    ['amoCRMLeadId', 0, LEAD],
+    ['statusId', 'st-common', []],
+    ['name', 'Проба', []],
+    /* Имя чужое, а значение — своей записи. */
+    ['target', 'c-own', CLIENT],
+  ])('поле %s', (field, value, expected) => {
+    expect(records.foreignOf({ path: [field], value })).toEqual({ isFile: false, records: expected })
+  })
+
+  test.each(['fileUrl', 'image', 'avatar', 'pdfFile', 'storageKey', 'url'])('поле %s — адрес файла', (field) => {
+    expect(records.foreignOf({ path: [field], value: '' })).toEqual({
+      isFile: true,
+      records: [{ label: 'foreign', value: 'https://files.example.com/foreign.pdf' }],
+    })
+  })
+
+  test('похоже на id или файл, но не описано', () => {
+    expect(records.foreignOf({ path: ['supplierId'], value: '' })).toBeUndefined()
+    expect(createRecords({}).foreignOf({ path: ['fileUrl'], value: '' })).toBeUndefined()
+    /* Не id, хотя на него и кончается. */
+    expect(records.foreignOf({ path: ['paid'], value: '' })).toEqual({ isFile: false, records: [] })
+  })
+})
+
+test('метка находит id целиком, а короткое число не ищет вовсе', () => {
+  const { marks } = createRecords({ client: { own: '1', foreign: '2' }, order: { own: 'o-1', foreign: 'o-100' } })
+  expect(marks.map(({ value }) => value)).toEqual(['o-100'])
+  expect(['{"id":"o-100"}', '/orders/o-100/', 'o-100,o-7'].filter((text) => marks[0]!.token.test(text))).toHaveLength(3)
+  expect(['o-1001', 'zoo-100', 'o-10'].filter((text) => marks[0]!.token.test(text))).toEqual([])
+})
+
+test.each([
+  ['cm4x8k2p10000v8l5g7h2d9qz', /^cm4x8k2p10000v8l5g7[a-z\d]{6}$/u],
+  ['7c1f0f2e-5a1b-4c3d-8e9f-0a1b2c3d4e5f', /^7c1f0f2e-5a1b-4c3d-8e9f-0a1b2c[\da-f]{6}$/u],
+  ['12', /^900000012$/u],
+  ['2147483647', /^2147[0-4]\d{5}$/u],
+  ['stranger@example.com', /^stranger@examp[a-z]{2}\.[a-z]{3}$/u],
+])('id, под которым записи нет, — того же вида: %s', (id, pattern) => {
+  expect(nowhere(id)).toMatch(pattern)
+  expect(nowhere(id)).not.toBe(id)
+})

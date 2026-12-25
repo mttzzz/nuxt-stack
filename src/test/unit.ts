@@ -2,12 +2,10 @@ import { afterAll, afterEach, expect } from 'bun:test'
 import net from 'node:net'
 import { relative } from 'node:path'
 
-import { applyEnvTestFallback } from './env.ts'
+import { applyEnvTestFallback, TEST_DATABASE } from './env.ts'
 
 /* Клиенту базы адрес нужен уже на импорте, а соединяется он лениво: юнит получает тот, по которому никто не отвечает. */
 const DEAD_DATABASE_URL = 'postgres://unit:unit@127.0.0.1:1/unit'
-/* Базы, которые тесту можно ломать: дорожки (`_dev`, `_w<N>`) и тестовые. */
-const TEST_DATABASE = /(?:^|_)(?:dev|test|w\d+)$/u
 const LOCAL_PROTOCOLS: Record<string, true> = {
   'data:': true,
   'blob:': true,
