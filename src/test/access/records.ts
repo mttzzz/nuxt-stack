@@ -58,7 +58,13 @@ export const foreignOf = (records: AccessRecords): Foreign[] =>
     label === 'own' || value === undefined ? [] : [{ label, value }],
   )
 
-export function createRecords(described: Readonly<Record<string, string | AccessRecords>>, files: AccessRecords = {}) {
+export function createRecords(
+  described: Readonly<Record<string, string | AccessRecords>>,
+  files: AccessRecords = {},
+  links: readonly string[] = [],
+) {
+  const plain = new Set(links.map((name) => split(name).join()))
+  const holdsFile = (field: string): boolean => isFile(field) && !plain.has(split(field).join())
   const kinds = Object.entries(described)
     .map(([name, records]) => ({
       words: wordsOf(name),
@@ -81,7 +87,7 @@ export function createRecords(described: Readonly<Record<string, string | Access
 
   /** Чем заполнить поле, чтобы ручка приняла свою запись. */
   function ownOf(field: string): readonly unknown[] {
-    const { own } = (isFile(field) ? files : find(field)) ?? {}
+    const { own } = (holdsFile(field) ? files : find(field)) ?? {}
     if (own === undefined) return []
     const number = Number(own)
     return [own, [own], ...(Number.isNaN(number) ? [] : [number, [number]])]
@@ -92,6 +98,8 @@ export function createRecords(described: Readonly<Record<string, string | Access
     marks: [...marks.values()],
     /** Всё, чему положено быть в базе. */
     ids: all.flatMap((records) => Object.values(records).filter((id) => id !== undefined)),
+    /** Own records that can be recognised: what a select is asked for to learn its kind. */
+    owns: all.flatMap(({ own = '' }) => (isDistinct(own) ? [own] : [])),
     /** Записи параметра адреса: `path` — маршрут до него. */
     ofParameter: (path: string, name: string): AccessRecords | undefined => find(name) ?? find(path),
     ownOf,
@@ -99,7 +107,7 @@ export function createRecords(described: Readonly<Record<string, string | Access
     foreignOf({ path, value }: Leaf): { isFile: boolean; records: Foreign[] } | undefined {
       const field = fieldOf(path)
       if (typeof value === 'boolean') return { isFile: false, records: [] }
-      const isAddress = isFile(field)
+      const isAddress = holdsFile(field)
       /* Своя запись узнаётся и под чужим именем: `{ target: 'c-1' }`. */
       const known = all.find(({ own = '' }) => isDistinct(own) && own === String(value)) ?? find(field)
       const foreign = foreignOf((isAddress ? files : known) ?? {})

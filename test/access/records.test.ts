@@ -54,6 +54,13 @@ describe('вид записи узнаётся по имени', () => {
     expect(records.foreignOf({ path: [field], value })).toEqual({ isFile: false, records: expected })
   })
 
+  test('a field named as a plain link holds no stored file', () => {
+    const files = { own: 'https://files.example.com/own.pdf', foreign: 'https://files.example.com/foreign.pdf' }
+    const linked = createRecords({}, files, ['feedbackUrl'])
+    expect(linked.foreignOf({ path: ['feedback_url'], value: '' })).toEqual({ isFile: false, records: [] })
+    expect(linked.foreignOf({ path: ['fileUrl'], value: '' })?.isFile).toBe(true)
+  })
+
   test.each(['fileUrl', 'image', 'avatar', 'pdfFile', 'storageKey', 'url'])('поле %s — адрес файла', (field) => {
     expect(records.foreignOf({ path: [field], value: '' })).toEqual({
       isFile: true,
