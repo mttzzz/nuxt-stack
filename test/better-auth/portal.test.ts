@@ -201,6 +201,18 @@ describe('запрос кода', () => {
     expect(letters).toHaveLength(1)
   })
 
+  test('сессию офис читает сколько нужно: общий предел на адрес — только у остальных ручек', async () => {
+    const { call } = startServer([quiet()], { rateLimit: { enabled: true } })
+    const headers = { 'x-forwarded-for': '203.0.113.77' }
+    const last = async (path: string, method: string): Promise<number> => {
+      let status = 0
+      for (let count = 0; count < 101; count += 1) ({ status } = await call(path, { method, headers }))
+      return status
+    }
+    expect(await last('/sign-out', 'POST')).toBe(429)
+    expect(await last('/get-session', 'GET')).toBe(200)
+  })
+
   test('незнакомому и заблокированному — отказ словами', async () => {
     const { askCode, letters } = startServer([portal(), admin()])
     const refusals = [await askCode('nobody@example.com'), await askCode('exile@example.com')]

@@ -183,6 +183,17 @@ describe('стенд, поднятый руками', () => {
     expect(run.output()).toContain('сосед не готов')
   })
 
+  it('сразу после прогона и правки — прежний стенд ничей, и ждать, пока он погаснет, незачем', async () => {
+    const project = await createProject('', LONG_LINGER)
+    expect(await startRun(project, 'один').finish()).toBe(0)
+    project.write('server/api/items.get.ts', 'export default () => [1]\n')
+    const manual = startCli(project.root, ['test:server'], env)
+    await manual.printed('preview ready')
+    expect(project.count('builds')).toBe(2)
+    manual.kill('SIGINT')
+    expect(await manual.exited).toBe(0)
+  })
+
   it('ещё собирается — прогон ждёт его, а не собирает рядом', async () => {
     const project = await createProject()
     project.write('.tmp/build-ms', '1500')
@@ -204,7 +215,7 @@ describe('стенд, поднятый руками', () => {
     expect(await run.finish()).toBe(0)
     await delay(900)
     expect(await isUp(project)).toBe(true)
-    expect([project.count('builds'), project.count('starts')]).toEqual([1, 1])
+    expect([project.count('builds'), project.count('migrations'), project.count('starts')]).toEqual([1, 1, 1])
 
     manual.kill('SIGINT')
     await gone(project)
@@ -219,13 +230,31 @@ describe('стенд не поднялся', () => {
 
     const failed = startRun(project, 'сломан', ['--isolate'], ['./test/run.test.ts', './test/second.test.ts'])
     expect(await failed.exited).toBe(1)
-    expect(failed.output()).toContain('nuxt build упал с кодом 3')
+    /* Журнал напечатан один раз, а не в каждом файле. */
+    expect(failed.output().split('nuxt build упал с кодом 3')).toHaveLength(2)
     expect(failed.output()).toContain('[test:server] код выхода 1')
+    expect(failed.output()).toContain('причина — в первой ошибке прогона и в .tmp/test-stack/server.log')
     expect(failed.output()).not.toContain('не отвечает')
     expect(project.count('builds')).toBe(1)
 
     project.write('.env.test', good)
     expect(await startRun(project, 'исправлен').finish()).toBe(0)
+  })
+
+  it('сломанной сборки ждали двое — ошибка у обоих одна, и второй раз её не собирают', async () => {
+    const project = await createProject()
+    project.write('server/api/items.get.ts', 'ошибка\n')
+    project.hold('end')
+    const first = startRun(project, 'первый')
+    await until('сборка началась', () => project.count('builds') === 1)
+    const second = startRun(project, 'второй')
+    await second.printed('• стенд уже поднимают — жду')
+    project.release('end')
+    for (const run of [first, second]) {
+      expect(await run.exited).toBe(1)
+      expect(run.output()).toContain('nuxt build упал с кодом 3')
+    }
+    expect(project.count('builds')).toBe(1)
   })
 
   it('нет Postgres и Redis — названы оба, сборка не начинается, и ждёт их прогон один раз, а не в каждом файле', async () => {

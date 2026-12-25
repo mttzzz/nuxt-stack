@@ -40,7 +40,10 @@ defineSessionPlugin({
     const permissions = id === 'stranger' ? [] : ['viewClients']
     return {
       headers: new Headers(),
-      response: id === null ? null : { user: { id, permissions }, session: { id: 's', token: 't' } },
+      response:
+        id === null
+          ? null
+          : { user: { id, permissions }, session: { id: 's', token: 't', impersonatedBy: headers.get('x-visitor') } },
     }
   },
 })()
@@ -109,6 +112,27 @@ describe('ручка списка', () => {
     )
     expect(second.data.map((row) => row.id)).toEqual([44, 43, 41])
     expect(second.totalItems).toBeUndefined()
+  })
+
+  test('чьими глазами смотрят, знают и scope, и fetch: без этого строке не скажешь, что с ней можно', async () => {
+    const seen: (string | null)[] = []
+    const visited = defineListHandler(viewClients, {
+      id: clients.id,
+      sort: { createdAt: { column: clients.createdAt } },
+      defaultSort: { sortBy: 'createdAt', sortOrder: 'desc' },
+      scope: ({ session }) => {
+        seen.push(session.impersonatedBy)
+        return 'all'
+      },
+      fetch: async ({ session }) => {
+        seen.push(session.impersonatedBy)
+        return []
+      },
+    })
+    const app = new H3({ silent: true }).all('/', visited)
+    await app.request('/', { headers: { 'x-user': 'me', 'x-visitor': 'boss' } })
+    await app.request('/', { headers: { 'x-user': 'me' } })
+    expect(seen).toEqual(['boss', 'boss', null, null])
   })
 
   test('гостю 401, без права 403', async () => {
