@@ -7,6 +7,7 @@ import { computed, ref, toValue, useTemplateRef } from 'vue'
 import { UButton, UListbox } from '#components'
 
 import type { MissingName, SelectOption } from './filters.ts'
+import { keepHighlight } from './keep-highlight.ts'
 import { isByHand, type SingleSelectSearch } from './select-search.ts'
 import type { FilterToken, Filters } from './use-filters.ts'
 
@@ -19,6 +20,7 @@ const { token, filters, search } = defineProps<{
 const { icons } = useAppConfig().ui
 const panel = useTemplateRef<HTMLElement>('panel')
 const term = search?.searchTerm ?? ref('')
+const onLeave = keepHighlight(panel, term)
 
 const selected = computed(() => (Array.isArray(token.value) ? token.value : []))
 /* Из адреса значения приходят строками, а в вариантах бывают числами: сверяем как строки. */
@@ -111,6 +113,7 @@ async function retry(): Promise<void> {
       :ignore-filter="search !== undefined"
       :loading="isLoading"
       :filter="{ placeholder: 'Поиск...', icon: icons.search }"
+      @leave="onLeave"
     >
       <template #item-label="{ item }">
         <span :data-testid="`mega-filter-value-${token.key}-${item.value}`">{{ item.label }}</span>

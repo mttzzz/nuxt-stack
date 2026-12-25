@@ -272,6 +272,17 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await finder().inputValue()).toBe('')
     })
 
+    test('the list of filters shrinks from under a resting mouse → Enter still adds the found one', async () => {
+      await open()
+      await addButton().click()
+      await options().nth(4).hover()
+      await page.keyboard.type('опл')
+      await until(names, ['Оплачено\nда или нет'])
+      await page.waitForTimeout(300)
+      await page.keyboard.press('Enter')
+      await until(() => dialog().getByRole('option', { name: 'Любое' }).count(), 1)
+    })
+
     test('когда добавлять нечего, так и сказано', async () => {
       await open(EVERY)
       await addButton().click()
@@ -337,6 +348,31 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       })
       await until(names, ['Мария Лис'])
       expect(await query()).toEqual({})
+      await page.keyboard.press('Enter')
+      await until(query, { manager: '3' })
+    })
+
+    test('the answer is shorter than «Загрузка…» and slips from under a resting mouse → Enter still takes the found row', async () => {
+      await open('/')
+      await addButton().click()
+      await option('manager').click()
+      await until(names, ['Анна Ковалёва', 'Игорь Петров', 'Мария Лис'])
+      const { promise: isAnswered, resolve: answer } = Promise.withResolvers<undefined>()
+      await page.route(
+        (url) => url.searchParams.has('search'),
+        async (route) => {
+          await isAnswered
+          await route.continue()
+        },
+      )
+      await page.keyboard.type('мар')
+      await dialog().getByText('Загрузка…').waitFor()
+      const list = (await dialog().locator('[data-slot="root"]').first().boundingBox())!
+      await page.mouse.move(list.x + 40, list.y + list.height - 4)
+      answer(undefined)
+      await until(names, ['Мария Лис'])
+      /* The browser tells about the pointer a frame or two later than the list changes. */
+      await page.waitForTimeout(300)
       await page.keyboard.press('Enter')
       await until(query, { manager: '3' })
     })

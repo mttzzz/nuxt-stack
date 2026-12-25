@@ -8,6 +8,7 @@ import { UButton, UListbox, UPopover, USwitch, UTooltip } from '#components'
 
 import { AddFilterIcon, FilterIcon } from '../icons.ts'
 import type { FilterDefinition } from './filters.ts'
+import { keepHighlight } from './keep-highlight.ts'
 import type { Filters } from './use-filters.ts'
 
 const { filters } = defineProps<{ filters: Filters }>()
@@ -39,6 +40,7 @@ const isOpen = ref(false)
 const search = ref('')
 const button = useTemplateRef<{ $el: HTMLElement }>('button')
 const panel = useTemplateRef<HTMLElement>('panel')
+const onLeave = keepHighlight(panel, search)
 
 /* Выбранный ждёт, пока список уйдёт с экрана. `closeAutoFocus` Reka отдаёт, когда содержимое уже снято, — тогда появляется чип и
    открывает свой редактор. Раньше срока он закрылся бы сам: возврат фокуса на кнопку для него — щелчок мимо. */
@@ -112,6 +114,7 @@ watch(isOpen, (open) => {
           :model-value="null"
           :filter="{ placeholder: 'Найти фильтр...', icon: icons.search }"
           :filter-fields="['label', 'key']"
+          @leave="onLeave"
           @update:model-value="choose"
         >
           <template #item-label="{ item }">
