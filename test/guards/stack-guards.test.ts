@@ -14,7 +14,9 @@ afterAll(project.remove)
 function runGuards(options: object, changes: Changes = {}): { status: number | null; output: string } {
   const source = `import { stackGuards } from '${GUARDS}'\n\nstackGuards(${JSON.stringify(options)})\n`
   const cwd = project.change({ ...changes, [TEST]: source })
-  const { status, stdout, stderr } = spawnSync(process.execPath, ['test', `./${TEST}`], { cwd, encoding: 'utf8' })
+  /* Bun prints less to an agent: skipped tests are not named. */
+  const env = { ...process.env, AGENT: undefined, CLAUDECODE: undefined, REPL_ID: undefined }
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['test', `./${TEST}`], { cwd, encoding: 'utf8', env })
   return { status, output: `${stdout}${stderr}` }
 }
 

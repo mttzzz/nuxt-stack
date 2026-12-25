@@ -104,6 +104,10 @@ async function run(step: string, command: readonly string[] = [step]): Promise<S
       /* With it `bun test` rejects a forgotten `.only`; without it, it passes green after running just that one test. */
       CI: '1',
       NO_COLOR: '1',
+      /* With these Bun prints less, and skipped tests lose their names. */
+      AGENT: undefined,
+      CLAUDECODE: undefined,
+      REPL_ID: undefined,
       PW_TEST_REPORTER: fileURLToPath(new URL('./check-playwright.ts', import.meta.url)),
     },
     stdio: ['ignore', output, output],
