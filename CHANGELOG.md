@@ -43,6 +43,8 @@ Everything below is optional.
   forms and spoils the server's answers. It names what used to be found by eye: the server refused and the screen says "no data", `12.50` became 1250, a list
   does not fit. Describe the portal in `test/pages.ts` (`definePages` from `/test/inspect`) and add `axe-core` to `devDependencies`:
   [docs/inspect.md](docs/inspect.md). The first inventory is long: go page by page (`--only /orders`), record what is accepted with `--update`.
+  Text of the colour of its background, «не найдено» beside words about a failure, a search forgotten by «Назад» are among the findings. A page nothing in
+  the interface leads to needs its address in `params`.
 - **`standTest` measures the page every passed e2e test stopped on:** text cut off or lying on other text, a button covered or beyond the edge, `undefined` on
   the screen. Findings are a line at the end of the run and `.tmp/inspect/e2e.json`; tests do not go red from them. To make a new finding fail a test,
   add `test/known-findings.json` with `{}` and run `playwright test --update-snapshots`.
@@ -158,13 +160,26 @@ Everything below is optional.
     the page limits the list to (`limit`, `partnerId`) goes to `scope`;
   - `<DataTable :list="list" :columns="columns" :to="({ id }) => `/orders/${id}`" caption="Заказы" empty="Заказов пока нет">`; cells are `UTable` slots:
     `#client-cell="{ row }"`;
-  - a column's width is `meta: { width: '150px' }` or `meta: { weight: 2, minWidth: '180px' }`; keep your presets as plain objects of yours;
+    — a column's width is `meta: { width: '150px' }` or `meta: { weight: 2, minWidth: '180px' }` (type `ColumnWidth`), and `from: 'sm'` leaves the column
+    out of a narrower table; keep your presets as plain objects of yours;
+    — a tab chosen from the start — `useList({ tabKey, tabInitial })`, and a `watch` that filled it in goes away; your words for an empty search — the slot
+    `#nothing-found="{ reset }"`; your words for a refusal — `failureText`; «Back» that undoes the last search, sort or filter — `history: 'push'`;
+    — filters remembered under the path of the page — `memoryKey: route.path`, or everybody loses the saved ones;
+    — the spinner of a search field beside the table — `list.isLoading`;
+    — your own code that took deleted rows out of the selection is not needed: a row that leaves the list leaves `v-model:selected`;
   - remove `@click.stop` on links and buttons inside rows, `rowEstimateSize`, `get-row-id` and your own `useListScroll`;
   - a table in a modal or a panel, on a page without `UDashboardNavbar`, or in a project without `createQueryClient`: `useList({ ownFailure: true })`, and
     it names every failure itself.
 
   A list with page numbers moves together with its handler: it needs the `/lists` protocol (`defineListHandler`). [docs/tables.md](docs/tables.md#таблица-списка).
 
+- **`useInfiniteRows`: a quiet refresh reads everything loaded, not only the first page.** A row further down no longer stays changed or deleted on the
+  screen, and a row that leaves the top no longer announces «Новых: 1». One page deep the request is as before; deeper, a request takes up to 200 rows with
+  `limit`. An endpoint of yours that answers 400 or 422 to that is read by its ordinary pages. Past 1 000 rows the rest is read again by scrolling.
+- **The default sort is no longer written to the address.** `/orders` stays `/orders`. A test that expected `?sortBy=…&sortOrder=…` after opening a list
+  drops that expectation.
+- **A search field with `v-model.lazy` loses typed characters** when it rerenders on an answer. Hold the text in a `ref` and send it on `@change`:
+  [docs/tables.md](docs/tables.md#таблица-списка).
 - **The package's components are written in ordinary Tailwind and Nuxt UI classes, with `ui.experimental.componentDetection` too.** The module shows the
   project's Tailwind its components and tells Nuxt UI what they are built from: listing `'Alert'`, `'Button'`, `'Calendar'` and the rest in
   `componentDetection` for the sake of the filter bar, the failure strip and sign-in is no longer needed — remove it. Styles grow by 0.1 KB (brotli), with

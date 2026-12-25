@@ -21,7 +21,8 @@ it('timeout у ofetch кончается на заголовках, а signal о
   const byTimeout = request({ timeout: 2_000 })
   /* The signal is later: when it goes off, `timeout` is long over. */
   expect(await request({ signal: timeoutSignal(2_500) })).toBe('timeout')
-  expect(Bun.peek.status(byTimeout)).toBe('pending')
+  /* Not the status: a red run has to say what came instead. */
+  expect(Bun.peek(byTimeout)).toBe(byTimeout)
 
   await first.body?.cancel()
   await server.stop()

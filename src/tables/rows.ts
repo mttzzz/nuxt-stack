@@ -160,6 +160,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
   /* Rows of the server's order the list holds, and the rows of one ordinary page: a quiet refresh reads the former anew. */
   let depth = 0
   let pageSize = 0
+  let portion = PORTION
   const removals = new Set<(isGone: (row: Row) => boolean) => void>()
   let busy = false
   const waiting: (() => void)[] = []
@@ -251,15 +252,26 @@ export function useInfiniteRows<Row, Extra = unknown>(
     return data.slice(0, last === -1 ? data.length : last).filter((row) => !known.has(rowKey(row)))
   }
 
+  /* An endpoint of the project may take less in one request than `/lists` does, and refuses more: then the portions are its ordinary pages. */
+  async function sendPortion(request: Request, cursor: string | null, wanted: number): Promise<ListPage<Row, Extra>> {
+    const limit = portion > pageSize ? Math.min(portion, wanted) : undefined
+    try {
+      return await send(request, cursor, { isQuiet: true, limit })
+    } catch (error) {
+      if (limit === undefined || ![400, 422].includes(describeFailure(error).status ?? 0)) throw error
+      portion = 0
+      return send(request, cursor, { isQuiet: true })
+    }
+  }
+
   /** The loaded rows anew, in portions by the cursor: a changed or deleted one must not stay on the screen as it was. */
   async function readLoaded(request: Request): Promise<ListPage<Row, Extra>> {
     const mine = epoch
     /* `loadMore` may add rows while the portions go: what is wanted is asked for again each time. */
     const wanted = () => Math.min(DEPTH, Math.max(depth, rows.value.length))
-    const first = await send(request, null, {
-      isQuiet: true,
-      limit: pageSize > 0 && wanted() > pageSize ? Math.min(PORTION, wanted()) : undefined,
-    })
+    const first = await (pageSize > 0 && wanted() > pageSize
+      ? sendPortion(request, null, wanted())
+      : send(request, null, { isQuiet: true }))
     let { data, nextCursor: cursor } = first
     while (cursor !== null && data.length < DEPTH) {
       /* The selection changed: nobody waits for this answer any more. */
@@ -268,9 +280,8 @@ export function useInfiniteRows<Row, Extra = unknown>(
       const above = nearTop.value ? 0 : newcomers(data).length
       const short = wanted() - (data.length - above)
       if (short <= 0) break
-      const limit = Math.min(PORTION, DEPTH - data.length, Math.max(short, above))
       // oxlint-disable-next-line no-await-in-loop -- the cursor of a portion comes with the one before
-      const next = await send(request, cursor, { isQuiet: true, limit })
+      const next = await sendPortion(request, cursor, Math.min(DEPTH - data.length, Math.max(short, above)))
       const seen = new Set(data.map((row) => rowKey(row)))
       data = data.concat(next.data.filter((row) => !seen.has(rowKey(row))))
       cursor = next.nextCursor

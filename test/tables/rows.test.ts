@@ -863,6 +863,25 @@ describe('a quiet refresh reads the loaded rows anew', () => {
     expect(ids(list)).toEqual([...numbers(1, 400), ...older])
   })
 
+  test('an endpoint that refuses a larger portion is asked by its ordinary pages, and is not asked for more again', async () => {
+    const { list } = open()
+    await loadPages(list, 2)
+    list.nearTop.value = false
+    server.intercept = (url) =>
+      url.searchParams.has('limit') ? Response.json({ message: 'limit' }, { status: 400 }) : undefined
+    const limits = async () => {
+      server.hits.length = 0
+      await list.refreshHead()
+      return server.hits.map((url) => url.searchParams.has('limit'))
+    }
+    await write("update tables_items set title = 'edited' where id = 80")
+    expect(await limits()).toEqual([true, false, false])
+    expect(titleOf(list, 80)).toBe('edited')
+    expect(ids(list)).toEqual(numbers(1, 100))
+    expect([...directReads].at(-1)!.error()).toBeUndefined()
+    expect(await limits()).toEqual([false, false])
+  })
+
   test('a row that leaves the top announces no new one: a colleague’s delete and an own `removeRow`', async () => {
     const { list } = open()
     await list.refresh()
