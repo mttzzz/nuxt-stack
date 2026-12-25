@@ -123,6 +123,15 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'lefthook.yml: файла нет',
     },
     {
+      rule: 'формат проверяется там, где лежат все файлы',
+      changes: edit(
+        'lefthook.yml',
+        'LANE_PLACE=home sh scripts/hook-run.sh bun run fmt:check',
+        'sh scripts/hook-run.sh bun run fmt:check',
+      ),
+      says: 'lefthook.yml: «sh scripts/hook-run.sh bun run fmt:check» — начните с LANE_PLACE=',
+    },
+    {
       rule: 'других линтеров и форматтеров нет, а .vue проверяет одна версия',
       changes: edit('package.json', '"@example/tool"', '"vue-tsc"'),
       says: 'package.json: vue-tsc — его заменяет встроенное в Bun',

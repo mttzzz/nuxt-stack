@@ -1,9 +1,11 @@
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { setImmediate } from 'node:timers/promises'
 
+import { ofetch } from 'ofetch'
 import { effectScope, type EffectScope, shallowRef } from 'vue'
 
 import { provideAccess, type SessionHandlers, type SessionStore, watchSession } from '../../src/access/client/index.ts'
+import { createFailureText, describeFailure } from '../../src/errors/index.ts'
 import { type Auth, type AuthServer, signedIn, startAuth } from './helpers/auth-store.ts'
 
 /* Настоящий стор Better Auth и обёртка `fetch` вокруг управляемого сервера: что вкладка узнала о сессии и дошёл ли ответ до вызвавшего
@@ -21,6 +23,9 @@ const refusal = (statusCode: number, code: string) =>
   Response.json({ statusCode, message: 'отказ', data: { code } }, { status: statusCode })
 const UNAVAILABLE = () => refusal(503, 'SESSION_UNAVAILABLE')
 const UNAUTHORIZED = () => refusal(401, 'UNAUTHORIZED')
+
+/* Уведомление ждёт, не назовёт ли отказ сам проект. */
+const saidOrNot = () => Bun.sleep(400)
 
 async function start(session: AuthServer['session'], answer: () => Response): Promise<void> {
   auth = startAuth(session)
@@ -46,15 +51,12 @@ afterAll(() => {
 })
 
 describe('503', () => {
-  test('нашего приложения о сессии — unavailable("session"), раньше ответа; тело ответа цело', async () => {
+  test('нашего приложения о сессии — unavailable("session"); тело ответа цело', async () => {
     await start(signedIn(), UNAVAILABLE)
-    const order: string[] = []
-    unavailable.mockImplementation((kind) => {
-      order.push(kind)
-    })
-    const response = await fetch('/api/orders', { method: 'PATCH' }).finally(() => order.push('ответ'))
+    const response = await fetch('/api/orders', { method: 'PATCH' })
 
-    expect(order).toEqual(['session', 'ответ'])
+    await saidOrNot()
+    expect(unavailable.mock.calls).toEqual([['session']])
     expect(await response.json()).toMatchObject({ data: { code: 'SESSION_UNAVAILABLE' } })
     expect(network).toHaveBeenCalledWith('/api/orders', { method: 'PATCH' })
     expect(ended).not.toHaveBeenCalled()
@@ -68,7 +70,32 @@ describe('503', () => {
   ])('шлюза (%s) — unavailable("gateway")', async (_name, answer) => {
     await start(signedIn(), answer)
     expect((await fetch('/api/orders', { method: 'POST' })).status).toBe(503)
+    await saidOrNot()
     expect(unavailable.mock.calls).toEqual([['gateway']])
+  })
+
+  /* Слова проекта точнее: «неизвестно, выполнилось ли действие». Два уведомления на одно нажатие спорили бы. */
+  test.each([
+    ['сам отказ', (error: unknown) => error],
+    ['его разбор', describeFailure],
+    ['ошибку проекта с этой причиной', (error: unknown) => new Error('Не сохранилось', { cause: error })],
+  ])('проект уже назвал %s словами — второй раз не говорим', async (_name, wrap) => {
+    await start(signedIn(), () => new Response('no healthy upstream', { status: 503 }))
+    const failureText = createFailureText()
+    const words = await ofetch('/api/orders', { method: 'POST', baseURL: 'https://app.example.com' }).catch(
+      (error: unknown) => failureText(wrap(error), { fallback: 'Не удалось сохранить' }),
+    )
+    expect(words).toBeString()
+    await saidOrNot()
+    expect(unavailable).not.toHaveBeenCalled()
+  })
+
+  test('словами назван другой отказ — об этом сказать некому, говорим', async () => {
+    await start(signedIn(), () => new Response('no healthy upstream', { status: 503 }))
+    createFailureText()(new Error('другое'), { fallback: 'Не удалось сохранить' })
+    await fetch('/api/orders', { method: 'POST' })
+    await saidOrNot()
+    expect(unavailable).toHaveBeenCalledTimes(1)
   })
 
   /* Полоска перечитывает сама: уведомление всплывало бы на каждой её попытке. */
@@ -80,12 +107,14 @@ describe('503', () => {
     await fetch('/api/orders')
     await fetch('/api/orders', { method: 'head' })
     await fetch(new Request('https://app.example.com/api/orders'))
+    await saidOrNot()
     expect(unavailable).not.toHaveBeenCalled()
   })
 
   test('нашего приложения о другом — дело вызвавшего кода', async () => {
     await start(signedIn(), () => refusal(503, 'QUEUE_DOWN'))
     await fetch('/api/orders', { method: 'POST' })
+    await saidOrNot()
     expect(unavailable).not.toHaveBeenCalled()
   })
 })
@@ -104,6 +133,7 @@ test.each<[string, RequestInfo | URL, boolean]>([
 ])('чей ответ: %s', async (_name, input, ours) => {
   await start(signedIn(), UNAVAILABLE)
   await fetch(input, { method: 'POST' })
+  await saidOrNot()
   expect(unavailable).toHaveBeenCalledTimes(ours ? 1 : 0)
 })
 
@@ -112,6 +142,7 @@ test('ответ пришёл с другого адреса, после пер�
     Object.defineProperty(new Response('SlowDown', { status: 503 }), 'url', { value: 'https://cdn.example.com/a.pdf' }),
   )
   await fetch('/api/files/1', { method: 'POST' })
+  await saidOrNot()
   expect(unavailable).not.toHaveBeenCalled()
 })
 

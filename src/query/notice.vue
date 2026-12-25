@@ -25,10 +25,11 @@ const actions = computed(() => [
   <div
     v-if="words"
     class="read-notice"
+    :class="words.color"
     role="alert"
   >
     <UAlert
-      color="error"
+      :color="words.color"
       variant="subtle"
       orientation="horizontal"
       :icon="NoAnswerIcon"
@@ -45,6 +46,11 @@ const actions = computed(() => [
   .read-notice {
     flex: none;
     padding: 0.75rem 1rem;
+  }
+
+  /* Жёлтые буквы на светло-жёлтом не прочесть. */
+  .warning :deep(:is([data-slot='title'], [data-slot='description'])) {
+    color: var(--ui-text-highlighted);
   }
 
   @media (min-width: 640px) {

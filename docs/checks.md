@@ -34,6 +34,8 @@
   `{ ...item, id }` в `map` превращает в `Object.assign(item, { id })`, и меняется исходный объект.
 - Своё — в конец общей команды, через `&&`: `… && bun run typecheck:packages`.
 - `fmt:check`, `lint`, `typecheck` и `lint:vue` идут в pre-push (`lefthook.yml`) без условий. `lint:vue` — после `typecheck`: тот пересобирает `.nuxt`. Пуш мимо хука — в той команде, без которой не выкатывают.
+- **`fmt:check` закрепите за машиной, где лежат все файлы:** `LANE_PLACE=<машина> sh scripts/hook-run.sh bun run fmt:check`. В копию на другой машине
+  `AGENTS.md` и `docs/` не ездят, и там проверка зелёная при любом их формате. То же — любой шаг, который читает документы.
 - **`@types/bun` — не ниже 1.5.0.** По типам 1.4 `expect(…).rejects` и `.resolves` ничего не возвращают, и `await-thenable` просит убрать нужный `await`.
 - `eslint`, `prettier`, `oxlint`, `oxfmt`, `vue-tsc` не нужны. `@mttzzz/vue-typecheck` у всех одной версии, её называет гард: `v0.3.1`.
 

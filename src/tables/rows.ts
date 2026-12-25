@@ -16,6 +16,7 @@ import {
   watch,
 } from 'vue'
 
+import { watchDirectRead } from '../errors/direct-reads.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
 import { dropPage, readPage, writePage } from './cache.ts'
 import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
@@ -114,6 +115,9 @@ export function useInfiniteRows<Row, Extra = unknown>(
   const status = shallowRef<RowsStatus>('idle')
   const failure = shallowRef<Failure>()
   const pending = shallowRef<Row[]>([])
+  /* Отдельно от `failure`: строки на экране целы, а о сбое скажет общая полоска. */
+  const staleFailure = shallowRef<unknown>()
+  let loadedAt = 0
   const nearTop = shallowRef(true)
   const scrollTopSeq = shallowRef(0)
 
@@ -190,7 +194,13 @@ export function useInfiniteRows<Row, Extra = unknown>(
     )
   }
 
+  function markFresh(): void {
+    staleFailure.value = undefined
+    loadedAt = Date.now()
+  }
+
   function swap(request: Request, page: ListPage<Row, Extra>): void {
+    markFresh()
     restarts += 1
     shown.value = request
     rows.value = page.data
@@ -236,6 +246,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
       extra.value = undefined
       pending.value = []
       jumpOnSwap = false
+      staleFailure.value = undefined
       /* Сервер только что отказал: отложенное на время загрузки перечитает «Повторить» или следующее событие. */
       wantsHead = undefined
       failure.value = describeFailure(error)
@@ -273,13 +284,15 @@ export function useInfiniteRows<Row, Extra = unknown>(
           known.add(key)
           return fresh.get(key) ?? row
         })
+        markFresh()
         pending.value = page.data.filter((row) => !known.has(rowKey(row)))
         totalItems.value = page.totalItems
         extra.value = page.extra
       }
       remember(request, page)
-    } catch {
-      /* Тихое обновление не удалось: строки остаются, догонит следующее событие. */
+    } catch (error) {
+      /* Строки остаются, а событие уже учтено и второй раз не придёт: догонит полоска. */
+      if (mine === epoch) staleFailure.value = error
     }
   }
 
@@ -464,6 +477,12 @@ export function useInfiniteRows<Row, Extra = unknown>(
     if (missed && !isHidden()) void readHead()
   }
   /* На сервере область компонента не закрывается: слушатель копился бы на каждый запрос. */
+  watchDirectRead({
+    error: () => staleFailure.value,
+    hasData: () => shown.value !== undefined,
+    staleSince: () => loadedAt,
+    retry: readHead,
+  })
   if (!import.meta.server) globalThis.document?.addEventListener('visibilitychange', onVisible)
   if (getCurrentScope()) {
     onScopeDispose(() => {

@@ -21,7 +21,17 @@ export interface ReadTrouble {
   staleSince?: number
   /** Другое чтение этой страницы удалось; неважное (`ownFailure`: меню, счётчик) не в счёт. */
   isPartial: boolean
+  /** Отказа не было: сервер просто долго не отвечает. */
+  isSlow: boolean
 }
+
+/* Отказ уже был, но запрос ещё повторяет сам: на выкатке второй ответ приходит через секунду, и полоска мигнула бы. */
+const REFUSED_MS = 3000
+/* Молчит без отказа: шлюз ждал бы его минуты, а человек смотрит на пустой экран. */
+const SLOW_MS = 10_000
+
+/* С какого времени человек ждёт первых данных; повторы — то же ожидание. */
+const waitingSince = new WeakMap<Query, number>()
 
 /* `meta` — у места, а не у ключа: одно чтение бывает и счётчиком в меню, и вкладкой, которая его и показывает. В `query.meta` остаётся
    пометка того, кто пришёл последним. */
@@ -31,8 +41,22 @@ const isExpected = (query: Query): boolean =>
     return isOn !== false && meta?.ownFailure !== true
   })
 
-/* Перечитывание без данных снимает с запроса ошибку до ответа: названный сбой помним, иначе полоска мигала бы на каждой попытке. */
 const isUnanswered = (query: Query): boolean => query.state.status === 'pending' && query.state.fetchStatus !== 'idle'
+
+/** Сколько человек уже ждёт первых данных этого запроса. */
+function waitedFor(query: Query): number {
+  const since = waitingSince.get(query) ?? Date.now()
+  waitingSince.set(query, since)
+  return Date.now() - since
+}
+
+/** На экране есть чтение без ответа: посмотреть на него надо ещё раз. */
+export const isWaiting = (client: QueryClient): boolean =>
+  judges.has(client) &&
+  client
+    .getQueryCache()
+    .getAll()
+    .some((query) => query.isActive() && isUnanswered(query) && isExpected(query))
 
 /** `before` — что уже сказано. */
 export function readTrouble(client: QueryClient, before?: ReadTrouble): ReadTrouble | undefined {
@@ -43,23 +67,39 @@ export function readTrouble(client: QueryClient, before?: ReadTrouble): ReadTrou
     .getQueryCache()
     .getAll()
     .filter((query) => query.isActive())
+  const slow: Query[] = []
   const queries = shown.filter((query) => {
     const { state } = query
-    if (state.status !== 'error') return isUnanswered(query) && before?.queries.includes(query)
-    return isExpected(query) && isSilent(state.error)
+    if (!isUnanswered(query)) {
+      waitingSince.delete(query)
+      return state.status === 'error' && isExpected(query) && isSilent(state.error)
+    }
+    /* Перечитывание без данных снимает с запроса ошибку до ответа: названный сбой помним, иначе полоска мигала бы на каждой попытке. */
+    const waited = waitedFor(query)
+    if (before?.isSlow === false && before.queries.includes(query)) return true
+    if (!isExpected(query)) return false
+    if (state.fetchFailureCount > 0) return waited >= REFUSED_MS && isSilent(state.fetchFailureReason)
+    if (waited >= SLOW_MS) slow.push(query)
+    return false
   })
   const reads = [...directReads].filter((read) => {
     const error = read.error()
     return error !== undefined && isSilent(error)
   })
-  if (queries.length + reads.length === 0) return undefined
+  if (queries.length + reads.length === 0) {
+    return slow.length === 0 ? undefined : { queries: slow, reads, isPartial: false, isSlow: true }
+  }
   const isPartial =
     shown.some((query) => isExpected(query) && query.state.data !== undefined) ||
     [...directReads].some((read) => read.hasData())
   /* Не пришло продолжение бесконечного списка: показанное свежее, не хватает следующей страницы. */
   const isMissing =
-    reads.length > 0 ||
+    reads.some((read) => read.staleSince === undefined) ||
     queries.some(({ state }) => state.data === undefined || state.fetchMeta?.fetchMore !== undefined)
-  if (isMissing) return { queries, reads, isPartial }
-  return { queries, reads, isPartial, staleSince: Math.min(...queries.map(({ state }) => state.dataUpdatedAt)) }
+  if (isMissing) return { queries, reads, isPartial, isSlow: false }
+  const loadedAt = [
+    ...queries.map(({ state }) => state.dataUpdatedAt),
+    ...reads.flatMap((read) => read.staleSince?.() ?? []),
+  ]
+  return { queries, reads, isPartial, isSlow: false, staleSince: Math.min(...loadedAt) }
 }

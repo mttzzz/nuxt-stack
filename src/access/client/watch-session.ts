@@ -1,13 +1,18 @@
 import { watch } from 'vue'
 
+import { isSaid } from '../../errors/said.ts'
 import { isRead } from '../../request-kind.ts'
 import { sessionProblem, type UnavailableKind, unavailableKind } from '../session-problem.ts'
 import { currentAccess, isReadFailure, isSignedIn, whenAnswered } from './store.ts'
 
+/* Столько ждём слов самого действия: ответ ещё дочитывают и разбирают, а человек такой паузы не заметит. */
+const OWN_WORDS_MS = 300
+
 export interface SessionHandlers {
   /**
-   * Сервис временно недоступен, и действие человека не прошло. Сессия, скорее всего, жива: вкладку не уводим, действие можно повторить. О
-   * чтениях не приходит: о них говорит сам экран, а читают вкладки и без человека.
+   * Сервис временно недоступен, и действие человека не прошло, а страница об этом промолчала: назвала отказ словами `createFailureText` —
+   * не приходит. Сессия, скорее всего, жива: вкладку не уводим, действие можно повторить. О чтениях не приходит: о них говорит сам экран, а
+   * читают вкладки и без человека.
    */
   unavailable: (kind: UnavailableKind) => void
   /**
@@ -64,11 +69,18 @@ export function watchSession({ unavailable, ended }: SessionHandlers): void {
     if (isReadFailure(await whenAnswered(session, { fresh: true }))) unavailable('session')
   }
 
+  /* Действие назовёт свой отказ само, и точнее: «неизвестно, выполнилось ли». Ждём этих слов и говорим, только если их нет. */
+  function sayUnlessSaid(response: Response, kind: UnavailableKind): void {
+    setTimeout(() => {
+      if (!isSaid(response)) unavailable(kind)
+    }, OWN_WORDS_MS)
+  }
+
   async function inspect(response: Response, wasRead: boolean): Promise<void> {
     const body = await jsonOf(response)
     const kind = unavailableKind(response.status, body)
     if (kind !== undefined) {
-      if (!wasRead) unavailable(kind)
+      if (!wasRead) sayUnlessSaid(response, kind)
     } else if (sessionProblem(response.status, body) === 'ended' && isSignedIn(session.value)) {
       /* Отказ приходит пачкой, а каждое новое чтение отменяло бы предыдущее. Гостю перечитывать нечего: для него 401 — не новость. */
       checking ??= check().finally(() => {

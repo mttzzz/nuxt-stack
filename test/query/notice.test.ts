@@ -37,6 +37,8 @@ describe.each(engines)('$name', ({ launch }) => {
   let answer: (route: Route) => Promise<void>
   let reads: number
   let asked: string[]
+  const rows = (title: string) => (route: Route) =>
+    route.fulfill({ json: { data: [{ id: 1, title }], nextCursor: null, totalItems: 1 } })
   const say = (status: number) => (route: Route) =>
     status === 200
       ? route.fulfill({
@@ -112,6 +114,73 @@ describe.each(engines)('$name', ({ launch }) => {
     await page.getByText('Заказ 2').waitFor()
     await strip().waitFor({ state: 'detached' })
     expect(reads).toBe(2)
+  })
+
+  describe('ответа ещё нет', () => {
+    const hang = () => new Promise<void>(() => {})
+
+    test('сервер лежит при открытии -> сказано через три секунды, а не после всех повторов; ожил -> полоски нет', async () => {
+      await open('/?retrying', say(503))
+      await pass(2000)
+      expect(await strip().count()).toBe(0)
+      await pass(2000)
+      expect(await words()).toEqual(MISSING)
+      expect(reads).toBeLessThan(4)
+
+      answer = say(200)
+      await pass(8000)
+      await page.getByText('Заказ 1').waitFor()
+      await pass(1000)
+      expect(await strip().count()).toBe(0)
+    })
+
+    test('отказ один, повтор ответил -> молчим', async () => {
+      await open('/?retrying', say(503))
+      answer = say(200)
+      await pass(1000)
+      await page.getByText('Заказ 1').waitFor()
+      await pass(5000)
+      expect(await strip().count()).toBe(0)
+      expect(reads).toBe(2)
+    })
+
+    test('сервер молчит десять секунд -> сказано; сами не прерываем, «Повторить» спрашивает заново', async () => {
+      await open('/', hang)
+      await pass(8000)
+      expect(await strip().count()).toBe(0)
+      await pass(4000)
+      expect(await words()).toEqual(['Сервер отвечает дольше обычного', 'Ждём. Можно спросить ещё раз.', 'Повторить'])
+      await pass(120_000)
+      expect(reads).toBe(1)
+
+      answer = say(200)
+      await page.getByRole('button', { name: 'Повторить' }).click()
+      await page.getByText('Заказ 1').waitFor()
+      await pass(1000)
+      expect(await strip().count()).toBe(0)
+      expect(reads).toBe(2)
+    })
+
+    test('долгий ответ всё-таки пришёл -> полоска уходит сама', async () => {
+      const { promise: isLet, resolve: letGo } = Promise.withResolvers<undefined>()
+      await open('/', async (route) => {
+        await isLet
+        await say(200)(route)
+      })
+      await pass(12_000)
+      await strip().waitFor()
+      letGo(undefined)
+      await page.getByText('Заказ 1').waitFor()
+      await pass(1000)
+      expect(await strip().count()).toBe(0)
+      expect(reads).toBe(1)
+    })
+
+    test('ждёт неважное чтение -> молчим', async () => {
+      await open('/?known', hang)
+      await pass(15_000)
+      expect(await strip().count()).toBe(0)
+    })
   })
 
   test('упала часть чтений, остальное на экране -> сказано про часть', async () => {
@@ -309,6 +378,26 @@ describe.each(engines)('$name', ({ launch }) => {
     await page.getByRole('link', { name: 'Дальше' }).click()
     await page.getByRole('heading', { name: 'Другая' }).waitFor()
     await expectNone()
+  })
+
+  test('тихое обновление таблицы упало -> сказано, с какого времени строки старые; «Повторить» догоняет', async () => {
+    await open('/table', rows('прежняя'))
+    await page.getByText('прежняя').waitFor()
+    await pass(1000)
+    expect(await strip().count()).toBe(0)
+
+    answer = say(500)
+    await page.evaluate(() => Reflect.apply(Reflect.get(globalThis, 'refreshTable'), undefined, []))
+    await pass(1000)
+    const [title, action] = await words()
+    expect(title).toStartWith('Данные не обновляются с ')
+    expect(action).toBe('Повторить')
+    expect(await page.getByText('прежняя').isVisible()).toBe(true)
+
+    answer = rows('новая')
+    await page.getByRole('button', { name: 'Повторить' }).click()
+    await page.getByText('новая').waitFor()
+    await strip().waitFor({ state: 'detached' })
   })
 
   describe('селект читает мимо vue-query', () => {

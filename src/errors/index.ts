@@ -255,7 +255,7 @@ export function createFailureText({ kinds, codes, unknownOutcome = UNKNOWN_OUTCO
     const failure = describeFailure(error)
     const { kind, code, text } = failure
     if (kind === 'aborted') return undefined
-    rememberSaid(error, failure.cause)
+    rememberSaid(error)
     if (codes && code !== undefined && Object.hasOwn(codes, code)) return codes[code]
     if (text !== undefined) return text
     const unknown = isWrite === undefined ? failure.isOutcomeUnknown : isWrite && mayHaveRun(failure)
