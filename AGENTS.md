@@ -42,18 +42,19 @@ or clients, no addresses, IPs or buckets, no numbers of their issues and PRs, no
 Projects are always on the latest version, so a release is finished when all of them are on it, not when the tag is set. After the tag nobody waits for anyone, and everything
 serious must be found before it:
 
-A project is not required to install every version in sequence: if the next one is already in progress, it waits for it and skips the current one. So in the
-release message write whether a next one is being prepared and when, and gather small fixes into one release. Waiting is not an option when the version fixes something that is
-broken in a project's production: say that in the message too.
+A ready version is never held for the calendar or for the previous one: if the next is ready too, only the next is tagged, and its section says that it carries the skipped one.
+A project skips versions the same way. Small fixes are gathered into one release, and a part that is not ready moves to the next one instead of holding this one.
 
 1. Before the tag: `bun scripts/consumers.ts <commit> $(scripts/lagging.sh <checkouts> --dirs)` — types, linter and unit tests of each project. Then the project
    that asked for the change runs the commit through its full checks; if nobody asked for the release, name one yourself.
 2. If what people see changes, show «сейчас / станет» before the tag and get approval. One for all projects: part of what they see is shared.
    Approval of the previous version does not extend to this one.
-3. Tag — and immediately a message to everyone: what changed specifically for them and what to fix. Look at their code before writing it: `CHANGELOG.md` describes the package, not
+3. The final commit goes to everyone while CI is still running, and a project whose own run is green rolls out on the hash without waiting for the tag.
+   Only a guard or a test changed after that — say so, and nobody repeats the full run.
+4. Tag — and immediately a message to everyone: what changed specifically for them and what to fix. Look at their code before writing it: `CHANGELOG.md` describes the package, not
    them. Each rolls out as soon as its checks are green; if someone has not installed the previous version yet, they will skip over it.
-4. A production defect in one project: stop the others, release the fix immediately.
-5. `scripts/lagging.sh <checkouts>` names the laggards; keep watching until none remain. It builds the project list from their `package.json`,
+5. A production defect in one project: stop the others, release the fix immediately.
+6. `scripts/lagging.sh <checkouts>` names the laggards; keep watching until none remain. It builds the project list from their `package.json`,
    use it for the mailing too: a hand-written list lost new ones.
 
 Follow «Разработка» in `README.md`. The tag is set on a commit with green CI and is never moved: projects pin it in `bun.lock`. A change after which

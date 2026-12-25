@@ -25,14 +25,18 @@ project() {
 }
 export -f project
 
-tag=$(git ls-remote --tags --refs --sort=-v:refname https://github.com/mttzzz/nuxt-stack 'v*' | sed -n '1s#.*/##p')
+tags=$(git ls-remote --tags --sort=-v:refname https://github.com/mttzzz/nuxt-stack 'v*')
+tag=$(grep -v '\^{}$' <<<"$tags" | sed -n '1s#.*/##p')
 [ -n "$tag" ]
+# A project may roll out on the commit before the tag stands on it: that is the same version.
+commit=$(grep -F "refs/tags/$tag^{}" <<<"$tags" | cut -f1)
+[ -n "$commit" ]
 found=$(printf '%s\n' "$root"/*/package.json | xargs -P 8 -I{} bash -euo pipefail -c 'dir=$(dirname "$1"); [ ! -d "$dir/.git" ] || project "$dir"' _ {} | sort)
 [ -n "$found" ]
 
 if [ "$mode" = --dirs ]; then
   cut -d' ' -f1 <<<"$found"
 else
-  behind=$(awk -v tag="$tag" '$2 != tag { n = split($1, path, "/"); printf " %s(%s)", path[n], $2 }' <<<"$found")
+  behind=$(awk -v tag="$tag" -v commit="$commit" '$2 != tag && !(length($2) >= 7 && index(commit, $2) == 1) { n = split($1, path, "/"); printf " %s(%s)", path[n], $2 }' <<<"$found")
   echo "$tag:${behind:- на ней все}"
 fi

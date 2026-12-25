@@ -78,7 +78,7 @@ async function check(project: string, commit: string): Promise<string[]> {
   await must(project, 'git', 'fetch', '-q', 'origin')
   const manifest = await must(project, 'git', 'show', 'origin/HEAD:package.json')
   const { scripts }: { scripts: Record<string, string> } = JSON.parse(manifest)
-  const version = /nuxt-stack#v(?<version>[\d.]+)/u.exec(manifest)?.groups?.version
+  const version = /nuxt-stack#(?<version>[\w.]+)/u.exec(manifest)?.groups?.version
   if (version === undefined) throw new Error('no version of the package in package.json')
   const created = await must(project, 'lane', 'worktree', 'add', BRANCH, '--base', 'origin/HEAD', '--json')
   const { path: copy }: { path: string } = JSON.parse(created.slice(created.indexOf('{'), created.lastIndexOf('}') + 1))
@@ -101,7 +101,7 @@ async function check(project: string, commit: string): Promise<string[]> {
     await must(copy, 'lane', 'exec', '--', 'bun', 'install', '--frozen-lockfile', '--force')
     const lines: string[] = []
     for (const [script, errors] of red) {
-      const before = await verify(script, `v${version}`)
+      const before = await verify(script, version)
       const added = [...errors.difference(before.errors)]
       const isOurs = before.isGreen || added.length > 0
       lines.push(
