@@ -1,7 +1,9 @@
 import { describe, it } from 'bun:test'
 
+import { apiRoutesGuard } from './api-routes.ts'
 import { authLogGuard } from './auth-log.ts'
 import { checkScriptsGuard } from './check-scripts.ts'
+import { controlNamesGuard } from './control-names.ts'
 import {
   deployWorkflowsGuard,
   envNumbersGuard,
@@ -12,13 +14,16 @@ import {
 } from './delivery.ts'
 import { devSignInGuard } from './dev-sign-in.ts'
 import { emailCaseGuard } from './email-case.ts'
+import { fetchDeadlineGuard } from './fetch-deadline.ts'
 import { mutationFramesGuard } from './frames.ts'
 import type { Guard } from './guard.ts'
 import { iconNamesGuard } from './icons.ts'
 import { bunVersionGuard, dockerfilesGuard } from './images.ts'
 import { imgproxyGuard } from './imgproxy.ts'
+import { errorPageGuard, formWordsGuard, keyboardClicksGuard, rejectedFilesGuard } from './interface.ts'
 import { laneBucketsGuard, laneContractGuard, laneResetGuard } from './lane.ts'
 import { formatConfigGuard, lintConfigGuard } from './lint-config.ts'
+import { migrationsGuard } from './migrations.ts'
 import { clientDataGuard, routeShapeGuard, serverModulesGuard } from './modules.ts'
 import { pgBossOnlyGuard, searchGuard, selfHostedFontsGuard, sentryIgnoreGuard } from './nuxt-config.ts'
 import {
@@ -30,6 +35,7 @@ import {
   sharpMuslGuard,
   vueSingletonsGuard,
 } from './packages.ts'
+import { pageWeightGuard } from './page-weight.ts'
 import { pinnedVersionsGuard } from './pins.ts'
 import { publicPagesGuard } from './public-pages.ts'
 import { readNoticeGuard } from './read-notice.ts'
@@ -43,20 +49,26 @@ import {
 } from './server-code.ts'
 import { floatingExpectsGuard, prePushGuard } from './test-code.ts'
 
+export * from './api-routes.ts'
 export * from './auth-log.ts'
 export * from './check-scripts.ts'
+export * from './control-names.ts'
 export * from './delivery.ts'
 export * from './dev-sign-in.ts'
 export * from './email-case.ts'
+export * from './fetch-deadline.ts'
 export * from './frames.ts'
 export * from './icons.ts'
 export * from './images.ts'
 export * from './imgproxy.ts'
+export * from './interface.ts'
 export * from './lane.ts'
 export * from './lint-config.ts'
+export * from './migrations.ts'
 export * from './modules.ts'
 export * from './nuxt-config.ts'
 export * from './packages.ts'
+export * from './page-weight.ts'
 export * from './pins.ts'
 export * from './public-pages.ts'
 export * from './read-notice.ts'
@@ -66,10 +78,12 @@ export * from './test-code.ts'
 
 /** Набор, который гоняет `stackGuards`. */
 export const STANDARD_GUARDS = {
+  apiRoutes: apiRoutesGuard,
   authLog: authLogGuard,
   bunVersion: bunVersionGuard,
   checkScripts: checkScriptsGuard,
   clientData: clientDataGuard,
+  controlNames: controlNamesGuard,
   declaredImports: declaredImportsGuard,
   deployWorkflows: deployWorkflowsGuard,
   devSignIn: devSignInGuard,
@@ -79,20 +93,26 @@ export const STANDARD_GUARDS = {
   editorSingletons: editorSingletonsGuard,
   emailCase: emailCaseGuard,
   envNumbers: envNumbersGuard,
+  errorPage: errorPageGuard,
+  fetchDeadline: fetchDeadlineGuard,
   floatingExpects: floatingExpectsGuard,
   formatConfig: formatConfigGuard,
+  formWords: formWordsGuard,
   handlerWrappers: handlerWrappersGuard,
   iconNames: iconNamesGuard,
   imgproxy: imgproxyGuard,
+  keyboardClicks: keyboardClicksGuard,
   laneBuckets: laneBucketsGuard,
   laneContract: laneContractGuard,
   laneReset: laneResetGuard,
   lintConfig: lintConfigGuard,
   manifestReload: manifestReloadGuard,
   migrationJob: migrationJobGuard,
+  migrations: migrationsGuard,
   mutationFrames: mutationFramesGuard,
   nitroEntry: nitroEntryGuard,
   oldChunks: oldChunksGuard,
+  pageWeight: pageWeightGuard,
   pgBossOnly: pgBossOnlyGuard,
   pgBossPin: pgBossPinGuard,
   pinnedVersions: pinnedVersionsGuard,
@@ -100,6 +120,7 @@ export const STANDARD_GUARDS = {
   prePush: prePushGuard,
   publicPages: publicPagesGuard,
   readNotice: readNoticeGuard,
+  rejectedFiles: rejectedFilesGuard,
   routerParams: routerParamsGuard,
   routeShape: routeShapeGuard,
   search: searchGuard,

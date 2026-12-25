@@ -1,4 +1,6 @@
 import { afterAll, describe, expect, it } from 'bun:test'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { checkout } from '../../src/test/guards/checkout.ts'
 import type { Rules } from '../../src/test/guards/guard.ts'
@@ -47,6 +49,11 @@ const reload = (text: string): Changes => ({ [PLUGIN]: text })
 const publicPage = (meta: string): Changes => ({
   'app/pages/join.vue': `<script setup lang="ts">\ndefinePageMeta({ ${meta} })\n</script>\n\n<template><p /></template>\n`,
 })
+const DRIZZLE_CONFIG = `const url = process.env.POSTGRES_URL
+if (!url) throw new Error('POSTGRES_URL не задан')
+
+export default { dialect: 'postgresql', schema: './server/db/schema.ts', out: './drizzle', dbCredentials: { url } }
+`
 const OLD_CHUNKS = "    deployGuard: { oldChunksFrom: 'https://my-app-files.example.com' },\n"
 const SPACES = edit('nuxt.config.ts', 'my-app-files.example.com', 'my-app-files.fra1.digitaloceanspaces.com')
 
@@ -56,6 +63,9 @@ const INTERNET =
 const VPC_SPACES = '{ to: [{ ipBlock: { cidr: 10.20.30.40/32 } }], ports: [{ protocol: TCP, port: 443 }] }'
 const egress = (...rules: string[]): Changes =>
   edit(VALUES, 'env:\n', `  networkPolicy:\n    enabled: true\n    egress: [${rules.join(', ')}]\nenv:\n`)
+
+const SCREEN = 'app/pages/screen.vue'
+const screen = (markup: string): Changes => ({ [SCREEN]: `<template>\n  ${markup}\n</template>\n` })
 
 interface Red {
   rule: string
@@ -73,7 +83,57 @@ export const queryClient = createQueryClient({ staleTime: 0, refetchOnReturn: tr
 `,
 }
 
+/* Общее у гардов по местам: исключение, под которым ничего нет. */
+const unused = (name: Name): Red => ({
+  rule: 'исключения ещё нужны',
+  changes: {},
+  options: { [name]: { except: { [SCREEN]: 'так задумано' } } },
+  says: `${SCREEN}: исключение больше не нужно`,
+})
+
 const RED: Readonly<Record<Name, readonly Red[]>> = {
+  apiRoutes: [
+    ...(
+      [
+        ["$fetch<string>('/api/order')", 'GET /api/order — такой ручки нет'],
+        /* Ручка есть только глубже: /api/health/ready. */
+        ["$fetch('/api/health')", 'GET /api/health — такой ручки нет'],
+        ["$fetch('/api/orders', { method: 'DELETE' })", 'DELETE /api/orders — такой ручки нет'],
+        ["$fetch(`/api/files/${key}`, { method: 'PUT', body })", 'PUT /api/files/* — такой ручки нет'],
+        ['`/api/orders/${id}/lines`', '/api/orders/*/lines — такой ручки нет'],
+        ["'/api/report/' + id", '/api/report/* — такой ручки нет'],
+      ] as const
+    ).map(([code, says]) => ({
+      rule: 'у каждого адреса есть ручка',
+      changes: { 'app/queries/lines.ts': `export const load = () =>\n  ${code}\n` },
+      says: `app/queries/lines.ts:2: ${says}`,
+    })),
+    {
+      rule: 'у каждого адреса есть ручка',
+      changes: screen('<img :src="`/api/avatars/${id}`" alt="Фото" />'),
+      says: `${SCREEN}:2: /api/avatars/* — такой ручки нет`,
+    },
+    {
+      rule: 'у каждого адреса есть ручка',
+      changes: screen('<a href="/api/export">Выгрузить</a>'),
+      says: `${SCREEN}:2: /api/export — такой ручки нет`,
+    },
+    {
+      rule: 'у каждого адреса есть ручка',
+      changes: screen(`<UButton label="Выгрузить" @click="$fetch('/api/export')" />`),
+      says: `${SCREEN}:2: GET /api/export — такой ручки нет`,
+    },
+    {
+      /* Ловушка всего `/api` за ручку не считается. */
+      rule: 'у каждого адреса есть ручка',
+      changes: {
+        'server/api/[...path].ts': "export { ordersList as default } from '~~/server/modules/orders'\n",
+        ...screen('<a href="/api/export">Выгрузить</a>'),
+      },
+      says: `${SCREEN}:2: /api/export — такой ручки нет`,
+    },
+    unused('apiRoutes'),
+  ],
   bunVersion: [
     {
       rule: 'каждый образ — точная версия с digest',
@@ -158,6 +218,42 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: { 'app/pages/share.vue': '<template><p>пусто</p></template>\n' },
       says: 'app/pages/share.vue: исключение больше не нужно',
     },
+  ],
+  controlNames: [
+    ...(
+      [
+        ['<UButton icon="i-lucide-x" />', '<UButton> из одного значка, имени нет'],
+        ['<UButton><UIcon name="i-lucide-x" /></UButton>', '<UButton> из одного значка'],
+        ['<u-button icon="i-lucide-x"><!-- закрыть --></u-button>', '<UButton> из одного значка'],
+        ['<UButton><span aria-hidden="true">×</span></UButton>', '<UButton> из одного значка'],
+        ['<NuxtLink to="/"><img src="/icon.svg" alt="" /></NuxtLink>', '<NuxtLink> из одного значка'],
+        ['<UTooltip text="Удалить"><LazyUButton icon="i-lucide-x" /></UTooltip>', '<UButton> из одного значка'],
+        ['<UButton><span class="hidden sm:inline">Удалить</span></UButton>', '<UButton> на телефоне подпись спрятана'],
+        [`<UButton label="Удалить" :ui="{ label: 'hidden sm:block' }" />`, '<UButton> на телефоне подпись спрятана'],
+        ['<USelect :items="items" />', '<USelect> без подписи'],
+        ['<UFormField name="price"><UInputNumber /></UFormField>', '<UInputNumber> без подписи'],
+        ['<UModal><template #content>Заказ</template></UModal>', '<UModal> без названия'],
+      ] as const
+    ).map(([markup, says]) => ({
+      rule: 'у каждой кнопки, ссылки, поля и окна есть имя',
+      changes: screen(markup),
+      says: `${SCREEN}:2: ${says}`,
+    })),
+    {
+      /* Знак свой, и слов в нём нет, а назвать ссылку снаружи забыли. */
+      rule: 'у каждой кнопки, ссылки, поля и окна есть имя',
+      changes: edit('app/pages/names.vue', '<AppLogo aria-label="На главную" />', '<AppLogo />'),
+      says: 'app/components/app-logo.vue:2: <NuxtLink> из одного значка',
+    },
+    {
+      /* Имя снаружи ложится на корень, а не на ссылку внутри него. */
+      rule: 'у каждой кнопки, ссылки, поля и окна есть имя',
+      changes: {
+        'app/components/app-logo.vue': '<template>\n  <div><NuxtLink to="/"><svg /></NuxtLink></div>\n</template>\n',
+      },
+      says: 'app/components/app-logo.vue:2: <NuxtLink> из одного значка',
+    },
+    unused('controlNames'),
   ],
   declaredImports: [
     {
@@ -477,6 +573,26 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'deploy/values.yaml: env.NUXT_SAMPLE_RATE',
     },
   ],
+  errorPage: [
+    ...(
+      [
+        ['<UError :error="error" />', ''],
+        ['<UError :error="{ statusMessage: text }" />', "error.statusCode === 404 ? 'Нет страницы' : error.message"],
+        ['<h1 class="text-neutral-500">{{ error.statusMessage }}</h1>', ''],
+      ] as const
+    ).map(([markup, text]) => ({
+      rule: 'слова на ней свои',
+      changes: {
+        'app/error.vue': `<script setup>\nconst text = ${text || 'null'}\n</script>\n\n<template>${markup}</template>\n`,
+      },
+      says: 'app/error.vue: показан текст самой ошибки',
+    })),
+    {
+      rule: 'слова на ней свои',
+      changes: removed('app/error.vue'),
+      says: 'app/error.vue: файла нет — человек увидит английскую страницу Nuxt',
+    },
+  ],
   formatConfig: [
     {
       rule: 'формат — общий',
@@ -493,6 +609,16 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: edit('.oxfmtrc.json', '"printWidth": 80', '"printWidth": 100'),
       says: '.oxfmtrc.json: overrides без {"files":["*.json","*.jsonc"]',
     },
+  ],
+  formWords: [
+    ...['<UInput type="email" />', '<UInput required />', '<UInputNumber required />', '<SearchField />'].map(
+      (field) => ({
+        rule: 'отказывает схема, а не браузер',
+        changes: screen(`<UForm :schema="schema"><UFormField label="Почта">${field}</UFormField></UForm>`),
+        says: `${SCREEN}:2: <UForm> без novalidate`,
+      }),
+    ),
+    unused('formWords'),
   ],
   iconNames: [
     {
@@ -690,6 +816,18 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: edit('.env.test', 'http://imgproxy:8080', 'http://127.0.0.1:8080'),
       says: '.env.test: NUXT_IMGPROXY_URL=http://imgproxy:8080',
     },
+  ],
+  keyboardClicks: [
+    ...[
+      '<UBadge @click.stop="toggle" />',
+      '<UIcon name="i-lucide-x" @click="remove" />',
+      '<div @click="open"><p /></div>',
+    ].map((markup) => ({
+      rule: 'нажать можно и с клавиатуры',
+      changes: screen(markup),
+      says: `${SCREEN}:2: @click на <`,
+    })),
+    unused('keyboardClicks'),
   ],
   laneBuckets: [
     {
@@ -947,6 +1085,18 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'server/plugins/auth.ts: исключение больше не нужно',
     },
   ],
+  migrations: [
+    {
+      rule: 'для каждой правки схемы есть миграция',
+      changes: { 'drizzle.config.ts': DRIZZLE_CONFIG },
+      says: 'drizzle/0000_init: нет snapshot.json, сверить схему не с чем',
+    },
+    {
+      rule: 'для каждой правки схемы есть миграция',
+      changes: { 'drizzle.config.ts': DRIZZLE_CONFIG, 'drizzle/0000_init/snapshot.json': '{ "version": "7" }' },
+      says: 'drizzle.config.ts: {"code":',
+    },
+  ],
   migrationJob: [
     {
       rule: 'бандл собирают после Nuxt, во всех режимах',
@@ -1042,6 +1192,46 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: { ...SPACES, ...egress(VPC_SPACES.replace('443', '5432')) },
       says: `${VALUES}: networkPolicy.egress не пускает на порт 443 частных адресов`,
     },
+  ],
+  pageWeight: [
+    ...(
+      [
+        ['<OrderChart />', 'Unovis — <LazyOrderChart>'],
+        ['<UModal title="Срок"><template #body><UCalendar /></template></UModal>', 'UCalendar — <LazyUCalendar>'],
+        [
+          '<UPopover><UButton label="Срок" /><template #content><OrderDate /></template></UPopover>',
+          'UCalendar — <LazyOrderDate>',
+        ],
+      ] as const
+    ).map(([markup, says]) => ({
+      rule: 'страница не ждёт графиков и содержимого закрытых окон',
+      changes: {
+        ...screen(markup),
+        'app/components/order-date.vue': '<template>\n  <UCalendar />\n</template>\n',
+        ...edit(
+          '.nuxt/components.d.ts',
+          'export const AppLogo',
+          'export const OrderDate: typeof import("../app/components/order-date.vue").default\nexport const AppLogo',
+        ),
+      },
+      says: `${SCREEN}:2: ${says}`,
+    })),
+    {
+      /* Правят само поле даты, а не каждое окно, где оно стоит. */
+      rule: 'страница не ждёт графиков и содержимого закрытых окон',
+      changes: {
+        ...screen('<UModal title="Срок"><template #body><OrderTitle /></template></UModal>'),
+        'app/components/order-title.vue':
+          '<template>\n  <UPopover>Срок<template #content><UCalendar /></template></UPopover>\n</template>\n',
+      },
+      says: 'app/components/order-title.vue:2: UCalendar — <LazyUCalendar>',
+    },
+    {
+      rule: 'страница не ждёт графиков и содержимого закрытых окон',
+      changes: { [SCREEN]: "<script setup>\nimport { VisDonut } from '@unovis/vue/components/donut'\n</script>\n" },
+      says: `${SCREEN}:1: Unovis — вынесите в компонент`,
+    },
+    unused('pageWeight'),
   ],
   pgBossOnly: [
     {
@@ -1195,6 +1385,46 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: QUERY_CLIENT,
       says: 'app/: нет ни <UDashboardNavbar>, ни полоски из @mttzzz/nuxt-stack/query/notice',
     },
+  ],
+  rejectedFiles: [
+    ...[
+      '<UFileUpload accept="image/*" />',
+      '<UFileUpload accept=".pdf"><template #leading><UIcon /></template></UFileUpload>',
+    ].map((markup) => ({
+      rule: 'об отвергнутом файле сказано',
+      changes: screen(markup),
+      says: `${SCREEN}:2: <UFileUpload accept> без @reject`,
+    })),
+    unused('rejectedFiles'),
+  ],
+  fetchDeadline: [
+    ...(
+      [
+        ["fetch('https://example.com/rates')", 'запрос без срока'],
+        ['fetch(url)', 'запрос без срока'],
+        ["$fetch<string>(url, { method: 'POST', body: { days: 1 } })", 'запрос без срока'],
+        ["$fetch('rates', { baseURL: url })", 'запрос без срока'],
+        ['$fetch(url, { headers: { ...auth }, body: { signal: 5 } })', 'запрос без срока'],
+        ['$fetch<string>(url, { retry: 1, timeout: 5_000 })', 'timeout кончается на заголовках'],
+        ['$fetch(url, { signal, timeout })', 'timeout кончается на заголовках'],
+        ['ofetch(url, { ...options, timeout: 5_000 })', 'timeout кончается на заголовках'],
+        ['$fetch.create({ baseURL: url, timeout: 5_000 })', 'timeout кончается на заголовках'],
+      ] as const
+    ).map(([code, says]) => ({
+      rule: 'у каждого есть срок',
+      changes: {
+        'server/utils/rates.ts': `import { $fetch } from 'ofetch'\n\nexport const rates = (url: string) => ${code}\n`,
+      },
+      says: `server/utils/rates.ts:3: ${says}`,
+    })),
+    {
+      rule: 'у каждого есть срок',
+      changes: {
+        [SCREEN]: "<script setup>\nconst load = () => $fetch('/api/orders', { timeout: 5_000 })\n</script>\n",
+      },
+      says: `${SCREEN}:2: timeout кончается на заголовках`,
+    },
+    unused('fetchDeadline'),
   ],
   routerParams: [
     {
@@ -1484,6 +1714,38 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
   ],
 }
 
+describe('гарды по местам: известное число', () => {
+  const RULE = 'нажать можно и с клавиатуры'
+  const two = screen('<UBadge @click="a" />\n  <UBadge @click="b" />')
+  const check = async (changes: Changes, options: object): Promise<string[]> => [
+    ...((await rulesOf('keyboardClicks', broken.change(changes), { keyboardClicks: options })[RULE]?.()) ?? []),
+  ]
+
+  it('мест столько же — не нарушение', async () => {
+    expect(await check(two, { known: 2 })).toEqual([])
+  })
+
+  it('стало больше — красный, и названы все: новое среди них', async () => {
+    expect(await check(two, { known: 1 })).toEqual([
+      'мест 2, а известных 1 — новое среди этих:',
+      expect.stringContaining(`${SCREEN}:2: `),
+      expect.stringContaining(`${SCREEN}:3: `),
+    ])
+  })
+
+  it('стало меньше — просит снизить число', async () => {
+    expect(await check(two, { known: 5 })).toEqual(['мест осталось 2 — снизьте known: 5 до 2'])
+  })
+
+  it('исправили всё — тоже', async () => {
+    expect(await check({}, { known: 1 })).toEqual(['мест осталось 0 — снизьте known: 1 до 0'])
+  })
+
+  it('файл с причиной в счёт не идёт', async () => {
+    expect(await check(two, { except: { [SCREEN]: 'так задумано' } })).toEqual([])
+  })
+})
+
 describe('oldChunks: чанкам есть откуда взяться', () => {
   const config = GREEN['nuxt.config.ts']?.replace(OLD_CHUNKS, '')
 
@@ -1651,6 +1913,15 @@ it.each<[string, Name, string, Changes]>([
     'дорожка не пишет в Telegram',
     { 'server/utils/notes.ts': '/* NUXT_TELEGRAM_OLD_TOKEN больше не читается. */\nexport const notes = 1\n' },
   ],
+  [
+    'свои слова и у 500',
+    'errorPage',
+    'слова на ней свои',
+    {
+      'app/error.vue': `<script setup>\nconst TEXTS = { 404: 'Такой страницы нет', 500: 'Страница не открылась' }\n</script>\n
+<template><h1>{{ TEXTS[error.statusCode] ?? error.message }}</h1></template>\n`,
+    },
+  ],
   ['проект без дорожки', 'laneReset', 'сброс гасит задачи и расписания pg-boss', removed('lanes/lane.toml')],
   ['проект без таблиц входа', 'emailCase', 'у таблицы входа почта уникальна без учёта регистра', removed(USERS)],
   ['проект без формата', 'formatConfig', 'формат — общий', removed('.oxfmtrc.json')],
@@ -1658,6 +1929,24 @@ it.each<[string, Name, string, Changes]>([
   const check = rulesOf(name, broken.change(changes))[rule]
   if (check === undefined) throw new Error(`у гарда нет правила «${rule}»`)
   expect(await check()).toEqual([])
+})
+
+it('migrations: миграция есть — зелёный, в схему дописали колонку — красный', async () => {
+  /* Свой проект: `change` не знает о файлах, которые заведёт drizzle-kit. */
+  const project = createProject()
+  const cwd = project.change({ 'drizzle.config.ts': DRIZZLE_CONFIG, 'drizzle/0000_init/migration.sql': undefined })
+  const generate = ['node_modules/drizzle-kit/bin.js', 'generate', '--name', 'init']
+  const env = { ...process.env, POSTGRES_URL: 'postgres://localhost/none' }
+  const { exitCode, stderr } = Bun.spawnSync([process.execPath, ...generate], { cwd, env })
+  expect(stderr.toString() + exitCode).toBe('0')
+  const check = async (): Promise<string> =>
+    ((await rulesOf('migrations', cwd)['для каждой правки схемы есть миграция']?.()) ?? ['правила нет']).join('\n')
+  expect(await check()).toBe('')
+
+  const schema = join(cwd, 'server/db/schema.ts')
+  writeFileSync(schema, readFileSync(schema, 'utf8').replace('meta: jsonb(),', 'meta: jsonb(),\n  note: text(),'))
+  expect(await check()).toBe('drizzle.config.ts: схема ушла от миграций — bun run db:generate')
+  project.remove()
 })
 
 it('mutationFrames без настроек не проверяет ничего', () => {

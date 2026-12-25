@@ -25,6 +25,15 @@ export function setupDefaults(nuxt: Nuxt): void {
   /* `bun` даёт рантайм, а не npm. Под Bun Nitro знает это сам, а сборка под Node ругается на каждый его импорт. */
   nitro.builtinModules = [...new Set([...(nitro.builtinModules ?? []), 'bun'])]
   nitro.compressPublicAssets ??= { brotli: true, gzip: true }
+  /* Опечатку в имени и удалённый компонент Vue на проде рисует пустым тегом и молчит. Свойства и события сюда не входят: их проверка ругается
+     на верный код — обёртки с `$attrs` и обобщённый компонент под `Lazy`. */
+  nuxt.hook('prepare:types', ({ tsConfig }) => {
+    tsConfig.vueCompilerOptions = {
+      checkUnknownComponents: true,
+      checkUnknownDirectives: true,
+      ...tsConfig.vueCompilerOptions,
+    }
+  })
 }
 
 /**
