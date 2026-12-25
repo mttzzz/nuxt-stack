@@ -1,7 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 
 import type { Browser, Page } from 'playwright-core'
+import { stringifyQuery } from 'vue-router'
 
+import { criticalPathBudget } from '../../src/test/e2e/budget.ts'
 import { documentPage, formPage } from '../../src/test/open-pages.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { removeFixture } from '../sentry/helpers/app.ts'
@@ -61,6 +63,9 @@ async function until(isDone: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 30_000
   while (!(await isDone()) && Date.now() < deadline) await Bun.sleep(20)
 }
+
+/** As `signInRedirect` in the tab writes it: the router of the app. */
+const signInFor = (target: string): string => `${SIGN_IN}?${stringifyQuery({ redirect: target })}`
 
 describe('вход готовым HTML', () => {
   test('форма, заголовок, язык и запрет поиска — в HTML, экрана загрузки поверх неё нет', async () => {
@@ -187,16 +192,26 @@ describe('отрисовка входа сломана', () => {
 describe('гость на закрытой странице', () => {
   test.each([
     ['/', SIGN_IN],
-    ['/orders', `${SIGN_IN}?redirect=${encodeURIComponent('/orders')}`],
-    ['/orders?a=1&b=2', `${SIGN_IN}?redirect=${encodeURIComponent('/orders?a=1&b=2')}`],
-    ['/docs/7', `${SIGN_IN}?redirect=${encodeURIComponent('/docs/7')}`],
-    ['/Orders/?q=щётка', `${SIGN_IN}?redirect=${encodeURIComponent(`/Orders/?q=${encodeURIComponent('щётка')}`)}`],
+    ['/orders', signInFor('/orders')],
+    ['/orders?a=1&b=2', signInFor('/orders?a=1&b=2')],
+    ['/docs/7', signInFor('/docs/7')],
+    ['/orders?at=10:30;a,b&tags[]=x|y&sum=$5+1', signInFor('/orders?at=10:30;a,b&tags[]=x|y&sum=$5+1')],
+    ['/Orders/?q=щётка', signInFor(`/Orders/?q=${encodeURIComponent('щётка')}`)],
   ])('%s — сервер сам ведёт на вход', async (path, location) => {
     for (const method of ['GET', 'HEAD']) {
       const { status, headers, html } = await visit(open.url + path, { method })
       expect({ status, location: headers.location, html }).toEqual({ status: 302, location, html: '' })
       expect(headers['cache-control']).toContain('no-store')
     }
+  })
+
+  test('the budget of a closed page measures its shell, not the way to sign-in', async () => {
+    const { js } = await criticalPathBudget({
+      host: open.url,
+      path: '/orders',
+      budgets: { js: 2_000_000, css: 1_000_000 },
+    })
+    expect(js.length).toBeGreaterThan(0)
   })
 
   test('пока браузер идёт на вход, форма уже рисуется', async () => {
@@ -357,6 +372,34 @@ describe.each(engines)('$name', ({ name, launch }) => {
     app.release()
   })
 
+  test('the code does not come: the form says so and offers to refresh, and falls silent once the app has started', async () => {
+    const { page, holdApp, open: go, started: live } = await tab()
+    const app = await holdApp()
+    await go(SIGN_IN)
+    const late = page.getByText('Загрузка идёт дольше обычного')
+    const button = submit(page)
+    await late.waitFor({ state: 'attached' })
+    expect(await late.isVisible()).toBe(false)
+    const { y } = (await button.boundingBox())!
+
+    /* Eight seconds are the affair of CSS: the page clock of the test does not move them. */
+    const delays = await late.evaluate((line) =>
+      line.getAnimations().map((animation) => {
+        const { delay } = animation.effect!.getTiming()
+        animation.finish()
+        return delay
+      }),
+    )
+    expect(delays).toEqual([8000])
+    expect(await late.isVisible()).toBe(true)
+    expect(await page.getByRole('link', { name: 'обновите страницу' }).getAttribute('href')).toBe('')
+
+    app.release()
+    await live()
+    await late.waitFor({ state: 'detached' })
+    expect((await button.boundingBox())!.y).toBe(y)
+  })
+
   test('набранное до запуска остаётся: курсор на месте, прошлый адрес не подставлен, код уходит набранному', async () => {
     const email = person('typed')
     const storage = { 'nuxt-stack:last-email': 'other@example.com' }
@@ -449,7 +492,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await enterCode(page, email)
     await heading(page, 'Заказы').waitFor()
     expect(new URL(page.url()).search).toBe('?a=1&b=2')
-    expect(documents).toEqual(['/orders?a=1&b=2', `${SIGN_IN}?redirect=${encodeURIComponent('/orders?a=1&b=2')}`])
+    expect(documents).toEqual(['/orders?a=1&b=2', signInFor('/orders?a=1&b=2')])
   })
 
   test('вошедший на странице входа уходит, куда шёл; истёкшая сессия кончается формой, а не кругом', async () => {

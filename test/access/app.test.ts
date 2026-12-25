@@ -135,7 +135,7 @@ async function serverEvents(of = app): Promise<SentryEvent[]> {
 const report = (message: string, cookie = '') => ({
   cookie,
   method: 'POST',
-  body: `{}\n{"type":"event"}\n{"message":"${message}"}\n`,
+  body: `{"dsn":"named"}\n{"type":"event"}\n{"message":"${message}"}\n`,
 })
 
 const envelope = (statusCode: number, code: string) => ({ statusCode, message: expect.any(String), data: { code } })
@@ -390,7 +390,7 @@ async function openTab(
       await sdkReady(page)
       await flushSdk(page)
       await page.evaluate(() => {
-        navigator.sendBeacon('/api/sentry-tunnel', '{}\n{"type":"event"}\n{"message":"end"}\n')
+        navigator.sendBeacon('/api/sentry-tunnel', '{"dsn":"named"}\n{"type":"event"}\n{"message":"end"}\n')
       })
       return sentry.eventsBefore('end')
     },

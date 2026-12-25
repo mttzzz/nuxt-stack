@@ -19,7 +19,7 @@ pre-push:
     - run: LANE_PLACE=<машина с полным чекаутом> sh scripts/hook-run.sh bun run check
 ```
 
-Запускает то, что у проекта есть из `fmt:check`, `lint`, `typecheck`, `lint:vue`, `test:unit`, `test:component`, и свои. Идут они разом, поэтому видны
+Запускает то, что у проекта есть из `fmt:check`, `lint`, `typecheck`, `lint:vue`, `test:unit`, `test:component`, и свои. Идут они разом (`lint:vue` goes after `typecheck`, they share a cache), поэтому видны
 все ошибки сразу. С **`--full`** — ещё `test:integration` и `test:e2e`, по очереди и только на зелёных быстрых; стенд из `test/stack.ts` поднимает сама,
 один на оба набора.
 

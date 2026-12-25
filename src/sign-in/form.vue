@@ -310,6 +310,13 @@ const openDevLogin = (address: string): unknown =>
               :loading="busy"
               :disabled="!isStarted || email === ''"
             />
+            <!-- The form is drawn by the server and looks ready, but its code is still on the way or will never come. -->
+            <p
+              v-if="!isStarted"
+              class="line small late"
+            >
+              Загрузка идёт дольше обычного. Подождите или <a href="">обновите страницу</a>.
+            </p>
           </form>
 
           <form
@@ -515,6 +522,26 @@ const openDevLogin = (address: string): unknown =>
 .small {
   font-size: 0.875rem;
   line-height: 1.25rem;
+}
+
+/* Shown by CSS alone, as on the loading screen: there is no script to do it. Out of the flow, so that the form does not jump when the app starts. */
+.late {
+  position: absolute;
+  inset: calc(100% + 1.25rem) 0 auto;
+  animation: late 0.25s 8s both;
+}
+
+.late a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@keyframes late {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
 }
 
 /* Там же, где Nuxt UI пишет ошибку поля. */
