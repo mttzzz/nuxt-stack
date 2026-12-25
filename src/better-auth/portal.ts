@@ -67,6 +67,24 @@ function httpPaths(api: object): string[] {
 /* Заголовок ставит браузер, и подделать его страница не может. */
 const isFromOwnPage = ({ headers }: Request): boolean => headers.get('sec-fetch-site') === 'same-origin'
 
+function bare(row: Fields): Fields {
+  if (typeof row.token !== 'string') return row
+  const { token: _token, ...rest } = row
+  return rest
+}
+
+/* The session token is what the HttpOnly cookie keeps from the scripts of the page. Better Auth answers it next to `user` (a sign-in),
+   inside `session` (`/get-session`, impersonation) and in the rows of the session lists. A `token` with none of those around it is another
+   one (the JWT of `/token`) and stays. */
+function withoutToken(answer: unknown): unknown {
+  if (Array.isArray(answer)) return answer.map(withoutToken)
+  if (!isFields(answer)) return answer
+  let cut = 'user' in answer || 'userId' in answer ? bare(answer) : answer
+  if (isFields(cut.session)) cut = { ...cut, session: bare(cut.session) }
+  if (Array.isArray(cut.sessions)) cut = { ...cut, sessions: cut.sessions.map(withoutToken) }
+  return cut
+}
+
 /* Issue — на каждую ручку: место вызова у всех одно, и вторая потерялась бы в закрытой issue первой. */
 function reportForgotten(name: string): void {
   withScope((scope) => {
@@ -78,6 +96,8 @@ function reportForgotten(name: string): void {
 /**
  * Плагин Better Auth для портала: снаружи отвечают вход и ручки из `open`. Внутри — предел писем с кодом, отказ незнакомому адресу и адрес
  * клиента за шлюзом. Стоит первым в `plugins`; хук `before` самого проекта идёт раньше него.
+ *
+ * Answers over HTTP carry no session token; `auth.api.*` keeps it.
  */
 export function portal({ open = [], codeQuota, unknownEmail = 'refuse', onClosed }: PortalOptions = {}) {
   const opened = [...SIGN_IN_PATHS, ...open]
@@ -126,6 +146,13 @@ export function portal({ open = [], codeQuota, unknownEmail = 'refuse', onClosed
             await quota(context)
             if (unknownEmail === 'refuse') await refuseUnknownEmail(context).catch(rethrowSessionReadFailure)
           }),
+        },
+      ],
+      after: [
+        {
+          /* Only answers over HTTP: the server compares tokens itself and reads them through `auth.api.*`. */
+          matcher: ({ request }) => request !== undefined,
+          handler: createAuthMiddleware(async ({ context }) => withoutToken(context.returned)),
         },
       ],
     },

@@ -2,6 +2,7 @@
    человека. Без Better Auth, базы, Vue и `nitro/h3`: файл едет и во вкладку. */
 
 import { isBanned } from './banned.ts'
+import { OWN_VISIT } from './visit.ts'
 
 export type PeopleAction =
   /** Имя и всё, у чего своего действия нет: телефон, должность, фото. */
@@ -153,6 +154,9 @@ export function definePeoplePolicy<Rank>(options: PeoplePolicyOptions<Rank>): Pe
     }
     const isEntry = action === 'impersonate'
     const isVisit = typeof impersonatedBy === 'string'
+    const isOneself = target.id === user.id || target.id === impersonatedBy
+    /* From inside a visit both cards are view-only: of the person visited and of the one who came. */
+    if (isVisit && isOneself) return OWN_VISIT
     /* Отсюда в сессию записали бы того, под кем вошли, и настоящего человека было бы не узнать. */
     if (isEntry && isVisit) return 'Вы уже вошли под чужим именем, сначала вернитесь к себе'
     /* Форма шлёт карточку целиком: прежние роль и почта в ней — не правка. */
@@ -161,14 +165,13 @@ export function definePeoplePolicy<Rank>(options: PeoplePolicyOptions<Rank>): Pe
       Object.entries(next).every(([field, value]) =>
         field === 'email' ? normalized(value) === normalized(target.email) : isSame(Reflect.get(target, field), value),
       )
-    const isOneself = target.id === user.id || target.id === impersonatedBy
     if (isOneself && action in ONESELF && !isUnchanged) return ONESELF[action]
     /* Вошедший «как владелец» — не владелец. */
     if (isOwner(target) && (isVisit || !isOwner(user))) {
       return isEntry ? 'Под владельцем портала войти нельзя' : 'Владельца портала меняет только он сам'
     }
     /* Своё имя и почту человек меняет и там, где равный уже не младше. */
-    const isOwnCard = target.id === user.id && !isVisit && (action === 'rename' || action === 'email' || isUnchanged)
+    const isOwnCard = target.id === user.id && (action === 'rename' || action === 'email' || isUnchanged)
     if (!isOwnCard && !outranks(user, target)) {
       return `У этого человека есть права, которых нет у вас: ${isEntry ? 'войти под ним' : 'менять его'} нельзя`
     }
