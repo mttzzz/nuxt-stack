@@ -442,6 +442,27 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       },
     )
 
+    test('the code of a notice was lost to a short break: it comes with the network, and the next loss has words', async () => {
+      const notice = await chunkWith('toast.close')
+      page = await browser.newPage()
+      let isLost = false
+      await page.route(`**/${notice}`, (route) => {
+        isLost = true
+        return route.abort()
+      })
+      await page.goto(`${origin}/links`)
+      await until(async () => isLost)
+      await page.unroute(`**/${notice}`)
+      const asked = page.waitForResponse(`**/${notice}`)
+      /* Both the package and Nuxt UI have had their try by now. */
+      await page.waitForTimeout(3500)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await (await asked).finished()
+      await page.context().setOffline(true)
+      await link().click()
+      await page.locator('[data-slot="title"]').filter({ hasText: 'Страница не открылась' }).waitFor()
+    })
+
     test('сети нет: страница на месте, сказано почему, а «Повторить» открывает другую', async () => {
       await openLinks(true)
       /* Nuxt UI takes the code of a notice separately, once the tab is idle. */

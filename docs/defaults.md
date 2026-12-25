@@ -131,30 +131,31 @@ stackGuards({
 })
 ```
 
-| Гард              | Краснеет, когда                                                                                             | Данные                          |
-| ----------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| `mutationFrames`  | ручка `post`/`put`/`patch`/`delete` или плагин без кадра; кадр внутри транзакции                            | без настройки молчит            |
-| `iconNames`       | имени нет в наборе; иконка из `app/`, `shared/` не едет со сборкой                                          | наборы `@iconify-json/*` и свои |
-| `emailCase`       | у таблицы с `email` и `emailVerified` почта уникальна с учётом регистра                                     | таблицы drizzle в `server/`     |
-| `devSignIn`       | ручка `dev-login`, `dev/login`, `dev-sign-in`, `dev-otp` открыта; прод задаёт `NUXT_TEST_MODE`              | такие ручки                     |
-| `authLog`         | у `betterAuth` задан `logger.level`: каждый отказ входа уходит в Sentry ошибкой                             | `betterAuth(` в `server/`       |
-| `laneReset`       | в `lanes/db-reset.sql` нет эталонных блоков pg-boss                                                         | `pg-boss` и `lanes/lane.toml`   |
-| `manifestReload`  | обработчик `app:manifest:update` сам перезагружает: `reloadNuxtApp`, `location.reload`                      | `app/`                          |
-| `readNotice`      | каркасу без `UDashboardNavbar` не поставили [полоску о сбое чтения](errors.md#полоска-о-сбое-чтения)        | `createQueryClient` в `app/`    |
-| `search`          | проект не сказал, [виден ли он поисковикам](#поисковики--stacksearch)                                       | `stack.search`                  |
-| `playwright`      | Playwright не той версии, что у пакета: от неё зависит Chromium                                             | `package.json`, свои пакеты     |
-| `formatConfig`    | формат разошёлся с общим                                                                                    | `.oxfmtrc.json`                 |
-| `browserTooltips` | `title` on an HTML tag, `UButton`, `UIcon` and the like shows the browser's own tooltip: `UTooltip` instead | templates in `app/`             |
-| `controlNames`    | у кнопки из значка, ссылки из картинки, поля или окна нет имени; на телефоне имя спрятано с подписью        | шаблоны в `app/`                |
-| `keyboardClicks`  | `@click` на `div`, `UBadge`, `UIcon`: с клавиатуры не нажать                                                | шаблоны в `app/`                |
-| `formWords`       | `UForm` со схемой без `novalidate`, а поле внутри проверяет браузер                                         | шаблоны в `app/`                |
-| `rejectedFiles`   | у `UFileUpload` с `accept` нет `@reject`: брошенный чужой файл пропадает молча                              | шаблоны в `app/`                |
-| `errorPage`       | нет `app/error.vue`, или она показывает английский текст самой ошибки                                       | `app/error.vue`                 |
-| `pageWeight`      | вместе со страницей едет график или календарь, таблица и редактор закрытого окна                            | страницы, макеты                |
-| `apiRoutes`       | адрес `/api/…` в коде браузера не ведёт ни к одной ручке, или у неё другой метод                            | `app/`, `shared/`, `server/api` |
-| `idleRoutes`      | nobody calls an `/api` endpoint: neither the tab, nor the server, nor a script or a setting                 | `server/api`, all the code      |
-| `fetchDeadline`   | у запроса с сервера нет `signal`; у любого `$fetch` стоит `timeout`: зависшее тело он не обрывает           | `app/`, `shared/`, `server/`    |
-| `migrations`      | схема drizzle изменилась без миграции; ветки миграций не сведены                                            | `drizzle.config.ts`             |
+| Гард              | Краснеет, когда                                                                                                        | Данные                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `mutationFrames`  | ручка `post`/`put`/`patch`/`delete` или плагин без кадра; кадр внутри транзакции                                       | без настройки молчит            |
+| `iconNames`       | имени нет в наборе; иконка из `app/`, `shared/` не едет со сборкой                                                     | наборы `@iconify-json/*` и свои |
+| `emailCase`       | у таблицы с `email` и `emailVerified` почта уникальна с учётом регистра                                                | таблицы drizzle в `server/`     |
+| `devSignIn`       | ручка `dev-login`, `dev/login`, `dev-sign-in`, `dev-otp` открыта; прод задаёт `NUXT_TEST_MODE`                         | такие ручки                     |
+| `authLog`         | у `betterAuth` задан `logger.level`: каждый отказ входа уходит в Sentry ошибкой                                        | `betterAuth(` в `server/`       |
+| `laneReset`       | в `lanes/db-reset.sql` нет эталонных блоков pg-boss                                                                    | `pg-boss` и `lanes/lane.toml`   |
+| `lockedCommits`   | a commit changed by hand in `bun.lock`: the archive stays the former one, and Bun installs the old code without a word | `bun.lock`                      |
+| `manifestReload`  | обработчик `app:manifest:update` сам перезагружает: `reloadNuxtApp`, `location.reload`                                 | `app/`                          |
+| `readNotice`      | каркасу без `UDashboardNavbar` не поставили [полоску о сбое чтения](errors.md#полоска-о-сбое-чтения)                   | `createQueryClient` в `app/`    |
+| `search`          | проект не сказал, [виден ли он поисковикам](#поисковики--stacksearch)                                                  | `stack.search`                  |
+| `playwright`      | Playwright не той версии, что у пакета: от неё зависит Chromium                                                        | `package.json`, свои пакеты     |
+| `formatConfig`    | формат разошёлся с общим                                                                                               | `.oxfmtrc.json`                 |
+| `browserTooltips` | `title` on an HTML tag, `UButton`, `UIcon` and the like shows the browser's own tooltip: `UTooltip` instead            | templates in `app/`             |
+| `controlNames`    | у кнопки из значка, ссылки из картинки, поля или окна нет имени; на телефоне имя спрятано с подписью                   | шаблоны в `app/`                |
+| `keyboardClicks`  | `@click` на `div`, `UBadge`, `UIcon`: с клавиатуры не нажать                                                           | шаблоны в `app/`                |
+| `formWords`       | `UForm` со схемой без `novalidate`, а поле внутри проверяет браузер                                                    | шаблоны в `app/`                |
+| `rejectedFiles`   | у `UFileUpload` с `accept` нет `@reject`: брошенный чужой файл пропадает молча                                         | шаблоны в `app/`                |
+| `errorPage`       | нет `app/error.vue`, или она показывает английский текст самой ошибки                                                  | `app/error.vue`                 |
+| `pageWeight`      | вместе со страницей едет график или календарь, таблица и редактор закрытого окна                                       | страницы, макеты                |
+| `apiRoutes`       | адрес `/api/…` в коде браузера не ведёт ни к одной ручке, или у неё другой метод                                       | `app/`, `shared/`, `server/api` |
+| `idleRoutes`      | nobody calls an `/api` endpoint: neither the tab, nor the server, nor a script or a setting                            | `server/api`, all the code      |
+| `fetchDeadline`   | у запроса с сервера нет `signal`; у любого `$fetch` стоит `timeout`: зависшее тело он не обрывает                      | `app/`, `shared/`, `server/`    |
+| `migrations`      | схема drizzle изменилась без миграции; ветки миграций не сведены                                                       | `drizzle.config.ts`             |
 
 - `mutationFrames` смотрит саму ручку, модуль за её реэкспортом и фабрику в `export default make(…)`; кадр из службы глубже — это `except`
   с причиной или имя службы в `call`.

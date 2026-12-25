@@ -6,6 +6,9 @@
   5.3 and more. The dark theme and the shades a project has set itself (`--ui-success`, `--ui-warning`, `--ui-error`) stay.
 - **New guard `browserTooltips`:** `title` on an HTML tag, `UButton`, `UIcon` and the like shows the browser's own tooltip. Put `UTooltip` around the element, and
   `aria-label` on a button without words; until then write the number down as `known`.
+- **New guard `lockedCommits`.** A commit replaced by hand in `bun.lock` leaves the archive and its checksum of the former one, and `bun install --frozen-lockfile`
+  installs the old code without a word. Edit `package.json` only and run `bun install`; what is installed says `node_modules/@mttzzz/nuxt-stack/.bun-tag`.
+- **The code of notices is asked for again when the network is back.** Lost to a short break right after opening, it never came, and later losses were silent.
 - **The phone width at the end of an e2e test no longer makes things up.** With an anchored popup open, a keyboard the test drew or the sides
   of a turned phone emulated, the address is loaded anew on a phone instead of resizing the page (a test that answers requests itself is not
   measured there then). The phone width now runs the touch rules too: with a known-findings file, tests may fail on new findings such as a

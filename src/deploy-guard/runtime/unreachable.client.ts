@@ -23,13 +23,15 @@ export default defineNuxtPlugin((nuxtApp) => {
   /* Nuxt UI leaves the code of a notice until the tab is idle. A busy one never is, and with the network gone no notice would appear at all, the page's
      own «not saved» included. Not at once: it would compete with the data of the page. The promise is not returned: Nuxt would hold the other
      hooks until it is settled. */
-  nuxtApp.hook('app:mounted', () => {
-    void firstScreen()
-      ?.then(() => import('@nuxt/ui/components/Toast.vue'))
-      .then(
-        () => (isDrawable = true),
-        () => {},
-      )
+  const loadNotice = () =>
+    import('@nuxt/ui/components/Toast.vue').then(
+      () => (isDrawable = true),
+      () => {},
+    )
+  nuxtApp.hook('app:mounted', () => void firstScreen()?.then(loadNotice))
+  /* The network was gone at that very moment: Nuxt UI does not ask for the code again, and the next loss would be silent too. */
+  window.addEventListener('online', () => {
+    if (!isDrawable) void loadNotice()
   })
 
   window.addEventListener(PAGE_UNREACHABLE_EVENT, ({ detail: { retry } }) => {
