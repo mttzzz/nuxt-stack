@@ -535,16 +535,50 @@ test('тихое обновление упало — о нём узнаёт об
   expect(ids(list)[0]).toBe(7)
   expect(read.error()).toBeUndefined()
 
-  /* Новая загрузка говорит о сбое сама: второй раз не нужно. */
+  /* Строк на экране нет, и стареть нечему: полоска назвала бы время данных, которых не было. */
   server.intercept = broken
-  await list.refreshHead()
-  expect(read.error()).toBeDefined()
   await list.refresh()
   expect(list.failure.value?.status).toBe(500)
-  expect(read.error()).toBeUndefined()
-
-  /* Строк на экране нет, и стареть нечему: полоска назвала бы время данных, которых не было. */
   await list.refreshHead()
+  expect(read.error()).toMatchObject({ status: 500 })
+  expect([read.hasData(), read.staleSince?.()]).toEqual([false, undefined])
+})
+
+test('первая загрузка упала — полоска помнит сбой до ответа, а не до новой попытки; пока та идёт, второй не нужно', async () => {
+  const { list } = open()
+  server.intercept = broken
+  await list.refresh()
+  const read = [...directReads].at(-1)!
+  const slow = gate()
+  server.intercept = () => slow.hold()
+  const before = server.hits.length
+  const reading = read.retry()
+  await until(() => server.hits.length === before + 1)
+  expect(list.status.value).toBe('pending')
+  expect(read.error()).toMatchObject({ status: 500 })
+  const again = read.retry()
+  slow.release()
+  await Promise.all([reading, again])
+  expect(server.hits.length).toBe(before + 1)
+  expect(list.status.value).toBe('success')
+  expect(read.error()).toBeUndefined()
+})
+
+test('не пришла следующая страница — полоска знает, что показанное свежее; её повтор просит эту страницу', async () => {
+  const { list } = open()
+  await list.refresh()
+  const read = [...directReads].at(-1)!
+  list.nearTop.value = false
+  server.intercept = (url) => (url.searchParams.has('cursor') ? broken() : undefined)
+  await list.loadMore()
+  expect(read.error()).toMatchObject({ status: 500 })
+  expect([read.hasData(), read.staleSince?.()]).toEqual([true, undefined])
+  await list.refreshHead()
+  expect(read.error(), 'свежая голова страницу не вернула').toBeDefined()
+
+  server.intercept = undefined
+  await read.retry()
+  expect(ids(list)).toEqual(numbers(1, 100))
   expect(read.error()).toBeUndefined()
 })
 

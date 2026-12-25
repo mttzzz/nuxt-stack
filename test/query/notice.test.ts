@@ -605,6 +605,22 @@ describe.each(engines)('$name', ({ launch }) => {
     await strip().waitFor({ state: 'detached' })
   })
 
+  test('таблица не загрузилась и молчит -> говорит полоска, «Повторить» её загружает', async () => {
+    await open('/table', say(500))
+    await strip().waitFor()
+    expect(await words()).toEqual(MISSING)
+    answer = rows('строка')
+    await askAgain()
+    await page.getByText('строка').waitFor()
+    await strip().waitFor({ state: 'detached' })
+  })
+
+  test('таблица назвала сбой сама -> второй раз не говорим', async () => {
+    await open('/table?own', say(500))
+    await page.getByText('Таблица не загрузилась').waitFor()
+    await expectNone()
+  })
+
   describe('селект читает мимо vue-query', () => {
     test('выдача упала -> полоска та же, «Повторить» читает список заново', async () => {
       await open('/form', say(500))

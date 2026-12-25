@@ -18,6 +18,7 @@ import { describeFailure, type FailureKind, isOutage } from '../errors/index.ts'
 import { backoff, isTransient, RETRIES, type Verdict } from './retry.ts'
 import { judgeOutages } from './trouble.ts'
 
+export { type DirectRead, watchDirectRead } from '../errors/direct-reads.ts'
 export { retryRead, shouldRetry } from './retry.ts'
 
 const REPORT_EVERY_MS = 10 * 60_000

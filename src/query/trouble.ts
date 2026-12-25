@@ -131,7 +131,7 @@ export function readTrouble(client: QueryClient, before?: ReadTrouble): ReadTrou
     [...directReads].some((read) => read.hasData())
   /* Не пришло продолжение бесконечного списка: показанное свежее, не хватает следующей страницы. */
   const isMissing =
-    reads.some((read) => read.staleSince === undefined) ||
+    reads.some((read) => read.staleSince?.() === undefined) ||
     queries.some(({ state }) => state.data === undefined || state.fetchMeta?.fetchMore !== undefined)
   if (isMissing) return { queries, slow, reads, seenAt, isPartial, isSlow: false }
   const loadedAt = [
