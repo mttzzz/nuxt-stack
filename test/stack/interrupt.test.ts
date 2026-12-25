@@ -187,6 +187,17 @@ describe('прерванная сборка', () => {
 })
 
 describe('test:down', () => {
+  it('the server dies before its holder hears the signal: the log names the reason all the same', async () => {
+    const project = await createProject('', LONG_LINGER)
+    const run = startRun(project, 'one')
+    await run.started()
+    for (const { argv, pid } of processesOf(project.root)) if (isPreview(argv)) process.kill(pid, 'SIGTERM')
+    const log = Bun.file(join(project.root, '.tmp/test-stack/server.log'))
+    await until('the reason is in the log', async () => (await log.text()).includes('получен SIGTERM — гашу стенд'))
+    run.kill('SIGKILL')
+    await gone(project)
+  })
+
   it('гасит стенд прогонов посреди тестов; тот же прогон второй раз его не поднимает, а говорит, что случилось', async () => {
     const project = await createProject('', LONG_LINGER)
     const down = `import { it } from 'bun:test'\n\nit('гасит стенд', async () => {\n  await Bun.write('.tmp/up', '')\n  while (!(await Bun.file('.tmp/down').exists())) await Bun.sleep(20)\n})\n`

@@ -48,11 +48,11 @@ const PLANTED = [
   'заголовок пропал | /orders | div{root} > div{left} > h1{title}',
   /* `/orders/[id]`: a forgotten field. */
   'мусор в тексте | /orders/[id] | div{root} > div{body} > p',
-  /* `/orders`: the read failure banner was told to stay silent, and there are no words about the failure. */
-  'обновление упало: молчит | * | /api/orders',
   /* `/settings`: a modal that stays silent. */
   'отказ записи: молчит | /settings | div{content} > div{footer} > button{base}',
   'подпись усечена | /orders | div{root} > div{left} > h1{title}',
+  /* The page reads the orders and the menu counter: the orders failing alone is told as emptiness too. */
+  'сбой одного запроса: выдан за пустоту | * | /api/orders',
   'сбой: выдан за пустоту | /orders | страница',
   'сбой: молчит | /orders | страница',
   'страница роли открыта, а запрос отказан | * | # GET /api/settings',
@@ -68,12 +68,12 @@ describe('nuxt-stack inspect', () => {
       isComplete: true,
       pages: 5,
       stale: [],
-      untried: ['поиск', 'вкладки', 'часовой пояс'],
+      untried: ['поиск', 'часовой пояс'],
     })
     expect(code).toBe(1)
     const count = PLANTED.length
     expect(output).toContain(`Страниц 5, находок ${count}, новых ${count} — .tmp/inspect/pages.json`)
-    expect(output).toContain('Проверять было нечего: поиск, вкладки, часовой пояс')
+    expect(output).toContain('Проверять было нечего: поиск, часовой пояс')
     expect(report.causes[2]).toEqual({
       key: PLANTED[2]!,
       text: 'мусор в тексте: p «Склад: undefined» — undefined',

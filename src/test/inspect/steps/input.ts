@@ -1,6 +1,7 @@
 /* TYPES: a field must accept what was typed, or say that it will not. */
 import { setTimeout as delay } from 'node:timers/promises'
 
+import { openRow } from '../addresses.ts'
 import type { Finding, Spot } from '../browser/api.ts'
 import { until } from '../wait.ts'
 import type { InspectWindow } from '../window.ts'
@@ -75,7 +76,8 @@ export async function years(window: InspectWindow, inside = ''): Promise<Finding
       if (!field) return found
       await window.click(field)
       await window.type(typed)
-      await window.press('Tab')
+      /* Tab may stop inside the same field, on its calendar button, and a date is settled when the field is left. */
+      await window.call('leave')
       await delay(150)
       const after = await window.call('spot', selector, index)
       if (!after || !/\d/u.test(after.text) || after.text === typed.slice(0, 4) || after.isInvalid) continue
@@ -125,6 +127,22 @@ const LONG_QUERY = 'очень длинный запрос, который не 
 /** Nobody has anything like this. */
 const NONSENSE = 'щъ7ы'
 
+/* Typed, opened a card, came back with «Back»: an empty field is a loss. No row for the word, or no card behind it, and nothing is said. */
+async function lostBehindCard(window: InspectWindow, word: string): Promise<Finding[]> {
+  const field = await window.call('spot', SEARCH, 0)
+  if (!field) return []
+  await retype(window, field, word)
+  await window.press('Enter')
+  await delay(500)
+  await until(window.isQuiet, 2_000)
+  if (!(await openRow(window, window.page.locator(ROWS).first())).isOpened) return []
+  await window.ready()
+  await window.page.goBack({ waitUntil: 'commit' })
+  await window.ready()
+  const back = await window.call('spot', SEARCH, 0)
+  return back?.value === '' ? [at('«Назад» потерял поиск', field, `было ${word}, после карточки поле пустое`)] : []
+}
+
 /** The clear cross does not overlap a long query, nonsense finds nothing, typed input is not erased,
  * «Назад» restores both the field and the list. */
 export async function search(window: InspectWindow): Promise<Finding[] | undefined> {
@@ -133,9 +151,14 @@ export async function search(window: InspectWindow): Promise<Finding[] | undefin
   const found: Finding[] = []
   const countRows = async (): Promise<number> => (await window.call('names', ROWS)).length
   const [rows, start] = [await countRows(), window.path()]
+  /* A word of the list, to search for before going to a card. */
+  const word = /\p{L}{3,}/u.exec((await window.call('names', ROWS))[0]?.name ?? '')?.[0]
 
   await retype(window, field, LONG_QUERY)
+  /* A field may take the query only on Enter, and show its cross only then. */
+  await window.press('Enter')
   await delay(500)
+  await until(window.isQuiet, 2_000)
   for (const finding of await window.call('measure', 'layout')) {
     if (finding.rule !== 'значок на тексте' || finding.kind !== field.kind) continue
     found.push({ ...finding, what: `длинный запрос: ${finding.what}` })
@@ -160,8 +183,10 @@ export async function search(window: InspectWindow): Promise<Finding[] | undefin
     found.push(at('поиск не ищет', field, `на «${NONSENSE}» осталось строк: ${left} из ${rows}`))
 
   const searched = window.path()
+  /* Not in the address: whether a person loses it shows only on the way to a card and back. */
+  if (searched === start) return word === undefined ? found : [...found, ...(await lostBehindCard(window, word))]
   /* There is nowhere to leave the home page for: the step has no other page. */
-  if (searched === start || start.split('?')[0] === '/') return found
+  if (start.split('?')[0] === '/') return found
   await window.call('push', '/')
   await window.ready()
   await window.page.goBack({ waitUntil: 'commit' })

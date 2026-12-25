@@ -1,4 +1,7 @@
 /* PAGE ADDRESSES: routes come from the build's router, addresses with an id from links and table rows on the pages themselves. */
+// @ts-ignore: a project without Playwright does not have the module
+import type { Locator } from '@playwright/test'
+
 import { pageOf } from './keys.ts'
 import { until } from './wait.ts'
 import type { InspectWindow } from './window.ts'
@@ -18,35 +21,43 @@ function staticPath(route: string): string | undefined {
 
 const OPENS = /откры|редакт|просмотр|правк|измен|подроб/iu
 
-/** Where the page's links, its table row and that row's menu lead. */
-async function linksFrom(window: InspectWindow, path: string): Promise<[route: string, path: string][]> {
-  window.faults = {}
-  await window.open(path)
-  const links = await window.call('links')
+/**
+ * Clicks through a table row towards the card behind it: its cells, then the item of its menu that opens it. `links` — where that menu leads.
+ * A button in a row may delete without asking, so writes have to be refused by now.
+ */
+export async function openRow(
+  window: InspectWindow,
+  row: Locator,
+): Promise<{ isOpened: boolean; links: [route: string, path: string][] }> {
   const start = window.path()
-  const hasMoved = (): boolean => window.path() !== start
-  const here = async (): Promise<[string, string]> => [await window.call('route'), window.path()]
-
-  /* A button in a row can also be a delete without confirmation. */
-  window.faults = { writes: 'refuse' }
-  const row = window.page.locator('tbody tr').first()
-  if ((await row.count()) === 0) return links
   /* The first cell may hold an expander, a checkbox or a menu: a click there never opens the card. */
   const plain = row.locator('td:not(:has(button,a,input,[role="checkbox"]))').first()
   for (const cell of [row.locator('td').first(), plain]) {
     if ((await cell.count()) === 0) continue
     await cell.click({ timeout: 1_500 }).catch(() => {})
-    if (await until(hasMoved, 500)) return [...links, await here()]
+    if (await window.moved(start)) return { isOpened: true, links: [] }
   }
   const menu = row.getByRole('button').last()
-  if ((await menu.count()) === 0) return links
+  if ((await menu.count()) === 0) return { isOpened: false, links: [] }
   await menu.click({ timeout: 1_500 }).catch(() => {})
   await until(async () => (await window.call('popups')).length > 0, 500)
-  links.push(...(await window.call('links', '[role="menu"]')))
+  const links = await window.call('links', '[role="menu"]')
   const item = window.page.getByRole('menuitem', { name: OPENS }).first()
-  if ((await item.count()) === 0) return links
+  if ((await item.count()) === 0) return { isOpened: false, links }
   await item.click({ timeout: 1_500 }).catch(() => {})
-  if (await until(hasMoved, 1_000)) links.push(await here())
+  return { isOpened: await window.moved(start), links }
+}
+
+/** Where the page's links, its table row and that row's menu lead. */
+async function linksFrom(window: InspectWindow, path: string): Promise<[route: string, path: string][]> {
+  window.faults = {}
+  await window.open(path)
+  const links = await window.call('links')
+
+  window.faults = { writes: 'refuse' }
+  const { isOpened, links: behind } = await openRow(window, window.page.locator('tbody tr').first())
+  links.push(...behind)
+  if (isOpened) links.push([await window.call('route'), window.path()])
   return links
 }
 

@@ -83,12 +83,14 @@ async function verdictOn(
   if (screen.length < 30 && !seen.lines.some((line) => usual.has(line))) {
     return [ofPage(`${rule}: пустой экран`, where, screen)]
   }
-  if (SAYS.test(seen.now)) return []
+  /* Words about the failure next to «nothing found» do not take it back. */
   const lie = EMPTY.exec(seen.now)?.[0]
   if (lie !== undefined) {
-    const what = `«${lie}»${SAYS.test(seen.flashed) ? ', а слова о сбое мелькнули и ушли' : ''}`
-    return [ofPage(`${rule}: выдан за пустоту`, where, what)]
+    let beside = SAYS.test(seen.flashed) ? ', а слова о сбое мелькнули и ушли' : ''
+    if (SAYS.test(seen.now)) beside = ', и рядом слова о сбое'
+    return [ofPage(`${rule}: выдан за пустоту`, where, `«${lie}»${beside}`)]
   }
+  if (SAYS.test(seen.now)) return []
   const lost = lostOf(usual, seen)
   /* Nothing to lose means nothing to say: a creation form without its lookup list is intact. */
   if (lost.length === 0 || SAYS.test(seen.flashed)) return []
@@ -141,9 +143,11 @@ export async function failures(window: InspectWindow, path: string): Promise<Fin
   window.faults = { reads: { how: 'refuse' } }
   await comeBack(window)
   const { flashed } = await minute(window, shown)
-  const again = readsOf({ asked: window.asked.slice(asked) })
-  if (again.length > 0 && !SAYS.test(flashed)) {
-    found.push(ofRequest('обновление упало: молчит', again.toSorted().join(', ')))
+  /* A read the project has marked as silent about its failure, such as a counter in the menu, is not expected to say anything. */
+  const silent = await window.call('silentReads')
+  const owed = readsOf({ asked: window.asked.slice(asked) }).filter((read) => !silent.includes(read))
+  if (owed.length > 0 && !SAYS.test(flashed)) {
+    found.push(ofRequest('обновление упало: молчит', owed.toSorted().join(', ')))
   }
   return found
 }
