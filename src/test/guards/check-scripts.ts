@@ -1,6 +1,6 @@
 import { at, list, record, textAt } from './checkout.ts'
 import { defineGuard } from './guard.ts'
-import { prePushCommands } from './test-code.ts'
+import { expandScripts, prePushCommands } from './test-code.ts'
 
 const CHECKS_VUE = 'github:mttzzz/vue-typecheck#v0.3.1'
 
@@ -14,7 +14,7 @@ const COMMANDS: Readonly<Record<string, string>> = {
   'lint:fix': 'bun lint --no-script --fix --type-aware --type-check -f unix',
   /* В `.vue` сам `bun lint` правил с типами не выполняет и об этом молчит. */
   'lint:vue': 'vue-typecheck lint -p .nuxt/tsconfig.app.json',
-  typecheck: 'bun --bun nuxt prepare && bun run typecheck:ts && bun run typecheck:vue',
+  typecheck: 'nuxt-stack prepare && bun run typecheck:ts && bun run typecheck:vue',
   'typecheck:ts': typescript.join(' && '),
   'typecheck:vue': 'vue-typecheck -p .nuxt/tsconfig.app.json --checker bun',
 }
@@ -43,8 +43,8 @@ export const checkScriptsGuard = defineGuard('Команды проверок', 
     return list(at(project.yaml('lefthook.yml'), 'pre-push.jobs'))
       .filter((job) => at(job, 'env.LANE_PLACE') === undefined)
       .map((job) => textAt(job, 'run'))
-      .filter((run) => /\bfmt:check\b/u.test(run) && run.includes('hook-run.sh'))
-      .filter((run) => !/^LANE_PLACE=\S+ |\s--on\s+\S/u.test(run))
+      .filter((run) => run.includes('hook-run.sh') && !/^LANE_PLACE=\S+ |\s--on\s+\S/u.test(run))
+      .filter((run) => expandScripts(project, run).includes(COMMANDS['fmt:check'] ?? ''))
       .map((run) => `lefthook.yml: «${run}» — начните с LANE_PLACE=<машина с полным чекаутом>`)
   },
   'других линтеров и форматтеров нет, а .vue проверяет одна версия'() {

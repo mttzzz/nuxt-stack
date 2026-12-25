@@ -39,6 +39,17 @@ describe('nuxt-stack', () => {
     expect(output).toContain('nuxt-stack deps-freshness: не проверено:\nbun: ')
     expect(output).toContain('пин «bun» переехал или сменил форму')
   })
+
+  /* `typecheck` и хук зовут их в каждом проекте, а Postgres или Playwright есть не у каждого. */
+  it.each([
+    ['check', 'package.json'],
+    ['prepare', 'nuxt prepare упал с кодом'],
+  ])('%s не требует необязательных зависимостей пакета', (command, says) => {
+    cpSync(SRC, join(root, 'checkout/src'), { recursive: true })
+    const { status, output } = run(join(root, 'checkout/src/cli/index.ts'), [command], root)
+    expect(output).toContain(says)
+    expect(status).toBe(1)
+  })
 })
 
 const publish = (cwd: string, env: Record<string, string>) =>

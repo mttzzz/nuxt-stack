@@ -15,6 +15,14 @@ async function loadStack(file = DEFAULT_STACK): Promise<TestStack> {
 
 /* Каждая команда грузит только своё: `split-output` и `deps-freshness` работают там, где зависимостей проекта нет. */
 const COMMANDS: Record<string, { usage: string; run: (args: string[]) => Promise<void> }> = {
+  check: {
+    usage: '[--full] — все быстрые проверки проекта разом; с --full на зелёных ещё integration и e2e',
+    run: async (args) => (await import('./check.ts')).main(args, loadStack),
+  },
+  prepare: {
+    usage: '— nuxt prepare, но только если изменилось то, от чего зависит .nuxt',
+    run: async () => (await import('./prepare.ts')).main(),
+  },
   'test:server': {
     usage: `[${DEFAULT_STACK}] — поднять стенд тестов и держать, пока не погасят; прогоны поднимают его и сами`,
     run: async ([file]) => (await loadStack(file)).serve(),

@@ -32,7 +32,7 @@ const BUILD_INPUTS = [
 ]
 
 /* Исходники самого пакета: проект собирает и их. Версию видно по `bun.lock`, но до выпуска правки приезжают в node_modules мимо него. */
-const PACKAGE_SOURCES = fileURLToPath(new URL('../../', import.meta.url))
+export const PACKAGE_SOURCES = fileURLToPath(new URL('../../', import.meta.url))
 
 /** Идентификатор сборки, которая лежит на диске: его же сервер этой сборки отдаёт заголовком. */
 export function builtId(root: string): string | undefined {
@@ -42,7 +42,8 @@ export function builtId(root: string): string | undefined {
   return id
 }
 
-function filesOf(path: string): string[] {
+/** Файлы каталога со всеми вложенными, по алфавиту; `node_modules` не входят. */
+export function filesOf(path: string): string[] {
   if (!statSync(path).isDirectory()) return [path]
   return readdirSync(path, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && !`/${relative(path, entry.parentPath)}`.includes('/node_modules'))
