@@ -61,6 +61,8 @@ export default defineSelectHandler({
 ручки. Страницу строит другой сервис — `parseListQuery(query, options)`, `encodeCursor`, `decodeCursor`: формат курсора
 `base64url(JSON({ k, o, s, t, v: 1 }))`.
 
+- **Name the columns of the answer.** `...getColumns(users)` in a `select`, a relation without `columns` (`with: { manager: true }`) and a bare `.returning()` hand out
+  the whole row, and the next private column of the table goes to everybody who reads the list.
 - **Колонки курсора добавляет `fetch`** — `...ctx.columns` в select. Забыли — ошибка на первой же странице. В ответ они не попадают.
 - **Строки переделываются или добираются вторым запросом** — отдайте `{ keys, rows }`: `keys = await db.select(ctx.columns)…` с порядком и
   `limit(ctx.take)`, `rows` — как угодно. Курсор и обрезку пакет делает по `keys`, а строки расставляет по полю с тем же именем, что у id в
