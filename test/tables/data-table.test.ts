@@ -24,7 +24,7 @@ interface Stand {
 async function build(env: Record<string, string>): Promise<Stand> {
   const dir = await installFixture({
     fixture: join(import.meta.dir, 'fixtures/list'),
-    project: ['@iconify-json', '@internationalized', '@nuxt', 'tailwindcss'],
+    project: ['@iconify-json', '@internationalized', '@nuxt', '@tanstack', 'tailwindcss'],
   })
   await buildFixture(dir, env)
   const server = spawnServer(dir, {})
@@ -287,6 +287,30 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await says('Показано 150 из 12 363')
     })
 
+    test('the table names its failures, the strip above does not repeat them; a failed quiet refresh is the strip’s', async () => {
+      const strip = () =>
+        page.getByRole('alert').filter({ hasText: /Не удалось загрузить данные|Часть данных|не обновляются/u })
+      /* The strip looks around once a second. */
+      const expectSilence = async () => {
+        await page.waitForTimeout(2500)
+        expect(await strip().count()).toBe(0)
+      }
+      answer = refuse
+      await open()
+      await page.getByRole('alert').waitFor()
+      await expectSilence()
+
+      answer = (route) => (route.request().url().includes('cursor=') ? refuse(route) : pass(route))
+      await button('Повторить').click()
+      await row(1).waitFor()
+      await scrollUntil((footer) => footer.includes('Не удалось загрузить дальше. Заказы временно недоступны'))
+      await expectSilence()
+
+      answer = refuse
+      await page.evaluate(() => list.refreshHead())
+      await strip().waitFor()
+    })
+
     test('показаны все — «Всего»', async () => {
       await open('/?search=З-1236')
       await says('Всего 4')
@@ -470,10 +494,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(() => placeOf(150), left)
     })
 
-    /* Первая страница стоит сразу, из памяти: прокручивать под её последней строкой ещё некуда. */
-    test('последняя строка первой страницы встаёт на прежнюю высоту, а не к нижнему краю', async () => {
+    test('the last row of the first page returns to its height, not to the bottom edge', async () => {
       const left = await openDeep(50)
+      const release = hold('cursor=50')
       await page.goBack()
+      /* The first page is shown from memory at once, and below its last row there is nothing to scroll yet. */
+      await until(async () => (await placeOf(50))?.isFocused, true)
+      release()
       await until(() => placeOf(50), left)
     })
 

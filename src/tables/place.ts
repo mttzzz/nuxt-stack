@@ -63,9 +63,8 @@ export function usePlace<Row extends { id: string | number }>(
         table.scrollTop += topOf(near, table) - top + (index - indexOf(near)) * near.offsetHeight
         if (indexOf(near) === index && Math.abs(table.scrollTop - before) < 1) {
           if (isFocused) near.focus({ preventScroll: true })
-          /* По строкам из кеша место только показываем: свежий ответ мог их сдвинуть. А под последней строкой прокручивать ещё некуда: встанет,
-             когда догрузятся следующие. */
-          if (isFresh && (topOf(near, table) - top < 1 || !hasMore.value)) place.value = undefined
+          /* По строкам из кеша место только показываем: свежий ответ мог их сдвинуть. */
+          if (isFresh) place.value = undefined
           return
         }
       }

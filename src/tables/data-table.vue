@@ -56,6 +56,9 @@ const isLoading = computed(
   () => isPale.value || (!stale.value && (status.value === 'idle' || status.value === 'pending')),
 )
 
+/* `failureText` also marks the failure as named, and the strip (`/query/notice`) does not repeat it above the table. */
+const reason = computed(() => failureText(list.failure.value, { isWrite: false, fallback: 'Попробуйте ещё раз' }))
+
 /* Слова — про ответ, который на экране: пока едет следующий, причина прежняя. */
 const isNarrowed = computed<boolean>((shown) => {
   if (stale.value && shown !== undefined) return shown
@@ -192,7 +195,7 @@ function preload(_: Event, row: TableRow<Row> | null): void {
           size="sm"
           :icon="icons.warning"
           title="Не удалось загрузить"
-          :description="failureText(list.failure.value, { isWrite: false, fallback: 'Попробуйте ещё раз' })"
+          :description="reason"
           :actions="[{ label: 'Повторить', color: 'neutral', variant: 'outline', onClick: () => void list.retry() }]"
         />
         <template v-else-if="slot === 'empty' || stale">
@@ -245,7 +248,7 @@ function preload(_: Event, row: TableRow<Row> | null): void {
           class="flex items-center gap-1"
         >
           <template v-if="status === 'error'">
-            Не удалось загрузить дальше
+            Не удалось загрузить дальше. {{ reason }}
             <UButton
               size="xs"
               variant="link"
