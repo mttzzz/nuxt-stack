@@ -5,7 +5,7 @@ import { admin, customSession } from 'better-auth/plugins'
 const auth = betterAuth({
   plugins: [
     admin(),
-    /* Удалённый пользователь: сессия ещё есть, строки уже нет. */
+    /* Deleted user: the session still exists, the row is already gone. */
     customSession(async ({ session, user }) => ({
       user: user.name === '' ? { permissions: [] } : { ...user, permissions: ['viewUsers'], adminFor: [] },
       session: { ...session },
@@ -21,6 +21,6 @@ export default defineSessionPlugin({
   },
 })
 
-/* Без `returnHeaders` продлённая cookie терялась бы. */
-// @ts-expect-error -- ответ без заголовков
+/* Without `returnHeaders` the extended cookie would be lost. */
+// @ts-expect-error -- response without headers
 export const withoutHeaders = defineSessionPlugin({ read: (headers) => auth.api.getSession({ headers }) })

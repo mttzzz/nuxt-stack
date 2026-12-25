@@ -1,6 +1,6 @@
 import { defineHandler, getQuery } from 'nuxt/server'
 
-/* Ручка селекта проекта: поиск, первые `limit` и названия по `selectedIds`. */
+/* The project's select endpoint: search, the first `limit`, and names by `selectedIds`. */
 const PEOPLE = [
   'Анна Ковалёва',
   'Игорь Петров',

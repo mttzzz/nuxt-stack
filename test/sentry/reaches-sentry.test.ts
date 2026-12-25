@@ -4,7 +4,8 @@ import { HTTPError } from 'nitro/h3'
 
 import { reachesSentry } from '../../src/test/sentry.ts'
 
-/* Что проект увидит в своём юните: фильтр и правила самого пакета вместе. Сами события — в capture-nitro-error.test.ts. */
+/* What a project will see in its own unit test: the filter and the package's own rules together.
+   The events themselves are in capture-nitro-error.test.ts. */
 
 const PAUSED = 'PAUSED'
 const errorReportFilter = (error: unknown): boolean => !(error instanceof HTTPError && error.message === PAUSED)

@@ -1,6 +1,6 @@
-/* `nuxt prepare` ТОЛЬКО КОГДА ОН НУЖЕН. На него уходит до половины `typecheck`, а от правки шаблона или тела функции `.nuxt` не меняется. Отпечаток
-   входов лежит в самом `.nuxt`: `dev`, `build` и `prepare` чистят каталог вместе с ним, и следующий запуск готовит заново. При сомнении готовим:
-   лишний запуск стоит секунд, а пропущенный показал бы ошибку, которой нет, и спрятал настоящую. */
+/* `nuxt prepare` ONLY WHEN IT IS NEEDED. It takes up to half of `typecheck`, while editing a template or a function body does not change `.nuxt`.
+   The fingerprint of the inputs is kept in `.nuxt` itself: `dev`, `build` and `prepare` clean the directory along with it, and the next run
+   prepares again. When in doubt, we prepare: an extra run costs seconds, while a skipped one would show a nonexistent error and hide a real one. */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, globSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -10,26 +10,27 @@ import { findCalls, readSource, readVueSource, specifiersOf } from '../test/guar
 import { filesOf, PACKAGE_SOURCES } from '../test/stack/build.ts'
 
 const MARK = '.nuxt/nuxt-stack.prepared'
-/* Здесь Nuxt ничего не ищет, как и в `*.md` корня. Всё остальное, и незнакомое, — его вход: модуль вправе читать что угодно. */
+/* Nuxt looks for nothing here, nor in the root `*.md`. Everything else, including the unfamiliar,
+   is its input: a module may read anything. */
 const FOREIGN = new Set(['deploy', 'dist', 'docs', 'drizzle', 'lanes', 'node_modules', 'scripts', 'services', 'test'])
 const PAGE_MACRO = /\bdefine(?:PageMeta|RouteRules)\s*\(/gu
 
-/** Код сервера, из которого Nuxt берёт только имена файлов. Экспорты `server/utils` он видит: они есть в `#imports`. */
+/** Server code from which Nuxt uses only the file names. It does see the `server/utils` exports: they are in `#imports`. */
 const isServerBody = (path: string): boolean => path.startsWith('server/') && !path.startsWith('server/utils/')
 
-/** Что в самом файле важно для `.nuxt`; от остального зависит только он сам. */
+/** What in the file itself matters for `.nuxt`; the rest of the file affects only the file itself. */
 function relevantText(path: string, file: string): string | Buffer {
   if (isServerBody(path)) return ''
   if (!path.endsWith('.vue')) return readFileSync(file)
   const text = readFileSync(file, 'utf8')
-  /* `search`, а не `test`: выражение с `g` у того помнит, где остановилось. */
+  /* `search`, not `test`: with `test`, an expression with `g` remembers where it stopped. */
   if (text.search(PAGE_MACRO) === -1) return ''
   return findCalls(readVueSource(text), PAGE_MACRO)
     .flatMap(({ args }) => args)
     .join()
 }
 
-/** `nuxt.config`, свои модули и всё, что они импортируют из проекта: файл → код без комментариев. */
+/** `nuxt.config`, own modules and everything they import from the project: file → code without comments. */
 function configSources(root: string): Map<string, string> {
   const sources = new Map<string, string>()
   const visit = (file: string): void => {
@@ -54,28 +55,28 @@ function fingerprint(root: string): string {
   const watched = readdirSync(root, { withFileTypes: true })
     .filter((entry) => isWatched(entry.name, entry.isDirectory()))
     .flatMap(({ name }) => filesOf(join(root, name)))
-    /* Каталог отдаёт имена как попало: git и редактор пишут файл заново, и он встаёт на другое место. */
+    /* A directory returns names in arbitrary order: git and the editor write a file anew, and it lands in a different position. */
     .toSorted()
   for (const file of watched) add(file, relevantText(relative(root, file), file))
 
   const config = configSources(root)
   for (const [file, code] of config) add(file, code)
-  /* Ключ `runtimeConfig` без значения и со значением — разные типы. */
+  /* A `runtimeConfig` key without a value and with a value are different types. */
   const words = new Set(['NODE_ENV', ...Array.from(config.values()).flatMap((code) => code.match(/\w{2,}/gu) ?? [])])
   for (const [name, value = ''] of Object.entries(process.env)) if (words.has(name)) add(name, value)
 
-  /* Поставленные пакеты, а не обещанные: `bun.lock` приезжает с веткой раньше них. Каталог поставленного заново — новый. */
+  /* Installed packages, not promised ones: `bun.lock` arrives with the branch before they do. The directory of a reinstalled one is new. */
   for (const path of globSync('node_modules/{.bun/*,@*/*,*}', { cwd: root }).toSorted()) {
     add(path, String(lstatSync(join(root, path)).mtimeMs))
   }
-  /* Сам пакет до выпуска кладут в node_modules мимо `bun.lock`. */
+  /* Before a release, the package itself is put into node_modules bypassing `bun.lock`. */
   for (const file of filesOf(PACKAGE_SOURCES)) add(file, readFileSync(file))
   return hash.digest('hex')
 }
 
-/** Что Nuxt взял оттуда, где за правками не следим: слой вне проекта, свой каталог автоимпорта на сервере. */
+/** What Nuxt took from places where we don't track edits: a layer outside the project, a custom server auto-import directory. */
 function overlooked(root: string): string | undefined {
-  /* Слой из одних настроек путей в `.nuxt` не оставляет. */
+  /* A layer made of settings alone leaves no paths in `.nuxt`. */
   if (Array.from(configSources(root).values()).some((code) => /\bextends\s*:/u.test(code))) return 'слой из extends'
   for (const file of filesOf(join(root, '.nuxt')).filter((name) => name.endsWith('.d.ts'))) {
     for (const { groups } of readFileSync(file, 'utf8').matchAll(/["'](?<path>\.\.?\/[^"'*\n]+)["']/gu)) {
@@ -97,10 +98,10 @@ export function main(): void {
   const mark = join(root, MARK)
   let inputs: string | undefined
   try {
-    /* До подготовки: файл, появившийся посреди неё, она могла и не увидеть. */
+    /* Before prepare: a file that appeared in the middle of it might well have gone unnoticed by prepare. */
     inputs = fingerprint(root)
   } catch {
-    /* Конфиг не разобрать, или файл исчез под руками: что не так, скажет сам Nuxt. */
+    /* The config can't be parsed, or a file vanished mid-read: Nuxt itself will say what is wrong. */
   }
   if (inputs !== undefined && existsSync(mark) && readFileSync(mark, 'utf8') === inputs) {
     console.log('.nuxt актуален: nuxt prepare не нужен')

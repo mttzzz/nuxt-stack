@@ -14,52 +14,54 @@ import { ensureSchedules, type ScheduleRegistry, type ScheduleTick, scheduleTick
 import { type JobHandler, registerWorker, type WorkOptions } from './worker.ts'
 
 export interface JobsOptions<Q extends QueueRegistry, S extends ScheduleRegistry> {
-  /** Имя приложения: `application_name` соединений шины и ключ его строк в `pgboss.schedule`. Со сменой имени прежние строки
-   *  останутся в базе рядом с новыми, и каждый тик пойдёт дважды. */
+  /** Application name: the `application_name` of the bus connections and the key of its rows in
+   *  `pgboss.schedule`. If the name changes, the old rows stay in the database next to the new ones,
+   *  and every tick fires twice. */
   name: string
   queues: Q
   schedules?: S
-  /** Адрес базы, по умолчанию `POSTGRES_URL`. Читается при первом обращении к шине. */
+  /** Database URL, `POSTGRES_URL` by default. Read on the first access to the bus. */
   url?: () => string
-  /** Берёт ли задачи этот процесс, если режим это разрешает; по умолчанию — да. `false` — у второго развёртывания того же
-   *  образа, которое задачи только отправляет: ни потребителей, ни надзора, ни расписаний, и готовность шину не ждёт. Имя шины
-   *  у него то же: оно решает, чьи потерянные задачи кто прочтёт. */
+  /** Whether this process takes jobs, if the mode allows it; yes by default. `false` is for a second deployment of the same
+   *  image that only sends jobs: no consumers, no supervision, no schedules, and readiness does not wait for the bus. Its bus name
+   *  is the same: the name decides who reads whose lost jobs. */
   consumes?: () => boolean
 }
 
 export interface Jobs<QueueName extends string, ScheduleName extends string> {
-  /** Запущенная шина. Без потребителей (dev, сервер тестов) поднимается лениво, на первой отправке. После `stop` годится только для
-   *  отправки. */
+  /** The started bus. Without consumers (dev, test server) it starts lazily, on the first send. After `stop` it is
+   * usable only for  sending. */
   get: () => Promise<PgBoss>
-  /** Кладёт задачу в очередь и будит её воркер в этом процессе. `null` — вторую такую не пускает политика очереди или
-   *  `singletonKey`. Работает и после `stop`, до самого `close`. */
+  /** Puts a job into the queue and wakes its worker in this process. `null`: the queue policy or `singletonKey` does not allow
+   *  a second one like it. Also works after `stop`, right up to `close`. */
   send: (queue: QueueName, body: object, options?: SendOptions) => Promise<string | null>
-  /** Ставит потребителя, повторяя, пока не выйдет; `false` — процесс начал выключаться раньше. */
+  /** Attaches a consumer, retrying until it succeeds; `false`: the process started shutting down first. */
   work: <S extends ZodType>(
     queue: QueueName,
     schema: S,
     handler: JobHandler<output<S>>,
     options?: WorkOptions,
   ) => Promise<boolean>
-  /** Ставит потребителей тиков. Обработчик обязателен каждому расписанию: тики без него некому забрать. */
+  /** Starts the tick consumers. Every schedule requires a handler: without it there is no one to take its ticks. */
   workSchedules: (handlers: Readonly<Record<ScheduleName, JobHandler<ScheduleTick>>>) => Promise<boolean>
-  /** Плагин Nitro: там, где процесс берёт задачи, поднимает шину в фоне, ставит потребителя потерянных задач и зовёт `register` —
-   *  в нём ставят своих. */
+  /** Nitro plugin: where the process takes jobs, starts the bus in the background, sets up the lost-job consumer and calls
+   *  `register`, where you set up your own consumers. */
   plugin: (register: () => void) => NitroAppPlugin
-  /** Первая фаза выключения — приём: воркеры, надзор и расписания не берут нового, активные задачи доигрывают, не успевшие уходят
-   *  на повтор. Отправка работает дальше: задачи ставят и эти обработчики, и запросы, которых ждёт выключение. Укладывается в
-   *  `timeoutMs`, даже если база не отвечает; меньше двух секунд не выходит. Повторный вызов получает ту же остановку. */
+  /** First shutdown phase, intake: workers, supervision and schedules take nothing new, active jobs finish, those that don't
+   *  make it go to retry. Sending keeps working: jobs are sent both by these handlers and by the requests that shutdown waits for.
+   *  Fits within `timeoutMs` even if the database doesn't respond; it can't take less than two seconds. A repeated call gets the
+   *  same stop. */
   stop: (timeoutMs: number) => Promise<void>
-  /** Вторая фаза: новым отправкам отказ, начатые доходят до базы, соединения закрываются. Срок — как у `stop`. Без `stop` сначала
-   *  делает и его, поэтому скрипту хватит одного вызова. Звать раньше закрытия пула приложения: через него идёт отправка в его
-   *  транзакции. Повторный вызов получает то же закрытие. */
+  /** Second phase: new sends are refused, started ones reach the database, connections are closed. The deadline is as for `stop`.
+   *  Without a prior `stop` it does that first too, so one call is enough for a script. Call it before closing the application's
+   *  pool: sending within the application's transaction goes through that pool. A repeated call gets the same close. */
   close: (timeoutMs: number) => Promise<void>
-  /** Барьер готовности: поднялась ли шина хотя бы раз. `off` — где она ленивая, и в dev, где её схемы может не быть. */
+  /** Readiness barrier: whether the bus has started at least once. `off`: where it is lazy, and in dev, where its schema may not exist. */
   startupBarrier: () => boolean | 'off'
 }
 
-/* Сколько на деле ждёт фаза выключения. Своих запросов pg-boss при остановке ждёт без срока, и на мёртвой сети она заняла бы весь
-   грейс пода. Меньше двух секунд не выходит: одну он всегда отдаёт активным задачам. */
+/* How long a shutdown phase actually waits. pg-boss waits for its own queries without a deadline when stopping, and on a dead network
+   the phase would take up the whole pod grace period. It can't take less than two seconds: pg-boss always gives one to active jobs. */
 const limitOf = (timeoutMs: number): number => Math.max(2_000, timeoutMs - 1_000)
 
 function defaultUrl(): string {
@@ -68,14 +70,14 @@ function defaultUrl(): string {
   return url
 }
 
-/** Шина задач приложения: один экземпляр pg-boss и один его пул на процесс. Режим задаёт окружение (`modes.ts`). */
+/** Application job bus: one pg-boss instance and one pool of its own per process. The environment sets the mode (`modes.ts`). */
 export function createJobs<const Q extends QueueRegistry, const S extends ScheduleRegistry>(
   options: JobsOptions<Q, S>,
 ): Jobs<keyof Q & string, keyof S & string> {
   return createJobsWithDeadline(options)
 }
 
-/** Она же со своим сроком запроса: для тестов пакета, наружу не отдаётся. */
+/** The same with its own query deadline: for the package's tests, not exposed outside. */
 export function createJobsWithDeadline<const Q extends QueueRegistry, const S extends ScheduleRegistry>(
   options: JobsOptions<Q, S>,
   statementDeadlineMs?: number,
@@ -88,20 +90,20 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
   const takesJobs = (): boolean => consumes() && shouldRegisterWorker()
   const runsSchedules = (): boolean => consumes() && shouldRunSchedules()
 
-  /* Каждая попытка старта — новый экземпляр pg-boss, а соединений он за собой не закрывает: у всех попыток они общие. */
+  /* Each start attempt is a new pg-boss instance, and it doesn't close connections behind it: all attempts share them. */
   const database = openBusDatabase(() => openBusPool(url(), name), statementDeadlineMs)
 
   const bus = createBusHandle(
     (sendsOnly) =>
       createBus({ db: database, supervise: !sendsOnly && takesJobs(), schedule: !sendsOnly && runsSchedules() }),
     async (boss, sendsOnly) => {
-      /* Настройки очередей ведёт тот, кто берёт задачи. Процесс, который только отправляет, на выкатке бывает и прошлым релизом,
-         причём после нового: сведи он очереди к своему реестру — вернул бы им прежние настройки. */
+      /* Queue settings are managed by whoever takes jobs. A process that only sends may, during a rollout, be the previous release,
+         and even run after the new one: if it reconciled the queues with its own registry, it would restore their old settings. */
       const own = (registry: QueueRegistry) => (sendsOnly || !consumes() ? missingQueues(boss, registry) : registry)
-      /* Очередь потерянных — первой: остальные на неё ссылаются. */
+      /* The lost-job queue goes first: the others reference it. */
       await ensureQueues(boss, await own({ [lostQueue]: LOST_QUEUE }))
       await ensureQueues(boss, await own(queues), lostQueue)
-      /* Расписание ссылается на очередь, поэтому после них, и только там, где расписания ведутся. */
+      /* A schedule references a queue, hence after the queues, and only where schedules are managed. */
       if (!sendsOnly && runsSchedules()) {
         const { doubled, ...changes } = await ensureSchedules(boss, schedules, name)
         logger.info('расписания сведены с реестром', changes)
@@ -110,7 +112,7 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
     },
   )
 
-  /* Цикл старта один на процесс: его ждёт и каждый потребитель, поэтому о сбое одна запись, а не по одной на очередь. */
+  /* One start loop per process: every consumer waits for it too, so a failure is logged once, not once per queue. */
   let starting: Promise<void> | undefined
   async function startInBackground(): Promise<void> {
     const started = await startUntilReady({
@@ -122,7 +124,7 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
   }
   const whenStarted = (): Promise<void> => (starting ??= startInBackground())
 
-  /* Выключение идёт в две фазы, потому что работа, которая ставит задачи, кончается позже приёма: её доигрывают после сигнала. */
+  /* Shutdown has two phases because work that sends jobs ends later than intake: it is finished after the signal. */
   let stopped = false
   async function stopInTime(timeoutMs: number): Promise<void> {
     const limitMs = limitOf(timeoutMs)
@@ -144,7 +146,7 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
       if (!stopped) await stop(timeoutMs - 1_000)
     } finally {
       closed = true
-      /* Начатой отправке впереди бывает не один запрос: шину под неё могли только что поднять. */
+      /* A send already started may have more than one query ahead of it: the bus may have only just been started for it. */
       await Promise.allSettled(sending)
       await database.close(5)
     }
@@ -164,7 +166,7 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
     return bus.get()
   }
 
-  /* Воркеры этого процесса: очередь — id. */
+  /* Workers of this process: queue — id. */
   const workers = new Map<string, string>()
   async function attach(queue: string, register: (boss: PgBoss) => Promise<string>): Promise<boolean> {
     await whenStarted()
@@ -183,7 +185,7 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
   const work: Jobs<string, string>['work'] = async (queue, schema, handler, workOptions = {}) => {
     const spec = queues[queue]
     if (spec === undefined) throw new Error(`очереди ${queue} нет в реестре`)
-    /* О проваленных задачах сообщает только этот потребитель: он есть у каждого, кто берёт задачи. */
+    /* Only this consumer reports failed jobs: everyone who takes jobs has it. */
     reporting ??= attach(lostQueue, (boss) => registerLostWorker(boss, lostQueue, schedules))
     return attach(queue, (boss) => registerWorker(boss, queue, spec, schema, handler, workOptions))
   }
@@ -191,8 +193,8 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
   async function enqueue(queue: string, body: object, sendOptions: SendOptions): Promise<string | null> {
     const boss = await get()
     const id = await boss.send(queue, body, sendOptions)
-    /* Человек ждёт код входа у экрана, а до следующего опроса — секунды. Отложенную задачу и задачу в незакрытой транзакции
-       воркер ещё не увидит. */
+    /* A person is waiting at the screen for a login code, and the next poll is seconds away. The worker will not yet see
+       a delayed job or a job in an uncommitted transaction. */
     const worker = workers.get(queue)
     if (worker !== undefined && !sendOptions.db && !sendOptions.startAfter) boss.notifyWorker(worker)
     return id
@@ -220,7 +222,7 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
     },
     plugin: (register) => (nitroApp) => {
       assertBunVersion()
-      /* Dev-сервер перезапускает приложение: новый экземпляр не должен застать старую шину живой. */
+      /* The dev server restarts the application: the new instance must not find the old bus still alive. */
       nitroApp.hooks.hook('close', () => {
         void close(2_000).catch(() => undefined)
       })

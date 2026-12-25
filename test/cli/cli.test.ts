@@ -13,7 +13,7 @@ afterAll(() => {
 })
 
 function run(cli: string, args: string[], cwd: string, env: Record<string, string> = {}) {
-  /* Без флага Bun сам скачал бы недостающий пакет, и лишний импорт остался бы незамеченным. */
+  /* Without the flag Bun would download a missing package itself, and an extra import would go unnoticed. */
   const { status, stdout, stderr } = spawnSync(process.execPath, ['--no-install', cli, ...args], {
     cwd,
     env,
@@ -31,7 +31,7 @@ describe('nuxt-stack', () => {
     }
   })
 
-  /* Проверка пинов идёт в CI по расписанию: там есть чекаут пакета и Bun, но зависимости никто не ставит. */
+  /* The pin check runs in CI on a schedule: the package checkout and Bun are there, but nobody installs dependencies. */
   it('deps-freshness работает из чекаута пакета без node_modules', () => {
     cpSync(SRC, join(root, 'checkout/src'), { recursive: true })
     const { status, output } = run(join(root, 'checkout/src/cli/index.ts'), ['deps-freshness'], root)
@@ -40,7 +40,7 @@ describe('nuxt-stack', () => {
     expect(output).toContain('пин «bun» переехал или сменил форму')
   })
 
-  /* `typecheck` и хук зовут их в каждом проекте, а Postgres или Playwright есть не у каждого. */
+  /* `typecheck` and the hook call them in every project, but not every project has Postgres or Playwright. */
   it.each([
     ['check', 'package.json'],
     ['prepare', 'nuxt prepare упал с кодом'],

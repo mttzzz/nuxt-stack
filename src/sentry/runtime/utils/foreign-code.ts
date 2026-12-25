@@ -1,22 +1,24 @@
 import type { Event } from '@sentry/core'
 
-/* ЧУЖОЙ КОД НА СТРАНИЦЕ: расширения и скрипты, которые браузер вставляет сам (перевод, автозаполнение). Текст у такой ошибки бывает
-   любым, поэтому решает стек: ни одного кадра нашего бандла — не наша ошибка. */
+/* FOREIGN CODE ON THE PAGE: extensions and scripts that the browser injects itself (translation, autofill).
+   Such an error can have any text, so the stack decides: not a single frame of our bundle means it is not our
+   error. */
 
-/* Кадр расширения или кадр без файла: строкой `undefined` источник вставленного скрипта называет Chrome на iOS. */
+/* An extension frame or a frame with no file: Chrome on iOS names the source of an injected script with the string `undefined`. */
 const NOT_OURS = /^(?:(?:chrome|moz|safari(?:-web)?)-extension:.*|<anonymous>|undefined|\[native code\])?$/su
 
-/* Тот же вставленный скрипт, когда стека нет вовсе: узнать его можно только по точному тексту. */
+/* The same injected script when there is no stack at all: it can be recognized only by the exact text. */
 const STACKLESS_INJECTION = 'Error: La'
 
-/** Адрес без query и hash: таким WebKit приписывает кадры вставленного скрипта документу. */
+/** The address without query and hash: this is how WebKit attributes injected script frames to the document. */
 export function documentUrl(url: string): string {
   return url.replace(/[?#].*$/su, '')
 }
 
 /**
- * `documentUrls` — все адреса, которые носил документ: переход внутри SPA меняет адрес, а кадры остаются на том, где скрипт исполнился.
- * Своих скриптов в самом документе к этому моменту уже нет: они отрабатывают до старта приложения.
+ * `documentUrls` are all the addresses the document has had: navigation inside the SPA changes the address,
+ * while frames stay at the one where the script executed.
+ * By this time the document no longer has any scripts of our own: they run before the application starts.
  */
 export function isForeignCode(event: Event, documentUrls: ReadonlySet<string>): boolean {
   const values = event.exception?.values ?? []

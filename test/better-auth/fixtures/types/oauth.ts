@@ -4,7 +4,7 @@ import { customSession, emailOTP, jwt } from 'better-auth/plugins'
 
 import { openPaths, portal } from '../../../../src/better-auth/index.ts'
 
-/* Портал, к которому подключается внешнее приложение. */
+/* A portal that an external application connects to. */
 const auth = betterAuth({
   plugins: [
     portal({ open: ['/oauth2/authorize', '/oauth2/consent', '/oauth2/token', '/jwks'] }),
@@ -19,5 +19,5 @@ export const paths = openPaths(auth)
 export const door = requireMcpAuth(auth, () => new Response(), { resource: 'https://app.example.com/mcp' })
 export const role: 'owner' | undefined = (await auth.api.getSession({ headers: new Headers() }))?.user.role
 export const client = auth.api.adminCreateOAuthClient({ body: { redirect_uris: ['https://example.com/callback'] } })
-// @ts-expect-error -- тело ручки плагина проверено
+// @ts-expect-error -- the body of a plugin endpoint is type-checked
 void auth.api.adminCreateOAuthClient({ body: { redirect: 'https://example.com/callback' } })

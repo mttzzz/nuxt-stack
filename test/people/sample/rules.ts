@@ -1,4 +1,4 @@
-/* `peopleRules` на маленьком портале — так его зовёт проект. Не `.test.ts`: этот файл по разу на каждую поломку запускает rules.test.ts. */
+/* `peopleRules` on a small portal, called the way a project calls it. Not `.test.ts`: rules.test.ts runs this file once per flaw. */
 import { afterAll } from 'bun:test'
 
 import { type PeopleKit, type Person, peopleRules } from '../../../src/test/people/index.ts'
@@ -17,7 +17,7 @@ const call = ({ cookie }: Person, method: string, path: string, body: object = {
     body: JSON.stringify(body),
   })
 
-/* Второго с тем же адресом база не примет: правила обязаны позвать это один раз. */
+/* The database won't accept a second one with the same address: the rules must call this only once. */
 async function protectedPerson(): Promise<Person> {
   const person = await (has('test-outsiders') ? portal.outsider : portal.person)('chief', portal.owner)
   if (has('test-lost-owner')) await portal.forget(person)

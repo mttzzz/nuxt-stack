@@ -36,7 +36,7 @@ describe('настоящая сборка Nuxt', () => {
   test('меряет байты brotli того, что ждёт страница, а entry — один раз', async () => {
     const html = await (await fetch(host)).text()
     const entry = /"#entry":"(?<src>[^"]+)"/u.exec(html)?.groups?.src ?? ''
-    /* Nuxt называет entry дважды: без этого проверка «один раз» ничего не держала бы. */
+    /* Nuxt names the entry twice: without this the "exactly once" check would enforce nothing. */
     expect(html).toContain(`<link rel="modulepreload" as="script" crossorigin href="${entry}">`)
 
     const measured = await criticalPathBudget({ host, budgets: roomy })
@@ -60,8 +60,8 @@ describe('настоящая сборка Nuxt', () => {
   })
 })
 
-/* Исходники пакета проверяет проект. Playwright он мог и не ставить: все типы оттуда становятся `any`, и колбэк без подписанных параметров
-   роняет проверку уже у него. */
+/* The project type-checks the package sources. It may not have installed Playwright: then all types from
+   there become `any`, and a callback without annotated parameters fails the check on the project's side. */
 test('типы подпутя чисты и без Playwright', async () => {
   const dir = await installProject('budget', ['@types', 'typescript'])
   try {

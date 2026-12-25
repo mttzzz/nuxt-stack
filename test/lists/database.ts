@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 
 import { openTestDatabase } from '../jobs/database.ts'
 
-/* Настоящий Postgres: порядок, `NULLS`, сравнение строк и разбор параметров — его, а не наши. */
+/* A real Postgres: the ordering, `NULLS`, string comparison and parameter parsing are its own, not ours. */
 
 export const partners = pgTable('lists_partners', {
   id: integer().primaryKey(),
@@ -32,8 +32,8 @@ create table lists_clients (
 create index lists_clients_created on lists_clients (created_at, id);
 `
 
-/* Равные значения — пачками: имён пять, время повторяется по восемь строк, у каждой третьей нет прозвища, у каждой четвёртой —
-   партнёра. */
+/* Equal values come in batches: there are five names, each time value repeats across eight rows, every third
+   one has no nickname, every fourth one has no partner. */
 const ROWS = `
 insert into lists_partners select i, 'партнёр ' || (i % 2) from generate_series(1, 4) i;
 insert into lists_clients
@@ -57,7 +57,7 @@ export async function openListsDatabase(number: number) {
     await database.client.unsafe(ROWS)
   }
   await reset()
-  /** Id в том порядке, который отдаёт сама база: эталон для листания. */
+  /** Ids in the order the database itself returns: the reference for paging. */
   const ids = async (query: string): Promise<number[]> => {
     const rows = await database.client.unsafe<{ id: number }[]>(query)
     return rows.map((row) => row.id)

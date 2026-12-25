@@ -2,7 +2,7 @@ import { defineHandler, getQuery } from 'nuxt/server'
 
 import { bookOf, type Order, ordersOf } from '../../utils/orders'
 
-/* Протокол `/lists` в памяти: курсор — смещение, итог — только на первой странице. */
+/* The `/lists` protocol in memory: the cursor is an offset, the total is only on the first page. */
 export default defineHandler((event) => {
   const query = getQuery<Record<string, string>>(event)
   const { search = '', status, client, cursor = '0', limit = '50' } = query

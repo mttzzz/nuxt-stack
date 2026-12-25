@@ -45,7 +45,7 @@ export const schema = {
   }),
 }
 
-/* Права лежат отдельно от таблиц Better Auth: их читает только `customSession`. */
+/* Permissions are kept apart from the Better Auth tables: only `customSession` reads them. */
 export const profiles = pgTable('profiles', {
   userId: text().primaryKey(),
   banned: boolean().notNull(),

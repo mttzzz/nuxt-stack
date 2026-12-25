@@ -2,11 +2,13 @@ import { type RendererPlugin, useRuntimeConfig } from 'nuxt/server'
 
 import { RETRY_MARKER_IN_SEARCH } from '../../retry-marker.ts'
 
-/* Автоповтор — другим путём. У части клиентов не работает дорога до CDN (корпоративный прокси, оператор), а до самого приложения
-   работает, и повтор с теми же адресами падал бы вечно. Поэтому документ с маркером `sdg-retry` ссылается на ассеты своего origin.
+/* The auto-retry goes another way. For some clients the route to the CDN fails (corporate proxy, ISP) while
+   the route to the app itself works, and a retry with the same URLs would fail forever. So a document with the
+   `sdg-retry` marker references assets on its own origin.
 
-   Правится готовый HTML: адреса ассетов рендерер берёт из общего конфига, а адрес entry для import map ещё и кеширует — штатного
-   `cdnURL` на один запрос у Nuxt нет. Чанки браузер дальше сам грузит оттуда же, откуда entry. */
+   The ready HTML is edited: the renderer takes asset URLs from the shared config, and also caches the entry
+   URL for the import map, and Nuxt has no built-in per-request `cdnURL`. The browser then loads the chunks
+   itself from the same place as the entry. */
 export default (({ hooks }) => {
   const { baseURL, buildAssetsDir, cdnURL } = useRuntimeConfig().app
   if (!cdnURL) {
@@ -21,7 +23,7 @@ export default (({ hooks }) => {
     }
     document.html = document.html
       .replaceAll(fromCdn, () => fromOrigin)
-      /* `app.cdnURL` в конфиге клиента: по нему `buildAssetsURL()` ищет манифест сборки. */
+      /* `app.cdnURL` in the client config: `buildAssetsURL()` uses it to look up the build manifest. */
       .replaceAll(`,cdnURL:"${cdnURL}"`, ',cdnURL:""')
   })
 }) satisfies RendererPlugin

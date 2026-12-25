@@ -1,4 +1,4 @@
-/* Страница теста: приложение на Vue и vue-router, собранное из частей пакета так, как их собирает проект. */
+/* The test page: a Vue and vue-router app assembled from the package's parts the way a project assembles them. */
 
 import { ofetch } from 'ofetch'
 import { createApp, defineComponent, h, onMounted, ref, shallowRef } from 'vue'
@@ -37,7 +37,7 @@ const Items = defineComponent({
       query: () => ({ ...address.query.value, limit: 10 }),
     })
     const box = shallowRef<HTMLElement>()
-    /* Как таблица, которую сменил блок ошибки и вернул: контейнер другой. */
+    /* Like a table that an error block replaced and then brought back: the container is a different one. */
     const generation = ref(0)
     const remount = () => {
       generation.value += 1

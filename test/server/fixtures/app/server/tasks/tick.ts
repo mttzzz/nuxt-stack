@@ -2,7 +2,7 @@ import { defineTask } from 'nitro/task'
 
 import { pool } from '../pool'
 
-/* Начатая до сигнала обязана закончиться с открытым пулом. */
+/* A task started before the signal must finish with the pool open. */
 export default defineTask({
   async run() {
     process.stdout.write('tick start\n')

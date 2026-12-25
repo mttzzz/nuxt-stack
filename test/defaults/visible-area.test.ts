@@ -7,7 +7,7 @@ import {
   visibleAreaOf,
 } from '../../src/defaults/runtime/visible-area.ts'
 
-/* Числа сняты с приложения на экране «Домой» в iOS 27.3: iPhone 18 Pro и iPad Pro 13". */
+/* Numbers taken from a Home Screen app («Домой») on iOS 27.3: iPhone 18 Pro and iPad Pro 13". */
 const seen = (width: number, height: number, offsetTop = 0, scale = 1): SeenViewport => ({
   width,
   height,

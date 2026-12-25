@@ -1,9 +1,10 @@
-/* ПРЕСЕТЫ ДАТ, один словарь браузера и сервера. В адресе и в запросе едет токен, а дни считаются на каждом запросе: сохранённое
-   «Сегодня» завтра покажет завтра. Без Vue и `drizzle-orm`. */
+/* DATE PRESETS, one dictionary for the browser and the server. The URL and the request carry a token,
+   and the days are computed on every request: a saved «Сегодня» will show tomorrow when tomorrow comes.
+   No Vue or `drizzle-orm`. */
 
 import { calendarDay, type Day, dayAt, startOfDay } from '../lists/zone.ts'
 
-/** Порядок — порядок кнопок редактора. */
+/** The order is the order of the editor's buttons. */
 export const DATE_PRESET_VALUES = [
   'today',
   'yesterday',
@@ -34,7 +35,7 @@ export function isDatePreset(value: unknown): value is DatePreset {
   return (DATE_PRESET_VALUES as readonly unknown[]).includes(value)
 }
 
-/* Начало периода и конец (не включая) — в единицах от сегодняшнего дня, месяца, квартала или года. */
+/* Period start and end (exclusive), in units counted from the current day, month, quarter or year. */
 const PERIODS: Record<DatePreset, [unit: 'day' | 'month' | 'quarter' | 'year', from: number, to: number]> = {
   today: ['day', 0, 1],
   yesterday: ['day', -1, 0],
@@ -47,7 +48,8 @@ const PERIODS: Record<DatePreset, [unit: 'day' | 'month' | 'quarter' | 'year', f
   prevYear: ['year', -1, 0],
 }
 
-/* Первый день периода и первый день после него; вышедшие за месяц дни и за год месяцы переносит календарь. */
+/* The first day of the period and the first day after it; the calendar carries over days that fall
+   outside the month and months that fall outside the year. */
 function periodOf(preset: DatePreset, { year, month, day }: Day): [Day, Day] {
   const [unit, from, to] = PERIODS[preset]
   const at = (offset: number): Day => {
@@ -63,8 +65,8 @@ const text = ({ year, month, day }: Day) =>
   `${String(year)}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 
 /**
- * Первый и последний день периода, `YYYY-MM-DD`. «Сегодня» — день зоны `zone`; негодная или пустая зона — UTC. Для колонки без
- * времени: `dateRangeWhere(column, { ...presetDays(…), kind: 'date' })`.
+ * The first and last day of the period, `YYYY-MM-DD`. "Today" is the day in zone `zone`; an invalid or empty zone means UTC.
+ * For a column without time: `dateRangeWhere(column, { ...presetDays(…), kind: 'date' })`.
  */
 export function presetDays(
   preset: DatePreset,
@@ -76,7 +78,7 @@ export function presetDays(
 }
 
 /**
- * Границы периода `[from, to)` в моментах: полночи зоны `zone`. Для колонки времени:
+ * The period bounds `[from, to)` as moments: midnights of zone `zone`. For a time column:
  * `dateRangeWhere(column, { ...presetBounds(…), kind: { moment: zone } })`.
  */
 export function presetBounds(

@@ -14,7 +14,7 @@ import { cookiesAfter, createAuth, impersonate, type Person, read, register, sig
 import { openSessionsDatabase, plainSession, session, uuidSession } from './database.ts'
 import { serveLive, type SocketServer } from './socket.ts'
 
-/* Настоящие Postgres и Better Auth: «сессия кончилась» значит, что следующее чтение самого Better Auth её не находит. */
+/* Real Postgres and Better Auth: "the session has ended" means that the next read by Better Auth itself does not find it. */
 
 const database = await openSessionsDatabase(82)
 const { client, db } = database
@@ -49,7 +49,7 @@ const row = ({ id, token }: SignedIn, userId: string) => ({ id, token, userId })
 
 const ids = (event: EndedSessions | undefined) => new Set(event?.sessions.map(({ id }) => id))
 
-/* Возраст входа задаётся явно: входы подряд различаются миллисекундами. */
+/* The age of a sign-in is set explicitly: consecutive sign-ins differ by milliseconds. */
 const aged = async (email: string, minutes: number): Promise<SignedIn> => {
   const opened = await signIn(auth, email)
   await client`update "session" set created_at = now() - ${minutes} * interval '1 minute' where id = ${opened.id}`
@@ -66,7 +66,7 @@ describe('list', () => {
     await client`update "session" set expires_at = now() - interval '1 second' where id = ${stale.id}`
     await client`update "session" set country = 'BY' where id = ${laptop.id}`
 
-    /* Так выглядит `event.context.session` у обёрток `/access`. */
+    /* This is what `event.context.session` looks like in the `/access` wrappers. */
     const current: RequestSession = { id: phone.id, token: phone.token, impersonatedBy: null }
     const list = await sessions.list({ id: ann.id }, current)
 
@@ -76,7 +76,7 @@ describe('list', () => {
     ])
     const country: string | null | undefined = list[0]?.country
     expect(country).toBe('BY')
-    // @ts-expect-error -- токена нет и в типе
+    // @ts-expect-error -- the type has no token either
     expect(list[0]?.token).toBeUndefined()
     const sent = JSON.stringify(list)
     for (const { token } of [phone, laptop, stale, other, asAnn]) expect(sent).not.toContain(token)
@@ -189,7 +189,8 @@ describe('revoke', () => {
   test('два отзыва разом: один успех, один 404 и один onEnded', async () => {
     const phone = await signIn(auth, ann.email)
     const laptop = await signIn(auth, ann.email)
-    /* Строка заперта, пока оба отзыва не встанут на ней: иначе второй начался бы после первого, и гонки бы не было. */
+    /* The row is locked until both revocations block on it: otherwise the second would start after the first,
+       and there would be no race. */
     const holder = postgres(database.url, { max: 2, onnotice: () => {} })
     const locked = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
@@ -272,7 +273,8 @@ describe('вход «как», открытый человеком', () => {
   })
 })
 
-/* С `cookieCache` завершённая сессия ещё до пяти минут проходит обёртку ручки: сама Better Auth в таких ручках спрашивает базу. */
+/* With `cookieCache`, an ended session passes the endpoint wrapper for up to 5 more minutes: Better Auth
+   itself queries the database in such endpoints. */
 describe('завершённая сессия из cookie-кеша', () => {
   const refusal = { status: 401, data: { code: 'UNAUTHORIZED' } }
 
@@ -485,7 +487,7 @@ describe('запоздавший запрос', () => {
   })
 })
 
-/* Рецепты из docs/sessions.md: что закрывает сокеты, когда строки удаляет пакет и когда — сам Better Auth. */
+/* Recipes from docs/sessions.md: what closes the sockets when the package deletes the rows and when Better Auth itself does. */
 describe('сокеты', () => {
   let server: SocketServer | undefined
 

@@ -1,11 +1,11 @@
-/* Коробки, тексты и имена элементов: из чего собраны правила. */
+/* Boxes, texts and names of elements: what the rules are built from. */
 
 import { steady } from '../keys.ts'
 import type { Finding } from './api.ts'
 
 const styles = new WeakMap<Element, CSSStyleDeclaration>()
 
-/** Объект стилей живой: взятый однажды показывает и новое значение. */
+/** The style object is live: once obtained, it shows the new value too. */
 export function styleOf(element: Element): CSSStyleDeclaration {
   let style = styles.get(element)
   if (style === undefined) {
@@ -18,7 +18,7 @@ export function styleOf(element: Element): CSSStyleDeclaration {
 const FOREIGN = '[data-inspect-ignore]'
 const HIDDEN = `[inert],[aria-hidden="true"],.sr-only,${FOREIGN}`
 
-/** Проект просил сюда не смотреть. */
+/** The project asked not to look here. */
 export const isForeign = (element: Element): boolean => element.closest(FOREIGN) !== null
 
 export function isShown(element: Element): boolean {
@@ -32,7 +32,7 @@ export function opacityOf(element: Element): number {
   return opacity
 }
 
-/** Держит внутри себя даже `position: fixed`. */
+/** Keeps even `position: fixed` inside itself. */
 function holdsFixed(element: Element): boolean {
   const { transform, filter, perspective, contain, willChange } = styleOf(element)
   return (
@@ -45,8 +45,9 @@ function holdsFixed(element: Element): boolean {
 }
 
 /**
- * Кто может обрезать или прокрутить элемент, от ближнего к дальнему. Вынутое из потока обычные предки не режут: оболочка на `fixed inset-0` при
- * `body` нулевой высоты сочлась бы обрезанной целиком, и правила ослепли бы. `overflow` у `body` и `html` уходит окну.
+ * Who can clip or scroll the element, from nearest to farthest. Ordinary ancestors do not clip what is taken out of the flow: a wrapper with
+ * `fixed inset-0`, when `body` has zero height, would count as clipped entirely, and the rules would go blind. `overflow` on `body` and `html`
+ * goes to the window.
  */
 export function* holdersOf(element: Element): Generator<Element> {
   let { position } = styleOf(element)
@@ -62,14 +63,14 @@ export function* holdersOf(element: Element): Generator<Element> {
 export const isScroller = (overflow: string): boolean => overflow === 'auto' || overflow === 'scroll'
 export const isCutter = (overflow: string): boolean => overflow === 'hidden' || overflow === 'clip'
 
-/** Ближайший, у кого `overflow` не `visible`; сам элемент тоже считается. */
+/** The nearest one whose `overflow` is not `visible`; the element itself counts too. */
 export function clipperOf(element: Element): Element | undefined {
   if (styleOf(element).overflowX !== 'visible') return element
   for (const holder of holdersOf(element)) if (styleOf(holder).overflowX !== 'visible') return holder
   return undefined
 }
 
-/** До элемента можно долистать вбок. */
+/** The element can be reached by scrolling sideways. */
 export function scrollsSideways(element: Element): boolean {
   const own = element.getBoundingClientRect()
   for (const holder of holdersOf(element)) {
@@ -95,7 +96,7 @@ export interface Rect {
 export const widthOf = ({ left, right }: Rect): number => right - left
 export const heightOf = ({ top, bottom }: Rect): number => bottom - top
 
-/** Что осталось от прямоугольников после всех, кто режет. `scrolled: false` — не считая прокрутки: спрятанное ею можно показать. */
+/** What is left of the rects after everything that clips. `scrolled: false` ignores scrolling: what it hides can be shown. */
 export function cutBy(element: Element, rects: Iterable<Rect>, { scrolled }: { scrolled: boolean }): Rect[] {
   const view = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }
   for (const box of [element, ...holdersOf(element)]) {
@@ -118,14 +119,14 @@ export function cutBy(element: Element, rects: Iterable<Rect>, { scrolled }: { s
     .filter((rect) => widthOf(rect) > 3 && heightOf(rect) > 3)
 }
 
-/** Кусок видимого текста и элемент, в котором он лежит. */
+/** A piece of visible text and the element it is in. */
 export interface Text {
-  /** Как в разметке, с пробелами по краям. */
+  /** As in the markup, with the surrounding spaces. */
   raw: string
   element: HTMLElement
-  /** Коробка всего куска. */
+  /** The box of the whole piece. */
   box: () => DOMRect
-  /** По прямоугольнику на строку. */
+  /** One rect per line. */
   lines: () => DOMRectList
 }
 
@@ -143,27 +144,27 @@ function visibleTexts(): Text[] {
   return texts
 }
 
-/** На скольких строках стоит текст. */
+/** How many lines the text occupies. */
 export const lineCount = ({ lines }: Text): number =>
   new Set([...lines()].filter(({ width }) => width > 0).map(({ top }) => Math.round(top))).size
 
-/** То, что открывается поверх страницы. */
+/** What opens on top of the page. */
 export const POPUP = '[role="listbox"],[role="menu"],[role="dialog"],[role="alertdialog"]'
 
 const CONTROL =
   'button, a[href], input:not([type="hidden"]), textarea, select, [role="button"], [role="tab"], [role="checkbox"], [role="switch"], [role="combobox"], [role="menuitem"]'
 
-/** Что видно на странице сейчас: общее у всех правил. */
+/** What is visible on the page now: shared by all rules. */
 export interface Scene {
-  /** Окно без полосы прокрутки. */
+  /** The window without the scrollbar. */
   width: number
   height: number
-  /** Навести нечем: палец. */
+  /** Nothing to hover with: a finger. */
   touch: boolean
-  /** Уведомления — помеха; иначе они считаются уходящими сами. */
+  /** Toasts are an obstruction; otherwise they are considered to go away by themselves. */
   toasts: boolean
   texts: Text[]
-  /** Что можно нажать или заполнить. */
+  /** What can be clicked or filled in. */
   controls: HTMLElement[]
 }
 
@@ -178,7 +179,7 @@ export const sceneOf = ({ toasts }: { toasts: boolean }): Scene => ({
   ),
 })
 
-/** Листает страницу, пока меряет, и возвращает её на место. */
+/** Scrolls the page while measuring and puts it back in place. */
 export function keepingScroll<T>(work: () => T): T {
   const scrolled = new Map<Element, [left: number, top: number]>()
   for (const element of document.querySelectorAll('*')) {
@@ -196,7 +197,7 @@ export function keepingScroll<T>(work: () => T): T {
 
 const ROW = 'tbody tr,li,[role="row"]'
 
-/** Как назвать элемент человеку. */
+/** How to name the element to a person. */
 export function labelOf(element: Element): string {
   const testId = element.getAttribute('data-testid')
   const own = (element instanceof HTMLElement ? element.innerText : element.textContent) ?? ''
@@ -251,13 +252,13 @@ function markOf(element: Element): string {
   return [tag, ...[...element.classList].filter(isSteady).slice(0, 3)].join('.')
 }
 
-/** Меню на всех страницах одно; у бокового меню Nuxt UI своего тега нет. */
+/** The menu is the same on all pages; the Nuxt UI sidebar has no tag of its own. */
 export const MENU = 'nav,aside,[id^="dashboard-sidebar"]'
 
-/** Уведомления Nuxt UI: на всех страницах одни. */
+/** Nuxt UI toasts: the same on all pages. */
 export const TOASTS = 'ol[data-slot="viewport"]'
 
-/** Место в разметке без текста, чисел и id: по нему находку узнают завтра и в другой строке таблицы. */
+/** A place in the markup without text, numbers or ids: by it a finding is recognized tomorrow and in another table row. */
 export function placeOf(element: Element): Pick<Finding, 'kind' | 'isShared'> {
   /* `<meta>` is one for the whole portal, not one per page and theme. */
   if (!document.body.contains(element)) return { kind: markOf(element), isShared: true }

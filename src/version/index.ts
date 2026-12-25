@@ -7,11 +7,12 @@ export type { NewVersionOptions, ReloadReason } from './state.ts'
 export type { BuildStatus } from './watch.ts'
 
 /**
- * Что делать с новой сборкой. Опрос и полная загрузка на следующем переходе работают и без этого вызова; он добавляет показ,
- * `canReload` и перезагрузку после ошибки отрисовки. Вызов один на приложение, в `app.vue`; на сервере и в dev молчит.
+ * What to do with a new build. Polling and the full load on the next navigation work without this call too;
+ * it adds the notice, `canReload` and a reload after a render error. One call per application, in `app.vue`;
+ * does nothing on the server and in dev.
  */
 export function useNewVersion(options: NewVersionOptions): void {
-  /* `app.vue` рисует и сервер, а состояние модуля там общее на все запросы. */
+  /* The server renders `app.vue` too, and module state there is shared by all requests. */
   if (typeof window === 'undefined') return
   state.options = options
   if (getCurrentScope() !== undefined) {
@@ -23,8 +24,9 @@ export function useNewVersion(options: NewVersionOptions): void {
 }
 
 /**
- * Свежая сверка сборки. `outdated` — вышла другая: то, что прислал новый сервер, старому коду применять не стоит. CDN молчит 5 с —
- * `current`, и тогда же, когда `latest.json` называет другую, а все поды отвечают сборкой вкладки: выкатку откатили.
+ * A fresh build check. `outdated` means a different build is out: old code should not apply what the new server
+ * sent. `current` if the CDN is silent for 5 s, and also when `latest.json` names a different build but all
+ * pods answer with the tab's build: the rollout was rolled back.
  */
 export function whenBuildChecked(): Promise<BuildStatus> {
   return state.status?.() ?? Promise.resolve('current')

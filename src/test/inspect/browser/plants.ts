@@ -1,12 +1,13 @@
-/* НАРОЧНЫЕ ПОЛОМКИ ДЛЯ САМОПРОВЕРКИ. Их вставляют в живую страницу портала перед осмотром: правило, которое на чистом стенде краснеет, на чужой
-   оболочке могло ослепнуть, а его молчание похоже на чистый портал. Стили — в разметке: общие стили портала поломку не починят. */
+/* DELIBERATE BREAKAGES FOR THE SELF-TEST. They are inserted into a live portal page before the inspection: a rule that goes red on a clean test
+   stand could have gone blind on a different shell, and its silence looks like a clean portal. Styles are in the markup: the portal's global
+   styles will not fix the breakage. */
 
 import type { PageApi } from './api.ts'
 import { isShown, styleOf } from './boxes.ts'
 
 const BUTTON = 'min-width:120px;height:40px;padding:4px 10px;border:1px solid #666'
 
-/** Имя правила — что вставить, чтобы оно покраснело. */
+/** Rule name — what to insert to make it go red. */
 const PLANTS: Record<string, string> = {
   'страница едет вбок': '<div style="position:absolute;left:0;top:0;width:200vw;height:2px"></div>',
   'за краем': `<div style="overflow:hidden"><button style="margin-left:100%;${BUTTON}">Сохранить</button></div>`,
@@ -42,7 +43,7 @@ const PLANTS: Record<string, string> = {
   'кнопка без имени': `<button style="${BUTTON}"><svg width="20" height="20"></svg></button>`,
 }
 
-/* Во флексе и сетке, где всё посередине, вставленное сжалось бы до нуля, а фон страницы лёг бы поверх. */
+/* In a flex or grid that centers everything, the inserted content would shrink to zero, and the page background would paint over it. */
 const WRAPPER = 'position:relative;z-index:1;flex:none;width:100%;grid-column:1/-1'
 
 const widthOf = (element: Element): number => element.getBoundingClientRect().width
@@ -51,8 +52,8 @@ const isRow = (element: Element): boolean => {
   return display.includes('flex') && flexDirection.startsWith('row') && element.children.length > 0
 }
 
-/* Тело страницы, которое видно: на телефоне первым в разметке идёт скрытое меню. В ряду флекса вставленное встало бы сбоку от содержимого,
-   поэтому оттуда — в самое широкое, что в нём есть. */
+/* The visible page body: on a phone the hidden menu comes first in the markup. In a flex row the inserted content would end up beside the
+   content, so from a row we descend into the widest thing in it. */
 function host(): Element {
   const bodies = [...document.querySelectorAll('[data-slot="body"],main,[id^="dashboard-panel"]')].filter((element) => {
     const { width, height } = element.getBoundingClientRect()
@@ -65,7 +66,7 @@ function host(): Element {
   return place
 }
 
-/* Контраст и имена считает axe, а он есть не у каждого проекта. Тему видно по классу `html`. */
+/* Contrast and names are computed by axe, and not every project has it. The theme is visible from the class on `html`. */
 const hasAxe = (): boolean => window.axe !== undefined
 const NEEDS: Record<string, () => boolean> = {
   'не прочесть': hasAxe,

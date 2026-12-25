@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Выбор без перехода: строку отмечает и щелчок по ней. Родитель высоты не задаёт. */
+/* Selection without navigation: a click on the row also selects it. The parent sets no height. */
 import { useList } from '@mttzzz/nuxt-stack/tables'
 import DataTable from '@mttzzz/nuxt-stack/tables/data-table'
 

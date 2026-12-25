@@ -1,15 +1,17 @@
-/* ИМЕНА ЧАНКОВ. Браузер держит чанк год, поэтому выкатка переименовывает только изменившееся, а у прежнего имени прежнее и содержимое. */
+/* CHUNK NAMES. The browser keeps a chunk for a year, so a rollout renames only what changed,
+   and an unchanged name has unchanged content. */
 
 import { addVitePlugin } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
-/* Метка, на месте которой Vite потом пишет список предзагрузки. */
+/* Mark in whose place Vite later writes the preload list. */
 const PRELOAD_MARK = /(?<=__VITE_PRELOAD__)[\da-f]{32}/gu
 
-/* При изолированной установке в пути пакета стоит его версия, а Vue и Vite подмешивают путь модуля в код до того, как файл получит имя: каждое
-   обновление пакета переименовывало бы входной файл и страницу входа, в которых не изменилось ни строки. */
+/* With an isolated install the package path contains its version, and Vue and Vite mix the module path into the code
+   before the file gets its name: every package update would rename the entry file and the login page,
+   in which not a single line changed. */
 export function setupChunkNames({ options: { vite } }: Nuxt): void {
-  /* Номер стилей `scoped`. */
+  /* `scoped` style ID. */
   vite.vue = {
     ...vite.vue,
     features: {
@@ -18,15 +20,16 @@ export function setupChunkNames({ options: { vite } }: Nuxt): void {
       ...vite.vue?.features,
     },
   }
-  /* Плагин, а не `vite.build`: в настройках, которые он видит, уже стоит своё значение проекта. */
+  /* A plugin, not `vite.build`: the settings it sees already contain the project's own value. */
   addVitePlugin(
     {
       name: 'nuxt-stack:chunk-names',
-      /* Экспорт с коротким именем (`t`, `n`, `r`) при правке одной страницы сдвигается у всех, кто берёт из того же файла, и вкладка после
-         выкатки качает почти всё заново. */
+      /* With short export names (`t`, `n`, `r`), an edit to one page shifts them for everyone who imports
+         from the same file, and after a rollout a tab downloads almost everything again. */
       outputOptions: (options) => ({ ...options, minifyInternalExports: options.minifyInternalExports ?? false }),
-      /* Хеш пути в метке — на номер её места в файле. Одинаковыми метки делать нельзя: импорты из двух веток условия минификатор склеил бы, и
-         одна осталась бы без своих стилей. Длина прежняя, поэтому карта исходников верна. */
+      /* The path hash in the mark is replaced with the number of its position in the file. Marks must not be
+         identical: the minifier would merge the imports from the two branches of a conditional, and one would
+         be left without its styles. The length is unchanged, so the source map stays valid. */
       renderChunk(code) {
         let place = 0
         const numbered = code.replaceAll(PRELOAD_MARK, () => (place++).toString(16).padStart(32, '0'))
@@ -34,9 +37,10 @@ export function setupChunkNames({ options: { vite } }: Nuxt): void {
       },
       generateBundle: {
         order: 'pre',
-        /* Список предзагрузки Vite дописывает после хешей, обходя импорты. Имя входного файла Nuxt прячет за `#entry`, в хеш чанка оно не
-           входит, — и от правки общих стилей у чанка менялось бы содержимое при прежнем имени. Всё, что тянет вход, к этому времени уже
-           загружено, поэтому обход туда не пускаем. */
+        /* Vite appends the preload list after hashing, by walking the imports. Nuxt hides the entry file name
+           behind `#entry`, it is not part of the chunk hash, so an edit to shared styles would change a chunk's
+           content under the same name. Everything the entry pulls in is already loaded by this time, so we do
+           not let the walk go there. */
         handler(_options, bundle) {
           const chunks = Object.values(bundle).filter((file) => file.type === 'chunk')
           const entry = chunks.find((chunk) => chunk.isEntry && chunk.name === 'entry')?.fileName

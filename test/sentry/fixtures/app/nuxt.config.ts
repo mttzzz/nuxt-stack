@@ -1,4 +1,4 @@
-/* Собирается копией во временном каталоге с пакетом в node_modules (test/sentry/helpers/app.ts) — как у потребителя. */
+/* Built as a copy in a temporary directory with the package in node_modules (test/sentry/helpers/app.ts), as at a consumer. */
 export default defineNuxtConfig({
   modules: ['@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',

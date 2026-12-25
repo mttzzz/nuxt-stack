@@ -7,11 +7,12 @@ import { describeFailure } from '../../src/errors/index.ts'
 import { buildFixture, installFixture, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 import { refused } from './helpers/fetch-errors.ts'
 
-/* Прод-сборка потребителя: `$fetch` из шаблонов Nuxt в браузере и на рендере, отказы настоящего Nitro и их разбор в браузере. */
+/* A consumer's production build: `$fetch` from Nuxt templates in the browser and during render, refusals from
+   a real Nitro and their parsing in the browser. */
 
 setDefaultTimeout(60_000)
 
-/* Адрес из строки готовности: у входа Nitro без модуля пакета она своя. */
+/* The address from the ready line: a Nitro entry without the package's module has its own line. */
 async function listeningUrl(started: ReturnType<typeof spawnServer>): Promise<string> {
   let output = ''
   for await (const chunk of started.stdout.pipeThrough(new TextDecoderStream())) {

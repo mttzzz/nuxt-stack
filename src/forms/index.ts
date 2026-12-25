@@ -1,6 +1,6 @@
-/* ФОРМА ПРАВКИ ЗАПИСИ, которая не возвращает старое поверх нового. Запись меняется и под открытой формой: её правит коллега, перечитывает
-   кеш, а сама форма открывается раньше, чем доехал ответ на прошлое сохранение. Поэтому уходит только изменённое человеком, а новые
-   данные сливаются с набранным. */
+/* RECORD EDIT FORM that does not write old values back over new ones. The record changes even while the form is open: a colleague edits it,
+   the cache refetches it, and the form itself opens before the response to the previous save has arrived. So only what the user changed is
+   sent, and new data is merged with what has been typed. */
 
 import { computed, type ComputedRef, reactive, type Ref, shallowRef, watch } from 'vue'
 
@@ -8,69 +8,79 @@ import { describeFailure } from '../errors/index.ts'
 
 type Version = Date | string | null | undefined
 
-/* Сервер зовёт обновить данные, а форма их уже обновила: человеку осталось решить, чей вариант оставить. */
+/* The server asks to refresh the data, but the form has already refreshed it: the user only has to decide whose version to keep. */
 const DISPUTED_SHOWN =
   'Пока вы правили, кто-то изменил те же поля. Новый вариант показан под полем: возьмите его или сохраните ещё раз, чтобы оставить свой.'
-/* То же, когда показать новый вариант проекту негде: под полем нет `forms/dispute.vue`. */
+/* The same, when the project has nowhere to show the new version: there is no `forms/dispute.vue` under the field. */
 const DISPUTED =
   'Пока вы правили, кто-то изменил те же поля. Сохраните ещё раз, чтобы оставить свой вариант, или откройте форму заново, чтобы увидеть новый.'
 
-/** Ответ ручки — запись или её часть. `updatedAt` приходит строкой, даже если в самой записи (сессия Better Auth) он `Date`. */
+/**
+ * The endpoint returns the record or part of it. `updatedAt` arrives as a string, even if in the record
+ * itself (a Better Auth session) it is a `Date`.
+ */
 export type SavedAnswer<Row> = (Partial<Omit<Row, 'updatedAt'>> & { updatedAt?: Version }) | void
 
-/** Тело PATCH: поле, которое очистили до `undefined`, уходит как `null` — из JSON оно пропало бы, и правка потерялась бы молча. */
+/** PATCH body: a field cleared to `undefined` is sent as `null` — it would vanish from JSON, and the edit would be silently lost. */
 export type Changes<Fields> = {
   [Key in keyof Fields]?: undefined extends Fields[Key] ? Exclude<Fields[Key], undefined> | null : Fields[Key]
 }
 
 export interface EditFormOptions<Row extends object, Fields extends object> {
-  /** Запись, которую правят: из кеша запроса или из свежего списка по `id`, а не снимок по щелчку. `undefined` — ещё не загрузилась. */
+  /**
+   * The record being edited: from the query cache or from a fresh list by `id`, not a snapshot taken on click.
+   * `undefined` — not loaded yet.
+   */
   record: () => Row | null | undefined
-  /** Поля формы по записи; без записи — пустая форма. */
+  /** Form fields built from the record; without a record — an empty form. */
   fields: (record: Row | undefined) => Fields
-  /** Ключ записи, если он не `id`: по нему видно, что запись сменилась. У единственной записи (настройки) — любое постоянное значение. */
+  /** The record key, if it is not `id`: it shows that the record has changed. For a single record (settings) — any constant value. */
   id?: (record: Row) => unknown
   /**
-   * Перечитать запись: `async () => (await refetch()).data`. Нужна ручке, которая сверяет `updatedAt`. На отказ форма сама сверится со свежей
-   * записью: чужая правка другого поля и своя, чей ответ потерялся, человека не касаются.
+   * Refetch the record: `async () => (await refetch()).data`. Needed for an endpoint that checks `updatedAt`.
+   * On rejection the form itself checks against the fresh record: someone else's edit of another field,
+   * and the user's own edit whose response was lost, do not affect the user.
    */
   refresh?: () => Promise<Row | null | undefined>
-  /** Окно: при каждом открытии форма заполняется заново. */
+  /** Modal: the form is filled anew every time it opens. */
   open?: Ref<boolean>
 }
 
-/** Поле, которое изменили и человек, и кто-то другой. Показывает его `forms/dispute.vue`. */
+/** A field changed both by the user and by someone else. `forms/dispute.vue` shows it. */
 export interface FieldDispute<Value> {
-  /** Чужое значение: то, что сейчас знает сервер. */
+  /** The other side's value: what the server knows now. */
   theirs: Value
-  /** Чужое значение подставлено в поле, своё можно вернуть. */
+  /** The other side's value has been put into the field; the user's own can be restored. */
   isTaken: boolean
 }
 
 export interface EditForm<Row extends object, Fields extends object> {
-  /** Спорные поля. Спор держится до сохранения, `reset` или пока значения не сойдутся. */
+  /** Disputed fields. A dispute lasts until a save, `reset`, or until the values converge. */
   disputes: ComputedRef<{ readonly [Key in keyof Fields]?: FieldDispute<Fields[Key]> }>
-  /** Подставить в спорное поле чужое значение. */
+  /** Put the other side's value into a disputed field. */
   take: (key: keyof Fields) => void
-  /** Вернуть в него своё. */
+  /** Restore the user's own value in it. */
   restore: (key: keyof Fields) => void
-  /** Новый вариант этого поля человеку показывают; `reveal` — прокрутить к нему при отказе. Возвращает отписку. */
+  /** This field's new variant is shown to the user; `reveal` scrolls to it on rejection. Returns an unsubscribe function. */
   showsDispute: (key: keyof Fields, reveal: () => void) => () => void
-  /** Поля для `v-model`. */
+  /** Fields for `v-model`. */
   state: Fields
-  /** Человек что-то изменил. */
+  /** The user has changed something. */
   isChanged: ComputedRef<boolean>
-  /** Только изменённое человеком; пустой объект — сохранять нечего. */
+  /** Only what the user changed; an empty object means there is nothing to save. */
   changes: () => Changes<Fields>
   /**
-   * Отправляет изменённое: `send` получает его и `updatedAt`, с которым запись видел человек. Вернёт ответ ручки, запись или её часть, —
-   * форма продолжит с него: без свежего `updatedAt` следующее сохранение получило бы ложный отказ. Набранное, пока запрос летел, остаётся;
-   * второе сохранение ждёт первого. Коллега изменил то же поле — отказ `STALE_RECORD`, а следующее «Сохранить» — уже решение человека.
+   * Sends the changes: `send` gets them and the `updatedAt` with which the user saw the record.
+   * It returns the endpoint's response, the record or part of it, and the form continues from that:
+   * without a fresh `updatedAt` the next save would be falsely rejected.
+   * Input typed while the request was in flight stays; a second save waits for the first.
+   * If a colleague changed the same field, it is a `STALE_RECORD` rejection, and the next «Сохранить»
+   * is the user's decision.
    */
   save: <Answer extends SavedAnswer<Row>>(
     send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
   ) => Promise<Answer>
-  /** Забывает набранное. */
+  /** Discards the typed input. */
   reset: () => void
 }
 
@@ -88,8 +98,9 @@ const isPlain = (value: unknown): value is Record<string, unknown> => {
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
-/* Списки, объекты и даты — по содержимому, даты Nuxt UI (`CalendarDate`, `Time`) — по полям, а файл, чьего содержимого не видно, — тем же
-   объектом. `null` и `undefined` — одно «пусто»: очищенный селект даёт второе, а база хранит первое. */
+/* Lists, objects and dates compare by content, Nuxt UI dates (`CalendarDate`, `Time`) by fields,
+   and a file, whose content is not visible, by being the same object. `null` and `undefined` are one "empty":
+   a cleared select yields the latter, while the database stores the former. */
 function isSame(left: unknown, right: unknown): boolean {
   if (Object.is(left ?? null, right ?? null)) return true
   if (left instanceof Date && right instanceof Date) return left.getTime() === right.getTime()
@@ -102,8 +113,8 @@ function isSame(left: unknown, right: unknown): boolean {
   return keys.every((key) => isSame(left[key], right[key]))
 }
 
-/* Копия значения поля: `v-model` правит вложенные списки на месте и испортил бы запись в кеше. Не `structuredClone`: тот не берёт
-   прокси, а данные vue-query — прокси. */
+/* A copy of the field value: `v-model` edits nested lists in place and would corrupt the cached record.
+   Not `structuredClone`: it does not accept proxies, and vue-query data are proxies. */
 function clone<T>(value: T): T
 function clone(value: unknown): unknown {
   if (Array.isArray(value)) return value.map((item: unknown) => clone(item))
@@ -116,7 +127,7 @@ function versionOf(row: object | undefined): Version {
   return version instanceof Date || typeof version === 'string' ? version : undefined
 }
 
-/* Без ключа не видно, что запись сменилась, и набранное переехало бы в чужую. */
+/* Without a key a change of record goes unnoticed, and the typed input would carry over into another record. */
 function defaultId(row: object): unknown {
   const id: unknown = Reflect.get(row, 'id')
   if (id === undefined)
@@ -128,7 +139,7 @@ const isOlder = (left: Version, right: Version): boolean =>
   Boolean(left && right) && new Date(left!).getTime() < new Date(right!).getTime()
 
 /**
- * Форма правки:
+ * Edit form:
  *
  *     const form = useEditForm({
  *       record: () => user.value,
@@ -148,7 +159,7 @@ export function useEditForm<Row extends object, Fields extends object>({
   const read = (row: Row | undefined): Fields => clone(fields(row))
   const idOf = (row: Row | undefined): unknown => (row === undefined ? undefined : id(row))
   const keysOf = (value: Fields): (keyof Fields)[] =>
-    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `Object.keys` забывает имена полей */
+    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `Object.keys` forgets the field names */
     Object.keys(value) as (keyof Fields)[]
 
   interface Dispute {
@@ -158,19 +169,21 @@ export function useEditForm<Row extends object, Fields extends object>({
 
   let row = record() ?? undefined
   idOf(row)
-  /* Поля, какими их знает сервер: набранное — это отличие от них. */
+  /* The fields as the server knows them: what has been typed is the difference from them. */
   const saved = shallowRef(read(row))
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `reactive` разворачивает ref, а в полях формы их нет */
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `reactive` unwraps refs, and the form fields have none */
   const state = reactive(clone(saved.value)) as Fields
-  /* Что лежало в полях при отправке или что форма положила туда позже сама. Отличие от этого человек набрал, пока запрос летел. */
+  /* What the fields held at send time, or what the form itself put there later.
+     Whatever differs from this was typed by the person while the request was in flight. */
   let shown = clone(saved.value)
 
-  /* Значение сервера, которое человек видел у поля. Набранное поле его держит, и разница с `saved` — чужая правка, о которой он не знает:
-     молча её не затираем. */
+  /* The server value the person saw in the field. A field the person has typed in keeps it, and its difference
+     from `saved` is someone else's edit they don't know about: we don't silently overwrite it. */
   let known = saved.value
-  /* О чужой правке сервер сказал раньше, чем она приехала: следующее чтение принесёт её уже известной. */
+  /* The server reported someone else's edit before it arrived: the next read will bring it as already known. */
   let isWarned = false
-  /* Спорные поля. `seen` — что человек видел до спора: вернулось оно, и спорить не о чем. `mine` — что вернуть, если подставлено чужое. */
+  /* Disputed fields. `seen` is what the person saw before the dispute: if it comes back, there is nothing
+     to dispute. `mine` is what to restore if the other value has been filled in. */
   const disputed = shallowRef<ReadonlyMap<keyof Fields, Dispute>>(new Map())
   const shownDisputes = new Map<keyof Fields, () => void>()
   let fillings = 0
@@ -183,7 +196,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     shown[key] = clone(value)
   }
 
-  /* Набранное забыто, в полях — то, что знает сервер. */
+  /* What was typed is forgotten, the fields hold what the server knows. */
   function settle(): void {
     for (const key of keysOf(saved.value)) put(key, saved.value[key])
     known = saved.value
@@ -200,8 +213,9 @@ export function useEditForm<Row extends object, Fields extends object>({
 
   const isBehind = (next: Row): boolean => idOf(next) === idOf(row) && isOlder(versionOf(next), versionOf(row))
 
-  /* Кеш ещё не перечитан, а форма уже знает запись новее — из ответа на прошлое сохранение. Без `updatedAt` это видно по самому кешу: он
-     отдаёт тот же объект, что и в момент ответа. */
+  /* The cache has not been re-read yet, but the form already knows a newer record, from the response to the
+     previous save. Without `updatedAt` the cache itself shows this: it returns the same object as at the
+     moment of the response. */
   function refill(next: Row | undefined): void {
     if (next !== undefined && (next === outdated || isBehind(next))) settle()
     else fill(next)
@@ -224,14 +238,15 @@ export function useEditForm<Row extends object, Fields extends object>({
     for (const key of keysOf(next)) {
       const dispute = found.get(key)
       const isTheirs = isChangedField(key) && !isSame(known[key], next[key])
-      /* Взял чужое, дописал, а его сменили ещё раз: это новый спор, прежний выбор к нему не относится. */
+      /* Took the other value, added to it, and it was changed once more: this is a new dispute,
+         the previous choice does not apply to it. */
       if (isTheirs && (dispute === undefined || dispute.mine !== undefined)) found.set(key, { seen: known[key] })
       else if (dispute !== undefined && dispute.mine === undefined && isBackTo(key, next[key])) found.delete(key)
     }
     disputed.value = found
   }
 
-  /* Человек выбирал между своим и чужим: чужое он видел. */
+  /* The person was choosing between their own value and the other one: they have seen the other one. */
   function choose(key: keyof Fields, value: Fields[keyof Fields], dispute: Dispute): void {
     state[key] = value
     known = { ...known, [key]: saved.value[key] }
@@ -243,14 +258,14 @@ export function useEditForm<Row extends object, Fields extends object>({
       fill(next)
       return
     }
-    /* Чтение, начатое до сохранения, приходит после него. */
+    /* A read started before the save arrives after it. */
     if (isBehind(next)) return
     const after = read(next)
     const typed = new Set(keysOf(after).filter(isChangedField))
     const isKept = (key: keyof Fields): boolean => typed.has(key) && !isWarned && !isBackTo(key, after[key])
     const seen = Object.fromEntries(
       keysOf(after).map((key) => [key, isKept(key) ? known[key] : after[key]]),
-      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- собрано по именам полей */
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- built from the field names */
     ) as Fields
     noteDisputes(after)
     known = seen
@@ -259,7 +274,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     row = next
   }
 
-  /* Пропавшую запись не берём: её удалил коллега или перечитывают, а набранное нужно человеку. */
+  /* We don't use a vanished record: a colleague deleted it or it is being re-read, and the person needs what they typed. */
   watch(record, (next) => {
     if (next) merge(next)
   })
@@ -271,16 +286,16 @@ export function useEditForm<Row extends object, Fields extends object>({
 
   function changes(): Changes<Fields> {
     const changed = keysOf(saved.value).filter(isChangedField)
-    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- собрано по именам полей */
+    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- built from the field names */
     return Object.fromEntries(changed.map((key) => [key, clone(state[key]) ?? null])) as Changes<Fields>
   }
 
-  /* Чужое значение, о котором человеку ещё не сказали. */
+  /* Someone else's value that the person has not been told about yet. */
   const isUnseen = (key: keyof Fields): boolean => isChangedField(key) && !isSame(known[key], saved.value[key])
   const isDisputed = (): boolean => keysOf(saved.value).some(isUnseen)
   const isShown = (): boolean => keysOf(saved.value).every((key) => !isUnseen(key) || shownDisputes.has(key))
 
-  /* Человеку сказали: следующее «Сохранить» — его решение. */
+  /* The person has been told: the next «Сохранить» is their decision. */
   function refuse(error: unknown): never {
     const first = [...shownDisputes].find(([key]) => isUnseen(key))
     known = saved.value
@@ -297,11 +312,11 @@ export function useEditForm<Row extends object, Fields extends object>({
     const sent = clone(state)
     shown = clone(state)
     const answer = await send(changes(), versionOf(row))
-    /* Пока запрос летел, форму открыли для другой записи или для новой. */
+    /* While the request was in flight, the form was opened for another record or for a new one. */
     if (idOf(row) !== idOf(target) || (target === undefined && filling !== fillings)) return answer
     const next: Row | undefined = answer ? Object.assign({}, row, answer) : undefined
     const wasSent = (key: keyof Fields): boolean => !isSame(sent[key], before[key])
-    /* Ответ бывает неполным, хоть из одного `updatedAt`: поле, о котором он молчит, — такое, каким его отправили. */
+    /* The response may be partial, even just `updatedAt`: a field it says nothing about is as it was sent. */
     const isWhole = answer && row !== undefined && Object.keys(row).every((key) => Object.hasOwn(answer, key))
     const answered = next === undefined ? { ...saved.value } : read(next)
     if (!isWhole) {
@@ -309,13 +324,13 @@ export function useEditForm<Row extends object, Fields extends object>({
         if (wasSent(key) && isSame(answered[key], before[key])) answered[key] = sent[key]
       }
     }
-    /* Правка коллеги после нашей доехала раньше ответа: форма уже знает запись свежее. */
+    /* A colleague's edit made after ours arrived before the response: the form already knows a newer record. */
     const isLate = next !== undefined && isBehind(next)
     const base = isLate ? saved.value : answered
     const typed = new Set(keysOf(base).filter((key) => !isSame(state[key], shown[key])))
     known = Object.fromEntries(
       keysOf(base).map((key) => [key, !typed.has(key) ? base[key] : wasSent(key) ? answered[key] : known[key]]),
-      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- собрано по именам полей */
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- built from the field names */
     ) as Fields
     isWarned = false
     if (next !== undefined && !isLate) row = next
@@ -326,7 +341,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     return answer
   }
 
-  /* Сверка на сервере идёт по всей записи, а спор — только о набранном. */
+  /* The server checks the whole record, but the dispute is only about what was typed. */
   async function submitOver<Answer extends SavedAnswer<Row>>(
     send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
   ): Promise<Answer> {
@@ -337,17 +352,17 @@ export function useEditForm<Row extends object, Fields extends object>({
     } catch (error) {
       if (describeFailure(error).code !== 'STALE_RECORD') throw error
       const fresh = await refresh?.().catch(() => undefined)
-      /* Форму успели открыть заново: повторять уже нечего, а о несохранённом человек обязан узнать. */
+      /* The form has been reopened meanwhile: nothing left to retry, but the person must learn what was not saved. */
       if (idOf(row) !== idOf(target) || filling !== fillings) throw error
       if (fresh) merge(fresh)
-      /* Свежая запись могла прийти и сама: кеш отдаёт её форме раньше, чем закончится `refresh`. */
+      /* The fresh record may also have arrived on its own: the cache gives it to the form before `refresh` finishes. */
       if (!isOlder(version, versionOf(row))) {
         isWarned = true
         return refuse(error)
       }
       if (isDisputed()) refuse(disputeError(isShown(), error))
-      /* Сохранилось с первого раза, а ответ потерялся. */
-      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- запись — тот же ответ, только прочитанный */
+      /* It was saved on the first try, but the response was lost. */
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record is the same response, only read back */
       if (Object.keys(changes()).length === 0) return row as unknown as Answer
       return submit(send)
     }
@@ -365,10 +380,10 @@ export function useEditForm<Row extends object, Fields extends object>({
       const refusalsSeen = refusals
       const previous = running
       const attempt = last.then(async () => {
-        /* Нажали дважды: отказа на первое человек ещё не видел, а после удачи отправлять уже нечего. */
+        /* Pressed twice: the person has not yet seen the refusal of the first, and after success there is nothing left to send. */
         if (refusals !== refusalsSeen) throw refusal
         if (previous !== undefined && Object.keys(changes()).length === 0) {
-          /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- та же запись, та же ручка */
+          /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- same record, same endpoint */
           return (await previous) as Answer
         }
         return submitOver(send)
@@ -384,10 +399,10 @@ export function useEditForm<Row extends object, Fields extends object>({
       () =>
         Object.fromEntries(
           [...disputed.value]
-            /* Набрал сам то же, что у коллеги, — выбирать не из чего. */
+            /* Typed the same thing as the colleague: there is nothing to choose between. */
             .filter(([key, { mine }]) => mine !== undefined || isChangedField(key))
             .map(([key, { mine }]) => [key, { theirs: saved.value[key], isTaken: mine !== undefined }]),
-          /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- собрано по именам полей */
+          /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- built from the field names */
         ) as { [Key in keyof Fields]?: FieldDispute<Fields[Key]> },
     ),
     take(key) {
@@ -399,7 +414,7 @@ export function useEditForm<Row extends object, Fields extends object>({
       const dispute = disputed.value.get(key)
       if (dispute?.mine === undefined) return
       choose(key, dispute.mine.value, { seen: dispute.seen })
-      /* Пока стояло чужое, коллега вернул прежнее: спорить не о чем. */
+      /* While the other side's value was in place, the colleague restored the previous one: nothing left to dispute. */
       noteDisputes(saved.value)
     },
     showsDispute(key, reveal) {

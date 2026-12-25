@@ -4,7 +4,7 @@ import { buildIgnoreErrors } from '../../sentry/ignore-errors.ts'
 import { at, type Checkout, list, record, textAt } from './checkout.ts'
 import { defineGuard } from './guard.ts'
 
-/* Русские тексты и всё остальное: без файла набора браузер нарисует эти буквы чужим шрифтом. */
+/* Russian texts and everything else: without the subset's file the browser draws these letters in some other font. */
 const FONT_SUBSETS = ['cyrillic', 'latin']
 
 function fontFamilyProblems(project: Checkout, family: unknown): string[] {
@@ -17,7 +17,7 @@ function fontFamilyProblems(project: Checkout, family: unknown): string[] {
   if (version === undefined || !project.exists(css)) return [`${title}: пакет ${name} не объявлен или не установлен`]
 
   const problems: string[] = []
-  /* Другая сборка шрифта сдвигает пиксели эталонных снимков. */
+  /* A different font build shifts the pixels of the reference snapshots. */
   if (!/^\d+\.\d+\.\d+$/u.test(version)) problems.push(`package.json: ${name} ${version} — нужна точная версия`)
   const text = project.text(css)
   for (const subset of FONT_SUBSETS) {
@@ -26,7 +26,7 @@ function fontFamilyProblems(project: Checkout, family: unknown): string[] {
       problems.push(`${css}: нет файла для набора ${subset}`)
     }
   }
-  /* Начертание, которого в файле нет, @nuxt/fonts молча пропустит, и текст останется на запасном шрифте. */
+  /* A weight the file does not have is skipped by @nuxt/fonts in silence, and the text stays in the fallback font. */
   for (const [option, property] of [
     ['weights', 'font-weight'],
     ['styles', 'font-style'],
@@ -38,8 +38,8 @@ function fontFamilyProblems(project: Checkout, family: unknown): string[] {
 }
 
 /**
- * Шрифты приезжают со сборкой. @nuxt/fonts по умолчанию ищет каждое семейство у Google и роняет `nuxt build`, когда тот недоступен, а
- * таблица стилей Google в `app.head` задерживает первую отрисовку.
+ * Fonts ship with the build. By default @nuxt/fonts looks up every family at Google and fails
+ * `nuxt build` when Google is unavailable, and a Google stylesheet in `app.head` delays the first paint.
  */
 export const selfHostedFontsGuard = defineGuard('Шрифты', (project) => ({
   async 'сборка и страница не ходят за шрифтами в сеть'() {
@@ -62,7 +62,7 @@ export const selfHostedFontsGuard = defineGuard('Шрифты', (project) => ({
   },
 }))
 
-/** Пакет стоит и на порталах, и на витринах: виден ли сайт поисковикам, говорит проект, а не умолчание. */
+/** The package is used both on portals and on showcase sites: the project, not a default, says whether search engines see the site. */
 export const searchGuard = defineGuard('Поисковики', (project) => ({
   async 'проект сказал, виден ли он в поиске'() {
     return at(await project.nuxtConfig(), 'stack.search') === undefined
@@ -80,8 +80,8 @@ const REAL_ERRORS: readonly (readonly [type: string, value: string])[] = [
   ['ReferenceError', 'items is not defined'],
 ]
 
-/* К тексту браузера SDK сам дописывает хост запроса, и шаблон с `$` на конце такое событие пропускает. `$fetch` заворачивает тот же обрыв
-   в свою ошибку. */
+/* The SDK itself appends the request host to the browser's text, and a pattern ending in `$` lets such an event through. `$fetch` wraps the
+   same connection drop in its own error. */
 const NETWORK_ERRORS = ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.'].flatMap(
   (text): [type: string, value: string][] => [
     ['TypeError', text],
@@ -90,12 +90,12 @@ const NETWORK_ERRORS = ['Failed to fetch', 'Load failed', 'NetworkError when att
   ],
 )
 
-/* Как в фильтре SDK: шаблон сверяется и со значением исключения, и с `Тип: значение`. */
+/* As in the SDK filter: a pattern is matched against both the exception value and `Type: value`. */
 function isDropped(patterns: (string | RegExp)[], type: string, value: string): boolean {
   return [value, `${type}: ${value}`].some((text) => stringMatchesSomePattern(text, patterns))
 }
 
-/** Список шума Sentry в `stack.sentry`: слишком широкий шаблон прячет настоящие поломки. */
+/** Sentry noise list in `stack.sentry`: a pattern that is too broad hides real breakage. */
 export const sentryIgnoreGuard = defineGuard('Шум в Sentry', (project) => {
   async function readOptions(): Promise<{ additional: (string | RegExp)[]; ignoreNetworkErrors: boolean } | undefined> {
     const sentry = at(await project.nuxtConfig(), 'stack.sentry')
@@ -128,7 +128,7 @@ export const sentryIgnoreGuard = defineGuard('Шум в Sentry', (project) => {
   }
 })
 
-/** Пути всех ключей с этим именем, в том числе под `$production` и `$development`. */
+/** Paths of all keys with this name, including those under `$production` and `$development`. */
 function keyPaths(value: unknown, key: string, parent = ''): string[] {
   return Object.entries(record(value)).flatMap(([name, child]) => {
     const path = `${parent}${name}`
@@ -137,8 +137,8 @@ function keyPaths(value: unknown, key: string, parent = ''): string[] {
 }
 
 /**
- * Очередь и расписания — только pg-boss. Cron Nitro идёт в каждом поде, в dev и в тестах, а задача в Bull без своего воркера осталась бы в
- * Redis навсегда.
+ * The queue and schedules are pg-boss only. Nitro cron runs in every pod, in dev and in tests, and a Bull job without its own worker would
+ * stay in Redis forever.
  */
 export const pgBossOnlyGuard = defineGuard('Очередь и расписания', (project) => ({
   'Bull не установлен'() {

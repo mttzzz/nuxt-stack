@@ -6,13 +6,14 @@ import {
 } from '../access/session-problem.ts'
 
 /**
- * `.catch` для чтения пользователя внутри `customSession`. Этот колбэк Better Auth зовёт мимо своей обработки ошибок, и сбой базы уходил бы
- * из `/api/auth/get-session` пустым 500 и двумя событиями Sentry на запрос. С ним ответ — тот же 503, что и у защищённых ручек. Ошибка
- * не от базы идёт дальше как есть.
+ * `.catch` for reading the user inside `customSession`. Better Auth calls this callback outside its own
+ * error handling, and a database failure would leave `/api/auth/get-session` as an empty 500 and two Sentry
+ * events per request. With it, the response is the same 503 as from protected endpoints. An error that is
+ * not from the database passes through unchanged.
  */
 export function rethrowSessionReadFailure(error: unknown): never {
   if (!isDatabaseFailure(error)) throw error
-  /* Свою ошибку Better Auth узнаёт по имени: импорт её класса потянул бы `better-auth` в зависимости пакета. */
+  /* Better Auth recognizes its own error by name: importing its class would pull `better-auth` into the package's dependencies. */
   throw Object.assign(new Error(SESSION_UNAVAILABLE_MESSAGE, { cause: error }), {
     name: 'APIError',
     status: 'SERVICE_UNAVAILABLE',

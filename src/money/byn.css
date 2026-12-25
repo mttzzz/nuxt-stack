@@ -1,6 +1,7 @@
-/* ЗНАК БЕЛОРУССКОГО РУБЛЯ. В Unicode он принят как U+20C5, но выйдет в версии 19, и системные шрифты рисуют вместо него пустой квадрат. Поэтому в
-   тексте стоит «BYN», а шрифт из одного знака складывает эти буквы лигатурой: копируется «BYN», и без шрифта видно «BYN».
-   Файл собирает scripts/byn-font.py. */
+/* BELARUSIAN RUBLE SIGN. Unicode has accepted it as U+20C5, but it ships in version 19, and system fonts draw
+   an empty square instead. So the text holds «BYN», and a single-glyph font combines these letters into a
+   ligature: copying gives «BYN», and without the font «BYN» is shown.
+   The file is built by scripts/byn-font.py. */
 @font-face {
   font-family: 'BYN';
   font-weight: 100 500;
@@ -18,11 +19,11 @@
 
 .byn {
   font-family: 'BYN', var(--font-sans, system-ui, sans-serif);
-  /* Разрядка выключает лигатуры: на месте знака остались бы буквы. */
+  /* Letter spacing disables ligatures: the letters would remain in place of the sign. */
   letter-spacing: normal;
 }
 
-/* Правило выше сильнее утилиты Tailwind: моноширинная сумма потеряла бы свой шрифт. */
+/* The rule above beats the Tailwind utility: a monospace amount would lose its font. */
 .byn.font-mono,
 .font-mono .byn {
   --font-sans: var(--font-mono);

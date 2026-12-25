@@ -4,15 +4,15 @@ import { join } from 'node:path'
 
 import { type Browser, chromium, webkit } from 'playwright-core'
 
-/* TLS у WebKit живёт в модуле GIO, а модули прокси из той же папки его роняют: модуль TLS идёт в свою папку. Без него `https`
-   не открывается. */
+/* TLS in WebKit is provided by a GIO module, and the proxy modules in the same folder crash it: the TLS module goes into its own folder.
+   Without it `https` does not open. */
 function tlsModules(libs: string): string | undefined {
   const module = join(libs, 'usr/lib/x86_64-linux-gnu/gio/modules/libgiognutls.so')
   if (!existsSync(module)) return undefined
   const directory = join(tmpdir(), 'nuxt-stack-webkit-gio')
   mkdirSync(directory, { recursive: true })
   const link = join(directory, 'libgiognutls.so')
-  /* Файлы тестов идут параллельно и делят эту папку. */
+  /* Test files run in parallel and share this folder. */
   if (!existsSync(link)) {
     try {
       symlinkSync(module, link)
@@ -23,8 +23,8 @@ function tlsModules(libs: string): string | undefined {
   return directory
 }
 
-/* WebKit своей сборки Playwright, а если её нет — той, что лежит в `PLAYWRIGHT_BROWSERS_PATH` (с системными библиотеками рядом, в
-   `webkit-libs/root`, когда образ их не поставил). */
+/* WebKit from Playwright's own build, and if there is none, the one in `PLAYWRIGHT_BROWSERS_PATH` (with the system libraries next to it, in
+   `webkit-libs/root`, when the image has not installed them). */
 async function launchWebKit(): Promise<Browser | undefined> {
   try {
     return await webkit.launch()
@@ -51,7 +51,7 @@ async function launchWebKit(): Promise<Browser | undefined> {
   }
 }
 
-/** Движки, в которых идут проверки. WebKit там, где он поставлен. */
+/** Engines the checks run in. WebKit where it is installed. */
 export const engines: { name: 'chromium' | 'webkit'; launch: () => Promise<Browser> }[] = [
   { name: 'chromium', launch: () => chromium.launch() },
 ]

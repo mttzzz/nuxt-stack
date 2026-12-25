@@ -14,7 +14,8 @@ import { type InspectOptions, type PagesOptions, walk } from '../../src/test/ins
 import type { InspectWindow } from '../../src/test/inspect/window.ts'
 import { startStand } from './stand/server.ts'
 
-/* Обход целого портала на стенде без Nuxt: адреса, самопроверка, роли, то, что смотрят раз. Шаги страниц проверяет `act.test.ts`. */
+/* Crawl of a whole portal on the test stand without Nuxt: addresses, self-test, roles, what is checked only once.
+   The page steps are checked by `act.test.ts`. */
 setDefaultTimeout(300_000)
 
 const HOME = process.cwd()

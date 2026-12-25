@@ -1,4 +1,4 @@
-/* ОКНО БРАУЗЕРА ПОД ОСМОТРОМ: свой вход, свои часы, а ответы сервера можно испортить. */
+/* BROWSER WINDOW UNDER INSPECTION: its own sign-in, its own clock, and server responses can be broken. */
 import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Browser, BrowserContext, BrowserContextOptions, Page, Route } from '@playwright/test'
@@ -10,64 +10,65 @@ import { stretch, type Stretch } from './stretch.ts'
 export const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
 export const DESK = { viewport: { width: 1280, height: 800 } }
 
-/** Страница готова, когда столько времени ничего не ждёт. */
+/** A page is ready when it has been waiting for nothing for this long. */
 const CALM_MS = 500
-/** Дольше страница не грузится: ждать её незачем, а заготовку на ней назовёт замер. */
+/** A page is given no longer than this to load: no point waiting for it, and the measurement will name the placeholder on it. */
 const READY_MS = 8_000
 const TICK_MS = 100
 
-/** `refuse` — ответ 500, `drop` — обрыв, `hang` — молчание. */
+/** `refuse` is a 500 response, `drop` a broken connection, `hang` silence. */
 export type Fault = 'refuse' | 'drop' | 'hang'
 
-/** Что сервер отвечает вместо себя. С первого нажатия записям отказано и без `writes`: данные стенда целы, что ни нажми. */
+/** What the server answers instead of its own response. From the first click writes are refused
+ * even without `writes`: stand data stays intact whatever you click. */
 export interface Faults {
-  /** Чтения, кроме сессии; `path` — только это. */
+  /** Reads other than the session; `path`: only this one. */
   reads?: { how: Fault; path?: string }
-  /** `slow` — отказ через полторы секунды: за это время нажимают второй раз. */
+  /** `slow` is a refusal after one and a half seconds: within that time a second click is made. */
   writes?: 'refuse' | 'slow' | 'drop'
-  /** Чтение сессии. */
+  /** Session read. */
   session?: 'refuse'
-  /** Ответы настоящие, но растянутые. */
+  /** Real responses, but stretched. */
   data?: Stretch
 }
 
 export interface WindowOptions {
   origin: string
-  /** Адреса, куда браузеру нельзя. */
+  /** Addresses the browser must not visit. */
   foreign: RegExp
   device: BrowserContextOptions
-  /** Без входа окно гостя. */
+  /** Without a sign-in it is a guest window. */
   signIn?: ((context: BrowserContext) => Promise<unknown>) | undefined
   theme?: 'light' | 'dark'
   zone?: string
-  /** Часы страницы подставные: минуту можно промотать. */
+  /** The page clock is fake: a minute can be fast-forwarded. */
   hasClock?: boolean
-  /** Клавиатура телефона подставная. */
+  /** The phone keyboard is fake. */
   hasKeyboard?: boolean
 }
 
 export interface InspectWindow {
   page: Page
-  /** Запросы к API с последнего открытия: `GET /api/orders?page=2`. */
+  /** API requests since the last open: `GET /api/orders?page=2`. */
   asked: string[]
-  /** Ошибки страницы, отказы сервера и чужие адреса с последнего открытия. */
+  /** Page errors, server refusals and foreign addresses since the last open. */
   complaints: { rule: string; text: string }[]
   faults: Faults
   open: (path: string, options?: { isReady?: boolean }) => Promise<void>
-  /** Ждёт, пока страница встанет. */
+  /** Waits until the page settles. */
   ready: () => Promise<void>
-  /** Ни один запрос не ждёт ответа. */
+  /** No request is waiting for a response. */
   isQuiet: () => boolean
   call: <Name extends keyof PageApi>(
     name: Name,
     ...args: Parameters<PageApi[Name]>
   ) => Promise<Awaited<ReturnType<PageApi[Name]>>>
-  /** Контраст и имена; у проекта без `axe-core` пусто. */
+  /** Contrast and names; empty for a project without `axe-core`. */
   axe: (inside?: string) => Promise<Finding[]>
   click: (place: { x: number; y: number }) => Promise<void>
   press: (key: string) => Promise<void>
   type: (text: string) => Promise<void>
-  /** Проматывает часы страницы. */
+  /** Fast-forwards the page clock. */
   skip: (ms: number) => Promise<void>
   path: () => string
   close: () => Promise<void>
@@ -103,7 +104,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
   }
   page.on('pageerror', (error) => complain('ошибка на странице', error.message))
   page.on('console', (message) => {
-    /* Об отказе ресурса браузер пишет сам, а кто отказал, видно по ответу. */
+    /* The browser reports a resource failure on its own, and the response shows who refused. */
     const isOwn = message.args().length > 0 || !NO_SOURCE.test(message.text())
     if (message.type() === 'error' && isOwn) complain('ошибка в консоли', message.text())
   })
@@ -142,7 +143,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     /* The server hung up, or the window was closed before the answer came. */
     const response = await route.fetch().catch(() => undefined)
     if (response === undefined) return route.abort()
-    /* Не JSON или пусто — как есть. */
+    /* Not JSON or empty: left as is. */
     const body: unknown = await response.json().catch(() => undefined)
     await route.fulfill(body === undefined ? { response } : { response, json: stretch(body, data) })
   }
@@ -170,7 +171,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
       waiting.clear()
       asked.length = 0
       complaints.length = 0
-      /* Страница, чьи чтения молчат, событий загрузки не дождётся. */
+      /* A page whose reads never answer will never get its load events. */
       await page.goto(path, { waitUntil: 'commit' })
       if (isReady) await ready()
     },
@@ -217,7 +218,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     await route.abort()
   })
   await context.route(new RegExp(`^${RegExp.escape(origin)}/api/`, 'u'), (route) => answer(route, window.faults))
-  /* Отчёты об ошибках со стенда никуда не идут, а ждать их незачем. */
+  /* Error reports from the test stand go nowhere, and there is no reason to wait for them. */
   await context.route('**/api/sentry-tunnel', (route) => route.fulfill({ status: 204 }))
   return window
 }

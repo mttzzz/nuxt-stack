@@ -10,7 +10,7 @@ const TEST = 'test/unit/infra/guards.test.ts'
 const project = createProject()
 afterAll(project.remove)
 
-/** `bun test` в проекте, как его запустит разработчик. */
+/** `bun test` in the project, the way a developer would run it. */
 function runGuards(options: object, changes: Changes = {}): { status: number | null; output: string } {
   const source = `import { stackGuards } from '${GUARDS}'\n\nstackGuards(${JSON.stringify(options)})\n`
   const cwd = project.change({ ...changes, [TEST]: source })

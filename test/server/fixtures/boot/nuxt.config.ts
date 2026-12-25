@@ -1,5 +1,6 @@
-/* Собирается копией во временном каталоге с пакетом в node_modules (test/server/boot-check.test.ts) — как у потребителя. Без Sentry проект
-   ставит и свой вход сервера: проверка не должна зависеть ни от того, ни от другого. */
+/* Built as a copy in a temporary directory with the package in node_modules (test/server/boot-check.test.ts),
+   as in a consumer's project. Without Sentry the project also sets its own server entry: the check must not
+   depend on either one. */
 const dsn = process.env.FIXTURE_DSN
 
 export default defineNuxtConfig({

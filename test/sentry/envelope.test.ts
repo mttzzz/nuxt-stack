@@ -6,7 +6,7 @@ const USER = { id: 'u1', ip_address: '203.0.113.7' }
 const HEAD = '{"event_id":"e1"}\n'
 const event = (fields: object) => JSON.stringify({ message: 'сбой', ...fields })
 
-/** Конверт из частей: у части с `length` тело — ровно столько байт. */
+/** An envelope made of items: an item with `length` has a body of exactly that many bytes. */
 const envelope = (...parts: (string | Buffer)[]) =>
   Buffer.concat([HEAD, ...parts].map((part) => (typeof part === 'string' ? Buffer.from(part) : part)))
 
@@ -47,7 +47,7 @@ test.each([
   ['событие — не JSON', `${HEAD}{"type":"event"}\n{битое\n`],
   ['заголовок части — не JSON', `${HEAD}мусор\n${event({})}\n`],
   ['оборван на заголовке', '{"event_id":"e1"}'],
-  /* Такая длина отправила бы разбор назад, и сервер завис бы. */
+  /* Such a length would send the parser backwards, and the server would hang. */
   ['отрицательная длина', `${HEAD}{"type":"attachment","length":-30}\nтело\n`],
   ['длина больше конверта', `${HEAD}{"type":"attachment","length":1e999}\nтело\n`],
 ])('чужой конверт уходит как есть: %s', (_name, source) => {

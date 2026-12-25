@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test'
 import type { ChunkReloadBlockedEventDetail } from '../../src/deploy-guard/events.ts'
 import { type ChunkGuardOptions, createChunkGuard } from '../../src/deploy-guard/runtime/chunk-guard.ts'
 
-/* Решение «перезагружать или нет» на заданных ответах сети. Те же сбои в настоящем браузере — app.test.ts. */
+/* The "reload or not" decision on given network responses. The same failures in a real browser: app.test.ts. */
 
 const CHUNK = 'https://cdn.example.com/_nuxt/details.js'
 const ENTRY = 'https://cdn.example.com/_nuxt/entry.js'
@@ -11,10 +11,10 @@ const PAGE = 'https://app.example.com/orders'
 const chunkError = new TypeError(`Failed to fetch dynamically imported module: ${CHUNK}`)
 const safariError = new TypeError('Importing a module script failed.')
 
-/* Чанка ждёт человек или его грузила предзагрузка по ссылке. */
+/* A person is waiting for the chunk, or link prefetch was loading it. */
 const AWAITED = { isAwaited: true }
 const PREFETCH = { isAwaited: false }
-/* Страницу, которая не открылась, всё ещё ждут. */
+/* The page that did not open is still awaited. */
 const wanted = () => true
 
 const MINUTE = 60_000
@@ -24,7 +24,7 @@ beforeEach(() => {
   setSystemTime(new Date('2030-01-01T00:00:00Z'))
   const stored = new Map<string, string>()
   Object.assign(globalThis, {
-    /* Пауз между проверками не ждём. */
+    /* We do not wait out the pauses between checks. */
     setTimeout: queueMicrotask,
     location: { href: PAGE },
     sessionStorage: {
@@ -50,7 +50,7 @@ const offline = () => {
   throw new TypeError('Failed to fetch')
 }
 
-/** Сеть отвечает на проверки по порядку, последним ответом — бесконечно. */
+/** The network answers checks in order, repeating the last response forever. */
 function answer(...answers: (() => Response)[]): string[] {
   const asked: string[] = []
   Object.assign(globalThis, {
@@ -62,7 +62,7 @@ function answer(...answers: (() => Response)[]): string[] {
   return asked
 }
 
-/* Перезагрузка на той же странице. Словом, а не `undefined`: пустой список и `[undefined]` для `toEqual` равны. */
+/* Reload of the same page. A word, not `undefined`: an empty list and `[undefined]` are equal for `toEqual`. */
 const IN_PLACE = 'на месте'
 
 function setup(options: Partial<ChunkGuardOptions> = {}) {
@@ -264,7 +264,7 @@ test('сразу после автоповтора новой перезагру
 test('цикл: три перезагрузки за пять минут, четвёртой нет, позже снова можно', async () => {
   answer(status(200))
   const reloadOnce = async () => {
-    /* Каждая перезагрузка — новый документ: помнит о прошлых только sessionStorage. */
+    /* Each reload is a new document: only sessionStorage remembers the previous ones. */
     const { guard, reloads, reports } = setup()
     await guard.navigationFailed(chunkError, '/orders', wanted)
     return { reloads, reports }

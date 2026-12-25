@@ -14,7 +14,8 @@ import {
   startServer,
 } from '../server/helpers/fixture.ts'
 
-/* Проект без единой заводской настройки и тот же проект со своими: каждая проверяется на собранном сервере и его выводе. */
+/* A project without a single factory setting and the same project with its own: each is checked on the
+   built server and its output. */
 
 const BUILD_TIMEOUT_MS = 300_000
 const FIXTURES = join(import.meta.dirname, 'fixtures')
@@ -22,7 +23,8 @@ const FIXTURES = join(import.meta.dirname, 'fixtures')
 const directories: string[] = []
 const servers: RunningServer[] = []
 
-/* `files` — то, что проект держит сверх общей фикстуры. Сборщика пакет в своих зависимостях не видит, как и у проекта: тот приходит с Nuxt. */
+/* `files` is what the project keeps on top of the shared fixture. The package does not see the bundler among
+   its dependencies, just as in a project: the bundler comes with Nuxt. */
 async function build(
   options: FixtureOptions,
   files: Record<string, string> = {},
@@ -41,12 +43,12 @@ afterAll(async () => {
 
 interface Built {
   dir: string
-  /** Вывод сборки. */
+  /** Build output. */
   output: string
   server: RunningServer
 }
 
-/* Скрипты или стили браузера: имя → текст. */
+/* Browser scripts or styles: name → text. */
 async function scriptsOf(dir: string, extension = '.js'): Promise<Map<string, string>> {
   const assets = join(dir, '.output', 'public', '_nuxt')
   const names = (await readdir(assets)).filter((name) => name.endsWith(extension))
@@ -55,8 +57,8 @@ async function scriptsOf(dir: string, extension = '.js'): Promise<Map<string, st
   )
 }
 
-/* Чем стали настройки в скриптах браузера. Общее для макета и страницы входа без макета: лежит ли оно в одном файле с меню и под своим ли
-   именем вышло из него. */
+/* What the settings became in the browser scripts. What the layout and the login page without a layout share:
+   whether it sits in the same file as the menu and whether it is exported from that file under its own name. */
 async function scriptsOutcome(dir: string) {
   const texts = [...(await scriptsOf(dir)).values()]
   const styles = [...(await scriptsOf(dir, '.css')).values()].join('\n')
@@ -69,7 +71,7 @@ async function scriptsOutcome(dir: string) {
   }
 }
 
-/* Скрипты, которые пакет вставил в страницу: разобранные как ES5, они обязаны быть без отступов. */
+/* Scripts the package inserted into the page: parsed as ES5, they must have no indentation. */
 async function inlineScripts(server: RunningServer): Promise<string[]> {
   const html = await (await fetch(server.origin)).text()
   return Array.from(html.matchAll(/<script data-nuxt-stack="(?<name>[^"]+)">(?<code>.*?)<\/script>/gsu), (match) => {
@@ -79,7 +81,8 @@ async function inlineScripts(server: RunningServer): Promise<string[]> {
   })
 }
 
-/* Что получилось из сборки: пресет Nitro, сжатые копии статики, куски макета и опции модуля иконок. */
+/* What came out of the build: the Nitro preset, compressed copies of static files, layout chunks and
+   the icon module options. */
 async function outcome({ dir, server }: Built) {
   const { preset }: { preset: string } = await Bun.file(join(dir, '.output', 'nitro.json')).json()
   const assets = join(dir, '.output', 'public', '_nuxt')
@@ -135,7 +138,8 @@ describe('проект без своих настроек', () => {
     })
   })
 
-  /* Правка берёт из входного файла то, чего не брал никто: при коротких именах экспорта они сдвинулись бы у всех, кто на него ссылается. */
+  /* The edit uses something from the entry file that nothing used before: with short export names, they would
+     shift for everyone who references it. */
   test(
     'правка одной страницы меняет имена только ей и входному файлу',
     async () => {
@@ -154,8 +158,9 @@ describe('проект без своих настроек', () => {
     BUILD_TIMEOUT_MS,
   )
 
-  /* Имя входного файла Nuxt прячет за `#entry`, поэтому от него самого имена чанков не зависят, а список предзагрузки Vite дописывает уже после
-     хешей. Браузер держит чанк год: вернувшемуся старые стили легли бы поверх новых. */
+  /* Nuxt hides the entry file name behind `#entry`, so chunk names do not depend on the name itself, and Vite
+     appends the preload list after hashing. The browser keeps a chunk for a year: for a returning visitor, old
+     styles would be applied over the new ones. */
   test(
     'правка общих стилей: у файла с прежним именем прежнее и содержимое',
     async () => {
@@ -178,7 +183,8 @@ describe('проект без своих настроек', () => {
     BUILD_TIMEOUT_MS,
   )
 
-  /* Метки списков предзагрузки пакет нумерует сам. Одинаковые минификатор склеил бы в один вызов со списком одной из веток. */
+  /* The package numbers the preload list marks itself. The minifier would merge identical ones into one call
+     with the list of one of the branches. */
   test(
     'импорт в двух ветках условия: у каждой свои стили',
     async () => {
@@ -226,7 +232,7 @@ describe('проект со своими настройками', () => {
         ),
       )
 
-      /* Сборка прошла — `modules/**` пакета добавлен к своему `ignore`, а не заменён им. */
+      /* The build passed: the package's `modules/**` is added to the project's own `ignore`, not substituted for it. */
       expect(await outcome(built)).toEqual({
         preset: 'node-server',
         compressed: [],
@@ -238,7 +244,7 @@ describe('проект со своими настройками', () => {
         unknownDirectives: true,
         layoutChunk: true,
         fullExportNames: false,
-        /* `filepath`: номер — хеш одного пути, без текста страницы. */
+        /* `filepath`: the number is a hash of the path alone, without the page text. */
         scope: new Bun.CryptoHasher('sha256').update('pages/login.vue').digest('hex').slice(0, 8),
       })
     },

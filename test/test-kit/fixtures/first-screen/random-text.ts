@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 
-/** Текст, который brotli не сожмёт легче `kb` килобайт. Один и тот же при каждом вызове. */
+/** Text that brotli cannot compress to less than `kb` kilobytes. The same on every call. */
 export function randomText(name: string, kb: number): string {
   const blocks = Array.from({ length: kb * 32 }, (_, index) =>
     createHash('sha256')

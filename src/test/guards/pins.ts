@@ -24,7 +24,7 @@ function scan(project: Checkout, files: string, pattern: RegExp, nameOf: (value:
   })
 }
 
-/** Всё, что проект берёт снаружи по записанной версии. */
+/** Everything the project gets from outside at a recorded version. */
 function externalVersions(project: Checkout): External[] {
   const images = scan(project, DOCKERFILES, /^(?:FROM (?:--\S+ )*|COPY --from=)(?<value>\S+)/gmu, imageName).filter(
     ({ file, name }) => {
@@ -35,10 +35,10 @@ function externalVersions(project: Checkout): External[] {
   return [
     ...images,
     ...scan(project, DOCKERFILES, /^ARG (?<value>\w*(?:VERSION|RELEASE|BUILD))=/gmu, (name) => `ARG ${name}`),
-    /* `$…` подставляет сама дорожка. */
+    /* The lane substitutes `$…` itself. */
     ...scan(project, 'lanes/**/*.yaml', /^[ \t]+image: (?<value>[^\s$]\S*)$/gmu, imageName),
     ...scan(project, WORKFLOWS, /^[ \t]+(?<value>bun[_-]version):/gmu, (name) => name),
-    /* Мажорная метка (`actions/checkout@v7`) обновляется сама, у локального шага версии нет. */
+    /* A major tag (`actions/checkout@v7`) updates itself, a local step has no version. */
     ...scan(project, WORKFLOWS, /^[ \t]*(?:- )?uses: (?<value>(?!\.|docker:)[^\s@]+)@(?!v\d+\s)/gmu, (target) =>
       target.split('/', 2).join('/'),
     ),
@@ -46,8 +46,10 @@ function externalVersions(project: Checkout): External[] {
 }
 
 /**
- * Версии, которых нет в package.json, стережёт `nuxt-stack deps-freshness`. Пин, который сменил форму или переехал, и новый образ без пина
- * делают проверку слепой: отставание она уже не увидит. `except` — имя образа, `ARG` или action и почему он без присмотра.
+ * Versions that are not in package.json are guarded by `nuxt-stack deps-freshness`.
+ * A pin that has changed shape or moved, and a new image without a pin, blind the check:
+ * it will no longer see the lag.
+ * `except` — the name of an image, `ARG` or action and why it is left unwatched.
  */
 export const pinnedVersionsGuard = defineGuard(
   'Закреплённые версии',

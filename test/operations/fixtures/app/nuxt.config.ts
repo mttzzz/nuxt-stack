@@ -1,4 +1,5 @@
-/* Проект с ключами операций. Собирается копией во временном каталоге с пакетом в node_modules (app.test.ts) — как у потребителя. */
+/* A project with operation keys. Built as a copy in a temporary directory with the package in node_modules
+   (app.test.ts), the way a consumer has it. */
 export default defineNuxtConfig({
   modules: ['@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',

@@ -1,5 +1,6 @@
-/* Значки пакета, которых нет у Nuxt UI (те берутся из `appConfig.ui.icons`), нарисованы здесь: скан набора иконок сборки `node_modules`
-   не читает, и по имени они приезжали бы из сети после первого кадра или не рисовались вовсе. Контуры — lucide. */
+/* The package's icons that Nuxt UI does not have (those come from `appConfig.ui.icons`) are drawn here:
+   the build's icon set scan does not read `node_modules`, and by name they would arrive from the network
+   after the first frame or not render at all. Outlines are from lucide. */
 
 import { type FunctionalComponent, h } from 'vue'
 
@@ -10,7 +11,7 @@ const outline =
       'svg',
       {
         viewBox: '0 0 24 24',
-        /* Размер задаёт класс компонента Nuxt UI, это — на случай без него. */
+        /* The Nuxt UI component's class sets the size; this is for when there is none. */
         width: '1em',
         height: '1em',
         fill: 'none',

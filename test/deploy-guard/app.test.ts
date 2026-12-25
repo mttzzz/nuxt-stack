@@ -5,10 +5,10 @@ import { type Browser, chromium, firefox, webkit } from 'playwright-core'
 import { type App, assetWith, buildFixture, openApp, startUpstream, until, type Upstream } from './helpers/app.ts'
 import { openTab, type Tab } from './helpers/tab.ts'
 
-/* Guard на прод-сборке: заголовки настоящего сервера и сбои в настоящем браузере. В браузере проверяется то, что увидел бы человек:
-   какие документы загрузила вкладка, где она оказалась и что ушло в отчёт.
+/* Guard on a production build: a real server's headers and failures in a real browser. The browser checks what a person would see:
+   which documents the tab loaded, where it ended up and what went into the report.
 
-   `GUARD_BROWSER=firefox|webkit` — прогон в другом движке: уход со страницы и сбой импорта у них устроены по-своему. */
+   `GUARD_BROWSER=firefox|webkit` runs on another engine: leaving a page and a failed import work differently there. */
 
 setDefaultTimeout(60_000)
 
@@ -33,7 +33,7 @@ afterEach(async () => {
 })
 
 declare global {
-  /** Выводит вкладку из фона; ставит `startHidden`. */
+  /** Brings the tab out of the background; set by `startHidden`. */
   var showTab: () => void
 }
 
@@ -63,13 +63,13 @@ async function openHome(upstream: Upstream): Promise<{ app: App; tab: Tab }> {
   return { app, tab }
 }
 
-/* Вердикт по чанку — серия проверок с паузами: «вкладку не тронули» можно утверждать только после него. */
+/* The verdict on a chunk is a series of checks with pauses: "the tab was left alone" can be asserted only after it. */
 async function verdict(tab: Tab): Promise<(typeof tab.reports)[number]> {
   await until(() => tab.reports.length > 0, 'guard не вынес вердикт')
   return tab.reports[0]!
 }
 
-/* Вкладка в фоне, пока тест не вызовет в ней `showTab()`. Документ-повтор — уже на экране. */
+/* The tab is in the background until the test calls `showTab()` in it. The retry document is already on screen. */
 async function startHidden(tab: Tab): Promise<void> {
   await tab.page.addInitScript(() => {
     let state = location.search.includes('sdg-retry') ? 'visible' : 'hidden'
@@ -183,7 +183,7 @@ describe('страница ещё не загрузилась', () => {
 
   test('чанк страницы не пришёл → один повтор', async () => {
     const { tab } = await visit(plain)
-    /* Весь первый документ: свежий Chromium сам перезапрашивает модуль, чья предзагрузка сорвалась. */
+    /* For the whole of the first document: a fresh Chromium itself re-requests a module whose prefetch failed. */
     await tab.page.route(`**/_nuxt/${homeChunk()}`, (route) =>
       tab.documents.length > 1 ? route.continue() : route.abort(),
     )
@@ -222,9 +222,10 @@ describe('страница ещё не загрузилась', () => {
     expect(tab.path()).toBe('/?x=1')
   })
 
-  /* Пока ответа на повтор нет, первый документ жив: в нём смонтирована страница ошибки, и через минуту у неё тоже падает чанк. Пометка
-     «уходит» держится 10 с, поэтому молчать его заставляет уже только фаза `retrying`. Минута идёт 0,6 с: таймеры ускоряет сама страница,
-     потому что в документ, из которого началась навигация, Playwright не заходит — ни `evaluate`, ни `clock`. */
+  /* While the retry has no response yet, the first document is alive: the error page is mounted in it,
+     and a minute later its chunk fails too. The "leaving" mark lasts 10 s, so by then only the `retrying`
+     phase keeps it silent. The minute takes 0.6 s: the page speeds up its timers itself, because Playwright
+     cannot get into a document that has started a navigation: neither `evaluate` nor `clock`. */
   test('повтор идёт долго, и в первом документе падает ещё один чанк → он молчит; не помог и повтор → один экран и один отчёт', async () => {
     const { tab } = await visit(plain)
     await tab.page.addInitScript(() => {
@@ -238,13 +239,13 @@ describe('страница ещё не загрузилась', () => {
     })
     const details = assetWith('details release-1')
     await tab.drop(homeChunk())
-    /* Не `blip`: тот ждёт запроса, а WebKit в уходящем документе отказывает любой загрузке сам, до сети. */
+    /* Not `blip`: it waits for a request, while WebKit in a document being left refuses any load itself, before the network. */
     await tab.drop(details)
 
     await tab.open('/')
-    /* Без этого молчание ничего не доказывает. Считать сбои мало: чанк страницы до монтирования падает дважды. */
+    /* Without this the silence proves nothing. Counting failures is not enough: the page chunk fails twice before mounting. */
     await until(() => tab.failures.some(({ vueMounted }) => vueMounted), 'после монтирования ничего не упало')
-    /* Сколько ждать, показывает живая вкладка с таким же сбоем: ей guard ответил — успел бы и здесь. */
+    /* A live tab with the same failure shows how long to wait: the guard answered it, so it would have answered here too. */
     const { tab: living } = await openHome(plain)
     await living.blip(details, () => click(living, 'details'))
     await verdict(living)
@@ -255,7 +256,7 @@ describe('страница ещё не загрузилась', () => {
     expect(tab.reports).toEqual([expect.objectContaining({ reason: 'retry-failed', kind: 'chunk' })])
   })
 
-  /* WebKit об остановке не сообщает ничем: `readyState` так и остаётся `loading`. */
+  /* WebKit reports a stop in no way at all: `readyState` just stays `loading`. */
   test.skipIf(engine === webkit)(
     'загрузку остановили в фоновой вкладке → повтор, когда её открыли, не раньше',
     async () => {
@@ -280,7 +281,7 @@ describe('страница ещё не загрузилась', () => {
 
   test('прошлая страница обрывает свои загрузки, когда в окне уже новая → это не наш сбой: повтора нет', async () => {
     const { tab } = await visit(plain)
-    /* Так делает Safari: событие создано в другом окне, а приходит в это. */
+    /* This is what Safari does: the event is created in another window but arrives in this one. */
     await tab.page.addInitScript(() => {
       if (window !== top) return
       document.addEventListener('readystatechange', () => {
@@ -303,7 +304,7 @@ describe('страница ещё не загрузилась', () => {
     const chunk = await tab.hold(homeChunk())
     await tab.open('/')
     await chunk.requested()
-    /* Приложение уже стартует: то, что грузил сам разбор страницы, Chromium уходящему документу обрывает молча. */
+    /* The app is already starting: Chromium silently aborts, for an outgoing document, whatever page parsing itself was loading. */
     await tab.page.waitForFunction(() => window.useNuxtApp !== undefined)
 
     await tab.page.evaluate(() => {
@@ -374,7 +375,7 @@ describe('страница ещё не загрузилась', () => {
     await clock.pauseAt(1000)
     await clock.runFor(60_000)
     await tab.page.evaluate(() => showTab())
-    /* Крышку ноутбука закрыли на час. */
+    /* The laptop lid was closed for an hour. */
     await clock.fastForward(3_600_000)
     expect(tab.timeouts).toEqual([])
 
@@ -494,7 +495,7 @@ describe('приложение работает', () => {
     expect(await verdict(tab)).toMatchObject({
       reason: 'not-stale',
       probes: ['200', '200', '200', '200'],
-      /* Полный адрес: по нему guard и находит, что проверять. */
+      /* Full URL: that is how the guard finds what to check. */
       message: `Error: Unable to preload CSS for ${app.url}/_nuxt/${css}`,
     })
     expect(tab.documents).toEqual(['/'])
@@ -541,7 +542,7 @@ describe('приложение работает', () => {
     await tab.open('/')
     await see(tab, 'home')
     const download = tab.page.waitForEvent('download')
-    /* Ссылка на файл для страницы — тоже начало ухода: `beforeunload` приходит. */
+    /* A link to a file is also the start of leaving the page: `beforeunload` fires. */
     await tab.page.evaluate(() => {
       location.href = '/api/download'
     })

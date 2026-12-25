@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import manifest from '../../package.json' with { type: 'json' }
 import { installFixture, removeFixture } from '../sentry/helpers/app.ts'
 
-/* Исходники пакета проверяет TypeScript проекта, а там глобалы Nuxt (`$fetch`) и свои `lib`: код, чистый у нас, у потребителя бывает
-   ошибкой. Каждый подпуть импортируется там, где его зовут. */
+/* The project's TypeScript checks the package sources, and it has Nuxt globals (`$fetch`) and its own
+   `lib`: code that is clean here can be an error for a consumer. Each subpath is imported where
+   it is called. */
 
 setDefaultTimeout(120_000)
 
@@ -35,7 +36,7 @@ const BROWSER = [
   './uploads/rules',
   './logger/client',
 ]
-/* И в браузере, и на сервере. */
+/* Both in the browser and on the server. */
 const SHARED = new Set([
   './access',
   './errors',
@@ -50,7 +51,7 @@ const subpaths = Object.keys(manifest.exports).filter(
 )
 const isTest = (name: string): boolean => name.startsWith('./test/') || name.startsWith('./cli/')
 const browserOnly = new Set(BROWSER.filter((name) => !SHARED.has(name)))
-/* Проект TypeScript, файл, который он видит, и подпути в нём. */
+/* A TypeScript project, a file it sees, and the subpaths in it. */
 const places: [name: string, file: string, names: string[]][] = [
   ['app', 'app/utils/subpaths.ts', BROWSER],
   ['server', 'server/utils/subpaths.ts', subpaths.filter((name) => !isTest(name) && !browserOnly.has(name))],
@@ -58,7 +59,7 @@ const places: [name: string, file: string, names: string[]][] = [
   ['node', 'modules/subpaths.ts', subpaths.filter(isTest)],
 ]
 
-/* Соседи, которых установщик фикстуры не ставит сам; у имени со скоупом — весь каталог скоупа. */
+/* Peers that the fixture installer does not install itself; for a scoped name — the whole scope directory. */
 const INSTALLED = new Set(['@sentry', 'nitro', 'nuxt', 'vue'])
 const peers = [...new Set(Object.keys(manifest.peerDependencies).map((name) => name.split('/')[0]!))].filter(
   (name) => !INSTALLED.has(name),
@@ -81,7 +82,7 @@ beforeAll(async () => {
     fixture: join(import.meta.dir, 'fixtures/app'),
     project: ['@types', 'playwright-core', 'typescript', ...peers],
   })
-  /* Раньше файлов: `modules/subpaths.ts` Nuxt исполнил бы как свой модуль. */
+  /* Before the files are written: Nuxt would execute `modules/subpaths.ts` as its own module. */
   expect(await run('--bun', 'node_modules/nuxt/bin/nuxt.mjs', 'prepare')).toBe('')
   for (const [, path, names] of places) {
     const imports = names.map((name, index) => `import * as part${index} from '@mttzzz/nuxt-stack${name.slice(1)}'`)

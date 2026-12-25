@@ -8,7 +8,7 @@ import { exclusively, register } from '../../src/test/stack/runs.ts'
 import { startProgram } from './helpers/process.ts'
 import { gone, isUp, until, useStands } from './helpers/stands.ts'
 
-/* Замок стенда и запись прогонов: гонки, которые обычным прогоном не поймать. */
+/* The stand lock and the run records: races that an ordinary run cannot catch. */
 
 const { createProject, startRun } = useStands('lock')
 
@@ -28,7 +28,7 @@ describe('замок', () => {
     const waiting = exclusively(root, async () => {
       isMine = true
     })
-    /* Замок, который не держит, достался бы за это время. */
+    /* A lock that does not hold would have been acquired within this time. */
     await delay(400)
     expect(isMine).toBe(false)
 
@@ -82,7 +82,7 @@ describe('стенд гаснет', () => {
     const late = identify(process.pid)!
     await exclusively(project.root, async () => {
       expect(await run.finish()).toBe(0)
-      /* Держатель уже решил гасить и ждёт замка. */
+      /* The holder has already decided to shut down and is waiting for the lock. */
       await delay(1_200)
       expect(await isUp(project)).toBe(true)
       register(project.root, late, 'held')
@@ -92,7 +92,7 @@ describe('стенд гаснет', () => {
   })
 
   it.each([
-    /* Живой процесс, но родился он не тогда, когда прогон. */
+    /* The process is alive, but it was not born when the run was. */
     ['чужой процесс с pid прогона', `${process.pid}-1`],
     ['процесс 1, который переживёт всех', `1-${readFileSync('/proc/1/stat', 'utf8').split(') ')[1]?.split(' ')[19]}`],
   ])('%s стенд не держит', async (_name, record) => {

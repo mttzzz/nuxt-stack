@@ -6,13 +6,13 @@ import { specifiersOf } from './source.ts'
 const MODULES = 'server/modules'
 const DB_CLIENT = 'server/db/client.ts'
 const MODULE_PATH = /^server\/modules\/(?<module>[^/]+)(?:\/(?<inside>.*))?$/u
-/* Зеркало модуля в любом наборе тестов: ему открыты внутренности своего модуля. */
+/* A module's mirror in any test set: the internals of its own module are open to it. */
 const MODULE_TEST = /^test\/[^/]+\/server\/modules\/(?<module>[^/]+)\//u
 
-/* Их зовёт сам Nitro, а модули берут они: место файла уже говорит, что он над модулями. */
+/* Nitro itself calls these, and they use the modules: the file's location already says it is above the modules. */
 const ENTRY_POINT = /^server\/(?:api|routes|plugins|middleware|tasks)\//u
 
-/** Платформа — всё, что ниже модулей: `shared/` и остальной `server/`. */
+/** The platform is everything below the modules: `shared/` and the rest of `server/`. */
 function isPlatform(file: string): boolean {
   return /^(?:server|shared)\//u.test(file) && !MODULE_PATH.test(file) && !ENTRY_POINT.test(file)
 }
@@ -22,19 +22,19 @@ type Matrix = Readonly<Record<string, readonly string[]>>
 interface Import {
   file: string
   specifier: string
-  /** Путь от корня проекта — как в импорте, чаще без расширения. */
+  /** Path from the project root, as in the import, more often without an extension. */
   target: string
 }
 
 interface Edge extends Import {
-  /** Модуль, которому принадлежит файл; у остального кода — `undefined`. */
+  /** The module the file belongs to; `undefined` for other code. */
   owner: string | undefined
   module: string
-  /** Что импортируют внутри модуля; пусто — сам вход. */
+  /** What is imported inside the module; empty means the entry point itself. */
   inside: string
 }
 
-/** Импорты одних файлов проекта другими: типовые, динамические и моки — тоже. */
+/** Imports of some project files by others: type, dynamic and mock ones too. */
 function projectImports(project: Checkout): Import[] {
   return project.codeFiles().flatMap((file) =>
     specifiersOf(project.source(file)).flatMap((specifier) => {
@@ -44,7 +44,7 @@ function projectImports(project: Checkout): Import[] {
   )
 }
 
-/** Те из них, что ведут в чужой модуль. */
+/** Those of them that lead into another module. */
 function moduleEdges(project: Checkout): Edge[] {
   return projectImports(project).flatMap((edge) => {
     const owner = (MODULE_PATH.exec(edge.file) ?? MODULE_TEST.exec(edge.file))?.groups?.module
@@ -59,7 +59,7 @@ const filesOf = (imports: readonly Import[]): string[] => imports.map(({ file })
 
 const withoutExtension = (path: string): string => path.replace(/(?:\.d)?\.ts$/u, '').replace(/\/index$/u, '')
 
-/** Первый цикл графа — путь, замкнутый на начало. */
+/** The first cycle in the graph: a path that closes back on its start. */
 function findCycle(graph: Matrix, path: readonly string[] = []): string[] | undefined {
   const nodes = path.length === 0 ? Object.keys(graph) : (graph[path.at(-1) ?? ''] ?? [])
   for (const node of nodes) {
@@ -70,10 +70,10 @@ function findCycle(graph: Matrix, path: readonly string[] = []): string[] | unde
   return undefined
 }
 
-/* Без сервера не работают; `#…` — виртуальные модули сборки: алиасы проекта (`#shared/…`) до пакетов не доходят. */
+/* These do not work without a server; `#…` are virtual build modules: project aliases (`#shared/…`) never end up among the packages. */
 const SERVER_PACKAGE = /^(?:#|(?:nitro|nitropack|nuxt|@nuxt|h3|better-auth|@better-auth)(?:\/|$))/u
 
-/** Что из серверного рантайма загрузится вместе с файлом. */
+/** What of the server runtime gets loaded along with the file. */
 function serverDependencies(project: Checkout, file: string): string[] {
   const { files, packages } = walkImports(project, file)
   const found = [...packages]
@@ -84,29 +84,31 @@ function serverDependencies(project: Checkout, file: string): string[] {
 }
 
 export interface ServerModulesOptions {
-  /** Модуль → модули, которые ему можно импортировать. Ключи — ровно каталоги `server/modules`. */
+  /** Module → modules it is allowed to import. The keys are exactly the `server/modules` directories. */
   allowed: Matrix
-  /** Стрелки сверх `allowed`, по которым ходят только типы: `{ orders: ['files'] }`. */
+  /** Arrows beyond `allowed` that only types travel along: `{ orders: ['files'] }`. */
   typesOnly?: Matrix
-  /** Публичные входы сверх `index.ts` и зачем они: `{ identity: { 'registry.ts': 'реестр для консольных команд' } }`. */
+  /** Public entry points beyond `index.ts` and what they are for: `{ identity: { 'registry.ts': 'реестр для консольных команд' } }`. */
   entries?: Readonly<Record<string, Exceptions>>
   /**
-   * Файлы платформы, которые собирают модули и поэтому стоят над ними, и причина: `{ 'server/utils/auth.ts': 'вход собирают из модуля и
-   * писем' }`. Импортировать их вправе только те, кто тоже над модулями. Маршруты, плагины, middleware и задачи Nitro там по месту: сюда их
-   * не пишут.
+   * Platform files that assemble modules and therefore sit above them, and the reason:
+   * `{ 'server/utils/auth.ts': 'вход собирают из модуля и
+   * писем' }`. Only those that are also above the modules may import them. Nitro routes, plugins,
+   * middleware and tasks belong there by their location: they are not listed here.
    */
   above?: Exceptions
-  /** Файлы, которым можно импортировать мимо этих правил, и причина. */
+  /** Files allowed to import in breach of these rules, and the reason. */
   except?: Exceptions
 }
 
 /**
- * Модули сервера: `server/modules/<модуль>/` с публичным входом `index.ts`. Снаружи импортируют только вход, а стрелки между модулями —
- * только из матрицы. Линт этого не держит: он сверяет текст импорта и не видит ни относительный путь в соседний модуль, ни
- * `typeof import(…)`, ни тесты.
+ * Server modules: `server/modules/<module>/` with a public entry point `index.ts`. Outside code imports only the entry point, and arrows
+ * between modules come only from the matrix. Lint does not enforce this: it checks the import text and sees neither a relative path into a
+ * neighbouring module, nor `typeof import(…)`, nor tests.
  *
- * Слои снизу вверх: платформа, модули, те, кто их собирает. Импорт ведёт только вниз, иначе модули замыкаются в цикл, которого матрица не
- * видит. Прямых импортов для этого хватает: платформа вверх не смотрит, поэтому и в обход через неё модуль наверх не попадёт.
+ * Layers from bottom to top: platform, modules, those that assemble them. Imports only go down, otherwise modules close into a cycle that
+ * the matrix does not see. Direct imports are enough for this: the platform does not look up, so a module cannot get to the top by going
+ * around through it either.
  */
 export const serverModulesGuard = defineGuard(
   'Модули сервера',
@@ -129,7 +131,7 @@ export const serverModulesGuard = defineGuard(
       })
     const moduleClimbs = (): Import[] =>
       projectImports(project).filter((edge) => MODULE_PATH.test(edge.file) && isAbove(edge))
-    /* Вместе с файлами из `above`: им вверх можно, но только пока они туда и правда ходят. */
+    /* Including the files from `above`: they are allowed to go up, but only while they actually do go there. */
     const platformClimbs = (): Import[] =>
       projectImports(project).filter(
         (edge) => isPlatform(edge.file) && (MODULE_PATH.test(edge.target) || isAbove(edge)),
@@ -181,7 +183,7 @@ export const serverModulesGuard = defineGuard(
             'стоит выше платформы: опустите нужное в server/utils или shared, а если файл собирает модули — назовите его в above',
         ),
       'вход только называет, что модуль отдаёт'() {
-        /* Логика или `export *` во входе исполнялись бы у каждого, кому нужна одна функция. */
+        /* Logic or `export *` in an entry point would execute for everyone who needs just one function. */
         const indexes = Object.keys(allowed).map((name) => `${MODULES}/${name}/index.ts`)
         return [...indexes, ...extraEntries].flatMap((file) => {
           const { code } = project.source(file)
@@ -192,7 +194,7 @@ export const serverModulesGuard = defineGuard(
         })
       },
       'дополнительный вход не тянет за собой сервер'() {
-        /* Его берут консольные команды и бандлы вне Nitro: клиент БД или Better Auth уронил бы их на старте. */
+        /* Console commands and bundles outside Nitro use it: a DB client or Better Auth would crash them on startup. */
         return extraEntries.flatMap((file) =>
           serverDependencies(project, file).map((found) => `${file}: тянет ${found}`),
         )
@@ -208,13 +210,13 @@ export const serverModulesGuard = defineGuard(
 const REEXPORT = /^export \{ \w+ as default \} from (?<quote>["'])~~\/server\/modules\/[\w-]+\k<quote>;?$/u
 
 export interface RouteShapeOptions {
-  /** Маршруты со своей логикой — склейка нескольких модулей или платформы, и причина. */
+  /** Routes with their own logic (gluing several modules or the platform together), and the reason. */
   glue?: Exceptions
-  /** Маршруты, которые в модули ещё не переехали: список только сокращается. */
+  /** Routes that have not moved into modules yet: the list only shrinks. */
   pending?: readonly string[]
 }
 
-/** Маршрут — одна строка реэкспорта из модуля-владельца: путь — забота Nitro, логика — модуля и его границы. */
+/** A route is a one-line re-export from the owning module: the path is Nitro's job, the logic is the module's and its boundaries'. */
 export const routeShapeGuard = defineGuard(
   'Маршруты',
   (project, { glue = {}, pending = [] }: RouteShapeOptions = {}) => {
@@ -243,8 +245,8 @@ export const routeShapeGuard = defineGuard(
 const NUXT_FETCH = /\b(?:useFetch|useLazyFetch|useAsyncData|useLazyAsyncData|createUseFetch|createUseAsyncData)\s*[<(]/u
 
 /**
- * Серверные данные в приложении — только TanStack Query. Второй кеш рядом (`useFetch`, стор pinia) не видит ни инвалидаций после мутаций, ни
- * общих правил повтора. `except` — файл или `pinia` и причина.
+ * Server data in the app lives in TanStack Query only. A second cache beside it (`useFetch`, a pinia store) sees neither invalidations after
+ * mutations nor the shared retry rules. `except`: a file or `pinia`, and the reason.
  */
 export const clientDataGuard = defineGuard(
   'Данные приложения',

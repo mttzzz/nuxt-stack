@@ -3,7 +3,7 @@ import { createLogger } from '@mttzzz/nuxt-stack/logger/client'
 const logger = createLogger('fixture')
 const same = new Error('same boom')
 
-/* Кадры каждой ошибки — в чанке приложения: брошенное из скрипта теста фильтр чужого кода отсеял бы. */
+/* The frames of every error are in the app chunk: the third-party code filter would drop one thrown from the test script. */
 export const scenarios: Record<string, () => unknown> = {
   detached: () =>
     setTimeout(() => {
@@ -16,7 +16,7 @@ export const scenarios: Record<string, () => unknown> = {
   },
   logged: () => logger.error('save failed', { error: 'quota exceeded' }),
   console: () => console.warn('raw warning'),
-  /* Мимо обёрток SDK над таймерами: и до его загрузки, и после ошибка приходит событием окна. */
+  /* Bypasses the SDK wrappers around timers: both before and after the SDK loads, the error arrives as a window event. */
   uncaught: () =>
     queueMicrotask(() => {
       throw new RangeError('uncaught boom', { cause: new TypeError('the cause') })
@@ -37,9 +37,9 @@ export const scenarios: Record<string, () => unknown> = {
   'logged-error': () => logger.warn('mail is late', { id: 7 }, new URIError('smtp boom')),
   'console-error': () => console.error('library says', new EvalError('printed boom')),
   'console-fields': () => console.error('library says', { code: 7 }, 42),
-  /* Отказ, о котором вкладка молчит: такого адреса нет. */
+  /* A failure the tab stays silent about: there is no such address. */
   refused: () => useNuxtApp().callHook('app:error', createError({ statusCode: 404, message: 'no such order' })),
-  /* Одна ошибка тремя дорогами. */
+  /* One error by three routes. */
   echoed() {
     const error = new Error('echoed boom')
     console.error('library says', error)
@@ -79,7 +79,7 @@ export const scenarios: Record<string, () => unknown> = {
   flood: () => {
     for (let index = 0; index < 100; index += 1) void Promise.reject(new Error(`flood ${index}`))
   },
-  /* Наблюдатель меняет размер того, за чем следит: браузер каждый раз шлёт окну ошибку. */
+  /* The observer resizes what it observes: the browser sends an error to window every time. */
   resize() {
     const node = document.body.appendChild(document.createElement('div'))
     let width = 10
@@ -87,7 +87,7 @@ export const scenarios: Record<string, () => unknown> = {
       if (width < 20) node.style.width = `${(width += 1)}px`
     }).observe(node)
   },
-  /* Значения, которые бросают при чтении. */
+  /* Values that throw when read. */
   hostile() {
     const { proxy, revoke } = Proxy.revocable({}, {})
     revoke()

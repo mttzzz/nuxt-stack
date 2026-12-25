@@ -1,4 +1,4 @@
-/* Собирается копией во временном каталоге с пакетом в node_modules (test/live/client.test.ts). */
+/* Built as a copy in a temporary directory with the package in node_modules (test/live/client.test.ts). */
 export default defineNuxtConfig({
   modules: ['@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',

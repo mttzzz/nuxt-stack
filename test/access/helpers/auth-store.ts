@@ -2,8 +2,8 @@ import type { Ref } from 'vue'
 
 import type { SessionClient, SessionStore } from '../../../src/access/client/index.ts'
 
-/* Настоящий стор сессии Better Auth в процессе теста, без браузера. Ссылка `useSession()` в нём живая, только когда есть `window`, поэтому
-   глобалы ставятся раньше импорта клиента. */
+/* A real Better Auth session store in the test process, without a browser. The `useSession()` ref in it
+   is live only when `window` exists, so the globals are set before the client is imported. */
 Object.assign(globalThis, { window: globalThis, location: new URL('https://app.example.com/orders?page=2') })
 const { createAuthClient } = await import('better-auth/vue')
 
@@ -13,17 +13,17 @@ export const signedIn = (user: object = {}) => ({
 })
 
 export interface AuthServer {
-  /** Ответ `/get-session`: сессия, `null` — её нет, статус — отказ. */
+  /** The `/get-session` response: a session, `null` for no session, a status for a refusal. */
   session: object | number | null
-  /** Сколько раз сессию прочитали. */
+  /** How many times the session has been read. */
   reads: number
-  /** Придержать следующее чтение: `reached` — сервер его получил, `release` — пусть ответит. */
+  /** Hold the next read: `reached` means the server has received it, `release` lets it answer. */
   hold: () => { reached: Promise<void>; release: () => void }
 }
 
 export interface Auth {
   server: AuthServer
-  /** `useSession()` настоящего клиента. */
+  /** `useSession()` of the real client. */
   session: Readonly<Ref<SessionStore>>
   client: SessionClient
   signIn: () => Promise<unknown>

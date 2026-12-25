@@ -1,23 +1,24 @@
-/* Режим процесса задаёт окружение. Оно читается на каждом вызове: тесты меняют его между случаями. */
+/* The environment sets the process mode. It is read on every call: tests change it between cases. */
 
 interface Mode {
-  /** Dev-сервер; по умолчанию — флаг сборки. */
+  /** Dev server; defaults to the build flag. */
   isDev?: boolean
 }
 
-/** Берёт ли процесс задачи: прод — да, dev и сервер тестов — нет. `NUXT_WORKERS=1` включает потребителей в любом режиме. */
+/** Whether the process takes jobs: production yes, dev and the test server no. `NUXT_WORKERS=1` enables consumers in any mode. */
 export function shouldRegisterWorker({ isDev = import.meta.dev }: Mode = {}): boolean {
   if (process.env.NUXT_WORKERS === '1') return true
   return !isDev && !isTestMode()
 }
 
-/** Ведёт ли процесс расписания. Тик порождает работу во внешнем мире — письма, сверки, чистку бакета, — поэтому нужен явный
- *  `NUXT_JOBS_SCHEDULE=1` из конфигурации прода, а в dev и на сервере тестов расписаний нет ни при каких флагах. */
+/** Whether the process runs schedules. A tick produces work in the outside world (emails, reconciliations,
+ *  bucket cleanup), so an explicit `NUXT_JOBS_SCHEDULE=1` from the production config is required, and in dev and
+ *  on the test server there are no schedules under any flags. */
 export function shouldRunSchedules({ isDev = import.meta.dev }: Mode = {}): boolean {
   return process.env.NUXT_JOBS_SCHEDULE === '1' && !isDev && !isTestMode()
 }
 
-/** Сервер тестов: задачи ложатся в очередь, но не исполняются. */
+/** Test server: jobs are put in the queue but not executed. */
 export function isTestMode(): boolean {
   return process.env.NUXT_TEST_MODE === '1'
 }

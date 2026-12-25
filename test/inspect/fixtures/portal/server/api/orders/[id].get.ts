@@ -1,4 +1,4 @@
 import { defineHandler } from 'nitro/h3'
 
-/* Склада у заказа ещё нет, а страница показывает его как есть. */
+/* The order has no warehouse yet, and the page shows that as is. */
 export default defineHandler(() => ({ client: 'Анна Ковалёва', store: 'undefined' }))

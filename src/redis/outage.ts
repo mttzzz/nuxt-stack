@@ -1,8 +1,11 @@
-/* ОБРЫВЫ СОЕДИНЕНИЯ С REDIS. Смена мастера рвёт все соединения на секунды, а ioredis возвращается сам: короткий обрыв — строка info.
-   Не вернулся за минуту — одно предупреждение: готовность пода Redis не спрашивает, и долгий простой иначе не увидит никто.
-   Отказ, который сам не пройдёт (WRONGPASS, NOAUTH), — error сразу.
+/* REDIS CONNECTION OUTAGES. A change of master drops all connections for seconds, and ioredis comes back
+   by itself: a short outage is an info line.
+   Not back within a minute: one warning, since pod readiness does not check Redis and otherwise
+   nobody would see a long downtime.
+   A failure that will not go away by itself (WRONGPASS, NOAUTH) is an error immediately.
 
-   Таймеров нет, время приходит аргументом: во время обрыва ioredis шлёт `error` и `reconnecting` на каждом повторе. */
+   There are no timers, time comes as an argument: during an outage ioredis emits `error` and
+   `reconnecting` on every retry. */
 
 const WARN_AFTER_MS = 60_000
 
@@ -17,7 +20,7 @@ const TRANSIENT_CODES: Readonly<Record<string, true>> = {
   ENETUNREACH: true,
 }
 
-/* Часть обрывов ioredis сообщает без кода. */
+/* ioredis reports some connection drops without a code. */
 const TRANSIENT_MESSAGE =
   /connection is closed|stream isn't writeable|connect etimedout|command timed out|socket timeout|reconnect/iu
 
@@ -26,7 +29,7 @@ export interface RedisOutageLog {
   message: string
 }
 
-/** Состояние обрыва одного клиента. Методы — по событиям ioredis; `null` — писать нечего. */
+/** Outage state of one client. The methods follow ioredis events; `null` means there is nothing to log. */
 export interface RedisOutageTracker {
   error: (error: Error, now: number) => RedisOutageLog | null
   reconnecting: (now: number) => RedisOutageLog | null

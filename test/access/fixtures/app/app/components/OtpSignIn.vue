@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Форма входа по коду из README, на голой разметке: Nuxt UI в зависимостях пакета нет. */
+/* The code sign-in form from the README, on bare markup: Nuxt UI is not among the package's dependencies. */
 import { useSignInReturn } from '@mttzzz/nuxt-stack/access/client'
 import { useOtpSignIn } from '@mttzzz/nuxt-stack/sign-in'
 
@@ -13,7 +13,7 @@ const { step, email, code, busy, cooldown, error, isCodeRejected, submitEmail, s
     verify: (address, otp, fetchOptions) => authClient.signIn.emailOtp({ email: address, otp }, fetchOptions),
     onSignedIn: () => openTarget(),
   })
-/* Переход с задержкой, как у формы с прощальной анимацией: тест включает меткой. */
+/* Delayed navigation, as in a form with a farewell animation: the test turns it on with a flag. */
 async function leaveLater(...target: Parameters<typeof navigateTo>) {
   if (localStorage.getItem('slowLeave')) {
     Object.assign(window, { isLeaving: true })
@@ -25,7 +25,7 @@ async function leaveLater(...target: Parameters<typeof navigateTo>) {
 }
 openTarget = useSignInReturn({ route: useRoute(), navigate: leaveLater, busy })
 
-/* У `UPinInput` ячейки свои; одному полю их склеивают. */
+/* `UPinInput` has its own cells; for a single field they are glued together. */
 const digits = computed({
   get: () => code.value.join(''),
   set: (value: string) => {

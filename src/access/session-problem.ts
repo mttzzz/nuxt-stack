@@ -1,8 +1,9 @@
-/* Отказы, по которым вкладка решает, жива ли сессия. Опознаёт их код, а не статус: 503 бывает и настоящим сбоем, 401 — чужим. */
+/* Rejections by which the tab decides whether the session is alive. The code identifies them, not the status: a 503 can also be a real
+   failure, a 401 can be someone else's. */
 export const UNAUTHORIZED = 'UNAUTHORIZED'
 export const SESSION_UNAVAILABLE = 'SESSION_UNAVAILABLE'
 
-/* Без слов о сессии и базе: человеку нужно знать одно — повторить позже. */
+/* No mention of the session or the database: the person needs to know one thing, to retry later. */
 export const SESSION_UNAVAILABLE_MESSAGE = 'Сервис временно недоступен, попробуйте ещё раз через минуту'
 export const SESSION_UNAVAILABLE_RETRY_AFTER = '5'
 
@@ -12,26 +13,27 @@ function codeOf(body: unknown): unknown {
   return typeof data === 'object' && data !== null && 'code' in data ? data.code : undefined
 }
 
-/** Что значит отказ нашего API; `body` — разобранный JSON ответа. `ended` — сессии нет, `unavailable` — её не удалось прочитать,
- *  и человек, возможно, вошёл. Остальные отказы — не о сессии. */
+/** What a rejection from our API means; `body` is the parsed response JSON. `ended`: there is no session;
+ *  `unavailable`: it could not be read, and the person may be signed in. Other rejections are not about
+ *  the session. */
 export function sessionProblem(status: number | undefined, body: unknown): 'ended' | 'unavailable' | undefined {
   const code = codeOf(body)
   if (status === 401 && code === UNAUTHORIZED) return 'ended'
   return status === 503 && code === SESSION_UNAVAILABLE ? 'unavailable' : undefined
 }
 
-/** `session` — приложение не смогло прочитать сессию, `gateway` — до приложения запрос не дошёл. */
+/** `session`: the application could not read the session; `gateway`: the request did not reach the application. */
 export type UnavailableKind = 'session' | 'gateway'
 
-/* Наш отказ — конверт Nitro с числом статуса; у ответа шлюза (текст, HTML, пустое тело) его нет. */
+/* Our failure is a Nitro envelope with a numeric status; a gateway response (text, HTML, empty body) has none. */
 const isOurEnvelope = (body: unknown): boolean =>
   typeof body === 'object' &&
   body !== null &&
   (('statusCode' in body && typeof body.statusCode === 'number') ||
     ('status' in body && typeof body.status === 'number'))
 
-/** Чей 503 пришёл на запрос к нашему API; `body` — разобранный JSON ответа, а если это не JSON — что угодно. 503 приложения о другом —
- *  `undefined`: он касается только того, кто спрашивал. */
+/** Whose 503 came back for a request to our API; `body` is the parsed JSON of the response, or anything at all if it is not JSON.
+ *  An application 503 about something else gives `undefined`: it concerns only the caller. */
 export function unavailableKind(status: number | undefined, body: unknown): UnavailableKind | undefined {
   if (status !== 503) return undefined
   if (sessionProblem(status, body) === 'unavailable') return 'session'

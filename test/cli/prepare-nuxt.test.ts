@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { installFixture, removeFixture } from '../sentry/helpers/app.ts'
 import { startBun } from '../stack/helpers/process.ts'
 
-/* Настоящий Nuxt: `.nuxt` после пропуска — тот же, какой он сделал бы сам. */
+/* Real Nuxt: after a skip, `.nuxt` is the same as the one it would have made itself. */
 
 setDefaultTimeout(300_000)
 
@@ -25,7 +25,7 @@ async function bun(...args: string[]): Promise<string> {
 const prepare = (): Promise<string> => bun('node_modules/@mttzzz/nuxt-stack/src/cli/index.ts', 'prepare')
 const nuxtPrepare = (): Promise<string> => bun('--bun', 'nuxt', 'prepare')
 
-/** То, что читают проверки: объявления и настройки TypeScript. */
+/** What the checks read: TypeScript declarations and settings. */
 const generated = (): Record<string, string> =>
   Object.fromEntries(
     globSync('.nuxt/**/*.{d.ts,json}', { cwd: root })
@@ -54,7 +54,7 @@ it('правки кода .nuxt не меняют, и подготовки не�
   expect(await prepare()).toContain('nuxt prepare не нужен')
   await nuxtPrepare()
   expect(generated()).toEqual(before)
-  /* Сам Nuxt убрал отметку вместе с прежним каталогом. */
+  /* Nuxt itself removed the mark together with the previous directory. */
   expect(existsSync(join(root, '.nuxt/nuxt-stack.prepared'))).toBe(false)
   expect(await prepare()).toContain('Types generated')
 

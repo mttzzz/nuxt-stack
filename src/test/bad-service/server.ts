@@ -1,24 +1,24 @@
-/* ПЛОХАЯ СЛУЖБА: настоящий сервер на loopback и один вызов клиента к нему. Сервер у каждого вызова свой: повтор, посланный вдогонку, не попадёт в
-   счёт следующего. Без `bun:test`: что после вызова ничего не висит, видно только по обычному процессу. */
+/* BAD SERVICE: a real server on loopback and one client call to it. Each call has its own server: a retry sent after the call will not count
+   toward the next one. No `bun:test`: that nothing is left hanging after a call can only be seen in an ordinary process. */
 import { setTimeout as delay } from 'node:timers/promises'
 
-/** Чем служба отвечает на любой запрос. */
+/** What the service answers to any request. */
 export type Answer = () => Response | Promise<Response>
 
-/** Что увидит человек: ответ клиента или слова его ошибки. */
+/** What a person will see: the client's answer or the words of its error. */
 export type Outcome = { value: unknown } | { error: string }
 
 interface Seen {
-  /** Метод и путь с query: по ним узнают повтор. */
+  /** Method and path with query: a retry is recognized by them. */
   target: string
   at: number
-  /** Нет — служба ещё не ответила. */
+  /** Absent: the service has not answered yet. */
   status: number | undefined
   retryAfterMs: number
 }
 
 export interface Visit {
-  /** Нет — за отведённое время клиент не сказал ничего. */
+  /** Absent: the client said nothing within the allotted time. */
   outcome: Outcome | undefined
   requests: Seen[]
 }
@@ -35,7 +35,8 @@ export const BUSY: Answer = () =>
 export const PAGE: Answer = () => new Response('<!doctype html><title>Вход</title><p>Войдите, чтобы продолжить', HTML)
 export const SILENCE: Answer = () => Promise.withResolvers<Response>().promise
 
-/** Заголовки сразу, а тело — по пробелу и без конца: срок, который кончился на заголовках или считает тишину, тут не сработает. */
+/** Headers immediately, then the body one space at a time and without end: a timeout that ends
+ * at the headers or counts silence won't fire here. */
 export const drip =
   (healthy: () => Response): Answer =>
   () => {
@@ -48,7 +49,7 @@ export const drip =
     return new Response(body, healthy())
   }
 
-/** Половина тела и обрыв соединения. */
+/** Half of the body and a dropped connection. */
 export const tear =
   (healthy: () => Response): Answer =>
   async () => {
@@ -56,16 +57,16 @@ export const tear =
     const body = new ReadableStream({
       async start(controller) {
         controller.enqueue(whole.subarray(0, Math.ceil(whole.length / 2)))
-        /* Обрыв сразу обогнал бы и половину. */
+        /* An immediate drop would overtake even that half. */
         await delay(TICK_MS)
-        /* Причину Bun напечатал бы в вывод теста. */
+        /* Bun would print the reason into the test output. */
         controller.error()
       },
     })
     return new Response(body, healthy())
   }
 
-/** Тот же JSON с другими именами полей. Путь — как в jq: `.items[].name`. */
+/** The same JSON with different field names. The path is written as in jq: `.items[].name`. */
 function renameFields(json: unknown, nameOf: (key: string, path: string) => string, path = ''): unknown {
   if (Array.isArray(json)) return json.map((item) => renameFields(item, nameOf, `${path || '.'}[]`))
   if (typeof json !== 'object' || json === null) return json
@@ -77,7 +78,7 @@ function renameFields(json: unknown, nameOf: (key: string, path: string) => stri
   )
 }
 
-/** Поле → ответ, где переименовано только оно: в списке — у всех строк сразу, как это делает служба. */
+/** Field → the response with only that field renamed: in a list, in all rows together, as the service does it. */
 export function renamings(json: unknown): Map<string, unknown> {
   const fields = new Set<string>()
   renameFields(json, (key, path) => {
@@ -93,12 +94,12 @@ async function outcomeOf(call: (baseUrl: string) => Promise<unknown>, { origin, 
   try {
     return { value: await call(origin) }
   } catch (error) {
-    /* Порт каждый раз новый, а слова человеку — одни. */
+    /* The port is new every time, but the words shown to a person are the same. */
     return { error: (error instanceof Error ? error.message : String(error)).replaceAll(host, 'служба') }
   }
 }
 
-/** Один вызов клиента к службе, которая на всё отвечает `answer`. */
+/** One client call to a service that answers `answer` to everything. */
 export async function visit(
   call: (baseUrl: string) => Promise<unknown>,
   answer: Answer,
@@ -108,7 +109,8 @@ export async function visit(
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    /* По умолчанию после десяти секунд тишины соединение рвёт сам сервер, и клиент без срока сошёл бы за клиента со сроком. */
+    /* By default the server itself drops the connection after ten seconds of silence, and a client without
+       a timeout would pass for one with it. */
     idleTimeout: 0,
     async fetch({ method, url }) {
       const { pathname, search } = new URL(url)
@@ -127,11 +129,12 @@ export async function visit(
   })
   const said = outcomeOf(call, server.url)
   let outcome: Outcome | undefined
-  /* Шагами, а не одним таймером: пока процесс стоял, срок вышел и у клиента, и у нас, и таймер обогнал бы отказ, который клиент готов сказать. */
+  /* In steps, not one timer: while the process was stalled, the deadline expired both for the client
+     and for us, and the timer would get ahead of the failure the client is ready to report. */
   for (let left = withinMs; left > 0 && outcome === undefined; left -= TICK_MS) {
     outcome = await Promise.race([said, delay(TICK_MS, undefined)])
   }
-  /* С `true`: клиент, который не закрыл соединение, держал бы и его, и сервер. */
+  /* With `true`: a client that did not close the connection would keep both it and the server alive. */
   await server.stop(true)
   return { outcome, requests }
 }

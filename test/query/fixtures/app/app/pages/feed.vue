@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Бесконечный список: следующую страницу просит кнопка. */
+/* Infinite list: a button requests the next page. */
 import { useInfiniteQuery } from '@tanstack/vue-query'
 
 const { data, fetchNextPage } = useInfiniteQuery({

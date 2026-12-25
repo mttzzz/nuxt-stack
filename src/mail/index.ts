@@ -6,19 +6,20 @@ export interface Email {
   subject: string
   html?: string | undefined
   text?: string | undefined
-  /** Отмена: письмо снимается с очереди пула, а соединение зависшей передачи закрывается — иначе она держит сокет до таймаутов
-   *  nodemailer (минуты). Ошибка — `code: 'EABORT'`, причина сигнала в `cause`. Что сервер письмо не принял, отмена не
-   *  доказывает: повтор может дать второе. */
+  /** Cancellation: the email is removed from the pool queue, and the connection of a hung transfer is closed; otherwise it
+   *  holds the socket until the nodemailer timeouts (minutes). The error is `code: 'EABORT'`, the signal's reason is in
+   *  `cause`. Cancellation does not prove that the server did not accept the email: a retry may produce a second one. */
   signal?: AbortSignal | undefined
 }
 
 export interface Mailer {
-  /** Отдаёт письмо серверу и возвращает его Message-ID. Бросает на отказе соединения, входа и самого письма. */
+  /** Hands the email to the server and returns its Message-ID. Throws if the connection, login or the email itself is rejected. */
   send: (email: Email) => Promise<{ messageId: string }>
   close: () => void
 }
 
-/** Почта через один пул соединений. Настройки читает первая отправка, а не вызов: при загрузке модуля runtime-конфига ещё нет. */
+/** Mail over a single connection pool. Settings are read by the first send, not by the call:
+ * at module load there is no runtime config yet. */
 export function createMailer(transportOptions: () => SMTPPoolOptions): Mailer {
   let transport: Transporter<SMTPPoolSentMessageInfo, SMTPPoolOptions> | undefined
   return {
@@ -39,7 +40,7 @@ function notConfigured(what: string, settings: Record<string, string | undefined
   return new Error(`${what} не настроен, не задано: ${missing.join(', ')}`)
 }
 
-/** Шлюз внутри кластера: без шифрования и без входа. `port` по умолчанию 587. */
+/** In-cluster gateway: no encryption and no login. `port` defaults to 587. */
 export function gatewayTransport({
   host,
   port,
@@ -48,12 +49,12 @@ export function gatewayTransport({
   port?: number | string | undefined
 }): SMTPPoolOptions {
   if (!host) throw notConfigured('почтовый шлюз', { host })
-  /* `ignoreTLS` — иначе nodemailer сам переходит на STARTTLS, если сервер его объявил. */
+  /* `ignoreTLS`: otherwise nodemailer switches to STARTTLS on its own if the server advertises it. */
   return { host, port: Number(port) || 587, secure: false, ignoreTLS: true }
 }
 
-/** Настоящий SMTP-сервер: вход по паролю, шифрование с первого байта. `port` по умолчанию 465. `secure: false` — открытое соединение
- *  и STARTTLS, если сервер его предложит. */
+/** A real SMTP server: password login, encryption from the first byte. `port` defaults to 465. `secure: false` means a plain
+ *  connection, and STARTTLS if the server offers it. */
 export function smtpTransport({
   host,
   port,

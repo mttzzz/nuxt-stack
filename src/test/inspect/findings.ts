@@ -1,64 +1,64 @@
-/* НАХОДКИ СВОДЯТСЯ К ПРИЧИНАМ, А ПРИЧИНЫ СВЕРЯЮТСЯ С ФАЙЛОМ ИЗВЕСТНЫХ. Сто строк таблицы — одна причина. */
+/* FINDINGS ARE REDUCED TO CAUSES, AND CAUSES ARE CHECKED AGAINST THE FILE OF KNOWN ONES. A hundred table rows are one cause. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import type { Finding } from './browser/api.ts'
 
-/** Кто смотрел: конец каждого e2e или обход страниц. */
+/** Who looked: the end of each e2e test or the page crawl. */
 export type Source = 'e2e' | 'inspect'
 
-/** Находка и где она встретилась. */
+/** A finding and where it occurred. */
 export interface Seen extends Finding {
-  /** Страница: `/orders/[id]`. */
+  /** Page: `/orders/[id]`. */
   page: string
-  /** Чем смотрели: `телефон`, `1280 px`. */
+  /** What it was viewed with: `телефон`, `1280 px`. */
   step: string
-  /** Команда, которая покажет это место снова. */
+  /** Command that will show this place again. */
   look: string
 }
 
 export interface Cause {
   /**
-   * Правило, страница и место в разметке: ни текста, ни чисел, ни id, поэтому завтра он тот же. `*` вместо страницы — у того, что узнаётся и без
-   * неё: элемент с `data-testid`, меню, запрос, пара цветов.
+   * Rule, page and place in the markup: no text, numbers or ids, so it is the same tomorrow. `*` instead of the page is for what
+   * is recognizable without it: an element with `data-testid`, a menu, a request, a color pair.
    */
   key: string
-  /** Одна фраза для человека. */
+  /** One sentence for a human. */
   text: string
-  /** Сколько мест. */
+  /** Number of places. */
   weight: number
   look: string
   pages: string[]
   steps: string[]
-  /** Из файла известных находок: почему её не чинят. Нет — находка новая. */
+  /** From the known findings file: why it is not being fixed. If absent, the finding is new. */
   reason?: string
 }
 
-/** Итог прогона: его читает человек и тот, кто разбирает ночные прогоны. */
+/** Run result: read by a human and by whoever triages the nightly runs. */
 export interface Report {
-  /** Осмотрено всё, что полагалось. Иначе отсутствие находки ничего не значит. */
+  /** Everything that had to be inspected was inspected. Otherwise the absence of a finding means nothing. */
   isComplete: boolean
-  /** Сколько страниц осмотрено. */
+  /** Number of pages inspected. */
   pages: number
-  /** Что осмотреть не вышло и почему. */
+  /** What could not be inspected and why. */
   failures: string[]
   causes: Cause[]
-  /** Записи файла известных находок, которых полный прогон не встретил. */
+  /** Entries of the known findings file that a full run did not encounter. */
   stale: string[]
-  /** Шаги обхода, которым не нашлось дела ни на одной странице: на портале нет, скажем, вкладок — или осмотр их не узнал. */
+  /** Crawl steps that found nothing to do on any page: the portal has, say, no tabs, or the inspection did not recognize them. */
   untried?: string[]
 }
 
-/** Запись файла известных находок; имя записи — `key` причины, `*` в нём — любая страница. */
+/** Entry of the known findings file; the entry name is the cause's `key`, `*` in it means any page. */
 export interface KnownEntry {
   text: string
-  /** Кто её видит: полный прогон того же рода, не встретив её, попросит запись убрать. */
+  /** Who sees it: a full run of the same kind that does not encounter it will ask to remove the entry. */
   by: Source
-  /** Почему это не чинят. Без причины запись не действует. */
+  /** Why this is not being fixed. Without a reason the entry has no effect. */
   reason: string
 }
 
-/** Файл правят и руками: в записи может быть одна причина. */
+/** The file is also edited by hand: an entry may consist of a reason only. */
 export type Known = Record<string, Partial<KnownEntry>>
 
 export const KNOWN_FILE = 'test/known-findings.json'
@@ -67,16 +67,16 @@ export const REPORTS = '.tmp/inspect'
 const ANY_PAGE = '*'
 const joined = (rule: string, page: string, kind: string): string => [rule, page, kind].join(' | ')
 const keyOf = ({ rule, page, kind, isShared }: Seen): string => joined(rule, isShared ? ANY_PAGE : page, kind)
-/* Запись про эту страницу или про все. */
+/* An entry for this page or for all pages. */
 const entryKeys = (one: Seen): string[] => [keyOf(one), joined(one.rule, ANY_PAGE, one.kind)]
 
-/** `known` — чтобы назвать причины, по которым находку не чинят. */
+/** `known` is for naming the reasons why a finding is not being fixed. */
 export function causesOf(seen: readonly Seen[], known: Known = {}): Cause[] {
   return [...Map.groupBy(seen, keyOf)]
     .map(([key, places]) => {
       const [first] = places as [Seen]
       const byPage = Map.groupBy(places, ({ page }) => page)
-      /* Одно место видно и на телефоне, и на компьютере: считаем там, где их больше. */
+      /* The same spot is visible both on phone and on desktop: count where there are more of them. */
       const counts = [...byPage.values()].map((onPage) =>
         Math.max(...[...Map.groupBy(onPage, ({ step }) => step).values()].map(({ length }) => length)),
       )
@@ -99,7 +99,7 @@ export function causesOf(seen: readonly Seen[], known: Known = {}): Cause[] {
 
 export const newOf = (causes: readonly Cause[]): Cause[] => causes.filter(({ reason }) => reason === undefined)
 
-/** Файла нет — `undefined`: находки только в отчёте. */
+/** No file means `undefined`: the findings are only in the report. */
 export function readKnown(root = process.cwd()): Known | undefined {
   const file = join(root, KNOWN_FILE)
   if (!existsSync(file)) return undefined
@@ -111,7 +111,7 @@ export function readKnown(root = process.cwd()): Known | undefined {
   }
 }
 
-/* Записи, которых полный прогон не встретил. */
+/* Entries that a full run did not come across. */
 function staleKeys(seen: readonly Seen[], known: Known, by: Source): string[] {
   const met = new Set(seen.flatMap(entryKeys))
   return Object.keys(known).filter((key) => known[key]!.by === by && !met.has(key))
@@ -125,10 +125,10 @@ export function reportOf(
   return { ...run, causes: causesOf(seen, known), stale: run.isComplete ? staleKeys(seen, known, by) : [] }
 }
 
-/** Одна и та же разметка на стольких страницах — общий компонент: записи хватит одной на все. */
+/** The same markup on this many pages is a shared component: one entry is enough for all of them. */
 const SHARED_FROM = 3
 
-/** Файл по итогам прогона: новое — с пустой причиной, её пишет человек; встреченное не трогается, ушедшее убирает полный прогон. */
+/** The file after a run: new items get an empty reason, a human writes it; seen ones stay untouched, a full run removes gone ones. */
 export function updateKnown(
   seen: readonly Seen[],
   known: Known,

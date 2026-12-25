@@ -3,8 +3,9 @@ import { afterEach, expect, it } from 'bun:test'
 import { createStorage, type Storage } from '../../src/storage/index.ts'
 import { configOf } from './fake-s3.ts'
 
-/* Сервер закрыл простаивающий keep-alive сокет, а пул Bun отдал его запросу. Идемпотентный запрос Bun переотправляет сам, и своего
-   повтора на этот случай в хранилище нет; тест держит это допущение. Повторы самого хранилища здесь ни при чём: их выдала бы пауза. */
+/* The server closed an idle keep-alive socket, and Bun's pool handed it to a request. Bun resends an idempotent request itself, and the
+   storage has no retry of its own for this case; the test enforces this assumption. The storage's own retries play no part here: the pause
+   would give them away. */
 
 const listeners: { stop: (force?: boolean) => void }[] = []
 
@@ -12,7 +13,7 @@ afterEach(() => {
   for (const listener of listeners.splice(0)) listener.stop(true)
 })
 
-/* Отвечает на первый запрос каждого соединения, а на второй закрывает его без ответа. `seen` — «соединение:метод». */
+/* Answers the first request of each connection, and on the second one closes it without a response. `seen` is «connection:method». */
 function closingServer(): { storage: Storage; seen: string[] } {
   const seen: string[] = []
   let connections = 0

@@ -1,4 +1,5 @@
-/* ФИЛЬТРЫ СПИСКА без вида: что за фильтр, как он лежит в адресе и чем подписан. Редактор рисует проект по `type`. */
+/* LIST FILTERS without the view: what a filter is, how it is stored in the URL
+   and how it is labelled. The project renders the editor by `type`. */
 
 import { type MaybeRefOrGetter, toValue } from 'vue'
 
@@ -11,10 +12,10 @@ export interface SelectOption {
 }
 
 export interface DateRangeValue {
-  /** `YYYY-MM-DD` или пусто. */
+  /** `YYYY-MM-DD` or empty. */
   start: string
   end: string
-  /** Сильнее дат: в адрес и в запрос едет токен, дни считает сервер на каждом запросе. */
+  /** Overrides the dates: the token goes into the URL and the request, the server computes the days on every request. */
   preset?: DatePreset
 }
 
@@ -26,7 +27,7 @@ export interface NumberRangeValue {
 export type FilterValue = (string | number)[] | DateRangeValue | NumberRangeValue | string
 
 interface FilterBase {
-  /** Ключ значения и параметра адреса. */
+  /** Key of the value and of the URL parameter. */
   key: string
   label: string
   icon?: string
@@ -36,23 +37,23 @@ interface FilterBase {
 export interface SelectFilter extends FilterBase {
   type: 'select'
   options?: MaybeRefOrGetter<SelectOption[]>
-  /** Варианты с ручки `defineSelectHandler`: поиск и подписи выбранного по `selectedIds`. */
+  /** Options from a `defineSelectHandler` endpoint: search, and labels of the selected ones by `selectedIds`. */
   asyncOptions?: {
     endpoint: string
     queryParams?: Record<string, string>
     initialLimit?: number
     searchDebounce?: number
   }
-  /** Ключ родительского фильтра: сменили его — этот снимается. */
+  /** Key of the parent filter: when it changes, this one is cleared. */
   dependsOn?: string
-  /** Варианты по значениям родителя. */
+  /** Options based on the parent's values. */
   resolveOptions?: (parentValues: string[]) => SelectOption[]
   defaultValue?: (string | number)[]
 }
 
 export interface DateRangeFilter extends FilterBase {
   type: 'date-range'
-  /** По умолчанию `<key>From`, `<key>To`, `<key>Preset`. */
+  /** Defaults to `<key>From`, `<key>To`, `<key>Preset`. */
   dateFromKey?: string
   dateToKey?: string
   datePresetKey?: string
@@ -61,10 +62,10 @@ export interface DateRangeFilter extends FilterBase {
 
 export interface NumberRangeFilter extends FilterBase {
   type: 'number-range'
-  /** По умолчанию `<key>Min` и `<key>Max`. */
+  /** Defaults to `<key>Min` and `<key>Max`. */
   numberMinKey?: string
   numberMaxKey?: string
-  /** Подпись после числа: «руб.». */
+  /** Label after the number: «руб.». */
   numberLabel?: string
   defaultValue?: NumberRangeValue
 }
@@ -72,16 +73,16 @@ export interface NumberRangeFilter extends FilterBase {
 export interface ScalarFilter extends FilterBase {
   type: 'boolean' | 'text' | 'number'
   numberLabel?: string
-  /** `boolean` — `'true'` или `'false'`. */
+  /** `boolean` — `'true'` or `'false'`. */
   defaultValue?: string
 }
 
 export type FilterDefinition = SelectFilter | DateRangeFilter | NumberRangeFilter | ScalarFilter
 
-/** Параметры адреса, как их отдаёт роутер. */
+/** URL parameters as the router returns them. */
 export type AddressQuery = Record<string, string | null | (string | null)[] | undefined>
 
-/** Что нужно от маршрута: `useRoute()` Nuxt подходит как есть. `vue-router` пакет в зависимостях не объявляет. */
+/** What is needed from the route: Nuxt's `useRoute()` fits as is. The package does not declare `vue-router` in its dependencies. */
 export interface RouteLike {
   path: string
   name?: unknown
@@ -89,12 +90,12 @@ export interface RouteLike {
   hash?: string
 }
 
-/** Имя страницы: по шаблону маршрута, а не по пути, иначе каждый `/users/:id` — своя. */
+/** Page name: from the route pattern, not the path, otherwise every `/users/:id` is a page of its own. */
 export function pageOf({ name, path }: RouteLike): string {
   return typeof name === 'string' && name !== '' ? name : path
 }
 
-/** Все ключи адреса, которыми владеет фильтр. */
+/** All URL keys owned by the filter. */
 export function filterKeys(definition: FilterDefinition): string[] {
   const { key } = definition
   if (definition.type === 'date-range') {
@@ -108,7 +109,7 @@ export function filterKeys(definition: FilterDefinition): string[] {
   return [key]
 }
 
-/** Чужое в адресе (`?tab=`, `?view=`): всё, кроме ключей фильтров и `reserved`. Переживает запись фильтров. */
+/** Foreign parts of the URL (`?tab=`, `?view=`): everything except filter keys and `reserved`. Survives filter writes. */
 export function foreignQuery(
   query: AddressQuery,
   definitions: readonly FilterDefinition[],
@@ -125,7 +126,7 @@ export function firstValue(raw: AddressQuery[string]): string | undefined {
 const day = (text: string | undefined) => (text !== undefined && parseDay(text) !== undefined ? text : '')
 const number = (text: string | undefined) => (text && Number.isFinite(Number(text)) ? text : '')
 
-/** Значение фильтра из адреса; `undefined` — в адресе его нет или там мусор. */
+/** Filter value from the URL; `undefined` means it is not in the URL or is garbage there. */
 export function parseFilter(definition: FilterDefinition, query: AddressQuery): FilterValue | undefined {
   const [first = '', second, third] = filterKeys(definition).map((key) => firstValue(query[key]))
   switch (definition.type) {
@@ -155,7 +156,7 @@ export function parseFilter(definition: FilterDefinition, query: AddressQuery): 
   }
 }
 
-/** Значения всех фильтров, что есть в адресе. */
+/** Values of all the filters present in the URL. */
 export function parseFilters(
   definitions: readonly FilterDefinition[],
   query: AddressQuery,
@@ -168,7 +169,7 @@ export function parseFilters(
   return values
 }
 
-/** Параметры адреса и запроса одного значения; пустое значение — ничего. Списки — через запятую. */
+/** URL and request parameters of one value; an empty value gives nothing. Lists are comma-separated. */
 export function serializeFilter(definition: FilterDefinition, value: FilterValue | undefined): Record<string, string> {
   if (value === undefined) return {}
   const keys = filterKeys(definition)
@@ -183,7 +184,7 @@ export function serializeFilter(definition: FilterDefinition, value: FilterValue
   } else {
     pairs.push([keys[0]!, value.min], [keys[1]!, value.max])
   }
-  /* Значение бывает и из памяти браузера, где лежит что угодно: в параметры идут только непустые строки. */
+  /* A value may also come from browser storage, which can hold anything: only non-empty strings go into the parameters. */
   return Object.fromEntries(
     pairs.filter((pair): pair is [string, string] => typeof pair[1] === 'string' && pair[1] !== ''),
   )
@@ -196,10 +197,10 @@ export function serializeFilters(
   return Object.assign({}, ...definitions.map((definition) => serializeFilter(definition, values[definition.key])))
 }
 
-/** Почему у выбранного нет имени: ещё едет, в списке такого нет или узнать не вышло. */
+/** Why the selected value has no name: still on its way, not in the list, or the lookup failed. */
 export type MissingName = 'pending' | 'absent' | 'unknown'
 
-/* Значение без имени подписано словами: id из адреса человеку ничего не говорит, а бывает и тем, чего он видеть не должен. */
+/* A value without a name is labeled with words: an id from the address tells a person nothing, and may even be one they must not see. */
 function selectLabel(
   definition: SelectFilter,
   selected: (string | number)[],
@@ -210,7 +211,7 @@ function selectLabel(
   if (first === undefined) return 'Выбрать...'
   const options = definition.asyncOptions ? undefined : (toValue(definition.options) ?? [])
   const name = options ? options.find((option) => String(option.value) === String(first))?.label : names[String(first)]
-  /* Пустой список вариантов проекта — он ещё не приехал или не приедет вовсе: «нет в списке» было бы неправдой. */
+  /* An empty list of options from the project means it has not arrived yet or never will: «нет в списке» would be untrue. */
   const reason = options ? (options.length > 0 ? 'absent' : 'unknown') : missing
   if (name === undefined && reason === 'pending') return 'Загрузка...'
   if (name === undefined && reason === 'unknown') return `Выбрано: ${String(selected.length)}`
@@ -229,7 +230,7 @@ function rangeLabel(from: string, to: string, unit: string): string {
   return to ? `до ${to}${unit}` : 'Выбрать...'
 }
 
-/** Подпись значения на чипе. `names` — имена выбранных у фильтра с `asyncOptions`. */
+/** Label of the value on the chip. `names` are the names of the selected values of a filter with `asyncOptions`. */
 export function filterLabel(
   definition: FilterDefinition,
   value: FilterValue,
@@ -250,6 +251,6 @@ export function filterLabel(
   if (definition.type === 'boolean') return value === 'true' ? 'Да' : value === 'false' ? 'Нет' : 'Любое'
   if (!value) return 'Выбрать...'
   if (definition.type === 'text') return value.length > 24 ? `${value.slice(0, 24)}…` : value
-  /* Число без единицы бывает номером: разряды его исказили бы. */
+  /* A number without a unit may be an identifying number: digit grouping would distort it. */
   return unit ? `${numberLabel(value)}${unit}` : value
 }

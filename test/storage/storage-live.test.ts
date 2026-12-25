@@ -14,8 +14,8 @@ import {
   type UploadTicket,
 } from '../../src/storage/index.ts'
 
-/* Хранилище против настоящего S3 — RustFS дорожки: что оно принимает нашу подпись и держит то, на чём стоят прямые загрузки,
-   «Скачать» и ротация чанков. */
+/* The storage against a real S3, the lane's RustFS: that it accepts our signature and upholds what direct uploads,
+   «Скачать» and chunk rotation rely on. */
 
 const config = storageConfigFromEnv(JSON.parse(process.env.HOSTSTACK_SERVER_ENV_JSON ?? '{}'))
 const storageWith = (acl: StorageAcl): Storage => createStorage(() => config, { acl })
@@ -38,7 +38,7 @@ async function browserPut(ticket: UploadTicket, body: Uint8Array<ArrayBuffer>, h
 const anonymousGet = (key: string): Promise<Response> => fetch(storage.publicUrl(key))
 
 describe('прямая загрузка браузером', () => {
-  /* Сам ACL в дорожке не проверить: её бакет целиком открыт на чтение политикой. */
+  /* The ACL itself cannot be checked in the lane: its bucket is entirely open for reading by policy. */
   it.each(['public-read', 'private'] as const)('ACL %s: объект лёг с размером и типом из ссылки', async (acl) => {
     const key = `${prefix}upload/${acl}/Фото 1 (50% #2?).png`
     const body = bytes('png-bytes')
@@ -113,7 +113,7 @@ describe('запись и чтение', () => {
     const headers = { contentType: 'text/javascript', cacheControl: 'public, max-age=31536000, immutable' }
     await storage.put({ key, body: bytes('js'), ...headers })
     const before = await storage.head(key)
-    /* LastModified — с точностью до секунды. */
+    /* LastModified has one-second precision. */
     await Bun.sleep(1_100)
 
     await storage.touch({ key, ...headers })
@@ -137,7 +137,7 @@ describe('запись и чтение', () => {
     await Bun.write(join(publicDir, keys.encoded), text)
     await Bun.write(join(publicDir, `${keys.encoded}.br`), encoded)
     await Bun.write(join(publicDir, keys.plain), text)
-    /* Настоящий бакет, где всё залито шестнадцать дней назад. */
+    /* A real bucket where everything was uploaded sixteen days ago. */
     const aged: Storage = {
       ...storage,
       async head(key) {
@@ -156,7 +156,7 @@ describe('запись и чтение', () => {
       await createAssetRotation(storage, { publicDir }).publish()
       await check()
 
-      /* Копия появилась у файла, который прошлая выкатка залила как есть. */
+      /* A copy appeared for a file that the previous rollout had uploaded as is. */
       await Bun.write(join(publicDir, `${keys.plain}.br`), encoded)
       expect(await createAssetRotation(aged, { publicDir }).mark()).toEqual({ put: 0, touched: 2, fresh: 0 })
       await check()

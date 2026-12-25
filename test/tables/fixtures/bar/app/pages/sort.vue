@@ -13,7 +13,7 @@ const columns = [
   {
     accessorKey: 'createdAt',
     header: createSortableHeader(address, 'createdAt', 'Создано'),
-    /* Только отступ кнопки, без `text-right`: строчную кнопку он не сдвинет. */
+    /* Only the button margin, without `text-right`: it will not move an inline button. */
     meta: { class: { th: '[&>button]:ms-auto' } },
   },
 ]

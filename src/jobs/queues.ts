@@ -1,44 +1,46 @@
 import type { PgBoss, QueuePolicy } from 'pg-boss'
 
-/* Реестр — единственный источник опций очередей. `createQueue` существующую очередь не обновляет, поэтому старт шины сводит
-   очереди в базе к реестру, и правка опции доезжает с выкаткой. */
+/* The registry is the only source of queue options. `createQueue` does not update an existing queue, so bus
+   startup brings the queues in the database in line with the registry, and an option change arrives with the
+   rollout. */
 
 const DAY_SECONDS = 86_400
 
-/** Правило pg-boss для имён очередей и расписаний и для ключей расписаний. */
+/** pg-boss rule for queue and schedule names and for schedule keys. */
 export const OBJECT_NAME = /^[\w.\-/]+$/u
 
 export interface QueueSpec {
-  /** `standard` по умолчанию. Созданной очереди её не сменить: новая политика — новая очередь (`<имя>.v2`). */
+  /** `standard` by default. A created queue cannot change it: a new policy means a new queue (`<name>.v2`). */
   policy?: QueuePolicy
-  /** Бюджет обработчика, не больше суток: дальше повтор или провал. */
+  /** Handler time budget, at most 24 hours: after that, a retry or a failure. */
   expireInSeconds: number
-  /** Сколько неисполненная задача живёт до удаления. */
+  /** How long an unexecuted job lives before it is deleted. */
   retentionSeconds: number
-  /** Сколько запись хранится после завершения; 0 — не удаляется никогда. */
+  /** How long the record is kept after completion; 0 means it is never deleted. */
   deleteAfterSeconds: number
   retryLimit: number
   retryDelay: number
   retryBackoff: boolean
-  /** Потолок паузы между повторами; только с `retryBackoff`. */
+  /** Ceiling of the delay between retries; only with `retryBackoff`. */
   retryDelayMax?: number
-  /** Срок отметки «жив», от 10 с и меньше `expireInSeconds`; обновляет её сам воркер. Задачу умершего пода надзор снимает по
-   *  нему, а не ждёт конца бюджета. Короче полутора минут снимет и живую, если сеть до базы умрёт молча: запрос шины ждёт ответа минуту.
-   *  Обработчик, занявший цикл событий дольше срока, тоже сочтут умершим. */
+  /** Lifetime of the "alive" mark (heartbeat), from 10 s and less than `expireInSeconds`; the worker updates it itself.
+   *  Supervision uses it to take the job away from a dead pod instead of waiting for the budget to end. If shorter than a minute
+   *  and a half, it will also take away a live one when the network to the database dies silently: a bus query waits a minute for a reply.
+   *  A handler that occupies the event loop longer than this lifetime will also be considered dead. */
   heartbeatSeconds?: number
-  /** Интервал опроса, по умолчанию 5 с. LISTEN/NOTIFY нет: PgBouncer в режиме transaction его не держит. */
+  /** Polling interval, 5 s by default. No LISTEN/NOTIFY: PgBouncer in transaction mode does not support it. */
   pollingIntervalSeconds?: number
 }
 
 export type QueueRegistry = Readonly<Record<string, QueueSpec>>
 
-/* Пока задача умершего пода числится в работе, `exclusive` отбрасывает каждый следующий тик: без отметки — до конца бюджета. Но ложная
-   смерть хуже лишнего ожидания: рядом с живым тиком начался бы второй. Поэтому срок втрое больше срока запроса (`database.ts`), и обрыв
-   сети до двух минут живой тик переживает. */
+/* While a dead pod's job is still listed as active, `exclusive` discards every subsequent tick: without the mark, until the budget ends.
+   But a false death is worse than extra waiting: a second tick would start alongside the live one. So the lifetime is three times
+   the query timeout (`database.ts`), and a live tick survives a network outage of up to two minutes. */
 const HEARTBEAT_SECONDS = 180
 
-/** Очередь тика расписания: не больше одного в очереди или в работе, даже при нескольких подах; без повторов — следующий
- *  придёт сам. Бюджет `expireInSeconds` добавляет очередь: он меньше интервала расписания и больше `heartbeatSeconds`. */
+/** Queue of a schedule tick: at most one queued or active, even with several pods; no retries, the next one
+ *  comes on its own. The queue adds the `expireInSeconds` budget: less than the schedule interval and greater than `heartbeatSeconds`. */
 export const SCHEDULE_TICK = {
   policy: 'exclusive',
   retentionSeconds: DAY_SECONDS,
@@ -50,7 +52,7 @@ export const SCHEDULE_TICK = {
   pollingIntervalSeconds: 15,
 } as const satisfies Omit<QueueSpec, 'expireInSeconds'>
 
-/** Очередь ротации ассетов: проход идёт раз в сутки или неделю, и пропущенный ждал бы следующих, поэтому он повторяется. */
+/** Asset rotation queue: the pass runs once a day or a week, and a missed one would wait for the next, so it is retried. */
 export const ASSETS_ROTATION = {
   policy: 'exclusive',
   expireInSeconds: 900,
@@ -64,8 +66,8 @@ export const ASSETS_ROTATION = {
   pollingIntervalSeconds: 30,
 } as const satisfies QueueSpec
 
-/* Описания приходят в реестр объектами без типа, лишнее свойство TS в них не ловит: опечатка в необязательной опции молча
-   терялась бы. `satisfies` держит список равным типу. */
+/* Specs reach the registry as untyped objects, and TS does not catch an excess property in them: a typo in an optional option would be
+   silently lost. `satisfies` keeps the list equal to the type. */
 const SPEC_KEYS: ReadonlySet<string> = new Set(
   Object.keys({
     policy: true,
@@ -116,22 +118,22 @@ function specProblems(name: string, spec: QueueSpec): string[] {
   return problems.map((problem) => `${name}: ${problem}`)
 }
 
-/** Реестр очередей: ключи — имена. Кривое описание бросает при загрузке модуля, а не на старте первого пода, где pg-boss
- *  ответил бы невнятным assert или принял бы его не так, как задумано. */
+/** Queue registry: the keys are names. A malformed spec throws when the module loads, not at the first pod's startup, where pg-boss
+ *  would answer with an unintelligible assert or accept it differently from what was intended. */
 export function defineQueues<const R extends QueueRegistry>(registry: R): { readonly [Name in keyof R]: QueueSpec } {
   const problems = Object.entries(registry).flatMap(([name, spec]) => specProblems(name, spec))
   if (problems.length > 0) throw new Error(`реестр очередей:\n${problems.join('\n')}`)
   return registry
 }
 
-/** Очереди реестра, которых в базе ещё нет. */
+/** Registry queues that are not in the database yet. */
 export async function missingQueues(boss: Pick<PgBoss, 'getQueues'>, queues: QueueRegistry): Promise<QueueRegistry> {
   const stored = new Set((await boss.getQueues(Object.keys(queues))).map(({ name }) => name))
   return Object.fromEntries(Object.entries(queues).filter(([name]) => !stored.has(name)))
 }
 
-/** Сводит очереди в базе к реестру. Идемпотентно и безопасно на нескольких подах разом. `deadLetter` — уже заведённая очередь, куда
- *  pg-boss кладёт копию каждой проваленной задачи. */
+/** Brings the queues in the database in line with the registry. Idempotent and safe on several pods in parallel. `deadLetter` is an already
+ *  created queue where pg-boss puts a copy of every failed job. */
 export async function ensureQueues(
   boss: Pick<PgBoss, 'createQueue' | 'getQueues' | 'updateQueue'>,
   queues: QueueRegistry,
@@ -142,13 +144,13 @@ export async function ensureQueues(
     entries.map(async ([name, { policy = 'standard', pollingIntervalSeconds: _, ...spec }]) => {
       const options = { ...spec, deadLetter }
       await boss.createQueue(name, { policy, ...options })
-      /* Необязательное, убранное из реестра, сбрасывается явно: иначе оно осталось бы в базе навсегда. */
+      /* An optional setting removed from the registry is reset explicitly: otherwise it would stay in the database forever. */
       const { retryDelayMax = null, heartbeatSeconds = null } = spec
       await boss.updateQueue(name, { ...options, retryDelayMax, heartbeatSeconds })
     }),
   )
 
-  /* Чужую политику `updateQueue` не лечит, а работать на ней нельзя: standard вместо exclusive исполнит тик дважды. */
+  /* `updateQueue` does not fix a mismatched policy, and running on it is wrong: standard, not exclusive, runs a tick twice. */
   const stored = await boss.getQueues(entries.map(([name]) => name))
   for (const [name, { policy = 'standard' }] of entries) {
     const actual = stored.find((queue) => queue.name === name)?.policy

@@ -10,7 +10,7 @@ import { pgBossSchema } from '../../src/jobs/migrate.ts'
 import { migrate, type MigrationStep } from '../../src/migrate/index.ts'
 import { openTestDatabase, reinstallPgBossSchema } from '../jobs/database.ts'
 
-/* Мигратор целиком, как в Job выкатки: настоящий Postgres, настоящие миграции drizzle, бандл в один файл. */
+/* The whole migrator, as in the rollout Job: real Postgres, real drizzle migrations, a single-file bundle. */
 
 const database = await openTestDatabase(75)
 const { client, url } = database
@@ -35,7 +35,7 @@ afterAll(() => client.end())
 const notesExist = async (): Promise<boolean> =>
   (await client<Array<{ found: boolean }>>`select to_regclass('notes') is not null as found`)[0]?.found === true
 
-/* Второй мигратор дошёл до лока и ждёт. */
+/* The second migrator has reached the lock and is waiting. */
 async function secondWaits(): Promise<void> {
   const waiting = await client`
     select 1 from pg_locks where locktype = 'advisory' and not granted
@@ -46,7 +46,7 @@ async function secondWaits(): Promise<void> {
 }
 
 describe('порядок и лок', () => {
-  /* Без лока оба применили бы один SQL: «relation already exists», и Job выкатки упал бы. */
+  /* Without the lock both would apply the same SQL: "relation already exists", and the rollout Job would fail. */
   it('два мигратора разом: второй ждёт первого целиком, и миграция применяется один раз', async () => {
     const events: string[] = []
     const step = (name: string, before: () => Promise<void>): MigrationStep => ({
@@ -78,7 +78,7 @@ describe('порядок и лок', () => {
       'второй: до миграций',
       'второй: после миграций, таблица true',
     ])
-    /* Ждал ровно один: по этой строке в журнале Job видно, почему он стоит. */
+    /* Exactly one waited: this line in the Job log shows why it is standing still. */
     expect(log.filter((line) => line.includes('жду'))).toEqual(['[migrate] базу уже мигрирует другой процесс, жду его'])
   })
 
@@ -115,8 +115,9 @@ describe('порядок и лок', () => {
   })
 })
 
-/* Лок держит открытую транзакцию на соседнем соединении. Если она держит и снапшот, CREATE INDEX CONCURRENTLY обновления ждёт её,
-   то есть собственный мигратор, — Job висит до своего срока. */
+/* The lock keeps a transaction open on a neighboring connection. If that transaction also holds a snapshot,
+   the update's CREATE INDEX CONCURRENTLY waits for it, that is, for its own migrator, and the Job hangs until
+   its deadline. */
 it('схему pg-boss прошлой версии обновляет под общим локом, не ожидая самого себя', async () => {
   await reinstallPgBossSchema(database)
   const connection = await client.reserve()
@@ -128,7 +129,7 @@ it('схему pg-boss прошлой версии обновляет под о�
   expect(log).toEqual(['[migrate] миграции drizzle применены', '[migrate] pgboss: схема обновлена'])
 }, 20_000)
 
-/* Собирает вход мигратора в один файл; `requested` — чужие пакеты, которые понадобились сборке. */
+/* Bundles the migrator entry point into one file; `requested`: third-party packages the build needed. */
 async function bundle(entry: string): Promise<{ file: string; requested: Set<string> }> {
   const requested = new Set<string>()
   const source = join(import.meta.dirname, `.entry-${crypto.randomUUID()}.ts`)
@@ -158,7 +159,8 @@ async function bundle(entry: string): Promise<{ file: string; requested: Set<str
   return { file: join(folder, 'migrate.mjs'), requested }
 }
 
-/* Каталог — вне чекаута, и докачивать недостающее Bun запрещено: пакеты взять неоткуда. */
+/* The directory is outside the checkout, and Bun is forbidden to fetch what is missing: there is
+   nowhere to get packages from. */
 async function runBundle(file: string, env: Record<string, string>) {
   const job = Bun.spawn([process.execPath, '--no-install', file], {
     cwd: folder,

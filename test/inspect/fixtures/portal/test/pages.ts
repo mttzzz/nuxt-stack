@@ -1,6 +1,6 @@
 import { definePages } from '@mttzzz/nuxt-stack/test/inspect'
 
-/* Стенд здесь — сервер, который поднял тест пакета; у проекта это `stack` из `test/stack.ts`. */
+/* The stand here is the server that the package's test started; in a project it is `stack` from `test/stack.ts`. */
 const stack = { host: process.env.STAND_URL!, assertReady: async () => {}, previewEnv: () => ({}) }
 
 export default definePages({
@@ -8,7 +8,7 @@ export default definePages({
   signIn: (context, email) => context.request.get(`/api/dev-login?email=${email}`),
   roles: { админ: 'admin@example.com', менеджер: 'manager@example.com' },
   seed: async () => {
-    /* Соединение с базой, которое посев не закрыл: осмотр обязан кончиться и с ним. */
+    /* A database connection that the seed did not close: the inspection must finish even with it. */
     setInterval(() => {}, 1_000)
   },
 })

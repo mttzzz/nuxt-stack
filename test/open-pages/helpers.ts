@@ -6,7 +6,7 @@ import type { Browser, BrowserContext, Page } from 'playwright-core'
 
 import { buildFixture, installFixture, listeningUrl, spawnServer } from '../sentry/helpers/app.ts'
 
-/** Собранный портал. `isClosed` — тот же, но без `openPages`. */
+/** The built portal. `isClosed`: the same one, but without `openPages`. */
 export async function buildPortal(isClosed: boolean): Promise<string> {
   const dir = await installFixture({
     fixture: join(import.meta.dir, 'fixtures/app'),
@@ -18,9 +18,9 @@ export async function buildPortal(isClosed: boolean): Promise<string> {
 
 export interface Portal {
   url: string
-  /** Что рисовал сервер: адрес и заголовки каждого запроса. */
+  /** What the server rendered: the URL and headers of each request. */
   renders: () => Promise<{ url: string; headers: Record<string, string> }[]>
-  /** Журнал сервера. */
+  /** The server log. */
   log: () => Promise<string>
   stop: () => Promise<void>
 }
@@ -48,7 +48,7 @@ export interface Answer {
   html: string
 }
 
-/** Ответ на запрос, каким его шлёт браузер, открывая страницу. */
+/** The response to a request as a browser sends it when opening a page. */
 export async function visit(url: string, init: RequestInit = {}): Promise<Answer> {
   const headers = new Headers({ accept: 'text/html,application/xhtml+xml,*/*;q=0.8' })
   for (const [name, value] of new Headers(init.headers)) headers.set(name, value)
@@ -56,16 +56,17 @@ export async function visit(url: string, init: RequestInit = {}): Promise<Answer
   return { status: response.status, headers: Object.fromEntries(response.headers), html: await response.text() }
 }
 
-/* У каждой сборки свои имена файлов и номер, а больше отличаться нечему. */
+/* Each build has its own file names and ID, and there is nothing else that could differ. */
 const unbuilt = (text: string): string =>
   text
     .replaceAll(/\/_nuxt\/[\w.-]+\.(?<type>js|css)\b/gu, '/_nuxt/*.$<type>')
     .replaceAll(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gu, '*')
 
-/* Данные оболочки с ошибкой: без `openPages` их никто не читал, а с ним их в ней нет. */
+/* The data of the error shell: without `openPages` nobody read it, and with it the shell has none. */
 const DATA = /<script[^>]*id="__NUXT_DATA__"[^>]*>.*?<\/script>/su
 
-/** Место, где страницы двух сборок расходятся; `undefined` — одинаковы. Сравнение двух таких строк в `expect` висело бы минутами. */
+/** The place where the pages of the two builds diverge; `undefined`: they are identical.
+ * Comparing two such strings in `expect` would hang for minutes. */
 export function difference(now: Answer, before: Answer): string | undefined {
   const [own, other] = [unbuilt(now.html), unbuilt(before.status < 400 ? before.html : before.html.replace(DATA, ''))]
   if (own === other) return undefined
@@ -77,11 +78,11 @@ export function difference(now: Answer, before: Answer): string | undefined {
 
 export const SESSION = 'my-app.session_token'
 
-/** Последний код, ушедший на адрес. */
+/** The latest code sent to the address. */
 export const codeOf = async (url: string, email: string): Promise<string> =>
   (await fetch(`${url}/api/code?email=${encodeURIComponent(email)}`)).text()
 
-/** Человек входит без браузера: cookie сессии. */
+/** A person signs in without a browser: the session cookie. */
 export async function signUp(url: string, email: string): Promise<string> {
   const post = (path: string, body: object) =>
     fetch(`${url}/api/auth/${path}`, {
@@ -98,16 +99,16 @@ export async function signUp(url: string, email: string): Promise<string> {
 
 export interface Tab {
   page: Page
-  /** Адреса документов, которые загрузила вкладка. */
+  /** URLs of the documents the tab has loaded. */
   documents: string[]
-  /** Запросы браузера без документов. */
+  /** Browser requests other than documents. */
   requests: string[]
-  /** Ошибки страницы и жалобы в консоли. */
+  /** Page errors and console complaints. */
   problems: string[]
-  /** Код приложения не едет, пока его не отпустят: столько на медленном телефоне и ждёт готовая форма. */
+  /** The app code does not arrive until it is released: that is how long a ready form waits on a slow phone. */
   holdApp: () => Promise<{ release: () => void }>
   open: (path: string) => Promise<void>
-  /** Приложение запустилось. */
+  /** The app has started. */
   started: () => Promise<unknown>
 }
 

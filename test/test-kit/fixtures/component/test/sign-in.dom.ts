@@ -1,4 +1,5 @@
-/* Страница входа пакета: рантайм Nuxt она берёт из `nuxt/app`, а до ячеек кода добирается через ref библиотечного компонента. */
+/* The package's sign-in page: it gets the Nuxt runtime from `nuxt/app`, and reaches the code cells through a
+   library component's ref. */
 import { expect, test } from 'bun:test'
 
 import { provideAccess } from '@mttzzz/nuxt-stack/access/client'
@@ -56,7 +57,8 @@ test('курсор в первой ячейке по нажатию «Получ
   app.mount(host)
 
   host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
-  /* Раз по нажатию и ещё раз после ответа: пока письмо уходило, могли щёлкнуть мимо. */
+  /* Once on the press and once more after the response: while the email was being sent, the user
+     could have clicked elsewhere. */
   await until(() => log.length === 2)
   typeCode([1, 1, 1, 1, 1, 1])
   await until(() => log.length === 3)

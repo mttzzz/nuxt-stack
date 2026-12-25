@@ -8,21 +8,24 @@ import { createRedisOutageTracker, type RedisOutageLog } from './outage.ts'
 
 export { createRedisOutageTracker, type RedisOutageLog, type RedisOutageTracker } from './outage.ts'
 
-/** Что пакету нужно от клиента ioredis. Не класс Redis: у чужой библиотеки (unstorage) бывает своя копия ioredis или Cluster. */
+/** What the package needs from an ioredis client. Not the Redis class: another library (unstorage)
+ *  may have its own copy of ioredis, or a Cluster. */
 export interface RedisConnection extends Pick<EventEmitter, 'on'> {
   readonly status: string
   quit: () => Promise<unknown>
   disconnect: () => void
 }
 
-/* Все клиенты процесса: выключение закрывает их разом. */
+/* All clients of the process: shutdown closes them together. */
 const clients = new Set<RedisConnection>()
 
-/** Вешает на готового клиента журнал обрывов и ставит его в реестр выключения. Клиент без слушателя `error` печатает каждый сбой
- *  через console.error, и он уходит в Sentry ошибкой. `role` — имя логгера: по нему видно, чей это коннект.
+/** Attaches a disconnect log to a ready client and adds it to the shutdown registry. A client without
+ *  an `error` listener prints every failure through console.error, and it reaches Sentry as an error.
+ *  `role` is the logger name: it shows whose connection this is.
  *
- *  Возвращает отметку «соединение снова рабочее». Обычно её ставит событие `ready`; подписчик, для которого живой коннект без
- *  подписки — ещё обрыв, передаёт `recoverOnReady: false` и зовёт её сам после SUBSCRIBE. */
+ *  Returns the "connection is working again" mark. Usually the `ready` event sets it; a subscriber for which
+ *  a live connection without a subscription is still an outage passes `recoverOnReady: false`
+ *  and calls it itself after SUBSCRIBE. */
 export function watchRedisClient(
   role: string,
   client: RedisConnection,
@@ -48,23 +51,25 @@ export function watchRedisClient(
   return recovered
 }
 
-/* Узел умер молча, без FIN: соединение для ioredis живо, и команды ждали бы ответа до TCP-таймаута. Срок идёт, только пока команда ждёт
-   ответа, — простаивающего подписчика он не рвёт. */
+/* The node died silently, without FIN: for ioredis the connection is alive, and commands would wait for a reply until the TCP timeout. The
+   timeout runs only while a command is awaiting a reply, so it does not break an idle subscriber. */
 const SOCKET_TIMEOUT_MS = 5_000
-/* Молчит и новое соединение: команду, отправленную до обрыва, ioredis откладывает для повтора, и `maxRetriesPerRequest` её не считает —
-   без своего срока она не ответила бы никогда. Запас над сроком соединения — на одно переподключение. */
+/* The new connection is silent too: ioredis holds back a command sent before the disconnect to retry it,
+   and `maxRetriesPerRequest` does not count it, so without its own timeout it would never get a reply.
+   The margin over the connection timeout covers one reconnect. */
 const COMMAND_TIMEOUT_MS = 8_000
 
-/** Клиент ioredis с журналом обрывов, которого закроет выключение. Ответа нет 5 секунд — соединение рвётся и поднимается заново;
- *  командам, которые ждут дольше (`BLPOP`), задайте свои `socketTimeout` и `commandTimeout`. */
+/** An ioredis client with a disconnect log, closed by shutdown. No reply for 5 seconds: the connection is dropped and brought up again;
+ *  for commands that wait longer (`BLPOP`), set your own `socketTimeout` and `commandTimeout`. */
 export function createRedisClient(role: string, options: RedisOptions): Redis {
   const client = new Redis({ socketTimeout: SOCKET_TIMEOUT_MS, commandTimeout: COMMAND_TIMEOUT_MS, ...options })
   watchRedisClient(role, client)
   return client
 }
 
-/** Шаг выключения: `quit` всем — Redis дочитывает начатые команды. Не уложились в срок (сервер недоступен, и `quit` висит в
- *  переподключении) — обрыв: процесс выходит следом. */
+/** Shutdown step: `quit` to all, so Redis finishes reading the commands already started. If they miss
+ *  the deadline (the server is unreachable and `quit` hangs in reconnection), disconnect:
+ *  the process exits next. */
 export async function closeRedisClients(timeoutMs: number): Promise<void> {
   const open = [...clients]
   clients.clear()

@@ -13,7 +13,7 @@ import { type CodeQuotaOptions, createCodeQuota } from '../../src/better-auth/co
 import { codeQuotaSchema } from '../../src/better-auth/migrate.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 
-/* Настоящий Better Auth: предел обязан дойти до человека отказом 429, а письмо — не уйти. */
+/* Real Better Auth: the limit must reach the person as a 429 refusal, and the email must not be sent. */
 
 const ORIGIN = 'https://app.example.com'
 
@@ -85,7 +85,7 @@ describe.each([
   test('сверх часового предела — 429 со сроком и словами, письма нет; другой адрес не задет', async () => {
     const { letters, ask, askTimes } = start({ perHour: 2, ...storage() })
     expect(await askTimes(2, 'Anna@Example.com')).toEqual([200, 200])
-    /* Регистр адреса — тот же ящик. */
+    /* The address in a different letter case is the same mailbox. */
     const { status, retryAfter, body } = await ask('anna@example.com')
     expect(status).toBe(429)
     expect(Number(retryAfter)).toBeGreaterThan(3590)
@@ -169,7 +169,7 @@ describe('счётчик в Postgres', () => {
     expect(await askTimes(2, 'anna@example.com')).toEqual([200, 429])
     await database.client`update nuxt_stack_auth.code_quotas set expires_at = now() - interval '1 second'`
     expect(await askTimes(2, 'anna@example.com')).toEqual([200, 429])
-    /* Два окна Анны; оба окна Бориса закрылись. */
+    /* Anna's two windows; both of Boris's windows have closed. */
     expect(await rows()).toHaveLength(2)
   })
 

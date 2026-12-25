@@ -2,23 +2,25 @@ import { sessionProblem } from '../../access/index.ts'
 import { apiRoutes, CATCH_ALL, closest, PATH_PARAMETER, routeEntries } from './routes.ts'
 
 export interface GuestAccessOptions {
-  /** Адрес сервера тестов; сборка — та, что лежит в `.output`. */
+  /** Address of the test server; the build is the one in `.output`. */
   host: string
   /**
-   * Что гостю отвечает не 401: статус и причина. Ключ — метод или `*` и маршрут из таблицы Nitro: `'GET /api/files/:id'`. `/**` в конце —
-   * всё под префиксом, а если в этой папке есть ловушка `[...path].ts` — только она сама. Из нескольких подходящих записей берётся самая
-   * точная.
+   * What answers a guest with something other than 401: status and reason. The key is a method or `*` and a route
+   * from the Nitro table: `'GET /api/files/:id'`. `/**` at the end means everything under the prefix, but if that
+   * folder has a catch-all `[...path].ts`, only the catch-all itself. Of several matching entries the most
+   * specific one is used.
    */
   open?: Readonly<Record<string, readonly [status: number, reason: string]>>
 }
 
 const TIMEOUT_MS = 10_000
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
-/* Глубже любой ручки рядом с ловушкой: на короткий адрес ответила бы `[id].ts`, и незакрытая ловушка сошла бы за закрытую. */
+/* Deeper than any endpoint next to a catch-all: `[id].ts` would answer a short address,
+   and an unprotected catch-all would pass for a protected one. */
 const CATCH_ALL_PATH = '1/1/1/1/1/1/1/1'
 
 async function problemOf(host: string, method: string, route: string, expected?: number): Promise<string | undefined> {
-  /* Значения непустые: с пустым запрос ушёл бы на соседний маршрут. */
+  /* The values are non-empty: with an empty one the request would go to a neighboring route. */
   const url = host + route.replace(CATCH_ALL, CATCH_ALL_PATH).replaceAll(PATH_PARAMETER, '1')
   const response = await fetch(url, { method, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) })
   if (response.headers.get('content-type')?.includes('text/html')) {
@@ -33,8 +35,9 @@ async function problemOf(host: string, method: string, route: string, expected?:
 }
 
 /**
- * Обходит гостем все маршруты сборки под `/api/**`, каждый — всеми его методами. Ответ обязан быть 401 `UNAUTHORIZED`; остальное
- * перечисляют в `open` с причиной. Лишняя запись, другой статус и страница приложения вместо ответа — ошибка.
+ * Walks as a guest through all build routes under `/api/**`, each with all its methods. The response must be
+ * 401 `UNAUTHORIZED`; everything else is listed in `open` with a reason. An extra entry, a different status and
+ * an application page instead of a response are errors.
  */
 export async function guestAccess({ host, open = {} }: GuestAccessOptions): Promise<void> {
   const routes = apiRoutes().flatMap(({ method, route }) =>

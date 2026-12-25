@@ -1,4 +1,5 @@
-/* База за пулером: роль, которую завёл сам тест, пулер не знает, и под ней ходят прямо в Postgres. */
+/* The database is behind a pooler: the pooler does not know a role created by the test itself,
+   and under that role one connects directly to Postgres. */
 import { expect, test } from 'bun:test'
 
 import { allowDatabase } from '@mttzzz/nuxt-stack/test/unit'

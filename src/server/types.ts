@@ -1,28 +1,31 @@
 export interface WebSocketOptions {
-  /** Единственный путь апгрейда, вместе с `app.baseURL`. Сравнение точное: на любом другом — 404, иначе сокет жил бы без хуков
-   *  приложения. */
+  /** The only upgrade path, together with `app.baseURL`. The match is exact: any other path gets 404, otherwise
+   *  the socket would live without the application's hooks. */
   path: `/${string}`
-  /** Кадр клиента. На большем Bun рвёт соединение до того, как соберёт кадр в памяти; без лимита — 16 МиБ. */
+  /** Client frame. Above this Bun drops the connection before assembling the frame in memory; without a limit it is 16 MiB. */
   maxFrameBytes: number
-  /** Исходящий буфер соединения. Кто не читает свой сокет, того закрывают: разрыв клиент восстановит, пропущенный кадр — нет. */
+  /** Outgoing buffer of a connection. Whoever does not read their socket gets closed:
+   *  the client recovers from a disconnect, but not from a missed frame. */
   backpressureLimitBytes: number
-  /** Сколько сокет живёт без единого кадра; 120 по умолчанию. */
+  /** How long a socket lives without a single frame; 120 by default. */
   idleTimeoutSeconds?: number
 }
 
 export interface HeadersOptions {
-  /** Кому можно показывать приложение во фрейме (`frame-ancestors`). По умолчанию `["'self'"]`; Mini App добавляет адрес своего клиента,
-   *  встраиваемая никуда — `["'none'"]`. */
+  /** Who may show the application in a frame (`frame-ancestors`). Default: `["'self'"]`; a Mini App adds the address of its client,
+   *  one that is embedded nowhere uses `["'none'"]`. */
   frameAncestors?: readonly string[]
 }
 
 export interface ServerOptions {
-  /** Сколько Bun держит соединение, по которому не движется ни байт, — и простаивающее, и запрос, ждущий ответа приложения.
-   *  По умолчанию 255 — потолок Bun; его собственные 10 секунд рвут долгий запрос молча. */
+  /** How long Bun keeps a connection on which not a byte is moving: both an idle one and a request waiting for the application's response.
+   *  Default: 255, Bun's ceiling; its own 10 seconds silently cut off a long request. */
   idleTimeoutSeconds?: number
-  /** Предел тела запроса в мегабайтах по адресу ручки, вместе с `app.baseURL`: `{ '/api/uploads': 500 }`; у остальных — 128. Больше 128
-   *  годится ручке, которая читает тело потоком: остальным столько в память не поместить. */
+  /** Request body limit in megabytes by endpoint address, including `app.baseURL`: `{ '/api/uploads': 500 }`;
+   *  the rest get 128. More than 128 suits an endpoint that reads the body as a stream:
+   *  the others could not fit that much in memory. */
   bodyLimitsMb?: Readonly<Record<string, number>>
-  /** Веб-сокет приложения (`defineWebSocketHandler`). По умолчанию выключен: `crossws` тогда не нужен и в сборку не попадает. */
+  /** The application's WebSocket (`defineWebSocketHandler`). Off by default: `crossws` is then not needed
+   *  and does not get into the build. */
   websocket?: false | WebSocketOptions
 }

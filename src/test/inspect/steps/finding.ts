@@ -1,9 +1,9 @@
-/* Находки, которые делает не взгляд на страницу, а действие с ней. */
+/* Findings that come not from looking at the page but from acting on it. */
 import type { Finding, Spot } from '../browser/api.ts'
 import { steady } from '../keys.ts'
 import type { InspectWindow } from '../window.ts'
 
-/** Поле или кнопка повели себя не так. */
+/** A field or a button misbehaved. */
 export const at = (rule: string, { kind, isShared, name }: Spot, what = ''): Finding => ({
   rule,
   kind,
@@ -12,7 +12,7 @@ export const at = (rule: string, { kind, isShared, name }: Spot, what = ''): Fin
   what,
 })
 
-/** Беда самой страницы, а не элемента на ней. */
+/** A fault of the page itself, not of an element on it. */
 export const ofPage = (rule: string, where: string, what = ''): Finding => ({
   rule,
   kind: 'страница',
@@ -21,7 +21,7 @@ export const ofPage = (rule: string, where: string, what = ''): Finding => ({
   what,
 })
 
-/** Запрос или слова ошибки: на любой странице это та же причина. */
+/** A request or an error's wording: on any page it is the same cause. */
 export const ofRequest = (rule: string, request: string, what = ''): Finding => ({
   rule,
   kind: steady(request),
@@ -30,7 +30,7 @@ export const ofRequest = (rule: string, request: string, what = ''): Finding => 
   what,
 })
 
-/** Адреса, у которых страница спрашивает данные; сессия — не данные. */
+/** URLs the page requests data from; the session is not data. */
 export const readsOf = ({ asked }: Pick<InspectWindow, 'asked'>): string[] => [
   ...new Set(
     asked

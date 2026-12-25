@@ -1,4 +1,4 @@
-/* КОНТРАСТ И ИМЕНА считает axe-core: своё правило об имени окна не видело `aria-label` у кнопки, на которую ведёт `aria-labelledby`. */
+/* axe-core computes CONTRAST AND NAMES: our own dialog-name rule missed `aria-label` on a button that `aria-labelledby` points to. */
 
 import type axe from 'axe-core'
 
@@ -11,7 +11,7 @@ declare global {
   }
 }
 
-/** Правило axe и как сказать о нём человеку. */
+/** An axe rule and how to tell a person about it. */
 const RULES: Record<string, string> = {
   'button-name': 'кнопка без имени',
   'link-name': 'ссылка без имени',
@@ -32,8 +32,9 @@ interface Contrast {
   expectedContrastRatio: string
 }
 
-/* `overflow` у `body` и `html` уходит окну и никого не режет, а axe считает скрытым всё внутри `overflow: hidden` нулевой высоты. Таков `body`
-   под каркасом на `fixed inset-0`, и запирает его каждое открытое окно Nuxt UI: внутри окон axe молчал бы. */
+/* `overflow` on `body` and `html` goes to the window and clips nothing, but axe treats everything inside a zero-height
+   `overflow: hidden` as hidden. `body` is exactly like that under a shell on `fixed inset-0`, and every open Nuxt UI dialog
+   locks it: axe would be silent inside dialogs. */
 async function withOpenPage<T>(work: () => Promise<T>): Promise<T> {
   const roots = [document.documentElement, document.body].map(({ style }) => ({
     style,
@@ -64,7 +65,7 @@ export async function axeFindings(inside?: string): Promise<Finding[]> {
       if (isForeign(element)) return []
       const contrast: Contrast | undefined = id === 'color-contrast' ? checks[0]?.data : undefined
       if (contrast === undefined) return findingOn(RULES[id] ?? 'контраст', element, '')
-      /* Причина низкого контраста — пара цветов: сто строк серого по белому — одно решение. */
+      /* The cause of low contrast is a pair of colors: a hundred lines of gray on white are one fix. */
       const { fgColor, bgColor, contrastRatio, expectedContrastRatio } = contrast
       return {
         rule: contrastRatio < 2 ? 'не прочесть' : 'контраст',

@@ -23,9 +23,9 @@ const PROJECT = {
   'nuxt.config.ts': "export default defineNuxtConfig({ stack: { access: { publicPages: ['/docs'] } } })\n",
   'app/pages/auth/signin.vue': page("{ layout: 'no-auth', access: 'public' }"),
   'app/pages/invite.vue': page("{ access: 'public' }"),
-  /* Вложенная страница наследует мету родителя. */
+  /* A nested page inherits the parent's meta. */
   'app/pages/invite/[code].vue': page('{}'),
-  /* Слова правила в комментарии и строке открытой страницу не делают. */
+  /* The words of the rule in a comment or a string do not make a page public. */
   'app/pages/index.vue': page("{ title: \"access: 'public'\" /* access: 'public' */, ability: 'viewUsers' }"),
   'layers/help/app/pages/help.vue': page('{ access: `public` }'),
 }
@@ -38,7 +38,7 @@ const REASONS: Exceptions = {
   '/docs': 'описание API для чужих разработчиков',
 }
 
-/** Нарушения каждого правила гарда в проекте из этих файлов. */
+/** Violations of each of the guard's rules in a project made of these files. */
 async function violations(open: Exceptions, files: Record<string, string> = PROJECT): Promise<(readonly string[])[]> {
   const root = mkdtempSync(join(tmpdir(), 'public-pages-'))
   directories.push(root)

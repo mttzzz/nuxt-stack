@@ -8,8 +8,9 @@ import { type Browser, chromium, firefox, webkit } from 'playwright-core'
 import { assetWith, buildFixture, openApp, startDev, startUpstream, until, type Upstream } from './helpers/app.ts'
 import { openTab, type Tab } from './helpers/tab.ts'
 
-/* Экран, пока приложение не смонтировано: прод-сборка в настоящем браузере и `nuxt dev`. `GUARD_BROWSER=firefox|webkit` — в другом движке:
-   когда показать страницу впервые, каждый решает сам. */
+/* The screen while the app is not mounted: a production build in a real browser and `nuxt dev`.
+   `GUARD_BROWSER=firefox|webkit` runs it in another engine:
+   each decides for itself when to first show the page. */
 
 setDefaultTimeout(60_000)
 
@@ -48,12 +49,12 @@ const slowText = (tab: Tab) => loading(tab).getByText('Загрузка идёт
 const home = (tab: Tab) => tab.page.getByTestId('home')
 
 interface Sample {
-  /** Сколько экран прожил, мс. */
+  /** How long the screen has lived, ms. */
   at: number
   isShown: boolean
 }
 
-/** Записывает в `samples` каждый кадр с экраном загрузки. Пока браузер страницу не показывает, кадров нет. */
+/** Records into `samples` every frame with the loading screen. While the browser does not show the page, there are no frames. */
 async function sampleFrames(tab: Tab): Promise<void> {
   await tab.page.addInitScript(() => {
     const samples: Sample[] = []
@@ -73,7 +74,7 @@ async function sampleFrames(tab: Tab): Promise<void> {
 const isPainted = (tab: Tab): Promise<unknown> =>
   tab.page.waitForFunction('samples.length > 2', undefined, { polling: 50, timeout: 10_000 })
 
-/** Вкладка, в которой entry ещё едет. */
+/** A tab where the entry is still in transit. */
 async function openSlow(tab: Tab, path = '/'): Promise<void> {
   const entry = await tab.hold(entryFile)
   await tab.open(path)
@@ -81,7 +82,8 @@ async function openSlow(tab: Tab, path = '/'): Promise<void> {
   await loading(tab).waitFor()
 }
 
-/* Время экрана — это время его анимаций. Тест его переводит: ждать восемь секунд незачем, а «до 0,6 с» занятая машина и не покажет. */
+/* The screen's time is the time of its animations. The test sets it: there is no need
+   to wait eight seconds, and a busy machine would not even show "before 0.6 s". */
 async function moveTo(tab: Tab, ms: number): Promise<{ dots: boolean; text: boolean }> {
   await tab.page.evaluate((time) => {
     for (const animation of document.getAnimations()) {
@@ -97,7 +99,7 @@ const opacityOfDot = (tab: Tab): Promise<string> =>
     .first()
     .evaluate((node) => getComputedStyle(node).opacity)
 
-/** Класс темы на <html> раньше всех скриптов страницы: так его ставит @nuxtjs/color-mode. */
+/** The theme class on <html> before all the page's scripts: this is how @nuxtjs/color-mode sets it. */
 async function setThemeClass(tab: Tab, name: string): Promise<void> {
   await tab.page.addInitScript((theme) => {
     const { documentElement: html } = document
@@ -156,12 +158,12 @@ describe('приложение ещё едет', () => {
     expect(await opacityOfDot(tab)).toBe(still)
   })
 
-  /* Веб-шрифт задерживает первый показ страницы только в WebKit: без холста в экране этот тест падает лишь там. */
+  /* A web font delays the first display of the page only in WebKit: without a canvas in the screen this test fails only there. */
   test('веб-шрифт проекта завис → экран всё равно показан', async () => {
     const tab = await visit()
     await sampleFrames(tab)
     await tab.page.route('**/files/example-sans.woff2', () => {
-      /* Ответа не будет. */
+      /* There will be no response. */
     })
     await openSlow(tab)
     await isPainted(tab)
@@ -170,7 +172,7 @@ describe('приложение ещё едет', () => {
   const LIGHT = { bg: 'rgb(255, 255, 255)', accent: 'rgb(0, 103, 185)', muted: 'rgb(82, 82, 82)' }
   const DARK = { bg: 'rgb(11, 18, 32)', accent: 'rgb(237, 237, 237)', muted: 'rgb(163, 163, 163)' }
 
-  /* Экран guard выбирает тему скриптом, этот — стилями: разойдись они, цвета сменились бы посреди загрузки. */
+  /* The guard screen picks the theme by script, this one by styles: if they diverged, colors would change mid-load. */
   test.each([
     ['система светлая', 'light', '', LIGHT],
     ['система тёмная', 'dark', '', DARK],
@@ -224,7 +226,7 @@ describe('приложение на месте', () => {
   test('быстрая загрузка: ни в одном кадре не было ничего, кроме фона, и экрана больше нет', async () => {
     const tab = await visit()
     await sampleFrames(tab)
-    /* Без задержки entry мог бы успеть раньше первого кадра, и проверять было бы нечего. */
+    /* Without the delay the entry could arrive before the first frame, and there would be nothing to check. */
     await tab.page.route(`**/_nuxt/${entryFile}`, async (route) => {
       await isPainted(tab)
       await route.continue()
@@ -251,11 +253,11 @@ describe('приложение на месте', () => {
   })
 })
 
-/* Сборки этого блока меняют «текущую» сборку помощников, поэтому он последний. */
+/* The builds of this block change the helpers' "current" build, so it comes last. */
 describe('свой экран проекта главнее', () => {
   const OWN = '<p>экран проекта</p>'
 
-  /** Слой Nuxt во временном каталоге: шаблон проекта ищут и в слоях. */
+  /** A Nuxt layer in a temporary directory: the project's template is looked up in layers too. */
   async function createLayer(): Promise<{ dir: string; addTemplate: () => Promise<unknown> }> {
     const dir = await mkdtemp(join(tmpdir(), 'nuxt-stack-layer-'))
     cleanups.push(() => rm(dir, { recursive: true, force: true }))

@@ -9,7 +9,7 @@ import { anyPermission, defineAbility, permission } from '../../src/access/index
 import { Can, Cannot } from '../../src/access/runtime/components.ts'
 import { startSdk, titlesOf } from '../sentry/helpers/sdk.ts'
 
-/* Права во вкладке: `can` и компоненты поверх стора сессии. Живую страницу проверяет app.test.ts. */
+/* Permissions in a tab: `can` and components on top of the session store. The live page is checked by app.test.ts. */
 
 const sentry = startSdk({ integrations: [captureConsoleIntegration({ levels: ['warn', 'error'] })] })
 afterAll(() => sentry.stop())

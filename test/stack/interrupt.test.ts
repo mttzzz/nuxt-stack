@@ -8,7 +8,7 @@ import type { FakeProject } from './helpers/fake-project.ts'
 import { runCli, startBun, startCli } from './helpers/process.ts'
 import { gone, isUp, servedSource, until, useStands } from './helpers/stands.ts'
 
-/* Прогон, держатель или сборка умирают посреди дела: ничего не остаётся жить и ничего не остаётся сломанным. */
+/* A run, the holder or the build dies midway: nothing is left alive and nothing is left broken. */
 
 const { env, createProject, startRun, startRunner } = useStands('interrupt')
 
@@ -17,7 +17,7 @@ const LONG_LINGER = { lingerMs: 30_000 }
 const SOURCE = 'server/api/items.get.ts'
 const EDITED = 'export default () => [1]\n'
 
-/** Гасит процесс, который держит стенд, — `nuxt-stack test:server`, поднятый прогоном или руками. */
+/** Stops the process that holds the stand: `nuxt-stack test:server`, started by a run or by hand. */
 async function killHolder({ root }: FakeProject, signal: NodeJS.Signals): Promise<void> {
   const holders = () => processesOf(root).filter(({ argv }) => argv.includes('test:server'))
   const holder = holders().find(({ argv }) => argv[0]?.endsWith('bun'))
@@ -44,7 +44,7 @@ describe('прогон прерван', () => {
       await until('сборка началась', () => project.count('builds') === 1)
       run.kill(signal)
       await run.exited
-      /* Стенд, который ждёт прогонов и посреди сборки, успел бы здесь погаснуть. */
+      /* A stand that waits for runs even in the middle of a build would have had time to shut down here. */
       await delay(1_000)
       project.release('read')
       await gone(project)
@@ -169,7 +169,7 @@ describe('прерванная сборка', () => {
 
     project.write('.tmp/build-ms', '0')
     expect(await startRun(project, 'следующий').finish()).toBe(0)
-    /* Прогон погибшего держателя либо упал, либо успел перейти на новый стенд и держит его. */
+    /* The run of the dead holder has either failed or managed to move to the new stand and is holding it. */
     await first?.finish()
     await gone(project)
     expect(project.count('builds')).toBe(2)
@@ -244,7 +244,7 @@ describe('держателя убили, а сервер остался', () => 
     const servers = processesOf(project.root).filter(({ argv }) => isPreview(argv))
     expect(servers.map(({ pid }) => pid)).not.toContain(orphan?.pid)
     expect(await run.finish()).toBe(0)
-    /* Сборка сироты годится: заново только сервер. */
+    /* The orphan's build is usable: only the server is started anew. */
     expect([project.count('builds'), project.count('starts')]).toEqual([1, 2])
   })
 

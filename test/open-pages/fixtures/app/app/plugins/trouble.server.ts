@@ -1,4 +1,4 @@
-/* Код портала, который на сервере падает или ждёт того, чего там не будет. */
+/* Portal code that on the server throws or waits for something that will not be there. */
 export default defineNuxtPlugin(async () => {
   const { trouble } = useRuntimeConfig()
   if (trouble === 'throw') throw new TypeError('document is not defined')

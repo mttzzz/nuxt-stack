@@ -3,7 +3,7 @@ import type { Nuxt } from 'nuxt/schema'
 
 import { ASSETS_PREFIXES } from '../storage/assets/plan.ts'
 
-/** Пути, под которыми лежат файлы сборки. */
+/** Paths under which the build files are located. */
 export const CHUNK_PATHS = ASSETS_PREFIXES.map((prefix) => `/${prefix}`)
 
 const MANIFEST = '/_nuxt/builds/latest.json'
@@ -17,18 +17,20 @@ export function assertBucketAddress(address: string): void {
   }
 }
 
-/** Файлы сборки, которых нет в образе, сервер берёт из бакета или с CDN: адрес он узнаёт при запуске (runtime/server/old-chunks.ts). */
+/** The server gets build files missing from the image from the bucket or CDN: it learns the address at
+ * startup (runtime/server/old-chunks.ts). */
 export function setupOldChunks(nuxt: Nuxt): void {
   nuxt.hook('nitro:config', (config) => {
-    /* Файла в каталоге сборки нет — Nitro сам отвечает 404 раньше любых маршрутов; с `fallthrough` запрос идёт дальше. Заодно Nitro не
-       ставит каталогу правило кеша, и это кстати: правило применяется после ручки и закрепило бы её 404 на год. Файлам образа срок ставит
-       headers.ts. */
+    /* If a file is not in the build directory, Nitro itself returns 404 before any routes; with `fallthrough`
+       the request goes further. Nitro also sets no cache rule on the directory then, which is handy: the rule is
+       applied after the handler and would pin its 404 for a year. headers.ts sets the lifetime for the image's
+       files. */
     for (const asset of config.publicAssets ?? []) {
-      /* `_fonts`, `/_fonts` и `/_fonts/` для Nitro — одно и то же. */
+      /* `_fonts`, `/_fonts` and `/_fonts/` are the same thing to Nitro. */
       const directory = `/${asset?.baseURL?.replaceAll(/^\/|\/$/gu, '') ?? ''}/`
       if (asset && CHUNK_PATHS.some((path) => directory.startsWith(path))) asset.fallthrough = true
     }
-    /* Манифест опрашивает каждая вкладка: он живёт секунду, как у Nuxt. */
+    /* Every tab polls the manifest: it lives for one second, as in Nuxt. */
     config.routeRules = {
       [MANIFEST]: { headers: { 'cache-control': 'public, max-age=1, immutable' } },
       ...config.routeRules,
@@ -36,6 +38,6 @@ export function setupOldChunks(nuxt: Nuxt): void {
   })
 
   const handler = createResolver(import.meta.url).resolve('./runtime/server/old-chunks.ts')
-  /* HEAD идёт в ту же ручку. */
+  /* HEAD goes to the same handler. */
   for (const path of CHUNK_PATHS) addServerHandler({ route: `${path}**`, method: 'get', handler: { nuxt: handler } })
 }

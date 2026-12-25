@@ -1,4 +1,4 @@
-/* Обычный `.ts` под app/: из своих каталогов видит только shared/utils. */
+/* A plain `.ts` under app/: of its own directories it sees only shared/utils. */
 export function usePrice(value: number) {
   const price = ref(formatMoney(value))
   const signIn = () => authClient.getSession()

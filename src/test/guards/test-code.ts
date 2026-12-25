@@ -3,12 +3,13 @@ import { at, type Checkout, list, record, textAt } from './checkout.ts'
 import { defineGuard } from './guard.ts'
 import { findCalls } from './source.ts'
 
-/* После чего промис проверки попадает в дело: его ждут, возвращают, передают или присваивают. */
+/* What precedes a check's promise when it is used: it is awaited, returned, passed on or assigned. */
 const CONSUMED_AFTER = /(?:\b(?:await|return|yield)|=>|[([,=:?&|])$/u
 
 /**
- * `expect(…).rejects` и `.resolves` без `await`. Такая проверка завершается уже после теста: он зелёный, что бы ни случилось. Линт с типами
- * её ловит, но проект может исключить каталог с причиной.
+ * `expect(…).rejects` and `.resolves` without `await`. Such a check completes after the test is over: the test
+ * is green no matter what happens. Type-aware lint catches it, but a project may exclude a directory with a
+ * reason.
  */
 export const floatingExpectsGuard = defineGuard('Проверки промисов', (project) => ({
   'expect(…).rejects и .resolves дождались'() {
@@ -26,7 +27,7 @@ export const floatingExpectsGuard = defineGuard('Проверки промисо
   },
 }))
 
-/* Тест, который читает файлы проекта или грузит модуль по вычисленному пути, в графе импортов не виден. */
+/* A test that reads project files or loads a module by a computed path is not visible in the import graph. */
 const READS_PROJECT = /\bprocess\.cwd\(\)|\bimport\.meta\.(?:dir|dirname|url|path)\b/u
 const READS_FILES = /\b(?:readFileSync|readdirSync|globSync)\(|\bBun\.(?:file|Glob)\(/u
 const COMPUTED_IMPORT = /\bimport\(`/u
@@ -39,18 +40,18 @@ function isInvisibleToChanged(project: Checkout, file: string): boolean {
 }
 
 interface TestRun {
-  /** Пути, которые прогоняет команда: `./test/unit` → `test/unit`. */
+  /** Paths the command runs: `./test/unit` → `test/unit`. */
   paths: string[]
   onlyChanged: boolean
 }
 
-/** Команда, где вместо `bun run <имя>` стоит текст скрипта, а вместо `nuxt-stack check` — всё, что он запускает. */
+/** The command with the script text in place of `bun run <name>`, and everything it runs in place of `nuxt-stack check`. */
 export function expandScripts(project: Checkout, command: string): string {
   const manifest = project.json('package.json')
   return expand(command, record(at(manifest, 'scripts')), list(at(manifest, 'nuxt-stack.check')).map(String))
 }
 
-/** Команды pre-push, у которых нет условий lefthook; скрипты package.json раскрыты. */
+/** pre-push commands that have no lefthook conditions; package.json scripts are expanded. */
 export function prePushCommands(project: Checkout): string[] {
   return list(at(project.yaml('lefthook.yml'), 'pre-push.jobs'))
     .filter((job) => ['skip', 'only', 'glob'].every((key) => at(job, key) === undefined))
@@ -70,8 +71,9 @@ function prePushRuns(project: Checkout): TestRun[] {
 const isUnder = (file: string, path: string): boolean => file === path || file.startsWith(`${path}/`)
 
 /**
- * `bun test --changed` выбирает тесты по графу импортов. Гард, который читает файлы через fs, туда не попадает: правка ровно того, что он
- * стережёт, прошла бы push зелёной. Поэтому такие тесты идут в pre-push отдельной командой, без `--changed`.
+ * `bun test --changed` selects tests by the import graph. A guard that reads files through fs does not end up
+ * in that selection: a change to exactly what it guards would pass the push green. So such tests run in
+ * pre-push as a separate command, without `--changed`.
  */
 export const prePushGuard = defineGuard('Тесты в pre-push', (project) => ({
   'пути команд существуют'() {
@@ -92,7 +94,7 @@ export const prePushGuard = defineGuard('Тесты в pre-push', (project) => (
       .map((file) => `${file}: читает файлы проекта — добавьте в команду pre-push без --changed`)
   },
   'команда без --changed не ждёт правок в отдельных каталогах'() {
-    /* `git diff --quiet … -- deploy lanes || bun test …`: на правке сервера такой шаг пропустит гарды, которые его читают. */
+    /* `git diff --quiet … -- deploy lanes || bun test …`: on a server change such a step skips the guards that read it. */
     const condition = /\bgit diff --quiet\b[^|;&]* -- (?<paths>[^|;&]+)\|\|\s*bun test\b/gu
     return prePushCommands(project)
       .flatMap((command) => Array.from(command.matchAll(condition)))

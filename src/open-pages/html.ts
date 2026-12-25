@@ -1,5 +1,5 @@
-/* HTML ПЕРЕД ОТПРАВКОЙ. Разбирает его парсер, а не регулярка: имя клиента со словом `<script` в описании страницы унесло бы всё до следующего
-   тега. */
+/* HTML BEFORE SENDING. A parser reads it, not a regex: a client's name with the word `<script` in the page description would take away
+   everything up to the next tag. */
 
 const UNMARKED = ':not([data-stack-keep])'
 const OWN_STYLES = /<style\b[^>]*\sdata-stack-keep\b/u
@@ -11,9 +11,12 @@ const remove: HTMLRewriterTypes.HTMLRewriterElementContentHandlers = {
 }
 
 /**
- * Safari не рисует ни кадра, пока текста на странице мало, а объявленный шрифт не загружен — даже тот, букв которого на ней нет: форма уже в
- * HTML, а человек до прихода кода смотрит на пустой экран (`LocalFrameView::checkAndDispatchDidReachVisuallyNonEmptyState`). Пустой холст он
- * считает содержимым. Место — начало `<body>`: внутри приложения Vue нашёл бы лишний узел и нарисовал страницу ещё раз.
+ * Safari paints not a single frame while there is little text on the page and a declared font has not
+ * loaded — even a font none of whose letters appear on the page: the form is already in the HTML, but until
+ * the code arrives the person looks at a blank screen
+ * (`LocalFrameView::checkAndDispatchDidReachVisuallyNonEmptyState`). It counts an empty canvas as content.
+ * The place is the start of `<body>`: inside the app Vue would find an extra node and render the page once
+ * more.
  */
 export const firstFrame: HTMLRewriterTypes.HTMLRewriterElementContentHandlers = {
   element(body) {
@@ -23,7 +26,7 @@ export const firstFrame: HTMLRewriterTypes.HTMLRewriterElementContentHandlers = 
   },
 }
 
-/* Манифест — у приложения: значок, сохранённый с этой страницы, открывал бы вход. */
+/* The manifest belongs to the app: an icon saved from this page would open the sign-in. */
 const APP_LINKS = new Set(['modulepreload', 'prefetch', 'manifest'])
 
 function isForeign(link: HTMLRewriterTypes.Element, hasOwnStyles: boolean): boolean {
@@ -36,9 +39,10 @@ function isForeign(link: HTMLRewriterTypes.Element, hasOwnStyles: boolean): bool
 }
 
 /**
- * Страница, на которую приложение не приедет. Скрипты самого Nuxt убирает из неё `noScripts`, а чужие вставляют модули, `app.head` и плагины
- * проекта, и каждый там — только шум или экран поверх готового текста. Поэтому режется всё, кроме помеченного `data-stack-keep`, а не список
- * известных. Пометила страница и свои стили — остаются только они: стили приложения ей не нужны, а первый кадр ждал бы их.
+ * A page the app will not come to. `noScripts` removes Nuxt's own scripts from it, but modules, `app.head` and the project's plugins insert
+ * others, and each one there is only noise or a screen over the finished text. So everything is cut except what is marked `data-stack-keep`,
+ * rather than a list of known items. If the page has marked its own styles too, only they remain: it does not need the app's styles, and the
+ * first frame would wait for them.
  */
 export async function withoutApp(response: Response): Promise<Response> {
   const html = await response.text()
@@ -55,6 +59,6 @@ export async function withoutApp(response: Response): Promise<Response> {
   return new Response(cleaner.transform(html), response)
 }
 
-/** Оболочка без данных страницы. */
+/** The shell without page data. */
 export const withoutData = (shell: Response): Response =>
   new HTMLRewriter().on('#__NUXT_DATA__', remove).transform(shell)

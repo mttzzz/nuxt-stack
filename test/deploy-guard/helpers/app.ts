@@ -1,20 +1,21 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-/* Прод-сборка фикстуры за «балансировщиком». Origin, как в проде, знает файлы только своей сборки, CDN — файлы всех.
+/* Production build of the fixture behind a "load balancer". The origin, as in production, knows only the files of its own build,
+   the CDN knows the files of all builds.
 
-   Вторая сборка — та же первая, но файлы переименованы, а `release-1` в тексте стал `release-2`: для браузера это новая выкатка, а
-   собирать фикстуру дважды не нужно. */
+   The second build is the same first one, but with the files renamed and `release-1` in the text changed to `release-2`: to the browser
+   this is a new rollout, and there is no need to build the fixture twice. */
 
 const FIXTURE = join(import.meta.dir, '../fixtures/app')
-/* Рантайм — Bun, как у потребителей: `bunx` взял бы Node, если он есть. */
+/* The runtime is Bun, as for consumers: `bunx` would use Node if it is present. */
 const NUXT = ['bun', '--bun', join(import.meta.dir, '../../../node_modules/nuxt/bin/nuxt.mjs')]
 
 const TYPES: Record<string, string> = { js: 'text/javascript', css: 'text/css' }
 
 interface Server {
   url: string
-  /** Всё, что сервер написал. */
+  /** Everything the server has written. */
   log: () => string
   stop: () => Promise<void>
 }
@@ -26,14 +27,14 @@ export interface Upstream extends Server {
 export interface App {
   url: string
   cdnUrl: string
-  /** Выкатка: с этого момента origin отвечает новой сборкой, файлов прежней у него нет. */
+  /** Rollout: from this moment origin serves the new build and has none of the previous build's files. */
   deploy: () => void
 }
 
 let outputDir = ''
 let assetNames: string[] = []
 
-/** Собирает фикстуру в каталог с этим именем; дальше файл тестов работает с этой сборкой. */
+/** Builds the fixture into a directory with this name; from then on the test file works with this build. */
 export async function buildFixture(name: string, env: Record<string, string> = {}): Promise<void> {
   const build = Bun.spawn([...NUXT, 'build'], {
     cwd: FIXTURE,
@@ -49,7 +50,7 @@ export async function buildFixture(name: string, env: Record<string, string> = {
   assetNames = readdirSync(join(outputDir, 'public/_nuxt')).filter((file) => /\.(?:js|css)$/.test(file))
 }
 
-/** Чанки сборки: они лежат прямо в `_nuxt`. */
+/** The build's chunks: they are located directly in `_nuxt`. */
 export function assets(): readonly string[] {
   return assetNames
 }
@@ -58,7 +59,7 @@ export function readAsset(name: string): string {
   return readFileSync(join(outputDir, 'public/_nuxt', name), 'utf8')
 }
 
-/** Имя файла сборки, в котором есть `text`: хеши меняются от сборки к сборке. */
+/** Name of the build file that contains `text`: hashes change from build to build. */
 export function assetWith(text: string, extension = '.js'): string {
   const name = assetNames.find((file) => file.endsWith(extension) && readAsset(file).includes(text))
   if (name === undefined) {
@@ -81,7 +82,7 @@ function startCdn() {
       const original = name.replace(/^v[12]-/, '')
       const headers = { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=31536000, immutable' }
       if (!assetNames.includes(original)) {
-        /* Так S3 без права на список отвечает на отсутствующий файл. */
+        /* This is how S3 without the list permission responds to a missing file. */
         return new Response('AccessDenied', { status: 403, headers })
       }
       const text = readAsset(original)
@@ -128,7 +129,7 @@ async function start(command: string[], cwd: string, env: Record<string, string>
   }
 }
 
-/** Сервер собранной фикстуры. `withCdn` — адреса ассетов ведут на CDN, как в проде с `NUXT_APP_CDN_URL`. */
+/** Server of the built fixture. `withCdn`: asset URLs point to the CDN, as in prod with `NUXT_APP_CDN_URL`. */
 export async function startUpstream(withCdn: boolean, env: Record<string, string> = {}): Promise<Upstream> {
   const cdn = startCdn()
   const cdnUrl = `http://127.0.0.1:${cdn.port}`
@@ -146,7 +147,7 @@ export async function startUpstream(withCdn: boolean, env: Record<string, string
   }
 }
 
-/** `nuxt dev` фикстуры. */
+/** `nuxt dev` of the fixture. */
 export async function startDev(env: Record<string, string>): Promise<Server> {
   /* It does not take port 0. When the port is busy, it moves to the next one and says so. */
   const probe = Bun.serve({ port: 0, fetch: () => new Response() })
@@ -161,11 +162,13 @@ export async function startDev(env: Record<string, string>): Promise<Server> {
 }
 
 /**
- * Своё приложение на тест: выкатка одного сценария не видна другим. Файл прежней сборки после неё просят у сервера под именем
- * `v1-<имя>`: в образе такого нет, как и настоящего.
+ * A separate app per test: one scenario's rollout is not visible to the others. After the rollout, a file
+ * of the previous build is requested from the server under the name `v1-<name>`: the image has no such file,
+ * just as it has no real one.
  *
- * Адрес документа задаёт и поведение сервера: `?delay=500` — отвечает не сразу, `?stall` — в начале <body> стоит скрипт, который не придёт
- * никогда: разбор страницы стоит, а entry уже загружен.
+ * The document URL also sets the server's behavior: `?delay=500` — does not respond immediately,
+ * `?stall` — at the start of <body> there is a script that will never arrive: page parsing is stuck,
+ * while the entry is already loaded.
  */
 export function openApp(upstream: Upstream): App & { stop: () => Promise<void> } {
   let release = 1
@@ -194,7 +197,7 @@ export function openApp(upstream: Upstream): App & { stop: () => Promise<void> }
       }
       const text = await response.text()
       const headers = new Headers(response.headers)
-      /* Тело `fetch` уже распаковал. */
+      /* `fetch` has already decompressed the body. */
       headers.delete('content-encoding')
       headers.delete('content-length')
       return new Response(
@@ -216,7 +219,7 @@ export function openApp(upstream: Upstream): App & { stop: () => Promise<void> }
   }
 }
 
-/** Ждёт, пока условие не выполнится. */
+/** Waits until the condition is met. */
 export async function until(
   condition: () => boolean | Promise<boolean>,
   message: string,

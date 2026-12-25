@@ -15,7 +15,7 @@ import {
   validationAppError,
 } from '../../src/errors/server.ts'
 
-/* Голый `bun test`, без Nuxt: ответ строит настоящая h3 из `nitro`, как у обёрток `nitro/h3`. */
+/* Bare `bun test`, without Nuxt: the response is built by the real h3 from `nitro`, as with the `nitro/h3` wrappers. */
 async function answer(error: HTTPError) {
   const app = new H3().all(
     '/',

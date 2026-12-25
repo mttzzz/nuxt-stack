@@ -5,7 +5,7 @@ import { installFixture } from '../sentry/helpers/app.ts'
 
 const REPO = join(import.meta.dir, '../..')
 
-/** Проект-потребитель вне репозитория: пакет в node_modules, `own` — зависимости, которые объявил сам проект. */
+/** A consumer project outside the repository: the package is in node_modules, `own` is the dependencies the project declared itself. */
 export async function installProject(fixture: string, own: readonly string[]): Promise<string> {
   const dir = await installFixture({ fixture: join(import.meta.dir, 'fixtures', fixture) })
   await Promise.all(
@@ -29,7 +29,7 @@ export interface Run {
 const countOf = (output: string, label: string): number =>
   Number(new RegExp(`^ *(?<count>\\d+) ${label}$`, 'mu').exec(output)?.groups?.count ?? 0)
 
-/** Дочерний процесс проекта, как из его терминала: `JEST_WORKER_ID` от `bun test --parallel` уронил бы Playwright. */
+/** A child process of the project, as from its terminal: `JEST_WORKER_ID` from `bun test --parallel` would crash Playwright. */
 export async function run(cwd: string, command: string[], env: Record<string, string | undefined> = {}): Promise<Run> {
   const child = Bun.spawn(command, {
     cwd,
@@ -66,11 +66,11 @@ interface Suite {
 
 export interface Outcome {
   title: string
-  /** Проект Playwright. */
+  /** Playwright project. */
   project: string
   status: string
   errors: string
-  /** Что тест напечатал и чем объяснил пропуск. */
+  /** What the test printed and how it explained the skip. */
   notes: string
 }
 
@@ -93,11 +93,11 @@ function outcomesOf(suite: Suite): Outcome[] {
 export interface PlaywrightRun {
   code: number
   tests: Outcome[]
-  /** Что случилось вне тестов. */
+  /** What happened outside the tests. */
   errors: string
 }
 
-/** Настоящий `playwright test` проекта. Настройки пишут отчёт в `report.json`. */
+/** The project's real `playwright test`. The config writes the report to `report.json`. */
 export async function runPlaywright(
   cwd: string,
   files: string[],
@@ -111,7 +111,7 @@ export async function runPlaywright(
   return { code, ...(await readReport(cwd, output)) }
 }
 
-/** Отчёт прогона, который запустил сам тест. */
+/** The report of a run that the test itself started. */
 export async function readReport(cwd: string, output: string): Promise<Omit<PlaywrightRun, 'code'>> {
   const report: Suite & { errors: { message: string }[] } = await Bun.file(join(cwd, 'report.json'))
     .json()

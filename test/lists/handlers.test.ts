@@ -24,7 +24,8 @@ import {
 } from '../../src/lists/index.ts'
 import { clients, openListsDatabase } from './database.ts'
 
-/* Ручки целиком: что получит браузер. Мусор в адресе — 400 и никогда 500; чужая запись не приходит ни списком, ни по id. */
+/* Endpoints end to end: what the browser will get. Garbage in the URL is a 400 and never a 500; another
+   user's record comes neither in a list nor by id. */
 
 const database = await openListsDatabase(88)
 const { db } = database
@@ -33,7 +34,7 @@ beforeEach(() => database.reset())
 
 const viewClients = permission('viewClients')
 
-/* Кто пришёл — из заголовка: `me` с правом, `stranger` без него, без заголовка — гость. */
+/* Who came is taken from the header: `me` with the permission, `stranger` without it, no header means a guest. */
 defineSessionPlugin({
   read: async (headers) => {
     const id = headers.get('x-user')
@@ -56,7 +57,7 @@ async function send(handler: Parameters<H3['all']>[1], query: string, user: stri
   return { status: response.status, body }
 }
 
-/* Тела ответов разбираются схемой: заодно проверяется их форма. */
+/* Response bodies are parsed with a schema: this also checks their shape. */
 const listBody = z.object({
   data: z.array(z.object({ id: z.number() })),
   nextCursor: z.string().nullable(),
@@ -208,7 +209,7 @@ describe('разбор без базы', () => {
     })
   })
 
-  /* Формат читает и другой сервис: порядок ключей и base64url — часть договора. */
+  /* Another service reads this format too: key order and base64url are part of the contract. */
   test('курсор: та же строка, что у соседа, при любом порядке ключей на входе', () => {
     const golden = Buffer.from('{"k":"createdAt","o":"desc","s":"2026-01-01T00:00:00.000Z","t":"a1","v":1}').toString(
       'base64url',
@@ -256,7 +257,7 @@ describe('селект', () => {
   })
 
   test('по id: чужая запись не приходит, архивная своя — приходит', async () => {
-    /* 6 — чужая, 10 — своя архивная, 999 — нет такой. */
+    /* 6 is another user's record, 10 is the user's own archived record, 999 does not exist. */
     expect(values((await send(select, 'selectedIds=6,10,999')).body)).toEqual([10])
     expect(values((await send(select, 'selectedIds=1&selectedIds=2,1')).body)).toEqual([2, 1])
   })

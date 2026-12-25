@@ -11,7 +11,7 @@ import { buildServerSentryOptions } from '../../src/sentry/runtime/utils/server-
 import { startSdk, titlesOf } from './helpers/sdk.ts'
 import { BOT, BOT_URL, PRIVATE_TEXT } from './helpers/secrets.ts'
 
-/* Шпионы стоят до init: SDK оборачивает уже их, и видно, какими аргументами логгер пишет в консоль. */
+/* The spies are installed before init: the SDK wraps them, which shows what arguments the logger writes to the console with. */
 const printed: unknown[][] = []
 for (const method of ['debug', 'info', 'warn', 'error'] as const) {
   spyOn(console, method).mockImplementation((...args) => {
@@ -19,7 +19,7 @@ for (const method of ['debug', 'info', 'warn', 'error'] as const) {
   })
 }
 
-/* Захват чужой консоли включён, как в проде: строка логгера не должна дать второе событие. */
+/* Capture of other code's console calls is on, as in production: a logger line must not produce a second event. */
 const sdk = startSdk({
   ...buildServerSentryOptions({ extraIntegrations: [] }),
   integrations: [
@@ -36,7 +36,7 @@ beforeEach(async () => {
   printed.length = 0
 })
 
-/** Так выглядит обрыв `fetch` в Bun: полный адрес запроса — в поле `path`. */
+/** This is what a `fetch` connection failure looks like in Bun: the full request URL is in the `path` field. */
 function failed() {
   return Object.assign(new TypeError('Unable to connect'), { code: 'ECONNREFUSED', path: BOT_URL })
 }
@@ -266,11 +266,11 @@ describe('строка базы в отказе Postgres', () => {
   const client = createPostgresClient({ applicationName: 'nuxt-stack-test', max: 1 })
   const db = drizzle({ client })
   const VALUE = ['LIVE', 'VALUE'].join('-')
-  /* Скобки и кавычки внутри значения не должны закончить его раньше. */
+  /* Brackets and quotes inside the value must not end it early. */
   const HARD = `x) already "y" (${VALUE}`
 
   beforeAll(async () => {
-    /* Одно соединение на пул, поэтому временные таблицы видны всем запросам. */
+    /* One connection per pool, so temporary tables are visible to all queries. */
     await db.execute(sql`create temp table tokens (id int primary key, token text unique, note text, check (id < 10))`)
     await db.execute(sql`create temp table uses (token text references tokens (token))`)
     await db.execute(sql`insert into tokens values (1, ${HARD}, 'a')`)
@@ -390,7 +390,7 @@ describe('строка журнала без токена и query', () => {
 
     expect(byLogger).toHaveLength(8)
     expect(byConsole.join('')).toContain(BOT)
-    /* Кадр исходника печатает `error`, у `warn` его нет. */
+    /* `error` prints the source frame, `warn` has none. */
     expect(byLogger.map((line) => /\d+ \| .*\n +\^\n/u.test(line))).toEqual([
       ...Array(4).fill(false),
       ...Array(4).fill(true),
@@ -442,7 +442,7 @@ describe('журнал контейнера в проде', () => {
       expect(line).toMatch(
         /TypeError: не ушло\\n at sendMail \(.*print-production\.ts:\d+:\d+\).*error: порт закрыт\\n at sendMail/u,
       )
-      /* Кадр исходника — код сборки, в одной строке он только мешает. */
+      /* The source frame is build code, in a single line it only gets in the way. */
       expect(line).not.toContain(' | ')
     }
     expect(problems[1]).toEndWith('{ attempt: 2 }')

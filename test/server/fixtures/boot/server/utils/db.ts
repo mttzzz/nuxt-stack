@@ -1,4 +1,4 @@
 import { createPostgresClient } from '@mttzzz/nuxt-stack/postgres'
 
-/* Как у проектов: без адреса бросает уже при импорте. Соединение откроет первый запрос, а его здесь нет. */
+/* As in the projects: with no address it throws on import. The first query would connect, and there is none here. */
 export const client = createPostgresClient({ applicationName: 'fixture' })

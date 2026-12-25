@@ -2,8 +2,8 @@ import { setupDeployGuard } from '../../../../src/deploy-guard/setup.ts'
 import { setupVersion } from '../../../../src/version/setup.ts'
 import { setupUnknownApi } from '../../../../src/version/unknown-api.ts'
 
-/* Одно приложение в нескольких сборках: выкатка — это поды другой сборки. Остальные две — та же первая: `optout` с выключенным опросом
-   Nuxt, `bare` без deploy guard. */
+/* One app in several builds: a rollout is pods of another build. The other two are the same as the first one:
+   `optout` with Nuxt polling turned off, `bare` without the deploy guard. */
 const { FIXTURE_BUILD: build = 'a' } = process.env
 const release = build === 'b' ? 'b' : 'a'
 
@@ -22,12 +22,12 @@ export default defineNuxtConfig({
   future: { compatibilityVersion: 5 },
   experimental: build === 'optout' ? { checkOutdatedBuildInterval: false } : {},
   runtimeConfig: { public: { release } },
-  /* Переходы и макеты, как у проектов: прежняя страница уходит не в тот же такт. */
+  /* Transitions and layouts, as in the projects: the previous page does not leave in the same tick. */
   app: { pageTransition: { name: 'page', mode: 'out-in' }, layoutTransition: { name: 'layout', mode: 'out-in' } },
   css: ['~/assets/transitions.css'],
   nitro: { preset: 'bun', output: { dir: `.output/${build}` } },
   hooks: {
-    /* Чанк страницы нужен тесту в минуту перехода, а не заранее. */
+    /* The test needs the page chunk at the moment of the transition, not in advance. */
     'build:manifest'(manifest) {
       for (const file of Object.values(manifest)) file.prefetch = false
     },

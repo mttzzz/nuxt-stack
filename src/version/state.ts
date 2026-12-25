@@ -1,35 +1,35 @@
-/* Общее для `useNewVersion` из кода проекта и клиентского плагина пакета: кто из них запустится раньше, не задано. */
+/* Shared by `useNewVersion` from project code and the package's client plugin: which of them runs first is not defined. */
 import type { BuildStatus } from './watch.ts'
 
 export type ReloadReason = 'navigation' | 'error'
 
 export interface NewVersionOptions {
   /**
-   * Поды уже отдают новую сборку: проект показывает тост или окно. `reload` — по нажатию человека. Идёт запись — отвечает `false`, и страница
-   * обновится сама, когда та кончится; не удалась — `notify` зовётся снова.
+   * Pods already serve the new build: the project shows a toast or a dialog. `reload` is for a person's click. If a write is in
+   * progress, it returns `false`, and the page updates by itself when the write ends; if the write fails, `notify` is called again.
    */
   notify: (update: { reload: () => boolean }) => void
   /**
-   * Идёт запись, которой пакет не видит, и перезагрузка оборвала бы её: свой `XMLHttpRequest`, пауза между шагами операции. Записи через
-   * `$fetch` и `fetch` и загрузки `/uploads/client` он считает сам.
+   * A write the package does not see is in progress, and a reload would cut it off: your own `XMLHttpRequest`, a pause between
+   * the steps of an operation. It counts writes via `$fetch` and `fetch` and `/uploads/client` uploads itself.
    */
   isSaving?: (() => boolean) | undefined
-  /** `false` — без спроса человека сейчас нельзя, например есть несохранённое. По кнопке не спрашивают. */
+  /** `false`: reloading now without asking the person is not allowed, e.g. there are unsaved changes. Not asked on a button click. */
   canReload?: ((reason: ReloadReason) => boolean) | undefined
 }
 
 export const state: {
   options?: NewVersionOptions | undefined
-  /** `reload` сборки, о которой проекту ещё не сказали. */
+  /** `reload` of the build the project has not been told about yet. */
   pending?: (() => boolean) | undefined
-  /** Ставит плагин; без него — сервер и dev — сверять нечем. */
+  /** Set by the plugin; without it (server and dev) there is nothing to compare against. */
   status?: () => Promise<BuildStatus>
 } = {}
 
-/** Записи вкладки: сколько в пути, когда кончилась последняя и сколько не удалось. */
+/** Writes of the tab: how many are in flight, when the last one ended and how many failed. */
 export const writes = { inFlight: 0, endedAt: 0, failed: 0 }
 
-/** Пока запись идёт, вкладка не перезагружается, а после неудачной — сама не станет: набранное ещё на экране. */
+/** While a write is in progress the tab does not reload, and after a failed one it won't by itself: the input is still on screen. */
 export async function countWrite<T>(write: () => Promise<T>, isSaved: (result: T) => boolean = () => true): Promise<T> {
   let saved = false
   writes.inFlight += 1

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* РЕДАКТОР ЧИСЛА, ДИАПАЗОНА И ТЕКСТА. Число применяют кнопкой или Enter; текст — ещё и сам, после паузы набора. */
+/* EDITOR FOR A NUMBER, RANGE AND TEXT. A number is applied by button or Enter; text also by itself, after a pause in typing. */
 
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 
@@ -12,7 +12,7 @@ const emit = defineEmits<{ done: [] }>()
 
 const PAUSE_MS = 300
 
-/* Стёртое поле отдаёт `undefined` или `null`. */
+/* A cleared field yields `undefined` or `null`. */
 const toNumber = (text: string): number | undefined => (text === '' ? undefined : Number(text))
 const toText = (number: number | null | undefined): string => (Number.isFinite(number) ? String(number) : '')
 
@@ -43,7 +43,7 @@ watch(text, () => {
   clearTimeout(pause)
   pause = setTimeout(writeText, PAUSE_MS)
 })
-/* Окно закрыли раньше паузы: набранное не теряем. Снятый фильтр запись вернула бы. */
+/* The popup was closed before the pause ended: the typed input is not lost. A write would bring back a removed filter. */
 onBeforeUnmount(() => {
   if (pause !== undefined && token.key in filters.activeFilters) writeText()
   else clearTimeout(pause)
@@ -55,13 +55,13 @@ function write(): void {
   else filters.updateFilter(token.key, { min: toText(min.value), max: toText(max.value) })
 }
 
-/* Стёртые поля снимают значение, а окно остаётся: в нём ещё нечего закрывать. */
+/* Erased fields clear the value, but the popup stays: there is nothing to close it for yet. */
 function apply(): void {
   write()
   if (isFilled.value) emit('done')
 }
 
-/* Слушаем обёртку: к этому моменту поле уже приняло набранное. */
+/* We listen on the wrapper: by this point the field has already accepted the typed input. */
 function onEnter(event: KeyboardEvent): void {
   if (event.target instanceof HTMLInputElement && !event.isComposing) apply()
 }
@@ -138,7 +138,8 @@ function clear(): void {
         @click="clear"
       />
       <span v-else />
-      <!-- Не выключается: `UInputNumber` отдаёт значение на уходе из поля, и выключенную было бы не нажать, только что набрав. -->
+      <!-- Never disabled: `UInputNumber` emits the value on leaving the field,
+           and a disabled button could not be clicked right after typing. -->
       <UButton
         size="xs"
         label="Применить"

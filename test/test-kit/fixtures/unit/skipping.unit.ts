@@ -1,4 +1,5 @@
-/* Привычный в проектах пропуск: «нет базы — не гоняем». С allowDatabase пропуска не получается. */
+/* The skip that is customary in projects: "no database, so we don't run it". With
+   allowDatabase there is no skipping. */
 import { describe, expect, test } from 'bun:test'
 
 import { allowDatabase } from '@mttzzz/nuxt-stack/test/unit'

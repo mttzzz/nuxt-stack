@@ -9,7 +9,7 @@ import { stackAddress } from '../../src/test/stack/address.ts'
 import { defineTestStack } from '../../src/test/stack/index.ts'
 import { freePort, runCli, type Running, startBun } from './helpers/process.ts'
 
-/* Настоящий проект на Nuxt с пакетом: стенд поднимает прелоад прогона — сборка, миграции drizzle в Postgres дорожки, сервер. */
+/* A real Nuxt project with the package: the run's preload starts the stand (build, drizzle migrations into the lane's Postgres, server). */
 
 const REPO = join(import.meta.dirname, '../..')
 const REAL_TOKEN = 'real-token-must-not-leak'
@@ -63,7 +63,7 @@ describe('стенд проекта Nuxt', () => {
 
     const manifest = Bun.file('.output/public/_nuxt/builds/latest.json')
     const original = await manifest.text()
-    /* В тестовом режиме Nuxt дал бы всем сборкам один идентификатор, и сервер прошлой сборки сошёл бы за нынешний. */
+    /* In test mode Nuxt would give all builds the same ID, and a server from a previous build would pass for the current one. */
     expect(original).not.toContain('"id":"test"')
     await manifest.write('{ "id": "another" }')
     await expect(stack.assertReady()).rejects.toThrow('отвечает чужая сборка')

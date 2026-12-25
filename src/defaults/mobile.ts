@@ -3,17 +3,18 @@ import type { Nuxt } from 'nuxt/schema'
 
 import { addTheme, type Theme } from './ui-theme.ts'
 
-/* Что закреплено у края экрана, стоит на видимой части страницы (`--view-*`) и отступает от системных зон (`--safe-*`): runtime/mobile.css. */
+/* Whatever is pinned to a screen edge sits on the visible part of the page (`--view-*`) and keeps clear
+   of system areas (`--safe-*`): runtime/mobile.css. */
 const VISIBLE = 'top-(--view-top) h-(--view-h)'
 
-/* Крестик закреплён в углу окна, и отступ самого окна его не двигает. */
+/* The close cross is pinned to the window corner, and the window's own padding does not move it. */
 const CLOSE = 'end-[calc(1rem+var(--safe-right))]'
 
 const THEME: Theme = {
   dashboardGroup: {
     base: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)`,
   },
-  /* Заводские `min-h-svh` держали бы высоту всего экрана, и низ панели ушёл бы под клавиатуру. */
+  /* The default `min-h-svh` would keep the full screen height, and the bottom of the panel would go under the keyboard. */
   dashboardPanel: {
     slots: { root: 'min-h-[calc(var(--view-h)-var(--safe-bottom))]' },
   },
@@ -26,7 +27,8 @@ const THEME: Theme = {
         true: { content: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)`, close: CLOSE },
       },
     },
-    /* Поля заводские, но не больше десятой части высоты: телефону лёжа с клавиатурой от окна осталась бы половина. */
+    /* Default margins, but no more than a tenth of the height: a phone held sideways with the keyboard up
+       would be left with only half the window. */
     compoundVariants: [
       {
         scrollable: false,
@@ -71,7 +73,7 @@ const THEME: Theme = {
 
 const COVER = 'viewport-fit=cover'
 
-/* Без него в положении лёжа по бокам пустые полосы. Остальное в строке — проекта. */
+/* Without it there are empty bars on the sides in landscape. The rest of the string is the project's. */
 function coverScreen(nuxt: Nuxt): void {
   const { head } = nuxt.options.app
   const entry = head.meta?.find((meta) => meta.name === 'viewport')
@@ -81,7 +83,7 @@ function coverScreen(nuxt: Nuxt): void {
   else head.viewport = `${content}, ${COVER}`
 }
 
-/** Телефон и планшет: каркас и окна Nuxt UI не уходят под экранную клавиатуру, вырез и полоску внизу. */
+/** Phone and tablet: the Nuxt UI layout and windows do not go under the on-screen keyboard, the notch and the bar at the bottom. */
 export function setupMobile(nuxt: Nuxt): void {
   if (!hasNuxtModule('@nuxt/ui', nuxt)) return
   const runtime = createResolver(import.meta.url)

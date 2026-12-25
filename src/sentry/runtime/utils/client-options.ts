@@ -13,7 +13,7 @@ import { isUnwanted } from './unwanted.ts'
 
 type ClientOptions = NonNullable<Parameters<typeof init>[0]>
 
-/* Опции браузерного `Sentry.init`. Трассировки и replay нет: их код не попадает в сборку. */
+/* Options of the browser `Sentry.init`. No tracing and no replay: their code does not get into the build. */
 export function buildClientSentryOptions({
   documentUrls,
   isMarked,
@@ -21,12 +21,12 @@ export function buildClientSentryOptions({
   ...identity
 }: Pick<ClientOptions, 'app' | 'dsn' | 'release' | 'tunnel' | 'ignoreErrors'> & {
   documentUrls: () => ReadonlySet<string>
-  /** Отметка Release Health от этой страницы уже ушла. */
+  /** The Release Health mark from this page has already been sent. */
   isMarked: boolean
   nativeFetch: typeof fetch
 }): ClientOptions {
-  /* Ответ никому не нужен, но дочитать его надо: недочитанный с `no-store` Chromium считает запросом в пути, а всем таким с `keepalive` отведено
-     64 КБ на страницу, и следующие события он отклонял бы. */
+  /* Nobody needs the response, but it must be read to the end: Chromium counts an unread one with `no-store` as a request in flight, all such
+     requests with `keepalive` are allowed 64 KB per page, and it would reject the following events. */
   async function send(...request: Parameters<typeof fetch>): Promise<Response> {
     const response = await nativeFetch(...request)
     await response.arrayBuffer()
@@ -39,8 +39,8 @@ export function buildClientSentryOptions({
     attachStacktrace: true,
     normalizeDepth: 8,
     maxValueLength: 2000,
-    /* Хост запроса — только в событие. По умолчанию SDK дописывает его в текст самой ошибки, и код, который узнаёт сетевой обрыв по
-       нативному «Failed to fetch», перестаёт его узнавать. */
+    /* The request host goes only into the event. By default the SDK appends it to the text of the error itself, and code that recognizes
+       a network failure by the native «Failed to fetch» stops recognizing it. */
     enhanceFetchErrorMessages: 'report-only',
     integrations: [
       vueIntegration({ app: identity.app, attachErrorHandler: false }),
@@ -49,8 +49,8 @@ export function buildClientSentryOptions({
          twice; a foreign script's timer would get a frame of our bundle and pass for our code. The SDK sees what they throw anyway, as a window event.
          An empty integration of the same name replaces the default one. */
       { name: 'BrowserApiErrors' },
-      /* Отметка для Release Health — одна на загрузку страницы. С `route` она уходила бы на каждую смену адреса, в том числе на букву в
-         поиске, и занимала бы заметную долю запросов к серверу. */
+      /* One Release Health mark per page load. With `route` it would be sent on every address change, including each letter typed in
+         search, and would take a noticeable share of requests to the server. */
       isMarked ? { name: 'BrowserSession' } : browserSessionIntegration({ lifecycle: 'page' }),
     ],
     beforeSend: (event, { originalException }) =>

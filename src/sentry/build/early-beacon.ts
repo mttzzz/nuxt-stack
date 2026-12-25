@@ -3,30 +3,35 @@ import { LOCAL_HOSTS } from '../local-hosts.ts'
 import { BROWSER_RULES, SECRET_QUERY } from '../privacy.ts'
 import { BLOCKED_CHUNK_TITLES } from '../runtime/utils/chunk-report.ts'
 
-/* РАННИЙ ОТЧЁТ — inline-скрипт в <head>, который сам, без SDK, шлёт конверт в туннель. Нужен для исходов, при которых приложение не
-   поднялось и клиентский Sentry молчит: браузер без import maps, страница не загрузилась и после автоповтора, приложение не смонтировалось
-   за отведённое время. Каждый из трёх guard сообщает один раз за документ. Об упавшем чанке работающей вкладки скрипт говорит, только пока
-   нет SDK: дальше — runtime/utils/chunk-report.ts.
+/* EARLY REPORT: an inline script in <head> that sends an envelope to the tunnel by itself, without
+   the SDK. It is needed for outcomes where the application did not start and the client Sentry is silent:
+   a browser without import maps, a page that failed to load even after the automatic retry, an application
+   that did not mount within the allotted time. Each of the three guards reports once per document.
+   The script reports a failed chunk of a running tab only while there is no SDK: after that,
+   see runtime/utils/chunk-report.ts.
 
-   Ту же отправку берёт приложение для ошибок, которые случились раньше, чем пришёл SDK (runtime/plugin.client.ts): `__nuxtStackSentry`.
-   Нет её — документ молчит (тестовый стенд, отключённый маршрут) или SDK уже на месте.
+   The application uses the same sending for errors that happened before the SDK arrived
+   (runtime/plugin.client.ts): `__nuxtStackSentry`. If it is absent, the document is silent
+   (test stand, disabled route) or the SDK is already in place.
 
-   Строки длиннее 5000 знаков обрезаются: конверт тяжелее 64 КБ браузер не отправил бы вовсе. The same 64 KB are the limit for all background
-   requests in flight together, beacons and `keepalive` alike; what does not fit goes as a usual request, which an open tab finishes.
+   Strings longer than 5000 characters are truncated: the browser would not send an envelope heavier
+   than 64 KB at all. The same 64 KB are the limit for all background requests in flight together,
+   beacons and `keepalive` alike; what does not fit goes as a usual request, which an open tab finishes.
 
-   Текст скрипта — ES5: он исполняется в самых старых браузерах, а сборщик его не трогает. Fingerprint, теги и заголовки менять нельзя
-   без нужды: по ним Sentry узнаёт уже заведённые issue. */
+   The script text is ES5: it runs in the oldest browsers, and the bundler does not touch it.
+   Do not change the fingerprint, tags and titles unless necessary: Sentry uses them to recognize
+   issues already created. */
 
 export interface EarlyBeaconOptions {
   dsn: string
   tunnelEndpoint: string
   release: string | undefined
-  /** Источники регулярок по `location.pathname`: документ на таком пути отчётов не шлёт. */
+  /** Regexp sources matched against `location.pathname`: a document on such a path sends no reports. */
   disabledRoutes: readonly string[]
   version: string
 }
 
-/* `<` не даёт строке закрыть тег, U+2028 и U+2029 внутри строки ES5 — синтаксическая ошибка. */
+/* `<` is escaped so that a string cannot close the tag; U+2028 and U+2029 inside an ES5 string are a syntax error. */
 function toInlineLiteral(value: unknown): string {
   return JSON.stringify(value).replaceAll(
     /[<\u2028\u2029]/gu,
@@ -39,7 +44,7 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
     ...options,
     localHosts: LOCAL_HOSTS,
     sdk: { name: 'nuxt-stack.early-beacon', version },
-    /* Поля отчёта watchdog'а, по которым ищут: они уходят ещё и тегами. */
+    /* Watchdog report fields that are searched by: they are also sent as tags. */
     loadTags: [
       'timeoutMs',
       'visibleMs',

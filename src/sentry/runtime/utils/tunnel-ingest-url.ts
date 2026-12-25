@@ -1,4 +1,4 @@
-/** Адрес приёма конвертов из DSN `https://<ключ>@<хост>/<проект>`. Кривой DSN роняет сборку, а не молча теряет события в проде. */
+/** Envelope ingest URL from DSN `https://<key>@<host>/<project>`. A bad DSN fails the build, not silently loses prod events. */
 export function tunnelIngestUrlOf(dsn: string): string {
   const url = URL.parse(dsn)
   const projectId = url?.pathname.replaceAll('/', '')

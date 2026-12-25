@@ -4,7 +4,7 @@ import { policy } from '#nuxt-stack/search'
 
 import { hideFromSearch } from '../search.ts'
 
-/* Обёртка `fetch`, как у защитных заголовков: запрет нужен и файлам, и ошибкам. */
+/* A `fetch` wrapper, as for the security headers: files and errors need the ban too. */
 export default definePlugin((nitroApp) => {
   const { fetch } = nitroApp
   nitroApp.fetch = async (request) => {

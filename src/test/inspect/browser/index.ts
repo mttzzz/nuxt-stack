@@ -1,4 +1,4 @@
-/* Вход того, что выполняется на странице: файл собирается на лету (`../page.ts`) и живёт в её глобальной переменной. */
+/* Entry point of what runs on the page: the file is built on the fly (`../page.ts`) and is kept in its global variable. */
 
 import { steady } from '../keys.ts'
 import * as act from './act.ts'
@@ -37,7 +37,7 @@ const api: PageApi = {
   finishAnimations() {
     for (const animation of document.getAnimations()) {
       const isEndless = animation.effect?.getComputedTiming().endTime === Infinity
-      /* Привязанную к прокрутке двигает прокрутка, а не время. */
+      /* A scroll-linked animation is moved by scrolling, not by time. */
       if (!isEndless && animation.timeline === document.timeline && animation.playbackRate !== 0) animation.finish()
     }
   },

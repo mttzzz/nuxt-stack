@@ -5,7 +5,7 @@ import { H3 } from 'nitro/h3'
 import { defineAbility } from '../../src/access/index.ts'
 import { defineAuthenticatedEventHandler, defineProtectedEventHandler } from '../../src/access/server/index.ts'
 
-/* Отдельный файл: регистрация одна на процесс. */
+/* A separate file: there is one registration per process. */
 test.each([
   [
     'defineProtectedEventHandler',

@@ -1,5 +1,7 @@
-/* САЙТ СРАЗУ ПОСЛЕ ВЫКАТКИ: то, чего не видят ни тесты на стенде, ни проба пода, — сжатие и кеш за шлюзом, вход со своего адреса, дорога до
-   Sentry. Без входа, без писем и без записей. Чего ждать, говорят настройки проекта, поэтому запускают команду из его корня. */
+/* THE SITE RIGHT AFTER A ROLLOUT: what neither the tests on the test stand nor the pod probe can see:
+   compression and cache behind the gateway, sign-in from its own address, the path to Sentry. No sign-in,
+   no emails and no writes. The project settings say what to expect, so the command is run from
+   the project root. */
 
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -24,11 +26,13 @@ import {
 
 const DIRECTORY = '.tmp/check-live'
 const YEAR_SECONDS = 31_536_000
-/* Мельче сборка файлы не сжимает. */
+/* The build does not compress files smaller than this. */
 const MIN_COMPRESSED_BYTES = 1024
-/* Чужие сессии и списки людей: снаружи их не отдаёт ни один портал. Только чтение: окажись ручка открытой, запрос гостя ничего не изменит. */
+/* Other users' sessions and lists of people: no portal serves them to outsiders. Reads only: if an endpoint
+   turns out to be open, a guest request changes nothing. */
 const CLOSED_AUTH_READS = ['/list-sessions', '/admin/list-users', '/admin/get-user']
-/* Что портал отвечает на негодный адрес. Где незнакомым отказывают, до проверки самого адреса дело не доходит. */
+/* What the portal answers to an invalid address. Where strangers are refused, the check of the address
+   itself is never reached. */
 const SIGN_IN_ANSWERS = { refuse: '403 EMAIL_NOT_ALLOWED', allow: '400 INVALID_EMAIL' } as const
 
 export type CheckState = 'ok' | 'failed' | 'skipped'
@@ -36,14 +40,14 @@ export type CheckState = 'ok' | 'failed' | 'skipped'
 export interface LiveCheck {
   name: string
   state: CheckState
-  /** Что увидели; у `failed` — что не так, у `skipped` — почему не проверяли. */
+  /** What was seen; for `failed`, what is wrong; for `skipped`, why it was not checked. */
   detail: string
 }
 
 export interface LiveResult {
-  /** `passed` — код выхода 0, `failed` — 1, `unknown` — 2: сайт не ответил или команда позвана не так. */
+  /** `passed` is exit code 0, `failed` is 1, `unknown` is 2: the site did not answer or the command was called wrong. */
   verdict: 'passed' | 'failed' | 'unknown'
-  /** Почему проверить не вышло; только у `unknown`. */
+  /** Why the check could not be done; only for `unknown`. */
   problem?: string
   live?: { address: string } & BuildFacts
   checks: LiveCheck[]
@@ -53,16 +57,16 @@ type Verdict = [state: CheckState, detail: string]
 
 interface Context {
   origin: string
-  /** Главная страница. */
+  /** Home page. */
   home: Answer
   stack: ModuleOptions
   hasScripts: boolean
   hasBetterAuth: boolean
   /** `--closed`. */
   closed: string | undefined
-  /** Ответы формы входа, которых ждёт проект: `--unknown-email`. */
+  /** Sign-in form answers the project expects: `--unknown-email`. */
   signInAnswers: readonly string[]
-  /** Спрашивает сам сайт; `path` — от корня. */
+  /** Queries the site itself; `path` is from the root. */
   get: (path: string, question?: Question) => Promise<Answer>
 }
 
@@ -81,13 +85,13 @@ const brief = ({ status, body }: Answer): string =>
 async function checkReadiness({ get }: Context): Promise<Verdict> {
   const answer = await get('/api/health/ready')
   if (answer.status === 200 && parseJson(answer).status === 'ready') return ['ok', 'ready']
-  /* Сайту без базы ждать на старте нечего, и пробы готовности у него нет. */
+  /* A site without a database has nothing to wait for at startup, and it has no readiness probe. */
   if (answer.status === 404 && (await get('/api/health')).status === 200)
     return ['ok', 'своей пробы нет, /api/health — 200']
   return ['failed', brief(answer)]
 }
 
-/** Как доехал файл сборки. */
+/** How the build file arrived. */
 function assetVerdict({ status, headers, body }: Answer): Verdict {
   const encoding = headers.get('content-encoding')
   if (status !== 200) return ['failed', `код ${String(status)}`]
@@ -99,7 +103,7 @@ function assetVerdict({ status, headers, body }: Answer): Verdict {
   return ['ok', `${encoding ?? 'мелкий, сжимать нечего'}, кеш на год`]
 }
 
-/* С CDN или с самого сайта — оттуда же, откуда файлы берёт браузер. */
+/* From the CDN or from the site itself: the same place the browser gets the files from. */
 async function checkAssets({ origin, home, hasScripts }: Context): Promise<{ entry: Verdict; chunk: Verdict }> {
   const none: Verdict = ['skipped', 'сайт без скриптов']
   if (!hasScripts) return { entry: none, chunk: none }
@@ -108,7 +112,7 @@ async function checkAssets({ origin, home, hasScripts }: Context): Promise<{ ent
   const url = new URL(src, origin)
   const entry = await ask(url.href)
   const links = new Set(entry.body.toString().match(/(?<=["'`])\.\/[\w-]+\.js(?=["'`])/gu))
-  /* Несколько: на мелком сжатия не видно. */
+  /* Several: compression does not show on a small one. */
   const chunks = await Promise.all(
     [...links].slice(0, 5).map(async (link) => assetVerdict(await ask(new URL(link, url).href))),
   )
@@ -117,7 +121,7 @@ async function checkAssets({ origin, home, hasScripts }: Context): Promise<{ ent
 }
 
 async function checkUnknownChunk({ get }: Context): Promise<Verdict> {
-  /* Имя каждый раз новое: ответ не должен прийти из чьего-то кеша. */
+  /* A new name every time: the answer must not come from anyone's cache. */
   const { status, headers } = await get(`/_nuxt/check-${crypto.randomUUID()}.js`)
   if (status !== 404) return ['failed', `код ${String(status)} вместо 404`]
   return maxAge(headers) > 0
@@ -138,8 +142,9 @@ async function checkClosedAuth({ hasBetterAuth, get }: Context): Promise<Verdict
   return open.length > 0 ? ['failed', `отвечают снаружи: ${open.join(', ')}`] : ['ok', '404']
 }
 
-/* Адрес негодный: на настоящий с виду при открытой регистрации ушло бы письмо, а открыта ли она, снаружи не видно. `Origin` — как у своей
-   страницы: без него Better Auth ответил бы и там, где людей со своего же адреса не пускает. */
+/* The address is invalid: with open registration a real-looking one would get an email, and whether it is
+   open cannot be seen from outside. `Origin` is that of the site's own page: without it Better Auth would
+   answer even where it does not let in people from the site's own address. */
 async function checkSignIn({ hasBetterAuth, signInAnswers, origin, get }: Context): Promise<Verdict> {
   if (!hasBetterAuth) return ['skipped', 'Better Auth в проекте нет']
   const answer = await get('/api/auth/email-otp/send-verification-otp', {
@@ -155,7 +160,7 @@ async function checkSignIn({ hasBetterAuth, signInAnswers, origin, get }: Contex
 
 async function checkTunnel({ stack: { sentry }, get }: Context): Promise<Verdict> {
   if (sentry === false || sentry.client === false) return ['skipped', 'браузерного Sentry у проекта нет']
-  /* Отчёт о нуле потерь: ключ Sentry сверит, а завести по нему нечего. */
+  /* A report of zero losses: Sentry will verify the key, and there is nothing to create from the report. */
   const envelope = [
     { dsn: sentry.dsn },
     { type: 'client_report' },
@@ -185,7 +190,7 @@ function checkHeaders({ home: { headers }, stack }: Context): Verdict {
   )
   if (!policy.includes('frame-ancestors') && !headers.has('x-frame-options')) missing.push('frame-ancestors')
   if (missing.length > 0) return ['failed', `нет ${missing.join(', ')}`]
-  /* Прочие значения проект вправе перебить где угодно, а этот список он назвал сам. */
+  /* The project may override the other values anywhere, but this list it named itself. */
   const ancestors = stack.headers?.frameAncestors?.join(' ')
   if (ancestors !== undefined && !policy.includes(`frame-ancestors ${ancestors}`)) {
     return ['failed', `во фрейм пускают не тех, кого назвал проект (${ancestors}): ${policy}`]
@@ -207,7 +212,7 @@ async function checkSearch({ stack: { search }, get }: Context): Promise<Verdict
   return ['ok', open.length === 0 ? 'сайт закрыт' : `видны ${open.join(', ')}`]
 }
 
-/** Та ли сборка отвечает и одна ли она. */
+/** Whether the right build answers and whether there is only one. */
 function checkBuild(
   { build, release }: BuildFacts,
   { sentry }: ModuleOptions,
@@ -226,7 +231,7 @@ function checkBuild(
   return ['failed', `ждали ${expected}, отвечает ${said}`]
 }
 
-/** `root` — корень проекта; `args` — как в командной строке. Сайт молчит или команда позвана не так — исключение. */
+/** `root` is the project root; `args` are as on the command line. A silent site or a wrong command call throws. */
 export async function checkLive(root: string, args: readonly string[]): Promise<LiveResult> {
   const { values, positionals } = parseArgs({
     args: [...args],
@@ -298,7 +303,7 @@ export async function checkLive(root: string, args: readonly string[]): Promise<
       }
     }),
   )
-  /* Последней: сколько сборок отвечает, видно по всем ответам. */
+  /* Last: how many builds are answering is seen from all the answers. */
   const [state, detail] = checkBuild(facts, context.stack, builds, expected)
   checks.push({ name: 'сборка', state, detail })
   const isBroken = checks.some((check) => check.state === 'failed')
@@ -309,7 +314,7 @@ const EXIT_CODES = { passed: 0, failed: 1, unknown: 2 } as const
 const MARKS = { ok: '✓', failed: '✗', skipped: '–' } as const
 
 export async function main(args: readonly string[]): Promise<void> {
-  /* Прежний итог робот принял бы за нынешний. */
+  /* The robot would take the previous result for the current one. */
   rmSync(DIRECTORY, { recursive: true, force: true })
   const startedAt = performance.now()
   const result = await checkLive('.', args).catch((error: unknown): LiveResult => ({

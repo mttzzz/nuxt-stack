@@ -1,5 +1,6 @@
-/* ДОБАВКА К ОТЧЁТУ PLAYWRIGHT: `nuxt-stack check` подключает её через `PW_TEST_REPORTER`, отчёт проекта остаётся на месте. Итог — строками
-   `bun test`, чтобы все наборы читались одинаково, и с причинами пропусков: сам Playwright их не печатает. */
+/* ADD-ON TO THE PLAYWRIGHT REPORT: `nuxt-stack check` plugs it in through `PW_TEST_REPORTER`, the project's
+   own report stays in place. The summary is in the form of `bun test` lines, so that all suites read the same,
+   and includes skip reasons: Playwright itself does not print them. */
 import { relative } from 'node:path'
 
 import type { Suite, TestCase } from '@playwright/test/reporter'
@@ -7,12 +8,13 @@ import type { Suite, TestCase } from '@playwright/test/reporter'
 export default class CheckReporter {
   #tests: TestCase[] = []
 
-  /** С этим ответом Playwright зовёт `onConfigure` — до загрузки тестов. */
+  /** With this answer Playwright calls `onConfigure` before loading the tests. */
   version(): string {
     return 'v2'
   }
 
-  /** Как `CI=1` у `bun test`: забытый `.only` — ошибка. Переменной для этого у Playwright нет, а флаг в скрипт проекта не дописать. */
+  /** Like `CI=1` for `bun test`: a forgotten `.only` is an error. Playwright has no variable for this,
+   *  and a flag cannot be appended to the project's script. */
   onConfigure(config: { forbidOnly: boolean }): void {
     config.forbidOnly = true
   }

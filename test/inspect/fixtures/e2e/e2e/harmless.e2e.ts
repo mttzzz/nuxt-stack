@@ -1,4 +1,4 @@
-/* Что бы ни стало со страницей под замером, тест, который прошёл, проходит. */
+/* Whatever happens to the page under measurement, a test that has passed stays passed. */
 import { type Page } from '@playwright/test'
 
 import { expect, test } from '../fixtures'

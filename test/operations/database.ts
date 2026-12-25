@@ -5,13 +5,13 @@ import { operationsSchema } from '../../src/operations/migrate.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 
 export interface OperationsTestDatabase extends TestDatabase {
-  /** Пул приложения: ожидающие повторы держат соединения, поэтому их несколько. */
+  /** The app's pool: waiting repeats hold connections, hence there are several. */
   pool: postgres.Sql
   db: PostgresJsDatabase
   close: () => Promise<void>
 }
 
-/** База со свежей схемой ключей операций. */
+/** A database with a fresh operation-key schema. */
 export async function openOperationsDatabase(number: number): Promise<OperationsTestDatabase> {
   const database = await openTestDatabase(number)
   await database.client`set client_min_messages = warning`

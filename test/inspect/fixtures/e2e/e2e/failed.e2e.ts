@@ -7,7 +7,7 @@ test('упал сам', async ({ page }) => {
 
 test('в конце сказал ошибку', async ({ page }) => {
   await page.goto('/ok-shell')
-  /* Звучит, когда страницу уже берут под замер. */
+  /* Fires when the page is already being measured. */
   await page.evaluate(() => {
     Object.defineProperty(globalThis, 'nuxtStackInspect', {
       configurable: true,

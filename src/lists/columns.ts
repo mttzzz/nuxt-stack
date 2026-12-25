@@ -3,8 +3,8 @@ import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
 
 import { isCalendarStamp } from './dates.ts'
 
-/* КОЛОНКА И ЗНАЧЕНИЕ ИЗ ЗАПРОСА. Курсор и id приходят от клиента, а Postgres на негодное значение отвечает ошибкой, то есть 500: значение
-   сверяется с типом колонки до запроса. */
+/* COLUMN AND VALUE FROM THE REQUEST. The cursor and id come from the client, and Postgres answers an invalid value with an error, that is,
+   a 500: the value is checked against the column type before the query. */
 
 export type Scalar = string | number | boolean
 
@@ -22,7 +22,7 @@ export type ColumnKind =
   | 'text'
   | 'enum'
 
-/* По SQL-типу, а не по классу колонки: так свой `customType` с `numeric(20,4)` или `citext` годится без настройки. */
+/* By SQL type, not by column class: this way a custom `customType` with `numeric(20,4)` or `citext` works without configuration. */
 const KINDS: readonly (readonly [RegExp, ColumnKind])[] = [
   [/^(?:smallint|smallserial|int2|serial2)$/u, 'int2'],
   [/^(?:integer|serial|int|int4|serial4)$/u, 'int4'],
@@ -37,7 +37,7 @@ const KINDS: readonly (readonly [RegExp, ColumnKind])[] = [
   [/^(?:text|citext|varchar|character varying|char|character)\b/u, 'text'],
 ]
 
-/** Как сверять значения этой колонки; `undefined` — сверить нечем, курсору и id она не годится. */
+/** How to check values of this column; `undefined`: nothing to check against, it is unfit for the cursor and id. */
 export function columnKind(column: AnyPgColumn): ColumnKind | undefined {
   if (column.dimensions > 0) return undefined
   if (column.columnType === 'PgEnumColumn' || column.columnType === 'PgEnumObjectColumn') return 'enum'
@@ -45,7 +45,7 @@ export function columnKind(column: AnyPgColumn): ColumnKind | undefined {
   return KINDS.find(([pattern]) => pattern.test(type))?.[1]
 }
 
-/** Знаков после секунды у колонки времени; без числа Postgres хранит шесть. */
+/** Fractional-second digits of a time column; without a number Postgres stores six. */
 export function timestampPrecision(column: AnyPgColumn): number {
   const digits = /\((?<digits>\d+)\)/u.exec(column.getSQLType())?.groups?.digits
   return digits === undefined ? 6 : Number(digits)
@@ -63,7 +63,7 @@ const UUID = /^[\da-f]{8}-?(?:[\da-f]{4}-?){3}[\da-f]{12}$/iu
 const FLOAT4_MAX = 3.402_823_466e38
 const FLOAT4_MIN = 1.4e-45
 
-/** Примет ли Postgres это значение параметром для колонки. */
+/** Whether Postgres will accept this value as a parameter for the column. */
 export function fits(column: AnyPgColumn, value: Scalar): boolean {
   const kind = columnKind(column)
   switch (kind) {
@@ -101,39 +101,39 @@ export function fits(column: AnyPgColumn, value: Scalar): boolean {
       return typeof value === 'string' && (column.enumValues?.includes(value) ?? false)
     }
     default: {
-      /* Свой тип без известного вида бывает только у id в `selectedIds`: строка без NUL, остальное — дело проекта. */
+      /* A custom type of unknown kind occurs only for an id in `selectedIds`: a string without NUL, the rest is up to the project. */
       return typeof value === 'string' && !value.includes('\u0000')
     }
   }
 }
 
-/** Что выбрать значением курсора. `bigint` и `numeric`, которые drizzle отдаёт числом JS или своим объектом, теряют дальние цифры, и
- *  строки на стыке страниц пропадали бы: такие берутся текстом самой базы. */
+/** What to select as the cursor value. `bigint` and `numeric` that drizzle returns as a JS number or its own object lose the far digits,
+ *  and rows at page boundaries would be lost: such columns are read as the database's own text. */
 export function cursorSelection(column: AnyPgColumn): AnyPgColumn | SQL {
   const kind = columnKind(column)
   const lossy = (kind === 'int8' || kind === 'numeric') && !/^(?:string|bigint)/u.test(column.dataType)
   return lossy ? sql`${column}::text` : column
 }
 
-/** Значение строки результата → то, что ляжет в курсор и вернётся параметром. */
+/** Result row value → what goes into the cursor and comes back as a parameter. */
 export function toScalar(column: AnyPgColumn, value: unknown): Scalar | null {
   if (value === null || value === undefined) return null
   if (value instanceof Date) return value.toISOString()
   if (typeof value === 'number') return Number.isFinite(value) ? value : String(value)
   if (typeof value === 'string' || typeof value === 'boolean') return value
   if (typeof value === 'bigint') return value.toString()
-  /* Свой тип отдаёт объект (деньги и т. п.): в базу он уходит тем, что вернёт его `toDriver`. */
+  /* A custom type returns an object (money etc.): it goes to the database as whatever its `toDriver` returns. */
   const driver: unknown = Reflect.apply(column.mapToDriverValue, column, [value])
   return typeof driver === 'string' || typeof driver === 'number' ? driver : String(driver)
 }
 
-/** Значение из адреса → то, что ждёт колонка: у числовых — число. `undefined` — не подходит. */
+/** Value from the URL → what the column expects: a number for numeric ones. `undefined`: does not fit. */
 export function idValue(column: AnyPgColumn, text: string): string | number | undefined {
   if (!fits(column, text)) return undefined
   return column.dataType.startsWith('number') ? Number(text) : text
 }
 
-/** Имя свойства колонки в её таблице: по нему у строк берётся id. */
+/** The column's property name in its table: the id is read from rows by it. */
 export function columnKey(column: AnyPgColumn): string {
   const columns = getColumns(getColumnTable<PgTable>(column))
   const entry = Object.entries(columns).find(([, other]) => other.name === column.name)
@@ -141,6 +141,6 @@ export function columnKey(column: AnyPgColumn): string {
   return entry[0]
 }
 
-/** Та же ли это колонка: у псевдонима таблицы обращение к ней даёт новый объект. */
+/** Whether this is the same column: on a table alias, accessing it yields a new object. */
 export const isSameColumn = (left: Column, right: Column): boolean =>
   left.name === right.name && getColumnTable(left) === getColumnTable(right)

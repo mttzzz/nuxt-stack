@@ -1,22 +1,23 @@
-/* РАЗБОР ИСХОДНИКА ДЛЯ ГАРДОВ. Искать по тексту как есть нельзя: пример в комментарии и слово в строке дали бы ложные находки, а скобка в
-   строке сбила бы счёт. Длина и переводы строк сохраняются, поэтому смещения и номера строк те же, что в файле. */
+/* SOURCE PARSING FOR THE GUARDS. Searching the raw text is not an option: an example in a comment and a word
+   in a string would give false findings, and a bracket in a string would throw off the count. Length and
+   line breaks are preserved, so offsets and line numbers match the file. */
 
 export interface Source {
-  /** Комментарии погашены пробелами. */
+  /** Comments are blanked out with spaces. */
   code: string
-  /** Погашено и содержимое строк, шаблонов и регулярок: скобки, запятые и слова здесь — только настоящий код. */
+  /** The contents of strings, templates and regexes are blanked too: brackets, commas and words here are real code only. */
   bare: string
 }
 
-/* Без флага `u`: символ из двух кодовых единиц обязан дать два пробела, иначе съедут смещения. */
+/* No `u` flag: a character made of two code units must yield two spaces, otherwise offsets shift. */
 const blank = (text: string): string => text.replaceAll(/[^\n]/g, ' ')
 
-/* После чего `/` начинает регулярку, а не деление. */
+/* What a `/` must follow to start a regex rather than a division. */
 const REGEX_BEFORE =
   /(?:^|[(,=:[!&|?{};+\-*%~^<>]|\b(?:return|typeof|case|in|of|delete|void|throw|else|do|await|yield))$/u
 const TAIL_LENGTH = 12
 
-/* Конец строки в кавычках. Незакрытая кончается на переводе строки: апостроф в тексте не съедает весь остаток файла. */
+/* End of a quoted string. An unclosed one ends at the line break: an apostrophe in text does not eat the rest of the file. */
 function quotedEnd(text: string, start: number): number {
   const quote = text[start]
   for (let index = start + 1; index < text.length; index += 1) {
@@ -28,7 +29,7 @@ function quotedEnd(text: string, start: number): number {
   return text.length
 }
 
-/* Конец регулярки или `undefined`, если до перевода строки она не закрылась — значит, это было деление. */
+/* End of a regex, or `undefined` if it did not close before the line break, which means it was a division. */
 function regexEnd(text: string, start: number): number | undefined {
   let inClass = false
   for (let index = start + 1; index < text.length; index += 1) {
@@ -42,7 +43,7 @@ function regexEnd(text: string, start: number): number | undefined {
   return undefined
 }
 
-/* Конец неизменной части шаблона: до закрывающего апострофа или до `${`. */
+/* End of the constant part of a template: up to the closing backtick or up to `${`. */
 function templateChunkEnd(text: string, start: number): number {
   for (let index = start; index < text.length; index += 1) {
     const char = text[index]
@@ -56,7 +57,7 @@ export function readSource(text: string): Source {
   const code: string[] = []
   const bare: string[] = []
   const interesting = /["'`/{}]/gu
-  /* Открытые `${…}`: сколько фигурных скобок открыто внутри каждой. */
+  /* Open `${…}`: how many curly braces are open inside each. */
   const holes: number[] = []
   let position = 0
   let tail = ''
@@ -134,10 +135,10 @@ export function readSource(text: string): Source {
   return { code: code.join(''), bare: bare.join('') }
 }
 
-/* Атрибут берётся вместе с кавычками: в `generic="T extends Row<any>"` скобка `>` тег не закрывает. */
+/* An attribute is matched together with its quotes: in `generic="T extends Row<any>"` the `>` does not close the tag. */
 const SCRIPT = /(?<tag><script\b(?:"[^"]*"|'[^']*'|[^'">])*>)(?<body>[\s\S]*?)<\/script>/gu
 
-/** В `.vue` кодом считаются только блоки `<script>`: в шаблоне кавычки и `//` значат другое. */
+/** In `.vue` only `<script>` blocks count as code: in the template, quotes and `//` mean something else. */
 export function readVueSource(text: string): Source {
   let code = ''
   let bare = ''
@@ -160,7 +161,7 @@ export function lineOf(text: string, offset: number): number {
   return line
 }
 
-/** Индекс скобки, парной открывающей в `open`. */
+/** Index of the bracket that matches the opening one at `open`. */
 export function closing(bare: string, open: number): number {
   let depth = 0
   for (let index = open; index < bare.length; index += 1) {
@@ -174,7 +175,7 @@ export function closing(bare: string, open: number): number {
   return bare.length
 }
 
-/** Границы значения, начавшегося в `start`: до запятой или скобки уровнем выше. */
+/** Bounds of a value that starts at `start`: up to a comma or a bracket one level up. */
 export function valueEnd(bare: string, start: number): number {
   for (let index = start; index < bare.length; index += 1) {
     const char = bare[index]
@@ -187,13 +188,13 @@ export function valueEnd(bare: string, start: number): number {
 export interface Call {
   line: number
   start: number
-  /** Смещения `(` и парной `)`. */
+  /** Offsets of `(` and of the matching `)`. */
   open: number
   close: number
   args: string[]
 }
 
-/** Вызовы, найденные выражением, которое кончается открывающей скобкой: `/\bgetRouterParam\(/gu`. */
+/** Calls found by an expression that ends with the opening parenthesis: `/\bgetRouterParam\(/gu`. */
 export function findCalls({ code, bare }: Source, pattern: RegExp): Call[] {
   return [...bare.matchAll(pattern)].map((match) => {
     const open = match.index + match[0].length - 1
@@ -207,7 +208,7 @@ export function findCalls({ code, bare }: Source, pattern: RegExp): Call[] {
   })
 }
 
-/** Текст объекта без вложенного: `...headers` и `method` в теле — не настройки самого запроса. */
+/** Object text without nested content: `...headers` and `method` in the body are not settings of the request itself. */
 export function topLevel(object: string): string {
   let text = object.slice(1, -1)
   for (let before = ''; before !== text;) {
@@ -217,11 +218,11 @@ export function topLevel(object: string): string {
   return text
 }
 
-/* Строка-спецификатор после `from`, `import`, `import(`, `require(` и `mock.module(`. */
+/* The specifier string after `from`, `import`, `import(`, `require(` and `mock.module(`. */
 const SPECIFIER =
   /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*|\bmock\.module\s*\(\s*)(?<quote>["'])(?<specifier>[^"'\n]+)\k<quote>/gu
 
-/** Спецификаторы всех импортов исходника, включая типовые и моки: через границы модулей чаще всего ходят именно типы. */
+/** Specifiers of all imports in the source, including type imports and mocks: types are what most often crosses module boundaries. */
 export function specifiersOf({ code }: Source): string[] {
   return [...code.matchAll(SPECIFIER)].map((match) => match.groups?.specifier ?? '')
 }
@@ -229,14 +230,14 @@ export function specifiersOf({ code }: Source): string[] {
 export interface ImportStatement {
   specifier: string
   typeOnly: boolean
-  /** Имена в фигурных скобках, как они называются в модуле. */
+  /** Names in the curly braces, as they are called in the module. */
   names: string[]
 }
 
 const STATEMENT =
   /\bimport\s+(?<type>type\s+)?(?<clause>[^"';]*?)\s*from\s*(?<quote>["'])(?<specifier>[^"'\n]+)\k<quote>/gu
 
-/** Статические импорты `import … from '…'` с именами. */
+/** Static `import … from '…'` imports with names. */
 export function importsOf({ code }: Source): ImportStatement[] {
   return [...code.matchAll(STATEMENT)].map(({ groups }) => {
     const list = /\{(?<names>[^}]*)\}/u.exec(groups?.clause ?? '')?.groups?.names ?? ''

@@ -3,7 +3,7 @@ import { defineHandler, readBody } from 'nuxt/server'
 
 import { db, hold, insertOrder, readOrder, runOnce } from '../utils/db'
 
-/* Что уже случилось с заказом этого имени: каждый сбой — один раз. */
+/* What has already happened to the order with this name: each failure happens once. */
 const failed = new Set<string>()
 const refused = new Set<string>()
 const attempts = new Map<string, number>()
@@ -18,7 +18,8 @@ export default defineHandler(async (event) => {
   }>(event)
   const attempt = (attempts.get(body!.name) ?? 0) + 1
   attempts.set(body!.name, attempt)
-  /* Обёртка входа не прочитала сессию: отказ раньше `runOnce`, у ключа уже могла быть сделанная работа. */
+  /* The entry wrapper failed to read the session: a refusal before `runOnce`, while the key
+     may already have work done. */
   if (body!.sessionDownOnRepeat && attempt === 2) {
     throw createAppError({ statusCode: 503, message: 'Сессию не прочитать', code: 'SESSION_UNAVAILABLE' })
   }
@@ -34,7 +35,8 @@ export default defineHandler(async (event) => {
       return insertOrder(db, body!.name)
     },
     reply: (id) => {
-      /* Чтение после записи, один раз упавшее на мёртвом соединении. */
+      /* The sign-in wrapper failed to read the session: a refusal before `runOnce`, while the key
+         may already have work done. */
       if (body!.brokenReply && !failed.has(body!.name)) {
         failed.add(body!.name)
         throw new Error('соединение умерло')

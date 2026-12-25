@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { idValue } from './columns.ts'
 import { parseFilterDay } from './dates.ts'
 
-/* ФИЛЬТРЫ АДРЕСА. Список приходит повторёнными ключами (`?status=a&status=b`) или через запятую. */
+/* URL FILTERS. A list arrives as repeated keys (`?status=a&status=b`) or comma-separated. */
 
 const parts = z.union([z.string(), z.array(z.string())]).transform((raw) =>
   (Array.isArray(raw) ? raw : [raw])
@@ -13,7 +13,7 @@ const parts = z.union([z.string(), z.array(z.string())]).transform((raw) =>
     .filter(Boolean),
 )
 
-/** Каждое значение списка через `read`; не прочитанное — ошибка запроса. */
+/** Each list value goes through `read`; one that cannot be read is a request error. */
 const listOf = <T>(read: (part: string) => T | undefined) =>
   parts.transform((values, context): T[] => {
     const result: T[] = []
@@ -30,24 +30,24 @@ const listOf = <T>(read: (part: string) => T | undefined) =>
 
 type Member<T> = T extends readonly (infer V)[] ? V : T[keyof T]
 
-/** Значения из перечисления: массив (`column.enumValues`, `as const`) или объект `{ a: 'a' }`. */
+/** Values from an enumeration: an array (`column.enumValues`, `as const`) or an object `{ a: 'a' }`. */
 export function enumArray<const T extends readonly string[] | Readonly<Record<string, string>>>(values: T) {
   const allowed = new Set<string>(Object.values(values))
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- членство проверено тем же набором */
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- membership is checked against the same set */
   return listOf((part) => (allowed.has(part) ? (part as Member<T>) : undefined))
 }
 
-/** Тип id в адресе: у числовой колонки — число. */
+/** Type of an id in the URL: a number for a numeric column. */
 export type IdValue<TColumn extends AnyPgColumn> = TColumn['_']['data'] extends number ? number : string
 
-/** Id списком. С колонкой значение сверяется с её типом (`int4`, `uuid`…): иначе чужое значение — 500 от Postgres. */
+/** Ids as a list. Given a column, each value is checked against its type (`int4`, `uuid`…): else a foreign value is a 500 from Postgres. */
 export function idArray(): z.ZodType<string[], string | string[]>
 export function idArray<TColumn extends AnyPgColumn>(column: TColumn): z.ZodType<IdValue<TColumn>[], string | string[]>
 export function idArray(column?: AnyPgColumn): z.ZodType<(string | number)[], string | string[]> {
   return column === undefined ? listOf((part) => part) : listOf((part) => idValue(column, part))
 }
 
-/** `true` и `false` списком; оба сразу — законный вход «любое из». */
+/** `true` and `false` as a list; both together are a valid input meaning "either". */
 export function boolArray() {
   const flags = listOf((part) => (part === 'true' ? true : part === 'false' ? false : undefined))
   return flags.transform((values) => [...new Set(values)])
@@ -56,7 +56,7 @@ export function boolArray() {
 const INT4_MIN = -2_147_483_648
 const INT4_MAX = 2_147_483_647
 
-/** Целое из адреса, всегда в границах `int4`. */
+/** Integer from the URL, always within `int4` bounds. */
 export function intFilter({ min = INT4_MIN, max = INT4_MAX }: { min?: number; max?: number } = {}) {
   return z
     .string()
@@ -69,10 +69,10 @@ const day = z.string().refine((value) => parseFilterDay(value) !== undefined, '�
 
 type RangeKey<P extends string, Side extends 'From' | 'To'> = P extends '' ? `date${Side}` : `${P}${Side}`
 
-/** Пара ключей диапазона дат: `dateFrom` и `dateTo`, с именем — `<имя>From` и `<имя>To`. Для схемы фильтров: `...dateRange().shape`. */
+/** Date range key pair: `dateFrom`, `dateTo`; with a name, `<name>From`, `<name>To`. For the filter schema: `...dateRange().shape`. */
 export function dateRange<const P extends string = ''>(prefix?: P) {
   const name = prefix ?? 'date'
   const shape = { [`${name}From`]: day.optional(), [`${name}To`]: day.optional() }
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- ключи собраны из того же имени */
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the keys are built from the same name */
   return z.object(shape as Record<RangeKey<P, 'From'> | RangeKey<P, 'To'>, z.ZodOptional<typeof day>>)
 }

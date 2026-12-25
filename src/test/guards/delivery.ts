@@ -16,14 +16,15 @@ import { defineGuard } from './guard.ts'
 import { walkImports } from './imports.ts'
 import { expandScripts } from './test-code.ts'
 
-/* Шаблон выписывает job-у выкатки kubeconfig на час: внутри него каждый релиз и ждёт готовности, и при провале откатывается. */
+/* The template issues the rollout job a one-hour kubeconfig: within that hour
+   each release both waits for readiness and rolls back on failure. */
 const KUBECONFIG_TTL_S = 3600
-/* Скачать образ на новый узел, стартовать и пройти пробу. */
+/* Pull the image to a new node, start and pass the probe. */
 const COLD_START_S = 600
 const POD_START_S = 60
 const DEFAULT_GRACE_S = 30
 
-/* Схема values у чарта закрыта: ключ, которого версия не знает, роняет рендер посреди выкатки. */
+/* The chart's values schema is closed: a key the version does not know fails the render mid-rollout. */
 const CHART_KEYS: Record<string, string> = {
   'app.migrations': '1.5.0',
   'app.kind': '1.10.0',
@@ -33,7 +34,7 @@ const CHART_KEYS: Record<string, string> = {
   'app.podSecurity': '1.15.0',
 }
 
-/* Из чего собран образ. */
+/* What the image is built from. */
 const IN_IMAGE = [
   'Dockerfile',
   'Dockerfile.host',
@@ -50,7 +51,7 @@ const IN_IMAGE = [
   'shared/x.ts',
 ]
 
-/* Чего в образе нет: правка не меняет прод и катить его не должна. */
+/* What is not in the image: a change to it does not change production and must not roll it out. */
 const NOT_IN_IMAGE = [
   '.env.test',
   '.github/workflows/x.yml',
@@ -64,7 +65,7 @@ const NOT_IN_IMAGE = [
   'test/x.test.ts',
 ]
 
-/** Нижняя граница диапазона: у `^1.5.0` — 1.5.0, у `1.x` её нет. */
+/** Lower bound of the range: for `^1.5.0` it is 1.5.0, `1.x` has none. */
 function lowestVersion(range: string): string | undefined {
   return /^(?:\^|~|>=|=)?\s*v?(?<version>\d+\.\d+(?:\.\d+)?)$/u.exec(range)?.groups?.version
 }
@@ -73,14 +74,14 @@ function isAtLeast(version: string, floor: string): boolean {
   return version.localeCompare(floor, 'en', { numeric: true }) >= 0
 }
 
-/** Сколько helm обязан ждать релиз, у которого новый под стартует только после ухода старого. */
+/** How long helm must wait for a release whose new pod starts only after the old one is gone. */
 function replacementSeconds({ values }: Release): number {
   const once = Number(at(values, 'app.terminationGracePeriodSeconds') ?? DEFAULT_GRACE_S) + POD_START_S
   if (textAt(values, 'app.kind') === 'StatefulSet') return Number(at(values, 'app.replicas') ?? 1) * once
   return textAt(values, 'app.strategy.type') === 'Recreate' ? once : 0
 }
 
-/** Файлы, правка которых меняет прод: всё, что копирует образ, и всё, что исполняет сама выкатка. */
+/** Files whose change changes production: everything the image copies and everything the rollout itself executes. */
 function shippedFiles(project: Checkout, { file: workflow, isApp, inputs, releases }: Deployment): string[] {
   const values = releases.map(({ file }) => file)
   if (!isApp) return [workflow, textAt(inputs, 'dockerfile'), ...values]
@@ -89,7 +90,7 @@ function shippedFiles(project: Checkout, { file: workflow, isApp, inputs, releas
     .filter(({ from }) => from === undefined)
     .flatMap(({ sources }) => sources)
     .filter((path) => !/^(?:\.output|node_modules)(?:\/|$)/u.test(path))
-    /* Каталог проверяется файлом внутри: голое имя под `!docs/**` или `docs/**` не попало бы. */
+    /* A directory is checked via a file inside it: the bare name would not match `!docs/**` or `docs/**`. */
     .map((path) => (project.files(`${path}/**/*`).length > 0 ? `${path}/x` : path))
   const build = expandScripts(project, 'bun run build:host')
   const scripts: string[] = build.match(/\bscripts\/[\w./-]+\.ts\b/gu) ?? []
@@ -101,10 +102,10 @@ function shippedFiles(project: Checkout, { file: workflow, isApp, inputs, releas
   return [...new Set([...sources, ...values, ...copied, ...code])]
 }
 
-/** Файлы, правка которых прода не касается. */
+/** Files whose change does not affect production. */
 function foreignFiles(project: Checkout, { isApp, inputs }: Deployment): string[] {
   if (!isApp) {
-    /* Сервис со своим контекстом сборки кода приложения не видит. */
+    /* A service with its own build context does not see the app's code. */
     const isStandalone = !['', '.'].includes(textAt(inputs, 'docker_context'))
     return isStandalone ? ['Dockerfile.host', 'deploy/values.yaml', 'lanes/lane.toml', 'server/x.ts'] : []
   }
@@ -117,16 +118,16 @@ function foreignFiles(project: Checkout, { isApp, inputs }: Deployment): string[
 const isMainOnly = ({ events }: Deployment): boolean => list(at(events, 'push.branches')).join() === 'main'
 
 export interface DeployWorkflowsOptions {
-  /** Бакет прода: туда выкатка обязана публиковать чанки. */
+  /** The production bucket: the rollout must publish the chunks there. */
   prodBucket?: string
-  /** Файлы проекта сверх обычных, правка которых обязана катить прод или не должна. */
+  /** Project files beyond the usual ones whose change must trigger a production rollout or must not. */
   ships?: readonly string[]
   skips?: readonly string[]
-  /** Приложение выкатывают только руками — и почему: `workflow_dispatch` без `push`. */
+  /** The app is rolled out only by hand, and why: `workflow_dispatch` without `push`. */
   manual?: string
 }
 
-/** Workflow выкатки. Каждое значение правится в одном месте, а ломается выкатка в другом — и видно это уже на проде. */
+/** Rollout workflows. Each value is edited in one place, but the rollout breaks in another, and that shows only in production. */
 export const deployWorkflowsGuard = defineGuard(
   'Выкатка',
   (project, { prodBucket, ships = [], skips = [], manual }: DeployWorkflowsOptions = {}) => {
@@ -161,7 +162,7 @@ export const deployWorkflowsGuard = defineGuard(
           ...calls
             .filter((call) => isManual(call) && at(call.events, 'push') !== undefined)
             .map(({ file }) => `${file}: on.push, а deployWorkflows.manual обещает выкатку только руками`),
-          /* Событие без настроек YAML отдаёт как null, а не undefined. */
+          /* YAML returns an event with no settings as null, not undefined. */
           ...calls
             .filter(({ events }) => at(events, 'workflow_dispatch') === undefined)
             .map(({ file }) => `${file}: нет workflow_dispatch`),
@@ -225,21 +226,23 @@ export const deployWorkflowsGuard = defineGuard(
   },
 )
 
-/* Имя бакета стоит в адресе поддоменом, а у хранилища с адресацией путём — первым сегментом. */
+/* The bucket name is in the address as a subdomain, or, in storage with path-style addressing, as the first segment. */
 function namesBucket(address: string, bucket: string): boolean {
   const { hostname, pathname } = new URL(address)
   return bucket !== '' && (hostname.startsWith(`${bucket}.`) || pathname.split('/')[1] === bucket)
 }
 
-/* Поду в сети DigitalOcean DNS отдаёт вместо публичного адреса Spaces частный. Правило «наружу» обычно исключает частные сети, и запрос
-   чанка молча висит до своего срока, а потом отвечает 502. Сам адрес из файлов не узнать, поэтому открытой считается либо названная в правиле
-   частная сеть, либо весь интернет без единого исключения среди частных. */
+/* For a pod on the DigitalOcean network, DNS returns a private Spaces address instead of the public one.
+   An "outbound" rule usually excludes private networks, and the chunk request hangs silently until its
+   deadline, then responds 502. The address itself cannot be learned from the files, so what counts as open
+   is either a private network named in the rule or the whole internet without a single exception
+   among the private ones. */
 const SPACES_DOMAIN = '.digitaloceanspaces.com'
 const PRIVATE_NETWORKS = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']
 
 const numberOf = (address: string): number => address.split('.').reduce((total, part) => total * 256 + Number(part), 0)
 
-/** Входит ли сеть IPv4 вида `10.1.0.0/16` в другую целиком. */
+/** Whether an IPv4 network like `10.1.0.0/16` lies entirely within another. */
 function isWithin(inner: string, outer: string): boolean {
   const [address = '', innerPrefix = '32'] = inner.split('/')
   const [network = '', prefix = '32'] = outer.split('/')
@@ -252,13 +255,13 @@ function isWithin(inner: string, outer: string): boolean {
 
 const isPrivate = (cidr: string): boolean => PRIVATE_NETWORKS.some((network) => isWithin(cidr, network))
 
-/** Пускает ли `networkPolicy.egress` под на порт 443 хоть одного частного адреса. */
+/** Whether `networkPolicy.egress` lets the pod reach port 443 of at least one private address. */
 function reachesPrivate(egress: unknown): boolean {
   return list(egress).some((rule) => {
     const ports = list(at(rule, 'ports'))
     if (ports.length > 0 && !ports.some((entry) => at(entry, 'port') === 443)) return false
     const peers = list(at(rule, 'to'))
-    /* Без адресата правило открывает порт ко всем. */
+    /* Without a destination the rule opens the port to everyone. */
     if (peers.length === 0) return true
     return peers.some((peer) => {
       const cidr = textAt(peer, 'ipBlock.cidr')
@@ -270,12 +273,13 @@ function reachesPrivate(egress: unknown): boolean {
   })
 }
 
-/** Вкладка, открытая до выкатки, просит чанки прежней сборки, а в новом образе их нет: их отдаёт CDN или сам сервер из бакета. */
+/** A tab opened before a rollout requests the previous build's chunks, and the new image lacks them:
+ * the CDN or the server itself serves them from the bucket. */
 export const oldChunksGuard = defineGuard('Чанки прошлых сборок', (project) => ({
   async 'вкладка, открытая до выкатки, найдёт свои чанки'() {
     const config = await project.nuxtConfig()
     const address = textAt(config, 'stack.deployGuard.oldChunksFrom')
-    /* Адрес CDN сервер обычно получает при запуске, и сборка о нём не знает. */
+    /* The server usually gets the CDN address at startup, and the build does not know it. */
     const cdn = textAt(config, 'app.cdnURL') || textAt(project.yaml('deploy/values.yaml'), 'env.NUXT_APP_CDN_URL')
     if (address === '') {
       return cdn === ''
@@ -319,13 +323,13 @@ export const oldChunksGuard = defineGuard('Чанки прошлых сборо�
 const READINESS = '/api/health/ready'
 
 export interface MigrationJobOptions {
-  /** Секрет мигратора, если он не тот же, что у подов: например, со своей ролью в базе. */
+  /** The migrator's secret, if it differs from the pods' one: for example, with its own database role. */
   secret?: string
 }
 
 /**
- * Job миграций чарта. Схему меняет он, а не стартующий под. Имя бандла, секрет и сроки записаны в разных файлах, и расхождение видно только
- * красной выкаткой.
+ * The chart's migration Job. The schema is changed by this Job, not by the starting pod. The bundle name, the
+ * secret and the deadlines are written in different files, and a mismatch shows only as a red rollout.
  */
 export const migrationJobGuard = defineGuard('Job миграций', (project, { secret }: MigrationJobOptions = {}) => {
   function migrating(): { release: Release; deployment: Deployment; bundle: string } {
@@ -339,7 +343,7 @@ export const migrationJobGuard = defineGuard('Job миграций', (project, {
 
   return {
     'бандл собирают после Nuxt, во всех режимах'() {
-      /* Сборка Nuxt чистит `.output`: бандл, положенный раньше, пропал бы. */
+      /* The Nuxt build cleans `.output`: a bundle put there earlier would be lost. */
       const { bundle } = migrating()
       const output = `--outfile=.output/${bundle}`
       const isAfterNuxt = (build: string): boolean =>
@@ -375,7 +379,7 @@ export const migrationJobGuard = defineGuard('Job миграций', (project, {
       return problems
     },
     'берёт секрет, в котором лежит адрес базы'() {
-      /* При первой установке чарт секрет релиза этому Job не подключает: имя пишется руками и отстаёт от переименований. */
+      /* On first install the chart does not attach the release secret to this Job: the name is hand-typed and lags behind renames. */
       const { release } = migrating()
       const own = textAt(release.values, 'app.secretName') || `${textAt(release.values, 'app.name')}-env-secret`
       const expected = secret ?? own
@@ -383,7 +387,7 @@ export const migrationJobGuard = defineGuard('Job миграций', (project, {
       return names.includes(expected) ? [] : [`${release.file}: в app.migrations.envFrom нет secretRef ${expected}`]
     },
     'падает по своему сроку раньше, чем helm перестанет ждать'() {
-      /* Иначе helm откатил бы релиз, а Job дожёвывал бы миграции уже после отката. */
+      /* Otherwise helm would roll the release back, and the Job would still be finishing migrations after the rollback. */
       const { release, deployment } = migrating()
       const deadline = Number(at(release.values, 'app.migrations.activeDeadlineSeconds') ?? COLD_START_S)
       const wait = helmWaitSeconds(deployment)
@@ -413,15 +417,15 @@ export const migrationJobGuard = defineGuard('Job миграций', (project, {
   }
 })
 
-/* Доставка сигнала, период пробы и сам выход процесса. */
+/* Signal delivery, the probe period and the process exit itself. */
 const EXIT_MARGIN_S = 15
 
 export interface ShutdownBudgetOptions {
-  /** `budgetMs` из `defineGracefulShutdown({ … })` плагина. */
+  /** `budgetMs` from the plugin's `defineGracefulShutdown({ … })`. */
   budgetMs: number
 }
 
-/** Грейс пода вмещает его выключение: после него приходит SIGKILL, и недоделанное — запрос, письмо, итог задачи — теряется. */
+/** The pod's grace period fits its shutdown: after it comes SIGKILL, and unfinished work (a request, an email, a job result) is lost. */
 export const shutdownBudgetGuard = defineGuard('Выключение пода', (project, { budgetMs }: ShutdownBudgetOptions) => ({
   'terminationGracePeriodSeconds вмещает паузу, дренаж и запас'() {
     return appReleases(project).flatMap(({ file, values }) => {
@@ -432,7 +436,8 @@ export const shutdownBudgetGuard = defineGuard('Выключение пода', 
     })
   },
   'под уходит из балансировки раньше, чем получает SIGTERM'() {
-    /* Шлюз узнаёт об уходе пода не сразу: без паузы новые запросы достаются процессу, который уже закрывается. */
+    /* The gateway does not learn immediately that a pod is leaving: without a pause new requests go to a process
+       that is already closing. */
     return appReleases(project)
       .filter(({ values }) => at(values, 'app.service.enabled') !== false)
       .filter(({ values }) => !(Number(at(values, 'app.preStopSleepSeconds')) > 0))
@@ -440,7 +445,7 @@ export const shutdownBudgetGuard = defineGuard('Выключение пода', 
   },
 }))
 
-/** Токена ServiceAccount в подах нет: API кластера приложение не зовёт, а исполнивший в поде код воспользовался бы им. */
+/** Pods have no ServiceAccount token: the app does not call the cluster API, and whoever executed code in a pod would use it. */
 export const serviceAccountTokenGuard = defineGuard('Токен ServiceAccount', (project) => ({
   'не монтируется ни в один релиз'() {
     const files = project.files(VALUES)
@@ -451,7 +456,7 @@ export const serviceAccountTokenGuard = defineGuard('Токен ServiceAccount',
   },
 }))
 
-/** Helm читает числа values как float64 и печатает большие и очень малые в научной записи: `67108864` придёт в под как `6.7108864e+07`. */
+/** Helm reads the numbers of values as float64 and prints large and very small ones in scientific notation: `67108864` reaches the pod as `6.7108864e+07`. */
 export const envNumbersGuard = defineGuard('Числа в env', (project) => ({
   'доходят до пода тем же текстом'() {
     return project.files(VALUES).flatMap((file) =>

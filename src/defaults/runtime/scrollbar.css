@@ -1,8 +1,8 @@
-/* Порядок слоёв Tailwind назван здесь: этот файл встаёт раньше стилей проекта. */
+/* The order of the Tailwind layers is declared here: this file comes before the project's styles. */
 @layer theme, base, components, utilities;
 
-/* Всё, что прокручивается: системная полоса на Windows — серая, 15 px, со стрелками на концах. В слое `base` её главнее утилита проекта,
-   например `[scrollbar-width:none]` у ленты вкладок. */
+/* Everything that scrolls: the system scrollbar on Windows is gray, 15 px, with arrows at the ends. In the `base` layer a project utility
+   overrides it, for example `[scrollbar-width:none]` on the tab strip. */
 @layer base {
   * {
     scrollbar-width: thin;

@@ -1,7 +1,7 @@
-/* Код страницы теста: настоящий клиент Better Auth и пакет, собранные как в приложении. Настройки — в query страницы:
-   `client` — настройки клиента проекта;
-   `late` — клиент создан уже после обёрток `fetch`, а не при загрузке модуля;
-   `first` — о чём клиента спросили раньше, чем приложение прочло сессию: `sign-in` или `query`. */
+/* The test page code: a real Better Auth client and the package, built as in an app. Settings are in the page query:
+   `client`: the project's client settings;
+   `late`: the client is created after the `fetch` wrappers, not at module load;
+   `first`: what the client was asked before the app read the session: `sign-in` or `query`. */
 import { createAuthClient } from 'better-auth/vue'
 import { shallowRef, watch } from 'vue'
 
@@ -23,7 +23,7 @@ if (query.has('late')) {
 }
 const client = createAuthClient(JSON.parse(query.get('client') ?? '{}'))
 if (query.get('first') === 'sign-in') {
-  /* Без сигнала: он заставил бы стор прочесть сессию ещё раз. */
+  /* Without the signal: it would make the store read the session once more. */
   await client.signIn.email({ email: 'user@example.com', password: 'password' }, { disableSignal: true })
 }
 if (query.get('first') === 'query') await client.getSession({ query: { disableCookieCache: true } })
@@ -32,7 +32,7 @@ const session = client.useSession()
 provideAccess({ session, abilities: {} })
 if (!query.has('late')) watchSession(handlers)
 
-/* Сбои, которые увидел стор: по ним вкладка решает, ждать ли сервис. */
+/* Failures the store has seen: the tab uses them to decide whether to wait for the service. */
 let failures = 0
 watch(
   () => session.value.error,

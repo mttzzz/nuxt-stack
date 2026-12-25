@@ -1,5 +1,6 @@
-/* ПРЕДЕЛ ПИСЕМ С КОДОМ НА ОДИН АДРЕС. Лимитер Better Auth считает запросы с одного IP и адресата не знает: с многих IP чужой ящик
-   заливается письмами от нашего домена, а каждый новый код — ещё попытки его угадать. */
+/* LIMIT ON CODE EMAILS PER ADDRESS. The Better Auth limiter counts requests from one IP and knows nothing
+   about the recipient: from many IPs someone else's mailbox gets flooded with emails from our domain,
+   and each new code is more attempts to guess it. */
 
 import { createHash } from 'node:crypto'
 
@@ -13,24 +14,25 @@ import { codeRequestAddress } from './code-request.ts'
 
 const HOUR = 60 * 60
 const DAY = 24 * HOUR
-/* Больше адресов в памяти не держим: их присылает кто угодно. */
+/* We keep no more addresses than this in memory: anyone at all can send them. */
 const MAX_WINDOWS = 20_000
 
 const logger = createLogger('code-quota')
 
-/** Что нужно от клиента ioredis. */
+/** What is needed from the ioredis client. */
 export interface QuotaRedis {
   incr: (key: string) => Promise<number>
   expire: (key: string, seconds: number, mode: 'NX') => Promise<number>
   ttl: (key: string) => Promise<number>
 }
 
-/** Экземпляр drizzle проекта. */
+/** The project's drizzle instance. */
 export type QuotaDatabase = Pick<PgAsyncDatabase<PgQueryResultHKT, AnyRelations>, 'select' | 'insert' | 'delete'>
 
 /**
- * Где общий на все поды счётчик: в Redis (`prefix` — своё имя проекта) или в базе, таблицу ставит шаг мигратора `codeQuotaSchema`. Без него
- * каждый под считает сам и после выкатки — заново.
+ * Where the counter shared by all pods is kept: in Redis (`prefix` is the project's own name) or in the
+ * database, where the `codeQuotaSchema` migrator step installs the table. Without it each pod counts on
+ * its own, and starts over after a rollout.
  */
 type SharedCounter =
   | { redis?: { client: () => QuotaRedis; prefix: string }; db?: never }
@@ -38,7 +40,7 @@ type SharedCounter =
 
 export type CodeQuotaOptions = SharedCounter & { perHour?: number; perDay?: number }
 
-/** Контекст хука `before` Better Auth. */
+/** Context of the Better Auth `before` hook. */
 export interface CodeQuotaContext {
   path?: string
   body?: unknown
@@ -49,7 +51,7 @@ export interface CodeQuotaContext {
   ) => Error
 }
 
-/** Запрос в окно: `undefined` — в пределах, число — через сколько секунд окно откроется заново. */
+/** A request into the window: `undefined` means within the limit, a number is in how many seconds the window opens anew. */
 type Consume = (key: string, seconds: number, max: number) => number | undefined | Promise<number | undefined>
 
 function inMemory(): Consume {
@@ -73,7 +75,7 @@ function inRedis({ client, prefix }: { client: () => QuotaRedis; prefix: string 
     const redis = client()
     const name = `${prefix}:code-quota:${key}`
     const count = await redis.incr(name)
-    /* `NX`: срок ставится при открытии окна, а если процесс упал между командами — следующим запросом. */
+    /* `NX`: the expiry is set when the window opens, and if the process died between the commands, by the next request. */
     await redis.expire(name, seconds, 'NX')
     if (count <= max) return undefined
     const left = await redis.ttl(name)
@@ -81,7 +83,8 @@ function inRedis({ client, prefix }: { client: () => QuotaRedis; prefix: string 
   }
 }
 
-/* Одной командой: два пода с одним адресом встают в очередь на строке, и счёт не теряется. Время — базы, одно на все поды. */
+/* In one command: two pods with the same address queue up on the row, and no count is lost.
+   The time is the database's, one for all pods. */
 function inPostgres(db: QuotaDatabase): Consume {
   const isOver = sql`${codeQuotas.expiresAt} <= now()`
   const forget = async (): Promise<void> => {
@@ -109,19 +112,21 @@ function inPostgres(db: QuotaDatabase): Consume {
         left: sql<number>`ceil(extract(epoch from ${codeQuotas.expiresAt} - now()))::int`,
       })
     if (window === undefined) throw new Error('база не вернула окно предела')
-    /* Адреса присылает кто угодно: закрытые окна убирает тот, кто открывает новое. */
+    /* Anyone at all can send addresses: closed windows are removed by whoever opens a new one. */
     if (window.count === 1) await forget()
     return window.count <= max ? undefined : Math.max(window.left, 1)
   }
 }
 
-/** Таблицы нет или роль подов её не видит: это не обрыв, само не пройдёт. */
+/** The table is missing or the pods' role cannot see it: this is not a dropped connection, it will not fix itself. */
 const isNotInstalled = (error: unknown): boolean =>
   ['42P01', '3F000', '42501'].some((state) => hasSqlState(error, state))
 
 /**
- * Проверка для хука `before` Better Auth; сверх предела бросает 429 с `Retry-After`. В самом `sendVerificationOTP` ей не место: исключение
- * оттуда Better Auth глотает, и отказ стал бы тихим 200. Адрес считается, есть такой пользователь или нет: по отказу этого не узнать.
+ * Check for the Better Auth `before` hook; over the limit it throws 429 with `Retry-After`.
+ * It does not belong in `sendVerificationOTP` itself: Better Auth swallows an exception thrown there,
+ * and the refusal would become a silent 200. An address is counted whether such a user exists or not:
+ * the refusal does not reveal it.
  */
 export function createCodeQuota({ perHour = 10, perDay = 30, redis, db }: CodeQuotaOptions = {}): (
   context: CodeQuotaContext,
@@ -132,17 +137,17 @@ export function createCodeQuota({ perHour = 10, perDay = 30, redis, db }: CodeQu
   else consume = inMemory()
 
   return async (context) => {
-    /* Запросы кодов других видов закрывали бы вход чужому адресу, не послав ни письма. */
+    /* Requests for other kinds of codes would close sign-in for someone else's address without sending a single email. */
     const address = codeRequestAddress(context)
     if (address === undefined) return
     const key = createHash('sha256').update(address).digest('hex')
     let retryAfter: number | undefined
     try {
-      /* В сутки идёт только то, что прошло часовое окно, то есть сами письма: иначе нетерпеливые нажатия после отказа закрыли бы вход на
-         сутки. */
+      /* Only what passed the hourly window goes into the daily one, i.e. the emails themselves:
+         otherwise impatient clicks after a refusal would close sign-in for a day. */
       retryAfter = (await consume(`1h:${key}`, HOUR, perHour)) ?? (await consume(`1d:${key}`, DAY, perDay))
     } catch (error) {
-      /* Предел — от злоупотребления, и вход из-за него вставать не должен. */
+      /* The limit is against abuse, and sign-in must not stop because of it. */
       const text = 'счётчик кодов недоступен, письмо уходит без предела'
       if (isNotInstalled(error)) logger.warn(`${text}: нужен шаг мигратора codeQuotaSchema`, error)
       else logger.info(text, error)

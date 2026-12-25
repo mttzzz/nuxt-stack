@@ -3,18 +3,18 @@ import { closing, lineOf, type Source, valueEnd } from './source.ts'
 
 const HOOK = /(?<quote>["'`])app:manifest:update\k<quote>\s*(?<after>,|:|\()/gu
 const CLICK = /\bonClick\s*(?<after>:|\()/u
-/* Своя перезагрузка: средствами Nuxt или браузера. */
+/* A reload of its own: by means of Nuxt or the browser. */
 const RELOAD = /\breloadNuxtApp\b|\blocation\.reload\b/u
 
-/* Код обработчика без строк: значение свойства или аргумент `hook(…)`, в методе объекта — его тело. */
+/* Handler code without strings: a property value or a `hook(…)` argument, for an object method its body. */
 function handlerText({ bare }: Source, start: number, after: string): string {
   if (after !== '(') return bare.slice(start, valueEnd(bare, start))
   const open = bare.indexOf('{', closing(bare, start - 1))
   return bare.slice(start, closing(bare, open) + 1)
 }
 
-/* Тело функции, объявленной в этом же файле под этим именем: блок или выражение стрелки до конца строки. Переменная с не-функцией —
-   пусто: у неё нет конца, и в «тело» попал бы весь остаток файла. */
+/* Body of the function declared in this same file under this name: a block, or an arrow expression up to the end of the line. A variable
+   holding a non-function yields an empty string: it has no end, and the whole rest of the file would get into the "body". */
 function localBody({ bare }: Source, name: string): string {
   const declaration = new RegExp(
     String.raw`\bfunction\s+${name}\s*(?=\()|\b(?:const|let)\s+${name}\s*=\s*(?:async\s*)?(?:function\s*)?(?=\(|[\w$]+\s*=>)`,
@@ -32,7 +32,7 @@ function localBody({ bare }: Source, name: string): string {
   return bare.slice(open + 1, end === -1 ? undefined : end)
 }
 
-/* Без `onClick`: перезагрузка по кнопке уведомления — решение человека, а не обработчика. */
+/* Without `onClick`: a reload by a notification button is a person's decision, not the handler's. */
 function withoutClicks(code: string): string {
   let rest = code
   for (let match = CLICK.exec(rest); match !== null; match = CLICK.exec(rest)) {
@@ -51,8 +51,8 @@ function reloads(source: Source, handler: string): boolean {
 }
 
 /**
- * `app:manifest:update` не перезагружает сам. Перезагрузкой после выкатки владеет пакет: он ждёт перехода и спрашивает `canReload`, а
- * своя перезагрузка в обработчике сводит это на нет и стирает набранное.
+ * `app:manifest:update` does not reload by itself. The package owns the reload after a rollout: it waits for a navigation and asks
+ * `canReload`, while a reload of its own in the handler defeats this and wipes what has been typed.
  */
 export const manifestReloadGuard = defineGuard('Перезагрузка после выкатки', (project) => ({
   'обработчик app:manifest:update не перезагружает сам'() {

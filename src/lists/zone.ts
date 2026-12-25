@@ -1,4 +1,5 @@
-/* КАЛЕНДАРЬ И ЗОНЫ без `drizzle-orm`: дни нужны и условиям списков на сервере, и пресетам дат, которые читает ещё и браузер. */
+/* CALENDAR AND ZONES without `drizzle-orm`: days are needed by server list conditions
+ * and by date presets, which the browser reads too. */
 
 export interface Day {
   year: number
@@ -8,30 +9,30 @@ export interface Day {
 
 const DAY = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u
 
-/** `Date.UTC` читает годы 0–99 как 1900-е. */
+/** `Date.UTC` reads years 0–99 as 1900s. */
 function utc({ year, month, day }: Day): number {
   const date = new Date(0)
   date.setUTCFullYear(year, month - 1, day)
   return date.getTime()
 }
 
-/** День по частям, которые могут выходить за месяц и год: `day: 0` — последний день прошлого месяца. */
+/** A day from parts that may go beyond the month and year: `day: 0` is the last day of the previous month. */
 export function calendarDay(parts: Day): Day {
   const date = new Date(utc(parts))
   return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() }
 }
 
-/** День `YYYY-MM-DD`, который есть в календаре. */
+/** A `YYYY-MM-DD` day that exists in the calendar. */
 export function parseDay(text: string): Day | undefined {
   const groups = DAY.exec(text)?.groups
   if (groups === undefined) return undefined
   const day = { year: Number(groups.year), month: Number(groups.month), day: Number(groups.day) }
   if (day.year < 1) return undefined
-  /* 30 февраля `setUTCFullYear` молча превращает в март. */
+  /* `setUTCFullYear` silently turns February 30 into March. */
   return new Date(utc(day)).toISOString().startsWith(text) ? day : undefined
 }
 
-/** Негодная зона — UTC: она приходит из адреса. */
+/** An invalid zone means UTC: the zone comes from the URL. */
 function zoneFormat(zone: string | null | undefined): Intl.DateTimeFormat | undefined {
   if (zone === null || zone === undefined || zone === '') return undefined
   try {
@@ -50,14 +51,15 @@ function zoneFormat(zone: string | null | undefined): Intl.DateTimeFormat | unde
   }
 }
 
-/** Насколько стенные часы зоны впереди UTC в этот момент. */
+/** How far the zone's wall clock is ahead of UTC at this instant. */
 function offsetAt(format: Intl.DateTimeFormat, instant: number): number {
   const parts = Object.fromEntries(format.formatToParts(instant).map(({ type, value }) => [type, Number(value)]))
   const { year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0 } = parts
   return utc({ year, month, day }) + ((hour * 60 + minute) * 60 + second) * 1000 - instant
 }
 
-/** Начало дня в зоне. Полуночи, которой нет (часы перевели в 00:00), соответствует первый час дня; повторённой — первая из двух. */
+/** Start of the day in the zone. A nonexistent midnight (clocks moved at 00:00) maps to the first hour
+ * of the day; a repeated one, to the first of the two. */
 export function startOfDay(day: Day, zone: string | null | undefined): Date {
   const wall = utc(day)
   const format = zoneFormat(zone)
@@ -68,7 +70,7 @@ export function startOfDay(day: Day, zone: string | null | undefined): Date {
   return new Date(matching.length > 0 ? Math.min(...matching) : wall - before)
 }
 
-/** Какой сейчас день в зоне. */
+/** What day it is now in the zone. */
 export function dayAt(instant: Date, zone: string | null | undefined): Day {
   const time = instant.getTime()
   const format = zoneFormat(zone)

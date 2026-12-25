@@ -7,7 +7,7 @@ import { useLiveSocket } from '../../src/live/client.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 import { startDev } from '../server/helpers/fixture.ts'
 
-/* Прод-сборка потребителя с сокетом и настоящий Chromium. Сессию вместо Better Auth читает плагин фикстуры. */
+/* A consumer's production build with a socket and a real Chromium. A fixture plugin reads the session instead of Better Auth. */
 
 setDefaultTimeout(60_000)
 
@@ -17,7 +17,7 @@ interface App {
   stop: () => Promise<void>
 }
 
-/** Что фикстура и тест кладут в `window`. */
+/** What the fixture and the test put into `window`. */
 type ProbeWindow = Window & {
   liveLog: string[]
   liveUser: (user: string | undefined) => void
@@ -49,7 +49,7 @@ async function start(port = '0'): Promise<App> {
 beforeAll(async () => {
   dir = await installFixture({ fixture: join(import.meta.dir, 'fixtures/app'), project: ['crossws'] })
   await buildFixture(dir, {})
-  /* Уход и «Назад» проверяются по-настоящему: Playwright выключает back/forward cache, а в headless shell его нет вовсе. */
+  /* Leaving and "Back" are tested for real: Playwright disables the back/forward cache, and headless shell has none at all. */
   ;[app, browser] = await Promise.all([
     start(),
     chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] }),
@@ -86,7 +86,7 @@ async function control(params: Record<string, string> = {}, server = app): Promi
 }
 
 const log = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as ProbeWindow).liveLog)
-/** Кадры и события сокета без чтений сессии. */
+/** Socket frames and events without session reads. */
 const frames = async (page: Page): Promise<string[]> => {
   const entries = await log(page)
   return entries.filter((entry) => !entry.startsWith('session '))
@@ -99,7 +99,7 @@ const logged = (page: Page, entry: string, times = 1): Promise<void> =>
   })
 const shown = (page: Page, text: 'online' | 'offline'): Promise<void> => page.getByText(text, { exact: true }).waitFor()
 
-/* Своё событие вместо настоящего: безголовый Chromium вкладку не морозит и по команде отладчика их не шлёт. */
+/* A synthetic event instead of a real one: headless Chromium does not freeze a tab, and does not send these even on a debugger command. */
 const emit = (page: Page, type: 'freeze' | 'resume' | 'pagehide' | 'pageshow'): Promise<unknown> =>
   page.evaluate((name) => {
     if (name === 'freeze' || name === 'resume') document.dispatchEvent(new Event(name))
@@ -110,7 +110,7 @@ interface TabOptions {
   user?: string
   server?: App
   prepare?: (page: Page) => Promise<unknown>
-  /** Открыть и не ждать соединения. */
+  /** Open and do not wait for the connection. */
   connecting?: boolean
 }
 
@@ -144,7 +144,7 @@ async function openTab({ user, server = app, prepare, connecting = false }: TabO
   return { page, context, user: name, errors, consoleLines }
 }
 
-/** Часы вкладки под управлением теста с этого мига; сокет уже открыт. */
+/** The tab's clock is under the test's control from this moment; the socket is already open. */
 async function holdClock(page: Page): Promise<void> {
   const now = await page.evaluate(() => Date.now())
   await page.clock.pauseAt(now + 1_000)
@@ -156,7 +156,7 @@ const setUser = (page: Page, user: string | undefined): Promise<void> =>
   }, user)
 
 const installClock = (page: Page): Promise<void> => page.clock.install()
-/** Часы под управлением теста, а разброс пауз — по верхней границе. */
+/** The clock is under the test's control, and the pause jitter is at its upper bound. */
 const slowestPauses = async (page: Page): Promise<void> => {
   await page.clock.install()
   await page.addInitScript(() => {
@@ -184,7 +184,7 @@ describe('соединение', () => {
 
     await own.stop()
     await shown(page, 'offline')
-    /* Хотя бы одна попытка в пустоту: сокет не открылся — перечитать сессию. */
+    /* At least one attempt into the void: the socket did not open, so reread the session. */
     await logged(page, 'refused')
     const restarted = await start(own.port)
     cleanups.push(restarted.stop)
@@ -303,9 +303,9 @@ describe('жизнь страницы', () => {
 
     await page.goto(`${app.origin}/plain`)
     await until(async () => (await control()).size === 0)
-    /* Страница из кеша не шлёт `load`. */
+    /* A page restored from the cache does not fire `load`. */
     await page.goBack({ waitUntil: 'commit' })
-    /* Не из кеша страница загрузилась бы заново, и `reconnect` в журнале не было бы. */
+    /* If not from the cache, the page would load anew, and there would be no `reconnect` in the log. */
     await logged(page, 'hello', 2)
 
     expect(await frames(page)).toEqual(['hello', 'reconnect', 'hello'])
@@ -321,7 +321,7 @@ describe('отказ и выключение', () => {
     await context.clearCookies()
     await control({ action: 'close', user, code: '1012' })
     await shown(page, 'offline')
-    /* Переподключение — отказ 401 — сессии нет. */
+    /* Reconnect — 401 refusal — there is no session. */
     await page.clock.runFor(1_000)
     await logged(page, 'session undefined')
     const attempts = await created(page)
@@ -341,7 +341,7 @@ describe('отказ и выключение', () => {
       await control({ action: 'refuse', user })
       await control({ action: 'close', user, code: String(code) })
       await logged(page, 'refused')
-      /* Не чаще: ни обычной лестницей, ни на возврате вкладки. */
+      /* No more often: neither by the usual backoff ladder nor on return to the tab. */
       for (const attempt of [2, 3]) {
         await page.clock.runFor(59_999)
         expect(await created(page)).toBe(attempt - 1)
@@ -353,12 +353,13 @@ describe('отказ и выключение', () => {
       await page.clock.runFor(1_000)
       expect(await created(page)).toBe(3)
 
-      /* «Вернуться из входа как»: сессия снова есть, `enabled` не менялся — долгая пауза новому адресу не указ. */
+      /* "Return from 'log in as'": the session exists again, `enabled` did not change — the long pause does not
+         apply to the new address. */
       await context.addCookies([{ name: 'user', value: `${user}-back`, url: app.origin }])
       await setUser(page, `${user}-back`)
       await page.clock.runFor(1)
       await logged(page, 'hello', 2)
-      /* Отложенной попытки по прежнему адресу не осталось: дальше минуты вторых сокетов нет. */
+      /* No pending attempt to the old address is left: for a minute and more afterwards there are no second sockets. */
       await page.clock.runFor(35_000)
       await control({ action: 'send', user: `${user}-back`, text: 'alive' })
       await logged(page, 'alive')
@@ -412,7 +413,8 @@ describe('отказ и выключение', () => {
     await logged(page, 'mine')
     expect(await frames(page)).toEqual(['hello', 'reconnect', 'hello', 'mine'])
 
-    /* Смена параметров без выключения: прежний сокет закрыт, новый открыт сразу, а закрытие прежнего его не задевает. */
+    /* Params change without disabling: the old socket is closed, the new one is opened immediately,
+       and the closing of the old one does not affect it. */
     await context.addCookies([{ name: 'user', value: 'third', url: app.origin }])
     await setUser(page, 'third')
     await page.clock.runFor(1)
@@ -441,7 +443,7 @@ describe('пинг и паузы', () => {
     const { page, user } = await openTab({
       prepare: async (tab) => {
         await tab.clock.install()
-        /* Разброс паузы — по верхней границе: переподключение ровно через секунду. */
+        /* Pause jitter is at its upper bound: reconnect after exactly one second. */
         await tab.addInitScript(() => {
           Math.random = () => 1
         })
@@ -455,7 +457,7 @@ describe('пинг и паузы', () => {
             if (message !== 'pong') route.send(message)
             else if (!isPongLost) {
               route.send(message)
-              /* Придёт после pong: по нему тест знает, что вкладка ответ получила. */
+              /* Arrives after pong: from it the test knows that the tab got the reply. */
               route.send('delivered')
             }
           })
@@ -463,7 +465,7 @@ describe('пинг и паузы', () => {
       },
     })
     await holdClock(page)
-    /* Сроки — от открытия сокета: `hello` приходит сразу за ним. */
+    /* Deadlines count from the socket opening: `hello` arrives immediately after it. */
     const openedAt = await page.evaluate(() => (window as unknown as ProbeWindow).helloAt)
     const runTo = async (sinceOpen: number): Promise<void> => {
       const now = await page.evaluate(() => Date.now())
@@ -479,7 +481,7 @@ describe('пинг и паузы', () => {
     isPongLost = true
     await runTo(61_000)
     await until(async () => pings === 2)
-    /* Ответ на пинг потерян, но пришёл другой кадр — и даже ошибка onMessage на нём срок не оставляет. */
+    /* The ping reply is lost, but another frame arrived — and even an onMessage error on it does not leave the deadline in place. */
     await control({ action: 'send', user, text: 'boom' })
     await logged(page, 'boom')
     await runTo(75_000)
@@ -511,7 +513,7 @@ describe('пинг и паузы', () => {
     await holdClock(page)
     const sockets = await created(page)
     let refusals = 0
-    /** Следующая попытка — ровно через `delay` мс; отказ по ней дошёл до вкладки. */
+    /** The next attempt is after exactly `delay` ms; its refusal has reached the tab. */
     const attemptAfter = async (delay: number): Promise<void> => {
       const before = await created(page)
       await page.clock.runFor(delay - 1)
@@ -531,7 +533,7 @@ describe('пинг и паузы', () => {
       await attemptAfter(delay)
       await refused()
     }
-    /* Выключение и включение паузу не обнуляют. */
+    /* Disabling and enabling do not reset the pause. */
     await page.evaluate((value) => {
       const probe = window as unknown as ProbeWindow
       probe.liveUser(undefined)
@@ -547,7 +549,7 @@ describe('пинг и паузы', () => {
     await attemptAfter(29_999)
     await refused()
 
-    /* Нижняя граница разброса: половина потолка. Соединение, прожившее 10 с, счётчик не сбрасывает. */
+    /* Lower bound of the jitter: half the ceiling. A connection that lived 10 s does not reset the counter. */
     await control({ action: 'allow', user })
     await attemptAfter(15_000)
     await shown(page, 'online')

@@ -9,8 +9,9 @@ import { type FakeSentry, type SentryEvent, startFakeSentry } from './helpers/fa
 import { BOT, BOT_URL, LAUNCH, PRIVATE_TEXT, SIGNATURE } from './helpers/secrets.ts'
 import { flushSdk, play, sdkReady } from './helpers/tab.ts'
 
-/* Прод-сборка потребителя под Bun: что на самом деле приходит в Sentry, когда падает сервер или вкладка. Пакет лежит в node_modules, а
-   `@opentelemetry/api` проекту не виден: без него сборка обязана работать. */
+/* A consumer's production build under Bun: what actually arrives in Sentry when the server or a tab fails.
+   The package is in node_modules, and `@opentelemetry/api` is not visible to the project: the build must work
+   without it. */
 
 setDefaultTimeout(60_000)
 
@@ -61,7 +62,7 @@ describe('встроенный скрипт', () => {
     const html = await (await fetch(url)).text()
 
     expect(files.filter((_file, index) => texts[index]!.includes('release-1'))).toEqual([])
-    /* Флаги SDK подставлены — значит, код трассировки и отладочной печати сборщик выбросил. */
+    /* The SDK flags are substituted, so the bundler has dropped the tracing and debug printing code. */
     expect(files.filter((_file, index) => /__SENTRY_(?:TRACING|DEBUG)__/u.test(texts[index]!))).toEqual([])
     expect(html).toContain('"release":"release-1"')
   })
@@ -77,14 +78,14 @@ describe('встроенный скрипт', () => {
   })
 })
 
-/** События, которые сервер отправил к этому моменту. */
+/** Events the server has sent by this moment. */
 async function serverEvents(): Promise<SentryEvent[]> {
   const flushed = await fetch(`${url}/api/flush`, { method: 'POST' })
   expect(await flushed.json()).toEqual({ drained: true })
   return sentry.takeEvents()
 }
 
-/** Журнал сервера, поднятого со своим файлом вместо stderr. */
+/** The log of a server started with its own file instead of stderr. */
 const readLog = () => Bun.file(join(dir, 'stderr.log')).text()
 
 const errorsOf = (events: SentryEvent[]) =>
@@ -196,7 +197,7 @@ test('в Sentry — ни тел, ни секретов, ни сессий зап
   })
   expect(wire).not.toMatch(/(?:TOKEN|COOKIE|HEADER|BODY|INNER)-SECRET/u)
   expect(wire).not.toMatch(/"type":"(?:sessions|transaction|span)"/u)
-  /* Запрос через node:http оставляет крошку, адрес в ней — без query; `fetch` крошек не пишет. */
+  /* A request via node:http leaves a breadcrumb, its address without the query; `fetch` writes no breadcrumbs. */
   expect(echo?.breadcrumbs).toMatchObject([{ category: 'http', data: { url: `${upstream.url.origin}/orders` } }])
   expect(upstreamRequests).toHaveLength(2)
   expect(
@@ -219,7 +220,7 @@ describe('запрос к боту не прошёл: ни токена, ни qu
     await loud?.exited
   })
 
-  /** Один сценарий: что пришло в Sentry и что сервер написал в журнал. */
+  /** One scenario: what arrived in Sentry and what the server wrote to the log. */
   async function outcomeOf(scenario: string) {
     const [seen, written] = [sentry.envelopes.length, (await readLog()).length]
     await fetch(`${loudUrl}/api/${scenario}`)
@@ -334,7 +335,7 @@ describe('туннель', () => {
 
   test.each<[string, () => BodyInit]>([
     ['больше 4 МиБ', () => ENVELOPE.padEnd(4 * 1024 * 1024 + 1)],
-    /* Через TransformStream: длину потока самого Blob клиент Bun знает и объявляет. */
+    /* Via TransformStream: the Bun client knows the length of a Blob's own stream and declares it. */
     ['без объявленной длины', () => new Blob([ENVELOPE]).stream().pipeThrough(new TransformStream())],
   ])('тело %s — 413, и в Sentry не уходит ничего', async (_name, body) => {
     const seen = sentry.envelopes.length
@@ -409,7 +410,7 @@ test('карты исходников загружены отдельным пр
 })
 
 describe('браузер', () => {
-  /* На localhost браузерный Sentry молчит, поэтому страница открыта под другим именем. */
+  /* Browser Sentry stays silent on localhost, so the page is opened under another name. */
   const HOST = 'app.example.test'
   let browser: Browser
   let origin: string
@@ -432,7 +433,7 @@ describe('браузер', () => {
     const page = await newPage()
     await page.goto(base + path)
     await page.getByRole('button').waitFor()
-    /* Здесь — что шлёт сам SDK; что было до него — late-sdk.test.ts. */
+    /* Here: what the SDK itself sends; what happened before it is in late-sdk.test.ts. */
     await sdkReady(page)
     return page
   }
@@ -500,7 +501,7 @@ describe('браузер', () => {
       const error = new TypeError('Failed to fetch dynamically imported module: https://cdn.example.com/x.js')
       const alive = { reason: 'not-stale', error, probes: ['200'], buildId: 'b1' }
       const exhausted = { reason: 'circuit-breaker', error, probes: ['404'], buildId: 'b1', attempts: 4, windowMs: 1 }
-      /* Повтор — не подряд: идущие подряд одинаковые события отсеял бы и сам SDK. */
+      /* The repeat is not consecutive: the SDK itself would also filter out identical consecutive events. */
       for (const detail of [alive, exhausted, { reason: 'cooldown', error, buildId: 'b1' }, exhausted]) {
         dispatchEvent(new CustomEvent('app:chunk-reload-blocked', { detail }))
       }
@@ -573,7 +574,7 @@ describe('браузер', () => {
     const seen = sentry.envelopes.length
     const page = await open()
     const marks = () => sentry.envelopes.slice(seen).filter((envelope) => envelope.includes('"type":"session"')).length
-    /* SDK шлёт её, когда вкладка освободится. */
+    /* The SDK sends it when the tab becomes free. */
     for (let attempt = 0; marks() === 0 && attempt < 100; attempt += 1) {
       await Bun.sleep(50)
     }
@@ -615,14 +616,14 @@ describe('браузер', () => {
     const chunks = join(dir, '.output/public/_nuxt')
     const files = (await readdir(chunks)).filter((name) => name.endsWith('.js'))
     const code = (await Promise.all(files.map((name) => Bun.file(join(chunks, name)).text()))).join('\n')
-    /* Имена интеграций переживают минификацию: это строки. */
+    /* Integration names survive minification: they are strings. */
     const names = ['BrowserTracing', 'Replay', 'ReplayCanvas', 'Feedback', 'BrowserProfiling', 'CaptureConsole']
 
     expect(names.filter((name) => new RegExp(`["'\`]${name}["'\`]`, 'u').test(code))).toEqual(['CaptureConsole'])
   })
 })
 
-/** Всё, что вкладка отправила. Последним уходит отчёт-метка: пришёл он — пришло и остальное. */
+/** Everything the tab has sent. A marker report goes last: once it has arrived, so has the rest. */
 async function eventsOf(page: Page): Promise<SentryEvent[]> {
   await flushSdk(page)
   await page.evaluate(() => {

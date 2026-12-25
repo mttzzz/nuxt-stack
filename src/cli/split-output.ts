@@ -1,6 +1,6 @@
-/* РАСКЛАДКА `.output` НА НЕСКОЛЬКО СЛОЁВ ОБРАЗА. Слой едет в реестр одним соединением, и скорость соединения — лотерея: монолитный
-   слой в сотни мегабайт порой едет минуты. Несколько слоёв заливаются параллельно, и худший случай становится короче.
-   Файл самодостаточен (только `node:`): Dockerfile копирует его в стадию, где нет `node_modules`. */
+/* SPLITTING `.output` INTO SEVERAL IMAGE LAYERS. A layer goes to the registry over one connection, and connection speed is a lottery:
+   a monolithic layer of hundreds of megabytes sometimes takes minutes. Several layers upload in parallel, and the worst case gets shorter.
+   The file is self-contained (only `node:`): the Dockerfile copies it into a stage that has no `node_modules`. */
 import { copyFileSync, linkSync, mkdirSync, readdirSync, readlinkSync, statSync, symlinkSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 
@@ -20,11 +20,11 @@ function place(source: string, target: string, link: boolean): void {
   try {
     linkSync(source, target)
   } catch {
-    copyFileSync(source, target) /* другая файловая система: жёсткая ссылка невозможна */
+    copyFileSync(source, target) /* different filesystem: a hard link is impossible */
   }
 }
 
-/** Раскладывает дерево в каталоги `b0…b<count-1>`: вместе они дают исходное дерево, каждый файл — ровно в одном. */
+/** Splits the tree into directories `b0…b<count-1>`: together they make up the source tree, each file is in exactly one. */
 export function splitOutput(source: string, target: string, count = DEFAULT_LAYERS): Layer[] {
   const layers: Layer[] = Array.from({ length: count }, () => ({ size: 0, files: [] }))
   const entries = readdirSync(source, { recursive: true, withFileTypes: true }).map((entry) => {
@@ -32,13 +32,13 @@ export function splitOutput(source: string, target: string, count = DEFAULT_LAYE
     return { entry, path: relative(source, path), size: entry.isFile() ? statSync(path).size : 0 }
   })
 
-  /* Каталоги целиком — в первый слой: пустой каталог иначе потерялся бы. */
+  /* All directories go into the first layer: otherwise an empty directory would be lost. */
   mkdirSync(join(target, 'b0'), { recursive: true })
   for (const { entry, path } of entries) {
     if (entry.isDirectory()) mkdirSync(join(target, 'b0', path), { recursive: true })
   }
 
-  /* От больших к малым, каждый — в самый лёгкий слой. */
+  /* Largest to smallest, each into the lightest layer. */
   const files = entries.filter(({ entry }) => !entry.isDirectory()).toSorted((a, b) => b.size - a.size)
   for (const { entry, path, size } of files) {
     const lightest = layers.reduce((least, layer) => (layer.size < least.size ? layer : least))
@@ -46,7 +46,7 @@ export function splitOutput(source: string, target: string, count = DEFAULT_LAYE
     lightest.size += size
     lightest.files.push(path)
   }
-  /* COPY несуществующего каталога уронил бы сборку образа, если файлов меньше, чем слоёв. */
+  /* COPY of a nonexistent directory would fail the image build if there are fewer files than layers. */
   for (const index of layers.keys()) mkdirSync(join(target, `b${index}`), { recursive: true })
   return layers
 }

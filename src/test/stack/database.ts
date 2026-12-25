@@ -1,6 +1,6 @@
 import postgres from 'postgres'
 
-/** Создаёт БД, если её нет. `adminUrl` — служебная БД того же сервера. */
+/** Creates the DB if it doesn't exist. `adminUrl` is a service DB on the same server. */
 export async function ensureDatabase(adminUrl: string, name: string): Promise<void> {
   if (!/^\w+$/u.test(name)) throw new Error(`Имя БД «${name}»: допустимы латиница, цифры и подчёркивание`)
   const sql = postgres(adminUrl, { max: 1, prepare: false, onnotice: () => {} })
@@ -9,7 +9,7 @@ export async function ensureDatabase(adminUrl: string, name: string): Promise<vo
   try {
     if (!(await isCreated())) await sql.unsafe(`create database "${name}"`)
   } catch (error) {
-    /* Её успел создать соседний процесс: код ошибки зависит от того, на каком шаге они столкнулись. */
+    /* A neighboring process managed to create it: the error code depends on the step at which they collided. */
     if (!(await isCreated())) throw error
   } finally {
     await sql.end({ timeout: 5 })

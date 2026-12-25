@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Пустые таблицы рядом с меню: широкая прокручивается вбок, узкая на компьютере помещается. */
+/* Empty tables next to the menu: the wide one scrolls sideways, the narrow one fits on a desktop. */
 const columnsOf = (count: number) =>
   Array.from({ length: count }, (_, index) => ({ id: String(index), header: `Ответственный_${index}` }))
 const TABLES = [

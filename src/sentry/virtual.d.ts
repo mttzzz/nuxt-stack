@@ -1,4 +1,4 @@
-/* Модули, которые `setup.ts` пишет в прод-сборку. */
+/* Modules that `setup.ts` writes into the production build. */
 
 declare module '#nuxt-stack/sentry/config' {
   export const dsn: string
@@ -13,7 +13,7 @@ declare module '#nuxt-stack/sentry/error-filter' {
 }
 
 declare module '#nuxt-stack/sentry/trace-link' {
-  /** `undefined` — у проекта нет `@opentelemetry/api`. */
-  /* oxlint-disable-next-line typescript/consistent-type-imports -- обычный импорт в объявлении модуля запрещён (TS2439) */
+  /** `undefined`: the project has no `@opentelemetry/api`. */
+  /* oxlint-disable-next-line typescript/consistent-type-imports -- a regular import is forbidden in a module declaration (TS2439) */
   export const traceLinkIntegration: (() => import('@sentry/core').Integration) | undefined
 }

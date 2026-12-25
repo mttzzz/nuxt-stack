@@ -1,4 +1,4 @@
-/* Своя тема проекта на тех же местах, что и заводская: обе обязаны действовать, а в споре главнее эта. */
+/* The project's own theme in the same places as the stock one: both must apply, and in a conflict this one wins. */
 export default defineAppConfig({
   ui: {
     tooltip: { slots: { content: 'ring-2' } },

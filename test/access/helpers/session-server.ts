@@ -3,28 +3,28 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 
-/* Сервер страницы, на которой работает `session-kit.ts`: HTML со скриптом пакета в <head>, код страницы и ручки Better Auth. Что и когда
-   ответит чтение сессии, решает тест. */
+/* Server of the page `session-kit.ts` runs on: HTML with the package's script in <head>, the page's code and
+   the Better Auth endpoints. The test decides what a session read gets in response and when. */
 
-/** Обрыв до ответа, обрыв посреди тела, молчание или статус отказа. */
+/** A drop before the response, a drop mid-body, silence or a failure status. */
 export type Failure = 'drop' | 'cut' | 'silent' | number
 
 interface State {
-  /** Содержимое `<script>` в <head>. */
+  /** Contents of the `<script>` in <head>. */
   script: string
-  /** Имя файла с кодом страницы: у новой выкатки оно другое. */
+  /** Name of the file with the page's code: a new rollout has a different one. */
   codeFile: string
-  /** Ответ на чтение сессии; обещание — ответ ещё в пути. */
+  /** Response to a session read; a promise means the response is still on its way. */
   answer: (request: IncomingMessage) => object | null | Promise<object | null>
-  /** Чем ответить на следующие чтения вместо него, по порядку. */
+  /** What to answer the next reads with instead of it, in order. */
   failures: Failure[]
-  /** Дошедшие чтения сессии: адрес с query. */
+  /** Session reads that arrived: the address with its query. */
   reads: string[]
 }
 
 export interface SessionServer extends State {
   origin: string
-  /** Код страницы «ещё грузится», пока не позовут возвращённое. */
+  /** The page's code is "still loading" until the returned function is called. */
   holdCode: () => () => void
   reset: () => void
   stop: () => Promise<void>
@@ -70,7 +70,7 @@ export async function startSessionServer(): Promise<SessionServer> {
 
   const server = createServer((request, response) => {
     const { pathname } = new URL(request.url!, 'http://localhost')
-    /* Соединение — на один запрос: оборванный на открытом браузер повторил бы сам. */
+    /* A connection serves one request: the browser would itself retry one dropped on an already open connection. */
     response.setHeader('connection', 'close')
     if (pathname.endsWith('/get-session')) {
       void readSession(request, response)

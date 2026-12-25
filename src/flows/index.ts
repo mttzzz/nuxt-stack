@@ -1,6 +1,7 @@
-/* ПУЛЬС ОБМЕНОВ С ЧУЖИМИ СЛУЖБАМИ. Задача прошла, а дело не сделано: ответ пуст, ошибка лежит в теле с кодом 200, токена нет, и код вышел
-   раньше. Исключения не было, поэтому очередь зелёная, а Sentry молчит. Исход называет сам код, здесь он только считается: что из этого
-   тревога, решает правило алерта. */
+/* PULSE OF EXCHANGES WITH THIRD-PARTY SERVICES. The job passed, but the work is not done: the response is
+   empty, the error sits in the body with code 200, there is no token and the code returned early. There was no
+   exception, so the queue is green and Sentry is silent. The code itself names the outcome, here it is only
+   counted: which of this is an alarm is decided by the alert rule. */
 
 import { type AnyRelations, type SQL, sql } from 'drizzle-orm'
 import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
@@ -9,7 +10,7 @@ import { rootCauseMessage } from '../postgres/root-cause.ts'
 import { hasSqlState, someCause } from '../postgres/sql-state.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { clip } from '../sentry/runtime/utils/clip.ts'
-/* Из своего файла, а не из `/logger`: юниты проектов подменяют тот модуль одним `createLogger`. */
+/* From its own file, not from `/logger`: project unit tests replace that module with `createLogger` alone. */
 import { createLogThrottle } from '../sentry/runtime/utils/log-throttle.ts'
 import { cleanText } from '../sentry/runtime/utils/server-text.ts'
 import { withDeadline } from '../server/deadline.ts'
@@ -19,47 +20,51 @@ const WAIT_MS = 1_000
 
 const logger = createLogger('flows')
 
-/** Поток — один обмен с чужой службой. По `kind` правило решает, что считать тишиной, `everySeconds` — ритм обмена: docs/flows.md. */
+/**
+ * A flow is one exchange with a third-party service. By `kind` the rule decides what counts as silence,
+ * `everySeconds` is the exchange rhythm: docs/flows.md.
+ */
 export type Flow =
   | { title: string; kind: 'schedule'; everySeconds: number }
   | { title: string; kind: 'people' | 'rare'; everySeconds?: never }
 export type FlowList = Readonly<Record<string, Flow>>
 
 export type Done<T> = { kind: 'done'; items: number; value: T }
-/** `reason` — текст проекта или пойманное исключение. */
+/** `reason` is the project's text or a caught exception. */
 export type NotDone = { kind: 'refused' | 'skipped'; reason: unknown; value: undefined }
 export type Outcome = Done<unknown> | NotDone
 
-/** Обмен прошёл: `items` — сколько всего пришло или ушло, ноль — честное «нового нет». `value` получит тот, кто позвал `run`. */
+/** The exchange succeeded: `items` is the total received or sent, zero is an honest "nothing new". The caller of `run` gets `value`. */
 export function done(items: number): Done<undefined>
 export function done<T>(items: number, value: T): Done<T>
 export function done(items: number, value?: unknown): Done<unknown> {
   return { kind: 'done', items, value }
 }
 
-/** Служба отказала, или её ответ не годится. */
+/** The service refused, or its response is unusable. */
 export const refused = (reason: string): NotDone => ({ kind: 'refused', reason, value: undefined })
 
-/** До службы дело не дошло: нет токена, выключено. Это не успех: поток, который только пропускают, поднимет тревогу. */
+/** The service was never reached: no token, switched off. This is not a success: a flow that is only ever skipped will raise an alarm. */
 export const skipped = (reason: string): NotDone => ({ kind: 'skipped', reason, value: undefined })
 
-/** Экземпляр drizzle проекта, а не транзакция: неудачная запись оборвала бы и её. */
+/** The project's drizzle instance, not a transaction: a failed write would abort the transaction too. */
 export type FlowsDatabase = Pick<PgAsyncDatabase<PgQueryResultHKT, AnyRelations>, 'execute'>
 
 export interface Flows<List extends FlowList> {
-  /** Выполняет работу и записывает исход, который она назвала. Исключение — отказ, и вызвавший получает его же. */
+  /** Runs the work and records the outcome it named. An exception is a failure, and the caller gets that same exception. */
   run: <O extends Outcome>(name: keyof List & string, work: () => Promise<O>) => Promise<O['value']>
-  /** Записывает исход работы, сделанной в другом месте. Не бросает. */
+  /** Records the outcome of work done elsewhere. Does not throw. */
   record: (name: keyof List & string, outcome: Outcome) => Promise<void>
 }
 
-/* В тексте ошибки бывает что угодно: тело ответа, SQL с данными людей, ключ в адресе. Остаётся первая строка корня причины до первой `{` или
-   тега, без секретов, а от адреса — только хост: ключ бывает и в пути. Режется текст ещё до чистки: на мегабайтах она остановила бы процесс. */
+/* An error text can contain anything: a response body, SQL with people's data, a key in a URL. What remains
+   is the first line of the root cause up to the first `{` or tag, without secrets, and of a URL only the host:
+   a key can also be in the path. The text is cut even before cleaning: on megabytes cleaning would stall the process. */
 function reasonText(reason: unknown): string {
   const start = rootCauseMessage(reason).slice(0, 2_000)
   const text = cleanText(start.replaceAll(/^\s+|(?:[\n\r{]|<[a-z!?]|\[object ).*$/gisu, ''))
     .replaceAll(/(?<host>\w:\/\/[^\s/?#"]+)[^\s"]*/gu, '$<host>')
-    /* Нулевой байт Postgres не хранит и отверг бы всю запись. */
+    /* Postgres does not store the null byte and would reject the whole write. */
     .replaceAll(/[\s\p{Cc}]+/gu, ' ')
   return clip(text, REASON_LENGTH).replace(/[ :[]+$/u, '') || (reason instanceof Error ? reason.name : 'без причины')
 }
@@ -68,36 +73,37 @@ function changes(outcome: Outcome): SQL {
   if (outcome.kind === 'done') {
     if (outcome.items > 0) return sql`done = done + 1, items = items + ${outcome.items}, last_success_at = now()`
     if (outcome.items === 0) return sql`empty = empty + 1, last_success_at = now()`
-    /* Поле ответа переименовали, и вместо числа пришло `undefined`: это поломка, а не «пусто». */
+    /* A response field was renamed and `undefined` arrived instead of a number: that is a breakage, not "empty". */
     return changes(refused(`done(${outcome.items})`))
   }
   const counter = sql.identifier(outcome.kind)
   return sql`${counter} = ${counter} + 1, last_failure_at = now(), last_reason = ${reasonText(outcome.reason)}`
 }
 
-/** Пульс в базе проекта; таблицу и строки ставит `flowsSchema` из `/flows/migrate`. `flows` — тот же список: по нему проверяются имена. */
+/** Heartbeat in the project database; `flowsSchema` from `/flows/migrate` sets up the table and rows.
+ * `flows` is the same list: names are checked against it. */
 export function createFlows<List extends FlowList>({ db }: { db: FlowsDatabase; flows: List }): Flows<List> {
-  /* Раз в сутки на причину: пока та жива, записей были бы сотни. */
+  /* Once a day per cause: while the cause lasts, there would be hundreds of log entries. */
   const throttle = createLogThrottle(24 * 60 * 60_000)
 
-  /* Не бросает: пульс не повод ронять работу, о которой он говорит. */
+  /* Does not throw: the heartbeat is no reason to fail the work it reports on. */
   async function write(name: string, outcome: Outcome): Promise<void> {
     try {
-      /* Попытку остановила выкатка. О службе это ничего не говорит: скажет следующая. */
+      /* A rollout stopped the attempt. That says nothing about the service: the next attempt will. */
       if (outcome.kind !== 'done' && someCause(outcome.reason, (link) => link.name === 'AbortError')) return
       await db.execute(sql`update nuxt_stack_flows.flows set ${changes(outcome)} where name = ${name}`)
     } catch (error) {
-      /* Только корень причины: в обёртке drizzle — запрос с `last_reason`, а ей не место вне базы проекта. */
+      /* Only the root cause: the drizzle wrapper carries the query with `last_reason`, which must not leave the project database. */
       const cause = rootCauseMessage(error)
       if (throttle(cause) === undefined) return
-      /* Таблицы нет или роль подов её не видит: это не обрыв, само не пройдёт. */
+      /* The table is missing or the pods' role cannot see it: this is not a dropped connection and will not fix itself. */
       if (hasSqlState(error, '42P01') || hasSqlState(error, '42501'))
         logger.warn('пульс не пишется: нужен шаг мигратора flowsSchema', { error: cause })
       else logger.info('пульс не записан', { error: cause })
     }
   }
 
-  /* Срок ограничивает ожидание, а не запись: очнётся база — исход дойдёт. */
+  /* The deadline limits the wait, not the write: if the database recovers, the outcome will get there. */
   async function record(name: string, outcome: Outcome): Promise<void> {
     await withDeadline(write(name, outcome), WAIT_MS)
   }

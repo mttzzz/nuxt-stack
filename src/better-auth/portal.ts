@@ -1,7 +1,8 @@
-/* ВХОД ПОРТАЛА — плагин Better Auth, а не обёртка над `betterAuth`: конфиг остаётся конфигом проекта, и типы его плагинов не теряются.
+/* PORTAL SIGN-IN is a Better Auth plugin, not a wrapper around `betterAuth`: the config stays the project's
+   config, and the types of its plugins are not lost.
 
-   Вкладка зовёт четыре–шесть ручек, а Better Auth с плагинами отвечает на полсотни, и новая версия приносит ещё. Поэтому снаружи отвечает
-   только названное. */
+   A tab calls four to six endpoints, while Better Auth with plugins answers on about fifty, and a new version
+   brings more. So from outside only what is named answers. */
 
 import { withScope } from '@sentry/bun'
 import type { BetterAuthOptions, BetterAuthPlugin } from 'better-auth'
@@ -16,28 +17,30 @@ import { refuseUnknownEmail } from './known-email.ts'
 import { rethrowSessionReadFailure } from './session-read-failure.ts'
 
 const PORTAL_ID = 'nuxt-stack-portal'
-/** Что зовёт вкладка любого портала. */
+/** What a tab of any portal calls. */
 const SIGN_IN_PATHS = ['/get-session', '/sign-out', SEND_CODE_PATH, '/sign-in/email-otp']
-/* Больше чужих адресов не помним: их присылает кто угодно. */
+/* We remember no more foreign addresses than this: anyone can send them. */
 const MAX_UNKNOWN = 100
-/* Приложение знает один адрес портала, остальное читает из документа OAuth. Закрытую из этих трёх оно всё равно позовёт: подключение
-   оборвётся, а доступ, который человек отозвал, останется живым. */
+/* The app knows one portal address and reads the rest from the OAuth document. It will call a closed one of these
+   three anyway: the connection will break, and access that the person revoked will stay alive. */
 const CALLED_BY_APP = ['authorization_endpoint', 'token_endpoint', 'revocation_endpoint']
 
 const logger = createLogger('sign-in')
 
 export interface PortalOptions {
   /**
-   * Ручки Better Auth, открытые сверх входа: `/admin/impersonate-user`, адреса OAuth. `:имя` — любой один кусок пути. Остальные отвечают 404
-   * без тела, и ручка нового плагина или новой версии сама не откроется. Серверным вызовам `auth.api.*` это не мешает.
+   * Better Auth endpoints open in addition to sign-in: `/admin/impersonate-user`, OAuth addresses. `:name` is any
+   * single path segment. The rest answer 404 with no body, and an endpoint of a new plugin or a new version will
+   * not open by itself. This does not affect server-side `auth.api.*` calls.
    */
   open?: readonly string[]
   codeQuota?: CodeQuotaOptions
-  /** `allow` — незнакомому адресу не отказывают: регистрация открыта или список адресов — тайна. */
+  /** `allow`: an unknown address is not refused: registration is open or the list of addresses is a secret. */
   unknownEmail?: 'refuse' | 'allow'
   /**
-   * Позвали закрытое; один раз на каждый адрес. Без неё о ручке, которую зовёт своя страница, говорит `warn` (это issue в Sentry): в `open` она
-   * забыта. Остальных — сканеры, проверки, чужие программы — называет строка в журнале. Ручка с параметром названа шаблоном
+   * A closed endpoint was called; fires once per address. Without it, an endpoint that the portal's own page
+   * calls is reported by `warn` (that is an issue in Sentry): it was forgotten in `open`. The rest (scanners,
+   * checks, third-party programs) are named by a log line. An endpoint with a parameter is named by its pattern
    * (`/reset-password/:token`).
    */
   onClosed?: (path: string) => void
@@ -49,14 +52,14 @@ function fits(pattern: string, path: string): boolean {
   return names.length === parts.length && names.every((name, index) => name === parts[index] || name.startsWith(':'))
 }
 
-/* Как у самого Better Auth: без `basePath` и слешей на конце, а вне `basePath` — путь целиком. */
+/* Same as in Better Auth itself: without `basePath` and trailing slashes, and outside `basePath` the whole path. */
 function pathOf(url: string, baseURL: string): string {
   const path = new URL(url).pathname.replace(/\/+$/u, '')
   const base = new URL(baseURL).pathname.replace(/\/+$/u, '')
   return path.startsWith(`${base}/`) ? path.slice(base.length) : path
 }
 
-/** Ручки, до которых запрос снаружи дойдёт: серверные роутер Better Auth не подключает. */
+/** Endpoints a request from outside can reach: the Better Auth router does not mount server-only ones. */
 function httpPaths(api: object): string[] {
   const endpoints: { path?: string; options?: { metadata?: { SERVER_ONLY?: boolean } } }[] = Object.values(api)
   return endpoints.flatMap(({ path, options }) =>
@@ -64,7 +67,7 @@ function httpPaths(api: object): string[] {
   )
 }
 
-/* Заголовок ставит браузер, и подделать его страница не может. */
+/* The browser sets this header, and a page cannot forge it. */
 const isFromOwnPage = ({ headers }: Request): boolean => headers.get('sec-fetch-site') === 'same-origin'
 
 function bare(row: Fields): Fields {
@@ -85,7 +88,7 @@ function withoutToken(answer: unknown): unknown {
   return cut
 }
 
-/* Issue — на каждую ручку: место вызова у всех одно, и вторая потерялась бы в закрытой issue первой. */
+/* An issue per endpoint: they all share one call site, and a second one would get lost in the closed issue of the first. */
 function reportForgotten(name: string): void {
   withScope((scope) => {
     scope.setFingerprint(['{{ default }}', name])
@@ -94,8 +97,9 @@ function reportForgotten(name: string): void {
 }
 
 /**
- * Плагин Better Auth для портала: снаружи отвечают вход и ручки из `open`. Внутри — предел писем с кодом, отказ незнакомому адресу и адрес
- * клиента за шлюзом. Стоит первым в `plugins`; хук `before` самого проекта идёт раньше него.
+ * Better Auth plugin for a portal: from outside, only sign-in and the endpoints in `open` respond.
+ * Inside: the limit on code emails, refusal of an unknown address, and the client address behind the
+ * gateway. Goes first in `plugins`; the project's own `before` hook runs before it.
  *
  * Answers over HTTP carry no session token; `auth.api.*` keeps it.
  */
@@ -113,7 +117,7 @@ export function portal({ open = [], codeQuota, unknownEmail = 'refuse', onClosed
       if (options.plugins?.[0]?.id !== PORTAL_ID) {
         throw new Error('[nuxt-stack] portal() — первым в plugins: плагин до него ответил бы и на то, чего нет в open')
       }
-      /* Списки Better Auth складывает, поэтому к своей настройке проекта не добавляется ничего. */
+      /* Better Auth concatenates the lists, so nothing is added to the project's own setting. */
       return options.advanced?.ipAddress ? {} : { options: { advanced: { ipAddress: clientAddressOptions } } }
     },
     async onRequest(request, context) {
@@ -135,8 +139,9 @@ export function portal({ open = [], codeQuota, unknownEmail = 'refuse', onClosed
       }
       return { response: new Response(null, { status: 404 }) }
     },
-    /* Общий предел Better Auth — на адрес, то есть на весь офис, и снимает его только пауза: вкладка соседа открылась бы с белым экраном. Ту же
-       сессию без предела читает любая ручка портала. Число — наибольшее, что поместится в базу, если счётчик проекта там. */
+    /* The general Better Auth limit is per address, that is, per whole office, and only a pause lifts it:
+       a colleague's tab would open with a white screen. Any portal endpoint reads the same session with no
+       limit. The number is the largest that fits in the database, if the project keeps the counter there. */
     rateLimit: [{ pathMatcher: (path) => path === '/get-session', window: 10, max: 2 ** 31 - 1 }],
     hooks: {
       before: [
@@ -159,7 +164,7 @@ export function portal({ open = [], codeQuota, unknownEmail = 'refuse', onClosed
   } satisfies BetterAuthPlugin
 }
 
-/** Экземпляр `betterAuth` проекта. */
+/** The project's `betterAuth` instance. */
 export interface PortalAuth {
   handler: (request: Request) => Promise<Response>
   api: object
@@ -167,7 +172,8 @@ export interface PortalAuth {
   $context: Promise<{ baseURL: string }>
 }
 
-/* Метаданные OAuth отдают не ручки, а плагины, и в корне домена тоже: есть ли документ по адресу, видно только из ответа. */
+/* OAuth metadata is served not by endpoints but by plugins, and at the domain root too:
+   only the response shows whether an address has a document. */
 async function documentAt({ handler }: PortalAuth, base: string, path: string): Promise<Fields | undefined> {
   const answers = await Promise.all([`${base}${path}`, new URL(path, base)].map((url) => handler(new Request(url))))
   const found = answers.find(({ status }) => status !== 404)
@@ -177,11 +183,13 @@ async function documentAt({ handler }: PortalAuth, base: string, path: string): 
 }
 
 /**
- * Для теста: что отвечает снаружи у экземпляра с `portal()`, по алфавиту. Ошибка — запись `open`, которая ничего не открывает, и подключение
- * приложения, которому чего-то не хватит: и то и другое иначе видно только на проде.
+ * For a test: what responds from outside on an instance with `portal()`, in alphabetical order. It is an
+ * error if an `open` entry opens nothing, or if an application connection is going to lack something:
+ * otherwise both show up only in production.
  */
 export async function openPaths(auth: PortalAuth): Promise<string[]> {
-  /* Вход, который не запускается, снаружи не отвечает ничего. Без `baseURL` в настройках Better Auth берёт адрес из запроса. */
+  /* A sign-in that fails to start answers nothing at all to outside requests.
+     Without `baseURL` in the settings, Better Auth takes the address from the request. */
   const base = (await auth.$context).baseURL || 'http://localhost/api/auth'
   const { plugins = [], disabledPaths = [] } = auth.options
   const plugin = plugins.find(({ id }) => id === PORTAL_ID)

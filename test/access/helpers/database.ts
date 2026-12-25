@@ -3,7 +3,7 @@ import { connect, createServer, type AddressInfo, type Socket } from 'node:net'
 
 import { openTestDatabase } from '../../jobs/database.ts'
 
-/* Таблицы Better Auth и права рядом. Внешних ключей нет: удалить пользователя, оставив его сессию, тест обязан уметь. */
+/* Better Auth tables with permissions alongside. No foreign keys: a test must be able to delete a user while leaving their session. */
 const TABLES = `
 drop table if exists "user", "session", "account", "verification", "profiles", "profiles_gone";
 create table "user" (
@@ -35,15 +35,15 @@ export async function openAccessDatabase() {
 }
 
 export interface DatabaseProxy {
-  /** Адрес базы через прокси. */
+  /** The database address through the proxy. */
   url: string
-  /** База пропала: соединения оборваны, новые отвергаются. */
+  /** The database is gone: connections are cut, new ones are rejected. */
   cut: () => Promise<void>
   restore: () => Promise<void>
   stop: () => Promise<void>
 }
 
-/** Прокси перед Postgres: сбой базы — настоящий, с тем, что в таком случае бросает драйвер. */
+/** A proxy in front of Postgres: the database failure is real, with whatever the driver throws in that case. */
 export async function startDatabaseProxy(databaseUrl: string): Promise<DatabaseProxy> {
   const target = new URL(databaseUrl)
   const sockets = new Set<Socket>()

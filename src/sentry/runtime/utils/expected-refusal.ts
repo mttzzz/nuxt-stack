@@ -6,14 +6,15 @@ interface ApiFailure extends Error {
   data?: unknown
 }
 
-/* Отказ API: сама `FetchError` или ошибка Nuxt, сделанная из неё (`useFetch().error`, страница ошибки). Вторая похожа на `createError`. */
+/* An API refusal: the `FetchError` itself or a Nuxt error made from it (`useFetch().error`, error page).
+   The latter looks like `createError`. */
 const isApiFailure = (error: Error): error is ApiFailure =>
   [error, error.cause].some((link) => link instanceof Error && link.name === 'FetchError')
 
 /**
- * Отказ, о котором SDK сам сообщать не должен, где бы он его ни поймал — в обработчике Vue, в брошенном промисе, в консоли: 4xx из
- * `createError` (нет права на страницу, нет такого адреса) и отказы API о сессии. Другие отказы API остаются событиями: 403 — это кнопка,
- * которую не должны были показать, а 503 шлюза видит только браузер.
+ * A refusal that the SDK must not report on its own, wherever it catches it (Vue handler, dropped promise, console): 4xx from
+ * `createError` (no permission for the page, no such address) and API refusals about the session. Other API refusals remain events:
+ * a 403 is a button that should not have been shown, and a gateway 503 is seen only by the browser.
  */
 export function isExpectedRefusal(error: unknown): boolean {
   if (!(error instanceof Error)) return false

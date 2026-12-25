@@ -9,7 +9,7 @@ import { buildLoadWatchdogScript } from '../../src/deploy-guard/inline/load-watc
 import { minifyInline } from '../../src/inline-scripts/minify.ts'
 import { buildEarlyBeaconScript } from '../../src/sentry/build/early-beacon.ts'
 
-/* Поведение скриптов — app.test.ts. Здесь то, чего свежий браузер не заметит. */
+/* The behavior of the scripts is in app.test.ts. Here is what a fresh browser would not notice. */
 
 const theme = {
   light: { bg: '</script><script>alert(1)</script>', fg: '<!-- <script>' },
@@ -25,7 +25,7 @@ const beacon = {
   version: '1.0.0',
 }
 
-/* Строки, числа и регулярки скрипта по порядку; имена полей не в счёт: кавычки у них минификатор снимает. */
+/* The script's strings, numbers and regexps in order; field names do not count: the minifier strips their quotes. */
 function literalsOf(script: string): unknown[] {
   const found: unknown[] = []
   const visit = (node: object): void => {

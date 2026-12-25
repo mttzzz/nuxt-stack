@@ -1,4 +1,4 @@
-/* Клиент, который соединения не закрывает. Обычным процессом: `bun test` вышел бы сам, что бы после набора ни висело. */
+/* A client that never closes the connection. A plain process: `bun test` would exit by itself, whatever still hung after the suite. */
 import { connect } from 'node:net'
 
 import { type Answer, drip, SILENCE, tear, visit } from '../../../src/test/bad-service/server.ts'

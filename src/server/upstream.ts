@@ -1,5 +1,6 @@
-/** Вход пресета `bun` из Nitro, с которым сверен `entry.ts`: путь внутри пакета `nitro` и sha256 файла. У потребителя версия
- *  Nitro своя, поэтому сверяет и пакет, и гард потребителя: разошлись — в `entry.ts` может не хватать правки апстрима. */
+/** The entry of the Nitro `bun` preset that `entry.ts` was checked against: the path inside the `nitro`
+ *  package and the file's sha256. A consumer has its own Nitro version, so both the package and the
+ *  consumer's guard check it: if they differ, `entry.ts` may lack an upstream fix. */
 export const UPSTREAM_BUN_ENTRY = {
   nitroVersion: '3.0.261221-rc',
   path: 'dist/presets/bun/runtime/bun.mjs',

@@ -8,7 +8,7 @@ import { identify } from '../../src/test/stack/processes.ts'
 import { freePort, startBun, startCli } from './helpers/process.ts'
 import { gone, isUp, logOf, until, useStands } from './helpers/stands.ts'
 
-/* Прогон поднимает стенд сам: настоящий `bun test` с прелоадом, который ждёт `assertReady()`. */
+/* A run starts the stand itself: a real `bun test` with a preload that waits for `assertReady()`. */
 
 const { env, createProject, startRun, startRunner } = useStands('runs')
 
@@ -30,7 +30,7 @@ describe('стенд, который поднял прогон', () => {
   it('достаётся следующему прогону, если тот начался вскоре', async () => {
     const project = await createProject('', LONG_LINGER)
     expect(await startRun(project, 'первый').finish()).toBe(0)
-    /* Держатель успевает заметить, что прогонов нет. */
+    /* The holder has time to notice that there are no runs. */
     await delay(700)
     const second = startRun(project, 'второй')
     expect(await second.finish()).toBe(0)
@@ -67,7 +67,7 @@ describe('стенд, который поднял прогон', () => {
     const project = await createProject('', { lingerMs: 300 })
     const script =
       'bun test --preload ./test/preload.ts ./test/second.test.ts; while [ -n "$(ls .tmp/test-stack/runs)" ]; do sleep 0.1; done; sleep 1; echo жива'
-    /* Своя группа процессов — как у команды в терминале. */
+    /* Its own process group, like a command in a terminal. */
     const shell = startRunner(project, 'один', 'setsid', ['sh', '-c', script])
     expect(await shell.exited).toBe(0)
     expect(shell.output()).toContain('жива')
@@ -163,7 +163,7 @@ describe('стенд, поднятый руками', () => {
     expect(await startRun(project, 'первый').finish()).toBe(0)
     const second = startRun(project, 'второй')
     await second.started()
-    /* Записи прошлых прогонов здесь убрать больше некому. */
+    /* There is no one else here to remove the records of past runs. */
     expect(readdirSync(join(project.root, '.tmp/test-stack/runs'))).toEqual([`${identify(second.pid)}.manual`])
     expect(await second.finish()).toBe(0)
     expect(marks(second.output())).toEqual([])
@@ -230,7 +230,7 @@ describe('стенд не поднялся', () => {
 
     const failed = startRun(project, 'сломан', ['--isolate'], ['./test/run.test.ts', './test/second.test.ts'])
     expect(await failed.exited).toBe(1)
-    /* Журнал напечатан один раз, а не в каждом файле. */
+    /* The log is printed once, not in every file. */
     expect(failed.output().split('nuxt build упал с кодом 3')).toHaveLength(2)
     expect(failed.output()).toContain('[test:server] код выхода 1')
     expect(failed.output()).toContain('причина — в первой ошибке прогона и в .tmp/test-stack/server.log')
@@ -260,7 +260,7 @@ describe('стенд не поднялся', () => {
   it('нет Postgres и Redis — названы оба, сборка не начинается, и ждёт их прогон один раз, а не в каждом файле', async () => {
     const project = await createProject('', { servicesMs: 1_500, answerMs: 500 })
     const silent = await freePort()
-    /* Очередь соединений полна, разбирать её некому: новых ядро не замечает, и ответа нет никакого. */
+    /* The connection queue is full and no one drains it: the kernel ignores new ones, and there is no response at all. */
     const mute = `const address = { hostname: '127.0.0.1', port: ${silent}, socket: { data() {} } }
 Bun.listen(address)
 for (let i = 0; i < 600; i++) void Bun.connect(address)

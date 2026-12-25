@@ -1,5 +1,6 @@
 <script setup lang="ts">
-/* Порядок намеренный: запрет поиска после шаблона-функции в пустую оболочку не попадает, а в нарисованную страницу обязан. */
+/* The order is intentional: a search ban placed after a function template does not get into
+   the empty shell, but must get into a drawn page. */
 useHead({ titleTemplate: (title) => (title ? `${title} · my-app` : 'my-app') })
 useSeoMeta({ robots: 'noindex' })
 
