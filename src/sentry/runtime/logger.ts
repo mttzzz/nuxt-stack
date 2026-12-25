@@ -2,6 +2,7 @@ import { addBreadcrumb, captureException, getCurrentScope, isEnabled } from '@se
 import { consoleSandbox } from '@sentry/core'
 
 import { nativeConsole } from './utils/line-console.ts'
+import { siteOf } from './utils/log-call.ts'
 import { type LogMethod, type ReportingSdk, reportProblem } from './utils/logger-report.ts'
 import { printable, printableLine } from './utils/server-text.ts'
 
@@ -44,11 +45,11 @@ export function createLogger(tag: string): Logger {
       }
     },
     warn(message, ...args) {
-      reportProblem(sdk, 'warning', tag, message, args, logger.warn)
+      reportProblem(sdk, { level: 'warning', tag, message, args }, () => siteOf(logger.warn))
       print('warn', tag, message, args)
     },
     error(message, ...args) {
-      reportProblem(sdk, 'error', tag, message, args, logger.error)
+      reportProblem(sdk, { level: 'error', tag, message, args }, () => siteOf(logger.error))
       print('error', tag, message, args)
     },
   }

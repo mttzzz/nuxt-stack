@@ -39,7 +39,7 @@ bun add github:mttzzz/nuxt-stack#v3.8.0
 | `/query`                   | `@tanstack/vue-query`                       |
 | `/query/notice`            | `@tanstack/vue-query`, `@nuxt/ui`           |
 | `/test/component`          | `unimport`, `@happy-dom/global-registrator` |
-| `/test/e2e`                | `@playwright/test`, только для `standTest`  |
+| `/test/e2e`                | `@playwright/test`, кроме бюджета           |
 
 ## Настройка
 
@@ -106,7 +106,7 @@ export default defineNuxtConfig({
 | `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                                 |
 | `/uploads`, `/uploads/client`, `/uploads/rules`  | [файлы людей прямо в хранилище](docs/uploads.md)                                               |
 | `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                        |
-| `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов](docs/tests.md)                                                    |
+| `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов, вес первого экрана](docs/tests.md)                                |
 | `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                          |
 | —                                                | [интерфейс: чем из Nuxt UI заменить своё](docs/interface.md)                                   |
 
@@ -121,6 +121,12 @@ export default defineNuxtConfig({
   `event.context.user`. Намеренный 4xx из `createError` и отказы API о сессии сами не уходят, только через логгер; 403 от API и 503 шлюза —
   события. Страницы, чьё окружение не починить, — `client.disabledRoutes`. Шум браузера и фреймворка глушит встроенный список, сетевые
   сбои — `ignoreNetworkErrors`.
+- SDK браузера — отдельный файл. Страница берёт его после первого экрана: когда вкладка освободится, но не позже двух секунд после старта, а при
+  первой ошибке — сразу. Ошибки, строки консоли и вызовы логгера, случившиеся раньше, уходят через него со своим временем, стеком и метками.
+  Закрыли страницу до этого или файл не дошёл — уходят без него, но без аргументов и крошек. Кликов, запросов и переходов первых секунд в
+  крошках нет: их записывает сам SDK.
+- `@sentry/vue` и `@sentry/core` в коде страниц не импортируйте: SDK вернётся в первый файл, а это 30 КБ сжатого кода до первого кадра. Об
+  ошибке сообщает логгер.
 - Приложение, которое не поднялось, сообщает о себе само — скриптом из `<head>`, без SDK.
 - В проде запись в журнале — одна строка, перевод строки в ней — `\n`: поля и стек находятся по тексту сообщения. Так пишут и логгер, и любая
   `console.*`, в том числе чужая. В dev — как печатает консоль.
