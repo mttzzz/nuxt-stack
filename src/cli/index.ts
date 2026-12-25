@@ -31,6 +31,10 @@ const COMMANDS: Record<string, { usage: string; run: (args: string[]) => Promise
     usage: '— залить чанки сборки в бакет CDN (из каталога .output)',
     run: async () => (await import('./publish-assets.ts')).publishAssets(),
   },
+  'data-checks': {
+    usage: '[server/checks.ts] — задать вопросы к данным базе из POSTGRES_URL; только чтение',
+    run: async (args) => (await import('./data-checks.ts')).main(args),
+  },
   'deps-freshness': {
     usage: '[--github-output <файл>] — какие закреплённые версии отстали от релизов',
     run: async (args) => (await import('./deps-freshness.ts')).main(args),

@@ -35,6 +35,7 @@ bun add github:mttzzz/nuxt-stack#v3.8.0
 | `/live/redis`              | `crossws`, `ioredis`                        |
 | `/lists`                   | `drizzle-orm`, `zod`                        |
 | `/sessions`, `/operations` | `drizzle-orm`                               |
+| `/checks`                  | `drizzle-orm`                               |
 | `/query`                   | `@tanstack/vue-query`                       |
 | `/query/notice`            | `@tanstack/vue-query`, `@nuxt/ui`           |
 | `/test/component`          | `unimport`, `@happy-dom/global-registrator` |
@@ -103,6 +104,7 @@ export default defineNuxtConfig({
 | `/money`, `/money/byn.css`                       | [сумма в белорусских рублях и её знак](docs/money.md)                                          |
 | `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                            |
 | `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                                 |
+| `/checks`                                        | [ночная сверка: каких строк в базе быть не должно](docs/data-checks.md)                        |
 | `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                        |
 | `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов](docs/tests.md)                                                    |
 | `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                          |
@@ -615,6 +617,7 @@ stackGuards({
 | `nuxt-stack test:server`, `test:down`              | держать тестовый стенд между прогонами; погасить любой                                                  |
 | `nuxt-stack publish-assets`                        | залить чанки сборки в бакет; рабочий каталог — `.output`                                                |
 | `nuxt-stack split-output <.output> <куда> [слоёв]` | разложить сборку по слоям образа                                                                        |
+| `nuxt-stack data-checks [server/checks.ts]`        | задать [вопросы к данным](docs/data-checks.md) базе из `POSTGRES_URL`; только чтение                    |
 | `nuxt-stack deps-freshness`                        | какие версии вне `package.json` отстали: Bun, шаблон выкатки, imgproxy и свои из `scripts/deps-pins.ts` |
 
 ## Разработка

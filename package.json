@@ -66,6 +66,8 @@
     "./telegram": "./src/telegram/index.ts",
     "./better-auth": "./src/better-auth/index.ts",
     "./better-auth/migrate": "./src/better-auth/migrate.ts",
+    "./checks": "./src/checks/index.ts",
+    "./checks/migrate": "./src/checks/migrate.ts",
     "./jobs": "./src/jobs/index.ts",
     "./jobs/migrate": "./src/jobs/migrate.ts",
     "./migrate": "./src/migrate/index.ts",
