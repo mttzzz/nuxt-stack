@@ -72,6 +72,7 @@ POST /api/sync — не проверена: ходит в чужую служб�
 - **`admin?200`** — ответила так же, как о записи, которой нет: или закрыла, или показать нечего. Дайте чужой записи то же содержимое, что своей.
 - **годный запрос не подобран** — проверено только право на саму ручку: `admin?400` дошёл до тела, остальных остановили раньше. Чтобы проверить и
   запись, впишите тело в `bodies`.
+  A 404 is unclear there too (`guest?404`): it may be about a file the stand does not have.
 - **не проверена** — и почему.
 - **не описано** (not described) — the field looks like an id or a file, but there is no record for it, or the schema did not take your own one. A
   foreign one would then be refused for its form, and that says nothing about rights.

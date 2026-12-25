@@ -103,12 +103,12 @@ export function createRecords(described: Readonly<Record<string, string | Access
       /* Своя запись узнаётся и под чужим именем: `{ target: 'c-1' }`. */
       const known = all.find(({ own = '' }) => isDistinct(own) && own === String(value)) ?? find(field)
       const foreign = foreignOf((isAddress ? files : known) ?? {})
-      if (isAddress ? files.own === undefined || foreign.length === 0 : known === undefined && isId(field)) return undefined
+      if (isAddress ? files.own === undefined || foreign.length === 0 : known === undefined && isId(field))
+        return undefined
       /* The schema took a sample or an empty list, but not our own record: it would refuse a foreign one for its form, and that must not
          pass for a refusal of rights. */
       const own = ownOf(field)
-      const isComparable =
-        own.includes(value) || (typeof value !== 'object' && (own.length === 0 || !isSample(value)))
+      const isComparable = own.includes(value) || (typeof value !== 'object' && (own.length === 0 || !isSample(value)))
       return foreign.length === 0 || isComparable ? { isFile: isAddress, records: foreign } : undefined
     },
   }

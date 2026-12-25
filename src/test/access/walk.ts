@@ -15,7 +15,16 @@ import {
   writtenFields,
 } from './body.ts'
 import type { Change, Journal } from './journal.ts'
-import { type AccessRecords, createRecords, type Foreign, foreignOf, isDistinct, nowhere, type Records, word } from './records.ts'
+import {
+  type AccessRecords,
+  createRecords,
+  type Foreign,
+  foreignOf,
+  isDistinct,
+  nowhere,
+  type Records,
+  word,
+} from './records.ts'
 import { type ApiRoute, CATCH_ALL, closest, keyOf, PATH_PARAMETER, routeEntries } from './routes.ts'
 import type { AccessTableOptions } from './table.ts'
 

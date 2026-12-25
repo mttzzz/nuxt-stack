@@ -42,7 +42,7 @@ describe('вид записи узнаётся по имени', () => {
     ['clientId', 'c-own', CLIENT],
     ['toClientId', '', CLIENT],
     ['client_id', '', CLIENT],
-    ['clientIds', [], CLIENT],
+    ['clientIds', '', CLIENT],
     ['amoCRMLeadId', 0, LEAD],
     ['statusId', 'st-common', []],
     ['name', 'Проба', []],
@@ -70,7 +70,11 @@ describe('вид записи узнаётся по имени', () => {
 })
 
 describe('a refusal of the form must not pass for a refusal of rights', () => {
-  const rooms = createRecords({ room: { own: '1', foreign: '2' }, client: { own: 'c-own', foreign: 'c-foreign' }, status: 'st-new' })
+  const rooms = createRecords({
+    room: { own: '1', foreign: '2' },
+    client: { own: 'c-own', foreign: 'c-foreign' },
+    status: 'st-new',
+  })
   const at = (field: string, value: unknown) => rooms.foreignOf({ path: [field], value })
 
   test.each<[string, string, unknown]>([

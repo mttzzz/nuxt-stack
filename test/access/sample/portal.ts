@@ -453,7 +453,10 @@ export function createPortal(
         forRoles(['manager', 'admin'], async (event, user) => {
           const { id } = await personFor(user, param(event), canManage)
           /* Only the company's own domain: no value the table knows fits, so it has nothing to say about this field. */
-          const body = z.strictObject({ name: z.string().min(1), email: z.email().endsWith('@my-app.example').optional() })
+          const body = z.strictObject({
+            name: z.string().min(1),
+            email: z.email().endsWith('@my-app.example').optional(),
+          })
           const { name, email = null } = await readValidatedBody(event, body)
           await sql`update users set name = ${name}, email = coalesce(${email}, email), updated_at = now() where id = ${id}`
           return { id }
