@@ -30,6 +30,8 @@ export default defineNuxtConfig({
     },
   ],
   ssr: false,
+  /* Как ставит пакет (src/defaults/setup.ts). */
+  experimental: { defaults: { nuxtLink: { prefetchOn: { interaction: true, visibility: false } } } },
   buildDir: `.nuxt/${build}`,
   compatibilityDate: '2026-12-01',
   future: { compatibilityVersion: 5 },

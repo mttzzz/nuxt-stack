@@ -410,17 +410,22 @@ describe('приложение работает', () => {
     expect(tab.documents).toEqual(['/'])
   })
 
-  test('выкатка: предзагрузка нашла пропажу чанка → вкладка обновляется на месте', async () => {
+  test('выкатка: предзагрузка нашла пропажу чанка → вкладка не тронута, а щелчок открывает новую сборку', async () => {
     const { app, tab } = await openHome(plain)
     app.deploy()
 
+    const checked = tab.page.waitForResponse(
+      (response) => response.url().endsWith(aboutChunk()) && response.request().resourceType() === 'fetch',
+    )
     await click(tab, 'show link')
-    await until(() => tab.documents.length > 1, 'вкладка не обновилась')
-    await see(tab, 'home')
-
-    expect(tab.documents).toEqual(['/', '/?sdg-retry=chunk'])
-    expect(tab.path()).toBe('/')
+    expect((await checked).status()).toBe(404)
+    await Bun.sleep(500)
+    expect(tab.documents).toEqual(['/'])
     expect(tab.reports).toEqual([])
+
+    await tab.page.getByRole('link', { name: 'about link' }).click()
+    await tab.page.getByText('about release-2').waitFor()
+    expect(tab.documents).toEqual(['/', '/about?sdg-retry=chunk'])
   })
 
   test('сеть моргнула на ленивом компоненте → вкладка не тронута, повторное открытие загружает его', async () => {
