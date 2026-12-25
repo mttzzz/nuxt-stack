@@ -50,6 +50,18 @@ it('стенд не поднялся — наборы не начинаются,
   await gone(project, 60_000)
 })
 
+it('interrupted while the stand is being built: exits at once, the stand finishes the build and goes away', async () => {
+  const project = await createChecked()
+  project.hold('read')
+  const running = check(project)
+  await until('the build has begun', () => project.count('builds') === 1, 60_000)
+  running.kill('SIGINT')
+  expect(await running.exited).toBe(130)
+  expect(running.output()).toEndWith('ПРЕРВАНО: итога нет\n')
+  project.release('read')
+  await gone(project, 60_000)
+})
+
 it('прервали посреди набора — стенда не остаётся', async () => {
   const project = await createChecked()
   project.write(

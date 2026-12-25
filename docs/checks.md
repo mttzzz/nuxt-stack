@@ -41,7 +41,8 @@ pre-push:
 - **«ПРОВЕРЕНО НЕ ВСЁ»** — в этой копии нет файлов, которые ведёт git: документы на другую машину дорожка не возит, а формат того, чего нет, всегда
   верен. Код — 1, и хук отправку остановит. Удалили файл сами — `git rm`; не приехал — остальное уже проверено, повторите там, где лежит весь чекаут,
   один `bun run fmt:check`.
-- Ctrl+C и закрытое окно гасят всё, что она запустила, вместе с браузерами и серверами в своих сессиях.
+- Ctrl+C and a closed window stop everything it started, browsers and servers in sessions of their own included. One exception: a stand build that
+  has begun is [finished first](tests.md#стенд), and the next run gets it ready.
 
 ### `result.json`
 
