@@ -43,6 +43,17 @@ const MENU = 'app/utils/menu.ts'
 const PLUGIN = 'app/plugins/reload.client.ts'
 const RESET = 'lanes/db-reset.sql'
 const USERS = 'server/db/users.ts'
+
+/** Проект, у которого в pre-push один шаг; `scripts` дописаны к общим, `own` — свои проверки в `package.json`. */
+function oneStep(run: string, scripts: Record<string, string> = {}, own: string[] = ['test:project']): Changes {
+  const manifest: { scripts: Record<string, string> } = JSON.parse(GREEN['package.json'] ?? '')
+  const all = { ...manifest.scripts, 'test:unit': 'bun test ./test/unit', check: 'nuxt-stack check', ...scripts }
+  return {
+    'package.json': JSON.stringify({ ...manifest, scripts: all, 'nuxt-stack': { check: own } }),
+    'lefthook.yml': `pre-push:\n  jobs:\n    - run: ${run}\n`,
+  }
+}
+
 const reload = (text: string): Changes => ({ [PLUGIN]: text })
 const publicPage = (meta: string): Changes => ({
   'app/pages/join.vue': `<script setup lang="ts">\ndefinePageMeta({ ${meta} })\n</script>\n\n<template><p /></template>\n`,
@@ -113,6 +124,11 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'package.json: scripts.typecheck:vue:',
     },
     {
+      rule: 'линт, формат и типы — общими командами',
+      changes: edit('package.json', 'nuxt-stack prepare', 'bun --bun nuxt prepare'),
+      says: 'package.json: scripts.typecheck: "nuxt-stack prepare && bun run typecheck:ts && bun run typecheck:vue"',
+    },
+    {
       rule: 'перед пушем идут все три',
       changes: edit('lefthook.yml', 'bun run lint', 'bun run lint:changed'),
       says: 'lefthook.yml: в pre-push нет «bun run lint»',
@@ -121,6 +137,16 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       rule: 'перед пушем идут все три',
       changes: removed('lefthook.yml'),
       says: 'lefthook.yml: файла нет',
+    },
+    {
+      rule: 'перед пушем идут все три',
+      changes: oneStep('bun run test:unit'),
+      says: 'lefthook.yml: в pre-push нет «bun run typecheck:vue»',
+    },
+    {
+      rule: 'формат проверяется там, где лежат все файлы',
+      changes: oneStep('sh scripts/hook-run.sh bun run check'),
+      says: 'lefthook.yml: «sh scripts/hook-run.sh bun run check» — начните с LANE_PLACE=',
     },
     {
       rule: 'формат проверяется там, где лежат все файлы',
@@ -1150,6 +1176,17 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: edit('lefthook.yml', '    - name: project', '    - name: project\n      skip: true'),
       says: 'test/unit/infra/guards.test.ts: читает файлы проекта',
     },
+    /* Набор, который видит `nuxt-stack check`, — те же команды: правила о них действуют и здесь. */
+    {
+      rule: 'пути команд существуют',
+      changes: oneStep('bun run check', { 'test:component': 'bun test ./test/component' }),
+      says: 'test/component — такого пути нет',
+    },
+    {
+      rule: 'тесты, которых не видит --changed, идут отдельной командой',
+      changes: oneStep('bun run check', { 'test:unit': 'bun test ./test/unit --changed=main' }, []),
+      says: 'test/unit/infra/guards.test.ts: читает файлы проекта',
+    },
     {
       rule: 'команда без --changed не ждёт правок в отдельных каталогах',
       changes: edit('package.json', "-- . ':(exclude)docs'", '-- deploy lanes'),
@@ -1626,6 +1663,18 @@ it.each<[string, Name, string, Changes]>([
     'дорожка не пишет в Telegram',
     { 'server/utils/notes.ts': '/* NUXT_TELEGRAM_OLD_TOKEN больше не читается. */\nexport const notes = 1\n' },
   ],
+  ...(
+    [
+      ['checkScripts', 'перед пушем идут все три'],
+      ['checkScripts', 'формат проверяется там, где лежат все файлы'],
+      ['prePush', 'пути команд существуют'],
+      ['prePush', 'тесты, которых не видит --changed, идут отдельной командой'],
+    ] as const
+  ).flatMap(([name, rule]) =>
+    ['bun run check', 'bun nuxt-stack check', 'LANE_PLACE=home sh scripts/hook-run.sh bun run check --full'].map(
+      (run): [string, Name, string, Changes] => [`один шаг «${run}»: ${rule}`, name, rule, oneStep(run)],
+    ),
+  ),
   ['проект без дорожки', 'laneReset', 'сброс гасит задачи и расписания pg-boss', removed('lanes/lane.toml')],
   ['проект без таблиц входа', 'emailCase', 'у таблицы входа почта уникальна без учёта регистра', removed(USERS)],
   ['проект без формата', 'formatConfig', 'формат — общий', removed('.oxfmtrc.json')],

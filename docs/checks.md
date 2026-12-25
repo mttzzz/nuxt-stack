@@ -3,6 +3,52 @@
 У всех проектов одни команды, одни правила и под проверкой весь код: «зелено» у одного значит то же, что у другого. У проекта на этом пакете за этим
 следят гарды `checkScripts`, `lintConfig` и `formatConfig`, остальные берут то же копией.
 
+## Все проверки разом: `nuxt-stack check`
+
+```jsonc
+// package.json
+"scripts": { "check": "nuxt-stack check" },
+// Свои проверки — имена из scripts. Необязательно.
+"nuxt-stack": { "check": ["test:docs", "typecheck:services"] },
+```
+
+```yaml
+# lefthook.yml: один шаг вместо пяти–семи
+pre-push:
+  jobs:
+    - run: LANE_PLACE=<машина с полным чекаутом> sh scripts/hook-run.sh bun run check
+```
+
+Запускает то, что у проекта есть из `fmt:check`, `lint`, `typecheck`, `lint:vue`, `test:unit`, `test:component`, и свои. Идут они разом, поэтому видны
+все ошибки сразу. С **`--full`** — ещё `test:integration` и `test:e2e`, по очереди и только на зелёных быстрых; стенд из `test/stack.ts` поднимает сама,
+один на оба набора.
+
+```
+✓ fmt:check        0.9 с
+✗ lint             4.1 с
+    app/pages/index.vue:12:3: Promises must be awaited … [Error/typescript(no-floating-promises)]
+    весь вывод: .tmp/check/lint.log
+✓ test:unit        6.3 с, тестов 412, пропущено 83
+КРАСНО: lint — проверок 3, тестов 412, пропущено 83 (имена в .tmp/check/result.json), 7 с, коммит 1a2b3c4 и незакоммиченное
+```
+
+- **Верить последней строке и коду выхода:** 0 — проверено всё и всё зелено, 1 — нет, 130 — прервали. Конвейер код съедает: `nuxt-stack check | tail`
+  «зелен» всегда. Вывод и так короткий, полный журнал каждого шага — в `.tmp/check/<шаг>.log`.
+- **Программе — `.tmp/check/result.json`:** `outcome` (`green`, `red`, `incomplete`), `commit`, `dirty` (было ли незакоммиченное), `steps` с кодом, секундами,
+  числом тестов и именами пропущенных, `notRun` — до чего не дошло, `missing` — чего нет на диске. Прерванная проверка файла не оставляет.
+- **Пропущенные тесты посчитаны и названы.** У Playwright — с причиной из `test.skip(условие, 'причина')`; у `bun test` причину пишите в названии. Со
+  `--only-failures` Bun имён не печатает, остаётся число.
+- **Забытый `.only` — ошибка:** тесты идут с `CI=1`, а Playwright — с `forbidOnly`.
+- **«ПРОВЕРЕНО НЕ ВСЁ»** — в этой копии нет файлов, которые ведёт git: документы на другую машину дорожка не возит, а формат того, чего нет, всегда
+  верен. Код — 1, и хук отправку остановит. Удалили файл сами — `git rm`.
+- Ctrl+C и закрытое окно гасят всё, что она запустила, вместе с браузерами и серверами в своих сессиях.
+
+### `nuxt-stack prepare`
+
+То же, что `nuxt prepare`, но только когда `.nuxt` от этого изменится: сменились `nuxt.config.ts` и всё, что он импортирует, модули, зависимости, имена
+файлов в `app`, `server` и `shared`, экспорты для автоимпорта, `definePageMeta`, переменные окружения, которые читает конфиг. Правка шаблона, тела компонента
+или ручки подготовки не требует. Отпечаток лежит в самом `.nuxt`: удалили каталог — подготовит заново. Подходит и для `postinstall`.
+
 ## Команды
 
 ```jsonc
@@ -19,7 +65,7 @@
 
 | Проект       | `typecheck`                                                                            |
 | ------------ | -------------------------------------------------------------------------------------- |
-| Nuxt         | `bun --bun nuxt prepare && bun run typecheck:ts && bun run typecheck:vue`              |
+| Nuxt         | `nuxt-stack prepare && bun run typecheck:ts && bun run typecheck:vue`                  |
 | Vue без Nuxt | `bun check --no-script && vue-typecheck -p tsconfig.json --checker bun`                |
 | без Vue      | `bun check --no-script`, а проектов TypeScript несколько — по команде с `-p` на каждый |
 
@@ -33,9 +79,10 @@
 - **`lint:fix` — без `--fix-suggestions`**: он меняет поведение. Забытый `await` закрывает словом `void`, и проверка по-прежнему ничего не ждёт; копию
   `{ ...item, id }` в `map` превращает в `Object.assign(item, { id })`, и меняется исходный объект.
 - Своё — в конец общей команды, через `&&`: `… && bun run typecheck:packages`.
-- `fmt:check`, `lint`, `typecheck` и `lint:vue` идут в pre-push (`lefthook.yml`) без условий. `lint:vue` — после `typecheck`: тот пересобирает `.nuxt`. Пуш мимо хука — в той команде, без которой не выкатывают.
-- **`fmt:check` закрепите за машиной, где лежат все файлы:** `LANE_PLACE=<машина> sh scripts/hook-run.sh bun run fmt:check`. В копию на другой машине
-  `AGENTS.md` и `docs/` не ездят, и там проверка зелёная при любом их формате. То же — любой шаг, который читает документы.
+- В pre-push (`lefthook.yml`) без условий идёт `nuxt-stack check` или по отдельности `fmt:check`, `lint`, `typecheck` и `lint:vue`. Последний — после
+  `typecheck`: тот пересобирает `.nuxt`. Пуш мимо хука — в той команде, без которой не выкатывают.
+- **Формат закрепите за машиной, где лежат все файлы:** `LANE_PLACE=<машина> sh scripts/hook-run.sh bun run check` (или `bun run fmt:check`). В копию на
+  другой машине `AGENTS.md` и `docs/` не ездят, и сам `fmt:check` там зелёный при любом их формате. То же — любой шаг, который читает документы.
 - **`@types/bun` — не ниже 1.5.0.** По типам 1.4 `expect(…).rejects` и `.resolves` ничего не возвращают, и `await-thenable` просит убрать нужный `await`.
 - `eslint`, `prettier`, `oxlint`, `oxfmt`, `vue-tsc` не нужны. `@mttzzz/vue-typecheck` у всех одной версии, её называет гард: `v0.3.1`.
 

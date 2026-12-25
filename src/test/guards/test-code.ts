@@ -1,3 +1,4 @@
+import { expandScripts as expand } from '../../cli/check-steps.ts'
 import { at, type Checkout, list, record, textAt } from './checkout.ts'
 import { defineGuard } from './guard.ts'
 import { findCalls } from './source.ts'
@@ -43,19 +44,13 @@ interface TestRun {
   onlyChanged: boolean
 }
 
-/** Команды pre-push, у которых нет условий lefthook; скрипты package.json раскрыты. */
-/** Команда, где вместо `bun run <имя>` стоит текст скрипта. */
+/** Команда, где вместо `bun run <имя>` стоит текст скрипта, а вместо `nuxt-stack check` — всё, что он запускает. */
 export function expandScripts(project: Checkout, command: string): string {
-  const scripts = record(at(project.json('package.json'), 'scripts'))
-  const expand = (text: string, depth = 0): string =>
-    depth > 5
-      ? text
-      : text.replaceAll(/\bbun (?:--bun )?run (?<name>[\w:.-]+)/gu, (whole, name: string) =>
-          name in scripts ? expand(String(scripts[name]), depth + 1) : whole,
-        )
-  return expand(command)
+  const manifest = project.json('package.json')
+  return expand(command, record(at(manifest, 'scripts')), list(at(manifest, 'nuxt-stack.check')).map(String))
 }
 
+/** Команды pre-push, у которых нет условий lefthook; скрипты package.json раскрыты. */
 export function prePushCommands(project: Checkout): string[] {
   return list(at(project.yaml('lefthook.yml'), 'pre-push.jobs'))
     .filter((job) => ['skip', 'only', 'glob'].every((key) => at(job, key) === undefined))

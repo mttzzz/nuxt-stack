@@ -42,7 +42,7 @@ export const GREEN: Readonly<Record<string, string>> = {
       lint: 'bun lint --no-script --type-aware -f unix',
       'lint:fix': 'bun lint --no-script --fix --type-aware --type-check -f unix',
       'lint:vue': 'vue-typecheck lint -p .nuxt/tsconfig.app.json',
-      typecheck: 'bun --bun nuxt prepare && bun run typecheck:ts && bun run typecheck:vue',
+      typecheck: 'nuxt-stack prepare && bun run typecheck:ts && bun run typecheck:vue',
       /* Свои пакеты — в конце общей команды. */
       'typecheck:ts':
         'bun check --no-script -p .nuxt/tsconfig.server.json && bun check --no-script -p .nuxt/tsconfig.shared.json && bun check --no-script -p .nuxt/tsconfig.node.json && bun run typecheck:packages',
