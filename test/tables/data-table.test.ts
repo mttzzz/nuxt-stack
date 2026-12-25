@@ -503,6 +503,42 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  describe('rows that leave', () => {
+    const footer = () => page.getByRole('status').first().innerText()
+
+    test('a row the page removes leaves the selection too', async () => {
+      await open()
+      await row(1).waitFor()
+      await checkbox('Выбрать строку 1').click()
+      await checkbox('Выбрать строку 2').click()
+      await until(async () => /Выбрано 2/u.test(await footer()), true)
+      await button(`Удалить ${numberOf(1)}`).click()
+      await until(async () => /Выбрано 1\D/u.test(await footer()), true)
+    })
+
+    test('a colleague deletes a row below the first page: it leaves the screen and the sum', async () => {
+      await open()
+      await row(1).waitFor()
+      await loadRows(100)
+      await show(60)
+      await row(60).getByRole('checkbox').click()
+      await until(async () => /Выбрано 1\D/u.test(await footer()), true)
+      await page.evaluate(async () => {
+        await fetch('/api/orders/60', { method: 'DELETE' })
+        await list.refreshHead()
+      })
+      await until(() => row(60).count(), 0)
+      await until(async () => /Выбрано/u.test(await footer()), false)
+      await row(61).waitFor()
+    })
+  })
+
+  test("the words of a refusal are the project's own", async () => {
+    answer = refuse(429)
+    await open('/?words')
+    await says('Слишком часто. Подождите минуту.')
+  })
+
   describe('a click on a row', () => {
     const client = (id: number) => row(id).getByText('Ромашка')
     async function newTab(act: () => Promise<void>): Promise<string> {
@@ -586,6 +622,23 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(() => asked.at(-1)?.searchParams.get('cursor'), cursor)
       expect([await isBusy(), await scrolled()]).toEqual(['true', 0])
     }
+
+    test('with history «push», «Back» finds the row in an entry the list pushed, and then undoes its choice', async () => {
+      await open('/?history=push')
+      await row(1).waitFor()
+      await page.evaluate(() => list.setSort('createdAt', 'asc'))
+      await row(12_363).waitFor()
+      await page.evaluate(() => list.setSort('createdAt', 'desc'))
+      await row(1).waitFor()
+      await loadRows(200)
+      const left = await show(150)
+      await row(150).getByText(numberOf(150)).click()
+      await page.getByRole('heading', { name: 'Заказ 150' }).waitFor()
+      await page.goBack()
+      await until(() => placeOf(150), { ...left, isFocused: true })
+      await page.goBack()
+      await until(() => new URL(page.url()).searchParams.get('sortOrder'), 'asc')
+    })
 
     test('«Back» returns to the same row, even on the third page; «Forward» and «Back» again too', async () => {
       const left = await openDeep()
@@ -678,14 +731,36 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await count('Новых')).toBe(0)
     })
 
-    test('«Наверх» only deep down', async () => {
+    test('«Наверх» only deep down, and it lies over no row', async () => {
       await open()
       await row(1).waitFor()
       expect(await button('Наверх').count()).toBe(0)
       await scrollTo(1000)
+      const up = (await button('Наверх').boundingBox())!
+      const rows = (await scroller().boundingBox())!
+      expect(up.y, 'a press on a row menu must not scroll up instead').toBeGreaterThanOrEqual(rows.y + rows.height - 1)
       await button('Наверх').click()
       await until(scrolled, 0)
       await until(() => button('Наверх').count(), 0)
+    })
+
+    test('tall rows on a phone: End reaches the end of what is loaded, and the next page comes', async () => {
+      await open('/?tall', { width: 390, height: 700 })
+      await row(1).waitFor()
+      /* 50 rows of 217 to 297 px: the rows not drawn count as the drawn ones, not as 65 px. */
+      await until(async () => (await scroller().evaluate((element) => element.scrollHeight)) > 10_000, true)
+      await region().focus()
+      await page.keyboard.press('End')
+      expect(await scrolled(), 'a jump: a smooth scroll past rows not yet drawn stops halfway').toBeGreaterThan(8000)
+      await until(async () => /Показано (?:1|2)\d\d из/u.test(await page.getByRole('status').first().innerText()), true)
+      /* Past rows never drawn, on the way back up. */
+      await button('Наверх').click()
+      await until(scrolled, 0)
+      await region().focus()
+      await page.keyboard.press('End')
+      await until(async () => (await scrolled()) > 10_000, true)
+      await page.keyboard.press('Home')
+      await until(scrolled, 0)
     })
   })
 
@@ -698,8 +773,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await open()
       await row(1).waitFor()
       const inner = await scroller().evaluate((element) => element.clientWidth)
-      const rest = inner - (48 + 120 + 180 + 110 + 130 + 64)
-      const expected = [48, 120, 180 + rest * 0.75, 110 + rest * 0.25, 130, 64]
+      const rest = inner - (40 + 120 + 180 + 110 + 130 + 64)
+      const expected = [40, 120, 180 + rest * 0.75, 110 + rest * 0.25, 130, 64]
       const before = await widths()
       for (const [index, width] of before.entries()) expect(Math.abs(width - expected[index]!)).toBeLessThanOrEqual(1)
       await page.evaluate((word) => list.updateRow(() => true, { client: word, number: word }), LONG)
@@ -732,7 +807,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     test('a phone: columns no narrower than their limit, the table scrolls sideways, not the page', async () => {
       await open('/', { width: 390, height: 700 })
       await row(1).waitFor()
-      expect(await widths()).toEqual([48, 120, 180, 110, 130, 64])
+      expect(await widths()).toEqual([40, 120, 180, 110, 130, 64])
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
       const footer = (await page.getByText('Показано 50 из 12 363').boundingBox())!
       expect(footer.y + footer.height).toBeLessThanOrEqual(700)

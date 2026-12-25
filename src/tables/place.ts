@@ -16,15 +16,16 @@ interface Place {
 
 const places = new Map<string, Place>()
 
-const MARK = 'nuxt-stack:visit'
+/** Under this name a history entry holds its mark; an entry the list itself pushes carries it on. */
+export const VISIT_MARK = 'nuxt-stack:visit'
 /** The mark of a browser history entry. A link always makes a new entry, and the list in it opens from the start. */
 function visit(): number {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the router keeps its own beside it, and under this name there is only the mark
   const state = history.state as Record<string, number> | null
-  const known = state?.[MARK]
+  const known = state?.[VISIT_MARK]
   if (known !== undefined) return known
   const mark = Date.now()
-  history.replaceState({ ...state, [MARK]: mark }, '')
+  history.replaceState({ ...state, [VISIT_MARK]: mark }, '')
   return mark
 }
 

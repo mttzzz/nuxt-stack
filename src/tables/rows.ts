@@ -68,6 +68,9 @@ export interface InfiniteRows<Row, Extra = unknown> {
   pendingHeadCount: ComputedRef<number>
   /** Перечитать первую страницу; первый вызов запускает список. */
   refresh: () => Promise<void>
+  /** Tells of rows that left the list: `removeRow`, or a quiet refresh that passed one over. The table drops them from its selection.
+   *  Returns how to stop. */
+  onRemoved: (listener: (isGone: (row: Row) => boolean) => void) => () => void
   /** Следующая страница. После сбоя молчит до `retry()`. */
   loadMore: () => Promise<void>
   retry: () => Promise<void>
@@ -107,6 +110,10 @@ function idOf(row: unknown): unknown {
 }
 
 const isHidden = () => globalThis.document?.visibilityState === 'hidden'
+
+/* One portion of the server (its cap on `limit`), and the depth past which the rest is let go and read again by scrolling. */
+const PORTION = 200
+const DEPTH = 1000
 
 export function useInfiniteRows<Row, Extra = unknown>(
   options: InfiniteRowsOptions<Row, Extra>,
@@ -148,6 +155,10 @@ export function useInfiniteRows<Row, Extra = unknown>(
   let missed = false
   /* Счётчик своих правок: ответ первой страницы, отправленной до правки, старее того, что на экране. */
   let edits = 0
+  /* Rows of the server's order the list holds, and the rows of one ordinary page: a quiet refresh reads the former anew. */
+  let depth = 0
+  let pageSize = 0
+  const removals = new Set<(isGone: (row: Row) => boolean) => void>()
   let busy = false
   const waiting: (() => void)[] = []
   const flights = new Set<AbortController>()
@@ -182,8 +193,9 @@ export function useInfiniteRows<Row, Extra = unknown>(
   function send(
     { url, query }: Request,
     cursor: string | null,
-    { isQuiet = false }: { isQuiet?: boolean } = {},
+    { isQuiet = false, limit }: { isQuiet?: boolean; limit?: number } = {},
   ): Promise<ListPage<Row, Extra>> {
+    const params = { ...query, ...(cursor !== null && { cursor }), ...(limit !== undefined && { limit }) }
     const controller = new AbortController()
     const mine = epoch
     flights.add(controller)
@@ -205,7 +217,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
         }
       })
     return (
-      withDeadline(controller, (signal) => read(url, { query: cursor === null ? query : { ...query, cursor }, signal }))
+      withDeadline(controller, (signal) => read(url, { query: params, signal }))
         /* Ручка не на `/lists` может не прислать курсор вовсе: это конец списка, а не вечная догрузка первой страницы. */
         .then((page) => ({ ...page, nextCursor: page.nextCursor || null }))
         .finally(() => {
@@ -222,10 +234,63 @@ export function useInfiniteRows<Row, Extra = unknown>(
     restarts += 1
     shown.value = request
     rows.value = page.data
+    depth = page.data.length
     nextCursor.value = page.nextCursor
     totalItems.value = page.totalItems
     extra.value = page.extra
     pending.value = []
+  }
+
+  /* Above the last row the list knows, an unknown one is new; below it the list simply goes on. */
+  function newcomers(data: Row[]): Row[] {
+    const known = new Set(rows.value.map((row) => rowKey(row)))
+    const last = data.findLastIndex((row) => known.has(rowKey(row)))
+    return data.slice(0, last === -1 ? data.length : last).filter((row) => !known.has(rowKey(row)))
+  }
+
+  /** The loaded rows anew, in portions by the cursor: a changed or deleted one must not stay on the screen as it was. */
+  async function readLoaded(request: Request): Promise<ListPage<Row, Extra>> {
+    const mine = epoch
+    /* `loadMore` may add rows while the portions go: what is wanted is asked for again each time. */
+    const wanted = () => Math.min(DEPTH, Math.max(depth, rows.value.length))
+    const first = await send(request, null, {
+      isQuiet: true,
+      limit: pageSize > 0 && wanted() > pageSize ? Math.min(PORTION, wanted()) : undefined,
+    })
+    let { data, nextCursor: cursor } = first
+    while (cursor !== null && data.length < DEPTH) {
+      /* The selection changed: nobody waits for this answer any more. */
+      if (mine !== epoch) break
+      /* At the top nobody looks below. Deeper, the rows that new ones pushed down are read too. */
+      const above = nearTop.value ? 0 : newcomers(data).length
+      const short = wanted() - (data.length - above)
+      if (short <= 0) break
+      const limit = Math.min(PORTION, DEPTH - data.length, Math.max(short, above))
+      // oxlint-disable-next-line no-await-in-loop -- the cursor of a portion comes with the one before
+      const next = await send(request, cursor, { isQuiet: true, limit })
+      const seen = new Set(data.map((row) => rowKey(row)))
+      data = data.concat(next.data.filter((row) => !seen.has(rowKey(row))))
+      cursor = next.nextCursor
+    }
+    return { ...first, data, nextCursor: cursor }
+  }
+
+  function reportRemoved(isGone: (row: Row) => boolean): void {
+    for (const listener of removals) listener(isGone)
+  }
+
+  /* A row the answer passed over is deleted or has left the list. Past the last row it knows the answer says nothing, unless it goes on. */
+  function reportPassed({ data, nextCursor: cursor }: ListPage<Row, Extra>): void {
+    if (removals.size === 0) return
+    const found = new Set(data.map((row) => rowKey(row)))
+    const old = rows.value
+    const last = old.findLastIndex((row) => found.has(rowKey(row)))
+    const isToEnd =
+      cursor === null || (last !== -1 && data.length < DEPTH && rowKey(data.at(-1)!) !== rowKey(old[last]!))
+    const passed = (isToEnd ? old : old.slice(0, last + 1)).map((row) => rowKey(row)).filter((key) => !found.has(key))
+    if (passed.length === 0) return
+    const gone = new Set(passed)
+    reportRemoved((row) => gone.has(rowKey(row)))
   }
 
   function jumpToTop(): void {
@@ -248,6 +313,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
         return
       }
       swap(request, page)
+      pageSize = page.data.length
       status.value = 'success'
       remember(request, page)
       if (jumpOnSwap) {
@@ -274,42 +340,63 @@ export function useInfiniteRows<Row, Extra = unknown>(
     }
   }
 
+  /* Rows keep their places, those the answer passed over go, what it adds below continues the list, and new ones wait under the button. */
+  function keepPlaces(request: Request, page: ListPage<Row, Extra>, above: Row[]): void {
+    const fresh = new Map(page.data.map((row) => [rowKey(row), row]))
+    const known = new Set(rows.value.map((row) => rowKey(row)))
+    const isNew = new Set(above.map((row) => rowKey(row)))
+    rows.value = [
+      ...rows.value.flatMap((row) => fresh.get(rowKey(row)) ?? []),
+      ...page.data.filter((row) => !known.has(rowKey(row)) && !isNew.has(rowKey(row))),
+    ]
+    depth = rows.value.length
+    /* The cursor is new: a next page still on its way does not continue these rows. */
+    restarts += 1
+    shown.value = request
+    nextCursor.value = page.nextCursor
+    loadedAt = Date.now()
+    /* A next page that did not come is still missing after a fresh answer. */
+    if (status.value !== 'error') unanswered.value = undefined
+    pending.value = above
+    totalItems.value = page.totalItems
+    extra.value = page.extra
+  }
+
   async function runHead(toTop: boolean): Promise<void> {
     const mine = epoch
     const written = edits
     const request = selection()
+    /* At the button the list starts over, and an empty one holds nothing; otherwise the loaded rows are read anew. */
+    const isOver = toTop || shown.value === undefined || rows.value.length === 0
     try {
-      const page = await send(request, null, { isQuiet: shown.value !== undefined })
+      const page = isOver
+        ? await send(request, null, { isQuiet: shown.value !== undefined })
+        : await readLoaded(request)
       if (mine !== epoch) return
       if (written !== edits) {
         wantsHead = { toTop: toTop || wantsHead?.toTop === true }
         return
       }
-      /* У верха список начинается с головы заново, следующие страницы идут с её курсора: по одной голове не узнать, какие строки
-         прежней вытеснены вниз, а какие удалены, и строка на стыке пропала бы насовсем. */
-      if (toTop || nearTop.value || shown.value === undefined) {
+      reportPassed(page)
+      const above = isOver || nearTop.value ? [] : newcomers(page.data)
+      /* At the top, or when the answer knows none of the rows, it is the list. */
+      if (isOver || nearTop.value || above.length === page.data.length) {
         swap(request, page)
+        if (isOver) pageSize = page.data.length
         if (status.value === 'error') {
           status.value = 'success'
           failure.value = undefined
         }
         if (toTop) jumpToTop()
       } else {
-        const fresh = new Map(page.data.map((row) => [rowKey(row), row]))
-        const known = new Set<unknown>()
-        rows.value = rows.value.map((row) => {
-          const key = rowKey(row)
-          known.add(key)
-          return fresh.get(key) ?? row
-        })
-        loadedAt = Date.now()
-        /* Не пришла следующая страница — свежая голова этого не меняет. */
-        if (status.value !== 'error') unanswered.value = undefined
-        pending.value = page.data.filter((row) => !known.has(rowKey(row)))
-        totalItems.value = page.totalItems
-        extra.value = page.extra
+        keepPlaces(request, page, above)
       }
-      remember(request, page)
+      /* Cached rows stay on the screen until the first answer only, and their cursor is never followed: a page of them is enough. */
+      const isLong = pageSize > 0 && page.data.length > pageSize
+      remember(
+        request,
+        isLong ? { ...page, data: page.data.slice(0, pageSize), nextCursor: page.nextCursor ?? '' } : page,
+      )
     } catch (error) {
       /* Строки остаются, а событие уже учтено и второй раз не придёт: догонит полоска. */
       /* Asked again meanwhile: that answer decides. */
@@ -380,6 +467,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
       if (list === restarts) {
         const seen = new Set(rows.value.map((row) => rowKey(row)))
         rows.value = [...rows.value, ...page.data.filter((row) => !seen.has(rowKey(row)))]
+        depth += page.data.length
         nextCursor.value = page.nextCursor
       }
       status.value = 'success'
@@ -448,6 +536,8 @@ export function useInfiniteRows<Row, Extra = unknown>(
 
   function removeRow(predicate: (row: Row) => boolean): void {
     edits += 1
+    /* Off the screen too: the selection may hold such a row. */
+    reportRemoved(predicate)
     const kept = rows.value.filter((row) => !predicate(row))
     const removed = rows.value.length - kept.length
     pending.value = pending.value.filter((row) => !predicate(row))
@@ -482,7 +572,10 @@ export function useInfiniteRows<Row, Extra = unknown>(
   const request = selection()
   const cached = request.key === undefined ? undefined : readPage<Row, Extra>(request.key)
   /* `status` остаётся `idle`: свежую страницу принесёт первый `refresh()`. */
-  if (cached !== undefined) swap(request, cached)
+  if (cached !== undefined) {
+    swap(request, cached)
+    pageSize = cached.data.length
+  }
 
   watch(
     () => JSON.stringify(current()),
@@ -564,5 +657,9 @@ export function useInfiniteRows<Row, Extra = unknown>(
     updateRow,
     removeRow,
     addRow,
+    onRemoved(listener) {
+      removals.add(listener)
+      return () => void removals.delete(listener)
+    },
   }
 }

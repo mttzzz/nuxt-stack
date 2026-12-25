@@ -5,7 +5,18 @@
 
 import type { TableRow } from '@nuxt/ui'
 import { navigateTo, preloadRouteComponents, useAppConfig } from 'nuxt/app'
-import { type Component, computed, h, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import {
+  type Component,
+  computed,
+  h,
+  onBeforeUnmount,
+  onMounted,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 
 import { UButton, UCheckbox, UEmpty, UIcon, UTable } from '#components'
 
@@ -37,7 +48,7 @@ const {
 const selected = defineModel<Row[]>('selected')
 
 const { icons } = useAppConfig().ui
-const failureText = createFailureText()
+const failureText = list.failureText ?? createFailureText()
 const formatCount = (count: number) => count.toLocaleString('ru')
 
 const { rows, status, stale, isLate, refusal, hasMore, totalItems, pendingHeadCount } = list
@@ -83,7 +94,7 @@ const checkbox = (props: Record<string, unknown>) =>
   h('label', { class: 'absolute inset-0 flex items-center justify-center' }, h(Checkbox, props))
 const selectColumn: DataTableColumn<Row> = {
   id: 'select',
-  meta: { width: '3rem', class: { th: 'relative', td: 'relative' } },
+  meta: { width: '2.5rem', class: { th: 'relative', td: 'relative' } },
   header: ({ table: api }) =>
     checkbox({
       'aria-label': 'Выбрать все показанные',
@@ -119,6 +130,28 @@ const shownColumns = computed(() => {
   return sized(isSelectable.value ? [selectColumn, ...kept] : kept)
 })
 
+/* Rows are of the project's height: those not drawn yet count as the average of the drawn ones, or the end of the list is not where the
+   scrollbar says and the next page is never asked for. */
+const rowHeight = shallowRef(65)
+let average = 0
+let learning: number | undefined
+/* Rows are measured inside a ResizeObserver: a re-render there would resize them again in the same frame, which the browser reports as an
+   error. */
+function learn(): void {
+  learning = undefined
+  rowHeight.value = Math.round(average)
+}
+function measureRow(element: Element, entry?: ResizeObserverEntry): number {
+  const height = entry?.borderBoxSize?.[0]?.blockSize ?? (element as HTMLElement).offsetHeight
+  if (height > 0) {
+    average = average === 0 ? height : average + (height - average) / 10
+    if (Math.abs(average - rowHeight.value) > rowHeight.value / 10) learning ??= requestAnimationFrame(learn)
+  }
+  return height
+}
+/* A new object each time: `UTable` then counts every row anew, those not drawn too. */
+const virtualize = computed(() => ({ estimateSize: rowHeight.value, measureElement: measureRow }))
+
 /* The selection keeps the rows themselves: there is nowhere else to take the sum of a row that left the screen. */
 const rowSelection = computed({
   get: () => Object.fromEntries((selected.value ?? []).map(({ id }) => [id, true])),
@@ -134,6 +167,12 @@ watch(rows, (shown) => {
   const next = known.map((row) => fresh.get(row.id) ?? row)
   if (next.some((row, index) => row !== known[index])) selected.value = next
 })
+/* A row that left the list leaves the selection too, or its sum counts a row that is not there. */
+onScopeDispose(
+  list.onRemoved((isGone) => {
+    if (selected.value?.some(isGone)) selected.value = selected.value.filter((row) => !isGone(row))
+  }),
+)
 
 const isClickable = computed(() => to !== undefined || onOpen !== undefined || isSelectable.value)
 function open(row: Row, isNewTab: boolean): void {
@@ -158,6 +197,14 @@ function onMouse(event: MouseEvent): void {
   if (row === undefined) return
   event.preventDefault()
   if (event.type === 'auxclick') open(row, true)
+}
+/* A smooth scroll (a native Home or End, `behavior: 'smooth'`) stops halfway: the first measurement of each row it passes rewrites the scroll
+   position. The ends are reached by a jump. */
+function onHomeOrEnd(event: KeyboardEvent): void {
+  const element = scroller()
+  if (!element || (event.target as Element).matches('input, textarea, select, [contenteditable]')) return
+  event.preventDefault()
+  element.scrollTop = event.key === 'Home' ? 0 : element.scrollHeight
 }
 /* The code of the row's page arrives before the click, as for a link. */
 function preload(_: Event, row: TableRow<Row> | null): void {
@@ -190,11 +237,13 @@ function preload(_: Event, row: TableRow<Row> | null): void {
       :get-row-id="(row: Row) => String(row.id)"
       :loading="isLoading"
       :watch-options="{ deep: false }"
-      virtualize
+      :virtualize="virtualize"
       sticky
       :on-select="isClickable ? onSelect : undefined"
       :on-hover="to ? preload : undefined"
       @scroll.passive="onScroll"
+      @keydown.home.exact="onHomeOrEnd"
+      @keydown.end.exact="onHomeOrEnd"
       @mousedown="onMouse"
       @auxclick="onMouse"
     >
@@ -257,10 +306,13 @@ function preload(_: Event, row: TableRow<Row> | null): void {
       </template>
     </UTable>
 
-    <div role="status">
+    <div
+      class="text-muted flex items-center justify-center gap-x-4 text-xs"
+      :class="(rows.length > 0 || selected?.length) && 'border-default border-t px-3 py-1.5'"
+    >
       <div
-        v-if="rows.length > 0 || selected?.length"
-        class="border-default text-muted flex flex-wrap items-center justify-center gap-x-4 border-t px-3 py-1.5 text-xs"
+        role="status"
+        class="flex flex-wrap items-center justify-center gap-x-4"
       >
         <span
           v-if="selected?.length"
@@ -303,6 +355,16 @@ function preload(_: Event, row: TableRow<Row> | null): void {
           </template>
         </span>
       </div>
+      <!-- In the footer, not over the rows: over them it takes the presses meant for a row menu. -->
+      <UButton
+        v-if="isDeep"
+        size="xs"
+        variant="link"
+        class="py-0"
+        :icon="icons.arrowUp"
+        label="Наверх"
+        @click="scroller()?.scrollTo({ top: 0 })"
+      />
     </div>
 
     <div
@@ -318,14 +380,5 @@ function preload(_: Event, row: TableRow<Row> | null): void {
         @click="list.applyPendingHead()"
       />
     </div>
-    <UButton
-      v-if="isDeep"
-      size="lg"
-      color="neutral"
-      class="absolute right-4 bottom-14 z-1 rounded-full shadow-lg"
-      :icon="icons.arrowUp"
-      aria-label="Наверх"
-      @click="scroller()?.scrollTo({ top: 0, behavior: 'smooth' })"
-    />
   </div>
 </template>

@@ -1,5 +1,10 @@
+import { createFailureText } from '@mttzzz/nuxt-stack/errors'
 import { type List, useList } from '@mttzzz/nuxt-stack/tables'
-import DataTable, { type DataTableColumn, type DataTableSlots } from '@mttzzz/nuxt-stack/tables/data-table'
+import DataTable, {
+  type ColumnWidth,
+  type DataTableColumn,
+  type DataTableSlots,
+} from '@mttzzz/nuxt-stack/tables/data-table'
 import { createSortableHeader } from '@mttzzz/nuxt-stack/tables/sortable-header'
 
 interface Order {
@@ -20,8 +25,12 @@ export function tables(selected: Order[]): unknown[] {
     defaultSort: { by: 'id', order: 'desc' },
     tabKey: 'kind',
     tabInitial: 'mine',
+    history: 'push',
+    memoryKey: '/orders',
+    failureText: createFailureText({ codes: { LIMIT: 'Слишком часто' } }),
   })
   const spinning: boolean = list.isLoading.value
+  const width: ColumnWidth = { width: '140px', from: 'sm' }
   const slots: DataTableSlots<Order> = { 'nothing-found': ({ reset }) => reset() }
   const columns: DataTableColumn<Order>[] = [
     {
@@ -39,6 +48,7 @@ export function tables(selected: Order[]): unknown[] {
   const nameless = {} as List<{ title: string }>
   return [
     spinning,
+    width,
     slots,
     DataTable({ list, columns, to: ({ id }) => `/orders/${id}`, selected, empty: 'Заказов нет' }),
     DataTable({ list, columns, to: ({ id }) => ({ path: '/orders', query: { id } }) }),

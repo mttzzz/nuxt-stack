@@ -80,6 +80,9 @@ It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page r
   own `#nothing-found="{ reset }"`. The tab (`tabKey`) does not count as a filter: give an empty tab its words in `empty`.
 - **The address names only what the person chose** (`useList` and `useListAddress`): the default sort is not written, an address without `sortBy`
   means it, and choosing it again removes it.
+- **A quiet refresh** (`refreshHead`: a project's event, the strip) reads the loaded rows anew, in portions of up to 200 by the cursor, so no row on
+  the screen stays as it was before a change, or after a deletion. Below the top, new rows wait under «Новых: 3» while the rows keep their places.
+  Past 1 000 loaded rows the rest is let go and read again by scrolling.
 - **A tab from the start:** `tabInitial` is the tab while the address names none, so the first read and the first-page cache are already its own. The
   address names the tab only when it differs; «all» (`''` or `null`) is written as `?kind=`.
 - **A new selection:** the previous rows wait on the screen for the answer and fade only when it is late (`list.isLate`). `list.isLoading` is what the
@@ -96,12 +99,18 @@ It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page r
 - **A row** leads to a page (`to`; a new tab with Ctrl or the wheel) or opens a panel (`@open`). Links, buttons and fields inside it act on their
   own: they need no `@click.stop`. Selecting text does not open the row.
 - **The selection** (`v-model:selected`) is the rows themselves, those that left the screen after a search or a sort included: take the sum over them
-  in the `#selected` slot. Remove a deleted row from the selection yourself. With neither `to` nor `@open`, a click on a row checks it.
+  in the `#selected` slot. A row that `removeRow` or a quiet refresh takes out of the list leaves the selection. With neither `to` nor `@open`, a
+  click on a row checks it.
 - **«Back» and «Forward»** return to the same row, even one deeper than the first page; a menu link and F5 open the list from the start.
+- **`history: 'push'`** in `useList`: a chosen sort, search, filter or tab is a history entry of its own, and «Back» undoes it; typing on in a field
+  stays one entry. By default the address is replaced, and «Back» leaves the page.
+- **The project's words** for a refusal: pass your `createFailureText` function as `failureText` to `useList`. The strip has its own words.
 - **The look** is the project's `ui.table` theme and a column's `meta.class`. A row's colour is the table's `meta`, an expanded row is
   `v-model:expanded` with the `#expanded` slot, as in `UTable`.
 - **Another list in the same table** needs a different `key`: the table takes `list` only once.
-- **The page holds only the rows near the screen:** the browser's search (Ctrl+F) will not find the others.
+- **The page holds only the rows near the screen:** the browser's search (Ctrl+F) will not find the others. A row not drawn yet counts as the
+  average of those drawn, so rows of any height need no setting. Home, End and «Наверх» jump: a smooth scroll past rows not yet drawn stops
+  halfway.
 - **For tests:** scroll `getByRole('region', { name: 'Заказы' })` (`caption`), a row is `tr[data-index]`, the new-rows pill is the «Новых: 3» button.
 
 A project on vue-query reaches a list with `invalidateQueries` through a query that only re-reads it. The key goes under what the project
@@ -134,8 +143,8 @@ onMounted(rows.refresh)
 
 **Строки** (`useInfiniteRows`): `rows`, `totalItems`, `extra`, `status`, `failure` (`Failure` из `/errors`), `stale`, `hasMore`, `isEmpty`;
 `refresh()`, `loadMore()`, `retry()`, `updateRow`, `removeRow`, `addRow`; живое обновление — `refreshHead()`, `pendingHeadCount`,
-`applyPendingHead()`, `suspendInvalidation(ms, { drop? })`, `nearTop`. Читает `$fetch` с повторами `retryRead`; свой транспорт —
-`request(url, { query, signal })`. Выход и смена аккаунта — `clearListCache()`.
+`applyPendingHead()`, `suspendInvalidation(ms, { drop? })`, `nearTop`; `onRemoved(listener)` tells which rows left the list. Читает `$fetch` с
+повторами `retryRead`; свой транспорт — `request(url, { query, signal })`. Выход и смена аккаунта — `clearListCache()`.
 
 A pill of your own for «N новых»: when the person returns to the top, the rows come in by themselves and `pendingHeadCount` is 0 at once. If the
 pill fades out with an animation, let the count hide the pill only and keep the last non-zero number in its text: otherwise it leaves saying
@@ -280,7 +289,8 @@ dateRangeWhere(orders.createdAt, { ...bounds, kind: { moment: tz } })
   ключ не идёт (`apiFilters`); пишете адрес сами — берите `addressFilters`.
 - **Неназванное значение чипа** — «Загрузка...», «Нет в списке» или «Выбрано: 2», но не id. Статические `options`, которые ещё не приехали,
   передавайте пустым массивом.
-- **Память фильтров — по имени маршрута** (`mega-filter-state:<route.name>`), одна на все `/users/:id`.
+- **Filter memory is kept by route name** (`mega-filter-state:<route.name>`), one for all of `/users/:id`. `memoryKey` in `useList` or `useFilters`
+  names it otherwise: a project that kept it by path passes `route.path`.
 - Несколько значений едут в адрес и запрос через запятую: значение с запятой не поддерживается.
 - **Пресет на колонке без времени** — `presetDays(token, zone)` и `kind: 'date'`: моменты `presetBounds` там — ошибка, они сдвинули бы день.
 - **`toggleSort`** на третьем щелчке возвращает порядок, с которым список открывается.

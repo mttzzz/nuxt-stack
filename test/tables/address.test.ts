@@ -49,7 +49,7 @@ async function flush(): Promise<void> {
   }
 }
 
-async function open(path: string, options: Partial<ListAddressOptions> = {}) {
+async function open(path: string, options: Partial<ListAddressOptions> = {}, list = definitions) {
   const page = { render: () => null }
   const router = createRouter({
     history: createMemoryHistory(),
@@ -60,10 +60,10 @@ async function open(path: string, options: Partial<ListAddressOptions> = {}) {
   })
   await router.push('/other')
   await router.push(path)
-  return { router, ...(await mount(router, options)) }
+  return { router, ...(await mount(router, options, list)) }
 }
 
-async function mount(router: Router, options: Partial<ListAddressOptions>) {
+async function mount(router: Router, options: Partial<ListAddressOptions>, list = definitions) {
   const route: RouteLike = {
     get path() {
       return router.currentRoute.value.path
@@ -81,7 +81,7 @@ async function mount(router: Router, options: Partial<ListAddressOptions>) {
   const scope = effectScope()
   scopes.push(scope)
   const parts = scope.run(() => {
-    const filters = useFilters(definitions, { route })
+    const filters = useFilters(list, { route })
     const address = useListAddress({
       route,
       router,
@@ -98,6 +98,47 @@ async function mount(router: Router, options: Partial<ListAddressOptions>) {
 }
 
 const url = (router: Router) => router.currentRoute.value.fullPath
+
+describe('history: «push»', () => {
+  const note: FilterDefinition = { key: 'note', label: 'Пометка', type: 'text' }
+
+  test('by default the address is replaced, and «Back» leaves the list', async () => {
+    const { router, address } = await open('/items')
+    address.setSort('title', 'asc')
+    await flush()
+    router.back()
+    await flush()
+    expect(router.currentRoute.value.path).toBe('/other')
+  })
+
+  test('a choice is a history entry that «Back» undoes; typing on is one entry', async () => {
+    const { router, address, filters } = await open('/items', { history: 'push' }, [...definitions, note])
+    const opened = router.currentRoute.value.query
+    const act = async (change: () => unknown) => {
+      change()
+      await flush()
+    }
+    const back = async () => {
+      await act(() => router.back())
+      return router.currentRoute.value.query
+    }
+    await act(() => address.setSort('title', 'asc'))
+    for (const text of ['r', 'ro', 'rom']) await act(() => (address.search.value = text))
+    await act(() => (address.search.value = 'vas'))
+    await act(() => filters.addFilter('note'))
+    for (const text of ['1', '12', '125']) await act(() => filters.updateFilter('note', text))
+
+    expect(await back()).not.toHaveProperty('note')
+    expect(address.search.value).toBe('vas')
+    expect((await back()).search, 'another word is another entry').toBe('rom')
+    expect([(await back()).search, router.currentRoute.value.query.sortBy]).toEqual([undefined, 'title'])
+    expect(address.search.value).toBe('')
+    expect(await back()).toEqual(opened)
+    expect(address.sortBy.value).toBe('createdAt')
+    await back()
+    expect(router.currentRoute.value.path, 'nothing more to undo: the list is left').toBe('/other')
+  })
+})
 
 describe('запись', () => {
   test('on open it appends the filter defaults but not the default sort; foreign keys and the anchor stay', async () => {

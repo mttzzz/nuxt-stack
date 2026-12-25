@@ -8,6 +8,7 @@ import type { Order } from '~~/server/utils/orders'
 
 const STATUSES = { new: 'Новый', work: 'В работе', done: 'Готов' }
 
+const query = useRoute().query
 const list = useList<Order>({
   route: useRoute(),
   router: useRouter(),
@@ -22,8 +23,11 @@ const list = useList<Order>({
     },
   ],
   cacheKey: () => 'me',
-  ownFailure: useRoute().query.own !== undefined,
+  history: query.history === 'push' ? 'push' : undefined,
+  ownFailure: query.own !== undefined,
+  failureText: query.words === undefined ? undefined : () => 'Слишком часто. Подождите минуту.',
 })
+const isTall = query.tall !== undefined
 /* The test calls the live event and its own row edits. */
 Object.assign(window, { list })
 
@@ -81,6 +85,10 @@ const sum = (orders: Order[]) => orders.reduce((total, { amount }) => total + am
           <span class="text-highlighted">{{ row.original.client }}</span>
           <br />
           <ULink :to="`/orders/${row.original.id}?tab=chat`">Переписка</ULink>
+          <div
+            v-if="isTall"
+            class="h-36"
+          />
         </template>
         <template #status-cell="{ row }">
           <UBadge

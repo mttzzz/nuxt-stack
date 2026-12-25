@@ -8,7 +8,7 @@ import type { AllowedComponentProps, ComponentCustomProps, VNode, VNodeProps } f
 import type { DataTableColumn } from './columns.ts'
 import type { List } from './list.ts'
 
-export type { DataTableColumn } from './columns.ts'
+export type { ColumnWidth, DataTableColumn } from './columns.ts'
 
 type Identified = { id: string | number }
 

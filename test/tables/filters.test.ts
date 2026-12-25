@@ -13,6 +13,7 @@ import {
   type RouteLike,
   serializeFilters,
   useFilters,
+  useList,
 } from '../../src/tables/index.ts'
 import { gate, openTablesServer, settle, until } from './server.ts'
 
@@ -312,6 +313,25 @@ describe('состояние', () => {
     filters.resetFilters()
     await nextTick()
     expect(open().apiFilters.value).toEqual({ status: 'open' })
+  })
+
+  test('`memoryKey` names the memory of a page: filters saved under the path are not lost', () => {
+    memory.set('mega-filter-persist:/items/1', '1')
+    memory.set('mega-filter-state:/items/1', '{"status":["done"]}')
+    const scope = effectScope()
+    scopes.push(scope)
+    const list = scope.run(() =>
+      useList({
+        route: { name: 'items', path: '/items/1', query: {} },
+        router: { replace: () => {} },
+        url: '/api/items',
+        defaultSort: { by: 'id', order: 'desc' },
+        filters: definitions,
+        memoryKey: '/items/1',
+        request: async () => ({ data: [], nextCursor: null }),
+      }),
+    )!
+    expect(list.filters.apiFilters.value).toEqual({ status: 'done' })
   })
 
   test('испорченная память не ломает и не подсовывает чужую форму', () => {

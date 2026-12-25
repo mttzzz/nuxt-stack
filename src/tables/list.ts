@@ -3,7 +3,7 @@
 
 import { computed, type ComputedRef, onMounted, onScopeDispose, type Ref, shallowRef, toValue, watch } from 'vue'
 
-import { type Failure, isOutage } from '../errors/index.ts'
+import { type createFailureText, type Failure, isOutage } from '../errors/index.ts'
 import { type ListAddress, type ListAddressOptions, useListAddress } from './address.ts'
 import type { FilterDefinition } from './filters.ts'
 import { type InfiniteRows, type InfiniteRowsOptions, useInfiniteRows } from './rows.ts'
@@ -14,6 +14,10 @@ export interface ListOptions<Row, Extra>
   filters?: readonly FilterDefinition[]
   /** What the page limits the list to (`partnerId`, `limit`): in the request, not in the address or filters. Stronger than a filter of the same key. */
   scope?: () => Record<string, unknown>
+  /** Under which name the filters are remembered, `route.name` by default: a project that remembered them by path passes `route.path`. */
+  memoryKey?: string
+  /** The project's words for a failure (its `createFailureText`): the table says refusals with them. */
+  failureText?: ReturnType<typeof createFailureText>
 }
 
 export interface List<Row, Extra = unknown> extends InfiniteRows<Row, Extra>, ListAddress {
@@ -26,6 +30,7 @@ export interface List<Row, Extra = unknown> extends InfiniteRows<Row, Extra>, Li
   isLoading: ComputedRef<boolean>
   /** A failure that whoever draws the list names: a refusal on the merits, or any failure with `ownFailure`. The strip takes the others. */
   refusal: ComputedRef<Failure | undefined>
+  failureText: ListOptions<Row, Extra>['failureText']
 }
 
 /* The answer almost always comes sooner: a bar and faded rows flashing for a frame would look like jitter. */
@@ -40,9 +45,11 @@ export function useList<Row, Extra = unknown>({
   rowKey,
   cacheKey,
   ownFailure = false,
+  memoryKey,
+  failureText,
   ...options
 }: ListOptions<Row, Extra>): List<Row, Extra> {
-  const filters = useFilters(definitions, { route: options.route })
+  const filters = useFilters(definitions, { route: options.route, memoryKey })
   const address = useListAddress({ ...options, filters })
   const query = () => ({ ...address.query.value, ...scope?.() })
   const rows = useInfiniteRows<Row, Extra>({ url, query, request, rowKey, cacheKey, ownFailure })
@@ -74,5 +81,5 @@ export function useList<Row, Extra = unknown>({
   const isLoading = computed(() => isLate.value || (!rows.stale.value && isAwaited.value))
 
   const key = computed(() => JSON.stringify([toValue(url), query()]))
-  return { ...rows, ...address, filters, isLate, isLoading, refusal, key }
+  return { ...rows, ...address, filters, isLate, isLoading, refusal, key, failureText }
 }

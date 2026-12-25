@@ -1,5 +1,5 @@
-/* ВЫБОРКА В АДРЕСЕ: сортировка, поиск, вкладка и фильтры ⇄ параметры маршрута. Роутер и маршрут передаёт проект. Пишется
-   через `replace`: «Назад» уводит со страницы, а не листает фильтры. */
+/* THE SELECTION IN THE ADDRESS: sort, search, tab and filters ⇄ route query. The project passes the router and the route. Written with
+   `replace`, so «Back» leaves the page; with `history: 'push'` each choice is an entry of its own and «Back» undoes it. */
 
 import {
   computed,
@@ -13,12 +13,15 @@ import {
   watch,
 } from 'vue'
 
-import { type AddressQuery, firstValue, foreignQuery, pageOf, type RouteLike } from './filters.ts'
+import { type AddressQuery, filterKeys, firstValue, foreignQuery, pageOf, type RouteLike } from './filters.ts'
+import { VISIT_MARK } from './place.ts'
 import type { Filters } from './use-filters.ts'
 
 /** Что нужно от роутера: `useRouter()` Nuxt подходит как есть. */
 export interface RouterLike {
   replace(to: { query: AddressQuery; hash?: string }): unknown
+  /** Needed for `history: 'push'`. */
+  push?(to: { query: AddressQuery; hash?: string; state?: Record<string, number> }): unknown
 }
 
 export interface ListSort {
@@ -38,6 +41,8 @@ export interface ListAddressOptions {
   tabKey?: string
   /** The tab while the address names none, so the first read already asks for it. In the address, an empty value (`?kind=`) is «all». */
   tabInitial?: string
+  /** `push`: a chosen sort, search, filter or tab is a history entry and «Back» undoes it; typing on in a field stays one entry. */
+  history?: 'push' | 'replace'
 }
 
 export interface ListAddress {
@@ -61,7 +66,7 @@ function sameQuery(left: AddressQuery, right: AddressQuery): boolean {
 }
 
 export function useListAddress(options: ListAddressOptions): ListAddress {
-  const { route, router, filters, defaultSort, sortKeys, tabKey, tabInitial = '' } = options
+  const { route, router, filters, defaultSort, sortKeys, tabKey, tabInitial = '', history: mode = 'replace' } = options
   const page = pageOf(route)
   const reserved = tabKey === undefined ? RESERVED : [...RESERVED, tabKey]
 
@@ -116,7 +121,24 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
   /* Выборку только что принёс сам адрес. */
   let fromAddress = false
 
-  function write(): void {
+  /* Fields typed into: an entry per letter would bury the way out of the list. */
+  const typed = new Set([
+    'search',
+    ...(filters?.definitions ?? [])
+      .filter(({ type }) => type === 'text' || type === 'number' || type === 'number-range')
+      .flatMap((definition) => filterKeys(definition)),
+  ])
+  /* The same entry goes on while only typed fields change, each adding to or cutting from what it held. */
+  const isTypingOn = (was: AddressQuery, now: AddressQuery) =>
+    Object.keys({ ...was, ...now }).every((key) => {
+      if (JSON.stringify(was[key]) === JSON.stringify(now[key])) return true
+      const before = firstValue(was[key]) ?? ''
+      const after = firstValue(now[key]) ?? ''
+      return typed.has(key) && before !== '' && after !== '' && (before.startsWith(after) || after.startsWith(before))
+    })
+
+  /* `isOpening`: the address only catches up with the list as it opens, which is no choice of a person. */
+  function write(isOpening = false): void {
     /* Страницу покидают: писать пришлось бы уже в чужой адрес. */
     if (pageOf(route) !== page) return
     const own = { ...query.value, ...filters?.addressFilters.value, ...sortInAddress(), ...tabInAddress() }
@@ -125,11 +147,20 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
     const next = fromAddress
       ? { ...own, ...route.query }
       : { ...foreignQuery(route.query, filters?.definitions ?? [], reserved), ...own }
+    const isChoice = !isOpening && !fromAddress
     fromAddress = false
-    if (!sameQuery(next, route.query)) void router.replace({ query: next, hash: route.hash })
+    if (sameQuery(next, route.query)) return
+    const to = { query: next, hash: route.hash }
+    if (mode !== 'push' || !isChoice || !router.push || isTypingOn(route.query, next)) {
+      void router.replace(to)
+      return
+    }
+    /* The new entry is the same visit of the list: «Back» to it from a row's page finds the row. */
+    const visit: unknown = globalThis.history?.state?.[VISIT_MARK]
+    void router.push({ ...to, ...(typeof visit === 'number' && { state: { [VISIT_MARK]: visit } }) })
   }
 
-  watch(query, write)
+  watch(query, () => write())
   watch(
     () => route.query,
     (changed) => {
@@ -143,8 +174,8 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
     },
   )
   /* Первая запись — после монтирования: переход из `setup` сорвал бы идущий. */
-  if (getCurrentInstance()) onMounted(write)
-  else void nextTick(write)
+  if (getCurrentInstance()) onMounted(() => write(true))
+  else void nextTick(() => write(true))
 
   function setSort(by: string, order: 'asc' | 'desc'): void {
     if (isSortKey(by)) sort.value = { by, order }
