@@ -315,7 +315,11 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       answer = outage
       await button('Номер').click()
       await strip().waitFor()
-      expect([await page.locator('tr[data-index]').count(), await busy(), await panel().count()]).toEqual([0, 'true', 0])
+      expect([await page.locator('tr[data-index]').count(), await busy(), await panel().count()]).toEqual([
+        0,
+        'true',
+        0,
+      ])
       answer = pass
       await again()
       await row(1).waitFor()

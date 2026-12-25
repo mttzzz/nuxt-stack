@@ -61,7 +61,8 @@ const FINAL_ANSWERS: Record<number, string> = { 401: 'Нет доступа', 40
 const finalAnswer = computed(() => FINAL_ANSWERS[refusal.value?.status ?? 0])
 const reason = computed(
   () =>
-    refusal.value && failureText(refusal.value, { isWrite: false, fallback: finalAnswer.value ?? 'Попробуйте ещё раз' }),
+    refusal.value &&
+    failureText(refusal.value, { isWrite: false, fallback: finalAnswer.value ?? 'Попробуйте ещё раз' }),
 )
 
 /* Прежние строки бледнеют и ждут под полосой, только если ответ задержался; первой загрузке показать нечего, и полоса нужна ей сразу. */
