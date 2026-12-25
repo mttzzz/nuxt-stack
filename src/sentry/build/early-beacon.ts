@@ -11,7 +11,8 @@ import { BLOCKED_CHUNK_TITLES } from '../runtime/utils/chunk-report.ts'
    Ту же отправку берёт приложение для ошибок, которые случились раньше, чем пришёл SDK (runtime/plugin.client.ts): `__nuxtStackSentry`.
    Нет её — документ молчит (тестовый стенд, отключённый маршрут) или SDK уже на месте.
 
-   Строки длиннее 5000 знаков обрезаются: конверт тяжелее 64 КБ браузер не отправил бы вовсе.
+   Строки длиннее 5000 знаков обрезаются: конверт тяжелее 64 КБ браузер не отправил бы вовсе. The same 64 KB are the limit for all background
+   requests in flight together, beacons and `keepalive` alike; what does not fit goes as a usual request, which an open tab finishes.
 
    Текст скрипта — ES5: он исполняется в самых старых браузерах, а сборщик его не трогает. Fingerprint, теги и заголовки менять нельзя
    без нужды: по ним Sentry узнаёт уже заведённые issue. */
@@ -65,6 +66,7 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
   var rules = [${[...BROWSER_RULES, SECRET_QUERY].map(([pattern, replacement]) => `[${String(pattern)}, '${replacement}']`).join(', ')}];
   var loc = w.location;
   var reported = {};
+  var nativeFetch = w.fetch;
   function matches(source) {
     return new RegExp(source).test(loc.pathname);
   }
@@ -87,6 +89,9 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
     }
     return id;
   }
+  function deliver(body, keepalive) {
+    return nativeFetch.call(w, c.tunnelEndpoint, { method: 'POST', body: body, keepalive: keepalive });
+  }
   function post(type, item) {
     var sent = false;
     var body =
@@ -97,7 +102,9 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
       sent = w.navigator.sendBeacon(c.tunnelEndpoint, body);
     } catch (e) {}
     if (!sent) {
-      w.fetch(c.tunnelEndpoint, { method: 'POST', body: body, keepalive: true }).then(null, function () {});
+      deliver(body, true).then(null, function () {
+        return deliver(body, false);
+      }).then(null, function () {});
     }
   }
   function send(event) {
@@ -122,7 +129,7 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
       session.attrs = { release: c.release, environment: 'production', user_agent: w.navigator.userAgent };
       post('session', session);
     },
-    fetch: w.fetch
+    fetch: nativeFetch
   };
   w.addEventListener('${CHUNK_RELOAD_BLOCKED_EVENT}', function (e) {
     var d = e.detail;

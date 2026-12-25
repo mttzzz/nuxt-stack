@@ -22,6 +22,15 @@ const FRAMEWORK_NOISE: readonly RegExp[] = [
   /* Storage и cookie запрещены самой средой — Safari в приватном режиме, браузер внутри мессенджера, — а трогает их код фреймворка. */
   /^(?:SecurityError: )?The operation is insecure\.?$/u,
   /Failed to read the '(?:session|local)Storage' property from 'Window': Access is denied for this document/u,
+  /* Injected scripts and in-app browsers. The SDK drops these itself, but an event may leave without it. */
+  /Object Not Found Matching Id:\d+, MethodName:simulateEvent/u,
+  /Java exception was raised during method invocation$/u,
+  /Java object is gone$/u,
+  /Can't find variable: (?:gmo$|_AutofillCallbackHandler)/u,
+  /can't redefine non-configurable property "solana"/u,
+  /^Cannot redefine property: googletag$/u,
+  /vv\(\)\.getRestrictions is not a function/u,
+  /^undefined is not an object \(evaluating 'a\.[A-Z]'\)$/u,
   /* Штатная отмена запроса без причины. Необработанной её делает чужой код, обернувший fetch: расширение или антивирус. */
   /^AbortError: signal is aborted without reason$/u,
 ]

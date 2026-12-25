@@ -34,6 +34,8 @@
   сразу. На телефоне с медленной сетью кнопка появляется примерно на 0,2 секунды раньше. Случившееся до SDK не теряется: ошибки, строки консоли и
   вызовы `/logger/client` уходят со своим временем, стеком и метками, а если страницу закрыли раньше или файл SDK не дошёл — уходят без него. Что
   изменится и что сделать у себя:
+  - without the SDK each different error leaves once per page: copies thrown from the same place are not sent. Up to 30 wait for the SDK. A page that is being closed sends 64 KB of them, the browser allows
+    no more in the background;
   - `@sentry/vue` в коде страниц не импортируйте: SDK вернётся в первый файл. Из `vite.optimizeDeps.include` его уберите: в dev он больше не грузится;
   - в крошках события нет кликов, запросов и переходов первых секунд: их записывает сам SDK;
   - у события, ушедшего без SDK, нет аргументов логгера и крошек; узнать его можно по `sdk.name: nuxt-stack.early-beacon`;
