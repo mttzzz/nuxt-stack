@@ -73,6 +73,8 @@ export interface Filters {
 
 export interface FiltersOptions {
   route: RouteLike
+  /** Under which name the filters are remembered; `route.name` by default. */
+  memoryKey?: string
   /** Custom transport for the labels of selected values. */
   request?: ReadRequest<SelectOption[]>
 }
@@ -114,7 +116,7 @@ function writeStorage(key: string, value: string | null): void {
 
 export function useFilters(definitions: readonly FilterDefinition[], options: FiltersOptions): Filters {
   const transport = options.request ?? fetchRead<SelectOption[]>(isOptions)
-  const page = pageOf(options.route)
+  const page = options.memoryKey ?? pageOf(options.route)
   const flagKey = `mega-filter-persist:${page}`
   const stateKey = `mega-filter-state:${page}`
   const persistEnabled = ref(readStorage(flagKey) === '1')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Selection without navigation: a click on the row also selects it. The parent sets no height. */
+/* Selection without navigation: a click on a row checks it too. The parent sets no height. */
 import { useList } from '@mttzzz/nuxt-stack/tables'
 import DataTable from '@mttzzz/nuxt-stack/tables/data-table'
 

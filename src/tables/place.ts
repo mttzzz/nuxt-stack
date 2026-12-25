@@ -1,5 +1,4 @@
-/* PLACE IN THE LIST: "Back" and "Forward" return to the same row, even one deeper than the first page.
-   The tab remembers it until reload. */
+/* THE PLACE IN A LIST: «Back» and «Forward» return to the same row, even one deeper than the first page. The tab remembers it until reload. */
 
 import { computed, type ComputedRef, onBeforeUnmount, shallowRef, watch } from 'vue'
 
@@ -7,31 +6,32 @@ import type { List } from './list.ts'
 
 interface Place {
   id: string | number
-  /** Row number: if the row itself is gone, we land on the one now in its position. */
+  /** The row's number: when the row itself is gone, we stand on the one now in its place. */
   index: number
   /** From the top of the table to the top of the row, px. */
   top: number
-  /** The row was opened by click or keyboard: focus will return to it. */
+  /** The row was opened by a click or from the keyboard: focus returns to it. */
   isFocused: boolean
 }
 
 const places = new Map<string, Place>()
 
-const MARK = 'nuxt-stack:visit'
-/** Mark of a browser history entry. Following a link always makes a new entry, and its list opens from the start. */
+/** Under this name a history entry holds its mark; an entry the list itself pushes carries it on. */
+export const VISIT_MARK = 'nuxt-stack:visit'
+/** The mark of a browser history entry. A link always makes a new entry, and the list in it opens from the start. */
 function visit(): number {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- router's data sits alongside; this name holds only the mark
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the router keeps its own beside it, and under this name there is only the mark
   const state = history.state as Record<string, number> | null
-  const known = state?.[MARK]
+  const known = state?.[VISIT_MARK]
   if (known !== undefined) return known
   const mark = Date.now()
-  history.replaceState({ ...state, [MARK]: mark }, '')
+  history.replaceState({ ...state, [VISIT_MARK]: mark }, '')
   return mark
 }
 
-/* While the user was on another page, new rows may have appeared above: we also search a bit past the old number. */
+/* While the person was on another page, new rows may have come on top: we look a bit past the old number too. */
 const BEYOND = 50
-/* The table estimates the height of off-screen rows: we reach the place in several passes. */
+/* The table estimates the height of rows off screen: we reach the place in several steps. */
 const STEPS = 20
 
 const rowsOf = (table: HTMLElement) => [...table.querySelectorAll<HTMLElement>('tr[data-index]')]
@@ -39,7 +39,7 @@ const indexOf = (row: HTMLElement) => Number(row.dataset.index)
 const topOf = (row: HTMLElement, table: HTMLElement) =>
   row.getBoundingClientRect().top - table.getBoundingClientRect().top
 
-/** `true`: the row is still being loaded, so the screen shows the start of the list, not the place being returned to. */
+/** `true` while the row is still loading: the start of the list is on the screen, not the place being returned to. */
 export function usePlace<Row extends { id: string | number }>(
   scroller: () => HTMLElement | undefined,
   { rows, status, hasMore, key, loadMore }: List<Row>,
@@ -64,13 +64,13 @@ export function usePlace<Row extends { id: string | number }>(
         table.scrollTop += topOf(near, table) - top + (index - indexOf(near)) * near.offsetHeight
         if (indexOf(near) === index && Math.abs(table.scrollTop - before) < 1) {
           if (isFocused) near.focus({ preventScroll: true })
-          /* With rows from the cache we only show the place: a fresh response may have shifted them. */
+          /* On cached rows the place is only shown: a fresh answer could have shifted them. */
           if (isFresh) place.value = undefined
           return
         }
       }
-      /* The scroll catches up on the first frame, the rows of the new place arrive on the second. */
-      // oxlint-disable-next-line no-await-in-loop -- the next pass counts from the new place
+      /* The first frame lands the scroll, the second the rows of the new place. */
+      // oxlint-disable-next-line no-await-in-loop -- the next step counts from the new place
       await new Promise((resolve) => {
         requestAnimationFrame(() => requestAnimationFrame(resolve))
       })
@@ -98,8 +98,7 @@ export function usePlace<Row extends { id: string | number }>(
     { flush: 'post' },
   )
 
-  /* The user started acting on their own, anywhere: scrolling would be yanked out of their hands,
-     and focus taken from someone already typing in the search. */
+  /* The person started acting, wherever it was: scrolling would tear out of their hands, and focus is with whoever is already typing in the search. */
   const listening = new AbortController()
   function leave(): void {
     listening.abort()

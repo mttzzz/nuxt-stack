@@ -8,6 +8,7 @@ import type { Order } from '~~/server/utils/orders'
 
 const STATUSES = { new: 'Новый', work: 'В работе', done: 'Готов' }
 
+const query = useRoute().query
 const list = useList<Order>({
   route: useRoute(),
   router: useRouter(),
@@ -22,9 +23,12 @@ const list = useList<Order>({
     },
   ],
   cacheKey: () => 'me',
-  ownFailure: useRoute().query.own !== undefined,
+  history: query.history === 'push' ? 'push' : undefined,
+  ownFailure: query.own !== undefined,
+  failureText: query.words === undefined ? undefined : () => 'Слишком часто. Подождите минуту.',
 })
-/* The test calls the live event and the own row edits. */
+const isTall = query.tall !== undefined
+/* The test calls the live event and its own row edits. */
 Object.assign(window, { list })
 
 const columns: DataTableColumn<Order>[] = [
@@ -44,6 +48,10 @@ const columns: DataTableColumn<Order>[] = [
 ]
 
 const selected = ref<Order[]>([])
+
+/* The typed text stays here until it is sent: with `v-model.lazy` any rerender would erase it. */
+const typed = ref(list.search.value)
+watch(list.search, (value) => (typed.value = value))
 const sum = (orders: Order[]) => orders.reduce((total, { amount }) => total + amount, 0).toLocaleString('ru')
 </script>
 
@@ -54,8 +62,9 @@ const sum = (orders: Order[]) => orders.reduce((total, { amount }) => total + am
       <UDashboardToolbar :ui="{ left: 'min-w-0 flex-1' }">
         <template #left>
           <UInput
-            v-model.lazy="list.search.value"
+            v-model="typed"
             :loading="list.isLate.value"
+            @change="list.search.value = typed"
             aria-label="Поиск"
             class="w-32"
           />
@@ -76,6 +85,10 @@ const sum = (orders: Order[]) => orders.reduce((total, { amount }) => total + am
           <span class="text-highlighted">{{ row.original.client }}</span>
           <br />
           <ULink :to="`/orders/${row.original.id}?tab=chat`">Переписка</ULink>
+          <div
+            v-if="isTall"
+            class="h-36"
+          />
         </template>
         <template #status-cell="{ row }">
           <UBadge

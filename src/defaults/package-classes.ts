@@ -28,7 +28,9 @@ export function setupPackageClasses(nuxt: Nuxt): void {
     const template = nuxt.options.build.templates.find(({ filename }) => filename === 'ui.css')
     const { getContents } = template ?? {}
     if (template === undefined || getContents === undefined) {
-      throw new Error('[nuxt-stack] у Nuxt UI нет шаблона `ui.css`: классы компонентов пакета некуда добавить')
+      throw new Error(
+        '[nuxt-stack] Nuxt UI has no `ui.css` template: the classes of the package components have nowhere to go',
+      )
     }
     /* Only `.vue`: in words from `.ts` Tailwind would find hundreds of extra classes. */
     template.getContents = async (data) =>

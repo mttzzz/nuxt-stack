@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { removeFixture } from '../sentry/helpers/app.ts'
 import { installProject, run } from '../test-kit/project.ts'
 
-/* Projects also render the package's table in their own component tests: their stubs must be enough for it. */
+/* Projects draw the package's table in their component tests too: their stubs have to be enough for it. */
 setDefaultTimeout(120_000)
 
 let dir: string
@@ -26,7 +26,7 @@ beforeAll(async () => {
 })
 afterAll(() => removeFixture(dir))
 
-test('happy-dom и заглушки проекта', async () => {
+test('happy-dom and the stubs of a project', async () => {
   const command = ['bun', 'test', '--isolate', '--preload', './preload.ts', './test/data-table.dom.ts']
   const result = await run(dir, command)
   expect(result.output).not.toContain('(fail)')

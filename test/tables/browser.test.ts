@@ -275,9 +275,10 @@ for (const engine of engines) {
     })
 
     describe('адрес', () => {
-      test('туда и обратно: выбор → адрес → перезагрузка, ссылка и «Назад»; чужое в адресе цело', async () => {
+      test('there and back: a choice → the address → reload, a link and «Back»; foreign parts of the address stay', async () => {
         const page = await open('/items/1?view=grid#list')
-        expect(query(page)).toEqual({ view: 'grid', sortBy: 'id', sortOrder: 'asc' })
+        /* The default sort is not written. */
+        expect(query(page)).toEqual({ view: 'grid' })
 
         await page.evaluate(() => {
           kit.filters.addFilter('status', ['done'])
@@ -298,7 +299,7 @@ for (const engine of engines) {
         await page.evaluate(() => kit.router.push('/items/1?status=open'))
         await page.waitForFunction(() => kit.rows.rows.value[0]?.id === 1)
         expect(await state(page)).toEqual({ filters: { status: 'open' }, search: '', order: 'asc', first: 1 })
-        expect(query(page)).toEqual({ sortBy: 'id', sortOrder: 'asc', status: 'open' })
+        expect(query(page)).toEqual({ status: 'open' })
 
         await page.goBack()
         await page.waitForFunction(() => kit.rows.rows.value[0]?.id === 198)

@@ -1,6 +1,5 @@
 <script setup lang="ts">
-/* The project's second table: a row opens a panel and expands, has its own color, a filter is set from
-   the very start, an empty list prompts to create. */
+/* The project's second table: a row opens a panel and expands, has its own colour, a filter is set from the start, empty invites to create. */
 import { useList } from '@mttzzz/nuxt-stack/tables'
 import DataTable, { type DataTableColumn } from '@mttzzz/nuxt-stack/tables/data-table'
 

@@ -1,20 +1,32 @@
-/* COLUMN WIDTHS are computed from the table width, not from the content: columns stay put while more is loaded. */
+/* COLUMN WIDTHS are computed from the table's width, not from the content: columns stay put while rows load. */
 
 import type { TableColumn } from '@nuxt/ui'
 
 export interface ColumnWidth {
-  /** Own CSS width (`'150px'`): for a date, number, icon, buttons. Without it the column shares
-   * the rest of the table with others like it. */
+  /** Its own width in CSS (`'150px'`): for a date, a number, an icon, buttons. Without it the column shares the rest with the others like it. */
   width?: string
-  /** Share of the remainder, 1 by default. */
+  /** Its share of the rest, 1 by default. */
   weight?: number
-  /** The column will not get narrower than this, `'8rem'` by default. If not all fit, the table scrolls sideways. */
+  /** The column is never narrower than this. When not all of them fit, the table scrolls sideways. */
   minWidth?: string
+  /**
+   * The column appears once the table itself is this wide: Tailwind's breakpoints, measured on the table rather than the window, because a
+   * table in a panel is narrower than the window.
+   */
+  from?: keyof typeof BREAKPOINTS
 }
+
+/* Tailwind's breakpoints, in rem. */
+const BREAKPOINTS = { sm: 40, md: 48, lg: 64, xl: 80, '2xl': 96 }
 
 export type DataTableColumn<Row> = TableColumn<Row> & { meta?: ColumnWidth }
 
-const MIN_WIDTH = '8rem'
+/** `width` — the table's, in rem. */
+export const fitting = <Row>(columns: readonly DataTableColumn<Row>[], width: () => number): DataTableColumn<Row>[] =>
+  columns.filter(({ meta }) => meta?.from === undefined || width() >= BREAKPOINTS[meta.from])
+
+/* Room for a Russian word of about 17 letters beside the cell's padding: a narrower column cuts words like «Независимости» in two. */
+const MIN_WIDTH = '11rem'
 
 /* `cqw`, not percent: browsers treat `calc()` with percentages on cells as `auto`, and the shares would be lost. */
 export function sized<Row>(columns: readonly DataTableColumn<Row>[]): TableColumn<Row>[] {

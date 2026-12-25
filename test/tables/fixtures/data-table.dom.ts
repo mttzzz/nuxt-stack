@@ -1,4 +1,4 @@
-/* A project component test: its own stubs instead of Nuxt UI, a single `replace` instead of a router, no layout. */
+/* A component test of a project: its own stubs instead of Nuxt UI, a lone `replace` instead of a router, no layout. */
 import { expect, test } from 'bun:test'
 
 import { type AddressQuery, type List, type RouteLike, useList } from '@mttzzz/nuxt-stack/tables'
@@ -9,7 +9,7 @@ import { createApp, defineComponent, h, nextTick, shallowReactive } from 'vue'
 async function until(done: () => boolean): Promise<void> {
   const deadline = Date.now() + 5000
   while (!done()) {
-    if (Date.now() > deadline) throw new Error('не дождались')
+    if (Date.now() > deadline) throw new Error('timed out waiting')
     await Bun.sleep(5)
   }
 }

@@ -126,7 +126,7 @@ describe('страницы', () => {
     const added = await insertOnTop(501, 5)
 
     await list.refreshHead()
-    expect(ids(list), 'одна свежая первая страница').toEqual([...added, ...numbers(1, 45)])
+    expect(ids(list), 'the loaded depth, read anew').toEqual([...added, ...numbers(1, 195)])
     expect(list.totalItems.value, 'тихое обновление несёт и итоги').toBe(405)
     expect(list.extra.value).toEqual({ amount: 80_205 })
 
@@ -167,7 +167,10 @@ describe('страницы', () => {
 
     list.nearTop.value = true
     await until(() => list.pendingHeadCount.value === 0)
-    expect(ids(list)).toEqual([...added, ...numbers(1, 43)])
+    expect(ids(list), 'at the top nobody looks below: the loaded depth and no more').toEqual([
+      ...added,
+      ...numbers(1, 93),
+    ])
     expect(server.hits.length).toBe(sent + 1)
     expect(list.scrollTopSeq.value).toBe(seq)
 
@@ -751,6 +754,144 @@ describe('сбой', () => {
   })
 })
 
+const write = (statement: string) => server.db.$client.unsafe(statement)
+
+describe('a quiet refresh reads the loaded rows anew', () => {
+  const titleOf = (list: InfiniteRows<Item, Extra>, id: number) => list.rows.value.find((row) => row.id === id)?.title
+
+  /** Which of rows 1…400 and 900 the list reports as gone. */
+  function watchGone(list: InfiniteRows<Item, Extra>): number[] {
+    const gone: number[] = []
+    list.onRemoved((isGone) => {
+      gone.push(...[...numbers(1, 400), 900].filter((id) => isGone({ id, title: '', status: '' })))
+    })
+    return gone
+  }
+
+  test('deep below the first portion an edit shows, and a deleted row goes and is reported', async () => {
+    const { list } = open()
+    const gone = watchGone(list)
+    await loadPages(list, 2)
+    list.nearTop.value = false
+    await write("update tables_items set title = 'edited' where id = 80")
+    await write('delete from tables_items where id = 90')
+
+    await list.refreshHead()
+    expect(titleOf(list, 80)).toBe('edited')
+    expect(ids(list)).toEqual([...numbers(1, 89), ...numbers(91, 101)])
+    expect([list.pendingHeadCount.value, list.totalItems.value, gone]).toEqual([0, 399, [90]])
+    await readAll(list)
+    expect(ids(list)).toEqual([...numbers(1, 89), ...numbers(91, 400)])
+  })
+
+  test('past one portion of 200 the rest is read by the cursor', async () => {
+    const { list } = open()
+    await loadPages(list, 6)
+    list.nearTop.value = false
+    await write("update tables_items set title = 'edited' where id = 260")
+    await write('delete from tables_items where id = 250')
+    const sent = server.hits.length
+
+    await list.refreshHead()
+    expect(server.hits.length - sent).toBe(2)
+    expect(titleOf(list, 260)).toBe('edited')
+    expect(ids(list)).toEqual([...numbers(1, 249), ...numbers(251, 301)])
+  })
+
+  test('rows that new ones pushed past the loaded depth are read too, not taken for deleted', async () => {
+    const { list } = open()
+    const gone = watchGone(list)
+    await loadPages(list, 2)
+    list.nearTop.value = false
+    await insertOnTop(501, 5)
+    await write('delete from tables_items where id = 100')
+
+    await list.refreshHead()
+    expect(ids(list)).toEqual([...numbers(1, 99), 101])
+    expect([list.pendingHeadCount.value, gone]).toEqual([5, [100]])
+  })
+
+  /** 800 rows older than the 400 of the fixture, newest first. */
+  async function addOlder(): Promise<number[]> {
+    const older = numbers(1001, 1800)
+    await server.db.insert(items).values(
+      older.map((id) => ({
+        id,
+        ownerId: 'me',
+        title: `old ${String(id)}`,
+        status: 'open',
+        amount: 1,
+        updatedAt: new Date(Date.parse('2025-01-01T00:00:00Z') - id * 1000),
+      })),
+    )
+    return older
+  }
+
+  test('past a thousand rows the rest is let go and read again by scrolling', async () => {
+    const older = await addOlder()
+    const { list } = open()
+    const gone: number[] = []
+    list.onRemoved((isGone) => gone.push(...[200, 1650, 1700].filter((id) => isGone({ id, title: '', status: '' }))))
+    await loadPages(list, 22)
+    list.nearTop.value = false
+    await write('delete from tables_items where id in (200, 1650)')
+    const sent = server.hits.length
+
+    await list.refreshHead()
+    expect(server.hits.length - sent).toBe(5)
+    expect(list.rows.value.length).toBe(1000)
+    expect(gone, 'rows past the depth are unread, not gone').toEqual([200])
+    await readAll(list)
+    expect(ids(list)).toEqual([...numbers(1, 199), ...numbers(201, 400), ...older.filter((id) => id !== 1650)])
+  })
+
+  test('a next page still on its way when a refresh lands is dropped: its cursor is gone with the rows', async () => {
+    const older = await addOlder()
+    const { list } = open()
+    await loadPages(list, 22)
+    list.nearTop.value = false
+    const slow = gate()
+    /* The portions of the refresh carry a `limit`; the next page does not. */
+    server.intercept = (url) =>
+      url.searchParams.has('cursor') && !url.searchParams.has('limit') ? slow.hold() : undefined
+    const next = list.loadMore()
+    await list.refreshHead()
+    slow.release()
+    await next
+    server.intercept = undefined
+    await readAll(list)
+    expect(ids(list)).toEqual([...numbers(1, 400), ...older])
+  })
+
+  test('a row that leaves the top announces no new one: a colleague’s delete and an own `removeRow`', async () => {
+    const { list } = open()
+    await list.refresh()
+    list.nearTop.value = false
+    await write('delete from tables_items where id = 10')
+    await list.refreshHead()
+    expect(server.hits.at(-1)?.searchParams.has('limit'), 'one page deep the refresh asks what it asked before').toBe(
+      false,
+    )
+    expect(list.pendingHeadCount.value).toBe(0)
+    expect(ids(list)).toEqual([...numbers(1, 9), ...numbers(11, 51)])
+
+    await write('delete from tables_items where id = 20')
+    list.removeRow((row) => row.id === 20)
+    await list.refreshHead()
+    expect(list.pendingHeadCount.value).toBe(0)
+    expect(ids(list)).toEqual([...numbers(1, 9), ...numbers(11, 19), ...numbers(21, 52)])
+  })
+
+  test('`removeRow` tells who is gone, a row off the screen too', async () => {
+    const { list } = open()
+    await list.refresh()
+    const gone = watchGone(list)
+    list.removeRow((row) => row.id === 900)
+    list.removeRow((row) => row.id === 2)
+    expect(gone).toEqual([900, 2])
+  })
+})
+
 const user = (id: string) => ({ cacheKey: () => id })
 
 /** The endpoint's next response reads the DB, arrives only after `release()`; `server.late === undefined`: already read. */
@@ -762,8 +903,6 @@ function readBeforeWrite(): () => void {
   }
   return slow.release
 }
-
-const write = (statement: string) => server.db.$client.unsafe(statement)
 
 describe('своя правка, пока ответ в пути', () => {
   test('изменённая строка не откатывается старым ответом: он отброшен, голова перечитана', async () => {
@@ -957,6 +1096,14 @@ describe('кеш первой страницы и правки строк', () =
     expect(ids(again.list)).toEqual(numbers(1, 50))
     clearListCache()
     expect(ids(open(user('u1')).list)).toEqual([])
+  })
+
+  test('after a refresh of a deep list the memory holds one page, not the whole depth', async () => {
+    const { list } = open(user('u1'))
+    await loadPages(list, 4)
+    list.nearTop.value = false
+    await list.refreshHead()
+    expect(ids(open(user('u1')).list)).toEqual(numbers(1, 50))
   })
 
   test('ответ не достаётся тому, кто вошёл или вышел, пока он ехал', async () => {
