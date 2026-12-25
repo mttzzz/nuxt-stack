@@ -116,7 +116,8 @@ POST /api/sync — not checked: ходит в чужую службу
   What is named replaces the records of the kind label by label (a string is the own record), and the own record there is no stranger, even if
   it carries a label elsewhere.
 - **Oneself is never "another's"** — except where `self: ['POST /api/users/:id/ban']` says so: the table sends these with the caller's own id
-  in place of a person's, in the address or in the body, and expects a refusal (`self: nobody`).
+  in place of a person's, in the address or in the body, and expects a refusal (`self: nobody`). A person is anyone in the table whose
+  key holds all of `people`, signed in by the test or not.
 - **The library's select** is also asked with `selectedIds` of a foreign record. The kind is the one the route names, or the one whose own
   record it answers with; `not described: selectedIds` — none of the described kinds.
 
@@ -211,7 +212,8 @@ A secret mostly gets into an answer with a whole row: name `columns` in every re
   table records whose files no other test needs. What is outside is stubbed on the stand anyway; the rest goes to `skip`.
 - **Право на отдельное поле** — роль, скидку: необязательные поля уходят, только если похожи на id или файл. Впишите их в `bodies`.
 - **Unknown read parameters:** checked are those named like a column of the database that change the answer, and `selectedIds` of the
-  library's select.
+  library's select. Only text and JSON answers are compared: an export or a picture may carry the moment it was made, so name its
+  parameters in `bodies`.
 - **Поля в `FormData`,** вебсокеты, потоки.
 - **Личное поле в другом виде:** телефон, который сервер отформатировал.
 - **An id shorter than four characters** in answers and in database rows: they are full of such numbers. In an address or a described field it is

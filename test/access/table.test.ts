@@ -255,7 +255,7 @@ async function contents(): Promise<string> {
 
 test('целый портал: таблица молчит и отдаёт строку на ручку', async () => {
   expect(await tableOf()).toMatchInlineSnapshot(`
-    "Endpoints 47, not checked 3, without a valid request 4, fields not described 4
+    "Endpoints 48, not checked 3, without a valid request 4, fields not described 4
 
     * /api/auth/** — not checked: answers for many routes: name in bodies the ones to check
     POST /api/auth/update-user — open: master, manager, expert, admin
@@ -290,6 +290,7 @@ test('целый портал: таблица молчит и отдаёт ст�
     POST /api/profile/sessions/end-others — open: master, manager, expert, admin
     POST /api/profile/sessions/renew — open: master, manager, expert, admin
     GET /api/reports/export — open: admin
+    GET /api/reports/sheet — open: manager, admin
     DELETE /api/rooms/:id — own: manager, admin; foreign: admin
     POST /api/rooms/:id/air — own: manager, admin; foreign: manager?200, admin?200
     GET /api/selects/clients — open: master, admin; selectedIds=foreign, shows foreign: admin
@@ -381,6 +382,14 @@ test('кнопка, о ручке которой не сказали, назва
 
 test('self: the caller stands where a person does, in the body as well', async () => {
   expect(await problemsOf([], { self: ['POST /api/branches/:id/users'] })).toEqual(
+    roles(['admin', 'manager'], 'POST /api/branches/:id/users (self) — let act on oneself: 200'),
+  )
+})
+
+test('self: a person is whoever stands in the table of the signed-in, not only the signed-in themselves', async () => {
+  /* The strangers of the portal are other people: nobody signed in is among the records of `user`. */
+  const records = { ...SETUP.records, user: { own: 'u-colleague', foreign: 'u-stranger' } }
+  expect(await problemsOf([], { records, self: ['POST /api/branches/:id/users'] })).toEqual(
     roles(['admin', 'manager'], 'POST /api/branches/:id/users (self) — let act on oneself: 200'),
   )
 })
