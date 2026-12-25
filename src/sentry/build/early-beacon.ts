@@ -11,6 +11,8 @@ import { BLOCKED_CHUNK_TITLES } from '../runtime/utils/chunk-report.ts'
    Ту же отправку берёт приложение для ошибок, которые случились раньше, чем пришёл SDK (runtime/plugin.client.ts): `__nuxtStackSentry`.
    Нет её — документ молчит (тестовый стенд, отключённый маршрут) или SDK уже на месте.
 
+   Строки длиннее 5000 знаков обрезаются: конверт тяжелее 64 КБ браузер не отправил бы вовсе.
+
    Текст скрипта — ES5: он исполняется в самых старых браузерах, а сборщик его не трогает. Fingerprint, теги и заголовки менять нельзя
    без нужды: по ним Sentry узнаёт уже заведённые issue. */
 
@@ -69,10 +71,13 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
   if (c.localHosts.indexOf(loc.hostname) !== -1 || c.disabledRoutes.some(matches)) {
     return;
   }
+  function cut(text, max) {
+    return text.slice(0, max).replace(/[\ud800-\udbff]$/, '');
+  }
   function clean(key, value) {
-    return typeof value !== 'string' ? value : rules.reduce(function (text, rule) {
+    return typeof value !== 'string' ? value : cut(rules.reduce(function (text, rule) {
       return text.replace(rule[0], rule[1]);
-    }, value);
+    }, value), 5000);
   }
   function newId() {
     var bytes = w.crypto.getRandomValues(new Uint8Array(16));
@@ -140,7 +145,7 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
     }
     if (error) {
       chunk.error = { name: error.name, message: error.message || String(error), stack: error.stack };
-      tags['chunk.error'] = chunk.error.message.replace(/\s+/g, ' ').slice(0, 200).replace(/[\ud800-\udbff]$/, '');
+      tags['chunk.error'] = cut(chunk.error.message.replace(/\s+/g, ' '), 200);
     }
     send({
       message: title,

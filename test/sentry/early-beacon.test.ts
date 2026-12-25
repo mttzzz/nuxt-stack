@@ -204,6 +204,23 @@ test('фрагмент адреса не уходит: в нём строка з
   expect(page.beacon.mock.calls.join('\n')).not.toMatch(new RegExp(`${SIGNATURE}|${PRIVATE_TEXT}`, 'u'))
 })
 
+/* Тело тяжелее 64 КБ не берёт ни `sendBeacon`, ни `keepalive`: событие пропало бы целиком. */
+test('длинный текст обрезан — после чистки, а не до: половину секрета правило уже не узнало бы', () => {
+  const page = open()
+  const image = `data:image/png;base64,${'A'.repeat(200_000)}`
+  const start = 'x'.repeat(4978)
+  for (const message of [image, `${start}postgresql://app:${PRIVATE_TEXT}@db/app`, `${'x'.repeat(4999)}😀`]) {
+    page.window.__nuxtStackSentry!.event({ message })
+  }
+
+  /* От последнего — без половины эмодзи: с ней событие для сервера нечитаемо. */
+  expect(page.events().map(({ message }) => message)).toEqual([
+    image.slice(0, 5000),
+    `${start}postgresql://app:[Filt`,
+    'x'.repeat(4999),
+  ])
+})
+
 describe('где скрипт молчит', () => {
   test.each(['http://localhost:3000/', 'http://127.0.0.1/', 'http://[::1]:3000/'])('тестовый стенд %s', (page) => {
     const tab = open({}, { page })

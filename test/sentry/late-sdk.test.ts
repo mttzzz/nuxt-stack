@@ -653,13 +653,20 @@ describe.each(engines)('$name', ({ launch }) => {
     }
   })
 
-  test('логгер и консоль не роняют того, кто пишет, что бы им ни дали', async () => {
+  test('значение, которое бросает при чтении, не роняет ни того, кто пишет, ни запуск SDK', async () => {
     const tab = await openTab({ sdk: 'held' })
     await play(tab.page, 'hostile')
     const survived = await tab.page.evaluate(() => Reflect.get(window, 'survived'))
+    tab.release()
+    await sdkReady(tab.page)
+    await play(tab.page, 'console')
+    await flushSdk(tab.page)
+    const events = await tab.events(1)
     await tab.close()
 
     expect(survived).toBe(true)
+    /* Не остановилась запись — строка пришла бы дважды: от неё и от SDK. */
+    expect(titlesOf(events).filter((title) => title === 'raw warning')).toHaveLength(1)
   })
 
   test('консоль: каждая строка напечатана один раз — и до SDK, и после', async () => {
