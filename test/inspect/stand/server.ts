@@ -69,6 +69,10 @@ export function startStand(routes: readonly string[] = Object.keys(PAGES)) {
       if (pathname === '/_nuxt/builds/latest.json') return Response.json({ id: 'own' })
       if (pathname === '/photos/lazy.gif') return new Response(GIF, { headers: { 'content-type': 'image/gif' } })
       if (pathname === '/api/never') await new Promise(() => {})
+      if (pathname === '/card-code.js') {
+        await Bun.sleep(3_000)
+        return new Response('', { headers: { 'content-type': 'text/javascript' } })
+      }
       if (pathname.startsWith('/api/')) return answer(pathname, url, request.headers.get('cookie') ?? '')
       const page = PAGES[pathname]
       if (page === undefined) return new Response('Page not found', { status: 404 })

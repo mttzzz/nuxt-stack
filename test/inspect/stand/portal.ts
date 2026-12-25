@@ -9,6 +9,17 @@ export const PORTAL: Record<string, StandPage> = {
     html: `<main><h1>Заказы</h1><table><tbody><tr id="row" tabindex="0" style="cursor:pointer"><td>№ 42</td><td>Стол</td></tr></tbody></table></main>`,
     script: () => kit.$('row').addEventListener('click', () => (location.href = '/orders/42')),
   },
+  /* The way to a card the first time: its code is loaded, and only then the address changes. */
+  '/stock-slow': {
+    html: '<main><h1>Склад</h1><table><tbody><tr id="row" tabindex="0" style="cursor:pointer"><td>№ 42</td><td>Стол</td></tr></tbody></table></main>',
+    script: () =>
+      kit.$('row').addEventListener('click', () => {
+        const code = document.createElement('script')
+        code.src = '/card-code.js'
+        code.addEventListener('load', () => (location.href = '/orders/42'))
+        document.head.append(code)
+      }),
+  },
   /* The first cell unfolds the row, any other opens the card. */
   '/stock': {
     html: '<main><h1>Склад</h1><table><tbody><tr id="row" tabindex="0" style="cursor:pointer"><td><button id="unfold" aria-label="Развернуть" style="width:40px;height:40px">+</button></td><td>Стол</td></tr></tbody></table></main>',

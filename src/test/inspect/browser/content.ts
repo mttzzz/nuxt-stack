@@ -14,6 +14,7 @@ interface NuxtApp {
   payload?: { error?: { statusCode?: number; message?: string } | null }
   $router?: Router
   $colorMode?: { preference: string }
+  vueApp?: { _context: { provides: Record<string, unknown> } }
 }
 
 declare global {

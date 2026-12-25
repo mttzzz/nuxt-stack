@@ -71,6 +71,11 @@ describe('адреса', () => {
     ).toEqual(expect.arrayContaining(['/', '/orders', '/orders/[id]', '/auth/signin']))
   })
 
+  test('a card whose code is still loading after the click', async () => {
+    const { report } = await inspect(['/stock-slow', '/orders/:id()'])
+    expect(report).toMatchObject({ pages: 2, failures: [] })
+  })
+
   test('a card behind a row whose first cell only unfolds it', async () => {
     const { report } = await inspect(['/stock', '/orders/:id()'])
     expect(report).toMatchObject({ pages: 2, failures: [] })

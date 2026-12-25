@@ -99,6 +99,10 @@ export interface PageApi {
   keyboard: (visible: number | null) => void
   /** The focused field went under the keyboard: where it is. */
   hiddenField: (visible: number) => string | undefined
+  /** Leaves the field in focus, as a tap outside of it does. */
+  leave: () => void
+  /** Addresses of failed reads that the project has marked as silent about their failure. */
+  silentReads: () => string[]
 
   /** Rules that have a deliberate breakage. */
   plants: () => string[]
