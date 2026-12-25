@@ -24,6 +24,21 @@ export function attempt<T>(read: () => T): T | undefined {
 export const errorAmong = (args: readonly unknown[]): Error | undefined =>
   attempt(() => args.find((arg) => arg instanceof Error))
 
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false
+  const prototype: unknown = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+/** Причина без `Error` — поле `error` первого обычного объекта: `logger.error('шина', { error: text })`. */
+export function causeAmong(args: readonly unknown[]): unknown {
+  return attempt(() => {
+    const fields = args.find((arg) => isPlainObject(arg))
+    const cause = isPlainObject(fields) ? fields.error : undefined
+    return typeof cause === 'object' && cause !== null && 'message' in cause ? cause.message : cause
+  })
+}
+
 /** Строка, написанная вызовом `caller`. */
 export const lineOf = (
   caller: Caller,

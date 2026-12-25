@@ -13,9 +13,9 @@ import { record } from './utils/record.ts'
    экрана. До него замеченное копится здесь и уходит через SDK, когда тот придёт. Закроют страницу раньше или чанк SDK не дойдёт — уйдёт
    без него (plain-event.ts), через отправку раннего отчёта из <head>. */
 
-/* Сколько ждать, пока вкладка освободится. У Safari `requestIdleCallback` нет: там это просто пауза. */
+/* Сколько ждать, пока вкладка освободится. Где `requestIdleCallback` нет (Safari), это просто пауза. */
 const IDLE_WAIT_MS = 2_000
-/* Первые важнее: остальные чаще всего их следствие. Больше SDK за раз и не отправит. */
+/* Первые важнее: остальные чаще всего их следствие. */
 const MAX_NOTICED = 30
 
 function onHook(thrown: unknown): void {
@@ -49,7 +49,7 @@ export default defineNuxtPlugin((nuxtApp) => {
   function flushPlain(): void {
     for (const problem of noticed.splice(0)) sendPlain(problem, sender!)
   }
-  /* Без сети отправленное пропало бы: ждём её или закрытия страницы. */
+  /* Без сети отправленное пропало бы: ждём её, а не дождались — отправляем при закрытии страницы. */
   function flushLost(): void {
     if (isLost && navigator.onLine) flushPlain()
   }
@@ -57,8 +57,8 @@ export default defineNuxtPlugin((nuxtApp) => {
   async function loadSdk(): Promise<void> {
     try {
       const { startSdk } = await importQuietly(() => import('./sdk.client.ts'))
-      stopRecording()
       startSdk({ nuxtApp, documentUrls, noticed, isMarked })
+      stopRecording()
       isMarked = true
     } catch {
       isLost = true
@@ -93,8 +93,9 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (!isMarked) sender.session(outcome)
     isMarked = true
   })
+  /* Свёрнутую вкладку телефон закрывает без предупреждения. */
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushPlain()
+    if (document.visibilityState === 'hidden' && navigator.onLine) flushPlain()
   })
   nuxtApp.hook('app:mounted', () => {
     if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: IDLE_WAIT_MS })

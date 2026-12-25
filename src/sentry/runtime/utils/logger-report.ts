@@ -2,7 +2,7 @@ import type * as SentryCore from '@sentry/core'
 
 import { SECRETS, applyRules } from '../../privacy.ts'
 import { clip } from './clip.ts'
-import { attempt, errorAmong } from './log-call.ts'
+import { causeAmong, errorAmong } from './log-call.ts'
 
 /* Что оба логгера отправляют в Sentry по `warn` и `error`. Issue заводит сам логгер, а не `captureConsoleIntegration`: та склеивает
    аргументы через `String()`, и вместо причины в заголовке стоит `[object Object]`.
@@ -29,19 +29,6 @@ export interface LoggedProblem {
 const CAUSE_MAX_LENGTH = 120
 const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/giu
 
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null) return false
-  const prototype: unknown = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-/* Причина без `Error` — поле `error` первого обычного объекта: `logger.error('шина', { error: text })`. */
-function causeFromFields(args: readonly unknown[]): unknown {
-  const fields = args.find((arg) => isPlainObject(arg))
-  const cause = isPlainObject(fields) ? fields.error : undefined
-  return typeof cause === 'object' && cause !== null && 'message' in cause ? cause.message : cause
-}
-
 /** `[тег] текст: причина`. Причина — первая строка, без UUID и не длиннее 120 знаков: заголовок читают люди. Секреты уходят раньше обрезки:
  *  половину токена правило уже не узнало бы. */
 function titleOf(tag: string, message: string, cause: unknown): string {
@@ -62,7 +49,7 @@ export function reportProblem(
 ): void {
   if (!sdk.isEnabled()) return
   const error = errorAmong(args)
-  const title = titleOf(tag, message, error === undefined ? attempt(() => causeFromFields(args)) : error.message)
+  const title = titleOf(tag, message, error === undefined ? causeAmong(args) : error.message)
   sdk.addBreadcrumb({ category: tag, message: title, level, data: args.length > 0 ? { args } : undefined })
   if (error !== undefined) {
     sdk.captureException(error, { level, tags: { source: tag }, extra: { logger: `[${tag}] ${message}`, args } })

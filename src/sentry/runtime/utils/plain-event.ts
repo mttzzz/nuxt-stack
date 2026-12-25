@@ -1,6 +1,6 @@
 import type { Event, Exception, StackFrame } from '@sentry/core'
 
-import { attempt } from './log-call.ts'
+import { causeAmong } from './log-call.ts'
 import { describeNonError } from './non-error.ts'
 import type { Line, Noticed, Problem } from './outlet.ts'
 import { isUnwanted } from './unwanted.ts'
@@ -63,11 +63,10 @@ function chainOf(error: Error): Exception[] {
   return values
 }
 
-/* Причина — поле `error` объекта, как у logger-report.ts; секреты вычистит отправка. */
+/* То же, что у logger-report.ts, но без обрезки; секреты вычистит отправка. */
 function titleOf({ tag, message, args }: Line): string {
-  const causes = args.map((arg) => attempt((): unknown => Object(arg).error?.message ?? Object(arg).error))
-  const cause = causes.find((text) => typeof text === 'string')
-  return `[${tag}] ${message}${cause === undefined ? '' : `: ${cause}`}`
+  const cause = causeAmong(args)
+  return `[${tag}] ${message}${typeof cause === 'string' ? `: ${cause}` : ''}`
 }
 
 /** Карты исходников файлов, названных в событии: свой id каждый чанк кладёт в глобал под стеком, снятым в нём самом. */

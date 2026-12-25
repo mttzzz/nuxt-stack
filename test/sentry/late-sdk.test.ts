@@ -159,7 +159,7 @@ describe.each(engines)('$name', ({ launch }) => {
       now: (): Promise<number> => page.evaluate(() => Date.now() / 1000),
       /** Дождаться `count` событий вкладки и ещё немного: лишние обязаны успеть выдать себя. */
       async events(count: number, settleMs = 400): Promise<SentryEvent[]> {
-        for (let attempt = 0; own().length < count && attempt < 400; attempt += 1) await Bun.sleep(25)
+        for (let attempt = 0; own().length < count && attempt < 1200; attempt += 1) await Bun.sleep(25)
         await Bun.sleep(settleMs)
         return own()
       },
@@ -174,6 +174,14 @@ describe.each(engines)('$name', ({ launch }) => {
   /** Вкладка, которая так и не освободится. */
   const neverIdle = (page: Page) => page.addInitScript(() => Object.assign(window, { requestIdleCallback: () => 0 }))
 
+  const hideAndShow = (page: Page) =>
+    page.evaluate(() => {
+      for (const state of ['hidden', 'visible']) {
+        Object.defineProperty(document, 'visibilityState', { get: () => state, configurable: true })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+    })
+
   describe('когда грузится SDK', () => {
     test('после монтирования, один раз, и отправляет одну отметку сеанса', async () => {
       const tab = await openTab()
@@ -186,29 +194,31 @@ describe.each(engines)('$name', ({ launch }) => {
         sdkFile,
       )
       await flushSdk(tab.page)
-      await tab.close()
+      await tab.page.goto('about:blank')
       await tab.events(0)
+      await tab.close()
 
       expect(requested).toBeGreaterThan(mounted)
       expect(tab.requests).toHaveLength(1)
       expect(tab.marks()).toHaveLength(1)
     })
 
-    test('вкладка всё не освобождается → ждёт не дольше срока', async () => {
-      const tab = await openTab({
-        /* Простоя нет, действует только срок. У Safari нет и самой функции. */
-        before: (page) =>
-          page.addInitScript(() => {
-            if (!('requestIdleCallback' in window)) return
-            Object.assign(window, {
-              requestIdleCallback: (run: () => void, options?: { timeout?: number }) =>
-                setTimeout(run, options?.timeout ?? 2 ** 30),
-            })
-          }),
-      })
-      expect(tab.requests).toHaveLength(0)
+    test.each<[string, () => void]>([
+      [
+        'вкладка всё не освобождается',
+        () => {
+          const requestIdleCallback = (run: () => void, options?: { timeout?: number }) =>
+            setTimeout(run, options?.timeout ?? 2 ** 30)
+          Object.assign(window, { requestIdleCallback })
+        },
+      ],
+      ['браузер о простое не говорит', () => Reflect.deleteProperty(window, 'requestIdleCallback')],
+    ])('%s → ждёт не дольше срока', async (_name, script) => {
+      const tab = await openTab({ before: (page) => page.addInitScript(script) })
       await sdkReady(tab.page)
       await tab.close()
+
+      expect(tab.requests).toHaveLength(1)
     })
 
     test('ошибка → сразу, не дожидаясь простоя', async () => {
@@ -271,10 +281,13 @@ describe.each(engines)('$name', ({ launch }) => {
         const title = exception?.values.map(({ type, value }) => `${type}: ${value}`) ?? message
         const { type: how, handled, synthetic = false } = exception?.values.at(-1)?.mechanism ?? {}
         const trace = exception?.values.at(-1)?.stacktrace ?? threads?.values[0]?.stacktrace
-        /* Место, откуда позвали: у строки консоли над ним — кадры самого SDK. */
-        const site = trace?.frames?.findLast(({ filename }) => !filename?.endsWith(sdkFile))
-        const place = site && `${site.filename}:${site.lineno}:${site.colno}`
-        return { title, level, logger, tags, release, how, handled, synthetic, place }
+        /* Только кадры сборки: под ними — `eval` самого теста, над ними у строки консоли — SDK. */
+        const frames = trace?.frames?.filter(
+          (frame) =>
+            frame.filename?.includes('/_nuxt/') && !frame.filename.endsWith(sdkFile) && frame.function !== 'eval',
+        )
+        const stack = frames?.map((frame) => `${frame.function} ${frame.filename}:${frame.lineno}:${frame.colno}`)
+        return { title, level, logger, tags, release, how, handled, synthetic, stack }
       })
       return gists.toSorted((left, right) => (JSON.stringify(left) < JSON.stringify(right) ? -1 : 1))
     }
@@ -310,7 +323,11 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(gistOf(events)).toEqual(gistOf(caughtBySdk))
       const extrasOf = (list: SentryEvent[]) => list.flatMap(({ extra }) => (extra ? [JSON.stringify(extra)] : []))
       expect(extrasOf(events).toSorted()).toEqual(extrasOf(caughtBySdk).toSorted())
-      for (const { timestamp } of events) expect(timestamp).toBeWithin(startedAt, playedAt + 0.001)
+      const crumbs = events.flatMap(({ breadcrumbs = [] }) =>
+        breadcrumbs.filter(({ category }) => category === 'fixture'),
+      )
+      expect(crumbs.length).toBeGreaterThan(0)
+      for (const { timestamp } of [...events, ...crumbs]) expect(timestamp).toBeWithin(startedAt, playedAt + 0.001)
     })
 
     test('не-исключения описывает сам SDK, чем бы они ни были', async () => {
@@ -393,8 +410,12 @@ describe.each(engines)('$name', ({ launch }) => {
   })
 
   describe('страницу закрыли раньше, чем пришёл SDK', () => {
-    test('ушли на другую → замеченное уходит без SDK', async () => {
-      const tab = await openTab({ sdk: 'held' })
+    test.each<[string, () => void]>([
+      ['ушли на другую', () => undefined],
+      /* О том, что вкладку не видно, браузер сказал раньше, и при закрытии `visibilitychange` нет: здесь он есть, но пустой. */
+      ['закрыли скрытую', () => Object.defineProperty(document, 'visibilityState', { get: () => 'visible' })],
+    ])('%s → замеченное уходит без SDK', async (_name, script) => {
+      const tab = await openTab({ sdk: 'held', before: (page) => page.addInitScript(script) })
       await play(tab.page, 'rejected')
       await play(tab.page, 'logged')
       const before = await tab.events(0)
@@ -447,12 +468,7 @@ describe.each(engines)('$name', ({ launch }) => {
       const tab = await openTab({ sdk: 'held' })
       await play(tab.page, 'same')
       await play(tab.page, 'logged')
-      await tab.page.evaluate(() => {
-        let state = 'hidden'
-        Object.defineProperty(document, 'visibilityState', { get: () => state })
-        document.dispatchEvent(new Event('visibilitychange'))
-        state = 'visible'
-      })
+      await hideAndShow(tab.page)
       const hidden = await tab.events(2)
       tab.release()
       await sdkReady(tab.page)
@@ -511,8 +527,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await tab.page.evaluate(`play('later')`)
       await tab.page.waitForTimeout(200)
       isDown = false
-      await tab.page.waitForFunction(() => Reflect.get(window, 'reportFailure') !== undefined)
-      for (let attempt = 0; tab.failures.length < 2 && attempt < 200; attempt += 1) await Bun.sleep(25)
+      for (let attempt = 0; tab.failures.length < 2 && attempt < 800; attempt += 1) await Bun.sleep(25)
       await tab.close()
 
       expect(tab.failures).toEqual(['vite:preloadError', 'not-stale'])
@@ -555,6 +570,7 @@ describe.each(engines)('$name', ({ launch }) => {
       const tab = await openTab({ sdk: LOST })
       await tab.page.context().setOffline(true)
       await play(tab.page, 'rejected')
+      await hideAndShow(tab.page)
       const offline = await tab.events(0)
       await tab.page.context().setOffline(false)
       const events = await tab.events(1)

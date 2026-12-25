@@ -24,7 +24,13 @@ export interface SentryEvent {
   tags?: Record<string, string>
   extra?: Record<string, unknown>
   contexts?: Record<string, Record<string, unknown>>
-  breadcrumbs?: { category?: string; message?: string; level?: string; data?: Record<string, unknown> }[]
+  breadcrumbs?: {
+    category?: string
+    message?: string
+    level?: string
+    data?: Record<string, unknown>
+    timestamp?: number
+  }[]
   user?: Record<string, string>
   request?: { url?: string; method?: string; headers?: Record<string, string>; query_string?: string; data?: unknown }
   sdk?: { name?: string; version?: string }
