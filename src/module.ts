@@ -33,7 +33,7 @@ export interface ModuleOptions {
   /** Виден ли сайт поисковикам: `false` — `X-Robots-Tag: noindex` на каждом ответе и `robots.txt` пакета, список путей — видны только эти
    *  страницы, `true` — весь. Ответить обязан проект: без ответа запрета нет, а гард `search` краснеет. */
   search?: boolean | readonly `/${string}`[]
-  /** `<Can>`, `<Cannot>` и гейт страниц по `definePageMeta({ ability })`. По умолчанию выключены. */
+  /** `<Can>`, `<Cannot>`, гейт страниц по `definePageMeta({ ability })` и запрос сессии вместе с HTML. По умолчанию выключены. */
   access?: true | AccessOptions | false
   /** Свой опрос новой сборки вместо опроса Nuxt, полная загрузка на переходе и `useNewVersion`. `false` — всё это за проектом. */
   version?: false
