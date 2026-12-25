@@ -170,6 +170,10 @@ Everything below is optional.
     and one person could delete another's file;
   - put `uploads.collect` into the schedule, once an hour, and `uploads.release` into the transaction that deletes a record;
   - remove your XHR with progress, `useOperation` of such writes and `isSaving` for uploads. Your own table of tickets goes one release later, when it is empty.
+  - `formerFolders: (target) => [...]` of a purpose names the folders where files of a target lay before: `release` accepts them too, nothing is written there. A
+    file outside `folder` and `formerFolders` stays in the storage and is named in the log, so name your older layout before the first deletion.
+  - An empty file is refused; `IMAGE_FORMATS` refuses SVG, HEIC and BMP (add `'HEIC'` for photos of an iPhone and re-encode them in `prepare`).
+  - A deleted file is erased by the next `collect`, so it stays reachable by its address for up to an hour longer.
 - **While `uploadFiles` is running, «Обновить» and the move to a new version wait,** as they wait for a write through `$fetch`.
 - **A request that is too large gets words.** The server refused a body over 128 MB with an empty 413; now it is «Слишком большой запрос: сервер принимает до 128 МБ»
   with the code `BODY_TOO_LARGE`. An endpoint that reads the body as a stream gets its own limit from `stack.server.bodyLimitsMb: { '/api/uploads': 500 }`.
