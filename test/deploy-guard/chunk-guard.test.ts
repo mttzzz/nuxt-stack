@@ -58,15 +58,18 @@ function answer(...answers: (() => Response)[]): string[] {
   return asked
 }
 
+/* Перезагрузка на той же странице. Словом, а не `undefined`: пустой список и `[undefined]` для `toEqual` равны. */
+const IN_PLACE = 'на месте'
+
 function setup(options: Partial<ChunkGuardOptions> = {}) {
-  const reloads: (string | undefined)[] = []
+  const reloads: string[] = []
   const reports: ChunkReloadBlockedEventDetail[] = []
   const guard = createChunkGuard({
     buildId: 'build-1',
     entryUrl: ENTRY,
     retried: false,
     isLeaving: () => false,
-    reload: (target) => reloads.push(target),
+    reload: (target = IN_PLACE) => reloads.push(target),
     report: (detail) => reports.push(detail),
     ...options,
   })
@@ -84,7 +87,7 @@ test.each([
 
   await guard.chunkFailed(chunkError, AWAITED)
 
-  expect(reloads).toEqual([undefined])
+  expect(reloads).toEqual([IN_PLACE])
   expect(reports).toEqual([])
 })
 
@@ -112,7 +115,7 @@ test('Safari не называет упавший файл → проверяе�
   await guard.chunkFailed(safariError, AWAITED)
 
   expect(asked).toEqual([ENTRY])
-  expect(reloads).toEqual([undefined])
+  expect(reloads).toEqual([IN_PLACE])
 })
 
 test('несколько чанков упали разом → один вердикт', async () => {
@@ -155,7 +158,7 @@ test('пока проверялась предзагрузка, упал чан�
 
   await Promise.all([guard.chunkFailed(chunkError, PREFETCH), guard.chunkFailed(chunkError, AWAITED)])
 
-  expect(reloads).toEqual([undefined])
+  expect(reloads).toEqual([IN_PLACE])
 })
 
 test('пока шла проверка, человек ушёл → ни перезагрузки, ни отчёта', async () => {

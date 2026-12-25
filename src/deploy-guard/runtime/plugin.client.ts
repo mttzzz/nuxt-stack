@@ -82,7 +82,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     }
   }
   for (const { components } of router.getRoutes()) watchLoads(components ?? {})
-  for (const layout of Object.values(layouts)) watchLoads(layout, ['__asyncLoader'])
+  for (const layout of Object.values<Record<string, unknown>>(layouts)) watchLoads(layout, ['__asyncLoader'])
   watchLoads(namedMiddleware)
 
   nuxtApp.hook('app:mounted', () => {
