@@ -56,12 +56,15 @@ function answer(path: string, url: URL, cookie: string): Response {
 
 /** `routes` — страницы, о которых знает роутер; без них — все. */
 export function startStand(routes: readonly string[] = Object.keys(PAGES)) {
-  return Bun.serve({
+  /* Записи, которые дошли до сервера. */
+  const writes: string[] = []
+  const server = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
     fetch(request) {
       const url = new URL(request.url)
       const { pathname } = url
+      if (!['GET', 'HEAD'].includes(request.method)) writes.push(`${request.method} ${pathname}`)
       if (pathname === '/_nuxt/builds/latest.json') return Response.json({ id: 'own' })
       if (pathname === '/photos/lazy.gif') return new Response(GIF, { headers: { 'content-type': 'image/gif' } })
       if (pathname.startsWith('/api/')) return answer(pathname, url, request.headers.get('cookie') ?? '')
@@ -70,4 +73,5 @@ export function startStand(routes: readonly string[] = Object.keys(PAGES)) {
       return new Response(documentOf(page, routes), { headers: { 'content-type': 'text/html; charset=utf-8' } })
     },
   })
+  return { origin: `http://127.0.0.1:${String(server.port)}`, writes, stop: () => server.stop(true) }
 }

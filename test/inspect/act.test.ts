@@ -12,7 +12,6 @@ import { startStand } from './stand/server.ts'
 setDefaultTimeout(600_000)
 
 const stand = startStand()
-const origin = `http://127.0.0.1:${String(stand.port)}`
 let browser: Browser
 
 beforeAll(async () => {
@@ -20,7 +19,7 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await browser.close()
-  await stand.stop(true)
+  await stand.stop()
 })
 
 /* Страниц разом: каждая — до пяти окон браузера. */
@@ -34,7 +33,8 @@ async function inspect(path: string, steps = STEPS): Promise<Visit> {
     return await visit(
       { page: path, path },
       {
-        open: (kind) => openWindow(browser, { origin, foreign: /^https?:\/\/(?!127\.0\.0\.1)/u, ...WINDOWS[kind] }),
+        open: (kind) =>
+          openWindow(browser, { origin: stand.origin, foreign: /^https?:\/\/(?!127\.0\.0\.1)/u, ...WINDOWS[kind] }),
         steps,
         pressed: new Set(),
         deadline: Infinity,
@@ -56,6 +56,11 @@ describe.concurrent('поломки', () => {
     expect(failures).toEqual([])
     expect(seen.map((finding) => finding.rule)).toContain(rule)
   })
+})
+
+/* Нажато и отправлено всё, что нашлось, а данные стенда целы. */
+test('ни одна запись не дошла до сервера', () => {
+  expect(stand.writes).toEqual([])
 })
 
 describe.concurrent('правильные страницы', () => {

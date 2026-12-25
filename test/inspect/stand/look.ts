@@ -199,6 +199,8 @@ export const CORRECT: Record<string, string> = {
     <p>Ключ партнёра:</p><code>3f2504e0-4f89-41d3-9a0c-0305e82c3301</code>
     <p>Заказ ORD-2026-000123, договор 001ИЕ-25к</p><p>check@example.com</p>
   </main>`,
+  /* Подпись в две строки на любой ширине — замысел. */
+  '/ok-caption': '<main><h1>Быстрые действия</h1><button style="width:110px;height:60px">Новый заказ</button></main>',
   '/ok-table': `<main>
     <h1>Клиенты области</h1>
     <div style="overflow-x:auto"><table><tbody><tr>

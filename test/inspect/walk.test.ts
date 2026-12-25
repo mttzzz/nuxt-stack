@@ -1,10 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { type Browser, type BrowserContext, chromium } from '@playwright/test'
 
+import { ofPage } from '../../src/test/inspect/steps/finding.ts'
+import { limits } from '../../src/test/inspect/wait.ts'
 import { type InspectOptions, type PagesOptions, walk } from '../../src/test/inspect/walk.ts'
 import { startStand } from './stand/server.ts'
 
@@ -38,7 +40,7 @@ async function inspect(routes: string[], pages: Partial<PagesOptions> = {}, opti
       browser,
       {
         stack: {
-          host: `http://127.0.0.1:${String(stand.port)}`,
+          host: stand.origin,
           assertReady: async () => {},
           previewEnv: () => ({}),
         },
@@ -50,7 +52,7 @@ async function inspect(routes: string[], pages: Partial<PagesOptions> = {}, opti
     )
     return { report, log, keys: report.causes.map(({ key }) => key) }
   } finally {
-    await stand.stop(true)
+    await stand.stop()
   }
 }
 
@@ -61,6 +63,11 @@ describe('адреса', () => {
     expect(
       log.filter((line) => line.includes(' из 4 ')).map((line) => /из 4 (?<page>\S+):/u.exec(line)?.groups?.page),
     ).toEqual(expect.arrayContaining(['/', '/orders', '/orders/[id]', '/auth/signin']))
+  })
+
+  test('маршрут с переадресацией — не страница', async () => {
+    const { report } = await inspect(['/ok-lists', '/clients => /ok-lists'])
+    expect(report).toMatchObject({ pages: 1, failures: [] })
   })
 
   test('страница, на которую не ведёт ссылка, — не осмотрена, пока адрес не назовут', async () => {
@@ -79,6 +86,46 @@ describe('адреса', () => {
     await expect(inspect(['/', '/orders'], {}, { only: '/ordres' })).rejects.toThrow(
       'нет страницы /ordres; есть: /, /orders',
     )
+  })
+})
+
+describe('сроки', () => {
+  const { stepMs, walkMs } = { ...limits }
+  afterEach(() => void Object.assign(limits, { stepMs, walkMs }))
+
+  test('шаг, который не кончается, назван и не держит остальные', async () => {
+    limits.stepMs = 3_000
+    const { report, keys } = await inspect(
+      ['/orders', '/ok-lists'],
+      {},
+      {
+        steps: [
+          { name: 'вечный', window: 'телефон', run: () => new Promise(() => {}) },
+          { name: 'следующий', window: 'телефон', run: async () => [ofPage('дошли', '')] },
+        ],
+      },
+    )
+    expect(report.failures.toSorted()).toEqual([
+      '/ok-lists, вечный: не ответила за 3 с',
+      '/orders, вечный: не ответила за 3 с',
+    ])
+    expect(keys).toEqual(expect.arrayContaining(['дошли | /ok-lists | страница', 'дошли | /orders | страница']))
+    expect(report.isComplete).toBe(false)
+  })
+
+  test('вышел срок обхода — страницы, до которых не дошли, названы', async () => {
+    limits.walkMs = (pages) => (pages === 0 ? walkMs(0) : -1)
+    const { report } = await inspect(
+      ['/orders', '/ok-lists'],
+      {},
+      {
+        steps: [{ name: 'телефон', window: 'телефон', run: async () => [] }],
+      },
+    )
+    expect(report.failures.toSorted()).toEqual([
+      '/ok-lists, телефон: срок обхода вышел',
+      '/orders, телефон: срок обхода вышел',
+    ])
   })
 })
 

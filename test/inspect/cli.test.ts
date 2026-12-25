@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, t
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { Report } from '../../src/test/inspect/findings.ts'
+import type { Known, Report } from '../../src/test/inspect/findings.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 import { run } from '../test-kit/project.ts'
 
@@ -17,7 +17,7 @@ let origin: string
 beforeAll(async () => {
   dir = await installFixture({
     fixture: join(import.meta.dir, 'fixtures/portal'),
-    project: ['@iconify-json', '@nuxt', '@playwright', 'tailwindcss'],
+    project: ['@iconify-json', '@internationalized', '@nuxt', '@playwright', 'tailwindcss'],
   })
   await buildFixture(dir, {})
   server = spawnServer(dir, { SENTRY_DISABLED: '1' })
@@ -37,21 +37,56 @@ async function inspect(...args: string[]) {
   return { code, output, report, keys: report.causes.map(({ key }) => key) }
 }
 
+/* Пять поломок, названных в страницах фикстуры, и две, с которыми приходит само уведомление Nuxt UI. */
 const PLANTED = [
-  'заголовок пропал | /orders | div{left} > h1{title}',
-  'мусор в тексте | /orders/[id] | div{body} > p',
+  /* `/orders`: кнопки шапки не оставили места заголовку. */
+  'за краем | /orders | div{root} > div{right} > button{base}',
+  'заголовок пропал | /orders | div{root} > div{left} > h1{title}',
+  /* `/orders/[id]`: забытое поле. */
+  'мусор в тексте | /orders/[id] | div{root} > div{body} > p',
+  /* `/settings`: окно, которое молчит. */
   'отказ записи: молчит | /settings | div{content} > div{footer} > button{base}',
+  'подпись усечена | /orders | div{root} > div{left} > h1{title}',
+  'пустота вокруг уведомления ловит нажатия | * | div(region) > ol{viewport}',
   'сбой: выдан за пустоту | /orders | страница',
   'страница роли открыта, а запрос отказан | * | # GET /api/settings',
+  'уведомление закрыло кнопку | * | div(region) > ol{viewport}',
 ]
 
 describe('nuxt-stack inspect', () => {
-  test('осматривает весь портал, называет пять нарочных поломок и кончается сам', async () => {
+  test('осматривает весь портал, называет ровно то, что в нём сломано, и кончается сам', async () => {
     const { code, output, report, keys } = await inspect()
-    console.log(output)
     expect(report.failures).toEqual([])
-    expect(report).toMatchObject({ isComplete: true, pages: 5 })
-    expect(keys).toEqual(expect.arrayContaining(PLANTED))
+    expect(keys).toEqual(PLANTED)
+    expect(report).toMatchObject({ isComplete: true, pages: 5, stale: [] })
     expect(code).toBe(1)
+    expect(output).toContain('Страниц 5, находок 9, новых 9 — .tmp/inspect/pages.json')
+    expect(report.causes[2]).toEqual({
+      key: PLANTED[2]!,
+      text: 'мусор в тексте: p «Склад: undefined» — undefined',
+      weight: 1,
+      look: "nuxt-stack inspect --only '/orders/[id]'",
+      pages: ['/orders/[id]'],
+      steps: expect.arrayContaining(['телефон', 'компьютер']),
+    })
+  })
+
+  test('--update записывает находки, и с причинами осмотр зелёный', async () => {
+    const known = Bun.file(join(dir, 'test/known-findings.json'))
+    expect(await inspect('--quick', '--only', '/orders/[id]', '--update')).toMatchObject({ code: 0 })
+    const written: Known = await known.json()
+    expect(written).toEqual({ [PLANTED[2]!]: { text: expect.any(String), by: 'inspect', reason: '' } })
+
+    expect(await inspect('--quick', '--only', '/orders/[id]')).toMatchObject({ code: 1 })
+    await Bun.write(known, JSON.stringify({ [PLANTED[2]!]: { ...written[PLANTED[2]!], reason: 'склада ещё нет' } }))
+    const { code, report } = await inspect('--quick', '--only', '/orders/[id]')
+    expect(report.causes).toEqual([expect.objectContaining({ key: PLANTED[2], reason: 'склада ещё нет' })])
+    expect(code).toBe(0)
+  })
+
+  test('страница с опечаткой — код 1 и список страниц', async () => {
+    const { code, output } = await run(dir, ['bun', CLI, 'inspect', '--only', '/ordres'], { STAND_URL: origin })
+    expect(code).toBe(1)
+    expect(output).toContain('nuxt-stack inspect: нет страницы /ordres; есть: ')
   })
 })

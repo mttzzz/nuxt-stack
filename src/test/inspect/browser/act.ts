@@ -1,7 +1,7 @@
 /* То, чем осмотр трогает страницу: найти поле, прочитать экран, опустить клавиатуру. */
 
 import type { Edges, Finding, PageApi, Spot } from './api.ts'
-import { findingOn, isScroller, isShown, isTransparent, labelOf, placeOf, POPUP, styleOf } from './boxes.ts'
+import { findingOn, isScroller, isShown, isTransparent, labelOf, MENU, placeOf, POPUP, styleOf } from './boxes.ts'
 import { LOADING, nuxtApp } from './content.ts'
 
 const usable = (selector: string): HTMLElement[] =>
@@ -52,7 +52,7 @@ export const spot: PageApi['spot'] = (selector, index) => {
 export const names: PageApi['names'] = (selector) =>
   usable(selector).map((element) => ({
     name: nameOf(element),
-    isShell: element.closest('aside,nav,header') !== null,
+    isShell: element.closest(`header,${MENU}`) !== null,
   }))
 
 /* Кнопка формы — последняя `submit`; без неё — последняя, чьё слово значит «отправить». Кнопки строк таблицы не в счёт. */
@@ -178,7 +178,7 @@ export const stickies: PageApi['stickies'] = () => {
   })
 }
 
-/* Держатель уведомлений бывает выше их самих, и его пустота забирает щелчки, предназначенные странице. */
+/* Держатель уведомлений бывает выше их самих. */
 export const toastBand: PageApi['toastBand'] = (words) => {
   const pattern = new RegExp(words, 'iu')
   const holder = [...document.querySelectorAll<HTMLElement>('body *')].find(
@@ -187,13 +187,13 @@ export const toastBand: PageApi['toastBand'] = (words) => {
       pattern.test(element.innerText) &&
       element.getBoundingClientRect().height < innerHeight * 0.7,
   )
-  if (!holder || !isTransparent(styleOf(holder).backgroundColor)) return 0
+  if (!holder || !isTransparent(styleOf(holder).backgroundColor)) return undefined
   const { left, top, bottom, width } = holder.getBoundingClientRect()
   let caught = 0
   for (let y = Math.max(top, 0) + 2; y < Math.min(bottom, innerHeight); y += 4) {
     if (document.elementFromPoint(left + width / 2, y) === holder) caught += 4
   }
-  return caught
+  return caught < 8 ? undefined : findingOn('пустота вокруг уведомления ловит нажатия', holder, `${caught} px`)
 }
 
 export const fakeKeyboard: PageApi['fakeKeyboard'] = () => {

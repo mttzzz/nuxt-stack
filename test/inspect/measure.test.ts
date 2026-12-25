@@ -20,12 +20,12 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await browser.close()
-  await stand.stop(true)
+  await stand.stop()
 })
 
 async function open(path: string, device: BrowserContextOptions): Promise<Page> {
   const page = await browser.newPage(device)
-  await page.goto(`http://127.0.0.1:${String(stand.port)}${path}`)
+  await page.goto(`${stand.origin}${path}`)
   await prepare(page)
   return page
 }

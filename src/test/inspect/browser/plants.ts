@@ -51,11 +51,15 @@ function host(): Element {
   return bodies.at(-1) ?? document.body
 }
 
-/* Контраст и имена считает axe, а он есть не у каждого проекта. */
-const BY_AXE = new Set(['не прочесть', 'кнопка без имени'])
+/* Контраст и имена считает axe, а он есть не у каждого проекта. Тему видно по классу `html`. */
+const hasAxe = (): boolean => window.axe !== undefined
+const NEEDS: Record<string, () => boolean> = {
+  'не прочесть': hasAxe,
+  'кнопка без имени': hasAxe,
+  'чужая тема': () => /\b(?:light|dark)\b/u.test(document.documentElement.className),
+}
 
-export const plants: PageApi['plants'] = () =>
-  Object.keys(PLANTS).filter((rule) => window.axe !== undefined || !BY_AXE.has(rule))
+export const plants: PageApi['plants'] = () => Object.keys(PLANTS).filter((rule) => NEEDS[rule]?.() ?? true)
 
 export const plant: PageApi['plant'] = (rule) => {
   const planted = document.createElement('div')

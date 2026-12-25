@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@iconify-json/lucide": "*",
+    "@internationalized/date": "*",
     "@mttzzz/nuxt-stack": "*",
     "@nuxt/ui": "*",
     "nitro": "*",

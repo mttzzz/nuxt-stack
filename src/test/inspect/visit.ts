@@ -9,11 +9,9 @@ import { dates, look, lookStretched, widths } from './steps/look.ts'
 import { keyboard, popups, tabs } from './steps/open.ts'
 import { buttons, form, formOffline } from './steps/write.ts'
 import type { Stretch } from './stretch.ts'
-import { within } from './wait.ts'
+import { limits, within } from './wait.ts'
 import { DESK, type InspectWindow, PHONE, type WindowOptions } from './window.ts'
 
-/** Срок шага: дольше не идёт ни один, даже сбои чтения страницы с десятком запросов. */
-const STEP_MS = 180_000
 const CLOSE_MS = 8_000
 
 export const WINDOWS = {
@@ -168,7 +166,7 @@ export async function visit({ page, path }: Address, options: VisitOptions): Pro
 
   try {
     const opened = await within(
-      STEP_MS,
+      limits.stepMs,
       openEither(path, (asGuest) => options.open('телефон', asGuest)),
     )
     if (opened === undefined) {
@@ -187,7 +185,7 @@ export async function visit({ page, path }: Address, options: VisitOptions): Pro
       break
     }
     try {
-      note(step.name, await within(STEP_MS, run(step)))
+      note(step.name, await within(limits.stepMs, run(step)))
     } catch (error) {
       result.failures.push(`${page}, ${step.name}: ${reasonOf(error)}`)
       /* Начатое в этих окнах ещё идёт и мешало бы следующему шагу. */

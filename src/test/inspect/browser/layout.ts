@@ -19,6 +19,7 @@ import {
   scrollsSideways,
   styleOf,
   type Text,
+  TOASTS,
   widthOf,
 } from './boxes.ts'
 
@@ -235,7 +236,7 @@ const SHORT_BY_DESIGN = 'td,th,[role="listbox"],[role="combobox"],[aria-haspopup
 
 const captionTruncated: Rule = ({ texts }, add) => {
   for (const caption of document.querySelectorAll(CAPTION)) {
-    if (!isShown(caption) || caption.closest(SHORT_BY_DESIGN) || caption.getAttribute('title')) continue
+    if (!isShown(caption) || caption.closest(SHORT_BY_DESIGN)) continue
     if (caption.parentElement?.closest('h1,h2,[role="tab"],button')) continue
     const cut = [caption, ...caption.querySelectorAll('*')].find((element) => {
       const { textOverflow, overflowX } = styleOf(element)
@@ -243,6 +244,7 @@ const captionTruncated: Rule = ({ texts }, add) => {
     })
     /* Строка списка или карточка из нескольких текстов — не подпись. */
     if (!cut?.textContent?.trim() || texts.filter(({ element }) => caption.contains(element)).length > 2) continue
+    if (cut.closest('[title]')) continue
     add('подпись усечена', caption, `видно ${cut.clientWidth} из ${cut.scrollWidth} px`)
   }
 }
@@ -346,8 +348,6 @@ function openedOver(): Element | undefined {
   )
 }
 
-const TOAST = 'ol[data-slot="viewport"]'
-
 const controlCovered: Rule = ({ width, height, toasts, controls }, add) => {
   const over = openedOver()
   const byKind = Map.groupBy(
@@ -373,7 +373,7 @@ const controlCovered: Rule = ({ width, height, toasts, controls }, add) => {
       if (y < 0 || y > height || box.left > width || box.right < 0) return undefined
       const top = document.elementFromPoint(x, y)
       const isOwn = !top || control.contains(top) || top.contains(control) || top.closest('label')?.contains(control)
-      return isOwn || (!toasts && top.closest(TOAST)) ? undefined : top
+      return isOwn || (!toasts && top.closest(TOASTS)) ? undefined : top
     }
     /* Строку в прокрутке закреплённая шапка закрывает по делу, пока её можно вывести на середину. */
     control.scrollIntoView(SCROLL_TO)

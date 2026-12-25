@@ -201,5 +201,7 @@ let isSummaryPlanned = false
 export function summarizeAtExit(): void {
   if (isSummaryPlanned || process.env.TEST_WORKER_INDEX !== undefined) return
   isSummaryPlanned = true
+  /* Номера процессов в поде повторяются: строки оборванного прогона достались бы этому. */
+  rmSync(RUN_DIRECTORY(process.pid), { recursive: true, force: true })
   process.once('exit', summarize)
 }

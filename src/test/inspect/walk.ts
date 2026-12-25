@@ -12,13 +12,11 @@ import { type Report, readKnown, reportOf, REPORTS, type Seen, updateKnown, writ
 import { checkRules } from './selfcheck.ts'
 import { ofPage, ofRequest } from './steps/finding.ts'
 import { closeQuietly, openEither, reasonOf, type Step, STEPS, visit, type WindowKind, WINDOWS } from './visit.ts'
-import { until, within } from './wait.ts'
+import { limits, until, within } from './wait.ts'
 import { type InspectWindow, openWindow } from './window.ts'
 
 /** Страниц разом: дальше упор в один процесс сервера стенда. */
 const POOL = 4
-/** Срок всего обхода: страница занимает около минуты, запас — на занятую машину. */
-const limitFor = (pages: number): number => 600_000 + (pages * 240_000) / POOL
 
 export interface PagesOptions<Who = string> {
   /** Стенд проекта; осмотр поднимает его сам. */
@@ -124,7 +122,7 @@ export async function walk<Who>(
   const started = Date.now()
   const scouts = await Promise.all(Array.from({ length: isWhole ? POOL : 1 }, () => windowOf('компьютер', main)))
   const { addresses, missing } = await within(
-    limitFor(0),
+    limits.walkMs(0),
     findAddresses(scouts, { params: typeof params === 'function' ? params() : params, only }),
   )
   await Promise.all(scouts.map(closeQuietly))
@@ -133,7 +131,7 @@ export async function walk<Who>(
 
   const byLinks = addresses.toSorted((a, b) => Number(a.page.includes('[')) - Number(b.page.includes('[')))
   const checked = await within(
-    limitFor(0),
+    limits.walkMs(0),
     checkRules(byLinks, async (path) => (await openEither(path, (asGuest) => open('телефон', asGuest)))?.window),
   )
   log(`Самопроверка: на ${checked.join(' и ')} увидели каждую вставленную поломку`)
@@ -146,7 +144,7 @@ export async function walk<Who>(
     return result
   }
 
-  const deadline = Date.now() + limitFor(addresses.length)
+  const deadline = Date.now() + limits.walkMs(addresses.length)
   const pressed = new Set<string>()
   const forGuest = new Set<string>()
   const queue = [...addresses]

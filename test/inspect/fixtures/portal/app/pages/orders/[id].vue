@@ -1,8 +1,16 @@
 <script setup lang="ts">
+import { CalendarDate } from '@internationalized/date'
+
 /* Поломка: забытое поле показано как `undefined`. Форма и сбой чтения сделаны верно. */
 const { id } = useRoute('orders-id').params
 const { data, error } = useRead<{ client: string; store: string }>(`/api/orders/${id}`)
-const state = reactive({ client: '' })
+const state = reactive({ client: '', sum: 1250.5, store: 'Минск' })
+/* Пока год недобран, набранное живёт только в поле. */
+const saved = ref(new CalendarDate(2026, 12, 14))
+const day = shallowRef(saved.value)
+watch(day, (value) => {
+  if (value.year > 1900) saved.value = value
+})
 const problem = ref('')
 const isBusy = ref(false)
 watch(data, (order) => {
@@ -46,6 +54,37 @@ async function save() {
           >
             <UInput
               v-model="state.client"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Сумма"
+            name="sum"
+          >
+            <UInputNumber
+              v-model="state.sum"
+              :step="0.01"
+              :format-options="{ minimumFractionDigits: 2 }"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Склад"
+            name="store"
+          >
+            <USelect
+              v-model="state.store"
+              :items="['Минск', 'Гродно', 'Брест']"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Доставка"
+            name="day"
+          >
+            <UInputDate
+              v-model="day"
+              @blur="day = saved"
               class="w-full"
             />
           </UFormField>

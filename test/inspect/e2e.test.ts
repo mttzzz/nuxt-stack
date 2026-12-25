@@ -20,7 +20,7 @@ beforeAll(async () => {
   await symlink(join(REPO, 'node_modules/@playwright/test'), join(dir, 'node_modules/@playwright/test'))
 })
 afterAll(async () => {
-  await stand.stop(true)
+  await stand.stop()
   await removeFixture(dir)
 })
 beforeEach(async () => {
@@ -42,7 +42,7 @@ const outcomesOf = ({ specs = [], suites = [] }: Suite): [title: string, status:
 
 async function playwright(...args: string[]) {
   const { code, output } = await run(dir, ['bun', '--bun', 'node_modules/@playwright/test/cli.js', 'test', ...args], {
-    STAND_URL: `http://127.0.0.1:${String(stand.port)}`,
+    STAND_URL: stand.origin,
   })
   const suite: Suite = await Bun.file(join(dir, 'report.json')).json()
   const report: Report | undefined = await Bun.file(join(dir, '.tmp/inspect/e2e.json'))

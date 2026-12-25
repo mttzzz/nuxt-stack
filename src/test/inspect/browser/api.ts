@@ -88,8 +88,8 @@ export interface PageApi {
   popups: () => Edges[]
   /** Закреплённое при прокрутке: сколько съело и что видно в щели над ним. */
   stickies: () => Finding[]
-  /** Пустая прозрачная полоса уведомления, которая ловит нажатия, в пикселях. */
-  toastBand: (words: string) => number
+  /** Прозрачная пустота вокруг уведомления с такими словами ловит нажатия, предназначенные странице. */
+  toastBand: (words: string) => Finding | undefined
 
   /** Ставит вместо клавиатуры телефона подставную: `visualViewport` слушается `keyboard`. */
   fakeKeyboard: () => void

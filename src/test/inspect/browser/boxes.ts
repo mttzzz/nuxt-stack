@@ -218,13 +218,16 @@ function markOf(element: Element): string {
   return [tag, ...[...element.classList].filter(isSteady).slice(0, 3)].join('.')
 }
 
-/* Меню на всех страницах одно; у бокового меню Nuxt UI своего тега нет. */
-const MENU = 'nav,aside,[id^="dashboard-sidebar"]'
+/** Меню на всех страницах одно; у бокового меню Nuxt UI своего тега нет. */
+export const MENU = 'nav,aside,[id^="dashboard-sidebar"]'
+
+/** Уведомления Nuxt UI: на всех страницах одни. */
+export const TOASTS = 'ol[data-slot="viewport"]'
 
 /** Место в разметке без текста, чисел и id: по нему находку узнают завтра и в другой строке таблицы. */
 export function placeOf(element: Element): Pick<Finding, 'kind' | 'isShared'> {
   const marks: string[] = []
-  let isShared = element.closest(MENU) !== null
+  let isShared = element.closest(`${MENU},${TOASTS}`) !== null
   for (
     let node: Element | null = element;
     node && node !== document.body && marks.length < 3;

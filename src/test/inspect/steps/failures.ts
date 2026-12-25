@@ -189,6 +189,5 @@ export async function version(window: InspectWindow): Promise<Finding[]> {
     .filter((finding) => ['накрыто', 'закреплённое закрыло'].includes(finding.rule) && !covered.has(idOf(finding)))
     .map((finding) => ({ ...finding, rule: 'уведомление закрыло кнопку' }))
   const band = await window.call('toastBand', VERSION_WORDS)
-  if (band >= 8) found.push(ofPage('пустота вокруг уведомления ловит нажатия', '', `${band} px`))
-  return found
+  return band === undefined ? found : [...found, band]
 }

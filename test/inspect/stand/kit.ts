@@ -147,7 +147,12 @@ export function installKit(routes: string[]): void {
     useNuxtApp: () => ({
       payload,
       $router: {
-        getRoutes: () => routes.map((path) => ({ path })),
+        /* `/старый => /новый` — маршрут с переадресацией. */
+        getRoutes: () =>
+          routes.map((route) => {
+            const [path, redirect] = route.split(' => ')
+            return { path, redirect }
+          }),
         resolve: (path: string) => ({ matched: matched(path) }),
         currentRoute: { value: { matched: matched(location.pathname) } },
         push: (path: string) => {

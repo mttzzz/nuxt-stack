@@ -728,6 +728,26 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
       })
     },
   },
+  '/ok-year-saved': {
+    html: page(
+      'Дата счёта',
+      '<div id="year" role="spinbutton" aria-label="Год" aria-valuenow="2026" tabindex="0" data-segment="year">2026</div>',
+    ),
+    script: () => {
+      let [typed, saved] = ['', '2026']
+      kit.on('year', 'keydown', ({ key }) => {
+        if (!/\d/u.test(key)) return
+        typed = typed.length === 4 ? key : typed + key
+        if (typed.length === 4) saved = typed
+        kit.show('year', typed)
+      })
+      /* Ушли с недобранным годом — на месте последняя целая дата. */
+      kit.on('year', 'blur', () => {
+        typed = ''
+        kit.show('year', saved)
+      })
+    },
+  },
   '/ok-number': {
     html: page(
       'Сумма и срок',

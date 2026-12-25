@@ -64,7 +64,7 @@ export async function numbers(window: InspectWindow, inside = ''): Promise<Findi
   return found
 }
 
-/** Год набирают по цифре: 2028 остаётся 2028, а лишняя цифра не делает из него 0277. */
+/** Год набирают по цифре: 2028 остаётся 2028, а лишняя цифра не делает из него 0007. Судят, когда из поля ушли: до того оно вправе показывать набранное. */
 export async function years(window: InspectWindow, inside = ''): Promise<Finding[]> {
   const found: Finding[] = []
   const selector = `${inside} :is(${YEARS})`
@@ -74,7 +74,8 @@ export async function years(window: InspectWindow, inside = ''): Promise<Finding
       if (!field) return found
       await window.click(field)
       await window.type(typed)
-      await delay(120)
+      await window.press('Tab')
+      await delay(150)
       const after = await window.call('spot', selector, index)
       if (!after || !/\d/u.test(after.text) || after.text === typed.slice(0, 4) || after.isInvalid) continue
       found.push(at('год подменили', field, `набрано ${typed}, в поле ${after.text}`))
