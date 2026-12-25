@@ -14,6 +14,8 @@ export type StorageAcl = 'public-read' | 'private'
 export interface StoredObject {
   size: number
   contentType: string | null
+  /** Чем сжаты байты в бакете (`br`); `null` — лежат как есть. */
+  contentEncoding: string | null
   /** `null` — хранилище не прислало дату: возраст неизвестен, и судить по нему нельзя. */
   lastModified: Date | null
 }
@@ -28,6 +30,7 @@ export interface PutObject {
   key: string
   body: Uint8Array
   contentType: string
+  contentEncoding?: string
   acl: StorageAcl
   contentDisposition?: string
   cacheControl?: string
@@ -64,6 +67,7 @@ export function openBucket(credentials: Credentials) {
       return {
         size: Number(response.headers.get('content-length') ?? 0),
         contentType: response.headers.get('content-type'),
+        contentEncoding: response.headers.get('content-encoding'),
         lastModified: parseDate(response.headers.get('last-modified')),
       }
     },
@@ -96,11 +100,13 @@ export function openBucket(credentials: Credentials) {
       return Buffer.concat(chunks, total)
     },
 
-    async put({ key, body, contentType, acl, contentDisposition, cacheControl }: PutObject): Promise<void> {
+    async put(object: PutObject): Promise<void> {
+      const { key, body, contentType, contentEncoding, acl, contentDisposition, cacheControl } = object
       const response = await send('PUT', key, {
         headers: {
           'content-type': contentType,
           'x-amz-acl': acl,
+          ...(contentEncoding === undefined ? {} : { 'content-encoding': contentEncoding }),
           ...(contentDisposition === undefined ? {} : { 'content-disposition': contentDisposition }),
           ...(cacheControl === undefined ? {} : { 'cache-control': cacheControl }),
         },
@@ -110,14 +116,17 @@ export function openBucket(credentials: Credentials) {
       await assertOk(response, 'PutObject')
     },
 
-    /** Поднимает LastModified копией объекта на себя. DO Spaces принимает её только с REPLACE, поэтому тип и Cache-Control
+    /** Поднимает LastModified копией объекта на себя. DO Spaces принимает её только с REPLACE, поэтому тип, сжатие и Cache-Control
      *  задаются заново, а ACL — явно: копия его не наследует, и публичный объект стал бы закрытым. */
-    async touch(object: { key: string; contentType: string; cacheControl: string; acl: StorageAcl }): Promise<void> {
+    async touch(
+      object: Pick<PutObject, 'key' | 'contentType' | 'contentEncoding' | 'acl'> & { cacheControl: string },
+    ): Promise<void> {
       const response = await send('PUT', object.key, {
         headers: {
           'x-amz-copy-source': `/${credentials.bucket}/${encodeKey(object.key)}`,
           'x-amz-metadata-directive': 'REPLACE',
           'content-type': object.contentType,
+          ...(object.contentEncoding === undefined ? {} : { 'content-encoding': object.contentEncoding }),
           'cache-control': object.cacheControl,
           'x-amz-acl': object.acl,
         },

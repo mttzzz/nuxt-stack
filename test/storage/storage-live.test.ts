@@ -1,5 +1,10 @@
 import { afterAll, describe, expect, it } from 'bun:test'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { brotliCompressSync } from 'node:zlib'
 
+import { createAssetRotation } from '../../src/storage/assets/index.ts'
 import {
   createStorage,
   type Storage,
@@ -120,6 +125,45 @@ describe('запись и чтение', () => {
     expect(response.headers.get('content-type')).toBe(headers.contentType)
     expect(response.headers.get('cache-control')).toBe(headers.cacheControl)
     expect(await response.text()).toBe('js')
+  })
+
+  it('чанки: сжатый едет сжатым, читается и после выкатки, и после обновления отметки; прежний несжатый — тоже', async () => {
+    const name = crypto.randomUUID()
+    const text = `export const name = '${name}' // чанк\n`.repeat(100)
+    const encoded = brotliCompressSync(text)
+    const publicDir = await mkdtemp(join(tmpdir(), 'assets-live-'))
+    const keys = { encoded: `_nuxt/${name}-encoded.js`, plain: `_nuxt/${name}-plain.js` }
+    await mkdir(join(publicDir, '_nuxt'))
+    await Bun.write(join(publicDir, keys.encoded), text)
+    await Bun.write(join(publicDir, `${keys.encoded}.br`), encoded)
+    await Bun.write(join(publicDir, keys.plain), text)
+    /* Настоящий бакет, где всё залито шестнадцать дней назад. */
+    const aged: Storage = {
+      ...storage,
+      async head(key) {
+        const stored = await storage.head(key)
+        return stored && { ...stored, lastModified: new Date(Date.now() - 16 * 86_400_000) }
+      },
+    }
+    const check = async (): Promise<void> => {
+      const contentType = 'text/javascript'
+      const [first, second] = await Promise.all([storage.head(keys.encoded), storage.head(keys.plain)])
+      expect(first).toMatchObject({ size: encoded.byteLength, contentType, contentEncoding: 'br' })
+      expect(second).toMatchObject({ size: Buffer.byteLength(text), contentType, contentEncoding: null })
+      for (const key of Object.values(keys)) expect(await (await anonymousGet(key)).text()).toBe(text)
+    }
+    try {
+      await createAssetRotation(storage, { publicDir }).publish()
+      await check()
+
+      /* Копия появилась у файла, который прошлая выкатка залила как есть. */
+      await Bun.write(join(publicDir, `${keys.plain}.br`), encoded)
+      expect(await createAssetRotation(aged, { publicDir }).mark()).toEqual({ put: 0, touched: 2, fresh: 0 })
+      await check()
+    } finally {
+      await storage.deleteMany(Object.values(keys))
+      await rm(publicDir, { recursive: true, force: true })
+    }
   })
 
   it('list и deleteMany видят одно и то же; удаление отсутствующего ключа — не ошибка', async () => {
