@@ -582,6 +582,9 @@ export const order = (id: number, query: string) => $fetch(\`/api/orders/\${id}\
 export const file = (key: string) => '/api/files/' + key
 export const page = (kind: string) => (kind === 'files' ? '/api/files' : '/api/orders')
 export const isOwn = (url: string) => url.startsWith('/api/')
+export const load = (url: string) => $fetch(url)
+/* Слово timeout здесь — не срок запроса. */
+export const late = (timeout: boolean) => $fetch('/api/orders', { query: { timeout }, retry: timeout ? 1 : 0 })
 /* Начало адреса, а не адрес. */
 const HEALTH = '/api/health'
 export const ready = () => $fetch(\`\${HEALTH}/ready\`)
@@ -712,7 +715,7 @@ import { $fetch } from 'ofetch'
 
 export { sendCode } from '~~/server/utils/mail'
 
-export const ordersFeed = defineEventHandler(() => $fetch('https://example.com/feed', { timeout: 10_000 }))
+export const ordersFeed = defineEventHandler(() => $fetch('https://example.com/feed', { signal: AbortSignal.timeout(10_000) }))
 `,
   /* Срок есть у каждого, кто ходит наружу сам. */
   'server/utils/requests.ts': `import { $fetch } from 'ofetch'
@@ -722,6 +725,9 @@ export const read = (url: string, signal: AbortSignal) => fetch(url, { signal })
 export const pass = (url: string, init: RequestInit) => fetch(url, init)
 export const post = (url: string, init: RequestInit) => fetch(url, { ...init, method: 'POST' })
 export const inner = (service: { fetch: typeof fetch }, url: string) => service.fetch(url)
+export const bank = $fetch.create({ baseURL: 'https://example.com' })
+/* У самого fetch в Bun timeout — предел тишины, рядом со сроком он на месте. */
+export const stream = (url: string, signal: AbortSignal) => fetch(url, { signal, timeout: false })
 export const list = {
   async fetch(page: number): Promise<number> {
     return page

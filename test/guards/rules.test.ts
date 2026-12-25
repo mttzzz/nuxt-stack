@@ -1398,19 +1398,32 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     unused('rejectedFiles'),
   ],
   fetchDeadline: [
-    ...[
-      "fetch('https://example.com/rates')",
-      'fetch(url)',
-      "$fetch<string>(url, { method: 'POST', body: { days: 1 } })",
-      "$fetch('rates', { baseURL: url })",
-      '$fetch(url, { headers: { ...auth }, body: { timeout: 5 } })',
-    ].map((code) => ({
+    ...(
+      [
+        ["fetch('https://example.com/rates')", 'запрос без срока'],
+        ['fetch(url)', 'запрос без срока'],
+        ["$fetch<string>(url, { method: 'POST', body: { days: 1 } })", 'запрос без срока'],
+        ["$fetch('rates', { baseURL: url })", 'запрос без срока'],
+        ['$fetch(url, { headers: { ...auth }, body: { signal: 5 } })', 'запрос без срока'],
+        ['$fetch<string>(url, { retry: 1, timeout: 5_000 })', 'timeout кончается на заголовках'],
+        ['$fetch(url, { signal, timeout })', 'timeout кончается на заголовках'],
+        ['ofetch(url, { ...options, timeout: 5_000 })', 'timeout кончается на заголовках'],
+        ['$fetch.create({ baseURL: url, timeout: 5_000 })', 'timeout кончается на заголовках'],
+      ] as const
+    ).map(([code, says]) => ({
       rule: 'у каждого есть срок',
       changes: {
         'server/utils/rates.ts': `import { $fetch } from 'ofetch'\n\nexport const rates = (url: string) => ${code}\n`,
       },
-      says: 'server/utils/rates.ts:3: запрос без срока',
+      says: `server/utils/rates.ts:3: ${says}`,
     })),
+    {
+      rule: 'у каждого есть срок',
+      changes: {
+        [SCREEN]: "<script setup>\nconst load = () => $fetch('/api/orders', { timeout: 5_000 })\n</script>\n",
+      },
+      says: `${SCREEN}:2: timeout кончается на заголовках`,
+    },
     unused('fetchDeadline'),
   ],
   routerParams: [
