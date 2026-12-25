@@ -167,6 +167,24 @@ for (let i = 0; i < 30; i += 1) {
     expect(project.prepares()).toBe(1)
   })
 
+  it('lint:vue goes after typecheck, a red one too: they share a cache', async () => {
+    const project = createProject({
+      scripts: { typecheck: 'bun types.ts', 'lint:vue': 'bun vue.ts' },
+      files: {
+        'types.ts': "await Bun.sleep(400)\nawait Bun.write('.tmp/types', '')\nprocess.exit(1)\n",
+        'vue.ts': "process.exit((await Bun.file('.tmp/types').exists()) ? 0 : 1)\n",
+      },
+    })
+    await run(project, ['check'])
+
+    expect(project.result()).toMatchObject({
+      steps: [
+        { step: 'typecheck', code: 1 },
+        { step: 'lint:vue', code: 0 },
+      ],
+    })
+  })
+
   it('не собрался .nuxt — остальные не начинаются: их ошибки были бы от этого же', async () => {
     const project = createProject({
       scripts: { lint: 'bun ok.ts', typecheck: 'nuxt-stack prepare && bun ok.ts' },

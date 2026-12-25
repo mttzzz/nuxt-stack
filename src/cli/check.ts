@@ -175,7 +175,16 @@ async function execute({ fast, heavy, needsNuxt }: Plan, loadStack: () => Promis
     /* До конца проверки его больше не трогают: из-за правки посреди неё он исчезал бы из-под соседних шагов. */
     process.env.NUXT_STACK_PREPARED = process.cwd()
   }
-  if (isGreen()) steps.push(...(await Promise.all(fast.map((step) => run(step)))))
+  if (isGreen()) {
+    const started = new Map<string, Promise<StepResult>>()
+    /* Both write the scripts of the components into one cache, and on a cold one they delete it from under each other. */
+    const runFast = async (step: string): Promise<StepResult> => {
+      if (step === 'lint:vue') await started.get('typecheck')
+      return run(step)
+    }
+    for (const step of fast) started.set(step, runFast(step))
+    steps.push(...(await Promise.all(started.values())))
+  }
   if (isGreen() && heavy.length > 0 && existsSync('test/stack.ts')) steps.push(await raiseStand(loadStack))
   if (!isGreen()) return steps
   /* oxlint-disable-next-line no-await-in-loop -- база у наборов одна */
