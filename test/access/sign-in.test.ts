@@ -11,6 +11,7 @@ import {
   type SignInTarget,
   useSignInReturn,
 } from '../../src/access/client/index.ts'
+import { pageAfterSignIn } from '../../src/access/client/sign-in.ts'
 import { type Auth, type AuthServer, signedIn, startAuth } from './helpers/auth-store.ts'
 
 /* Настоящий стор Better Auth. Тот же вход в браузере, с роутером и соседней вкладкой, — в app.test.ts. */
@@ -61,6 +62,18 @@ test.each([
   ['/auth/signin#\n', '/'],
 ])('адрес возврата %j → %s', (value, expected) => {
   expect(returnPath(value)).toBe(expected)
+})
+
+test.each([
+  ['/auth/signin', '/'],
+  ['/auth/signin?redirect=/orders?tab=chat', '/orders?tab=chat'],
+  ['/auth/signin?redirect=//example.org', '/'],
+  /* Файл скачивает сам браузер, а человек остаётся на главной. */
+  ['/auth/signin?redirect=/api/files/1', '/'],
+  /* Дальше ведёт сервер: своей страницы за входом нет. */
+  ['/auth/signin?redirect=/orders&sig=abc', undefined],
+])('страница после входа с %s — %s', (address, page) => {
+  expect(pageAfterSignIn(routeOf(address).query)).toBe(page)
 })
 
 describe('middleware', () => {

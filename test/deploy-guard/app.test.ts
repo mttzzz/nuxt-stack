@@ -278,6 +278,26 @@ describe('страница ещё не загрузилась', () => {
     },
   )
 
+  test('прошлая страница обрывает свои загрузки, когда в окне уже новая → это не наш сбой: повтора нет', async () => {
+    const { tab } = await visit(plain)
+    /* Так делает Safari: событие создано в другом окне, а приходит в это. */
+    await tab.page.addInitScript(() => {
+      if (window !== top) return
+      document.addEventListener('readystatechange', () => {
+        if (document.readyState !== 'interactive') return
+        const frame = document.body.appendChild(document.createElement('iframe'))
+        const other = frame.contentWindow as unknown as typeof globalThis
+        const payload = new TypeError('Importing a module script failed.')
+        dispatchEvent(Object.assign(new other.Event('vite:preloadError'), { payload }))
+      })
+    })
+    await tab.open('/')
+    await see(tab, 'home')
+
+    expect(tab.failures).toEqual([{ vueMounted: false }])
+    expect(tab.documents).toEqual(['/'])
+  })
+
   test('человек уже уходит на другую страницу → упавший чанк его не возвращает', async () => {
     const { tab } = await visit(plain)
     const chunk = await tab.hold(homeChunk())
@@ -386,6 +406,30 @@ describe('приложение работает', () => {
     await see(tab, 'about')
 
     expect(tab.documents).toEqual(['/', '/about?sdg-retry=chunk'])
+  })
+
+  test.each<[string, (tab: Tab) => Promise<unknown>, (tab: Tab) => Promise<unknown>]>([
+    ['сети нет', ({ page }) => page.context().setOffline(true), ({ page }) => page.context().setOffline(false)],
+    [
+      'шлюз отвечает «сервера нет»',
+      ({ page }) => page.route('**/*', (route) => route.fulfill({ status: 503, body: 'no healthy upstream' })),
+      ({ page }) => page.unrouteAll(),
+    ],
+  ])('%s → щелчок не роняет вкладку, а повтор открывает страницу', async (_name, cut, restore) => {
+    const { tab } = await openHome(plain)
+    await tab.page.getByTestId('draft').fill('набранное')
+    await cut(tab)
+
+    await click(tab, '/about')
+    await until(() => tab.unreachable.length > 0, 'о неоткрывшейся странице не сказано')
+    expect(await tab.page.getByTestId('draft').inputValue()).toBe('набранное')
+    await tab.page.evaluate(() => openAgain())
+    await until(() => tab.unreachable.length > 1, 'о второй неудаче не сказано')
+
+    await restore(tab)
+    await tab.page.evaluate(() => openAgain())
+    await see(tab, 'about')
+    expect(tab.documents).toEqual(['/'])
   })
 
   test('сеть моргнула на предзагрузке → вкладка не тронута, ссылка работает', async () => {

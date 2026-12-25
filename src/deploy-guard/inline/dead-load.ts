@@ -12,6 +12,8 @@ import { EMIT_HELPER, screenHelpers, toInlineLiteral } from './helpers.ts'
    - Загрузку остановили («Стоп», `window.stop()`, браузер) до запуска entry: `readyState` — `complete`, а `DOMContentLoaded` не было и не
      будет, ошибок нет. Повтор — когда вкладка СТАНОВИТСЯ видимой: на видимой «Стоп» мог нажать сам человек. Safari не меняет и
      `readyState` — там о такой странице сообщит только сторож (load-watchdog.ts).
+   - Чужой сбой — не наш. Страницу открыли ещё раз, пока прошлая догружалась: Safari обрывает её импорты, когда `window` — уже новое окно, и
+     событие приходит сюда. Узнаётся по тому, что сделано оно в другом окне.
    - Уходящий документ не трогаем (`leaving`, см. load-state.ts). Навигация тоже обрывает загрузку, и без этой пометки она неотличима от
      остановленной. Safari на iOS не шлёт `beforeunload`, и об уходе документ узнаёт там на `pagehide` — когда новый сайт уже ответил. Чанк,
      который упал сам и ровно в этом промежутке, вернёт человека на прежнюю ссылку: редкость, ради которой ничего не строим. */
@@ -102,6 +104,9 @@ export function buildDeadLoadScript(options: { theme: DeployGuardOptions['theme'
   }
 
   window.addEventListener('vite:preloadError', function (event) {
+    if (!(event instanceof Event)) {
+      return;
+    }
     var text = String(event.payload);
     for (var i = 0; i < STALE_CHUNK.length; i++) {
       if (STALE_CHUNK[i].test(text)) {

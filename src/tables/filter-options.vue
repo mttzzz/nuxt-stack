@@ -2,11 +2,11 @@
 /* РЕДАКТОР СПИСКА: мультивыбор из готовых вариантов фильтра или из поиска по ручке (`search` живёт в чипе). */
 
 import { useAppConfig } from 'nuxt/app'
-import { computed, nextTick, ref, toValue, useTemplateRef } from 'vue'
+import { computed, ref, toValue, useTemplateRef } from 'vue'
 
 import { UButton, UListbox } from '#components'
 
-import type { SelectOption } from './filters.ts'
+import type { MissingName, SelectOption } from './filters.ts'
 import type { SingleSelectSearch } from './select-search.ts'
 import type { FilterToken, Filters } from './use-filters.ts'
 
@@ -23,11 +23,18 @@ const term = search?.searchTerm ?? ref('')
 const selected = computed(() => (Array.isArray(token.value) ? token.value : []))
 /* Из адреса значения приходят строками, а в вариантах бывают числами: сверяем как строки. */
 const ids = computed(() => new Set(selected.value.map(String)))
-const failed = computed(() => search?.failure.value !== undefined)
+const isRetrying = ref(false)
 /* Пока едет ответ на набранное, прежний список не показываем: он не про то. Без набранного он известен и стоит сразу. */
 const isLoading = computed(
-  () => search !== undefined && (search.isLoading.value || (search.isSearching.value && term.value !== '')),
+  () =>
+    isRetrying.value ||
+    (search !== undefined && (search.isLoading.value || (search.isSearching.value && term.value !== ''))),
 )
+/* На время повтора слова и кнопка остаются на местах: второй щелчок пришёлся бы на вариант, который встал на её место, или мимо окна. */
+const refusal = computed(() =>
+  isRetrying.value ? 'server' : isLoading.value ? undefined : search?.failure.value?.kind,
+)
+const isForbidden = computed(() => refusal.value === 'forbidden' || refusal.value === 'unauthorized')
 
 function toggle(value: string | number, label: string | undefined): void {
   /* Название уже известно: без него чип спросил бы его у сервера ещё раз. */
@@ -36,16 +43,21 @@ function toggle(value: string | number, label: string | undefined): void {
 }
 
 function found(): readonly SelectOption[] {
-  if (!search) return token.definition.type === 'select' ? (toValue(token.definition.options) ?? []) : []
-  /* После отказа в `items` остаётся ответ на прежний поиск. */
-  return failed.value && term.value !== '' ? [] : search.items.value
+  if (search) return isRetrying.value ? [] : search.options.value
+  return token.definition.type === 'select' ? (toValue(token.definition.options) ?? []) : []
+}
+
+const UNNAMED: Record<MissingName, string> = {
+  pending: 'Загрузка…',
+  absent: 'Нет в списке',
+  unknown: 'Не загружено',
 }
 
 const items = computed(() => {
   const options = found()
   const listed = new Set(options.map(({ value }) => String(value)))
   const names = filters.labelCache[token.key] ?? {}
-  const unnamed = token.isResolvingLabel ? 'Загрузка...' : 'Нет в списке'
+  const unnamed = UNNAMED[search ? token.missingName : 'absent']
   /* Выбранное, которого нет в списке, — первым: иначе его не снять. Пока готовых вариантов нет вовсе, «нет в списке» было бы неправдой. */
   const outside = search || options.length > 0 ? selected.value.filter((value) => !listed.has(String(value))) : []
   return [
@@ -67,14 +79,12 @@ function clear(): void {
 
 async function retry(): Promise<void> {
   panel.value?.querySelector('input')?.focus()
-  const text = term.value
-  search!.reset()
-  /* `reset` стирает набранное, а повтору нужен тот же поиск. */
-  if (text !== '') {
-    await nextTick()
-    term.value = text
-  }
-  await search!.loadInitial()
+  isRetrying.value = true
+  const hold = new Promise((resolve) => {
+    setTimeout(resolve, 500)
+  })
+  await Promise.all([search!.retry(), hold])
+  isRetrying.value = false
 }
 </script>
 
@@ -101,27 +111,30 @@ async function retry(): Promise<void> {
       </template>
       <!-- Пустой слот Vue заменил бы заводскими словами. -->
       <template #empty>
-        <span v-if="!failed">Ничего не найдено</span>
+        <span v-if="refusal === undefined">Ничего не найдено</span>
         <span v-else />
       </template>
+      <template #loading>Загрузка…</template>
     </UListbox>
     <p
-      v-if="search?.hasMore.value && !failed && !isLoading"
+      v-if="search?.hasMore.value && refusal === undefined && !isLoading"
       class="more"
     >
       Показаны первые {{ found().length }}, остальное найдёт поиск
     </p>
     <div
-      v-if="failed"
+      v-if="refusal !== undefined"
       class="failure"
       role="alert"
     >
-      <span>Не удалось загрузить список</span>
+      <span>{{ isForbidden ? 'Нет доступа к списку' : 'Не удалось загрузить список' }}</span>
       <UButton
+        v-if="!isForbidden"
         size="xs"
         color="neutral"
         variant="subtle"
         label="Повторить"
+        :loading="isRetrying"
         :icon="icons.reload"
         @click="retry"
       />
