@@ -1,13 +1,26 @@
 /* Ручки Better Auth для `disabledPaths`; серверные вызовы `auth.api.*` запрет не задевает.
    Сессии: отдают браузеру токены других устройств и людей или отзывают по такому токену. Их заменяет `createSessions` из `/sessions`.
-   `/update-user`: пишет `name` и `image` мимо проверок проекта, а проект, меняя картинку, удаляет файл по прежнему `image`. */
+   `/update-user`: пишет `name` и `image` мимо проверок проекта, а проект, меняя картинку, удаляет файл по прежнему `image`.
+   `/admin/*`: меняют людей мимо правил проекта (кто кого блокирует, кому какую роль) и отдают их строки целиком. Открыты вход «как» и выход
+   из него. */
 
 export const CLOSED_AUTH_PATHS: string[] = [
   '/list-sessions',
   '/revoke-session',
-  '/admin/list-user-sessions',
-  '/admin/revoke-user-session',
   '/update-user',
+  '/admin/ban-user',
+  '/admin/create-user',
+  '/admin/get-user',
+  '/admin/has-permission',
+  '/admin/list-user-sessions',
+  '/admin/list-users',
+  '/admin/remove-user',
+  '/admin/revoke-user-session',
+  '/admin/revoke-user-sessions',
+  '/admin/set-role',
+  '/admin/set-user-password',
+  '/admin/unban-user',
+  '/admin/update-user',
 ]
 
 /* Отдельно: вкладки прежней сборки ещё зовут эту ручку, а клиент Better Auth отказ не бросает, и старый код на 404 покажет успех.

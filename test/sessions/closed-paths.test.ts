@@ -129,6 +129,28 @@ describe('CLOSED_AUTH_PATHS', () => {
     expect(await imageOf(boss.id)).toBeNull()
   })
 
+  /* Список — от самого плагина: новая его ручка без решения о ней красит тест. */
+  test('у плагина admin снаружи остаётся только вход «как» и выход из него', async () => {
+    const admin = new Set(ENDPOINTS.map(({ path }) => path).filter((path) => path.startsWith('/admin/')))
+    const left = [...admin].filter((path) => !CLOSED_AUTH_PATHS.includes(path))
+    expect(left.toSorted()).toEqual(['/admin/impersonate-user', '/admin/stop-impersonating'])
+    expect(CLOSED_AUTH_PATHS.filter((path) => path.startsWith('/admin/') && !admin.has(path))).toEqual([])
+  })
+
+  test('/admin/ban-user: открытая блокирует другого администратора мимо правил проекта, закрытая — 404', async () => {
+    const isBanned = async (id: string) =>
+      (await database.db.select({ banned: users.banned }).from(users).where(eq(users.id, id)))[0]?.banned === true
+    const ban = async (auth: Auth) => {
+      const { own } = await seed(auth)
+      const chief = await register(database, auth, 'chief', 'admin')
+      const { status } = await call(auth, '/admin/ban-user', own.cookie, 'POST', { userId: chief.id })
+      return [status, await isBanned(chief.id)]
+    }
+
+    expect(await ban(open)).toEqual([200, true])
+    expect(await ban(closed)).toEqual([404, false])
+  })
+
   test('/revoke-other-sessions остаётся старым вкладкам и закрывается своей константой', async () => {
     const before = await seed(closed)
     expect((await call(closed, REVOKE_OTHER_SESSIONS_PATH, before.own.cookie, 'POST', {})).status).toBe(200)

@@ -58,6 +58,10 @@ describe.each(engines)('$name', ({ launch }) => {
     page = await context.newPage()
     page.setDefaultTimeout(15_000)
     await page.clock.install()
+    /* Пауза с разбросом: без него сроки известны. */
+    await page.addInitScript(() => {
+      Math.random = () => 0.5
+    })
     await page.route('**/api/orders*', (route) => {
       reads += 1
       asked.push(new URL(route.request().url()).search)
@@ -72,6 +76,11 @@ describe.each(engines)('$name', ({ launch }) => {
     page.evaluate(() => {
       void Reflect.apply(Reflect.get(globalThis, 'reread'), undefined, [])
     })
+  /* Часы страницы прокручены сразу, а запрос, который они отправили, доходит до нас позже. */
+  async function pass(ms: number): Promise<void> {
+    await page.clock.runFor(ms)
+    await page.waitForTimeout(300)
+  }
   const words = async () => (await strip().innerText()).split('\n').filter((line) => line.trim() !== '')
   /* Полоска смотрит раз в секунду: за это время она успела бы встать дважды. */
   async function expectNone(): Promise<void> {
@@ -150,12 +159,15 @@ describe.each(engines)('$name', ({ launch }) => {
     test('полоска спрашивает сама и уходит; пока сервер лежит, паузы растут', async () => {
       await open('/', say(500))
       await strip().waitFor()
-      await page.clock.runFor(20_000)
+      await pass(20_000)
       expect(reads).toBe(1)
-      await page.clock.runFor(20_000)
+      const refused = page.waitForResponse('**/api/orders*')
+      await pass(20_000)
+      await refused
+      await pass(1000)
       expect(reads).toBe(2)
       expect(await words()).toEqual(MISSING)
-      await page.clock.runFor(40_000)
+      await pass(40_000)
       expect(reads).toBe(2)
       answer = say(200)
       await page.clock.runFor(40_000)
@@ -167,7 +179,7 @@ describe.each(engines)('$name', ({ launch }) => {
     test.each(['visibilitychange', 'online'])('%s -> спросила сразу', async (event) => {
       await open('/', say(500))
       await strip().waitFor()
-      await page.clock.runFor(10_000)
+      await pass(10_000)
       expect(reads).toBe(1)
       answer = say(200)
       await page.evaluate((name) => (name === 'online' ? window : document).dispatchEvent(new Event(name)), event)
@@ -179,7 +191,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await open('/', say(500))
       await strip().waitFor()
       await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { value: 'hidden' }))
-      await page.clock.runFor(10 * 60_000)
+      await pass(10 * 60_000)
       expect(reads).toBe(1)
     })
   })

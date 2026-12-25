@@ -33,7 +33,8 @@ export default defineAuthenticatedEventHandler((event) =>
   sessions.revoke(event.context.user, event.context.session, getRouterParam(event, 'id') ?? ''),
 )
 
-// server/utils/auth.ts — ручки Better Auth с токенами чужих устройств и `/update-user`, которая пишет имя и картинку мимо ваших проверок
+// server/utils/auth.ts — ручки Better Auth мимо ваших правил: токены чужих устройств, `/update-user` (имя и картинка) и весь `/admin/*`, кроме
+// входа «как» и выхода из него. Серверные вызовы `auth.api.*` запрет не задевает.
 import { CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH } from '@mttzzz/nuxt-stack/better-auth'
 
 betterAuth({
