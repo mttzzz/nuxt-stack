@@ -1,15 +1,12 @@
 import { type MaybeRefOrGetter, toValue, watch } from 'vue'
 
+import { SIGN_IN_PAGE, SIGN_IN_PATH } from '../sign-in-page.ts'
 import type { PageAccess } from '../types.ts'
 import { openAfterPage } from './file-return.ts'
 import { currentAccess, isSignedIn } from './store.ts'
 import { waitForSession } from './wait-for-session.ts'
 
 /* ВХОД И ВОЗВРАТ ТУДА, КУДА ЧЕЛОВЕК ШЁЛ. Адрес возврата едет в `?redirect=` страницы входа. */
-
-const SIGN_IN_PATH = '/auth/signin'
-/* Как её узнаёт роутер: регистр и косая черта в конце не важны. */
-const SIGN_IN_PAGE = /^\/auth\/signin\/?$/iu
 
 /* `//хост`, `/\хост` и то же с пробельным символом между ними браузер читает как чужой адрес. */
 const OWN_PATH = /^\/(?![/\\\s])/u

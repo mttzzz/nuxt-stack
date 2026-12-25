@@ -1,3 +1,5 @@
+import { SIGN_IN_PAGE } from './sign-in-page.ts'
+
 /* Страницу, добавленную модулем, без `definePageMeta` открывают по адресу из настройки: `access: 'public'` ставится ей при сборке, и
    дальше её читают все так же, как свою. */
 
@@ -33,4 +35,35 @@ export function openPages(pages: RoutedPage[], addresses: readonly string[]): vo
   if (missing.size > 0) {
     throw new Error(`[nuxt-stack] stack.access.publicPages: нет страниц по адресам ${[...missing].join(', ')}`)
   }
+}
+
+const REGEXP_SPECIAL = /[$()*+.?[\\\]^{|}]/gu
+
+/* Часть адреса, как её пишет vue-router: `about`, `:id()`, `:year?`, `:rest(.*)*`. */
+function segmentSource(segment: string): string {
+  if (!segment.includes(':')) return `/${segment.replaceAll(REGEXP_SPECIAL, String.raw`\$&`)}`
+  if (/\(\.\*\)|[*+]$/u.test(segment)) return '(?:/.*)?'
+  return segment.endsWith('?') ? '(?:/[^/]+)?' : '/[^/]+'
+}
+
+/**
+ * Страницы, которые сессии не ждут, — источником регулярки ES5 по `location.pathname`, без учёта регистра. Страницы входа среди них нет:
+ * вошедшего она уводит. Нет и адреса, который начинается с параметра (`[...slug].vue`): он подошёл бы любой странице.
+ */
+export function sessionlessPages(pages: readonly RoutedPage[], baseURL: string): string {
+  /* `^$` не подходит ни одному адресу: открытых страниц может и не быть. */
+  const sources = ['^$']
+  function visit(routed: readonly RoutedPage[], parent: string, inherited: unknown): void {
+    for (const page of routed) {
+      const path = childPath(parent, page.path)
+      const access = page.meta?.access ?? inherited
+      if (access === 'public' && !SIGN_IN_PAGE.test(path) && !path.startsWith('/:')) {
+        const segments = `${baseURL}${path}`.split('/').filter((segment) => segment !== '')
+        sources.push(`^${segments.map(segmentSource).join('')}/?$`)
+      }
+      visit(page.children ?? [], path, access)
+    }
+  }
+  visit(pages, '', undefined)
+  return sources.join('|')
 }

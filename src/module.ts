@@ -30,7 +30,7 @@ export interface ModuleOptions {
   server?: ServerOptions | false
   /** Защитные заголовки каждого ответа. `false` — без них. */
   headers?: HeadersOptions | false
-  /** `<Can>`, `<Cannot>` и гейт страниц по `definePageMeta({ ability })`. По умолчанию выключены. */
+  /** `<Can>`, `<Cannot>`, гейт страниц по `definePageMeta({ ability })` и запрос сессии вместе с HTML. По умолчанию выключены. */
   access?: true | AccessOptions | false
   /** Свой опрос новой сборки вместо опроса Nuxt, полная загрузка на переходе и `useNewVersion`. `false` — всё это за проектом. */
   version?: false
