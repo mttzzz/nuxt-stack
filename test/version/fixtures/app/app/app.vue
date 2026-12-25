@@ -5,7 +5,7 @@ const flags = window.fixtureFlags ?? {}
 const release = useRuntimeConfig().public.release
 const draft = ref('')
 const busy = ref(false)
-const update = shallowRef<() => void>()
+const update = shallowRef<() => boolean>()
 
 if (!flags.silent) {
   useNewVersion({
@@ -13,6 +13,7 @@ if (!flags.silent) {
       report('notify')
       update.value = reload
     },
+    ...(flags.isSaving && { isSaving: () => busy.value }),
     canReload: flags.noCanReload
       ? undefined
       : (reason) => {
@@ -41,7 +42,7 @@ if (flags.appGuard) onMounted(() => addEventListener('beforeunload', (event) => 
   <button
     v-if="update"
     data-testid="update"
-    @click="update()"
+    @click="report(`reload:${update()}`)"
   >
     update
   </button>

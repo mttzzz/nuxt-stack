@@ -52,6 +52,28 @@ beforeEach(() => {
 
 const get = (scenario: string, headers: Record<string, string> = {}) => fetch(`${url}/api/${scenario}`, { headers })
 
+describe('встроенный скрипт', () => {
+  test('номер выпуска — в разметке и ни в одном файле сборки: там он менял бы их имена на каждой выкатке', async () => {
+    const assets = join(dir, '.output/public/_nuxt')
+    const files = (await readdir(assets, { recursive: true })).filter((file) => file.endsWith('.js'))
+    const texts = await Promise.all(files.map((file) => Bun.file(join(assets, file)).text()))
+    const html = await (await fetch(url)).text()
+
+    expect(files.filter((_file, index) => texts[index]!.includes('release-1'))).toEqual([])
+    expect(html).toContain('"release":"release-1"')
+  })
+
+  test('стоит после кодировки страницы и раньше всего, что она грузит', async () => {
+    const html = await (await fetch(url)).text()
+    const order = ['<meta charset="utf-8">', 'sentry-early-beacon', 'type="importmap"', 'type="module"'].map((text) =>
+      html.indexOf(text),
+    )
+
+    expect(order).not.toContain(-1)
+    expect(order).toEqual(order.toSorted((left, right) => left - right))
+  })
+})
+
 /** События, которые сервер отправил к этому моменту. */
 async function serverEvents(): Promise<SentryEvent[]> {
   const flushed = await fetch(`${url}/api/flush`, { method: 'POST' })

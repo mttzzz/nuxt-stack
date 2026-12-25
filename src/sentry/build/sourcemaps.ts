@@ -41,7 +41,8 @@ function releaseOptions(name: string): NonNullable<UploadManifest['release']> {
   return { name, setCommits: { auto: true, ignoreMissing: true }, deploy: { env: 'production' } }
 }
 
-/** Плагин Sentry. В отложенном режиме он только вписывает в чанки debug-id: по нему Sentry находит карту. */
+/** Плагин Sentry. В отложенном режиме он только вписывает в чанки debug-id: по нему Sentry находит карту.
+ *  Номер выпуска в чанки не вписывает никогда (`inject`): он менял бы их имена на каждой выкатке, а `Sentry.init` получает его и так. */
 export function uploadPluginOptions(
   { org, project, release }: UploadIdentity,
   { deferred }: { deferred: boolean },
@@ -55,9 +56,9 @@ export function uploadPluginOptions(
     ...(deferred
       ? {
           sourcemaps: { upload: false, delete: false },
-          release: { name: release, create: false, finalize: false, setCommits: false, deploy: false },
+          release: { name: release, inject: false, create: false, finalize: false, setCommits: false, deploy: false },
         }
-      : { sourcemaps: { delete: true }, ...(release && { release: releaseOptions(release) }) }),
+      : { sourcemaps: { delete: true }, release: { inject: false, ...(release && releaseOptions(release)) } }),
   }
 }
 

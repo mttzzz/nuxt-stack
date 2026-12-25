@@ -13,6 +13,7 @@ import {
 import type { Nuxt } from 'nuxt/schema'
 
 import packageJson from '../../package.json' with { type: 'json' }
+import { addInlineScript } from '../inline-scripts/setup.ts'
 import { serializeBuildLiteral } from './build/build-literal.ts'
 import { buildEarlyBeaconScript } from './build/early-beacon.ts'
 import { routePatternSource } from './build/route-patterns.ts'
@@ -119,18 +120,19 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
   })
   addPlugin({ src: resolver.resolve('./runtime/plugin.client.ts'), mode: 'client' })
 
-  nuxt.options.app.head.script ??= []
-  nuxt.options.app.head.script.push({
-    key: 'sentry-early-beacon',
-    /* Раньше entry и раньше скриптов deploy guard, чьи события он слушает. */
-    tagPosition: 'head',
-    tagPriority: -1,
-    innerHTML: buildEarlyBeaconScript({
-      dsn,
-      release,
-      tunnelEndpoint: TUNNEL_PATH,
-      disabledRoutes,
-      version: packageJson.version,
-    }),
-  })
+  /* Раньше скриптов deploy guard, чьи события он слушает: порядок добавления — порядок в разметке. */
+  addInlineScript(
+    {
+      name: 'sentry-early-beacon',
+      code: buildEarlyBeaconScript({
+        dsn,
+        release,
+        tunnelEndpoint: TUNNEL_PATH,
+        disabledRoutes,
+        version: packageJson.version,
+      }),
+      position: 'head',
+    },
+    nuxt,
+  )
 }

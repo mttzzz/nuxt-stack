@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { addNitroPlugin, addPlugin, addRendererPlugin, addTemplate, createResolver } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
+import { addInlineScript } from '../inline-scripts/setup.ts'
 import { buildDeadLoadScript } from './inline/dead-load.ts'
 import { buildImportmapCheckScript } from './inline/importmap-check.ts'
 import { buildLoadWatchdogScript } from './inline/load-watchdog.ts'
@@ -60,28 +61,20 @@ export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void 
 
   const { loadTimeoutMs = DEFAULT_LOAD_TIMEOUT_MS } = options
   const { buildAssetsDir } = nuxt.options.app
-  nuxt.options.app.head.script ??= []
-  /* Числовой `tagPriority` ставит скрипты раньше entry (и сразу после import map Nuxt) в любой версии unhead: слушатели обязаны стоять до
-     того, как entry начнёт грузиться. `key` — защита от повторной регистрации. */
-  nuxt.options.app.head.script.push({
-    key: 'deploy-guard-dead-load',
-    innerHTML: buildDeadLoadScript({ theme, buildAssetsDir }),
-    tagPosition: 'head',
-    tagPriority: -1,
-  })
+  addInlineScript(
+    { name: 'deploy-guard-dead-load', code: buildDeadLoadScript({ theme, buildAssetsDir }), position: 'head' },
+    nuxt,
+  )
   if (loadTimeoutMs > 0) {
-    nuxt.options.app.head.script.push({
-      key: 'deploy-guard-load-watchdog',
-      innerHTML: buildLoadWatchdogScript(loadTimeoutMs),
-      tagPosition: 'head',
-      tagPriority: -1,
-    })
+    addInlineScript(
+      { name: 'deploy-guard-load-watchdog', code: buildLoadWatchdogScript(loadTimeoutMs), position: 'head' },
+      nuxt,
+    )
   }
-  nuxt.options.app.head.script.push({
-    key: 'deploy-guard-importmap-check',
-    innerHTML: buildImportmapCheckScript(theme),
-    tagPosition: 'bodyClose',
-  })
+  addInlineScript(
+    { name: 'deploy-guard-importmap-check', code: buildImportmapCheckScript(theme), position: 'bodyClose' },
+    nuxt,
+  )
 }
 
 declare module 'nuxt/schema' {

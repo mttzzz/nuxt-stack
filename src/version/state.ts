@@ -4,16 +4,19 @@ import type { BuildStatus } from './watch.ts'
 export type ReloadReason = 'navigation' | 'error'
 
 export interface NewVersionOptions {
-  /** Поды уже отдают новую сборку: проект показывает тост или окно. `reload` — по нажатию человека. */
-  notify: (update: { reload: () => void }) => void
-  /** `false` — сейчас нельзя: идёт операция или есть несохранённое. Спрашивают каждый раз заново. */
+  /** Поды уже отдают новую сборку: проект показывает тост или окно. `reload` — по нажатию человека; `false` — страница осталась, потому что
+   *  идёт запись: скажите об этом. */
+  notify: (update: { reload: () => boolean }) => void
+  /** Идёт запись, и перезагрузка оборвала бы её. Спрашивают каждый раз заново: по кнопке, перед переходом и после ошибки. */
+  isSaving?: (() => boolean) | undefined
+  /** `false` — без спроса человека сейчас нельзя, например есть несохранённое. По кнопке не спрашивают. */
   canReload?: ((reason: ReloadReason) => boolean) | undefined
 }
 
 export const state: {
   options?: NewVersionOptions | undefined
   /** `reload` сборки, о которой проекту ещё не сказали. */
-  pending?: (() => void) | undefined
+  pending?: (() => boolean) | undefined
   /** Ставит плагин; без него — сервер и dev — сверять нечем. */
   status?: () => Promise<BuildStatus>
 } = {}

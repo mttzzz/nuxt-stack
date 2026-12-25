@@ -29,16 +29,19 @@ export default defineHandler(() =>
 let sentry: FakeSentry
 let dir: string
 
+const build = (release: string): Promise<void> =>
+  buildFixture(dir, {
+    FIXTURE_DSN: sentry.dsn,
+    SENTRY_RELEASE: release,
+    SENTRY_AUTH_TOKEN: 'sntrys_test',
+    SENTRY_URL: sentry.url,
+  })
+
 beforeAll(async () => {
   sentry = startFakeSentry()
   dir = await installFixture({ project: ['@opentelemetry'] })
   await Bun.write(join(dir, 'server/api/span.get.ts'), SPAN_HANDLER)
-  await buildFixture(dir, {
-    FIXTURE_DSN: sentry.dsn,
-    SENTRY_RELEASE: 'release-1',
-    SENTRY_AUTH_TOKEN: 'sntrys_test',
-    SENTRY_URL: sentry.url,
-  })
+  await build('release-1')
 })
 afterAll(async () => {
   await Promise.all([sentry?.stop(), dir && removeFixture(dir)])
@@ -60,4 +63,18 @@ test('событие внутри спана приложения несёт е�
   const [event] = sentry.takeEvents()
 
   expect(event?.contexts?.trace?.trace_id).toBe(event!.exception!.values[0]!.value)
+})
+
+/* Последним: сборка здесь вторая. */
+test('другой выпуск того же кода — те же файлы: вкладке нечего качать заново', async () => {
+  const chunks = async (): Promise<string[]> => {
+    const files = await readdir(join(dir, '.output/public/_nuxt'), { recursive: true })
+    return files.filter((file) => file.endsWith('.js')).toSorted()
+  }
+  const before = await chunks()
+
+  await build('release-2')
+
+  expect(before.length).toBeGreaterThan(0)
+  expect(await chunks()).toEqual(before)
 })

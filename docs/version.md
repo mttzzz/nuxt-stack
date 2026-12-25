@@ -12,17 +12,21 @@ import { useNewVersion } from '@mttzzz/nuxt-stack/version'
 
 const toast = useToast()
 const uploading = useState('uploading', () => false)
+const id = 'new-version'
 
 useNewVersion({
   notify({ reload }) {
+    const onClick = () => {
+      if (!reload()) toast.update(id, { description: 'Идёт сохранение, обновите чуть позже' })
+    }
     toast.add({
-      id: 'new-version',
+      id,
       title: 'Вышла новая версия',
       duration: 0,
-      actions: [{ label: 'Обновить', onClick: reload }],
+      actions: [{ label: 'Обновить', closeOnClick: false, onClick }],
     })
   },
-  canReload: () => !uploading.value,
+  isSaving: () => uploading.value || queryClient.isMutating() > 0,
 })
 </script>
 ```
@@ -48,13 +52,14 @@ useNewVersion({
   `toast: { slots: { close: "relative before:absolute before:-inset-3.5 before:content-['']" } }`. У тоста с `orientation: 'horizontal'` кнопка
   стоит вплотную к крестику — там зону сверьте. Невидимая область вокруг тоста клики ловить не должна:
   `toaster: { slots: { viewport: 'pointer-events-none' } }`.
-- Тосту нужен постоянный `id`: без него к утру на экране будет по тосту на каждую ночную выкатку. Кнопка, которая умеет ответить «идёт
-  сохранение», — с `closeOnClick: false`, иначе тост закроется вместе с нажатием.
-- `canReload` спрашивают перед каждым переходом и ошибкой. `queryClient.isMutating() === 0` годится для форм, но не для операции из нескольких
-  шагов: между шагами мутаций нет, ей нужен свой признак.
+- Тосту нужен постоянный `id`: без него к утру на экране будет по тосту на каждую ночную выкатку. Кнопка — с `closeOnClick: false`, иначе
+  тост закроется вместе с нажатием, и ответа «идёт сохранение» никто не увидит.
+- **Без `isSaving` кнопка «Обновить» обрывает запись, которая ещё идёт.** Спрашивают его и по кнопке, и перед переходом, и после ошибки.
+  `queryClient.isMutating() > 0` годится для форм, но не для операции из нескольких шагов: между шагами мутаций нет, ей нужен свой признак.
+- `canReload` — для остального, что нельзя потерять без спроса: несохранённый черновик, открытая работа. По кнопке его не спрашивают.
 - `beforeunload`, который живёт на всё приложение, а не на странице, спросит человека и при таком переходе. Пока он есть, пусть `canReload`
   отвечает `false`.
-- Проект с `experimental.checkOutdatedBuildInterval: false` полной загрузки на переходе не получает, пока не дал `canReload`.
+- Проект с `experimental.checkOutdatedBuildInterval: false` полной загрузки на переходе не получает, пока не дал `isSaving` или `canReload`.
 - Ответы `/api/**` подсказывают о новой сборке раньше опроса, но только через `$fetch` и `fetch`, взятый в момент вызова. Клиенту, который
   запоминает `fetch` при создании (`openapi-fetch`), передайте `fetch: (request) => globalThis.fetch(request)`.
 - Без `sessionStorage` (встроенные браузеры) после ошибки вкладка сама не перезагружается: «один раз на сборку» там не удержать.

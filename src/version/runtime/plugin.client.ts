@@ -54,11 +54,14 @@ function reload(): void {
   location.reload()
 }
 
+const isSaving = (): boolean => state.options?.isSaving?.() === true
+
 /* Можно ли этот переход сделать полной загрузкой. */
 function mayLeave(): boolean {
-  const canReload = state.options?.canReload
-  if (!navigationReload && canReload === undefined) return false
-  return canReload?.('navigation') !== false && Date.now() - Number(read(RELOADED_AT_KEY)) >= RELOAD_GAP_MS
+  const { canReload, isSaving: asked } = state.options ?? {}
+  if (!navigationReload && canReload === undefined && asked === undefined) return false
+  if (isSaving() || canReload?.('navigation') === false) return false
+  return Date.now() - Number(read(RELOADED_AT_KEY)) >= RELOAD_GAP_MS
 }
 
 export default defineNuxtPlugin((nuxtApp) => {
@@ -76,8 +79,10 @@ export default defineNuxtPlugin((nuxtApp) => {
       /* Человек уже нажал «Обновить» и получил старый под: второй раз не зовём. */
       if (read(ACCEPTED_KEY) === build) return
       state.pending = () => {
+        if (isSaving()) return false
         write(ACCEPTED_KEY, build)
         reload()
+        return true
       }
       announce()
       if (emitManifestUpdate) void nuxtApp.callHook('app:manifest:update', { id: build, timestamp: Date.now() })
@@ -110,7 +115,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     await (mayReload ? watch.recheck() : watch.poll())
     const build = watch.newBuild()
     if (!mayReload || build === undefined || loadState()?.leaving === true) return
-    if (state.options?.canReload?.('error') === false || read(ERROR_KEY) === build) return
+    if (isSaving() || state.options?.canReload?.('error') === false || read(ERROR_KEY) === build) return
     /* Без хранилища «один раз на сборку» не удержать: остаётся `notify`. */
     if (write(ERROR_KEY, build)) reload()
   }

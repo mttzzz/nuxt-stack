@@ -10,7 +10,7 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v3.5.1
+bun add github:mttzzz/nuxt-stack#v3.6.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
@@ -511,7 +511,8 @@ export const assets = createAssetRotation(storage) // publish, mark, sweep
 ```
 
 Адрес и ключи — `NUXT_DO_SPACES_{BUCKET,URL,KEY,SECRET}`, для S3 с адресацией путём — ещё `NUXT_DO_SPACES_FORCE_PATH_STYLE=true`. Файлы
-пользователей грузит браузер по `presignUpload`: размер, тип и ACL закреплены подписью, а под тела не принимает.
+пользователей грузит браузер по `presignUpload`: размер, тип и ACL закреплены подписью, а под тела не принимает. Адрес, который браузер
+присылает потом, сверяйте с каталогом записи: `storage.keyUnder('avatars/7', url)`. `keyOf` отвечает лишь «файл из нашего бакета».
 
 Чанки прошлых сборок остаются в бакете: вкладка со старым HTML находит там свои файлы. Живым чанк делает заливка при выкатке и
 еженедельная `mark`, а `sweep` удаляет то, чего 30 дней никто не трогал.

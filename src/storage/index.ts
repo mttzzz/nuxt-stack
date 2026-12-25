@@ -29,8 +29,12 @@ export interface Storage {
   isConfigured: () => boolean
   /** Ключ — как есть, не закодированный. */
   publicUrl: (key: string) => string
-  /** Ключ объекта по его публичному адресу; `null` — адрес не из этого бакета. */
+  /** Ключ объекта по его публичному адресу; `null` — адрес не из этого бакета. Чей это файл, не говорит: адрес от браузера сверяйте
+   *  `keyUnder`. */
   keyOf: (url: string) => string | null
+  /** То же, но только для файла внутри каталога: `keyUnder('avatars/7', url)`. Адрес, который прислал браузер, сверяют при записи: потом по
+   *  нему удаляют, и чужой адрес стёр бы чужой файл. */
+  keyUnder: (directory: string, url: string) => string | null
   /** `null` — объекта нет. */
   head: (key: string) => Promise<StoredObject | null>
   /** Объект целиком в память, не больше `maxBytes`, иначе `StorageObjectTooLargeError`. `null` — объекта нет. */
@@ -85,6 +89,7 @@ export function createStorage(config: () => StorageConfig, { acl, unavailable }:
      прежний ключ обязан давать прежний. */
   const publicUrl = (key: string): string =>
     `${publicBaseUrl(config())}/${key.replaceAll(/[#%?\\]/gu, (char) => encodeURIComponent(char))}`
+  const keyOf = (url: string): string | null => relativeTo(publicUrl(''), url)
   const remove = (key: string): Promise<void> => request((target) => target.delete(key))
 
   return {
@@ -93,7 +98,11 @@ export function createStorage(config: () => StorageConfig, { acl, unavailable }:
       return Boolean(doSpacesBucket) && doSpacesBucket !== 'dummy'
     },
     publicUrl,
-    keyOf: (url) => keyUnder(publicUrl(''), url),
+    keyOf,
+    keyUnder(directory, url) {
+      const key = keyOf(url)
+      return key?.startsWith(`${directory.replace(/\/$/u, '')}/`) === true ? key : null
+    },
     head: (key) => request((target) => target.head(key)),
     read: (key, maxBytes) => request((target) => target.read(key, maxBytes)),
     async put({ key, body, contentType, cacheControl, contentDisposition = inlineName(key), acl: objectAcl = acl }) {
@@ -129,7 +138,7 @@ function inlineName(key: string): string {
 
 /* Адрес разбирается как URL, а не режется строкой: `?x=1`, `%61` и `/./` — тот же объект, и ключ у него один. «..» внутри `%2F`
    разбор не сворачивает, а по началу ключа проверяют, чей это файл, поэтому такой ключ — не наш. */
-function keyUnder(base: string, url: string): string | null {
+function relativeTo(base: string, url: string): string | null {
   const root = URL.parse(base)
   const parsed = URL.parse(url)
   if (root === null || parsed?.origin !== root.origin || !parsed.pathname.startsWith(root.pathname)) return null

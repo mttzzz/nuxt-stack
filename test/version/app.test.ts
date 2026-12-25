@@ -264,6 +264,23 @@ describe('переход на другую страницу', () => {
     expect(await tab.page.getByTestId('draft').inputValue()).toBe('')
   })
 
+  test('идёт запись → «Обновить» отвечает «нет», переход обычный; кончилась → «Обновить» загружает', async () => {
+    const tab = await open('/', { noCanReload: true, isSaving: true })
+    await learn(tab)
+    await tab.page.getByTestId('busy').check()
+
+    await tab.page.getByTestId('update').click()
+    await until(() => tab.count('reload:false') === 1, 'кнопка не сказала, что идёт запись')
+    await tab.click('/about')
+    await tab.see('about')
+    expect(tab.documents).toEqual(['/'])
+
+    await tab.page.getByTestId('busy').uncheck()
+    await tab.page.getByTestId('update').click()
+    await loaded(tab, 2)
+    expect(await release(tab)).toBe('b')
+  })
+
   test('гард ухода спрашивает один раз: «Остаться» сохраняет набранное, «Уйти» перезагружает без второго вопроса', async () => {
     const tab = await open('/dirty')
     await tab.page.getByTestId('value').pressSequentially('правка')
@@ -310,23 +327,28 @@ describe('переход на другую страницу', () => {
     expect(await tab.page.getByTestId('draft').inputValue()).toBe('черновик')
   })
 
-  test('опрос Nuxt выключен проектом: без canReload переход обычный, с ним — полной загрузкой', async () => {
+  test('опрос Nuxt выключен проектом: без canReload и isSaving переход обычный, с любым из них — полной загрузкой', async () => {
     fleet.documents = ['optout']
     const silent = await open('/', { noCanReload: true })
     const asking = await open('/')
+    const saving = await open('/', { noCanReload: true, isSaving: true })
     fleet.deploy('b')
     await poll(silent, fleet)
     await poll(asking, fleet)
-    await until(() => silent.count('notify') === 1 && asking.count('notify') === 1, 'о сборке не сказали')
+    await poll(saving, fleet)
+    await until(() => [silent, asking, saving].every((tab) => tab.count('notify') === 1), 'о сборке не сказали')
 
     await silent.click('/about')
     await silent.see('about')
     await asking.click('/about')
+    await saving.click('/about')
     await loaded(asking, 2)
+    await loaded(saving, 2)
 
     expect(silent.documents).toEqual(['/'])
     expect(await release(silent)).toBe('a')
     expect(await release(asking)).toBe('b')
+    expect(await release(saving)).toBe('b')
   })
 
   test('без useNewVersion переход всё равно идёт полной загрузкой', async () => {
@@ -433,19 +455,21 @@ describe('ошибка отрисовки', () => {
     expect(await tab.page.getByTestId('draft').inputValue()).toBe('черновик')
   })
 
-  test('из обработчика события и при canReload false — только notify', async () => {
+  test('из обработчика события, при canReload false и пока идёт запись — только notify', async () => {
     const typing = await open()
     const busy = await open()
+    const saving = await open('/', { noCanReload: true, isSaving: true })
     await busy.page.getByTestId('busy').check()
+    await saving.page.getByTestId('busy').check()
     fleet.deploy('b')
 
     await typing.click('handler error')
     await busy.click('render error')
-    await until(() => typing.count('notify') === 1 && busy.count('notify') === 1, 'о новой сборке не сказали')
+    await saving.click('render error')
+    await until(() => [typing, busy, saving].every((tab) => tab.count('notify') === 1), 'о новой сборке не сказали')
     await settle()
 
-    expect(typing.documents).toEqual(['/'])
-    expect(busy.documents).toEqual(['/'])
+    expect([typing, busy, saving].map((tab) => tab.documents)).toEqual([['/'], ['/'], ['/']])
     expect(busy.count('asked:error')).toBe(1)
   })
 

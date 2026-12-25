@@ -81,6 +81,27 @@ describe('конфигурация', () => {
     expect(storage.keyOf(url)).toBe(key)
   })
 
+  it('ключ внутри каталога: свой файл — да; соседний каталог, похожее имя, чужой бакет и выход наверх — нет', () => {
+    const storage = storageWith(SPACES)
+    const mine = storage.publicUrl('avatars/7/a.png')
+
+    expect(storage.keyUnder('avatars/7', mine)).toBe('avatars/7/a.png')
+    expect(storage.keyUnder('avatars/7/', mine)).toBe('avatars/7/a.png')
+    for (const url of [
+      storage.publicUrl('avatars/8/a.png'),
+      storage.publicUrl('avatars/70/a.png'),
+      storage.publicUrl('avatars/7'),
+      'https://my-bucket.fra1.digitaloceanspaces.com/avatars/7/../8/a.png',
+      'https://my-bucket.fra1.digitaloceanspaces.com/avatars/7%2F..%2F8%2Fa.png',
+      'https://other.fra1.digitaloceanspaces.com/avatars/7/a.png',
+      '',
+    ]) {
+      expect(storage.keyUnder('avatars/7', url), url).toBeNull()
+    }
+    /* Забытый id: пустой каталог — не «весь бакет». */
+    expect(storage.keyUnder('', mine)).toBeNull()
+  })
+
   it('ключ по публичному адресу: свой объект узнаётся в любой записи, чужой — никогда', () => {
     const storage = storageWith(SPACES)
 

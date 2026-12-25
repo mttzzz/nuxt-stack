@@ -178,6 +178,7 @@ export async function startFleet({ withCdn }: { withCdn: boolean }): Promise<Fle
 export interface Flags {
   silent?: boolean
   noCanReload?: boolean
+  isSaving?: boolean
   appGuard?: boolean
   /** Браузер, где `sessionStorage` бросает: встроенные и приватные режимы. */
   noStorage?: boolean
