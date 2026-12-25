@@ -12,7 +12,7 @@ export interface Running {
   pid: number
 }
 
-/** Программа в каталоге проекта. */
+/** Программа в каталоге проекта, как из его терминала: с `JEST_WORKER_ID` от `bun test --parallel` Playwright не запускается. */
 export function startProgram(
   cwd: string,
   command: string,
@@ -21,7 +21,7 @@ export function startProgram(
 ): Running {
   const child = spawn(command, args, {
     cwd,
-    env: { ...process.env, ...env },
+    env: { ...process.env, JEST_WORKER_ID: undefined, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let output = ''

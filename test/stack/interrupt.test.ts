@@ -126,13 +126,15 @@ describe('прерванная сборка', () => {
   ] as const)('брошенная — держателя, %s, убил %s — не дописывает .output под новой', async (kind, signal) => {
     const project = await createProject()
     project.write('.tmp/build-ms', '60000')
-    if (kind === 'поднятого прогоном') startRun(project, 'один')
-    else startCli(project.root, ['test:server'], env)
+    const first = kind === 'поднятого прогоном' ? startRun(project, 'один') : undefined
+    if (first === undefined) startCli(project.root, ['test:server'], env)
     await until('сборка началась', () => project.count('builds') === 1)
     await killHolder(project, signal)
 
     project.write('.tmp/build-ms', '0')
     expect(await startRun(project, 'следующий').finish()).toBe(0)
+    /* Прогон погибшего держателя либо упал, либо успел перейти на новый стенд и держит его. */
+    await first?.finish()
     await gone(project)
     expect(project.count('builds')).toBe(2)
   })
