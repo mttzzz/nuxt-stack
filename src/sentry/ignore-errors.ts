@@ -17,6 +17,9 @@ const FRAMEWORK_NOISE: readonly RegExp[] = [
   /^\[NUXT_E5002\]$/u,
   /* Голый код без причины вслед за ошибкой старта. Саму ошибку шлёт хук `app:error`, со стеком. */
   /^\[NUXT_E1005\]$/u,
+  /* A password manager or a translator has touched the ready-made HTML before the app started. Vue rebuilds the place, and a mismatch of the
+     project's own shows in a test. */
+  /^Hydration completed but contains mismatches\.$/u,
   /* @nuxt/icon не достучался до публичного CDN иконок: иконка просто не нарисована. */
   /\[Icon\] (?:failed to load|loading) icon/u,
   /* Storage и cookie запрещены самой средой — Safari в приватном режиме, браузер внутри мессенджера, — а трогает их код фреймворка. */

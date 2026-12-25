@@ -88,6 +88,7 @@
     "./test/unit": "./src/test/unit.ts",
     "./test/component": "./src/test/component/index.ts",
     "./test/e2e": "./src/test/e2e/index.ts",
+    "./test/open-pages": "./src/test/open-pages.ts",
     "./test/people": "./src/test/people/index.ts",
     "./test/bad-service": "./src/test/bad-service/index.ts",
     "./test/sentry": "./src/test/sentry.ts",

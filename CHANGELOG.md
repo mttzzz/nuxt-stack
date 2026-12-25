@@ -67,6 +67,29 @@ Everything below is optional.
   red when it does not answer in time, passes a failure off as "not found" or as a healthy answer, repeats a write blindly or comes before `Retry-After`.
   [docs/tests.md](docs/tests.md#плохая-служба--testbad-service).
 
+### Pages before the code
+
+- **New: `stack.openPages` — sign-in and pages opened by a link come as ready HTML.** A guest used to look at an empty page while the JavaScript was on its way.
+  `stack: { openPages: { '/auth/signin': 'form', '/cards/**': 'document' } }`; `ssr: false` stays, other addresses answer as before.
+  [docs/open-pages.md](docs/open-pages.md).
+  - `'form'`: the form is seen at once and the app starts on top of it. What was typed before the start or filled in by a password manager stays. The running
+    server draws the page, one for all guests; if it could not, the former empty page comes and the app draws the form.
+  - The server itself sends a guest from a closed page to sign-in, without loading the app. It needs `stack.access` and `/auth/signin` in the list. An address
+    with `?error=` is left to the app: that is a refusal of Better Auth that your code puts into words.
+  - `'document'`: a page without a single script, and so is its error page. Mark your own scripts and styles with `data-stack-keep`, and delete your own clean-up
+    of the HTML and the `noScripts` rule.
+  - The check is `/test/open-pages`: `formPage(url)` and `documentPage(url, { text, scripts, status })`, one line of a test per address.
+
+  Before you turn it on:
+  - `app.vue`, the layout, the middleware and the plugins without `.client` run on the server too for these pages, where there is no `window`, `document` or
+    `localStorage`;
+  - give the sign-in page a `<title>`;
+  - mark a page that your middleware opens by a condition (`signInRedirect(to, { required })`) with `definePageMeta({ access: 'public' })`, or a guest will not
+    get there: your middleware no longer runs for a guest on a closed page;
+  - a test that waits for the app to take a guest away from a closed page will see a 302.
+
+- Pages with the `noScripts` rule carry no scripts of the package: the loading guard reported to Sentry from there about an app that is not meant to start.
+
 ### Guards and types
 
 - **Ten new guards in `stackGuards`** for mistakes that used to reach people:

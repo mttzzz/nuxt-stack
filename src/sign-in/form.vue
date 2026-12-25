@@ -2,7 +2,7 @@
 /* СТРАНИЦА ВХОДА ПО КОДУ на Nuxt UI: два шага, отказы, повтор письма и возврат туда, куда человек шёл. Цвета, шрифт и скругления — темы
    проекта; логотип, фон и слова — пропсы и слоты. Значки нарисованы здесь: в набор иконок сборки названные в пакете не попадают. */
 
-import { navigateTo, preloadRouteComponents, useRoute } from 'nuxt/app'
+import { navigateTo, preloadRouteComponents, useNuxtApp, useRoute } from 'nuxt/app'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import { UAlert, UButton, UFormField, UInput, UPinInput, USeparator } from '#components'
@@ -101,6 +101,13 @@ watch(step, (at) => {
   if (next !== undefined) void preloadRouteComponents(next)
 })
 
+/* Форма бывает и в готовом HTML, и пока едет приложение, в ней уже печатают, а менеджер паролей — подставляет. Читаем поле раньше, чем Vue
+   запишет в него своё. Только при первом открытии: при переходе на экране ещё прежняя страница. */
+if (import.meta.client && useNuxtApp().isHydrating) {
+  email.value = document.querySelector<HTMLInputElement>('input[name="email"]')?.value ?? ''
+}
+const isStarted = ref(false)
+
 const addressError = ref<string>()
 watch(email, () => {
   addressError.value = undefined
@@ -169,16 +176,20 @@ watch(
 )
 
 onMounted(async () => {
-  if (email.value !== '') return
+  isStarted.value = true
+  const typed = email.value
   const [sentAt, sentTo = ''] = kept(SENT_CODE).split(' ')
-  if (ADDRESS.test(sentTo) && Date.now() - Number(sentAt) < SENT_CODE_MS) {
+  /* What was typed before the start outranks what is remembered. The same address, begun or whole, is the same person back with a code. A whole one that
+     is only the beginning of the remembered one is a typo put right: the code went to the wrong address. */
+  const isSame = typed === sentTo || (sentTo.startsWith(typed) && !ADDRESS.test(typed))
+  if (ADDRESS.test(sentTo) && isSame && Date.now() - Number(sentAt) < SENT_CODE_MS) {
     resume(sentTo, Number(sentAt))
     await nextTick()
     focusCode()
     return
   }
   const last = kept(LAST_EMAIL)
-  if (!ADDRESS.test(last)) return
+  if (typed !== '' || !ADDRESS.test(last)) return
   email.value = last
   await nextTick()
   /* Другой человек просто печатает свой адрес поверх. */
@@ -290,13 +301,14 @@ const openDevLogin = (address: string): unknown =>
             >
               {{ waitLabel }}
             </p>
+            <!-- До запуска выключена: включённую по Enter отправил бы сам браузер, и адрес человека остался бы в журнале сервера. -->
             <UButton
               type="submit"
               label="Получить код"
               block
               size="xl"
               :loading="busy"
-              :disabled="email === ''"
+              :disabled="!isStarted || email === ''"
             />
           </form>
 

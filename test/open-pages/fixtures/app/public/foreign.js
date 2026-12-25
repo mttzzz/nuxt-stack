@@ -1,0 +1,1 @@
+window.isForeign = true

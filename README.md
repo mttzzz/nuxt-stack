@@ -99,6 +99,7 @@ export default defineNuxtConfig({
 | `/forms`, `/forms/dispute`                       | [форма правки, которая не возвращает старое, и чужой вариант под полем](docs/forms.md)                        |
 | `/version`                                       | [новая версия во вкладке](docs/version.md)                                                                    |
 | `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)                                               |
+| `stack.openPages`, `/test/open-pages`            | [вход и страницы по ссылке приходят готовым HTML](docs/open-pages.md)                                         |
 | `/better-auth`                                   | [ручки Better Auth, открытые снаружи](docs/sign-in.md#что-отвечает-снаружи--portal)                           |
 | `/people`, `/test/people`                        | [кто из людей кого может менять: правило и его тесты](docs/people.md)                                         |
 | `/test/access`                                   | [таблица прав: каждая роль на каждой ручке, своя запись и чужая](docs/access.md)                              |

@@ -1,0 +1,13 @@
+@import 'tailwindcss';
+@import '@nuxt/ui';
+
+/* Набор с буквами, которых на страницах нет, — как у любого шрифта с чужими алфавитами. Никто его не запросит, а Safari ждёт. */
+@font-face {
+  font-family: 'Example Sans';
+  src: url('/example-sans.woff2') format('woff2');
+  unicode-range: U+1F00-1FFF;
+}
+
+body {
+  font-family: 'Example Sans', sans-serif;
+}
