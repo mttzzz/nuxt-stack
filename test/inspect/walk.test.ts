@@ -90,7 +90,8 @@ describe('адреса', () => {
   })
 
   test('развилка названа вместе с адресом, куда уводит, а названная в ignore — не осматривается', async () => {
-    const { report } = await inspect(['/fork', '/ok-lists'])
+    const { report, keys } = await inspect(['/fork', '/ok-lists'])
+    expect(keys).not.toContainEqual(expect.stringContaining('сбой чтения сессии'))
     expect(report.causes).toContainEqual(
       expect.objectContaining({
         key: 'увело со страницы | /fork | страница',

@@ -48,6 +48,12 @@ export const DEFECTS: Record<string, Defect> = {
       </div>`,
     ),
   },
+  /* `body` ростом в экран, а содержимое длиннее: режет его окно, а не `body`. */
+  '/overlap-past-body': {
+    rule: 'тексты наехали',
+    html: `<style>html, body { height: 100% } body { overflow-x: hidden }</style>
+    <main><h1>Карточка заказа</h1><div style="height:1400px">Описание</div>${PHONE_AND_DATE}</main>`,
+  },
   '/glued-boxes': {
     rule: 'слова слиплись',
     html: '<main><h1>Карточка заказа</h1><div style="display:flex"><div>Склад</div><div>Конечный</div></div></main>',

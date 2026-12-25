@@ -157,7 +157,7 @@ export async function walk<Who>(
 
   const deadline = Date.now() + limits.walkMs(addresses.length)
   const pressed = new Set<string>()
-  const forGuest = new Set<string>()
+  const insiders = new Set<string>()
   const queue = [...addresses]
   await Promise.all(
     Array.from({ length: POOL }, async () => {
@@ -168,7 +168,7 @@ export async function walk<Who>(
         seen.push(...visited.seen)
         troubles.push(...visited.failures)
         for (const name of visited.tried) tried.add(name)
-        if (visited.isForGuest) forGuest.add(page)
+        if (visited.isInner) insiders.add(page)
         done += 1
         /* Прерванный обход оставляет то, что успел. */
         const { causes } = report(false)
@@ -180,7 +180,7 @@ export async function walk<Who>(
 
   if (isWhole) {
     /* Чужая запись по адресу и должна отказать, поэтому роли смотрят страницы без id. */
-    const inner = addresses.filter(({ page }) => !page.includes('[') && !forGuest.has(page))
+    const inner = addresses.filter(({ page }) => !page.includes('[') && insiders.has(page))
     const session = main === undefined ? undefined : inner.find(({ page }) => page !== '/')
     const last: [name: string, work: () => Promise<void>][] = [
       ['раз на портал', () => inspectOnce(session)],

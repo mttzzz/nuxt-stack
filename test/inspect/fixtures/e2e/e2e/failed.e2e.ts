@@ -7,5 +7,14 @@ test('упал сам', async ({ page }) => {
 
 test('в конце сказал ошибку', async ({ page }) => {
   await page.goto('/ok-shell')
-  await page.evaluate(() => console.error('последнее слово теста'))
+  /* Звучит, когда страницу уже берут под замер. */
+  await page.evaluate(() => {
+    Object.defineProperty(globalThis, 'nuxtStackInspect', {
+      configurable: true,
+      set(value) {
+        console.error('последнее слово теста')
+        Object.defineProperty(globalThis, 'nuxtStackInspect', { value })
+      },
+    })
+  })
 })

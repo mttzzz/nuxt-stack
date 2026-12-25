@@ -98,8 +98,8 @@ export interface Visit {
   failures: string[]
   /** Шаги, которым на странице нашлось дело. */
   tried: string[]
-  /** Страница только для гостя: вошедшего она уводит. */
-  isForGuest: boolean
+  /** Вошедший на странице остаётся: это не вход и не развилка. */
+  isInner: boolean
 }
 
 /** Окно, которое не закрывается само, закроет конец браузера. */
@@ -127,10 +127,11 @@ export async function openEither(path: string, open: (asGuest: boolean) => Promi
 
 export async function visit({ page, path }: Address, options: VisitOptions): Promise<Visit> {
   const { steps, pressed, deadline } = options
-  const result: Visit = { seen: [], failures: [], tried: [], isForGuest: false }
+  const result: Visit = { seen: [], failures: [], tried: [], isInner: false }
+  let asGuest = false
   const windows = new Map<WindowKind, InspectWindow>()
   const take = async (kind: WindowKind): Promise<InspectWindow> => {
-    const window = windows.get(kind) ?? (await options.open(kind, result.isForGuest))
+    const window = windows.get(kind) ?? (await options.open(kind, asGuest))
     windows.set(kind, window)
     return window
   }
@@ -166,13 +167,14 @@ export async function visit({ page, path }: Address, options: VisitOptions): Pro
   try {
     const opened = await within(
       limits.stepMs,
-      openEither(path, (asGuest) => options.open('телефон', asGuest)),
+      openEither(path, (isForGuest) => options.open('телефон', isForGuest)),
     )
     if (opened.window === undefined) {
       note('открытие', [ledAway(opened.ledTo)])
       return result
     }
-    result.isForGuest = opened.isForGuest
+    asGuest = opened.isForGuest
+    result.isInner = !asGuest
     windows.set('телефон', opened.window)
   } catch (error) {
     result.failures.push(`${page}, открытие: ${reasonOf(error)}`)
