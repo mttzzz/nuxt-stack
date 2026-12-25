@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync } from 'node:fs'
+import { connect } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -9,6 +11,7 @@ import { SERVER_ENTRY, testBuild } from './build.ts'
 import { ensureDatabase } from './database.ts'
 import { checkHealth, type Health, READINESS_PATH } from './health.ts'
 import {
+  environOf,
   execute,
   identify,
   isBrowser,
@@ -82,7 +85,19 @@ function log(line: string): void {
   console.log(`[test:server] ${line}`)
 }
 
-const SYSTEM_KEYS = ['PATH', 'HOME', 'USER', 'SHELL', 'LANG', 'LC_ALL', 'TERM', 'TZ']
+/* Последним ключом образ `oven/bun` и дорожка выключают кэш транспилятора: без него Bun на каждом старте сервера писал бы на диск мегабайты,
+   чего в проде нет. */
+const SYSTEM_KEYS = [
+  'PATH',
+  'HOME',
+  'USER',
+  'SHELL',
+  'LANG',
+  'LC_ALL',
+  'TERM',
+  'TZ',
+  'BUN_RUNTIME_TRANSPILER_CACHE_PATH',
+]
 
 function pickEnv(keys: readonly string[]): Record<string, string> {
   const picked: Record<string, string> = {}
@@ -113,6 +128,33 @@ export function laneService(name: string, urlKey: string, healthPath = '/health'
   }
 }
 
+/* Служба, без которой тестам на стенде делать нечего. Драйвер в своём отказе её не называет, молчащий хост ждёт минуту, а без Redis сервер
+   и вовсе считает себя готовым. */
+function tcpService(name: string, host: string, port: number): ReadinessCheck {
+  return async () => {
+    const socket = connect({ host, port })
+    try {
+      await once(socket, 'connect', { signal: AbortSignal.timeout(timing.answerMs) })
+      return undefined
+    } catch {
+      return `${name} не отвечает на ${host}:${port}`
+    } finally {
+      socket.destroy()
+    }
+  }
+}
+
+/** Проверка, пока сервера ещё нет: тогда она вправе и упасть, и не ответить. */
+function early(check: ReadinessCheck): ReadinessCheck {
+  return async (env) => {
+    try {
+      return await Promise.race([check(env), delay(timing.answerMs, undefined)])
+    } catch {
+      return undefined
+    }
+  }
+}
+
 /** Браузеры Playwright, оставшиеся после прогона: упавший прогон их не гасит, а держат они полгигабайта. Для `globalTeardown`. */
 export async function killBrowsers(): Promise<void> {
   await terminate(process.cwd(), isBrowser)
@@ -125,6 +167,10 @@ export function defineTestStack(options: TestStackOptions): TestStack {
   const { healthPath = READINESS_PATH, envWhitelist = [], buildInputs = [], readiness = [] } = options
 
   let stopping = false
+
+  /** Сервер этого стенда: сервер той же сборки человек мог запустить и сам, на другом порту. */
+  const isServer = (argv: readonly string[], pid: number): boolean =>
+    isPreview(argv) && environOf(pid).PORT === String(options.port)
 
   const health = (): Promise<Health> => checkHealth(root, address.host, healthPath)
   /** Стенд, который сейчас держат или поднимают для прогонов. */
@@ -222,7 +268,7 @@ export function defineTestStack(options: TestStackOptions): TestStack {
   async function stopHeld(reason: string): Promise<void> {
     stopping = true
     log(`${reason} — гашу стенд`)
-    await terminate(root, isPreview)
+    await terminate(root, isServer)
     process.kill(0, 'SIGKILL')
   }
 
@@ -238,6 +284,35 @@ export function defineTestStack(options: TestStackOptions): TestStack {
       if (answer.state === 'waiting') deadline = Math.min(deadline, Date.now() + timing.startMs)
       if (answer.state === 'broken' || Date.now() > deadline) throw new Error(answer.problem)
       await delay(200)
+    }
+  }
+
+  /** Postgres и Redis стенда. Вне дорожки адрес Redis запасной: у проекта его может не быть вовсе. */
+  function services(): ReadinessCheck[] {
+    const { hostname, port } = new URL(address.postgresUrl)
+    const postgres = tcpService('Postgres', hostname, Number(port))
+    if (!process.env.HOSTSTACK_REDIS_HOST) return [postgres]
+    return [postgres, tcpService('Redis', address.redis.host, address.redis.port)]
+  }
+
+  async function problemsOf(checks: readonly ReadinessCheck[]): Promise<string[]> {
+    const env = previewEnv()
+    const answers = await Promise.all(checks.map((check) => check(env)))
+    return answers.filter((problem) => problem !== undefined)
+  }
+
+  /** Ждёт, пока ответят все, не дольше `limitMs`, а не дождался — называет, кого нет. */
+  async function untilReady(run: string, checks: readonly ReadinessCheck[], limitMs: number): Promise<void> {
+    const deadline = Date.now() + (hasWaited(root, run) ? 0 : limitMs)
+    for (let isTold = false; ; isTold = true) {
+      const problems = await problemsOf(checks)
+      if (problems.length === 0) return
+      if (Date.now() >= deadline) {
+        setWaited(root, run)
+        throw new Error(problems.join('\n'))
+      }
+      if (!isTold) console.error(`• жду: ${problems.join('; ')}`)
+      await delay(1_000)
     }
   }
 
@@ -260,9 +335,9 @@ export function defineTestStack(options: TestStackOptions): TestStack {
       return undefined
     }
 
-    const others = processesOf(root).map(({ argv }) => argv)
-    const isManual = others.some((argv) => isTestServer(argv) && heldStandOf(argv) === undefined)
-    const isOurs = held !== undefined || others.some(isPreview)
+    const others = processesOf(root)
+    const isManual = others.some(({ argv }) => isTestServer(argv) && heldStandOf(argv) === undefined)
+    const isOurs = held !== undefined || others.some(({ argv, pid }) => isServer(argv, pid))
     if (answer.state !== 'absent' && (isManual || !isOurs)) {
       if (answer.state !== 'ready') throw new Error(answer.problem)
       if (build.stale !== undefined) {
@@ -275,19 +350,25 @@ export function defineTestStack(options: TestStackOptions): TestStack {
       return undefined
     }
 
-    if (held === undefined && answer.state === 'absent') {
-      console.error(`• стенда нет — поднимаю (${STAND_LOG})`)
-    } else {
+    let action = 'стенда нет — поднимаю'
+    if (held !== undefined || answer.state !== 'absent') {
       const reason =
         held === undefined && answer.state !== 'broken'
           ? 'процесс, державший стенд, погиб'
           : 'исходники или .output изменились'
       if (await isInUse()) return reason
-      console.error(`• ${reason} — поднимаю стенд заново (${STAND_LOG})`)
-      await terminate(root, (argv) => heldStandOf(argv) !== undefined || isPreview(argv))
+      action = `${reason} — поднимаю стенд заново`
     }
+    /* До сборки: без базы её минуты пропали бы. */
+    await untilReady(run, services(), timing.servicesMs)
+    console.error(`• ${action} (${STAND_LOG})`)
+    /* И на свободном порту: сервер погибшего держателя мог ещё не начать слушать. */
+    await terminate(root, (argv, pid) => heldStandOf(argv) !== undefined || isServer(argv, pid))
     await startHolder(root, run, stand)
     register(root, run, 'held')
+    /* Сборка идёт минуты, а кого из соседей нет, видно уже сейчас. */
+    const missing = await problemsOf(readiness.map(early))
+    if (missing.length > 0) console.error(`• пока не готовы: ${missing.join('; ')}`)
     return undefined
   }
 
@@ -317,20 +398,7 @@ export function defineTestStack(options: TestStackOptions): TestStack {
         const answer = await health()
         if (answer.state !== 'ready') throw new Error(answer.problem)
       }
-
-      const env = previewEnv()
-      const deadline = Date.now() + (isHeld && !hasWaited(root, run) ? timing.neighboursMs : 0)
-      for (let isTold = false; ; isTold = true) {
-        const checks = await Promise.all(readiness.map((check) => check(env)))
-        const problems = checks.filter((problem) => problem !== undefined)
-        if (problems.length === 0) return
-        if (Date.now() >= deadline) {
-          setWaited(root, run)
-          throw new Error(problems.join('\n'))
-        }
-        if (!isTold) console.error(`• стенд стоит, жду соседей: ${problems.join('; ')}`)
-        await delay(1_000)
-      }
+      await untilReady(run, readiness, isHeld ? timing.neighboursMs : 0)
     },
 
     async serve() {

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test'
+import { rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
-import { isPreview, processesOf } from '../../src/test/stack/processes.ts'
+import { environOf, isPreview, processesOf } from '../../src/test/stack/processes.ts'
 import type { FakeProject } from './helpers/fake-project.ts'
 import { runCli, startBun, startCli } from './helpers/process.ts'
 import { gone, isUp, until, useStands } from './helpers/stands.ts'
@@ -69,6 +71,21 @@ describe('прогон прерван', () => {
     first.kill('SIGKILL')
     expect(await second.finish()).toBe(0)
     expect([project.count('builds'), project.count('starts')]).toEqual([1, 1])
+  })
+
+  it('вместе со своим lane exec — сторож дорожки гасит всё, что с его меткой, а у соседа стенд остаётся', async () => {
+    const project = await createProject('', LINGER)
+    const first = startRun(project, 'первый', [], undefined, { LANE_EXEC_ID: '1' })
+    await first.started()
+    const second = startRun(project, 'второй', [], undefined, { LANE_EXEC_ID: '2' })
+    await second.started()
+    for (const { pid } of processesOf(project.root)) {
+      if (environOf(pid).LANE_EXEC_ID === '1') process.kill(pid, 'SIGTERM')
+    }
+    await first.exited
+    await delay(700)
+    expect(await second.finish()).toBe(0)
+    await gone(project)
   })
 
   it('зомби — не прогон: родитель его ещё не похоронил, а стенд уже гаснет', async () => {
@@ -191,6 +208,20 @@ describe('держателя убили, а сервер остался', () => 
     expect(await run.finish()).toBe(0)
     /* Сборка сироты годится: заново только сервер. */
     expect([project.count('builds'), project.count('starts')]).toEqual([1, 2])
+  })
+
+  it('порта сервер ещё не занял — гаснет и он', async () => {
+    const project = await createProject()
+    project.write('.tmp/not-listening', '')
+    startRun(project, 'первый')
+    await until('сервер запущен', () => project.count('starts') === 1)
+    await killHolder(project, 'SIGKILL')
+
+    const next = startRun(project, 'второй')
+    await until('запущен новый', () => project.count('starts') === 2)
+    expect(processesOf(project.root).filter(({ argv }) => isPreview(argv))).toHaveLength(1)
+    rmSync(join(project.root, '.tmp/not-listening'))
+    expect(await next.finish()).toBe(0)
   })
 
   it('на сироте ещё идёт прогон — новый ждёт его конца', async () => {

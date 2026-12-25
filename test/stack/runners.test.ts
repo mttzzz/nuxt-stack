@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 import { identify } from '../../src/test/stack/processes.ts'
 import type { FakeProject, Limits } from './helpers/fake-project.ts'
+import { startBun } from './helpers/process.ts'
 import { gone, until, useStands } from './helpers/stands.ts'
 
 /* Кто считается прогоном у разных раннеров: главный процесс, а не его воркеры. */
@@ -155,5 +156,47 @@ for (const name of ['первый', 'второй']) test(name, () => appendFile
     expect(run.output()).toMatch(/^ +1 failed$/mu)
     expect(run.output()).toMatch(/^ +3 did not run$/mu)
     expect(existsSync(join(project.root, '.tmp/tests'))).toBe(false)
+  })
+
+  it('сосед замолчал посреди прогона — воркер взамен упавшего прогон не останавливает', async () => {
+    const project = await createSuite(
+      "readiness: [async () => ((await Bun.file('.tmp/silent').exists()) ? 'почта не отвечает' : undefined)],",
+    )
+    project.write(
+      'test/e2e/a.spec.ts',
+      `import { writeFileSync } from 'node:fs'
+
+import { test } from './fixtures'
+
+test('падает сам', () => {
+  writeFileSync('.tmp/silent', '')
+  throw new Error('свой отказ')
+})
+`,
+    )
+    const run = startRunner(project, 'один', process.execPath, ['--bun', PLAYWRIGHT, 'test', '--workers=1'])
+    expect(await run.exited).toBe(1)
+    expect(run.output()).toContain('2 passed')
+    expect(run.output()).not.toContain('почта не отвечает')
+  })
+
+  it.each([
+    [['test'], 'остановлен'],
+    [['test', '--ui-port=0'], 'жив'],
+    [['test-server'], 'жив'],
+  ])('раннер, запущенный с %j, после отказа %s', async (args, outcome) => {
+    const { root, write } = await createProject()
+    write('worker.ts', `import { stopRunOnExit } from '${REPO}/src/test/e2e/stand.ts'\n\nstopRunOnExit()\n`)
+    write(
+      'runner.ts',
+      `process.on('SIGINT', () => { console.log('остановлен'); process.exit() })
+await Bun.spawn(['bun', 'worker.ts']).exited
+await Bun.sleep(300)
+console.log('жив')
+`,
+    )
+    const runner = startBun(root, ['runner.ts', ...args])
+    await runner.exited
+    expect(runner.output().trim()).toBe(outcome)
   })
 })

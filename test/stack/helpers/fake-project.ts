@@ -11,13 +11,14 @@ const STACK = join(import.meta.dirname, '../../../src/test/stack')
 const FAKE_NUXT = `#!/usr/bin/env bun
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 mkdirSync('.tmp', { recursive: true })
+const ms = existsSync('.tmp/build-ms') ? Number(readFileSync('.tmp/build-ms', 'utf8')) : 0
 appendFileSync('.tmp/builds', 'сборка\\n')
 if (process.env.BREAK_BUILD) process.exit(3)
 const id = crypto.randomUUID()
 mkdirSync('.output/server', { recursive: true })
 mkdirSync('.output/public/_nuxt/builds', { recursive: true })
 writeFileSync('.output/server/index.mjs', 'throw new Error("половина сборки")')
-if (existsSync('.tmp/build-ms')) await Bun.sleep(Number(readFileSync('.tmp/build-ms', 'utf8')))
+await Bun.sleep(ms)
 writeFileSync('.output/public/_nuxt/builds/latest.json', JSON.stringify({ id }))
 writeFileSync('.output/build-env.json', JSON.stringify(process.env))
 writeFileSync('.output/server/index.mjs', \`
@@ -25,6 +26,7 @@ import { appendFileSync, existsSync } from 'node:fs'
 if (process.env.CRASH) process.exit(7)
 if (process.env.DEAF) process.on('SIGTERM', () => {})
 appendFileSync('.tmp/starts', 'запуск\\\\n')
+while (existsSync('.tmp/not-listening')) await Bun.sleep(20)
 const headers = { 'x-app-build-id': '\${id}' }
 Bun.serve({
   port: Number(process.env.PORT),

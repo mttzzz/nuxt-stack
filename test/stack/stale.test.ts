@@ -65,11 +65,26 @@ describe('стенд прогонов', () => {
     const old = startRun(project, 'прежний')
     await old.started()
     project.write(SOURCE, 'export default () => [1]\n')
-    /* Вывод воркера Bun показывает, лишь когда файл кончится: о том, что оба дошли до ожидания, говорят файлы. */
-    project.write('test/preload.ts', `await Bun.write('.tmp/asks-' + process.env.BUN_TEST_WORKER_ID, '')\n${PRELOAD}`)
+    /* Вывод воркера Bun показывает, лишь когда файл кончится: о том, что оба ждут, говорят файлы. Второй замирает, пока первый принимает
+       новый стенд, и, очнувшись, застаёт на нём свой же прогон. */
+    project.write(
+      'test/preload.ts',
+      `import { readFileSync, writeFileSync } from 'node:fs'
+
+const worker = process.env.BUN_TEST_WORKER_ID
+const freeze = () => {
+  while (readFileSync('.tmp/builds', 'utf8').trim().split('\\n').length < 2) Bun.sleepSync(20)
+}
+console.error = (line) => {
+  if (!line.includes('жду его конца')) return
+  writeFileSync('.tmp/waits-' + worker, '')
+  if (worker === '2') setTimeout(freeze, 50)
+}
+${PRELOAD}`,
+    )
     const next = startRun(project, 'новый', ['--parallel=2'], ['./test/run.test.ts', './test/second.test.ts'])
-    await until('оба воркера спросили стенд', () =>
-      ['1', '2'].every((worker) => existsSync(join(project.root, `.tmp/asks-${worker}`))),
+    await until('оба воркера ждут', () =>
+      ['1', '2'].every((worker) => existsSync(join(project.root, `.tmp/waits-${worker}`))),
     )
     await delay(700)
     expect(project.count('builds')).toBe(1)

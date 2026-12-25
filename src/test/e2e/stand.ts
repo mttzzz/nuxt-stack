@@ -107,7 +107,7 @@ function guardBrowser(browser: playwright.Browser, rules: Rules): void {
 /* Без стенда не пройдёт ни один тест, а ждал бы каждый свой срок. Остановить прогон воркеру нечем, кроме того же Ctrl+C. Сигнал — на
    выходе воркера: об отказе Playwright к этому времени уже доложил, а следующего воркера ещё не начал. Окну `--ui` и редактору он
    закрыл бы сам Playwright. */
-function stopRunOnExit(): void {
+export function stopRunOnExit(): void {
   process.once('exit', () => {
     const runner = argvOf(process.ppid)
     if (runner.includes('test') && !runner.some((arg) => arg.startsWith('--ui'))) process.kill(process.ppid, 'SIGINT')

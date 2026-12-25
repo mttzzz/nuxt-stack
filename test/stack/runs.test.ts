@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'bun:test'
 import { readdirSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { identify } from '../../src/test/stack/processes.ts'
-import { startCli } from './helpers/process.ts'
+import { freePort, startBun, startCli } from './helpers/process.ts'
 import { gone, isUp, logOf, until, useStands } from './helpers/stands.ts'
 
 /* Прогон поднимает стенд сам: настоящий `bun test` с прелоадом, который ждёт `assertReady()`. */
@@ -73,6 +74,39 @@ describe('стенд, который поднял прогон', () => {
     await gone(project)
   })
 
+  it('гаснет, не задев сервер той же сборки, который человек запустил на другом порту', async () => {
+    const project = await createProject('', { lingerMs: 300 })
+    expect(await startRun(project, 'первый').finish()).toBe(0)
+    await gone(project)
+
+    const own = { ...project, port: await freePort() }
+    startBun(project.root, ['.output/server/index.mjs'], { PORT: String(own.port) })
+    await until('свой сервер поднят', () => isUp(own))
+    expect(await startRun(project, 'второй').finish()).toBe(0)
+    await until('стенд погас', async () => !(await isUp(project)))
+    expect(await isUp(own)).toBe(true)
+  })
+
+  it('Redis проснулся позже прогона — прогон его дожидается, а потом собирает', async () => {
+    const project = await createProject()
+    const port = await freePort()
+    const run = startRun(project, 'один', [], undefined, {
+      HOSTSTACK_REDIS_HOST: '127.0.0.1',
+      HOSTSTACK_REDIS_PORT: String(port),
+    })
+    await run.printed(`• жду: Redis не отвечает на 127.0.0.1:${port}`)
+    expect(project.count('builds')).toBe(0)
+    const redis = createServer().listen(port, '127.0.0.1')
+    expect(await run.finish()).toBe(0)
+    redis.close()
+  })
+
+  it('вне дорожки Redis не нужен: у проекта его может не быть', async () => {
+    const project = await createProject()
+    const outside = { HOSTSTACK_REDIS_HOST: undefined, HOSTSTACK_REDIS_PORT: '1' }
+    expect(await startRun(project, 'один', [], undefined, outside).finish()).toBe(0)
+  })
+
   it('перестал быть готовым — новый прогон ждёт недолго и называет ответ сервера', async () => {
     const project = await createProject('', { ...LONG_LINGER, startMs: 1_000 })
     expect(await startRun(project, 'первый').finish()).toBe(0)
@@ -89,10 +123,22 @@ describe('стенд, который поднял прогон', () => {
       "readiness: [async () => ((await Bun.file('.tmp/neighbour').exists()) ? undefined : 'сосед не готов')],",
     )
     const run = startRun(project, 'один')
-    await run.printed('сосед не готов')
+    await run.printed('• жду: сосед не готов')
     expect(await isUp(project)).toBe(true)
     project.write('.tmp/neighbour', '')
     expect(await run.finish()).toBe(0)
+  })
+
+  it('кого из соседей нет, говорит ещё во время сборки; без сервера проверка вправе и упасть, и не ответить', async () => {
+    const checks = [
+      "async () => 'сосед не готов'",
+      "async () => { throw new Error('сервера нет') }",
+      '() => new Promise(() => {})',
+    ]
+    const project = await createProject(`readiness: [${checks.join(', ')}],`, { answerMs: 300 })
+    project.write('.tmp/build-ms', '60000')
+    await startRun(project, 'один').printed('• пока не готовы: сосед не готов\n')
+    expect(project.count('starts')).toBe(0)
   })
 
   it('соседа, который так и не поднялся, прогон ждёт один раз, а не в каждом файле', async () => {
@@ -102,7 +148,8 @@ describe('стенд, который поднял прогон', () => {
     expect(run.output()).toContain('2 fail')
     expect(marks(run.output())).toEqual([
       '• стенда нет — поднимаю (.tmp/test-stack/server.log)',
-      '• стенд стоит, жду соседей: сосед не готов',
+      '• пока не готовы: сосед не готов',
+      '• жду: сосед не готов',
     ])
   })
 })
@@ -179,6 +226,57 @@ describe('стенд не поднялся', () => {
 
     project.write('.env.test', good)
     expect(await startRun(project, 'исправлен').finish()).toBe(0)
+  })
+
+  it('нет Postgres и Redis — названы оба, сборка не начинается, и ждёт их прогон один раз, а не в каждом файле', async () => {
+    const project = await createProject('', { servicesMs: 1_500, answerMs: 500 })
+    const silent = await freePort()
+    /* Очередь соединений полна, разбирать её некому: новых ядро не замечает, и ответа нет никакого. */
+    const mute = `const address = { hostname: '127.0.0.1', port: ${silent}, socket: { data() {} } }
+Bun.listen(address)
+for (let i = 0; i < 600; i++) void Bun.connect(address)
+console.log('порт молчит')
+Bun.sleepSync(60_000)
+`
+    project.write('mute.ts', mute)
+    await startBun(project.root, ['mute.ts']).printed('порт молчит')
+
+    const files = ['./test/run.test.ts', './test/second.test.ts']
+    const run = startRun(project, 'один', ['--isolate'], files, {
+      HOSTSTACK_DB_HOST: '127.0.0.1',
+      HOSTSTACK_DB_PORT: String(silent),
+      HOSTSTACK_REDIS_HOST: '127.0.0.1',
+      HOSTSTACK_REDIS_PORT: '1',
+    })
+    expect(await run.exited).toBe(1)
+    const problems = [`Postgres не отвечает на 127.0.0.1:${silent}`, 'Redis не отвечает на 127.0.0.1:1']
+    expect(marks(run.output())).toEqual([`• жду: ${problems.join('; ')}`])
+    expect(run.output()).toContain(`error: ${problems.join('\n')}`)
+    expect(run.output()).toContain('2 fail')
+    expect(project.count('builds')).toBe(0)
+  })
+
+  it('прогон, оставшийся без стенда, чужого не держит', async () => {
+    const project = await createProject('', { lingerMs: 300, servicesMs: 0 })
+    const refused = `import { it } from 'bun:test'
+
+import stack from './stack.ts'
+
+it('идёт и без стенда', async () => {
+  await stack.assertReady().catch((error) => Bun.write('.tmp/refused', error.message))
+  await Bun.sleep(60_000)
+})
+`
+    project.write('test/refused.test.ts', refused)
+    startBun(project.root, ['test', '--timeout', '60000', './test/refused.test.ts'], {
+      ...env,
+      HOSTSTACK_DB_HOST: '127.0.0.1',
+      HOSTSTACK_DB_PORT: '1',
+    })
+    await until('отказано', () => Bun.file(join(project.root, '.tmp/refused')).exists())
+
+    expect(await startRun(project, 'второй').finish()).toBe(0)
+    await until('стенд погас', async () => !(await isUp(project)))
   })
 
   it.each([

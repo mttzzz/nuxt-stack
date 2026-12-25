@@ -22,6 +22,10 @@ const LOG_TAIL_LINES = 40
 export const timing = {
   /** Сколько серверу даётся на старт. */
   startMs: 90_000,
+  /** Сколько прогон ждёт Postgres и Redis: после сна дорожки они поднимаются секунды. */
+  servicesMs: 15_000,
+  /** Сколько ждать одного ответа службы. */
+  answerMs: 3_000,
   /** Сколько стенд ждёт следующего прогона: `bun test a && bun test b` обходится одним. */
   lingerMs: 12_000,
   /** Сколько прогон ждёт соседей: часть служб дорожки готова только после подъёма стенда. */
@@ -84,8 +88,8 @@ export function liveRuns(root: string): string[] {
   const runs = new Set<string>()
   for (const name of readdirSync(dir)) {
     const run = name.slice(0, name.indexOf('.'))
-    if (identify(Number.parseInt(run, 10)) === run) runs.add(run)
-    else rmSync(join(dir, name), { force: true })
+    if (identify(Number.parseInt(run, 10)) !== run) rmSync(join(dir, name), { force: true })
+    else if (acceptedStand(root, run) !== undefined) runs.add(run)
   }
   return [...runs]
 }
@@ -96,13 +100,13 @@ export function register(root: string, run: string, kind: StandKind): void {
   note(root, run, kind)
 }
 
-/** Соседей прогон ждёт один раз: не дождался — каждый следующий файл ждал бы их заново. */
+/** Служб и соседей прогон ждёт один раз: не дождался — каждый следующий файл ждал бы их заново. */
 export const hasWaited = (root: string, run: string): boolean => isNoted(root, run, 'waited')
 export const setWaited = (root: string, run: string): void => note(root, run, 'waited')
 
 /**
- * Прогон, к которому относится этот процесс, — главный процесс раннера. Сначала ищем среди предков уже принявшего стенд: воркер Playwright
- * и программа, которую запустил тест, — часть прогона, и как новый прогон они ждали бы конца самих себя.
+ * Прогон, к которому относится этот процесс, — главный процесс раннера. Сначала ищем среди предков уже принявшего стенд: программа, которую
+ * запустил тест, — часть прогона, и как новый прогон она ждала бы конца того, кто ждёт её.
  */
 export function currentRun(root: string): string {
   for (let pid = process.pid; pid > 1; pid = parentOf(pid)) {
@@ -130,8 +134,9 @@ export async function startHolder(root: string, run: string, stand: string): Pro
   const shell = spawn('sh', ['-c', script, 'sh', ...holder], {
     cwd: root,
     /* То, с которым запустили прогон: своё прелоад успевает переписать значениями из `.env.test`, а стенду нужны настоящие адреса и
-       ключи — те же, что у поднятого руками. */
-    env: environOf(Number.parseInt(run, 10)),
+       ключи — те же, что у поднятого руками. Без метки `lane exec`: оборванный запуск дорожка гасит по ней целиком, а на стенде может
+       идти и соседний прогон. */
+    env: { ...environOf(Number.parseInt(run, 10)), LANE_EXEC_ID: undefined },
     detached: true,
     stdio: ['ignore', output, output],
   })

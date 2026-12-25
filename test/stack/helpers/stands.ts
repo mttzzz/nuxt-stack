@@ -131,9 +131,15 @@ export function useStands(suffix: string) {
       return project
     },
     /** `bun test` проекта с прелоадом, который ждёт стенд; имя — чтобы отпускать прогоны по одному. */
-    startRun(project: FakeProject, name: string, flags: readonly string[] = [], files = ['./test/run.test.ts']): Run {
+    startRun(
+      project: FakeProject,
+      name: string,
+      flags: readonly string[] = [],
+      files = ['./test/run.test.ts'],
+      extraEnv: Record<string, string | undefined> = {},
+    ): Run {
       const args = ['test', '--preload', './test/preload.ts', '--timeout', '60000', ...flags, ...files]
-      return follow(project, name, startBun(project.root, args, { ...env, RUN: name }))
+      return follow(project, name, startBun(project.root, args, { ...env, RUN: name, ...extraEnv }))
     },
     /** Прогон другим раннером. */
     startRunner(project: FakeProject, name: string, command: string, args: readonly string[]): Run {
