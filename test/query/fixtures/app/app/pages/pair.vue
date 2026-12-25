@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Два чтения на странице: падают вразнобой. */
+/* Two reads on a page: they fail at different times. */
 import { useQuery } from '@tanstack/vue-query'
 
 const first = useQuery({ queryKey: ['first'], queryFn: () => $fetch<string[]>('/api/orders?first') })

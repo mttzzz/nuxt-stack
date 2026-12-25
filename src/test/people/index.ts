@@ -1,14 +1,14 @@
-/* КТО С КЕМ ЧТО МОЖЕТ — на живом сервере портала. Правила общие, а роли, люди и запросы — проекта: чего у портала нет, того не передают, и
-   правило не ставится. */
+/* WHO CAN DO WHAT TO WHOM, on the portal's live server. The rules are shared, while roles, people and requests
+   are the project's: what the portal does not have is not passed, and the rule is not set up. */
 import { describe, expect, it } from 'bun:test'
 
-/** Человек, который ходит на сервер. */
+/** A person who calls the server. */
 export interface Person {
   id: string
   cookie: string
 }
 
-/** Что база помнит о человеке. Поля, которого у портала нет, не нужно. */
+/** What the database remembers about a person. A field the portal does not have is not needed. */
 export interface PersonRow {
   name?: string | null | undefined
   email?: string | null | undefined
@@ -20,35 +20,36 @@ type Act = (actor: Person, target: string) => Promise<Response>
 type SetRole = (actor: Person, target: string, role: string) => Promise<Response>
 
 export interface PeopleKit {
-  /** Роли от младшей к старшей. У прав из базы — любые, где у каждой следующей есть все права предыдущей. */
+  /** Roles from junior to senior. With permissions from the database, any where each next one has all rights of the previous one. */
   ranks: readonly string[]
-  /** Кто управляет людьми, младший первым. */
+  /** Who manages people, the most junior first. */
   managers: readonly string[]
-  /** Новый человек с этой ролью, уже вошедший. */
+  /** A new person with this role, already signed in. */
   person: (role: string) => Promise<Person>
-  /** Строка человека из базы. `undefined` — его нет, и помеченного удалённым тоже. */
+  /** The person's row from the database. `undefined` means there is none, also for one marked as deleted. */
   read: (where: { id: string } | { email: string }) => Promise<PersonRow | undefined>
-  /** Сколько сессий у человека вместе с входами, которые он открыл под чужим именем: `userId` или `impersonatedBy`. */
+  /** How many sessions the person has, including logins they opened under another name: `userId` or `impersonatedBy`. */
   sessions: (id: string) => Promise<number>
   /**
-   * Запросы, которые человека меняют; новое значение — любое, каждый раз другое. `edit` — поле, у которого своего действия нет (телефон,
-   * должность): `read` обязан его возвращать.
+   * Requests that change a person; the new value is any value, different every time. `edit` is a field that has no action of its own
+   * (phone, job title): `read` must return it.
    */
   act: { rename?: Act; edit?: Act; changeEmail?: Act; ban?: Act; unban?: Act; remove?: Act }
   setRole?: SetRole
-  /** Форма карточки: новое имя и эта роль одним запросом. */
+  /** The card form: a new name and this role in one request. */
   saveCard?: SetRole
   create?: (actor: Person, role: string, email: string) => Promise<Response>
   /**
-   * Вход «как»; cookie нового входа — в ответе. `body` уходит в `/admin/impersonate-user` как есть: `userId` бывает и списком из одного id.
-   * Своей ручке с id в адресе — `String(userId)`.
+   * Login "as"; the new login's cookie is in the response. `body` goes to `/admin/impersonate-user` as is:
+   * `userId` may also be a list of one id.
+   * For your own endpoint with the id in the address, use `String(userId)`.
    */
   impersonate?: (actor: Person, body: { userId: string | string[] }) => Promise<Response>
-  /** Владелец, чей адрес закреплён в настройках: его не трогает и равный. Зовётся один раз. */
+  /** The owner whose address is fixed in the settings: even an equal does not touch them. Called once. */
   protectedPerson?: () => Promise<Person>
 }
 
-/* По нарастающей: владелец на все правила один, и без адреса или удалённый он сломал бы следующие. */
+/* In ascending order: there is one owner for all the rules, and without an address or deleted they would break the next ones. */
 const WORDS = {
   rename: 'переименовать',
   edit: 'изменить карточку',
@@ -64,7 +65,7 @@ const UNKNOWN_ROLE = 'no-such-role'
 const isRefused = ({ status }: Response): boolean => status >= 400 && status < 500
 const newEmail = (): string => `new-${crypto.randomUUID()}@example.com`
 
-/** Чего портал не передал, о том и правила нет. */
+/** Whatever the portal did not pass has no rule. */
 const given = <Run>(steps: { word: string; run: Run | undefined }[]): { word: string; run: Run }[] =>
   steps.flatMap(({ word, run }) => (run ? [{ word, run }] : []))
 
@@ -72,7 +73,7 @@ async function expectDone(response: Response): Promise<void> {
   expect(response.ok, `ответ ${String(response.status)}: ${await response.clone().text()}`).toBe(true)
 }
 
-/** Cookie браузера после ответа. Погашенная приходит пустой и такой же уходит назад: для сервера её нет. */
+/** The browser's cookies after the response. A cleared one arrives empty and is sent back the same: for the server it does not exist. */
 function cookiesAfter({ headers }: Response, previous: string): string {
   const pairs = [...previous.split('; '), ...headers.getSetCookie().map((cookie) => cookie.split(';', 1)[0]!)]
   const byName = new Map(pairs.map((pair) => [pair.slice(0, pair.indexOf('=')), pair]))
@@ -104,39 +105,40 @@ export function peopleRules({
   const demote = setRole && to(setRole, youngest)
   const demotion = given([{ word: 'понизить', run: demote }])
   const promotion = given([{ word: 'повысить', run: setRole && to(setRole, next) }])
-  /* Где имя менять можно, а роль нельзя, спрашивают и о них вместе: проверив имя, ручка до роли в том же теле могла и не дойти. */
+  /* Where the name may be changed but the role may not, both are also requested together:
+     having checked the name, the endpoint might never get to the role in the same body. */
   const assignments = given([
     { word: '', run: setRole },
     { word: ' вместе с именем', run: saveCard },
   ])
   const enter: Act | undefined = impersonate && ((me, id) => impersonate(me, { userId: id }))
-  /* Better Auth приводит `userId` к строке, и `["…"]` в теле — тот же человек. Правило, которое ищет его как есть, никого не находит и
-     пропускает. */
+  /* Better Auth converts `userId` to a string, so `["…"]` in the body is the same person. A rule that looks it up as is finds
+     nobody and lets it through. */
   const enterListed: Act | undefined = impersonate && ((me, id) => impersonate(me, { userId: [id] }))
   const entries = given([
     { word: 'не войти под ним', run: enter },
     { word: 'не войти под ним и списком из одного id', run: enterListed },
   ])
-  /* Чего человек не делает с собой. */
+  /* What a person does not do to themselves. */
   const againstOneself = [
     ...changes.filter(({ run }) => run === act.ban || run === act.remove),
     ...assignments.map(({ word, run }) => ({ word: `понизить${word}`, run: to(run, youngest) })),
   ]
 
-  /* Без своей сессии человек был бы гостем, и отказ ему ничего бы не доказал. */
+  /* Without a session of their own the person would be a guest, and a refusal to them would prove nothing. */
   async function signedIn(entering: Promise<Person>, name: string): Promise<Person> {
     const entered = await entering
     expect(await sessions(entered.id), `${name} не открыл сессию`).toBeGreaterThan(0)
     return entered
   }
-  /** Новый человек. */
+  /** A new person. */
   const person = (role: string): Promise<Person> => signedIn(enroll(role), `person('${role}')`)
   let ownerEntry: Promise<Person> | undefined
   const owner = protectedPerson && (() => (ownerEntry ??= protectedPerson()))
-  /** Сильнее него в портале нет никого. */
+  /** Nobody in the portal is stronger than this one. */
   const boss = (): Promise<Person> => (owner ? owner() : person(top))
 
-  /** Новый человек, над которым пробуют действие. Незаблокированного сервер не разблокировал бы и без всякого правила. */
+  /** A new person on whom the action is tried. Even without any rule, the server would not unban someone who is not banned. */
   async function subjectOf(run: Act, role: string): Promise<Person> {
     const subject = await person(role)
     if (run === act.unban) await act.ban?.(await boss(), subject.id)
@@ -149,7 +151,7 @@ export function peopleRules({
     return row
   }
 
-  /** Отказано, и человек в базе прежний. */
+  /** Refused, and the person in the database is unchanged. */
   async function expectUntouched(run: Act, me: Person, target: Person): Promise<void> {
     const before = await readExisting(target)
     const response = await run(me, target.id)
@@ -160,10 +162,10 @@ export function peopleRules({
     })
   }
 
-  /** Отказано, и входа не осталось: отказ после создания сессии ничего бы не значил. */
+  /** Refused, and no login is left behind: a refusal after the session is created would mean nothing. */
   async function expectNotEntered(run: Act, me: Person, target: Person): Promise<void> {
     await readExisting(target)
-    /* Считать у того, кто входит: владелец на всех один, и рядом под ним входят другие тесты. У гостя сессий нет. */
+    /* Count for the one who logs in: the owner is shared by all, and other tests log in as him alongside. A guest has no sessions. */
     const { id } = me === GUEST ? target : me
     const before = await sessions(id)
     const response = await run(me, target.id)
@@ -174,7 +176,7 @@ export function peopleRules({
     })
   }
 
-  /** Отказано, и человека в базе нет: отказ после записи ничего бы не значил. */
+  /** Refused, and the person is not in the database: a refusal after the write would mean nothing. */
   async function expectNotCreated(add: NonNullable<PeopleKit['create']>, me: Person, role: string): Promise<void> {
     const email = newEmail()
     const response = await add(me, role, email)
@@ -185,7 +187,7 @@ export function peopleRules({
     })
   }
 
-  /** Вошедший «как» человек с этой ролью: дальше запросы идут его cookie. Не пустили — такого входа в портале не бывает. */
+  /** A person logged in "as" someone with this role: further requests carry their cookie. Not let in means the portal has no such login. */
   async function visit(run: Act, me: Person, role = top): Promise<Person | undefined> {
     const { id } = await person(role)
     const response = await run(me, id)
@@ -195,22 +197,22 @@ export function peopleRules({
     return { id, cookie }
   }
 
-  /** Вошедший под кем-то, кто сам может входить под другими: под равным пускают не везде. */
-  async function visitAsManager(run: Act): Promise<Person | undefined> {
+  /** Logged in as someone who can log in as others themselves: logging in as an equal is not allowed everywhere. */
+  async function visitAsManager(run: Act, me?: Person): Promise<Person | undefined> {
     for (const role of managers.toReversed()) {
-      const guise = await visit(run, await boss(), role)
+      const guise = await visit(run, me ?? (await boss()), role)
       if (guise) return guise
     }
     return undefined
   }
 
-  /** `own` — сколько у человека своих сессий. */
+  /** `own` is how many sessions of their own the person has. */
   async function resident(role = junior): Promise<{ subject: Person; own: number }> {
     const subject = await person(role)
     return { subject, own: await sessions(subject.id) }
   }
 
-  /** Человек, вошедший под чужим именем: самый младший из тех, кому это можно. В `own` этого входа нет. */
+  /** A person logged in under another's name: the most junior of those allowed to. `own` does not include this login. */
   async function visitor(run: Act): Promise<{ subject: Person; own: number }> {
     const other = await person(youngest)
     for (const role of managers) {
@@ -223,7 +225,7 @@ export function peopleRules({
   }
 
   describe('люди: общие правила', () => {
-    /* Сервер, который отказывает всем, и запрос не по тому адресу прошли бы остальные правила. */
+    /* A server that refuses everyone, and a request to the wrong address, would pass the other rules. */
     describe(`${top} с младшим может`, () => {
       const pair = () => Promise.all([person(top), person(youngest)])
 
@@ -365,7 +367,7 @@ export function peopleRules({
     }
 
     if (saveCard) {
-      /* Форма шлёт карточку целиком, и прежняя роль в ней — не смена роли. */
+      /* The form sends the whole card, and the unchanged role in it is not a role change. */
       it(`${junior}: своя карточка с прежней ролью сохраняется`, async () => {
         const me = await person(junior)
         const before = await readExisting(me)
@@ -398,16 +400,32 @@ export function peopleRules({
           })
         }
 
-        /* Для сервера он теперь другой человек, и сравнить с собой надо того, кто вошёл на самом деле. */
-        for (const { word, run } of againstOneself) {
-          it(`из него себя настоящего не ${word}`, async () => {
-            const me = await person(top)
-            const guise = await visit(enter, me)
-            if (guise) await expectUntouched(run, guise, me)
-          })
-        }
+        /* Everything that changes a card; a banned person is never visited, so unban has nothing to show. */
+        const cardChanges = given([
+          { word: 'rename', run: act.rename },
+          { word: 'edit', run: act.edit },
+          { word: 'change email', run: act.changeEmail },
+          { word: 'ban', run: act.ban },
+          { word: 'remove', run: act.remove },
+          { word: 'demote', run: demote },
+          {
+            word: 'save the card',
+            /* A form sends the whole card: a new name with the role the person has. */
+            run: saveCard && (async (me: Person, id: string) => saveCard(me, id, (await read({ id }))?.role ?? top)),
+          },
+        ])
+        /* For the server the visitor is now the person visited: from there neither card changes, theirs or the visitor's own. */
+        describe('a visit leaves both cards as they are', () => {
+          for (const { word, run } of cardChanges) {
+            it(word, async () => {
+              const me = await person(top)
+              const guise = await visitAsManager(enter, me)
+              if (guise) for (const card of [guise, me]) await expectUntouched(run, guise, card)
+            })
+          }
+        })
 
-        /* В сессию записали бы того, под кем вошли: блокировка настоящего человека этот вход уже не кончит. */
+        /* The session would record the person who is being logged in as: banning the real person would no longer end this login. */
         it('из него под третьим не войти', async () => {
           const guise = await visitAsManager(enter)
           if (guise) await expectNotEntered(enter, guise, await person(youngest))
@@ -415,7 +433,7 @@ export function peopleRules({
       })
     }
 
-    /* Входы «как» записаны на чужого человека: ни каскад базы, ни удаление «его» сессий их не заденет. */
+    /* "Login as" logins are recorded under another person: neither a database cascade nor deleting "his" sessions touches them. */
     const ends = [
       { name: 'блокировка', run: act.ban, isGone: true },
       { name: 'удаление', run: act.remove, isGone: true },
@@ -442,7 +460,7 @@ export function peopleRules({
             await expectUntouched(run, await person(top), await owner())
           })
         }
-        /* По почте портал его и узнаёт: сменил — и вернуть адрес может только правка базы. */
+        /* The portal recognizes him by email: once it is changed, only a database edit can restore the address. */
         const { changeEmail } = act
         if (changeEmail) {
           it('сам себе почту не сменить', async () => {

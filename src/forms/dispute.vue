@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* НОВЫЙ ВАРИАНТ СПОРНОГО ПОЛЯ: строка под полем, которое, пока человек его правил, изменил кто-то другой. Кнопка подставляет чужое значение в
-   само поле, поэтому видно любое: у списка — название, у даты — дата. */
+/* NEW VERSION OF A DISPUTED FIELD: a line under a field that someone else changed while the user was editing it. The button puts the other
+   person's value into the field itself, so any value can be seen: a list shows the name, a date field shows the date. */
 
 import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
 
@@ -8,7 +8,7 @@ import { UAlert } from '#components'
 
 import type { EditForm } from './index.ts'
 
-/* Что значит каждый проп — в dispute.d.vue.ts; там же и настоящие типы: здесь поле — любое. */
+/* What each prop means is in dispute.d.vue.ts; the real types are there too: here it can be any field. */
 const { form, name, text } = defineProps<{
   form: Pick<EditForm<object, Record<string, unknown>>, 'state' | 'disputes' | 'take' | 'restore' | 'showsDispute'>
   name: string
@@ -42,7 +42,7 @@ const actions = computed(() => {
 const line = useTemplateRef<HTMLElement>('line')
 let hide: () => void
 onMounted(() => {
-  /* Отказ приходит вместе со спором: строки в этот момент ещё нет. */
+  /* The rejection arrives together with the dispute: the line does not exist yet at this moment. */
   hide = form.showsDispute(name, () => {
     void nextTick(() => line.value?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
   })
@@ -76,7 +76,7 @@ onBeforeUnmount(() => hide())
 }
 
 .dispute :deep([data-slot='wrapper']) {
-  /* Уже девяти rem — кнопка уходит под слова. */
+  /* When the width is less than nine rem, the button wraps below the text. */
   flex: 1 1 9rem;
 }
 

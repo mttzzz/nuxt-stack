@@ -7,7 +7,7 @@ import { ofetch } from 'ofetch'
 
 import { type OperationOptions, type OperationRequestOptions, useOperation } from '../../src/operations/client.ts'
 
-/* Ошибки настоящие: их бросает ofetch по ответам настоящего сервера и по закрытому порту. */
+/* The errors are real: ofetch throws them on a real server's responses and on a closed port. */
 
 let server: Bun.Server<undefined>
 let closedPort: string
@@ -45,7 +45,7 @@ beforeAll(async () => {
   const closed = Bun.serve({ port: 0, fetch: () => new Response() })
   closedPort = closed.url.href
   await closed.stop(true)
-  /* Nuxt кладёт свой `$fetch` в `globalThis`. */
+  /* Nuxt puts its `$fetch` into `globalThis`. */
   Reflect.set(globalThis, '$fetch', ofetch.create({ retry: 0 }))
 })
 afterAll(async () => {
@@ -55,7 +55,7 @@ afterAll(async () => {
 
 const keyOf = ({ headers }: OperationRequestOptions): string => headers['idempotency-key']!
 
-/** Одно действие, чей исход задаёт вызов: ключи, с которыми оно ушло бы на сервер. */
+/** One action whose outcome is set by the call: the keys it would have gone to the server with. */
 function recorder() {
   const { run, isRunning } = useOperation()
   const keys: string[] = []
@@ -68,7 +68,7 @@ function recorder() {
   return { call, keys, run, isRunning }
 }
 
-/** Транспорт, который запоминает ключ и обрывается. */
+/** A transport that remembers the key and breaks off. */
 function lost(keys: string[]) {
   return (_url: string, options: OperationRequestOptions) => {
     keys.push(keyOf(options))
@@ -80,7 +80,7 @@ const ignore = () => undefined
 
 const marked = new Response(null, { status: 409, headers: { 'x-operation-outcome': 'final' } })
 
-/** Транспорт, чьи ответы тест отдаёт сам, по одному на отправку. */
+/** A transport whose responses the test itself returns, one per send. */
 function held() {
   const answers = Array.from({ length: 3 }, () => Promise.withResolvers<string>())
   const sent: string[] = []
@@ -105,7 +105,7 @@ describe('ключ', () => {
     await call({ name }, '/ok')
     await call({ name }, '/ok')
     expect(keys[1]).toBe(keys[0])
-    /* После удачи то же самое — уже другое действие. */
+    /* After a success the same thing is already another action. */
     expect(keys[2]).not.toBe(keys[1])
   })
 
@@ -210,7 +210,7 @@ describe('вкладка', () => {
     await say()
     setSystemTime(start + 9 * 60_000)
     await say()
-    /* Срок — от последней попытки, а не от первой. */
+    /* The lifetime counts from the last attempt, not from the first. */
     setSystemTime(start + 18 * 60_000)
     await say()
     setSystemTime(start + 29 * 60_000)
@@ -269,7 +269,7 @@ describe('вкладка', () => {
     const { answers, sent, send } = held()
     const refused = useOperation().run('/api/three', {}, send).catch(ignore)
     const late = useOperation().run('/api/three', {}, send)
-    /* Первому отказали окончательно: следующий идёт уже с новым ключом. */
+    /* The first one was refused for good: the next one already goes with a new key. */
     answers[0]!.reject(Object.assign(new Error('409'), { response: marked }))
     await refused
     const third = useOperation().run('/api/three', {}, send)
@@ -304,7 +304,7 @@ describe('вкладка', () => {
     const bundle = join(tmpdir(), `nuxt-stack-operations-ssr-${process.pid}.mjs`)
     await Bun.write(bundle, await build.outputs[0]!.text())
     try {
-      /* Импорт по пути: `import.meta.server` подставляется при сборке, которую делает сам тест. */
+      /* Import by path: `import.meta.server` is substituted at build time, and the test runs that build itself. */
       const onServer: { useOperation: typeof useOperation } = await import(bundle)
       const sent: string[] = []
       const send = lost(sent)
@@ -329,9 +329,9 @@ class Money {
 
 const BUILT_AT = Date.now()
 
-/* Тела, чьё содержимое по JSON не прочитать или не отличить. `n` — то, чем два тела различаются на самом деле. */
+/* Bodies whose content cannot be read or told apart through JSON. `n` is what two bodies actually differ by. */
 const opaque: [string, (n: number) => OperationOptions][] = [
-  /* Настоящий `File.slice` — в браузерах (`browser-kit.ts`): у Bun он отдаёт `File`, а не `Blob`. */
+  /* The real `File.slice` is in browsers (`browser-kit.ts`): in Bun it returns a `File`, not a `Blob`. */
   ['кусок `Blob.slice`', (n) => ({ body: new Blob(['abc']).slice(n, n + 1) })],
   ['`Blob` внутри объекта', (n) => ({ body: { part: new Blob([String(n)]) } })],
   ['`ArrayBuffer`', (n) => ({ body: new Uint8Array([n]).buffer })],
@@ -342,7 +342,7 @@ const opaque: [string, (n: number) => OperationOptions][] = [
   ['`Set` в `query`', (n) => ({ query: { ids: new Set([n]) } })],
   ['чужой класс', (n) => ({ body: new Money(n) })],
   ['`bigint`', (n) => ({ body: { amount: BigInt(n) } })],
-  /* Время одно на оба: без правила про него такие файлы неразличимы, и проверка не зависит от миллисекунды. */
+  /* One time for both: without the rule about it such files are indistinguishable, and the check does not depend on the millisecond. */
   ['файл, собранный кодом', (n) => ({ body: new File([String(n)], 'part.bin', { lastModified: BUILT_AT }) })],
 ]
 
@@ -373,7 +373,7 @@ describe('тело, которое по содержимому не сравни
       .catch(ignore)
     await run('/api/same', make(1), lost(keys)).catch(ignore)
     expect(keys[0]).toBe(sent[0])
-    /* Другой объект, даже с тем же содержимым, — другое действие. */
+    /* Another object, even with the same content, is another action. */
     expect(keys[1]).not.toBe(sent[0])
   })
 

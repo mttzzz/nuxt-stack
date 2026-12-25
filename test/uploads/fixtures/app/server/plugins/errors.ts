@@ -1,8 +1,8 @@
 import { definePlugin } from 'nitro'
 
-/* Отсюда о сбоях узнаёт Sentry. */
+/* This is where Sentry learns of failures. */
 export default definePlugin((app) => {
   app.hooks.hook('error', (error) => {
-    process.stdout.write(`отказ ручки: ${error.message}\n`)
+    process.stdout.write(`endpoint refused: ${error.message}\n`)
   })
 })

@@ -7,7 +7,7 @@ import { createAssetRotation, planAssetUpload } from '../../src/storage/assets/i
 import { createPatience } from '../../src/storage/assets/patience.ts'
 import type { StorageAcl, StoragePage } from '../../src/storage/index.ts'
 
-/* Цена ошибки: удалённый живой чанк — белый экран у вкладок со старым HTML, а удалённый файл пользователя не вернуть. */
+/* Cost of a mistake: a deleted live chunk means a white screen in tabs with old HTML, and a deleted user file cannot be recovered. */
 
 interface Stored {
   body: string
@@ -22,7 +22,7 @@ const daysAgo = (days: number): Date => new Date(Date.now() - days * 86_400_000)
 
 type AssetStorage = Parameters<typeof createAssetRotation>[0]
 
-/* Бакет в памяти с листингом по две записи на страницу; ключ из `broken` отвечает отказом. */
+/* An in-memory bucket with a listing of two records per page; a key from `broken` responds with a failure. */
 function memoryBucket(initial: Record<string, Date | null> = {}, broken: string[] = [], bucket = 'my-bucket') {
   const objects = new Map<string, Stored>(
     Object.entries(initial).map(([key, lastModified]) => [key, { body: 'старое', contentType: 'x', lastModified }]),
@@ -96,7 +96,7 @@ async function build(...files: string[]): Promise<void> {
   )
 }
 
-/** Так `fetch` в Bun сообщает, что имя не разрешилось. */
+/** This is how `fetch` in Bun reports that a name did not resolve. */
 const noDns = (): Error =>
   Object.assign(new TypeError('getaddrinfo EAI_AGAIN my-bucket.example.com'), { code: 'EAI_AGAIN' })
 
@@ -139,7 +139,7 @@ describe('publish', () => {
     expect(objects.get('_nuxt/small.css')?.contentEncoding).toBeUndefined()
   })
 
-  /* Карта в публичном бакете раскрыла бы исходники целиком: сборка без загрузки в Sentry их из каталога не удаляет. */
+  /* A source map in a public bucket would expose all the sources: a build without Sentry upload keeps them in the directory. */
   it('карты исходников, сжатые копии и файлы вне префиксов в бакет не попадают', async () => {
     await build(
       '_nuxt/a.js.map',
@@ -222,7 +222,8 @@ describe('mark', () => {
     expect(objects.get('_nuxt/fresh.js')?.lastModified).toBe(fresh)
   })
 
-  /* В бакете до месяца лежат и файлы выкаток, которые сжатых копий не клали. Пометка, не совпавшая с байтами, — нечитаемый чанк. */
+  /* For up to a month the bucket also holds files from rollouts that put no compressed copies.
+     A mark that does not match the bytes means an unreadable chunk. */
   it('пропавший чанк возвращается сжатым, а обновлённый сохраняет то, чем лежит: и сжатый, и прежний', async () => {
     await build(...['missing', 'encoded', 'plain'].flatMap((name) => [`_nuxt/${name}.js`, `_nuxt/${name}.js.br`]))
     const { storage, objects } = memoryBucket({ '_nuxt/encoded.js': daysAgo(16), '_nuxt/plain.js': daysAgo(16) })
@@ -236,7 +237,7 @@ describe('mark', () => {
     expect(objects.get('_nuxt/plain.js')?.contentEncoding).toBeUndefined()
   })
 
-  /* Проглоченный отказ сделал бы задачу успешной, и чанк молча дожил бы до удаления. */
+  /* A swallowed failure would make the job successful, and the chunk would silently live on until deletion. */
   it('отказ на одном чанке: остальные обновлены, а проход заканчивается ошибкой с причиной', async () => {
     await build('_nuxt/a.js', '_nuxt/b.js', '_nuxt/c.js')
     const { storage, objects } = memoryBucket({}, ['_nuxt/b.js'])

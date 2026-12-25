@@ -6,9 +6,10 @@ import { getIP } from 'better-auth/api'
 
 import { clientAddressOptions } from '../../src/better-auth/index.ts'
 
-/* Настоящие getIP() и лимитер Better Auth: тест пишет и подделки клиента, и последний элемент, который дописывает шлюз. Адреса — из
-   документационных диапазонов. В NODE_ENV=test неизвестный адрес getIP() заменяет на 127.0.0.1, поэтому такие случаи проверяются в
-   одну сторону: подделка адресом не стала. */
+/* The real getIP() and Better Auth limiter: the test writes both the client's forgeries and the last element,
+   which the gateway appends. The addresses are from documentation ranges. With NODE_ENV=test, getIP()
+   replaces an unknown address with 127.0.0.1, so such cases are checked in one direction only: the forgery
+   did not become the address. */
 
 const REAL = '198.51.100.9'
 const FORGED = '203.0.113.9'
@@ -39,7 +40,7 @@ describe('адрес клиента за шлюзом', () => {
   })
 })
 
-/* Better Auth с тремя запросами на окно; окна — в памяти. */
+/* Better Auth with three requests per window; windows are kept in memory. */
 function limited(): (headers: Record<string, string>) => Promise<number> {
   const counts = new Map<string, number>()
   const auth = betterAuth({

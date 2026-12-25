@@ -18,12 +18,15 @@ const HANDLER_DEFINERS = new Set(['defineEventHandler', 'defineHandler', 'eventH
 const READS_REQUEST = /\.waitUntil\(|\.req\.(?:formData|arrayBuffer|blob|bytes|body)\b/u
 
 /**
- * `defineEventHandler` из `nuxt/server` на каждом запросе, кроме GET и HEAD, подменяет `event.req` прокси-копилкой тела. Через прокси
- * `event.waitUntil` бросает TypeError, и ручка отвечает 500, а большая загрузка оседает в памяти дважды. Подмена живёт до конца запроса,
- * поэтому middleware с такой обёрткой ломает все ручки после себя. Замена — `defineHandler` из `nitro`.
+ * `defineEventHandler` from `nuxt/server`, on every request except GET and HEAD, replaces `event.req` with
+ * a proxy that accumulates the body. Through the proxy `event.waitUntil` throws TypeError and the endpoint
+ * responds 500, and a large upload is held in memory twice. The replacement lasts until the end of the
+ * request, so a middleware with this wrapper breaks all endpoints after it. Use `defineHandler` from
+ * `nitro` instead.
  *
- * `wrappers` — свои обёртки проекта поверх `defineEventHandler`: одноимённая из этого пакета стоит на `defineHandler` из Nitro и под правило
- * не попадает. `bodyReaders` — свои функции, которые сами читают из запроса файл.
+ * `wrappers` — the project's own wrappers over `defineEventHandler`: the one of the same name from this
+ * package is built on `defineHandler` from Nitro and does not fall under the rule. `bodyReaders` — the
+ * project's own functions that read a file from the request themselves.
  */
 export const handlerWrappersGuard = defineGuard(
   'Обёртка обработчиков',
@@ -40,7 +43,7 @@ export const handlerWrappersGuard = defineGuard(
       )
       return [...HANDLER_DEFINERS, ...wrappers].some((name) => {
         const origin = origins.get(name)
-        /* Имя без импорта даёт автоимпорт, а он берёт его из `nuxt/server`: и `defineHandler` тоже. */
+        /* A name without an import comes from auto-import, which takes it from `nuxt/server`: `defineHandler` too. */
         if (origin === undefined) return callsAny([name], source)
         return HANDLER_DEFINERS.has(name) ? origin === 'nuxt/server' : !origin.startsWith('@mttzzz/nuxt-stack/')
       })
@@ -68,8 +71,8 @@ export const handlerWrappersGuard = defineGuard(
 const RUNTIME_CONFIG = 'server/runtime-config.ts'
 
 /**
- * Сервер на явных импортах. Имя из автоимпорта не видят ни тесты, ни граф зависимостей. `h3` — файлы, которым нужен сам `nitro/h3`
- * (например, класс события в хуке `request`), и причина.
+ * The server uses explicit imports. Neither tests nor the dependency graph see a name from auto-import. `h3` — files that need `nitro/h3`
+ * itself (for example, the event class in the `request` hook), and the reason.
  */
 export const serverImportsGuard = defineGuard('Импорты сервера', (project, { h3 = {} }: { h3?: Exceptions } = {}) => {
   const filesImporting = (matches: (specifier: string) => boolean): string[] =>
@@ -79,7 +82,7 @@ export const serverImportsGuard = defineGuard('Импорты сервера', (
     async 'автоимпорт Nitro выключен'() {
       const config = await project.nuxtConfig()
       const own = at(config, 'nitro.imports.autoImport')
-      /* Без своей настройки автоимпорт выключает сам пакет. */
+      /* When the project has no setting of its own, the package itself turns auto-import off. */
       const isOff = at(config, 'nitro.imports') === false || own === false || (own === undefined && usesStack(config))
       return isOff
         ? []
@@ -97,14 +100,14 @@ export const serverImportsGuard = defineGuard('Импорты сервера', (
       ]
     },
     'настройки читают через обёртку'() {
-      /* `useRuntimeConfig` в bun:test — пустая заглушка; обёртка отдаёт там объект, который тест может менять. */
+      /* In bun:test `useRuntimeConfig` is an empty stub; there the wrapper returns an object the test can modify. */
       if (!project.exists(RUNTIME_CONFIG)) return []
       return serverFiles(project)
         .filter((file) => file !== RUNTIME_CONFIG && /\buseRuntimeConfig\b/u.test(project.source(file).bare))
         .map((file) => `${file}: useRuntimeConfig — только в ${RUNTIME_CONFIG}, остальным — его обёртка`)
     },
     '$fetch приходит из ofetch'() {
-      /* Тип глобала есть, поэтому typecheck пропажу импорта не ловит, а в bun:test и в задачах глобала нет. */
+      /* The global has a type, so typecheck does not catch a missing import, and bun:test and jobs have no global. */
       return serverFiles(project)
         .filter((file) => {
           const source = project.source(file)
@@ -116,12 +119,12 @@ export const serverImportsGuard = defineGuard('Импорты сервера', (
   }
 })
 
-/* Каким по счёту аргументом идут опции. */
+/* Which argument, by position, the options are. */
 const PARAM_READERS: Record<string, number> = { getRouterParam: 2, getRouterParams: 1, getValidatedRouterParams: 2 }
 
 /**
- * Сегмент пути читается раскодированным. Без `{ decode: true }` ключ не на латинице приходит как `%D0%91…`: ручка отвечает успехом и
- * пишет в базу вторую строку рядом с настоящей, а удаление не находит ничего. `%2F` остаётся закодированным — подменить путь нельзя.
+ * A path segment is read decoded. Without `{ decode: true }` a non-Latin key arrives as `%D0%91…`: the endpoint reports success and
+ * writes a second row to the database next to the real one, and deletion finds nothing. `%2F` stays encoded, so the path cannot be spoofed.
  */
 export const routerParamsGuard = defineGuard('Параметры пути', (project) => ({
   'сегмент читается с { decode: true }'() {
@@ -135,20 +138,21 @@ export const routerParamsGuard = defineGuard('Параметры пути', (pro
   },
 }))
 
-/** Файлы, где голый каст к json допустим, и причина. */
+/** Files where a bare cast to json is allowed, and the reason. */
 export interface DrizzleJsonOptions {
   except?: Exceptions
 }
 
 /**
- * Готовая строка JSON уходит в SQL как `${json}::text::jsonb`. Параметр с кастом `::jsonb` postgres-js сериализует сам, и строка кодируется
- * второй раз: запрос проходит, а в базе вместо объекта лежит строка.
+ * A ready JSON string goes into SQL as `${json}::text::jsonb`. postgres-js serializes a parameter with a
+ * `::jsonb` cast itself, and the string gets encoded a second time: the query succeeds, but the database
+ * holds a string instead of an object.
  */
 export const drizzleJsonGuard = defineGuard('JSON в SQL', (project, { except = {} }: DrizzleJsonOptions = {}) => {
   const bareCasts = (): { file: string; line: number }[] =>
     project.files('{server,scripts,shared,test,packages}/**/*.ts').flatMap((file) => {
       const { code, bare } = project.source(file)
-      /* Скобка, которая осталась в `bare`, закрывает `${…}`; скобка из текста SQL там погашена. */
+      /* A brace that remains in `bare` closes a `${…}`; a brace from SQL text is blanked out there. */
       return [...code.matchAll(/\}\s*::\s*jsonb?\b/gu)]
         .filter(({ index }) => bare[index] === '}')
         .map(({ index }) => ({ file, line: lineOf(code, index) }))
@@ -168,12 +172,12 @@ export const drizzleJsonGuard = defineGuard('JSON в SQL', (project, { except = 
 
 interface FilterRule {
   pattern: RegExp
-  /** Искать во всём вызове, а не только в `where`. */
+  /** Search the whole call, not only `where`. */
   wholeCall?: true
   fix: string
 }
 
-/* Опасное по одному виду фильтра: то, что типы пропускают. */
+/* Dangerous by the mere shape of the filter: what the types let through. */
 const FILTER_RULES: readonly FilterRule[] = [
   { pattern: /\b(?:OR|AND)\s*:\s*\[\s*\]/u, fix: 'пустой массив в OR/AND бросает ошибку — уберите ключ' },
   {
@@ -204,7 +208,7 @@ interface Query {
   file: string
   source: Source
   call: Call
-  /** Диапазоны значений `where`, в том числе у вложенных связей. */
+  /** Ranges of `where` values, including those of nested relations. */
   filters: { from: number; to: number }[]
 }
 
@@ -231,8 +235,9 @@ interface Diagnostic {
 }
 
 /**
- * Ошибки типов сервера при `exactOptionalPropertyTypes`. Обычный typecheck молчит: поля фильтра необязательны, и `string | undefined` в них
- * проходит. Флаг передаётся командой, поэтому в проекте ничего не пишется.
+ * Server type errors under `exactOptionalPropertyTypes`. The regular typecheck is silent: filter fields
+ * are optional, and `string | undefined` passes in them. The flag is passed on the command line, so
+ * nothing is written to the project.
  */
 function strictDiagnostics(project: Checkout, queries: readonly Query[]): Diagnostic[] {
   const config = '.nuxt/tsconfig.server.json'
@@ -269,7 +274,7 @@ ${stderr}`
       const offset = before.reduce((total, text) => total + text.length + 1, 0) + Number(column) - 1
       diagnostics.push({ file, offset, message })
     } else if (/^\s+\S/u.test(line)) {
-      /* Отступленные строки — пояснения: в них названо свойство, на котором типы разошлись. */
+      /* Indented lines are explanations: they name the property on which the types diverged. */
       const last = diagnostics.at(-1)
       if (last !== undefined) last.message += `\n${line.trim()}`
     }
@@ -277,7 +282,7 @@ ${stderr}`
   return diagnostics
 }
 
-/** Фильтры реляционных запросов drizzle: значения, на которых запрос падает или молча теряет условие. */
+/** Filters of drizzle relational queries: values on which a query fails or silently loses a condition. */
 export const drizzleFiltersGuard = defineGuard('Фильтры drizzle', (project) => ({
   'в where нет форм, которые теряют условие или падают'() {
     return relationalQueries(project).flatMap(({ file, source, call, filters }) =>
@@ -298,7 +303,7 @@ export const drizzleFiltersGuard = defineGuard('Фильтры drizzle', (projec
           (query) =>
             query.file === file &&
             (query.filters.some(({ from, to }) => offset >= from && offset < to) ||
-              /* `where: условие ? {…} : undefined` — ошибка стоит на аргументе целиком. */
+              /* `where: «condition» ? {…} : undefined`: the error is reported on the whole argument. */
               (message.includes("property 'where'") && offset >= query.call.open && offset <= query.call.close)),
         ),
       )

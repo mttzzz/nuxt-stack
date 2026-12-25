@@ -1,4 +1,7 @@
-/* АДРЕСА СТРАНИЦ: маршруты даёт роутер сборки, адреса с id — ссылки и строки таблиц на самих страницах. */
+/* PAGE ADDRESSES: routes come from the build's router, addresses with an id from links and table rows on the pages themselves. */
+// @ts-ignore: a project without Playwright does not have the module
+import type { Locator } from '@playwright/test'
+
 import { pageOf } from './keys.ts'
 import { until } from './wait.ts'
 import type { InspectWindow } from './window.ts'
@@ -10,7 +13,7 @@ export interface Address {
   path: string
 }
 
-/* Страница, у которой есть адрес без подстановок: необязательный кусок адреса просто не пишут. */
+/* A page that has an address without placeholders: an optional part of the address is simply left out. */
 function staticPath(route: string): string | undefined {
   const path = route.replaceAll(/\/:\w+(?:\([^)]*\))?[?*]/gu, '')
   return path.includes(':') ? undefined : path || '/'
@@ -18,43 +21,53 @@ function staticPath(route: string): string | undefined {
 
 const OPENS = /откры|редакт|просмотр|правк|измен|подроб/iu
 
-/** Куда ведут ссылки страницы, строка её таблицы и меню этой строки. */
+/**
+ * Clicks through a table row towards the card behind it: its cells, then the item of its menu that opens it. `links` — where that menu leads.
+ * A button in a row may delete without asking, so writes have to be refused by now.
+ */
+export async function openRow(
+  window: InspectWindow,
+  row: Locator,
+): Promise<{ isOpened: boolean; links: [route: string, path: string][] }> {
+  const start = window.path()
+  /* The first cell may hold an expander, a checkbox or a menu: a click there never opens the card. */
+  const plain = row.locator('td:not(:has(button,a,input,[role="checkbox"]))').first()
+  for (const cell of [row.locator('td').first(), plain]) {
+    if ((await cell.count()) === 0) continue
+    await cell.click({ timeout: 1_500 }).catch(() => {})
+    if (await window.moved(start)) return { isOpened: true, links: [] }
+  }
+  const menu = row.getByRole('button').last()
+  if ((await menu.count()) === 0) return { isOpened: false, links: [] }
+  await menu.click({ timeout: 1_500 }).catch(() => {})
+  await until(async () => (await window.call('popups')).length > 0, 500)
+  const links = await window.call('links', '[role="menu"]')
+  const item = window.page.getByRole('menuitem', { name: OPENS }).first()
+  if ((await item.count()) === 0) return { isOpened: false, links }
+  await item.click({ timeout: 1_500 }).catch(() => {})
+  return { isOpened: await window.moved(start), links }
+}
+
+/** Where the page's links, its table row and that row's menu lead. */
 async function linksFrom(window: InspectWindow, path: string): Promise<[route: string, path: string][]> {
   window.faults = {}
   await window.open(path)
   const links = await window.call('links')
-  const start = window.path()
-  const hasMoved = (): boolean => window.path() !== start
-  const here = async (): Promise<[string, string]> => [await window.call('route'), window.path()]
 
-  /* Кнопка в строке бывает и удалением без вопроса. */
   window.faults = { writes: 'refuse' }
-  const row = window.page.locator('tbody tr').first()
-  if ((await row.count()) === 0) return links
-  await row
-    .locator('td')
-    .first()
-    .click({ timeout: 1_500 })
-    .catch(() => {})
-  if (await until(hasMoved, 500)) return [...links, await here()]
-  const menu = row.getByRole('button').last()
-  if ((await menu.count()) === 0) return links
-  await menu.click({ timeout: 1_500 }).catch(() => {})
-  await until(async () => (await window.call('popups')).length > 0, 500)
-  links.push(...(await window.call('links', '[role="menu"]')))
-  const item = window.page.getByRole('menuitem', { name: OPENS }).first()
-  if ((await item.count()) === 0) return links
-  await item.click({ timeout: 1_500 }).catch(() => {})
-  if (await until(hasMoved, 1_000)) links.push(await here())
+  const { isOpened, links: behind } = await openRow(window, window.page.locator('tbody tr').first())
+  links.push(...behind)
+  if (isOpened) links.push([await window.call('route'), window.path()])
   return links
 }
 
-/** Ссылка ведёт на саму страницу, а не к поиску или вкладке на ней. */
+/** The link leads to the page itself, not to a search or a tab on it. */
 const bare = (path: string): string => path.split(/[?#]/u)[0]!
 
 /**
- * Адреса всех страниц, кроме `ignore`, а с `only` — одной: её имени или готового адреса. `missing` — те, на которые не ведёт ни одна ссылка.
- * `scouts` — окна, которыми смотрят страницы: чем их больше, тем быстрее.
+ * Addresses of all pages except `ignore`, and with `only`, of just one page, given by its name or a ready
+ * address. `missing` are those no link leads to.
+ * `scouts` are the windows used to view pages: the more of them, the faster.
  */
 export async function findAddresses(
   scouts: readonly InspectWindow[],
@@ -83,7 +96,7 @@ export async function findAddresses(
   }
 
   const isDone = (): boolean => wanted.every((route) => found.has(route))
-  /* Адрес карточки ведёт дальше: на её правку, на соседние карточки. Ближние к искомому — вперёд. */
+  /* A card's address leads further: to its edit page, to neighboring cards. Those closest to the wanted one go first. */
   const scanned = new Set<string>()
   const next = (): string | undefined => {
     const missing = wanted.find((route) => !found.has(route))?.split('/') ?? []
@@ -98,7 +111,7 @@ export async function findAddresses(
     scouts.map(async (scout) => {
       for (let route = next(); route !== undefined && !isDone(); route = next()) {
         scanned.add(route)
-        /* Страница, которую не посмотреть, назовёт сам осмотр. */
+        /* A page that cannot be viewed will be reported by the inspection itself. */
         const links = await linksFrom(scout, found.get(route)!).catch(() => [])
         for (const [to, path] of links) if (!found.has(to)) found.set(to, bare(path))
       }

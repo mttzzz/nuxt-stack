@@ -23,8 +23,8 @@ if (!flags.silent) {
   })
 }
 useNuxtApp().hook('app:manifest:update', () => report('manifest'))
-/* Охрана на всё приложение, а не на страницу: например, пока грузится файл. */
-/* Как пишет страница проекта: ответ не ждут, отказ показывают. */
+/* A guard for the whole app, not for a page: for example, while a file is uploading. */
+/* The way a project page writes: the response is not awaited, a failure is shown. */
 const save = (keepalive = false) => $fetch('/api/save', { method: 'POST', keepalive }).catch(() => report('refused'))
 if (flags.appGuard) onMounted(() => addEventListener('beforeunload', (event) => event.preventDefault()))
 </script>

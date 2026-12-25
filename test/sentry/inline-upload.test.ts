@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from './helpers/app.ts'
 import { type FakeSentry, startFakeSentry } from './helpers/fake-sentry.ts'
 
-/* Второй вид проекта: карты грузит сама сборка, а у приложения есть свой OpenTelemetry. */
+/* The second kind of project: the build itself uploads the source maps, and the application has its own OpenTelemetry. */
 
 setDefaultTimeout(60_000)
 
@@ -65,7 +65,7 @@ test('событие внутри спана приложения несёт е�
   expect(event?.contexts?.trace?.trace_id).toBe(event!.exception!.values[0]!.value)
 })
 
-/* Последним: сборка здесь вторая. */
+/* Goes last: the build here is a second one. */
 test('другой выпуск того же кода — те же файлы: вкладке нечего качать заново', async () => {
   const chunks = async (): Promise<string[]> => {
     const files = await readdir(join(dir, '.output/public/_nuxt'), { recursive: true })

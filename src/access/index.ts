@@ -2,22 +2,25 @@ import { abilitiesByName } from './by-name.ts'
 
 export { sessionProblem, type UnavailableKind, unavailableKind } from './session-problem.ts'
 
-/* ПРАВА, общие для сервера и браузера: способность — синхронная функция от пользователя и текст отказа. Без виртуальных модулей и
-   настроек: файл грузится и в `bun test`. */
+/* PERMISSIONS, shared by server and browser: an ability is a synchronous function of the user, plus a
+   refusal text. No virtual modules or settings: the file is also loaded in `bun test`. */
 
-/** Типы проекта — он дополняет интерфейс сам: `user` — пользователь сессии, `abilities` — `typeof` списка модулей способностей. */
+/**
+ * The project's types: it augments the interface itself: `user` is the session user,
+ * `abilities` is the `typeof` of the list of ability modules.
+ */
 export interface Register {}
 
-/* Только по именам полей: тип пользователя сам ссылается на `AbilityKey`, и сравнение самих полей замкнулось бы. */
+/* By field names only: the user type itself refers to `AbilityKey`, and comparing the fields themselves would be circular. */
 type Registered<Key extends string, Fallback> = Key extends keyof Register ? Register[Key] : Fallback
 
-/** Пользователь сессии. */
+/** The session user. */
 type SessionUser = Registered<'user', { id: string; permissions: string[] }>
-/* Отдельной строкой: имя, объявленное с `export`, видно внутри `declare module`, и `user: SessionUser` в файле проекта указывал бы сюда
-   же, а не на его собственный тип. */
+/* On a separate line: a name declared with `export` is visible inside `declare module`,
+   and `user: SessionUser` in a project file would point here instead of at the project's own type. */
 export type { SessionUser }
 
-/** Список модулей способностей проекта: домен → модуль. Без `Register` — любой. */
+/** The list of the project's ability modules: domain → module. Without `Register`, any. */
 export type Abilities = Registered<'abilities', Record<string, Record<string, any>>>
 
 type NamesWhere<Kind> = Extract<
@@ -29,24 +32,24 @@ type NamesWhere<Kind> = Extract<
   string
 >
 
-/** Имя любой способности проекта. Только имена экспортов, без их типов: ключ принимает сама `permission('…')`, и взгляд на тип
- *  экспорта сделал бы константу зависимой от себя (TS7022). */
+/** The name of any ability of the project. Only export names, without their types: `permission('…')` itself accepts the key, and looking at
+ *  the export's type would make the constant depend on itself (TS7022). */
 export type AbilityKey = Extract<{ [Domain in keyof Abilities]: keyof Abilities[Domain] }[keyof Abilities], string>
 
-/** Имя права — того, что выдают ролям и хранят в базе. */
+/** The name of a permission: what is granted to roles and stored in the database. */
 export type PermissionKey = NamesWhere<Permission>
 
-/** Имя способности, которую можно проверить без аргументов: пункт меню, страница, `<Can>`. */
+/** The name of an ability that can be checked without arguments: menu item, page, `<Can>`. */
 export type PlainAbilityKey = NamesWhere<Ability>
 
 type AbilityNamed<Key> = {
   [Domain in keyof Abilities]: Key extends keyof Abilities[Domain] ? Abilities[Domain][Key] : never
 }[keyof Abilities]
 
-/** Аргументы способности с таким именем. */
+/** Arguments of the ability with this name. */
 export type AbilityArgs<Key extends AbilityKey> = [AbilityNamed<Key>] extends [Ability<infer Args>] ? Args : never
 
-/* Параметры адреса — строки: способность, которой нужны объект или число, страница не проверит. */
+/* URL parameters are strings: a page will not check an ability that needs an object or a number. */
 type RouteParams<Args extends unknown[]> = { [Index in keyof Args]: string } extends infer Params extends Args
   ? Params
   : never
@@ -55,17 +58,17 @@ type PageRequirement<Key extends AbilityKey> =
   | (Key extends PlainAbilityKey ? Key : never)
   | (AbilityArgs<Key> extends [] ? never : { name: Key; params: RouteParams<AbilityArgs<Key>> })
 
-/** `definePageMeta({ ability })`: имя способности или имя с параметрами адреса — `{ name: 'viewWallet', params: ['id'] }`. */
+/** `definePageMeta({ ability })`: ability name, or a name with URL parameters: `{ name: 'viewWallet', params: ['id'] }`. */
 export type PageAbility = { [Key in AbilityKey]: PageRequirement<Key> }[AbilityKey]
 
-/** Можно ли пользователю. `Args` — что проверке нужно кроме него. */
+/** Whether the user is allowed. `Args` is what the check needs besides the user. */
 export interface Ability<Args extends unknown[] = []> {
   readonly check: (user: SessionUser, ...args: Args) => boolean
-  /** Текст отказа. */
+  /** Denial message. */
   readonly message: string
 }
 
-/** Способность, которую выдают: её ключ лежит в `user.permissions`. */
+/** An ability that is granted: its key is kept in `user.permissions`. */
 export interface Permission extends Ability {
   readonly permission: string
 }
@@ -79,7 +82,8 @@ export function defineAbility<Args extends unknown[]>(
   return { check, message }
 }
 
-/* Пользователь без массива прав — поломка чтения сессии, а не отказ: молчаливое «нельзя» закрыло бы приложение всем. */
+/* A user without a permissions array means session reading is broken, not a denial:
+   a silent «нельзя» would lock everyone out of the app. */
 function holds(user: object, key: string): boolean {
   const permissions: unknown = 'permissions' in user ? user.permissions : undefined
   if (!Array.isArray(permissions)) {
@@ -88,31 +92,31 @@ function holds(user: object, key: string): boolean {
   return permissions.includes(key)
 }
 
-/** Право: его выдают ролям. Ключ обязан совпадать с именем экспорта — это проверяют `permissionCatalog` и `provideAccess`. */
+/** Permission: it is granted to roles. The key must match the export name: `permissionCatalog` and `provideAccess` check this. */
 export function permission(key: AbilityKey): Permission {
   return { ...defineAbility((user) => holds(user, key)), permission: key }
 }
 
-/** Любое из прав. Само правом не является: его не выдают. */
+/** Any of the permissions. It is not itself a permission: it is not granted. */
 export function anyPermission(...keys: [AbilityKey, ...AbilityKey[]]): Ability {
   return defineAbility((user) => keys.some((key) => holds(user, key)))
 }
 
-/** Проверка без события. Нет пользователя — нельзя. */
+/** A check without an event. No user means not allowed. */
 export function allows<Args extends unknown[]>(
   ability: Ability<Args>,
   user: SessionUser | null | undefined,
   ...args: Args
 ): boolean {
   if (user === null || user === undefined) return false
-  /* Ровно `true`: из нетипизированного кода приходят и обещание, и объект с отказом, а они «истинны». */
+  /* Exactly `true`: untyped code can return a promise or a denial object, and both are "truthy". */
   const answer: unknown = ability.check(user, ...args)
   return answer === true
 }
 
 const isPermission = (name: string, { permission: key }: { permission?: string }): name is PermissionKey => key === name
 
-/** Права проекта — для матрицы ролей и проверки ключей из базы. */
+/** The project's permissions: for the role matrix and for validating keys from the database. */
 export function permissionCatalog(abilities: Abilities): { domain: string; key: PermissionKey }[] {
   return [...abilitiesByName(abilities)].flatMap(([key, { domain, ability }]) =>
     isPermission(key, ability) ? [{ domain, key }] : [],

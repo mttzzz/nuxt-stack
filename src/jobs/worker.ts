@@ -9,35 +9,38 @@ import type { QueueSpec } from './queues.ts'
 
 export interface JobInfo {
   readonly id: string
-  /** Номер попытки с единицы. */
+  /** Attempt number, starting from one. */
   readonly attempt: number
   readonly attempts: number
-  /** Повторов больше не будет: неудача оставит задачу в `failed`. */
+  /** There will be no more retries: a failure leaves the job in `failed`. */
   readonly lastAttempt: boolean
-  /** Срабатывает, когда вышел срок задачи, её сняли или шина останавливается. Итог такой попытки уже записан без неё, и если
-   *  задача потеряна, в Sentry о ней сообщает шина: обработчику со своим отчётом здесь надо промолчать. */
+  /** Fires when the job's deadline has passed, the job was removed or the bus is stopping. The outcome of such an
+   *  attempt is already recorded without it, and if the job is lost, the bus reports it to Sentry: a handler with its
+   *  own report must stay silent here. */
   readonly signal: AbortSignal
 }
 
-/** Обработчик задачи с разобранным телом. Возвращённый объект записывается итогом задачи, исключение проваливает попытку, и
- *  очередь повторит её по своему графику. Доставка — «хотя бы раз»: обработчик обязан быть идемпотентен. */
+/** Job handler with the parsed body. The returned object is recorded as the job's result, an exception fails the
+ *  attempt, and the queue retries it on its own schedule. Delivery is "at least once": the handler must be
+ *  idempotent. */
 export type JobHandler<T> = (data: T, job: JobInfo) => Promise<object | void>
 
 export interface WorkOptions {
-  /** Уровень записи о последней неудаче: `error` по умолчанию. `info` — у обработчика, который сообщает о ней в Sentry сам:
-   *  иначе одна неудача дала бы два события. */
+  /** Log level for the last failure: `error` by default. `info` is for a handler that reports it to Sentry itself:
+   *  otherwise one failure would produce two events. */
   lastAttemptLevel?: 'error' | 'info'
 }
 
-/* Ударов за срок отметки; у pg-boss их два. Все удары, вышедшие за время обрыва сети, пропадают, и отметку спасает первый после него.
-   С десятью она переживает обрыв в две трети своего срока, когда бы он ни начался, а с двумя и тремя живую задачу в такой обрыв снимали
-   бы. Удар дёшев: UPDATE одной строки по ключу. */
+/* Beats per heartbeat deadline; pg-boss has two. All beats due during a network outage are lost, and the first one
+   after it saves the heartbeat. With ten it survives an outage of two thirds of its deadline, whenever that outage
+   starts, while with two or three a live job would be removed during such an outage. A beat is cheap: an UPDATE of
+   one row by key. */
 const BEATS_PER_HEARTBEAT = 10
 
 const REASON_MAX_CHARS = 500
 
-/* Причина отказа хранится в `pgboss.job` и уходит в Sentry. Нулевой знак и половину суррогатной пары `jsonb` не принимает: вместе с ними не
-   записался бы и сам итог. */
+/* The failure reason is stored in `pgboss.job` and goes to Sentry. `jsonb` accepts neither a null character nor half
+   of a surrogate pair: with them, the outcome itself would not be written either. */
 const storable = (text: string): string => clip(text, REASON_MAX_CHARS).toWellFormed().replaceAll('\0', '')
 
 async function settle<S extends ZodType>(
@@ -48,8 +51,8 @@ async function settle<S extends ZodType>(
   job: JobWithMetadata<unknown>,
 ): Promise<JobResult> {
   const { id, signal } = job
-  /* О проваленной задаче сообщает потребитель потерянных, по записанному итогу (`lost.ts`). Задачу, поставленную раньше, чем у её очереди
-     появилась такая копия, он не увидит. */
+  /* A failed job is reported by the consumer of lost jobs, from the recorded outcome (`lost.ts`). It will not see
+     a job enqueued before its queue got such a copy. */
   const failed = (status: 'failed' | 'deadletter', output: FailureOutput, isFinal: boolean): JobResult => {
     if (isFinal && !job.deadLetter) reportFailure(queue, id, job.retryCount, output)
     return { id, status, output }
@@ -57,7 +60,7 @@ async function settle<S extends ZodType>(
   const body = schema.safeParse(job.data)
   if (!body.success) {
     const issues = body.error.issues.map(({ path, message }) => `${path.map(String).join('.') || '(тело)'}: ${message}`)
-    /* Разбираемым тело не станет, а `deadletter` — единственный исход «без повторов». */
+    /* The body will never become parsable, and `deadletter` is the only "no retries" outcome. */
     return failed('deadletter', { event: 'invalid', error: storable(issues.join('; ')) }, true)
   }
 
@@ -70,7 +73,7 @@ async function settle<S extends ZodType>(
   } catch (error) {
     const reason = storable(rootCauseMessage(error))
     const fields = { jobId: id, attempt, attempts, reason }
-    /* Итог прерванной попытки уже записал pg-boss. */
+    /* pg-boss has already recorded the outcome of the aborted attempt. */
     if (signal.aborted) logger.info(`${queue}: прерванная попытка завершилась ошибкой`, fields)
     else if (lastAttempt) logger.info(`${queue}: последняя попытка не удалась`, fields)
     else logger.info(`${queue}: попытка не удалась, повтор по графику очереди`, fields)
@@ -79,7 +82,7 @@ async function settle<S extends ZodType>(
   }
 }
 
-/** Ставит потребителя очереди на запущенную шину и отдаёт id его воркера. Каждый потребитель — ещё один опросчик очереди. */
+/** Registers a queue consumer on the running bus and returns its worker id. Each consumer is one more poller of the queue. */
 export function registerWorker<S extends ZodType>(
   boss: Pick<PgBoss, 'work'>,
   queue: string,
@@ -90,7 +93,7 @@ export function registerWorker<S extends ZodType>(
 ): Promise<string> {
   return boss.work(
     queue,
-    /* `includeMetadata` даёт номер последней попытки, `perJobResults` — исход «без повторов». */
+    /* `includeMetadata` gives the last attempt number, `perJobResults` the "no retries" outcome. */
     {
       pollingIntervalSeconds,
       heartbeatRefreshSeconds: heartbeatSeconds && heartbeatSeconds / BEATS_PER_HEARTBEAT,

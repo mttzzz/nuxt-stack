@@ -1,10 +1,11 @@
-/* РАЗБОР СБОЯ ЗАПРОСА, общий для сервера и браузера: вид, слова нашего сервера и мог ли он выполнить запись. Пакет ничего не
-   показывает сам: тост или текст на странице рисует проект. Без зависимостей: файл едет во вход приложения и грузится в `bun test`. */
+/* PARSING OF A REQUEST FAILURE, shared by server and browser: the kind, our server's words and whether it could have performed the write.
+   The package shows nothing itself: the project renders the toast or the text on the page. No dependencies: the file goes into the app
+   entry and is loaded in `bun test`. */
 
 import { type Fields, isFields } from './fields.ts'
 import { rememberSaid } from './said.ts'
 
-/** Коды проекта он дополняет сам: `declare module '@mttzzz/nuxt-stack/errors' { interface Register { errorCode: 'STALE_RECORD' } }`. */
+/** The project adds its own codes: `declare module '@mttzzz/nuxt-stack/errors' { interface Register { errorCode: 'STALE_RECORD' } }`. */
 export interface Register {}
 
 type PackageCode =
@@ -28,12 +29,12 @@ type PackageCode =
 
 type KnownCode = Register extends { errorCode: infer Code extends string } ? Code | PackageCode : PackageCode
 
-/** Открытая строка: известные коды — подсказка, а не запрет. */
+/** An open string: the known codes are a hint, not a restriction. */
 export type AppErrorCode = KnownCode | (string & Record<never, never>)
 
 export type AppErrorDetails = Record<string, unknown>
 
-/** `data` тела отказа нашего сервера. */
+/** `data` of our server's error response body. */
 export interface AppErrorData {
   code?: AppErrorCode
   details?: AppErrorDetails
@@ -41,49 +42,49 @@ export interface AppErrorData {
 }
 
 export type FailureKind =
-  /** Отменили сами: показывать нечего. */
+  /** Cancelled by us: there is nothing to show. */
   | 'aborted'
-  /** Ответа нет или он не доехал целиком. */
+  /** There is no response, or it did not arrive in full. */
   | 'network'
-  /** Вышел срок. */
+  /** The deadline expired. */
   | 'timeout'
-  /** 502, 503, 504: шлюз или под, а также наш сервер, не получивший ответ дальше по цепочке. */
+  /** 502, 503, 504: the gateway or the pod, and also our server that got no response further down the chain. */
   | 'unavailable'
   /** 401. */
   | 'unauthorized'
   /** 403. */
   | 'forbidden'
-  /** Прочие 4xx. */
+  /** Other 4xx. */
   | 'rejected'
-  /** Прочие 5xx. */
+  /** Other 5xx. */
   | 'server'
-  /** Ошибка своего кода: вызывающий обязан отправить её в Sentry. */
+  /** A bug in our own code: the caller must send it to Sentry. */
   | 'bug'
 
 export interface Failure {
   kind: FailureKind
-  /** Нет — ответа не было. */
+  /** Absent: there was no response. */
   status?: number
-  /** `data.code` тела, иначе `code` верхнего уровня (так отвечает Better Auth). */
+  /** `data.code` of the body, otherwise the top-level `code` (that is how Better Auth responds). */
   code?: AppErrorCode
   details?: AppErrorDetails
-  /** Тело отказа как пришло. */
+  /** The failure body as received. */
   data?: unknown
-  /** Слова нашего сервера для человека. */
+  /** Our server's words for a person. */
   text?: string
-  /** Запись могла выполниться: POST остался без ответа или получил чужой 502–504. */
+  /** The write may have happened: the POST got no response or got a 502–504 that is not ours. */
   isOutcomeUnknown: boolean
-  /** Сети нет сейчас, в момент разбора: разбирайте ошибку один раз, а не на каждой отрисовке. */
+  /** No network now, at the moment of parsing: parse the error once, not on every render. */
   offline: boolean
   cause: unknown
 }
 
-/** Тело доехало, но не той формы (обрезанный JSON разбирается в строку без ошибки): тот же обрыв связи. */
+/** The body arrived but has the wrong shape (truncated JSON parses into a string without an error): the same as a dropped connection. */
 export class MalformedResponseError extends TypeError {
   override name = 'MalformedResponseError'
 }
 
-/** Тексты `TypeError`, которыми браузеры обрывают запрос и чтение тела. */
+/** `TypeError` texts with which browsers abort a request and the reading of a body. */
 export const NETWORK_ERROR_MESSAGES: readonly string[] = [
   'Failed to fetch',
   'Load failed',
@@ -93,7 +94,7 @@ export const NETWORK_ERROR_MESSAGES: readonly string[] = [
   'network error',
 ]
 
-/* Хвост ` (host)` дописывает к тексту SDK Sentry. */
+/* The Sentry SDK appends the ` (host)` tail to the text. */
 const HOST_SUFFIX = / \([^()\s]+\)$/u
 const CYRILLIC = /[а-яё]/iu
 
@@ -114,23 +115,25 @@ function kindOfStatus(status: number): FailureKind {
   return status >= 400 ? 'rejected' : 'bug'
 }
 
-/* Отказ без статуса. Две формы на один сбой: `FetchError` от самого `fetch` и голое исключение чтения тела, которое ofetch не ловит. */
+/* A failure without a status. Two forms of one fault: `FetchError` from `fetch` itself and a bare
+   body-read exception, which ofetch does not catch. */
 function kindWithoutStatus(error: unknown, fields: Fields): FailureKind {
   if (error instanceof MalformedResponseError) return 'network'
-  /* Так vue-query отвечает тем, кто ждал отменённое им чтение. */
+  /* This is how vue-query answers those who were waiting for a read it cancelled. */
   if (fields.message === 'CancelledError') return 'aborted'
   if (fields.name === 'FetchError') {
     const cause = asFields(fields.cause)
     const signal = asFields(fields.options)?.signal
     const aborted = signal instanceof AbortSignal && signal.aborted
     const reason: unknown = aborted ? signal.reason : undefined
-    /* В WebKit вышедший срок приходит причиной `AbortError`, и различает его только причина сигнала. */
+    /* In WebKit an expired deadline arrives with `AbortError` as the cause, and only the signal's reason tells it apart. */
     if (cause?.name === 'TimeoutError' || asFields(reason)?.name === 'TimeoutError') return 'timeout'
     return aborted && (cause?.name === 'AbortError' || fields.cause === reason) ? 'aborted' : 'network'
   }
   if (fields.name === 'TimeoutError') return 'timeout'
-  /* Голый `AbortError` — это отмена посреди тела, а в Firefox и тело, оборвавшееся после 200. Сигнала в ошибке нет, а молчать о сбое
-     хуже, чем сказать «нет связи» после своей отмены. У Bun на сервере обрыв тела — `TypeError` с кодом, а не с одним из этих текстов. */
+  /* A bare `AbortError` is a cancel in the middle of the body, and in Firefox also a body cut off after a 200. The error carries no signal,
+     and keeping silent about a fault is worse than saying «нет связи» after one's own cancel. In Bun on the server a cut-off body is
+     a `TypeError` with a code, not with one of these texts. */
   const isCut =
     fields.name === 'AbortError' ||
     (error instanceof TypeError &&
@@ -138,8 +141,9 @@ function kindWithoutStatus(error: unknown, fields: Fields): FailureKind {
   return isCut ? 'network' : 'bug'
 }
 
-/* Мог ли сервер выполнить запись: ответа нет либо за него ответил шлюз. Свой 502 с текстом — исход известен: наш ответ узнаётся по
-   телу, объекту со строкой `message`, а у шлюза это HTML или голый текст. */
+/* Whether the server may have performed the write: there is no response, or the gateway answered for it.
+   With our own 502 that has a text the outcome is known: our response is recognized by its body,
+   an object with a `message` string, while the gateway sends HTML or bare text. */
 function mayHaveRun({ kind, data }: Pick<Failure, 'kind' | 'data'>): boolean {
   if (kind === 'unavailable') return typeof asFields(data)?.message !== 'string'
   return kind === 'network' || kind === 'timeout' || kind === 'aborted'
@@ -163,8 +167,8 @@ function isFailure(value: Fields): value is Fields & Failure {
   )
 }
 
-/* `error.message` у zod — JSON-список всех issues: таким он приходит в `message` из `readValidatedBody` с функцией проверки и из
-   `message: error.message`. */
+/* zod's `error.message` is a JSON list of all issues: that is how it arrives in `message` from `readValidatedBody` with a validation
+   function and from `message: error.message`. */
 function listedIssues(message: string): unknown[] | undefined {
   if (!message.startsWith('[')) return undefined
   try {
@@ -175,7 +179,7 @@ function listedIssues(message: string): unknown[] | undefined {
   }
 }
 
-/** Текст из тела: свой `message`, если его метит `data.code` или он по-русски, иначе первая русская подсказка валидации. */
+/** Text from the body: its own `message` if `data.code` marks it or it is in Russian, otherwise the first Russian validation hint. */
 function textOf(body: Fields | undefined, payload: Fields | undefined): string | undefined {
   const message = typeof body?.message === 'string' ? body.message : ''
   if (message && typeof payload?.code === 'string') return message
@@ -188,7 +192,7 @@ function textOf(body: Fields | undefined, payload: Fields | undefined): string |
   return undefined
 }
 
-/** Что случилось с запросом. Принимает что угодно, в том числе уже готовый `Failure` (свой класс ошибки поверх него). */
+/** What happened to the request. Accepts anything, including a ready `Failure` (your own error class on top of it). */
 export function describeFailure(error: unknown): Failure {
   const fields = asFields(error) ?? {}
   if (isFailure(fields)) return fields
@@ -196,19 +200,20 @@ export function describeFailure(error: unknown): Failure {
   const status = statusOf(fields)
   const kind = status === undefined ? kindWithoutStatus(error, fields) : kindOfStatus(status)
   const data = fields.data
-  /* `createAppError` и `createError`, брошенные в этом же процессе, — сами себе тело: сервер отдал бы их `message` и `data` как есть. */
+  /* `createAppError` and `createError` thrown in this same process are their own body: the server would
+     return their `message` and `data` as is. */
   const isRefusal = error instanceof Error && error.name === 'HTTPError' && fields.unhandled !== true
   const body = isRefusal ? fields : asFields(data)
   const payload = asFields(body?.data)
   const code = payload?.code ?? body?.code
   const details = asFields(payload?.details ?? body?.details)
-  /* Слова своего `throw new Error('…')`. Только у простого `Error`: в `TypeError` и `DOMException` Safari кладёт слова системы на её
-     языке. */
+  /* The words of our own `throw new Error('…')`. Only for a plain `Error`: into `TypeError` and
+     `DOMException` Safari puts the system's words in the system's language. */
   const isOwn = error instanceof Error && error.name === 'Error'
   const text = textOf(isOwn ? fields : body, payload)
-  /* Повторить без вреда можно всё, кроме POST. */
+  /* Everything except POST can be repeated without harm. */
   const isPost = asFields(fields.options)?.method === 'POST'
-  /* Не булево: вне браузера `onLine` нет вовсе. */
+  /* Not a boolean: outside the browser `onLine` does not exist at all. */
   const online: unknown = globalThis.navigator?.onLine
 
   return {
@@ -225,8 +230,9 @@ export function describeFailure(error: unknown): Failure {
 }
 
 /**
- * Виноваты сервер или связь, а не сама просьба. О таком сбое чтения раньше страницы скажет полоска `/query/notice`, а своя панель нужна для
- * отказа по делу (403, 404): `v-if="error && !isOutage(error)"`.
+ * The server or the connection is at fault, not the request itself. For a failed read, the `/query/notice`
+ * bar reports such a failure before the page does, and your own panel is needed for a refusal on the merits
+ * (403, 404): `v-if="error && !isOutage(error)"`.
  */
 export function isOutage(error: unknown): boolean {
   const { kind, status } = describeFailure(error)
@@ -234,18 +240,21 @@ export function isOutage(error: unknown): boolean {
 }
 
 export interface FailureDictionary {
-  /** Слова по виду сбоя. Без них слова есть только у `network`, `timeout`, `unavailable` и `unauthorized`. */
+  /** Words by failure kind. Without them only `network`, `timeout`, `unavailable` and `unauthorized` have words. */
   kinds?: Partial<Record<Exclude<FailureKind, 'aborted'>, string>>
-  /** Слова по `code`: сильнее текста сервера. */
+  /** Words by `code`: they take precedence over the server's text. */
   codes?: Partial<Record<AppErrorCode, string>>
-  /** Запись осталась без ответа. */
+  /** A write got no response. */
   unknownOutcome?: string
 }
 
 export interface FailureTextOptions {
-  /** Что не получилось: «Не удалось сохранить». */
+  /** What failed: «Не удалось сохранить». */
   fallback: string
-  /** Запрос пишет. По умолчанию — POST из самой `FetchError`; нужен для голого обрыва тела и для POST, который только читает. */
+  /**
+   * The request writes. Default: POST taken from the `FetchError` itself; needed for a bare body cut-off
+   * and for a POST that only reads.
+   */
   isWrite?: boolean
 }
 
@@ -258,7 +267,7 @@ const DEFAULT_KINDS: FailureDictionary['kinds'] = {
 
 const UNKNOWN_OUTCOME = 'Связь оборвалась. Неизвестно, выполнилось ли действие: проверьте, прежде чем повторять'
 
-/** Словарь проекта, один раз на приложение. Ответ `undefined` — отмена: показывать нечего. */
+/** The project's dictionary, once per application. An `undefined` result means cancellation: there is nothing to show. */
 export function createFailureText({ kinds, codes, unknownOutcome = UNKNOWN_OUTCOME }: FailureDictionary = {}) {
   const words: FailureDictionary['kinds'] = { ...DEFAULT_KINDS, ...kinds }
 
@@ -275,8 +284,9 @@ export function createFailureText({ kinds, codes, unknownOutcome = UNKNOWN_OUTCO
 }
 
 /**
- * Сигнал, который гаснет по сроку или вместе с `signal`. `$fetch` не ставит `timeout`, если передан `signal`, поэтому в запросах
- * vue-query срок задаётся так. Своим таймером: `AbortSignal.timeout` нет в Chromium до 103 и Safari до 16, `AbortSignal.any` — в iOS до 17.4.
+ * A signal that aborts on a deadline or together with `signal`. `$fetch` does not set `timeout` if `signal` is passed, so in vue-query
+ * requests the deadline is set this way. With our own timer: `AbortSignal.timeout` is missing in Chromium before 103 and Safari before 16,
+ * `AbortSignal.any` in iOS before 17.4.
  */
 export function timeoutSignal(ms: number, signal?: AbortSignal): AbortSignal {
   const controller = new AbortController()

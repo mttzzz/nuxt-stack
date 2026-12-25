@@ -1,5 +1,6 @@
-/* Настоящий Better Auth, как в проде, с обработчиком пакета: печатает JSON-массив `[уровень, текст]` всего, что тот записал. Отдельный
-   процесс (log-handler.test.ts), потому что `NODE_ENV` Better Auth читает один раз, при загрузке. */
+/* Real Better Auth, as in production, with the package's handler: prints a JSON array of `[level, text]` for
+   everything the handler wrote. A separate process (log-handler.test.ts) because Better Auth reads
+   `NODE_ENV` once, at load time. */
 import { betterAuth } from 'better-auth'
 import { memoryAdapter } from 'better-auth/adapters/memory'
 import { emailOTP } from 'better-auth/plugins'
@@ -9,7 +10,7 @@ import { clientAddressOptions, createBetterAuthLogHandler } from '../../../src/b
 
 const PUBLIC_ORIGIN = 'https://app.example.com'
 const REAL_ADDRESS = { 'x-forwarded-for': '198.51.100.9' }
-/* Настоящая случайность: на слабый секрет Better Auth пишет своё предупреждение. */
+/* Real randomness: Better Auth writes its own warning for a weak secret. */
 const SECRET = crypto.getRandomValues(new Uint8Array(32)).toHex()
 
 const lines: [string, string][] = []
@@ -48,7 +49,7 @@ const request = start(PUBLIC_ORIGIN)
 const misconfigured = start('https://old.example.com')
 const login = { email: 'user@example.com', password: 'long-enough-password' }
 
-/* Проба пода: запрос мимо шлюза, без адреса клиента. */
+/* Pod probe: a request that bypasses the gateway, without a client address. */
 await request('/ok', {})
 await request('/sign-in/email', { ...REAL_ADDRESS, origin: 'https://evil.example' }, login)
 await misconfigured('/sign-in/email', { ...REAL_ADDRESS, origin: PUBLIC_ORIGIN }, login)
@@ -65,7 +66,7 @@ Object.defineProperty(tables, 'session', {
 })
 await request('/get-session', { ...REAL_ADDRESS, cookie })
 
-/* Вход только по коду из письма: остальные двери закрыты, но ручки у Better Auth есть всё равно. */
+/* Sign-in only by an emailed code: the other doors are closed, but Better Auth has the endpoints anyway. */
 const codeOnly = betterAuth({
   baseURL: PUBLIC_ORIGIN,
   secret: SECRET,

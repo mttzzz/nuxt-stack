@@ -5,7 +5,8 @@ import { effectScope, type EffectScope, nextTick } from 'vue'
 import { type OtpSignIn, type OtpSignInOptions, useOtpSignIn } from '../../src/sign-in/index.ts'
 import { cut, refuse, SEND, type Server, startAuth, VERIFY } from './helpers/auth.ts'
 
-/* Состояние формы против настоящего Better Auth. Та же форма в браузере, с роутером и соседней вкладкой, — в test/access/app.test.ts. */
+/* Form state against real Better Auth. The same form in a browser, with router and a neighboring tab:
+   test/access/app.test.ts. */
 
 const EMAIL = 'user@example.com'
 
@@ -40,14 +41,14 @@ function open(options: Partial<OtpSignInOptions> = {}): Stand {
   return { form, server, onSignedIn, sends, verifies }
 }
 
-/** Шаг кода: адрес отправлен. */
+/** The code step: the address has been submitted. */
 async function atCodeStep(stand: Stand, email = EMAIL): Promise<void> {
   stand.form.email.value = email
   await stand.form.submitEmail()
   expect(stand.form.step.value).toBe('code')
 }
 
-/** Набрать код и отправить; `code` — настоящий или неверный. */
+/** Enter the code and submit it; `code` is the real one or a wrong one. */
 async function enter({ form, server }: Stand, kind: 'right' | 'wrong'): Promise<void> {
   const code = server.codes.get(form.email.value)!
   const wrong = code === '111111' ? '222222' : '111111'
@@ -78,7 +79,7 @@ describe('вход', () => {
     expect(form.busy.value).toBe(true)
     expect(form.error.value).toBeUndefined()
 
-    /* Второй вызов (Enter после шестой цифры) молчит: код уже потрачен, и ответом был бы отказ. */
+    /* The second call (Enter after the sixth digit) does nothing: the code is already used, and the answer would be a refusal. */
     await form.submitCode()
     await form.resend()
     form.back()
@@ -95,7 +96,7 @@ describe('вход', () => {
     await sending
     expect(form.email.value).toBe(EMAIL)
 
-    /* И на шаге кода адрес этой попытки не меняется: повторный код уходит туда же. */
+    /* On the code step too, this attempt's address does not change: a resent code goes to the same one. */
     form.email.value = 'third@example.com'
     await form.resend()
     expect([...server.codes.keys()]).toEqual([EMAIL])
@@ -143,7 +144,7 @@ describe('вход', () => {
     expect(form.busy.value).toBe(false)
     expect(onSignedIn).not.toHaveBeenCalled()
 
-    /* `UPinInput` меняет ячейки и на месте. */
+    /* `UPinInput` also changes the cells in place. */
     form.code.value[0] = '4'
     await nextTick()
     expect(form.isCodeRejected.value).toBe(false)
@@ -162,7 +163,7 @@ describe('вход', () => {
 
     await enter(stand, 'wrong')
     expect(form.digits.value).toEqual([])
-    /* `UPinInput` отдаёт новый массив на каждую цифру. */
+    /* `UPinInput` returns a new array on every digit. */
     form.digits.value = [4]
     await nextTick()
     expect(form.isCodeRejected.value).toBe(false)
@@ -257,7 +258,7 @@ describe('пауза повторной отправки', () => {
     form.email.value = EMAIL
     expect(form.cooldown.value).toBe(50)
 
-    /* Код на этот адрес уже ушёл: сразу ввод кода, без второго запроса. */
+    /* The code for this address is already sent: straight to code entry, without a second request. */
     await form.submitEmail()
     expect([form.step.value, stand.sends()]).toEqual(['code', 1])
 

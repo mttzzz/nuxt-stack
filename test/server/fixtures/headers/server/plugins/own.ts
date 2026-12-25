@@ -1,6 +1,6 @@
 import { definePlugin } from 'nitro'
 
-/* Оба способа плагина: перезаписать и «поставить, если ещё нет». */
+/* Both ways a plugin does it: overwrite, and "set if not there yet". */
 export default definePlugin((nitroApp) => {
   nitroApp.hooks.hook('response', ({ headers }, event) => {
     if (!event.req.url.endsWith('/api/plugin')) return

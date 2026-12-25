@@ -4,8 +4,8 @@ import { admin, emailOTP } from 'better-auth/plugins'
 
 import { schema, type SessionsDatabase } from './database.ts'
 
-/* Настоящий Better Auth 1.7.31 с плагинами проектов поверх той же базы. Хеш пароля подменён: вход в тестах — сотни раз, а scrypt тут
-   ничего не проверяет. */
+/* A real Better Auth 1.7.31 with the projects' plugins on the same database. Password hashing is replaced:
+   tests sign in hundreds of times, and scrypt verifies nothing here. */
 
 export const ORIGIN = 'https://example.com'
 export const PASSWORD = 'password-123'
@@ -33,7 +33,7 @@ export function createAuth({ db }: SessionsDatabase, options: Overrides = {}) {
 
 export type Auth = ReturnType<typeof createAuth>
 
-/** Банка cookie браузера: ответ дописывает и гасит, как `Set-Cookie`. */
+/** The browser's cookie jar: a response adds to it and clears from it, as `Set-Cookie` does. */
 export function cookiesAfter(headers: Headers, previous = ''): string {
   const jar = new Map(
     previous === '' ? [] : previous.split('; ').map((pair) => [pair.slice(0, pair.indexOf('=')), pair]),
@@ -55,7 +55,7 @@ export interface SignedIn {
   token: string
 }
 
-/** Что браузер получил вместе с cookie: id и токен его сессии. */
+/** What the browser got along with the cookie: the id and token of its session. */
 async function signedIn(auth: Auth, cookie: string): Promise<SignedIn> {
   const current = await read(auth, cookie)
   if (current === null) throw new Error('после входа нет сессии')
@@ -72,7 +72,7 @@ export interface Person {
   email: string
 }
 
-/** Заводит человека и сразу гасит сессию регистрации: тесту нужны только свои входы. */
+/** Creates a person and immediately ends the sign-up session: a test needs only its own sign-ins. */
 export async function register(database: SessionsDatabase, auth: Auth, name: string, role = 'user'): Promise<Person> {
   const email = `${name}@example.com`
   const { user } = await auth.api.signUpEmail({ body: { name, email, password: PASSWORD } })
@@ -81,7 +81,7 @@ export async function register(database: SessionsDatabase, auth: Auth, name: str
   return { id: user.id, email }
 }
 
-/** «Войти как» настоящим плагином: cookie администратора становится cookie чужой сессии, а его остаётся в `admin_session`. */
+/** "Sign in as" via the real plugin: the admin's cookie becomes another session's; their own stays in `admin_session`. */
 export async function impersonate(auth: Auth, adminCookie: string, userId: string): Promise<SignedIn> {
   const { headers } = await auth.api.impersonateUser({
     body: { userId },

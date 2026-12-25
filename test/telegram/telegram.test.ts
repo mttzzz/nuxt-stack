@@ -5,9 +5,9 @@ import { BotApiError, callBotApi, createTelegram } from '../../src/telegram/inde
 import { startSdk } from '../sentry/helpers/sdk.ts'
 import { type BotReply, type FakeBotApi, json, ok, redirectBotApi, startBotApi } from './fake-bot-api.ts'
 
-/* Настоящий fetch Bun против поддельного Bot API на TCP: срок, повтор и то, что уходит в лог и в ошибки. */
+/* Bun's real fetch against a fake Bot API on TCP: the deadline, the retry, and what goes into the log and into errors. */
 
-/* Выдуманный токен настоящей формы, из частей: целую строку сканер секретов принял бы за чужую. */
+/* A made-up token of the real shape, built from parts: the secret scanner would take a whole string for someone's real one. */
 const TOKEN = ['1234567890', `AAH${'x0_-'.repeat(8)}`].join(':')
 const CHAT = -1_002_003_004_005
 const CODE = ['login', 'code', '482913'].join('-')
@@ -55,7 +55,7 @@ const failureOf = (promise: Promise<unknown>): Promise<BotApiError> =>
     },
   )
 
-/** Всё, что из ошибки может попасть в лог, ответ или событие. */
+/** Everything from an error that can end up in a log, a response or an event. */
 const everything = (error: Error): string =>
   [String(error), error.message, error.stack, Bun.inspect(error), JSON.stringify(Object.entries(error))].join('\n')
 
@@ -190,14 +190,14 @@ describe('срок и повтор', () => {
       status: 'failed',
       reason: 'Telegram sendMessage: нет ответа за 200 мс',
     })
-    /* Настоящее время: опоздавшему второму запросу нечем о себе сообщить, его только ждать. */
+    /* Real time: a late second request has no way to announce itself, we can only wait for it. */
     await delay(300)
 
     expect(bot.requests).toHaveLength(1)
   })
 
   test('соединение из пула закрыто под запросом: один повтор мимо пула', async () => {
-    /* Два соединения в пуле, и сервер закрывает оба на следующем запросе: повтор из пула снова упёрся бы в закрытое. */
+    /* Two connections in the pool, and the server closes both on the next request: a retry from the pool would hit a closed one again. */
     const bothArrived = Promise.withResolvers<void>()
     const bot = fake(async (request) => {
       if (request.served > 1) return 'close'
@@ -226,7 +226,7 @@ describe('срок и повтор', () => {
   })
 
   test('срок один на обе попытки: повтор получает остаток', async () => {
-    /* Настоящее время: срок отмеряет `AbortSignal.timeout`, поддельными таймерами его не сдвинуть. */
+    /* Real time: `AbortSignal.timeout` measures the deadline, fake timers cannot move it. */
     const bot = fake(async () => {
       if (bot.requests.length > 1) return 'hang'
       await delay(400)

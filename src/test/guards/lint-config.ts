@@ -12,14 +12,14 @@ const REQUIRED: Readonly<Record<string, unknown>> = {
   'categories.correctness': 'error',
   'categories.suspicious': 'error',
   'categories.perf': 'error',
-  /* Стилем владеет `bun fmt`. */
+  /* `bun fmt` owns the style. */
   'categories.pedantic': 'off',
   'categories.style': 'off',
   'options.denyWarnings': true,
   'options.typeAware': true,
   'options.reportUnusedDisableDirectives': 'error',
 }
-/* `bun lint` берёт через `extends` всё остальное, а это читает только из самого конфига. */
+/* `bun lint` gets everything else through `extends`, but reads this only from the config itself. */
 const NOT_INHERITED = 'options.reportUnusedDisableDirectives'
 const OWN_WITH_EXTENDS: Readonly<Record<string, unknown>> = {
   'env.browser': true,
@@ -28,19 +28,19 @@ const OWN_WITH_EXTENDS: Readonly<Record<string, unknown>> = {
 }
 const IGNORED = ['node_modules', '.nuxt', '.output', 'dist']
 const PRESET = './node_modules/@mttzzz/nuxt-stack/oxlint.json'
-/* Не наш код или не код: остальное молча выпадает из проверки, и «линт зелёный» значит у проектов разное. */
+/* Not our code or not code: anything else silently drops out of the check, and "lint is green" means different things across projects. */
 const NOT_OURS = new Set([...IGNORED, '.tmp', '.lane', '.data', 'drizzle', '**/*.md'])
-/* `drizzle/**`, `drizzle/**\/*.ts` — тот же каталог. */
+/* `drizzle/**`, `drizzle/**\/*.ts` — the same directory. */
 const directory = (pattern: string): string => pattern.replace(/(?:\/\*\*)?(?:\/\*\.\w+|\/\*\*)?\/?$/u, '') || pattern
 
-/* Правила выключенных категорий: их возвращают по одному, и конфиг снова становится своим у каждого проекта. */
+/* Rules of disabled categories: they get re-enabled one by one, and each project's config becomes its own again. */
 const NOISE =
   /(?:^|\/)(?:no-magic-numbers|sort-keys|id-length|no-ternary|no-null|strict-boolean-expressions|prefer-readonly-parameter-types|no-explicit-any)$/u
 
-/* Уровень — сам по себе или первым в списке с настройками. */
+/* The level: on its own or first in a list with options. */
 const isWeak = (level: unknown): boolean => ['off', 'allow', 'warn', 0, 1].includes((list(level)[0] ?? level) as never)
 
-/* Правила, выключенные или пониженные самим проектом: в конфиге, в его `overrides` и в основах, кроме общей. */
+/* Rules the project itself disabled or downgraded: in the config, its `overrides` and bases except the shared one. */
 function weakened(project: Checkout, file: string): string[] {
   const config = project.jsonc(file)
   return [
@@ -55,7 +55,7 @@ function weakened(project: Checkout, file: string): string[] {
   ]
 }
 
-/* Значение по пути из самого конфига или из того, что он расширяет; пути в `extends` — от файла, где они записаны. */
+/* The value at the path, from the config itself or what it extends; `extends` paths are relative to their file. */
 function effective(project: Checkout, file: string, path: string): unknown {
   const config = project.jsonc(file)
   const own = at(config, path)
@@ -66,8 +66,9 @@ function effective(project: Checkout, file: string, path: string): unknown {
 }
 
 /**
- * Линт у всех проектов держится на общем конфиге и видит весь код проекта. `ignored` — что ещё исключено и почему: чужая копия, сборка
- * другим инструментом. `weakened` — какое общее правило проект снял и почему.
+ * Every project's lint rests on the shared config and sees all of the project's code. `ignored`: what else is
+ * excluded and why: someone else's copy, a build by another tool. `weakened`: which shared rule the project
+ * dropped and why.
  */
 export const lintConfigGuard = defineGuard(
   'Настройки линта',
@@ -131,8 +132,9 @@ export const lintConfigGuard = defineGuard(
 )
 
 /**
- * Один формат на все проекты. `bun fmt` молча игнорирует `extends`, поэтому файл у каждого свой и сверяется с общим: всё общее
- * совпадает, свои элементы `ignorePatterns` и `overrides` и новые ключи — сверх него.
+ * One format for all projects. `bun fmt` silently ignores `extends`, so each project has its own file, checked
+ * against the shared one: everything shared matches, while own `ignorePatterns` and `overrides` elements and
+ * new keys come on top of it.
  */
 export const formatConfigGuard = defineGuard('Настройки формата', (project) => ({
   'формат — общий'() {

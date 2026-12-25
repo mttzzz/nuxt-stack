@@ -1,4 +1,4 @@
-/* `.vue` так, как его собирает Nuxt: сначала compiler-sfc, потом авто-импорты и компоненты поверх готового кода. */
+/* `.vue` the way Nuxt builds it: compiler-sfc first, then auto-imports and components over the compiled code. */
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 
@@ -6,7 +6,7 @@ import type * as compilerSfc from 'vue/compiler-sfc'
 
 export type Compiler = typeof compilerSfc
 
-/* Компилятору типов из соседних файлов (`defineProps<Props>()`) нужна файловая система. */
+/* The compiler needs a file system for types from neighboring files (`defineProps<Props>()`). */
 const TYPE_FILES = {
   fileExists: existsSync,
   readFile: (file: string) => readFileSync(file, 'utf8'),
@@ -23,7 +23,7 @@ export function compileSfc(compiler: Compiler, path: string, source: string): st
       ? undefined
       : compiler.compileScript(descriptor, { id, inlineTemplate: true, genDefaultAs: '_sfc_main', fs: TYPE_FILES })
   let code = compiled?.content ?? 'const _sfc_main = {}'
-  /* Шаблон к `<script setup>` compileScript уже встроил. */
+  /* With `<script setup>`, compileScript has already inlined the template. */
   if (template !== null && scriptSetup === null) {
     const render = compiler.compileTemplate({
       source: template.content,

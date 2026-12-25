@@ -5,22 +5,23 @@ import { createLogger } from '../../../sentry/runtime/logger.ts'
 import { isPublishableAsset, planAssetUpload } from '../../../storage/assets/plan.ts'
 import { StorageError } from '../../../storage/errors.ts'
 
-/* Чанк прошлой сборки. Вкладка, открытая до выкатки, просит файл, которого в образе уже нет, а в бакете он есть: туда каждая выкатка
-   публикует свои. С CDN сюда приходит вкладка после автоповтора: до CDN она не дотянулась и берёт всё у сервера (./origin-retry.ts), поэтому
-   за файлом идёт сервер, а не перенаправление туда же. Запрос доходит, только если файла не нашла статика Nitro (../../old-chunks.ts). */
+/* A chunk of a previous build. A tab opened before a rollout requests a file that is no longer in the image but is in the bucket: every
+   rollout publishes its files there. With a CDN, a tab arrives here after an automatic retry: it could not reach the CDN and gets
+   everything from the server (./origin-retry.ts), so the server fetches the file itself instead of redirecting to the same place. A
+   request gets here only if Nitro static serving did not find the file (../../old-chunks.ts). */
 
-/* Сколько браузер ждёт бакет — вместе с повтором. */
+/* How long the browser waits for the bucket, including the retry. */
 const ANSWER_BUDGET_MS = 5_000
 const OUTAGE_LOG_PAUSE_MS = 10 * 60_000
 
-/* В том же бакете лежат файлы пользователей. Сегмент не начинается с точки, а процента в наборе нет: ни `..`, ни закодированный слэш до
-   бакета не доходят. */
+/* The same bucket holds users' files. A segment does not start with a dot, and the allowed character set has no percent sign: neither `..`
+   nor an encoded slash reaches the bucket. */
 const SAFE_KEY = /^[\w-][\w.-]*(?:\/[\w-][\w.-]*)*$/u
 
 const logger = createLogger('deploy-guard')
 let loggedAt = Number.NEGATIVE_INFINITY
 
-/* Вкладка просит десятки чанков разом: сбой бакета — одно предупреждение, а не по событию Sentry на каждый. */
+/* A tab requests dozens of chunks in one go: a bucket failure is one warning, not a Sentry event for each. */
 function reportOutage(error: unknown): void {
   const now = performance.now()
   if (now - loggedAt < OUTAGE_LOG_PAUSE_MS) return
@@ -28,16 +29,16 @@ function reportOutage(error: unknown): void {
   logger.warn(`бакет не отдаёт чанки прошлых сборок — ${String(error)}`)
 }
 
-/* Чанки публичны, поэтому запрос без подписи и ключей хранилища поду не нужно. */
+/* The chunks are public, so the request is unsigned and the pod needs no storage keys. */
 async function ask(url: string, method: string, { fresh, leftMs }: FreshAttempt): Promise<Response> {
-  /* Срок — до заголовков ответа: тело медленная сеть забирает сколько нужно. */
+  /* The deadline covers the time up to the response headers: a slow network takes as long as it needs for the body. */
   const abort = new AbortController()
   const timer = setTimeout(() => {
     abort.abort(new Error(`нет ответа за ${String(leftMs)} мс`))
   }, leftMs)
   try {
     const response = await fetch(url, { method, keepalive: !fresh, signal: abort.signal })
-    /* 403 — так о пропаже отвечает бакет, чей список файлов закрыт. */
+    /* 403 is how a bucket with a closed file listing reports a missing file. */
     if (response.ok || response.status === 404 || response.status === 403) return response
     throw new StorageError(response.status, await response.text(), 'GetObject')
   } finally {
@@ -45,7 +46,8 @@ async function ask(url: string, method: string, { fresh, leftMs }: FreshAttempt)
   }
 }
 
-/* Ответ, а не исключение: брошенную ошибку Nitro отдал бы в Sentry. Отказ не кешируется — файл появится со следующей выкаткой. */
+/* A response, not an exception: Nitro would send a thrown error to Sentry. A refusal is not cached:
+   the file will appear with the next rollout. */
 function refuse(status: 404 | 502): Response {
   return new Response(null, { status, headers: { 'cache-control': 'no-store' } })
 }
@@ -71,7 +73,7 @@ export default defineHandler(async ({ req, url }) => {
     void found.body?.cancel()
     return refuse(404)
   }
-  /* Заголовки — свои, как при заливке: метаданные объекта наружу не идут. */
+  /* The headers are our own, as at upload time: object metadata is not exposed. */
   const { contentType, cacheControl } = planAssetUpload(key)
   return new Response(found.body, { headers: { 'content-type': contentType, 'cache-control': cacheControl } })
 })

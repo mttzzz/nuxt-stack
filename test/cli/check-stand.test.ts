@@ -5,7 +5,7 @@ import type { FakeProject } from '../stack/helpers/fake-project.ts'
 import { startCli } from '../stack/helpers/process.ts'
 import { gone, isUp, until, useStands } from '../stack/helpers/stands.ts'
 
-/* `check --full` и стенд тестов: настоящий держатель, сервер и Postgres; вместо сборки — программа из test/stack. */
+/* `check --full` and the test stand: a real holder, server and Postgres; a program from test/stack replaces the build. */
 
 setDefaultTimeout(300_000)
 

@@ -6,9 +6,9 @@ import type { timing } from '../../../src/test/stack/runs.ts'
 
 const STACK = join(import.meta.dirname, '../../../src/test/stack')
 
-/* Вместо Nuxt — программа, которая кладёт в `.output` то же, на что опирается стенд: сервер с подписью сборки и её манифест. Настоящую
-   сборку проверяет nuxt.test.ts. Как и настоящая, исходники она читает по ходу дела, а прежний `.output` сносит только перед сборкой
-   сервера. */
+/* Instead of Nuxt, a program that puts into `.output` the same things the stand relies on: a server with the
+   build signature and its manifest. The real build is checked by nuxt.test.ts. Like the real one, it reads
+   the sources as it goes, and removes the previous `.output` only before building the server. */
 const FAKE_NUXT = `#!/usr/bin/env bun
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 const SOURCE = 'server/api/items.get.ts'
@@ -65,9 +65,9 @@ export interface FakeProject {
   port: number
   write: (file: string, text: string) => void
   readJson: (file: string) => Record<string, string>
-  /** Сколько раз собирали, сборка прочла исходники, накатили миграции и запустили сервер. */
+  /** How many times a build ran, a build read the sources, migrations were applied and the server was started. */
   count: (what: 'builds' | 'reads' | 'migrations' | 'starts') => number
-  /** Сборка замирает, ещё не прочтя исходники (`read`) или прочтя их и не кончившись (`end`), пока её не отпустят. */
+  /** The build freezes before reading the sources (`read`), or after reading them but before finishing (`end`), until released. */
   hold: (at: 'read' | 'end') => void
   release: (at: 'read' | 'end') => void
   remove: () => void

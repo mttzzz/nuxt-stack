@@ -1,4 +1,4 @@
-/* Тесты, которые подменяют fetch сами. */
+/* Tests that replace fetch themselves. */
 import { expect, spyOn, test } from 'bun:test'
 
 const guarded = globalThis.fetch

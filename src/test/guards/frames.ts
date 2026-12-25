@@ -4,15 +4,15 @@ import { handlerFiles } from './imports.ts'
 import { findCalls, lineOf } from './source.ts'
 
 export interface MutationFramesOptions {
-  /** Функции, которые шлют кадр: `['emitInvalidate', 'emitUpsert', 'emitProject*']`. */
+  /** Functions that send a frame: `['emitInvalidate', 'emitUpsert', 'emitProject*']`. */
   call: readonly string[]
-  /** Файлы мутаций без кадра и причина: строк не меняет, кадр шлёт вызываемая служба, экран сам опрашивает состояние. */
+  /** Mutation files with no frame, and why: changes no rows, the called service sends the frame, the screen polls the state itself. */
   except?: Exceptions
-  /** Фабрики ручек, которые шлют кадр сами: `['createReorderEndpoint']`. */
+  /** Endpoint factories that send the frame themselves: `['createReorderEndpoint']`. */
   wrappers?: readonly string[]
 }
 
-/* Плагины тоже пишут читаемые строки — фоновой работой. */
+/* Plugins also write rows that are read, through background work. */
 const MUTATIONS = ['server/{api,routes}/**/*.{post,put,patch,delete}.ts', 'server/plugins/**/*.ts']
 
 const callOf = (names: readonly string[]): RegExp => {
@@ -21,13 +21,14 @@ const callOf = (names: readonly string[]): RegExp => {
 }
 
 /**
- * Кадр после каждой мутации. Свежесть экранов у тех, кто их уже открыл, держится на кадрах, и мутация без кадра молчит: данные
- * меняются, а чужая вкладка показывает старые до перезагрузки. Кадр — после COMMIT: из транзакции он обещает клиенту то, чего в базе ещё
- * нет, а после отката оставляет фантом.
+ * A frame after every mutation. Screens stay fresh for those who already have them open only thanks to frames,
+ * and a mutation without a frame is silent: the data changes, while another user's tab shows the old data
+ * until reload. The frame goes after COMMIT: from inside a transaction it promises the client something that
+ * is not in the database yet, and after a rollback it leaves a phantom.
  */
 export const mutationFramesGuard = defineGuard(
   'Кадр после мутации',
-  /* Через rest, а не `options?`: `stackGuards` считает настройки обязательными по `rules.length`. */
+  /* Via rest, not `options?`: `stackGuards` treats options as required based on `rules.length`. */
   (project: Checkout, ...[options]: [options?: MutationFramesOptions]): Rules => {
     if (options === undefined) return {}
     const { call, except = {}, wrappers = [] } = options

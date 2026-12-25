@@ -5,7 +5,7 @@ import { type Browser, chromium } from 'playwright-core'
 import { until } from '../deploy-guard/helpers/app.ts'
 import { buildAll, type Flags, type Fleet, openTab, poll, settle, startFleet, type Tab } from './helpers/fleet.ts'
 
-/* Прод-сборки фикстуры и Chromium: что увидел бы человек с открытой вкладкой во время и после выкатки. */
+/* Production builds of the fixture and Chromium: what a person with an open tab would see during and after a rollout. */
 
 setDefaultTimeout(60_000)
 
@@ -42,7 +42,7 @@ async function open(path = '/', flags: Flags = {}, from = fleet): Promise<Tab> {
   return tab
 }
 
-/** Выкатка прошла, а вкладка об этом уже знает. */
+/** The rollout is done, and the tab already knows about it. */
 async function learn(tab: Tab): Promise<void> {
   fleet.deploy('b')
   await poll(tab, fleet)
@@ -68,11 +68,11 @@ describe('опрос', () => {
 
     await tab.see('update')
     expect(tab.count('notify')).toBe(1)
-    /* Хук, который слушают проекты с опросом Nuxt. */
+    /* The hook that projects using Nuxt's polling listen to. */
     expect(tab.count('manifest')).toBe(1)
     expect(tab.documents).toEqual(['/'])
 
-    /* Проекту сказали — спрашивать больше нечего. */
+    /* The project has been told — there is nothing more to ask. */
     const asked = fleet.latestRequests
     await tab.pass(120_000)
     await settle()
@@ -102,12 +102,12 @@ describe('опрос', () => {
 
   test('пока поды отвечают по-разному или CDN впереди них — ни тоста, ни перезагрузки', async () => {
     const tab = await open()
-    /* `latest.json` выкатка публикует раньше подов. */
+    /* The rollout publishes `latest.json` before the pods. */
     fleet.latest = 'b'
     await poll(tab, fleet)
     fleet.probes = ['a', 'b']
     await poll(tab, fleet)
-    /* Опрос самой Nuxt сказал бы о сборке через час, не спросив подов. */
+    /* Nuxt's own polling would report the build after an hour, without asking the pods. */
     fleet.probes = ['a']
     await tab.page.clock.fastForward(3_600_000)
     await settle()
@@ -136,7 +136,7 @@ describe('опрос', () => {
   })
 })
 
-/** Какие страницы этого вида рисовались, по порядку и в какой сборке. */
+/** Which pages of this kind were rendered, in order and in which build. */
 const setups = (tab: Tab, page: string) => tab.reports.filter((event) => event.startsWith(`${page}-setup`))
 
 describe('переход на другую страницу', () => {
@@ -156,7 +156,7 @@ describe('переход на другую страницу', () => {
 
     expect(tab.documents).toEqual(['/', '/about'])
     expect(await release(tab)).toBe('b')
-    /* Прежний документ не нарисовал новую страницу и не послал её запросов. */
+    /* The old document did not render the new page and did not send its requests. */
     expect(setups(tab, 'about')).toEqual(['about-setup:b'])
     expect(fleet.aboutRequests).toBe(1)
   })
@@ -235,7 +235,7 @@ describe('переход на другую страницу', () => {
 
   test('Chromium до 103 (без `AbortSignal.timeout`) узнаёт о выкатке и переходит полной загрузкой', async () => {
     const tab = await open('/', { oldBrowser: true })
-    /* Без этого тест ничего не доказывает: поддельные часы однажды уже вернули удалённое. */
+    /* Without this the test proves nothing: fake timers have once already brought back what had been removed. */
     expect(await tab.page.evaluate(() => typeof AbortSignal.timeout)).toBe('undefined')
     await learn(tab)
 
@@ -283,7 +283,7 @@ describe('переход на другую страницу', () => {
     expect(await release(tab)).toBe('b')
   })
 
-  /** Держит записи страницы, пока не ответят; отвечает по одной, по порядку. */
+  /** Holds the page's writes until they are answered; answers one at a time, in order. */
   async function holdSaves(tab: Tab) {
     const waiting: ((status: number) => void)[] = []
     await tab.page.route('**/api/save', async (route) => {
@@ -309,7 +309,7 @@ describe('переход на другую страницу', () => {
     await tab.click('/about')
     await tab.see('about')
     await tab.pass(5000)
-    /* Второй шаг той же операции уходит сразу за ответом первого. */
+    /* The second step of the same operation goes out right after the response to the first. */
     saves.answer(0)
     await settle()
     await tab.click('save')
@@ -371,7 +371,7 @@ describe('переход на другую страницу', () => {
     expect(tab.documents).toEqual(['/dirty'])
     expect(await tab.page.getByTestId('value').inputValue()).toBe('правка')
 
-    /* Чанк новой страницы идёт долго: прежняя до конца на месте. */
+    /* The new page's chunk takes a long time: the old page stays in place to the end. */
     const chunk = await chunkOf(tab, 'about-setup:')
     tab.accept = true
     await tab.click('leave')
@@ -391,7 +391,7 @@ describe('переход на другую страницу', () => {
   test('чужой beforeunload на всё приложение и «Остаться» → документ на месте и страница видна', async () => {
     const tab = await open('/', { appGuard: true })
     await learn(tab)
-    /* Диалог браузер показывает только странице, с которой взаимодействовали. */
+    /* The browser shows the dialog only for a page that has been interacted with. */
     await tab.page.getByTestId('draft').fill('черновик')
 
     tab.accept = false
@@ -441,7 +441,7 @@ describe('переход на другую страницу', () => {
   })
 })
 
-/** Пробы отвечают новой сборкой, а документ отдал под со старой. */
+/** The probes answer with the new build, but the document was served by a pod with the old one. */
 async function stuck(): Promise<Tab> {
   const tab = await open()
   fleet.probes = ['b']
@@ -474,7 +474,7 @@ describe('перезагрузка попала на старый под', () =>
     await tab.click('/about')
     await loaded(tab, 2)
 
-    /* Новый документ узнаёт о той же сборке на возврате — через секунды после перезагрузки. */
+    /* The new document learns of the same build on return to the tab, seconds after the reload. */
     await tab.show(true)
     await until(() => tab.count('notify') === 2, 'после перезагрузки не проверила')
     await tab.click('home')
@@ -599,16 +599,16 @@ describe('ответы API', () => {
 
   test('`latest.json` называет сборку вкладки → чужой верит со второй сверки, не раньше чем через минуту', async () => {
     const tab = await open()
-    /* Откат — или начало выкатки, где все пробы попали на старые поды: по одной сверке не отличить. */
+    /* A rollback, or the start of a rollout where all probes hit old pods: one check cannot tell them apart. */
     fleet.documents = ['b']
-    /* Половина минуты опроса: его первый тик придёт раньше, чем через минуту после первой сверки. */
+    /* Half of the polling minute: its first tick will come less than a minute after the first check. */
     await tab.pass(30_000)
 
     await tab.click('api')
     await until(() => fleet.probeRequests === 4, 'не сверилась')
-    /* Первая сверка должна закончиться: пока она идёт, опрос своей не заводит. */
+    /* The first check must finish: while it is running, the polling does not start its own. */
     await settle()
-    /* Минутный тик — через полминуты после первой сверки. */
+    /* The one-minute tick comes half a minute after the first check. */
     await tab.pass(30_000)
     await until(() => fleet.probeRequests === 8, 'опрос не сверился')
     await settle()
@@ -631,7 +631,8 @@ describe('ответы API', () => {
 
   test('whenBuildChecked спрашивает `latest.json` сейчас, а про его другую сборку — поды', async () => {
     const tab = await open()
-    /* `latest.json` уже называет другую, а поды откатили на прежнюю: старый код им и нужен. */
+    /* `latest.json` already names another build, but the pods were rolled back to the previous one: the old code
+       is exactly what they need. */
     fleet.latest = 'b'
     await tab.click('check build')
     await until(() => tab.count('status:current') === 1, 'откат принят за новую сборку')
@@ -650,13 +651,13 @@ describe('ответы API', () => {
 
     await tab.click('api')
     await until(() => fleet.probeRequests === 4, 'не сверилась')
-    /* Пробы должны успеть ответить: пока сверка идёт, вторую не начинают и без паузы. */
+    /* The probes must have time to answer: while a check runs, no second one starts even without the pause. */
     await settle()
     await tab.click('removed api')
     await until(() => tab.count('answered') === 2, 'нет ответа')
     await settle()
 
-    /* Вторая сверка — не раньше чем через 15 с. */
+    /* The second check comes no sooner than 15 s later. */
     expect(fleet.probeRequests).toBe(4)
     expect(tab.count('notify')).toBe(0)
   })
@@ -695,7 +696,7 @@ describe('неизвестный /api/**', () => {
   })
 })
 
-/** Придержать чанк с этим текстом, пока тест не отпустит. */
+/** Hold back the chunk containing this text until the test releases it. */
 async function chunkOf(tab: Tab, text: string): Promise<{ requested: Promise<void>; release: () => void }> {
   const requested = Promise.withResolvers<void>()
   const released = Promise.withResolvers<void>()

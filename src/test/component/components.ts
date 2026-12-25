@@ -1,4 +1,4 @@
-/* Компоненты в тестах: свои подключаются файлом, как в сборке Nuxt, чужие остаются тесту. */
+/* Components in tests: the project's own are imported from their files, as in the Nuxt build; third-party ones are left to the test. */
 import type * as vue from 'vue'
 
 import type { ProjectComponent } from './nuxt.ts'
@@ -11,8 +11,8 @@ const pascalCase = (tag: string): string =>
     .join('')
 
 /**
- * `resolveComponent('Name')` компонентов проекта получает импорт, как в сборке Nuxt. Зарегистрированный тестом (`global.components`,
- * заглушки test-utils) по-прежнему главнее.
+ * `resolveComponent('Name')` of project components gets an import, as in the Nuxt build. One registered by the test
+ * (`global.components`, test-utils stubs) still takes precedence.
  */
 export function linkComponents(code: string, components: ReadonlyMap<string, ProjectComponent>): string {
   const imports = new Map<string, string>()
@@ -39,8 +39,9 @@ export function linkComponents(code: string, components: ReadonlyMap<string, Pro
 }
 
 /**
- * `import { X } from '#components'` своего компонента — в импорт его файла: модуль `#components` грузил бы все сразу. Чужие
- * остаются в модуле, и `mock.module('#components', …)` теста действует на них по-прежнему.
+ * `import { X } from '#components'` of the project's own component becomes an import of its file: the `#components` module
+ * would load all of them in one go. Third-party ones stay in the module, and the test's `mock.module('#components', …)`
+ * still applies to them.
  */
 export function importProjectComponents(
   compiler: Compiler,
@@ -50,7 +51,7 @@ export function importProjectComponents(
   if (!code.includes('#components')) return code
   const { program } = compiler.babelParse(code, { sourceType: 'module', plugins: ['typescript'] })
   let result = code
-  /* С конца: замена не сдвигает тех, что выше. */
+  /* From the end: a replacement does not shift the ones above it. */
   for (const node of program.body.toReversed()) {
     if (node.type !== 'ImportDeclaration' || node.source.value !== '#components' || node.importKind === 'type') continue
     const direct: string[] = []
@@ -75,8 +76,8 @@ export function importProjectComponents(
 }
 
 /**
- * Библиотечный компонент из `#components`: его модуль живёт только в сборке Nuxt. Как и неподключённый в шаблоне, он берёт
- * зарегистрированный тестом, а без него рисует элемент со своим именем.
+ * A library component from `#components`: its module exists only in the Nuxt build. Like one not linked in a template, it
+ * uses the one registered by the test, and without it renders an element with its own name.
  */
 export function libraryComponent(
   { defineComponent, getCurrentInstance, h, shallowRef }: typeof vue,
@@ -86,7 +87,7 @@ export function libraryComponent(
     name,
     inheritAttrs: false,
     setup(_props, { attrs, expose, slots }) {
-      /* `ref` на компонент — это ref на зарегистрированный: иначе его методов и полей не видно. */
+      /* A `ref` to the component is a ref to the registered one: otherwise its methods and fields are not visible. */
       const inner = shallowRef<object | null>(null)
       expose(
         new Proxy(
@@ -97,7 +98,7 @@ export function libraryComponent(
           },
         ),
       )
-      /* Не `resolveDynamicComponent`: изнутри компонента с этим именем он нашёл бы его самого. */
+      /* Not `resolveDynamicComponent`: from inside a component with this name it would find that component itself. */
       const registry = getCurrentInstance()?.appContext.components
       return () => {
         const registered = registry?.[name]

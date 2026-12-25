@@ -1,7 +1,7 @@
 import { SIGN_IN_PAGE } from './sign-in-page.ts'
 
-/* Страницу, добавленную модулем, без `definePageMeta` открывают по адресу из настройки: `access: 'public'` ставится ей при сборке, и
-   дальше её читают все так же, как свою. */
+/* A page added by a module, without `definePageMeta`, is opened by its address from the setting: `access: 'public'` is set on it at build
+   time, and from then on everyone reads it the same way as their own. */
 
 export interface RoutedPage {
   path: string
@@ -10,7 +10,7 @@ export interface RoutedPage {
   children?: RoutedPage[] | undefined
 }
 
-/* `/docs` — это и страница `/docs/:pathMatch(.*)*`: так модули заводят разделы. */
+/* `/docs` also means the page `/docs/:pathMatch(.*)*`: this is how modules create sections. */
 const CATCH_ALL_TAIL = /\/:\w+\(\.\*\)\*?$/u
 
 function childPath(parent: string, path: string): string {
@@ -18,7 +18,7 @@ function childPath(parent: string, path: string): string {
   return path === '' ? parent : `${parent.replace(/\/$/u, '')}/${path}`
 }
 
-/** Страницы вместе с вложенными: полный адрес и `access` — свой или родителя. */
+/** Pages together with nested ones: the full path and `access`, its own or the parent's. */
 export function* walkPages(
   pages: readonly RoutedPage[],
   parent = '',
@@ -32,7 +32,7 @@ export function* walkPages(
   }
 }
 
-/** Открывает страницы по адресам; адрес без страницы — ошибка: опечатка оставила бы страницу закрытой. */
+/** Opens pages by address; an address with no page is an error: a typo would leave the page closed. */
 export function openPages(pages: RoutedPage[], addresses: readonly string[]): void {
   const missing = new Set(addresses)
   for (const { page, path } of walkPages(pages)) {
@@ -48,15 +48,15 @@ export function openPages(pages: RoutedPage[], addresses: readonly string[]): vo
 
 const REGEXP_SPECIAL = /[$()*+.?[\\\]^{|}]/gu
 
-/* Часть адреса, как её пишет vue-router: `about`, `:id()`, `:year?`, `:rest(.*)*`. */
+/* A path segment as vue-router writes it: `about`, `:id()`, `:year?`, `:rest(.*)*`. */
 function segmentSource(segment: string): string {
   if (!segment.includes(':')) return `/${segment.replaceAll(REGEXP_SPECIAL, String.raw`\$&`)}`
   if (/\(\.\*\)|[*+]$/u.test(segment)) return '(?:/.*)?'
   return segment.endsWith('?') ? '(?:/[^/]+)?' : '/[^/]+'
 }
 
-/* Адреса страниц источником регулярки ES5 по `location.pathname`, без учёта регистра. Страницы входа среди них нет: она и открыта, и
-   вошедшего уводит. Нет и адреса, который начинается с параметра (`[...slug].vue`): он подошёл бы любой странице. */
+/* Page addresses as the source of an ES5 regex over `location.pathname`, case-insensitive. The sign-in page is not among them: it is open
+   and also redirects a signed-in user away. Nor is an address that starts with a parameter (`[...slug].vue`): it would match any page. */
 function pathsSource(paths: readonly string[], baseURL: string): string {
   const sources = paths
     .filter((path) => !SIGN_IN_PAGE.test(path) && !path.startsWith('/:'))
@@ -64,11 +64,11 @@ function pathsSource(paths: readonly string[], baseURL: string): string {
       const segments = `${baseURL}${path}`.split('/').filter((segment) => segment !== '')
       return `^${segments.map(segmentSource).join('')}/?$`
     })
-  /* `^$` не подходит ни одному адресу: таких страниц может и не быть. */
+  /* `^$` matches no address: there may be no such pages at all. */
   return ['^$', ...sources].join('|')
 }
 
-/** Страницы, которые сессии не ждут. */
+/** Pages that do not wait for the session. */
 export function sessionlessPages(pages: readonly RoutedPage[], baseURL: string): string {
   const open = [...walkPages(pages)].filter(({ access }) => access === 'public')
   return pathsSource(
@@ -77,9 +77,9 @@ export function sessionlessPages(pages: readonly RoutedPage[], baseURL: string):
   )
 }
 
-/** Страницы только для вошедших. Адрес бывает и в обоих списках (`/docs/:id` закрыта, `/docs/intro` открыта): главнее открытая. */
+/** Pages for signed-in users only. A path can be in both lists (`/docs/:id` closed, `/docs/intro` open): the open one wins. */
 export function closedPages(pages: readonly RoutedPage[], baseURL: string): string {
-  /* Со страницы с `redirect` роутер уводит раньше, чем спросит о входе: открыта ли та, куда он ведёт, здесь не видно. */
+  /* The router redirects away from a page with `redirect` before asking about sign-in: whether the target is open is not visible here. */
   const closed = [...walkPages(pages)].filter(({ access, page }) => access !== 'public' && page.redirect === undefined)
   return pathsSource(
     closed.map(({ path }) => path),

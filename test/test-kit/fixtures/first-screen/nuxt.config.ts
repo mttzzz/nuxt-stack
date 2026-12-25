@@ -1,15 +1,15 @@
 import { randomText } from './random-text.ts'
 
-/* Портал в миниатюре. До первого экрана на нём есть всё, что замер обязан увидеть: сессия, данные, значки, которые код просит сам, шрифт. И
-   всё, чего видеть не должен: `prefetch`, трекер ошибок в простое, отчёты. */
+/* A portal in miniature. Before the first screen it has everything the measurement must see: a session, data, icons that the code requests
+   itself, a font. And everything it must not see: `prefetch`, an error tracker at idle time, reports. */
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
   devtools: { enabled: false },
   ssr: false,
   css: ['~/assets/main.css'],
-  /* Поломка сборки: графики одной страницы попали в общий чанк. */
+  /* Build breakage: one page's charts ended up in the shared chunk. */
   plugins: process.env.FIXTURE_SHARED_CHART === '1' ? ['~/shared-chart.ts'] : [],
-  /* Поломки, для которых сборка не нужна. */
+  /* Breakages that need no build. */
   runtimeConfig: { public: { moreIcons: false, oneMoreStep: false } },
   nitro: { preset: 'bun', compressPublicAssets: true },
   vite: {

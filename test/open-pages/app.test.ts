@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import type { Browser, Page } from 'playwright-core'
 import { stringifyQuery } from 'vue-router'
 
+import { checkLive } from '../../src/cli/live.ts'
 import { criticalPathBudget } from '../../src/test/e2e/budget.ts'
 import { documentPage, formPage } from '../../src/test/open-pages.ts'
 import { engines } from '../errors/helpers/browsers.ts'
@@ -19,7 +20,8 @@ import {
   visit,
 } from './helpers.ts'
 
-/* Прод-сборка портала за входом: карточка без скриптов, вход готовым HTML, всё остальное — как в той же сборке без `openPages`. */
+/* Production build of a portal behind sign-in: the card without scripts, sign-in as ready HTML,
+   everything else as in the same build without `openPages`. */
 
 setDefaultTimeout(120_000)
 const BUILD_MS = 600_000
@@ -34,7 +36,7 @@ let closed: Portal
 beforeAll(async () => {
   dirs = [await buildPortal(false), await buildPortal(true)]
   ;[open, closed] = await Promise.all([startPortal(dirs[0]!), startPortal(dirs[1]!)])
-  /* Дальше гости получают готовую форму с первого раза. */
+  /* From here on guests get the ready form on the first try. */
   await formPage(open.url + SIGN_IN)
 }, BUILD_MS)
 afterAll(async () => {
@@ -42,7 +44,7 @@ afterAll(async () => {
   await Promise.all(dirs.map(removeFixture))
 })
 
-/* Сервер, которому тест не сосед: первый запрос у него — тестовый. */
+/* A server the test shares with no one: the first request it gets is the test's own. */
 const started: Portal[] = []
 async function fresh(env?: Record<string, string>): Promise<Portal> {
   const portal = await startPortal(dirs[0]!, env)
@@ -54,11 +56,11 @@ afterEach(async () => {
 })
 
 const hasForm = ({ html }: { html: string }): boolean => /<input\b[^>]*name="email"/u.test(html)
-/** Адреса, которые сервер рисовал сам, а не по запросу гостя. */
+/** URLs the server drew on its own rather than on a guest's request. */
 const ownDraws = async ({ renders }: Portal): Promise<string[]> =>
   (await renders()).map(({ url }) => url).filter((url) => url.startsWith('http://localhost/'))
 
-/* Отрисовка идёт сама по себе: на занятой машине гость уходит с ответом раньше, чем она кончилась. */
+/* Rendering runs on its own: on a busy machine the guest leaves with the response before it has finished. */
 async function until(isDone: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 30_000
   while (!(await isDone()) && Date.now() < deadline) await Bun.sleep(20)
@@ -118,6 +120,9 @@ describe('вход готовым HTML', () => {
     await formPage(portal.url + SIGN_IN)
     const stored = await visit(portal.url + SIGN_IN)
     expect((await visit(`${portal.url}${SIGN_IN}?redirect=%2Forders`)).html).toBe(stored.html)
+    /* Counters append these to any link: the page reads none of them. */
+    const counted = `${portal.url}${SIGN_IN}?utm_source=mail&utm_medium=link&redirect=%2Forders&fbclid=a&gclid=b&yclid=c&msclkid=d`
+    expect((await visit(counted)).html).toBe(stored.html)
     expect(await ownDraws(portal)).toHaveLength(1)
 
     const asked = await visit(`${portal.url}${SIGN_IN}?sig=abc&redirect=%2Forders`)
@@ -147,6 +152,10 @@ describe('вход готовым HTML', () => {
     ['адрес с косой чертой', `${SIGN_IN}/`],
     ['заглавные буквы', '/Auth/SignIn'],
     ['не чтение', SIGN_IN, { method: 'POST' }],
+    ['a parameter the package knows nothing of', `${SIGN_IN}?ref=mail`],
+    ['a refusal of Better Auth on the sign-in page itself', `${SIGN_IN}?error=access_denied`],
+    ['a load that is tried again', `${SIGN_IN}?sdg-retry=entry`],
+    ['a signed query tried again', `${SIGN_IN}?sig=abc&sdg-retry=entry`],
   ])('прежняя оболочка: %s', async (_name, path, init = {}) => {
     const [now, before] = await Promise.all([visit(open.url + path, init), visit(closed.url + path, init)])
     expect(hasForm(now)).toBe(false)
@@ -162,7 +171,7 @@ describe('отрисовка входа сломана', () => {
   ])('%s — гость получает оболочку, а сервер не рисует её заново на каждого', async (_name, trouble, reason) => {
     const portal = await fresh({ NUXT_TROUBLE: trouble })
     const before = await visit(closed.url + SIGN_IN)
-    /* Сколько раз сервер брался за форму и что об этом написал. */
+    /* How many times the server set about drawing the form and what it logged about it. */
     const effort = async () => ({ drawn: await ownDraws(portal), log: await portal.log() })
     const now = await visit(portal.url + SIGN_IN)
     expect(now.status).toBe(200)
@@ -183,10 +192,32 @@ describe('отрисовка входа сломана', () => {
     expect(first.status).toBe(200)
     expect(hasForm(first)).toBe(false)
     await formPage(portal.url + SIGN_IN)
-    /* Отдельной страницы ради параметра гость ждёт не дольше. */
+    /* For a separate page drawn for the sake of a parameter, the guest's wait is no longer than that. */
     expect(hasForm(await visit(`${portal.url}${SIGN_IN}?sig=1`))).toBe(false)
     expect(await portal.log()).toBe('')
   })
+})
+
+test('signed queries that come together are drawn a few at a time, the rest get the shell', async () => {
+  const portal = await fresh({ NUXT_TROUBLE: 'busy' })
+  await formPage(portal.url + SIGN_IN)
+  const answers = await Promise.all(
+    Array.from({ length: 30 }, (_, index) => visit(`${portal.url}${SIGN_IN}?sig=${index}`)),
+  )
+  expect(answers.map(({ status }) => status)).toEqual(Array.from({ length: 30 }, () => 200))
+  const drawn = (await ownDraws(portal)).filter((url) => url.includes('?sig='))
+  expect(drawn.length).toBeGreaterThan(0)
+  expect(drawn.length).toBeLessThanOrEqual(12)
+})
+
+test('what app.vue subscribes to while being drawn stays for good; useSession() of Better Auth subscribes to nothing there', async () => {
+  const portal = await fresh()
+  await formPage(portal.url + SIGN_IN)
+  for (let index = 0; index < 5; index += 1) await visit(`${portal.url}${SIGN_IN}?sig=${index}`)
+  const listeners = async (): Promise<{ bus: number; session: number }> =>
+    (await fetch(`${portal.url}/api/listeners`)).json()
+  await until(async () => (await listeners()).bus >= 6)
+  expect(await listeners()).toEqual({ bus: 6, session: 0 })
 })
 
 describe('гость на закрытой странице', () => {
@@ -233,6 +264,7 @@ describe('гость на закрытой странице', () => {
     ['файл', '/foreign.js', {}],
     ['не открытие страницы', '/orders', { accept: '*/*' }],
     ['a refusal of Better Auth to be told', '/?error=access_denied', {}],
+    ['a load that is tried again', '/orders?sdg-retry=chunk', {}],
   ])('не уводит: %s', async (_name, path, headers) => {
     const [now, before] = await Promise.all([
       visit(open.url + path, { headers }),
@@ -294,6 +326,16 @@ describe('проверка для проектов', () => {
   test('вход, который рисует браузер, краснеет', async () => {
     await expect(formPage(closed.url + SIGN_IN)).rejects.toThrow('в HTML нет поля ввода')
   })
+
+  test('check:live reads the drawn form of the site, and a form left undrawn is its failure', async () => {
+    const line = async ({ url }: Portal) =>
+      (await checkLive(dirs[0]!, [url])).checks.find(({ name }) => name === 'drawn form')
+    expect(await line(open)).toEqual({ name: 'drawn form', state: 'ok', detail: SIGN_IN })
+    expect(await line(closed)).toMatchObject({
+      state: 'failed',
+      detail: expect.stringContaining('в HTML нет поля ввода'),
+    })
+  })
 })
 
 describe('остальные адреса — как без openPages, до последнего байта', () => {
@@ -340,7 +382,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
   const heading = (page: Page, text: string) => page.getByRole('heading', { name: text, exact: true })
   const person = (role: string): string => `${role}-${name}@example.com`
 
-  /** Код с экрана входа. */
+  /** The code from the sign-in screen. */
   async function enterCode(page: Page, email: string): Promise<void> {
     await page.getByText(`Код отправлен на ${email}`).waitFor()
     await cells(page).first().click()
@@ -358,7 +400,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await before.evaluate((node) => node.isConnected)).toBe(true)
     expect(await page.title()).toBe('Вход · my-app')
     expect(problems).toEqual([])
-    /* Ранний запрос ушёл вместе с HTML, и своего приложение уже не шлёт. */
+    /* The early request left together with the HTML, and the app does not send its own. */
     expect(requests.filter((path) => path === '/api/auth/get-session')).toHaveLength(1)
   })
 
@@ -400,16 +442,27 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect((await button.boundingBox())!.y).toBe(y)
   })
 
-  test('набранное до запуска остаётся: курсор на месте, прошлый адрес не подставлен, код уходит набранному', async () => {
-    const email = person('typed')
+  test.each([
+    ['after a click in the field', true],
+    ['with no click at all: the drawn field takes the keys', false],
+  ])('typed before the start stays, %s, the cursor does not jump and the code goes there', async (_name, isClicked) => {
+    const email = person(isClicked ? 'typed' : 'unclicked')
     const storage = { 'nuxt-stack:last-email': 'other@example.com' }
     const { page, holdApp, open: go, started: live } = await tab({ storage })
     const app = await holdApp()
     await go(SIGN_IN)
-    await field(page).click()
+    if (isClicked) {
+      await field(page).click()
+    } else {
+      await field(page).waitFor()
+      /* A browser focuses with a frame of its own, after the field is in the document. */
+      await page
+        .waitForFunction(() => document.activeElement?.getAttribute('name') === 'email', undefined, { timeout: 5_000 })
+        .catch(() => {})
+    }
     await page.keyboard.type(email.replace('@', ''))
     for (const _letter of 'example.com') await page.keyboard.press('ArrowLeft')
-    /* Enter до запуска ничего не делает: ни запроса, ни перехода. */
+    /* Enter before startup does nothing: no request, no navigation. */
     await page.keyboard.press('Enter')
     expect(await submit(page).isDisabled()).toBe(true)
     app.release()
@@ -420,6 +473,14 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.keyboard.press('Enter')
     await enterCode(page, email)
     await heading(page, 'Главная').waitFor()
+  })
+
+  test('a retried load gets the shell, and its marker does not come back to the address', async () => {
+    const { page, open: go, started: live } = await tab()
+    await go(`${SIGN_IN}?sdg-retry=entry`)
+    await live()
+    await field(page).waitFor()
+    expect(new URL(page.url()).search).toBe('')
   })
 
   test('подставленное менеджером паролей до запуска годится: кнопка включается и отправляет', async () => {

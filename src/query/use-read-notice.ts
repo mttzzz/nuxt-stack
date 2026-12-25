@@ -4,18 +4,20 @@ import { getCurrentInstance, inject, onBeforeUnmount, onMounted, ref, watch } fr
 import { directReads } from '../errors/direct-reads.ts'
 import { isHung, isWaiting, type ReadTrouble, readTrouble } from './trouble.ts'
 
-/* Страница успевает сказать о сбое сама, а полоска — заметить, что чтение ожило. Часы идут, только пока есть чтение упавшее или без ответа. */
+/* The page gets time to report the failure itself, and the bar time to notice that a read has recovered. The
+   clock runs only while there is a failed or unanswered read. */
 const LOOK_MS = 1000
 
-/* Сервер ожил, а запросу об этом не скажет никто: у данных без срока свежести повторить упавшее чтение некому. Пауза растёт вдвое. */
+/* The server has recovered, but nobody will tell the query: for data with no freshness lifetime there is nobody
+   to repeat a failed read. The pause doubles. */
 const AGAIN_MS = 30_000
 const MAX_AGAIN_MS = 5 * 60_000
-/* Вкладку переключают и по нескольку раз подряд. */
+/* Tabs are also switched several times in a row. */
 const MIN_GAP_MS = 5000
-/* Сервер молчит и на повтор: кнопку отпускаем, спросить можно ещё раз. */
+/* The server is silent on the retry too: we release the button, it can be asked once more. */
 const MAX_RETRY_MS = 10_000
 
-/* Шапок на странице бывает две (список и карточка), а сбой один: говорит первая из видимых. */
+/* A page can have two headers (list and card), but there is one failure: the first visible one reports it. */
 const hosts = new Set<() => boolean>()
 
 function timeOf(at: number): string {
@@ -38,15 +40,16 @@ function detailOf({ staleSince, isSlow }: ReadTrouble): string | undefined {
 }
 
 function ask(query: Query, isCut: boolean): Promise<unknown> {
-  /* Помнит, что просили: у бесконечного списка — следующую страницу. Отмена это стирает. */
+  /* Remembers what was asked for: for an infinite list, the next page. Cancelling erases it. */
   const { fetchMeta: meta, fetchStatus } = query.state
-  /* Идущий запрос vue-query второй раз не отправит: ни замолчавший, ни тот, что ждёт паузы между повторами. Конца отмены не ждём: до новой
-     отправки не было бы видно ни запроса, ни сбоя, и прошлое нажатие, которое ещё ждёт ответа, погасило бы полоску. */
+  /* vue-query will not send an in-flight request a second time: neither one gone silent nor one waiting out the
+     pause between retries. We do not wait for the cancel to finish: until the new send neither a request nor a
+     failure would be visible, and an earlier click still awaiting a response would dismiss the bar. */
   if (isCut && fetchStatus !== 'idle') void query.cancel({ revert: true })
   return query.fetch(undefined, meta === null ? {} : { meta })
 }
 
-/** Что сказать полоске `notice.vue` и что делает её кнопка. */
+/** What the `notice.vue` bar should say and what its button does. */
 export function useReadNotice() {
   const client = inject<QueryClient | undefined>(VUE_QUERY_CLIENT, undefined)
   const instance = getCurrentInstance()
@@ -86,24 +89,25 @@ export function useReadNotice() {
       hush()
       return
     }
-    /* Долго — ещё не сбой. */
+    /* Slow is not a failure yet. */
     const color = trouble.isSlow && navigator.onLine ? 'warning' : 'error'
     words.value = { title: titleOf(trouble), detail: detailOf(trouble), color }
-    /* Долгое чтение сами не прерываем: отчёт на полминуты не закончился бы никогда. */
+    /* We don't abort a slow read ourselves: a half-minute report would never finish. */
     if (trouble.isSlow) return
-    /* Упало у всех сразу: разброс не даст всем вкладкам спросить в одну секунду. */
+    /* It failed for everyone together: the jitter keeps all tabs from asking in the same second. */
     waiting ??= setTimeout(() => void again(), pause * (0.8 + Math.random() * 0.4))
   }
   function lookLater(): void {
     looking ??= setTimeout(look, LOOK_MS)
   }
 
-  /** `isAsked` — попросил человек или вернулась сеть: спрашиваем и о том, что просто долго молчит. `isCut` — какой из идущих запросов прервать. */
+  /** `isAsked`: a person asked or the network came back, so we also ask about what is merely silent for long.
+   *  `isCut`: which of the in-flight requests to abort. */
   async function read(isCut: (query: Query) => boolean, isAsked = false): Promise<void> {
     if (client === undefined) return
-    /* Чтения падают вразнобой, а осмотр был до секунды назад: упавшее после него осталось бы неспрошенным. */
+    /* Reads fail at different times, and the inspection was up to a second ago: what failed after it would be left unasked. */
     trouble = readTrouble(client, trouble)
-    /* Списки свои: пока ждём, `trouble` сменит следующий осмотр. */
+    /* Keep our own lists: while we wait, the next inspection will replace `trouble`. */
     const { queries = [], slow = [], reads = [], slowReads = [] } = trouble ?? {}
     readAt = Date.now()
     await Promise.allSettled([
@@ -116,12 +120,13 @@ export function useReadNotice() {
     waiting = undefined
     if (document.visibilityState !== 'visible') return
     pause = Math.min(pause * 2, MAX_AGAIN_MS)
-    /* После отказа и новый запрос может замолчать: прерываем его сами. Паузы растут, и отчёт на минуты между ними успеет. */
+    /* After a failure a new request can go silent too: we abort it ourselves. The pauses grow,
+       so a minutes-long report will fit between them. */
     await read(isHung)
   }
   function comeBack(): void {
     const isRecent = Date.now() - readAt < MIN_GAP_MS
-    /* Вкладку переключают чаще, чем едет долгий отчёт: идущего не прерываем. */
+    /* People switch tabs faster than a long report can arrive: we don't abort the one in flight. */
     if (words.value !== undefined && document.visibilityState === 'visible' && !isRecent) void read(() => false)
   }
   async function retry(): Promise<void> {

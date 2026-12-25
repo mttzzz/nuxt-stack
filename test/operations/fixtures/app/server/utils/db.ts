@@ -22,13 +22,13 @@ export async function insertOrder(on: Pick<typeof db, 'insert'>, name: string): 
   return order!.id
 }
 
-/* `answeredBy` — кто собрал ответ, `ranBy` — кто сделал работу. */
+/* `answeredBy` is who built the response, `ranBy` is who did the work. */
 export async function readOrder(id: number) {
   const [order] = await db.select().from(orders).where(eq(orders.id, id))
   return { id, name: order!.name, ranBy: order!.ranBy, answeredBy: server }
 }
 
-/** Держит работу столько, сколько велено процессу или запросу. */
+/** Keeps the work running for as long as the process or the request says. */
 export async function hold(name: string, delayMs = 0): Promise<void> {
   process.stdout.write(`работа «${name}» начата\n`)
   await Bun.sleep(Number(process.env.FIXTURE_HOLD_MS ?? delayMs))

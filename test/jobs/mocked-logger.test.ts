@@ -1,7 +1,7 @@
 import { expect, it, mock } from 'bun:test'
 
-/* Юниты проектов подменяют `/logger` одним `createLogger`. Всё прочее в подмене — undefined, и шина, взявшая оттуда что-то ещё, упала
-   бы на старте. */
+/* Project unit tests replace `/logger` with `createLogger` alone. Everything else in the mock is undefined,
+   and a bus that used anything else from there would crash on startup. */
 it('шина стартует и с подменённым логгером: отказывает только база', async () => {
   const silent = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} }
   await mock.module('../../src/sentry/runtime/logger.ts', () => ({ createLogger: () => silent }))

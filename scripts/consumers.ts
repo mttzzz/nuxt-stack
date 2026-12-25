@@ -1,6 +1,7 @@
-/* Кандидат в выпуск на проектах, которые пакетом пользуются: `bun scripts/consumers.ts <коммит> <каталог проекта>…`. Каждый берётся с основной
-   ветки во временную копию, кандидат кладётся в её node_modules, и проект проверяет себя сам. Красная проверка повторяется с прежней версией:
-   сломанное до нас — не наше. Журналы — `.tmp/consumers/<проект>/`. Интеграционные и браузерные тесты гоняет сам проект. */
+/* A release candidate on the projects that use the package: `bun scripts/consumers.ts <commit> <project directory>…`. Each one is taken
+   from the main branch into a temporary copy, the candidate is put into its node_modules, and the project
+   checks itself. A red check is repeated with the previous version: what was broken before us is not ours.
+   Logs: `.tmp/consumers/<project>/`. The project runs its integration and browser tests itself. */
 import { mkdir, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
@@ -60,7 +61,7 @@ async function assertInstalled(copy: string, commit: string): Promise<void> {
     throw new Error(`the checks did not run on ${commit}: ${output.slice(-300)}`)
 }
 
-/* Что покраснело, без времени и цвета: по этим строкам прогоны сравниваются. */
+/* What went red, without timing and color: runs are compared by these lines. */
 function errorsOf(output: string): Set<string> {
   const lines = Bun.stripANSI(output).split('\n')
   return new Set(
@@ -110,7 +111,7 @@ async function check(project: string, commit: string): Promise<string[]> {
     return lines
   } finally {
     await must(copy, 'lane', 'worktree', 'rm', copy, '--discard')
-    /* Ветку без своих коммитов `rm` оставляет, если основная ушла вперёд за время проверки. */
+    /* `rm` keeps a branch with no commits of its own if the main branch moved ahead during the check. */
     await run(project, 'git', 'branch', '-D', BRANCH)
   }
 }

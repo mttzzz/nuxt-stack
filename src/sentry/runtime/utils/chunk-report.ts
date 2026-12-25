@@ -9,8 +9,8 @@ declare global {
   }
 }
 
-/* Сбой чанка, после которого перезагрузки не будет. Сама ошибка исключением не уходит: её текст стоит в `ignoreErrors`, и вместе с ней
-   пропал бы отчёт. Она лежит в теге и в контексте. */
+/* A chunk failure that no reload will follow. The error itself is not sent as an exception: its text is in `ignoreErrors`, and the report
+   would be lost with it. It is kept in a tag and in the context. */
 
 export const BLOCKED_CHUNK_TITLES = {
   'circuit-breaker': 'Чанк не загрузился, перезагрузки исчерпаны',
@@ -22,20 +22,21 @@ export interface ChunkReportSdk {
   addBreadcrumb: (breadcrumb: Breadcrumb) => unknown
 }
 
-/** Отчёт об исходах deploy guard, при которых приложение живо: один на причину за документ, guard повторяет их на каждый сбой. */
+/** Report of deploy guard outcomes where the app stays alive: one per reason per document, the guard repeats them on every failure. */
 export function reportBlockedChunks(sdk: ChunkReportSdk): void {
   const reported = new Set<string>()
   window.addEventListener(CHUNK_RELOAD_BLOCKED_EVENT, ({ detail }) => {
-    /* Эти два шлёт ранний отчёт из <head> (build/early-beacon.ts): SDK к ним может быть не поднят. */
+    /* These two are sent by the early report from <head> (build/early-beacon.ts): the SDK may not be
+       started yet when they occur. */
     if (detail.reason === 'unsupported-browser' || detail.reason === 'retry-failed') return
     if (reported.has(detail.reason)) return
     reported.add(detail.reason)
 
     const text = detail.error instanceof Error ? detail.error.message : String(detail.error)
-    /* Тег Sentry — одна строка до 200 знаков. */
+    /* A Sentry tag is a single line of up to 200 characters. */
     const error = clip(text.replaceAll(/\s+/gu, ' ').trim(), 200)
     if (detail.reason === 'not-stale') {
-      /* Вкладка работает: не issue, а контекст для следующих событий. */
+      /* The tab works: not an issue, but context for subsequent events. */
       sdk.addBreadcrumb({
         category: 'chunk-reload',
         level: 'warning',

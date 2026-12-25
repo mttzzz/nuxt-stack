@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* РЕДАКТОР ПЕРИОДА: готовые периоды и календарь. На узком экране месяц один, а периоды — строками над ним. */
+/* PERIOD EDITOR: preset periods and a calendar. On a narrow screen there is one month, and the periods are rows above it. */
 
 import { parseDate } from '@internationalized/date'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
@@ -13,7 +13,7 @@ import { type PresetAs, presetValue } from './preset-value.ts'
 const { value, presetAs } = defineProps<{ value: DateRangeValue; presetAs: PresetAs }>()
 const emit = defineEmits<{ pick: [value: DateRangeValue] }>()
 
-/* Уже двум месяцам рядом с периодами не встать. */
+/* On anything narrower, two months do not fit next to the periods. */
 const media = window.matchMedia('(max-width: 719px)')
 const isNarrow = ref(media.matches)
 const follow = () => {
@@ -22,7 +22,7 @@ const follow = () => {
 media.addEventListener('change', follow)
 onBeforeUnmount(() => media.removeEventListener('change', follow))
 
-/* Редактор приезжает отдельным файлом и в первый раз опаздывает к автофокусу окна: клавиатура осталась бы снаружи. */
+/* The editor arrives as a separate file and the first time is late for the window's autofocus: the keyboard would be left outside. */
 const panel = useTemplateRef<HTMLElement>('panel')
 onMounted(() => panel.value?.querySelector('button')?.focus())
 
@@ -37,11 +37,12 @@ const presets = computed(() =>
 )
 
 const { start, end } = value
-/* Диапазон из одного края не выделяем: первый же щелчок достроил бы его до чужого. */
+/* A range with only one end is not highlighted: the very first click would complete it into a range
+   the user did not intend. */
 const range = shallowRef(start && end ? { start: parseDate(start), end: parseDate(end) } : undefined)
 const shown = start || end ? parseDate(start || end) : undefined
 
-/* После первого щелчка конца ещё нет. */
+/* After the first click there is no end yet. */
 function select(next: unknown): void {
   const chosen = next as typeof range.value
   range.value = chosen

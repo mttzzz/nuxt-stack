@@ -8,7 +8,7 @@ import { ACTED, ACTED_CORRECT } from './stand/act.ts'
 import { CORRECT } from './stand/look.ts'
 import { startStand } from './stand/server.ts'
 
-/* Действия со страницей: каждую поломку называет её шаг, а на правильных страницах молчат все. */
+/* Actions on a page: each breakage is named by its step, and on correct pages all steps stay silent. */
 setDefaultTimeout(600_000)
 
 const stand = startStand()
@@ -22,7 +22,7 @@ afterAll(async () => {
   await stand.stop()
 })
 
-/* Страниц разом: каждая — до пяти окон браузера. */
+/* Pages in parallel: each takes up to five browser windows. */
 let free = 4
 const waiting: (() => void)[] = []
 
@@ -75,7 +75,7 @@ describe.concurrent('правильные страницы', () => {
   })
 })
 
-/* Нажато, набрано и отправлено всё, что нашлось, а данные стенда целы. */
+/* Everything found has been clicked, typed into and submitted, yet the stand's data is intact. */
 test('ни одна запись не дошла до сервера', () => {
   expect(stand.writes).toEqual([])
 })

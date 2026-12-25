@@ -1,5 +1,6 @@
-/* Портал за входом с двумя открытыми страницами: одну рисует сервер, другая готова со сборки. Собирается копией во временном каталоге с
-   пакетом в node_modules (test/cli/helpers/site.ts). */
+/* A portal behind sign-in with two public pages: the server renders one, the other is prerendered at build
+   time. It is built as a copy in a temporary directory with the package in node_modules
+   (test/cli/helpers/site.ts). */
 export default defineNuxtConfig({
   modules: ['@nuxt/ui', '@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',
@@ -14,13 +15,13 @@ export default defineNuxtConfig({
     '/former/**': { redirect: { to: '/terms', status: 301 } },
   },
   nitro: { preset: 'bun' },
-  /* Значение задаёт выкатка, при запуске сервера. */
+  /* The rollout sets the value, at server startup. */
   runtimeConfig: { public: { region: '' } },
   stack: {
     access: true,
     headers: { frameAncestors: ["'self'", 'https://client.example.com'] },
     sentry: { dsn: process.env.FIXTURE_DSN!, org: 'example-org', project: 'fixture' },
   },
-  /* О странице `/terms` сайт не говорит нигде. */
+  /* The site says nothing anywhere about the `/terms` page. */
   $production: { stack: { search: ['/about'] } },
 })

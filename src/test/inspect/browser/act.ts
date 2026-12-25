@@ -1,4 +1,4 @@
-/* То, чем осмотр трогает страницу: найти поле, прочитать экран, опустить клавиатуру. */
+/* What the inspection uses to touch the page: find a field, read the screen, lower the keyboard. */
 
 import type { Edges, Finding, PageApi, Spot } from './api.ts'
 import { findingOn, isScroller, isShown, isTransparent, labelOf, MENU, placeOf, POPUP, styleOf } from './boxes.ts'
@@ -55,7 +55,7 @@ export const names: PageApi['names'] = (selector) =>
     isShell: element.closest(`header,${MENU}`) !== null,
   }))
 
-/* Кнопка формы — последняя `submit`; без неё — последняя, чьё слово значит «отправить». Кнопки строк таблицы не в счёт. */
+/* The form's button is the last `submit`; without one, the last whose word means "send". Table row buttons don't count. */
 export const submit: PageApi['submit'] = (buttons, words) => {
   const all = usable(buttons)
   const own = all.findLastIndex(
@@ -80,7 +80,7 @@ export const isBusy: PageApi['isBusy'] = (buttons, name) =>
 
 export const lines: PageApi['lines'] = () => document.body.innerText.split('\n').map(oneLine).filter(Boolean)
 
-/* В консоль прод-сборка об этом не пишет: без вопроса осмотр мерил бы сам экран ошибки. */
+/* A prod build does not log this to the console: without this check the inspection would measure the error screen itself. */
 export const crash: PageApi['crash'] = () => {
   const error = nuxtApp()?.payload?.error
   return error ? `${error.statusCode ?? ''} ${error.message ?? ''}`.trim() : undefined
@@ -118,7 +118,7 @@ export const push: PageApi['push'] = async (path) => {
   await nuxtApp()?.$router?.push(path)
 }
 
-/* Настоящее событие всплывает: клиент запросов слушает его на окне. */
+/* The real event bubbles: the query client listens for it on the window. */
 export const comeBack: PageApi['comeBack'] = () => {
   document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
   dispatchEvent(new Event('focus'))
@@ -134,6 +134,17 @@ export const popups: PageApi['popups'] = () =>
 
 const pageScroller = (): Element => document.scrollingElement ?? document.documentElement
 
+const MAX_HEIGHT = 8_000
+
+export const fullHeight: PageApi['fullHeight'] = () => {
+  let hidden = pageScroller().scrollHeight - innerHeight
+  for (const box of document.querySelectorAll('body *')) {
+    if (box.scrollHeight <= box.clientHeight || !isScroller(styleOf(box).overflowY) || !isShown(box)) continue
+    hidden = Math.max(hidden, box.scrollHeight - box.clientHeight)
+  }
+  return Math.min(innerHeight + Math.max(hidden, 0), MAX_HEIGHT)
+}
+
 function stickyIn(box: Element): Finding[] {
   const found: Finding[] = []
   const isPage = box === pageScroller()
@@ -144,7 +155,7 @@ function stickyIn(box: Element): Finding[] {
     if (position !== 'sticky' || top === 'auto') continue
     const own = element.getBoundingClientRect()
     if (own.width < 100 || own.top < frame.top - 2 || own.top > frame.top + 200) continue
-    /* Вложенное закреплённое места не добавляет. */
+    /* A nested pinned element adds no space. */
     if (held.some((other) => other.contains(element))) continue
     held.push(element)
     const gap = own.top - frame.top
@@ -161,7 +172,7 @@ function stickyIn(box: Element): Finding[] {
   return found
 }
 
-/* Листает сама: закреплённое видно только на пролистанной странице. */
+/* Scrolls by itself: pinned elements are visible only on a scrolled page. */
 export const stickies: PageApi['stickies'] = () => {
   const boxes = [pageScroller(), ...document.querySelectorAll('body *')].filter(
     (box) =>
@@ -178,7 +189,7 @@ export const stickies: PageApi['stickies'] = () => {
   })
 }
 
-/* Держатель уведомлений бывает выше их самих. */
+/* The notification holder can be taller than the notifications themselves. */
 export const toastBand: PageApi['toastBand'] = (words) => {
   const pattern = new RegExp(words, 'iu')
   const holder = [...document.querySelectorAll<HTMLElement>('body *')].find(
@@ -196,33 +207,60 @@ export const toastBand: PageApi['toastBand'] = (words) => {
   return caught < 8 ? undefined : findingOn('пустота вокруг уведомления ловит нажатия', holder, `${caught} px`)
 }
 
+/* What is left above the keyboard; `undefined` — there is none. */
+let aboveKeys: number | undefined
+
 export const fakeKeyboard: PageApi['fakeKeyboard'] = () => {
-  const viewport = Object.assign(new EventTarget(), {
-    width: innerWidth,
-    height: innerHeight,
-    offsetTop: 0,
-    offsetLeft: 0,
-    scale: 1,
+  const viewport = Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, scale: 1 })
+  /* The size is asked for each time. At the start of a document, before its meta viewport is read, the window of a phone is still wider and
+     taller, and a list sized by that number would not fit. */
+  Object.defineProperties(viewport, {
+    width: { get: () => innerWidth },
+    height: { get: () => aboveKeys ?? innerHeight },
+    pageTop: { get: () => scrollY + viewport.offsetTop },
   })
-  Object.defineProperty(viewport, 'pageTop', { get: () => scrollY + viewport.offsetTop })
   Object.defineProperty(globalThis, 'visualViewport', { value: viewport, configurable: true })
 }
 
 export const keyboard: PageApi['keyboard'] = (visible) => {
-  Object.assign(visualViewport!, { width: innerWidth, height: visible ?? innerHeight, offsetTop: 0 })
+  aboveKeys = visible ?? undefined
   visualViewport!.dispatchEvent(new Event('resize'))
+}
+
+export const leave: PageApi['leave'] = () => {
+  ;(document.activeElement as HTMLElement | null)?.blur()
+}
+
+interface Read {
+  state: { error: unknown; fetchFailureReason: unknown }
+  observers: { options: { enabled?: boolean | ((read: Read) => boolean); meta?: { ownFailure?: unknown } } }[]
+}
+
+/* The mark is read the way the strip of the package reads it: someone who shows the read and has not marked it expects words. */
+export const silentReads: PageApi['silentReads'] = () => {
+  const client = nuxtApp()?.vueApp?._context.provides.VUE_QUERY_CLIENT as
+    | { getQueryCache: () => { getAll: () => Read[] } }
+    | undefined
+  return (client?.getQueryCache().getAll() ?? []).flatMap((read) => {
+    const { request } = (read.state.error ?? read.state.fetchFailureReason ?? {}) as { request?: unknown }
+    const isExpected = read.observers.some(
+      ({ options: { enabled, meta } }) =>
+        (typeof enabled === 'function' ? enabled(read) : enabled) !== false && meta?.ownFailure !== true,
+    )
+    return typeof request === 'string' && !isExpected ? [new URL(request, location.href).pathname] : []
+  })
 }
 
 export const hiddenField: PageApi['hiddenField'] = (visible) => {
   const field = document.activeElement
   if (!field?.matches('input,textarea')) return undefined
-  /* Страницу, которая листается, и поле вне закреплённой оболочки телефон подвинет сам, а подставная клавиатура — нет. */
+  /* The phone itself will move a scrolling page and a field outside a pinned shell, but the fake keyboard will not. */
   if (pageScroller().scrollHeight > innerHeight + 1) return undefined
   let isHeld = false
   for (let node: Element | null = field; node; node = node.parentElement) isHeld ||= styleOf(node).position === 'fixed'
   if (!isHeld) return undefined
   const { top, bottom, height } = field.getBoundingClientRect()
-  /* Высокое поле целиком не поместится: хватит трёх строк. */
+  /* A tall field will not fit entirely: three lines are enough. */
   if (height > visible * 0.6 && Math.min(bottom, visible) - Math.max(top, 0) > 60) return undefined
   if (bottom <= visible + 1 && top >= -1) return undefined
   return `поле на ${Math.round(top)}…${Math.round(bottom)}, видно до ${visible}`

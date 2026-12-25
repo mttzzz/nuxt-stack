@@ -21,9 +21,10 @@ const INSTALL = `
 `
 
 /**
- * Шаг мигратора: ставит таблицу пульса, владелец — роль мигратора, и приводит её строки к списку потоков. Счётчиков не трогает, а строку
- * потока, которого в списке больше нет, удаляет: он молчал бы вечно, и тревога о нём не кончилась бы. `appRole` — роль подов, если это
- * другая роль: ей даётся только запись исходов.
+ * Migrator step: creates the heartbeat table, owned by the migrator role, and brings its rows in line with
+ * the list of flows. It does not touch the counters, and deletes the row of a flow that is no longer in the
+ * list: it would stay silent forever, and the alert about it would never end.
+ * `appRole` is the pods' role, if it is a different role: it is granted only the recording of outcomes.
  */
 export function flowsSchema({ flows, appRole }: { flows: FlowList; appRole?: string }): MigrationStep {
   return {
@@ -36,8 +37,8 @@ export function flowsSchema({ flows, appRole }: { flows: FlowList; appRole?: str
         await client.begin((sql) => sql.unsafe(INSTALL))
         log('схема установлена')
       }
-      /* Прежние поды пишут и во время выкатки, поэтому трогаются только отличия: любой `on conflict` ждал бы их и в строках, где менять
-         нечего. */
+      /* The old pods also write during a rollout, so only the differences are touched: any `on conflict`
+         would wait for them even on rows where there is nothing to change. */
       const removed = await client<Array<{ name: string }>>`
         with declared as (
           select key as name, value ->> 'title' as title, value ->> 'kind' as kind,

@@ -1,11 +1,12 @@
-/* Своя схема, как у pg-boss: drizzle-kit проекта её не видит и не трогает, а ставит шаг мигратора `./migrate.ts`. */
+/* A separate schema, as with pg-boss: the project's drizzle-kit does not see or touch it; it is installed by
+   the migrator step `./migrate.ts`. */
 
 import { bigint, integer, jsonb, pgSchema, text, timestamp } from 'drizzle-orm/pg-core'
 
 export const SCHEMA_NAME = 'nuxt_stack_operations'
 export const TABLE_NAME = 'operations'
 
-/** Что повтор получит вместо ответа: больше об отказе не хранится ничего. */
+/** What a repeat will get instead of the response: nothing more about the refusal is stored. */
 export interface Refusal {
   status: number
   message: string
@@ -20,7 +21,7 @@ export const operations = pgSchema(SCHEMA_NAME).table(TABLE_NAME, {
   boundaryLength: integer('boundary_length').notNull(),
   bodyHash: text('body_hash'),
   state: text('state', { enum: ['running', 'done', 'failed'] }).notNull(),
-  /** `{ ref }`, только у ручки с `reply`. */
+  /** `{ ref }`, only for an endpoint with `reply`. */
   result: jsonb('result').$type<{ ref?: unknown }>(),
   failure: jsonb('failure').$type<Refusal>(),
   heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }).notNull().defaultNow(),

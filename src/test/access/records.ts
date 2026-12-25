@@ -1,8 +1,9 @@
-/* ЗАПИСИ, КОТОРЫМИ ПРОВЕРЯЮТ ПРАВА: где в адресе и в теле стоит запись, чем её подменить и как узнать чужую в ответе и в базе. Вид записи
-   узнают по имени: `client` — это `clientId`, `toClientId`, `clientIds` и `:id` после `/clients/` и `/my-clients/`. */
+/* RECORDS USED TO CHECK ACCESS RIGHTS: where a record stands in the address and in the body, what to replace it with and how to recognise
+   someone else's in the response and in the database. The kind of record is recognised by name: `client` is `clientId`, `toClientId`,
+   `clientIds` and `:id` after `/clients/` and `/my-clients/`. */
 import { fieldOf, isSample, type Leaf, tokenOf } from './body.ts'
 
-/** Одна запись своя, остальные чужие. Ярлык чужой — слово, которым её назовёт таблица; `foreign` — «чужая». */
+/** One record is one's own, the rest are foreign. A foreign one's label is the word the table will call it by; `foreign` is «чужая». */
 export interface AccessRecords {
   own?: string
   foreign?: string
@@ -28,14 +29,14 @@ const split = (name: string): string[] =>
     .toLowerCase()
     .match(/[\p{L}\d]+/gu) ?? []
 const isId = (name: string): boolean => /^ids?$/u.test(split(name).at(-1) ?? '')
-/* Основа слова: `companies` и `company`, `statuses` и `status` — одно. */
+/* Word stem: `companies` and `company`, `statuses` and `status` are the same. */
 const stemOf = (name: string): string => name.replace(/[es]+$/u, '').replace(/y$/u, 'i')
 const wordsOf = (name: string): string[] =>
   split(name)
     .slice(0, isId(name) ? -1 : undefined)
     .map(stemOf)
 
-/* Последнее слово поля, в котором лежит адрес или ключ файла. */
+/* The last word of a field that holds a file's address or key. */
 const FILE_WORDS = new Set(
   split('url uri href src path key image avatar photo picture logo pdf file attachment document scan').map(stemOf),
 )
@@ -43,7 +44,7 @@ const isFile = (field: string): boolean => !isId(field) && FILE_WORDS.has(wordsO
 
 const RINGS = ['9876543210', 'abcdef', 'ghijklmnopqrstuvwxyz', 'ABCDEF', 'GHIJKLMNOPQRSTUVWXYZ']
 
-/** Id того же вида, под которым записи нет: с ответом на него сравнивают ответ на чужую. */
+/** An id of the same kind with no record under it: the response to it is compared with the response to a foreign one. */
 export function nowhere(id: string): string {
   if (/^\d{1,6}$/u.test(id)) return String(900_000_000 + Number(id))
   const turned = id.slice(-6).replaceAll(/[a-z\d]/giu, (char) => {
@@ -58,13 +59,19 @@ export const foreignOf = (records: AccessRecords): Foreign[] =>
     label === 'own' || value === undefined ? [] : [{ label, value }],
   )
 
-export function createRecords(described: Readonly<Record<string, string | AccessRecords>>, files: AccessRecords = {}) {
+export function createRecords(
+  described: Readonly<Record<string, string | AccessRecords>>,
+  files: AccessRecords = {},
+  links: readonly string[] = [],
+) {
+  const plain = new Set(links.map((name) => split(name).join()))
+  const holdsFile = (field: string): boolean => isFile(field) && !plain.has(split(field).join())
   const kinds = Object.entries(described)
     .map(([name, records]) => ({
       words: wordsOf(name),
       records: typeof records === 'string' ? { own: records } : records,
     }))
-    /* Длинное имя точнее: `projectStatus` раньше `status`. */
+    /* A longer name is more precise: `projectStatus` comes before `status`. */
     .toSorted((a, b) => b.words.length - a.words.length)
   const all = kinds.map(({ records }) => records)
 
@@ -79,28 +86,30 @@ export function createRecords(described: Readonly<Record<string, string | Access
     marks.set(value, { label, value, token: tokenOf(value) })
   }
 
-  /** Чем заполнить поле, чтобы ручка приняла свою запись. */
+  /** What to fill the field with so that the endpoint accepts one's own record. */
   function ownOf(field: string): readonly unknown[] {
-    const { own } = (isFile(field) ? files : find(field)) ?? {}
+    const { own } = (holdsFile(field) ? files : find(field)) ?? {}
     if (own === undefined) return []
     const number = Number(own)
     return [own, [own], ...(Number.isNaN(number) ? [] : [number, [number]])]
   }
 
   return {
-    /** Чужое, которое ищут в ответах и в базе. */
+    /** The foreign values searched for in responses and in the database. */
     marks: [...marks.values()],
-    /** Всё, чему положено быть в базе. */
+    /** Everything that is supposed to be in the database. */
     ids: all.flatMap((records) => Object.values(records).filter((id) => id !== undefined)),
-    /** Записи параметра адреса: `path` — маршрут до него. */
+    /** Own records that can be recognised: what a select is asked for to learn its kind. */
+    owns: all.flatMap(({ own = '' }) => (isDistinct(own) ? [own] : [])),
+    /** Records of an address parameter: `path` is the route up to it. */
     ofParameter: (path: string, name: string): AccessRecords | undefined => find(name) ?? find(path),
     ownOf,
     /** What to put into the field instead of `value`; `undefined` — it looks like an id or a file, but there is nothing to compare with. */
     foreignOf({ path, value }: Leaf): { isFile: boolean; records: Foreign[] } | undefined {
       const field = fieldOf(path)
       if (typeof value === 'boolean') return { isFile: false, records: [] }
-      const isAddress = isFile(field)
-      /* Своя запись узнаётся и под чужим именем: `{ target: 'c-1' }`. */
+      const isAddress = holdsFile(field)
+      /* One's own record is recognised under another name too: `{ target: 'c-1' }`. */
       const known = all.find(({ own = '' }) => isDistinct(own) && own === String(value)) ?? find(field)
       const foreign = foreignOf((isAddress ? files : known) ?? {})
       if (isAddress ? files.own === undefined || foreign.length === 0 : known === undefined && isId(field))

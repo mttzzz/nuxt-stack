@@ -14,7 +14,8 @@ import { type InspectOptions, type PagesOptions, walk } from '../../src/test/ins
 import type { InspectWindow } from '../../src/test/inspect/window.ts'
 import { startStand } from './stand/server.ts'
 
-/* Обход целого портала на стенде без Nuxt: адреса, самопроверка, роли, то, что смотрят раз. Шаги страниц проверяет `act.test.ts`. */
+/* Crawl of a whole portal on the test stand without Nuxt: addresses, self-test, roles, what is checked only once.
+   The page steps are checked by `act.test.ts`. */
 setDefaultTimeout(300_000)
 
 const HOME = process.cwd()
@@ -68,6 +69,16 @@ describe('адреса', () => {
     expect(
       log.filter((line) => line.includes(' из 4 ')).map((line) => /из 4 (?<page>\S+):/u.exec(line)?.groups?.page),
     ).toEqual(expect.arrayContaining(['/', '/orders', '/orders/[id]', '/auth/signin']))
+  })
+
+  test('a card whose code is still loading after the click', async () => {
+    const { report } = await inspect(['/stock-slow', '/orders/:id()'])
+    expect(report).toMatchObject({ pages: 2, failures: [] })
+  })
+
+  test('a card behind a row whose first cell only unfolds it', async () => {
+    const { report } = await inspect(['/stock', '/orders/:id()'])
+    expect(report).toMatchObject({ pages: 2, failures: [] })
   })
 
   test('маршрут с переадресацией — не страница', async () => {
@@ -243,6 +254,47 @@ test('a window closed before the answer came does not fail the walk', async () =
     },
   )
   expect(report.failures).toEqual([])
+})
+
+describe('signing in', () => {
+  test('a refusal is an error, not a walk as a guest', async () => {
+    const refused = { ok: () => false, status: () => 400, url: () => '/api/dev-login' }
+    await expect(inspect(['/ok-lists'], { signIn: async () => refused })).rejects.toThrow(
+      'вход не удался: 400 /api/dev-login',
+    )
+  })
+
+  test('one at a time: the code of an address may lie in one row', async () => {
+    let [now, most] = [0, 0]
+    const { report } = await inspect(['/', '/ok-lists', '/orders', '/ok-table'], {
+      async signIn(context, role) {
+        now += 1
+        most = Math.max(most, now)
+        await Bun.sleep(50)
+        now -= 1
+        await signIn(context, role)
+      },
+    })
+    expect(report.failures).toEqual([])
+    expect(most).toBe(1)
+  })
+})
+
+describe('axe', () => {
+  const steps = STEPS.filter(({ name }) => name === 'телефон')
+
+  test('colours below the first screen of a fixed shell', async () => {
+    const { keys } = await inspect(['/pale-below'], {}, { steps })
+    expect(keys).toContain('не прочесть | * | #fdfdfd на #ffffff')
+  })
+
+  test('the viewport is one cause for the whole portal', async () => {
+    const { report } = await inspect(['/no-zoom', '/no-zoom-dark'], {}, { steps })
+    const causes = report.causes.filter(({ key }) => key.startsWith('страницу нельзя увеличить'))
+    expect(causes.map(({ key, pages }) => [key, pages])).toEqual([
+      ['страницу нельзя увеличить | * | meta[name=viewport]', ['/no-zoom', '/no-zoom-dark']],
+    ])
+  })
 })
 
 test('запрос, об отказе которого молчат, — одна причина на все страницы', async () => {

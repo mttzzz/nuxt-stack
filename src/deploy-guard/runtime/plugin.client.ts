@@ -8,8 +8,9 @@ import { createChunkGuard } from './chunk-guard.ts'
 import { firstScreen } from './first-screen.client.ts'
 import { loadState } from './load-state.ts'
 
-/* Сбои чанков после монтирования; до него их ведёт inline-скрипт (inline/dead-load.ts). Ошибку guard не гасит: импорт падает
-   по-настоящему, поэтому Vue и роутер при следующем обращении загрузят чанк заново, а не получат `undefined` вместо модуля. */
+/* Chunk failures after mounting; before it the inline script handles them (inline/dead-load.ts). The guard
+   does not swallow the error: the import really fails, so on the next access Vue and the router load
+   the chunk again instead of getting `undefined` in place of the module. */
 export default defineNuxtPlugin((nuxtApp) => {
   const state = loadState()
   if (state === undefined) {
@@ -18,8 +19,9 @@ export default defineNuxtPlugin((nuxtApp) => {
   const { app } = useRuntimeConfig()
   const router = useRouter()
 
-  /* Последний начатый переход. Упавший чанк перехода, который человек уже сменил другим, увёл бы его обратно. Переход, упавший раньше
-     этого middleware, в `started` не попадает — он последний и есть. */
+  /* The last navigation started. A failed chunk of a navigation the person has already replaced with another
+     would take them back. A navigation that failed before this middleware does not get into `started`:
+     it is the last one. */
   const started = new WeakSet<object>()
   let latest: { fullPath: string } | undefined
   let isNavigating = false
@@ -27,7 +29,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     started.add(to)
     latest = to
     isNavigating = true
-    /* Новый переход в работающем приложении: документ никуда не ушёл, что бы ни обещал `beforeunload`. */
+    /* A new navigation in a working application: the document has not gone anywhere, whatever `beforeunload` promised. */
     if (state.phase === 'mounted') {
       state.leaving = false
     }
@@ -41,7 +43,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     entryUrl: document.querySelector<HTMLScriptElement>(`script[type="module"][src*="${app.buildAssetsDir}"]`)?.src,
     retried: state.retried,
     isLeaving: () => state.leaving,
-    /* Вердикт пришёл посреди перехода — тогда на его страницу: щелчок не пропадёт. */
+    /* The verdict arrived in the middle of a navigation: then go to its page, so the click is not lost. */
     reload(target = isNavigating && latest ? router.resolve(latest.fullPath).href : undefined) {
       state.leaving = true
       if (target === undefined) {
@@ -55,22 +57,24 @@ export default defineNuxtPlugin((nuxtApp) => {
     },
   })
 
-  /* Код страниц, макетов и именованных middleware грузит переход, а вне перехода — только предзагрузка по ссылке. Отличить её сбой от сбоя
-     ленивого компонента больше не по чему: ошибка у них одна, а Safari не называет в ней и файла. */
+  /* The code of pages, layouts and named middleware is loaded by a navigation, and outside a navigation only by link prefetch. There is
+     nothing else to tell its failure from a lazy component's failure by: the error is the same, and Safari does not even name
+     the file in it. */
   let pageLoads = 0
-  /* Не сразу: пока грузится SDK Sentry, о сбое объявляют на несколько микрозадач позже самого сбоя (src/sentry/runtime/utils/quiet-import.ts). */
+  /* Not immediately: while the Sentry SDK is loading, a failure is announced several microtasks later than
+     the failure itself (src/sentry/runtime/utils/quiet-import.ts). */
   const loaded = (): void => {
     setTimeout(() => {
       pageLoads -= 1
     })
   }
-  /* Прокси, а не обёртка: функцией бывает и сам компонент страницы, и он обязан остаться собой. */
+  /* A proxy, not a wrapper: the page component itself can be a function too, and it must remain itself. */
   function watchLoads(holder: Record<string, unknown>, keys = Object.keys(holder), isPage = false): void {
     for (const key of keys) {
       const load = holder[key]
       if (typeof load !== 'function') continue
       holder[key] = new Proxy(load, {
-        /* Текст самого прокси — «native code», а по тексту загрузчика тесты проектов узнают файл страницы. */
+        /* The proxy's own text is "native code", and project tests recognize the page file by the loader's text. */
         get(target, name): unknown {
           return name === 'toString' ? () => String(target) : Reflect.get(target, name)
         },
@@ -83,7 +87,7 @@ export default defineNuxtPlugin((nuxtApp) => {
             }
             return result
           }
-          /* Вне перехода код страницы просит только предзагрузка. */
+          /* Outside a navigation only prefetch requests page code. */
           const isPrefetch = isPage && state!.phase === 'mounted' && !isNavigating
           return (isPrefetch && firstScreen()?.then(run)) || run()
         },
@@ -104,9 +108,10 @@ export default defineNuxtPlugin((nuxtApp) => {
       void guard.chunkFailed(error, { isAwaited: pageLoads === 0 || isNavigating })
     }
   })
-  /* О новой неудаче скажет `onError`. */
+  /* `onError` will report a new failure. */
   const openAgain = (path: string): void => void router.push(path).catch(() => {})
-  /* Пока guard решает, переход ещё идёт: вердикт о самом чанке, придя раньше, тоже должен открыть его страницу. */
+  /* While the guard is deciding, the navigation is still in progress: a verdict about the chunk itself,
+     if it comes first, must open its page too. */
   async function stopNavigation(error: unknown, path: string): Promise<void> {
     const asked = latest
     const isWanted = (): boolean => latest === asked

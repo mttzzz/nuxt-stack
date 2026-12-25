@@ -187,8 +187,8 @@ stackGuards({
 - `controlNames`: имя — `aria-label`, `title` или слова внутри, полю — подпись `UFormField` или `label`. Подсказка `UTooltip` именем не становится, и
   на телефоне её нет.
 - `pageWeight` называет место правки, а не страницу: `<LazyUCalendar>` в одном поле даты снимает вес со всех, кто его зовёт. График под `Lazy…`
-  сдвигает то, что ниже, — дайте блоку постоянную высоту. With `v-if="data"` the browser asks for its code only after the answer has come: start both together,
-  `void import('…/chart.vue')` next to the read.
+  сдвигает то, что ниже, — дайте блоку постоянную высоту. Do not start its code early "together with the data": it competes with the
+  data. A home page with charts on a slow phone, numbers seen: 2.53 s with the charts in the page, 2.00 s with `Lazy…`, 2.20 s with an early start.
 - `apiRoutes` не видит ручек, заведённых модулем или в `nuxt.config.ts`, и адресов, собранных не с `/api/`.
 - `idleRoutes` looks for addresses in `app`, `shared`, `layers`, `server`, `services`, `packages`, `scripts` and the settings of delivery. Tests do not count:
   they outlive the page too. A client that hides `/api` in its base address (`openapi-fetch`) is invisible, so name its directory in `except`.

@@ -5,20 +5,31 @@
 
 import type { TableRow } from '@nuxt/ui'
 import { navigateTo, preloadRouteComponents, useAppConfig } from 'nuxt/app'
-import { type Component, computed, h, ref, useTemplateRef, watch } from 'vue'
+import {
+  type Component,
+  computed,
+  h,
+  onBeforeUnmount,
+  onMounted,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 
 import { UButton, UCheckbox, UEmpty, UIcon, UTable } from '#components'
 
-import { createFailureText, isOutage } from '../errors/index.ts'
+import { createFailureText } from '../errors/index.ts'
 import { EmptyListIcon } from '../icons.ts'
-import { type DataTableColumn, sized } from './columns.ts'
+import { type DataTableColumn, fitting, sized } from './columns.ts'
 import { useListScroll } from './list-scroll.ts'
 import type { List } from './list.ts'
 import { usePlace } from './place.ts'
 
 defineOptions({ inheritAttrs: false })
 
-/* Что значит каждый проп — в data-table.d.vue.ts. */
+/* What each prop means is in data-table.d.vue.ts. */
 const {
   list,
   columns,
@@ -37,10 +48,10 @@ const {
 const selected = defineModel<Row[]>('selected')
 
 const { icons } = useAppConfig().ui
-const failureText = createFailureText()
+const failureText = list.failureText ?? createFailureText()
 const formatCount = (count: number) => count.toLocaleString('ru')
 
-const { rows, status, stale, isLate, hasMore, totalItems, pendingHeadCount } = list
+const { rows, status, stale, isLate, refusal, hasMore, totalItems, pendingHeadCount } = list
 const table = useTemplateRef<{ $el: HTMLElement }>('table')
 const scroller = () => table.value?.$el
 useListScroll(scroller, list)
@@ -51,11 +62,6 @@ function onScroll(): void {
   isDeep.value = (scroller()?.scrollTop ?? 0) > 400
 }
 
-/* An outage is the strip's to name, and calling `failureText` would silence it: only a refusal on the merits is told here. */
-const refusal = computed(() => {
-  const failure = list.failure.value
-  return failure && (list.ownFailure || !isOutage(failure)) ? failure : undefined
-})
 /* A repeat cannot change these answers: no button, and no «try again» in the words. */
 const FINAL_ANSWERS: Record<number, string> = { 401: 'Нет доступа', 403: 'Нет доступа', 404: 'Не найдено' }
 const finalAnswer = computed(() => FINAL_ANSWERS[refusal.value?.status ?? 0])
@@ -65,36 +71,30 @@ const reason = computed(
     failureText(refusal.value, { isWrite: false, fallback: finalAnswer.value ?? 'Попробуйте ещё раз' }),
 )
 
-/* Прежние строки бледнеют и ждут под полосой, только если ответ задержался; первой загрузке показать нечего, и полоса нужна ей сразу. */
+/* The previous rows fade and wait under the bar only when the answer is late; the first load has nothing to show and needs the bar at once. */
 const isPale = computed(() => isLate.value || isReturning.value)
-/* Nothing to show and nothing to tell: the first answer is on its way, or the strip is waiting for it. */
-const isAwaited = computed(
-  () =>
-    status.value === 'idle' ||
-    status.value === 'pending' ||
-    (status.value === 'error' && !refusal.value && rows.value.length === 0),
-)
-const isLoading = computed(() => isPale.value || (!stale.value && isAwaited.value))
+const isLoading = computed(() => isReturning.value || list.isLoading.value)
 
-/* Слова — про ответ, который на экране: пока едет следующий, причина прежняя. */
+/* The words are about the answer on the screen: while the next one is on its way, the reason stays the previous one. */
 const isNarrowed = computed<boolean>((shown) => {
   if (stale.value && shown !== undefined) return shown
   return list.search.value !== '' || Object.keys(list.filters.apiFilters.value).length > 0
 })
-/* Не `resetFilters`: он вернул бы фильтр по умолчанию, под который ничего и не подошло. */
+/* Not `resetFilters`: it would bring back the default filter, under which nothing was found. */
+const OWN_SLOTS = ['empty', 'nothing-found', 'selected']
 function widen(): void {
   list.search.value = ''
   for (const key of Object.keys(list.filters.activeFilters)) list.filters.removeFilter(key)
 }
 
-/* `h(UCheckbox, …)` роняет проверку типов проекта: «union type that is too complex» (TS2590). */
+/* `h(UCheckbox, …)` breaks a project's type check: «union type that is too complex» (TS2590). */
 const Checkbox: Component = UCheckbox
-/* Подпись — на всю ячейку: промах мимо галочки открыл бы строку. */
+/* The label covers the whole cell: a near miss of the checkbox would open the row. */
 const checkbox = (props: Record<string, unknown>) =>
   h('label', { class: 'absolute inset-0 flex items-center justify-center' }, h(Checkbox, props))
 const selectColumn: DataTableColumn<Row> = {
   id: 'select',
-  meta: { width: '3rem', class: { th: 'relative', td: 'relative' } },
+  meta: { width: '2.5rem', class: { th: 'relative', td: 'relative' } },
   header: ({ table: api }) =>
     checkbox({
       'aria-label': 'Выбрать все показанные',
@@ -109,9 +109,50 @@ const selectColumn: DataTableColumn<Row> = {
     }),
 }
 const isSelectable = computed(() => selected.value !== undefined)
-const shownColumns = computed(() => sized(isSelectable.value ? [selectColumn, ...columns] : columns))
 
-/* Выбор хранит сами строки: у ушедшей с экрана сумму больше взять неоткуда. */
+/* The table's width in rem, for `from`. Until it is measured — never, in a component test without layout — every column is shown. The
+   observer reports before the first paint, so a column that does not fit never flashes. */
+const width = ref(Number.POSITIVE_INFINITY)
+let resizes: ResizeObserver | undefined
+onMounted(() => {
+  const element = scroller()
+  if (!element) return
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+  resizes = new ResizeObserver(() => {
+    width.value = element.clientWidth / rem
+  })
+  resizes.observe(element)
+})
+onBeforeUnmount(() => resizes?.disconnect())
+
+const shownColumns = computed(() => {
+  const kept = fitting(columns, () => width.value)
+  return sized(isSelectable.value ? [selectColumn, ...kept] : kept)
+})
+
+/* Rows are of the project's height: those not drawn yet count as the average of the drawn ones, or the end of the list is not where the
+   scrollbar says and the next page is never asked for. */
+const rowHeight = shallowRef(65)
+let average = 0
+let learning: number | undefined
+/* Rows are measured inside a ResizeObserver: a re-render there would resize them again in the same frame, which the browser reports as an
+   error. */
+function learn(): void {
+  learning = undefined
+  rowHeight.value = Math.round(average)
+}
+function measureRow(element: Element, entry?: ResizeObserverEntry): number {
+  const height = entry?.borderBoxSize?.[0]?.blockSize ?? (element as HTMLElement).offsetHeight
+  if (height > 0) {
+    average = average === 0 ? height : average + (height - average) / 10
+    if (Math.abs(average - rowHeight.value) > rowHeight.value / 10) learning ??= requestAnimationFrame(learn)
+  }
+  return height
+}
+/* A new object each time: `UTable` then counts every row anew, those not drawn too. */
+const virtualize = computed(() => ({ estimateSize: rowHeight.value, measureElement: measureRow }))
+
+/* The selection keeps the rows themselves: there is nowhere else to take the sum of a row that left the screen. */
 const rowSelection = computed({
   get: () => Object.fromEntries((selected.value ?? []).map(({ id }) => [id, true])),
   set(chosen: Record<string, boolean>) {
@@ -126,13 +167,19 @@ watch(rows, (shown) => {
   const next = known.map((row) => fresh.get(row.id) ?? row)
   if (next.some((row, index) => row !== known[index])) selected.value = next
 })
+/* A row that left the list leaves the selection too, or its sum counts a row that is not there. */
+onScopeDispose(
+  list.onRemoved((isGone) => {
+    if (selected.value?.some(isGone)) selected.value = selected.value.filter((row) => !isGone(row))
+  }),
+)
 
 const isClickable = computed(() => to !== undefined || onOpen !== undefined || isSelectable.value)
 function open(row: Row, isNewTab: boolean): void {
   if (to) void navigateTo(to(row), isNewTab ? { open: { target: '_blank' } } : {})
   else onOpen?.(row)
 }
-/* Щелчком кончается и выделение текста, а щелчок по уже выделенному его ещё не снял: важно, прибавилось ли оно за это нажатие. */
+/* A click also ends a text selection, and a click on selected text has not cleared it yet: what matters is whether it grew during this press. */
 let selectedText = ''
 function onSelect(event: Event, row: TableRow<Row>): void {
   const { shiftKey, altKey, ctrlKey, metaKey } = event as MouseEvent
@@ -141,7 +188,7 @@ function onSelect(event: Event, row: TableRow<Row>): void {
   if (to || onOpen) open(row.original, ctrlKey || metaKey)
   else row.toggleSelected()
 }
-/* Щелчка колесом `UTable` не замечает, а нажатие им Windows приняла бы за прокрутку. */
+/* `UTable` does not notice a wheel click, and Windows would take pressing the wheel as scrolling. */
 function onMouse(event: MouseEvent): void {
   if (event.type === 'mousedown') selectedText = String(getSelection())
   const target = event.target as Element
@@ -151,7 +198,15 @@ function onMouse(event: MouseEvent): void {
   event.preventDefault()
   if (event.type === 'auxclick') open(row, true)
 }
-/* Код страницы строки приезжает до щелчка, как у ссылки. */
+/* A smooth scroll (a native Home or End, `behavior: 'smooth'`) stops halfway: the first measurement of each row it passes rewrites the scroll
+   position. The ends are reached by a jump. */
+function onHomeOrEnd(event: KeyboardEvent): void {
+  const element = scroller()
+  if (!element || (event.target as Element).matches('input, textarea, select, [contenteditable]')) return
+  event.preventDefault()
+  element.scrollTop = event.key === 'Home' ? 0 : element.scrollHeight
+}
+/* The code of the row's page arrives before the click, as for a link. */
 function preload(_: Event, row: TableRow<Row> | null): void {
   if (to && row) void preloadRouteComponents(to(row.original))
 }
@@ -182,16 +237,18 @@ function preload(_: Event, row: TableRow<Row> | null): void {
       :get-row-id="(row: Row) => String(row.id)"
       :loading="isLoading"
       :watch-options="{ deep: false }"
-      virtualize
+      :virtualize="virtualize"
       sticky
       :on-select="isClickable ? onSelect : undefined"
       :on-hover="to ? preload : undefined"
       @scroll.passive="onScroll"
+      @keydown.home.exact="onHomeOrEnd"
+      @keydown.end.exact="onHomeOrEnd"
       @mousedown="onMouse"
       @auxclick="onMouse"
     >
       <template
-        v-for="name in Object.keys($slots).filter((slot) => slot !== 'empty' && slot !== 'selected')"
+        v-for="name in Object.keys($slots).filter((slot) => !OWN_SLOTS.includes(slot))"
         #[name]="scope"
       >
         <slot
@@ -200,7 +257,7 @@ function preload(_: Event, row: TableRow<Row> | null): void {
         />
       </template>
 
-      <!-- Прежний ответ был пустым, а новый задержался: `UTable` зовёт уже `loading`, но сказать надо то же. -->
+      <!-- The previous answer was empty and the next one is late: `UTable` asks for `loading` already, but the same has to be said. -->
       <template
         v-for="slot in ['empty', 'loading']"
         #[slot]
@@ -221,14 +278,19 @@ function preload(_: Event, row: TableRow<Row> | null): void {
         />
         <!-- A stubbed `UTable` may ask for the empty words during an outage: they speak about answers only. -->
         <template v-else-if="stale || (slot === 'empty' && status !== 'error')">
-          <UEmpty
+          <slot
             v-if="isNarrowed"
-            variant="naked"
-            size="sm"
-            :icon="icons.search"
-            title="Ничего не нашлось"
-            :actions="[{ label: 'Сбросить поиск и фильтры', color: 'neutral', variant: 'outline', onClick: widen }]"
-          />
+            name="nothing-found"
+            :reset="widen"
+          >
+            <UEmpty
+              variant="naked"
+              size="sm"
+              :icon="icons.search"
+              title="Ничего не нашлось"
+              :actions="[{ label: 'Сбросить поиск и фильтры', color: 'neutral', variant: 'outline', onClick: widen }]"
+            />
+          </slot>
           <slot
             v-else
             name="empty"
@@ -244,10 +306,13 @@ function preload(_: Event, row: TableRow<Row> | null): void {
       </template>
     </UTable>
 
-    <div role="status">
+    <div
+      class="text-muted flex items-center justify-center gap-x-4 text-xs"
+      :class="(rows.length > 0 || selected?.length) && 'border-default border-t px-3 py-1.5'"
+    >
       <div
-        v-if="rows.length > 0 || selected?.length"
-        class="border-default text-muted flex flex-wrap items-center justify-center gap-x-4 border-t px-3 py-1.5 text-xs"
+        role="status"
+        class="flex flex-wrap items-center justify-center gap-x-4"
       >
         <span
           v-if="selected?.length"
@@ -290,6 +355,16 @@ function preload(_: Event, row: TableRow<Row> | null): void {
           </template>
         </span>
       </div>
+      <!-- In the footer, not over the rows: over them it takes the presses meant for a row menu. -->
+      <UButton
+        v-if="isDeep"
+        size="xs"
+        variant="link"
+        class="py-0"
+        :icon="icons.arrowUp"
+        label="Наверх"
+        @click="scroller()?.scrollTo({ top: 0 })"
+      />
     </div>
 
     <div
@@ -305,14 +380,5 @@ function preload(_: Event, row: TableRow<Row> | null): void {
         @click="list.applyPendingHead()"
       />
     </div>
-    <UButton
-      v-if="isDeep"
-      size="lg"
-      color="neutral"
-      class="absolute right-4 bottom-14 z-1 rounded-full shadow-lg"
-      :icon="icons.arrowUp"
-      aria-label="Наверх"
-      @click="scroller()?.scrollTo({ top: 0, behavior: 'smooth' })"
-    />
   </div>
 </template>

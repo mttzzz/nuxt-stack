@@ -2,7 +2,7 @@ import { defineReadiness } from '@mttzzz/nuxt-stack/server/readiness'
 
 let asked = 0
 
-/* База отвечает со второго раза, а с третьего снова лежит: пройденный барьер её больше не спрашивает. */
+/* The database answers on the second try and is down again from the third: a barrier once passed no longer asks it. */
 export default defineReadiness({
   db: async () => {
     asked += 1

@@ -1,4 +1,4 @@
-/* Шина задач: pg-boss поверх Bun.SQL. Схему ставит шаг мигратора `./jobs/migrate`. */
+/* Job bus: pg-boss on top of Bun.SQL. The schema is installed by the `./jobs/migrate` migrator step. */
 
 export { createJobs, type Jobs, type JobsOptions } from './create-jobs.ts'
 export { isTestMode, shouldRegisterWorker, shouldRunSchedules } from './modes.ts'

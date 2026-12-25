@@ -11,23 +11,24 @@ import { openPages } from './public-pages.ts'
 import { SERVER_ROUTES_FILE, type ServerRoute } from './server-routes.ts'
 import type { AccessOptions } from './types.ts'
 
-/* Список маршрутов — из таблицы самого Nitro: в ней и файлы проекта, и ручки модулей, и всё это после отбора по окружению. */
+/* The route list comes from Nitro's own table: it has project files and module endpoints, all after filtering by environment. */
 async function writeServerRoutes({ options, routing }: Nitro): Promise<void> {
   const routes = routing.routes.routes
     .flatMap(({ data }) => data)
-    /* Ручка пакета на неизвестный `/api/**` отвечает 404 всем: охранять в ней нечего. */
+    /* The package endpoint for an unknown `/api/**` answers 404 to everyone: there is nothing to guard in it. */
     .filter(({ handler }) => handler !== UNKNOWN_API_HANDLER)
     .map(({ route, method }): ServerRoute => ({ route, method: method?.toUpperCase() || undefined }))
   await writeFile(join(options.output.dir, SERVER_ROUTES_FILE), JSON.stringify(routes, undefined, 2))
 }
 
-/** Возврат после входа на файл открывает плагин; `signInRedirect` зовут и без `stack.access`, поэтому он есть всегда. */
+/** When sign-in returns to a file, the plugin opens it; `signInRedirect` is also called without
+ *  `stack.access`, so the plugin is always there. */
 export function setupSignInReturn(): void {
   const resolver = createResolver(import.meta.url)
   addPlugin({ src: resolver.resolve('./runtime/file-return.client.ts'), mode: 'client' })
 }
 
-/** Права в браузере: `<Can>`, `<Cannot>` и гейт страниц. Серверная часть настройки не требует. */
+/** Permissions in the browser: `<Can>`, `<Cannot>` and the page gate. The server side needs no setup. */
 export function setupAccess({ deniedRedirect, publicPages, earlySession }: AccessOptions, nuxt: Nuxt): void {
   const resolver = createResolver(import.meta.url)
 
@@ -41,7 +42,7 @@ export function setupAccess({ deniedRedirect, publicPages, earlySession }: Acces
   for (const name of ['Can', 'Cannot']) {
     addComponent({ name, export: name, filePath: resolver.resolve('./runtime/components.ts') })
   }
-  /* Без `prepend`: в конце списка, после middleware проекта — сначала вход, потом право. */
+  /* No `prepend`: at the end of the list, after the project's middleware — sign-in first, then permission. */
   addRouteMiddleware({ name: 'nuxt-stack-access', path: resolver.resolve('./runtime/page-guard.ts'), global: true })
 
   if (publicPages !== undefined) {
@@ -49,7 +50,7 @@ export function setupAccess({ deniedRedirect, publicPages, earlySession }: Acces
       openPages(pages, publicPages)
     })
   }
-  /* В dev код страницы собирается дольше, чем живёт ранний ответ. */
+  /* In dev the page code takes longer to build than the early response lasts. */
   if (earlySession !== false && !nuxt.options.dev) setupEarlySession(nuxt)
 
   nuxt.hook('nitro:init', (nitro) => {

@@ -1,4 +1,4 @@
-/* Проект на Nuxt UI, который берёт страницу входа из пакета и ничего о ней не настраивает: ни `@source`, ни иконок. */
+/* A Nuxt UI project that uses the sign-in page from the package and configures nothing for it: neither `@source` nor icons. */
 export default defineNuxtConfig({
   modules: ['@nuxt/ui', '@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',

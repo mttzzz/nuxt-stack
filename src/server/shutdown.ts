@@ -5,10 +5,11 @@ import { createLogger } from '../sentry/runtime/logger.ts'
 import { EXPIRED, withDeadline } from './deadline.ts'
 import { waitForBackgroundWork, waitForIdleRequests } from './requests.ts'
 
-/* ВЫКЛЮЧЕНИЕ ПОДА ПО SIGTERM. Готовность снимается сразу; затем приём работы останавливается, а начатая доигрывает: шина задач и
-   HTTP-запросы ждутся вместе. Клиенты и пулы закрываются только после них — задачам и запросам они нужны до конца. Сервер
-   всё это время отвечает: запрос, который шлюз ещё успел прислать, тоже доиграет. Каждое ожидание ограничено: сумма потолков
-   (`budgetMs`) обязана укладываться в грейс пода, иначе его оборвёт SIGKILL. */
+/* POD SHUTDOWN ON SIGTERM. Readiness is withdrawn immediately; then intake of work stops and work already
+   started runs to completion: the job bus and HTTP requests are awaited together. Clients and pools are closed
+   only after them, since jobs and requests need them to the end. The server keeps responding all this time: a
+   request the gateway still managed to send also runs to completion. Every wait is limited: the sum of the
+   ceilings (`budgetMs`) must fit within the pod's grace period, otherwise SIGKILL cuts it off. */
 
 export interface ShutdownStep {
   name: string
@@ -17,30 +18,30 @@ export interface ShutdownStep {
 }
 
 export interface GracefulShutdownOptions {
-  /** Сколько ждать HTTP-запросы, их работу после ответа и задачи Nitro, считая от сигнала; по умолчанию 10 секунд. */
+  /** How long to wait for HTTP requests, their post-response work and Nitro tasks, counted from the signal; 10 seconds by default. */
   requestsTimeoutMs?: number
-  /** Остановить приём работы (шина задач): все разом, вместе с ожиданием запросов. */
+  /** Stop intake of work (job bus): all in parallel, together with waiting for requests. */
   drain?: readonly ShutdownStep[]
-  /** Затем закрыть клиенты и пулы — по порядку. */
+  /** Then close clients and pools, in order. */
   close?: readonly ShutdownStep[]
 }
 
 const SIGNALS = ['SIGTERM', 'SIGINT'] as const
 const SENTRY_FLUSH_TIMEOUT_MS = 2_000
-/* Dev-сервер перезапускают часто, и терять там нечего. */
+/* The dev server is restarted often, and there is nothing to lose there. */
 const DEV_TIMEOUT_MS = 2_000
 
 const logger = createLogger('shutdown')
 
 let shuttingDown = false
 
-/** Процесс выключается: с этого момента проба готовности отвечает 503. */
+/** The process is shutting down: from this moment the readiness probe returns 503. */
 export function isShuttingDown(): boolean {
   return shuttingDown
 }
 
-/* Не уложился — штатный исход выкатки посреди долгой задачи: info, иначе событие Sentry приходило бы с каждой. Исключение — поломка
-   самого шага; остальным шагам она не мешает. */
+/* Not finishing in time is a normal outcome of a rollout in the middle of a long job: info, otherwise every rollout
+   would produce a Sentry event. The exception to this is a failure of the step itself; it does not hinder the other steps. */
 async function runStep({ name, close, timeoutMs }: ShutdownStep): Promise<void> {
   const limitMs = import.meta.dev ? Math.min(timeoutMs, DEV_TIMEOUT_MS) : timeoutMs
   try {
@@ -54,15 +55,15 @@ async function runStep({ name, close, timeoutMs }: ShutdownStep): Promise<void> 
 
 type NitroHooks = Parameters<NitroAppPlugin>[0]['hooks']
 
-/* Хук `shutdown` Nitro: планировщик перестаёт запускать задачи, а начатые отдаёт в `waitUntil`. Обычно его зовёт обработчик
-   сигналов srvx, но вход пакета его выключает. */
+/* Nitro's `shutdown` hook: the scheduler stops starting tasks and hands the started ones to `waitUntil`. Normally
+   the srvx signal handler calls it, but the package entry disables that handler. */
 async function stopNitroTasks(hooks: NitroHooks): Promise<void> {
   const running: Promise<unknown>[] = []
   await hooks.callHook('shutdown', {
     waitUntil: (work) => {
       running.push(work)
     },
-    /* Никогда не срабатывает: на него Nitro пишет console.warn, а это событие Sentry на каждой выкатке посреди долгой задачи. */
+    /* Never fires: when it does, Nitro writes console.warn, which is a Sentry event on every rollout in the middle of a long job. */
     signal: new AbortController().signal,
   })
   await Promise.all(running)
@@ -79,13 +80,13 @@ function createShutdown({ requestsTimeoutMs = 10_000, drain = [], close = [] }: 
 
     const scheduler = { name: 'планировщик Nitro', close: () => stopNitroTasks(hooks), timeoutMs: requestsTimeoutMs }
     await Promise.all([scheduler, ...drain].map(runStep))
-    /* После шагов, а не рядом с ними: запрос, пришедший под конец дренажа, тоже надо дождаться. */
+    /* After the steps, not alongside them: a request that arrived near the end of the drain must be awaited too. */
     const leftMs = (): number => requestsTimeoutMs - (performance.now() - startedAt)
     const unfinished = await waitForIdleRequests(leftMs())
     if (unfinished > 0) logger.error('HTTP-запросы не завершились к выключению и будут оборваны', { unfinished })
     if (!(await waitForBackgroundWork(leftMs()))) logger.error('работа после ответа (waitUntil) будет оборвана')
     for (const step of steps) {
-      /* oxlint-disable-next-line no-await-in-loop -- закрывать можно только по порядку */
+      /* oxlint-disable-next-line no-await-in-loop -- closing is only possible in order */
       await runStep(step)
     }
 
@@ -101,13 +102,13 @@ function createShutdown({ requestsTimeoutMs = 10_000, drain = [], close = [] }: 
   }
 }
 
-/** Плагин Nitro, который выключает процесс, и `budgetMs` — худший случай от сигнала до выхода. Подключается один раз: у второго шаги
- *  не выполнятся. */
+/** A Nitro plugin that shuts the process down, and `budgetMs`, the worst case from signal to exit. Registered once:
+ *  the steps of a second one will not run. */
 export function defineGracefulShutdown(options: GracefulShutdownOptions): { plugin: NitroAppPlugin; budgetMs: number } {
   const { run, budgetMs } = createShutdown(options)
   return {
     plugin({ hooks }) {
-      /* Воркер пререндера живёт внутри сборки: перехваченный там сигнал выдал бы прерванную сборку за удачную. */
+      /* The prerender worker lives inside the build: a signal intercepted there would pass an interrupted build off as successful. */
       if (import.meta.prerender) return
       for (const signal of SIGNALS) process.on(signal, () => void run(signal, hooks))
     },
@@ -115,16 +116,18 @@ export function defineGracefulShutdown(options: GracefulShutdownOptions): { plug
   }
 }
 
-/** Выключение для проекта, который плагин не подключил; ставит вход пакета. Без единого обработчика процесс с PID 1 о SIGTERM не
- *  узнаёт — ядро сигнал отбрасывает, — и под живёт до SIGKILL.
+/** Shutdown for a project that has not registered the plugin; installed by the package entry. Without a single handler
+ *  a process with PID 1 never learns of SIGTERM (the kernel discards the signal), and the pod lives until SIGKILL.
  *
- *  Решает первый сигнал, а не старт сервера: плагин, стоящий за асинхронным, подключается уже после старта. Есть другой обработчик —
- *  плагин выключения или свой у проекта — процесс завершает он: второе выключение оборвало бы его дренаж. */
+ *  The first signal decides, not server start: a plugin that comes after an async one is registered after start.
+ *  If there is another handler (the shutdown plugin or the project's own), it terminates the process: a second
+ *  shutdown would cut off its drain. */
 export function installDefaultShutdown(hooks: NitroHooks): void {
   const { run } = createShutdown({})
   let decided = false
   for (const signal of SIGNALS) {
-    /* Первым в очереди: обработчик `once` к своему вызову уже снят, и после него в счёте его не видно. */
+    /* First in the queue: a `once` handler is already removed by the time it is called, so once it has been called,
+       the listener count no longer shows it. */
     process.prependListener(signal, () => {
       if (decided) return
       decided = true

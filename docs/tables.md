@@ -1,10 +1,12 @@
 # Таблицы и фильтры на экране
 
-Список страницы — это `useList` (строки, выборка в адресе и фильтры одним объектом) и `DataTable`, который его рисует. Всё это есть и порознь:
-`useInfiniteRows`, `useListAddress`, `useFilters`, `useListScroll` — для ленты, галереи и доски. К ним — панель фильтров и заголовок с сортировкой на
-Nuxt UI, поиск в селекте формы, пресеты дат. Сессию, сокет и vue-query пакет не импортирует.
+A page's list is `useList` (rows, the selection in the address and filters as one object) and `DataTable`, which draws it. All of it also exists
+apart: `useInfiniteRows`, `useListAddress`, `useFilters`, `useListScroll` — for a feed, a gallery or a board. With them go the filter bar and the
+sortable header on Nuxt UI, a search in a form select and date presets. The package imports no session, socket or vue-query.
 
-## Таблица списка
+<a id="таблица-списка"></a>
+
+## The list table
 
 ```vue
 <script setup lang="ts">
@@ -19,14 +21,14 @@ const filters: FilterDefinition[] = [
   { key: 'date', label: 'Дата', type: 'date-range' },
 ]
 const list = useList<OrderRow>({
-  route: useRoute(), // из Nuxt
+  route: useRoute(), // Nuxt's
   router: useRouter(),
-  url: '/api/orders', // ручка defineListHandler
+  url: '/api/orders', // a defineListHandler route
   defaultSort: { by: 'createdAt', order: 'desc' },
   filters,
   cacheKey: () => session.user?.id,
 })
-onOrderChanged(() => void list.refreshHead()) // событие проекта
+onOrderChanged(() => void list.refreshHead()) // the project's event
 
 const columns: DataTableColumn<OrderRow>[] = [
   { accessorKey: 'createdAt', header: createSortableHeader(list, 'createdAt', 'Дата'), meta: { width: '150px' } },
@@ -34,13 +36,18 @@ const columns: DataTableColumn<OrderRow>[] = [
   { accessorKey: 'amount', header: createSortableHeader(list, 'amount', 'Сумма') },
 ]
 const selected = ref<OrderRow[]>([])
+
+/* The typed text stays here until it is sent: with `v-model.lazy` on `list.search` any rerender — an answer, the spinner — would erase it. */
+const typed = ref(list.search.value)
+watch(list.search, (value) => (typed.value = value))
 </script>
 
 <template>
   <UInput
-    v-model.lazy="list.search.value"
-    :loading="list.isLate.value"
+    v-model="typed"
+    :loading="list.isLoading.value"
     aria-label="Поиск"
+    @change="list.search.value = typed"
   />
   <FilterBar :filters="list.filters" />
   <DataTable
@@ -57,38 +64,71 @@ const selected = ref<OrderRow[]>([])
 </template>
 ```
 
-Нужны `@nuxt/ui` и `id` у каждой строки. Чем список ограничен страницей, а не человеком (`partnerId`, `limit`), — в `scope: () => ({ … })`: уходит в
-запрос, а в адрес и фильтры нет.
+It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page rather than the person (`partnerId`, `limit`) goes in
+`scope: () => ({ … })`: into the request, not into the address or filters.
 
 - **The server or the network is down** (`isOutage`): the table says nothing. The first load keeps looking unanswered, a failed next page leaves
   «Показано 200 из 12 363», and the [strip](errors.md#полоска-о-сбое-чтения) under the page header says it in one place, asks again by itself and has
   the button. A failed quiet refresh keeps the rows, and the strip tells since when.
 - **A refusal on the merits** (403, 404, 422) stands instead of the rows, or under them for a next page: the reason and «Повторить» — none for 401,
-  403 and 404, which a repeat cannot change. The strip stays silent.
+  403 and 404, which a repeat cannot change. The strip stays silent. A page that draws a `useList` list itself shows `list.refusal`: exactly the failures
+  it has to name.
 - **Where the strip is not seen** — a modal or a panel, a page without `UDashboardNavbar`, a project without `createQueryClient` — pass
   `ownFailure: true` to `useList`: the table says every failure itself, and the strip stays silent about this list. A failed quiet refresh is then
   silent: the rows stay.
-- **Пусто** — слова `empty` или слот `#empty`, а из-за поиска и фильтров — «Ничего не нашлось» и кнопка, которая их снимет. Вкладку (`tabKey`) таблица
-  фильтром не считает: для пустой вкладки дайте свои слова в `empty`.
-- **Новая выборка:** прежние строки ждут ответа на экране и бледнеют, только если он задержался (`list.isLate`).
-- **Высота — от страницы:** таблица занимает остаток колонки (`flex flex-col min-h-0`) и листается сама; без него — не выше экрана.
-- **Ширина колонки** — в `meta`: своя (`width`) — дате, числу, кнопкам, доля остатка (`weight`, не уже `minWidth`) — тексту. От содержимого не зависит, и
-  при догрузке колонки стоят. Не поместился текст — переносится; дате со временем хватает `150px`, а числу, которое рвать нельзя, поставьте
-  `class: { td: 'whitespace-nowrap' }`. Не поместились колонки — таблица листается вбок. На телефоне лишние уберите из `columns` сами.
-- **Строка** ведёт на страницу (`to`; с Ctrl и колесом — в новой вкладке) или открывает панель (`@open`). Ссылки, кнопки и поля внутри неё — сами по
-  себе: `@click.stop` им не нужен. Выделение текста строку не открывает.
-- **Выбор** (`v-model:selected`) — сами строки, и те, что ушли с экрана после поиска или сортировки: сумму считайте по ним в слоте `#selected`. Удалённую
-  строку уберите из выбора сами. Нет ни `to`, ни `@open` — строку отмечает и щелчок по ней.
-- **«Назад» и «Вперёд»** возвращают к той же строке, даже если она глубже первой страницы; ссылка из меню и F5 открывают список с начала.
-- **Вид** — тема `ui.table` проекта и `meta.class` колонки. Цвет строки — `meta` таблицы, раскрытая строка — `v-model:expanded` и слот `#expanded`, как у
-  `UTable`.
-- **Другому списку в той же таблице** дайте другой `key`: сам `list` таблица берёт один раз.
-- **В странице только строки у экрана**: поиск браузера (Ctrl+F) остальных не найдёт.
-- **Для тестов:** листается `getByRole('region', { name: 'Заказы' })` (`caption`), строка — `tr[data-index]`, плашка новых — кнопка «Новых: 3».
+- **Empty** — the `empty` words or the `#empty` slot. When a search or filters left nothing — «Ничего не нашлось» and a button that clears them, or your
+  own `#nothing-found="{ reset }"`. The tab (`tabKey`) does not count as a filter: give an empty tab its words in `empty`.
+- **The address names only what the person chose** (`useList` and `useListAddress`): the default sort is not written, an address without `sortBy`
+  means it, and choosing it again removes it.
+- **A quiet refresh** (`refreshHead`: a project's event, the strip) reads the loaded rows anew, in portions of up to 200 by the cursor, so no row on
+  the screen stays as it was before a change, or after a deletion. Below the top, new rows wait under «Новых: 3» while the rows keep their places.
+  Past 1 000 loaded rows the rest is let go and read again by scrolling.
+- **A tab from the start:** `tabInitial` is the tab while the address names none, so the first read and the first-page cache are already its own. The
+  address names the tab only when it differs; «all» (`''` or `null`) is written as `?kind=`.
+- **A new selection:** the previous rows wait on the screen for the answer and fade only when it is late (`list.isLate`). `list.isLoading` is what the
+  table waits on — a late answer or the first one, an outage included: give it to the spinner of a search field beside the table.
+- **Height comes from the page:** the table takes the rest of the column (`flex flex-col min-h-0`) and scrolls by itself; without it, no taller than
+  the screen.
+- **A column's width** is in `meta`: its own (`width`) for a date, a number, buttons; a share of the rest (`weight`, no narrower than `minWidth`)
+  for text. It does not depend on the content, so columns stay put while rows load. Text that does not fit wraps; `150px` is enough for a date with
+  time, and give a number that must not break `class: { td: 'whitespace-nowrap' }`. When the columns do not fit, the table scrolls sideways.
+- **Words stay whole** while they fit the column: `minWidth` is `11rem` by default, room for a word of about 17 letters. A longer word, an e-mail or a
+  number is broken inside its own column and never runs under the next one; give such a column a larger `minWidth` to keep it on one line.
+- **A column for wider screens:** `meta: { from: 'sm' }` (`md`, `lg`, `xl`, `2xl`) shows it once the table is that wide — Tailwind's breakpoints,
+  measured on the table, so a panel on a laptop counts as narrow. The rest take its room.
+- **A row** leads to a page (`to`; a new tab with Ctrl or the wheel) or opens a panel (`@open`). Links, buttons and fields inside it act on their
+  own: they need no `@click.stop`. Selecting text does not open the row.
+- **The selection** (`v-model:selected`) is the rows themselves, those that left the screen after a search or a sort included: take the sum over them
+  in the `#selected` slot. A row that `removeRow` or a quiet refresh takes out of the list leaves the selection. With neither `to` nor `@open`, a
+  click on a row checks it.
+- **«Back» and «Forward»** return to the same row, even one deeper than the first page; a menu link and F5 open the list from the start.
+- **`history: 'push'`** in `useList`: a chosen sort, search, filter or tab is a history entry of its own, and «Back» undoes it; typing on in a field
+  stays one entry. By default the address is replaced, and «Back» leaves the page.
+- **The project's words** for a refusal: pass your `createFailureText` function as `failureText` to `useList`. The strip has its own words.
+- **The look** is the project's `ui.table` theme and a column's `meta.class`. A row's colour is the table's `meta`, an expanded row is
+  `v-model:expanded` with the `#expanded` slot, as in `UTable`.
+- **Another list in the same table** needs a different `key`: the table takes `list` only once.
+- **The page holds only the rows near the screen:** the browser's search (Ctrl+F) will not find the others. A row not drawn yet counts as the
+  average of those drawn, so rows of any height need no setting. Home, End and «Наверх» jump: a smooth scroll past rows not yet drawn stops
+  halfway.
+- **For tests:** scroll `getByRole('region', { name: 'Заказы' })` (`caption`), a row is `tr[data-index]`, the new-rows pill is the «Новых: 3» button.
 
-## Части порознь
+A project on vue-query reaches a list with `invalidateQueries` through a query that only re-reads it. The key goes under what the project
+invalidates:
 
-Лента или галерея вместо таблицы:
+```ts
+useQuery({
+  queryKey: [...ordersKeys.all, 'list'],
+  queryFn: () => list.refreshHead().then(() => null),
+  initialData: null,
+  staleTime: Number.POSITIVE_INFINITY, // only an invalidation runs it
+  meta: { ownFailure: true }, // the strip does not count it
+})
+```
+
+## The parts on their own
+
+A feed or a gallery instead of a table:
 
 ```ts
 const rows = useInfiniteRows<Photo>({
@@ -103,11 +143,12 @@ onMounted(rows.refresh)
 
 **Строки** (`useInfiniteRows`): `rows`, `totalItems`, `extra`, `status`, `failure` (`Failure` из `/errors`), `stale`, `hasMore`, `isEmpty`;
 `refresh()`, `loadMore()`, `retry()`, `updateRow`, `removeRow`, `addRow`; живое обновление — `refreshHead()`, `pendingHeadCount`,
-`applyPendingHead()`, `suspendInvalidation(ms, { drop? })`, `nearTop`. Читает `$fetch` с повторами `retryRead`; свой транспорт —
-`request(url, { query, signal })`. Выход и смена аккаунта — `clearListCache()`.
+`applyPendingHead()`, `suspendInvalidation(ms, { drop? })`, `nearTop`; `onRemoved(listener)` tells which rows left the list. Читает `$fetch` с
+повторами `retryRead`; свой транспорт — `request(url, { query, signal })`. Выход и смена аккаунта — `clearListCache()`.
 
-Своя плашка «N новых»: человек вернулся к верху — строки встают сами, `pendingHeadCount` сразу 0. Если плашка гаснет с анимацией, показывайте по
-нему только её саму, а в тексте держите последнее ненулевое число: иначе она уходит со словами «0 новых».
+A pill of your own for «N новых»: when the person returns to the top, the rows come in by themselves and `pendingHeadCount` is 0 at once. If the
+pill fades out with an animation, let the count hide the pill only and keep the last non-zero number in its text: otherwise it leaves saying
+«0 новых».
 
 **Адрес** (`useListAddress`): `sortBy`, `sortOrder`, `search`, `tab` (`tabKey`), `toggleSort(by)`, `setSort`, `query`. **Фильтры**
 (`useFilters`): `activeFilters`, `activeTokens` (с подписями), `availableFilters`, `apiFilters`, `addressFilters`, `addFilter`,
@@ -223,7 +264,8 @@ dateRangeWhere(orders.createdAt, { ...bounds, kind: { moment: tz } })
 ## Ловушки
 
 - **`useRoute` — из Nuxt**, а не из `vue-router`: тот на уходе со страницы уже показывает чужой маршрут.
-- **Первую загрузку `useInfiniteRows` зовёт страница** (`onMounted(rows.refresh)`): сам он ничего не читает. Смену `url` и `query` он ловит сам.
+- **The page calls the first load of `useInfiniteRows`** (`onMounted(rows.refresh)`): it reads nothing by itself. It catches changes of `url` and
+  `query` on its own.
 - **Эхо своей правки**: после `updateRow` событие 0,7 с ждёт и читает голову один раз. Уверены, что оно только ваше, —
   `suspendInvalidation(700, { drop: true })` его выбросит; чужая правка в этом окне останется незамеченной до следующего события.
 - **Срок запроса — 20 с** на всё: повторы и тело. Идёт только время на экране: в скрытой вкладке повтор ждёт возврата, и срок вместе с ним.
@@ -247,7 +289,8 @@ dateRangeWhere(orders.createdAt, { ...bounds, kind: { moment: tz } })
   ключ не идёт (`apiFilters`); пишете адрес сами — берите `addressFilters`.
 - **Неназванное значение чипа** — «Загрузка...», «Нет в списке» или «Выбрано: 2», но не id. Статические `options`, которые ещё не приехали,
   передавайте пустым массивом.
-- **Память фильтров — по имени маршрута** (`mega-filter-state:<route.name>`), одна на все `/users/:id`.
+- **Filter memory is kept by route name** (`mega-filter-state:<route.name>`), one for all of `/users/:id`. `memoryKey` in `useList` or `useFilters`
+  names it otherwise: a project that kept it by path passes `route.path`.
 - Несколько значений едут в адрес и запрос через запятую: значение с запятой не поддерживается.
 - **Пресет на колонке без времени** — `presetDays(token, zone)` и `kind: 'date'`: моменты `presetBounds` там — ошибка, они сдвинули бы день.
 - **`toggleSort`** на третьем щелчке возвращает порядок, с которым список открывается.

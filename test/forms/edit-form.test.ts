@@ -31,7 +31,7 @@ const fields = (row: User | undefined) => ({
   tags: row?.tags ?? [],
 })
 
-/* Запись уже свежая — форма говорит сама; нет — слова сервера зовут обновить данные. */
+/* If the record is already fresh, the form speaks for itself; if not, the server's words ask the user to refresh the data. */
 const REFUSED = 'кто-то изменил те же поля'
 const STALE = 'Обновите данные'
 
@@ -45,7 +45,7 @@ function open(first: User | undefined, options: Partial<EditFormOptions<User, Re
   return { form, row }
 }
 
-/** Ручка, которая пишет присланное поверх своей строки и сверяет `updatedAt`, как `assertNotStale`. */
+/** An endpoint that writes what was sent over its own row and checks `updatedAt`, like `assertNotStale`. */
 function server(first: User) {
   const state = { row: first, bodies: [] as object[] }
   let clock = 10
@@ -67,7 +67,7 @@ function server(first: User) {
 test('уходит только изменённое: старая строка на экране ничего не возвращает', async () => {
   const api = server(user())
   api.edit({ phone: '200' })
-  /* Форма открылась раньше, чем перечиталась таблица. */
+  /* The form opened before the table was re-read. */
   const { form } = open({ ...user(), updatedAt: api.state.row.updatedAt })
   form.state.name = 'Борис'
 
@@ -98,7 +98,7 @@ test('коллега изменил то же поле: сервер отказ�
   form.state.name = 'Борис'
   row.value = api.edit({ name: 'Вера' })
   await nextTick()
-  /* Следующее чтение без спора о том не забывает. */
+  /* A following read that brings no dispute does not make the form forget about that one. */
   row.value = api.edit({ phone: '300' })
   await nextTick()
 
@@ -446,7 +446,7 @@ test('отказ пришёл раньше, чем перечиталась за
   form.state.name = 'Борис'
   const foreign = api.edit({ name: 'Вера' })
   await expect(save()).rejects.toThrow(STALE)
-  /* Кеш ещё раз отдал прежнюю строку, и только потом новую. */
+  /* The cache returned the old row once more, and only then the new one. */
   row.value = user()
   await nextTick()
   row.value = foreign
@@ -662,7 +662,7 @@ describe('`refresh`: на отказ сервера форма сверяетс�
 })
 
 describe('спорное поле: новый вариант видно рядом со своим', () => {
-  /* Человек набрал «Борис», а коллега тем временем записал «Вера». */
+  /* The user typed «Борис», and meanwhile a colleague saved «Вера». */
   const start = async (options: Parameters<typeof open>[1] = {}) => {
     const api = server(user())
     const { form, row } = open(user(), options)
@@ -695,7 +695,7 @@ describe('спорное поле: новый вариант видно рядо
     expect(form.disputes.value).toEqual(OPEN)
     await save()
     expect(api.state.row.name).toBe('Борис')
-    /* И не возвращается, когда человек правит дальше. */
+    /* And it does not come back when the user keeps editing. */
     form.state.name = 'Борис Лис'
     expect(form.disputes.value).toEqual({})
   })
@@ -867,7 +867,7 @@ describe('спорное поле: новый вариант видно рядо
     for (const key of ['name', 'phone'] as const) form.showsDispute(key, () => revealed.push(key))
     form.take('name')
     form.state.phone = '900'
-    /* Совпало с тем, что набрал человек; строки под этим полем нет. */
+    /* Matches what the user typed; there is no row under this field. */
     form.state.tags = ['оба']
     await colleague({ phone: '901', tags: ['оба'] })
     await expect(save()).rejects.toThrow('показан под полем')

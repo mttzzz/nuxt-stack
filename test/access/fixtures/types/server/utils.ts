@@ -24,7 +24,7 @@ import { viewBankAccounts } from '~~/shared/utils/abilities/bank-accounts'
 import { editPartner, movePartner, ownPartner, viewPartner } from '~~/shared/utils/abilities/partners'
 import { viewPeople, viewUsers } from '~~/shared/utils/abilities/users'
 
-/* Помощники `nuxt/server` принимают событие обёртки, а помощник проекта — любое из двух. */
+/* `nuxt/server` helpers accept the wrapper's event, and a project helper accepts either of the two. */
 async function draftOf(event: ProtectedEvent): Promise<{ id: string | undefined }> {
   await readBody(event)
   getQuery(event)
@@ -34,7 +34,7 @@ async function draftOf(event: ProtectedEvent): Promise<{ id: string | undefined 
   return { id: getRouterParam(event, 'id', { decode: true }) }
 }
 const idOf = (event: RequestEvent): string | undefined => event.context.user?.id
-/* Событие h3 — отдельный тип: его видят плагины и middleware Nitro. */
+/* The h3 event is a separate type: Nitro plugins and middleware see it. */
 export const adminOf = (event: H3Event): string | null | undefined => event.context.session?.impersonatedBy
 
 export const plain = defineProtectedEventHandler(viewPeople, draftOf)
@@ -42,34 +42,34 @@ export const composed = defineProtectedEventHandler(viewUsers, (event) => {
   authorize(event, editPartner, 'p1')
   authorize(event, movePartner, 'p1', 'p2')
   authorize(event, viewPartner)
-  // @ts-expect-error -- аргумент обязателен
+  // @ts-expect-error -- the argument is required
   authorize(event, editPartner)
-  // @ts-expect-error -- аргументов два
+  // @ts-expect-error -- there are two arguments
   authorize(event, movePartner, 'p1')
   return idOf(event)
 })
 
-/* Необязательный аргумент ручке не мешает, обязательный взять неоткуда. */
+/* An optional argument is no problem for a handler; a required one has nowhere to come from. */
 export const optional = defineProtectedEventHandler(viewPartner, () => true)
-// @ts-expect-error -- способности нужен партнёр
+// @ts-expect-error -- the ability needs a partner
 export const required = defineProtectedEventHandler(editPartner, () => true)
 
-/* Своя обёртка проекта — на любом из событий. */
+/* The project's own wrapper works on either event. */
 export const own = defineHandler(async (event) => (await protect(event, viewUsers)).context.user.name)
 
-/* Вне обёртки пользователя нет. */
+/* Outside the wrapper there is no user. */
 export function unprotected(event: H3Event, portable: RequestEvent): void {
-  // @ts-expect-error -- вход не проверен
+  // @ts-expect-error -- sign-in is not checked
   authorize(event, viewUsers)
-  // @ts-expect-error -- вход не проверен
+  // @ts-expect-error -- sign-in is not checked
   authorize(portable, viewUsers)
-  // @ts-expect-error -- поля нет у того, кто не вошёл
+  // @ts-expect-error -- someone who is not signed in does not have the field
   process.stdout.write(event.context.user.id)
 }
 
 export async function socket(headers: Headers): Promise<string> {
   const state = await readSession(headers)
-  // @ts-expect-error -- пользователь есть не у каждого
+  // @ts-expect-error -- not every state has a user
   process.stdout.write(state.user.id)
   return state.status === 'user' ? state.user.id : state.status
 }
@@ -78,16 +78,16 @@ export const checks = (user: ProtectedEvent['context']['user']): boolean[] => [
   allows(viewBankAccounts, user),
   allows(viewBankAccounts, null),
   allows(movePartner, user, 'a', 'b'),
-  // @ts-expect-error -- аргумент — объект, а не строка
+  // @ts-expect-error -- the argument is an object, not a string
   allows(ownPartner, user, 'p1'),
 ]
 
-/* В каталог и в роли — только права: составная способность и проверка с аргументом туда не входят. */
+/* Only permissions go into the catalog and roles: a composite ability and a check with an argument do not. */
 export const keys: PermissionKey[] = permissionCatalog(abilities).map(({ key }) => key)
 export const grants: PermissionKey[] = ['viewUsers', 'editAnyPartner', 'viewBankAccounts']
-// @ts-expect-error -- «любое из прав» не выдают
+// @ts-expect-error -- «any of the permissions» is not granted
 export const composite: PermissionKey = 'viewPeople'
-// @ts-expect-error -- проверку с аргументом не выдают
+// @ts-expect-error -- a check with an argument is not granted
 export const checked: PermissionKey = 'editPartner'
 
 const EVENT: RequestEvent = {
@@ -101,6 +101,6 @@ export const unit = [
   plain(withSession(EVENT, { user: USER })),
   own(withSession(EVENT, { user: USER, session: { impersonatedBy: 'admin' } })),
   plain(withSession(EVENT, 'guest')),
-  // @ts-expect-error -- пользователь проекта, а не любой объект
+  // @ts-expect-error -- the project's user, not just any object
   plain(withSession(EVENT, { user: { id: 'u1' } })),
 ]

@@ -1,4 +1,4 @@
-/* Sentry на localhost: приёмник событий и ровно столько API, сколько нужно плагину сборки, чтобы завести релиз и загрузить карты. */
+/* Sentry on localhost: an event receiver and just enough API for the build plugin to create a release and upload the maps. */
 
 interface Stacktrace {
   frames?: { filename?: string; function?: string; lineno?: number; colno?: number }[]
@@ -39,18 +39,18 @@ export interface SentryEvent {
 export interface FakeSentry {
   dsn: string
   url: string
-  /** Тела всех конвертов как есть. */
+  /** Bodies of all envelopes as is. */
   envelopes: string[]
-  /** Запросы к API релизов и карт: `МЕТОД путь`. */
+  /** Requests to the releases and maps API: `METHOD path`. */
   apiCalls: string[]
-  /** События, пришедшие с прошлого вызова. */
+  /** Events that arrived since the previous call. */
   takeEvents: () => SentryEvent[]
-  /** Ждёт событие с таким сообщением и отдаёт всё, что пришло до него. */
+  /** Waits for an event with this message and returns everything that arrived before it. */
   eventsBefore: (message: string) => Promise<SentryEvent[]>
   stop: () => Promise<void>
 }
 
-/** События конверта. */
+/** The envelope's events. */
 export function eventsOf(envelope: string): SentryEvent[] {
   const [, ...lines] = envelope.split('\n')
   return lines
@@ -96,7 +96,7 @@ export function startFakeSentry(): FakeSentry {
         })
       }
       if (pathname.includes('/repos/')) {
-        /* `set-commits --auto` ищет репозиторий по имени из git remote. */
+        /* `set-commits --auto` looks up the repository by the name from git remote. */
         const name = searchParams.get('query')
         return Response.json(
           name === null ? [] : [{ id: '1', name, provider: { id: 'integrations:github' }, status: 'active' }],
@@ -112,7 +112,7 @@ export function startFakeSentry(): FakeSentry {
     return taken
   }
   return {
-    /* Ключ — только буквы и цифры: иначе SDK молча отвергает DSN. */
+    /* The key is letters and digits only: otherwise the SDK silently rejects the DSN. */
     dsn: `http://key@127.0.0.1:${server.port}/42`,
     url: `http://127.0.0.1:${server.port}`,
     envelopes,

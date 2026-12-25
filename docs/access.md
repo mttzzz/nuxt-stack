@@ -6,6 +6,7 @@
 - чужую запись прочитали, изменили или удалили — и там, где ручка ответила отказом, но записать успела;
 - чужой id или адрес чужого файла приняли в теле или в параметрах;
 - телефон или день рождения человека пришёл роли, которой он не положен;
+- a key, a token or a password hash from the database came in an answer ([secrets](#secrets));
 - кнопка есть, а её ручка откажет — и наоборот.
 
 Нужен `stack.access`: список ручек пишет он.
@@ -88,6 +89,15 @@ POST /api/sync — не проверена: ходит в чужую служб�
 - **Личные поля** таблица на время ставит людям свои, у каждого человека другие, и ищет их в ответах, как бы поле там ни назвали.
 - `buttons: { canBan: 'POST /api/users/:id/ban' }` — признак, который приходит вместе с записью ([docs/people.md](people.md#ручка-и-кнопка)),
   и его ручка. Признаки `can…`, которых тут нет, перечислит сама таблица.
+- A button that is one field of a wider route: `canSetStatus: { route: 'PATCH /api/clients/:id', body: { statusId: 'new' } }`. The table sends
+  the route's requests once more with that field and compares the button with those.
+- **Extra labels of `files`** count like record labels: a role that may change a record holding such a file lists the label in `writes`, one
+  that may only see it — in `reads`.
+- **`links: ['website', 'feedbackUrl']`** — fields with a plain link. Any other `…Url`, `image`, `file` or `key` is taken for a stored file.
+- **Oneself is never "another's"** — except where `self: ['POST /api/users/:id/ban']` says so: the table sends these with the caller's own id
+  in place of a person's, in the address or in the body, and expects a refusal (`себя: никто`).
+- **The library's select** is also asked with `selectedIds` of a foreign record. The kind is the one the route names, or the one whose own
+  record it answers with; `не описано: selectedIds` — none of the described kinds.
 
 ## Тела
 
@@ -113,6 +123,33 @@ allowed: {
 },
 ```
 
+## Secrets
+
+`secrets: ['users.password_hash', 'sip_accounts.password']` — columns whose values no answer may carry, not even to the owner of the row.
+`table.column` as the database has them (camelCase is understood; a table outside `public` with its schema). The table looks for the **value**,
+whatever the answer calls it:
+
+- what stands in the column in any row (the first thousand); in `json` and `jsonb` every string and number inside;
+- what the request itself writes there — a saved key echoed back;
+- in every answer: refusals, redirect addresses and text that is not JSON too.
+
+A column holding anything is only read, never changed — `sessions.token` signs nobody out; only a column empty in every row is marked. A row
+often leaks only where its own id is asked for, so give `records` the foreign record of a neighbour that holds secrets.
+
+A finding names the role, the endpoint and the column, never the value: `✖ manager: GET /api/organizations/:id — в ответе banks.api_key`.
+A value from the caller's cookie is theirs already (Better Auth answers with their own session token). An intended answer goes to `allowed`,
+after a space: `'GET /api/phone sip_accounts.password': 'the softphone registers with it'`.
+
+What proves nothing is said out loud:
+
+- a column holding nothing of four characters or more is an error. A column empty in every row gets a mark in each row for the run, unless a
+  key, a check or its type refuses; an empty table gets nothing. Do not name an empty column the server acts on;
+- a column none of whose records any answer names — by its value or by the row's primary key, the caller's own session aside — is listed above
+  the table: `Секреты не проверены, … sip_accounts.password`. Give the stand a record that somebody's list shows. A key shorter than four
+  characters does not count.
+
+A secret mostly gets into an answer with a whole row: name `columns` in every relation of `db.query` and the fields in every `.returning()`.
+
 ## Насколько верить
 
 | Что в таблице               | Откуда известно                                                              |
@@ -131,7 +168,8 @@ allowed: {
 - **Работу после ответа** (`waitUntil`, задача из очереди): строку в очереди видно, а что сделает задача — нет.
 - **Хранилище, Redis, чужие службы:** назад возвращается только база. Внешнее на стенде и так заглушено; остальное — в `skip`.
 - **Право на отдельное поле** — роль, скидку: необязательные поля уходят, только если похожи на id или файл. Впишите их в `bodies`.
-- **Незнакомые параметры чтения:** проверены те, что называются как столбец базы и меняют ответ.
+- **Unknown read parameters:** checked are those named like a column of the database that change the answer, and `selectedIds` of the
+  library's select.
 - **Поля в `FormData`,** вебсокеты, потоки.
 - **Личное поле в другом виде:** телефон, который сервер отформатировал.
 - **An id shorter than four characters** in answers and in database rows: they are full of such numbers. In an address or a described field it is

@@ -1,6 +1,6 @@
 import { uploadFiles } from '@mttzzz/nuxt-stack/uploads/client'
 
-/* Ответ ручки записи доходит до страницы со своим типом. */
+/* The write endpoint's response reaches the page with its own type. */
 export const upload = async (files: File[]): Promise<string> => {
   const { count } = await uploadFiles(files, {
     ticket: (file) => $fetch('/api/uploads', { method: 'POST', body: file }),

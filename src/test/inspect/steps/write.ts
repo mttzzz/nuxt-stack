@@ -1,4 +1,4 @@
-/* ЗАПОЛНЯЕТ И ОТПРАВЛЯЕТ, А СЕРВЕР ОТКАЗЫВАЕТ. До него ни одна запись не доходит, поэтому нажимать можно всё. */
+/* FILLS IN AND SUBMITS, AND THE SERVER REFUSES. No write reaches it, so anything can be clicked. */
 import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Finding, Spot } from '../browser/api.ts'
@@ -18,7 +18,7 @@ const OPTION = '[role="option"]:not([aria-disabled="true"],[data-disabled])'
 export const DIALOG = ':is([role="dialog"],[role="alertdialog"])'
 const SEND =
   '^(?:сохран|созда|добав|отправ|примен|подтверд|войти|получить|приглас|обнов|запис|удал|заверш|закры|провер)'
-/* Окна открывают и такими словами. */
+/* Dialogs are also opened with words like these. */
 const OPENS = /удал|заверш|закры|добав|созда|приглас/iu
 
 function valueFor({ role, type, inputMode, name }: Spot): string {
@@ -47,7 +47,7 @@ interface Typed {
   value: string
 }
 
-/** Заполняет всё, что пусто или можно переписать; отдаёт набранное, чтобы потом сверить. */
+/** Fills everything that is empty or can be overwritten; returns what was typed, to check it later. */
 async function fill(window: InspectWindow, inside: string): Promise<Typed[]> {
   const typed: Typed[] = []
   const fields = `${inside} :is(${FIELDS})`
@@ -72,7 +72,7 @@ async function fill(window: InspectWindow, inside: string): Promise<Typed[]> {
   return typed
 }
 
-/** Новые слова на экране, пока идёт это время. */
+/** New words that appear on the screen during the given time. */
 async function listen(window: InspectWindow, usual: ReadonlySet<string>, ms: number): Promise<string> {
   const said = new Set<string>()
   const deadline = Date.now() + ms
@@ -86,7 +86,7 @@ async function listen(window: InspectWindow, usual: ReadonlySet<string>, ms: num
 const writesOf = (window: InspectWindow, from: number): string[] =>
   window.asked.slice(from).filter((request) => !/^(?:GET|HEAD|OPTIONS) /u.test(request))
 
-/** Отказ записи без слов или со словами для разработчика. */
+/** A write refusal with no words, or with words meant for a developer. */
 function wordsVerdict(rule: string, button: Spot, said: string, request: string): Finding[] {
   const technical = TECHNICAL.exec(said)?.[0]
   if (technical !== undefined) return [at(`${rule}: технический текст`, button, technical.slice(0, 60))]
@@ -94,7 +94,7 @@ function wordsVerdict(rule: string, button: Spot, said: string, request: string)
   return [at(`${rule}: молчит`, button, `${request.slice(0, 60)}; нового на экране: «${said.slice(0, 60)}»`)]
 }
 
-/** Заполняет форму и отправляет двойным щелчком; `inside` — селектор окна, `where` — кнопка, которая его открыла. */
+/** Fills the form and submits with a double click; `inside`: the dialog's selector, `where`: the button that opened it. */
 export async function form(
   window: InspectWindow,
   { inside = '', where = '' }: { inside?: string; where?: string } = {},
@@ -115,7 +115,7 @@ export async function form(
   }
 
   if (writesOf(window, from).length === 0) {
-    /* Форма не пустила: слова у полей обязаны быть русскими. */
+    /* The form refused to submit: the messages at the fields must be in Russian. */
     for (const finding of await window.call('measure', 'open')) if (finding.rule === 'ошибка не по-русски') add(finding)
     return found
   }
@@ -143,7 +143,7 @@ export async function form(
   return found
 }
 
-/** Та же форма без сети: сказать об этом, не крутиться и не отправить самой, когда сеть вернётся. */
+/** Same form, offline: it must say so, not spin, and not submit by itself when the network returns. */
 export async function formOffline(window: InspectWindow): Promise<Finding[] | undefined> {
   await fill(window, '')
   const button = await window.call('spot', 'button', await window.call('submit', 'button', SEND))
@@ -168,11 +168,11 @@ export async function formOffline(window: InspectWindow): Promise<Finding[] | un
   return found
 }
 
-/* Списки и меню открывает свой шаг, а у кнопки окна (`UModal`) `aria-haspopup="dialog"`. */
+/* Lists and menus are opened by their own step; the button that opens a dialog (`UModal`) has `aria-haspopup="dialog"`. */
 const BUTTONS =
   'button:not([aria-haspopup]:not([aria-haspopup="dialog"]),[role="combobox"],[role="tab"],[role="switch"],[role="checkbox"],[type="reset"])'
 
-/** Осматривает открытое окно: место, слова, цвета в обеих темах, числа, даты — и отправляет его форму. */
+/** Inspects the open dialog: space, words, colors in both themes, numbers, dates; then submits its form. */
 async function inspectDialog(window: InspectWindow, name: string, usual: ReadonlySet<string>): Promise<Finding[]> {
   const found = await window.call('measure', 'open')
   for (const theme of ['light', 'dark'] as const) {
@@ -187,7 +187,7 @@ async function inspectDialog(window: InspectWindow, name: string, usual: Readonl
   return [...own, ...((await form(window, { inside: DIALOG, where: name })) ?? [])]
 }
 
-/** Нажимает каждую кнопку. `pressed` — нажатые раньше: кнопки меню и шапки жмут один раз на весь портал. */
+/** Presses every button. `pressed`: already pressed; menu and header buttons are pressed once per portal. */
 export async function buttons(
   window: InspectWindow,
   path: string,
@@ -201,7 +201,7 @@ export async function buttons(
   for (const { name, isShell } of await window.call('names', BUTTONS)) {
     const key = `${isShell ? '' : path} ${name}`
     if (pressed.has(key) || tried === MAX_BUTTONS) continue
-    /* Кнопку самой формы нажмёт её проверка. */
+    /* The form's own button will be pressed by the form check. */
     if (new RegExp(SEND, 'iu').test(name) && !OPENS.test(name)) continue
     pressed.add(key)
     tried += 1

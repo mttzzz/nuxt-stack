@@ -1,4 +1,5 @@
-/* Шлюз перед серверами: HTTP/2 по TLS, как на проде, дальше HTTP/1.1. Умеет оборвать соединения браузера, не дождавшись ответа. */
+/* A gateway in front of the servers: HTTP/2 over TLS, as in production, then HTTP/1.1. Can cut the browser's
+   connections without waiting for the response. */
 
 import { request } from 'node:http'
 import { createSecureServer } from 'node:http2'
@@ -7,27 +8,27 @@ import type { Socket } from 'node:net'
 export interface Arrived {
   path: string
   key: string | undefined
-  /** Номер сервера, которому ушёл запрос. */
+  /** Number of the server the request went to. */
   to: number
   version: string
-  /** Размер тела по заголовку и сколько его дошло к моменту ответа. */
+  /** Body size per the header and how much of it had arrived by the time of the response. */
   length: number
   receivedAtAnswer?: number
 }
 
 export interface Front {
   origin: string
-  /** POST-запросы по порядку. */
+  /** POST requests in order. */
   posts: Arrived[]
-  /** Следующий POST: через 200 мс все соединения браузера рвутся. */
+  /** The next POST: after 200 ms all browser connections are cut. */
   dropNext: () => void
   stop: () => Promise<void>
 }
 
-/* Заголовки соединения в HTTP/2 запрещены. */
+/* Connection headers are forbidden in HTTP/2. */
 const HOP_BY_HOP: ReadonlySet<string> = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade'])
 
-/** POST по очереди раздаются серверам `targets`, остальное — первому. */
+/** POSTs are distributed to the `targets` servers in turn, everything else goes to the first one. */
 export async function startFront(targets: readonly string[], tls: { key: string; cert: string }): Promise<Front> {
   const sockets = new Set<Socket>()
   const posts: Arrived[] = []
@@ -61,14 +62,15 @@ export async function startFront(targets: readonly string[], tls: { key: string;
       const forwarded = Object.entries(answer.headers).filter(([name]) => !HOP_BY_HOP.has(name))
       res.writeHead(answer.statusCode ?? 502, Object.fromEntries(forwarded))
       answer.pipe(res)
-      /* Ответ раньше конца тела: остаток дочитывается и выбрасывается, иначе HTTP/2 у Bun держит ответ за непрочитанным
-         телом. */
+      /* A response before the end of the body: the rest is read to the end and discarded, otherwise HTTP/2 in Bun
+         holds the response back because of the unread body. */
       if (!req.complete) {
         req.unpipe(upstream)
         req.resume()
       }
     })
-    /* Сервер, ответивший раньше конца тела, вправе закрыть соединение: ответ при этом уже ушёл. */
+    /* A server that answered before the end of the body may close the connection: the response has
+       already been sent by then. */
     upstream.on('error', () => {
       if (res.headersSent) return
       res.writeHead(502)

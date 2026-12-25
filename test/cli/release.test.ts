@@ -10,15 +10,17 @@ import { removeFixture } from '../sentry/helpers/app.ts'
 import { type FakeSentry, startFakeSentry } from '../sentry/helpers/fake-sentry.ts'
 import { buildSite, type Passing, requestsIn, runCommand, type Site, type Spoil, startSite } from './helpers/site.ts'
 
-/* Боевой сайт и новая сборка — две настоящие сборки одного портала, сделанные в разных каталогах. Различается у них всё, что обязано: версия
-   пакета и путь к нему, номер сборки, выпуск, время. Остальные отличия и поломки вносит шлюз, который стоит перед сервером. */
+/* The production site and the new build are two real builds of one portal, made in different directories.
+   Everything that must differ between them does: the package version and the path to it, the build number,
+   the release, the time. The other differences and breakages are introduced by the gateway in front of the
+   server. */
 
 setDefaultTimeout(120_000)
 
 const COMMIT = 'c0ffee'.repeat(7).slice(0, 40)
-/* Что поду задаёт выкатка и видно в странице. */
+/* What the rollout sets for the pod and is visible in the page. */
 const DEPLOYED = { NUXT_PUBLIC_REGION: 'by' }
-/* Боевой под: Sentry в нём работает. */
+/* A production pod: Sentry works in it. */
 const IN_CLUSTER = {
   ...DEPLOYED,
   SENTRY_DISABLED: undefined,
@@ -27,7 +29,7 @@ const IN_CLUSTER = {
 }
 
 let sentry: FakeSentry
-/** Каталог проекта со свежей сборкой: из него зовут команды. */
+/** The directory of a project with a fresh build: commands are called from it. */
 let project: string
 let deployed: string
 let live: Site
@@ -69,7 +71,7 @@ const unnamed: Spoil = (_path, answer) => {
   }
 }
 
-/** Прерывает команду, когда та дошла до боевого сайта; `during` — что проверить, пока она ждёт его ответа. */
+/** Aborts the command once it has reached the production site; `during` is what to check while it waits for the site's response. */
 async function interrupt(
   start: (signal: AbortSignal) => Promise<{ code: number }>,
   during: () => Promise<void> = async () => undefined,
@@ -91,8 +93,8 @@ async function interrupt(
 }
 
 describe('compare: сборка из .output', () => {
-  /* Команду зовут из пода, с окружением прода. Портал уводит с чужого адреса на свой, а прежние чанки берёт из бакета, до которого отсюда не
-     дойти. */
+  /* The command is called from a pod, with the production environment. The portal redirects from a foreign
+     address to its own, and reads the previous chunks from a bucket that cannot be reached from here. */
   const run = (
     env: Record<string, string> = { FIXTURE_ORIGIN: live.url, FIXTURE_FLAWS: 'canonical' },
     signal?: AbortSignal,
@@ -126,7 +128,7 @@ describe('compare: сборка из .output', () => {
     })
     expect(found.live?.build).toMatch(/^[\da-f-]{36}$/u)
     expect(found.live?.build).not.toBe(found.next?.build)
-    /* Каждый файл сборки сверен, а его сжатые копии — нет: их нет и среди адресов сайта. */
+    /* Every build file has been compared, but its compressed copies have not: they are not among the site's addresses either. */
     expect(found.pages).toBe(12)
     expect(found.files).toBeGreaterThanOrEqual(filesOf(project).filter((path) => !path.endsWith('.html')).length)
   })
@@ -173,7 +175,7 @@ describe('compare: сборка из .output', () => {
       `import { defineTestStack } from '@mttzzz/nuxt-stack/test/stack'
 export default defineTestStack({ port: ${String(stand.port)}, dbBase: 'site', migrate: ['true'], env: () => ({ FIXTURE_ORIGIN: '${live.url}' }) })`,
     )
-    /* Стенд был в проекте и до сборки. */
+    /* The test stand was in the project before the build too. */
     utimesSync(join(project, 'test/stack.ts'), 0, 0)
     const { code, output } = await run({})
     for (const path of ['test', '.env']) rmSync(join(project, path), { recursive: true })
@@ -215,7 +217,7 @@ export default defineTestStack({ port: ${String(stand.port)}, dbBase: 'site', mi
       output: expect.stringMatching(/исходники новее сборки.*: SENTRY_AUTH_TOKEN=none .*bun run build/u),
     })
     expect(verdict).toBe('unbuilt')
-    /* Названный каталог — чей угодно: исходники проекта ему не мерка. */
+    /* The named directory can be anyone's: the project sources are no yardstick for it. */
     expect(named.code).toBe(0)
     expect(stand).toEqual({ code: 3, output: expect.stringMatching(/сборка тестового стенда.*bun run build/u) })
     expect(empty).toEqual({ code: 3, output: expect.stringMatching(/сервера нет.*bun run build/u) })
@@ -226,7 +228,7 @@ export default defineTestStack({ port: ${String(stand.port)}, dbBase: 'site', mi
     live.spoil = (path, answer) => {
       answer.headers.delete('x-robots-tag')
       if (path === listed) answer.body = Buffer.from('%PDF-1.4 old')
-      /* Страница готова со сборки, а сайт о ней молчит. */
+      /* The page has been ready since the build, yet the site says nothing about it. */
       if (path === '/terms') rewrite(answer, (text) => text.replace('Условия', 'Условие'))
     }
     const { code, output } = await run()
@@ -252,7 +254,7 @@ export default defineTestStack({ port: ${String(stand.port)}, dbBase: 'site', mi
 })
 
 describe('compare: каждое отличие названо, и лишних нет', () => {
-  /* Обе стороны уже подняты, поэтому файлы здесь находятся только по ссылкам. */
+  /* Both sides are already up, so files here are found only through links. */
   const changes = async (): Promise<Change[]> => (await compare(project, [live.url, '--with', next.url])).changes
 
   test('шлюз со своими заголовками и сжатием — не отличие', async () => {
@@ -556,7 +558,7 @@ describe('compare: сверить не вышло — отказ, а не «то
 describe('check:live', () => {
   const ARGS = ['--build', COMMIT.slice(0, 7), '--closed', '/api/orders', '--unknown-email', 'refuse']
   const check = (site = live, args = ARGS): Promise<LiveResult> => checkLive(project, [site.url, ...args])
-  /** Строки, которые не зелёные: что и почему. */
+  /** Rows that are not green: what and why. */
   const wrong = ({ checks }: LiveResult): Record<string, string> =>
     Object.fromEntries(checks.flatMap(({ name, state, detail }) => (state === 'ok' ? [] : [[name, detail]])))
 
@@ -682,7 +684,7 @@ describe('check:live', () => {
     const journal = await site.journalOf(async () => {
       expect(wrong(await check(site, [...ARGS.slice(0, 4), '--unknown-email', 'allow']))).toEqual({})
     })
-    /* Журнал письмо увидел бы. */
+    /* The journal would have seen an email. */
     const letter = await site.journalOf(() =>
       fetch(`${site.url}/api/auth/email-otp/send-verification-otp`, {
         method: 'POST',
@@ -696,7 +698,7 @@ describe('check:live', () => {
     expect(journal).not.toMatch(/\[(?:letter|write)\]/u)
     expect(letter).toContain('[letter] anna@example.com')
     expect(letter).toContain('[write] verification')
-    /* Проект отказывает незнакомым, а сайт о них молчит. */
+    /* The project refuses strangers, but the site is silent about them. */
     expect(refused).toEqual({ 'форма входа': expect.stringContaining('ждали 403 EMAIL_NOT_ALLOWED, пришло 400') })
   })
 

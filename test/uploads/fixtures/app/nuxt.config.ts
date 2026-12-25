@@ -1,4 +1,4 @@
-/* Проект с загрузками. Собирается копией во временном каталоге с пакетом в node_modules (app.test.ts) — как у потребителя. */
+/* A project with uploads. Built as a copy in a temporary directory with the package in node_modules (app.test.ts), as at a consumer's. */
 export default defineNuxtConfig({
   modules: ['@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',

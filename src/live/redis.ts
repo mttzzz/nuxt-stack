@@ -1,5 +1,5 @@
-/* ЖИВОЕ СОЕДИНЕНИЕ НА НЕСКОЛЬКИХ ПОДАХ: `send` и `close` доходят до всех. Pub/Sub ничего не хранит, поэтому после любого разрыва
-   сокеты закрываются, проходят проверку заново, а экран перечитывает `onReconnect`. */
+/* A LIVE CONNECTION ACROSS SEVERAL PODS: `send` and `close` reach all of them. Pub/Sub stores nothing, so after
+   any disconnect the sockets are closed, go through the check again, and the screen is re-read by `onReconnect`. */
 
 import type { RedisOptions } from 'ioredis'
 
@@ -7,9 +7,10 @@ import { createRedisClient } from '../redis/index.ts'
 import { createLogger, createLogThrottle } from '../sentry/runtime/logger.ts'
 import type { LiveSocket } from './server.ts'
 
-/* Не 4401 и не 4403: клиент обязан вернуться. */
+/* Neither 4401 nor 4403: the client must come back. */
 const RESYNC_CODE = 4000
-/* Подписчик, чьё соединение умерло молча, без команды этого не замечает, а `PUBLISH` считает его получателем. */
+/* A subscriber whose connection died silently does not notice it without a command, while `PUBLISH`
+   counts it as a recipient. */
 const PING_MS = 30_000
 
 export interface LiveBridge {
@@ -19,11 +20,11 @@ export interface LiveBridge {
 
 export interface LiveBridgeOptions {
   redis: RedisOptions
-  /** Своё у каждого приложения: Pub/Sub общий на весь Redis. Номер базы пакет дописывает сам. */
+  /** Each application has its own: Pub/Sub is shared across the whole Redis. The package appends the database number itself. */
   topic: string
 }
 
-/* Без `channel` — «мои кадры могли не дойти». */
+/* Without `channel` it means "my frames may not have arrived". */
 interface Envelope {
   from: string
   channel?: string
@@ -33,7 +34,8 @@ interface Envelope {
 
 const logger = createLogger('live')
 
-/** Обёртка над `defineLiveSocket`: зовите её `send` и `close` вместо его. Свои сокеты получают сразу, чужие — через Redis. */
+/** A wrapper over `defineLiveSocket`: call the wrapper's `send` and `close` instead of those of `defineLiveSocket`.
+ * Own sockets get it immediately, others via Redis. */
 export function createLiveBridge(
   live: Pick<LiveSocket<unknown>, 'send' | 'close' | 'closeAll'>,
   { redis, topic }: LiveBridgeOptions,
@@ -41,8 +43,9 @@ export function createLiveBridge(
   const from = crypto.randomUUID()
   const name = `${topic}:${redis.db ?? 0}`
   const publisher = createRedisClient('live:publish', redis)
-  /* Без срока команды проекта: опоздавший ответ на `SUBSCRIBE` отклонил бы обещание при живой подписке, и сокеты остались бы без
-     перепроверки. Мёртвое соединение рвёт `socketTimeout`. */
+  /* Without the project's command timeout: a late reply to `SUBSCRIBE` would reject the promise while the
+     subscription is alive, and the sockets would be left without a re-check. A dead connection is dropped by
+     `socketTimeout`. */
   const subscriber = createRedisClient('live:subscribe', { ...redis, commandTimeout: undefined })
   const failures = createLogThrottle(60_000)
   let hasLost = false
@@ -53,18 +56,19 @@ export function createLiveBridge(
     } catch (error) {
       hasLost = true
       const suppressed = failures(name)
-      /* Не `warn`: смена мастера Redis проходит за секунды, а потерянное лечит закрытие сокетов ниже. О долгом обрыве скажет сам клиент. */
+      /* Not `warn`: a Redis master switchover takes seconds, and closing the sockets below heals what was lost. The
+         client itself will report a long outage. */
       if (suppressed !== undefined) logger.info('кадр не ушёл соседним подам', error, { suppressed })
     }
   }
 
-  /* Не дошедшее не повторить по порядку: пусть соседи закроют свои сокеты. */
+  /* What did not get through cannot be replayed in order: let the neighbors close their sockets. */
   publisher.on('ready', () => {
     if (!hasLost) return
     hasLost = false
     void publish({})
   })
-  /* Подписка на каждый `ready`, а не один раз: отклонённую во время сбоя ioredis не повторяет. */
+  /* Subscribe on every `ready`, not once: ioredis does not retry a subscription rejected during a failure. */
   subscriber.on('ready', () => {
     subscriber.subscribe(name).then(
       () => live.closeAll(RESYNC_CODE),
@@ -72,7 +76,7 @@ export function createLiveBridge(
     )
   })
   subscriber.on('message', (_name: string, message: string) => {
-    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- в этот канал пишет только мост */
+    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only the bridge writes to this channel */
     const { from: sender, channel, text, code } = JSON.parse(message) as Envelope
     if (sender === from) return
     if (channel === undefined) live.closeAll(RESYNC_CODE)

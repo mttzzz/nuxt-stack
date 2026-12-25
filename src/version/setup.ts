@@ -1,7 +1,7 @@
 import { addNitroPlugin, addPlugin, addTemplate, createResolver } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
-/** Свой опрос новой сборки вместо опроса Nuxt, полная загрузка на следующем переходе и `useNewVersion`. */
+/** Own polling for a new build instead of Nuxt's polling, a full load on the next navigation, and `useNewVersion`. */
 export function setupVersion(nuxt: Nuxt): void {
   const { experimental } = nuxt.options
   if (!nuxt.options.dev && !experimental.appManifest) {
@@ -10,21 +10,21 @@ export function setupVersion(nuxt: Nuxt): void {
     )
   }
   const resolver = createResolver(import.meta.url)
-  /* Где проект выключил опрос Nuxt, перезагрузку на переходе включит только `canReload`: иначе само обновление пакета стёрло бы
-     черновики, живущие в памяти вкладки. */
+  /* Where a project has turned off Nuxt polling, only `canReload` will enable reload on navigation: otherwise the package
+     update itself would wipe drafts kept in the tab's memory. */
   const navigationReload = experimental.checkOutdatedBuildInterval !== false
-  /* Опрос Nuxt умирает на первом сбое сети и не сверяет поды. */
+  /* Nuxt polling dies on the first network failure and does not cross-check pods. */
   experimental.checkOutdatedBuildInterval = false
 
   addNitroPlugin({ nitro3: resolver.resolve('./runtime/server/build-header.ts') })
-  /* В dev сборок нет. */
+  /* There are no builds in dev. */
   if (nuxt.options.dev) return
 
   const { dst } = addTemplate({
     filename: 'nuxt-stack/version-config.mjs',
     write: true,
-    /* Плагин `chunk-reload` самой Nuxt (он есть без guard) перезагрузил бы по этому хуку на любом переходе, мимо `canReload`. Читаем
-       здесь: к этому времени отработали все модули. */
+    /* Nuxt's own `chunk-reload` plugin (present without the guard) would reload on this hook on any navigation, bypassing
+       `canReload`. We read the setting here: by this time all modules have run. */
     getContents: () =>
       `export const navigationReload = ${String(navigationReload)}\nexport const emitManifestUpdate = ${String(!String(experimental.emitRouteChunkError).startsWith('automatic'))}\n`,
   })

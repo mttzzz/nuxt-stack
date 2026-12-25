@@ -1,5 +1,6 @@
-/* ЖИВОЕ СОЕДИНЕНИЕ, СЕРВЕР: отказ до 101, каналы, лимиты и порядок первых кадров. Доставка — своему процессу: мост между подами и
-   версии кадров остаются за проектом. Без приложения Nitro и виртуальных модулей: `send` зовут и модули сервера в голом `bun test`. */
+/* LIVE CONNECTION, SERVER: refusal before 101, channels, limits and the order of the first frames. Delivery is to
+   its own process only: the bridge between pods and frame versions are left to the project. No Nitro app and no
+   virtual modules: server modules call `send` in a bare `bun test` too. */
 
 import type { Peer } from 'crossws'
 import { defineWebSocketHandler, type EventHandler } from 'nitro/h3'
@@ -17,7 +18,7 @@ import { createLogger, createLogThrottle } from '../sentry/runtime/logger.ts'
 import { PING, PONG } from './protocol.ts'
 
 export interface LiveAuthorization {
-  /** Запрос апгрейда: адрес с параметрами и заголовки. */
+  /** The upgrade request: URL with parameters, and headers. */
   request: Request
   user: SessionUser
   session: RequestSession
@@ -25,54 +26,55 @@ export interface LiveAuthorization {
 
 export interface LiveAccess<Data> {
   channels: Iterable<string>
-  /** Что проекту знать о сокете потом: по ним `close` выбирает, например, сокеты одной сессии. */
+  /** What the project needs to know about the socket later: `close` uses it to pick, e.g., one session's sockets. */
   data?: Data
 }
 
 export interface LivePeer<Data> {
   readonly data: Data
   readonly channels: ReadonlySet<string>
-  /** Кадр этому сокету, мимо очереди первого кадра. */
+  /** A frame to this socket, bypassing the first-frame queue. */
   send: (text: string) => void
   close: (code: number, reason?: string) => void
 }
 
 export interface LiveSocketOptions<Data> {
-  /** Решает, на какие каналы сядет сокет вошедшего; `false` — 403. */
+  /** Decides which channels a signed-in user's socket joins; `false` means 403. */
   authorize: (authorization: LiveAuthorization) => LiveAccess<Data> | false | Promise<LiveAccess<Data> | false>
-  /** Первый кадр соединения: пока не закончил, кадры `send` этому сокету ждут. */
+  /** The connection's first frame: until `onOpen` finishes, `send` frames for this socket wait. */
   onOpen?: (peer: LivePeer<Data>) => void | Promise<void>
-  /** Каждый кадр клиента, пинг тоже: ответ на него пакет уже отправил. */
+  /** Every client frame, pings included: the package has already sent the reply to a ping. */
   onMessage?: (peer: LivePeer<Data>, text: string) => void | Promise<void>
-  /** Соединений на процесс (500) и на одного пользователя (20). */
+  /** Connections per process (500) and per user (20). */
   limits?: { pod?: number; user?: number }
 }
 
 export interface LiveClose<Data> {
-  /** 4401 — сессии нет, 4403 — нельзя: клиент зовёт `onRefused` и по прежнему адресу возвращается лишь через 30–60 с. Запрет держит
-   *  `authorize`, а не код. */
+  /** 4401 means no session, 4403 means not allowed: the client calls `onRefused` and returns to the same address only after
+   *  30–60 s. The ban is enforced by `authorize`, not by the code. */
   code: number
   where?: (data: Data) => boolean
 }
 
 export interface LiveSocket<Data> {
-  /** Ручка сокета: `export default live.handler` на пути из `stack.server.websocket`. */
+  /** The socket handler: `export default live.handler` on a path from `stack.server.websocket`. */
   readonly handler: EventHandler
   send: (channel: string, text: string) => void
   close: (channel: string, options: LiveClose<Data>) => void
-  /** Все сокеты процесса, в каких бы каналах ни сидели: например, после разрыва, когда кадры могли пропасть. */
+  /** All sockets of the process, whatever channels they are in: e.g. after a break, when frames may have been lost. */
   closeAll: (code: number) => void
   size: () => number
 }
 
 const POD_LIMIT = 500
 const USER_LIMIT = 20
-/* Клиент пакета шлёт только пинг раз в 30 с: всплеск в 10 кадров и по кадру в секунду сверх — запас на порядки. */
+/* The package's client sends only a ping every 30 s: a burst of 10 frames plus one frame per second
+ * on top is a margin of orders of magnitude. */
 const FRAME_BURST = 10
 const FRAME_REFILL_MS = 1_000
-/* Сколько кадров сокет копит, пока `onOpen` готовит первый: дальше порядок дешевле потери. */
+/* How many frames a socket buffers while `onOpen` prepares the first one: beyond that, order is cheaper than loss. */
 const QUEUE_LIMIT = 64
-/* От решения на апгрейде до `open` — один такт. */
+/* From the decision at upgrade to `open` is one tick. */
 const RESERVATION_MS = 10_000
 const SEAT = 'nuxtStackLive'
 
@@ -82,7 +84,7 @@ interface Seat<Data> {
   readonly data: Data
   socket?: Peer
   peer?: LivePeer<Data>
-  /** Кадры, ждущие конца `onOpen`; `undefined` — ждать нечего. */
+  /** Frames waiting for `onOpen` to finish; `undefined` means there is nothing to wait for. */
   queue?: string[] | undefined
   expiry?: NodeJS.Timeout
   frames: number
@@ -91,7 +93,7 @@ interface Seat<Data> {
   hasOverflowed: boolean
 }
 
-/* Без `channel` — `closeAll`. */
+/* Without `channel` it is `closeAll`. */
 interface Closed<Data> {
   channel?: string
   where?: ((data: Data) => boolean) | undefined
@@ -108,13 +110,13 @@ function unavailable(headers = new Headers()): Response {
   return refuse(503, SESSION_UNAVAILABLE, SESSION_UNAVAILABLE_MESSAGE, headers)
 }
 
-/* Только хост: TLS кончается на шлюзе, под видит http, а в `Origin` приходит https. */
+/* Host only: TLS terminates at the gateway, the pod sees http, while `Origin` arrives with https. */
 function isOwnOrigin({ headers }: Request): boolean {
   const origin = headers.get('origin')
   return origin === null || (URL.canParse(origin) && new URL(origin).host === headers.get('host')?.toLowerCase())
 }
 
-/* Ведро кадров: непрерывное пополнение, часы монотонные. */
+/* Frame bucket: continuous refill, monotonic clock. */
 function takesFrame(seat: Seat<unknown>): boolean {
   const now = performance.now()
   seat.frames = Math.min(FRAME_BURST, seat.frames + (now - seat.framedAt) / FRAME_REFILL_MS)
@@ -124,7 +126,7 @@ function takesFrame(seat: Seat<unknown>): boolean {
   return true
 }
 
-/** Веб-сокет приложения: кто подключается, на какие каналы и что ему сразу сказать. */
+/** The app's web socket: who connects, to which channels, and what to tell them immediately. */
 export function defineLiveSocket<Data = unknown>({
   authorize,
   onOpen,
@@ -133,8 +135,8 @@ export function defineLiveSocket<Data = unknown>({
 }: LiveSocketOptions<Data>): LiveSocket<Data> {
   const seats = new Set<Seat<Data>>()
   const channelSeats = new Map<string, Set<Seat<Data>>>()
-  /* Апгрейды в работе, у каждого — что закрыли, пока он читал сессию. Они же занимают места пода: иначе волна переподключений
-     целиком прошла бы предел и пошла читать сессии. */
+  /* Upgrades in progress, each with what was closed while it was reading the session. They also occupy the pod's slots: otherwise a wave of
+     reconnects would get past the limit in full and go on to read sessions. */
   const upgrading = new Set<Closed<Data>[]>()
   const refusals = createLogThrottle(60_000)
 
@@ -156,11 +158,11 @@ export function defineLiveSocket<Data = unknown>({
     }
   }
 
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- это место кладёт наш же хук `upgrade` */
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our own `upgrade` hook puts this here */
   const seatOf = (socket: Peer): Seat<Data> => socket.context[SEAT] as Seat<Data>
 
   const handler = defineWebSocketHandler({
-    /* Отказ — HTTP-ответом: после 101 клиент счёл бы соединение удавшимся и сбросил паузу переподключения. */
+    /* Refusal is an HTTP response: after 101 the client would treat the connection as successful and reset the reconnect delay. */
     async upgrade(request) {
       if (seats.size + upgrading.size >= pod) return tooMany(503, 'pod')
       const closedMeanwhile: Closed<Data>[] = []
@@ -179,9 +181,9 @@ export function defineLiveSocket<Data = unknown>({
         const access = await authorize({ request, user: state.user, session: state.session })
         if (access === false) return refuse(403, 'FORBIDDEN', 'У вас нет доступа к этому ресурсу', cookies)
         const channels = new Set(access.channels)
-        /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- без `data` проект их и не читает */
+        /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- when there is no `data`, the project does not read it anyway */
         const data = access.data as Data
-        /* Сессию могли отозвать после того, как мы её прочитали: такой сокет остался бы подписанным. */
+        /* The session could have been revoked after we read it: such a socket would stay subscribed. */
         const isClosed = ({ channel, where }: Closed<Data>): boolean =>
           (channel === undefined || channels.has(channel)) && (where?.(data) ?? true)
         if (closedMeanwhile.some(isClosed)) return refuse(401, UNAUTHORIZED, 'Требуется авторизация')
@@ -200,11 +202,12 @@ export function defineLiveSocket<Data = unknown>({
           hasOverflowed: false,
         }
         seats.add(seat)
-        /* Клиент, пропавший во время чтения сессии, не дойдёт ни до `open`, ни до `close`: без срока место занято до перезапуска. */
+        /* A client that vanished while the session was being read reaches neither `open` nor `close`:
+         * without a deadline the seat stays taken until restart. */
         seat.expiry = setTimeout(() => {
           release(seat)
         }, RESERVATION_MS)
-        /* Чтение сессии продлевает её: новая cookie уходит с ответом 101. */
+        /* Reading the session extends it: the new cookie goes out with the 101 response. */
         return { context: { [SEAT]: seat }, headers: cookies }
       } catch (error) {
         logger.error('апгрейд сокета упал', error)
@@ -242,7 +245,7 @@ export function defineLiveSocket<Data = unknown>({
       } catch (error) {
         logger.error('onOpen сокета упал: кадры идут без первого', error)
       } finally {
-        /* Отозванному за это время очередь не уйдёт: его сокет уже закрыт, и Bun кадр отбрасывает. */
+        /* A seat revoked during this time won't get the queue: its socket is already closed, and Bun drops the frame. */
         seat.queue = undefined
         for (const text of queue) socket.send(text)
       }
@@ -250,7 +253,7 @@ export function defineLiveSocket<Data = unknown>({
 
     async message(socket, message) {
       const seat = seatOf(socket)
-      /* Флуд отбрасываем молча и сокет не рвём: закрытый вернулся бы сразу же. */
+      /* We drop a flood silently and don't close the socket: a closed one would come back immediately. */
       if (!takesFrame(seat)) {
         if (!seat.hasFlooded) {
           seat.hasFlooded = true
@@ -291,7 +294,7 @@ export function defineLiveSocket<Data = unknown>({
     },
     close(channel, { code, where }) {
       for (const closed of upgrading) closed.push({ channel, where })
-      /* Снимаем сразу, а не по событию закрытия: кадр, отправленный следом, не должен дойти до отозванной сессии. */
+      /* We release immediately, not on the close event: a frame sent right after must not reach a revoked session. */
       for (const seat of channelSeats.get(channel) ?? []) {
         if (where !== undefined && !where(seat.data)) continue
         release(seat)

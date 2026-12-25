@@ -1,5 +1,5 @@
-/* Проект на Nuxt UI со списком пакета. Ни классов пакета, ни того, что он берёт из Nuxt UI, проект нигде не называет: ни `@source`, ни имён
-   в `componentDetection`. `PLAIN=1` — сборка без него (в стилях темы всех компонентов) и с предупреждениями Vue: в прод-сборке их нет. */
+/* A Nuxt UI project with the package's list. It names neither the package's classes nor what the package takes from Nuxt UI: no `@source`, no
+   names in `componentDetection`. `PLAIN=1` builds without it (every theme is in the styles) and with Vue's warnings: production has none. */
 const isPlain = process.env.PLAIN === '1'
 
 export default defineNuxtConfig({

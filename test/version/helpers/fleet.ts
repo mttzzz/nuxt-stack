@@ -6,11 +6,11 @@ import { until } from '../../deploy-guard/helpers/app.ts'
 import { listeningUrl } from '../../sentry/helpers/app.ts'
 
 declare global {
-  /** Показывает и прячет вкладку; ставит `openTab`. */
+  /** Shows and hides the tab; set by `openTab`. */
   var setVisible: (visible: boolean) => void
 }
 
-/* Приложение в нескольких сборках за «балансировщиком», как в проде: поды выкатки и CDN с файлами всех сборок и `latest.json`. */
+/* An app in several builds behind a "load balancer", as in prod: rollout pods and a CDN with the files of all builds and `latest.json`. */
 
 const FIXTURE = join(import.meta.dir, '../fixtures/app')
 const NUXT = ['bun', '--bun', join(import.meta.dir, '../../../node_modules/nuxt/bin/nuxt.mjs')]
@@ -62,26 +62,26 @@ async function startPod(build: Build, env: Record<string, string>) {
 }
 
 interface FleetState {
-  /** Поды, отвечающие на документы, файлы и API, по кругу. */
+  /** Pods that serve documents, files and API, round-robin. */
   documents: Build[]
-  /** Поды, отвечающие на HEAD; не заданы — те же. */
+  /** Pods that respond to HEAD; if not set, the same ones. */
   probes: Build[] | undefined
-  /** Сборка, объявленная в `latest.json`. */
+  /** The build announced in `latest.json`. */
   latest: string
-  /** Заголовок сборки в ответах на HEAD вместо настоящего: сборка, которой у фикстуры нет. */
+  /** Build header in HEAD responses instead of the real one: a build the fixture does not have. */
   probedAs: string | undefined
-  /** Сколько следующих `latest.json` ответить 503. */
+  /** How many of the next `latest.json` requests to answer with 503. */
   failures: number
   latestRequests: number
   probeRequests: number
-  /** Запросы `/api/about`: их шлёт страница about. */
+  /** `/api/about` requests: the about page sends them. */
   aboutRequests: number
 }
 
 export interface Fleet extends FleetState {
   url: string
   cdnUrl: string
-  /** Все поды и CDN — на эту сборку. */
+  /** All pods and the CDN switch to this build. */
   deploy: (build: 'a' | 'b') => void
   reset: () => void
   stop: () => Promise<void>
@@ -149,7 +149,7 @@ export async function startFleet({ withCdn }: { withCdn: boolean }): Promise<Fle
         redirect: 'manual',
       })
       const headers = new Headers(response.headers)
-      /* Тело `fetch` уже распаковал. */
+      /* `fetch` has already decompressed the body. */
       headers.delete('content-encoding')
       headers.delete('content-length')
       if (isProbe && state.probedAs !== undefined) headers.set('x-app-build-id', state.probedAs)
@@ -178,29 +178,29 @@ export interface Flags {
   noCanReload?: boolean
   isSaving?: boolean
   appGuard?: boolean
-  /** Браузер, где `sessionStorage` бросает: встроенные и приватные режимы. */
+  /** A browser where `sessionStorage` throws: embedded and private modes. */
   noStorage?: boolean
-  /** Chromium 93–102: старше 93 не работает сама Nuxt (ей нужны `.at` и `Object.hasOwn`). */
+  /** Chromium 93–102: Nuxt itself does not work on versions older than 93 (it needs `.at` and `Object.hasOwn`). */
   oldBrowser?: boolean
-  /** Вкладка открыта в фоне, пока тест не позовёт `show()`. */
+  /** The tab stays in the background until the test calls `show()`. */
   hidden?: boolean
 }
 
 export interface Tab {
   page: Page
-  /** Адреса загруженных документов по порядку, без origin. */
+  /** URLs of the loaded documents in order, without origin. */
   documents: string[]
-  /** Что сообщила фикстура за всю жизнь вкладки. */
+  /** What the fixture reported over the whole life of the tab. */
   reports: string[]
-  /** Виды диалогов, которые браузер показал человеку. */
+  /** Types of dialogs the browser showed to the user. */
   dialogs: string[]
-  /** Чем человек отвечает на следующие диалоги. */
+  /** How the user answers the next dialogs. */
   accept: boolean
   count: (report: string) => number
   see: (id: string) => Promise<void>
   click: (name: string) => Promise<void>
   show: (visible: boolean) => Promise<void>
-  /** Прошло столько времени в видимой вкладке. */
+  /** This much time has passed in a visible tab. */
   pass: (ms: number) => Promise<void>
   path: () => string
 }
@@ -214,7 +214,7 @@ export async function openTab(browser: Browser, fleet: Fleet, path = '/', flags:
   await page.exposeFunction('fixtureReport', (event: string) => {
     reports.push(event)
   })
-  /* Поддельные часы — раньше своего скрипта: они заново заводят `AbortSignal.timeout`, и удалённый им вернулся бы. */
+  /* The fake clock goes before our own script: it redefines `AbortSignal.timeout`, and one we deleted would come back. */
   await page.clock.install()
   await page.addInitScript((given) => {
     Object.assign(globalThis, { fixtureFlags: given, requestIdleCallback: undefined })
@@ -266,12 +266,12 @@ export async function openTab(browser: Browser, fleet: Fleet, path = '/', flags:
   return tab
 }
 
-/* Дать браузеру разобрать ответы и сделать то, чего он делать не должен: отсутствие события нечем дождаться, а часы страницы на сеть не
-   действуют. */
+/* Let the browser parse the responses and do what it must not: there is nothing to await the absence
+   of an event with, and the page clock does not affect the network. */
 export const settle = (): Promise<void> => Bun.sleep(200)
 
-/** Минутный опрос прошёл и поды спрошены: дальше вкладке решать самой. Часы страницы двигают и `AbortSignal.timeout`: уведя их на 5 с
- *  дальше тика, тест оборвал бы его запросы. */
+/** The one-minute poll has passed and the pods have been queried: from here the tab decides by itself. The page clock also drives
+ *  `AbortSignal.timeout`: by moving it 5 s past the tick, the test would abort its requests. */
 export async function poll(tab: Tab, fleet: Fleet, { probes = true } = {}): Promise<void> {
   const asked = fleet.latestRequests
   const probed = fleet.probeRequests

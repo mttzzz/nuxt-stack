@@ -3,8 +3,8 @@ import { z } from 'zod'
 import { createJobsWithDeadline } from '../../src/jobs/create-jobs.ts'
 import { ASSETS_ROTATION, defineQueues, defineSchedules, type JobHandler, SCHEDULE_TICK } from '../../src/jobs/index.ts'
 
-/* Под целиком: шина, плагин Nitro и один обработчик на все очереди. Тест поднимает его и у себя, и в процессе, который потом убивает
-   (`doomed-pod.ts`). */
+/* A whole pod: the bus, the Nitro plugin and one handler for all queues. The test starts it both in its own
+   process and in a process that it then kills (`doomed-pod.ts`). */
 
 const ONE_ATTEMPT = {
   expireInSeconds: 60,
@@ -51,12 +51,12 @@ export const LOST = 'pod.lost'
 
 export interface PodOptions {
   consumes?: boolean
-  /** Срок запроса шины; по умолчанию — как в проде. */
+  /** Deadline of a bus query; by default, the same as in production. */
   deadlineMs?: number
 }
 
 export function startPod(url: string, handler: JobHandler<object>, { consumes = true, deadlineMs }: PodOptions = {}) {
-  /* Под — прод: режим из окружения теста ему не указ. */
+  /* A pod is production: the mode from the test environment does not apply to it. */
   for (const flag of ['NUXT_WORKERS', 'NUXT_TEST_MODE', 'NUXT_JOBS_SCHEDULE']) delete process.env[flag]
   const jobs = createJobsWithDeadline(
     { name: 'pod', queues: QUEUES, schedules: SCHEDULES, url: () => url, consumes: () => consumes },
@@ -65,7 +65,7 @@ export function startPod(url: string, handler: JobHandler<object>, { consumes = 
   const plugin = jobs.plugin(() => {
     for (const queue of QUEUE_NAMES) void jobs.work(queue, z.object({}), handler)
   })
-  /* От приложения Nitro плагину нужен только хук закрытия. */
+  /* The only thing the plugin needs from the Nitro app is the close hook. */
   Reflect.apply(plugin, undefined, [{ hooks: { hook: () => {} } }])
   return jobs
 }

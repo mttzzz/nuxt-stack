@@ -1,5 +1,5 @@
-/* Объявление `filter-bar.vue`: чужих `.vue` проверка типов проекта не разбирает. Пропсы записаны и там — рантайм Vue строит по ним; что
-   записи совпадают, сверяет test/tables/filter-bar-types.test.ts. */
+/* Declaration of `filter-bar.vue`: a project's type check does not parse third-party `.vue` files. The props are written there too, because
+   the Vue runtime builds them from that; test/tables/filter-bar-types.test.ts checks that the two records match. */
 
 import type { AllowedComponentProps, ComponentCustomProps, VNodeProps } from 'vue'
 
@@ -9,14 +9,15 @@ import type { Filters } from './use-filters.ts'
 export type { PresetAs } from './preset-value.ts'
 
 export interface FilterBarProps {
-  /** То, что вернул `useFilters`. */
+  /** What `useFilters` returned. */
   filters: Filters
   /**
-   * Что пишет кнопка готового периода. `'token'` (по умолчанию) — токен, в запросе `datePreset=today`: дни считает сервер на каждом запросе.
-   * `'days'` — первый и последний день в часовой зоне браузера, для сервера, который токенов не знает.
+   * What a ready-made period button writes. `'token'` (default): a token, `datePreset=today` in the query:
+   * the server computes the days on every request. `'days'`: the first and last day in the browser's
+   * time zone, for a server that does not know tokens.
    */
   presetAs?: PresetAs
-  /** `false` — без кнопки «Добавить фильтр» и переключателя «Запоминать фильтры»: фильтры добавляет своё окно проекта. */
+  /** `false`: no «Добавить фильтр» button and no «Запоминать фильтры» switch: filters are added by the project's own popup. */
   canAdd?: boolean
 }
 

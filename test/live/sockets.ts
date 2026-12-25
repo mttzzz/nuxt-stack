@@ -1,4 +1,4 @@
-/* Настоящий Bun-сервер с адаптером crossws, как в сборке, и клиенты к нему — общие тестам серверной стороны. */
+/* A real Bun server with the crossws adapter, as in the build, and clients for it: shared by the server-side tests. */
 
 import { getWebSocketHooks } from 'crossws'
 import bunAdapter from 'crossws/adapters/bun'
@@ -26,13 +26,13 @@ export function serveSockets(live: Pick<LiveSocket<never>, 'handler'>): number {
   return server.port!
 }
 
-/** Закрывает клиентов и серверы всего, что открыл тест. */
+/** Closes the clients and servers of everything the test opened. */
 export async function closeSockets(): Promise<void> {
   for (const socket of sockets.splice(0)) socket.close()
   await Promise.all(servers.splice(0).map((server) => server.stop(true)))
 }
 
-/* Ждёт настоящего ввода-вывода сокета, поэтому часы тут настоящие (`Date`: `performance.now` тесты подменяют). */
+/* Waits for real socket I/O, so the clock here is real (`Date`: tests replace `performance.now`). */
 export async function until(done: () => boolean): Promise<void> {
   const deadline = Date.now() + 4_000
   while (!done()) {
@@ -43,14 +43,14 @@ export async function until(done: () => boolean): Promise<void> {
   }
 }
 
-/** Клиент с cookie `user=<user>`: по ней поддельный читатель сессии узнаёт человека. */
+/** A client with the cookie `user=<user>`: the fake session reader identifies the person by it. */
 export function connectSocket(
   port: number,
   user: string,
   options: { session?: string; headers?: Record<string, string> } = {},
 ) {
   const { session = 's1', headers = {} } = options
-  /* Bun принимает заголовки вторым аргументом, а конструктор из lib.dom — только подпротоколы. */
+  /* Bun accepts headers as the second argument, but the lib.dom constructor only accepts subprotocols. */
   const socket: WebSocket = Reflect.construct(WebSocket, [
     `ws://127.0.0.1:${port}/api/ws?session=${session}`,
     { headers: { cookie: `user=${user}`, ...headers } },

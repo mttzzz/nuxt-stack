@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Переходы программные: NuxtLink подгружает чанк заранее, а сценариям нужен маршрут, чей чанк ещё не грузили. */
+/* Navigation is programmatic: NuxtLink preloads the chunk, but the scenarios need a route whose chunk has not been loaded yet. */
 const router = useRouter()
 const details = ref(false)
 const link = ref(false)
@@ -24,7 +24,7 @@ const link = ref(false)
     >
       about link
     </NuxtLink>
-    <!-- Меню: код страниц едет, когда на ссылку навели. -->
+    <!-- Menu: page code is fetched when a link is hovered. -->
     <nav>
       <NuxtLink
         v-for="name in ['about', 'styled', 'settings']"

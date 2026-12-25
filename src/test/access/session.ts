@@ -3,7 +3,7 @@ import type { H3Event } from 'nitro/h3'
 import type { SessionUser } from '../../access/index.ts'
 import { type AccessEvent, assignSession, type RequestSession, type SessionState } from '../../access/server/session.ts'
 
-/** Кто пришёл с запросом. */
+/** Who came with the request. */
 export type TestSession = { user: SessionUser; session?: Partial<RequestSession> } | 'guest' | 'banned' | 'unavailable'
 
 function stateOf(session: TestSession): SessionState {
@@ -17,7 +17,7 @@ function stateOf(session: TestSession): SessionState {
   }
 }
 
-/** Событие, на котором обёртка увидит такую сессию: `handler(withSession(event, { user }))`. Плагин сессии юниту не нужен. */
+/** An event on which the wrapper will see this session: `handler(withSession(event, { user }))`. A unit test needs no session plugin. */
 export function withSession<Event extends AccessEvent>(event: Event, session: TestSession): Event & H3Event {
   assignSession(event, stateOf(session))
   return event as Event & H3Event

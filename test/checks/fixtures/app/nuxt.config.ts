@@ -1,5 +1,5 @@
-/* Проект с вопросами к данным по расписанию. Собирается копией во временном каталоге с пакетом в node_modules (app.test.ts) — как у
-   потребителя. */
+/* A project with scheduled questions to the data. It is built as a copy in a temporary directory with the
+   package in node_modules (app.test.ts), the same way as in a consumer project. */
 export default defineNuxtConfig({
   modules: ['@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',

@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 @import '@nuxt/ui';
 
-/* Набор с буквами, которых на страницах нет, — как у любого шрифта с чужими алфавитами. Никто его не запросит, а Safari ждёт. */
+/* A set with letters the pages do not have, as in any font with other alphabets. Nobody will request it, yet Safari waits. */
 @font-face {
   font-family: 'Example Sans';
   src: url('/example-sans.woff2') format('woff2');

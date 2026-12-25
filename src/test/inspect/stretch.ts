@@ -1,5 +1,5 @@
-/* ЗЛЫЕ ДАННЫЕ БЕЗ ПОСЕВА: настоящий ответ сервера, в котором всё длинно, строк много или нет ни одной. Id, даты, адреса и коды остаются
-   собой, поэтому знать проект не нужно. */
+/* HOSTILE DATA WITHOUT SEEDING: a real server response in which everything is long, or there are many rows,
+   or none at all. Ids, dates, addresses and codes stay as they are, so no knowledge of the project is needed. */
 
 export type Stretch = 'длинно' | 'много' | 'пусто'
 

@@ -68,6 +68,7 @@ interface CompareResult {
 | закрытая ручка         | `--closed /api/orders` отвечает гостю 401                                                                               |
 | закрытое у Better Auth | чужие сессии и список людей — 404                                                                                       |
 | форма входа            | ручка кода пускает со своего адреса и отвечает так, как настроен проект: `--unknown-email refuse` — 403, `allow` — 400  |
+| drawn form             | every `'form'` address of `stack.openPages` answers a guest with the form in its HTML; no such address — no line        |
 | туннель Sentry         | Sentry принимает отчёт с ключом проекта                                                                                 |
 | защитные заголовки     | на месте, `frame-ancestors` — из `stack.headers`                                                                        |
 | поисковики             | `X-Robots-Tag` — по `stack.search`                                                                                      |

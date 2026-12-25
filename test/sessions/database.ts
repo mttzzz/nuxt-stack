@@ -4,7 +4,7 @@ import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 
-/* Настоящий Postgres и таблицы Better Auth с плагином admin, как у проектов: `country` — их собственная колонка сессии. */
+/* A real Postgres and Better Auth tables with the admin plugin, as in the projects: `country` is their own session column. */
 
 const at = (name: string) => timestamp(name, { precision: 3, withTimezone: true })
 
@@ -35,7 +35,7 @@ export const session = pgTable('session', {
   updatedAt: at('updated_at'),
 })
 
-/* У части проектов ключ сессии — `uuid`: Postgres на негодный отвечает ошибкой, а не пустой выборкой. */
+/* In some projects the session key is a `uuid`: Postgres answers an invalid one with an error, not an empty result. */
 export const uuidSession = pgTable('uuid_session', {
   id: uuid().primaryKey(),
   token: text().notNull().unique(),
@@ -46,7 +46,7 @@ export const uuidSession = pgTable('uuid_session', {
   updatedAt: at('updated_at'),
 })
 
-/* Better Auth без плагина admin: колонки «кто вошёл как этот человек» нет. */
+/* Better Auth without the admin plugin: there is no "who signed in as this person" column. */
 export const plainSession = pgTable('plain_session', {
   id: text().primaryKey(),
   token: text().notNull().unique(),
@@ -83,7 +83,7 @@ export const verification = pgTable('verification', {
 
 export const schema = { user, session, account, verification }
 
-/* Внешних ключей нет: удалить пользователя, оставив его сессии, тест обязан уметь. */
+/* There are no foreign keys: a test must be able to delete a user while leaving their sessions. */
 const TABLES = `
 drop table if exists "user", "session", "account", "verification", "uuid_session", "plain_session";
 create table "plain_session" (
@@ -114,7 +114,7 @@ create table "verification" (
 );
 `
 
-/* С отношениями, как у проектов: так проверяется и то, что их `db` подходит пакету по типу. */
+/* With relations, as in the projects: this also checks that the type of their `db` fits the package. */
 const relations = defineRelations(schema)
 
 export interface SessionsDatabase extends TestDatabase {

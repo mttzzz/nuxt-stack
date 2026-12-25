@@ -1,11 +1,11 @@
-/* Своя схема, как у ключей операций: drizzle-kit проекта её не видит, а ставит шаг мигратора `./migrate.ts`. */
+/* Its own schema, as with the operation keys: the project's drizzle-kit does not see it, the `./migrate.ts` migrator step installs it. */
 
 import { jsonb, pgSchema, text } from 'drizzle-orm/pg-core'
 
 export const SCHEMA_NAME = 'nuxt_stack_checks'
 export const TABLE_NAME = 'answers'
 
-/** О чём по вопросу уже сказано. */
+/** What has already been reported for a question. */
 export interface Told {
   ids: string[]
   unneeded: string[]

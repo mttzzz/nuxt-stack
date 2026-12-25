@@ -3,12 +3,12 @@ import type { Nuxt } from 'nuxt/schema'
 const entriesOf = new WeakMap<Nuxt, Map<string, string>>()
 
 /**
- * Код, который исполняется раньше приложения: отдельный вход сборки Nitro, `<name>.mjs`, и первый импорт главного `index.mjs`. Идут в том порядке,
- * в каком добавлены.
+ * Code that runs before the application: a separate Nitro build entry, `<name>.mjs`, and the first import of the main `index.mjs`. They run in the
+ * order they were added.
  *
- * Обычный импорт порядка не даёт: тело входного чанка исполняется ПОСЛЕ чанков, которые он импортирует, то есть после всего Nitro и плагинов
- * проекта, и падение при старте в Sentry не попало бы. Отдельный вход делит с приложением только чанки самого SDK, а строка импорта,
- * вписанная в готовый чанк, ставит его раньше всех.
+ * A plain import does not give this order: the body of an entry chunk runs AFTER the chunks it imports, that is, after all of Nitro and the
+ * project's plugins, and a crash at startup would not reach Sentry. A separate entry shares only the chunks of the SDK itself with the
+ * application, and an import line written into the finished chunk puts it ahead of everything.
  */
 export function addEarlyEntry(nuxt: Nuxt, name: string, file: string): void {
   const known = entriesOf.get(nuxt)
@@ -19,7 +19,8 @@ export function addEarlyEntry(nuxt: Nuxt, name: string, file: string): void {
   const entries = new Map([[name, file]])
   entriesOf.set(nuxt, entries)
 
-  /* Меняется готовый Nitro, а не исходный конфиг: из конфига собирается ещё и воркер пререндера, а ему этот код не нужен. */
+  /* The already created Nitro instance is changed, not the source config: the prerender worker is also built
+     from the config, and it does not need this code. */
   nuxt.hook('nitro:init', (nitro) => {
     const { builder, inlineDynamicImports, buildPlugins } = nitro.options
     if (builder !== 'rolldown' || inlineDynamicImports) {

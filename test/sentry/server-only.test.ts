@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from './helpers/app.ts'
 import { type FakeSentry, startFakeSentry } from './helpers/fake-sentry.ts'
 
-/* `stack.sentry.client: false`: прод-сборка сайта без JavaScript, в котором `@sentry/vue` не установлен. */
+/* `stack.sentry.client: false`: the production build of a site without JavaScript, where `@sentry/vue` is not installed. */
 
 setDefaultTimeout(60_000)
 
@@ -39,7 +39,7 @@ test('на странице нет ни скриптов, ни адреса Sent
   const html = await (await fetch(url)).text()
 
   expect(html).toContain('<h1>Витрина</h1>')
-  /* Правила предзагрузки Nuxt браузер читает сам, скриптом они не исполняются. */
+  /* The browser reads Nuxt's preload rules itself; they are not executed as a script. */
   expect(html.replaceAll('<script type="speculationrules">', '')).not.toContain('<script')
   expect(html).not.toContain('sentry')
 })

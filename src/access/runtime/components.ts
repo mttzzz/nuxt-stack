@@ -3,7 +3,7 @@ import { defineComponent } from 'vue'
 import { can } from '../client/can.ts'
 import type { Ability, PlainAbilityKey } from '../index.ts'
 
-/* `<Can :ability="viewUsers">…</Can>` и `<Cannot>`: содержимое — только тем, у кого право есть, и только тем, у кого его нет. */
+/* `<Can :ability="viewUsers">…</Can>` and `<Cannot>`: content only for those who have the permission, and only for those who don't. */
 
 interface Props {
   ability: Ability | PlainAbilityKey

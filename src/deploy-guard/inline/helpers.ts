@@ -1,7 +1,7 @@
 import type { DeployGuardOptions, ScreenPalette } from '../types.ts'
 
-/* Общие куски inline-скриптов. Скрипт — СТРОКА в синтаксисе ES5: он обязан разобраться в любом древнем браузере, а его функция после
-   сборщика была бы уже esnext. Комментарии остаются снаружи — текст едет в HTML каждой страницы. */
+/* Shared pieces of the inline scripts. A script is a STRING in ES5 syntax: any ancient browser must be able to parse it, whereas written as
+   a function it would already be esnext after the bundler. Comments stay outside — the text ships in the HTML of every page. */
 
 const NEUTRAL_LIGHT: ScreenPalette = {
   bg: '#ffffff',
@@ -23,23 +23,23 @@ const NEUTRAL_DARK: ScreenPalette = {
   fieldBg: '#262626',
 }
 
-/** Палитры экранов проекта: незаданный цвет — нейтральный. */
+/** Palettes of the project's screens: an unset color is neutral. */
 export function palettesOf(theme: DeployGuardOptions['theme']): { light: ScreenPalette; dark: ScreenPalette } {
   return { light: { ...NEUTRAL_LIGHT, ...theme?.light }, dark: { ...NEUTRAL_DARK, ...theme?.dark } }
 }
 
-/** Значение CSS-свойства `font`. */
+/** Value of the CSS `font` property. */
 export function fontOf(theme: DeployGuardOptions['theme']): string {
   const own = theme?.font === undefined ? '' : `${JSON.stringify(theme.font)},`
   return `16px/1.5 ${own}system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`
 }
 
-/** Значение литералом внутри `<script>`: `<` не даёт строке закрыть тег. */
+/** The value as a literal inside `<script>`: `<` must not let a string close the tag. */
 export function toInlineLiteral(value: unknown): string {
   return JSON.stringify(value).replaceAll('<', String.raw`\u003c`)
 }
 
-/** Событие окна; у старых WebKit конструктора `CustomEvent` нет. */
+/** A window event; old WebKit has no `CustomEvent` constructor. */
 export const EMIT_HELPER = `
   function emit(name, detail) {
     var event;
@@ -53,8 +53,9 @@ export const EMIT_HELPER = `
   }
 `
 
-/* Экран на всё окно. Стили — через CSSOM: `style-src` в CSP его не запрещает. Тема — класс на <html>, как у @nuxtjs/color-mode, иначе
-   системная. Пока парсится <head>, <body> ещё нет, и экран ложится прямо в <html>. */
+/* A full-window screen. Styles go through CSSOM: `style-src` in CSP doesn't forbid it. The theme is the
+   class on <html>, as in @nuxtjs/color-mode, otherwise the system one. While <head> is being parsed there
+   is no <body> yet, and the screen goes right into <html>. */
 export function screenHelpers(theme: DeployGuardOptions['theme']): string {
   return String.raw`
   var PALETTES = ${toInlineLiteral(palettesOf(theme))};

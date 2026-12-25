@@ -7,7 +7,7 @@ import { tagsOf } from './template.ts'
 interface Route {
   file: string
   segments: readonly string[]
-  /** Нет метода в имени файла — отвечает на любой. */
+  /** No method in the file name means it answers any method. */
   method: string | undefined
 }
 
@@ -24,16 +24,16 @@ function routesOf(project: Checkout): Route[] {
         segments: path.split('/'),
         method: method?.toUpperCase(),
       }))
-      /* Ловушка всего `/api/**` отвечает только «такой ручки нет». */
+      /* A catch-all for the whole of `/api/**` only answers "no such endpoint". */
       .filter(({ segments: [root, next = ''] }) => root === 'api' && !next.startsWith('[...'))
   )
 }
 
 interface Address {
   offset: number
-  /** На месте `${…}` и приписанного через `+` — звёздочка. */
+  /** An asterisk stands in place of `${…}` and of anything appended with `+`. */
   path: string
-  /** Первый аргумент `$fetch`: адрес записан целиком. В переменной или обёртке он бывает и началом. */
+  /** The first argument of `$fetch`: the address is written in full. In a variable or a wrapper it may also be just the beginning. */
   isWhole: boolean
   method: string | undefined
 }
@@ -46,6 +46,8 @@ function addressesIn(source: Source, start: RegExp): Address[] {
   const { code, bare } = source
   if (!code.includes('/api/')) return []
   const calls = findCalls(source, /(?<![\w$.])\$fetch(?:<[^()]*>)?\(/gu)
+  /* `detailQueryOptions('Order', (id) => `/api/orders/${id}`)`: a query reads, whatever wrapper sends it. */
+  const queries = findCalls(source, /(?<![\w$.])\w*[qQ]uer(?:y|ies)\w*(?:<[^()]*>)?\(/gu)
   return Array.from(code.matchAll(start), ({ index }) => {
     let path = ''
     let end = index + 1
@@ -60,13 +62,15 @@ function addressesIn(source: Source, start: RegExp): Address[] {
     const options = call?.args[1] ?? '{}'
     const own = topLevel(options)
     const method = /\bmethod\s*:\s*["'](?<name>\w+)["']/u.exec(own)?.groups?.name
-    /* Настройки из переменной или с `...` могут нести свой метод. */
+    /* Options from a variable or with `...` may carry their own method. */
     const isGet = call !== undefined && options.startsWith('{') && !/\.\.\.|\bmethod\b/u.test(own)
+    const isRead =
+      code.slice(0, index).trimEnd().endsWith('=>') && queries.some(({ open, close }) => open < index && index < close)
     return {
       offset: index,
       path,
       isWhole: call !== undefined,
-      method: method?.toUpperCase() ?? (isGet ? 'GET' : undefined),
+      method: method?.toUpperCase() ?? (isGet || isRead ? 'GET' : undefined),
     }
   })
 }
@@ -90,7 +94,7 @@ function placesIn(project: Checkout, file: string, start: RegExp): { line: numbe
   const inTemplate = (file.endsWith('.vue') ? tagsOf(project, file) : []).flatMap((tag) =>
     [...tag.props.values(), ...tag.events.values().map(({ code }) => code)]
       .filter((value) => value.includes('/api/'))
-      /* Значение без кавычек — обычный атрибут: `src="/api/avatar"`. */
+      /* A value without quotes is a plain attribute: `src="/api/avatar"`. */
       .flatMap((value) => addressesIn(readSource(value.startsWith('/api/') ? `'${value}'` : value), start))
       .map((address) => ({ line: tag.line, address })),
   )
@@ -98,9 +102,10 @@ function placesIn(project: Checkout, file: string, start: RegExp): { line: numbe
 }
 
 /**
- * Адрес `/api/…` в коде браузера ведёт на ручку, с тем же методом. Типы этого не держат: у `$fetch<Тип>(…)`, у адреса в переменной и у `src` в
- * разметке Nuxt адрес не сверяет, и вызов удалённой ручки живёт до первого щелчка. Ручек, заведённых модулем или в `nuxt.config.ts`, гард не
- * видит.
+ * An `/api/…` address in browser code leads to an endpoint, with the same method. Types do not enforce this:
+ * Nuxt does not check the address in `$fetch<Type>(…)`, in an address held in a variable or in `src` in markup,
+ * and a call to a deleted endpoint survives until the first click. The guard does not see endpoints
+ * registered by a module or in `nuxt.config.ts`.
  */
 export const apiRoutesGuard = definePlacesGuard('Адреса API', 'у каждого адреса есть ручка', (project) => {
   const routes = routesOf(project)
@@ -120,8 +125,8 @@ const SETTINGS = '{nuxt.config.ts,package.json,deploy/**/*.{yaml,yml},lanes/**/*
 
 /**
  * A route that nobody calls: neither the tab, nor the server, nor a script or a setting names its address. The page that called it is gone, and the route is
- * still open to everyone who is signed in, with the rules of the day it was written. Tests do not count: they outlive the page too. A catch-all is skipped,
- * its callers are libraries.
+ * still open to everyone who is signed in, with the rules of the day it was written. Tests do not count: they outlive the page too, and only `/api/test/…` is
+ * there for them. A catch-all is skipped, its callers are libraries.
  */
 export const idleRoutesGuard = definePlacesGuard('Idle routes', 'every route has a caller', (project) => {
   /* `const FILES = '/api/files'`, and `${FILES}/${id}/download` in this file or in another one. */
@@ -138,6 +143,10 @@ export const idleRoutesGuard = definePlacesGuard('Idle routes', 'every route has
         return address
       })
     }),
+    ...project
+      .files('test/**/*.ts')
+      .flatMap((file) => placesIn(project, file, ANY_ADDRESS))
+      .flatMap(({ address }) => (address.path.startsWith('/api/test/') ? [address] : [])),
     ...project
       .files(SETTINGS)
       .flatMap((file) => project.text(file).match(/\/api\/[\w./-]*/gu) ?? [])

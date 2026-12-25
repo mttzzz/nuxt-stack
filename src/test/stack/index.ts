@@ -44,48 +44,52 @@ import {
 
 export type { StackAddress } from './address.ts'
 
-/* Какие миграции накатаны на базу стоящего стенда. В `.output`, как и отметка сборки: в `.tmp` запись могли бы принести с другой машины. */
+/* Which migrations are applied to the database of the running test stand. Kept in `.output`, like the build
+ * mark: in `.tmp` the record could be brought in from another machine. */
 const MIGRATED = '.output/.test-stack-migrations'
 
-/** Проверка перед прогоном: чего не хватает тестам (строка) или ничего. Получает окружение preview-сервера. */
+/** A check before a run: what the tests are missing (a string) or nothing. Gets the preview server's environment. */
 export type ReadinessCheck = (env: Record<string, string>) => Promise<string | undefined>
 
 export interface TestStackOptions {
-  /** Порт preview-сервера; у каждого проекта свой. */
+  /** Port of the preview server; each project has its own. */
   port: number
-  /** Начало имён тестовых БД вне дорожки; в дорожке его задаёт `HOSTSTACK_DB_BASE`. */
+  /** Start of test DB names outside a lane; in a lane `HOSTSTACK_DB_BASE` sets it. */
   dbBase: string
-  /** Мигратор проекта — тот же, что у Job выкатки: `['bun', 'scripts/migrate-prod.ts']`. Адрес БД получает в `POSTGRES_URL`. */
+  /** The project's migrator, the same one the rollout Job uses: `['bun', 'scripts/migrate-prod.ts']`.
+   * Gets the DB address in `POSTGRES_URL`. */
   migrate: readonly [string, ...string[]]
-  /** Проба готовности. Обязана отвечать JSON; у ручки по умолчанию ждём ещё и `status: "ready"`. */
+  /** Readiness probe. Must answer with JSON; from the default endpoint we also expect `status: "ready"`. */
   healthPath?: string
-  /** Файлы и каталоги, от которых зависит сборка, сверх обычных для Nuxt. */
+  /** Files and directories the build depends on, beyond the usual ones for Nuxt. */
   buildInputs?: readonly string[]
-  /** Ключи, которым нужны настоящие значения из окружения вместо `.env.test`. */
+  /** Keys that need real values from the environment instead of `.env.test`. */
   envWhitelist?: readonly string[]
-  /** Переменные сборки, мигратора и сервера сверх `.env.test`. */
+  /** Variables of the build, migrator and server beyond `.env.test`. */
   env?: (address: StackAddress) => Record<string, string>
-  /** После миграций и перед стартом сервера: очереди, роли, ключи. Вернёт переменные — их получит этот запуск сервера. */
+  /** After migrations and before the server starts: queues, roles, keys. Variables it returns go to this server launch. */
   prepare?: (address: StackAddress) => Promise<Record<string, string> | void>
   readiness?: readonly ReadinessCheck[]
 }
 
 export interface TestStack extends StackAddress {
   /**
-   * Окружение, в котором стенд собирает, мигрирует и держит сервер: `.env.test` и адреса стенда. Из окружения процесса — только системные
-   * ключи и `envWhitelist`: настоящим секретам и базе dev-сервера в тестах не место.
+   * The environment in which the test stand builds, migrates and runs the server: `.env.test` and the stand's addresses. From the process
+   * environment, only system keys and `envWhitelist`: real secrets and the dev server's database have no place in tests.
    */
   previewEnv: () => Record<string, string>
-  /** Создаёт БД рядом с тестовой, если её нет, и возвращает её адрес. Имя начинают с `dbBase`. */
+  /** Creates a DB next to the test one if it does not exist, and returns its address. Start the name with `dbBase`. */
   ensureDb: (name: string) => Promise<string>
   /**
-   * Для прелоада (верхний уровень, `await`) и Playwright `globalSetup`: стенд стоит, собран из нынешних исходников, и соседи по дорожке живы.
-   * Нет стенда — поднимает его, и живёт тот, пока живы прогоны. Решает один раз на прогон: правка посреди тестов сервер не меняет.
+   * For the preload (top level, `await`) and Playwright `globalSetup`: the test stand is up, built from the
+   * current sources, and its neighbors in the lane are alive. If there is no stand, starts one, and it lives
+   * as long as runs are alive. Decides once per run: an edit in the middle of the tests does not change
+   * the server.
    */
   assertReady: () => Promise<void>
-  /** `nuxt-stack test:server`: собирает, мигрирует и держит сервер, пока его не погасят. */
+  /** `nuxt-stack test:server`: builds, migrates and keeps the server running until it is shut down. */
   serve: () => Promise<void>
-  /** `nuxt-stack test:down`: гасит сервер тестов и браузеры, в том числе осиротевшие. */
+  /** `nuxt-stack test:down`: shuts down the test server and the browsers, orphaned ones included. */
   down: () => Promise<void>
 }
 
@@ -93,8 +97,8 @@ function log(line: string): void {
   console.log(`[test:server] ${line}`)
 }
 
-/* Последним ключом образ `oven/bun` и дорожка выключают кэш транспилятора: без него Bun на каждом старте сервера писал бы на диск мегабайты,
-   чего в проде нет. */
+/* With the last key, the `oven/bun` image and the lane turn off the transpiler cache: without it Bun would write
+   megabytes to disk on every server start, which does not happen in production. */
 const SYSTEM_KEYS = [
   'PATH',
   'HOME',
@@ -116,13 +120,13 @@ function pickEnv(keys: readonly string[]): Record<string, string> {
   return picked
 }
 
-/* Дорожка передаёт серверу адреса своих соседей (хранилище) одним JSON. */
+/* The lane passes the server the addresses of its neighbors (storage) as a single JSON. */
 function laneServerEnv(): Record<string, string> {
   const env: Record<string, string> = JSON.parse(process.env.HOSTSTACK_SERVER_ENV_JSON || '{}')
   return env
 }
 
-/** Сосед по дорожке с пробой здоровья. Сон дорожки гасит его, а `lane exec` будит не всех: без проверки тесты падали бы вразнобой. */
+/** A neighbour in the lane with a health probe. The sleep of the lane stops it, and `lane exec` does not wake them all: without the check tests would fail at random. */
 export function laneService(name: string, urlKey: string, healthPath = '/health'): ReadinessCheck {
   return async (env) => {
     const url = env[urlKey]
@@ -136,8 +140,8 @@ export function laneService(name: string, urlKey: string, healthPath = '/health'
   }
 }
 
-/* Служба, без которой тестам на стенде делать нечего. Драйвер в своём отказе её не называет, молчащий хост ждёт минуту, а без Redis сервер
-   и вовсе считает себя готовым. */
+/* A service without which the tests have nothing to do on the stand. The driver does not name it in its failure, a silent host
+   takes a minute of waiting, and without Redis the server even considers itself ready. */
 function tcpService(name: string, host: string, port: number): ReadinessCheck {
   return async () => {
     const socket = connect({ host, port })
@@ -152,7 +156,7 @@ function tcpService(name: string, host: string, port: number): ReadinessCheck {
   }
 }
 
-/** Проверка, пока сервера ещё нет: тогда она вправе и упасть, и не ответить. */
+/** A check while there is no server yet: at that point it is allowed both to throw and to not answer. */
 function early(check: ReadinessCheck): ReadinessCheck {
   return async (env) => {
     try {
@@ -164,8 +168,8 @@ function early(check: ReadinessCheck): ReadinessCheck {
 }
 
 /**
- * Браузеры Playwright, оставшиеся после прогона: упавший прогон их не гасит, а держат они полгигабайта. Для `globalTeardown`. Браузеров
- * соседнего прогона, пока он жив, не трогает.
+ * Playwright browsers left after a run: a failed run does not shut them down, and they hold half a gigabyte.
+ * For `globalTeardown`. Leaves the browsers of a neighboring run alone while it is alive.
  */
 export async function killBrowsers(): Promise<void> {
   const root = process.cwd()
@@ -173,27 +177,27 @@ export async function killBrowsers(): Promise<void> {
   await terminate(root, (argv, pid) => isBrowser(argv) && [own, undefined].includes(acceptedRunOf(root, pid)))
 }
 
-/** Стенд тестов: один preview-сервер прод-сборки и одна БД на все наборы. Изоляция — по данным, а не по воркерам. */
+/** Test stand: one preview server of the production build and one DB for all suites. Isolation is by data, not by workers. */
 export function defineTestStack(options: TestStackOptions): TestStack {
   const root = process.cwd()
   const port = String(options.port)
   const address = stackAddress(options.port, options.dbBase)
   const { healthPath = READINESS_PATH, envWhitelist = [], buildInputs = [], readiness = [] } = options
 
-  /** Этот процесс держит стенд для прогонов, а не для человека. */
+  /** This process holds the stand for runs, not for a person. */
   const isHolder = heldPortOf(process.argv) !== undefined
   let stopping = false
-  /** Исходники, из которых стенд собирали на глазах у прогона; последние — те, которых он ждёт. */
+  /** Sources the stand was built from while the run was watching; the last are the ones it is waiting for. */
   const seen: string[] = []
   const describedAt = (): number | undefined => statSync(join(root, STACK_FILE), { throwIfNoEntry: false })?.mtimeMs
   const description = describedAt()
-  /** Описание стенда изменилось, а этот процесс прочёл прежнее: на новом стенде тесты пошли бы с ним. */
+  /** The stand description has changed, but this process read the old one: tests would run with it on the new stand. */
   function refuseOutdated(): void {
     if (describedAt() === description) return
     throw new Error(`${STACK_FILE} изменился, а прогон прочёл прежний: запустите его ещё раз`)
   }
 
-  /** Сервер этого стенда: сервер той же сборки человек мог запустить и сам, на другом порту. */
+  /** The server of this stand: a person could also have started a server of the same build, on another port. */
   const isServer = (argv: readonly string[], pid: number): boolean => isPreview(argv) && environOf(pid).PORT === port
 
   const health = (): Promise<Health> => checkHealth(root, address.host, healthPath)
@@ -203,24 +207,24 @@ export function defineTestStack(options: TestStackOptions): TestStack {
       .map(({ argv, pid }) => look(argv, pid))
       .find((found) => found !== undefined)
   }
-  /** Порт стенда, который держат или поднимают для прогонов. */
+  /** Port of the stand that is being held or brought up for runs. */
   const heldPort = (): string | undefined => findIn(heldPortOf)
-  /** Исходники, из которых стенд собирают прямо сейчас. */
+  /** Sources the stand is being built from right now. */
   const sourcesInBuild = (): string | undefined => findIn(standBuildOf)
   const dropHeldStand = (): Promise<void> =>
     terminate(root, (argv, pid) => heldPortOf(argv) !== undefined || isServer(argv, pid))
 
-  /* `drizzle` — каталог мигратора пакета, пока ему не назвали другой; файл из команды — сам мигратор. */
+  /* `drizzle` is the directory of the package's migrator, unless it was given another; a file from the command is the migrator itself. */
   const migrationsHash = (): string => hashInputs(root, ['drizzle', ...options.migrate])
   const isMigrated = (): boolean =>
     existsSync(join(root, MIGRATED)) && readFileSync(join(root, MIGRATED), 'utf8') === migrationsHash()
 
-  /** Порт занят не стендом: поднять его негде, и `test:down` не поможет. */
+  /** The port is taken by something other than the stand: there is nowhere to bring it up, and `test:down` will not help. */
   function refuseStranger(): void {
     if (processesOf(root).some(({ argv, pid }) => isServer(argv, pid))) return
     const pid = listenerOf(options.port)
     const command = pid === undefined ? '' : argvOf(pid).join(' ').trim()
-    /* Командной строки уже нет, а порт ещё занят — у процесса, который завершается, в том числе у прежнего сервера стенда. */
+    /* The command line is already gone while the port is still taken: a process that is exiting, including the previous stand server. */
     if (command === '') return
     throw new Error(
       `Порт ${port} занят чужим процессом: pid ${pid}, ${command}. Остановите его или дайте стенду другой порт`,
@@ -258,8 +262,11 @@ export function defineTestStack(options: TestStackOptions): TestStack {
       stdio: ['ignore', 'inherit', 'inherit'],
     })
     server.on('exit', (code, signal) => {
-      /* `test:down` гасит обоих, и сервер может умереть раньше, чем сигнал дойдёт сюда. */
-      stopping ||= signal === 'SIGTERM'
+      /* `test:down` stops both, and the server may die before the signal gets here. The log has to name the reason all the same. */
+      if (!stopping && signal === 'SIGTERM') {
+        stopping = true
+        log('получен SIGTERM — гашу стенд')
+      }
       if (!stopping) log(`сервер завершился сам: код ${code}, сигнал ${signal}`)
       process.exit(stopping ? 0 : (code ?? 1))
     })
@@ -288,13 +295,13 @@ export function defineTestStack(options: TestStackOptions): TestStack {
       log('сборка актуальна')
       return
     }
-    /* Живой сервер прошлой сборки продолжил бы отдавать свой HTML, а его чанки с диска ушли бы. */
+    /* A live server of the previous build would keep serving its HTML, while its chunks would be gone from disk. */
     if ((await health()).state !== 'absent') {
       throw new Error(`${build.stale}, а порт ${port} занят прежним сервером: сначала bun run test:down`)
     }
     log(`собираю: ${build.stale}`)
-    /* Как у выкатки. С `test` Nuxt собрал бы другое: один и тот же `buildId` у всех сборок, без защиты импортов и без правил
-       маршрутов в браузере. */
+    /* Same as in the rollout. With `test`, Nuxt would build something else: the same `buildId` for all builds, without
+       import protection and without route rules in the browser. */
     const { code, changed } = await build.run({ ...previewEnv(), NODE_ENV: 'production' })
     if (changed.length > 0) {
       const rest = changed.length > 5 ? ` и ещё ${changed.length - 5}` : ''
@@ -305,12 +312,12 @@ export function defineTestStack(options: TestStackOptions): TestStack {
   }
 
   async function ensureServer(): Promise<void> {
-    /* На стоящем сервере может идти прогон, и повторный накат ему помешал бы. */
+    /* A run may be in progress on a running server, and applying migrations again would disrupt it. */
     if ((await health()).state === 'ready' && isMigrated()) return
     log(`БД ${address.dbName}`)
     await ensureDb(address.dbName)
-    /* Без кэша: база живёт с дорожкой, а файл кэша — с чекаутом, и переживший её кэш отдал бы пустую базу. На накатанной БД
-       мигратор ничего не делает. */
+    /* No cache: the database lasts as long as the lane and the cache file as long as the checkout, and a cache that
+       outlived the database would return an empty database. On a migrated DB the migrator does nothing. */
     const migrations = migrationsHash()
     const [command, ...args] = options.migrate
     const code = await execute(root, previewEnv(), command, args)
@@ -321,8 +328,8 @@ export function defineTestStack(options: TestStackOptions): TestStack {
     await waitUntilReady()
   }
 
-  /* Группа процессов у держателя прогонов своя: сборка и мигратор уходят вместе с ним. Причина остаётся в журнале — его конец увидит
-     прогон, у которого стенд погас под руками. */
+  /* The run holder has its own process group: the build and the migrator go down with it. The reason stays in the
+     log: the end of the log will be seen by the run whose test stand was shut down from under it. */
   async function stopHeld(reason: string): Promise<void> {
     stopping = true
     log(`${reason} — гашу стенд`)
@@ -330,7 +337,7 @@ export function defineTestStack(options: TestStackOptions): TestStack {
     process.kill(0, 'SIGKILL')
   }
 
-  /** Ждёт сервер, который поднимает держатель прогонов; `false` — держателя нет, а сервер не готов. */
+  /** Waits for the server that the run holder is bringing up; `false`: there is no holder and the server is not ready. */
   async function raisedByHolder(): Promise<boolean> {
     let deadline = Infinity
     for (;;) {
@@ -345,14 +352,14 @@ export function defineTestStack(options: TestStackOptions): TestStack {
         seen.push(sources)
       }
       if (heldPort() !== port) return false
-      /* Сборка и миграции идут, сколько идут; срок — серверу, который уже отвечает. */
+      /* The build and migrations take as long as they take; the deadline is for a server that already responds. */
       if (answer.state === 'waiting') deadline = Math.min(deadline, Date.now() + timing.startMs)
       if (answer.state === 'broken' || Date.now() > deadline) throw new Error(answer.problem)
       await delay(200)
     }
   }
 
-  /** Postgres и Redis стенда. Вне дорожки адрес Redis запасной: у проекта его может не быть вовсе. */
+  /** Postgres and Redis of the test stand. Outside a lane the Redis address is a fallback: the project may have none at all. */
   function services(): ReadinessCheck[] {
     const url = new URL(address.postgresUrl)
     const postgres = tcpService('Postgres', url.hostname, Number(url.port))
@@ -366,7 +373,7 @@ export function defineTestStack(options: TestStackOptions): TestStack {
     return answers.filter((problem) => problem !== undefined)
   }
 
-  /** Ждёт, пока ответят все, не дольше `limitMs`, а не дождался — называет, кого нет. */
+  /** Waits until all of them respond, no longer than `limitMs`, and if that fails, names the missing ones. */
   async function untilReady(run: string, checks: readonly ReadinessCheck[], limitMs: number): Promise<void> {
     const deadline = Date.now() + (hasWaited(root, run) ? 0 : limitMs)
     for (let isTold = false; ; isTold = true) {
@@ -381,15 +388,15 @@ export function defineTestStack(options: TestStackOptions): TestStack {
     }
   }
 
-  /** На стенде идёт прогон. Тому, у которого сервера уже нет, мешать нечему. */
+  /** A run is in progress on the test stand. A run whose server is already gone has nothing left to disrupt. */
   const isInUse = async (): Promise<boolean> =>
     liveRuns(root).length > 0 && (heldPort() !== undefined || (await health()).state === 'ready')
 
-  /** Под замком: принимает стенд, поднимает его или называет, почему он не годится, пока на нём идёт другой прогон. */
+  /** Under the lock: accepts the test stand, brings it up, or says why it is unfit while another run is on it. */
   async function acceptStand(run: string): Promise<string | undefined> {
     refuseStranger()
     refuseOutdated()
-    /* Раньше своего отпечатка: собирают не то, что лежит сейчас, — значит, исходники изменились после начала той сборки. */
+    /* Before our own fingerprint: if what is being built is not what is there now, the sources changed after that build started. */
     const inBuild = sourcesInBuild()
     const build = testBuild(root, buildInputs)
     const held = heldPort()
@@ -397,19 +404,19 @@ export function defineTestStack(options: TestStackOptions): TestStack {
 
     if (held === port && (answer.state === 'absent' || answer.state === 'waiting')) {
       const isCurrent = inBuild === undefined ? build.stale === undefined : inBuild === build.hash
-      /* Стенд прежних исходников, которого никто не ждёт, доделывать незачем. А если ждут, держатель сам соберёт из нынешних. */
+      /* No point finishing a stand of old sources nobody waits for. If someone does, the holder itself will build from the current ones. */
       if (isCurrent || (answer.state === 'absent' && liveRuns(root).length > 0)) {
         if (answer.state === 'absent') console.error(`• стенд уже поднимают — жду (${STAND_LOG})`)
         if (isCurrent) seen.push(build.hash)
         else if (inBuild !== undefined) await terminate(root, (argv, pid) => standBuildOf(argv, pid) === inBuild)
         if ((await raisedByHolder()) || seen.at(-1) !== testBuild(root, buildInputs).hash) return acceptStand(run)
-        /* Из этих же исходников стенд не поднялся и во второй раз не поднимется: у прогона будет та же ошибка. */
+        /* The test stand failed to come up from these same sources and will not come up a second time: the run will get the same error. */
         register(root, run, 'held')
         return undefined
       }
     }
 
-    /* Почему стоящий стенд уже не тот. */
+    /* Why the running test stand is no longer the right one. */
     const change = build.stale ?? (isMigrated() ? undefined : 'миграции изменились')
     if (held === port && answer.state === 'ready' && change === undefined) {
       register(root, run, 'held')
@@ -439,16 +446,16 @@ export function defineTestStack(options: TestStackOptions): TestStack {
       if (await isInUse()) return reason
       action = `${reason} — поднимаю стенд заново`
     }
-    /* До сборки: без базы её минуты пропали бы. */
+    /* Before the build: without the database its minutes would be wasted. */
     await untilReady(run, services(), timing.servicesMs)
     console.error(`• ${action} (${STAND_LOG})`)
-    /* И на свободном порту: сервер погибшего держателя мог ещё не начать слушать. */
+    /* On a free port too: the server of a dead holder might not have started listening yet. */
     await dropHeldStand()
     seen.push(build.hash)
-    /* Раньше держателя: без прогонов он сборку не начинает. */
+    /* Before the holder: without runs it does not start a build. */
     register(root, run, 'held')
     await startHolder(root, run, port)
-    /* Сборка идёт минуты, а кого из соседей нет, видно уже сейчас. */
+    /* The build takes minutes, but which neighbors are missing is visible already. */
     const missing = await problemsOf(readiness.map(early))
     if (missing.length > 0) console.error(`• пока не готовы: ${missing.join('; ')}`)
     return undefined
@@ -468,8 +475,8 @@ export function defineTestStack(options: TestStackOptions): TestStack {
         if (obstacle === undefined) break
         const pids = liveRuns(root).map((other) => Number.parseInt(other, 10))
         console.error(`• ${obstacle}, но на стенде идёт другой прогон (pid ${pids.join(', ')}) — жду его конца`)
-        /* Не под замком: его ещё попросит воркер того самого прогона, и оба ждали бы друг друга. А стенд за это время мог принять воркер
-           нашего: дальше ждать значило бы ждать себя. */
+        /* Not under the lock: the worker of that very run will still request the lock, and both would wait for each other.
+           And a worker of our run may have accepted the stand in the meantime: waiting further would mean waiting for ourselves. */
         while (acceptedStand(root, run) === undefined && (await isInUse())) await delay(500)
       }
 
@@ -487,8 +494,8 @@ export function defineTestStack(options: TestStackOptions): TestStack {
       if (!existsSync(join(root, '.env.test'))) throw new Error('Нет .env.test: значения для тестов берутся из него')
       if (isHolder) {
         process.on('SIGTERM', () => void stopHeld('получен SIGTERM'))
-        /* Начатую сборку держатель доделает и без прогонов: брошенная не пригодилась бы никому, а готовую возьмёт следующий. Но новой без
-           них не начнёт. */
+        /* The holder finishes a build it has started even without runs: an abandoned one would be of no use to anyone,
+           and the next one will use a finished one. But without runs it will not start a new one. */
         if (liveRuns(root).length === 0) await stopHeld('прогонов не осталось')
         await ensureBuild()
         void stopAfterRuns(root, () => stopHeld('прогонов не осталось'))
@@ -497,17 +504,17 @@ export function defineTestStack(options: TestStackOptions): TestStack {
         await exclusively(root, async () => {
           refuseStranger()
           await raisedByHolder()
-          /* Прогоны кончились, а их стенд ещё стоит: через секунды он погас бы сам. */
+          /* The runs are over, but their stand is still up: in a few seconds it would shut down by itself. */
           if (heldPort() !== undefined && liveRuns(root).length === 0) await dropHeldStand()
           await ensureBuild()
           await ensureServer()
-          /* Сервер держат для прогонов: без своей записи этот процесс остался бы без него вслед за последним прогоном. */
+          /* The server is kept for runs: without its own record this process would lose it right after the last run. */
           const self = identify(process.pid)
           if (self !== undefined && heldPort() !== undefined) register(root, self, 'manual')
         })
       }
       console.log(`preview ready on :${options.port}`)
-      /* Когда сервер уже стоял, держать процесс больше нечем, а вечный `await` верхнего уровня Bun прерывает кодом 13. */
+      /* If the server was already up, nothing else keeps the process alive, and Bun aborts an endless top-level `await` with code 13. */
       setInterval(() => {}, 60_000)
     },
 

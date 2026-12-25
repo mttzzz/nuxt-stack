@@ -8,7 +8,7 @@ import { connections, disconnected, dropPgBossSchema, openTestDatabase, reinstal
 import { captureLogs } from './logs.ts'
 import { until } from './until.ts'
 
-/* Шина целиком, какой её видит приложение: настоящий pg-boss на настоящем Postgres. */
+/* The whole bus as the application sees it: a real pg-boss on a real Postgres. */
 
 const database = await openTestDatabase(73)
 const { client } = database
@@ -30,7 +30,7 @@ const QUEUES = defineQueues({
 })
 const SCHEDULES = defineSchedules({ 'report.daily': { cron: '15 4 * * *', missed: 'once' } }, QUEUES)
 
-/* Имя — своё на каждый случай: по нему в `pg_stat_activity` видно соединения именно этой шины. */
+/* Each case has its own name: by it, the connections of exactly this bus are visible in `pg_stat_activity`. */
 const createTestJobs = (name: string, consumes?: () => boolean) =>
   createJobs({ name, queues: QUEUES, schedules: SCHEDULES, url: () => database.url, consumes })
 
@@ -68,7 +68,8 @@ async function schedulesAfterStart(name: string, consumes?: () => boolean): Prom
 }
 
 describe('старт', () => {
-  /* Под стартует раньше мигратора и повторяет старт; пул на каждую попытку копил бы соединения до конца процесса. */
+  /* The pod starts before the migrator and retries startup; a pool per attempt would pile up
+     connections until the process ends. */
   it('схемы нет — отказ, и соединения попыток не копятся; схема появилась — та же шина встаёт и заводит очереди', async () => {
     await dropPgBossSchema(database)
     const jobs = createTestJobs('start')
@@ -101,7 +102,7 @@ describe('старт', () => {
   })
 })
 
-/* Копии проваленных задач прочитаны: опроса раз в 15 секунд тест не ждёт. */
+/* The copies of failed jobs have been read: the test does not wait for the once-per-15-seconds poll. */
 async function readFailures(name: string, jobs: ReturnType<typeof createTestJobs>): Promise<void> {
   await logs.attached([`${name}.lost`])
   await (await jobs.get()).drain(`${name}.lost`)
@@ -188,9 +189,9 @@ describe('исход задачи', () => {
   })
 
   it('очереди вне реестра нет ни для отправки, ни для потребителя', async () => {
-    // @ts-expect-error — имя очереди проверяет и компилятор
+    // @ts-expect-error — the compiler checks the queue name too
     await expect(jobs.send('mail.sent', {})).rejects.toThrow('mail.sent')
-    // @ts-expect-error — то же у потребителя
+    // @ts-expect-error — same for the consumer
     await expect(jobs.work('mail.sent', z.object({}), async () => {})).rejects.toThrow(
       'очереди mail.sent нет в реестре',
     )
@@ -212,14 +213,14 @@ it('обработчик сам сообщает о последней неуд�
   )
 })
 
-/* Опрос `mail.rare` — раз в минуту: видно, кто разбудил воркер. */
+/* `mail.rare` is polled once a minute: this shows who woke the worker. */
 describe('отправка будит воркер очереди в своём процессе', () => {
   const jobs = createTestJobs('wake')
 
   beforeAll(async () => {
     await reinstallPgBossSchema(database)
     await jobs.work('mail.rare', z.object({}), async () => {})
-    /* После неё воркер точно спит до опроса. */
+    /* After this job, the worker is certainly asleep until the next poll. */
     await settled(await jobs.send('mail.rare', {}))
   })
   afterAll(() => jobs.close(1_000))

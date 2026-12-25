@@ -1,4 +1,4 @@
-/* Шесть случаев, на пяти из которых падал разбор импортов своими регулярками, и имя из одной буквы. */
+/* Six cases, five of which broke import parsing with our own regexes, and a one-letter name. */
 import { expect, test } from 'bun:test'
 
 import { render } from './render'

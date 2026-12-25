@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, it } from 'bun:test'
 
 import { shouldRegisterWorker, shouldRunSchedules } from '../../src/jobs/index.ts'
 
-/* Ошибка дорога в обе стороны: сервер тестов с потребителями исполнял бы чужие задачи, расписания в дорожке разослали бы письма с
-   копии прода, а прод без потребителей молча копил бы очередь. */
+/* A mistake is costly both ways: a test server with consumers would execute other people's jobs, schedules in
+   the lane would send emails from a copy of prod, and prod without consumers would silently pile up the queue. */
 
 const FLAGS = ['NUXT_WORKERS', 'NUXT_TEST_MODE', 'NUXT_JOBS_SCHEDULE'] as const
 let saved: NodeJS.ProcessEnv = {}

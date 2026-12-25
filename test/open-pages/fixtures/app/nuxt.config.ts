@@ -1,5 +1,7 @@
-/* Портал за входом: карточка без скриптов, вход готовым HTML, остальное рисует браузер. Собирается копией во временном каталоге с пакетом
-   в node_modules (test/open-pages/app.test.ts). `FIXTURE_CLOSED` — тот же портал без `openPages`: с ним сравнивается всё остальное. */
+/* A portal behind sign-in: the card without scripts, sign-in as ready HTML, the browser draws the rest.
+   It is built as a copy in a temporary directory with the package in node_modules
+   (test/open-pages/app.test.ts). `FIXTURE_CLOSED` is the same portal without `openPages`: everything else
+   is compared with it. */
 const { FIXTURE_CLOSED } = process.env
 
 export default defineNuxtConfig({
@@ -10,11 +12,11 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   css: ['~/assets/main.css'],
   ui: { fonts: false },
-  /* С `early404` неизвестный адрес — настоящая ошибка на сервере, а не оболочка. */
+  /* With `early404` an unknown URL is a real error on the server, not the shell. */
   experimental: { viewTransition: true, early404: true },
-  /* Расхождение в атрибуте Vue в прод-сборке иначе не называет. */
+  /* Otherwise Vue does not name an attribute mismatch in a production build. */
   vite: { define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'true' } },
-  /* Как сломана отрисовка входа на сервере; задаёт `NUXT_TROUBLE` при запуске. */
+  /* How the server rendering of the sign-in is broken; `NUXT_TROUBLE` sets it at startup. */
   runtimeConfig: { trouble: '' },
   app: {
     head: {

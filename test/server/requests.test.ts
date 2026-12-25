@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
 import { countUnsentResponses, trackRequest, waitForIdleRequests } from '../../src/server/requests.ts'
 
-/* Сервер настоящий, с той же обвязкой, что в `entry.ts`: счётчик Bun забывает запрос, чей клиент ушёл, и подделка это бы спрятала. */
+/* The server is real, with the same wiring as in `entry.ts`: Bun's counter forgets a request whose client
+   has left, and a fake would hide that. */
 
 const LONG_MS = 5_000
 
-/* Обрыв доходит до сервера событием сокета, и подписаться на снятие запроса со счёта Bun не на что. */
+/* The abort reaches the server as a socket event, and there is no way to subscribe to the moment Bun removes the request from its count. */
 async function forgotten(running: Bun.Server<undefined>): Promise<void> {
   if (running.pendingRequests === 0) return
   await Bun.sleep(1)
@@ -14,7 +15,7 @@ async function forgotten(running: Bun.Server<undefined>): Promise<void> {
 }
 
 let server: Bun.Server<undefined> | undefined
-/* Чужой ответ, которого ждёт обработчик. */
+/* Someone else's response that the handler is waiting for. */
 let upstream = Promise.withResolvers<void>()
 let entered = Promise.withResolvers<void>()
 

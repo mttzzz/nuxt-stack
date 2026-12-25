@@ -4,7 +4,7 @@ import { findCalls, type Source } from './source.ts'
 
 const PAGE_DIRECTORIES = ['pages', 'app/pages', 'layers/*/pages', 'layers/*/app/pages']
 
-/** То, что стоит в скобках `definePageMeta`: код и он же без содержимого строк. */
+/** What is inside the `definePageMeta` parentheses: the code, and the same without string contents. */
 function metaOf(project: Checkout, file: string): Source {
   const source = project.source(file)
   const calls = findCalls(source, /\bdefinePageMeta\s*\(/gu)
@@ -13,12 +13,12 @@ function metaOf(project: Checkout, file: string): Source {
 }
 
 function isPublic({ code, bare }: Source): boolean {
-  /* Совпадение внутри строки — не настройка: в `bare` на его месте пробелы. */
+  /* A match inside a string is not a setting: `bare` has spaces in its place. */
   const marks = code.matchAll(/\baccess\s*:\s*(?<quote>["'`])public\k<quote>/gu)
   return [...marks].some(({ index }) => bare.startsWith('access', index))
 }
 
-/** Страницы с `access: 'public'` и вложенные в них: мету родителя наследуют и они. */
+/** Pages with `access: 'public'` and those nested in them: they inherit the parent's meta too. */
 function publicFiles(project: Checkout): string[] {
   const files = PAGE_DIRECTORIES.flatMap((directory) => project.files(`${directory}/**/*.vue`))
   const marked = files.filter((file) => isPublic(metaOf(project, file)))
@@ -28,9 +28,10 @@ function publicFiles(project: Checkout): string[] {
 }
 
 /**
- * Страницы без входа названы и объяснены, как открытые ручки у `guestAccess`: `definePageMeta({ access: 'public' })` и адреса
- * `stack.access.publicPages`. Ключ `open` — файл страницы или адрес из настройки, значение — почему она открыта всем. Страницы, открытые
- * своим `required` у `signInRedirect`, гард не видит.
+ * Pages without sign-in are named and explained, like the open endpoints in `guestAccess`:
+ * `definePageMeta({ access: 'public' })` and the `stack.access.publicPages` addresses.
+ * The `open` key is a page file or an address from the setting, the value is why it is open to everyone.
+ * The guard does not see pages opened by their own `required` in `signInRedirect`.
  */
 export const publicPagesGuard = defineGuard('Открытые страницы', (project, open: Exceptions = {}) => {
   async function publicPages(): Promise<string[]> {

@@ -7,7 +7,8 @@ import { openTestDatabase, reaches, reinstallPgBossSchema } from './database.ts'
 import { captureLogs } from './logs.ts'
 import { LOST, type PodQueue, startPod } from './pod.ts'
 
-/* Что о проваленных задачах получает Sentry: по отпечатку она решает, новый это issue или ещё одно событие в открытом. */
+/* What Sentry gets about failed jobs: by the fingerprint it decides whether this is a new issue or one
+   more event in an open one. */
 
 const database = await openTestDatabase(79)
 const logs = captureLogs()
@@ -69,7 +70,7 @@ it('неудача, тело не по схеме и потеря одной о�
   handler = () => Promise.reject(new Error('отказ'))
   await fails('mail.send')
   await fails('mail.send', [])
-  /* Итог записал не обработчик. */
+  /* The outcome was not written by the handler. */
   handler = () => Promise.withResolvers<void>().promise
   const id = await live.send('mail.send', {})
   await reaches(database, id, 'active')
@@ -90,7 +91,7 @@ it('посторонняя запись между двумя неудачами
   const jobs = await Promise.all([live.send('mail.send', {}), live.send('mail.pulse', {})])
   await Promise.all(jobs.map((id) => reaches(database, id, 'failed')))
 
-  /* Стоит в очереди микрозадач, пока читаются копии. */
+  /* Sits in the microtask queue while the copies are being read. */
   void release.promise.then(() => stranger.error('посторонняя'))
   const reading = readFailures()
   release.resolve()

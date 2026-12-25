@@ -8,7 +8,7 @@ const encoded = encodeURIComponent
 const API = 'https://api.telegram.org'
 const UUID = '6f1c2a8e-3b7d-4c11-9a52-0e4f8d2b7c13'
 
-/* Список секретов у сервера и браузера один. */
+/* The server and the browser share one list of secrets. */
 describe.each<[string, (text: string) => string]>([
   ['сервер', cleanText],
   ['браузер', cleanBrowserEvent],

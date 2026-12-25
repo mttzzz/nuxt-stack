@@ -1,4 +1,5 @@
-/* СТЕНД С НАРОЧНЫМИ ПОЛОМКАМИ: один сервер без Nuxt. Роутер страницам подставлен: по нему осмотр узнаёт адреса. */
+/* TEST STAND WITH DELIBERATE DEFECTS: a single server without Nuxt. The pages are given a stand-in router:
+   the inspection learns the addresses from it. */
 import { ACTED, ACTED_CORRECT } from './act.ts'
 import { installKit } from './kit.ts'
 import { CORRECT, DEFECTS, PHONE_ONLY } from './look.ts'
@@ -43,7 +44,7 @@ const PEOPLE = [
 
 function answer(path: string, url: URL, cookie: string): Response {
   if (path === '/api/auth/get-session') return Response.json({ user: { name: 'Анна' } })
-  /* Роль — cookie: её видит только ручка, которая отказывает. */
+  /* The role is a cookie: only the endpoint that refuses sees it. */
   if (path === '/api/refused' || (path === '/api/salary' && cookie.includes('role=manager'))) {
     return Response.json({ message: 'Нет доступа' }, { status: 403 })
   }
@@ -54,9 +55,9 @@ function answer(path: string, url: URL, cookie: string): Response {
   return Response.json(PEOPLE.map(({ id, name }) => ({ id, name: `${name}, ${path.slice('/api/'.length)}` })))
 }
 
-/** `routes` — страницы, о которых знает роутер; без них — все. */
+/** `routes`: the pages the router knows about; if omitted, all of them. */
 export function startStand(routes: readonly string[] = Object.keys(PAGES)) {
-  /* Записи, которые дошли до сервера. */
+  /* Writes that reached the server. */
   const writes: string[] = []
   const server = Bun.serve({
     port: 0,
@@ -68,6 +69,10 @@ export function startStand(routes: readonly string[] = Object.keys(PAGES)) {
       if (pathname === '/_nuxt/builds/latest.json') return Response.json({ id: 'own' })
       if (pathname === '/photos/lazy.gif') return new Response(GIF, { headers: { 'content-type': 'image/gif' } })
       if (pathname === '/api/never') await new Promise(() => {})
+      if (pathname === '/card-code.js') {
+        await Bun.sleep(3_000)
+        return new Response('', { headers: { 'content-type': 'text/javascript' } })
+      }
       if (pathname.startsWith('/api/')) return answer(pathname, url, request.headers.get('cookie') ?? '')
       const page = PAGES[pathname]
       if (page === undefined) return new Response('Page not found', { status: 404 })

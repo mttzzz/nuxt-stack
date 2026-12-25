@@ -23,20 +23,20 @@ const FIELDS = new Set([
 const WINDOWS = new Set(['UDrawer', 'UModal', 'USlideover'])
 
 const NAME = ['aria-label', 'aria-labelledby', 'title']
-/* Подсказку в пустом поле диктор тоже читает именем, а на `id` ссылается `<label for>`. */
+/* A screen reader also reads the hint in an empty field as its name, and `<label for>` refers to the `id`. */
 const FIELD_NAME = [...NAME, 'id', 'label', 'legend', 'placeholder']
-/* Сами слов не несут. */
+/* Carry no words themselves. */
 const PICTURES = new Set(['Icon', 'UAvatar', 'UIcon', 'USkeleton', 'canvas', 'i', 'img', 'video'])
-/* Своя форма по схеме или обёртка поля: тому, что лежит в её слоте, подпись ставит она. */
+/* A custom schema-based form or a field wrapper: it provides the label for whatever is in its slot. */
 const SIGNS_FIELDS = /^(?!U[A-Z]).*(?:Form|Field)/u
 
 const hasAny = ({ props }: Tag, names: readonly string[]): boolean => names.some((name) => props.get(name))
 const hasSlot = ({ children }: Tag, slot: string): boolean =>
   children.some((child) => typeof child !== 'string' && child.slot === slot)
-/* `hidden` убирает текст на телефоне и с экрана, и у диктора. */
+/* `hidden` removes the text on a phone both from the screen and from the screen reader. */
 const isHiddenOnPhone = (classes = ''): boolean => /(?:^|\s)(?:max-(?:sm|md|lg|xl):)?hidden(?=\s|$)/u.test(classes)
 
-/** Есть ли в содержимом слова: `unknown` — их кладёт библиотечный компонент или тот, кто зовёт этот. */
+/** Whether the content has words: `unknown` means a library component or this one's caller puts them in. */
 type Words = 'none' | 'hidden' | 'unknown' | 'shown'
 const ORDER: readonly Words[] = ['none', 'hidden', 'unknown', 'shown']
 const most = (all: readonly Words[]): Words => ORDER.findLast((words) => all.includes(words)) ?? 'none'
@@ -82,8 +82,8 @@ const isSigned = (tag: Tag): boolean =>
   )
 
 /**
- * Имя, по которому диктор называет кнопку, ссылку, поле и окно, а тест их находит. Подсказка `UTooltip` именем не становится, а на телефоне её
- * нет вовсе.
+ * The name by which a screen reader calls a button, link, field and window, and by which a test finds them.
+ * A `UTooltip` hint does not become the name, and on a phone there is no hint at all.
  */
 export const controlNamesGuard = definePlacesGuard(
   'Имена на экране',
@@ -91,7 +91,7 @@ export const controlNamesGuard = definePlacesGuard(
   (project) => {
     const tags = screenTags(project)
     const callers = Map.groupBy(tags, (tag) => componentFile(project, tag))
-    /* Атрибуты ложатся на корень компонента, и назвать его может тот, кто его зовёт. */
+    /* Attributes land on the component's root, so whoever calls the component can name it. */
     const isNamedOutside = (tag: Tag): boolean =>
       ancestors(tag).every(({ name }) => name === 'template') &&
       (callers.get(tag.file) ?? []).some(FIELDS.has(tag.name) ? isSigned : (caller) => hasAny(caller, NAME))

@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test'
 
-/* Стенд — проект Playwright: исправный, без перехвата чужих адресов, по одному на поломку и WebKit. */
+/* A test stand is a Playwright project: a healthy one, one without interception of foreign addresses, one per breakage, and WebKit. */
 const stands: Record<string, string> = JSON.parse(process.env.STANDS ?? '{}')
 
 export default defineConfig({

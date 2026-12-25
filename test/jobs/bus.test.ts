@@ -2,7 +2,8 @@ import { afterAll, describe, expect, it, spyOn } from 'bun:test'
 
 import { assertBunVersion, createBusHandle, startUntilReady } from '../../src/jobs/bus.ts'
 
-/* Общий старт и остановка на поддельном экземпляре: сбои и гонки, которые с настоящим pg-boss не подстроить. */
+/* Shared startup and shutdown on a fake instance: failures and races that cannot be
+   staged with a real pg-boss. */
 
 interface FakeBoss {
   stops: object[]
@@ -23,7 +24,7 @@ function fakeBoss(start: () => Promise<void> = async () => {}): FakeBoss {
 
 const noop = async (): Promise<void> => {}
 
-/* С чем остановили экземпляр, когда на всю остановку дали `timeoutMs`. */
+/* What the instance was stopped with when `timeoutMs` was given for the whole shutdown. */
 async function stopsWithin(timeoutMs: number): Promise<object[]> {
   const boss = fakeBoss()
   const bus = createBusHandle(() => boss, noop)
@@ -48,7 +49,7 @@ describe('createBusHandle', () => {
     expect(created).toHaveLength(1)
   })
 
-  /* Без остановки каждая неудачная попытка оставляла бы за собой таймеры. */
+  /* Without the stop, every failed attempt would leave timers behind. */
   it('сбой старта или подготовки: экземпляр остановлен, следующий вызов начинает с нового', async () => {
     const broken = fakeBoss(() => Promise.reject(new Error('схемы нет')))
     const unprepared = fakeBoss()
@@ -73,7 +74,7 @@ describe('createBusHandle', () => {
     expect(await stopsWithin(5_000)).toEqual([{ graceful: true, close: true, timeout: 1_000 }])
   })
 
-  /* Сигнал приходит и посреди старта: незамеченный экземпляр остался бы со своими таймерами. */
+  /* The signal also arrives in the middle of startup: an unnoticed instance would be left with its timers. */
   it('остановка во время старта останавливает тот же экземпляр', async () => {
     const boss = fakeBoss(() => Promise.withResolvers<void>().promise)
     const bus = createBusHandle(() => boss, noop)
@@ -148,7 +149,7 @@ describe('startUntilReady', () => {
     expect(failures).toBe(0)
   })
 
-  /* `get` работает и после остановки: цикл поднял бы шину, которая никому уже не нужна. */
+  /* `get` still works after a stop: the loop would bring up a bus that nobody needs anymore. */
   it('сигнал в паузе между попытками: следующей нет', async () => {
     let attempts = 0
     let stopping = false

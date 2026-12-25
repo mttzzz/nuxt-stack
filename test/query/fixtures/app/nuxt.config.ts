@@ -1,4 +1,4 @@
-/* Проект на Nuxt UI и vue-query, который о полоске ничего не знает. */
+/* A project on Nuxt UI and vue-query that knows nothing about the bar. */
 export default defineNuxtConfig({
   modules: ['@nuxt/ui', '@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',

@@ -1,5 +1,5 @@
 {
-  /* Общий конфиг проектов — и свой собственный. */
+  /* The shared config of the projects, and this package's own too. */
   "extends": ["./oxlint.json"],
   "options": { "reportUnusedDisableDirectives": "error" },
   "env": { "browser": true, "node": true, "es2025": true },
@@ -14,7 +14,7 @@
       "files": ["src/cli/**", "src/test/**"],
       "rules": { "no-console": "off" }
     },
-    /* Подпуть пакета: из него проект берёт и весь набор, и отдельные гарды. */
+    /* A package subpath: a project gets both the whole set and individual guards from it. */
     {
       "files": ["src/test/guards/index.ts"],
       "rules": { "oxc/no-barrel-file": "off" }

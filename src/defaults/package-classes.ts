@@ -1,5 +1,6 @@
-/* СТИЛИ КОМПОНЕНТОВ ПАКЕТА: их пишут обычными классами Tailwind и Nuxt UI. Сам Tailwind проекта `node_modules` не читает, а
-   `componentDetection` оставляет темы только тех компонентов Nuxt UI, что названы в проекте: взятые пакетом остались бы без вида. */
+/* STYLES OF THE PACKAGE COMPONENTS: they are written with ordinary Tailwind and Nuxt UI classes. The project's Tailwind
+   itself does not read `node_modules`, and `componentDetection` keeps themes only for the Nuxt UI components named in
+   the project: those used by the package would be left unstyled. */
 
 import { readFile } from 'node:fs/promises'
 
@@ -10,7 +11,8 @@ import { isFields } from '../errors/fields.ts'
 
 const SOURCES = createResolver(import.meta.url).resolve('..')
 
-/** Всё, что пакет берёт из Nuxt UI: `Button`, `Table`. Какие из его экранов нужны проекту, по чужому коду точно не узнать. */
+/** Everything the package uses from Nuxt UI: `Button`, `Table`.
+ * Which of the package's screens a project needs cannot be told exactly from someone else's code. */
 async function usedComponents(): Promise<string[]> {
   const files = await resolveFiles(SOURCES, '**/*.{vue,ts}')
   const texts = await Promise.all(files.map((file) => readFile(file, 'utf8')))
@@ -26,9 +28,11 @@ export function setupPackageClasses(nuxt: Nuxt): void {
     const template = nuxt.options.build.templates.find(({ filename }) => filename === 'ui.css')
     const { getContents } = template ?? {}
     if (template === undefined || getContents === undefined) {
-      throw new Error('[nuxt-stack] у Nuxt UI нет шаблона `ui.css`: классы компонентов пакета некуда добавить')
+      throw new Error(
+        '[nuxt-stack] Nuxt UI has no `ui.css` template: the classes of the package components have nowhere to go',
+      )
     }
-    /* Только `.vue`: в словах из `.ts` Tailwind нашёл бы сотни лишних классов. */
+    /* Only `.vue`: in words from `.ts` Tailwind would find hundreds of extra classes. */
     template.getContents = async (data) =>
       `@source ${JSON.stringify(`${SOURCES}/**/*.vue`)};\n${await getContents(data)}`
 

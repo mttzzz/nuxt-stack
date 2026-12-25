@@ -5,7 +5,7 @@ const CLI = join(import.meta.dirname, '../../../src/cli/index.ts')
 
 export interface Running {
   output: () => string
-  /** Ждёт текст в выводе; процесс вышел раньше — ошибка с тем, что он успел написать. */
+  /** Waits for text in the output; if the process exits earlier, it is an error with what it managed to write. */
   printed: (text: string) => Promise<void>
   kill: (signal: NodeJS.Signals) => void
   exited: Promise<number | null>
@@ -64,7 +64,7 @@ export function startBun(cwd: string, args: readonly string[], env?: Record<stri
   return startProgram(cwd, process.execPath, args, env)
 }
 
-/** `nuxt-stack <команда>` в каталоге проекта. */
+/** `nuxt-stack <command>` in the project directory. */
 export function startCli(cwd: string, args: readonly string[], env: Record<string, string | undefined> = {}): Running {
   return startBun(cwd, [CLI, ...args], env)
 }
@@ -78,7 +78,7 @@ export async function runCli(
   return { code: await running.exited, output: running.output() }
 }
 
-/** Свободный порт ниже тех, что система раздаёт сама: туда же встал бы сервер соседнего теста, который просит любой. */
+/** A free port below those the system hands out itself: a neighbouring test's server that asks for any port would land there. */
 export async function freePort(): Promise<number> {
   for (;;) {
     const port = 20_000 + Math.floor(Math.random() * 10_000)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* РЕДАКТОР СПИСКА: мультивыбор из готовых вариантов фильтра или из поиска по ручке (`search` живёт в чипе). */
+/* LIST EDITOR: multi-select from the filter's predefined options or from an endpoint search (`search` is kept in the chip). */
 
 import { useAppConfig } from 'nuxt/app'
 import { computed, ref, toValue, useTemplateRef } from 'vue'
@@ -23,25 +23,27 @@ const term = search?.searchTerm ?? ref('')
 const onLeave = keepHighlight(panel, term)
 
 const selected = computed(() => (Array.isArray(token.value) ? token.value : []))
-/* Из адреса значения приходят строками, а в вариантах бывают числами: сверяем как строки. */
+/* Values from the URL come as strings, while in the options they can be numbers: we compare them as strings. */
 const ids = computed(() => new Set(selected.value.map(String)))
 const isRetrying = ref(false)
-/* Пока едет ответ на набранное, прежний список не показываем: он не про то. Без набранного он известен и стоит сразу. */
+/* While the response for the typed text is in flight, the previous list is hidden: it is not about
+   that text. Without typed text the list is known and shown immediately. */
 const isLoading = computed(
   () =>
     isRetrying.value ||
     (search !== undefined && (search.isLoading.value || (search.isSearching.value && term.value !== ''))),
 )
-/* На время повтора слова и кнопка остаются на местах: второй щелчок пришёлся бы на вариант, который встал на её место, или мимо окна. */
+/* During a retry the message and the button stay in place: a second click would land
+   on the option that took the button's place, or outside the popup. */
 const refusal = computed(() =>
   isRetrying.value ? 'server' : isLoading.value ? undefined : search?.failure.value?.kind,
 )
 const isForbidden = computed(() => refusal.value === 'forbidden' || refusal.value === 'unauthorized')
 
 function toggle(event: Event, value: string | number, label: string | undefined): void {
-  /* Набранное ещё не спросили, на экране прежний список: Enter взял бы его первую строку вслепую. */
+  /* The typed text has not been queried yet, the previous list is on screen: Enter would blindly pick its first row. */
   if (search?.isCurrent.value === false && !isByHand(event)) return
-  /* Название уже известно: без него чип спросил бы его у сервера ещё раз. */
+  /* The name is already known: without this the chip would ask the server for it again. */
   if (search && label !== undefined) filters.updateLabelCache(token.key, value, label)
   filters.toggleFilterValue(token.key, value)
 }
@@ -62,7 +64,8 @@ const items = computed(() => {
   const listed = new Set(options.map(({ value }) => String(value)))
   const names = filters.labelCache[token.key] ?? {}
   const unnamed = UNNAMED[search ? token.missingName : 'absent']
-  /* Выбранное, которого нет в списке, — первым: иначе его не снять. Пока готовых вариантов нет вовсе, «нет в списке» было бы неправдой. */
+  /* Selected values missing from the list go first: otherwise they could not be deselected.
+     While there are no predefined options at all, "not in the list" would be untrue. */
   const outside = search || options.length > 0 ? selected.value.filter((value) => !listed.has(String(value))) : []
   return [
     ...outside.map((value) => ({
@@ -79,7 +82,7 @@ const items = computed(() => {
 })
 const picked = computed(() => items.value.filter(({ value }) => ids.value.has(String(value))).map(({ value }) => value))
 
-/* Нажатая кнопка исчезает: фокус — обратно в поиск. */
+/* The clicked button disappears: focus goes back to the search. */
 function clear(): void {
   panel.value?.querySelector('input')?.focus()
   filters.updateFilter(token.key, [])
@@ -118,7 +121,7 @@ async function retry(): Promise<void> {
       <template #item-label="{ item }">
         <span :data-testid="`mega-filter-value-${token.key}-${item.value}`">{{ item.label }}</span>
       </template>
-      <!-- Пустой слот Vue заменил бы заводскими словами. -->
+      <!-- Vue would replace an empty slot with the stock words. -->
       <template #empty>
         <span v-if="refusal === undefined">Ничего не найдено</span>
         <span v-else />
@@ -180,7 +183,7 @@ async function retry(): Promise<void> {
   max-height: min(24rem, calc(var(--reka-popover-content-available-height, 100vh) - 6rem));
 }
 
-/* Названия бывают одинаковы до последних слов: обрезанные не различить. */
+/* Names can be identical up to the last words: truncated ones cannot be told apart. */
 .options :deep([data-slot='itemLabel']) {
   overflow: visible;
   white-space: normal;

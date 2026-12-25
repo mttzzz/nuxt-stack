@@ -1,4 +1,4 @@
 import { defineHandler } from 'nitro/h3'
 
-/* Чужая система приходит без cookie, и страница входа ей не ответ. */
+/* An external system comes without a cookie, and the sign-in page is no answer for it. */
 export default defineHandler(() => 'принято')

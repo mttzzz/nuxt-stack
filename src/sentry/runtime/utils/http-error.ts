@@ -1,6 +1,6 @@
 import { sessionProblem } from '../../../access/session-problem.ts'
 
-/* Ошибки h3 в том виде, в каком они доходят до хука `error` и до консоли. */
+/* h3 errors in the form in which they reach the `error` hook and the console. */
 
 export interface UnhandledHttpError {
   unhandled: true
@@ -13,20 +13,22 @@ export interface DeliberateHttpError extends Error {
   data?: unknown
 }
 
-/** Обёртка h3 v2 вокруг непойманной ошибки. Статус и `data` она копирует с исходной, и чужой 401 на ней выглядит нашим отказом. */
+/** The h3 v2 wrapper around an uncaught error. It copies status and `data` from the original,
+ *  and a foreign 401 on it looks like our refusal. */
 export function isUnhandledHttpError(error: unknown): error is UnhandledHttpError {
   return typeof error === 'object' && error !== null && 'unhandled' in error && error.unhandled === true
 }
 
-/** Что на самом деле бросил код. h3 кладёт в `cause` обёртки либо само значение, либо объект настроек, где оно лежит глубже. */
+/** What the code actually threw. h3 puts into the wrapper's `cause` either the value itself or an options object where it lies deeper. */
 export function thrownValue({ cause }: UnhandledHttpError): unknown {
   return isUnhandledHttpError(cause) ? cause.cause : cause
 }
 
 /**
- * Ошибка, которую код бросил намеренно: `createError` или `HTTPError`. Класс h3 v1 — копия внутри библиотеки — узнаётся по метке, как это
- * делает сам Nuxt; h3 v2 его не знает и оборачивает, хотя это такой же намеренный отказ. Любая другая ошибка со статусом (`FetchError`
- * внешнего API) намеренной не считается.
+ * An error that the code threw deliberately: `createError` or `HTTPError`. The h3 v1 class (a copy inside the
+ * library) is recognized by its marker, as Nuxt itself does; h3 v2 does not know it and wraps it, although it
+ * is just as deliberate a refusal. Any other error with a status (a `FetchError` of an external API) is not
+ * considered deliberate.
  */
 export function deliberateHttpError(error: unknown): DeliberateHttpError | undefined {
   const thrown = isUnhandledHttpError(error) ? error.cause : error
@@ -35,12 +37,13 @@ export function deliberateHttpError(error: unknown): DeliberateHttpError | undef
 }
 
 /**
- * Намеренный отказ клиенту: 4xx из `createError` и 503 «сессию не прочитать» (`/access`). Второй приходит на каждый запрос, пока лежит база,
- * а о самом сбое раз в минуту сообщает чтение сессии.
+ * A deliberate refusal to the client: a 4xx from `createError` and the 503 "the session cannot be read"
+ * (`/access`). The latter comes on every request while the database is down, and the session read reports the
+ * failure itself once a minute.
  */
 export function isDeliberateRefusal(error: unknown): boolean {
   const thrown = deliberateHttpError(error)
   const status = thrown?.status ?? thrown?.statusCode ?? 0
-  /* `data` у ошибки — на том же месте, что и в теле ответа. */
+  /* The error's `data` is in the same place as in the response body. */
   return (status >= 400 && status < 500) || sessionProblem(status, thrown) === 'unavailable'
 }

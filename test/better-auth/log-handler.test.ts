@@ -7,7 +7,7 @@ import { createBetterAuthLogHandler } from '../../src/better-auth/index.ts'
 
 type Line = [level: string, message: string, ...args: unknown[]]
 
-/* Обработчик с логгером, который записывает вызовы. warn и error настоящего логгера — события Sentry, info — нет. */
+/* A handler with a logger that records calls. The real logger's warn and error are Sentry events, info is not. */
 function handler() {
   const lines: Line[] = []
   const write =
@@ -19,7 +19,8 @@ function handler() {
   return { lines, log: createBetterAuthLogHandler({ logger, publicOrigin: 'https://app.example.com/' }) }
 }
 
-/* Якоря обработчика — тексты самого Better Auth: их смену при бампе видно только на нём. */
+/* The handler's anchors are Better Auth's own texts: a change to them on a bump shows
+   only on Better Auth itself. */
 test('настоящий Better Auth: ошибкой остаётся один отказ собственному адресу', async () => {
   const scenario = Bun.spawn(['bun', join(import.meta.dirname, 'helpers', 'real-log.ts')], {
     env: { ...process.env, NODE_ENV: 'production' },

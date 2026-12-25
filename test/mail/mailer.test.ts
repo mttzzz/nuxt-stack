@@ -3,8 +3,8 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { createMailer, type Email, gatewayTransport, type Mailer, smtpTransport } from '../../src/mail/index.ts'
 import { type FakeSmtp, type FakeSmtpScript, startFakeSmtp } from './helpers/fake-smtp.ts'
 
-/* Настоящий nodemailer против поддельного сервера: какие ошибки он бросает и что делает по сигналу, решает его версия, и воркеры
-   потребителей различают по этим кодам «повторить» и «отказать навсегда». */
+/* Real nodemailer against a fake server: which errors it throws and what it does on a signal is decided by
+   its version, and the consumers' workers use these codes to tell "retry" from "fail permanently". */
 
 const MAIL: Email = { from: 'app@example.com', to: 'user@example.com', subject: 'Login code', text: '123456' }
 
@@ -24,7 +24,7 @@ function gateway(script?: FakeSmtpScript): { smtp: FakeSmtp; mailer: Mailer } {
   return { smtp, mailer }
 }
 
-/* Свои поля ошибки — так их читают воркеры. */
+/* The error's own fields: this is how workers read them. */
 async function failureOf(sending: Promise<unknown>): Promise<Record<string, unknown>> {
   const error: unknown = await sending.then(
     () => new Error('отправка обязана была упасть'),
@@ -35,7 +35,7 @@ async function failureOf(sending: Promise<unknown>): Promise<Record<string, unkn
   )
 }
 
-/* Сервер и клиент общаются через сокет: ждать приходится чужого события. */
+/* Server and client talk over a socket: we have to wait for an event on the other side. */
 async function until(condition: () => boolean): Promise<void> {
   if (condition()) return
   await Bun.sleep(1)

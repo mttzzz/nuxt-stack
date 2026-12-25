@@ -5,21 +5,21 @@ import { describeNonError } from './non-error.ts'
 import type { Line, Noticed, Problem } from './outlet.ts'
 import { isUnwanted } from './unwanted.ts'
 
-/* СОБЫТИЕ БЕЗ SDK: страницу закрыли раньше, чем он загрузился, или его чанк не пришёл. Оно беднее обычного — текст, стек и метки, — но
-   отсеивается теми же правилами и попадает в тот же issue. Аргументов логгера и консоли в нём нет: вычистить из них секреты по именам
-   полей здесь некому. */
+/* AN EVENT WITHOUT THE SDK: the page was closed before the SDK loaded, or its chunk did not arrive. The event is poorer than a regular one
+   (text, stack and tags), but is filtered by the same rules and lands in the same issue. It has no logger or console arguments: there is
+   nothing here to scrub secrets from them by field names. */
 
 export interface SessionOutcome {
   status: 'ok' | 'unhandled'
   errors: number
 }
 
-/** Отправка мимо SDK. Ставит её скрипт из <head> (../../build/early-beacon.ts), и только если этот документ не молчит. */
+/** Sending without the SDK. The script from <head> (../../build/early-beacon.ts) installs it, and only if this document is not silent. */
 export interface PlainSender {
   event: (event: Event) => void
-  /** Отметка сеанса для Release Health. */
+  /** Session mark for Release Health. */
   session: (outcome: SessionOutcome) => void
-  /** Родной `fetch`: дальше его подменяют и пакет, и чужой код. */
+  /** Native `fetch`: later both the package and third-party code replace it. */
   fetch: typeof fetch
 }
 
@@ -34,19 +34,19 @@ export interface PlainRules {
   documentUrls: ReadonlySet<string>
 }
 
-/* Так SDK сам помечает отправленное: загрузится позже — второго события по той же ошибке не будет. */
+/* This is how the SDK itself marks what was sent: if it loads later, there is no second event for the same error. */
 const SENT = '__sentry_captured__'
 const MAX_CAUSES = 5
 
-/* `at имя (адрес:1:2)` у Chromium, `имя@адрес:1:2` у WebKit и Firefox; имени может не быть. */
+/* `at name (url:1:2)` in Chromium, `name@url:1:2` in WebKit and Firefox; the name may be absent. */
 const FRAME =
   /^\s*(?:at (?:async )?)?(?:(?<name>.*?)(?: \(|@))??(?<file>[\w-]+:\/\/.*?|<anonymous>|\[native code\])(?::(?<line>\d+):(?<column>\d+))?\)?$/u
 
-/** Место сбоя — последним, как принято у Sentry. */
+/** The failure site goes last, as is customary in Sentry. */
 function framesOf(stack = ''): StackFrame[] {
   const frames: StackFrame[] = []
   for (const text of stack.split('\n')) {
-    /* Первой строкой у Chromium стоит текст ошибки, и адрес бывает и в нём. */
+    /* In Chromium the first line is the error text, and it may contain a URL too. */
     const { name, file, line, column } = (!text.includes('Error: ') && FRAME.exec(text)?.groups) || {}
     if (file === undefined) continue
     frames.unshift({ filename: file, function: name || '?', lineno: Number(line), colno: Number(column), in_app: true })
@@ -56,7 +56,7 @@ function framesOf(stack = ''): StackFrame[] {
 
 const stackOf = ({ stack }: Error): { frames: StackFrame[] } => ({ frames: framesOf(stack) })
 
-/** Ошибка с причинами; исходная — последней. */
+/** The error with its causes; the original one goes last. */
 function chainOf(error: Error): Exception[] {
   const values: Exception[] = []
   for (let link: unknown = error; link instanceof Error && values.length < MAX_CAUSES; link = link.cause) {
@@ -65,13 +65,13 @@ function chainOf(error: Error): Exception[] {
   return values
 }
 
-/* То же, что у logger-report.ts, но без обрезки; секреты вычистит отправка. */
+/* Same as in logger-report.ts, but without truncation; sending will scrub the secrets. */
 function titleOf({ tag, message, args }: Line): string {
   const cause = causeAmong(args)
   return `[${tag}] ${message}${typeof cause === 'string' ? `: ${cause}` : ''}`
 }
 
-/** Карты исходников файлов, названных в событии: свой id каждый чанк кладёт в глобал под стеком, снятым в нём самом. */
+/** Source maps of the files named in the event: each chunk puts its id into a global, keyed by a stack taken inside that chunk. */
 function sourceMapsOf(event: Event): NonNullable<Event['debug_meta']> {
   const text = JSON.stringify(event)
   const ids: Record<string, string> = Reflect.get(globalThis, '_sentryDebugIds') ?? {}
@@ -84,7 +84,8 @@ function sourceMapsOf(event: Event): NonNullable<Event['debug_meta']> {
   return { images }
 }
 
-/* Вид — итоговый, к какому события SDK приводит readable-title.ts. Поймавшего, если его не назвали, SDK сам называет так же. */
+/* The shape is the final one, to which readable-title.ts brings SDK events. If the catcher is not named,
+   the SDK itself names it the same way. */
 function describe(problem: Problem): Event {
   const { level, mechanism = { type: 'generic', handled: true }, thrown, line } = problem
   const tags = line?.tag === undefined ? undefined : { source: line.tag }
@@ -102,7 +103,7 @@ function describe(problem: Problem): Event {
   return { level, exception: { values: [{ type, value: line.message, stacktrace, mechanism }] } }
 }
 
-/** `undefined` — отправлять нечего: шум, ожидаемый отказ, чужой код. */
+/** `undefined` means there is nothing to send: noise, an expected failure, third-party code. */
 export function plainEvent(problem: Problem, { ignoreErrors, documentUrls }: PlainRules): Event | undefined {
   const event = describe(problem)
   if (problem.line && !event.tags) event.logger = 'console'
@@ -116,7 +117,7 @@ export function plainEvent(problem: Problem, { ignoreErrors, documentUrls }: Pla
   return isIgnored || isUnwanted(event, problem.thrown, documentUrls) ? undefined : event
 }
 
-/** Отправляет замеченное без SDK. Одну ошибку разными дорогами — один раз. */
+/** Sends what was noticed, without the SDK. One error arriving by different routes is sent once. */
 export function sendPlain({ thrown, event }: Noticed, sender: PlainSender): void {
   if (thrown instanceof Error) {
     if (Reflect.get(thrown, SENT) === true) return

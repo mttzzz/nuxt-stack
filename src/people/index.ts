@@ -1,52 +1,54 @@
-/* КОГО ИЗ ЛЮДЕЙ МОЖНО МЕНЯТЬ — одно правило на сервер и кнопки. Кто вообще управляет людьми, решает право ручки, а здесь — можно ли этого
-   человека. Без Better Auth, базы, Vue и `nitro/h3`: файл едет и во вкладку. */
+/* WHICH PEOPLE CAN BE CHANGED: one rule for the server and the buttons. Who manages people at all is decided
+   by the endpoint's permission; here it is whether this particular person may be changed. No Better Auth,
+   database, Vue or `nitro/h3`: the file also ships to the browser tab. */
 
 import { isBanned } from './banned.ts'
+import { OWN_VISIT } from './visit.ts'
 
 export type PeopleAction =
-  /** Имя и всё, у чего своего действия нет: телефон, должность, фото. */
+  /** Name and everything that has no action of its own: phone, position, photo. */
   | 'rename'
-  /** Отдельно от имени: код входа уйдёт на новый адрес. */
+  /** Separate from name: the sign-in code will go to the new address. */
   | 'email'
   | 'ban'
   | 'unban'
   | 'remove'
   | 'role'
-  /** Вход «как» этот человек. */
+  /** Signing in "as" this person. */
   | 'impersonate'
   | 'create'
 
-/** Не ниже ли `me`, чем `other`. `Rank` — поля человека, по которым это видно. */
+/** Whether `me` ranks no lower than `other`. `Rank` is the person's fields that show this. */
 export type Outranks<Rank> = (me: Rank, other: Rank) => boolean
 
-/** Кого заводят: `id` у него ещё нет. */
+/** A person being created: has no `id` yet. */
 export type Newcomer<Rank> = Rank & {
   id?: string
   email?: string | null | undefined
   banned?: boolean | null | undefined
   banExpires?: Date | string | null | undefined
 }
-/** Строка человека из таблицы портала. */
+/** A person's row from the portal's table. */
 export type Person<Rank> = Newcomer<Rank> & { id: string }
 
-/** Кто действует: `event.context` на сервере, `data` из `useSession()` во вкладке. */
+/** Who is acting: `event.context` on the server, `data` from `useSession()` in the tab. */
 export interface Actor<Rank> {
   user: Person<Rank>
-  /** `impersonatedBy` назван всегда, хоть и пустой: из входа «как» собой считается и тот, кто вошёл на самом деле. */
+  /** `impersonatedBy` is always specified, even if empty: in an "as" sign-in, the one who actually signed in also counts as self. */
   session: { id: string; impersonatedBy: string | null | undefined }
 }
 
-/* Всё, на что смотрит правило, у цели обязано быть прочитано: без роли старший сошёл бы за младшего. */
+/* Everything the rule looks at must be read on the target: without the role a senior would pass for a junior. */
 type Target<Rank, Action> = Required<Rank> & (Action extends 'create' ? Newcomer<Rank> : Person<Rank>)
 
-/** Каким человек станет: по нему самому не видно, что ему дают роль старше вашей. */
+/** What the person will become: the person alone does not show that they are given a role senior to yours. */
 interface Changes<Rank> {
   role: Required<Rank>
   email: { email: string }
 }
 type Change<Rank, Action> = Action extends keyof Changes<Rank> ? [next: Changes<Rank>[Action]] : []
 
-/** Сессии нет — нельзя. Для роли и почты без `next` — можно ли их менять вообще: показывать ли поле. */
+/** No session: not allowed. For role and email without `next`: may they be changed at all (show the field?). */
 type Question<Rank, Answer> = <Action extends PeopleAction>(
   me: Actor<Rank> | null | undefined,
   target: Target<Rank, Action>,
@@ -55,38 +57,40 @@ type Question<Rank, Answer> = <Action extends PeopleAction>(
 ) => Answer
 
 export interface PeoplePolicy<Rank> {
-  /** Почему нельзя, словами для экрана; `undefined` — можно. */
+  /** Why it is not allowed, in words for the screen; `undefined` means allowed. */
   refusal: Question<Rank, string | undefined>
-  /** Можно ли. */
+  /** Whether it is allowed. */
   can: Question<Rank, boolean>
-  /** То же для ручки: нельзя — 403 со словами. */
+  /** The same for an endpoint: if not allowed, 403 with the words. */
   assert: <Action extends PeopleAction>(
     me: Actor<Rank>,
     target: Target<Rank, Action>,
     action: Action,
     ...next: Change<Rank, Action>
   ) => void
-  /** Закреплённый ли это владелец. */
+  /** Whether this is the pinned owner. */
   isOwner: (person: { email: string | null | undefined }) => boolean
 }
 
 export interface PeoplePolicyOptions<Rank> {
   outranks: Outranks<Rank>
-  /** Под кем ещё нельзя войти, сверх `outranks`: равного, например, менять можно, а входить под ним — нет. */
+  /** Whom else one may not log in as, beyond `outranks`: e.g. an equal may be changed but not logged in as. */
   mayImpersonate?: Outranks<Rank> | undefined
   /**
-   * Почта закреплённого владельца: меняет его только он сам, а почту — никто: по ней портал его узнаёт. С этой настройкой, и пустой тоже, у
-   * каждого человека обязано быть поле `email`, и у того, кого заводят. Пустая не совпадает ни с кем.
+   * Email of the pinned owner: only the owner can change their own record, and nobody can change the email: the portal
+   * recognizes the owner by it. With this option, even an empty one, every person must have the `email` field,
+   * including one being created. An empty email matches nobody.
    */
   owner?: string | null | undefined
 }
 
-/* Поле, которое забыли прочитать, выглядит пустым: старший сошёл бы за младшего, а владелец — за обычного человека. */
+/* A field someone forgot to read looks empty: a senior would pass for a junior, the owner for an ordinary person. */
 function assertRead(person: object, field: string): void {
   if (!(field in person)) throw new Error(`[nuxt-stack] definePeoplePolicy: у человека не прочитано поле ${field}`)
 }
 
-/** Лестница ролей, младшая первой. Без роли — младший; с ролью не из списка человек не меняет никого, и его не меняет никто. */
+/** Role ladder, most junior first. No role means the most junior;
+ * a person with a role not in the list changes nobody, and nobody changes them. */
 export function byRank(roles: readonly string[]): Outranks<{ role?: string | null | undefined }> {
   return (me, other) => {
     assertRead(other, 'role')
@@ -95,7 +99,7 @@ export function byRank(roles: readonly string[]): Outranks<{ role?: string | nul
   }
 }
 
-/** Права, которые хранит база: не ниже тот, у кого есть все права другого. */
+/** Permissions stored in the database: whoever has all of the other's permissions is not lower. */
 export function byPermissions<Rank>(rightsOf: (person: Rank) => readonly string[]): Outranks<Rank> {
   return (me, other) => {
     const mine = new Set(rightsOf(me))
@@ -115,14 +119,14 @@ const OWNERS_EMAIL = 'Этот адрес закреплён за владель
 
 const normalized = (email: string | null | undefined): string => email?.trim().toLowerCase() ?? ''
 
-/* Права приходят списком, и порядок в нём ничего не значит. */
+/* Permissions come as a list, and the order in it means nothing. */
 function isSame(before: unknown, after: unknown): boolean {
   if (!Array.isArray(before) || !Array.isArray(after)) return before === after
   const had = new Set(before)
   return had.size === new Set(after).size && after.every((item) => had.has(item))
 }
 
-/* То же, что `forbiddenAppError`: h3, Nitro и Sentry узнают отказ по имени и статусу, а тело берут из `toJSON`. */
+/* Same as `forbiddenAppError`: h3, Nitro and Sentry recognize a refusal by name and status, and take the body from `toJSON`. */
 function forbidden(message: string): Error {
   const body = { status: 403, statusCode: 403, message, data: { code: 'FORBIDDEN' } }
   return Object.assign(new Error(message), { ...body, name: 'HTTPError', toJSON: () => body })
@@ -131,7 +135,7 @@ function forbidden(message: string): Error {
 export function definePeoplePolicy<Rank>(options: PeoplePolicyOptions<Rank>): PeoplePolicy<Rank> {
   const { outranks, mayImpersonate, owner } = options
   const ownerEmail = normalized(owner)
-  /* На стенде настройка бывает пустой: о почте, которую забыли прочитать, иначе узнали бы только на проде. */
+  /* On a test stand the setting can be empty: otherwise a forgotten read of the email would surface only on production. */
   const needsEmail = 'owner' in options
   const isOwner = ({ email }: { email?: string | null | undefined }): boolean =>
     ownerEmail !== '' && normalized(email) === ownerEmail
@@ -147,28 +151,30 @@ export function definePeoplePolicy<Rank>(options: PeoplePolicyOptions<Rank>): Pe
     const { impersonatedBy } = session
     if (needsEmail) assertRead(target, 'email')
     if (action === 'create') {
-      /* Роль ниже нужной осталась бы у владельца навсегда: его не меняет никто. */
+      /* A role below the required one would stay with the owner forever: nobody changes the owner. */
       if (isOwner(target)) return OWNERS_EMAIL
       return outranks(user, target) ? undefined : TOO_MUCH
     }
     const isEntry = action === 'impersonate'
     const isVisit = typeof impersonatedBy === 'string'
-    /* Отсюда в сессию записали бы того, под кем вошли, и настоящего человека было бы не узнать. */
+    const isOneself = target.id === user.id || target.id === impersonatedBy
+    /* From inside a visit both cards are view-only: of the person visited and of the one who came. */
+    if (isVisit && isOneself) return OWN_VISIT
+    /* Logging in from here would write the impersonated person into the session, and the real person could not be identified. */
     if (isEntry && isVisit) return 'Вы уже вошли под чужим именем, сначала вернитесь к себе'
-    /* Форма шлёт карточку целиком: прежние роль и почта в ней — не правка. */
+    /* The form sends the whole card: the previous role and email in it are not an edit. */
     const isUnchanged =
       next !== undefined &&
       Object.entries(next).every(([field, value]) =>
         field === 'email' ? normalized(value) === normalized(target.email) : isSame(Reflect.get(target, field), value),
       )
-    const isOneself = target.id === user.id || target.id === impersonatedBy
     if (isOneself && action in ONESELF && !isUnchanged) return ONESELF[action]
-    /* Вошедший «как владелец» — не владелец. */
+    /* Someone signed in "as the owner" is not the owner. */
     if (isOwner(target) && (isVisit || !isOwner(user))) {
       return isEntry ? 'Под владельцем портала войти нельзя' : 'Владельца портала меняет только он сам'
     }
-    /* Своё имя и почту человек меняет и там, где равный уже не младше. */
-    const isOwnCard = target.id === user.id && !isVisit && (action === 'rename' || action === 'email' || isUnchanged)
+    /* People change their own name and email even where an equal is no longer lower in rank. */
+    const isOwnCard = target.id === user.id && (action === 'rename' || action === 'email' || isUnchanged)
     if (!isOwnCard && !outranks(user, target)) {
       return `У этого человека есть права, которых нет у вас: ${isEntry ? 'войти под ним' : 'менять его'} нельзя`
     }

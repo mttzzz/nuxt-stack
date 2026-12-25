@@ -1,20 +1,20 @@
-/* СТРАНИЦЫ ИЗ `stack.openPages` на собранном сервере: в тесте проекта — по строке на адрес. */
+/* PAGES FROM `stack.openPages` on the built server: in the project's test, one line per address. */
 
 export interface DocumentPageOptions {
-  /** Слова, которые человек обязан прочесть на странице. */
+  /** Words that a person must be able to read on the page. */
   text: string
-  /** Значения `data-stack-keep` у своих скриптов страницы, по порядку. Без списка их быть не должно. */
+  /** `data-stack-keep` values of the page's own scripts, in order. Without the list there must be none. */
   scripts?: readonly string[]
-  /** Код ответа: 404, если проверяется страница ошибки. */
+  /** Response status: 404 if the error page is being checked. */
   status?: number
 }
 
-/* Первую отрисовку занятая машина делает дольше, чем её ждёт гость, и он получает пустую оболочку. */
+/* A busy machine takes longer over the first render than a guest request waits for it, and the guest gets an empty shell. */
 const FORM_WAIT_MS = 10_000
 const RETRY_MS = 250
 
 const APP_FILE = /[^"'\s(]*\/_nuxt\/[^"'\s)]+\.js\b/gu
-/* Так текст экранирует Vue. */
+/* This is how Vue escapes text. */
 const ESCAPED: Readonly<Record<string, string>> = {
   '&': '&amp;',
   '<': '&lt;',
@@ -29,13 +29,27 @@ interface Page {
   html: string
   title: string
   lang: string
-  /** Метка каждого скрипта, а без неё — начало тега. */
+  /** The mark of each script, or the start of the tag if it has none. */
   scripts: string[]
+  hasManifest: boolean
+  /** The page brings styles of its own, marked `data-stack-keep`. */
+  hasOwnStyles: boolean
+  /** What styles and fonts it links. */
+  styles: string[]
 }
 
 async function open(url: string): Promise<Page> {
   const response = await fetch(url, { headers: { accept: 'text/html' }, redirect: 'manual' })
-  const page: Page = { status: response.status, html: await response.text(), title: '', lang: '', scripts: [] }
+  const page: Page = {
+    status: response.status,
+    html: await response.text(),
+    title: '',
+    lang: '',
+    scripts: [],
+    hasManifest: false,
+    hasOwnStyles: false,
+    styles: [],
+  }
   new HTMLRewriter()
     .on('html', {
       element(tag) {
@@ -53,6 +67,21 @@ async function open(url: string): Promise<Page> {
         page.scripts.push(tag.getAttribute('data-stack-keep') ?? `<script${attributes}>`)
       },
     })
+    .on('link[rel~="manifest" i]', {
+      element() {
+        page.hasManifest = true
+      },
+    })
+    .on('style[data-stack-keep]', {
+      element() {
+        page.hasOwnStyles = true
+      },
+    })
+    .on('link[rel~="stylesheet" i], link[as="style" i], link[as="font" i]', {
+      element(link) {
+        page.styles.push(link.getAttribute('href') ?? '')
+      },
+    })
     .transform(page.html)
   return page
 }
@@ -64,13 +93,15 @@ function report(url: string, problems: readonly (string | false)[]): void {
   if (found.length > 0) throw new Error(`${url}:\n${found.map((problem) => `  ✖ ${problem}`).join('\n')}`)
 }
 
-/** Страница `'document'`: код, заголовок и текст на месте, скрипты — ровно свои, ни одного файла приложения. */
+/** A `'document'` page: status, title and text in place, exactly its own scripts, not a single app file. */
 export async function documentPage(
   url: string,
   { text, scripts = [], status = 200 }: DocumentPageOptions,
 ): Promise<void> {
   const page = await open(url)
   const files = [...new Set(page.html.match(APP_FILE))]
+  /* A page with styles of its own needs none of the app's, and its first frame would wait for them. */
+  const appStyles = page.hasOwnStyles ? page.styles.filter((href) => href.includes('/_nuxt/')) : []
   report(url, [
     page.status !== status && `код ${String(page.status)} вместо ${String(status)}`,
     page.title.trim() === '' && 'нет <title>',
@@ -78,10 +109,13 @@ export async function documentPage(
     page.scripts.join('\n') !== scripts.join('\n') &&
       `скрипты ${JSON.stringify(page.scripts)} вместо ${JSON.stringify(scripts)}`,
     files.length > 0 && `файлы приложения: ${files.join(', ')}`,
+    page.lang === '' && 'no language of the page: <html lang>',
+    page.hasManifest && 'the manifest of the app: an icon saved from this page would open the sign-in',
+    appStyles.length > 0 && `files of the app beside the styles of the page: ${appStyles.join(', ')}`,
   ])
 }
 
-/** Страница `'form'` у гостя: поле ввода, заголовок и язык приходят в HTML, до всякого JavaScript. */
+/** A `'form'` page for a guest: the input, title and language arrive in the HTML, before any JavaScript. */
 export async function formPage(url: string): Promise<void> {
   const deadline = Date.now() + FORM_WAIT_MS
   let page = await open(url)

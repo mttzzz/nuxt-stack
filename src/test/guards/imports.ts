@@ -4,7 +4,7 @@ import type { Transpiler } from 'bun'
 
 import type { Checkout } from './checkout.ts'
 
-/* Алиасы Nuxt: `~~`, `@@` — корень, `~`, `@` — app/. */
+/* Nuxt aliases: `~~`, `@@` are the root, `~`, `@` are app/. */
 const ALIASES: readonly (readonly [prefix: string, directory: string])[] = [
   ['~~/', ''],
   ['@@/', ''],
@@ -14,7 +14,7 @@ const ALIASES: readonly (readonly [prefix: string, directory: string])[] = [
   ['#shared/', 'shared/'],
 ]
 
-/** Путь от корня проекта, на который указывает спецификатор; у пакетов и у выхода за корень — `undefined`. */
+/** Path from the project root that the specifier points to; `undefined` for packages and for paths that leave the root. */
 export function resolveSpecifier(importer: string, specifier: string): string | undefined {
   const alias = ALIASES.find(([prefix]) => specifier.startsWith(prefix))
   if (alias !== undefined) return posix.normalize(alias[1] + specifier.slice(alias[0].length))
@@ -23,30 +23,30 @@ export function resolveSpecifier(importer: string, specifier: string): string | 
   return target.startsWith('../') ? undefined : target
 }
 
-/** Файл, который загрузится по пути без расширения. */
+/** The file that will be loaded for a path without an extension. */
 export function resolveFile(project: Checkout, path: string): string | undefined {
   const candidates = ['.ts', '.vue', '.js', '.mjs', '/index.ts'].map((ending) => path + ending)
   const isFile = /\.(?:[cm]?[jt]s|vue|json)$/u.test(path)
   return (isFile ? [path] : candidates).find((candidate) => project.exists(candidate))
 }
 
-/** Импорты, которые исполнит Bun: типовые он стирает, а текст в строках и комментариях за импорт не принимает. */
+/** Imports that Bun will execute: it strips type imports and does not treat text in strings and comments as an import. */
 export function runtimeImports(project: Checkout, file: string): string[] {
   const transpiler: Transpiler = new Bun.Transpiler({ loader: 'ts' })
-  /* Строку `#!` транспилятор не принимает. */
+  /* The transpiler does not accept a `#!` line. */
   const { code } = project.source(file)
   return transpiler.scanImports(code.replace(/^#![^\n]*/u, '')).map(({ path }) => path)
 }
 
 const REEXPORTS = /\bexport\s*\{(?<names>[^}]*)\}\s*from\s*(?<quote>["'])(?<specifier>[^"'\n]+)\k<quote>/gu
 
-/** Файл проекта по спецификатору из `importer`; пакеты и виртуальные модули — `undefined`. */
+/** Project file for a specifier from `importer`; `undefined` for packages and virtual modules. */
 function importedFile(project: Checkout, importer: string, specifier: string): string | undefined {
   const path = resolveSpecifier(importer, specifier)
   return path === undefined ? undefined : resolveFile(project, path)
 }
 
-/** Файл, где объявлено то, что `file` отдаёт под именем `name`: реэкспорт ведёт во вход модуля, а вход — в файл ручки. */
+/** The file that declares what `file` exports as `name`: a re-export leads to the module entry, and the entry to the endpoint's file. */
 export function declaringFile(project: Checkout, file: string, name: string, seen = new Set([file])): string {
   for (const { groups: { names = '', specifier = '' } = {} } of project.source(file).code.matchAll(REEXPORTS)) {
     for (const item of names.split(',')) {
@@ -59,7 +59,7 @@ export function declaringFile(project: Checkout, file: string, name: string, see
   return file
 }
 
-/** Что `file` импортирует и тут же зовёт: файл с объявлением каждой такой функции. */
+/** What `file` imports and calls right there: the declaring file of each such function. */
 export function calledImports(project: Checkout, file: string): Map<string, string> {
   const source = project.source(file)
   const called = new Map<string, string>()
@@ -82,7 +82,7 @@ export function calledImports(project: Checkout, file: string): Map<string, stri
   return called
 }
 
-/** Файлы, из которых состоит ручка: сама, модуль за реэкспортом и фабрика в `export default make(…)`. */
+/** Files that make up an endpoint: itself, the module behind a re-export and the factory in `export default make(…)`. */
 export function handlerFiles(project: Checkout, route: string): string[] {
   const file = declaringFile(project, route, 'default')
   const factory = /\bexport\s+default\s+(?<name>[\w$]+)\s*\(/u.exec(project.source(file).bare)?.groups?.name
@@ -91,17 +91,17 @@ export function handlerFiles(project: Checkout, route: string): string[] {
 }
 
 export interface Reached {
-  /** Вход и файлы проекта, которые загрузятся вместе с ним. */
+  /** The entry and the project files that will be loaded with it. */
   files: Set<string>
-  /** Пакет → файл, который импортирует его первым. */
+  /** Package → the file that imports it first. */
   packages: Map<string, string>
 }
 
-/** Всё, что тянет за собой вход. */
+/** Everything the entry pulls in. */
 export function walkImports(project: Checkout, entry: string): Reached {
   const reached: Reached = { files: new Set([entry]), packages: new Map() }
   for (const file of reached.files) {
-    /* `package.json` и другие данные импортируют ради значений: дальше них цепочка не идёт, а как код они не разбираются. */
+    /* `package.json` and other data are imported for their values: the chain goes no further, and they are not parsed as code. */
     if (file.endsWith('.json')) continue
     for (const specifier of runtimeImports(project, file)) {
       const path = resolveSpecifier(file, specifier)

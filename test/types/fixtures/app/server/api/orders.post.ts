@@ -6,7 +6,7 @@ const { replayOperation, runOnce, runOnceInTransaction } = createOperations({
   db: drizzle.mock(),
 })
 
-/* Событие `nuxt/server` уже, чем событие h3: ключу операции хватает и его. */
+/* The `nuxt/server` event is narrower than the h3 event: even this one is enough for the operation key. */
 export default defineHandler(async (event) => {
   const ready = await replayOperation(event, { userId: 'u1', reply: (id: string) => ({ id }) })
   if (ready !== undefined) return ready

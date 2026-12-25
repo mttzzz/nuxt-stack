@@ -23,7 +23,7 @@ const database = await openListsDatabase(87)
 const { db } = database
 afterAll(() => database.client.end())
 
-/** Значение или `'отказ'`: схема фильтра не бросает. */
+/** The value or `'отказ'`: the filter schema does not throw. */
 const read = (schema: z.ZodType, value: unknown): unknown => {
   const parsed = schema.safeParse(value)
   return parsed.success ? parsed.data : 'отказ'
@@ -111,7 +111,8 @@ describe('начало дня в зоне', () => {
     expect(start(day, zone)).toBe(instant)
   })
 
-  /* Для каждого дня года: в этот миг день уже наступил, а миллисекундой раньше — ещё нет. */
+  /* For every day of the year: at this instant the day has already begun, and a
+     millisecond earlier it has not yet. */
   test.each([
     'Europe/Berlin',
     'America/Santiago',
@@ -138,7 +139,7 @@ describe('dayBounds', () => {
       from: new Date('2026-09-30T21:00:00.000Z'),
       to: new Date('2026-10-01T21:00:00.000Z'),
     })
-    /* День перевода часов — 23 часа. */
+    /* The day the clocks change is 23 hours long. */
     expect(dayBounds({ to: '2026-03-29' }, 'Europe/Berlin')).toEqual({ to: new Date('2026-03-29T22:00:00.000Z') })
   })
 
@@ -201,7 +202,7 @@ describe('dateRangeWhere на базе', () => {
     expect(await found(dateRangeWhere(events.day, { ...day, kind: { moment: 'Europe/Berlin' } }))).toEqual([2, 3, 4])
   })
 
-  /* 23:30 UTC — в Берлине уже следующий день: моменты границ Postgres обрезал бы до вчерашнего. */
+  /* 23:30 UTC is already the next day in Berlin: Postgres would truncate the boundary instants to yesterday. */
   const now = new Date('2026-03-28T23:30:00.000Z')
 
   test('пресет на колонке date — днями: «сегодня» берлинского вечера это 29-е', async () => {
@@ -218,7 +219,7 @@ describe('dateRangeWhere на базе', () => {
 
   test("готовые границы Date с kind: 'date' — ошибка: западнее Гринвича они захватили бы чужой день", () => {
     const bounds = presetBounds('today', 'America/Havana', now)
-    // @ts-expect-error у дат без времени границы — только дни
+    // @ts-expect-error for dates without time the bounds are days only
     expect(() => dateRangeWhere(events.at, { ...bounds, kind: 'date' })).toThrow('presetDays')
   })
 

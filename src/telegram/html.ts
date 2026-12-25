@@ -1,14 +1,14 @@
-/* ТЕКСТ ДЛЯ `parse_mode: HTML`. */
+/* TEXT FOR `parse_mode: HTML`. */
 
 export function escapeHtml(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 }
 
-/* Telegram считает длину после разбора: теги не в счёт, сущность — один знак. Знак вне BMP берём за два (длина строки в JS):
-   как бы ни считал сервер, предел так не превысить. */
+/* Telegram counts length after parsing: tags don't count, an entity is one character. A non-BMP
+   character counts as two (JS string length): however the server counts, the limit can't be exceeded. */
 const LIMIT = 4096
 
-/* Тег (в значении атрибута бывает `>`), сущность из тех, что понимает Telegram, или один знак целиком, с суррогатной парой. */
+/* A tag (an attribute value may contain `>`), an entity of those Telegram understands, or one whole character, with its surrogate pair. */
 const TOKEN = /<(?:[^<>"']|"[^"]*"|'[^']*')*>|&(?:lt|gt|amp|quot|#\d+|#x[\da-f]+);|./gisu
 const TAG = /^<(?<closing>\/?)(?<name>[a-z][\w-]*)/iu
 
@@ -18,9 +18,9 @@ function sizeOf(token: string): number {
   return code > 0xffff ? 2 : 1
 }
 
-/** Обрезает до предела сообщения, не разрывая ни тег, ни сущность; открытые теги закрывает. */
+/** Clips to the message limit without breaking a tag or an entity; closes open tags. */
 export function clipHtml(html: string): string {
-  /* Видимых знаков не больше, чем всех. */
+  /* There are no more visible characters than characters in total. */
   if (html.length <= LIMIT) return html
   const open: string[] = []
   let visible = 0
@@ -35,7 +35,7 @@ export function clipHtml(html: string): string {
     }
     visible += sizeOf(token)
     if (visible < LIMIT) continue
-    /* Отсюда многоточие уже не поместится: запоминаем место, а режем, только если текст и правда длиннее. */
+    /* From here on the ellipsis no longer fits: remember the spot, but cut only if the text really is longer. */
     clipped ??= `${html.slice(0, match.index)}…${open
       .toReversed()
       .map((name) => `</${name}>`)

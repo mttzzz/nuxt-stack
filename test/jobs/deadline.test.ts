@@ -9,8 +9,8 @@ import { captureLogs } from './logs.ts'
 import { LOST, type PodOptions, QUEUE_NAMES, startPod } from './pod.ts'
 import { until } from './until.ts'
 
-/* Сеть до базы умерла молча: соединения открыты, ответов нет. Между подом и настоящим Postgres стоят ворота, которые это умеют; срок
-   запроса укорочен. */
+/* The network to the database died silently: connections are open, no replies come. Between the pod and a
+   real Postgres stands a gate that can do this; the query deadline is shortened. */
 
 setDefaultTimeout(40_000)
 
@@ -33,17 +33,18 @@ beforeEach(async () => {
 afterEach(async () => {
   await Promise.all(pods.splice(0).map((started) => started.close(1_000)))
   await gate.stop()
-  /* Запрос брошенного соединения сервер доводит до конца, и его снимок держал бы следующий тест. */
+  /* The server runs the query of an abandoned connection to the end, and its snapshot would hold up the next test. */
   await client`
     select pg_terminate_backend(pid) from pg_stat_activity
     where datname = current_database() and application_name = 'pod:pgboss'`
 })
 afterAll(() => client.end())
 
-/* Работают все три соединения пула. Просто открытых мало: старые онемевшие ворота видят ещё мгновение после смены пула. */
+/* All three pool connections are working. Merely open ones are not enough: the gate still sees the old
+   muted ones for a moment after the pool is replaced. */
 const allConnected = (): Promise<true> => until('три соединения', async () => (gate.alive() === 3 ? true : undefined))
 
-/* Под за воротами; отдан, когда опрашивает все очереди и держит все три соединения. */
+/* A pod behind the gate; returned once it polls all queues and holds all three connections. */
 async function podBehindGate(handler: JobHandler<object>, options: PodOptions = { deadlineMs: DEADLINE_MS }) {
   const started = startPod(gate.url, handler, options)
   pods.push(started)
@@ -52,7 +53,7 @@ async function podBehindGate(handler: JobHandler<object>, options: PodOptions = 
   return started
 }
 
-/* Под со здоровой сетью: ставит задачи, а с `consumes` — ещё и ведёт надзор. */
+/* A pod with a healthy network: enqueues jobs, and with `consumes` also runs supervision. */
 function healthyPod(handler: JobHandler<object> = succeed, consumes = false): Pod {
   const started = startPod(database.url, handler, { consumes })
   pods.push(started)
@@ -63,7 +64,7 @@ const reopenings = (): number =>
   logs.of('info').filter(({ message }) => message === 'база не ответила в срок, соединения шины открываются заново')
     .length
 
-/* Обработчик, который ждёт отмашки и считает, сколько его копий идёт разом. */
+/* A handler that waits for the go-ahead and counts how many copies of it run at the same time. */
 function heldHandler() {
   const release = Promise.withResolvers<void>()
   const seen = { runs: 0, running: 0, peak: 0 }
@@ -77,7 +78,7 @@ function heldHandler() {
   return { handler, seen, release: release.resolve }
 }
 
-/* Надзор без передышки: снимет задачу в ту же секунду, как умрёт её отметка. */
+/* Supervision without pause: takes the job off the same second its heartbeat dies. */
 async function superviseUntil(boss: Awaited<ReturnType<Pod['get']>>, queue: string, deadline: number): Promise<void> {
   if (Date.now() > deadline) return
   await client`update pgboss.queue set monitor_claim_on = null where name = ${queue}`
@@ -86,8 +87,9 @@ async function superviseUntil(boss: Awaited<ReturnType<Pod['get']>>, queue: stri
 }
 
 describe('тик посреди обрыва', () => {
-  /* Прод, уменьшенный в 15 раз: отметка 12 с, срок запроса 4 с, обрыв — две трети отметки и рукопожатие, повисшее под самый его конец.
-     Удары раз в 6 или 4 с такой обрыв съедает все до одного: с 12-й секунды отметка мертва. */
+  /* Production scaled down 15 times: heartbeat 12 s, query deadline 4 s, an outage of two thirds of the
+     heartbeat and a handshake hung right at its very end. With beats every 6 or 4 s such an outage eats every
+     one of them: from the 12th second the heartbeat is dead. */
   it('обрыв в две трети отметки: тик не снят, исполнен один раз, второй рядом не начат', async () => {
     const { handler, seen, release } = heldHandler()
     const { promise: started, resolve: start } = Promise.withResolvers<number>()
@@ -137,7 +139,7 @@ describe('соединения онемели', () => {
     const startedAt = performance.now()
     await reaches(database, await sender.send('mail.send', {}), 'completed')
 
-    /* Закрытия старого пула никто не ждёт: иначе прибавились бы секунды. */
+    /* Nobody waits for the old pool to close: otherwise seconds would be added. */
     expect(performance.now() - startedAt).toBeLessThan(4_000)
     expect(reopenings()).toBe(1)
     expect(logs.of('error')).toEqual([])
@@ -184,7 +186,7 @@ describe('соединения онемели', () => {
     expect(seen).toEqual({ runs: 1, running: 0, peak: 1 })
   })
 
-  /* Необработанный отказ брошенного запроса bun test засчитывает за падение теста сам. */
+  /* bun test itself counts an unhandled rejection of an abandoned query as a test failure. */
   it('десять раз подряд: соединений не прибавляется, работают все воркеры', async () => {
     const live = await podBehindGate(succeed, { deadlineMs: 200 })
 
@@ -193,18 +195,19 @@ describe('соединения онемели', () => {
       await until(`смена пула ${String(round)}`, async () => (reopenings() >= round ? true : undefined))
       await allConnected()
     }
-    /* В каждой очереди: воркер, чей запрос не отказал бы вместе с пулом, не проснулся бы уже никогда. */
+    /* In every queue: a worker whose query did not fail along with the pool would never wake up again. */
     const jobs = await Promise.all(QUEUE_NAMES.map((queue) => live.send(queue, {})))
     await Promise.all(jobs.map((id) => reaches(database, id, 'completed')))
 
     expect(gate.connections()).toBeLessThanOrEqual(3)
-    /* Каждый новый пул — не больше трёх соединений. */
+    /* Each new pool means no more than three connections. */
     expect(gate.accepted()).toBeLessThanOrEqual(3 * (reopenings() + 1))
   })
 })
 
 describe('смена пула', () => {
-  /* Драйвер отказывает запросам брошенного пула сразу; здесь он медлит, и срок второго выходит уже при новом пуле. */
+  /* The driver rejects the queries of an abandoned pool immediately; here it lags, and the second query's
+     deadline expires when the new pool is already in place. */
   it('запоздалый срок старого пула нового не трогает', async () => {
     const old = openBusPool(gate.url, 'pod')
     const close = old.close.bind(old)
@@ -246,7 +249,7 @@ describe('смена пула', () => {
 })
 
 describe('соединение живо, а запрос дольше срока', () => {
-  /* Последний — обслуживание: свой срок у него вдесятеро больше, но пул с ним один. */
+  /* The last one is maintenance: its own deadline is ten times longer, but it shares the pool. */
   it('рвётся весь пул, и один раз, сколько бы запросов ни ждало; следующий запрос идёт по новому', async () => {
     const live = startPod(gate.url, succeed, { consumes: false, deadlineMs: 300 })
     pods.push(live)
@@ -276,7 +279,8 @@ describe('соединение живо, а запрос дольше срока
     expect(reopenings()).toBe(0)
   })
 
-  /* Перестройка индекса ждёт всех, кто держит таблицу: с общим сроком она на живой базе не закончилась бы никогда. */
+  /* An index rebuild waits for everyone holding the table: with the common deadline it would never
+     finish on a live database. */
   it('перестройка индексов — тоже, хотя ждать чужой транзакции пришлось втрое дольше', async () => {
     const live = startPod(gate.url, succeed, { consumes: false, deadlineMs: 300 })
     pods.push(live)
@@ -301,10 +305,10 @@ describe('соединение живо, а запрос дольше срока
   })
 })
 
-/* Дольше, чем запись итога повторяет сам pg-boss. */
+/* Longer than pg-boss itself keeps retrying the write of the result. */
 const RESTART_MS = 5_000
 
-/* Обработчик закончил, а пулера нет: он вернётся через пять секунд. */
+/* The handler has finished, but the pooler is gone: it will be back in five seconds. */
 async function restartMidJob(handler: JobHandler<object>) {
   const { handler: held, seen, release } = heldHandler()
   const live = await podBehindGate(
@@ -391,7 +395,7 @@ describe('пулер перезапускается, когда обработч
   })
 })
 
-/* За сколько прошла фаза выключения. */
+/* How long the shutdown phase took. */
 async function took(phase: Promise<void>): Promise<number> {
   const startedAt = performance.now()
   await phase
@@ -399,8 +403,8 @@ async function took(phase: Promise<void>): Promise<number> {
 }
 
 describe('выключение на онемевшей сети', () => {
-  /* Обработчик к остановке не закончил, а перед закрытием кто-то ещё ставит задачу. Со сроком запроса короче срока остановки pg-boss и
-     после неё пробует записать итог. */
+  /* The handler has not finished by the time of the stop, and someone else sends a job before the close. With a
+     query deadline shorter than the stop deadline, pg-boss tries to write the result after the stop as well. */
   it.each([
     ['silence', 60_000],
     ['blackout', 60_000],
@@ -412,7 +416,7 @@ describe('выключение на онемевшей сети', () => {
       await reaches(database, await live.send('mail.send', {}), 'active')
 
       gate[outage]()
-      /* Все соединения уже заняты запросами без ответа. */
+      /* All connections are already taken by unanswered queries. */
       await Bun.sleep(700)
       expect(await took(live.stop(3_000))).toBeLessThan(3_000)
       const sent = live.send('mail.send', {}).catch((error: unknown) => error)
@@ -437,7 +441,7 @@ describe('выключение на онемевшей сети', () => {
     expect(await took(live.close(3_000))).toBeLessThan(3_000)
 
     expect(await sent).toMatchObject({ code: 'ERR_POSTGRES_CONNECTION_CLOSED' })
-    /* Завершённые отправки в счёт не идут: иначе он рос бы с каждой, пока жив под. */
+    /* Completed sends are not counted: otherwise the count would grow with each one for as long as the pod lives. */
     expect(logs.of('info')).toContainEqual({
       message: 'шина не закрылась в срок, соединения оборваны',
       limitMs: 2_000,

@@ -1,15 +1,18 @@
 import { LOAD_TIMEOUT_EVENT } from '../events.ts'
 import { EMIT_HELPER } from './helpers.ts'
 
-/* Приложение не поднялось, и никто не упал: завис стиль или entry, загрузку остановили, старт застрял. Ни ошибки, ни SDK — сообщить
-   может только скрипт из <head>.
+/* The app didn't start, and nothing failed: a style or the entry hung, loading was stopped, startup got
+   stuck. No error, no SDK — only a script from <head> can report it.
 
-   - Считается ВИДИМОЕ время. У фоновой, замороженной и уснувшей вкладки таймеры стоят, и одного `setTimeout` хватило бы, чтобы сообщать о
-     вкладках, которых никто не видел. Тик раз в секунду прибавляет не больше двух: пауза без тиков — это сон, а не ожидание.
-   - Автоповтор счёт не останавливает: страница обязана была уйти, а если не ушла — об этом и отчёт.
-   - Пока приложение ждёт сессию (`waiting`), оно живо, и счёт начинается заново: сбой базы — не сбой запуска. Зависло после — отчёт будет.
-   - Критичный ресурс — без которого приложение не стартует; завис — нет записи Resource Timing (она появляется по окончании загрузки).
-     Обычные `async` и `nomodule` не в счёт: первые старту не нужны, вторые браузер с модулями не грузит вовсе. */
+   - VISIBLE time is counted. Timers stand still in a background, frozen or sleeping tab, and a single
+     `setTimeout` would be enough to report tabs nobody saw. A tick once a second adds no more than two:
+     a pause without ticks is sleep, not waiting.
+   - The auto-retry doesn't stop the count: the page had to leave, and if it didn't, the report is about that.
+   - While the app waits for the session (`waiting`), it is alive, and the count starts over: a database
+     failure is not a startup failure. If it hangs after that, there will be a report.
+   - A critical resource is one without which the app won't start; it hung if it has no Resource Timing
+     entry (that appears when loading ends). Ordinary `async` and `nomodule` don't count: startup doesn't
+     need the former, and a browser with modules doesn't load the latter at all. */
 export function buildLoadWatchdogScript(loadTimeoutMs: number): string {
   return String.raw`(function () {${EMIT_HELPER}
   var state = window.__sdg;

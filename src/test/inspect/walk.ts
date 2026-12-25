@@ -1,9 +1,9 @@
-/* ОБХОД ПОРТАЛА: адреса, самопроверка, каждая страница, роли. Кончается сам: срок есть и у шага, и у всего обхода. */
+/* PORTAL WALK: addresses, self-test, every page, roles. Ends by itself: both a step and the whole walk have a deadline. */
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-import type { Browser, BrowserContext } from '@playwright/test'
+import type { APIResponse, Browser, BrowserContext } from '@playwright/test'
 
 import { standHosts, standRules } from '../e2e/stand.ts'
 import type { TestStack } from '../stack/index.ts'
@@ -16,43 +16,46 @@ import { closeQuietly, openEither, reasonOf, type Step, STEPS, visit, type Windo
 import { limits, until, within } from './wait.ts'
 import { type InspectWindow, openWindow } from './window.ts'
 
-/** Страниц разом: дальше упор в один процесс сервера стенда. */
+/** Pages in parallel: beyond this the single process of the stand's server is the bottleneck. */
 const POOL = 4
 
 export interface PagesOptions<Who = string> {
-  /** Стенд проекта; осмотр поднимает его сам. */
+  /** The project's stand; the inspection starts it itself. */
   stack: Pick<TestStack, 'host' | 'assertReady' | 'previewEnv'>
   /**
-   * Вход в чистое окно: `(context, email) => context.request.get('/api/dev-login?email=' + email)` или cookie. Зовётся на каждое окно: под одним
-   * входом они мешали бы друг другу.
+   * Sign-in into a clean window: `(context, email) => context.request.get('/api/dev-login?email=' + email)`
+   * or a cookie. Called for every window: under one sign-in they would get in each other's way.
    */
   signIn?: (context: BrowserContext, who: Who) => Promise<unknown>
   /**
-   * Кем входить. Первым осматриваются все страницы; остальные их только открывают: на странице, которую роль видит, ей не должны отказывать
-   * запросы. Нет ролей — портал без входа.
+   * Who to sign in as. The first one gets all pages inspected; the others only open them: on a page a role can see, its requests
+   * must not be refused. No roles means a portal without sign-in.
    */
   roles?: Readonly<Record<string, Who>>
-  /** Данные, на которых страницы не пусты: по нескольку записей в каждом списке. Зовётся раз, до обхода. */
+  /** Data that keeps pages from being empty: several records in every list. Called once, before the walk. */
   seed?: () => Promise<unknown>
-  /** Адреса страниц, на которые не ведёт ни одна ссылка: `{ '/orders/[id]': '/orders/42' }`. Функция зовётся после `seed`. */
+  /** Addresses of pages that no link leads to: `{ '/orders/[id]': '/orders/42' }`. A function is called after `seed`. */
   params?: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>)
-  /** Страницы, осматривать которые незачем: развилка, которая сразу уводит на другую. */
+  /** Pages not worth inspecting: a fork that immediately redirects to another one. */
   ignore?: readonly string[]
-  /** Единственная тема портала. Без неё телефон осматривается в светлой, компьютер в тёмной. */
+  /** The portal's only theme. Without it the phone is inspected in light, the desktop in dark. */
   theme?: 'light' | 'dark'
 }
 
 export interface InspectOptions {
-  /** Телефон, длинные данные, поиск, клавиатура и телефон лёжа. */
+  /** Phone, long data, search, keyboard and phone in landscape. */
   isQuick?: boolean
-  /** Одна страница: `/orders`, `/orders/[id]` или готовый адрес. */
+  /** A single page: `/orders`, `/orders/[id]` or a ready address. */
   only?: string | undefined
-  /** Записать находки в файл известных. */
+  /** Write the findings to the file of known ones. */
   isUpdate?: boolean
-  /** Меняют только тесты пакета. */
+  /** Changed only by the package's tests. */
   steps?: readonly Step[]
   log?: (line: string) => void
 }
+
+const isRefusal = (answer: unknown): answer is APIResponse =>
+  typeof answer === 'object' && answer !== null && 'ok' in answer && typeof answer.ok === 'function' && !answer.ok()
 
 export async function walk<Who>(
   browser: Browser,
@@ -68,8 +71,18 @@ export async function walk<Who>(
   const troubles: string[] = []
   const tried = new Set<string>()
   const file = join(REPORTS, 'pages.json')
-  /* Обход, который не начался, не должен оставить вместо отчёта прежний. */
+  /* A walk that never started must not leave the previous report in place of its own. */
   rmSync(file, { force: true })
+
+  /* One at a time: a project may keep the code of an address in one row, and two sign-ins at once take it from each other. A refusal is an
+     answer like any other, and without a look at it the pages would be inspected as a guest. */
+  let turn: Promise<unknown> = Promise.resolve()
+  async function enter(context: BrowserContext, who: Who): Promise<void> {
+    const mine = turn.then(() => signIn?.(context, who))
+    turn = mine.catch(() => {})
+    const answer: unknown = await mine
+    if (isRefusal(answer)) throw new Error(`вход не удался: ${answer.status()} ${answer.url()}`)
+  }
 
   const windowOf = (kind: WindowKind, who: Who | undefined): Promise<InspectWindow> =>
     openWindow(browser, {
@@ -77,7 +90,7 @@ export async function walk<Who>(
       foreign,
       ...WINDOWS[kind],
       ...(theme !== undefined && { theme }),
-      signIn: who === undefined || signIn === undefined ? undefined : (context) => signIn(context, who),
+      signIn: who === undefined || signIn === undefined ? undefined : (context) => enter(context, who),
     })
   const open = (kind: WindowKind, asGuest: boolean): Promise<InspectWindow> =>
     windowOf(kind, asGuest ? undefined : main)
@@ -85,7 +98,7 @@ export async function walk<Who>(
     seen.push(...found.map((finding) => ({ ...finding, page, step, look: 'nuxt-stack inspect' })))
   }
 
-  /* Раз на портал: адрес, которого нет, и сбой чтения сессии. */
+  /* Once per portal: a nonexistent address and a session read failure. */
   async function inspectOnce(inner: Address | undefined): Promise<void> {
     const window = await windowOf('телефон с часами', main)
     await window.open('/no-such-page-of-inspect')
@@ -98,7 +111,7 @@ export async function walk<Who>(
     if (inner !== undefined) {
       window.faults = { session: 'refuse' }
       await window.open(inner.path, { isReady: false })
-      /* Сессию перечитывают раз в несколько секунд. */
+      /* The session is re-read every few seconds. */
       for (let tick = 0; tick < 6; tick += 1) {
         await delay(200)
         await until(window.isQuiet, 2_000)
@@ -173,7 +186,7 @@ export async function walk<Who>(
         for (const name of visited.tried) tried.add(name)
         if (visited.isInner) insiders.add(page)
         done += 1
-        /* Прерванный обход оставляет то, что успел. */
+        /* An interrupted crawl keeps what it has managed to do. */
         const { causes } = report(false)
         const own = causes.filter(({ pages }) => pages.includes(page)).length
         log(`${done} из ${addresses.length} ${page}: ${Math.round((Date.now() - began) / 1000)} с, находок ${own}`)
@@ -182,7 +195,7 @@ export async function walk<Who>(
   )
 
   if (isWhole) {
-    /* Чужая запись по адресу и должна отказать, поэтому роли смотрят страницы без id. */
+    /* Someone else's record opened by its address is supposed to be refused, so the roles look at pages without an id. */
     const inner = addresses.filter(({ page }) => !page.includes('[') && insiders.has(page))
     const session = main === undefined ? undefined : inner.find(({ page }) => page !== '/')
     const last: [name: string, work: () => Promise<void>][] = [

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 
-/* Проект видит объявление, а не сам компонент: проп, которого в одном из них нет, до человека не дойдёт. */
+/* A project sees the declaration, not the component itself: a prop missing from one of them will not reach the user. */
 test('пропсы объявления — те же, что у компонента', async () => {
   const names = async (file: string, start: string): Promise<string[]> => {
     const text = await Bun.file(join(import.meta.dir, '../../src/forms', file)).text()

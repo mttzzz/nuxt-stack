@@ -13,10 +13,12 @@ declare global {
 
 const TOAST_ID = 'nuxt-stack:page-unreachable'
 
-/* Щелчок не открыл страницу, потому что нет связи: вкладка цела, но без слов это выглядит как сломанная ссылка. */
+/* A click did not open the page because there is no connection: the tab is intact, but without a message it looks like a broken link. */
 export default defineNuxtPlugin((nuxtApp) => {
   const toast = useToast()
   let isShown = false
+  let isDrawable = false
+  let id = TOAST_ID
 
   /* Nuxt UI leaves the code of a notice until the tab is idle. A busy one never is, and with the network gone no notice would appear at all, the page's
      own «not saved» included. Not at once: it would compete with the data of the page. The promise is not returned: Nuxt would hold the other
@@ -24,13 +26,21 @@ export default defineNuxtPlugin((nuxtApp) => {
   nuxtApp.hook('app:mounted', () => {
     void firstScreen()
       ?.then(() => import('@nuxt/ui/components/Toast.vue'))
-      .catch(() => {})
+      .then(
+        () => (isDrawable = true),
+        () => {},
+      )
   })
 
   window.addEventListener(PAGE_UNREACHABLE_EVENT, ({ detail: { retry } }) => {
     isShown = true
+    if (!isDrawable) {
+      /* The code of a notice has not come, and one that failed to draw does not try again: the next failure is another notice. */
+      toast.remove(id)
+      id = `${TOAST_ID}:${String(Date.now())}`
+    }
     toast.add({
-      id: TOAST_ID,
+      id,
       color: 'error',
       icon: NoAnswerIcon,
       title: 'Страница не открылась',
@@ -43,6 +53,6 @@ export default defineNuxtPlugin((nuxtApp) => {
   useRouter().afterEach((_to, _from, failure) => {
     if (!isShown || failure) return
     isShown = false
-    toast.remove(TOAST_ID)
+    toast.remove(id)
   })
 })

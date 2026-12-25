@@ -1,5 +1,5 @@
-/* СОСТОЯНИЕ ФИЛЬТРОВ списка: значения, чипы с подписями и память в браузере. Адрес только читается — при создании и по
-   `apply`; пишет его `useListAddress` или страница. Имена — как у мегафильтра, чтобы свои панели подключались без правок. */
+/* FILTER STATE of a list: values, chips with labels, and memory in the browser. The address is only read, on creation and on
+   `apply`; it is written by `useListAddress` or the page. Names match the megafilter's, so that custom panels plug in without changes. */
 
 import {
   computed,
@@ -40,10 +40,10 @@ export interface FilterToken {
   type: FilterDefinition['type']
   value: FilterValue
   valueLabel: string
-  /** У зависимого фильтра — с вариантами по значениям родителя. */
+  /** For a dependent filter: with options per parent values. */
   definition: FilterDefinition
   isResolvingLabel: boolean
-  /** Почему у выбранного нет подписи. */
+  /** Why the selected value has no label. */
   missingName: MissingName
 }
 
@@ -52,37 +52,39 @@ export interface Filters {
   activeFilters: Record<string, FilterValue>
   activeTokens: ComputedRef<FilterToken[]>
   availableFilters: ComputedRef<FilterDefinition[]>
-  /** Параметры запроса: пустых значений нет. */
+  /** Request parameters: no empty values. */
   apiFilters: ComputedRef<Record<string, string>>
-  /** Параметры адреса: `apiFilters`, а когда сняты все и есть фильтры с умолчанием — пустые ключи (`status=`). */
+  /** Address parameters: `apiFilters`, or, when all are cleared and some filters have a default, empty keys (`status=`). */
   addressFilters: ComputedRef<Record<string, string>>
   addFilter: (key: string, value?: FilterValue) => void
   updateFilter: (key: string, value: FilterValue) => void
   toggleFilterValue: (key: string, value: string | number) => void
   removeFilter: (key: string) => void
-  /** Вернуть значения по умолчанию. */
+  /** Restore the default values. */
   resetFilters: () => void
-  /** Адрес сменился снаружи («Назад», ссылка, меню): состояние — как при открытии по нему. */
+  /** The address changed from outside ("Back", a link, the menu): state becomes as if opened at that address. */
   apply: (query: AddressQuery) => void
   persistEnabled: Ref<boolean>
   togglePersist: (value: boolean) => void
-  /** Подписи выбранных значений: ключ фильтра → значение → подпись. */
+  /** Labels of the selected values: filter key → value → label. */
   labelCache: Record<string, Record<string, string>>
   updateLabelCache: (key: string, value: string | number, label: string) => void
 }
 
 export interface FiltersOptions {
   route: RouteLike
-  /** Свой транспорт подписей выбранного. */
+  /** Under which name the filters are remembered; `route.name` by default. */
+  memoryKey?: string
+  /** Custom transport for the labels of selected values. */
   request?: ReadRequest<SelectOption[]>
 }
 
 const isOptions = (body: unknown): body is SelectOption[] => Array.isArray(body)
 
-/* Значение выбранного для множеств: `ключ фильтра\nзначение`. */
+/* A selected value as used in sets: `filter key\nvalue`. */
 const nameKey = (key: string, value: unknown) => `${key}\n${String(value)}`
 
-/* Копия: правка выбранного не должна менять `defaultValue` определения. */
+/* A copy: editing the selection must not change the definition's `defaultValue`. */
 function copy(value: FilterValue): FilterValue {
   if (Array.isArray(value)) return [...value]
   return typeof value === 'object' ? { ...value } : value
@@ -102,19 +104,19 @@ function readStorage(key: string): string | null {
   }
 }
 
-/* Приватный режим, переполнение, запрет встроенного браузера: память фильтров — удобство, а не данные. */
+/* Private mode, overflow, an in-app browser forbidding it: filter memory is a convenience, not data. */
 function writeStorage(key: string, value: string | null): void {
   try {
     if (value === null) localStorage.removeItem(key)
     else localStorage.setItem(key, value)
   } catch {
-    /* ничего */
+    /* nothing */
   }
 }
 
 export function useFilters(definitions: readonly FilterDefinition[], options: FiltersOptions): Filters {
   const transport = options.request ?? fetchRead<SelectOption[]>(isOptions)
-  const page = pageOf(options.route)
+  const page = options.memoryKey ?? pageOf(options.route)
   const flagKey = `mega-filter-persist:${page}`
   const stateKey = `mega-filter-state:${page}`
   const persistEnabled = ref(readStorage(flagKey) === '1')
@@ -127,12 +129,12 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     return values
   }
 
-  /* Фильтры, у которых отсутствие значения — не то же, что «не назван». */
+  /* Filters for which having no value is not the same as "not named". */
   const defaulted = definitions.filter(
     (definition) => Object.keys(serializeFilter(definition, definition.defaultValue)).length > 0,
   )
 
-  /* Сохранённое читается тем же разбором, что и адрес: чужая форма и мусор отсеиваются. `undefined` — не запомнено ничего. */
+  /* Saved state is read by the same parser as the address: foreign shapes and junk are dropped. `undefined` means nothing is remembered. */
   function stored(): Record<string, FilterValue> | undefined {
     const text = persistEnabled.value ? readStorage(stateKey) : null
     let saved: unknown
@@ -146,10 +148,10 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     let remembered = false
     for (const definition of definitions) {
       const raw: unknown = Reflect.get(saved, definition.key)
-      /* `null` — снятое умолчание. */
+      /* `null` is a cleared default. */
       if (raw === null && defaulted.includes(definition)) remembered = true
       if (typeof raw !== 'string' && (typeof raw !== 'object' || raw === null)) continue
-      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- чужую форму отсеет разбор строкой ниже */
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the parsing on the line below drops a foreign shape */
       const value = parseFilter(definition, serializeFilter(definition, raw as FilterValue))
       if (value === undefined) continue
       values[definition.key] = value
@@ -158,7 +160,7 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     return remembered ? values : undefined
   }
 
-  /* Адрес говорит о фильтрах значениями или пустым ключом снятого умолчания. */
+  /* The address speaks about filters through values or through the empty key of a cleared default. */
   const speaks = (query: AddressQuery, parsed: Record<string, FilterValue>) =>
     Object.keys(parsed).length > 0 ||
     defaulted.some((definition) => filterKeys(definition).some((key) => query[key] === ''))
@@ -169,7 +171,7 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     return Object.fromEntries(defaulted.map((definition) => [filterKeys(definition)[0]!, '']))
   }
 
-  /* Что показать по адресу: то же, что при открытии с нуля. */
+  /* What to show for an address: the same as when opening from scratch. */
   function opening(query: AddressQuery): Record<string, FilterValue> {
     const parsed = parseFilters(definitions, query)
     return speaks(query, parsed) ? parsed : (stored() ?? defaults())
@@ -180,7 +182,7 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
   let last: Record<string, string> = {}
   const apiFilters = computed(() => {
     const next = serializeFilters(definitions, activeFilters)
-    /* Тот же объект, пока параметры те же: иначе пустой чип перечитывал бы список. */
+    /* The same object while the parameters are the same: otherwise an empty chip would re-read the list. */
     if (JSON.stringify(next) !== JSON.stringify(last)) last = next
     return last
   })
@@ -222,7 +224,7 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
         if (names[id] === undefined) absent.add(nameKey(key, id))
       }
     } catch (error) {
-      /* Чип подпишется числом выбранного; перечитаем, когда вернётся сеть или попросит полоска о сбое. */
+      /* The chip will be labelled with the number selected; re-read when the network returns or the failure bar asks. */
       labelFailure.value = error
       for (const id of keys) failed.add(id)
     } finally {
@@ -246,10 +248,11 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     await Promise.all(reads)
   }
 
-  /* На сервере чипы не подписываются: запрос ушёл бы без cookie человека. */
+  /* Chips are not labelled on the server: the request would go without the person's cookie. */
   if (!import.meta.server) void resolveLabels()
 
-  /* Запоминается только выбор человека: выборку из адреса `apply` ставит под этим флагом. Наблюдатель синхронный, пока флаг стоит. */
+  /* Only the person's own choice is remembered: `apply` sets the selection from the address
+     under this flag. The watcher is synchronous, so it runs while the flag is still set. */
   let applying = false
   watch(
     () => JSON.stringify(activeFilters),
@@ -271,7 +274,7 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     hasData: () => false,
     retry: retryLabels,
   })
-  /* На сервере область компонента не закрывается: слушатель копился бы на каждый запрос. */
+  /* On the server the component scope is not closed: a listener would pile up with every request. */
   const onOnline = (): void => void retryLabels()
   if (!import.meta.server) globalThis.addEventListener?.('online', onOnline)
   if (getCurrentScope()) {
@@ -350,7 +353,7 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     apply(query) {
       const parsed = parseFilters(definitions, query)
       const named = speaks(query, parsed) ? addressOf(parsed) : {}
-      /* Наша же запись в адрес возвращается сюда и ничего не меняет. */
+      /* Our own write to the address comes back here and changes nothing. */
       if (JSON.stringify(named) === JSON.stringify(addressFilters.value)) return
       const next = opening(query)
       applying = true
@@ -359,7 +362,7 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
         const before = JSON.stringify(serializeFilter(definition, activeFilters[key]))
         const value = next[key]
         if (value === undefined) {
-          /* Добавленный, но ещё пустой фильтр остаётся на панели. */
+          /* A filter that has been added but is still empty stays on the panel. */
           if (before !== '{}') delete activeFilters[key]
         } else if (JSON.stringify(serializeFilter(definition, value)) !== before) {
           activeFilters[key] = value

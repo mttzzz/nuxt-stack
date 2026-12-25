@@ -9,8 +9,8 @@ import {
   type ScheduleSpec,
 } from '../../src/jobs/index.ts'
 
-/* Кривая запись реестра обязана ронять процесс на загрузке: pg-boss молча принял бы часть таких ошибок, а остальные всплыли бы
-   на первом поде выкатки. */
+/* A malformed registry entry must crash the process on load: pg-boss would silently accept some of these errors, and the rest would surface
+   on the first pod of a rollout. */
 
 const MAIL = {
   expireInSeconds: 120,
@@ -105,7 +105,8 @@ describe('реестр расписаний', () => {
     expect(() => define({ cron, missed: 'skip' })).toThrow(problem)
   })
 
-  /* Суточный тик, пропущенный за время выкатки, ждал бы следующих суток, а частый после простоя догонял бы сам себя. */
+  /* A daily tick missed during a rollout would wait for the next day, and a frequent one would be catching up
+     with itself after downtime. */
   it('политика пропуска идёт за частотой', () => {
     expect(() => define({ cron: '40 4 * * *', missed: 'skip' })).toThrow('нужен once')
     expect(() => define({ cron: '*/10 * * * *', missed: 'once' })).toThrow('нужен skip')
@@ -114,7 +115,7 @@ describe('реестр расписаний', () => {
   it('расписание без очереди — отказ: тикам некуда падать', () => {
     const schedules = { tick: { cron: '*/10 * * * *', missed: 'skip' } } as const
 
-    // @ts-expect-error — первым отказывает компилятор
+    // @ts-expect-error — the compiler rejects it first
     expect(() => defineSchedules(schedules, { other: TICK })).toThrow('tick: нет одноимённой очереди')
   })
 })

@@ -24,15 +24,17 @@ import { isDeliberateRefusal, isUnhandledHttpError, thrownValue } from './http-e
 import { withReadableTitle } from './readable-title.ts'
 import { cleanText } from './server-text.ts'
 
-/* Опции серверного `Sentry.init`. Интеграции перечислены поимённо, умолчания SDK не берутся: от версии к версии они расширяются, а часть из
-   них здесь вредна. Fetch забивает крошки исходящими запросами, Dedupe режет одинаковые события всего процесса, NodeSystemError вырезает
-   путь из текста ENOENT, интеграции фреймворков при каждом старте жалуются на диагностические каналы. */
+/* Options for the server-side `Sentry.init`. Integrations are listed by name, SDK defaults are not used:
+   they grow from version to version, and some of them are harmful here. Fetch clogs the breadcrumbs with
+   outgoing requests, Dedupe drops identical events across the whole process, NodeSystemError cuts the
+   path out of the ENOENT text, framework integrations complain about diagnostics channels on every start. */
 
-/* Ни тел запросов, ни сессий на каждый запрос. */
+/* No request bodies and no per-request sessions. */
 const REQUESTS = { maxRequestBodySize: 'none', sessions: false } as const
 
-/* Непойманную ошибку h3 печатает сам, а её же с настоящим типом шлёт хук `error` (capture-nitro-error.ts): строка консоли — дубль.
-   Намеренный 4xx печатает кеш Nitro, это тоже не событие. */
+/* h3 prints an uncaught error itself, and the `error` hook (capture-nitro-error.ts) sends the same error
+   with its real type: the console line is a duplicate.
+   The Nitro cache prints a deliberate 4xx, that is not an event either. */
 function isEchoOfHook(event: Event, { originalException }: EventHint): boolean {
   if (event.logger !== 'console') return false
   return isUnhandledHttpError(originalException)
@@ -54,7 +56,7 @@ export function buildServerSentryOptions({
       consoleIntegration(),
       captureConsoleIntegration({ levels: ['warn', 'error'] }),
       onUncaughtExceptionIntegration(),
-      /* Ошибку уже пишет вход сервера (../../../server/process-errors.ts): SDK повторил бы её ещё двумя записями. */
+      /* The server entry already writes this error (../../../server/process-errors.ts): the SDK would repeat it as two more records. */
       onUnhandledRejectionIntegration({ mode: 'none' }),
       contextLinesIntegration(),
       nodeContextIntegration(),
@@ -65,14 +67,14 @@ export function buildServerSentryOptions({
       httpIntegration(REQUESTS),
       ...extraIntegrations,
     ],
-    /* Внешние сервисы не получают заголовков `sentry-trace` и `baggage`. */
+    /* External services get no `sentry-trace` or `baggage` headers. */
     tracePropagationTargets: [],
-    /* Без этого SDK на Bun правит загружаемые модули ради спанов, которых здесь нет. */
+    /* Without this the SDK on Bun patches loaded modules for the sake of spans, which do not exist here. */
     enableRuntimeChannelInjection: false,
     dataCollection: DATA_COLLECTION,
     attachStacktrace: true,
     normalizeDepth: 8,
-    /* Запрос наружу через node:http. SDK прячет в его query только ключи, а личные данные — нет. */
+    /* An outgoing request via node:http. The SDK hides only keys in its query, but not personal data. */
     beforeBreadcrumb: (breadcrumb) => {
       if (breadcrumb.category === 'http') delete breadcrumb.data?.['url.query']
       return breadcrumb

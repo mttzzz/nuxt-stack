@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { checkHealth } from '../../src/test/stack/health.ts'
 import { laneService } from '../../src/test/stack/index.ts'
 
-/* Что стенд понимает по одному ответу с порта. */
+/* What the test stand concludes from a single response from the port. */
 
 const root = mkdtempSync(join(tmpdir(), 'health-'))
 const answers: Record<string, () => Response> = {}

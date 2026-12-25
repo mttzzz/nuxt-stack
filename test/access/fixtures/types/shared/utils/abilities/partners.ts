@@ -3,7 +3,7 @@ import { defineAbility } from '@mttzzz/nuxt-stack/access'
 const isAdminOf = (links: { partnerId: string }[], partnerId: string): boolean =>
   links.some((link) => link.partnerId === partnerId)
 
-/* Способность, которая смотрит на права: её тип не должен замкнуться сам на себя. */
+/* An ability that looks at permissions: its type must not become circular by referring to itself. */
 export const editPartner = defineAbility(
   (user, partnerId: string) => user.permissions.includes('editAnyPartner') || isAdminOf(user.adminFor, partnerId),
   'Вы не админ этого партнёра',
@@ -16,5 +16,5 @@ export const viewPartner = defineAbility(
 )
 export const ownPartner = defineAbility((user, partner: { ownerId: string }) => partner.ownerId === user.id)
 
-// @ts-expect-error -- проверка синхронная: обещание было бы «можно» для всех
+// @ts-expect-error -- the check is synchronous: a promise would mean «allowed» for everyone
 export const viewLater = defineAbility(async (user) => user.id === 'a')

@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 
-/* Проект видит объявление, а не сам компонент: разошедшаяся запись пропустит неверный проп или не даст передать настоящий. */
+/* A project sees the declaration, not the component: a diverged entry lets a wrong prop through or
+   blocks passing a real one. */
 
 const SOURCE = join(import.meta.dir, '../../src/sign-in')
 const [component, declaration] = await Promise.all(

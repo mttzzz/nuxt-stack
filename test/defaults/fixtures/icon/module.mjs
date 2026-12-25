@@ -1,4 +1,4 @@
-/* Вместо настоящего `@nuxt/icon`: записывает опции, с которыми его поставил Nuxt. */
+/* Stands in for the real `@nuxt/icon`: records the options Nuxt installed it with. */
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 

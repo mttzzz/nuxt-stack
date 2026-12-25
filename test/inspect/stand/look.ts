@@ -1,12 +1,14 @@
-/* ПОЛОМКИ, КОТОРЫЕ ВИДНО С ОДНОГО ВЗГЛЯДА, и те же вещи, сделанные верно. На каждой странице одна поломка, и своё правило обязано её назвать. */
+/* BREAKAGES VISIBLE AT A GLANCE, and the same things done right. Each page has one breakage,
+   and its rule must name it. */
 
-/** Поломка и правило, которое её называет. */
+/** A breakage and the rule that names it. */
 export interface Defect {
   rule: string
   html: string
 }
 
-/* Оболочка портала: вынута из потока, `body` под ней нулевой высоты, листается только её тело. На такой правило однажды сочло обрезанным всё. */
+/* The portal shell: taken out of the flow, `body` under it has zero height, only the shell's body scrolls.
+ * On such a page a rule once judged everything to be clipped. */
 const shell = (header: string, body: string): string => `
 <style>
   html, body { height: auto; margin: 0 }
@@ -48,7 +50,7 @@ export const DEFECTS: Record<string, Defect> = {
       </div>`,
     ),
   },
-  /* `body` ростом в экран, а содержимое длиннее: режет его окно, а не `body`. */
+  /* `body` is as tall as the screen and the content is longer: the window clips it, not `body`. */
   '/overlap-past-body': {
     rule: 'тексты наехали',
     html: `<style>html, body { height: 100% } body { overflow-x: hidden }</style>
@@ -80,6 +82,16 @@ export const DEFECTS: Record<string, Defect> = {
   '/chart-label': {
     rule: 'текст обрезан',
     html: `<main><h1>Выручка по месяцам</h1><svg width="300" height="80"><text x="20" y="40" text-anchor="end">200 тыс.</text></svg></main>`,
+  },
+  /* The page scrolls sideways, the card does not: what the card has cut off, the page cannot bring back. */
+  '/button-cut-by-card': {
+    rule: 'за краем',
+    html: `<main style="width:300px;overflow-x:auto">
+      <h1>Файлы договора</h1><div style="width:700px;height:20px;background:#eee"></div>
+      <div style="width:280px;overflow:hidden">
+        <button aria-label="Удалить" style="margin-left:100%;width:40px;height:40px"><svg width="20" height="20"><rect width="20" height="20"/></svg></button>
+      </div>
+    </main>`,
   },
   '/out-of-plate': {
     rule: 'текст вылез из плашки',
@@ -157,7 +169,7 @@ export const DEFECTS: Record<string, Defect> = {
   },
 }
 
-/** Поломки, которых не видно ни с одного взгляда на правильной ширине: на компьютере всё на месте. */
+/** Breakages that cannot be seen at a glance at the right width: on a computer everything is in place. */
 export const PHONE_ONLY: Record<string, Defect> = {
   '/phone-only': {
     rule: 'за краем',
@@ -170,7 +182,7 @@ export const PHONE_ONLY: Record<string, Defect> = {
   },
 }
 
-/** Правильные страницы: на них обязаны молчать все правила. */
+/** Correct pages: all rules must stay silent on them. */
 export const CORRECT: Record<string, string> = {
   '/ok-clip': `<main>
     <div style="display:flex;gap:8px;align-items:center">
@@ -205,7 +217,7 @@ export const CORRECT: Record<string, string> = {
     <p>Ключ партнёра:</p><code>3f2504e0-4f89-41d3-9a0c-0305e82c3301</code>
     <p>Заказ ORD-2026-000123, договор 001ИЕ-25к</p><p>check@example.com</p>
   </main>`,
-  /* Вынутое из потока обычные предки не режут, как бы малы они ни были. */
+  /* Ordinary ancestors do not clip what is taken out of the flow, however small they are. */
   '/ok-fixed': `<main>
     <h1>Переписка</h1><p>Здравствуйте, когда доставка?</p>
     <div style="width:60px;height:20px;overflow:hidden"><button style="position:fixed;right:16px;bottom:16px">Ответить клиенту</button></div>
@@ -213,16 +225,24 @@ export const CORRECT: Record<string, string> = {
       <span style="position:absolute;left:0;top:20px;white-space:nowrap">Ответим в течение дня</span>
     </div></div>
   </main>`,
-  /* Чужой виджет: каким бы он ни был, осмотр просили на него не смотреть. */
+  /* A third-party widget: whatever it is like, the inspection was asked not to look at it. */
   '/ok-ignored': `<main>
     <h1>Доставка</h1><p>Склад на проспекте</p>
     <div data-inspect-ignore><p style="color:#eee">undefined</p><a href="/cals">Карта</a><div style="cursor:pointer">+</div></div>
   </main>`,
-  /* Подпись в две строки на любой ширине — замысел. */
+  /* A two-line caption at any width is intentional. */
   '/ok-caption': '<main><h1>Быстрые действия</h1><button style="width:110px;height:60px">Новый заказ</button></main>',
   /* An icon button whose caption is left to a screen reader on a phone. */
   '/ok-reader-caption': `<main><h1>Заказ</h1><button style="position:relative;width:60px;height:60px;padding:0"><svg width="20" height="20"><rect width="20" height="20"/></svg><span
     style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;text-overflow:ellipsis">Войти как пользователь</span></button></main>`,
+  /* Every cell hides what is longer than itself, and the button is whole inside its cell. */
+  '/ok-hiding-cells': `<main>
+    <h1>Статусы склада</h1>
+    <div style="overflow-x:auto"><table style="table-layout:fixed;width:1600px"><tbody><tr>
+      <td style="overflow:hidden">Новая заявка</td><td style="overflow:hidden">В работе</td>
+      <td style="overflow:hidden"><button aria-label="Удалить статус" style="width:40px;height:40px">×</button></td>
+    </tr></tbody></table></div>
+  </main>`,
   '/ok-table': `<main>
     <h1>Клиенты области</h1>
     <div style="overflow-x:auto"><table><tbody><tr>

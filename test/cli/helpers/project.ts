@@ -16,7 +16,8 @@ import { type Running, startCli } from '../../stack/helpers/process.ts'
 
 const REPO = join(import.meta.dirname, '../../..')
 
-/* Вместо Nuxt: чистит `.nuxt`, как настоящий, если его не держит dev-сервер, и пишет заново. Настоящий — в prepare-nuxt.test.ts. */
+/* Stands in for Nuxt: cleans `.nuxt`, like the real one, unless the dev server holds it, and writes it anew.
+   The real one is in prepare-nuxt.test.ts. */
 const FAKE_NUXT = `#!/usr/bin/env bun
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 mkdirSync('.tmp', { recursive: true })
@@ -54,9 +55,9 @@ export interface Project {
   remove: (file: string) => void
   read: (file: string) => string
   git: (...args: string[]) => string
-  /** Всё, что лежит в проекте, — одним коммитом. */
+  /** Everything in the project, in one commit. */
   commit: () => void
-  /** Сколько раз готовили `.nuxt`. */
+  /** How many times `.nuxt` was prepared. */
   prepares: () => number
   result: () => CheckResult
 }
@@ -64,13 +65,13 @@ export interface Project {
 export interface Finished {
   code: number | null
   output: string
-  /** Последняя строка вывода: ей верят и человек, и программа. */
+  /** The last line of the output: both a human and a program trust it. */
   last: string
 }
 
 export interface ProjectOptions {
   scripts?: Record<string, string>
-  /** `nuxt-stack.check` в `package.json`. */
+  /** `nuxt-stack.check` in `package.json`. */
   own?: string[]
   files?: Record<string, string>
 }
@@ -121,7 +122,7 @@ export function createProject({ scripts = {}, own, files = {} }: ProjectOptions 
   return project
 }
 
-/** `nuxt-stack <команда>` в проекте. Сам этот набор могут гонять из снимка дорожки: её пометка проекту в тесте не своя. */
+/** `nuxt-stack <command>` in the project. This suite itself may be run from a lane snapshot: its mark is not the test project's own. */
 export function start({ root }: Project, args: string[], env: Record<string, string | undefined> = {}): Running {
   return startCli(root, args, { LANE_SOURCE_COMMIT: undefined, ...env })
 }

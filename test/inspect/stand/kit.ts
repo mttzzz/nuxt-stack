@@ -1,4 +1,4 @@
-/* То, чем пользуются страницы стенда. Функция уезжает в страницу текстом, поэтому из модуля ей ничего не видно. */
+/* What the stand's pages use. The function goes into the page as text, so it sees nothing of the module. */
 
 export interface Row {
   id: number
@@ -12,28 +12,33 @@ export interface Kit {
     type: Type,
     react: (event: HTMLElementEventMap[Type]) => unknown,
   ) => void
-  /** Раз в столько миллисекунд. */
+  /** Once every this many milliseconds. */
   every: (ms: number, work: () => unknown) => void
   after: (ms: number, work: () => unknown) => void
-  /** Сеть вернулась или вкладку снова открыли. */
+  /** The network came back or the tab was opened again. */
   onReturn: (work: () => unknown) => void
   show: (id: string, html: string) => void
   get: (url: string) => Promise<Row[]>
-  /** Чтение со сроком: молчащий сервер — тоже сбой. */
+  /** A read with a deadline: a silent server is a failure too. */
   read: (url: string) => Promise<Row[]>
   save: () => Promise<void>
-  /** Страница упала: вместо неё — экран ошибки приложения, и в консоли об этом ни слова. */
+  /** The page crashed: the app's error screen replaces it, and the console says nothing about it. */
   crash: (message: string) => void
-  /** Сборка, которую называет сервер; своя — `own`. */
+  /** The build that the server names; the page's own is `own`. */
   buildId: () => Promise<string>
   items: (rows: Row[]) => string
   rows: (rows: Row[]) => string
-  /** Список, который говорит о сбое и оживает вместе с сетью. */
+  /** A list that reports a failure and comes back to life when the network does. */
   live: (id: string, url: string) => void
-  /** Форма, которую не отправить дважды. */
+  /** A form that cannot be submitted twice. */
   form: (send: () => Promise<void>) => void
-  /** Кнопка `open` показывает и прячет окно; `byEscape: false` — Escape его не закрывает. */
+  /** The `open` button shows and hides the window; `byEscape: false`: Escape does not close it. */
   popover: (html: string, options?: { byEscape: boolean }) => void
+  /**
+   * A list whose search is not in the address, and a card behind every row, as in an application: the address changes, the page is not loaded
+   * again. `isKept` — the query is there after the way back.
+   */
+  cardList: (options: { isKept: boolean }) => void
 }
 
 declare global {
@@ -117,6 +122,44 @@ export function installKit(routes: string[]): void {
     })
   }
 
+  function cardList({ isKept }: { isKept: boolean }): void {
+    const home = location.pathname
+    const main = document.querySelector('main')!
+    let query = ''
+    async function list(): Promise<void> {
+      main.innerHTML =
+        '<h1>Клиенты города</h1><input id="search" type="search" placeholder="Поиск клиента"><table><tbody id="rows"></tbody></table>'
+      const search = $('search')
+      search.value = isKept ? query : ''
+      search.addEventListener('input', () => {
+        query = search.value
+        void load()
+      })
+      await load()
+    }
+    let isRead = false
+    async function load(): Promise<void> {
+      try {
+        const rows = await read(`/api/table?q=${encodeURIComponent($('search').value)}`)
+        show('rows', rows.map(({ id, name }) => `<tr><td>${id}</td><td>${name}</td></tr>`).join(''))
+        isRead = true
+      } catch {
+        isRead = false
+        show('rows', '<tr><td role="alert">Не удалось загрузить</td></tr>')
+      }
+    }
+    addEventListener('online', () => {
+      if (!isRead && document.querySelector('#search')) void load()
+    })
+    main.addEventListener('click', ({ target }) => {
+      if (!(target as Element).closest('tbody tr')) return
+      history.pushState({}, '', `${home}/card`)
+      main.innerHTML = '<h1>Карточка клиента</h1><p>Договор и адрес.</p>'
+    })
+    addEventListener('popstate', () => void list())
+    void list()
+  }
+
   const matched = (path: string): { path: string }[] =>
     routes
       .filter((route) => new RegExp(`^${route.replaceAll(/:\w+\(\)/gu, '[^/]+')}$`, 'u').test(path.split('?')[0]!))
@@ -143,11 +186,12 @@ export function installKit(routes: string[]): void {
       live,
       form,
       popover,
+      cardList,
     } satisfies Kit,
     useNuxtApp: () => ({
       payload,
       $router: {
-        /* `/старый => /новый` — маршрут с переадресацией. */
+        /* `/старый => /новый`: a route with a redirect. */
         getRoutes: () =>
           routes.map((route) => {
             const [path, redirect] = route.split(' => ')

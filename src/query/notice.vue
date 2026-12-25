@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* ПОЛОСКА «НЕ УДАЛОСЬ ЗАГРУЗИТЬ» под шапкой страницы: без неё сбой сервера выглядит как «ничего не найдено». Когда она нужна, решает
-   trouble.ts. */
+/* THE «НЕ УДАЛОСЬ ЗАГРУЗИТЬ» BANNER under the page header: without it a server failure looks like «ничего не найдено». trouble.ts
+   decides when it is needed. */
 
 import UAlert from '@nuxt/ui/components/Alert.vue'
 import { computed } from 'vue'
@@ -41,14 +41,14 @@ const actions = computed(() => [
 </template>
 
 <style scoped>
-/* В слое: `class` проекта на полоске снимает отступы обычной утилитой. */
+/* In a layer: the project's `class` on the banner removes the padding with an ordinary utility. */
 @layer components {
   .read-notice {
     flex: none;
     padding: 0.75rem 1rem;
   }
 
-  /* Жёлтые буквы на светло-жёлтом не прочесть. */
+  /* Yellow letters on light yellow are unreadable. */
   .warning :deep(:is([data-slot='title'], [data-slot='description'])) {
     color: var(--ui-text-highlighted);
   }

@@ -5,11 +5,13 @@ import type { ServerRequest } from 'srvx'
 
 import type { WebSocketOptions } from './types.ts'
 
-/* Импортируется только при `websocket` в настройках (`setup.ts`): у проекта без сокетов `crossws` может не стоять. */
+/* Imported only when `websocket` is in the settings (`setup.ts`): a project without sockets may not have `crossws` installed. */
 
-/* Хуки сокета адаптер спрашивает у приложения: апгрейд проходит через Nitro, и `defineWebSocketHandler` кладёт их в ответ, а
-   копию — на запрос, если ответ пересобрали по дороге. Логика — `resolveWebsocketHooks` Nitro: он внутренний, взять его нельзя.
-   Хуков нет или приложение отказало — клиент получает этот ответ, а не молчаливый сокет, которого не видит ни один хук. */
+/* The adapter asks the application for the socket hooks: the upgrade goes through Nitro, and
+   `defineWebSocketHandler` puts them on the response, and a copy on the request in case the response was
+   rebuilt on the way. The logic is Nitro's `resolveWebsocketHooks`: it is internal and cannot be imported.
+   If there are no hooks or the application refused, the client gets this response, not a silent socket
+   that no hook sees. */
 async function resolveHooks(request: Request): Promise<Partial<Hooks>> {
   const response: Response & { crossws?: Partial<Hooks> } = await serverFetch(request)
   const hooks = response.crossws ?? getWebSocketHooks(request)
@@ -19,7 +21,7 @@ async function resolveHooks(request: Request): Promise<Partial<Hooks>> {
 
 export interface Sockets {
   readonly path: string
-  /** Обработчики и лимиты для `Bun.serve`. */
+  /** Handlers and limits for `Bun.serve`. */
   readonly handler: BunAdapter['websocket']
   readonly upgrade: (request: ServerRequest) => Response | Promise<Response>
 }
@@ -33,7 +35,7 @@ export function createSockets({
   const adapter = bunAdapter({ resolve: resolveHooks })
   return {
     path,
-    /* Лимиты держит Bun: к вызову хука `message` кадр уже целиком в памяти. */
+    /* Bun enforces the limits: by the time the `message` hook is called, the whole frame is already in memory. */
     handler: {
       ...adapter.websocket,
       maxPayloadLength: maxFrameBytes,
@@ -45,9 +47,9 @@ export function createSockets({
       if (new URL(request.url).pathname !== path) {
         return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 })
       }
-      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- это сам Bun.Server, srvx описывает его урезанным типом */
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- this is Bun.Server itself, srvx types only a part of it */
       const server = request.runtime?.bun?.server as Parameters<BunAdapter['handleUpgrade']>[1]
-      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `undefined` здесь — удавшийся апгрейд: дойти до Bun обязан именно он, а тип srvx этого исхода не знает */
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `undefined` here is a successful upgrade: it must reach Bun, but the srvx type lacks this outcome */
       return adapter.handleUpgrade(request, server) as Promise<Response>
     },
   }

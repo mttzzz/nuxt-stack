@@ -4,7 +4,7 @@ import { H3 } from 'nitro/h3'
 
 import { defineReadiness, type StartupBarrier } from '../../src/server/readiness.ts'
 
-/* Ответ `shutting_down` проверяет собранный сервер (build.test.ts): признак выключения один на процесс. */
+/* The built server checks the `shutting_down` response (build.test.ts): there is one shutdown flag per process. */
 
 function probe(barriers: Record<string, StartupBarrier>): () => Promise<{ status: number; body: unknown }> {
   const app = new H3().get('/', defineReadiness(barriers))

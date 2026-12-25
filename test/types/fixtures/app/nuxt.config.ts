@@ -1,11 +1,11 @@
 export default defineNuxtConfig({
-  /* `/tables/sortable-header` берёт `UButton` из `#components` — есть он только у проекта на Nuxt UI. */
+  /* `/tables/sortable-header` gets `UButton` from `#components` — only a Nuxt UI project has it. */
   modules: ['@nuxt/ui', '@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',
   ssr: false,
   devtools: { enabled: false },
   ui: { fonts: false },
-  /* Включено всё: ручки пакета попадают в типы маршрутов проекта, и их импорты обязаны разрешаться и там. */
+  /* Everything is enabled: the package's endpoints get into the project's route types, and their imports must resolve there too. */
   stack: {
     sentry: {
       dsn: 'https://0123456789abcdef0123456789abcdef@o1.ingest.de.sentry.io/1',

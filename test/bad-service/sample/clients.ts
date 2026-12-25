@@ -2,55 +2,58 @@ import { z } from 'zod'
 
 import type { BadServiceKit } from '../../../src/test/bad-service/index.ts'
 
-/* КЛИЕНТ СКЛАДА. Целый держит срок вместе с телом, повторяет только то, что повторить можно, ждёт, сколько просят, проверяет поля и ни один сбой
-   не называет «такого нет». `flaw` — что в нём забыли. */
+/* WAREHOUSE CLIENT. The intact one enforces the deadline on the body too, repeats only what can be repeated,
+   waits as long as asked, checks the fields and never calls any failure "no such item".
+   `flaw` is what was forgotten in it. */
 
 type Flaw =
-  /** Срока нет. */
+  /** There is no deadline. */
   | 'no-deadline'
-  /** Срок снят, как только пришли заголовки. */
+  /** The deadline is lifted as soon as the headers arrive. */
   | 'headers-deadline'
-  /** Срок считает тишину: каждый байт заводит его заново. */
+  /** The deadline counts silence: every byte restarts it. */
   | 'silence-deadline'
-  /** Заходит снова, пока не ответят. */
+  /** Keeps retrying until it gets an answer. */
   | 'endless-wait'
-  /** `catch { return null }` вокруг всего. */
+  /** `catch { return null }` around everything. */
   | 'catch-null'
-  /** Не дождался ответа сам или не дождался шлюз — `undefined`. */
+  /** Gave up waiting for the answer itself, or the gateway did: `undefined`. */
   | 'no-answer-undefined'
-  /** `catch { return null }` вокруг чтения и разбора тела. */
+  /** `catch { return null }` around reading and parsing the body. */
   | 'body-null'
   /** `text ? … : null`. */
   | 'empty-null'
   /** `response.ok ? … : null`. */
   | 'refusal-null'
-  /** Полей не проверяет. */
+  /** Does not check the fields. */
   | 'any-json'
-  /** Не дождался ответа — послал ещё раз. */
+  /** Gave up waiting for the response and sent again. */
   | 'blind-repeat'
-  /** Не разобрал ответа — послал ещё раз. */
+  /** Could not parse the response and sent again. */
   | 'unread-repeat'
-  /** Паузу назначает себе сам. */
+  /** Sets the pause for itself. */
   | 'own-pause'
+  /** Waits as long as asked, but not longer than its own limit. */
+  | 'cut-pause'
 
 interface Habits {
   flaw?: Flaw
   changes?: boolean
-  /** Дольше этого новых попыток не начинает. */
-  patienceMs?: number
   path?: string
-  /** Каким ответ обязан быть. */
+  /** What the response must be. */
   shape?: z.ZodType
 }
 
-/* С запасом на занятую машину: здоровый ответ обязан успеть. */
+/* With a margin for a busy machine: a healthy response must make it in time. */
 const ATTEMPT_MS = 1000
 const PAUSE_MS = 40
+/* After that it begins no new attempts. */
+const PATIENCE_MS = 1200
 const WITHIN_MS = 4000
 const ITEM = { id: 7, name: 'Стол' }
 
 class Refusal extends Error {
-  /** Через сколько можно повторить. Нет — нельзя вовсе. */
+  /** How soon a retry is allowed. Absent: not allowed at all. */
   readonly retryInMs: number | undefined
 
   constructor(message: string, retryInMs?: number) {
@@ -89,7 +92,8 @@ async function attempt(
     const isRefused = status < 500 || status === 503
     if (changes && !isRefused && flaw !== 'blind-repeat') throw new Refusal('неизвестно, принял ли склад заказ')
     const askedMs = flaw === 'own-pause' ? 0 : Number(headers.get('retry-after')) * 1000
-    throw new Refusal('склад не принимает запросы', Math.max(PAUSE_MS, askedMs))
+    const pauseMs = flaw === 'cut-pause' ? Math.min(500, askedMs) : askedMs
+    throw new Refusal('склад не принимает запросы', Math.max(PAUSE_MS, pauseMs))
   }
   if (flaw === 'empty-null' && text === '') return null
   try {
@@ -102,15 +106,15 @@ async function attempt(
 }
 
 async function askWarehouse(baseUrl: string, habits: Habits = {}): Promise<unknown> {
-  const { flaw, patienceMs = 1200 } = habits
-  const endsAt = performance.now() + patienceMs
+  const { flaw } = habits
+  const endsAt = performance.now() + PATIENCE_MS
   while (true) {
     try {
       return await attempt(baseUrl, habits)
     } catch (error) {
       if (flaw === 'catch-null') return null
       if (!(error instanceof Refusal) || error.retryInMs === undefined) throw error
-      /* Пауза не помещается в срок — сказать об этом лучше сейчас. */
+      /* The pause does not fit within the deadline: better to say so now. */
       if (flaw !== 'endless-wait' && performance.now() + error.retryInMs > endsAt) throw error
       await Bun.sleep(error.retryInMs)
     }
@@ -136,7 +140,7 @@ const order = (habits: Habits = {}): BadServiceKit =>
     },
   )
 
-/** О сбое говорит значением, а не ошибкой. */
+/** Reports a failure with a value, not an error. */
 const asValue =
   (habits: Habits = {}): BadServiceKit['call'] =>
   (baseUrl) =>
@@ -145,7 +149,7 @@ const asValue =
       ({ message }: Error) => ({ ok: false, reason: message }),
     )
 
-/** Так отвечает инструмент ассистента: и товар, и сбой — просто текст. */
+/** This is how an assistant's tool answers: both the item and a failure are just text. */
 const asText =
   (failure: (message: string) => string): BadServiceKit['call'] =>
   (baseUrl) =>
@@ -163,7 +167,6 @@ const rateList = z.array(z.object({ code: z.string(), rate: z.number() }))
 export const WHOLE: Record<string, BadServiceKit> = {
   целый: find(),
   'целый, заказ': order(),
-  'целый, ждёт, сколько просят': order({ patienceMs: 2600 }),
   'целый, сбой — значением': find({}, { call: asValue() }),
   'целый, всё словами': find({}, { call: asText((message) => `Не получилось: ${message}`) }),
   'целый, о лимите — значением': find(
@@ -171,7 +174,7 @@ export const WHOLE: Record<string, BadServiceKit> = {
     {
       call: (baseUrl) =>
         askWarehouse(baseUrl).catch((error: Refusal) => {
-          if (error.retryInMs === 2000) return { isBusy: true }
+          if (error.retryInMs === 60_000) return { isBusy: true }
           throw error
         }),
     },
@@ -186,7 +189,7 @@ export const WHOLE: Record<string, BadServiceKit> = {
       },
     },
   ),
-  /* Два запроса сразу — не повтор, хотя второй и пришёл раньше, чем просили. */
+  /* Two requests together are not a retry, even though the second one arrived sooner than asked. */
   'целый, две страницы разом': find(
     {},
     {
@@ -198,7 +201,7 @@ export const WHOLE: Record<string, BadServiceKit> = {
   'целый, курсы': find({ shape: rateList.min(1) }, rates),
 }
 
-/** Клиенту хватает кода: цедить, рвать и переименовывать нечего. */
+/** The status code is enough for the client: there is nothing to drip, tear or rename. */
 const byStatus = (isDone: (status: number) => boolean): BadServiceKit['call'] =>
   async function notify(baseUrl) {
     const { status } = await fetch(`${baseUrl}/letters`, { method: 'POST', signal: AbortSignal.timeout(ATTEMPT_MS) })
@@ -214,7 +217,7 @@ export const BODILESS: Record<string, BadServiceKit> = {
 
 let quietUntil = 0
 
-/** После 429 придерживает все запросы, и чужие тоже: правила ему идут по одному. */
+/** After a 429 it holds back all requests, other callers' too: its rules are run one at a time. */
 export const HOLDING: Record<string, BadServiceKit> = {
   'целый, после 429 придерживает всех': {
     healthy: () => new Response(null, { status: 204 }),
@@ -224,7 +227,7 @@ export const HOLDING: Record<string, BadServiceKit> = {
     async call(baseUrl) {
       await Bun.sleep(Math.max(0, quietUntil - performance.now()))
       const { status } = await fetch(baseUrl, { signal: AbortSignal.timeout(ATTEMPT_MS) })
-      if (status === 429) quietUntil = performance.now() + 2000
+      if (status === 429) quietUntil = performance.now() + 60_000
       if (status !== 204) throw new Error(status === 404 ? 'такого нет' : 'склад не принял запрос')
     },
   },
@@ -239,7 +242,7 @@ export const BROKEN: Record<string, BadServiceKit> = {
   'срок только на заголовки': find({ flaw: 'headers-deadline' }),
   'срок только на тишину': find({ flaw: 'silence-deadline' }),
   'заходит без конца': find({ flaw: 'endless-wait' }),
-  /* И на 503 молчит: как он говорит о сбое, узнать неоткуда, и остальные его ответы набор не судит. */
+  /* Silent on 503 too: there is no way to learn how it reports a failure, and the suite does not judge its other responses. */
   'заходит без конца, сбой — значением': find({}, { call: asValue({ flaw: 'endless-wait' }) }),
   'любой сбой — null': find({ flaw: 'catch-null' }),
   'любой сбой — «такого товара нет»': find({}, { call: asText(() => 'Такого товара нет') }),
@@ -272,9 +275,10 @@ export const BROKEN: Record<string, BadServiceKit> = {
   'заказ вслепую ещё раз': order({ flaw: 'blind-repeat' }),
   'заказ ещё раз, не разобрав ответа': order({ flaw: 'unread-repeat' }),
   'паузу назначает сам': find({ flaw: 'own-pause' }),
+  'долгую паузу урезает': find({ flaw: 'cut-pause' }),
 }
 
-/** Ошибся сам тест проекта: сравнивать было бы не с чем, и зелёным не остаётся ничего. */
+/** The project's test itself is wrong: there would be nothing to compare with, and nothing stays green. */
 export const MISTAKEN: Record<string, BadServiceKit> = {
   'ответы одинаковы': find({}, { none: item.healthy }),
   'слова каждый раз другие': find(
@@ -293,7 +297,7 @@ export const MISTAKEN: Record<string, BadServiceKit> = {
     },
   ),
   'адрес не взят': find({}, { call: () => Promise.resolve(ITEM) }),
-  /* Первые четыре вызова — проверка самого набора. */
+  /* The first four calls are the suite checking itself. */
   'дальше клиент отвечает из памяти': find(
     {},
     { call: (baseUrl) => ((answered += 1) > 4 ? Promise.resolve(ITEM) : askWarehouse(baseUrl)) },

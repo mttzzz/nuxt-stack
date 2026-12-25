@@ -6,7 +6,7 @@ import { at, type Checkout, list, record } from './checkout.ts'
 import { defineGuard, type Exceptions, staleExceptions } from './guard.ts'
 import { runtimeImports } from './imports.ts'
 
-/* Состояние этих библиотек — provide/inject по `Symbol` и модульные переменные, свои у каждой копии пакета. */
+/* The state of these libraries is provide/inject by `Symbol` and module variables, separate in each copy of the package. */
 const VUE_CONTEXT = [
   'vue',
   '@vue/runtime-core',
@@ -26,7 +26,7 @@ const VUE_CONTEXT = [
   '@tiptap/vue-3',
 ]
 
-/** Записи `bun.lock`: ключ (`vue` или `<родитель>/vue`) → версия. */
+/** `bun.lock` entries: key (`vue` or `<parent>/vue`) → version. */
 function lockedVersions(project: Checkout): Map<string, string> {
   return new Map(
     Object.entries(record(at(project.jsonc('bun.lock'), 'packages'))).map(([key, entry]) => {
@@ -36,19 +36,21 @@ function lockedVersions(project: Checkout): Map<string, string> {
   )
 }
 
-/** Ключи вложенных копий `<родитель>/<пакет>` другой версии, чем у корневого пакета. */
+/** Keys of nested copies `<parent>/<package>` whose version differs from that of the root package. */
 function foreignCopies(versions: Map<string, string>, name: string): string[] {
   return [...versions.keys()].filter((key) => {
     if (!key.endsWith(`/${name}`) || versions.get(key) === versions.get(name)) return false
-    /* `@ai-sdk/vue` — не вложенный `vue`, а свой пакет: слева от имени стоит scope. */
+    /* `@ai-sdk/vue` is not a nested `vue` but a package of its own: left of the name is a scope. */
     return !/(?:^|\/)@[^/]+$/u.test(key.slice(0, -name.length - 1))
   })
 }
 
 /**
- * Одна версия на клиент у библиотек с контекстом Vue. Вторая копия собирается без ошибок и проходит typecheck, а в браузере часть
- * компонентов не видит контекста другой: пропадают заголовки окон, теряются запросы. Дубль самого `vue` роняет и сервер: Nitro копирует
- * вложенную копию не целиком. `except` — ключ `bun.lock` (`radix-vue/@floating-ui/vue`) и почему его контекст с приложением не общий.
+ * One version on the client for libraries with Vue context. A second copy builds without errors and
+ * passes typecheck, but in the browser some components do not see the other copy's context: window titles
+ * disappear, requests get lost. A duplicate of `vue` itself also crashes the server: Nitro copies
+ * the nested copy incompletely. `except`: a `bun.lock` key (`radix-vue/@floating-ui/vue`) and why its
+ * context is not shared with the app.
  */
 export const vueSingletonsGuard = defineGuard(
   'Библиотеки с контекстом Vue',
@@ -76,8 +78,8 @@ export const vueSingletonsGuard = defineGuard(
 )
 
 /**
- * Одна версия Tiptap и ядра ProseMirror. Ключи плагинов и `instanceof` по узлам работают в пределах одного экземпляра пакета, поэтому
- * вторая копия ломает редактор в браузере: на вставке, упоминании или таблице.
+ * One version of Tiptap and of the ProseMirror core. Plugin keys and `instanceof` on nodes work within
+ * a single package instance, so a second copy breaks the editor in the browser: on paste, mention or table.
  */
 export const editorSingletonsGuard = defineGuard('Редактор', (project) => ({
   'в bun.lock одна версия Tiptap и каждого пакета ядра ProseMirror'() {
@@ -85,7 +87,7 @@ export const editorSingletonsGuard = defineGuard('Редактор', (project) =
     const versionsOf = (name: RegExp): string[] => [
       ...new Set([...versions].filter(([key]) => name.test(key)).map(([, version]) => version)),
     ]
-    /* `@tiptap/y-tiptap` версионируется отдельно. */
+    /* `@tiptap/y-tiptap` is versioned separately. */
     const families: [string, RegExp][] = [
       ['@tiptap/*', /(?:^|\/)@tiptap\/(?!y-tiptap$)[^/]+$/u],
       ...['model', 'state', 'transform', 'view'].map((part): [string, RegExp] => [
@@ -103,8 +105,10 @@ export const editorSingletonsGuard = defineGuard('Редактор', (project) =
 }))
 
 /**
- * Сборка sharp под musl. Зависимости ставит glibc, а образ — alpine: необязательные musl-пакеты на glibc не ставятся, и под падает на
- * старте. Прямые зависимости ставит любой хост, а версии обязаны совпасть с теми, что ждёт установленный sharp.
+ * The sharp build for musl. Dependencies are installed under glibc, but the image is alpine:
+ * optional musl packages are not installed on glibc, and the pod crashes on startup.
+ * Direct dependencies are installed by any host, and their versions must match the ones
+ * the installed sharp expects.
  */
 export const sharpMuslGuard = defineGuard('sharp в образе на alpine', (project) => ({
   'musl-сборки объявлены прямыми зависимостями нужных версий'() {
@@ -123,8 +127,8 @@ export const sharpMuslGuard = defineGuard('sharp в образе на alpine', (
 }))
 
 /**
- * Точный пин pg-boss. Версию схемы БД задаёт установленный пакет, и обновляет её мигратор: с диапазоном схема прода сменилась бы от
- * простого `bun install`.
+ * Exact pg-boss pin. The installed package sets the DB schema version, and its migrator updates the schema: with a range, a plain
+ * `bun install` would change the production schema.
  */
 export const pgBossPinGuard = defineGuard('pg-boss', (project) => ({
   'версия точная и установлена именно она'() {
@@ -140,7 +144,7 @@ export const pgBossPinGuard = defineGuard('pg-boss', (project) => ({
 
 const PLAYWRIGHT = packageJson.devDependencies['playwright-core']
 
-/** Где проект просит другой Playwright: в корне или в своих пакетах. */
+/** Where the project asks for a different Playwright: at the root or in its own packages. */
 function foreignPlaywright(project: Checkout): { file: string; name: string; version: string }[] {
   return project.files('**/package.json').flatMap((file) => {
     const manifest = project.json(file)
@@ -152,8 +156,10 @@ function foreignPlaywright(project: Checkout): { file: string; name: string; ver
 }
 
 /**
- * Один Chromium у всех. Версию браузера задаёт Playwright: с другой версией проект проверяет себя не в том браузере, что соседи, а в дорожке
- * такого браузера может не быть вовсе. Меняет её этот пакет, проект — вслед за ним. `except` — `package.json` и почему ему нужен свой.
+ * One Chromium for everyone. Playwright sets the browser version: with a different version
+ * a project tests itself in a different browser than its neighbors do, and the lane may not have
+ * such a browser at all. This package changes it, the project follows.
+ * `except` maps a `package.json` to why it needs its own version.
  */
 export const playwrightGuard = defineGuard(
   'Браузер тестов',
@@ -171,7 +177,8 @@ export const playwrightGuard = defineGuard(
 )
 
 /**
- * Вход сервера из этого пакета повторяет вход пресета `bun` из Nitro со своими отличиями и о правке оригинала сам не узнает.
+ * The server entry from this package repeats the entry of the `bun` preset in Nitro,
+ * with its own differences, and will not learn on its own that the original was changed.
  */
 export const nitroEntryGuard = defineGuard('Вход Nitro', (project) => ({
   'установлен Nitro, с входом которого сверен nuxt-stack'() {
@@ -187,16 +194,16 @@ export const nitroEntryGuard = defineGuard('Вход Nitro', (project) => ({
   },
 }))
 
-/* Не пакеты: `#…` — виртуальные модули, `~`, `@/` — алиасы, `.`, `/` — пути. */
+/* Not packages: `#…` are virtual modules, `~`, `@/` are aliases, `.`, `/` are paths. */
 const NOT_A_PACKAGE = /^(?:#|~|@\/|@@\/|\.|\/|node:|bun$|bun:)/u
 
 /**
- * Каждый импортируемый пакет объявлен в package.json. Чужой транзитивный пакет импортируется и без объявления, но его версию выбирает
- * кто-то другой: бамп соседа тихо сменит мажор или уберёт пакет совсем.
+ * Every imported package is declared in package.json. Someone else's transitive package can be imported without a declaration too, but then
+ * someone else chooses its version: a neighbor's bump silently changes the major or removes the package altogether.
  */
 export const declaredImportsGuard = defineGuard('Импорты пакетов', (project) => ({
   'ни один пакет не объявлен дважды'() {
-    /* Которая из двух версий встанет, решает порядок разбора. */
+    /* Which of the two versions gets installed is decided by the resolution order. */
     const manifest = project.json('package.json')
     const own = record(at(manifest, 'dependencies'))
     return Object.keys(record(at(manifest, 'devDependencies')))

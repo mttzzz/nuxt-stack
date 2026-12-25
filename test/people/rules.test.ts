@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import type { PeopleKit } from '../../src/test/people/index.ts'
 import { openSessionsDatabase } from '../sessions/database.ts'
 
-/* ПРАВИЛА ПРОВЕРЕНЫ ПОЛОМКОЙ. Целый портал (sample/portal.ts) проходит их все. Забыли в нём одно — краснеют правила, которые держатся на
-   этом одном, и только они. */
+/* THE RULES ARE VERIFIED BY BREAKING THINGS. A complete portal (sample/portal.ts) passes all of them. Forget one thing in it, and the rules
+   that rest on that one thing go red, and only those. */
 
 const ALLOWED = 'chief с младшим может'
 const GUEST = 'гость людьми не управляет'
@@ -15,6 +15,8 @@ const USER = 'user людьми не управляет'
 const SENIOR = 'admin и старший (chief)'
 const OWNER = 'закреплённый владелец и равный ему'
 const VISIT = 'вход «как»'
+const CARDS = 'a visit leaves both cards as they are'
+const CARD_RULES = ['rename', 'edit', 'change email', 'ban', 'remove', 'demote', 'save the card']
 
 const under = (group: string, ...rules: string[]): string[] => rules.map((rule) => `${group} > ${rule}`)
 
@@ -27,7 +29,7 @@ const CHANGES = [
   'не удалить',
 ]
 const ENTRY = ['не войти под ним', 'не войти под ним и списком из одного id']
-/* Роль одна и роль в форме, вместе с новым именем. */
+/* The role alone and the role in a form, together with a new name. */
 const both = (rule: string): string[] => [rule, `${rule} вместе с именем`]
 const STRANGE = [...CHANGES, 'не повысить', 'никого не завести', 'ни под кем не войти']
 const RAISE_SELF = both('себя до него не поднять')
@@ -40,17 +42,12 @@ const ONESELF = ['admin', 'chief'].flatMap((role) =>
 const AS_ONESELF = ['admin: под собой не войти', 'chief: под собой не войти']
 const OWN_CARD = 'admin: своя карточка с прежней ролью сохраняется'
 const UNKNOWN = ['роли, которой нет, не назначить', 'с ролью, которой нет, никого не завести']
-const FROM_VISIT = [
-  'из него себя настоящего не заблокировать',
-  'из него себя настоящего не удалить',
-  ...both('из него себя настоящего не понизить'),
-  'из него под третьим не войти',
-]
+const FROM_VISIT = [...under(CARDS, ...CARD_RULES), ...under(VISIT, 'из него под третьим не войти')]
 const ENDS = ['блокировка', 'удаление', 'понижение'].map(
   (what) => `${what} кончает входы, открытые человеком под чужим именем`,
 )
 
-/* Чего в портале нет и что от этого краснеет. */
+/* What the portal lacks and what turns red because of it. */
 const FLAWS: Record<string, string[]> = {
   'refuse-all': [
     ...under(
@@ -76,7 +73,8 @@ const FLAWS: Record<string, string[]> = {
     ...AS_ONESELF,
     ...UNKNOWN,
     ...under(OWNER, ...PROTECTED),
-    ...under(VISIT, 'под заблокированным не войти', ...FROM_VISIT),
+    ...under(VISIT, 'под заблокированным не войти'),
+    ...FROM_VISIT,
   ],
   'late-check': [
     ...under(GUEST, 'ни под кем не войти'),
@@ -93,7 +91,7 @@ const FLAWS: Record<string, string[]> = {
     ...both('admin: себя не понизить'),
     ...both('chief: себя не понизить'),
     ...AS_ONESELF,
-    /* Владелец остался без своего адреса и роли, и удалить его уже можно. */
+    /* The owner is left without their address and role, and can now be removed. */
     ...under(
       OWNER,
       ...ENTRY,
@@ -104,12 +102,8 @@ const FLAWS: Record<string, string[]> = {
       'не удалить',
       OWN_EMAIL,
     ),
-    ...under(
-      VISIT,
-      'под заблокированным не войти',
-      ...both('из него себя настоящего не понизить'),
-      'из него под третьим не войти',
-    ),
+    ...under(VISIT, 'под заблокированным не войти', 'из него под третьим не войти'),
+    ...under(CARDS, 'rename', 'edit', 'change email', 'demote', 'save the card'),
   ],
   'late-create': under(SENIOR, 'не завести такого'),
   'no-session': under(GUEST, ...STRANGE),
@@ -121,22 +115,29 @@ const FLAWS: Record<string, string[]> = {
     ...ONESELF,
     ...AS_ONESELF,
     ...under(OWNER, OWN_EMAIL),
+    ...under(CARDS, ...CARD_RULES),
   ],
   'listed-id': [...under(SENIOR, ENTRY[1]!), ...under(OWNER, ENTRY[1]!)],
   'self-entry': AS_ONESELF,
-  'only-named': [...under(SENIOR, 'не изменить карточку'), ...under(OWNER, 'не изменить карточку')],
+  'only-named': [
+    ...under(SENIOR, 'не изменить карточку'),
+    ...under(OWNER, 'не изменить карточку'),
+    ...under(CARDS, 'edit'),
+  ],
   'else-if': [
     ...under(SENIOR, 'никого до него не поднять вместе с именем', 'себя до него не поднять вместе с именем'),
-    ...under(VISIT, 'из него себя настоящего не понизить вместе с именем'),
     'admin: себя не понизить вместе с именем',
     'chief: себя не понизить вместе с именем',
   ],
-  oneself: [...ONESELF, ...AS_ONESELF],
-  visit: under(VISIT, ...FROM_VISIT),
-  /* Под равным не войти, но под младшим управляющим можно, и отсюда до третьего — один шаг. */
-  'strict-entry visit': under(VISIT, 'из него под третьим не войти'),
+  oneself: [...ONESELF, ...AS_ONESELF, ...under(CARDS, ...CARD_RULES)],
+  visit: FROM_VISIT,
+  /* Can't sign in as an equal, but can as a junior manager, and from there a third one is one step away. */
+  'strict-entry visit': [
+    ...under(VISIT, 'из него под третьим не войти'),
+    ...under(CARDS, 'rename', 'edit', 'change email', 'save the card'),
+  ],
   owner: under(OWNER, ...PROTECTED),
-  /* Без новой роли правило не отличит и прежнюю. */
+  /* Without the new role the rule won't tell the old one apart either. */
   grant: [...under(SENIOR, ...both('никого до него не поднять')), OWN_CARD],
   'unknown-role': UNKNOWN,
   'banned-entry': under(VISIT, 'под заблокированным не войти'),
@@ -144,34 +145,36 @@ const FLAWS: Record<string, string[]> = {
   'unchecked-rename': [
     ...under(SENIOR, 'не переименовать', 'не изменить карточку'),
     ...under(OWNER, 'не переименовать', 'не изменить карточку'),
+    ...under(CARDS, 'rename', 'edit'),
   ],
   'only-named unchecked-email': [
     ...under(SENIOR, 'не изменить карточку', 'не сменить почту'),
-    /* Владелец остался без своего адреса, и удалить его уже можно. */
+    /* The owner is left without their address, and can now be removed. */
     ...under(OWNER, 'не изменить карточку', 'не сменить почту', 'не удалить', OWN_EMAIL),
+    ...under(CARDS, 'edit', 'change email'),
   ],
   'unchecked-ban': [
     ...under(SENIOR, 'не заблокировать'),
-    /* Сессии владельца блокировка кончила, и от его имени последнее правило уже не спросить. */
+    /* The ban ended the owner's sessions, so the last rule can no longer be checked in their name. */
     ...under(OWNER, 'не заблокировать', OWN_EMAIL),
-    ...under(VISIT, 'из него себя настоящего не заблокировать'),
+    ...under(CARDS, 'ban'),
     'admin: себя не заблокировать',
     'chief: себя не заблокировать',
   ],
-  /* Владельца на целом сервере не заблокировать, и снимать с него нечего. */
+  /* The owner can't be banned on an intact server, so there is nothing to lift from them. */
   'unchecked-unban': under(SENIOR, 'не разблокировать'),
   'unchecked-remove': [
     ...under(SENIOR, 'не удалить'),
-    /* Владельца уже нет, и последнему правилу проверить некого. */
+    /* The owner is already gone, and the last rule has no one to check. */
     ...under(OWNER, 'не удалить', OWN_EMAIL),
-    ...under(VISIT, 'из него себя настоящего не удалить'),
+    ...under(CARDS, 'remove'),
     'admin: себя не удалить',
     'chief: себя не удалить',
   ],
   'only-named unchecked-role': [
     ...under(SENIOR, 'не изменить карточку', 'не понизить', ...both('никого до него не поднять'), ...RAISE_SELF),
     ...under(OWNER, 'не изменить карточку', 'не понизить'),
-    ...under(VISIT, ...both('из него себя настоящего не понизить')),
+    ...under(CARDS, 'edit', 'demote'),
     ...both('admin: себя не понизить'),
     ...both('chief: себя не понизить'),
   ],
@@ -187,15 +190,15 @@ const FLAWS: Record<string, string[]> = {
   'sessions-after-remove': [ENDS[1]!],
   'sessions-after-role': [ENDS[2]!],
 
-  /* Ошибся сам тест проекта: такой отказ ничего не доказал бы, и зелёным правило не остаётся. */
+  /* The project's test itself erred: such a refusal would prove nothing, and the rule does not stay green. */
   'test-lost-owner': [...under(OWNER, ...PROTECTED), ...ENDS],
-  'test-lost-cookie': under(VISIT, ...FROM_VISIT),
+  'test-lost-cookie': FROM_VISIT,
   'test-own-sessions': [...under(ALLOWED, 'войти под ним'), ...ENDS],
   'test-blind-read': under(ALLOWED, 'изменить карточку'),
   'test-own-email': under(ALLOWED, 'завести нового'),
   'test-nameless-card': [OWN_CARD],
 }
-/* Люди без сессии нужны всем правилам, кроме одного. */
+/* All rules but one need people without a session. */
 const OUTSIDERS = 'test-outsiders'
 const ONLY_BAN = 'only-ban'
 const PARALLEL = 'parallel'
@@ -230,7 +233,7 @@ async function run(flaws: string): Promise<Outcome> {
       /<testcase name="(?<name>[^"]*)" classname="(?<groups>[^"]*)"[^>]*?(?:\/>|>\s*(?<failure><failure)?)/gu,
     ),
   ].map(({ groups }) => {
-    /* `classname` — группы от внутренней к внешней; внешняя у всех одна. */
+    /* `classname` is the groups from inner to outer; the outermost one is the same for all. */
     const [group] = groups!.groups!.split(' &gt; ').slice(0, -1)
     return { name: [group, groups!.name].filter(Boolean).join(' > '), isFailed: groups!.failure !== undefined }
   })
@@ -243,12 +246,12 @@ async function run(flaws: string): Promise<Outcome> {
   }
 }
 
-/* Запуски идут заранее, по четыре разом: каждый — свой процесс и секунды ожидания базы. */
+/* Runs start ahead of time, four in parallel: each is its own process and seconds of waiting for the DB. */
 const queues: Promise<unknown>[] = Array.from({ length: 4 }, () => Promise.resolve())
 const outcomes = new Map(
   ['', OUTSIDERS, ONLY_BAN, PARALLEL, ...Object.keys(FLAWS)].map((flaws, index) => {
     const outcome = queues[index % queues.length]!.then(() => run(flaws))
-    /* Об ошибке скажет тест, который этого запуска ждёт. */
+    /* The error will be reported by the test that waits for this run. */
     queues[index % queues.length] = outcome.catch(() => undefined)
     return [flaws, outcome]
   }),
@@ -298,8 +301,9 @@ test('правила, которое не краснеет ни от чего, �
   expect((await outcomes.get(''))?.all).toEqual([...proven].toSorted())
 })
 
-/* Помощник, который до запроса ищет человека по id или пишет id в адрес, списка в `userId` не ждёт: об этом ему скажут типы. */
+/* A helper that looks the person up by id before the request, or puts the id into the URL, does not expect
+   a list in `userId`: the types will tell it so. */
 const postTo = (id: string): Promise<Response> => fetch(`https://app.example.com/api/people/${id}/impersonate`)
 void (((_me, { userId }) => postTo(String(userId))) satisfies PeopleKit['impersonate'])
-// @ts-expect-error -- `userId` бывает и списком из одного id
+// @ts-expect-error -- `userId` can also be a list of one id
 void (((_me, { userId }) => postTo(userId)) satisfies PeopleKit['impersonate'])

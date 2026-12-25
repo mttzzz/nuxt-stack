@@ -10,9 +10,9 @@ import { checksSchema } from '../../src/checks/migrate.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 import { until } from '../jobs/until.ts'
 
-/* Настоящий Postgres: срок, запрет записи и блокировки — его, а не наши. */
+/* Real Postgres: the deadline, the write ban and the locks are its own, not ours. */
 
-/** Заказ без позиций — та строка, которой быть не должно. */
+/** An order with no line items is the row that must not exist. */
 export const orders = pgTable('checks_orders', {
   id: integer().primaryKey(),
   email: text().notNull(),
@@ -30,14 +30,14 @@ create or replace function checks_touch(int) returns bool language sql volatile 
 const relations = defineRelations({ orders })
 
 export interface ChecksTestDatabase extends TestDatabase {
-  /** Пул приложения на драйвере проекта, с отношениями, как у проектов. */
+  /** The application pool on the project's driver, with relations, as in the projects. */
   open: (driver?: 'postgres.js' | 'Bun.SQL') => { db: ChecksDatabase; end: () => Promise<void> }
   reset: () => Promise<void>
-  /** Заводит заказы или меняет, сколько в них позиций. */
+  /** Creates orders or changes how many line items they have. */
   put: (lines: number, ...ids: number[]) => Promise<void>
-  /** Закрывает `checks_gate` на запись и чтение, пока не позовут отданное. */
+  /** Locks `checks_gate` against writes and reads until the returned function is called. */
   closeGate: () => Promise<() => Promise<void>>
-  /** Ждёт, пока на блокировках не встанет столько запросов. */
+  /** Waits until this many queries are blocked on locks. */
   blocked: (count: number) => Promise<true>
 }
 

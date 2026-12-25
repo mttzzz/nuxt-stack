@@ -1,28 +1,29 @@
-/* ПИСЬМО С ОДНОРАЗОВЫМ КОДОМ: тема, HTML и текст. Почтовые клиенты понимают таблицы и стили в атрибутах, поэтому вёрстка такая; картинок
-   и шрифтов письмо не грузит. Карточка тёмная в любой почте. Отправляет его проект. */
+/* EMAIL WITH A ONE-TIME CODE: subject, HTML and text. Mail clients understand tables and styles in attributes, hence this markup; the email
+   loads no images or fonts. The card is dark in any mail client. The project sends it. */
 
 export interface LetterBrand {
-  /** Название в шапке и в теме: адрес сайта или имя. */
+  /** Name in the header and in the subject: the site address or a name. */
   name: string
   url: string
-  /** Основной цвет и второй: им — точки названия и первая половина кода. На фоне карточки оба должны читаться. */
+  /** Main color and second color: the second is used for the dots of the name and the first half
+   * of the code. Both must be readable on the card background. */
   colors: readonly [string, string]
-  /** Фон и рамка карточки. */
+  /** Card background and border. */
   card?: { background: string; border: string }
 }
 
 export interface CodeLetterOptions {
   code: string
   brand: LetterBrand
-  /** Сколько живёт код — `expiresIn` плагина `emailOTP`, по умолчанию 300. */
+  /** How long the code stays valid — `expiresIn` of the `emailOTP` plugin, 300 by default. */
   expiresInSeconds?: number
-  /** Для чего код: подпись над ним. */
+  /** What the code is for: the caption above it. */
   title?: string
-  /** По умолчанию — `title` и название. */
+  /** Defaults to `title` and the name. */
   subject?: string
-  /** Что делать тому, кто кода не просил. */
+  /** What someone who did not request the code should do. */
   unasked?: string
-  /** Показать код в строке предпросмотра: с ней он виден и в уведомлении на заблокированном экране. */
+  /** Show the code in the preview line: with it the code is also visible in a notification on a locked screen. */
   previewCode?: boolean
 }
 
@@ -58,12 +59,12 @@ export function codeLetter({
   unasked = 'Не обращайте внимания на это письмо: без кода войти нельзя.',
   previewCode = true,
 }: CodeLetterOptions): CodeLetter {
-  /* Перевод строки в теме — это ещё один заголовок письма. */
+  /* A line break in the subject is one more email header. */
   const subject = (ownSubject ?? `${title} в ${name}`).replaceAll(/\p{Cc}/gu, ' ')
   const [main, second] = colors
   const life = lifetime(expiresInSeconds)
   const half = Math.ceil(code.length / 2)
-  /* На телефоне в 320 пикселей внутри карточки остаётся 230, а жирная буква бывает шириной в 0,6 своего размера. */
+  /* On a 320-pixel phone 230 remain inside the card, and a bold letter can be as wide as 0.6 of its size. */
   const nameSize = Math.min(28, Math.floor(230 / (0.6 * name.length)))
   const nameHtml = name.split('.').map(escapeHtml).join(`<span style="color:${second}">.</span>`)
   const rule = (margin: string): string =>

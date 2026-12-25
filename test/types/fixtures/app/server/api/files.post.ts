@@ -11,18 +11,18 @@ const uploads = createUploads({
   purposes: { contract: { rule: fileRule({ maxMb: 1, formats: ['PDF'] }), folder: (dealId) => `deals/${dealId}` } },
 })
 
-/* Событие под обёрткой доступа подходит как есть, а итог `prepare` приходит в `save` со своим типом. */
+/* The event under the access wrapper fits as is, and the result of `prepare` reaches `save` with its own type. */
 export default defineAuthenticatedEventHandler(async (event) => {
   const body: { keys: string[]; title: string } = await readBody(event)
   const save = () => Promise.resolve('записано')
-  /* Ключ ровно один — и файл в `save` есть всегда. */
+  /* There is exactly one key — so `save` always has a file. */
   const one: { keys: [string] } = await readBody(event)
   await uploads.write(event, 'contract', { target: '7', body: one, save: async (_tx, [file]) => file.key })
-  // @ts-expect-error -- не названо, чей это файл
+  // @ts-expect-error -- it is not stated whose file this is
   await uploads.write(event, 'contract', { body, save })
-  // @ts-expect-error -- такой цели нет
+  // @ts-expect-error -- there is no such target
   await uploads.write(event, 'contact', { target: '7', body, save })
-  // @ts-expect-error -- человека нет: событие не под обёрткой
+  // @ts-expect-error -- there is no person: the event is not under the wrapper
   await uploads.write({ req: event.req, res: event.res }, 'contract', { target: '7', body, save })
   return uploads.write(event, 'contract', {
     target: '7',

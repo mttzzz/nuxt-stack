@@ -1,4 +1,4 @@
-/* СЕРВЕР ОТКАЗАЛ ИЛИ МОЛЧИТ, А СТРАНИЦА ОТКРЫТА: экран обязан сказать об этом словами. Минуты проматываются: часы страницы подставные. */
+/* THE SERVER REFUSED OR IS SILENT, AND THE PAGE IS OPEN: the screen must say so in words. Minutes are skipped: page clock is fake. */
 import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Finding } from '../browser/api.ts'
@@ -7,10 +7,10 @@ import { until } from '../wait.ts'
 import type { Fault, InspectWindow } from '../window.ts'
 import { ofPage, ofRequest, readsOf } from './finding.ts'
 
-/** Слова о сбое. */
+/** Words about a failure. */
 export const SAYS =
   /не удал|не обновля|не получ|ошибк|нет связи|нет сети|недоступ|не отвеча|повтор|попробуйте|обновите|сбой|не загруз|прервал|проверьте|что-то пошло|отказ|нельзя|некоррект|неверн/iu
-/** Слова для разработчика. */
+/** Words meant for a developer. */
 export const TECHNICAL =
   /\[(?:GET|POST|PUT|PATCH|DELETE)\]|Failed to fetch|\/api\/\S+|\bundefined\b|\[object |Internal Server Error|FetchError|Load failed/u
 const EMPTY = /не найден[оыа]?|нет данных|пока нет|ничего нет|ничего не найдено|список пуст/iu
@@ -20,23 +20,23 @@ const MODES: readonly [how: Fault, name: string][] = [
   ['drop', 'обрыв сети'],
   ['hang', 'сервер молчит'],
 ]
-/** Столько запросов падает по одному: дальше у страницы всё то же. */
+/** This many requests are failed one by one: beyond that a page has more of the same. */
 const MAX_READS = 8
 const MINUTE = { ticks: 16, tickMs: 4_000 }
-/** Клиент запросов пакета спрашивает десять раз: пять попыток, а через полминуты ещё пять. */
+/** The package's query client asks ten times: five attempts, and half a minute later five more. */
 const FEW_READS = 12
-/** За столько страница отвечает на ход часов: перерисовалась или отправила запрос. */
+/** Within this time the page responds to the clock moving: it has re-rendered or sent a request. */
 const REACT_MS = 40
 
 interface Minute {
-  /** Все новые слова, даже мелькнувшие. */
+  /** All new words, even those that only flashed by. */
   flashed: string
-  /** Новые слова, оставшиеся на экране. */
+  /** New words that stayed on the screen. */
   now: string
   lines: string[]
 }
 
-/** Минута со страницей; `usual` — строки, которые на ней и так есть. */
+/** A minute with the page; `usual` is the lines it has anyway. */
 async function minute(window: InspectWindow, usual: ReadonlySet<string>): Promise<Minute> {
   const said = new Set<string>()
   const read = async (): Promise<string[]> => {
@@ -44,13 +44,13 @@ async function minute(window: InspectWindow, usual: ReadonlySet<string>): Promis
     for (const line of lines) if (!usual.has(line)) said.add(line)
     return lines
   }
-  /* Пока страница не спросила данных, сказать ей не о чем. */
+  /* Until the page has asked for data, it has nothing to say about it. */
   await until(() => readsOf(window).length > 0, 8_000)
   const isHanging = window.faults.reads?.how === 'hang'
   for (let tick = 0; tick < MINUTE.ticks; tick += 1) {
     await window.skip(MINUTE.tickMs)
     await delay(REACT_MS)
-    /* Часы страницы подставные, а сеть настоящая: на занятой машине ответ идёт дольше. */
+    /* The page clock is fake, but the network is real: on a busy machine a response takes longer. */
     if (!isHanging) await until(window.isQuiet, 1_000)
     await read()
   }
@@ -58,7 +58,8 @@ async function minute(window: InspectWindow, usual: ReadonlySet<string>): Promis
   return { flashed: [...said].join(' '), now: lines.filter((line) => !usual.has(line)).join(' '), lines }
 }
 
-/* Сеть пропала и вернулась, и на вкладку вернулись. Возврату без пропажи клиенты запросов не верят, поэтому события — от самого браузера. */
+/* The network dropped and came back, and the user returned to the tab. Query clients do not believe
+   a return without a drop, so the events come from the browser itself. */
 async function comeBack(window: InspectWindow): Promise<void> {
   const context = window.page.context()
   await context.setOffline(true)
@@ -70,7 +71,7 @@ const lostOf = (usual: ReadonlySet<string>, { lines }: Minute): string[] =>
   [...usual].filter((line) => !lines.includes(line))
 const quoted = (lines: readonly string[]): string => lines.slice(0, 3).join(' / ').slice(0, 80)
 
-/** Что не так с экраном через минуту после сбоя. */
+/** What is wrong with the screen a minute after the failure. */
 async function verdictOn(
   window: InspectWindow,
   { rule, where, usual }: { rule: string; where: string; usual: ReadonlySet<string> },
@@ -82,20 +83,22 @@ async function verdictOn(
   if (screen.length < 30 && !seen.lines.some((line) => usual.has(line))) {
     return [ofPage(`${rule}: пустой экран`, where, screen)]
   }
-  if (SAYS.test(seen.now)) return []
+  /* Words about the failure next to «nothing found» do not take it back. */
   const lie = EMPTY.exec(seen.now)?.[0]
   if (lie !== undefined) {
-    const what = `«${lie}»${SAYS.test(seen.flashed) ? ', а слова о сбое мелькнули и ушли' : ''}`
-    return [ofPage(`${rule}: выдан за пустоту`, where, what)]
+    let beside = SAYS.test(seen.flashed) ? ', а слова о сбое мелькнули и ушли' : ''
+    if (SAYS.test(seen.now)) beside = ', и рядом слова о сбое'
+    return [ofPage(`${rule}: выдан за пустоту`, where, `«${lie}»${beside}`)]
   }
+  if (SAYS.test(seen.now)) return []
   const lost = lostOf(usual, seen)
-  /* Пропадать нечему — и говорить не о чем: форма создания без справочника цела. */
+  /* Nothing to lose means nothing to say: a creation form without its lookup list is intact. */
   if (lost.length === 0 || SAYS.test(seen.flashed)) return []
   const state = (await window.call('isLoading')) ? 'через минуту всё ещё грузится' : 'нового на экране ничего'
   return [ofPage(`${rule}: молчит`, where, `${state}; пропало: ${quoted(lost)}`)]
 }
 
-/** Все чтения страницы падают тремя способами, потом по одному; потом связь возвращается, а потом падает обновление. */
+/** All of the page's reads fail in three ways, then one by one; then the connection returns, and then a refresh fails. */
 export async function failures(window: InspectWindow, path: string): Promise<Finding[] | undefined> {
   const reads = readsOf(window)
   if (reads.length === 0) return undefined
@@ -112,12 +115,12 @@ export async function failures(window: InspectWindow, path: string): Promise<Fin
     }
   }
 
-  /* Упал один запрос из нескольких: чаще всего молчат именно тогда. */
+  /* One request out of several failed: that is when pages most often stay silent. */
   for (const read of reads.length > 1 ? reads.slice(0, MAX_READS) : []) {
     window.faults = { reads: { how: 'refuse', path: read } }
     await window.open(path, { isReady: false })
     const verdict = await verdictOn(window, { rule: 'сбой одного запроса', where: read, usual })
-    /* Неважный счётчик в шапке молчит на каждой странице: причина — запрос. */
+    /* An unimportant counter in the header is silent on every page: the cause is the request. */
     found.push(...verdict.map((finding) => ({ ...finding, kind: steady(read), isShared: true })))
   }
 
@@ -131,7 +134,7 @@ export async function failures(window: InspectWindow, path: string): Promise<Fin
     found.push(ofPage('связь вернулась, а страница нет', '', `нет строк: ${quoted(missing)}`))
   }
 
-  /* Данные на экране есть, а перечитать их не вышло: человек обязан узнать, что они старые. */
+  /* There is data on screen, but rereading it failed: the person must be told that it is stale. */
   await window.open(path)
   await window.skip(61_000)
   await delay(300)
@@ -140,14 +143,16 @@ export async function failures(window: InspectWindow, path: string): Promise<Fin
   window.faults = { reads: { how: 'refuse' } }
   await comeBack(window)
   const { flashed } = await minute(window, shown)
-  const again = readsOf({ asked: window.asked.slice(asked) })
-  if (again.length > 0 && !SAYS.test(flashed)) {
-    found.push(ofRequest('обновление упало: молчит', again.toSorted().join(', ')))
+  /* A read the project has marked as silent about its failure, such as a counter in the menu, is not expected to say anything. */
+  const silent = await window.call('silentReads')
+  const owed = readsOf({ asked: window.asked.slice(asked) }).filter((read) => !silent.includes(read))
+  if (owed.length > 0 && !SAYS.test(flashed)) {
+    found.push(ofRequest('обновление упало: молчит', owed.toSorted().join(', ')))
   }
   return found
 }
 
-/** Страница стоит — сервер молчит: за минуту один адрес спрашивают не больше четырёх раз. */
+/** The page sits idle and the server is silent: one URL is requested no more than four times a minute. */
 export async function idle(window: InspectWindow): Promise<Finding[]> {
   const before = window.asked.length
   for (let tick = 0; tick < 12; tick += 1) {
@@ -164,7 +169,7 @@ export async function idle(window: InspectWindow): Promise<Finding[]> {
 const NEW_BUILD = 'ffffffff-0000-4000-8000-000000000000'
 const VERSION_WORDS = 'верси|обнов'
 
-/** Вышла новая версия: уведомление не закрывает кнопки и поля, а пустота вокруг него не ловит нажатий. */
+/** A new version is out: the notification does not cover buttons and fields, and the empty space around it does not catch clicks. */
 export async function version(window: InspectWindow): Promise<Finding[] | undefined> {
   const usual = new Set(await window.call('lines'))
   const idOf = ({ rule, kind, where }: Finding): string => `${rule} | ${kind} | ${where}`
@@ -173,7 +178,7 @@ export async function version(window: InspectWindow): Promise<Finding[] | undefi
   await window.page.route('**/builds/latest.json*', (route) =>
     route.fulfill({ headers, json: { id: NEW_BUILD, timestamp: Date.now() } }),
   )
-  /* Поды спрашивают пробами самой страницы. */
+  /* Pods are queried with the page's own probes. */
   await window.page.route('**', (route) =>
     route.request().method() === 'HEAD' ? route.fulfill({ status: 200, headers }) : route.fallback(),
   )

@@ -5,13 +5,14 @@ import { logger, reportFailedJob } from './logging.ts'
 import type { QueueSpec } from './queues.ts'
 import type { ScheduleRegistry } from './schedules.ts'
 
-/* ПРОВАЛЕННЫЕ ЗАДАЧИ. Копию каждой pg-boss кладёт в общую очередь (`deadLetter`), и сообщает о них только её потребитель — по записанному
-   итогу. Из самого обработчика событие ушло бы раньше записи: не удалась она — и о той же задаче позже пришло бы второе, «потеряна». Итог
-   потерянной пишет сам pg-boss: обработчик не уложился в срок, под убит, остановка не дождалась. */
+/* FAILED JOBS. pg-boss puts a copy of each into a shared queue (`deadLetter`), and only that queue's consumer reports them, from the
+   recorded outcome. From the handler itself the event would go out before the write: had the write failed, a second one, "lost", would come
+   later for the same job. The outcome of a lost job is written by pg-boss itself: the handler missed the deadline, the pod was killed,
+   the shutdown did not wait for it. */
 
 const POLLING_SECONDS = 15
 
-/** В копии лежит тело задачи, а в нём бывают одноразовые коды: непрочитанная живёт сутки, прочитанную удаляет потребитель. */
+/** The copy holds the job body, which can contain one-time codes: an unread one lives for a day, a read one is deleted by the consumer. */
 export const LOST_QUEUE: QueueSpec = {
   expireInSeconds: 60,
   retentionSeconds: 86_400,
@@ -21,14 +22,14 @@ export const LOST_QUEUE: QueueSpec = {
   retryBackoff: false,
 }
 
-/* Итог от `settle`: какое событие причитается задаче. `none` — о ней сообщает обработчик. */
+/* Outcome from `settle`: which event is due for the job. `none`: the handler reports it. */
 const failureOutput = z.object({ event: z.enum(['failed', 'invalid', 'none']), error: z.string() })
 export type FailureOutput = z.infer<typeof failureOutput>
 
-/* Итог от пода на 1.3.0 и раньше: он уже сообщил о задаче сам. Такие копии бывают только посреди выкатки. */
+/* Outcome from a pod on 1.3.0 or earlier: it has already reported the job itself. Such copies occur only in the middle of a rollout. */
 const reportedOutput = z.object({ reason: z.string() })
 
-/* Итог от pg-boss: ошибка целиком, а от остановки и надзора — строка или `{ message }` в `value`. */
+/* Outcome from pg-boss: the whole error, but from shutdown and supervision a string or `{ message }` in `value`. */
 const failure = z.object({ message: z.string() })
 const lostOutput = z.union([failure, z.object({ value: z.union([failure, z.string()]) })])
 
@@ -39,7 +40,7 @@ function reasonOf(output: unknown): string {
   return typeof cause === 'string' ? cause : cause.message
 }
 
-/* Процесс ушёл посреди тика: остановка не дождалась или пропала отметка. Текст, которого здесь нет, остаётся ошибкой. */
+/* The process went away mid-tick: the shutdown did not wait for it or the heartbeat was lost. A text not listed here remains an error. */
 const PROCESS_GONE = /^(?:pg-boss shut down|job heartbeat timeout)/u
 
 const MESSAGES = {
@@ -47,7 +48,7 @@ const MESSAGES = {
   invalid: 'тело задачи не по схеме, задача провалена без повторов',
 }
 
-/** Событие о задаче, чей итог записал `settle`. */
+/** Event for a job whose outcome was written by `settle`. */
 export function reportFailure(
   queue: string,
   jobId: unknown,
@@ -70,12 +71,12 @@ function report(copy: JobWithMetadata<unknown>, schedules: ScheduleRegistry): vo
   if (reportedOutput.safeParse(copy.sourceOutput).success) return
   const reason = reasonOf(copy.sourceOutput)
   const fields = { jobId: copy.sourceId, attempts: retryCount + 1, reason }
-  /* Следующий тик придёт сам, а бюджет, которого не хватило, не хватит и ему. */
+  /* The next tick will come by itself, and a budget that was not enough will not be enough for it either. */
   if (schedules[queue] !== undefined && PROCESS_GONE.test(reason)) logger.info(`${queue}: задача потеряна`, fields)
   else reportFailedJob(queue, 'lost', 'задача потеряна', fields)
 }
 
-/** Ставит потребителя очереди потерянных. */
+/** Registers the consumer of the lost jobs queue. */
 export function registerLostWorker(
   boss: Pick<PgBoss, 'work' | 'deleteJob'>,
   queue: string,
@@ -83,16 +84,16 @@ export function registerLostWorker(
 ): Promise<string> {
   const options = {
     pollingIntervalSeconds: POLLING_SECONDS,
-    /* По одной за опрос всплеск разбирался бы часами. */
+    /* At one per poll, a spike would take hours to work through. */
     batchSize: 100,
     includeMetadata: true,
-    /* Итог этой очереди записывается так же упорно, как у остальных (`database.ts`). */
+    /* The outcome of this queue is written as persistently as for the others (`database.ts`). */
     perJobResults: true,
   } as const
   return boss.work(queue, options, async (copies) => {
     for (const copy of copies) report(copy, schedules)
-    /* Сразу, а не по `deleteAfterSeconds`: чистка завершённых идёт у pg-boss раз в сутки. Не удалось — копия доживёт до неё: отказ вернул
-       бы её в очередь, и о задаче сообщили бы снова. */
+    /* Immediately, not after `deleteAfterSeconds`: pg-boss cleans up completed jobs once a day. If it fails, the copy lasts until then:
+       a rejection would return it to the queue, and the job would be reported again. */
     await boss.deleteJob(queue, copies).catch(() => undefined)
     return copies.map(({ id }) => ({ id, status: 'completed' as const }))
   })

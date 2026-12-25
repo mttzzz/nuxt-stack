@@ -7,7 +7,7 @@ definePageMeta({ access: 'public' })
 const devLogins = import.meta.dev ? ['dev@example.com'] : []
 const { own, bare } = useRoute().query
 
-/* Отвечает как клиент Better Auth; сам сервер подменяет тест. */
+/* Responds like the Better Auth client; the test substitutes the server itself. */
 async function call(path: string, body: object, { onError }: AuthFetchOptions): Promise<AuthAnswer> {
   const response = await fetch(path, { method: 'POST', body: JSON.stringify(body) })
   const answer = await response.json()

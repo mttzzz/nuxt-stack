@@ -6,8 +6,9 @@ import { defineGuard } from './guard.ts'
 const CONFIG = 'drizzle.config.ts'
 
 /**
- * Схема и миграции сходятся. Колонку, для которой миграции нет, не видят ни типы, ни сборка: запрос падает уже на живой базе. Сверяет их сам
- * drizzle-kit, по снимку последней миграции и без базы.
+ * The schema and the migrations agree. A column with no migration is invisible to both types and the build: the
+ * query only fails on the live database. drizzle-kit itself compares them, against the last migration's
+ * snapshot and without a database.
  */
 export const migrationsGuard = defineGuard('Миграции', (project) => ({
   'для каждой правки схемы есть миграция'() {
@@ -24,7 +25,7 @@ export const migrationsGuard = defineGuard('Миграции', (project) => ({
     const { stdout, stderr } = spawnSync(
       process.execPath,
       ['node_modules/drizzle-kit/bin.js', 'check', '--output', 'json'],
-      /* Базу сверка не открывает, но конфиг без адреса обычно отказывается загружаться. */
+      /* The check does not open the database, but a config without a URL usually refuses to load. */
       { cwd: project.root, encoding: 'utf8', env: { POSTGRES_URL: 'postgres://localhost/none', ...process.env } },
     )
     const answer = stdout.split('\n').findLast((line) => line.startsWith('{'))

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-/* Страница, которая ошибку чтения не читает; `?own` — говорит о ней сама, `?described` — и говорит о её разборе, `?known` — предупредила,
-   что скажет, `?menu` — рядом есть чтение, которое удалось, `?quiet` — и оно неважное, `?wrapped` — ошибку запроса проект оборачивает своей,
-   `?counter` — то же чтение нужно ещё и неважному счётчику, который смонтировался позже, `?menu=asks` — чтение рядом ходит на сервер,
-   `?fresh` — прочитанному раньше не верит и ждёт нового ответа. */
+/* A page that does not read the read error; `?own` — reports it itself, `?described` — also reports its
+   breakdown, `?known` — announced that it will report it, `?menu` — a read next to it succeeded,
+   `?quiet` — and it is unimportant, `?wrapped` — the project wraps the request error in its own,
+   `?counter` — an unimportant counter that mounted later also needs the same read, `?menu=asks` — the read
+   next to it calls the server, `?fresh` — does not trust what was read earlier and waits for a new response. */
 import { createFailureText, describeFailure } from '@mttzzz/nuxt-stack/errors'
 import { useQuery } from '@tanstack/vue-query'
 

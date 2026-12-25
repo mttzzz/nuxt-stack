@@ -57,7 +57,7 @@ describe('allows', () => {
   })
 
   test.each([viewUsers, viewPeople])('пользователь без массива прав — поломка, а не отказ', (ability) => {
-    /* Так выглядит сессия, у которой права не дочитали: молчаливое «нельзя» закрыло бы приложение всем. */
+    /* This is what a session with partly read permissions looks like: a silent "not allowed" would close the app to everyone. */
     const broken = JSON.parse('{ "id": "u1" }')
     expect(() => allows(ability, broken)).toThrow('нет массива permissions')
   })
