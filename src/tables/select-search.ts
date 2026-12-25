@@ -19,8 +19,10 @@ import {
 } from 'vue'
 
 import { watchDirectRead } from '../errors/direct-reads.ts'
+import { isFields } from '../errors/fields.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
 import { RetryIcon } from '../icons.ts'
+import { LIST_STATUS } from '../list-status.ts'
 import { cacheGeneration } from './cache.ts'
 import type { SelectOption } from './filters.ts'
 import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
@@ -28,9 +30,10 @@ import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
 export interface SelectMenuItem<V extends string | number = string | number> {
   label: string
   value: V
-  /* Ниже — у служебных строк («Загрузка…», «Не удалось загрузить список», «Повторить»), а `onSelect` ещё у вариантов, пока едет ответ на
-     набранное: выбор он отменяет. Читают их `USelectMenu` и `UInputMenu`. */
+  /* Read by `USelectMenu` and `UInputMenu`. Only the status rows and «Повторить» have them; `onSelect` is also on the options while the answer to
+     the typed text is on its way, to cancel Enter. */
   type?: 'label'
+  class?: string
   icon?: Component
   onSelect?: (event: Event) => void
 }
@@ -60,6 +63,8 @@ interface SelectSearch<V extends string | number> {
   items: ComputedRef<SelectMenuItem<V>[]>
   /** Только варианты: для кода, который ищет среди них или берёт первый. */
   options: ComputedRef<SelectMenuItem<V>[]>
+  /** `options` — ответ на то, что набрано. `false` — ещё прежние, и Enter взял бы из них чужое; в `items` это учтено. */
+  isCurrent: ComputedRef<boolean>
   searchTerm: Ref<string>
   /** Ответ едет, а показать нечего. */
   isLoading: ComputedRef<boolean>
@@ -111,15 +116,28 @@ interface AnySelectSearch extends Omit<SelectSearch<Value>, 'labelOf'> {
   setSelectedByValue(value: Value | Value[] | null | undefined): Promise<void>
 }
 
+/** Щёлкнули мышью или пальцем: Enter в списке Nuxt UI — тоже щелчок, но программный. */
+export function isByHand(event: Event): boolean {
+  const detail: unknown = Reflect.get(event, 'detail')
+  return isFields(detail) && detail.originalEvent instanceof Event && detail.originalEvent.isTrusted
+}
+
 const isOptions = (body: unknown): body is SelectOption[] => Array.isArray(body)
 
 const LOADING = 'Загрузка…'
 const UNREAD = 'Не загружено'
 const ABSENT = 'Нет в списке'
-/* Строки, которые не выбрать: значения у них свои, пустое нашёл бы поиск варианта по незаполненному полю. */
-const loadingRow: SelectMenuItem = { type: 'label', value: 'nuxt-stack:loading', label: LOADING }
-const refusalRow = (label: string): SelectMenuItem => ({ type: 'label', value: 'nuxt-stack:failure', label })
-const unreadRow = refusalRow('Не удалось загрузить список')
+/* Rows nobody can pick. Headings, not disabled options: Nuxt UI highlights the first option only when the list had none before it, and without the
+   highlight Enter picks nothing or a neighbour. Their `value` is never empty: the menu would find it as the option of a blank field. */
+const statusRow = (value: string, label: string): SelectMenuItem => ({
+  type: 'label',
+  value: `nuxt-stack:${value}`,
+  label,
+  class: LIST_STATUS,
+})
+const loadingRow = statusRow('loading', LOADING)
+const unreadRow = statusRow('failure', 'Не удалось загрузить список')
+const forbiddenRow = statusRow('failure', 'Нет доступа к списку')
 
 /* Второй щелчок по «Повторить» и второй Enter приходят, когда ответ уже есть: на месте строки стоял бы чужой вариант. */
 const HOLD_MS = 500
@@ -330,8 +348,11 @@ export function useSelectSearch(settings: SelectSearchOptions<Value>): AnySelect
       if (flight !== controller) return
       const refusal = describeFailure(error)
       failure.value = refusal
-      /* Права забрали: прежний список больше не показывается. */
-      if (refusal.kind === 'unauthorized' || refusal.kind === 'forbidden') forgetLists()
+      /* Права забрали: прежний список больше не показывается. Названия выбранного остаются: они и так стоят в записи, которую человек видит. */
+      if (refusal.kind === 'unauthorized' || refusal.kind === 'forbidden') {
+        seen.clear()
+        hide()
+      }
     }
     loading.value = false
     settle()
@@ -436,33 +457,36 @@ export function useSelectSearch(settings: SelectSearchOptions<Value>): AnySelect
       void retry()
     },
   }
-  /* Ответа на набранное ещё нет: нажатый сразу Enter и щелчок выбрали бы строку прежней выдачи — чужую запись. */
+  /* Ответа на набранное ещё нет, на экране прежняя выдача. Enter взял бы подсвеченную в ней строку вслепую, а щелчком человек берёт ту, что
+     видит. */
   const notYet = (item: SelectMenuItem): SelectMenuItem => ({
     ...item,
     onSelect(event) {
+      if (isByHand(event)) return
       event.preventDefault()
       focusInput(event)
     },
   })
   /* Пока едет повтор, на месте кнопки — «Загрузка…», а слова над ней прежние: окно не сжимается, и второй щелчок не приходится мимо него. */
   const retrying = (): SelectMenuItem[] => [...withChosen([]), unreadRow, loadingRow]
+  const isCurrent = computed(() => searchTerm.value === '' || (isAnswered.value && searchTerm.value === search.value))
   const items = computed(() => {
     if (isHeld.value) return retrying()
-    const isCurrent = searchTerm.value === '' || (isAnswered.value && searchTerm.value === search.value)
-    const rows = isCurrent ? options.value : options.value.map(notYet)
+    const rows = isCurrent.value ? options.value : options.value.map(notYet)
     if (isAnswered.value) return rows
     if (isLoading.value) return failure.value && !ownFailure ? retrying() : [...rows, loadingRow]
     if (failure.value === undefined || ownFailure) return rows
     const { kind } = failure.value
     const isForbidden = kind === 'forbidden' || kind === 'unauthorized'
-    const words = isForbidden ? [refusalRow('Нет доступа к списку')] : [unreadRow, retryRow]
+    const words = isForbidden ? [forbiddenRow] : [unreadRow, retryRow]
     return [...rows, ...words]
   })
 
   const selected = computed<Selected>({
     get: () => (multiple ? chosen.value : chosen.value[0]),
-    set(next) {
-      const taken = [next].flat().filter((item) => item !== undefined)
+    /* `null` шлёт крестик `clear` у `USelectMenu`. */
+    set(next: Selected | null) {
+      const taken = [next].flat().filter((item) => item !== undefined && item !== null)
       learn(taken.map((item) => toRaw(item)).filter((item) => !blanks.has(item)))
       pick(taken.map(({ value }) => value))
     },
@@ -506,6 +530,7 @@ export function useSelectSearch(settings: SelectSearchOptions<Value>): AnySelect
   return {
     items,
     options,
+    isCurrent,
     searchTerm,
     selected,
     isLoading,

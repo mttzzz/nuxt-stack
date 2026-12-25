@@ -135,9 +135,9 @@ describe.each(engines)('$name', ({ launch }) => {
 
     test('сервер лежит при открытии -> сказано через три секунды, а не после всех повторов; ожил -> полоски нет', async () => {
       await open('/?retrying', say(503))
-      await pass(2000)
+      await pass(1000)
       expect(await strip().count()).toBe(0)
-      await pass(2000)
+      await pass(3000)
       expect(await words()).toEqual(MISSING)
       expect(reads).toBeLessThan(4)
 
@@ -163,7 +163,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await page.getByText('Заказ 1').waitFor()
       answer = say(503)
       await reread()
-      await pass(2000)
+      await pass(1000)
       expect(await strip().count()).toBe(0)
       await pass(4000)
       expect((await words())[0]).toStartWith('Данные не обновляются с ')
@@ -185,9 +185,9 @@ describe.each(engines)('$name', ({ launch }) => {
 
     test('сервер молчит десять секунд -> сказано; сами не прерываем, «Повторить» спрашивает заново', async () => {
       await open('/', hang)
-      await pass(8000)
+      await pass(7000)
       expect(await strip().count()).toBe(0)
-      await pass(4000)
+      await pass(5000)
       expect(await words()).toEqual(['Сервер отвечает дольше обычного', 'Ждём. Можно спросить ещё раз.', 'Повторить'])
       await pass(120_000)
       expect(reads).toBe(1)
@@ -227,6 +227,30 @@ describe.each(engines)('$name', ({ launch }) => {
       await page.getByText('Заказ 1').waitFor()
     })
 
+    test('сервер молчит и на повтор -> второе нажатие спрашивает снова, а полоска остаётся', async () => {
+      await open('/', hang)
+      await pass(12_000)
+      await askAgain()
+      await pass(11_000)
+      const seen = page.evaluate(
+        () =>
+          new Promise<boolean>((resolve) => {
+            const watcher = new MutationObserver(() => {
+              if (document.querySelector('[role="alert"]') === null) resolve(false)
+            })
+            watcher.observe(document.body, { childList: true, subtree: true })
+            /* Часы страницы стоят: ждёт сам тест. */
+            Object.assign(globalThis, { finish: () => resolve(true) })
+          }),
+      )
+      await askAgain()
+      await page.waitForTimeout(500)
+      await page.evaluate(() => void Reflect.apply(Reflect.get(globalThis, 'finish'), undefined, []))
+      expect(await seen, 'полоска не пропадала').toBe(true)
+      expect(reads).toBe(3)
+      expect((await words())[0]).toBe('Сервер отвечает дольше обычного')
+    })
+
     test('нажали «Повторить», ушли на соседнюю вкладку и вернулись -> запрос жив, ответ на экране', async () => {
       const { promise: isLet, resolve: letGo } = Promise.withResolvers<undefined>()
       await open('/', async (route) => {
@@ -243,6 +267,38 @@ describe.each(engines)('$name', ({ launch }) => {
       letGo(undefined)
       await page.getByText('Заказ 1').waitFor()
       expect(reads).toBe(2)
+    })
+
+    test('после отказа новый запрос замолчал -> прерываем сами, но не при возврате на вкладку', async () => {
+      await open('/', say(500))
+      await strip().waitFor()
+      answer = hang
+      await pass(32_000)
+      expect(reads, 'спросили сами').toBe(2)
+      await pass(20_000)
+      await show(false)
+      await show(true)
+      await pass(1000)
+      expect(reads).toBe(2)
+
+      answer = say(200)
+      await pass(45_000)
+      await page.getByText('Заказ 1').waitFor()
+      await strip().waitFor({ state: 'detached' })
+      expect(reads).toBe(3)
+    })
+
+    test('одно чтение отказало, другое молчит -> «Повторить» спрашивает сразу о двух', async () => {
+      await open('/?menu=asks', (route) => (route.request().url().endsWith('?menu') ? hang() : say(500)(route)))
+      await strip().waitFor()
+      await pass(12_000)
+      const before = asked.length
+      answer = say(200)
+      await askAgain()
+      await page.getByText('Заказ 1').waitFor()
+      expect(asked.slice(before).toSorted()).toEqual(['', '?menu'])
+      await pass(1000)
+      expect(await strip().count()).toBe(0)
     })
 
     test('возврат на вкладку долгое чтение не прерывает', async () => {
@@ -262,9 +318,9 @@ describe.each(engines)('$name', ({ launch }) => {
       await show(false)
       await pass(30_000)
       await show(true)
-      await pass(8000)
+      await pass(6000)
       expect(await strip().count()).toBe(0)
-      await pass(4000)
+      await pass(6000)
       await strip().waitFor()
     })
 
@@ -274,10 +330,10 @@ describe.each(engines)('$name', ({ launch }) => {
       await leave()
       await page.getByRole('link', { name: 'Назад' }).click()
       await page.getByRole('heading', { name: 'Заказы' }).waitFor()
-      await pass(8000)
+      await pass(7000)
       expect(reads).toBe(2)
       expect(await strip().count()).toBe(0)
-      await pass(4000)
+      await pass(5000)
       await strip().waitFor()
     })
 
@@ -288,9 +344,9 @@ describe.each(engines)('$name', ({ launch }) => {
       answer = hang
       await page.getByRole('link', { name: 'За свежими' }).click()
       await page.getByText('Ждём свежих').waitFor()
-      await pass(8000)
+      await pass(7000)
       expect(await strip().count()).toBe(0)
-      await pass(4000)
+      await pass(5000)
       expect((await words())[0]).toBe('Сервер отвечает дольше обычного')
       answer = say(200)
       await askAgain()
@@ -549,7 +605,29 @@ describe.each(engines)('$name', ({ launch }) => {
     await strip().waitFor({ state: 'detached' })
   })
 
+  test('таблица не загрузилась и молчит -> говорит полоска, «Повторить» её загружает', async () => {
+    await open('/table', say(500))
+    await strip().waitFor()
+    expect(await words()).toEqual(MISSING)
+    answer = rows('строка')
+    await askAgain()
+    await page.getByText('строка').waitFor()
+    await strip().waitFor({ state: 'detached' })
+  })
+
+  test('таблица назвала сбой сама -> второй раз не говорим', async () => {
+    await open('/table?own', say(500))
+    await page.getByText('Таблица не загрузилась').waitFor()
+    await expectNone()
+  })
+
   describe('селект читает мимо vue-query', () => {
+    /* Слова «нет данных» Nuxt UI пишет над самим списком, вне его роли. */
+    const listLines = async (): Promise<string[]> => {
+      const text = await page.locator('[data-slot="content"][data-state="open"]').last().innerText()
+      return text.split('\n').filter((line) => line.trim() !== '')
+    }
+
     test('выдача упала -> полоска та же, «Повторить» читает список заново', async () => {
       await open('/form', say(500))
       await strip().waitFor()
@@ -578,7 +656,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await field.click()
       const list = page.getByRole('listbox')
       await list.getByText('Не удалось загрузить список').waitFor()
-      expect(await list.innerText()).not.toContain('No data')
+      expect(await listLines()).toEqual(['Не удалось загрузить список', 'Повторить'])
       expect(await field.innerText()).toBe('Не выбран')
 
       answer = say(200)
@@ -598,7 +676,43 @@ describe.each(engines)('$name', ({ launch }) => {
       await field.click()
       const list = page.getByRole('listbox')
       await list.getByText('Загрузка…').first().waitFor()
-      expect(await list.innerText()).not.toContain('No data')
+      expect(await listLines()).toEqual(['Загрузка…', 'Загрузка…'])
+    })
+
+    test('пустое поле, ответа ещё нет -> только «Загрузка…», и её не выбрать', async () => {
+      await open('/window', () => new Promise<void>(() => {}))
+      const field = page.getByLabel('Получатель')
+      await field.click()
+      const row = page.getByRole('listbox').getByText('Загрузка…')
+      await row.waitFor()
+      expect(await listLines()).toEqual(['Загрузка…'])
+      const { x, y } = (await row.boundingBox())!
+      await page.mouse.click(x + 10, y + 5)
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(300)
+      expect([await listLines(), await field.innerText()]).toEqual([['Загрузка…'], 'Не выбран'])
+    })
+
+    test('the answer comes into an open list -> Enter takes its first option', async () => {
+      const { promise: isAnswered, resolve: release } = Promise.withResolvers<undefined>()
+      await open('/window', async (route) => {
+        await isAnswered
+        await say(200)(route)
+      })
+      const field = page.getByLabel('Получатель')
+      await field.click()
+      await page.getByRole('listbox').getByText('Загрузка…').waitFor()
+      release(undefined)
+      await page.getByRole('option', { name: 'Заказ 1' }).waitFor()
+      await page.keyboard.press('Enter')
+      await field.getByText('Заказ 1').waitFor()
+    })
+
+    test('нет прав на список -> сказано одно это', async () => {
+      await open('/window', say(403))
+      await page.getByLabel('Получатель').click()
+      await page.getByRole('listbox').getByText('Нет доступа к списку').waitFor()
+      expect(await listLines()).toEqual(['Нет доступа к списку'])
     })
 
     test.each(['щелчок', 'Enter'])('второй %s по «Повторить» чужого варианта не выбирает', async (how) => {

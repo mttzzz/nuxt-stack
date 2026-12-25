@@ -115,8 +115,9 @@ export function useInfiniteRows<Row, Extra = unknown>(
   const status = shallowRef<RowsStatus>('idle')
   const failure = shallowRef<Failure>()
   const pending = shallowRef<Row[]>([])
-  /* Отдельно от `failure`: строки на экране целы, а о сбое скажет общая полоска. */
-  const staleFailure = shallowRef<unknown>()
+  /* Последний сбой, пока на него нет ответа: о нём говорит общая полоска. От `failure` отдельно: ту стирает уже новая попытка, и полоска
+     мигала бы. `staleSince` — строки на экране целы, но прежние. */
+  const unanswered = shallowRef<{ error: unknown; staleSince?: number }>()
   let loadedAt = 0
   const nearTop = shallowRef(true)
   const scrollTopSeq = shallowRef(0)
@@ -194,13 +195,9 @@ export function useInfiniteRows<Row, Extra = unknown>(
     )
   }
 
-  function markFresh(): void {
-    staleFailure.value = undefined
-    loadedAt = Date.now()
-  }
-
   function swap(request: Request, page: ListPage<Row, Extra>): void {
-    markFresh()
+    loadedAt = Date.now()
+    unanswered.value = undefined
     restarts += 1
     shown.value = request
     rows.value = page.data
@@ -246,7 +243,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
       extra.value = undefined
       pending.value = []
       jumpOnSwap = false
-      staleFailure.value = undefined
+      unanswered.value = { error }
       /* Сервер только что отказал: отложенное на время загрузки перечитает «Повторить» или следующее событие. */
       wantsHead = undefined
       failure.value = describeFailure(error)
@@ -284,7 +281,9 @@ export function useInfiniteRows<Row, Extra = unknown>(
           known.add(key)
           return fresh.get(key) ?? row
         })
-        markFresh()
+        loadedAt = Date.now()
+        /* Не пришла следующая страница — свежая голова этого не меняет. */
+        if (status.value !== 'error') unanswered.value = undefined
         pending.value = page.data.filter((row) => !known.has(rowKey(row)))
         totalItems.value = page.totalItems
         extra.value = page.extra
@@ -292,7 +291,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
       remember(request, page)
     } catch (error) {
       /* Строки остаются, а событие уже учтено и второй раз не придёт: догонит полоска. */
-      if (mine === epoch && shown.value !== undefined) staleFailure.value = error
+      if (mine === epoch && shown.value !== undefined) unanswered.value = { error, staleSince: loadedAt }
     }
   }
 
@@ -359,6 +358,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
         nextCursor.value = page.nextCursor
       }
       status.value = 'success'
+      if (unanswered.value?.staleSince === undefined) unanswered.value = undefined
     } catch (error) {
       if (mine !== epoch) return
       if (list !== restarts) {
@@ -366,6 +366,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
         return
       }
       failure.value = describeFailure(error)
+      unanswered.value = { error }
       failedMore = true
       status.value = 'error'
     }
@@ -478,10 +479,14 @@ export function useInfiniteRows<Row, Extra = unknown>(
   }
   /* На сервере область компонента не закрывается: слушатель копился бы на каждый запрос. */
   watchDirectRead({
-    error: () => staleFailure.value,
+    error: () => unanswered.value?.error,
     hasData: () => shown.value !== undefined,
-    staleSince: () => loadedAt,
-    retry: readHead,
+    staleSince: () => unanswered.value?.staleSince,
+    retry() {
+      if (status.value === 'error') return retry()
+      /* Список уже перечитывают, и срок у этого чтения свой. */
+      return status.value === 'pending' ? queue() : readHead()
+    },
   })
   if (!import.meta.server) globalThis.document?.addEventListener('visibilitychange', onVisible)
   if (getCurrentScope()) {

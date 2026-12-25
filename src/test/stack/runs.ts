@@ -18,6 +18,11 @@ const CLI = fileURLToPath(new URL('../../cli/index.ts', import.meta.url))
 const HELD = '--held='
 const LOG_TAIL_LINES = 40
 
+/** Описание стенда, который поднимают прогоны. */
+export const STACK_FILE = 'test/stack.ts'
+/** С этим кодом держатель выходит, когда исходники изменились, пока он собирал: его запускают заново. */
+export const SOURCES_CHANGED = 75
+
 /** Меняют только тесты пакета: проекту этот модуль недоступен. */
 export const timing = {
   /** Сколько серверу даётся на старт. */
@@ -35,8 +40,8 @@ export const timing = {
 /** `held` — стенд живёт, пока живы прогоны; `manual` — поднят руками, и гасят его руками. */
 type StandKind = 'held' | 'manual'
 
-/** Пометка держателя прогонов: какой стенд он держит. У поднятого руками её нет. */
-export const heldStandOf = (argv: readonly string[]): string | undefined =>
+/** Пометка держателя прогонов: порт его стенда. У поднятого руками её нет. */
+export const heldPortOf = (argv: readonly string[]): string | undefined =>
   argv.find((arg) => arg.startsWith(HELD))?.slice(HELD.length)
 
 async function tryLock(path: string): Promise<Server | undefined> {
@@ -104,15 +109,22 @@ export function register(root: string, run: string, kind: StandKind): void {
 export const hasWaited = (root: string, run: string): boolean => isNoted(root, run, 'waited')
 export const setWaited = (root: string, run: string): void => note(root, run, 'waited')
 
+/** Прогон, который уже принял стенд: сам процесс или кто-то из его предков. */
+export function acceptedRunOf(root: string, pid: number): string | undefined {
+  for (let ancestor = pid; ancestor > 0; ancestor = parentOf(ancestor)) {
+    const run = identify(ancestor)
+    if (run !== undefined && acceptedStand(root, run) !== undefined) return run
+  }
+  return undefined
+}
+
 /**
  * Прогон, к которому относится этот процесс, — главный процесс раннера. Сначала ищем среди предков уже принявшего стенд: программа, которую
  * запустил тест, — часть прогона, и как новый прогон она ждала бы конца того, кто ждёт её.
  */
 export function currentRun(root: string): string {
-  for (let pid = process.pid; pid > 1; pid = parentOf(pid)) {
-    const run = identify(pid)
-    if (run !== undefined && acceptedStand(root, run) !== undefined) return run
-  }
+  const accepted = acceptedRunOf(root, process.pid)
+  if (accepted !== undefined) return accepted
   /* `process.argv` в прелоаде Bun подменяет; `TEST_WORKER_INDEX` ставит своим воркерам Playwright. */
   const isWorker = argvOf(process.pid).includes('--test-worker') || process.env.TEST_WORKER_INDEX !== undefined
   const run = identify(isWorker ? process.ppid : process.pid)
@@ -122,15 +134,16 @@ export function currentRun(root: string): string {
 
 /**
  * Запускает держателя стенда. Через `sh`, который сразу выходит: своих детей `bun test` гасит после каждого файла, даже отвязанных. Код
- * выхода дописывает в журнал он же — от чего бы держатель ни умер.
+ * выхода дописывает в журнал он же — от чего бы держатель ни умер. И он же начинает заново, если исходники изменились посреди сборки: новым
+ * процессом, потому что описание стенда со всеми импортами прежний уже прочёл.
  */
-export async function startHolder(root: string, run: string, stand: string): Promise<void> {
+export async function startHolder(root: string, run: string, port: string): Promise<void> {
   const log = join(root, STAND_LOG)
   mkdirSync(dirname(log), { recursive: true })
   rmSync(log, { force: true })
   const output = openSync(log, 'a')
-  const script = '("$@"; echo "[test:server] код выхода $?") &'
-  const holder = ['bun', CLI, 'test:server', 'test/stack.ts', `${HELD}${stand}`]
+  const script = `(for build in 1 2 3; do "$@"; code=$?; [ $code = ${SOURCES_CHANGED} ] || break; done; echo "[test:server] код выхода $code") &`
+  const holder = ['bun', CLI, 'test:server', STACK_FILE, `${HELD}${port}`]
   const shell = spawn('sh', ['-c', script, 'sh', ...holder], {
     cwd: root,
     /* То, с которым запустили прогон: своё прелоад успевает переписать значениями из `.env.test`, а стенду нужны настоящие адреса и
@@ -144,7 +157,17 @@ export async function startHolder(root: string, run: string, stand: string): Pro
   await once(shell, 'exit')
 }
 
-export function standFailure(root: string): Error {
+/** Конец журнала достаётся первому отказу прогона: прелоад исполняется в каждом файле, и в сотне копий итог утонул бы. */
+export function standFailure(root: string, run: string): Error {
+  if (isNoted(root, run, 'told')) {
+    /* Без стека: вместе с ним Bun печатает и кусок исходника. */
+    const { stackTraceLimit } = Error
+    Error.stackTraceLimit = 0
+    const error = new Error(`Стенд не поднялся или погас: причина — в первой ошибке прогона и в ${STAND_LOG}`)
+    Error.stackTraceLimit = stackTraceLimit
+    return error
+  }
+  note(root, run, 'told')
   const log = join(root, STAND_LOG)
   const lines = existsSync(log) ? readFileSync(log, 'utf8').trimEnd().split('\n') : []
   return new Error(`Стенд не поднялся или погас. Конец ${STAND_LOG}:\n${lines.slice(-LOG_TAIL_LINES).join('\n')}`)

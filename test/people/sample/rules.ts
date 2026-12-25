@@ -17,36 +17,49 @@ const call = ({ cookie }: Person, method: string, path: string, body: object = {
     body: JSON.stringify(body),
   })
 
-async function signInOwner(): Promise<Person> {
+/* Второго с тем же адресом база не примет: правила обязаны позвать это один раз. */
+async function protectedPerson(): Promise<Person> {
   const person = await (has('test-outsiders') ? portal.outsider : portal.person)('chief', portal.owner)
   if (has('test-lost-owner')) await portal.forget(person)
   return person
 }
-let owner: Promise<Person> | undefined
 
 const people = {
   ranks: ROLES,
   managers: MANAGERS,
   person: (role) => (has('test-outsiders') ? portal.outsider : portal.person)(role),
-  read: portal.find,
+  read: portal.read,
   sessions: portal.sessionsOf,
 } satisfies Partial<PeopleKit>
 const ban: PeopleKit['act']['ban'] = (me, id) => call(me, 'POST', `/api/people/${id}/ban`)
 
 const kit: PeopleKit = {
   ...people,
-  protectedPerson: () => (owner ??= signInOwner()),
+  protectedPerson,
   act: {
     rename: (me, id) => call(me, 'PATCH', `/api/people/${id}`, { name: `Имя ${crypto.randomUUID()}` }),
+    edit: (me, id) =>
+      call(me, 'PATCH', `/api/people/${id}`, { image: `https://files.example.com/${crypto.randomUUID()}.png` }),
     changeEmail: (me, id) => call(me, 'PATCH', `/api/people/${id}`, { email: newEmail('new') }),
     ban,
     unban: (me, id) => call(me, 'POST', `/api/people/${id}/unban`),
     remove: (me, id) => call(me, 'DELETE', `/api/people/${id}`),
   },
   setRole: (me, id, role) => call(me, 'PATCH', `/api/people/${id}`, { role }),
-  create: (me, role) => call(me, 'POST', '/api/people', { name: 'Новый Человек', email: newEmail('new'), role }),
-  async impersonate(me, userId) {
-    const response = await call(me, 'POST', '/api/auth/admin/impersonate-user', { userId })
+  saveCard: (me, id, role) =>
+    call(me, 'PATCH', `/api/people/${id}`, {
+      ...(!has('test-nameless-card') && { name: `Имя ${crypto.randomUUID()}` }),
+      role,
+    }),
+  create: (me, role, email) =>
+    call(me, 'POST', '/api/people', {
+      name: 'Новый Человек',
+      email: has('test-own-email') ? newEmail('own') : email,
+      role,
+    }),
+  async impersonate(me, body) {
+    if (has('parallel')) await portal.ownerEntersElsewhere()
+    const response = await call(me, 'POST', '/api/auth/admin/impersonate-user', body)
     return has('test-lost-cookie') ? new Response(null, { status: response.status }) : response
   },
 }

@@ -7,18 +7,29 @@ import type { timing } from '../../../src/test/stack/runs.ts'
 const STACK = join(import.meta.dirname, '../../../src/test/stack')
 
 /* Вместо Nuxt — программа, которая кладёт в `.output` то же, на что опирается стенд: сервер с подписью сборки и её манифест. Настоящую
-   сборку проверяет nuxt.test.ts. Прерванная на `.tmp/build-ms`, она, как и настоящая, оставляет новый сервер рядом с прежним манифестом. */
+   сборку проверяет nuxt.test.ts. Как и настоящая, исходники она читает по ходу дела, а прежний `.output` сносит только перед сборкой
+   сервера. */
 const FAKE_NUXT = `#!/usr/bin/env bun
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+const SOURCE = 'server/api/items.get.ts'
 mkdirSync('.tmp', { recursive: true })
 const ms = existsSync('.tmp/build-ms') ? Number(readFileSync('.tmp/build-ms', 'utf8')) : 0
 appendFileSync('.tmp/builds', 'сборка\\n')
 if (process.env.BREAK_BUILD) process.exit(3)
 const id = crypto.randomUUID()
+const held = async (at) => { while (existsSync('.tmp/hold-' + at)) await Bun.sleep(20) }
+await Bun.sleep(ms / 2)
+await held('read')
+const source = readFileSync(SOURCE, 'utf8')
+appendFileSync('.tmp/reads', 'прочла\\n')
+if (existsSync('.tmp/build-edits')) appendFileSync(SOURCE, '// правка\\n')
+rmSync('.output', { recursive: true, force: true })
 mkdirSync('.output/server', { recursive: true })
-mkdirSync('.output/public/_nuxt/builds', { recursive: true })
 writeFileSync('.output/server/index.mjs', 'throw new Error("половина сборки")')
-await Bun.sleep(ms)
+await Bun.sleep(ms / 2)
+await held('end')
+if (source.includes('ошибка')) process.exit(3)
+mkdirSync('.output/public/_nuxt/builds', { recursive: true })
 writeFileSync('.output/public/_nuxt/builds/latest.json', JSON.stringify({ id }))
 writeFileSync('.output/build-env.json', JSON.stringify(process.env))
 writeFileSync('.output/server/index.mjs', \`
@@ -33,13 +44,16 @@ Bun.serve({
   hostname: '127.0.0.1',
   fetch({ url }) {
     if (existsSync('.tmp/unhealthy')) return Response.json({ status: 'базы нет' }, { status: 503, headers })
+    if (url.endsWith('/source')) return new Response(\${JSON.stringify(source)}, { headers })
     return Response.json(url.endsWith('/env') ? process.env : { status: 'ready' }, { headers })
   },
 })
 \`)
 `
 
-const MIGRATE = `import postgres from '${join(import.meta.dirname, '../../../node_modules/postgres')}'
+const MIGRATE = `import { appendFileSync, readdirSync } from 'node:fs'
+import postgres from '${join(import.meta.dirname, '../../../node_modules/postgres')}'
+appendFileSync('.tmp/migrations', readdirSync('drizzle').toSorted().join(' ') + '\\n')
 const sql = postgres(process.env.POSTGRES_URL, { onnotice: () => {} })
 await sql\`create table if not exists migrated (secret text, callback text)\`
 await sql\`insert into migrated values (\${process.env.NUXT_SECRET ?? ''}, \${process.env.NUXT_CALLBACK_URL ?? ''})\`
@@ -51,8 +65,11 @@ export interface FakeProject {
   port: number
   write: (file: string, text: string) => void
   readJson: (file: string) => Record<string, string>
-  /** Сколько раз собирали (`builds`) и сколько раз запускали сервер (`starts`). */
-  count: (what: 'builds' | 'starts') => number
+  /** Сколько раз собирали, сборка прочла исходники, накатили миграции и запустили сервер. */
+  count: (what: 'builds' | 'reads' | 'migrations' | 'starts') => number
+  /** Сборка замирает, ещё не прочтя исходники (`read`) или прочтя их и не кончившись (`end`), пока её не отпустят. */
+  hold: (at: 'read' | 'end') => void
+  release: (at: 'read' | 'end') => void
   remove: () => void
 }
 
@@ -72,11 +89,14 @@ export function createFakeProject(port: number, stackOptions = '', limits: Limit
       const file = join(root, '.tmp', what)
       return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').length : 0
     },
+    hold: (at) => project.write(`.tmp/hold-${at}`, ''),
+    release: (at) => rmSync(join(root, `.tmp/hold-${at}`)),
     remove: () => rmSync(root, { recursive: true, force: true }),
   }
   project.write('package.json', '{ "name": "my-app", "type": "module" }\n')
   project.write('server/api/items.get.ts', 'export default () => []\n')
   project.write('.env.test', '# тестовые значения\nNUXT_SECRET=dummy\nNUXT_KEPT=dummy\n')
+  project.write('drizzle/0001_init/migration.sql', 'select 1;\n')
   project.write('scripts/migrate.ts', MIGRATE)
   project.write(
     'test/stack.ts',

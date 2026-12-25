@@ -434,7 +434,7 @@ describe.each(engines)('$name', ({ launch }) => {
     test.each([
       ['сбоев не было', [], { status: 'ok', errors: 0 }],
       ['только обработанный', ['hook'], { status: 'ok', errors: 1 }],
-      ['непойманный', ['rejected', 'logged'], { status: 'crashed', errors: 1 }],
+      ['непойманный', ['rejected', 'logged'], { status: 'unhandled', errors: 1 }],
     ])('отметка сеанса всё равно одна: %s', async (_name, scenarios, expected) => {
       const tab = await openTab({ sdk: 'held', before: neverIdle })
       for (const scenario of scenarios) await play(tab.page, scenario)

@@ -77,7 +77,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (event === undefined || text === last) return
     last = text
     outcome.errors = 1
-    if (problem.mechanism?.handled === false) outcome.status = 'crashed'
+    if (problem.mechanism?.handled === false) outcome.status = 'unhandled'
     noticed.push({ ...problem, event: { ...event, timestamp: Date.now() / 1000, request: { url: location.href } } })
     start()
     flushLost()

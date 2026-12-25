@@ -1,0 +1,42 @@
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test'
+
+import { QueryObserver } from '@tanstack/vue-query'
+
+import { createQueryClient } from '../../src/query/index.ts'
+import { type ReadTrouble, readTrouble } from '../../src/query/trouble.ts'
+import { refused } from '../errors/helpers/fetch-errors.ts'
+
+/* Сроки, которые обещает полоска, до секунды: в браузере часы страницы идут и сами. */
+
+beforeEach(() => {
+  jest.useFakeTimers()
+  Object.assign(globalThis, { document: { visibilityState: 'visible' } })
+})
+afterEach(() => {
+  jest.useRealTimers()
+  Reflect.deleteProperty(globalThis, 'document')
+})
+
+async function microtasks(): Promise<void> {
+  for (let turn = 0; turn < 50; turn += 1) await Promise.resolve()
+}
+
+test.each([
+  ['сервер молчит', () => new Promise<never>(() => {}), 10, true],
+  ['сервер отказал, а запрос ещё повторяет сам', () => Promise.reject(refused(503, {})), 3, false],
+])('%s: срок считают от запроса, а не от первого осмотра', async (_name, queryFn, seconds, isSlow) => {
+  const client = createQueryClient({ staleTime: 0, refetchOnReturn: false })
+  const observer = new QueryObserver(client, { queryKey: ['orders'], queryFn, retryDelay: 60_000 })
+  const leave = observer.subscribe(() => {})
+  /* Полоска осматривает раз в секунду, и первый раз — через секунду после запроса. */
+  let found: ReadTrouble | undefined
+  let passed = 0
+  while (found === undefined && passed < 30) {
+    await microtasks()
+    jest.advanceTimersByTime(1000)
+    passed += 1
+    found = readTrouble(client, found)
+  }
+  expect([passed, found?.isSlow]).toEqual([seconds, isSlow])
+  leave()
+})

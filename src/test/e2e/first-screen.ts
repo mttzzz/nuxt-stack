@@ -48,7 +48,8 @@ const KINDS: Partial<Record<string, FirstScreenKind>> = {
 }
 /* Замер повторяется байт в байт, запас — на мелкие правки. Доля не годится: 3 % тяжёлой страницы — это целый набор значков. */
 const SPREAD_KB = 4
-/* Запрос, который страница откладывает таймером короче этого срока, — всё то же ожидание. */
+/* Запрос, который страница откладывает таймером короче этого срока, — всё то же ожидание, втрое дольше — уже следующее, а между ними как
+   повезёт. */
 const QUIET_MS = 100
 const READY_TIMEOUT_MS = 20_000
 
@@ -63,7 +64,6 @@ interface Asked {
 interface Paused {
   requestId: string
   networkId?: string
-  redirectedRequestId?: string
   frameId: string
   resourceType: string
   request: { url: string }
@@ -74,12 +74,12 @@ interface Finished {
 }
 
 /* Ждёт ли этого сама страница. Воркер — не она (`loaderId` пуст), и о конце его ответов браузер ей не сообщает. `prefetch` — впрок: файл,
-   который понадобится экрану, страница попросит ещё раз. favicon нужен браузеру с окном. `blob:` и `data:` по сети не идут. */
+   который понадобится экрану, страница попросит ещё раз. favicon нужен браузеру с окном. */
 function isAwaited({ loaderId, type, initiator, request }: Asked): boolean {
   if (initiator.type === 'preflight') return true
   const isFavicon = type === 'Other' && initiator.type === 'other'
   const isPrefetch = request.headers['Sec-Purpose'] === 'prefetch'
-  return loaderId !== '' && !isFavicon && !isPrefetch && request.url.startsWith('http')
+  return loaderId !== '' && !isFavicon && !isPrefetch
 }
 
 /* Исполняется в странице раньше её кода. До простоя откладывают то, без чего экран обойдётся: Nuxt — страницы по ссылкам, трекер ошибок —
@@ -111,7 +111,7 @@ async function settled(ms: number): Promise<boolean> {
  * значками и шрифтом. Только Chromium: протокола DevTools у других движков нет.
  *
  * Ответы страница получает волнами: всё, о чём она попросила, уходит разом, а следующая волна — когда ответы пришли и страница затихла.
- * Число волн и есть число ожиданий подряд, поэтому занятая машина его не меняет.
+ * Число волн и есть число ожиданий подряд: время в него не входит, и занятая машина его не меняет.
  */
 export async function measureFirstScreen(page: playwright.Page, address: string, ready: string): Promise<FirstScreen> {
   const cdp = await page.context().newCDPSession(page)
@@ -129,12 +129,11 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
   let events = 0
   let steps = 0
 
-  /* Отказ — запроса больше нет: страница отменила его или ушла. */
-  const send = (requestId: string) => void cdp.send('Fetch.continueRequest', { requestId }).catch(() => {})
   const sendHeld = () => {
     if ([...held.keys()].some((id) => awaited.has(id))) steps += 1
     for (const [id, { requestId, url, kind }] of held) {
-      send(requestId)
+      /* Отказ — запроса больше нет: страница отменила его или ушла. */
+      void cdp.send('Fetch.continueRequest', { requestId }).catch(() => {})
       if (!awaited.has(id)) continue
       const file = { url, kind, kb: 0, step: steps }
       files.push(file)
@@ -155,13 +154,8 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
     pending.delete(initiator.requestId)
   })
   cdp.on('Fetch.requestPaused', (paused: Paused) => {
-    const { requestId, networkId = requestId, redirectedRequestId, resourceType, request } = paused
+    const { requestId, networkId = requestId, resourceType, request } = paused
     events += 1
-    /* Шрифт браузер останавливает дважды, а ожидание это одно. Переадресация — ещё одно. */
-    if (sent.has(networkId) && redirectedRequestId === undefined) {
-      send(requestId)
-      return
-    }
     const isNavigation = resourceType === 'Document' && paused.frameId === frameTree.frame.id
     if (isNavigation) held.clear()
     pending.delete(networkId)
@@ -194,7 +188,8 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
   })
   await Promise.all([
     cdp.send('Network.enable'),
-    /* Перехват чужих адресов в `standTest` кеш и так выключает: числа с ним и без него обязаны быть одни. */
+    /* Перехват чужих адресов в `standTest` кеш и так выключает: числа с ним и без него обязаны быть одни. С кешем браузер ещё и
+       останавливает шрифт дважды, и одно ожидание стало бы двумя. */
     cdp.send('Network.setCacheDisabled', { cacheDisabled: true }),
     cdp.send('Fetch.enable'),
   ])

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'bun:test'
-import { existsSync, readdirSync, symlinkSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { identify } from '../../src/test/stack/processes.ts'
+import { identify, processesOf } from '../../src/test/stack/processes.ts'
 import type { FakeProject, Limits } from './helpers/fake-project.ts'
-import { startBun } from './helpers/process.ts'
+import { startBun, startProgram } from './helpers/process.ts'
 import { gone, until, useStands } from './helpers/stands.ts'
 
 /* Кто считается прогоном у разных раннеров: главный процесс, а не его воркеры. */
@@ -156,6 +156,65 @@ for (const name of ['первый', 'второй']) test(name, () => appendFile
     expect(run.output()).toMatch(/^ +1 failed$/mu)
     expect(run.output()).toMatch(/^ +3 did not run$/mu)
     expect(existsSync(join(project.root, '.tmp/tests'))).toBe(false)
+  })
+
+  it.each(['SIGTERM', 'SIGKILL'] as const)(
+    'раннера убил %s, пока воркер грузил тест, — осиротевший воркер не прогон, и стенд за ним не остаётся',
+    async (signal) => {
+      const project = await createSuite('', { lingerMs: 300 })
+      const spec = join(project.root, 'test/e2e/a.spec.ts')
+      const loading = `if (process.env.TEST_WORKER_INDEX !== undefined) {
+  appendFileSync('loading', '')
+  Bun.sleepSync(1_500)
+}
+`
+      await Bun.write(spec, `${await Bun.file(spec).text()}${loading}`)
+      const run = startRunner(project, 'один', process.execPath, ['--bun', PLAYWRIGHT, 'test', '--workers=1'])
+      await until('воркер грузит тест', () => existsSync(join(project.root, 'loading')))
+      run.kill(signal)
+      await run.exited
+      await gone(project)
+    },
+  )
+
+  it('два прогона с браузерами разом: конец одного гасит осиротевшие, а соседние целы', async () => {
+    const project = await createSuite('')
+    rmSync(join(project.root, 'test/e2e/b.spec.ts'))
+    project.write(
+      'playwright.config.ts',
+      "export default { testDir: './test/e2e', reporter: 'list', timeout: 60_000, globalTeardown: './test/teardown.ts' }\n",
+    )
+    project.write('test/teardown.ts', `export { killBrowsers as default } from '${REPO}/src/test/stack/index.ts'\n`)
+    project.write(
+      'test/e2e/a.spec.ts',
+      `import { existsSync, writeFileSync } from 'node:fs'
+
+import { expect } from '@playwright/test'
+
+import stack from '../stack'
+import { test } from './fixtures'
+
+test('страница жива до конца прогона', async ({ page }) => {
+  await page.goto(stack.host)
+  writeFileSync('.tmp/running-' + process.env.RUN, 'идёт')
+  await expect.poll(() => existsSync('.tmp/finish-' + process.env.RUN), { timeout: 50_000 }).toBe(true)
+  await page.reload()
+})
+`,
+    )
+    const [first, second] = ['первый', 'второй'].map((name) =>
+      startRunner(project, name, process.execPath, ['--bun', PLAYWRIGHT, 'test', `--output=.tmp/${name}`]),
+    )
+    await first!.started()
+    await second!.started()
+    const orphan = startProgram(project.root, 'bash', ['-c', 'exec -a /ms-playwright/chrome sleep 60'])
+    await until('есть осиротевший браузер', () =>
+      processesOf(project.root).some(({ argv }) => argv[0] === '/ms-playwright/chrome'),
+    )
+
+    expect(await first!.finish()).toBe(0)
+    await orphan.exited
+    expect(await second!.finish()).toBe(0)
   })
 
   it('сосед замолчал посреди прогона — воркер взамен упавшего прогон не останавливает', async () => {
