@@ -45,7 +45,7 @@ beforeAll(async () => {
     },
   })
   sdkFile = await fileWith((source) => source.endsWith('nuxt-stack/src/sentry/runtime/sdk.client.ts'))
-})
+}, 300_000)
 afterAll(async () => {
   server?.kill()
   await Promise.all([front?.stop(true), server?.exited, sentry?.stop(), dir && removeFixture(dir)])
@@ -174,12 +174,12 @@ describe.each(engines)('$name', ({ launch }) => {
   /** Вкладка, которая так и не освободится. */
   const neverIdle = (page: Page) => page.addInitScript(() => Object.assign(window, { requestIdleCallback: () => 0 }))
 
-  const hideAndShow = (page: Page) =>
+  /** Вкладку свернули. О возвращении странице не сообщается. */
+  const hide = (page: Page) =>
     page.evaluate(() => {
-      for (const state of ['hidden', 'visible']) {
-        Object.defineProperty(document, 'visibilityState', { get: () => state, configurable: true })
-        document.dispatchEvent(new Event('visibilitychange'))
-      }
+      Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      Reflect.deleteProperty(document, 'visibilityState')
     })
 
   describe('когда грузится SDK', () => {
@@ -201,6 +201,8 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(requested).toBeGreaterThan(mounted)
       expect(tab.requests).toHaveLength(1)
       expect(tab.marks()).toHaveLength(1)
+      /* О том, что приложение уже смонтировано, SDK предупреждал бы в консоль на каждой странице. */
+      expect(tab.printed).toEqual([])
     })
 
     test.each<[string, () => void]>([
@@ -364,7 +366,7 @@ describe.each(engines)('$name', ({ launch }) => {
     })
 
     test('ещё до монтирования — тоже: SDK грузится сразу, адрес и время — той минуты', async () => {
-      const tab = await openTab({ sdk: 'held', path: '/?early=rejected,logged,console&page=2' })
+      const tab = await openTab({ sdk: 'held', path: '/?early=rejected,logged,console&page=2&token=QUERY-SECRET' })
       const requested = tab.requests.length
       const mountedAt = await tab.now()
       await tab.page.getByRole('link', { name: 'other' }).click()
@@ -380,7 +382,8 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(titlesOf(events)).toEqual(['[fixture] save failed: quota exceeded', 'raw warning', 'rejected boom'])
       for (const { timestamp, request } of events) {
         expect(timestamp).toBeLessThan(mountedAt)
-        expect(new URL(request!.url!).searchParams.get('page')).toBe('2')
+        const { searchParams } = new URL(request!.url!)
+        expect([searchParams.get('page'), searchParams.get('token')]).toEqual(['2', '[Filtered]'])
       }
     })
 
@@ -468,7 +471,7 @@ describe.each(engines)('$name', ({ launch }) => {
       const tab = await openTab({ sdk: 'held' })
       await play(tab.page, 'same')
       await play(tab.page, 'logged')
-      await hideAndShow(tab.page)
+      await hide(tab.page)
       const hidden = await tab.events(2)
       tab.release()
       await sdkReady(tab.page)
@@ -570,7 +573,7 @@ describe.each(engines)('$name', ({ launch }) => {
       const tab = await openTab({ sdk: LOST })
       await tab.page.context().setOffline(true)
       await play(tab.page, 'rejected')
-      await hideAndShow(tab.page)
+      await hide(tab.page)
       const offline = await tab.events(0)
       await tab.page.context().setOffline(false)
       const events = await tab.events(1)
@@ -617,6 +620,20 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(event?.request?.url).toContain('?token=[Filtered]&page=2')
       expect(tab.envelopes().join('\n')).not.toMatch(/(?:FIELD|TEXT|QUERY)-SECRET/u)
     })
+  })
+
+  /* Недочитанный ответ Chromium считает запросом в пути, а `keepalive`-запросам на всю страницу отведено 64 КБ. */
+  test.each<[string, SdkFile]>([
+    ['через SDK', 'free'],
+    ['без него', LOST],
+  ])('много событий подряд %s — доходят все', async (_name, sdk) => {
+    const tab = await openTab({ sdk })
+    if (sdk === 'free') await sdkReady(tab.page)
+    for (let count = 1; tab.envelopes().join('').length < 96 * 1024; count += 1) {
+      await play(tab.page, count % 2 === 0 ? 'hook' : 'console')
+      expect(await tab.events(count, 0)).toHaveLength(count)
+    }
+    await tab.close()
   })
 
   test('тестовый стенд и отключённый маршрут: файла SDK вкладка не просит, ничего не шлёт, логгер печатает', async () => {

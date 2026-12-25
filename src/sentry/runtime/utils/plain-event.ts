@@ -19,6 +19,8 @@ export interface PlainSender {
   event: (event: Event) => void
   /** Отметка сеанса для Release Health. */
   session: (outcome: SessionOutcome) => void
+  /** Родной `fetch`: дальше его подменяют и пакет, и чужой код. */
+  fetch: typeof fetch
 }
 
 declare global {

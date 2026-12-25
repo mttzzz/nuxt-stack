@@ -1,9 +1,10 @@
-import { consoleSandbox, filterCollectedUrl, triggerHandlers } from '@sentry/core'
+import { triggerHandlers } from '@sentry/core'
 import { addBreadcrumb, captureEvent, captureException, getCurrentScope, init, isEnabled, withScope } from '@sentry/vue'
 import type { NuxtApp } from 'nuxt/app'
 
 import { ignoreErrors } from '#nuxt-stack/sentry/config'
 
+import { applyRules, SECRET_QUERY } from '../privacy.ts'
 import { reportBlockedChunks } from './utils/chunk-report.ts'
 import { buildClientSentryOptions } from './utils/client-options.ts'
 import { reportProblem } from './utils/logger-report.ts'
@@ -53,6 +54,7 @@ export function startSdk({ nuxtApp, documentUrls, noticed, isMarked }: SdkStart)
   /* Пока отправляется замеченное, часы и адрес у событий и крошек — той минуты, когда это случилось. */
   let past: Noticed | undefined
 
+  const { __nuxtStackSentry: sender } = window
   const { dsn, release, tunnelEndpoint } = nuxtApp.$config.public.sentry!
   const client = init({
     ...buildClientSentryOptions({
@@ -63,6 +65,7 @@ export function startSdk({ nuxtApp, documentUrls, noticed, isMarked }: SdkStart)
       ignoreErrors,
       documentUrls,
       isMarked,
+      nativeFetch: sender!.fetch,
     }),
     beforeBreadcrumb: (breadcrumb) =>
       past === undefined ? breadcrumb : { ...breadcrumb, timestamp: past.event.timestamp },
@@ -70,15 +73,10 @@ export function startSdk({ nuxtApp, documentUrls, noticed, isMarked }: SdkStart)
   client?.on('preprocessEvent', (event) => {
     if (past === undefined) return
     event.timestamp = past.event.timestamp
-    event.request = { ...event.request, url: filterCollectedUrl(past.event.request.url, client) }
+    event.request = { ...event.request, url: applyRules(past.event.request.url, [SECRET_QUERY]) }
   })
 
   outlet.take = send
-  outlet.print = (method, args) => {
-    consoleSandbox(() => {
-      console[method](...args)
-    })
-  }
   /* О сбоях чанков дальше говорит SDK, а не скрипт из <head>. */
   Reflect.deleteProperty(window, '__nuxtStackSentry')
   reportBlockedChunks({ captureEvent, addBreadcrumb })

@@ -116,7 +116,8 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
       session.started = session.timestamp = new Date().toISOString();
       session.attrs = { release: c.release, environment: 'production', user_agent: w.navigator.userAgent };
       post('session', session);
-    }
+    },
+    fetch: w.fetch
   };
   w.addEventListener('${CHUNK_RELOAD_BLOCKED_EVENT}', function (e) {
     var d = e.detail;

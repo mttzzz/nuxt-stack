@@ -3,6 +3,7 @@ import {
   browserSessionIntegration,
   captureConsoleIntegration,
   type init,
+  makeFetchTransport,
   vueIntegration,
 } from '@sentry/vue'
 
@@ -17,14 +18,24 @@ type ClientOptions = NonNullable<Parameters<typeof init>[0]>
 export function buildClientSentryOptions({
   documentUrls,
   isMarked,
+  nativeFetch,
   ...identity
 }: Pick<ClientOptions, 'app' | 'dsn' | 'release' | 'tunnel' | 'ignoreErrors'> & {
   documentUrls: () => ReadonlySet<string>
   /** Отметка Release Health от этой страницы уже ушла. */
   isMarked: boolean
+  nativeFetch: typeof fetch
 }): ClientOptions {
+  /* Ответ никому не нужен, но дочитать его надо: недочитанный с `no-store` Chromium считает запросом в пути, а всем таким с `keepalive` отведено
+     64 КБ на страницу, и следующие события он отклонял бы. */
+  async function send(...request: Parameters<typeof fetch>): Promise<Response> {
+    const response = await nativeFetch(...request)
+    await response.arrayBuffer()
+    return response
+  }
   return {
     ...identity,
+    transport: (options) => makeFetchTransport(options, Object.assign(send, nativeFetch)),
     dataCollection: DATA_COLLECTION,
     attachStacktrace: true,
     normalizeDepth: 8,
