@@ -10,6 +10,10 @@ const ENTRY = 'https://cdn.example.com/_nuxt/entry.js'
 const chunkError = new TypeError(`Failed to fetch dynamically imported module: ${CHUNK}`)
 const safariError = new TypeError('Importing a module script failed.')
 
+/* Чанка ждёт человек или его грузила предзагрузка по ссылке. */
+const AWAITED = { isAwaited: true }
+const PREFETCH = { isAwaited: false }
+
 const MINUTE = 60_000
 const real = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout }
 
@@ -54,15 +58,18 @@ function answer(...answers: (() => Response)[]): string[] {
   return asked
 }
 
+/* Перезагрузка на той же странице. Словом, а не `undefined`: пустой список и `[undefined]` для `toEqual` равны. */
+const IN_PLACE = 'на месте'
+
 function setup(options: Partial<ChunkGuardOptions> = {}) {
-  const reloads: (string | undefined)[] = []
+  const reloads: string[] = []
   const reports: ChunkReloadBlockedEventDetail[] = []
   const guard = createChunkGuard({
     buildId: 'build-1',
     entryUrl: ENTRY,
     retried: false,
     isLeaving: () => false,
-    reload: (target) => reloads.push(target),
+    reload: (target = IN_PLACE) => reloads.push(target),
     report: (detail) => reports.push(detail),
     ...options,
   })
@@ -78,9 +85,9 @@ test.each([
   answer(...answers)
   const { guard, reloads, reports } = setup()
 
-  await guard.chunkFailed(chunkError)
+  await guard.chunkFailed(chunkError, AWAITED)
 
-  expect(reloads).toEqual([undefined])
+  expect(reloads).toEqual([IN_PLACE])
   expect(reports).toEqual([])
 })
 
@@ -92,7 +99,7 @@ test.each([
   const asked = answer(reply)
   const { guard, reloads, reports } = setup()
 
-  await guard.chunkFailed(chunkError)
+  await guard.chunkFailed(chunkError, AWAITED)
 
   expect(reloads).toEqual([])
   expect(reports).toEqual([
@@ -105,19 +112,53 @@ test('Safari не называет упавший файл → проверяе�
   const asked = answer(status(404))
   const { guard, reloads } = setup()
 
-  await guard.chunkFailed(safariError)
+  await guard.chunkFailed(safariError, AWAITED)
 
   expect(asked).toEqual([ENTRY])
-  expect(reloads).toEqual([undefined])
+  expect(reloads).toEqual([IN_PLACE])
 })
 
 test('несколько чанков упали разом → один вердикт', async () => {
   answer(status(200))
   const { guard, reports } = setup()
 
-  await Promise.all([guard.chunkFailed(chunkError), guard.chunkFailed(safariError)])
+  await Promise.all([guard.chunkFailed(chunkError, AWAITED), guard.chunkFailed(safariError, AWAITED)])
 
   expect(reports).toHaveLength(1)
+})
+
+test('предзагрузка нашла пропажу → ни перезагрузки, ни отчёта: вкладка цела, страницу откроет щелчок', async () => {
+  answer(status(404))
+  const { guard, reloads, reports } = setup()
+
+  await guard.chunkFailed(chunkError, PREFETCH)
+  expect({ reloads, reports }).toEqual({ reloads: [], reports: [] })
+
+  guard.navigationFailed(chunkError, '/details')
+  expect(reloads).toEqual(['/details'])
+})
+
+test('мышь провели по меню при упавшей сети → одна проверка и один отчёт на документ, а сбой, которого ждут, проверяется всегда', async () => {
+  const asked = answer(offline)
+  const { guard, reports } = setup()
+
+  for (const name of ['orders', 'clients', 'details']) {
+    await guard.chunkFailed(new TypeError(`Failed to fetch dynamically imported module: ${name}`), PREFETCH)
+  }
+  expect(reports).toHaveLength(1)
+  expect(asked).toHaveLength(4)
+
+  await guard.chunkFailed(chunkError, AWAITED)
+  expect(reports).toHaveLength(2)
+})
+
+test('пока проверялась предзагрузка, упал чанк, которого ждут → вкладка обновляется', async () => {
+  answer(status(404))
+  const { guard, reloads } = setup()
+
+  await Promise.all([guard.chunkFailed(chunkError, PREFETCH), guard.chunkFailed(chunkError, AWAITED)])
+
+  expect(reloads).toEqual([IN_PLACE])
 })
 
 test('пока шла проверка, человек ушёл → ни перезагрузки, ни отчёта', async () => {
@@ -128,7 +169,7 @@ test('пока шла проверка, человек ушёл → ни пер�
   })
   const { guard, reloads, reports } = setup({ isLeaving: () => leaving })
 
-  await guard.chunkFailed(chunkError)
+  await guard.chunkFailed(chunkError, AWAITED)
 
   expect(reloads).toEqual([])
   expect(reports).toEqual([])
@@ -149,7 +190,7 @@ test('ошибка кода — не сбой загрузки: guard молчи
   const { guard, reloads, reports } = setup()
   const bug = new TypeError("Cannot read properties of undefined (reading 'id')")
 
-  await guard.chunkFailed(bug)
+  await guard.chunkFailed(bug, AWAITED)
   guard.navigationFailed(bug, '/orders')
 
   expect({ asked, reloads, reports }).toEqual({ asked: [], reloads: [], reports: [] })

@@ -1,8 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { connect } from 'node:net'
+import { brotliCompressSync } from 'node:zlib'
 
 import { type Browser, chromium } from 'playwright-core'
 
+import { createStorage, storageConfigFromEnv } from '../../src/storage/index.ts'
 import {
   assets,
   assetWith,
@@ -133,6 +135,42 @@ describe('файл прошлой сборки', () => {
   })
 })
 
+/* Чанки лежат в бакете и сжатыми, и, от прежних выкаток, как есть. Хранилище настоящее: что оно отвечает о сжатом файле, подделка не знает. */
+describe('настоящее хранилище', () => {
+  const config = storageConfigFromEnv(JSON.parse(process.env.HOSTSTACK_SERVER_ENV_JSON ?? '{}'))
+  const storage = createStorage(() => config, { acl: 'public-read' })
+  const text = `export default ${JSON.stringify('чанк '.repeat(20_000))}`
+  let live: Upstream
+
+  beforeAll(async () => {
+    live = await startUpstream(false, { NUXT_DEPLOY_GUARD_OLD_CHUNKS_FROM: storage.publicUrl('') })
+  })
+  afterAll(() => live?.stop())
+
+  test.each([
+    ['сжатым', brotliCompressSync(text), 'br'],
+    ['как есть', new TextEncoder().encode(text), undefined],
+  ])('чанк залит %s → вкладка получает его целым и читаемым', async (_name, body, contentEncoding) => {
+    const key = `_nuxt/${crypto.randomUUID()}.js`
+    await storage.put({ key, body, contentEncoding, contentType: 'text/javascript' })
+    try {
+      const [got, head] = await Promise.all([
+        fetch(`${live.url}/${key}`),
+        fetch(`${live.url}/${key}`, { method: 'HEAD' }),
+      ])
+
+      expect(await got.text()).toBe(text)
+      for (const { status, headers } of [got, head]) {
+        expect(status).toBe(200)
+        expect(headers.get('content-type')).toBe('text/javascript')
+        expect(headers.get('cache-control')).toBe(YEAR)
+      }
+    } finally {
+      await storage.delete(key)
+    }
+  })
+})
+
 describe('сбой бакета', () => {
   /* Что сервер написал с этого места. */
   let from = 0
@@ -164,24 +202,31 @@ describe('сбой бакета', () => {
     expect(server.log().slice(from)).not.toContain('[error-hook]')
   })
 
-  test('оборвался посреди файла → обрывается и загрузка: обрубок чанка браузер запомнил бы на год', async () => {
-    bucket.objects.set(
-      '_nuxt/cut.js',
-      () =>
-        new Response(
-          new ReadableStream({
-            async start(controller) {
-              controller.enqueue(new TextEncoder().encode('начало'))
-              await Bun.sleep(100)
-              controller.error(new Error('обрыв'))
-            },
-          }),
-        ),
-    )
+  test.each([
+    ['как есть', new TextEncoder().encode('начало'), {}],
+    ['сжатого', brotliCompressSync(crypto.randomUUID().repeat(100)).subarray(0, 30), { 'content-encoding': 'br' }],
+  ])(
+    'оборвался посреди файла, %s → обрывается и загрузка: обрубок чанка браузер запомнил бы на год',
+    async (_name, start, headers) => {
+      bucket.objects.set(
+        '_nuxt/cut.js',
+        () =>
+          new Response(
+            new ReadableStream({
+              async start(controller) {
+                controller.enqueue(start)
+                await Bun.sleep(100)
+                controller.error(new Error('обрыв'))
+              },
+            }),
+            { headers },
+          ),
+      )
 
-    await expect((async () => (await ask('/_nuxt/cut.js')).text())()).rejects.toThrow()
-    expect(server.log().slice(from)).not.toContain('[error-hook]')
-  })
+      await expect((async () => (await ask('/_nuxt/cut.js')).text())()).rejects.toThrow()
+      expect(server.log().slice(from)).not.toContain('[error-hook]')
+    },
+  )
 })
 
 describe('остальной бакет', () => {

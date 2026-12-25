@@ -8,6 +8,7 @@ import { buildEarlySessionScript } from '../../src/access/early-session.ts'
 import { type RoutedPage, sessionlessPages } from '../../src/access/public-pages.ts'
 import { setupAccess } from '../../src/access/setup.ts'
 import type { AccessOptions } from '../../src/access/types.ts'
+import { minifyInline } from '../../src/inline-scripts/minify.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { installFixture, removeFixture } from '../sentry/helpers/app.ts'
 import { afterHtml, isReadBeforeCode } from './helpers/early-read.ts'
@@ -378,7 +379,7 @@ describe('настройка проекта', () => {
 
   test('скрипт знает адрес приложения и страницы из `publicPages`', async () => {
     const skip = sessionlessPages([{ path: '/docs', meta: { access: 'public' } }], '/portal/')
-    const expected = buildEarlySessionScript({ baseURL: '/portal/', skip })
+    const expected = await minifyInline(buildEarlySessionScript({ baseURL: '/portal/', skip }))
     expect(await headOf({ publicPages: ['/docs'] }, { baseURL: '/portal/' })).toContain(expected)
     expect(await headOf({ publicPages: ['/docs'] }, { baseURL: '/portal' })).toContain(expected)
   })

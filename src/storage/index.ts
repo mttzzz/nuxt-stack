@@ -40,17 +40,25 @@ export interface Storage {
   /** Объект целиком в память, не больше `maxBytes`, иначе `StorageObjectTooLargeError`. `null` — объекта нет. */
   read: (key: string, maxBytes: number) => Promise<Buffer | null>
   /** Записывает объект и отдаёт его публичный адрес. Без `contentDisposition` ставит `inline` с именем файла из ключа, `null` —
-   *  не ставит ничего. */
+   *  не ставит ничего. `contentEncoding` — чем уже сжато `body` (`br`): браузер распакует сам. */
   put: (object: {
     key: string
     body: Uint8Array
     contentType?: string
+    contentEncoding?: string
     cacheControl?: string
     contentDisposition?: string | null
     acl?: StorageAcl
   }) => Promise<string>
-  /** Обновляет LastModified, не заливая байты. Тип и Cache-Control задаются заново. */
-  touch: (object: { key: string; contentType: string; cacheControl: string; acl?: StorageAcl }) => Promise<void>
+  /** Обновляет LastModified, не заливая байты. Тип, сжатие и Cache-Control задаются заново: у сжатого объекта назовите `contentEncoding` из
+   *  `head`, иначе браузер получит нераспакованное. */
+  touch: (object: {
+    key: string
+    contentType: string
+    contentEncoding?: string
+    cacheControl: string
+    acl?: StorageAcl
+  }) => Promise<void>
   /** Отсутствующий ключ — не ошибка. */
   delete: (key: string) => Promise<void>
   /** Отказ на одном ключе не оставляет остальные: ошибка — одна на всех, в конце. */
@@ -105,14 +113,13 @@ export function createStorage(config: () => StorageConfig, { acl, unavailable }:
     },
     head: (key) => request((target) => target.head(key)),
     read: (key, maxBytes) => request((target) => target.read(key, maxBytes)),
-    async put({ key, body, contentType, cacheControl, contentDisposition = inlineName(key), acl: objectAcl = acl }) {
+    async put({ key, contentType, contentDisposition = inlineName(key), acl: objectAcl = acl, ...object }) {
       await request((target) =>
         target.put({
+          ...object,
           key,
-          body,
           /* Пустая строка — тоже «неизвестно»: таким приходит `type` у части файлов браузера. */
           contentType: contentType || 'application/octet-stream',
-          cacheControl,
           contentDisposition: contentDisposition ?? undefined,
           acl: objectAcl,
         }),

@@ -30,9 +30,14 @@ export interface AssetRotationOptions {
 
 const SKIPPED = { skipped: true } as const
 
+interface LocalAsset extends PlannedAsset {
+  /** Рядом лежит копия, сжатая сборкой (`<файл>.br`): в бакет под именем файла едет она. */
+  isEncoded: boolean
+}
+
 export interface AssetRotation {
   /** Заливает все файлы сборки, даже неизменные: это и есть отметка «живой». Звать до выкатки: пока чанков нет в бакете, HTML
-   *  новой сборки отдавать нельзя. */
+   *  новой сборки отдавать нельзя. `bytes` — сколько уехало, со сжатием. */
   publish: () => Promise<{ files: number; bytes: number }>
   /** Возвращает в бакет пропавшие чанки живой сборки и обновляет отметку старым. Проход не обрывается на ошибке, но
    *  заканчивается ею: необновлённый чанк в итоге удалил бы `sweep`. */
@@ -48,22 +53,26 @@ export function createAssetRotation(
 ): AssetRotation {
   /* Пустой список — всегда чужой каталог: в сборке чанки есть. Молчаливый `mark` ничего бы не обновил, и через месяц `sweep` удалил бы
      живые. */
-  async function listAssets(): Promise<PlannedAsset[]> {
+  async function listAssets(): Promise<LocalAsset[]> {
     const entries = await readdir(publicDir, { withFileTypes: true, recursive: true })
-    const assets = entries
-      .filter((entry) => entry.isFile())
-      .map((entry) => relative(publicDir, join(entry.parentPath, entry.name)))
+    const files = new Set(
+      entries.filter((entry) => entry.isFile()).map((entry) => relative(publicDir, join(entry.parentPath, entry.name))),
+    )
+    const assets = Array.from(files)
       .filter(isPublishableAsset)
-      .map(planAssetUpload)
+      .map((path) => ({ ...planAssetUpload(path), isEncoded: files.has(`${path}.br`) }))
     if (assets.length === 0) {
       throw new Error(`в ${publicDir} нет ни одного чанка: запускайте из каталога .output собранного проекта`)
     }
     return assets
   }
 
-  async function upload(asset: PlannedAsset): Promise<number> {
-    const body = await readFile(join(publicDir, asset.key))
-    await storage.put({ ...asset, body, acl: ACL, contentDisposition: null })
+  /* CDN сжимает на лету и слабее, чем успела сборка. Того, кто `br` не понимает, здесь нет: страницам Nuxt нужны import maps, а с ними браузер
+     принимает `br` по https всегда. */
+  async function upload({ isEncoded, ...asset }: LocalAsset): Promise<number> {
+    const body = await readFile(join(publicDir, isEncoded ? `${asset.key}.br` : asset.key))
+    const contentEncoding = isEncoded ? 'br' : undefined
+    await storage.put({ ...asset, body, contentEncoding, acl: ACL, contentDisposition: null })
     return body.byteLength
   }
 
@@ -108,7 +117,10 @@ export function createAssetRotation(
           await upload(asset)
           counts.put += 1
         } else if (stored.lastModified === null || isOlder(stored.lastModified, REFRESH_AFTER_MS)) {
-          await storage.touch({ ...asset, acl: ACL })
+          const { key, contentType, cacheControl } = asset
+          /* Сжатие называет сам объект, а не наш каталог: байты остаются те, что залила прошлая выкатка, и она могла не сжимать. */
+          const contentEncoding = stored.contentEncoding ?? undefined
+          await storage.touch({ key, contentType, contentEncoding, cacheControl, acl: ACL })
           counts.touched += 1
         } else {
           counts.fresh += 1

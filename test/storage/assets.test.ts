@@ -12,6 +12,7 @@ import type { StorageAcl, StoragePage } from '../../src/storage/index.ts'
 interface Stored {
   body: string
   contentType: string
+  contentEncoding?: string
   cacheControl?: string
   acl?: StorageAcl
   lastModified: Date | null
@@ -41,13 +42,20 @@ function memoryBucket(initial: Record<string, Date | null> = {}, broken: string[
     head: (key) =>
       request(key, () => {
         const object = objects.get(key)
-        return object === undefined ? null : { size: 1, contentType: null, lastModified: object.lastModified }
+        if (object === undefined) return null
+        return {
+          size: 1,
+          contentType: null,
+          contentEncoding: object.contentEncoding ?? null,
+          lastModified: object.lastModified,
+        }
       }),
-    put: ({ key, body, contentType = '', cacheControl, acl }) =>
+    put: ({ key, body, contentType = '', contentEncoding, cacheControl, acl }) =>
       request(key, () => {
         objects.set(key, {
           body: new TextDecoder().decode(body),
           contentType,
+          contentEncoding,
           cacheControl,
           acl,
           lastModified: new Date(),
@@ -112,6 +120,23 @@ describe('publish', () => {
       contentType: 'application/json',
       cacheControl: 'no-cache',
     })
+  })
+
+  it('рядом лежит сжатая копия — под именем файла едет она, с его типом и пометкой `br`; нет копии — сам файл', async () => {
+    await build('_nuxt/entry.js', '_nuxt/entry.js.br', '_nuxt/entry.js.gz', '_nuxt/small.css', '_nuxt/small.css.gz')
+    const { storage, objects } = memoryBucket()
+
+    expect(await createAssetRotation(storage, { publicDir }).publish()).toEqual({ files: 2, bytes: 32 })
+
+    expect(objects.get('_nuxt/entry.js')).toMatchObject({
+      body: '_nuxt/entry.js.br',
+      contentType: 'text/javascript',
+      contentEncoding: 'br',
+      cacheControl: IMMUTABLE,
+      acl: 'public-read',
+    })
+    expect(objects.get('_nuxt/small.css')).toMatchObject({ body: '_nuxt/small.css', contentType: 'text/css' })
+    expect(objects.get('_nuxt/small.css')?.contentEncoding).toBeUndefined()
   })
 
   /* Карта в публичном бакете раскрыла бы исходники целиком: сборка без загрузки в Sentry их из каталога не удаляет. */
@@ -195,6 +220,20 @@ describe('mark', () => {
     })
     expect(objects.get('_nuxt/old.css')?.lastModified?.getTime()).toBeGreaterThan(daysAgo(1).getTime())
     expect(objects.get('_nuxt/fresh.js')?.lastModified).toBe(fresh)
+  })
+
+  /* В бакете до месяца лежат и файлы выкаток, которые сжатых копий не клали. Пометка, не совпавшая с байтами, — нечитаемый чанк. */
+  it('пропавший чанк возвращается сжатым, а обновлённый сохраняет то, чем лежит: и сжатый, и прежний', async () => {
+    await build(...['missing', 'encoded', 'plain'].flatMap((name) => [`_nuxt/${name}.js`, `_nuxt/${name}.js.br`]))
+    const { storage, objects } = memoryBucket({ '_nuxt/encoded.js': daysAgo(16), '_nuxt/plain.js': daysAgo(16) })
+    objects.get('_nuxt/encoded.js')!.contentEncoding = 'br'
+
+    expect(await createAssetRotation(storage, { publicDir }).mark()).toEqual({ put: 1, touched: 2, fresh: 0 })
+
+    expect(objects.get('_nuxt/missing.js')).toMatchObject({ body: '_nuxt/missing.js.br', contentEncoding: 'br' })
+    expect(objects.get('_nuxt/encoded.js')).toMatchObject({ contentEncoding: 'br', contentType: 'text/javascript' })
+    expect(objects.get('_nuxt/plain.js')).toMatchObject({ body: 'старое', contentType: 'text/javascript' })
+    expect(objects.get('_nuxt/plain.js')?.contentEncoding).toBeUndefined()
   })
 
   /* Проглоченный отказ сделал бы задачу успешной, и чанк молча дожил бы до удаления. */
