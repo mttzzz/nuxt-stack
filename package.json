@@ -42,6 +42,7 @@
     "./lists": "./src/lists/index.ts",
     "./money": "./src/money/index.ts",
     "./money/byn.css": "./src/money/byn.css",
+    "./people": "./src/people/index.ts",
     "./sessions": "./src/sessions/index.ts",
     "./sessions/device": "./src/sessions/device.ts",
     "./live": "./src/live/server.ts",
@@ -77,6 +78,7 @@
     "./test/unit": "./src/test/unit.ts",
     "./test/component": "./src/test/component/index.ts",
     "./test/e2e": "./src/test/e2e/index.ts",
+    "./test/people": "./src/test/people/index.ts",
     "./test/sentry": "./src/test/sentry.ts",
     "./test/stack": "./src/test/stack/index.ts",
     "./test/guards": "./src/test/guards/index.ts",
@@ -93,6 +95,8 @@
     "@nuxt/kit": "^4.7.1"
   },
   "devDependencies": {
+    "@better-auth/mcp": "1.7.31",
+    "@better-auth/oauth-provider": "1.7.31",
     "@happy-dom/global-registrator": "21.0.4",
     "@iconify-json/lucide": "^1.2.168",
     "@internationalized/date": "^3.12.4",
@@ -139,6 +143,7 @@
     "@sentry/vite-plugin": "^11.29.0",
     "@sentry/vue": "^11.29.0",
     "@tanstack/vue-query": "^5.108.0",
+    "better-auth": "^1.7.31",
     "crossws": "^0.4.17",
     "drizzle-orm": ">=1.0.0-rc.6",
     "ioredis": "^6.2.0",
@@ -172,6 +177,9 @@
       "optional": true
     },
     "@tanstack/vue-query": {
+      "optional": true
+    },
+    "better-auth": {
       "optional": true
     },
     "crossws": {

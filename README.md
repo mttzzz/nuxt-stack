@@ -24,7 +24,7 @@ bun add github:mttzzz/nuxt-stack#v3.8.0
 | `/migrate`, `/postgres`    | `postgres`, `drizzle-orm`                   |
 | `/redis`                   | `ioredis`                                   |
 | `/mail`                    | `nodemailer`                                |
-| `/better-auth`             | `drizzle-orm`                               |
+| `/better-auth`             | `better-auth`, `drizzle-orm`                |
 | `/sign-in/form`            | `@nuxt/ui`                                  |
 | `/forms/dispute`           | `@nuxt/ui`                                  |
 | `/tables/filter-bar`       | `@nuxt/ui`, `@internationalized/date`       |
@@ -94,6 +94,8 @@ export default defineNuxtConfig({
 | `/forms`, `/forms/dispute`                       | [форма правки, которая не возвращает старое, и чужой вариант под полем](docs/forms.md)         |
 | `/version`                                       | [новая версия во вкладке](docs/version.md)                                                     |
 | `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)                                |
+| `/better-auth`                                   | [ручки Better Auth, открытые снаружи](docs/sign-in.md#что-отвечает-снаружи--portal)            |
+| `/people`, `/test/people`                        | [кто из людей кого может менять: правило и его тесты](docs/people.md)                          |
 | `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)                                      |
 | `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)                              |
 | `/tables`, `/tables/filter-bar`                  | [строки, адрес и фильтры на экране, панель фильтров](docs/tables.md)                           |
@@ -401,7 +403,7 @@ await guestAccess({
 ## Postgres, Redis, сеть, почта, Better Auth
 
 ```ts
-import { clientAddressOptions, createBetterAuthLogHandler } from '@mttzzz/nuxt-stack/better-auth'
+import { createBetterAuthLogHandler, portal } from '@mttzzz/nuxt-stack/better-auth'
 import { createMailer, gatewayTransport } from '@mttzzz/nuxt-stack/mail'
 import { retryOnFreshConnection } from '@mttzzz/nuxt-stack/net'
 import { createPostgresClient, devSingleton } from '@mttzzz/nuxt-stack/postgres'
@@ -417,7 +419,8 @@ import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
 - `retryOnFreshConnection` повторяет запрос ровно раз, когда сервер закрыл keep-alive соединение, не ответив. Получил ли он запрос, при этом
   не видно, поэтому запрос обязан переживать повтор.
 - `createMailer(() => gatewayTransport(…))` или `smtpTransport(…)`: настройки читает первая отправка.
-- `clientAddressOptions` берёт адрес клиента из той части `X-Forwarded-For`, которую пишет шлюз, а не клиент.
+- `portal({ open })` — плагин Better Auth: снаружи отвечают только вход и названные ручки, а адрес клиента берётся из той части
+  `X-Forwarded-For`, которую пишет шлюз, а не клиент ([docs/sign-in.md](docs/sign-in.md#что-отвечает-снаружи--portal)).
 
 ## Задачи
 
