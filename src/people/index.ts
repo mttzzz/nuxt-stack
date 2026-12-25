@@ -35,7 +35,8 @@ export interface Actor<Rank> {
   session: { id: string; impersonatedBy?: string | null | undefined }
 }
 
-type Target<Rank, Action> = Action extends 'create' ? Newcomer<Rank> : Person<Rank>
+/* Всё, на что смотрит правило, у цели обязано быть прочитано: без роли старший сошёл бы за младшего. */
+type Target<Rank, Action> = Required<Rank> & (Action extends 'create' ? Newcomer<Rank> : Person<Rank>)
 
 /** Каким человек станет: по нему самому не видно, что ему дают роль старше вашей. */
 interface Changes<Rank> {

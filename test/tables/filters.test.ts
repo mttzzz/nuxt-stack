@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:tes
 
 import { effectScope, type EffectScope, nextTick } from 'vue'
 
+import { directReads } from '../../src/errors/direct-reads.ts'
 import {
   type AddressQuery,
   type FilterDefinition,
@@ -363,6 +364,22 @@ describe('подписи с ручки селекта', () => {
     server.intercept = undefined
     dispatchEvent(new Event('online'))
     await until(() => label(filters) === 'человек 003 +1')
+  })
+
+  test('сервер упал -> о сбое знает общая полоска, её повтор подписывает; фильтр сняли — говорить не о чем', async () => {
+    server.intercept = () => Response.json({ message: 'нет' }, { status: 500 })
+    const filters = open({ owner: '3' }, 'd', owner)
+    const reading = [...directReads].at(-1)!
+    await until(() => reading.error() !== undefined)
+    expect([label(filters), filters.activeTokens.value[0]?.missingName]).toEqual(['Выбрано: 1', 'unknown'])
+    filters.removeFilter('owner')
+    expect(reading.error()).toBeUndefined()
+    filters.addFilter('owner', ['3'])
+    expect(reading.error()).toBeDefined()
+
+    server.intercept = undefined
+    await reading.retry()
+    expect([label(filters), reading.error()]).toEqual(['человек 003', undefined])
   })
 
   test('подпись из редактора идёт без запроса', async () => {

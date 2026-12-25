@@ -1,9 +1,10 @@
 <script setup lang="ts">
-/* Поле выбора в окне: общую полоску под ним закрывает затемнение. */
+/* Поле выбора в окне: общую полоску под ним закрывает затемнение. `?payee` — выбрано заранее. */
 import { useSelectSearch } from '@mttzzz/nuxt-stack/tables'
 
 const isOpen = ref(false)
-const payee = ref<string>()
+const { payee: known } = useRoute().query
+const payee = ref(typeof known === 'string' ? known : undefined)
 const orders = useSelectSearch<string>({ endpoint: '/api/orders', modelValue: payee, openRef: isOpen })
 </script>
 

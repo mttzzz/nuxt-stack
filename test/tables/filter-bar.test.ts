@@ -126,6 +126,32 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const slowExit = () =>
     page.addStyleTag({ content: '[role="dialog"][data-state="closed"] { animation-duration: 1s !important; }' })
 
+  test('селект формы: набрали и сразу Enter → строка прежнего списка не выбрана, а ответ выбирается тем же Enter', async () => {
+    await open('/select')
+    const { promise: isAnswered, resolve: answer } = Promise.withResolvers<undefined>()
+    await page.route(
+      (url) => url.searchParams.has('search'),
+      async (route) => {
+        await isAnswered
+        await route.continue()
+      },
+    )
+    await page.getByLabel('Ответственный').click()
+    await options().first().waitFor()
+    await page.keyboard.type('Мария')
+    await page.keyboard.press('Enter')
+    await until(async () => asked.at(-1)?.searchParams.get('search'), 'Мария')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(300)
+    expect([await query(), await options().count()]).toEqual([0, 7])
+
+    answer(undefined)
+    await until(names, ['Мария Лис'])
+    await page.keyboard.press('Enter')
+    await until(query, 3)
+    await until(() => options().count(), 0)
+  })
+
   describe('добавление', () => {
     test('редактор открывается и остаётся открытым, как бы долго список ни уезжал', async () => {
       await open()
@@ -357,6 +383,52 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await dialog().getByText('Не удалось загрузить список').count()).toBe(0)
       await focused(search())
       /* Ответ 500 браузер пишет в консоль сам. */
+      noise = noise.filter((line) => !line.includes('500'))
+    })
+
+    test('сервер ещё не ответил -> «Загрузка…», а не пустое окно', async () => {
+      await open()
+      await page.route('**/api/people**', () => new Promise<void>(() => {}))
+      await add('manager')
+      await dialog().getByText('Загрузка…').waitFor()
+      expect(await dialog().getByText('Ничего не найдено').count()).toBe(0)
+    })
+
+    test('имя выбранного не прочиталось -> окно не врёт «Нет в списке», «Повторить» подписывает и чип', async () => {
+      await open()
+      let isDown = true
+      await page.route('**/api/people**', (route) =>
+        isDown ? route.fulfill({ status: 500, json: { message: 'база перегружена' } }) : route.continue(),
+      )
+      await page.goto(`${origin}/?manager=1`)
+      await until(async () => (await main('Менеджер').innerText()).includes('Выбрано: 1'), true)
+      await main('Менеджер').click()
+      await dialog().getByText('Не удалось загрузить список').waitFor()
+      expect(await names()).toEqual(['Не загружено'])
+      isDown = false
+      await dialog().getByRole('button', { name: 'Повторить' }).click()
+      await until(names, ['Анна Ковалёва', 'Игорь Петров', 'Мария Лис'])
+      expect(await main('Менеджер').innerText()).toContain('Анна Ковалёва')
+      noise = noise.filter((line) => !line.includes('500'))
+    })
+
+    test('второй щелчок по «Повторить» не выбирает вариант, который встал на место кнопки', async () => {
+      await open()
+      let isDown = true
+      await page.route('**/api/people**', (route) =>
+        isDown ? route.fulfill({ status: 500, json: { message: 'база перегружена' } }) : route.continue(),
+      )
+      await add('manager')
+      const retry = dialog().getByRole('button', { name: 'Повторить' })
+      await retry.waitFor()
+      const { x, y, width, height } = (await retry.boundingBox())!
+      isDown = false
+      for (let click = 0; click < 2; click += 1) {
+        await page.mouse.click(x + width / 2, y + height / 2)
+        await page.waitForTimeout(250)
+      }
+      await until(names, ['Анна Ковалёва', 'Игорь Петров', 'Мария Лис'])
+      expect(await query()).toEqual({})
       noise = noise.filter((line) => !line.includes('500'))
     })
 
