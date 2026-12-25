@@ -32,6 +32,8 @@ let closed: Portal
 beforeAll(async () => {
   dirs = [await buildPortal(false), await buildPortal(true)]
   ;[open, closed] = await Promise.all([startPortal(dirs[0]!), startPortal(dirs[1]!)])
+  /* Дальше гости получают готовую форму с первого раза. */
+  await formPage(open.url + SIGN_IN)
 }, BUILD_MS)
 afterAll(async () => {
   await Promise.all([open?.stop(), closed?.stop()])
@@ -53,6 +55,12 @@ const hasForm = ({ html }: { html: string }): boolean => /<input\b[^>]*name="ema
 /** Адреса, которые сервер рисовал сам, а не по запросу гостя. */
 const ownDraws = async ({ renders }: Portal): Promise<string[]> =>
   (await renders()).map(({ url }) => url).filter((url) => url.startsWith('http://localhost/'))
+
+/* Отрисовка идёт сама по себе: на занятой машине гость уходит с ответом раньше, чем она кончилась. */
+async function until(isDone: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 30_000
+  while (!(await isDone()) && Date.now() < deadline) await Bun.sleep(20)
+}
 
 describe('вход готовым HTML', () => {
   test('форма, заголовок, язык и запрет поиска — в HTML, экрана загрузки поверх неё нет', async () => {
@@ -154,6 +162,7 @@ describe('отрисовка входа сломана', () => {
     const now = await visit(portal.url + SIGN_IN)
     expect(now.status).toBe(200)
     expect(difference(now, before)).toBeUndefined()
+    await until(async () => (await portal.log()) !== '')
     const first = await effort()
     expect(first.drawn).toHaveLength(1)
     expect(first.log.trim().split('\n')).toEqual([expect.stringContaining(reason)])
@@ -193,9 +202,7 @@ describe('гость на закрытой странице', () => {
   test('пока браузер идёт на вход, форма уже рисуется', async () => {
     const portal = await fresh()
     await visit(`${portal.url}/orders`)
-    /* Ответ гостю её не ждёт. */
-    const deadline = Date.now() + 30_000
-    while ((await ownDraws(portal)).length === 0 && Date.now() < deadline) await Bun.sleep(20)
+    await until(async () => (await ownDraws(portal)).length > 0)
     expect(await ownDraws(portal)).toEqual([`http://localhost${SIGN_IN}`])
   })
 
@@ -300,8 +307,6 @@ describe.each(engines)('$name', ({ name, launch }) => {
   const tabs: { context: { close: () => Promise<void> } }[] = []
   beforeAll(async () => {
     browser = await launch()
-    /* Дальше гости получают готовую форму с первого раза. */
-    await formPage(open.url + SIGN_IN)
   })
   afterEach(async () => {
     await Promise.all(tabs.splice(0).map(({ context }) => context.close()))
