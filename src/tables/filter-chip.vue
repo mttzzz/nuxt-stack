@@ -2,7 +2,7 @@
 /* ЧИП выбранного фильтра: кнопка с названием и значением открывает редактор по типу, рядом — «удалить». */
 
 import { useAppConfig } from 'nuxt/app'
-import { computed, defineAsyncComponent, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import { UButton, UFieldGroup, UIcon, UListbox, UPopover } from '#components'
 
@@ -36,6 +36,15 @@ const isByn = 'numberLabel' in token.definition && token.definition.numberLabel 
 /* Поиск вариантов — здесь, а не в редакторе: тот снимается при закрытии, и каждое открытие начиналось бы с пустого списка. */
 const source = token.definition.type === 'select' ? token.definition.asyncOptions : undefined
 const search = source && useSelectSearch({ ...source, openRef: isOpen, ownFailure: true })
+/* Подпись, которую не дал свой запрос, приносит выдача. */
+if (search) {
+  watch(search.options, (options) => {
+    const chosen = new Set([token.value].flat().map(String))
+    for (const { value, label } of options) {
+      if (chosen.has(String(value))) filters.updateLabelCache(token.key, value, label)
+    }
+  })
+}
 
 const period = computed(() => {
   const { value } = token

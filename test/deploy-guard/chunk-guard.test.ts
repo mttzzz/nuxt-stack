@@ -7,12 +7,15 @@ import { type ChunkGuardOptions, createChunkGuard } from '../../src/deploy-guard
 
 const CHUNK = 'https://cdn.example.com/_nuxt/details.js'
 const ENTRY = 'https://cdn.example.com/_nuxt/entry.js'
+const PAGE = 'https://app.example.com/orders'
 const chunkError = new TypeError(`Failed to fetch dynamically imported module: ${CHUNK}`)
 const safariError = new TypeError('Importing a module script failed.')
 
 /* Чанка ждёт человек или его грузила предзагрузка по ссылке. */
 const AWAITED = { isAwaited: true }
 const PREFETCH = { isAwaited: false }
+/* Страницу, которая не открылась, всё ещё ждут. */
+const wanted = () => true
 
 const MINUTE = 60_000
 const real = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout }
@@ -23,6 +26,7 @@ beforeEach(() => {
   Object.assign(globalThis, {
     /* Пауз между проверками не ждём. */
     setTimeout: queueMicrotask,
+    location: { href: PAGE },
     sessionStorage: {
       getItem: (key: string) => stored.get(key) ?? null,
       setItem: (key: string, value: string) => stored.set(key, value),
@@ -33,7 +37,7 @@ beforeEach(() => {
 afterEach(() => {
   setSystemTime()
   Object.assign(globalThis, real)
-  Reflect.deleteProperty(globalThis, 'sessionStorage')
+  for (const name of ['sessionStorage', 'location']) Reflect.deleteProperty(globalThis, name)
 })
 
 function passMinutes(minutes: number): void {
@@ -108,13 +112,24 @@ test.each([
   expect(new Set(asked)).toEqual(new Set([CHUNK]))
 })
 
+test('чанка нет, а новый документ не придёт → вкладку не трогаем: вместо неё остался бы белый экран', async () => {
+  const asked = answer(status(404), offline)
+  const { guard, reloads, reports } = setup()
+
+  await guard.chunkFailed(chunkError, AWAITED)
+
+  expect(asked).toEqual([CHUNK, PAGE])
+  expect(reloads).toEqual([])
+  expect(reports).toMatchObject([{ reason: 'not-stale', probes: ['404'] }])
+})
+
 test('Safari не называет упавший файл → проверяется entry той же сборки', async () => {
   const asked = answer(status(404))
   const { guard, reloads } = setup()
 
   await guard.chunkFailed(safariError, AWAITED)
 
-  expect(asked).toEqual([ENTRY])
+  expect(asked).toEqual([ENTRY, PAGE])
   expect(reloads).toEqual([IN_PLACE])
 })
 
@@ -134,7 +149,7 @@ test('предзагрузка нашла пропажу → ни перезаг
   await guard.chunkFailed(chunkError, PREFETCH)
   expect({ reloads, reports }).toEqual({ reloads: [], reports: [] })
 
-  guard.navigationFailed(chunkError, '/details')
+  expect(await guard.navigationFailed(chunkError, '/details', wanted)).toBe(false)
   expect(reloads).toEqual(['/details'])
 })
 
@@ -175,14 +190,51 @@ test('пока шла проверка, человек ушёл → ни пер�
   expect(reports).toEqual([])
 })
 
-test('упавший переход перезагружает сразу на свою страницу, без проверки', () => {
-  const asked = answer(status(200))
+test.each([
+  ['страница отвечает', status(200)],
+  ['такого адреса нет — это скажет сам сервер', status(404)],
+])('переход упал, %s → вкладка открывает её целиком, чанк не проверяет', async (_name, reply) => {
+  const asked = answer(reply)
   const { guard, reloads } = setup()
 
-  guard.navigationFailed(chunkError, '/orders?page=2')
+  expect(await guard.navigationFailed(chunkError, '/orders?page=2', wanted)).toBe(false)
 
   expect(reloads).toEqual(['/orders?page=2'])
-  expect(asked).toEqual([])
+  expect(asked).toEqual(['/orders?page=2'])
+})
+
+const silent = (_url: string, { signal }: RequestInit) =>
+  new Promise((_resolve, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason))
+  })
+
+test.each([
+  ['сети нет', offline],
+  ['шлюз отвечает «сервера нет»', status(503)],
+  ['сервер молчит', silent],
+])('переход упал, и %s → вкладка остаётся, а человеку надо сказать', async (_name, fetch) => {
+  Object.assign(globalThis, { fetch: async (url: string, init: RequestInit) => fetch(url, init) })
+  const { guard, reloads } = setup()
+
+  expect(await guard.navigationFailed(chunkError, '/orders', wanted)).toBe(true)
+
+  expect(reloads).toEqual([])
+})
+
+test.each([
+  ['человек открыл другую страницу', { isWanted: false, isLeaving: false }],
+  ['вкладка уходит', { isWanted: true, isLeaving: true }],
+])('пока ждали ответа, %s → ни перезагрузки, ни слов', async (_name, later) => {
+  const now = { isWanted: true, isLeaving: false }
+  answer(() => {
+    Object.assign(now, later)
+    return new Response()
+  })
+  const { guard, reloads } = setup({ isLeaving: () => now.isLeaving })
+
+  expect(await guard.navigationFailed(chunkError, '/orders', () => now.isWanted)).toBe(false)
+
+  expect(reloads).toEqual([])
 })
 
 test('ошибка кода — не сбой загрузки: guard молчит', async () => {
@@ -191,36 +243,38 @@ test('ошибка кода — не сбой загрузки: guard молчи
   const bug = new TypeError("Cannot read properties of undefined (reading 'id')")
 
   await guard.chunkFailed(bug, AWAITED)
-  guard.navigationFailed(bug, '/orders')
 
+  expect(await guard.navigationFailed(bug, '/orders', wanted)).toBe(false)
   expect({ asked, reloads, reports }).toEqual({ asked: [], reloads: [], reports: [] })
 })
 
-test('сразу после автоповтора новой перезагрузки нет: она уже не помогла', () => {
+test('сразу после автоповтора новой перезагрузки нет: она уже не помогла', async () => {
+  answer(status(200))
   const { guard, reloads, reports } = setup({ retried: true })
 
-  guard.navigationFailed(chunkError, '/orders')
+  expect(await guard.navigationFailed(chunkError, '/orders', wanted)).toBe(true)
   expect(reloads).toEqual([])
   expect(reports).toEqual([{ reason: 'cooldown', error: chunkError, buildId: 'build-1' }])
 
   passMinutes(1)
-  guard.navigationFailed(chunkError, '/orders')
+  expect(await guard.navigationFailed(chunkError, '/orders', wanted)).toBe(false)
   expect(reloads).toEqual(['/orders'])
 })
 
-test('цикл: три перезагрузки за пять минут, четвёртой нет, позже снова можно', () => {
-  const reloadOnce = () => {
+test('цикл: три перезагрузки за пять минут, четвёртой нет, позже снова можно', async () => {
+  answer(status(200))
+  const reloadOnce = async () => {
     /* Каждая перезагрузка — новый документ: помнит о прошлых только sessionStorage. */
     const { guard, reloads, reports } = setup()
-    guard.navigationFailed(chunkError, '/orders')
+    await guard.navigationFailed(chunkError, '/orders', wanted)
     return { reloads, reports }
   }
 
   for (let load = 0; load < 3; load++) {
-    expect(reloadOnce().reloads).toEqual(['/orders'])
+    expect((await reloadOnce()).reloads).toEqual(['/orders'])
     passMinutes(1)
   }
-  expect(reloadOnce()).toEqual({
+  expect(await reloadOnce()).toEqual({
     reloads: [],
     reports: [
       {
@@ -235,10 +289,11 @@ test('цикл: три перезагрузки за пять минут, чет
   })
 
   passMinutes(5)
-  expect(reloadOnce().reloads).toEqual(['/orders'])
+  expect((await reloadOnce()).reloads).toEqual(['/orders'])
 })
 
-test('встроенный браузер запрещает sessionStorage → guard всё равно работает', () => {
+test('встроенный браузер запрещает sessionStorage → guard всё равно работает', async () => {
+  answer(status(200))
   Object.assign(globalThis, {
     sessionStorage: {
       getItem() {
@@ -248,7 +303,7 @@ test('встроенный браузер запрещает sessionStorage → 
   })
   const { guard, reloads } = setup()
 
-  guard.navigationFailed(chunkError, '/orders')
+  await guard.navigationFailed(chunkError, '/orders', wanted)
 
   expect(reloads).toEqual(['/orders'])
 })

@@ -6,6 +6,14 @@ export const CHUNK_RELOAD_BLOCKED_EVENT = 'app:chunk-reload-blocked'
 /** Приложение не смонтировалось за отведённое видимое время. */
 export const LOAD_TIMEOUT_EVENT = 'app:load-timeout'
 
+/** Щелчок не открыл страницу, и новый документ сейчас тоже не придёт: связи нет. Вкладка осталась как была. */
+export const PAGE_UNREACHABLE_EVENT = 'app:page-unreachable'
+
+export interface PageUnreachableDetail {
+  /** Открыть ту же страницу ещё раз. */
+  retry: () => void
+}
+
 /** Чанк лежит на месте или сервер не ответил: рабочую вкладку не трогаем. */
 interface NotStaleDetail {
   reason: 'not-stale'

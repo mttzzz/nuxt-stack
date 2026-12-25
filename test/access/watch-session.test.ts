@@ -98,6 +98,28 @@ describe('503', () => {
     expect(unavailable).toHaveBeenCalledTimes(1)
   })
 
+  test('записи, ушедшие вместе, — одно действие: говорим один раз, а о следующем — снова', async () => {
+    await start(signedIn(), UNAVAILABLE)
+    const save = () => Promise.all(['/api/a', '/api/b', '/api/c'].map((path) => fetch(path, { method: 'PUT' })))
+    await save()
+    await saidOrNot()
+    expect(unavailable).toHaveBeenCalledTimes(1)
+    await save()
+    await saidOrNot()
+    expect(unavailable).toHaveBeenCalledTimes(2)
+  })
+
+  test('назван отказ одной из них — об остальных молчим', async () => {
+    await start(signedIn(), () => new Response('no healthy upstream', { status: 503 }))
+    const failureText = createFailureText()
+    const named = ofetch('/api/a', { method: 'PUT', baseURL: 'https://app.example.com' }).catch((error: unknown) =>
+      failureText(error, { fallback: 'Не удалось сохранить' }),
+    )
+    await Promise.all([named, fetch('/api/b', { method: 'PUT' }), fetch('/api/c', { method: 'PUT' })])
+    await saidOrNot()
+    expect(unavailable).not.toHaveBeenCalled()
+  })
+
   /* Полоска перечитывает сама: уведомление всплывало бы на каждой её попытке. */
   test.each([
     ['приложения', UNAVAILABLE],
@@ -189,6 +211,7 @@ describe('401 нашего API', () => {
     await start(signedIn(), UNAUTHORIZED)
     auth.server.session = 503
     await fetch('/api/orders')
+    await saidOrNot()
     expect(unavailable.mock.calls).toEqual([['session']])
     expect(ended).not.toHaveBeenCalled()
 
@@ -197,14 +220,21 @@ describe('401 нашего API', () => {
     expect(ended).toHaveBeenCalledTimes(1)
   })
 
+  test('то же, но проект назвал сам отказ — молчим', async () => {
+    await start(signedIn(), UNAUTHORIZED)
+    auth.server.session = 503
+    const words = await ofetch('/api/orders', { method: 'POST', baseURL: 'https://app.example.com' }).catch(
+      (error: unknown) => createFailureText()(error, { fallback: 'Не удалось сохранить' }),
+    )
+    expect(words).toBeString()
+    await saidOrNot()
+    expect(unavailable).not.toHaveBeenCalled()
+  })
+
   test('перечитывание перебили другим — ждём ответа второго', async () => {
     await start(signedIn(), UNAUTHORIZED)
-    const order: string[] = []
-    unavailable.mockImplementation(() => {
-      order.push('unavailable')
-    })
     const first = auth.server.hold()
-    const response = fetch('/api/orders').then(() => order.push('ответ'))
+    const response = fetch('/api/orders')
     await first.reached
     auth.server.session = 503
     const second = auth.server.hold()
@@ -212,7 +242,8 @@ describe('401 нашего API', () => {
     await second.reached
     second.release()
     await response
-    expect(order).toEqual(['unavailable', 'ответ'])
+    await saidOrNot()
+    expect(unavailable.mock.calls).toEqual([['session']])
   })
 
   test('гость на открытой странице: терять нечего — ни ended, ни лишнего чтения на каждый отказ', async () => {

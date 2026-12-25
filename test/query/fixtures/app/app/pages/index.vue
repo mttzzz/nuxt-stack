@@ -1,24 +1,28 @@
 <script setup lang="ts">
 /* Страница, которая ошибку чтения не читает; `?own` — говорит о ней сама, `?described` — и говорит о её разборе, `?known` — предупредила,
    что скажет, `?menu` — рядом есть чтение, которое удалось, `?quiet` — и оно неважное, `?wrapped` — ошибку запроса проект оборачивает своей,
-   `?counter` — то же чтение нужно ещё и неважному счётчику, который смонтировался позже, `?menu=asks` — чтение рядом ходит на сервер. */
+   `?counter` — то же чтение нужно ещё и неважному счётчику, который смонтировался позже, `?menu=asks` — чтение рядом ходит на сервер,
+   `?fresh` — прочитанному раньше не верит и ждёт нового ответа. */
 import { createFailureText, describeFailure } from '@mttzzz/nuxt-stack/errors'
 import { useQuery } from '@tanstack/vue-query'
 
 const route = useRoute()
 const failureText = createFailureText()
-const read = () => $fetch<string[]>('/api/orders')
-const { data, error } = useQuery({
+const read = (signal: AbortSignal) => $fetch<string[]>('/api/orders', { signal })
+const { data, error, isFetchedAfterMount } = useQuery({
   queryKey: ['orders'],
-  queryFn: () =>
+  queryFn: ({ signal }) =>
     'wrapped' in route.query
-      ? read().catch((cause: unknown) => {
+      ? read(signal).catch((cause: unknown) => {
           throw Object.assign(new Error('своя'), describeFailure(cause))
         })
-      : read(),
+      : read(signal),
+  refetchOnMount: 'fresh' in route.query ? 'always' : undefined,
   meta: { ownFailure: 'known' in route.query },
 })
-if ('counter' in route.query) useQuery({ queryKey: ['orders'], queryFn: read, meta: { ownFailure: true } })
+if ('counter' in route.query) {
+  useQuery({ queryKey: ['orders'], queryFn: ({ signal }) => read(signal), meta: { ownFailure: true } })
+}
 useQuery({
   queryKey: ['menu'],
   queryFn: () => (route.query.menu === 'asks' ? $fetch<string[]>('/api/orders?menu') : ['Заказы']),
@@ -48,13 +52,16 @@ useQuery({
             })
           }}
         </p>
+        <p v-else-if="'fresh' in route.query && !isFetchedAfterMount">Ждём свежих</p>
         <p v-else-if="!data?.length">Заказы не найдены</p>
-        <p
-          v-for="order in data"
-          :key="order"
-        >
-          {{ order }}
-        </p>
+        <template v-else>
+          <p
+            v-for="order in data"
+            :key="order"
+          >
+            {{ order }}
+          </p>
+        </template>
       </template>
     </UDashboardPanel>
   </UDashboardGroup>

@@ -12,6 +12,8 @@ const AGAIN_MS = 30_000
 const MAX_AGAIN_MS = 5 * 60_000
 /* Вкладку переключают и по нескольку раз подряд. */
 const MIN_GAP_MS = 5000
+/* Сервер молчит и на повтор: кнопку отпускаем, спросить можно ещё раз. */
+const MAX_RETRY_MS = 10_000
 
 /* Шапок на странице бывает две (список и карточка), а сбой один: говорит первая из видимых. */
 const hosts = new Set<() => boolean>()
@@ -87,21 +89,26 @@ export function useReadNotice() {
     looking ??= setTimeout(look, LOOK_MS)
   }
 
-  async function read(): Promise<void> {
+  /** `isAsked` — попросил человек или вернулась сеть: идущие запросы обрываем и спрашиваем заново. Сами спрашиваем только упавшее: отчёт на
+   *  полминуты, который прерывают раз в полминуты, не пришёл бы никогда. */
+  async function read(isAsked: boolean): Promise<void> {
     if (client === undefined) return
     /* Чтения падают вразнобой, а осмотр был до секунды назад: упавшее после него осталось бы неспрошенным. */
     trouble = readTrouble(client, trouble)
+    /* Список свой: пока ждём, `trouble` сменит следующий осмотр. */
+    const { queries = [], reads = [] } = trouble ?? {}
     readAt = Date.now()
-    /* Идущий запрос vue-query второй раз не отправит, а ждать замолчавшее соединение незачем. */
-    if (trouble?.isSlow === true) {
-      await Promise.all(trouble.queries.map(({ queryKey }) => client.cancelQueries({ queryKey, exact: true })))
+    if (isAsked) {
+      /* Идущий запрос vue-query второй раз не отправит: ни замолчавший, ни тот, что ждёт паузы между повторами. */
+      const busy = queries.filter(({ state }) => state.fetchStatus !== 'idle')
+      await Promise.all(busy.map(({ queryKey }) => client.cancelQueries({ queryKey, exact: true })))
     }
     await Promise.allSettled([
       /* `fetchMeta` помнит, что просили: у бесконечного списка — следующую страницу. */
-      ...(trouble?.queries ?? []).map((query) =>
+      ...queries.map((query) =>
         query.fetch(undefined, query.state.fetchMeta === null ? {} : { meta: query.state.fetchMeta }),
       ),
-      ...(trouble?.reads ?? []).map((one) => one.retry()),
+      ...reads.map((one) => one.retry()),
     ])
     look()
   }
@@ -109,15 +116,18 @@ export function useReadNotice() {
     waiting = undefined
     if (document.visibilityState !== 'visible') return
     pause = Math.min(pause * 2, MAX_AGAIN_MS)
-    await read()
+    await read(false)
   }
   function comeBack(): void {
     const isRecent = Date.now() - readAt < MIN_GAP_MS
-    if (words.value !== undefined && document.visibilityState === 'visible' && !isRecent) void read()
+    if (words.value !== undefined && document.visibilityState === 'visible' && !isRecent) void read(false)
   }
   async function retry(): Promise<void> {
     isRetrying.value = true
-    await read()
+    const limit = new Promise((resolve) => {
+      setTimeout(resolve, MAX_RETRY_MS)
+    })
+    await Promise.race([read(true), limit])
     isRetrying.value = false
   }
 
@@ -133,7 +143,7 @@ export function useReadNotice() {
     window.addEventListener(
       'online',
       () => {
-        if (words.value !== undefined) void read()
+        if (words.value !== undefined) void read(true)
       },
       { signal },
     )

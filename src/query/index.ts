@@ -14,7 +14,7 @@ import {
 import { toValue } from 'vue'
 
 import { isFields } from '../errors/fields.ts'
-import { describeFailure, type FailureKind } from '../errors/index.ts'
+import { describeFailure, type FailureKind, isOutage } from '../errors/index.ts'
 import { backoff, isTransient, RETRIES, type Verdict } from './retry.ts'
 import { judgeOutages } from './trouble.ts'
 
@@ -178,8 +178,8 @@ export function createQueryClient({
   })
   rereadOutrun(client)
   judgeOutages(client, (error) => {
-    const { kind, status } = verdictOf(error, statusOf)
-    return status === undefined ? kind !== 'aborted' : status >= 500
+    const status = statusOf?.(error)
+    return status ? status >= 500 : isOutage(error)
   })
   return client
 }

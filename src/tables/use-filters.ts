@@ -10,9 +10,11 @@ import {
   type Ref,
   ref,
   shallowReactive,
+  shallowRef,
   watch,
 } from 'vue'
 
+import { watchDirectRead } from '../errors/direct-reads.ts'
 import {
   type AddressQuery,
   type FilterDefinition,
@@ -41,6 +43,8 @@ export interface FilterToken {
   /** У зависимого фильтра — с вариантами по значениям родителя. */
   definition: FilterDefinition
   isResolvingLabel: boolean
+  /** Почему у выбранного нет подписи. */
+  missingName: MissingName
 }
 
 export interface Filters {
@@ -197,7 +201,8 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
   const labelCache = reactive<Record<string, Record<string, string>>>({})
   const pending = shallowReactive(new Set<string>())
   const absent = shallowReactive(new Set<string>())
-  const failed = new Set<string>()
+  const failed = shallowReactive(new Set<string>())
+  const labelFailure = shallowRef<unknown>()
   const flights = new Set<AbortController>()
 
   async function fetchLabels({ key, asyncOptions }: SelectFilter, ids: string[]): Promise<void> {
@@ -216,8 +221,9 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
       for (const id of ids) {
         if (names[id] === undefined) absent.add(nameKey(key, id))
       }
-    } catch {
-      /* Чип подпишется числом выбранного; перечитаем, когда вернётся сеть. */
+    } catch (error) {
+      /* Чип подпишется числом выбранного; перечитаем, когда вернётся сеть или попросит полоска о сбое. */
+      labelFailure.value = error
       for (const id of keys) failed.add(id)
     } finally {
       for (const id of keys) pending.delete(id)
@@ -225,23 +231,23 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     }
   }
 
-  function resolveLabels(): void {
-    for (const definition of definitions) {
-      if (definition.type !== 'select' || !definition.asyncOptions) continue
-      const value = activeFilters[definition.key]
-      if (!Array.isArray(value)) continue
-      const ids = value.map(String).filter((id) => {
+  const unnamed = (key: string, value: FilterValue | undefined): string[] =>
+    Array.isArray(value) ? value.map(String).filter((id) => labelCache[key]?.[id] === undefined) : []
+
+  async function resolveLabels(): Promise<void> {
+    const reads = definitions.flatMap((definition) => {
+      if (definition.type !== 'select' || !definition.asyncOptions) return []
+      const ids = unnamed(definition.key, activeFilters[definition.key]).filter((id) => {
         const full = nameKey(definition.key, id)
-        return (
-          labelCache[definition.key]?.[id] === undefined && !pending.has(full) && !absent.has(full) && !failed.has(full)
-        )
+        return !pending.has(full) && !absent.has(full) && !failed.has(full)
       })
-      if (ids.length > 0) void fetchLabels(definition, ids)
-    }
+      return ids.length > 0 ? [fetchLabels(definition, ids)] : []
+    })
+    await Promise.all(reads)
   }
 
   /* На сервере чипы не подписываются: запрос ушёл бы без cookie человека. */
-  if (!import.meta.server) resolveLabels()
+  if (!import.meta.server) void resolveLabels()
 
   /* Запоминается только выбор человека: выборку из адреса `apply` ставит под этим флагом. Наблюдатель синхронный, пока флаг стоит. */
   let applying = false
@@ -252,17 +258,25 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
     },
     { flush: 'sync' },
   )
-  watch(apiFilters, resolveLabels)
+  watch(apiFilters, () => void resolveLabels())
 
-  function retryLabels(): void {
+  async function retryLabels(): Promise<void> {
     failed.clear()
-    resolveLabels()
+    await resolveLabels()
   }
+  const isUnread = ([key, value]: [string, FilterValue]): boolean =>
+    unnamed(key, value).some((id) => failed.has(nameKey(key, id)))
+  watchDirectRead({
+    error: () => (Object.entries(activeFilters).some(isUnread) ? labelFailure.value : undefined),
+    hasData: () => false,
+    retry: retryLabels,
+  })
   /* На сервере область компонента не закрывается: слушатель копился бы на каждый запрос. */
-  if (!import.meta.server) globalThis.addEventListener?.('online', retryLabels)
+  const onOnline = (): void => void retryLabels()
+  if (!import.meta.server) globalThis.addEventListener?.('online', onOnline)
   if (getCurrentScope()) {
     onScopeDispose(() => {
-      globalThis.removeEventListener?.('online', retryLabels)
+      globalThis.removeEventListener?.('online', onOnline)
       for (const flight of flights) flight.abort()
     })
   }
@@ -290,8 +304,9 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
       const variants = definition.resolveOptions(Array.isArray(parent) ? parent.map(String) : [])
       shownDefinition = { ...definition, options: variants }
     }
-    const first = Array.isArray(value) ? nameKey(key, value[0]) : ''
-    const missing: MissingName = pending.has(first) ? 'pending' : absent.has(first) ? 'absent' : 'unknown'
+    const [first] = unnamed(key, value)
+    const full = nameKey(key, first)
+    const missing: MissingName = pending.has(full) ? 'pending' : absent.has(full) ? 'absent' : 'unknown'
     return {
       key,
       label,
@@ -301,6 +316,7 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
       definition: shownDefinition,
       valueLabel: filterLabel(shownDefinition, value, labelCache[key], missing),
       isResolvingLabel: missing === 'pending',
+      missingName: missing,
     }
   }
 
