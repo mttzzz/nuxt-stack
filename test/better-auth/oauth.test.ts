@@ -21,6 +21,7 @@ const NEEDED = [
   '/oauth2/authorize',
   '/oauth2/consent',
   '/oauth2/token',
+  '/oauth2/revoke',
 ]
 /** Те же документы под адресами, которые приложение пробует, если первых нет. */
 const FALLBACKS = [
@@ -66,7 +67,7 @@ async function createClient({ auth, signIn }: Server): Promise<string> {
   return client.client_id
 }
 
-/** Подключение от первого запроса без токена до продлённого доступа. Человек в портал ещё не вошёл. */
+/** Подключение от первого запроса без токена до отзыва доступа. Человек в портал ещё не вошёл. */
 async function connect(server: Server, verification: { jwksUrl?: string } = {}): Promise<void> {
   const { auth, call, askCode, letters } = server
   const client = await createClient(server)
@@ -78,7 +79,7 @@ async function connect(server: Server, verification: { jwksUrl?: string } = {}):
   const about = await json<{ authorization_servers: string[] }>(await call(resourceUrl!.groups!.url!), 'ресурс')
   const issuer = new URL(about.authorization_servers[0]!)
   const place = `${issuer.origin}/.well-known/oauth-authorization-server${issuer.pathname}`
-  const { authorization_endpoint, token_endpoint } = await json<Record<string, string>>(
+  const { authorization_endpoint, token_endpoint, revocation_endpoint } = await json<Record<string, string>>(
     await call(place),
     'сервер авторизации',
   )
@@ -114,12 +115,14 @@ async function connect(server: Server, verification: { jwksUrl?: string } = {}):
   })
   const { url } = await json<{ url: string }>(consent, 'согласие')
 
-  /* Приложение: токен, данные, продление. */
-  const askToken = async (form: Record<string, string>) => {
-    const body = new URLSearchParams({ client_id: client, resource: RESOURCE, ...form })
-    const response = await auth.handler(new Request(token_endpoint!, { method: 'POST', body }))
-    return json<{ access_token: string; refresh_token: string }>(response, 'токен')
-  }
+  /* Приложение: токен, данные, продление, отзыв. */
+  const post = (address: string, form: Record<string, string>) =>
+    auth.handler(new Request(address, { method: 'POST', body: new URLSearchParams({ client_id: client, ...form }) }))
+  const askToken = async (form: Record<string, string>) =>
+    json<{ access_token: string; refresh_token: string }>(
+      await post(token_endpoint!, { resource: RESOURCE, ...form }),
+      'токен',
+    )
   const issued = await askToken({
     grant_type: 'authorization_code',
     code: new URL(url).searchParams.get('code')!,
@@ -131,15 +134,24 @@ async function connect(server: Server, verification: { jwksUrl?: string } = {}):
   if (!data.ok) throw new Error(`данные: ${String(data.status)}`)
   const renewed = await askToken({ grant_type: 'refresh_token', refresh_token: issued.refresh_token })
   expect(renewed.access_token).not.toBe(issued.access_token)
+  const revoked = await post(revocation_endpoint!, { token: renewed.refresh_token, token_type_hint: 'refresh_token' })
+  if (!revoked.ok) throw new Error(`отзыв: ${String(revoked.status)}`)
+  await expect(askToken({ grant_type: 'refresh_token', refresh_token: renewed.refresh_token })).rejects.toThrow('400')
 }
 
-test('с названными адресами приложение подключается, читает данные и продлевает доступ', async () => {
+test('с названными адресами приложение подключается, читает данные, продлевает доступ и отзывает его', async () => {
   const server = start([...NEEDED, ...FALLBACKS])
   await connect(server)
   expect(await openPaths(server.auth)).toEqual(expect.arrayContaining([...NEEDED, ...FALLBACKS]))
 })
 
-test.each(NEEDED)('без %s подключение обрывается', async (missing) => {
+test('openPaths видит, чего приложению не хватит: ручки, которую называет документ, и самого документа', async () => {
+  const without = (...missing: string[]) => openPaths(start(NEEDED.filter((path) => !missing.includes(path))).auth)
+  await expect(without('/oauth2/revoke')).rejects.toThrow('называет закрытые ручки: /oauth2/revoke')
+  await expect(without('/.well-known/oauth-authorization-server/api/auth')).rejects.toThrow('закрыт документ OAuth')
+})
+
+test.each(NEEDED)('без %s приложение получает 404', async (missing) => {
   await expect(connect(start(NEEDED.filter((path) => path !== missing)))).rejects.toThrow(/: 404$/u)
 })
 

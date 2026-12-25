@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-import { addNitroPlugin, addPlugin, addRendererPlugin, addTemplate, createResolver } from '@nuxt/kit'
+import { addNitroPlugin, addPlugin, addRendererPlugin, addTemplate, createResolver, hasNuxtModule } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
 import { addInlineScript } from '../inline-scripts/setup.ts'
@@ -58,6 +58,10 @@ export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void 
      второго пути мимо CDN. `manual` оставляет хук `app:chunkError`. */
   nuxt.options.experimental.emitRouteChunkError = 'manual'
   addPlugin({ src: resolver.resolve('./runtime/plugin.client.ts'), mode: 'client' })
+  addPlugin({ src: resolver.resolve('./runtime/first-screen.client.ts'), mode: 'client' })
+  if (hasNuxtModule('@nuxt/ui', nuxt)) {
+    addPlugin({ src: resolver.resolve('./runtime/unreachable.client.ts'), mode: 'client' })
+  }
 
   const { loadTimeoutMs = DEFAULT_LOAD_TIMEOUT_MS } = options
   const { buildAssetsDir } = nuxt.options.app

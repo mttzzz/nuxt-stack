@@ -6,6 +6,7 @@ const TABLES = [
   { name: 'широкая', count: 14, loading: false },
   { name: 'узкая', count: 5, loading: false },
   { name: 'ждёт', count: 14, loading: true },
+  { name: 'со своими отступами', count: 14, loading: false, own: 'mx-auto' },
 ]
 </script>
 
@@ -16,7 +17,7 @@ const TABLES = [
       <template #header><UDashboardNavbar title="Таблицы" /></template>
       <template #body>
         <UTable
-          v-for="{ name, count, loading } in TABLES"
+          v-for="{ name, count, loading, own } in TABLES"
           :key="name"
           :data-testid="name"
           :data="[]"
@@ -27,6 +28,7 @@ const TABLES = [
             <UEmpty
               variant="outline"
               title="По этим условиям ничего не найдено"
+              :class="own"
             />
           </template>
           <template #loading>

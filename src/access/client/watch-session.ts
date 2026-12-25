@@ -1,6 +1,6 @@
 import { watch } from 'vue'
 
-import { isSaid } from '../../errors/said.ts'
+import { isSaid, rememberSaid } from '../../errors/said.ts'
 import { isRead } from '../../request-kind.ts'
 import { sessionProblem, type UnavailableKind, unavailableKind } from '../session-problem.ts'
 import { currentAccess, isReadFailure, isSignedIn, whenAnswered } from './store.ts'
@@ -64,15 +64,21 @@ export function watchSession({ unavailable, ended }: SessionHandlers): void {
   )
 
   /* Сам отказ ничего не решает: он мог опоздать, и сессия уже другая. Решает новое чтение, а потерю увидит наблюдение выше. */
-  async function check(): Promise<void> {
+  async function check(response: Response): Promise<void> {
     await session.value.refetch()
-    if (isReadFailure(await whenAnswered(session, { fresh: true }))) unavailable('session')
+    if (isReadFailure(await whenAnswered(session, { fresh: true }))) sayUnlessSaid(response, 'session')
   }
 
-  /* Действие назовёт свой отказ само, и точнее: «неизвестно, выполнилось ли». Ждём этих слов и говорим, только если их нет. */
+  /* Действие назовёт свой отказ само, и точнее: «неизвестно, выполнилось ли». Ждём этих слов и говорим, только если их нет. Записи, ушедшие
+     вместе, — одно действие: назван отказ одной, об остальных молчим. */
+  const refused = new Set<Response>()
   function sayUnlessSaid(response: Response, kind: UnavailableKind): void {
+    refused.add(response)
     setTimeout(() => {
-      if (!isSaid(response)) unavailable(kind)
+      const together = [...refused]
+      refused.delete(response)
+      if (!together.some(isSaid)) unavailable(kind)
+      for (const each of together) rememberSaid(each)
     }, OWN_WORDS_MS)
   }
 
@@ -83,7 +89,7 @@ export function watchSession({ unavailable, ended }: SessionHandlers): void {
       if (!wasRead) sayUnlessSaid(response, kind)
     } else if (sessionProblem(response.status, body) === 'ended' && isSignedIn(session.value)) {
       /* Отказ приходит пачкой, а каждое новое чтение отменяло бы предыдущее. Гостю перечитывать нечего: для него 401 — не новость. */
-      checking ??= check().finally(() => {
+      checking ??= check(response).finally(() => {
         checking = undefined
       })
       await checking

@@ -15,10 +15,6 @@ export function setupDefaults(nuxt: Nuxt): void {
   const own = nuxt.options._layers.map(({ config }) => config.experimental)
   /* С единственным макетом Nuxt склеивает всё, что тот импортирует, в один файл, и страница без макета качает меню ради общей мелочи. */
   if (own.every((layer) => layer?.layoutChunk === undefined)) experimental.layoutChunk = false
-  /* По видимости меню на первой же загрузке качает код всех своих страниц, а логотип над формой входа — код главной. */
-  if (own.every((layer) => layer?.defaults?.nuxtLink?.prefetchOn === undefined)) {
-    experimental.defaults.nuxtLink.prefetchOn = { interaction: true, visibility: false }
-  }
   setupChunkNames(nuxt)
   /* Не `preset`: тот перебил бы `NITRO_PRESET`, `--preset` и `nitro.config.ts`. */
   nitro.defaultPreset ??= 'bun'

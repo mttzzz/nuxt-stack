@@ -39,7 +39,7 @@ afterAll(async () => {
   await removeFixture(dir)
 })
 
-describe.each(engines)('$name', ({ name: engine, launch }) => {
+describe.each(engines)('$name', ({ launch }) => {
   let browser: Browser
   let page: Page
   beforeAll(async () => {
@@ -187,6 +187,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       ['узкая', 390],
       ['широкая', 1024],
       ['широкая', 1440],
+      ['со своими отступами', 390],
     ])('%s, ширина экрана %i: слова по центру видимой части, и после прокрутки тоже', async (name, width) => {
       const { start, end, canScroll } = await placeOf(name, width)
       expect(canScroll).toBe(true)
@@ -296,61 +297,68 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   })
 
   describe('код страницы, на которую ведёт ссылка', () => {
-    const KINDS = ['простая', 'ссылка', 'кнопка', 'пункт меню']
-    const link = (name: string) => page.getByRole('link', { name, exact: true })
-
-    /* Страница со ссылками, у которой предзагрузка по видимости уже прошла: две последние ссылки её просят. Отдаёт запросы файла страницы. */
-    async function openLinks(): Promise<string[]> {
+    const loads = async (): Promise<number[]> => {
       const target = await chunkWith('страница по ссылке')
-      const requests: string[] = []
-      page = await browser.newPage({ hasTouch: true })
-      page.on('request', (request) => {
-        if (request.url().endsWith(target)) requests.push(request.url())
-      })
-      await page.goto(`${origin}/links`)
-      const prefetched = page.getByTestId('prefetched')
-      await prefetched.filter({ hasText: '/visible?by=nuxt' }).filter({ hasText: '/visible?by=ui' }).waitFor()
-      expect((await prefetched.innerText()).split(' ').toSorted()).toEqual(['/visible?by=nuxt', '/visible?by=ui'])
-      expect(requests).toEqual([])
-      return requests
+      return page.evaluate((file) => {
+        const [shown] = performance.getEntriesByName('ссылки на экране')
+        const files = performance.getEntriesByType('resource').filter(({ name }) => name.endsWith(file))
+        return files.map(({ startTime }) => startTime - shown!.startTime)
+      }, target)
     }
-    async function requested(requests: string[]): Promise<void> {
-      for (let attempt = 0; attempt < 100 && requests.length === 0; attempt += 1) await page.waitForTimeout(20)
-      expect(requests).toHaveLength(1)
-    }
-    async function follow(name: string): Promise<void> {
-      await link(name).click()
-      await page.getByText('страница по ссылке').waitFor()
+    const until = async (condition: () => Promise<boolean>): Promise<void> => {
+      for (let attempt = 0; attempt < 200 && !(await condition()); attempt += 1) await page.waitForTimeout(50)
+      expect(await condition()).toBe(true)
     }
 
-    test.each(KINDS)('%s: едет, когда навели мышь, и переход работает', async (name) => {
-      const requests = await openLinks()
-      await link(name).hover()
-      await requested(requests)
-      await follow(name)
-    })
-
-    test.each(KINDS)('%s: едет, когда дошли с клавиатуры', async (name) => {
-      const requests = await openLinks()
-      await link(name).focus()
-      await requested(requests)
-      await page.keyboard.press('Enter')
-      await page.getByText('страница по ссылке').waitFor()
-    })
-
-    /* Начать касание, не закончив его, можно только через протокол Chromium. */
-    test.each(KINDS)('%s: едет с касания, а не с отпускания пальца', async (name) => {
-      const requests = await openLinks()
-      if (engine === 'chromium') {
-        const { x, y } = (await link(name).boundingBox())!
-        const devtools = await page.context().newCDPSession(page)
-        await devtools.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 4, y: y + 4 }] })
-        await requested(requests)
-        await devtools.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-      } else {
-        await link(name).tap()
+    /* `isEndless` — первый экран не кончается: предзагрузка так и не началась. */
+    async function openLinks(isEndless = false): Promise<void> {
+      page = await browser.newPage()
+      if (isEndless) {
+        await page.addInitScript(() => {
+          const { setTimeout: start } = globalThis
+          const skip = (run: () => void, ms: number) => (ms === 3000 ? (document.title = 'ждём') : start(run, ms))
+          Object.assign(globalThis, { setTimeout: skip })
+        })
       }
-      await page.getByText('страница по ссылке').waitFor()
+      await page.goto(`${origin}/links`)
+      if (isEndless) await until(async () => (await page.title()) === 'ждём')
+    }
+    const link = () => page.getByRole('link', { name: 'пункт меню' })
+    const target = () => page.getByText('страница по ссылке')
+
+    test('видимая ссылка: едет, но после первого экрана', async () => {
+      await openLinks()
+      await until(async () => (await loads()).length > 0)
+      const [afterShown, ...rest] = await loads()
+      expect([afterShown! >= 2990, rest]).toEqual([true, []])
+    })
+
+    test('щелчок раньше этого срока ничего не ждёт', async () => {
+      await openLinks(true)
+      await link().click()
+      await target().waitFor()
+      expect(await loads()).toHaveLength(1)
+    })
+
+    test('сети нет: страница на месте, сказано почему, а «Повторить» открывает другую', async () => {
+      await openLinks(true)
+      const documents: string[] = []
+      page.on('request', (request) => {
+        if (request.isNavigationRequest()) documents.push(request.url())
+      })
+      await page.context().setOffline(true)
+      await link().click()
+      /* Те же слова читает и скрытая от глаз подпись для диктора. */
+      const slot = (name: string, text: string) => page.locator(`[data-slot="${name}"]`).filter({ hasText: text })
+      await slot('title', 'Страница не открылась').waitFor()
+      await slot('description', 'Нет сети.').waitFor()
+      expect(await link().isVisible()).toBe(true)
+
+      await page.context().setOffline(false)
+      await page.getByRole('button', { name: 'Повторить' }).click()
+      await target().waitFor()
+      await slot('title', 'Страница не открылась').waitFor({ state: 'detached' })
+      expect(documents).toEqual([])
     })
   })
 
