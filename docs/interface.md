@@ -133,6 +133,16 @@
 
 ## Телефон и планшет
 
+The factory theme does this for every project on Nuxt UI; a project's `app.config.ts` and `:ui` win.
+
+- **`UDashboardNavbar` stays one row below `sm`.** A button in `#right` with a leading icon shows only the icon; its words stay for a screen reader.
+  `data-worded` on the button keeps them on the screen — for a button whose words are the chosen value (a period, a warehouse).
+- **The title** is `text-sm` there. A plain title, or a text `<span>` of a page wrapper, takes up to three lines; a title built from the project's
+  own markup stays as the project made it. `ui.dashboardNavbar.slots.title: 'max-sm:line-clamp-2'` sets another number of lines.
+- **Below `lg`, horizontal `UTabs` and `UStepper` that do not fit scroll sideways**, labels whole, and the active one is in view when the page opens,
+  Safari included. A project's override of these needs the `max-lg:` prefix too.
+- **Soft and subtle warning alerts** keep a yellow icon on a light page; their words are the dark amber of the status colours.
+
 Проекту на Nuxt UI пакет сам держит каркас (`UDashboardGroup`), окна, боковые панели и уведомления на видимой части экрана: экранная
 клавиатура не закрывает поле, шапка не уезжает за край, ничего не лежит под вырезом и полоской внизу. В `viewport` он дописывает
 `viewport-fit=cover`, остальное в строке ваше.
