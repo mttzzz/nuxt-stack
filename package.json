@@ -82,7 +82,7 @@
     "./storage/assets": "./src/storage/assets/index.ts",
     "./cli/pins": "./src/cli/pins.ts",
     "./cli/publish-assets": "./src/cli/publish-assets.ts",
-    "./test/access": "./src/test/access.ts",
+    "./test/access": "./src/test/access/index.ts",
     "./test/env": "./src/test/env.ts",
     "./test/unit": "./src/test/unit.ts",
     "./test/component": "./src/test/component/index.ts",

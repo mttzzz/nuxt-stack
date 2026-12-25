@@ -1,0 +1,204 @@
+/* ЧТО ЗАПРОС СДЕЛАЛ С БАЗОЙ, говорит сама база: триггер на каждой таблице пишет строку до и после. Прочитанное тут же возвращается назад,
+   поэтому запросы шлют настоящие, и каждый следующий видит прежний мир. */
+
+import { TEST_DATABASE } from '../env.ts'
+
+type Row = Record<string, unknown>
+
+export interface Change {
+  table: string
+  /** Нет — строку добавили. */
+  before: Row | null
+  /** Нет — строку удалили. */
+  after: Row | null
+}
+
+/** Значение личного поля, одно на всю базу. */
+export interface PersonalMark {
+  field: string
+  /** Id человека, у которого оно стоит. */
+  person: string
+  value: string
+}
+
+export interface Journal {
+  /** Имена колонок так, как их зовут в запросах. */
+  names: () => Promise<string[]>
+  /** Чего из этого нет ни в одной строке базы. */
+  missing: (values: readonly string[]) => Promise<string[]>
+  /** Ставит людям однозначные значения личных полей: по ним поле узнают в ответе, как бы его там ни назвали. */
+  plant: (fields: readonly string[], people: readonly string[], others: readonly string[]) => Promise<PersonalMark[]>
+  /** Записанное до сих пор остаётся до `close`. */
+  keep: () => Promise<void>
+  /** Что записано с прошлого раза, по порядку; база возвращается к прежнему. */
+  take: () => Promise<Change[]>
+  /** Возвращает всё, как было, и снимает триггеры. */
+  close: () => Promise<void>
+}
+
+const REMOVE = 'drop schema if exists nuxt_stack_access cascade'
+
+/* Строка хранится текстом: так она вернётся байт в байт, а `jsonb` потерял бы NULL рядом с json-ным null. Время в тексте зависит от пояса
+   соединения, а пишет и возвращает не одно и то же: у обоих он свой. Возврат идёт с ролью `replica`: при ней молчат внешние ключи и триггеры
+   проекта, и порядок строк не важен. Имя триггера — с нуля, чтобы он был первым по алфавиту: строка ложится в журнал раньше всего, что каскад
+   и чужие триггеры сделают следом.
+
+   Из таблиц pg-boss здесь только сами задачи. Очереди сервер заводит при первой отправке и второй раз не станет: верни их назад — и он не
+   отправит больше ничего, пока его не перезапустят. */
+const INSTALL = `
+${REMOVE};
+create schema nuxt_stack_access;
+create view nuxt_stack_access.tables as
+  select c.oid::regclass as relation from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where c.relkind in ('r', 'p') and not c.relispartition and c.relpersistence <> 't'
+    and n.nspname !~ '^pg_' and n.nspname not in ('information_schema', 'nuxt_stack_access')
+    and (n.nspname <> 'pgboss' or c.relname = 'job');
+create table nuxt_stack_access.changes (
+  id bigint generated always as identity primary key, relation regclass not null, before text, after text, old jsonb, new jsonb
+);
+
+create function nuxt_stack_access.record() returns trigger language plpgsql set timezone to 'UTC' as $$
+begin
+  insert into nuxt_stack_access.changes (relation, before, after, old, new)
+  values (tg_relid, old::text, new::text, to_jsonb(old), to_jsonb(new));
+  return null;
+end $$;
+
+create function nuxt_stack_access.undo(kept bigint) returns setof nuxt_stack_access.changes
+language plpgsql set timezone to 'UTC' as $$
+declare
+  change nuxt_stack_access.changes;
+  columns text;
+begin
+  perform set_config('session_replication_role', 'replica', true);
+  for change in select * from nuxt_stack_access.changes where id > kept order by id desc loop
+    if change.after is not null then
+      execute format('delete from %1$s where ctid = (select ctid from %1$s changed where changed::text = $1 limit 1)', change.relation)
+      using change.after;
+    end if;
+    if change.before is not null then
+      select string_agg(quote_ident(attname), ', ') into columns from pg_attribute
+      where attrelid = change.relation and attnum > 0 and not attisdropped and attgenerated = '';
+      execute format(
+        'insert into %1$s (%2$s) overriding system value select %2$s from (select ($1::%1$s).*) old', change.relation, columns
+      ) using change.before;
+    end if;
+    return next change;
+  end loop;
+  delete from nuxt_stack_access.changes where id > kept;
+end $$;
+
+/* Списки приходят JSON-ом в тексте: массив драйвер отдал бы типом первого элемента. */
+create function nuxt_stack_access.missing(ids text) returns setof text language plpgsql as $$
+declare
+  relation regclass;
+  id text;
+  is_here boolean;
+begin
+  for id in select jsonb_array_elements_text(ids::jsonb) loop
+    for relation in select * from nuxt_stack_access.tables loop
+      execute format('select exists (select from %s whole where strpos(whole::text, $1) > 0)', relation) into is_here using id;
+      exit when is_here;
+    end loop;
+    if not is_here then return next id; end if;
+  end loop;
+end $$;
+
+create function nuxt_stack_access.plant(fields text, people text, others text)
+returns table (field text, person text, value text) language plpgsql as $$
+declare
+  target record;
+  is_people boolean;
+  number int := 0;
+begin
+  for target in
+    select f.name, t.relation, quote_ident(a.attname) as attribute, format_type(a.atttypid, null) as type, quote_ident(k.attname) as key
+    from nuxt_stack_access.tables t
+    join pg_attribute a on a.attrelid = t.relation and a.attnum > 0 and not a.attisdropped
+    join jsonb_array_elements_text(fields::jsonb) f (name) on lower(f.name) = lower(replace(a.attname, '_', ''))
+    join pg_index i on i.indrelid = t.relation and i.indisprimary and i.indnkeyatts = 1
+    join pg_attribute k on k.attrelid = t.relation and k.attnum = i.indkey[0]
+  loop
+    /* Поле человека лежит в таблице, где человек — первичный ключ. Телефон его клиента — не его телефон. */
+    execute format('select exists (select from %s where $1 ? %s::text)', target.relation, target.key) into is_people
+    using people::jsonb;
+    continue when not is_people;
+    field := target.name;
+    for person in
+      execute format('select %1$s::text from %2$s where $1 ? %1$s::text', target.key, target.relation) using people::jsonb || others::jsonb
+    loop
+      number := number + 1;
+      value := case
+        when target.type ~ '^(date|timestamp)' then (date '1901-01-01' + number)::text
+        when target.type ~ '^(text|character)' then '+37529' || (9000000 + number)
+        else (71300000 + number)::text
+      end;
+      /* Полдень: в любом часовом поясе это тот же день. */
+      execute format('update %s set %s = $1::%s where %s::text = $2', target.relation, target.attribute, target.type, target.key)
+      using value || case when target.type ~ '^(date|timestamp)' then ' 12:00' else '' end, person;
+      return next;
+    end loop;
+  end loop;
+end $$;
+
+do $$
+declare
+  relation regclass;
+begin
+  for relation in select * from nuxt_stack_access.tables loop
+    execute format(
+      'create trigger "0_nuxt_stack_access" after insert or update or delete on %s for each row execute function nuxt_stack_access.record()',
+      relation
+    );
+  end loop;
+end $$;
+`
+
+const camelCase = (name: string): string =>
+  name.replaceAll(/_(?<letter>\w)/gu, (_, letter: string) => letter.toUpperCase())
+
+export async function openJournal(url: string): Promise<Journal> {
+  const name = decodeURIComponent(new URL(url).pathname.slice(1))
+  if (!TEST_DATABASE.test(name)) {
+    throw new Error(
+      `База «${name}» не тестовая: таблица прав в неё пишет, а тестовая называется …_dev, …_test или …_w<N>`,
+    )
+  }
+  const sql = new Bun.SQL(url, { max: 1, prepare: false })
+  await sql.unsafe(INSTALL)
+
+  let kept = 0
+  const undo = (from: number): Promise<{ table: string; old: Row | null; new: Row | null }[]> =>
+    sql`select relation::text as "table", old, new from nuxt_stack_access.undo(${from})`
+
+  return {
+    async names() {
+      const rows: { name: string }[] = await sql`
+        select distinct a.attname as name from nuxt_stack_access.tables t join pg_attribute a on a.attrelid = t.relation
+        where a.attnum > 0 and not a.attisdropped order by 1`
+      return rows.map((row) => camelCase(row.name))
+    },
+    async missing(values) {
+      const rows: { id: string }[] = await sql`select id from nuxt_stack_access.missing(${JSON.stringify(values)}) id`
+      return rows.map(({ id }) => id)
+    },
+    plant: async (fields, people, others) =>
+      sql`select * from nuxt_stack_access.plant(${JSON.stringify(fields)}, ${JSON.stringify(people)}, ${JSON.stringify(others)})`,
+    async keep() {
+      const [row]: { id: number }[] = await sql`select coalesce(max(id), 0)::int as id from nuxt_stack_access.changes`
+      kept = row!.id
+    },
+    async take() {
+      const rows = await undo(kept)
+      return rows.map(({ table, old, new: after }) => ({ table, before: old, after })).toReversed()
+    },
+    async close() {
+      try {
+        await undo(0)
+        await sql.unsafe(REMOVE)
+      } finally {
+        await sql.end()
+      }
+    },
+  }
+}

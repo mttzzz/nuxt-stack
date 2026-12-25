@@ -134,6 +134,8 @@ export default defineNuxtPlugin((nuxtApp) => {
 - **Заготовку показывайте, пока нет данных, а не пока идёт запрос:** `v-else-if="!data"`, а не `isPending`. Чтение упало — запроса уже нет, и
   следующая ветка скажет под полоской «Заказов нет». Раньше это место закрывала панель ошибки, поэтому тесты молчат: проверьте страницу с
   ответом 500.
+- The `#empty` slot of a `UTable` must always render an element. When only `v-if` branches are left there and none fits an outage, Nuxt UI writes its own «Нет
+  данных» under the strip: end the branches with `<div v-else />`.
 - `placeholderData: keepPreviousData` brings the previous numbers back with every retry after a failure, now under the new period: the status is `pending`
   again and `failureReason` is cleared. Drop the placeholder until an answer comes: `failureReason !== null || errorUpdatedAt > dataUpdatedAt`.
 - Неважное чтение, которое есть на каждой странице (меню, профиль, счётчик), пометьте `ownFailure`, даже если оно не падает: иначе полоска

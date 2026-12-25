@@ -86,6 +86,18 @@ Everything below is optional.
 - **A deleted or misspelt component in a template is a type error.** `<UButon>` used to draw an empty place. The same for directives. Declare a component that a
   plugin registers in `GlobalComponents`.
 
+### Rights
+
+- **New: `accessTable` in `/test/access`, the table of rights.** Every role calls every endpoint of the build with its own record and with a foreign one, in the
+  address, in the fields of the body and in the query, and the database tells what the request has done; after every write it is put back. It finds a foreign
+  record that was read, changed or deleted, the address of a foreign file in a body, a personal field in an answer and a button whose endpoint refuses. The
+  rest is a table, a line per endpoint: keep it as a snapshot, and a change of rights shows in the diff. [docs/access.md](docs/access.md).
+  - The project writes one test: a person signed in under each role, an own and a foreign record of each kind, the address of an own and a foreign file. Bodies
+    are found by themselves; what was not found or not described is listed.
+  - The file with the table runs alone (`--parallel=1`): it would also undo what another test writes beside it.
+  - Hand-written "this role gets 403 from this endpoint" tests are redundant wherever the table gives a clear verdict. Keep them for `role?…` cells and for
+    endpoints it lists as not checked or without a valid request.
+
 ### Files, lists, chunks
 
 - **People's files: `/uploads`.** A file goes from the browser straight to the storage, and the write takes the key of a ticket, not an address: nobody can name
