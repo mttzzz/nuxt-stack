@@ -145,8 +145,9 @@
 - **Ключ в поле со скрытыми знаками:** iPhone принимает его за новый пароль, закрывает пол-экрана предложением «Use Strong Password?» и по кнопке
   впишет случайный. `autocomplete` (`off`, `current-password`) и `-webkit-text-security` вместо `type="password"` не спасают: помогает только
   видимое поле с `autocomplete="off"`.
-- **`min-w-fit` у списков выбора** в теме `select` и `selectMenu` уводит список за край телефона: `min-width` сильнее `max-width`. Берите
-  `w-max min-w-(--reka-combobox-trigger-width) max-w-[calc(100vw-1rem)]`, у `select` — `--reka-select-trigger-width`.
+- **`min-w-fit` у списков выбора** в теме `select` и `selectMenu` уводит список за край экрана: `min-width` сильнее `max-width`. Берите
+  `w-max min-w-(--reka-combobox-trigger-width) max-w-[min(calc(100vw-1rem),48rem)]` (у `select` — `--reka-select-trigger-width`), а длинным
+  названиям дайте перенос: `itemLabel: 'text-clip whitespace-normal wrap-anywhere'`. Без него похожие записи обрежутся до одинаковых.
 - `@container` на каркасе сбрасывает в WebKit прокрутку таблиц внутри.
 - **Окно из мобильного меню** (поиск) iOS рисует под самим меню: сначала закройте меню.
 - **Список, прижатый к низу** (переписка), следит и за высотой своего окна прокрутки: её меняет клавиатура. На повороте iOS шлёт `scroll`
