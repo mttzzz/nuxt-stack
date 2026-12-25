@@ -15,5 +15,6 @@ export default defineNuxtConfig({
     headers: { frameAncestors: ["'self'", 'https://client.example.com'] },
     sentry: { dsn: process.env.FIXTURE_DSN!, org: 'example-org', project: 'fixture' },
   },
-  $production: { stack: { search: ['/about', '/terms'] } },
+  /* О странице `/terms` сайт не говорит нигде. */
+  $production: { stack: { search: ['/about'] } },
 })

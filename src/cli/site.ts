@@ -62,7 +62,7 @@ export async function askHome(origin: string, headers: Record<string, string> = 
 /** Адрес сайта из командной строки, без косой черты в конце. */
 export function siteAddress(text = ''): string {
   const url = URL.parse(text)
-  if (url === null || !/^https?:$/u.test(url.protocol) || url.href !== `${url.origin}/`) {
+  if (url === null || url.href !== `${url.origin}/`) {
     throw new Error(`«${text}» — нужен адрес сайта целиком и без пути: https://my-app.example.com`)
   }
   return url.origin

@@ -106,19 +106,18 @@ async function checkAssets({ origin, home, hasScripts }: Context): Promise<{ ent
   const url = new URL(src, origin)
   const entry = await ask(url.href)
   const links = new Set(entry.body.toString().match(/(?<=["'`])\.\/[\w-]+\.js(?=["'`])/gu))
-  const chunks = await Promise.all([...links].slice(0, 5).map((link) => ask(new URL(link, url).href)))
-  /* Самый большой из нескольких: на мелком сжатия не видно. */
-  const [chunk] = chunks.toSorted((a, b) => b.body.length - a.body.length)
-  return {
-    entry: assetVerdict(entry),
-    chunk: chunk === undefined ? ['skipped', 'других файлов у сайта нет'] : assetVerdict(chunk),
-  }
+  /* Несколько: на мелком сжатия не видно. */
+  const chunks = await Promise.all(
+    [...links].slice(0, 5).map(async (link) => assetVerdict(await ask(new URL(link, url).href))),
+  )
+  const broken = chunks.find(([state]) => state === 'failed')
+  return { entry: assetVerdict(entry), chunk: broken ?? chunks[0] ?? ['skipped', 'других файлов у сайта нет'] }
 }
 
 async function checkUnknownChunk({ get }: Context): Promise<Verdict> {
   /* Имя каждый раз новое: ответ не должен прийти из чьего-то кеша. */
   const { status, headers } = await get(`/_nuxt/check-${crypto.randomUUID()}.js`)
-  if (status !== 404) return ['failed', `код ${String(status)} вместо 404: вкладка приняла бы ответ за файл`]
+  if (status !== 404) return ['failed', `код ${String(status)} вместо 404`]
   return maxAge(headers) > 0
     ? ['failed', `404 закеширован: ${headers.get('cache-control') ?? ''}`]
     : ['ok', '404 без кеша']
@@ -137,13 +136,13 @@ async function checkClosedAuth({ hasBetterAuth, get }: Context): Promise<Verdict
   return open.length > 0 ? ['failed', `отвечают снаружи: ${open.join(', ')}`] : ['ok', '404']
 }
 
-/* Адрес негодный: на настоящий с виду при открытой регистрации ушло бы письмо, а открыта ли она, снаружи не видно. Cookie — ради проверки
-   `Origin`: без неё Better Auth его не смотрит, и вход, который не пускает со своего же адреса, выглядел бы живым. */
+/* Адрес негодный: на настоящий с виду при открытой регистрации ушло бы письмо, а открыта ли она, снаружи не видно. `Origin` — как у своей
+   страницы: без него Better Auth ответил бы и там, где людей со своего же адреса не пускает. */
 async function checkSignIn({ hasBetterAuth, signInAnswers, origin, get }: Context): Promise<Verdict> {
   if (!hasBetterAuth) return ['skipped', 'Better Auth в проекте нет']
   const answer = await get('/api/auth/email-otp/send-verification-otp', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', cookie: 'nuxt-stack-check=1', origin },
+    headers: { 'content-type': 'application/json', origin },
     body: JSON.stringify({ email: 'check', type: 'sign-in' }),
   })
   if (answer.status === 429) return ['skipped', '429: предел запросов, повторите позже']

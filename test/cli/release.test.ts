@@ -58,6 +58,27 @@ const rewrite = (answer: Passing, change: (text: string) => string): void => {
   answer.body = Buffer.from(change(answer.body.toString()))
 }
 
+/** Прерывает команду, когда та дошла до боевого сайта; `during` — что проверить, пока она ждёт его ответа. */
+async function interrupt(
+  start: (signal: AbortSignal) => Promise<{ code: number }>,
+  during: () => Promise<void> = async () => undefined,
+): Promise<number> {
+  const asked = Promise.withResolvers<void>()
+  const held = Promise.withResolvers<void>()
+  live.spoil = () => {
+    asked.resolve()
+    return held.promise
+  }
+  const interruption = new AbortController()
+  const interrupted = start(interruption.signal)
+  await asked.promise
+  await during()
+  interruption.abort()
+  const { code } = await interrupted
+  held.resolve()
+  return code
+}
+
 describe('compare: сборка из .output', () => {
   /* Команду зовут из пода, с окружением прода. Портал уводит с чужого адреса на свой, а прежние чанки берёт из бакета, до которого отсюда не
      дойти. */
@@ -77,7 +98,7 @@ describe('compare: сборка из .output', () => {
   const askBuild = (): Promise<Response> => {
     const port = /Listening on \S+:(?<port>\d+)/u.exec(serverLog())?.groups?.port
     expect(port).toBeString()
-    return fetch(`http://127.0.0.1:${port!}`)
+    return fetch(`http://127.0.0.1:${port!}`, { redirect: 'manual' })
   }
 
   test('другие версия пакета, выпуск и номер сборки — код 0: посетитель получит то же самое', async () => {
@@ -94,16 +115,20 @@ describe('compare: сборка из .output', () => {
     })
     expect(found.live?.build).toMatch(/^[\da-f-]{36}$/u)
     expect(found.live?.build).not.toBe(found.next?.build)
-    /* Каждый файл сборки сверен. */
+    /* Каждый файл сборки сверен, а его сжатые копии — нет: их нет и среди адресов сайта. */
+    expect(found.pages).toBe(10)
     expect(found.files).toBeGreaterThanOrEqual(filesOf(project).filter((path) => !path.endsWith('.html')).length)
   })
 
-  test('обе стороны только читают, и настоящих ручек среди прочитанного нет', async () => {
+  test('обе стороны только читают, настоящих ручек среди прочитанного нет, а событий в Sentry не прибавилось', async () => {
+    sentry.takeEvents()
     const asked = requestsIn((await live.journalOf(run)) + serverLog())
+    await fetch(`${live.url}/api/flush`, { method: 'POST' })
 
     expect(asked.length).toBeGreaterThan(20)
     expect(asked.filter((line) => !line.startsWith('GET '))).toEqual([])
     expect([...new Set(asked.filter((line) => line.includes('/api/')))]).toEqual(['GET /api/no-such-handler'])
+    expect(sentry.takeEvents()).toEqual([])
   })
 
   test('сервер сборки задач из очереди не берёт и уходит вместе с командой', async () => {
@@ -116,38 +141,35 @@ describe('compare: сборка из .output', () => {
   test('команду прервали — сервер сборки уходит с ней, а прежнего итога для робота нет', async () => {
     await run()
     expect(existsSync(join(project, RESULT))).toBe(true)
-    const asked = Promise.withResolvers<void>()
-    const held = Promise.withResolvers<void>()
-    live.spoil = () => {
-      asked.resolve()
-      return held.promise
-    }
-    const interruption = new AbortController()
-    const interrupted = run(undefined, interruption.signal)
-    await asked.promise
-    expect((await askBuild()).status).toBe(301)
-    interruption.abort()
-    const { code } = await interrupted
-    held.resolve()
+    const code = await interrupt(
+      (signal) => run(undefined, signal),
+      async () => {
+        expect((await askBuild()).status).toBe(301)
+      },
+    )
 
     expect(code).toBe(2)
     expect(existsSync(join(project, RESULT))).toBe(false)
     await expect(askBuild()).rejects.toThrow('Unable to connect')
   })
 
-  test('своего окружения у команды нет — его даёт стенд проекта', async () => {
+  test('своего окружения у команды нет — его даёт стенд проекта, а порт стенда и ключи из `.env` остаются за ними', async () => {
+    const stand = Bun.serve({ port: 0, fetch: () => new Response('стенд работает') })
+    writeFileSync(join(project, '.env'), 'FIXTURE_KEY=real\n')
     mkdirSync(join(project, 'test'), { recursive: true })
     writeFileSync(
       join(project, 'test/stack.ts'),
       `import { defineTestStack } from '@mttzzz/nuxt-stack/test/stack'
-export default defineTestStack({ port: 3999, dbBase: 'site', migrate: ['true'], env: () => ({ FIXTURE_ORIGIN: '${live.url}' }) })`,
+export default defineTestStack({ port: ${String(stand.port)}, dbBase: 'site', migrate: ['true'], env: () => ({ FIXTURE_ORIGIN: '${live.url}' }) })`,
     )
     /* Стенд был в проекте и до сборки. */
     utimesSync(join(project, 'test/stack.ts'), 0, 0)
     const { code, output } = await run({})
-    rmSync(join(project, 'test'), { recursive: true })
+    for (const path of ['test', '.env']) rmSync(join(project, path), { recursive: true })
+    await stand.stop(true)
 
     expect({ code, output }).toEqual({ code: 0, output: expect.stringContaining('посетитель получит то же самое') })
+    expect(serverLog()).not.toContain('[key]')
   })
 
   test('сервер не поднялся — код 2 и конец его журнала, а Sentry о его падении не узнаёт', async () => {
@@ -165,6 +187,10 @@ export default defineTestStack({ port: 3999, dbBase: 'site', migrate: ['true'], 
     utimesSync(source, new Date(), new Date())
     const outdated = await run()
     const { verdict } = result()
+    const named = await runCommand(project, ['compare', live.url, '--with', '.output'], {
+      ...DEPLOYED,
+      FIXTURE_ORIGIN: live.url,
+    })
     utimesSync(source, atime, mtime)
     const empty = await runCommand(tmpdir(), ['compare', live.url])
 
@@ -173,6 +199,8 @@ export default defineTestStack({ port: 3999, dbBase: 'site', migrate: ['true'], 
       output: expect.stringMatching(/исходники новее сборки.*: SENTRY_AUTH_TOKEN=none .*bun run build/u),
     })
     expect(verdict).toBe('unbuilt')
+    /* Названный каталог — чей угодно: исходники проекта ему не мерка. */
+    expect(named.code).toBe(0)
     expect(empty).toEqual({ code: 3, output: expect.stringMatching(/сервера нет.*bun run build/u) })
   })
 
@@ -181,6 +209,8 @@ export default defineTestStack({ port: 3999, dbBase: 'site', migrate: ['true'], 
     live.spoil = (path, answer) => {
       answer.headers.delete('x-robots-tag')
       if (path === listed) answer.body = Buffer.from('%PDF-1.4 old')
+      /* Страница готова со сборки, а сайт о ней молчит. */
+      if (path === '/terms') rewrite(answer, (text) => text.replace('Условия', 'Условие'))
     }
     const { code, output } = await run()
     const { verdict, changes } = result()
@@ -198,6 +228,7 @@ export default defineTestStack({ port: 3999, dbBase: 'site', migrate: ['true'], 
           paths: expect.arrayContaining(['/', '/logo.svg']),
         },
         { kind: 'file-changed', text: 'другое содержимое', paths: [listed] },
+        { kind: 'page', text: expect.stringMatching(/Условие.*→.*Условия/u), paths: ['/terms'] },
       ],
     })
   })
@@ -229,6 +260,23 @@ describe('compare: каждое отличие названо, и лишних �
     }
     expect(await changes()).toEqual([
       { kind: 'page', text: expect.stringMatching(/О портали.*→.*О портале/u), paths: ['/about'] },
+    ])
+  })
+
+  test('страница, которую назвали в команде', async () => {
+    live.spoil = (path, answer) => {
+      if (path === '/orders/7') answer.status = 404
+    }
+    const { changes: found } = await compare(project, [live.url, '--with', next.url, '/orders/7'])
+    expect(found).toEqual([{ kind: 'status', text: 'код 404 → 200', paths: ['/orders/7'] }])
+  })
+
+  test('манифест сборки: имя у него своё у каждой, поэтому он другой, а не переписанный', async () => {
+    live.spoil = (path, answer) => {
+      if (path.startsWith('/_nuxt/builds/meta/')) rewrite(answer, (text) => text.replace('"id"', '"was":1,"id"'))
+    }
+    expect(await changes()).toEqual([
+      { kind: 'file-changed', text: expect.stringContaining('"was":1'), paths: ['/_nuxt/builds/meta/<сборка>.json'] },
     ])
   })
 
@@ -316,8 +364,10 @@ describe('compare: каждое отличие названо, и лишних �
 })
 
 test('главная уводит на другую страницу — о сборке говорит та, и за чужой адрес команда не ходит', async () => {
-  const moved: Spoil = (path, { headers }) => {
-    if (path === '/') headers.set('location', 'https://my-app.example.com/about')
+  const moved: Spoil = (path, answer) => {
+    if (path !== '/') return
+    Object.assign(answer, { status: 302, body: Buffer.from('') })
+    answer.headers.set('location', 'https://my-app.example.com/about')
   }
   live.spoil = moved
   next.spoil = moved
@@ -386,6 +436,8 @@ describe('compare: сверить не вышло — отказ, а не «то
     ['сайт молчит', ['http://127.0.0.1:1', '--with', 'http://127.0.0.1:1'], 'не отвечает'],
     ['адрес без протокола', ['my-app.example.com'], 'нужен адрес сайта'],
     ['адрес с путём', ['https://my-app.example.com/about'], 'нужен адрес сайта'],
+    ['адрес с портом и без протокола', ['my-app.example.com:443'], 'нужен адрес сайта'],
+    ['путь без косой черты', ['http://127.0.0.1:1', 'about'], 'идут пути'],
     [
       'названной сборки нет',
       ['http://127.0.0.1:1', '--with', 'no-such-output'],
@@ -443,6 +495,36 @@ describe('check:live', () => {
   const wrong = ({ checks }: LiveResult): Record<string, string> =>
     Object.fromEntries(checks.flatMap(({ name, state, detail }) => (state === 'ok' ? [] : [[name, detail]])))
 
+  test('команду прервали — прежнего итога для робота нет', async () => {
+    const result = join(project, '.tmp/check-live/result.json')
+    await runCommand(project, ['check:live', live.url])
+    expect(existsSync(result)).toBe(true)
+    await interrupt((signal) => runCommand(project, ['check:live', live.url], {}, signal))
+
+    expect(existsSync(result)).toBe(false)
+  })
+
+  test('файлы браузер берёт с CDN, а тот лежит: сломаны они и поиск прежних чанков, остальное проверено', async () => {
+    const site = await startSite(deployed, { ...IN_CLUSTER, NUXT_APP_CDN_URL: 'http://127.0.0.1:1/' })
+    const found = wrong(await check(site))
+    await site.stop()
+
+    const problem = expect.stringMatching(/^http:\/\/127\.0\.0\.1:1\/_nuxt\/.+ не отвечает/u)
+    expect(found).toEqual({ 'входной файл': problem, чанк: problem, 'неизвестный чанк': 'код 502 вместо 404' })
+  })
+
+  test('из нескольких файлов сборки сломан один — строка о нём', async () => {
+    const home = await (await fetch(live.url)).text()
+    const entry = /<script type="module" src="(?<path>[^"]+)"/u.exec(home)?.groups?.path ?? ''
+    const links = new Set((await (await fetch(live.url + entry)).text()).match(/(?<=`)\.\/[\w-]+\.js(?=`)/gu))
+    const [, second = ''] = links
+    live.spoil = (path, answer) => {
+      if (path === `/_nuxt/${second.slice(2)}`) answer.status = 404
+    }
+
+    expect(wrong(await check())).toEqual({ чанк: 'код 404' })
+  })
+
   test('чего в проекте нет, о том сказано словами, а сайт цел', async () => {
     const lean = join(project, 'lean')
     mkdirSync(lean)
@@ -496,7 +578,6 @@ describe('check:live', () => {
       'GET /api/auth/list-sessions',
       'GET /api/health/ready',
       'GET /api/orders',
-      'GET /terms',
       `POST /api/auth/email-otp/send-verification-otp ${JSON.stringify('{"email":"check","type":"sign-in"}')}`,
       envelope,
     ])
@@ -571,6 +652,13 @@ describe('check:live', () => {
       {},
     ],
     [
+      'вместо пробы готовности — страница',
+      (path, answer) => {
+        if (path === '/api/health/ready') answer.body = Buffer.from('<!DOCTYPE html>')
+      },
+      { готовность: '200 <!DOCTYPE html>' },
+    ],
+    [
       'нет ни той, ни другой',
       (path, answer) => {
         if (path === '/api/health/ready') answer.status = 404
@@ -583,6 +671,13 @@ describe('check:live', () => {
         if (isScript(path)) Object.assign(answer, { isCompressed: false, body: Buffer.from('export {}') })
       },
       { чанк: 'других файлов у сайта нет' },
+    ],
+    [
+      'файлов сборки нет',
+      (path, answer) => {
+        if (isScript(path)) answer.status = 404
+      },
+      { 'входной файл': 'код 404', чанк: 'код 404' },
     ],
     [
       'файлы без сжатия',
@@ -603,7 +698,7 @@ describe('check:live', () => {
       (path, answer) => {
         if (isUnknown(path)) answer.status = 200
       },
-      { 'неизвестный чанк': expect.stringContaining('код 200 вместо 404') },
+      { 'неизвестный чанк': 'код 200 вместо 404' },
     ],
     [
       '404 с годом кеша',
@@ -649,7 +744,7 @@ describe('check:live', () => {
     [
       'открытая страница закрыта от поисковиков',
       (_path, { headers }) => headers.set('x-robots-tag', 'noindex'),
-      { поисковики: '/about закрыта, а должна быть видна; /terms закрыта, а должна быть видна' },
+      { поисковики: '/about закрыта, а должна быть видна' },
     ],
     [
       'отвечают две сборки',
@@ -688,5 +783,9 @@ describe('check:live', () => {
     ['неизвестный ответ незнакомцу', ['--unknown-email', 'reject'], 'refuse или allow'],
   ])('позвали не так: %s', async (_name, args, problem) => {
     await expect(check(live, args)).rejects.toThrow(problem)
+  })
+
+  test('позвали не из проекта', async () => {
+    await expect(checkLive(tmpdir(), [live.url])).rejects.toThrow('из корня проекта')
   })
 })

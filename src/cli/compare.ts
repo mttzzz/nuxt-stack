@@ -2,7 +2,7 @@
    браузера. Одного HTML мало: `X-Robots-Tag` убирает сайт из поиска, не меняя в странице ни байта, а у портала за входом страница одна на все
    адреса, и новое видно только по файлам.
 
-   Ответов три, и третий — «сверить не вышло»: молчащий сайт не должен сойти за одинаковый. Запросы — только GET и только открытое гостю. */
+   «Сверить не вышло» — отдельный ответ: молчащий сайт не должен сойти за одинаковый. Запросы — только GET и только открытое гостю. */
 
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -37,7 +37,7 @@ const COMMON_PATHS = [
   '/api/no-such-handler',
 ]
 
-/* Ставят и меняют шлюз, сжатие и часы; номер сборки разный у любых двух. Всё остальное — наше. */
+/* Ставят и меняют шлюз, сжатие и часы. Всё остальное — наше. */
 const FOREIGN_HEADERS = new Set([
   'accept-ranges',
   'age',
@@ -55,7 +55,6 @@ const FOREIGN_HEADERS = new Set([
   'via',
   'x-envoy-upstream-service-time',
   'x-request-id',
-  BUILD_HEADER,
 ])
 
 /* Чем страницы двух сборок одного кода обязаны отличаться: выпуск (без него поля в раннем отчёте нет вовсе), версия пакета, время сборки. */
@@ -237,7 +236,7 @@ async function compareSides(
 
   const counts = { pages: 0, files: 0 }
   const seen = new Set(start)
-  async function walk(paths: readonly string[], areGuesses: boolean): Promise<void> {
+  async function walk(paths: readonly string[]): Promise<void> {
     const visits = new Map<string, Visit[]>()
     await forEachPooled(paths, REQUESTS_AT_ONCE, async (path) => {
       visits.set(path, await Promise.all([visit(live, path), visit(next, path)]))
@@ -250,9 +249,6 @@ async function compareSides(
       if (was.answer.status >= 500) {
         throw new Error(`${live.address}${path} отвечает кодом ${String(was.answer.status)}`)
       }
-      /* Строка в скрипте, похожая на путь к файлу, а файла такого нет ни у кого. */
-      if (areGuesses && !was.isFile && !now.isFile) continue
-
       const isSame = was.answer.body.equals(now.answer.body)
       const before = was.isText ? plain(was.answer.body.toString(), live) : ''
       const after = now.isText && !isSame ? plain(now.answer.body.toString(), next) : before
@@ -272,7 +268,8 @@ async function compareSides(
       }
       compareHeaders(path, was.answer.headers, now.answer.headers)
       if (isSame || (was.isText && now.isText && before === after)) continue
-      if (was.isFile && maxAge(was.answer.headers) > DAY_SECONDS) {
+      /* В имени манифеста стоит номер сборки: прежнего имени у него не бывает. */
+      if (was.isFile && maxAge(was.answer.headers) > DAY_SECONDS && !path.includes(BUILD)) {
         add(
           path,
           'file-overwritten',
@@ -282,9 +279,9 @@ async function compareSides(
       else if (was.isFile) add(path, 'file-changed', `другое содержимое: ${difference(before, after)}`)
       else for (const change of pageChanges(before, after)) add(path, ...change)
     }
-    if (found.length > 0) await walk(found, true)
+    if (found.length > 0) await walk(found)
   }
-  await walk(start, false)
+  await walk(start)
 
   if (live.builds.size > 1) {
     throw new Error(`${live.address}: отвечают сразу ${String(live.builds.size)} сборки, идёт выкатка`)
