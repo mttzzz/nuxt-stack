@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm'
 
 import { CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH } from '../../src/better-auth/index.ts'
 import { createSessions } from '../../src/sessions/index.ts'
-import { type Auth, createAuth, ORIGIN, PASSWORD, read, register, signIn } from './auth.ts'
+import { type Auth, createAuth, impersonate, ORIGIN, PASSWORD, read, register, signIn } from './auth.ts'
 import { openSessionsDatabase, session, user as users } from './database.ts'
 import { serveLive } from './socket.ts'
 
@@ -149,6 +149,19 @@ describe('CLOSED_AUTH_PATHS', () => {
 
     expect(await ban(open)).toEqual([200, true])
     expect(await ban(closed)).toEqual([404, false])
+  })
+
+  test('/revoke-sessions: открытая и из входа «как» гасит человеку все устройства мимо `assertOwnVisit`, закрытая — 404', async () => {
+    const wipe = async (auth: Auth) => {
+      const { ann, own, others } = await seed(auth)
+      const asAnn = await impersonate(auth, own.cookie, ann.id)
+      const { status } = await call(auth, '/revoke-sessions', asAnn.cookie, 'POST', {})
+      const devices = others.slice(1).map(async ({ cookie }) => (await read(auth, cookie)) !== null)
+      return [status, ...(await Promise.all(devices))]
+    }
+
+    expect(await wipe(open)).toEqual([200, false, false])
+    expect(await wipe(closed)).toEqual([404, true, true])
   })
 
   test('/revoke-other-sessions остаётся старым вкладкам и закрывается своей константой', async () => {
