@@ -10,6 +10,7 @@ import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer 
 import { type FakeSentry, type SentryEvent, startFakeSentry } from '../sentry/helpers/fake-sentry.ts'
 import { titlesOf } from '../sentry/helpers/sdk.ts'
 import { type DatabaseProxy, openAccessDatabase, startDatabaseProxy } from './helpers/database.ts'
+import { afterHtml, isReadBeforeCode } from './helpers/early-read.ts'
 
 /* Прод-сборка потребителя: настоящие Better Auth, Postgres за прокси, который можно оборвать, Chromium и приёмник Sentry. */
 
@@ -801,6 +802,50 @@ describe('возврат на файл, а на главную не попали
     answer.resolve()
     await settle()
     expect(seen).toEqual({ requests: 0, downloads: 0 })
+  })
+})
+
+describe('запрос «кто вошёл» вместе с HTML', () => {
+  /* Признак открытой страницы стоит в её `definePageMeta` или приходит из `publicPages`: в скрипт он попадает при сборке. */
+  test.each([
+    ['закрытая страница', '/', true],
+    ['адрес, которого нет', '/nowhere', true],
+    ['вход', '/auth/signin?redirect=/reports', true],
+    ['открытая страница', '/about', false],
+    ['открытая страница модуля', '/docs/api/orders', false],
+  ])('%s (%s): раньше кода приложения — %p, а всего запрос один', async (_name, path, isEarly) => {
+    const context = await browser.newContext()
+    cleanups.push(() => context.close())
+    const page = await context.newPage()
+    let reads = 0
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/auth/get-session') reads += 1
+    })
+    const code = Promise.withResolvers<void>()
+    await page.route('**/_nuxt/*.js', async (route) => {
+      await code.promise
+      await route.continue()
+    })
+    await page.goto(app.origin + path, { waitUntil: 'commit' })
+    await afterHtml(page)
+    code.resolve()
+    await page.waitForFunction('globalThis.isMounted === true')
+
+    /* Открытая страница ответа не ждёт, но спрашивает и она: стор сессии заводит плагин проекта. */
+    expect(await isReadBeforeCode(page, '/_nuxt/')).toBe(isEarly)
+    expect(reads).toBe(1)
+  })
+
+  test('вошедшему — тоже один, и cookie из его ответа продлена', async () => {
+    const person = await signUp()
+    const { page } = await openTab(person)
+    await page.getByText(`Вошёл: ${person.name}`).waitFor()
+
+    const answered = await page.evaluate(() => performance.getEntriesByType('resource').map(({ name }) => name))
+    expect(answered.filter((url) => url.endsWith('/api/auth/get-session'))).toHaveLength(1)
+    /* Тест ставил её без срока. */
+    const [cookie] = await page.context().cookies()
+    expect(cookie!.expires).toBeGreaterThan(Date.now() / 1000)
   })
 })
 

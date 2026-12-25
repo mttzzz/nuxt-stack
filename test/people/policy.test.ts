@@ -1,0 +1,219 @@
+import { describe, expect, test } from 'bun:test'
+import { join } from 'node:path'
+
+import { defineHandler, H3, HTTPError } from 'nitro/h3'
+
+import { describeFailure } from '../../src/errors/index.ts'
+import { forbiddenAppError } from '../../src/errors/server.ts'
+import { byPermissions, byRank, definePeoplePolicy, type PeopleAction } from '../../src/people/index.ts'
+import { isDeliberateRefusal } from '../../src/sentry/runtime/utils/http-error.ts'
+
+/* Правило без сервера: кто кого может. Настоящий сервер с ним — rules.test.ts. */
+
+const OWNER = 'owner@example.com'
+const ladder = definePeoplePolicy({ outranks: byRank(['user', 'admin', 'chief']), owner: OWNER })
+
+const person = (id: string, role: string | null, fields: object = {}) => ({
+  id,
+  role,
+  email: `${id}@example.com`,
+  ...fields,
+})
+const user = person('user', 'user')
+const admin = person('admin', 'admin')
+const chief = person('chief', 'chief')
+const owner = { ...person('owner', 'chief'), email: ' Owner@Example.com' }
+
+type Me = typeof user
+const as = (me: Me, impersonatedBy: string | null = null) => ({ user: me, session: { id: 's1', impersonatedBy } })
+
+const CHANGES = ['rename', 'email', 'ban', 'unban', 'remove', 'role', 'impersonate'] satisfies PeopleAction[]
+const allowed = (me: ReturnType<typeof as>, target: Me): string[] =>
+  CHANGES.filter((action) => ladder.can(me, target, action))
+
+describe('лестница ролей', () => {
+  test('младшего и равного менять можно, старшего — нет', () => {
+    expect(allowed(as(chief), admin)).toEqual(CHANGES)
+    expect(allowed(as(admin), person('admin-2', 'admin'))).toEqual(CHANGES)
+    expect(allowed(as(admin), chief)).toEqual([])
+    expect(allowed(as(user), admin)).toEqual([])
+  })
+
+  test('без роли — самый младший; роль, которой нет в списке, не меняет никого, и её не трогает никто', () => {
+    const blank = person('blank', null)
+    const alien = person('alien', 'robot')
+    expect(allowed(as(admin), blank)).toEqual(CHANGES)
+    expect(allowed(as(blank), admin)).toEqual([])
+    expect(allowed(as(alien), blank)).toEqual([])
+    expect(allowed(as(chief), alien)).toEqual([])
+  })
+
+  test('роль выдают и заводят с ней не выше своей', () => {
+    const grants = ['user', 'admin', 'chief', 'robot'].filter((role) => ladder.can(as(admin), user, 'role', { role }))
+    expect(grants).toEqual(['user', 'admin'])
+    const newcomers = ['user', 'admin', 'chief', 'robot'].filter((role) => ladder.can(as(admin), { role }, 'create'))
+    expect(newcomers).toEqual(['user', 'admin'])
+    expect(ladder.can(as(admin), chief, 'role', { role: 'user' })).toBe(false)
+  })
+})
+
+describe('права из базы', () => {
+  const rights = definePeoplePolicy({
+    outranks: byPermissions(({ permissions }: { permissions: readonly string[] }) => permissions),
+  })
+  const holder = (id: string, ...permissions: string[]) => ({ id, permissions })
+  const head = { user: holder('head', 'viewOrders', 'editOrders', 'editUsers'), session: { id: 's1' } }
+
+  test('человека меняет тот, у кого есть все его права', () => {
+    expect(rights.can(head, holder('a', 'viewOrders'), 'ban')).toBe(true)
+    expect(rights.can(head, holder('a'), 'ban')).toBe(true)
+    expect(rights.can(head, holder('a', 'viewOrders', 'viewMoney'), 'ban')).toBe(false)
+    /* Личная надбавка сильнее роли: одно чужое право — и человек уже не младше. */
+    expect(rights.can(head, holder('a', 'viewMoney'), 'rename')).toBe(false)
+  })
+
+  test('выдать право или роль может тот, у кого всё это есть самого', () => {
+    const target = holder('a', 'viewOrders')
+    expect(rights.can(head, target, 'role', { permissions: ['viewOrders', 'editOrders'] })).toBe(true)
+    expect(rights.can(head, target, 'role', { permissions: ['viewOrders', 'viewMoney'] })).toBe(false)
+    expect(rights.can(head, { permissions: ['viewMoney'] }, 'create')).toBe(false)
+    // @ts-expect-error -- одной роли мало: какие с ней права, политика из неё не узнает
+    rights.can(head, target, 'role', { role: 'admin' })
+  })
+})
+
+describe('себя', () => {
+  const PERMITTED = ['rename', 'email', 'unban']
+
+  test('не блокируют, не удаляют, роль себе не меняют', () => {
+    expect(allowed(as(chief), chief)).toEqual(PERMITTED)
+    expect(ladder.can(as(chief), chief, 'role', { role: 'user' })).toBe(false)
+  })
+
+  test('из входа «как» — ни того, под кем вошли, ни себя настоящего', () => {
+    const visit = as(person('chief-2', 'chief'), 'chief')
+    expect(allowed(visit, chief)).toEqual(PERMITTED)
+    expect(allowed(visit, person('chief-2', 'chief'))).toEqual(PERMITTED)
+  })
+
+  test('из входа «как» под третьим не войти: след настоящего человека потерялся бы', () => {
+    expect(ladder.can(as(chief, 'chief-2'), user, 'impersonate')).toBe(false)
+    expect(ladder.can(as(chief, 'chief-2'), user, 'rename')).toBe(true)
+  })
+})
+
+describe('закреплённый владелец', () => {
+  test('равный не меняет его ничем, регистр и пробелы адреса не важны', () => {
+    expect(allowed(as(chief), owner)).toEqual([])
+    expect(allowed(as(chief), { ...owner, email: OWNER })).toEqual([])
+  })
+
+  test('сам он себя меняет, но из входа «как он» — уже не он', () => {
+    expect(allowed(as(owner), owner)).toEqual(['rename', 'email', 'unban'])
+    expect(allowed(as(owner, 'chief'), owner)).toEqual([])
+    expect(allowed(as(owner), chief)).toEqual(CHANGES)
+  })
+
+  test('его адрес никому не присвоить: по нему портал узнаёт владельца', () => {
+    expect(ladder.can(as(chief), user, 'email', { email: ' OWNER@example.com ' })).toBe(false)
+    expect(ladder.can(as(chief), user, 'email', { email: 'new@example.com' })).toBe(true)
+    expect(ladder.can(as(owner), user, 'email', { email: OWNER })).toBe(true)
+  })
+
+  test.each(['', '  ', null, undefined])('пустая настройка (%p) не совпадает ни с кем', (setting) => {
+    const policy = definePeoplePolicy({ outranks: byRank(['user', 'admin', 'chief']), owner: setting })
+    for (const email of ['', ' ', null, undefined]) {
+      expect(policy.can(as(chief), { id: 'a', role: 'user', email }, 'ban')).toBe(true)
+    }
+  })
+})
+
+test('под заблокированным не войти, а срок вышел — можно', () => {
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000)
+  const enter = (fields: object) => ladder.can(as(chief), { ...user, ...fields }, 'impersonate')
+  expect(enter({ banned: true })).toBe(false)
+  expect(enter({ banned: true, banExpires: null })).toBe(false)
+  expect(enter({ banned: true, banExpires: inDays(1) })).toBe(false)
+  expect(enter({ banned: true, banExpires: inDays(1).toJSON() })).toBe(false)
+  expect(enter({ banned: true, banExpires: inDays(-1) })).toBe(true)
+  /* Во вкладку дата приходит строкой. */
+  expect(enter({ banned: true, banExpires: inDays(-1).toJSON() })).toBe(true)
+  expect(enter({ banned: false })).toBe(true)
+})
+
+test('во вкладке сессии может ещё не быть — нельзя', () => {
+  expect(ladder.can(null, user, 'rename')).toBe(false)
+  expect(ladder.can(undefined, user, 'rename')).toBe(false)
+})
+
+describe('assert', () => {
+  const thrownBy = (act: () => void): unknown => {
+    try {
+      act()
+    } catch (error) {
+      return error
+    }
+    return undefined
+  }
+  const answer = async (error: unknown) => {
+    const app = new H3().all(
+      '/',
+      defineHandler(() => {
+        throw error
+      }),
+    )
+    const response = await app.request('/')
+    return { status: response.status, headers: Object.fromEntries(response.headers), body: await response.json() }
+  }
+
+  test('можно — молчит', () => {
+    expect(thrownBy(() => ladder.assert(as(chief), user, 'ban'))).toBeUndefined()
+    expect(thrownBy(() => ladder.assert(as(chief), user, 'role', { role: 'admin' }))).toBeUndefined()
+  })
+
+  test('нельзя — тот же ответ, что у forbiddenAppError, и Sentry считает его намеренным', async () => {
+    const error = thrownBy(() => ladder.assert(as(admin), chief, 'ban'))
+    const message = 'У этого человека больше прав, чем у вас: менять его нельзя'
+    expect(await answer(error)).toEqual(await answer(forbiddenAppError(message)))
+    expect(HTTPError.isError(error)).toBe(true)
+    expect(isDeliberateRefusal(error)).toBe(true)
+    expect(describeFailure(error)).toMatchObject({ kind: 'forbidden', code: 'FORBIDDEN', text: message })
+  })
+
+  test.each<[string, () => void]>([
+    ['Нельзя заблокировать себя', () => ladder.assert(as(chief), chief, 'ban')],
+    ['Нельзя удалить себя', () => ladder.assert(as(chief), chief, 'remove')],
+    ['Нельзя менять роль самому себе', () => ladder.assert(as(chief), chief, 'role', { role: 'user' })],
+    ['Владельца портала меняет только он сам', () => ladder.assert(as(chief), owner, 'rename')],
+    ['Этот адрес закреплён за владельцем портала', () => ladder.assert(as(chief), user, 'email', { email: OWNER })],
+    ['Нельзя выдать больше прав, чем есть у вас', () => ladder.assert(as(admin), user, 'role', { role: 'chief' })],
+    ['Нельзя выдать больше прав, чем есть у вас', () => ladder.assert(as(admin), { role: 'chief' }, 'create')],
+    [
+      'Человек заблокирован, войти под ним нельзя',
+      () => ladder.assert(as(chief), { ...user, banned: true }, 'impersonate'),
+    ],
+    [
+      'Вы уже вошли под чужим именем, сначала вернитесь к себе',
+      () => ladder.assert(as(chief, 'chief-2'), user, 'impersonate'),
+    ],
+  ])('слова: %s', (message, act) => {
+    expect(thrownBy(act)).toMatchObject({ status: 403, message })
+  })
+
+  test('каким человек станет, серверу обязаны сказать', () => {
+    // @ts-expect-error -- без новой роли не видно, что её не выдать
+    ladder.assert(as(chief), user, 'role')
+    // @ts-expect-error -- без нового адреса не видно, что он — владельца
+    ladder.assert(as(chief), user, 'email')
+  })
+})
+
+test('во вкладку едет только само правило', async () => {
+  const { outputs } = await Bun.build({
+    entrypoints: [join(import.meta.dir, '../../src/people/index.ts')],
+    target: 'browser',
+    minify: true,
+  })
+  const code = await outputs[0]!.text()
+  expect(code.length).toBeLessThan(2500)
+})

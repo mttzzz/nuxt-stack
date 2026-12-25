@@ -17,11 +17,21 @@ Error.stackTraceLimit = 50
 
 if (env.NODE_ENV === 'production') installLineConsole()
 
+const isWanted = env.NODE_ENV === 'production' && env.SENTRY_DISABLED !== '1'
+/* Прод-сборку запускают и руками, и в дорожке, чтобы проверить, а её ошибки будили бы хозяина прода. Первую переменную Kubernetes ставит в каждый
+   под, вторая есть только там, где идут тесты. */
+const isInCluster = env.KUBERNETES_SERVICE_HOST !== undefined && env.HOSTSTACK_DB_BASE === undefined
+const isDeployed = isInCluster || env.SENTRY_DISABLED === '0'
+if (isWanted && !isDeployed) {
+  /* oxlint-disable-next-line no-console -- логгер пакета сам пишет в Sentry, а сказать надо, что его нет */
+  console.info('[nuxt-stack] Sentry выключен: это не выкатка в Kubernetes. Включить: SENTRY_DISABLED=0')
+}
+
 initWithoutDefaultIntegrations(
   buildServerSentryOptions({
     dsn,
     release,
-    enabled: env.NODE_ENV === 'production' && env.SENTRY_DISABLED !== '1',
+    enabled: isWanted && isDeployed,
     extraIntegrations: traceLinkIntegration === undefined ? [] : [traceLinkIntegration()],
   }),
 )

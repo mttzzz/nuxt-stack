@@ -29,6 +29,7 @@ const CHART_KEYS: Record<string, string> = {
   kind: '1.10.0',
   replicasFromAutoscaler: '1.12.0',
   priorityClassName: '1.13.0',
+  podSecurity: '1.15.0',
 }
 
 /* Из чего собран образ. */

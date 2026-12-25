@@ -159,6 +159,57 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  describe('пустая таблица', () => {
+    /* Блок в ячейке против видимой части таблицы; `inner` — то, что человек читает. */
+    async function placeOf(name: string, width: number, inner = '[data-slot="title"]') {
+      page = await browser.newPage({ viewport: { width, height: 768 } })
+      await page.goto(`${origin}/table`)
+      return page.getByTestId(name).evaluate((root, selector) => {
+        const measure = () => {
+          const block = root.querySelector('td > *')!.getBoundingClientRect()
+          const words = root.querySelector(selector)!.getBoundingClientRect()
+          const view = root.getBoundingClientRect()
+          return {
+            isCut: words.left < view.left || words.right > view.right,
+            shift: Math.round(Math.abs(words.left + words.width / 2 - (view.left + view.width / 2))),
+            width: Math.round(block.width),
+          }
+        }
+        const start = measure()
+        const canScroll = root.scrollWidth > root.clientWidth
+        root.scrollLeft = root.scrollWidth
+        return { start, end: measure(), canScroll, view: root.clientWidth }
+      }, inner)
+    }
+
+    test.each([
+      ['широкая', 390],
+      ['узкая', 390],
+      ['широкая', 1024],
+      ['широкая', 1440],
+    ])('%s, ширина экрана %i: слова по центру видимой части, и после прокрутки тоже', async (name, width) => {
+      const { start, end, canScroll } = await placeOf(name, width)
+      expect(canScroll).toBe(true)
+      for (const { isCut, shift } of [start, end]) expect([isCut, shift <= 1]).toEqual([false, true])
+    })
+
+    test('таблица помещается: вбок не прокручивается, рамка пустого места — во всю ширину, как у Nuxt UI', async () => {
+      const { start, canScroll, view } = await placeOf('узкая', 1440)
+      expect(canScroll).toBe(false)
+      expect(start).toEqual({ isCut: false, shift: 0, width: view })
+    })
+
+    test('загрузка: скелетон виден и на телефоне', async () => {
+      const { start, view } = await placeOf('ждёт', 390, 'td > div > div')
+      expect(start).toEqual({ isCut: false, shift: 0, width: view })
+    })
+
+    test('строка без блока остаётся там, где её поставил Nuxt UI', async () => {
+      const { start } = await placeOf('строка', 1440, 'td > span')
+      expect(start.shift).toBe(0)
+    })
+  })
+
   test('полоса прокрутки тонкая, а утилита проекта главнее', async () => {
     await open()
     const widths = () =>

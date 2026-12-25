@@ -6,6 +6,7 @@ import type { Nitro } from 'nitro/types'
 import type { Nuxt } from 'nuxt/schema'
 
 import { UNKNOWN_API_HANDLER } from '../version/unknown-api.ts'
+import { setupEarlySession } from './early-session.ts'
 import { openPages } from './public-pages.ts'
 import { SERVER_ROUTES_FILE, type ServerRoute } from './server-routes.ts'
 import type { AccessOptions } from './types.ts'
@@ -27,7 +28,7 @@ export function setupSignInReturn(): void {
 }
 
 /** Права в браузере: `<Can>`, `<Cannot>` и гейт страниц. Серверная часть настройки не требует. */
-export function setupAccess({ deniedRedirect, publicPages }: AccessOptions, nuxt: Nuxt): void {
+export function setupAccess({ deniedRedirect, publicPages, earlySession }: AccessOptions, nuxt: Nuxt): void {
   const resolver = createResolver(import.meta.url)
 
   const { dst } = addTemplate({
@@ -48,6 +49,8 @@ export function setupAccess({ deniedRedirect, publicPages }: AccessOptions, nuxt
       openPages(pages, publicPages)
     })
   }
+  /* В dev код страницы собирается дольше, чем живёт ранний ответ. */
+  if (earlySession !== false && !nuxt.options.dev) setupEarlySession(nuxt)
 
   nuxt.hook('nitro:init', (nitro) => {
     if (!nitro.options.dev) nitro.hooks.hook('compiled', () => writeServerRoutes(nitro))

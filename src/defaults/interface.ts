@@ -20,6 +20,13 @@ const comboboxTheme: Theme = {
   },
 }
 
+/* Ячейка пустой таблицы — шириной со всю таблицу, и на телефоне слова по её центру уезжают за край экрана. `left: 50%` у прилипающего блока
+   считается от видимой части, сдвиг возвращает его центр туда же, а отрицательный отступ не даёт упереться в край ячейки. Проценты в ширине
+   таблицу не растягивают. Строке без блока сдвиг не положен: `transform` на неё не действует. */
+const inView = ['sticky', 'left-1/2', '-mr-[100%]', 'w-[min(100%,calc(100vw-2rem))]', '-translate-x-1/2']
+  .map((name) => `[&>:not(span)]:${name}`)
+  .join(' ')
+
 const THEME: Theme = {
   /* Подсказка — одна строка без предела ширины: длинный текст растягивался на весь экран. `text-clip` снимает её `truncate`. */
   tooltip: {
@@ -31,6 +38,7 @@ const THEME: Theme = {
   select: selectTheme('select'),
   selectMenu: comboboxTheme,
   inputMenu: comboboxTheme,
+  table: { slots: { empty: inView, loading: inView } },
   /* Скрытая строка для диктора «Step 2 of 5» зашита в reka-ui по-английски; сами шаги он читает и так. */
   stepper: { slots: { root: '[&>[role=status]]:hidden' } },
 }

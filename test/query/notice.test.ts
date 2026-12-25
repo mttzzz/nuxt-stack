@@ -144,6 +144,31 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(reads).toBe(2)
     })
 
+    test('данные на экране, а обновление получает отказы -> сказано до конца повторов; ожил -> полоска уходит', async () => {
+      await open('/?retrying', say(200))
+      await page.getByText('Заказ 1').waitFor()
+      answer = say(503)
+      await reread()
+      await pass(2000)
+      expect(await strip().count()).toBe(0)
+      await pass(4000)
+      expect((await words())[0]).toStartWith('Данные не обновляются с ')
+      expect(reads, 'повторы ещё идут').toBeLessThan(6)
+
+      answer = say(200)
+      await pass(8000)
+      await strip().waitFor({ state: 'detached' })
+    })
+
+    test('обновление долго едет, но не отказывало -> молчим: данные на экране есть', async () => {
+      await open('/', say(200))
+      await page.getByText('Заказ 1').waitFor()
+      answer = hang
+      await reread()
+      await pass(15_000)
+      expect(await strip().count()).toBe(0)
+    })
+
     test('сервер молчит десять секунд -> сказано; сами не прерываем, «Повторить» спрашивает заново', async () => {
       await open('/', hang)
       await pass(8000)
@@ -180,6 +205,19 @@ describe.each(engines)('$name', ({ launch }) => {
       await open('/?known', hang)
       await pass(15_000)
       expect(await strip().count()).toBe(0)
+    })
+
+    test('важное дождалось ответа, неважное ещё ждёт -> полоска уходит', async () => {
+      const { promise: isLet, resolve: letGo } = Promise.withResolvers<undefined>()
+      await open('/?known&menu=asks', async (route) => {
+        if (!route.request().url().endsWith('?menu')) return hang()
+        await isLet
+        await say(200)(route)
+      })
+      await pass(12_000)
+      await strip().waitFor()
+      letGo(undefined)
+      await strip().waitFor({ state: 'detached' })
     })
   })
 
@@ -421,6 +459,25 @@ describe.each(engines)('$name', ({ launch }) => {
       await strip().waitFor()
       await toggle.click()
       await strip().waitFor({ state: 'detached' })
+    })
+
+    test('в окне сбой назван самим списком; «Повторить» нажимается с клавиатуры и ничего не выбирает', async () => {
+      await open('/window', say(500))
+      const field = page.getByLabel('Получатель')
+      await field.click()
+      const list = page.getByRole('listbox')
+      await list.getByText('Не удалось загрузить список').waitFor()
+      expect(await list.innerText()).not.toContain('No data')
+      expect(await field.innerText()).toBe('Не выбран')
+
+      answer = say(200)
+      await page.getByRole('option', { name: 'Повторить', selected: false }).waitFor()
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('Enter')
+      await page.getByRole('option', { name: 'Заказ 2' }).waitFor()
+      expect(await list.getByText('Не удалось загрузить список').count()).toBe(0)
+      expect(await field.innerText()).toBe('Не выбран')
+      expect(reads).toBe(2)
     })
 
     test.each([

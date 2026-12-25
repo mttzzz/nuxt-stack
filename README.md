@@ -24,7 +24,7 @@ bun add github:mttzzz/nuxt-stack#v3.8.0
 | `/migrate`, `/postgres`    | `postgres`, `drizzle-orm`                   |
 | `/redis`                   | `ioredis`                                   |
 | `/mail`                    | `nodemailer`                                |
-| `/better-auth`             | `drizzle-orm`                               |
+| `/better-auth`             | `better-auth`, `drizzle-orm`                |
 | `/sign-in/form`            | `@nuxt/ui`                                  |
 | `/forms/dispute`           | `@nuxt/ui`                                  |
 | `/tables/filter-bar`       | `@nuxt/ui`, `@internationalized/date`       |
@@ -53,15 +53,16 @@ export default defineNuxtConfig({
 
 `stack.sentry` обязателен: настройки или явное `false`. Права в браузере (`stack.access`) включают сами, остальное работает сразу:
 
-| Настройка              | Что включено                                                                          | Выключить |
-| ---------------------- | ------------------------------------------------------------------------------------- | --------- |
-| `stack.deployGuard`    | вкладка переживает выкатку                                                            | `false`   |
-| `stack.server`         | свой вход Bun                                                                         | `false`   |
-| `stack.headers`        | [защитные заголовки](docs/defaults.md); приложению во фрейме нужен `frameAncestors`   | `false`   |
-| `stack.version`        | [опрос новой сборки](docs/version.md)                                                 | `false`   |
-| `stack.unknownApi`     | [404 на неизвестный `/api/**`](docs/version.md)                                       | `false`   |
-| `stack.mobile`         | [каркас и окна Nuxt UI над клавиатурой телефона](docs/interface.md#телефон-и-планшет) | `false`   |
-| `stack.keepFetchRetry` | [`$fetch` без повторов](docs/errors.md)                                               | `true`    |
+| Настройка              | Что включено                                                                            | Выключить |
+| ---------------------- | --------------------------------------------------------------------------------------- | --------- |
+| `stack.deployGuard`    | вкладка переживает выкатку                                                              | `false`   |
+| `stack.server`         | свой вход Bun                                                                           | `false`   |
+| `stack.headers`        | [защитные заголовки](docs/defaults.md); приложению во фрейме нужен `frameAncestors`     | `false`   |
+| `stack.search`         | [виден ли сайт поисковикам](docs/defaults.md#поисковики--stacksearch): ответ обязателен | `true`    |
+| `stack.version`        | [опрос новой сборки](docs/version.md)                                                   | `false`   |
+| `stack.unknownApi`     | [404 на неизвестный `/api/**`](docs/version.md)                                         | `false`   |
+| `stack.mobile`         | [каркас и окна Nuxt UI над клавиатурой телефона](docs/interface.md#телефон-и-планшет)   | `false`   |
+| `stack.keepFetchRetry` | [`$fetch` без повторов](docs/errors.md)                                                 | `true`    |
 
 Заводские значения `nuxt.config.ts` (пресет `bun`, автоимпорт сервера, сжатие, иконки) — в [docs/defaults.md](docs/defaults.md); заданное
 проектом главнее. Все поля описаны в `src/sentry/types.ts`, `src/deploy-guard/types.ts`, `src/server/types.ts`
@@ -94,6 +95,8 @@ export default defineNuxtConfig({
 | `/forms`, `/forms/dispute`                       | [форма правки, которая не возвращает старое, и чужой вариант под полем](docs/forms.md)         |
 | `/version`                                       | [новая версия во вкладке](docs/version.md)                                                     |
 | `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)                                |
+| `/better-auth`                                   | [ручки Better Auth, открытые снаружи](docs/sign-in.md#что-отвечает-снаружи--portal)            |
+| `/people`, `/test/people`                        | [кто из людей кого может менять: правило и его тесты](docs/people.md)                          |
 | `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)                                      |
 | `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)                              |
 | `/tables`, `/tables/filter-bar`                  | [строки, адрес и фильтры на экране, панель фильтров](docs/tables.md)                           |
@@ -142,7 +145,10 @@ logger.error('заказ не сохранён', error) // строка и issue
 | `SENTRY_RELEASE`              | имя релиза; при сборке                                                                      |
 | `SENTRY_AUTH_TOKEN`           | загрузка карт исходников; при сборке, без неё карт нет                                      |
 | `SENTRY_DEFERRED_UPLOAD_FILE` | карты грузит отдельный процесс, сборка его не ждёт; рядом появятся `.log`, `.pid` и `.exit` |
-| `SENTRY_DISABLED=1`           | серверный Sentry выключен, туннель отвечает 204; для тестов                                 |
+| `SENTRY_DISABLED`             | `1` — серверный Sentry выключен, туннель отвечает 204; `0` — включён где угодно             |
+
+**Серверный Sentry работает только в поде Kubernetes** и не там, где идут тесты (`HOSTSTACK_DB_BASE`): прод-сборка, запущенная ради проверки, слала бы свои
+падения в прод-проект. О том, что он выключен, говорит строка в журнале. Сервер живёт не в кластере — задайте `SENTRY_DISABLED=0`.
 
 ## Вкладка переживает выкатку
 
@@ -216,13 +222,13 @@ export default defineReadiness({ db: () => db.execute(sql`select 1`), jobs: jobs
 Способность — синхронная функция от пользователя и текст отказа. Сессию читает обёртка ручки, а не хук `request`: ошибку хука Nitro глотает и
 пускает запрос дальше без пользователя.
 
-| Подпуть          | Что в нём                                                                        |
-| ---------------- | -------------------------------------------------------------------------------- |
-| `/access`        | способности и права; общее для сервера и браузера                                |
-| `/access/server` | чтение сессии и обёртки ручек                                                    |
-| `/access/client` | `can`, вход с возвратом, ожидание сессии и наблюдение за ней                     |
-| `stack.access`   | `<Can>`, `<Cannot>` и гейт страниц; `true` или `{ deniedRedirect, publicPages }` |
-| `/test/access`   | вход для юнита ручки и обход API гостем                                          |
+| Подпуть          | Что в нём                                                                                                                   |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `/access`        | способности и права; общее для сервера и браузера                                                                           |
+| `/access/server` | чтение сессии и обёртки ручек                                                                                               |
+| `/access/client` | `can`, вход с возвратом, ожидание сессии и наблюдение за ней                                                                |
+| `stack.access`   | `<Can>`, `<Cannot>`, гейт страниц и запрос сессии вместе с HTML; `true` или `{ deniedRedirect, publicPages, earlySession }` |
+| `/test/access`   | вход для юнита ручки и обход API гостем                                                                                     |
 
 ```ts
 // shared/utils/abilities/users.ts — имя экспорта и есть ключ
@@ -363,6 +369,11 @@ definePageMeta({ ability: 'viewUsers' }) // с аргументами из ад�
   ошибки. На сервере гейта нет: сессию знает только браузер.
 - `waitForSession({ required: true })` не принимает сбой чтения и молчание сервера за «не вошёл»: перечитывает раз в 5 секунд до двух минут,
   потом показывает экран 503. Всё это время виден экран загрузки, и отчёта о том, что приложение не поднялось, нет.
+- **Запрос «кто вошёл» уходит вместе с HTML,** не дожидаясь кода страницы, и его ответ достаётся первому чтению клиента Better Auth: данные
+  приходят раньше на один поход к серверу. В проекте для этого ничего писать не нужно. Уходит он там, где страница сессию ждёт: на закрытых и
+  на странице входа, которая уводит вошедшего; на страницах с `access: 'public'` его нет. Не удался — приложение спросит само, как без него.
+  Ручки Better Auth не на `/api/auth` или клиент шлёт свои заголовки — ранний ответ никто не возьмёт, выключите:
+  `access: { earlySession: false }`.
 - Страница входа — `/auth/signin`. Гость попадает на неё с `?redirect=`, и после входа — туда, куда шёл, в том числе когда вошёл в соседней
   вкладке. Чужой адрес и сама страница входа в `?redirect=` — это главная. С подписанным запросом OAuth (`?sig=…`) страницу входа не
   покидают: дальше ведёт ответ Better Auth. Проверенный адрес отдельно — `returnPath(route.query.redirect)`.
@@ -402,7 +413,7 @@ await guestAccess({
 ## Postgres, Redis, сеть, почта, Better Auth
 
 ```ts
-import { clientAddressOptions, createBetterAuthLogHandler } from '@mttzzz/nuxt-stack/better-auth'
+import { createBetterAuthLogHandler, portal } from '@mttzzz/nuxt-stack/better-auth'
 import { createMailer, gatewayTransport } from '@mttzzz/nuxt-stack/mail'
 import { retryOnFreshConnection } from '@mttzzz/nuxt-stack/net'
 import { createPostgresClient, devSingleton } from '@mttzzz/nuxt-stack/postgres'
@@ -418,7 +429,8 @@ import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
 - `retryOnFreshConnection` повторяет запрос ровно раз, когда сервер закрыл keep-alive соединение, не ответив. Получил ли он запрос, при этом
   не видно, поэтому запрос обязан переживать повтор.
 - `createMailer(() => gatewayTransport(…))` или `smtpTransport(…)`: настройки читает первая отправка.
-- `clientAddressOptions` берёт адрес клиента из той части `X-Forwarded-For`, которую пишет шлюз, а не клиент.
+- `portal({ open })` — плагин Better Auth: снаружи отвечают только вход и названные ручки, а адрес клиента берётся из той части
+  `X-Forwarded-For`, которую пишет шлюз, а не клиент ([docs/sign-in.md](docs/sign-in.md#что-отвечает-снаружи--portal)).
 
 ## Задачи
 
@@ -533,13 +545,22 @@ import { defineTestStack } from '@mttzzz/nuxt-stack/test/stack'
 export default defineTestStack({ port: 3401, dbBase: 'my_app_test', migrate: ['bun', 'scripts/migrate-prod.ts'] })
 ```
 
+```ts
+// прелоад `bun test`; у Playwright то же — в `globalSetup`
+import stack from '../stack'
+
+await stack.assertReady()
+```
+
+Стенд поднимает сам прогон: собирает прод-сборку, накатывает миграции, запускает сервер и ждёт, пока тот ответит. Живёт стенд, пока идёт хоть
+один прогон, и ещё 12 секунд, поэтому два прогона разом и `bun test a && bun test b` обходятся одним. Исходники изменились — следующий прогон
+соберёт заново. Сборка, мигратор и сервер видят только `.env.test`: настоящих секретов в них нет. Журнал — `.tmp/test-stack/server.log`.
+
 ```json
 { "test:server": "nuxt-stack test:server", "test:down": "nuxt-stack test:down" }
 ```
 
-`test:server` — долгоживущий процесс: собирает прод-сборку, накатывает миграции и держит сервер. Его запускают в фоне, ждут строку
-`preview ready on :<порт>`, гоняют тесты рядом и гасят `test:down`. Сборка, мигратор и сервер видят только `.env.test`: настоящих секретов в
-них нет. Прелоад тестов зовёт `stack.assertReady()`: он отличит живой сервер прошлой сборки от нынешнего.
+`test:server` держит стенд и между прогонами, пока вы его не погасите: Ctrl+C или `test:down`. Подробно — [docs/tests.md](docs/tests.md#стенд).
 
 ## Гарды
 
@@ -591,7 +612,7 @@ stackGuards({
 
 | Команда                                            | Что делает                                                                                              |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `nuxt-stack test:server`, `test:down`              | поднять и погасить тестовый стенд                                                                       |
+| `nuxt-stack test:server`, `test:down`              | держать тестовый стенд между прогонами; погасить любой                                                  |
 | `nuxt-stack publish-assets`                        | залить чанки сборки в бакет; рабочий каталог — `.output`                                                |
 | `nuxt-stack split-output <.output> <куда> [слоёв]` | разложить сборку по слоям образа                                                                        |
 | `nuxt-stack deps-freshness`                        | какие версии вне `package.json` отстали: Bun, шаблон выкатки, imgproxy и свои из `scripts/deps-pins.ts` |

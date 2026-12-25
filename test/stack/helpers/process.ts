@@ -12,9 +12,14 @@ export interface Running {
   pid: number
 }
 
-/** Программа на Bun в каталоге проекта. */
-export function startBun(cwd: string, args: readonly string[], env: Record<string, string | undefined> = {}): Running {
-  const child = spawn(process.execPath, args, {
+/** Программа в каталоге проекта. */
+export function startProgram(
+  cwd: string,
+  command: string,
+  args: readonly string[],
+  env: Record<string, string | undefined> = {},
+): Running {
+  const child = spawn(command, args, {
     cwd,
     env: { ...process.env, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -50,6 +55,10 @@ export function startBun(cwd: string, args: readonly string[], env: Record<strin
     exited,
     pid: child.pid ?? 0,
   }
+}
+
+export function startBun(cwd: string, args: readonly string[], env?: Record<string, string | undefined>): Running {
+  return startProgram(cwd, process.execPath, args, env)
 }
 
 /** `nuxt-stack <команда>` в каталоге проекта. */

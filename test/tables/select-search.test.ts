@@ -2,7 +2,12 @@ import { afterAll, afterEach, beforeEach, describe, expect, jest, test } from 'b
 
 import { computed, effectScope, type EffectScope, nextTick, ref, watch } from 'vue'
 
-import { clearListCache, type SelectSearchOptions, useSelectSearch } from '../../src/tables/index.ts'
+import {
+  clearListCache,
+  type SelectSearchOptions,
+  type SingleSelectSearch,
+  useSelectSearch,
+} from '../../src/tables/index.ts'
 import { gate, openTablesServer, settle, until } from './server.ts'
 
 /* Поиск в селекте против настоящей ручки: 149 своих людей и один чужой. */
@@ -29,6 +34,10 @@ const open = (options: Partial<SelectSearchOptions<number>> = {}) =>
 
 const many = (options: Partial<SelectSearchOptions<number>> = {}) =>
   run(() => useSelectSearch<number>({ endpoint: '/api/people', initialLimit: 20, ...options, multiple: true }))
+
+/** Что список говорит о сбое вместо вариантов. */
+const FAILED = ['Не удалось загрузить список', 'Повторить']
+const labels = ({ items }: Pick<SingleSelectSearch<number>, 'items'>) => items.value.map(({ label }) => label)
 
 const searches = () => server.hits.map((url) => url.searchParams.get('search'))
 const askedIds = () => server.hits.flatMap((url) => url.searchParams.get('selectedIds') ?? [])
@@ -158,7 +167,7 @@ describe('loadInitial ждёт состояния выдачи, а не обещ
     const { search } = open()
     await search.loadInitial()
     expect(search.failure.value?.kind).toBe('unavailable')
-    expect(search.items.value).toEqual([])
+    expect(labels(search)).toEqual(FAILED)
     expect(search.isLoading.value).toBe(false)
   })
 
@@ -266,7 +275,7 @@ describe('повторное открытие', () => {
     server.intercept = () => Response.json({ message: 'нет', data: { code: 'FORBIDDEN' } }, { status: 403 })
     openRef.value = true
     await until(() => search.failure.value !== undefined)
-    expect(search.items.value).toEqual([])
+    expect(labels(search)).toEqual(FAILED)
     expect(search.isInitialized.value).toBe(false)
   })
 
@@ -637,5 +646,53 @@ describe('labelOf: слова чужого значения', () => {
     latter.release()
     await until(() => search.labelOf(121) !== undefined)
     expect(search.labelOf(121)).toBe('человек 121')
+  })
+})
+
+describe('сбой выдачи — строкой списка', () => {
+  const down = () => Response.json({ message: 'нет' }, { status: 500 })
+
+  test('список ещё не приходил: выбранное на месте, следом слова о сбое; «Повторить» читает заново', async () => {
+    const form = ref<number>()
+    const { search } = open({ modelValue: form })
+    search.setSelected({ value: 7, label: 'человек 007' })
+    server.intercept = down
+    await search.loadInitial()
+    expect(labels(search)).toEqual(['человек 007', ...FAILED])
+
+    server.intercept = undefined
+    const event = new Event('select', { cancelable: true })
+    Reflect.apply(Reflect.get(search.items.value.at(-1)!, 'onSelect'), undefined, [event])
+    await until(() => search.items.value.length === 20)
+    expect(event.defaultPrevented, 'иначе список закрылся бы, а строка стала бы выбором').toBe(true)
+    expect(form.value).toBe(7)
+  })
+
+  test('поле пустое: поиск варианта по его значению не находит слова о сбое', async () => {
+    const form = ref<number>()
+    const { search } = open({ modelValue: form })
+    server.intercept = down
+    await search.loadInitial()
+    expect(search.items.value).toHaveLength(FAILED.length)
+    expect(search.items.value.find(({ value }) => value === form.value)).toBeUndefined()
+  })
+
+  test('упал поиск: прежний список за ответ на набранное не выдаётся; стёрли — он снова на месте', async () => {
+    const { search } = open({ searchDebounce: 0 })
+    await search.loadInitial()
+    server.intercept = down
+    search.searchTerm.value = '12'
+    await until(() => search.failure.value !== undefined)
+    expect(labels(search)).toEqual(FAILED)
+    search.searchTerm.value = ''
+    await nextTick()
+    expect(search.items.value).toHaveLength(20)
+  })
+
+  test('страница говорит о сбое сама -> список молчит', async () => {
+    const { search } = open({ ownFailure: true })
+    server.intercept = down
+    await search.loadInitial()
+    expect(search.items.value).toEqual([])
   })
 })
