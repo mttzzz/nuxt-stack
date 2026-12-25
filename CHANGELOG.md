@@ -127,6 +127,16 @@ Everything below is optional.
   - The file with the table runs alone (`--parallel=1`): it would also undo what another test writes beside it.
   - Hand-written "this role gets 403 from this endpoint" tests are redundant wherever the table gives a clear verdict. Keep them for `role?…` cells and for
     endpoints it lists as not checked or without a valid request.
+  - `secrets: ['users.password_hash', 'sip_accounts.password']`: the values of these columns are looked for in every answer of every role, whatever the answer
+    calls them, `jsonb` insides included. A finding names the column, never the value. A column that proves nothing is an error or is listed above the table.
+    A whole row leaves through a relation without `columns`, `...getColumns(table)` and a bare `.returning()`: name the columns everywhere.
+  - Library selects are asked with `selectedIds` of a foreign record too. `buttons` takes one field of an endpoint, `{ route, body }`; `self` lists what nobody
+    may do to oneself; `links` names the fields with a plain link, which are not stored files.
+- **`portal()`: answers over HTTP carry no session token.** The cookie is `HttpOnly` so that a script of the page cannot read that value, and `/get-session`, the
+  sign-in and impersonation handed it out. `auth.api.*` keeps it; the client's types still promise the field, in the tab it is `undefined`.
+- **`definePeoplePolicy`: from inside an «enter as» visit both cards are view-only,** of the person visited and of the visitor. The name, the e-mail and the photo
+  of the person visited could be changed through the admin card. `peopleRules` checks it: a portal that goes red has a handler that does not ask the rule, or
+  asks it without `session.impersonatedBy`.
 
 ### Files, lists, chunks
 
