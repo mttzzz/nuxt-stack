@@ -9,6 +9,7 @@ import postgres from 'postgres'
 
 import type { Storage } from '../../src/storage/index.ts'
 import { createUploads, type Upload, type UploadPurpose } from '../../src/uploads/index.ts'
+import { uploadsSchema } from '../../src/uploads/migrate.ts'
 import { fileRule } from '../../src/uploads/rules.ts'
 import { openCommitCut } from '../operations/commit-cut.ts'
 import {
@@ -47,7 +48,7 @@ const open = (db: PostgresJsDatabase, own: Storage = storage, contract: Partial<
         folder: (deal) => `${root}/${deal}/files`,
         ...contract,
       },
-      note: { rule: fileRule({ maxMb: 1 }), folder: (deal) => `${root}/${deal}/notes` },
+      note: { rule: fileRule({ maxMb: 1 }), folder: (deal) => `${root}/notes-${deal}` },
     },
   })
 
@@ -150,8 +151,8 @@ describe('билет', () => {
     )
 
     const uuid = '[0-9a-f-]{36}'
-    expect(keys[0]).toMatch(new RegExp(`^${root}/7/notes/${uuid}\\.xlsx$`, 'u'))
-    for (const key of keys.slice(1)) expect(key).toMatch(new RegExp(`^${root}/7/notes/${uuid}$`, 'u'))
+    expect(keys[0]).toMatch(new RegExp(`^${root}/notes-7/${uuid}\\.xlsx$`, 'u'))
+    for (const key of keys.slice(1)) expect(key).toMatch(new RegExp(`^${root}/notes-7/${uuid}$`, 'u'))
     const [heic] = await database.client`select type from nuxt_stack_uploads.tickets where name = 'IMG_1.HEIC'`
     expect(heic!.type).toBe('image/heic')
   })
@@ -434,7 +435,6 @@ describe('удаление и уборка', () => {
     await database.client`truncate nuxt_stack_operations.operations`
     expect(await refusalOf(save({ keys }))).toEqual(LOST)
 
-    await age(2, keys)
     expect(await uploads.collect()).toEqual({ deleted: 2 })
     expect(await Promise.all(keys.map(isStored))).toEqual([false, false])
     expect(await waiting()).toEqual([])
@@ -514,8 +514,9 @@ describe('сверка', () => {
   test('называет записи без файла и файлы без записи; свежее и ждущее уборки — не расхождение; ничего не меняет', async () => {
     const own = await putMany<[string, string, string, string, string, string]>(6)
     const [saved, lost, forgotten, expired, overdue, fresh] = own
+    const note = await put(SAMPLES.pdf, { purpose: 'note' })
     await storage.delete(lost)
-    const spent = database.client([saved, lost, forgotten, fresh])
+    const spent = database.client([saved, lost, forgotten, note, fresh])
     await database.client`delete from nuxt_stack_uploads.tickets where key in ${spent}`
     await age(25, [expired])
     await age(30, [overdue])
@@ -540,7 +541,36 @@ describe('сверка', () => {
 
     expect(found.lost).toEqual([lost])
     /* Рядом лежат файлы соседних тестов. */
-    expect(found.orphans.filter((key) => own.includes(key)).toSorted()).toEqual([forgotten, overdue].toSorted())
+    expect(found.orphans.filter((key) => [...own, note].includes(key)).toSorted()).toEqual(
+      [forgotten, note, overdue].toSorted(),
+    )
     expect(await state()).toEqual(before)
   })
+})
+
+test('поды под своей ролью грузят, пишут, удаляют и убирают, а шаг мигратора на готовой схеме повторяется без вреда', async () => {
+  const role = `${new URL(database.url).pathname.slice(1)}_app`
+  await database.client.unsafe(`drop owned by "${role}"`).catch(() => undefined)
+  await database.client.unsafe(`drop role if exists "${role}"`)
+  await database.client.unsafe(`create role "${role}"`)
+  const client = postgres(database.url, { max: 1, prepare: false, onnotice: () => {} })
+  try {
+    await uploadsSchema({ appRole: role }).run(database.client, () => undefined)
+    await client.unsafe(`set role "${role}"`)
+    const pod = open(drizzle({ client }))
+    const event = eventOf('anna')
+    const ticket = await pod.issue(event, 'contract', { target: '1', file: facts(SAMPLES.pdf) })
+    await putBy(ticket, SAMPLES.pdf.body)
+    const files = [ticket.key]
+    const body = { keys: files }
+    expect(await pod.write(event, 'contract', { target: '1', body, save: async () => 'записано' })).toBe('записано')
+    await pod.release(drizzle({ client }), 'contract', { target: '1', files })
+    await pod.release(drizzle({ client }), 'contract', { target: '1', files })
+    expect(await pod.collect()).toEqual({ deleted: 1 })
+    await expect(client`truncate nuxt_stack_uploads.tickets`).rejects.toThrow('permission denied')
+  } finally {
+    await client.end()
+    await database.client.unsafe(`drop owned by "${role}"`)
+    await database.client.unsafe(`drop role "${role}"`)
+  }
 })

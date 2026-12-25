@@ -29,6 +29,9 @@ const EXTENSION = /\.[\p{L}\p{N}]{1,16}$/u
 
 const hoursAgo = (hours: number) => sql`now() - make_interval(hours => ${hours})`
 
+/* Час запаса: транзакция, успевшая потратить билет в последний миг, к этому времени закончилась. */
+const COLLECTED_BEFORE = hoursAgo(1)
+
 /** База drizzle поверх postgres.js или Bun.SQL. */
 export type UploadsDatabase = OperationsDatabase & Pick<PgAsyncDatabase<PgQueryResultHKT, AnyRelations>, 'delete'>
 
@@ -243,7 +246,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
       return own.keyUnder(folder, file) ?? own.keyUnder(folder, own.publicUrl(file)) ?? []
     })
     if (keys.length === 0) return
-    const expiresAt = sql`now()`
+    const expiresAt = COLLECTED_BEFORE
     await tx
       .insert(tickets)
       .values(keys.map((key) => ({ key, purpose, target, userId: '', name: '', type: '', size: 0, expiresAt })))
@@ -252,11 +255,10 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
 
   /** Уборка, раз в час: файлы, которые не записали за сутки, и файлы удалённых записей. */
   async function collect(): Promise<{ deleted: number }> {
-    /* Час запаса: транзакция, успевшая потратить билет в последний миг, к этому времени закончилась. */
     const expired = await db
       .select({ key: tickets.key, purpose: tickets.purpose })
       .from(tickets)
-      .where(lt(tickets.expiresAt, hoursAgo(1)))
+      .where(lt(tickets.expiresAt, COLLECTED_BEFORE))
     await settlePooled('уборка загрузок', expired, COLLECT_PARALLEL, async ({ key, purpose }) => {
       const { onDelete, storage: own } = purposeOf(purpose)
       await onDelete?.(key)
@@ -276,7 +278,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     const addresses = [...refs]
     for (const { folder, storage: own } of known.values()) {
       /* Общее начало каталогов этой цели: `deals/<цель>/files` → `deals/`. */
-      const prefix = `${folder('\0').split('\0')[0]!.replace(/\/$/u, '')}/`
+      const prefix = `${folder('\0')}/`.split('\0')[0]!
       for (const address of addresses) {
         const key = address && (own.keyOf(address) ?? address)
         if (key?.startsWith(prefix)) recorded.add(key)
