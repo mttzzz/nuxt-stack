@@ -142,6 +142,9 @@
 - **Высота «до низа окна» скриптом** (`innerHeight - rect.top`) не знает ни полоски внизу, ни клавиатуры. Мерьте до низа панели:
   `closest('[id^="dashboard-panel-"]')`.
 - **Спрятанное за край через `translateX(100%)`** при отступе `--safe-right` видно в полосе выреза: сдвигайте на `calc(100% + var(--safe-right))`.
+- **Ключ в поле со скрытыми знаками:** iPhone принимает его за новый пароль, закрывает пол-экрана предложением «Use Strong Password?» и по кнопке
+  впишет случайный. `autocomplete` (`off`, `current-password`) и `-webkit-text-security` вместо `type="password"` не спасают: помогает только
+  видимое поле с `autocomplete="off"`.
 - **`min-w-fit` у списков выбора** в теме `select` и `selectMenu` уводит список за край телефона: `min-width` сильнее `max-width`. Берите
   `w-max min-w-(--reka-combobox-trigger-width) max-w-[calc(100vw-1rem)]`, у `select` — `--reka-select-trigger-width`.
 - `@container` на каркасе сбрасывает в WebKit прокрутку таблиц внутри.
