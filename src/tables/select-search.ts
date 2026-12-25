@@ -2,6 +2,7 @@
    Без vue-query. */
 
 import {
+  type Component,
   computed,
   type ComputedRef,
   getCurrentInstance,
@@ -18,6 +19,7 @@ import {
 
 import { watchDirectRead } from '../errors/direct-reads.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
+import { RetryIcon } from '../icons.ts'
 import { cacheGeneration } from './cache.ts'
 import type { SelectOption } from './filters.ts'
 import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
@@ -42,12 +44,13 @@ export interface SelectSearchOptions<V extends string | number> {
   openRef?: Ref<boolean>
   /** Читать при монтировании. */
   immediate?: boolean
-  /** О сбое скажет сама страница: общая полоска (`/query/notice`) промолчит. */
+  /** О сбое скажет сама страница: промолчат и список, и общая полоска (`/query/notice`). */
   ownFailure?: boolean
   request?: ReadRequest<SelectOption[]>
 }
 
 interface SelectSearch<V extends string | number> {
+  /** Сбой выдачи — тоже строки: «Не удалось загрузить список» и «Повторить». */
   items: ComputedRef<SelectMenuItem<V>[]>
   searchTerm: Ref<string>
   /** Выдача едет, а показать нечего. */
@@ -100,6 +103,13 @@ interface AnySelectSearch extends Omit<SelectSearch<Value>, 'labelOf'> {
 const isOptions = (body: unknown): body is SelectOption[] => Array.isArray(body)
 
 const ABSENT = 'Нет в списке'
+
+/* Строка списка, которую не выбирают; остальные поля читают `USelectMenu` и `UInputMenu`. */
+interface ServiceItem extends SelectMenuItem {
+  type?: 'label'
+  icon?: Component
+  onSelect?: (event: Event) => void
+}
 
 /* `''` и `null` в форме — «не выбрано». */
 const filled = (id: unknown): id is Value => id !== undefined && id !== null && id !== ''
@@ -295,10 +305,31 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
     if (Array.isArray(value)) return value
     return value ? [value] : []
   }
+  /* СБОЙ — В САМОМ СПИСКЕ: пустой он назвал бы себя «Нет данных», а общую полоску окно формы закрывает затемнением. Значения у строк свои:
+     пустое нашёл бы поиск варианта по незаполненному полю. */
+  const service: ServiceItem[] = [
+    { type: 'label', value: 'nuxt-stack:failure', label: 'Не удалось загрузить список' },
+    {
+      value: 'nuxt-stack:retry',
+      label: 'Повторить',
+      icon: RetryIcon,
+      onSelect(event) {
+        /* Отменённый выбор не закрывает список и не трогает поле. */
+        event.preventDefault()
+        void load()
+      },
+    },
+  ]
   const items = computed(() => {
-    if (searchTerm.value !== '') return found.value
+    const isUnnamed = failure.value !== undefined && !options.ownFailure
+    /* На набранное ответа нет: прежняя выдача — не про него. */
+    if (searchTerm.value !== '') return isUnnamed ? service : found.value
     const listed = new Set(found.value.map((item) => item.value))
-    return [...chosen().filter((item) => !listed.has(item.value)), ...found.value]
+    return [
+      ...chosen().filter((item) => !listed.has(item.value)),
+      ...found.value,
+      ...(isUnnamed && !isInitialized.value ? service : []),
+    ]
   })
 
   /* Выбор чистится без записи в модель. */

@@ -20,7 +20,7 @@ import { imgproxyGuard } from './imgproxy.ts'
 import { laneBucketsGuard, laneContractGuard, laneResetGuard } from './lane.ts'
 import { formatConfigGuard, lintConfigGuard } from './lint-config.ts'
 import { clientDataGuard, routeShapeGuard, serverModulesGuard } from './modules.ts'
-import { pgBossOnlyGuard, selfHostedFontsGuard, sentryIgnoreGuard } from './nuxt-config.ts'
+import { pgBossOnlyGuard, searchGuard, selfHostedFontsGuard, sentryIgnoreGuard } from './nuxt-config.ts'
 import {
   declaredImportsGuard,
   editorSingletonsGuard,
@@ -102,6 +102,7 @@ export const STANDARD_GUARDS = {
   readNotice: readNoticeGuard,
   routerParams: routerParamsGuard,
   routeShape: routeShapeGuard,
+  search: searchGuard,
   selfHostedFonts: selfHostedFontsGuard,
   sentryIgnore: sentryIgnoreGuard,
   serverImports: serverImportsGuard,

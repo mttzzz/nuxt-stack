@@ -11,7 +11,7 @@ import { setupFetch } from './errors/setup.ts'
 import { setupReadNotice } from './query/setup.ts'
 import { setupSentry } from './sentry/setup.ts'
 import type { PublicSentryConfig, SentryOptions } from './sentry/types.ts'
-import { setupHeaders, setupServer } from './server/setup.ts'
+import { setupHeaders, setupSearch, setupServer } from './server/setup.ts'
 import type { HeadersOptions, ServerOptions } from './server/types.ts'
 import { setupVersion } from './version/setup.ts'
 import { setupUnknownApi } from './version/unknown-api.ts'
@@ -30,6 +30,9 @@ export interface ModuleOptions {
   server?: ServerOptions | false
   /** Защитные заголовки каждого ответа. `false` — без них. */
   headers?: HeadersOptions | false
+  /** Виден ли сайт поисковикам: `false` — `X-Robots-Tag: noindex` на каждом ответе и `robots.txt` пакета, список путей — видны только эти
+   *  страницы, `true` — весь. Ответить обязан проект: без ответа запрета нет, а гард `search` краснеет. */
+  search?: boolean | readonly `/${string}`[]
   /** `<Can>`, `<Cannot>` и гейт страниц по `definePageMeta({ ability })`. По умолчанию выключены. */
   access?: true | AccessOptions | false
   /** Свой опрос новой сборки вместо опроса Nuxt, полная загрузка на переходе и `useNewVersion`. `false` — всё это за проектом. */
@@ -63,6 +66,7 @@ export default defineNuxtModule<ModuleOptions>({
     setupReadNotice(nuxt)
     if (options.mobile !== false) setupMobile(nuxt)
     if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)
+    if (options.search !== undefined && options.search !== true) setupSearch(options.search || [], nuxt)
     /* Sentry — первым: его хук ошибок обязан стоять раньше любого кода, который может упасть. */
     if (options.sentry !== false) setupSentry(options.sentry, nuxt)
     if (options.deployGuard !== false) setupDeployGuard(options.deployGuard ?? {}, nuxt)

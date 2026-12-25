@@ -53,15 +53,16 @@ export default defineNuxtConfig({
 
 `stack.sentry` обязателен: настройки или явное `false`. Права в браузере (`stack.access`) включают сами, остальное работает сразу:
 
-| Настройка              | Что включено                                                                          | Выключить |
-| ---------------------- | ------------------------------------------------------------------------------------- | --------- |
-| `stack.deployGuard`    | вкладка переживает выкатку                                                            | `false`   |
-| `stack.server`         | свой вход Bun                                                                         | `false`   |
-| `stack.headers`        | [защитные заголовки](docs/defaults.md); приложению во фрейме нужен `frameAncestors`   | `false`   |
-| `stack.version`        | [опрос новой сборки](docs/version.md)                                                 | `false`   |
-| `stack.unknownApi`     | [404 на неизвестный `/api/**`](docs/version.md)                                       | `false`   |
-| `stack.mobile`         | [каркас и окна Nuxt UI над клавиатурой телефона](docs/interface.md#телефон-и-планшет) | `false`   |
-| `stack.keepFetchRetry` | [`$fetch` без повторов](docs/errors.md)                                               | `true`    |
+| Настройка              | Что включено                                                                            | Выключить |
+| ---------------------- | --------------------------------------------------------------------------------------- | --------- |
+| `stack.deployGuard`    | вкладка переживает выкатку                                                              | `false`   |
+| `stack.server`         | свой вход Bun                                                                           | `false`   |
+| `stack.headers`        | [защитные заголовки](docs/defaults.md); приложению во фрейме нужен `frameAncestors`     | `false`   |
+| `stack.search`         | [виден ли сайт поисковикам](docs/defaults.md#поисковики--stacksearch): ответ обязателен | `true`    |
+| `stack.version`        | [опрос новой сборки](docs/version.md)                                                   | `false`   |
+| `stack.unknownApi`     | [404 на неизвестный `/api/**`](docs/version.md)                                         | `false`   |
+| `stack.mobile`         | [каркас и окна Nuxt UI над клавиатурой телефона](docs/interface.md#телефон-и-планшет)   | `false`   |
+| `stack.keepFetchRetry` | [`$fetch` без повторов](docs/errors.md)                                                 | `true`    |
 
 Заводские значения `nuxt.config.ts` (пресет `bun`, автоимпорт сервера, сжатие, иконки) — в [docs/defaults.md](docs/defaults.md); заданное
 проектом главнее. Все поля описаны в `src/sentry/types.ts`, `src/deploy-guard/types.ts`, `src/server/types.ts`
@@ -142,7 +143,10 @@ logger.error('заказ не сохранён', error) // строка и issue
 | `SENTRY_RELEASE`              | имя релиза; при сборке                                                                      |
 | `SENTRY_AUTH_TOKEN`           | загрузка карт исходников; при сборке, без неё карт нет                                      |
 | `SENTRY_DEFERRED_UPLOAD_FILE` | карты грузит отдельный процесс, сборка его не ждёт; рядом появятся `.log`, `.pid` и `.exit` |
-| `SENTRY_DISABLED=1`           | серверный Sentry выключен, туннель отвечает 204; для тестов                                 |
+| `SENTRY_DISABLED`             | `1` — серверный Sentry выключен, туннель отвечает 204; `0` — включён где угодно             |
+
+**Серверный Sentry работает только в поде Kubernetes** и не там, где идут тесты (`HOSTSTACK_DB_BASE`): прод-сборка, запущенная ради проверки, слала бы свои
+падения в прод-проект. О том, что он выключен, говорит строка в журнале. Сервер живёт не в кластере — задайте `SENTRY_DISABLED=0`.
 
 ## Вкладка переживает выкатку
 
