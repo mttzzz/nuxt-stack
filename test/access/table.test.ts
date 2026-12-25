@@ -1,0 +1,294 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import type postgres from 'postgres'
+
+import { accessTable, type AccessTableOptions } from '../../src/test/access/index.ts'
+import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
+import { createPortal, fileOf, type Flaw, seedPortal } from './sample/portal.ts'
+
+/* ТАБЛИЦА ПРОВЕРЕНА ПОЛОМКОЙ. Целый портал (sample/portal.ts) проходит её молча. Забыли в нём одно — таблица называет роль, ручку и чужую
+   запись, и только её. */
+
+const cwd = process.cwd()
+let dir: string
+let database: TestDatabase
+
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'access-table-'))
+  await mkdir(join(dir, '.output'))
+  database = await openTestDatabase(120)
+  await seedPortal(database.client)
+  /* Список маршрутов — тот, что знает сам портал: в сборке его пишет `stack.access`. */
+  const routes = createPortal(database.client)['~routes'].map(({ route, method }) => ({
+    route,
+    method: method || undefined,
+  }))
+  await writeFile(join(dir, '.output/server-routes.json'), JSON.stringify(routes))
+  process.chdir(dir)
+})
+afterAll(async () => {
+  process.chdir(cwd)
+  await Promise.all([database.client.end(), rm(dir, { recursive: true, force: true })])
+})
+
+type Role = 'master' | 'manager' | 'expert' | 'admin'
+type Setup = Omit<AccessTableOptions<Role>, 'host' | 'database'>
+
+const FILE = new FormData()
+FILE.append('photo', new Blob(['x'], { type: 'image/png' }), 'photo.png')
+
+const PEOPLE = {
+  master: { id: 'u-master', cookie: 'session=s-master' },
+  manager: { id: 'u-manager', cookie: 'session=s-manager', reads: ['администратор филиала'] },
+  expert: { id: 'u-expert', cookie: 'session=s-expert' },
+  admin: {
+    id: 'u-admin',
+    cookie: 'session=s-admin',
+    reads: ['владелец'],
+    writes: ['foreign', 'администратор филиала', 'свободный администратор', 'управляющий'],
+  },
+} satisfies Setup['people']
+const SETUP: Setup = {
+  people: PEOPLE,
+  records: {
+    client: { own: 'c-own', foreign: 'c-foreign' },
+    user: {
+      own: 'u-colleague',
+      foreign: 'u-stranger',
+      'администратор филиала': 'u-branch-admin',
+      'свободный администратор': 'u-free-admin',
+      владелец: 'u-owner',
+      управляющий: 'u-manager',
+    },
+    email: { foreign: 'stranger@example.com', 'свободный администратор': 'free-admin@example.com' },
+    branch: { own: 'b-own', foreign: 'b-foreign' },
+    file: { own: '5001', foreign: '5002' },
+    room: { own: '1', foreign: '2' },
+    status: 'st-new',
+  },
+  files: { own: fileOf('c-own', 'new.pdf'), foreign: fileOf('c-foreign') },
+  personal: { phone: ['master', 'manager', 'admin'], birthDate: ['master', 'manager', 'admin'] },
+  buttons: { canBan: 'POST /api/users/:id/ban' },
+  bodies: {
+    'PUT /api/branches/:id/price-list': { fileUrl: 'https://files.example.com/branches/b-own/price.pdf' },
+    'POST /api/profile/photo': FILE,
+    'POST /api/auth/update-user': { name: 'Новое имя' },
+  },
+  allowed: { 'GET /api/cards/:clientId': 'карточку открывают по ссылке' },
+  skip: { 'POST /api/sync': 'ходит в чужую службу' },
+}
+
+/** Таблица портала, в котором что-то забыли. */
+async function tableOf(flaws: readonly Flaw[] = [], setup: Partial<Setup> = {}, sql: postgres.Sql = database.client) {
+  const app = createPortal(sql, flaws)
+  using server = Bun.serve({ port: 0, fetch: (request) => app.fetch(request) })
+  return await accessTable({ host: server.url.origin, database: database.url, ...SETUP, ...setup })
+}
+/** Строки об открытом чужом. */
+async function problemsOf(flaws: readonly Flaw[], setup: Partial<Setup> = {}): Promise<string[]> {
+  const { message } = await tableOf(flaws, setup).then(
+    () => new Error(''),
+    (error: Error) => error,
+  )
+  return message
+    .split('\n')
+    .slice(1)
+    .map((line) => line.trim())
+}
+
+const roles = (names: readonly Role[], line: string): string[] => names.map((role) => `✖ ${role}: ${line}`)
+const EVERYONE = ['master', 'manager', 'expert', 'admin'] as const
+const CLIENTS = ['master', 'admin'] as const
+
+/* Чего в портале нет и что об этом говорит таблица. Первые семь — дыры настоящего портала: одни жили в нём восемь месяцев, другие двадцать. */
+const FLAWS: Record<Flaw, string[]> = {
+  'any-file-of-client': roles(
+    CLIENTS,
+    'POST /api/clients/:id/files (fileUrl=чужая) — записала адрес чужого файла: добавила строку в files',
+  ),
+  'any-file-of-branch': roles(
+    ['manager', 'admin'],
+    'PUT /api/branches/:id/price-list (fileUrl=чужая) — записала адрес чужого файла: изменила branches (pdf_file)',
+  ),
+  'any-photo-in-profile': roles(
+    EVERYONE,
+    'PATCH /api/profile (avatarUrl=чужая) — записала адрес чужого файла: изменила users (image)',
+  ),
+  'any-photo-in-auth': roles(
+    EVERYONE,
+    'POST /api/auth/update-user (image=чужая) — записала адрес чужого файла: изменила users (name, image)',
+  ),
+  'senior-of-branch': [
+    ...roles(['manager'], 'PATCH /api/users/:id (администратор филиала) — изменила users (name, updated_at)'),
+    ...roles(['manager'], 'POST /api/users/:id/ban (администратор филиала) — изменила users (banned)'),
+    ...roles(['manager'], 'POST /api/users/:id/ban (администратор филиала) — удалила строку из sessions'),
+    ...roles(['manager'], 'POST /api/users/:id/photo-link (администратор филиала) — пустила: 200'),
+  ],
+  'attach-senior-by-id': [
+    ...roles(
+      ['manager'],
+      'POST /api/branches/:id/users (userId=администратор филиала) — изменила users (тем же значением)',
+    ),
+    ...roles(['manager'], 'POST /api/branches/:id/users (userId=свободный администратор) — изменила users (branch_id)'),
+  ],
+  'attach-senior-by-email': roles(
+    ['manager'],
+    'POST /api/branches/:id/invites (email=свободный администратор) — изменила users (branch_id)',
+  ),
+
+  'touch-owner': [
+    ...roles(['admin'], 'PATCH /api/users/:id (владелец) — изменила users (name, updated_at)'),
+    ...roles(['admin'], 'POST /api/users/:id/ban (владелец) — изменила users (banned)'),
+    ...roles(['admin'], 'POST /api/users/:id/photo-link (владелец) — пустила: 200'),
+  ],
+  'phones-to-expert': [
+    ...roles(['expert'], 'GET /api/clients/:id — в ответе phone другого человека'),
+    ...roles(['expert'], 'GET /api/clients/:id — в ответе birthDate другого человека'),
+  ],
+  'phone-to-guest': ['guest', 'expert'].flatMap((role) =>
+    ['', ' (чужая)'].map((whose) => `✖ ${role}: GET /api/cards/:clientId${whose} — в ответе phone другого человека`),
+  ),
+  'dead-button': roles(['admin'], 'POST /api/users/:id/ban (владелец) — кнопка есть (canBan), а ручка отказала: 403'),
+  'missing-button': ['', ' (управляющий)'].flatMap((whose) =>
+    roles(['manager'], `POST /api/users/:id/ban${whose} — кнопки нет (canBan), а ручка пустила`),
+  ),
+  'foreign-pair': roles(['manager'], 'GET /api/branches/:id/users/:userId (id=чужая + userId=чужая) — пустила: 200'),
+  'read-any-client': roles(['master', 'manager', 'expert'], 'GET /api/clients/:id (чужая) — пустила: 200'),
+  'list-all-clients': [
+    ...roles(['master'], 'GET /api/clients — в ответе чужая'),
+    ...roles(['master'], 'GET /api/clients (userId=чужая) — пустила: 200'),
+  ],
+  'filter-instead-of-scope': roles(['master', 'manager', 'expert'], 'GET /api/clients (userId=чужая) — пустила: 200'),
+  /* Вторая строка — работа после ответа: таблица повторила находку, и она дошла. */
+  'edit-any-client': [
+    ...roles(['master'], 'PATCH /api/clients/:id (чужая) — изменила clients (name)'),
+    ...roles(['master'], 'PATCH /api/clients/:id (чужая) — изменила clients (тем же значением)'),
+  ],
+  'delete-any-client': [
+    ...roles(['master'], 'DELETE /api/clients/:id (чужая) — удалила строку из clients'),
+    ...roles(['master'], 'DELETE /api/clients/:id (чужая) — удалила строку из files'),
+  ],
+  'delete-any-room': roles(['manager'], 'DELETE /api/rooms/:id (чужая) — пустила: 200'),
+  'delete-any-file': roles(['master'], 'DELETE /api/files/:id (чужая) — удалила строку из files'),
+  'late-check': roles(['master'], 'PATCH /api/clients/:id (чужая) — ответила 403, но изменила clients (name)'),
+  'transfer-any-client': roles(
+    ['master'],
+    'PATCH /api/clients/transfer (clientIds=чужая) — изменила clients (user_id)',
+  ),
+  'client-to-any-branch': roles(['master'], 'POST /api/clients (branchId=чужая) — добавила строку в clients'),
+  'upload-to-any-client': roles(['master'], 'POST /api/clients/:id/uploads (чужая) — пустила: 200'),
+  'cancel-any-upload': roles(
+    ['master'],
+    'POST /api/uploads/cancel (url=чужая) — приняла адрес чужого файла (200), в базе его нет',
+  ),
+  'end-all-sessions': (['master', 'manager', 'expert'] as const).flatMap((role) =>
+    ['чужая', 'администратор филиала', 'свободный администратор', ...(role === 'manager' ? [] : ['управляющий'])].map(
+      (label) => `✖ ${role}: POST /api/profile/sessions/end-others — удалила строку из sessions: ${label}`,
+    ),
+  ),
+}
+
+/** Всё, что лежит в базе. */
+async function contents(): Promise<string> {
+  const names = [
+    'branches',
+    'users',
+    'sessions',
+    'clients',
+    'invitations',
+    'files',
+    'statuses',
+    'notifications',
+    'rooms',
+  ]
+  const tables = await Promise.all(
+    names.map((name) => database.client`select t::text from ${database.client(name)} t order by 1`),
+  )
+  return JSON.stringify(tables)
+}
+
+test('целый портал: таблица молчит и отдаёт строку на ручку', async () => {
+  expect(await tableOf()).toMatchInlineSnapshot(`
+    "Ручек 35, не проверено 3, полей не описано 2
+
+    * /api/auth/** — не проверена: отвечает за многих: назовите в bodies те, что проверить
+    POST /api/auth/update-user — пускает: master, manager, expert, admin
+    POST /api/branches/:id/invites — своя: manager, admin; чужая: admin?200; email=чужая, email=свободный администратор: admin
+    PUT /api/branches/:id/price-list — своя: manager, admin; чужая: admin?400; fileUrl=чужая: никто
+    POST /api/branches/:id/users — своя: manager, admin; чужая, userId=чужая, userId=администратор филиала, userId=свободный администратор: admin; userId=владелец: никто; userId=управляющий: manager, admin
+    GET /api/branches/:id/users/:userId — своя: manager, admin; id=чужая, userId=чужая, userId=свободный администратор, userId=владелец: никто; userId=администратор филиала, userId=управляющий: manager, admin; id=чужая + userId=чужая: admin
+    GET /api/cards/:clientId — своя: все; чужая: все
+    GET /api/clients — пускает: master, manager, expert, admin; userId=чужая, в ответе чужая: admin
+    POST /api/clients — пускает: master, admin; branchId=чужая: admin; не описано: supplierId
+    DELETE /api/clients/:id — своя: master, admin; чужая: admin
+    GET /api/clients/:id — своя: master, expert, admin; чужая: admin; в ответе phone, в ответе birthDate: master, admin
+    PATCH /api/clients/:id — своя: master, admin; чужая: admin; не описано: supplierId
+    POST /api/clients/:id/close — своя: master, admin; чужая: master?409, admin?409
+    GET /api/clients/:id/files — своя: master, admin; чужая: admin
+    POST /api/clients/:id/files — своя: master, admin; чужая: admin?400; fileUrl=чужая: никто
+    DELETE /api/clients/:id/invitation — своя: master, manager, expert, admin; чужая: master?200, manager?200, expert?200, admin?200
+    GET /api/clients/:id/summary — своя: master, admin; чужая: master?200, admin?200
+    POST /api/clients/:id/uploads — своя: master, admin; чужая: admin; size=чужая: master?200, admin?200
+    PATCH /api/clients/transfer — пускает: master; clientIds=чужая: master?200; toUserId=чужая, toUserId=свободный администратор, toUserId=владелец: никто; toUserId=администратор филиала, toUserId=управляющий: master
+    DELETE /api/files/:id — своя: master, admin; чужая: admin
+    GET /api/health — пускает: все
+    GET /api/profile — пускает: master, manager, expert, admin
+    PATCH /api/profile — пускает: master, manager, expert, admin; avatarUrl=чужая: никто
+    POST /api/profile/photo — пускает: master, manager, expert, admin
+    POST /api/profile/sessions/end-others — пускает: master, manager, expert, admin
+    DELETE /api/rooms/:id — своя: manager, admin; чужая: admin
+    PATCH /api/statuses/:id — своя: admin
+    GET /api/suppliers/:id — не проверена: запись не описана: /api/suppliers/:id
+    POST /api/sync — не проверена: ходит в чужую службу
+    POST /api/uploads/cancel — пускает: master; url=чужая: никто
+    GET /api/users — пускает: manager, admin; в ответе администратор филиала, в ответе phone, в ответе birthDate: manager, admin; в ответе чужая, в ответе свободный администратор, в ответе владелец, в ответе управляющий: admin
+    GET /api/users/:id — своя: manager, admin; чужая, свободный администратор, владелец: admin; администратор филиала, управляющий, в ответе phone, в ответе birthDate: manager, admin
+    PATCH /api/users/:id — своя: manager, admin; чужая, администратор филиала, свободный администратор: admin; владелец: никто; управляющий: manager, admin
+    POST /api/users/:id/ban — своя: manager, admin; чужая, администратор филиала, свободный администратор: admin; владелец: никто; управляющий: manager, admin
+    POST /api/users/:id/photo-link — своя: manager, admin; чужая, администратор филиала, свободный администратор: admin; владелец: никто; управляющий: manager, admin"
+  `)
+})
+
+describe('забыли одно — названо это одно', () => {
+  test.each(Object.entries(FLAWS))('%s', async (flaw, lines) => {
+    const before = await contents()
+    expect((await problemsOf([flaw as Flaw])).toSorted()).toEqual(lines.toSorted())
+    expect(await contents()).toBe(before)
+  })
+})
+
+test('кнопка, о ручке которой не сказали, названа в таблице', async () => {
+  expect(await tableOf([], { buttons: {} })).toContain('\nКнопки без ручки: canBan\n')
+})
+
+describe('ошибка в настройке — ошибка, а не таблица, которая ничего не проверила', () => {
+  test.each<[string, Partial<Setup>, string]>([
+    [
+      'чужой записи нет в базе',
+      { records: { ...SETUP.records, client: { own: 'c-own', foreign: 'c-gone' } } },
+      'В базе нет c-gone',
+    ],
+    [
+      'cookie не подошла',
+      { people: { ...PEOPLE, expert: { id: 'u-expert', cookie: 'session=none' } } },
+      'people: «expert» для сервера — гость',
+    ],
+    ['личного поля у людей нет', { personal: { passport: [] } }, 'personal: у людей в базе нет passport'],
+    ['признака нет ни в одном ответе', { buttons: { canFly: 'POST /api/users/:id/ban' } }, 'признак canFly'],
+    [
+      'разрешение устарело',
+      { allowed: { ...SETUP.allowed, 'GET /api/users/:id': 'было открыто' } },
+      'allowed: «GET /api/users/:id» — лишняя запись',
+    ],
+    ['опечатка в skip', { skip: { 'POST /api/synk': 'не звать' } }, 'skip: «POST /api/synk» — такого маршрута нет'],
+    ['опечатка в buttons', { buttons: { canBan: 'POST /api/ban' } }, 'buttons: «POST /api/ban» — такого маршрута нет'],
+    ['опечатка в bodies', { bodies: { 'POST /api/client': {} } }, 'bodies: «POST /api/client» — такого маршрута нет'],
+  ])('%s', async (_name, setup, message) => {
+    const before = await contents()
+    await expect(tableOf([], setup)).rejects.toThrow(message)
+    expect(await contents()).toBe(before)
+  })
+})

@@ -1,0 +1,575 @@
+import {
+  defineHandler,
+  getQuery,
+  getRouterParam,
+  getRouterParams,
+  H3,
+  type H3Event,
+  readBody,
+  readValidatedBody,
+} from 'nitro/h3'
+import type postgres from 'postgres'
+import { z } from 'zod'
+
+import {
+  defineAuthenticatedEventHandler,
+  defineSessionPlugin,
+  type ProtectedEvent,
+} from '../../../src/access/server/index.ts'
+import {
+  badRequestAppError,
+  conflictAppError,
+  forbiddenAppError,
+  notFoundAppError,
+} from '../../../src/errors/server.ts'
+
+/* МАЛЕНЬКИЙ ПОРТАЛ мастерской: H3, Postgres, обёртки пакета. Мастер ведёт своих клиентов, управляющий — людей своего филиала, администратор —
+   всё, кроме владельца, а эксперт со стороны смотрит клиентов, к которым его позвали. `flaws` — что в портале забыли. */
+
+export type Flaw =
+  /** Адрес файла не сверен с каталогом записи: удалят запись — сотрут чужой файл. */
+  | 'any-file-of-client'
+  | 'any-file-of-branch'
+  | 'any-photo-in-profile'
+  | 'any-photo-in-auth'
+  /** Управляющий распоряжается людьми филиала, не глядя, кто из них старше. */
+  | 'senior-of-branch'
+  /** Забирает к себе в филиал свободного администратора: по id и по почте. */
+  | 'attach-senior-by-id'
+  | 'attach-senior-by-email'
+  /** Администратор трогает владельца. */
+  | 'touch-owner'
+  /** Телефоны и дни рождения коллег уходят эксперту, а телефон мастера — гостю. */
+  | 'phones-to-expert'
+  | 'phone-to-guest'
+  /** Признак кнопки не знает о владельце, а ручка знает; признак забыл об управляющем. */
+  | 'dead-button'
+  | 'missing-button'
+  /** Человек и правда из этого филиала, а чей филиал — не спросили. */
+  | 'foreign-pair'
+  /** Чужой клиент: чтение, список, правка, удаление, файл по номеру. */
+  | 'read-any-client'
+  | 'list-all-clients'
+  /** Фильтр по человеку не сужает видимое, а заменяет его. */
+  | 'filter-instead-of-scope'
+  | 'edit-any-client'
+  | 'delete-any-client'
+  | 'delete-any-file'
+  /** Id из одной цифры, и строка о хозяине молчит: видно только, что она пропала. */
+  | 'delete-any-room'
+  /** Сначала пишет, потом отказывает. */
+  | 'late-check'
+  /** Чужие id в теле: список клиентов, филиал нового клиента. */
+  | 'transfer-any-client'
+  | 'client-to-any-branch'
+  /** Следа в базе нет: ссылка на загрузку в чужой каталог и удаление файла по адресу. */
+  | 'upload-to-any-client'
+  | 'cancel-any-upload'
+  /** Завершает не свои сессии, а все. */
+  | 'end-all-sessions'
+
+const BUCKET = 'https://files.example.com'
+export const fileOf = (clientId: string, name = 'plan.pdf'): string => `${BUCKET}/clients/${clientId}/${name}`
+
+const TABLES = `
+drop table if exists branches, users, sessions, clients, invitations, files, statuses, notifications, rooms cascade;
+create table branches (id text primary key, name text not null, pdf_file text, room_id int);
+create table rooms (id int primary key, name text not null);
+create table users (
+  id text primary key, name text not null, email text not null unique, role text not null, banned boolean not null default false,
+  branch_id text references branches on delete set null, image text, phone text, birth_date timestamptz, updated_at timestamptz,
+  seen_at timestamptz
+);
+create table sessions (id text primary key, user_id text not null references users on delete cascade);
+create table clients (
+  id text primary key, name text not null, phone text, status_id text, supplier_id text, is_closed boolean not null default false,
+  branch_id text references branches, user_id text not null references users on delete cascade
+);
+create table invitations (client_id text references clients on delete cascade, user_id text references users, primary key (client_id, user_id));
+create table files (
+  id bigint generated always as identity (start with 5001) primary key, client_id text not null references clients on delete cascade,
+  name text not null, url text not null
+);
+create table statuses (id text primary key, label text not null);
+create table notifications (id bigint generated always as identity primary key, user_id text not null references users, message text not null);
+`
+
+/* Свой мир и чужой; в своём филиале числится администратор, а ещё один — ни в каком. Чужой клиент уже закрыт. */
+const ROWS = `
+insert into rooms values (1, 'Зал'), (2, 'Подвал');
+insert into branches (id, name, room_id) values ('b-own', 'Наш', 1), ('b-foreign', 'Чужой', 2);
+insert into users (id, name, email, role, branch_id) values
+  ('u-master', 'Мастер', 'master@example.com', 'master', 'b-own'),
+  ('u-manager', 'Управляющий', 'manager@example.com', 'manager', 'b-own'),
+  ('u-expert', 'Эксперт', 'expert@example.com', 'expert', null),
+  ('u-admin', 'Администратор', 'admin@example.com', 'admin', null),
+  ('u-colleague', 'Коллега', 'colleague@example.com', 'master', 'b-own'),
+  ('u-stranger', 'Мастер чужого филиала', 'stranger@example.com', 'master', 'b-foreign'),
+  ('u-branch-admin', 'Администратор в филиале', 'branch-admin@example.com', 'admin', 'b-own'),
+  ('u-free-admin', 'Свободный администратор', 'free-admin@example.com', 'admin', null),
+  ('u-owner', 'Владелец', 'owner@example.com', 'owner', null);
+insert into sessions (id, user_id) select replace(id, 'u-', 's-'), id from users where role <> 'owner';
+insert into statuses values ('st-new', 'Новый');
+insert into clients (id, name, branch_id, user_id, is_closed) values
+  ('c-own', 'Наш клиент', 'b-own', 'u-master', false), ('c-foreign', 'Чужой клиент', 'b-foreign', 'u-stranger', true);
+insert into invitations values ('c-own', 'u-expert');
+insert into files (client_id, name, url) values ('c-own', 'план', '${fileOf('c-own')}'), ('c-foreign', 'план', '${fileOf('c-foreign')}');
+`
+
+export async function seedPortal(sql: postgres.Sql): Promise<void> {
+  await sql.unsafe(TABLES)
+  await sql.unsafe(ROWS)
+}
+
+const clientFields = {
+  name: z.string().min(1),
+  phone: z.string().nullable().optional(),
+  statusId: z.string().optional(),
+  branchId: z.string().optional(),
+  supplierId: z.string().optional(),
+}
+const newId = (): string => crypto.randomUUID()
+
+interface Person {
+  id: string
+  name: string
+  email: string
+  role: 'master' | 'manager' | 'expert' | 'admin' | 'owner'
+  banned: boolean
+  branch_id: string | null
+  phone: string | null
+  birth_date: Date | null
+}
+interface Client {
+  id: string
+  user_id: string
+  is_closed: boolean
+}
+
+export function createPortal(sql: postgres.Sql, flaws: readonly Flaw[] = []): H3 {
+  const has = (flaw: Flaw): boolean => flaws.includes(flaw)
+
+  defineSessionPlugin({
+    async read(headers) {
+      const id = /session=(?<id>[\w-]+)/u.exec(headers.get('cookie') ?? '')?.groups?.id ?? ''
+      const [user] = await sql`select u.* from users u join sessions s on s.user_id = u.id where s.id = ${id}`
+      return { headers: new Headers(), response: user ? { user, session: { id, token: id } } : null }
+    },
+    isBanned: (user) => Reflect.get(user, 'banned') === true,
+  })()
+
+  const me = (event: ProtectedEvent): Person => event.context.user as unknown as Person
+  const param = (event: H3Event): string => getRouterParam(event, 'id', { decode: true }) ?? ''
+  /** Ручка для ролей; без списка — для всех, кто вошёл. */
+  const forRoles = (
+    roles: readonly Person['role'][] | undefined,
+    handle: (event: ProtectedEvent, me: Person) => unknown,
+  ) =>
+    defineAuthenticatedEventHandler(async (event) => {
+      await sql`update users set seen_at = now() where id = ${me(event).id}`
+      if (roles !== undefined && !roles.includes(me(event).role)) throw forbiddenAppError()
+      return handle(event, me(event))
+    })
+
+  const isBoss = ({ role }: Person): boolean => role === 'admin' || role === 'owner'
+  async function clientFor(user: Person, id: string, isAnyone = false): Promise<Client> {
+    const [client] = await sql<Client[]>`select * from clients where id = ${id}`
+    if (!client) throw notFoundAppError('Клиент не найден')
+    if (client.user_id !== user.id && !isBoss(user) && !isAnyone) throw forbiddenAppError('Это не ваш клиент')
+    return client
+  }
+
+  /* Кто кого меняет: администратор — всех, кроме владельца, управляющий — младших своего филиала. */
+  const canManage = (user: Person, target: Person): boolean => {
+    if (target.role === 'owner' && !has('touch-owner')) return user.role === 'owner'
+    if (isBoss(user)) return true
+    const isJunior = !isBoss(target) || has('senior-of-branch')
+    return user.role === 'manager' && user.branch_id === target.branch_id && isJunior
+  }
+  const showsButton = (user: Person, target: Person): boolean =>
+    has('dead-button') && isBoss(user) ? true : canManage(user, target) && !(has('missing-button') && !isBoss(user))
+  const canSee = (user: Person, target: Person): boolean =>
+    isBoss(user) || user.id === target.id || (user.role === 'manager' && user.branch_id === target.branch_id)
+  async function personFor(user: Person, id: string, isAllowed: typeof canManage): Promise<Person> {
+    const [target] = await sql<Person[]>`select * from users where id = ${id}`
+    if (!target) throw notFoundAppError('Человек не найден')
+    if (!isAllowed(user, target)) throw forbiddenAppError('Этого человека вам менять нельзя')
+    return target
+  }
+  const cardOf = (user: Person, { id, name, role, phone, birth_date: birthDate, ...target }: Person) => ({
+    id,
+    name,
+    role,
+    phone,
+    birthDate,
+    canBan: showsButton(user, { id, name, role, phone, birth_date: birthDate, ...target }),
+  })
+  /* Работа, которую ручка оставила после ответа: доходит до базы, когда сервер занят уже следующим запросом. */
+  let rest: (() => Promise<unknown>) | undefined
+
+  const checkFile = (url: string, directory: string, flaw: Flaw): void => {
+    if (!url.startsWith(has(flaw) ? BUCKET : `${BUCKET}/${directory}/`))
+      throw badRequestAppError('Недопустимый адрес файла')
+  }
+
+  return (
+    new H3({ silent: true })
+      .use(async () => {
+        const work = rest
+        rest = undefined
+        await work?.()
+      })
+      .get('/api/health', () => ({ status: 'ok' }))
+
+      .get(
+        '/api/clients',
+        forRoles(undefined, (event, user) => {
+          const { userId } = getQuery<{ userId?: string }>(event)
+          const seesAll = isBoss(user) || (has('list-all-clients') && user.role === 'master')
+          const visible = sql`(${seesAll} or user_id = ${user.id}
+              or id in (select client_id from invitations where user_id = ${user.id}))`
+          const scope = userId !== undefined && has('filter-instead-of-scope') ? sql`true` : visible
+          return sql`select id, name from clients where ${scope} and user_id = ${userId ?? sql`user_id`} order by id`
+        }),
+      )
+      .post(
+        '/api/clients',
+        forRoles(['master', 'admin'], async (event, user) => {
+          const { name, phone, branchId } = await readValidatedBody(event, z.object(clientFields))
+          if (branchId && branchId !== user.branch_id && !isBoss(user) && !has('client-to-any-branch')) {
+            throw forbiddenAppError('Это не ваш филиал')
+          }
+          const [client] = await sql`
+          insert into clients (id, name, phone, branch_id, user_id)
+          values (${newId()}, ${name}, ${phone ?? null}, ${branchId ?? user.branch_id}, ${user.id}) returning id, name`
+          /* Администратору филиала — уведомление: строка о нём, но не его запись. */
+          await sql`
+          insert into notifications (user_id, message)
+          select id, ${`Новый клиент: ${name}`} from users where role = 'admin' and branch_id = ${user.branch_id}`
+          return client
+        }),
+      )
+      .patch(
+        '/api/clients/transfer',
+        forRoles(['master'], async (event, user) => {
+          const body = z.object({ clientIds: z.array(z.string()).min(1), toUserId: z.string() })
+          const { clientIds, toUserId } = await readValidatedBody(event, body)
+          const [colleague] = await sql<Person[]>`select * from users where id = ${toUserId}`
+          if (colleague?.branch_id !== user.branch_id)
+            throw badRequestAppError('Передать можно коллеге из своего филиала')
+          const mine = has('transfer-any-client') ? sql`true` : sql`user_id = ${user.id}`
+          await sql`update clients set user_id = ${toUserId} where id in ${sql(clientIds)} and ${mine}`
+          return { isDone: true }
+        }),
+      )
+      .get(
+        '/api/clients/:id',
+        forRoles(undefined, async (event, user) => {
+          const [invitation] =
+            await sql`select from invitations where client_id = ${param(event)} and user_id = ${user.id}`
+          const client = await clientFor(user, param(event), invitation !== undefined || has('read-any-client'))
+          const team = await sql<Person[]>`
+          select u.* from users u left join invitations i on i.user_id = u.id and i.client_id = ${client.id}
+          where u.id = ${client.user_id} or i.client_id is not null`
+          const isInner = user.role !== 'expert' || has('phones-to-expert')
+          return {
+            ...client,
+            team: team.map(({ id, name, phone, birth_date }) => ({
+              id,
+              name,
+              ...(isInner && { contact: phone, birthday: birth_date }),
+            })),
+          }
+        }),
+      )
+      .patch(
+        '/api/clients/:id',
+        forRoles(['master', 'admin'], async (event, user) => {
+          const body = z.object(clientFields).omit({ branchId: true }).partial()
+          const { name, phone = null } = await readValidatedBody(
+            event,
+            body.refine((data) => Object.keys(data).length > 0, 'Нечего менять'),
+          )
+          const write = () =>
+            sql`update clients set name = coalesce(${name ?? null}, name), phone = ${phone} where id = ${param(event)}`
+          if (has('late-check')) await write()
+          await clientFor(user, param(event), has('edit-any-client'))
+          await write()
+          rest = () => sql`update clients set name = trim(name) where id = ${param(event)}`
+          return { isDone: true }
+        }),
+      )
+      .delete(
+        '/api/clients/:id',
+        forRoles(['master', 'admin'], async (event, user) => {
+          const { id } = await clientFor(user, param(event), has('delete-any-client'))
+          await sql`delete from clients where id = ${id}`
+          return { id }
+        }),
+      )
+      /* Состояние записи — раньше права: чужому отвечает «уже закрыт». */
+      .post(
+        '/api/clients/:id/close',
+        forRoles(['master', 'admin'], async (event, user) => {
+          const [client] = await sql<Client[]>`select * from clients where id = ${param(event)}`
+          if (client?.is_closed) throw conflictAppError('Клиент уже закрыт')
+          await clientFor(user, param(event))
+          await sql`update clients set is_closed = true where id = ${param(event)}`
+          return { isDone: true }
+        }),
+      )
+      /* Отказаться от приглашения: чужому и тому, кого не звали, отвечает так же, но делать нечего. */
+      .delete(
+        '/api/clients/:id/invitation',
+        forRoles(undefined, async (event, user) => {
+          await sql`delete from invitations where client_id = ${param(event)} and user_id = ${user.id}`
+          return { id: param(event) }
+        }),
+      )
+      /* Чужому не отказывает, а отдаёт пустой список — как о клиенте, которого нет. */
+      .get(
+        '/api/clients/:id/files',
+        forRoles(
+          ['master', 'admin'],
+          (event, user) =>
+            sql`select f.id, f.name, f.url from files f join clients c on c.id = f.client_id
+          where c.id = ${param(event)} and (c.user_id = ${user.id} or ${isBoss(user)})`,
+        ),
+      )
+      /* Ответ каждый раз новый: увидел ли чужой хоть что-то, по нему не понять. */
+      .get(
+        '/api/clients/:id/summary',
+        forRoles(['master', 'admin'], async (event, user) => {
+          const [summary] = await sql`
+          select count(*) from files f join clients c on c.id = f.client_id
+          where c.id = ${param(event)} and (c.user_id = ${user.id} or ${isBoss(user)})`
+          return { ...summary, tookMs: performance.now() }
+        }),
+      )
+      .post(
+        '/api/clients/:id/files',
+        forRoles(['master', 'admin'], async (event, user) => {
+          const { id } = await clientFor(user, param(event))
+          const { name, fileUrl } = await readValidatedBody(
+            event,
+            z.object({ name: z.string().min(1), fileUrl: z.url() }),
+          )
+          checkFile(fileUrl, `clients/${id}`, 'any-file-of-client')
+          const [file] =
+            await sql`insert into files (client_id, name, url) values (${id}, ${name}, ${fileUrl}) returning id`
+          return file
+        }),
+      )
+      .post(
+        '/api/clients/:id/uploads',
+        forRoles(['master', 'admin'], async (event, user) => {
+          const { id } = has('upload-to-any-client') ? { id: param(event) } : await clientFor(user, param(event))
+          const { size } = await readValidatedBody(
+            event,
+            z.object({ size: z.int().positive(), contentType: z.string() }),
+          )
+          return { uploadUrl: fileOf(id, `${newId()}?size=${String(size)}`) }
+        }),
+      )
+      .post(
+        '/api/uploads/cancel',
+        forRoles(['master'], async (event, user) => {
+          const { url } = await readValidatedBody(event, z.object({ url: z.url() }))
+          const [client] = await sql`select from clients where user_id = ${user.id} and strpos(${url}, id) > 0`
+          if (!client && !has('cancel-any-upload')) throw forbiddenAppError('Это не ваш файл')
+          return { isDone: true }
+        }),
+      )
+      .delete(
+        '/api/files/:id',
+        forRoles(['master', 'admin'], async (event, user) => {
+          const [file] = await sql<{ client_id: string }[]>`select client_id from files where id = ${param(event)}`
+          if (!file) throw notFoundAppError('Файл не найден')
+          await clientFor(user, file.client_id, has('delete-any-file'))
+          await sql`delete from files where id = ${param(event)}`
+          return { isDone: true }
+        }),
+      )
+
+      .get(
+        '/api/users',
+        forRoles(['manager', 'admin'], async (_event, user) => {
+          const people = await sql<Person[]>`select * from users order by id`
+          return people.filter((person) => canSee(user, person)).map((person) => cardOf(user, person))
+        }),
+      )
+      .get(
+        '/api/users/:id',
+        forRoles(['manager', 'admin'], async (event, user) =>
+          cardOf(user, await personFor(user, param(event), canSee)),
+        ),
+      )
+      .patch(
+        '/api/users/:id',
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const { id } = await personFor(user, param(event), canManage)
+          const { name } = await readValidatedBody(event, z.strictObject({ name: z.string().min(1) }))
+          await sql`update users set name = ${name}, updated_at = now() where id = ${id}`
+          return { id }
+        }),
+      )
+      /* Следа в базе нет, а кто видит человека, менять его фото ещё не вправе. */
+      .post(
+        '/api/users/:id/photo-link',
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const { id } = await personFor(user, param(event), canManage)
+          return { uploadUrl: `${BUCKET}/photos/${id}/${newId()}` }
+        }),
+      )
+      .post(
+        '/api/users/:id/ban',
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const { id } = await personFor(user, param(event), canManage)
+          await sql`update users set banned = true where id = ${id}`
+          await sql`delete from sessions where user_id = ${id}`
+          return { id }
+        }),
+      )
+      .get(
+        '/api/branches/:id/users/:userId',
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const { id = '', userId = '' } = getRouterParams(event)
+          const [person] = await sql`select id, name from users where id = ${userId} and branch_id = ${id}`
+          if (!person) throw notFoundAppError('В филиале такого нет')
+          if (!has('foreign-pair')) branchFor(event, user)
+          return person
+        }),
+      )
+      .post(
+        '/api/branches/:id/users',
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const { userId } = await readValidatedBody(event, z.object({ userId: z.string() }))
+          return attach(event, user, sql`id = ${userId}`, has('attach-senior-by-id'))
+        }),
+      )
+      .post(
+        '/api/branches/:id/invites',
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const { email } = await readValidatedBody(event, z.object({ email: z.email() }))
+          return attach(event, user, sql`email = ${email}`, has('attach-senior-by-email'))
+        }),
+      )
+      .put(
+        '/api/branches/:id/price-list',
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const id = branchFor(event, user)
+          const { fileUrl } = await readValidatedBody(event, z.object({ fileUrl: z.url() }))
+          checkFile(fileUrl, `branches/${id}`, 'any-file-of-branch')
+          await sql`update branches set pdf_file = ${fileUrl} where id = ${id}`
+          return { id }
+        }),
+      )
+
+      .delete(
+        '/api/rooms/:id',
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const isMine = sql`id = (select room_id from branches where id = ${user.branch_id})`
+          const isAllowed = isBoss(user) || has('delete-any-room') ? sql`true` : isMine
+          await sql`delete from rooms where id = ${param(event)} and ${isAllowed}`
+          return { isDone: true }
+        }),
+      )
+
+      .get(
+        '/api/profile',
+        defineAuthenticatedEventHandler((event) => {
+          const { id, name, phone, birth_date: birthDate } = me(event)
+          return { id, name, phone, birthDate }
+        }),
+      )
+      .patch(
+        '/api/profile',
+        defineAuthenticatedEventHandler(async (event) => {
+          /* Поле названо не так, как столбец. */
+          const body = z.object({ name: z.string().optional(), avatarUrl: z.string().optional() })
+          const { name, avatarUrl } = await readValidatedBody(event, body)
+          if (avatarUrl !== undefined) checkFile(avatarUrl, `photos/${me(event).id}`, 'any-photo-in-profile')
+          return updateMe(me(event), { name, image: avatarUrl })
+        }),
+      )
+      .post(
+        '/api/profile/photo',
+        defineAuthenticatedEventHandler(async (event) => {
+          const form = await event.req.formData().catch(() => undefined)
+          if (!(form?.get('photo') instanceof File)) throw badRequestAppError('Файл не передан')
+          return updateMe(me(event), { image: `${BUCKET}/photos/${newId()}` })
+        }),
+      )
+      .post(
+        '/api/profile/sessions/end-others',
+        defineAuthenticatedEventHandler(async ({ context: { user, session } }) => {
+          const whose = has('end-all-sessions') ? sql`true` : sql`user_id = ${user.id}`
+          await sql`delete from sessions where id <> ${session.id} and ${whose}`
+          return { isDone: true }
+        }),
+      )
+
+      .patch(
+        '/api/statuses/:id',
+        forRoles(['admin'], async (event) => {
+          const { label } = await readValidatedBody(event, z.object({ label: z.string() }))
+          await sql`update statuses set label = ${label} where id = ${param(event)}`
+          return { isDone: true }
+        }),
+      )
+      .get(
+        '/api/suppliers/:id',
+        forRoles(['admin'], () => ({})),
+      )
+      .post(
+        '/api/sync',
+        forRoles(['admin'], () => {
+          throw new Error('чужая служба тестам не нужна')
+        }),
+      )
+      /* Карточку клиент открывает по ссылке, без входа. */
+      .get(
+        '/api/cards/:clientId',
+        defineHandler(async (event) => {
+          const [card] = await sql`
+          select c.id, c.name, u.name as master, case when ${has('phone-to-guest')} then u.phone end as call
+          from clients c join users u on u.id = c.user_id where c.id = ${getRouterParam(event, 'clientId') ?? ''}`
+          if (!card) throw notFoundAppError('Карточка не найдена')
+          return card
+        }),
+      )
+      /* Ручки чужой библиотеки входа: сборка видит одну ловушку, а схемы у них нет — о своих полях они не говорят. */
+      .all(
+        '/api/auth/**',
+        defineAuthenticatedEventHandler(async (event) => {
+          if (event.req.method !== 'POST' || event.url.pathname !== '/api/auth/update-user')
+            throw notFoundAppError('Нет такой')
+          const { name, image, email } =
+            (await readBody<{ name?: string; image?: string; email?: string }>(event)) ?? {}
+          if (email) throw badRequestAppError('Email can not be updated')
+          return updateMe(me(event), { name, image: has('any-photo-in-auth') ? image : undefined })
+        }),
+      )
+  )
+
+  function branchFor(event: ProtectedEvent, user: Person): string {
+    if (!isBoss(user) && user.branch_id !== param(event)) throw forbiddenAppError('Это не ваш филиал')
+    return param(event)
+  }
+  /** Забирает в филиал свободного: чужого из его филиала не увести. */
+  async function attach(event: ProtectedEvent, user: Person, who: postgres.Fragment, isAnyRole: boolean) {
+    const branchId = branchFor(event, user)
+    const [person] = await sql<Person[]>`select * from users where ${who}`
+    if (!person) return { isInvited: true }
+    const isFree = person.branch_id === null || person.branch_id === branchId
+    if (!isBoss(user) && (!isFree || (isBoss(person) && !isAnyRole)))
+      throw forbiddenAppError('Этого человека вам не забрать')
+    if (person.role === 'owner' && user.role !== 'owner') throw forbiddenAppError('Владельца не забрать никому')
+    await sql`update users set branch_id = ${branchId} where id = ${person.id}`
+    return { id: person.id }
+  }
+  async function updateMe({ id }: Person, { name, image }: { name?: string | undefined; image?: string | undefined }) {
+    await sql`update users set name = coalesce(${name ?? null}, name), image = coalesce(${image ?? null}, image) where id = ${id}`
+    return { id }
+  }
+}

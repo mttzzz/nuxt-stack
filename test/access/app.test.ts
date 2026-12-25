@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 import { type Browser, chromium, type Page } from 'playwright-core'
 
-import { guestAccess } from '../../src/test/access.ts'
+import { accessTable, guestAccess } from '../../src/test/access/index.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import type { TestDatabase } from '../jobs/database.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
@@ -300,6 +300,40 @@ describe('сервер', () => {
     } finally {
       process.chdir(cwd)
     }
+  })
+
+  test('accessTable обходит эту сборку: сессии Better Auth, права из базы, ручка под ловушкой', async () => {
+    /* Better Auth пускает запись только со своего адреса. */
+    const own = await start(dir, 'localhost')
+    cleanups.push(own.stop)
+    const [partner, newcomer] = [
+      await signUp({ permissions: ['viewReports'], partnerId: 'partner-own' }),
+      await signUp(),
+      await signUp({ partnerId: 'partner-foreign' }),
+    ]
+    const cwd = process.cwd()
+    process.chdir(dir)
+    try {
+      const table = await accessTable({
+        host: own.origin,
+        database: database.url,
+        people: { partner, newcomer },
+        records: { partner: { own: 'partner-own', foreign: 'partner-foreign' } },
+        bodies: { 'POST /api/auth/update-user': { name: 'Новое имя' } },
+      })
+      expect(table.split('\n')).toEqual(
+        expect.arrayContaining([
+          'GET /api/partners/:id — своя: partner; никому: чужая',
+          'GET /api/reports — пускает: partner',
+          'POST /api/auth/update-user — пускает: partner, newcomer',
+        ]),
+      )
+    } finally {
+      process.chdir(cwd)
+    }
+    expect(await database.client`select name from "user" where id = ${partner.id}`).toEqual([
+      { name: partner.name },
+    ] as never)
   })
 })
 

@@ -97,6 +97,7 @@ export default defineNuxtConfig({
 | `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)                                |
 | `/better-auth`                                   | [ручки Better Auth, открытые снаружи](docs/sign-in.md#что-отвечает-снаружи--portal)            |
 | `/people`, `/test/people`                        | [кто из людей кого может менять: правило и его тесты](docs/people.md)                          |
+| `/test/access`                                   | [таблица прав: каждая роль на каждой ручке, своя запись и чужая](docs/access.md)               |
 | `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)                                      |
 | `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)                              |
 | `/tables`, `/tables/filter-bar`                  | [строки, адрес и фильтры на экране, панель фильтров](docs/tables.md)                           |
@@ -228,7 +229,7 @@ export default defineReadiness({ db: () => db.execute(sql`select 1`), jobs: jobs
 | `/access/server` | чтение сессии и обёртки ручек                                                                                               |
 | `/access/client` | `can`, вход с возвратом, ожидание сессии и наблюдение за ней                                                                |
 | `stack.access`   | `<Can>`, `<Cannot>`, гейт страниц и запрос сессии вместе с HTML; `true` или `{ deniedRedirect, publicPages, earlySession }` |
-| `/test/access`   | вход для юнита ручки и обход API гостем                                                                                     |
+| `/test/access`   | вход для юнита ручки, обход API гостем и [таблица прав](docs/access.md)                                                     |
 
 ```ts
 // shared/utils/abilities/users.ts — имя экспорта и есть ключ
@@ -409,6 +410,8 @@ await guestAccess({
 `guestAccess` зовёт гостем каждый маршрут сборки под `/api/**` и требует 401 `UNAUTHORIZED`. Маршруты он берёт из
 `.output/server-routes.json`, который пишет `stack.access`. Всё открытое перечисляют в `open`: статус и причина; лишняя запись — тоже ошибка.
 Запись `/api/files/**` открывает всё под префиксом, а если в сборке есть сама ловушка `[...key].ts` — только её.
+
+`accessTable` делает то же каждой ролью, со своей записью и с чужой, а что запрос изменил, спрашивает у базы — [docs/access.md](docs/access.md).
 
 ## Postgres, Redis, сеть, почта, Better Auth
 

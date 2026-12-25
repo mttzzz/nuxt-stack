@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 import { H3 } from 'nitro/h3'
 
-import { guestAccess, type GuestAccessOptions } from '../../src/test/access.ts'
+import { guestAccess, type GuestAccessOptions } from '../../src/test/access/index.ts'
 
 /* Обход гостем на управляемом сервере: что он зовёт и на что жалуется. Список маршрутов настоящей сборки проверяет app.test.ts. */
 
