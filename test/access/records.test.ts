@@ -61,12 +61,22 @@ describe('вид записи узнаётся по имени', () => {
     expect(linked.foreignOf({ path: ['fileUrl'], value: '' })?.isFile).toBe(true)
   })
 
-  test.each(['fileUrl', 'image', 'avatar', 'pdfFile', 'storageKey', 'url'])('поле %s — адрес файла', (field) => {
-    expect(records.foreignOf({ path: [field], value: '' })).toEqual({
-      isFile: true,
-      records: [{ label: 'foreign', value: 'https://files.example.com/foreign.pdf' }],
-    })
-  })
+  test.each(['apiKey', 'secretKey', 'accessKey', 'key', 'keys', 'positionKey'])(
+    'a key that names no stored file is no file: %s',
+    (field) => {
+      expect(records.foreignOf({ path: [field], value: '' })).toEqual({ isFile: false, records: [] })
+    },
+  )
+
+  test.each(['fileUrl', 'image', 'avatar', 'pdfFile', 'storageKey', 'url', 'pdfKey', 'fileKeys'])(
+    'поле %s — адрес файла',
+    (field) => {
+      expect(records.foreignOf({ path: [field], value: '' })).toEqual({
+        isFile: true,
+        records: [{ label: 'foreign', value: 'https://files.example.com/foreign.pdf' }],
+      })
+    },
+  )
 
   test('похоже на id или файл, но не описано', () => {
     expect(records.foreignOf({ path: ['supplierId'], value: '' })).toBeUndefined()

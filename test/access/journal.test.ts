@@ -115,7 +115,7 @@ test('оставленное `keep` живёт до `close`, а с ним ухо
 })
 
 test('личные поля — у людей, а не у их записей; значения однозначны', async () => {
-  const planted = await journal.plant(['phone', 'birthDate', 'joinedAt'], ['o1'], ['o2', 'r1'])
+  const planted = await journal.plant(['phone', 'birthDate', 'joinedAt'], [], ['o1'], ['o2', 'r1'])
   expect(planted.map(({ field, person }) => `${field} ${person}`).toSorted()).toEqual([
     'birthDate o1',
     'birthDate o2',
@@ -171,6 +171,6 @@ test('чего в базе нет', async () => {
 })
 
 test('настоящую базу не трогает', async () => {
-  await expect(openJournal('postgres://user@127.0.0.1:1/shop')).rejects.toThrow('«shop» не тестовая')
+  await expect(openJournal('postgres://user@127.0.0.1:1/shop')).rejects.toThrow('the database "shop" is not a test one')
   await journal.close()
 })

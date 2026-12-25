@@ -21,6 +21,14 @@ export interface PersonalMark {
   value: string
 }
 
+/** A place besides the people's table where a person's value of a personal field lives. Both are `'table.column'`. */
+export interface PersonalSource {
+  field: string
+  column: string
+  /** A column of the same table holding the person's id, or a column of the people's table holding the row's primary key. */
+  link: string
+}
+
 /** A secret column: the name the project gave it, the tables its rows live in, and what stands there. */
 export interface SecretColumn {
   name: string
@@ -35,8 +43,13 @@ export interface Journal {
   names: () => Promise<string[]>
   /** Чего из этого нет ни в одной строке базы. */
   missing: (values: readonly string[]) => Promise<string[]>
-  /** Ставит людям однозначные значения личных полей: по ним поле узнают в ответе, как бы его там ни назвали. */
-  plant: (fields: readonly string[], people: readonly string[], others: readonly string[]) => Promise<PersonalMark[]>
+  /** Gives people values of the personal fields nobody else has: a field is known by them in an answer, whatever it is called there. */
+  plant: (
+    fields: readonly string[],
+    sources: readonly PersonalSource[],
+    people: readonly string[],
+    others: readonly string[],
+  ) => Promise<PersonalMark[]>
   /** What stands in the `table.column` of the project. A column empty in every row gets marks first, if its type and keys let them in. */
   secrets: (entries: readonly string[]) => Promise<SecretColumn[]>
   /** Записанное до сих пор остаётся до `close`. */
@@ -115,40 +128,98 @@ begin
   end loop;
 end $$;
 
-create function nuxt_stack_access.plant(fields text, people text, others text)
+/* Writes a mark of the column's type, a value nobody had, into the rows of one person; null — the person has none. */
+create function nuxt_stack_access.put(relation regclass, attribute text, kind text, row_filter text, person text, number int)
+returns text language plpgsql as $$
+declare
+  mark text := case
+    when kind ~ '^(date|timestamp)' then (date '1901-01-01' + number)::text
+    when kind ~ '^(text|character)' then '+37529' || (9000000 + number)
+    else (71300000 + number)::text
+  end;
+  changed int;
+begin
+  /* Noon: the same day in every time zone. */
+  execute format('update %s set %I = $1::%s where %s', relation, attribute, kind, row_filter)
+  using mark || case when kind ~ '^(date|timestamp)' then ' 12:00' else '' end, person;
+  get diagnostics changed = row_count;
+  return case when changed > 0 then mark end;
+end $$;
+
+create function nuxt_stack_access.plant(fields text, linked text, people text, others text)
 returns table (field text, person text, value text) language plpgsql as $$
 declare
   target record;
+  source record;
   is_people boolean;
+  is_placed boolean;
+  owner_key text;
+  row_key text;
+  row_filter text;
+  kind text;
   number int := 0;
 begin
   for target in
-    select f.name, t.relation, quote_ident(a.attname) as attribute, format_type(a.atttypid, null) as type, quote_ident(k.attname) as key
+    select f.name, t.relation, a.attname as attribute, format_type(a.atttypid, null) as type, quote_ident(k.attname) as key
     from nuxt_stack_access.tables t
     join pg_attribute a on a.attrelid = t.relation and a.attnum > 0 and not a.attisdropped
     join jsonb_array_elements_text(fields::jsonb) f (name) on lower(f.name) = lower(replace(a.attname, '_', ''))
     join pg_index i on i.indrelid = t.relation and i.indisprimary and i.indnkeyatts = 1
     join pg_attribute k on k.attrelid = t.relation and k.attnum = i.indkey[0]
   loop
-    /* Поле человека лежит в таблице, где человек — первичный ключ. Телефон его клиента — не его телефон. */
+    /* A person's field lies in a table where the person is the primary key: the phone of their client is not their phone. */
     execute format('select exists (select from %s where $1 ? %s::text)', target.relation, target.key) into is_people
     using people::jsonb;
     continue when not is_people;
     field := target.name;
     for person in
-      execute format('select %1$s::text from %2$s where $1 ? %1$s::text', target.key, target.relation) using people::jsonb || others::jsonb
+      execute format('select %1$s::text from %2$s where $1 ? %1$s::text', target.key, target.relation)
+      using people::jsonb || others::jsonb
     loop
       number := number + 1;
-      value := case
-        when target.type ~ '^(date|timestamp)' then (date '1901-01-01' + number)::text
-        when target.type ~ '^(text|character)' then '+37529' || (9000000 + number)
-        else (71300000 + number)::text
-      end;
-      /* Полдень: в любом часовом поясе это тот же день. */
-      execute format('update %s set %s = $1::%s where %s::text = $2', target.relation, target.attribute, target.type, target.key)
-      using value || case when target.type ~ '^(date|timestamp)' then ' 12:00' else '' end, person;
+      value := nuxt_stack_access.put(target.relation, target.attribute, target.type, target.key || '::text = $2', person, number);
       return next;
     end loop;
+  end loop;
+
+  /* A copy of a field elsewhere: the row is the person's by a column of its own or by one of the people's table. */
+  for source in
+    select * from jsonb_to_recordset(linked::jsonb)
+      as s (field text, relation regclass, attribute text, owner regclass, through text, link text)
+  loop
+    select format_type(a.atttypid, null) into kind from pg_attribute a
+    where a.attrelid = source.relation and a.attname = source.attribute;
+    if source.owner = source.relation then
+      row_filter := format('%I::text = $2', source.through);
+    else
+      select quote_ident(k.attname) into owner_key from pg_index i
+      join pg_attribute k on k.attrelid = i.indrelid and k.attnum = i.indkey[0]
+      where i.indrelid = source.owner and i.indisprimary and i.indnkeyatts = 1;
+      is_people := false;
+      if owner_key is not null then
+        execute format('select exists (select from %s where $1 ? %s::text)', source.owner, owner_key) into is_people
+        using people::jsonb;
+      end if;
+      if not is_people then
+        raise exception 'personal.%: % links neither % nor a table of people', source.field, source.link, source.relation;
+      end if;
+      select quote_ident(k.attname) into row_key from pg_index i
+      join pg_attribute k on k.attrelid = i.indrelid and k.attnum = i.indkey[0]
+      where i.indrelid = source.relation and i.indisprimary and i.indnkeyatts = 1;
+      row_filter := format('%s::text = (select %I::text from %s where %s::text = $2)', row_key, source.through, source.owner, owner_key);
+    end if;
+    is_placed := false;
+    field := source.field;
+    for person in select jsonb_array_elements_text(people::jsonb || others::jsonb) loop
+      number := number + 1;
+      value := nuxt_stack_access.put(source.relation, source.attribute, kind, row_filter, person, number);
+      continue when value is null;
+      is_placed := true;
+      return next;
+    end loop;
+    if not is_placed then
+      raise exception 'personal.%: no person''s row in % through %', source.field, source.relation, source.link;
+    end if;
   end loop;
 end $$;
 
@@ -216,11 +287,27 @@ export async function openJournal(url: string): Promise<Journal> {
   const name = decodeURIComponent(new URL(url).pathname.slice(1))
   if (!TEST_DATABASE.test(name)) {
     throw new Error(
-      `База «${name}» не тестовая: таблица прав в неё пишет, а тестовая называется …_dev, …_test или …_w<N>`,
+      `the database "${name}" is not a test one: the rights table writes into it, a test one is named …_dev, …_test or …_w<N>`,
     )
   }
   const sql = new Bun.SQL(url, { max: 1, prepare: false })
   await sql.unsafe(INSTALL)
+
+  /* `'table.column'` as a project writes it: `oauth_clients`, `oauthClients` and `"oauthClients"` are one name. */
+  async function columnOf(option: string, entry: string): Promise<{ relation: string; attribute: string }> {
+    const dot = entry.lastIndexOf('.')
+    const [table, column] = [entry.slice(0, dot), entry.slice(dot + 1)]
+    const [found]: { relation: string; attribute: string | null }[] = await sql`
+      select t.relation::text as relation, a.attname as attribute
+      from nuxt_stack_access.tables t
+      left join pg_attribute a on a.attrelid = t.relation and a.attnum > 0 and not a.attisdropped
+        and lower(translate(a.attname, '_', '')) = lower(translate(${column}, '_"', ''))
+      where lower(translate(t.relation::text, '_"', '')) = lower(translate(${table}, '_"', ''))
+      order by a.attname`
+    if (!found) throw new Error(`${option}: the database has no table ${table}`)
+    if (found.attribute === null) throw new Error(`${option}: table ${table} has no column ${column}`)
+    return { relation: found.relation, attribute: found.attribute }
+  }
 
   let kept = 0
   const undo = (from: number): Promise<{ table: string; old: Row | null; new: Row | null }[]> =>
@@ -237,23 +324,24 @@ export async function openJournal(url: string): Promise<Journal> {
       const rows: { id: string }[] = await sql`select id from nuxt_stack_access.missing(${JSON.stringify(values)}) id`
       return rows.map(({ id }) => id)
     },
-    plant: async (fields, people, others) =>
-      sql`select * from nuxt_stack_access.plant(${JSON.stringify(fields)}, ${JSON.stringify(people)}, ${JSON.stringify(others)})`,
+    async plant(fields, sources, people, others) {
+      const linked: Record<string, string>[] = []
+      for (const { field, column, link } of sources) {
+        const [source, through] = [
+          await columnOf(`personal.${field}`, column),
+          await columnOf(`personal.${field}`, link),
+        ]
+        linked.push({ field, link, ...source, owner: through.relation, through: through.attribute })
+      }
+      return sql`
+        select * from nuxt_stack_access.plant(
+          ${JSON.stringify(fields)}, ${JSON.stringify(linked)}, ${JSON.stringify(people)}, ${JSON.stringify(others)}
+        )`
+    },
     async secrets(entries) {
       const columns: SecretColumn[] = []
       for (const entry of entries) {
-        const dot = entry.lastIndexOf('.')
-        const [table, column] = [entry.slice(0, dot), entry.slice(dot + 1)]
-        /* `oauth_clients`, `oauthClients` and `"oauthClients"` are one name. */
-        const [found]: { relation: string; attribute: string | null }[] = await sql`
-          select t.relation::text as relation, a.attname as attribute
-          from nuxt_stack_access.tables t
-          left join pg_attribute a on a.attrelid = t.relation and a.attnum > 0 and not a.attisdropped
-            and lower(translate(a.attname, '_', '')) = lower(translate(${column}, '_"', ''))
-          where lower(translate(t.relation::text, '_"', '')) = lower(translate(${table}, '_"', ''))
-          order by a.attname`
-        if (!found) throw new Error(`secrets: the database has no table ${table}`)
-        if (found.attribute === null) throw new Error(`secrets: table ${table} has no column ${column}`)
+        const found = await columnOf('secrets', entry)
         const tables: { name: string }[] = await sql`
           select ${found.relation}::regclass::text as name
           union select relid::regclass::text from pg_partition_tree(${found.relation}::regclass)`

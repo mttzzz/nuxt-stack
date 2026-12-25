@@ -140,12 +140,12 @@ describe('поля, которых в теле нет, а схема их зна
 
 test('отказ — одной строкой и словами схемы, а без неё — тем, что ответила ручка', async () => {
   const { answer } = await learn(z.object({ order: z.object({ code: z.string().regex(/^[А-Я]$/u, 'Одна буква') }) }))
-  expect(refusalOf(answer)).toBe('400 «order.code: Одна буква»')
+  expect(refusalOf(answer)).toBe('400 "order.code: Одна буква"')
   const json = { error: true, status: 500 }
   expect(refusalOf({ status: 500, text: JSON.stringify(json, null, 2), json })).toBe(
-    '500 «{ "error": true, "status": 500 }»',
+    '500 "{ "error": true, "status": 500 }"',
   )
-  expect(refusalOf({ status: 409, text: '{}', json: { message: 'Уже закрыт' } })).toBe('409 «Уже закрыт»')
+  expect(refusalOf({ status: 409, text: '{}', json: { message: 'Уже закрыт' } })).toBe('409 "Уже закрыт"')
 })
 
 test('id внутри объекта и списка называет то, в чём он лежит', () => {
