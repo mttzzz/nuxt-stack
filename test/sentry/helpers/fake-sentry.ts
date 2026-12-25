@@ -70,6 +70,11 @@ export function startFakeSentry(): FakeSentry {
       const { pathname, searchParams } = new URL(request.url)
       if (pathname.endsWith('/envelope/')) {
         const envelope = await request.text()
+        /* The key comes in the address (a server SDK) or in the envelope itself (a tunnel). Without it the real one refuses. */
+        const [header = ''] = envelope.split('\n')
+        if (!searchParams.has('sentry_key') && !request.headers.has('x-sentry-auth') && !header.includes('"dsn"')) {
+          return Response.json({ detail: 'missing authorization information' }, { status: 401 })
+        }
         envelopes.push(envelope)
         events.push(...eventsOf(envelope))
         onArrival?.()

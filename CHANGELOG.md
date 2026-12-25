@@ -100,7 +100,7 @@ Everything below is optional.
   - `errorPage`: an error page with Nuxt's English text, or none of your own;
   - `pageWeight`: a chart, a calendar, a table or an editor of a closed window that the page waits for;
   - `apiRoutes`: a call to an endpoint that does not exist, or with a wrong method;
-  - `idleRoutes`: an endpoint that nobody calls. Its page is gone, and it still answers everyone who is signed in, by the rules of the day it was written.
+  - `idleRoutes`: an endpoint that nobody calls (before you delete one, [look for its callers](docs/defaults.md) among the neighbours too). Its page is gone, and it still answers everyone who is signed in, by the rules of the day it was written.
     Delete it; what is called from outside (a webhook, a neighbour service) goes to `except`, a whole directory at once: `'server/api/webhooks/'`;
   - `fetchDeadline`: a request from the server without a deadline, and `timeout` of `$fetch`;
   - `migrations`: a drizzle schema changed without a migration.
@@ -163,8 +163,8 @@ Everything below is optional.
   into the stack, and the script passed for ours. The wrapping is off; what your own code throws there still arrives, as an error of the window.
 - **The strip speaks about a table as soon as about any other read:** three seconds after a refusal, ten seconds of silence. `useInfiniteRows` used to tell it only when
   its own retries were over, 8–16 seconds later. A read of your own given to `watchDirectRead` may do the same with `asking`, see [docs/errors.md](docs/errors.md).
-- **A notice appears even when the network is lost right after the page has opened.** Nuxt UI loads its code when the tab is idle, and until then a click without
-  a network looked dead: neither «Страница не открылась» nor the page's own words. Now it comes right after the first screen.
+- **The code of a notice comes within three seconds even to a busy tab.** Nuxt UI loads it when the tab is idle, and until then a click without a network looks
+  dead: neither «Страница не открылась» nor the page's own words. The first screen does not get heavier.
 - **Notices do not take clicks beside themselves.** A strip of 16 px above them did. Remove your own `pointer-events-none` of `toaster.slots.viewport`.
 - **A new version of the package does not rename browser files by itself.** With `linker = "isolated"` the number of scoped styles was counted from a path that
   holds the package version, and every update made everyone download the sign-in page and the entry file again. The first build on this version still renames.

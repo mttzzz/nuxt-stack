@@ -35,12 +35,15 @@ let next: Site
 
 beforeAll(async () => {
   sentry = startFakeSentry()
+  /* The command reads the config of the project here too. */
+  process.env.FIXTURE_DSN = sentry.dsn
   const env = { FIXTURE_DSN: sentry.dsn, SENTRY_AUTH_TOKEN: 'sntrys_test', SENTRY_URL: sentry.url }
   deployed = await buildSite('3.0.1', { ...env, SENTRY_RELEASE: COMMIT })
   project = await buildSite('3.2.0', env)
   ;[live, next] = await Promise.all([startSite(deployed, IN_CLUSTER), startSite(project, DEPLOYED)])
 }, 900_000)
 afterAll(async () => {
+  delete process.env.FIXTURE_DSN
   await Promise.all([live?.stop(), next?.stop(), sentry?.stop()])
   await Promise.all([deployed, project].filter((dir) => dir !== undefined).map(removeFixture))
 })
@@ -124,7 +127,7 @@ describe('compare: сборка из .output', () => {
     expect(found.live?.build).toMatch(/^[\da-f-]{36}$/u)
     expect(found.live?.build).not.toBe(found.next?.build)
     /* Каждый файл сборки сверен, а его сжатые копии — нет: их нет и среди адресов сайта. */
-    expect(found.pages).toBe(10)
+    expect(found.pages).toBe(12)
     expect(found.files).toBeGreaterThanOrEqual(filesOf(project).filter((path) => !path.endsWith('.html')).length)
   })
 
@@ -284,6 +287,16 @@ describe('compare: каждое отличие названо, и лишних �
     }
     expect(await changes()).toEqual([
       { kind: 'page', text: expect.stringMatching(/О портали.*→.*О портале/u), paths: ['/about'] },
+    ])
+  })
+
+  test('a former address leads elsewhere, and nothing but the route rules knows of it', async () => {
+    next.spoil = (path, answer) => {
+      if (path === '/about-us' || path.startsWith('/former/')) answer.headers.set('location', '/')
+    }
+    expect(await changes()).toEqual([
+      { kind: 'header', text: 'location: /about → /', paths: ['/about-us'] },
+      { kind: 'header', text: 'location: /terms → /', paths: ['/former/check'] },
     ])
   })
 
@@ -583,6 +596,24 @@ describe('check:live', () => {
     }
 
     expect(wrong(await check())).toEqual({ чанк: 'код 404' })
+  })
+
+  test('a site without the browser Sentry does not name its commit: said in words, not taken for a broken rollout', async () => {
+    const quiet = join(project, 'quiet')
+    mkdirSync(quiet)
+    writeFileSync(join(quiet, 'nuxt.config.ts'), 'export default defineNuxtConfig({ stack: { sentry: false } })')
+    writeFileSync(join(quiet, 'package.json'), '{}')
+    live.spoil = (path, answer) => {
+      if (path === '/') rewrite(answer, (text) => text.replaceAll(/(?<=\bsentry:\{[^}]*)\brelease:"[^"]*"/gu, ''))
+    }
+    const buildCheck = async (build: string) =>
+      (await checkLive(quiet, [live.url, '--build', build])).checks.find(({ name }) => name === 'сборка')
+
+    expect(await buildCheck(COMMIT.slice(0, 7))).toMatchObject({
+      state: 'skipped',
+      detail: expect.stringMatching(/^сайт без браузерного Sentry своего коммита не называет; отвечает [\da-f-]{36}$/u),
+    })
+    expect(await buildCheck(crypto.randomUUID())).toMatchObject({ state: 'failed' })
   })
 
   test('чего в проекте нет, о том сказано словами, а сайт цел', async () => {

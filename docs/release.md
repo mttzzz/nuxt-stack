@@ -12,7 +12,7 @@ nuxt-stack check:live https://my-app.example.com --build 1f2e3d4 --closed /api/o
 ## Даст ли сборка посетителю другое — `compare`
 
 Сверяет то, что доходит до браузера гостя: код ответа, заголовки, текст страниц и файлы. Страницы — главная, вход, неизвестный адрес, всё из
-`sitemap.xml` и строк `Allow` в `robots.txt`; файлы — всё из `.output/public` и то, на что ссылается боевой сайт. Свои пути дописывают в конец:
+`sitemap.xml` и строк `Allow` в `robots.txt`, former addresses with a `redirect` in the `routeRules` of the project (`/old/**` is asked as `/old/check`); файлы — всё из `.output/public` и то, на что ссылается боевой сайт. Свои пути дописывают в конец:
 `nuxt-stack compare https://my-app.example.com /price /docs`.
 
 The command does not build: only the deployment knows what a build has to be. The first line above prepares it, with the same `nuxt build` the
@@ -90,7 +90,8 @@ interface LiveResult {
 - Письмо уйти не может: ручку кода спрашивают негодным адресом (`check`), при любой настройке входа. Ни человека, ни сессии, ни кода не
   появляется; след один — единица в пределе писем (`codeQuota`) на этот адрес, и после десяти проверок за час строка станет пропущенной. Событие
   в Sentry не заводится: отчёт пустой.
-- Без браузерного Sentry сайт своего коммита не называет — для `--build` берите номер сборки из `.output/public/_nuxt/builds/latest.json`.
+- Without the browser Sentry a site does not name its commit, and `--build <commit>` is skipped in words. Give the number of the build instead, from
+  `.output/public/_nuxt/builds/latest.json` of the image.
 - Свои ключи держите в скрипте проекта, а `--build` дописывайте:
   `"check:live": "nuxt-stack check:live https://my-app.example.com --closed /api/orders --unknown-email refuse"`, затем
   `bun run check:live --build $COMMIT`.

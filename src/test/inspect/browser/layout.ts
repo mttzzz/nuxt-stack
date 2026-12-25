@@ -239,7 +239,9 @@ const captionTruncated: Rule = ({ texts }, add) => {
     if (!isShown(caption) || caption.closest(SHORT_BY_DESIGN)) continue
     if (caption.parentElement?.closest('h1,h2,[role="tab"],button')) continue
     const cut = [caption, ...caption.querySelectorAll('*')].find((element) => {
-      const { textOverflow, overflowX } = styleOf(element)
+      const { textOverflow, overflowX, position } = styleOf(element)
+      /* A caption kept for a screen reader only. */
+      if (position === 'absolute' && element.clientWidth <= 1) return false
       return textOverflow === 'ellipsis' && overflowX !== 'visible' && element.scrollWidth > element.clientWidth + 2
     })
     /* Строка списка или карточка из нескольких текстов — не подпись. */

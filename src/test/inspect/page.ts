@@ -33,6 +33,8 @@ export async function axeCode(): Promise<string | undefined> {
 
 /** Кладёт код осмотра на открытую страницу; после перехода его нет, и класть нужно снова. */
 export async function prepare(page: playwright.Page): Promise<void> {
+  const isOpen = await page.evaluate(() => Boolean(globalThis.document.body))
+  if (!isOpen) throw new Error('страница не успела открыться, осматривать нечего')
   await page.evaluate(await browserCode())
 }
 

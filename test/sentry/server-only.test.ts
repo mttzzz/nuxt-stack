@@ -45,7 +45,10 @@ test('на странице нет ни скриптов, ни адреса Sent
 })
 
 test('туннеля нет: 404, как у любого неизвестного адреса', async () => {
-  const response = await fetch(`${url}/api/sentry-tunnel`, { method: 'POST', body: '{}\n{"type":"event"}\n{}\n' })
+  const response = await fetch(`${url}/api/sentry-tunnel`, {
+    method: 'POST',
+    body: '{"dsn":"named"}\n{"type":"event"}\n{}\n',
+  })
 
   expect(response.status).toBe(404)
   expect(sentry.takeEvents()).toEqual([])

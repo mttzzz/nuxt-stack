@@ -125,14 +125,16 @@ const SETTINGS = '{nuxt.config.ts,package.json,deploy/**/*.{yaml,yml},lanes/**/*
  */
 export const idleRoutesGuard = definePlacesGuard('Idle routes', 'every route has a caller', (project) => {
   /* `const FILES = '/api/files'`, and `${FILES}/${id}/download` in this file or in another one. */
-  const constants = new Map<string, Address>()
+  const constants = new Map<string, { file: string; address: Address }[]>()
   const called = [
     ...project.files(CODE).flatMap((file) => {
       const { code } = project.source(file)
       return placesIn(project, file, ANY_ADDRESS).map(({ address }) => {
-        const name = /\b(?<name>\w+)\s*=\s*$/u.exec(code.slice(Math.max(0, address.offset - 80), address.offset))
-          ?.groups?.name
-        if (name !== undefined) constants.set(name, address)
+        /* `const BASE = isMine ? '/api/a' : '/api/b'` too: each is known under the name. */
+        const name = /.*\b(?:const|let)\s+(?<name>\w+)(?::[^=]+)?\s*=(?!>)[^;]*$/su.exec(
+          code.slice(Math.max(0, address.offset - 160), address.offset),
+        )?.groups?.name
+        if (name !== undefined) constants.set(name, [...(constants.get(name) ?? []), { file, address }])
         return address
       })
     }),
@@ -141,26 +143,35 @@ export const idleRoutesGuard = definePlacesGuard('Idle routes', 'every route has
       .flatMap((file) => project.text(file).match(/\/api\/[\w./-]*/gu) ?? [])
       .map((path): Address => ({ offset: 0, path, isWhole: true, method: undefined })),
   ]
+  /* `${endpoint}/export`, where the address came as an argument: which one, the code does not say. */
+  const tails = new Set<string>()
   for (const file of project.files(CODE)) {
     const { code } = project.source(file)
-    for (const { groups } of code.matchAll(/`\$\{(?<name>\w+)\}(?<tail>\/[^`\s?#]+)/gu)) {
-      const base = constants.get(groups?.name ?? '')
-      if (base === undefined) continue
-      called.push({ ...base, path: base.path + (groups?.tail ?? '').replaceAll(/\$\{[^}]*\}/gu, '*') })
+    for (const { groups } of code.matchAll(/`\$\{(?<name>\w+)(?:\.value)?\}(?<tail>\/[^`\s?#]+)/gu)) {
+      const known = constants.get(groups?.name ?? '') ?? []
+      /* Two files may give one name to different addresses. */
+      const own = known.filter((constant) => constant.file === file)
+      const tail = (groups?.tail ?? '').replaceAll(/\$\{[^}]*\}/gu, '*')
+      if (known.length === 0) tails.add(tail.slice(1))
+      called.push(...(own.length > 0 ? own : known).map(({ address }) => ({ ...address, path: address.path + tail })))
     }
   }
   return routesOf(project)
     .filter(({ file, segments }) => !DEV_ROUTE.test(file) && !segments.some((segment) => segment.startsWith('[...')))
     .filter(
       (route) =>
-        /* `${base}/${id}`: code adds one part to an address kept in a variable, hardly more. */
-        !called.some(
-          (address) =>
-            leadsTo(address, route) && route.segments.length <= address.path.split('/').filter(Boolean).length + 1,
-        ),
+        !called.some((address) => {
+          /* `base + '/' + id`: one part may be added to an address kept in a variable, a parameter or a word that the code adds somewhere. */
+          const [added, ...rest] = route.segments.slice(address.path.split('/').filter(Boolean).length)
+          return (
+            leadsTo(address, route) &&
+            rest.length === 0 &&
+            (added === undefined || added.startsWith('[') || tails.has(added))
+          )
+        }),
     )
     .map(
       ({ file, segments, method = 'any method' }) =>
-        `${file}:1: ${method} /${segments.join('/')} — nobody calls it: delete it, or name in \`except\` who calls it from outside`,
+        `${file}:1: ${method} /${segments.join('/')} — nobody here calls it: delete it, or name in \`except\` who calls it. The gateway log does not show callers inside the cluster`,
     )
 })

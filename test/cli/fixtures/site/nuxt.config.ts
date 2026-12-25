@@ -6,7 +6,13 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   css: ['~/assets/main.css'],
   ui: { fonts: false },
-  routeRules: { '/**': { ssr: false }, '/about': { ssr: true }, '/terms': { ssr: true, prerender: true } },
+  routeRules: {
+    '/**': { ssr: false },
+    '/about': { ssr: true },
+    '/terms': { ssr: true, prerender: true },
+    '/about-us': { redirect: '/about' },
+    '/former/**': { redirect: { to: '/terms', status: 301 } },
+  },
   nitro: { preset: 'bun' },
   /* Значение задаёт выкатка, при запуске сервера. */
   runtimeConfig: { public: { region: '' } },

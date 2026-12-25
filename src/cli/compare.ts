@@ -8,6 +8,8 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { loadNuxtConfig } from '@nuxt/kit'
+
 import { SIGN_IN_PATH } from '../access/sign-in-page.ts'
 import { LOCAL_HOSTS } from '../sentry/local-hosts.ts'
 import { forEachPooled } from '../storage/pooled.ts'
@@ -151,6 +153,14 @@ async function namedPages({ url, headers }: Side): Promise<string[]> {
     ...Array.from(allowed, ({ groups }) => groups?.path ?? '/'),
     ...Array.from(mapped, ({ groups }) => URL.parse(groups?.address ?? '')?.pathname ?? '/'),
   ]
+}
+
+/** Former addresses, which nothing on the site names: people come to them from a search, a letter or a neighbour's page. */
+async function redirects(root: string): Promise<string[]> {
+  const { routeRules, nitro } = await loadNuxtConfig({ cwd: resolve(root), envName: 'production' })
+  return Object.entries({ ...nitro.routeRules, ...routeRules }).flatMap(([pattern, rule]) =>
+    rule.redirect === undefined ? [] : [pattern.replaceAll(/\*\*?|:\w+/gu, 'check')],
+  )
 }
 
 const linksIn = (text: string, path: string): string[] =>
@@ -329,7 +339,7 @@ export async function compare(root: string, args: readonly string[]): Promise<Co
       openSide(address, address),
       openSide(target.address, target.url, isNear ? { host, 'x-forwarded-proto': protocol.slice(0, -1) } : {}),
     ])
-    const named = await Promise.all([namedPages(live), namedPages(next)])
+    const named = await Promise.all([namedPages(live), namedPages(next), redirects(root)])
     const start = new Set([...COMMON_PATHS, ...extra, ...named.flat(), ...target.files])
     const found = await compareSides(live, next, [...start])
     const versions = versionsBetween(live.facts.stack, next.facts.stack)

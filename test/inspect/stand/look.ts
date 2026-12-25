@@ -220,6 +220,9 @@ export const CORRECT: Record<string, string> = {
   </main>`,
   /* Подпись в две строки на любой ширине — замысел. */
   '/ok-caption': '<main><h1>Быстрые действия</h1><button style="width:110px;height:60px">Новый заказ</button></main>',
+  /* An icon button whose caption is left to a screen reader on a phone. */
+  '/ok-reader-caption': `<main><h1>Заказ</h1><button style="position:relative;width:60px;height:60px;padding:0"><svg width="20" height="20"><rect width="20" height="20"/></svg><span
+    style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;text-overflow:ellipsis">Войти как пользователь</span></button></main>`,
   '/ok-table': `<main>
     <h1>Клиенты области</h1>
     <div style="overflow-x:auto"><table><tbody><tr>

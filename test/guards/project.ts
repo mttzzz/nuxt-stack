@@ -575,6 +575,7 @@ import { VisXYContainer } from '@unovis/vue/containers/xy-container'
 `,
   'app/queries/orders.ts': `/* $fetch('/api/nope') здесь — только слова. */
 export const orders = () => $fetch<string[]>('/api/orders')
+export const legacy = () => $fetch<string>('/api/legacy')
 export const add = (body: object) => $fetch('/api/orders', { method: 'POST', body })
 export const pay = () => $fetch('/api/orders', { body: { method: 'card' }, method: 'POST' })
 export const send = (options: object) => $fetch('/api/orders', options)

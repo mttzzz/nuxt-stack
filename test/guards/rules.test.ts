@@ -745,7 +745,7 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     {
       rule: 'every route has a caller',
       changes: { 'server/api/reports/export.get.ts': EMPTY_ROUTE },
-      says: 'server/api/reports/export.get.ts:1: GET /api/reports/export — nobody calls it',
+      says: 'server/api/reports/export.get.ts:1: GET /api/reports/export — nobody here calls it',
     },
     {
       /* A record is read; nobody deletes it. */
@@ -766,6 +766,16 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
         'app/queries/free.ts': "/* It was '/api/orders/1/people/free'. */\nexport const base = '/api/orders'\n",
       },
       says: 'GET /api/orders/[id]/people/free',
+    },
+    {
+      /* The address above it is alive, and nobody ever adds this word to it. */
+      rule: 'every route has a caller',
+      changes: {
+        'server/api/reports/index.get.ts': EMPTY_ROUTE,
+        'server/api/reports/years.get.ts': EMPTY_ROUTE,
+        'app/composables/useReports.ts': "const { rows } = useRows({ url: '/api/reports' })\n",
+      },
+      says: 'GET /api/reports/years',
     },
     unused('idleRoutes'),
   ],
@@ -2185,6 +2195,34 @@ it.each<[string, Changes, Record<string, string>?]>([
       'shared/utils/reports.ts': "export const REPORTS = '/api/reports'\n",
       'server/utils/report-link.ts':
         'export const link = (year: number, id: string) => `${REPORTS}/${year}/files/${id}/download`\n',
+    },
+  ],
+  [
+    'two files give one name to different addresses',
+    {
+      'server/api/acts/[id]/file.get.ts': EMPTY_ROUTE,
+      'server/api/bills/[id]/file.get.ts': EMPTY_ROUTE,
+      'server/utils/acts.ts': "const FILES = '/api/acts'\nexport const act = (id: string) => `${FILES}/${id}/file`\n",
+      'server/utils/bills.ts':
+        "const FILES = '/api/bills'\nexport const bill = (id: string) => `${FILES}/${id}/file`\n",
+    },
+  ],
+  [
+    'one of two addresses is chosen first',
+    {
+      'server/api/acts/years.get.ts': EMPTY_ROUTE,
+      'server/api/bills/years.get.ts': EMPTY_ROUTE,
+      'app/composables/useYears.ts':
+        "const base = computed(() =>\n  isAct.value ? '/api/acts' : '/api/bills',\n)\nexport const years = () => $fetch(`${base.value}/years`)\n",
+    },
+  ],
+  [
+    'the address comes as an argument, the code adds a word',
+    {
+      'server/api/acts/index.get.ts': EMPTY_ROUTE,
+      'server/api/acts/models.get.ts': EMPTY_ROUTE,
+      'app/utils/filter.ts': 'export const filter = (endpoint: string) => ({ endpoint: `${endpoint}/models` })\n',
+      'app/composables/useActs.ts': "export const acts = () => [filter('/api/acts'), $fetch('/api/acts')]\n",
     },
   ],
   [

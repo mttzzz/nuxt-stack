@@ -317,8 +317,7 @@ describe.each(engines)('$name', ({ launch }) => {
         await page.addInitScript(() => {
           const { setTimeout: start } = globalThis
           const skip = (run: () => void, ms: number) => (ms === 3000 ? (document.title = 'ждём') : start(run, ms))
-          /* Nor is the tab ever idle. */
-          Object.assign(globalThis, { setTimeout: skip, requestIdleCallback: () => 0 })
+          Object.assign(globalThis, { setTimeout: skip })
         })
       }
       await page.goto(`${origin}/links`)
@@ -341,9 +340,19 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(await loads()).toHaveLength(1)
     })
 
+    test('a tab that is never idle: the code of a notice comes all the same, and after the first screen', async () => {
+      page = await browser.newPage()
+      await page.addInitScript(() => Object.assign(globalThis, { requestIdleCallback: () => 0 }))
+      await page.goto(`${origin}/links`)
+      await until(async () => (await loads('toast.close')).length > 0)
+      const [afterShown] = await loads('toast.close')
+      expect(afterShown).toBeGreaterThanOrEqual(2990)
+    })
+
     test('сети нет: страница на месте, сказано почему, а «Повторить» открывает другую', async () => {
       await openLinks(true)
-      await page.waitForLoadState('networkidle')
+      /* Nuxt UI takes the code of a notice separately, once the tab is idle. */
+      await until(async () => (await loads('toast.close')).length > 0)
       const documents: string[] = []
       page.on('request', (request) => {
         if (request.isNavigationRequest()) documents.push(request.url())

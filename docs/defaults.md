@@ -188,8 +188,9 @@ stackGuards({
   сдвигает то, что ниже, — дайте блоку постоянную высоту.
 - `apiRoutes` не видит ручек, заведённых модулем или в `nuxt.config.ts`, и адресов, собранных не с `/api/`.
 - `idleRoutes` looks for addresses in `app`, `shared`, `layers`, `server`, `services`, `packages`, `scripts` and the settings of delivery. Tests do not count:
-  they outlive the page too. A client that hides `/api` in its base address (`openapi-fetch`) is invisible, so name its directory in `except`. Before you
-  delete an endpoint, look for it in the gateway log: a program outside may be calling it.
+  they outlive the page too. A client that hides `/api` in its base address (`openapi-fetch`) is invisible, so name its directory in `except`.
+  **Before you delete an endpoint, look for its callers in two places:** the gateway log, and the neighbours. A neighbour in the cluster calls it by the name
+  of the service, past the gateway, and the log knows nothing of it.
 - `fetchDeadline`: на сервере `signal: AbortSignal.timeout(10_000)`, в браузере — `timeoutSignal(10_000)` из `/errors`.
   **`timeout` у `$fetch` — не срок:** ofetch 1.5 снимает его, как только пришли заголовки, и зависшее тело ждёт дальше, а рядом с `signal` не ставит
   вовсе. Сигнал — свой на каждый запрос, не в `$fetch.create`: там вышедший срок оборвал бы и все следующие. С `retry` он один на все попытки.

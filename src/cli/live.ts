@@ -155,7 +155,11 @@ async function checkSignIn({ hasBetterAuth, signInAnswers, origin, get }: Contex
 async function checkTunnel({ stack: { sentry }, get }: Context): Promise<Verdict> {
   if (sentry === false || sentry.client === false) return ['skipped', 'браузерного Sentry у проекта нет']
   /* Отчёт о нуле потерь: ключ Sentry сверит, а завести по нему нечего. */
-  const envelope = [{}, { type: 'client_report' }, { timestamp: Date.now() / 1000, discarded_events: [] }]
+  const envelope = [
+    { dsn: sentry.dsn },
+    { type: 'client_report' },
+    { timestamp: Date.now() / 1000, discarded_events: [] },
+  ]
   const answer = await get('/api/sentry-tunnel', {
     method: 'POST',
     body: envelope.map((part) => JSON.stringify(part)).join('\n'),
@@ -197,14 +201,22 @@ async function checkSearch({ stack: { search }, get }: Context): Promise<Verdict
 }
 
 /** Та ли сборка отвечает и одна ли она. */
-function checkBuild({ build, release }: BuildFacts, builds: ReadonlySet<string>, expected?: string): Verdict {
+function checkBuild(
+  { build, release }: BuildFacts,
+  { sentry }: ModuleOptions,
+  builds: ReadonlySet<string>,
+  expected?: string,
+): Verdict {
   if (builds.size > 1) return ['failed', `отвечают сразу ${String(builds.size)}: ${[...builds].join(', ')}`]
   const names = [build, release].filter((name) => name !== undefined)
   const said = names.join(', выпуск ') || 'себя не называет'
   if (expected === undefined) return ['skipped', `--build не задан; отвечает ${said}`]
-  return names.some((name) => name.startsWith(expected))
-    ? ['ok', said]
-    : ['failed', `ждали ${expected}, отвечает ${said}`]
+  if (names.some((name) => name.startsWith(expected))) return ['ok', said]
+  /* The page names its commit only to the Sentry of the browser. A number of a build has a dash, or it is too short to tell. */
+  if ((sentry === false || sentry.client === false) && /^[\da-f]+$/u.test(expected)) {
+    return ['skipped', `сайт без браузерного Sentry своего коммита не называет; отвечает ${said}`]
+  }
+  return ['failed', `ждали ${expected}, отвечает ${said}`]
 }
 
 /** `root` — корень проекта; `args` — как в командной строке. Сайт молчит или команда позвана не так — исключение. */
@@ -276,7 +288,7 @@ export async function checkLive(root: string, args: readonly string[]): Promise<
     }),
   )
   /* Последней: сколько сборок отвечает, видно по всем ответам. */
-  const [state, detail] = checkBuild(facts, builds, expected)
+  const [state, detail] = checkBuild(facts, context.stack, builds, expected)
   checks.push({ name: 'сборка', state, detail })
   const isBroken = checks.some((check) => check.state === 'failed')
   return { verdict: isBroken ? 'failed' : 'passed', live: { address: origin, ...facts }, checks }

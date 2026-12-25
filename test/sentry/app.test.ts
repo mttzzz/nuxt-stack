@@ -317,7 +317,7 @@ test.each([
 })
 
 describe('туннель', () => {
-  const ENVELOPE = '{}\n{"type":"event"}\n{"message":"из браузера"}\n'
+  const ENVELOPE = '{"dsn":"named"}\n{"type":"event"}\n{"message":"из браузера"}\n'
   const HEADERS = { 'x-user': 'u7', 'x-forwarded-for': '203.0.113.7' }
 
   test('пересылает событие и вписывает пользователя и его IP', async () => {
@@ -626,7 +626,7 @@ describe('браузер', () => {
 async function eventsOf(page: Page): Promise<SentryEvent[]> {
   await flushSdk(page)
   await page.evaluate(() => {
-    navigator.sendBeacon('/api/sentry-tunnel', '{}\n{"type":"event"}\n{"message":"end"}\n')
+    navigator.sendBeacon('/api/sentry-tunnel', '{"dsn":"named"}\n{"type":"event"}\n{"message":"end"}\n')
   })
   const events = await sentry.eventsBefore('end')
   await page.context().close()

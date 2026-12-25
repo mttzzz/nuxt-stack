@@ -3,6 +3,7 @@ import { defineNuxtPlugin, useRouter } from 'nuxt/app'
 
 import { NoAnswerIcon } from '../../icons.ts'
 import { PAGE_UNREACHABLE_EVENT, type PageUnreachableDetail } from '../events.ts'
+import { firstScreen } from './first-screen.client.ts'
 
 declare global {
   interface WindowEventMap {
@@ -17,10 +18,13 @@ export default defineNuxtPlugin((nuxtApp) => {
   const toast = useToast()
   let isShown = false
 
-  /* Nuxt UI leaves the code of a notice until the tab is idle. The network may be gone by then, and no notice would appear at all, the page's own
-     «not saved» included. */
+  /* Nuxt UI leaves the code of a notice until the tab is idle. A busy one never is, and with the network gone no notice would appear at all, the page's
+     own «not saved» included. Not at once: it would compete with the data of the page. The promise is not returned: Nuxt would hold the other
+     hooks until it is settled. */
   nuxtApp.hook('app:mounted', () => {
-    import('@nuxt/ui/components/Toast.vue').catch(() => {})
+    void firstScreen()
+      ?.then(() => import('@nuxt/ui/components/Toast.vue'))
+      .catch(() => {})
   })
 
   window.addEventListener(PAGE_UNREACHABLE_EVENT, ({ detail: { retry } }) => {
