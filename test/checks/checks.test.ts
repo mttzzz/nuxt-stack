@@ -253,6 +253,13 @@ describe('форма запроса', () => {
     const [answer] = await askChecks({ db: app.db, checks: { any: { says: 'любой', find } } })
     expect(answer).toEqual({ name: 'any', says: 'любой', ids: ['1', '2'], unneeded: [] })
   })
+
+  test('ключ файла в хранилище: путь на всю колонку в 191 знак', async () => {
+    const key = `orders/42/${'f'.repeat(177)}.jpg`
+    const find = sql`select ${key}::varchar(191) as id`
+    const [answer] = await askChecks({ db: app.db, checks: { any: { says: 'любой', find } } })
+    expect(answer).toMatchObject({ ids: [key] })
+  })
 })
 
 test('два сервера разом — событие одно', async () => {
