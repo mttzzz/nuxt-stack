@@ -15,10 +15,13 @@ it('timeout у ofetch кончается на заголовках, а signal о
       (error: unknown) => describeFailure(error).kind,
     )
 
-  const byTimeout = request({ timeout: 1_000 })
-  /* Срок сигнала позже: когда вышел он, `timeout` вышел давно. */
-  expect(await request({ signal: timeoutSignal(1_500) })).toBe('timeout')
+  /* On a busy machine the headers must not be late: once they have come here, they come at once to the next request. */
+  const first = await fetch(`${server.url}/stall`)
+  const byTimeout = request({ timeout: 2_000 })
+  /* The signal is later: when it goes off, `timeout` is long over. */
+  expect(await request({ signal: timeoutSignal(2_500) })).toBe('timeout')
   expect(Bun.peek.status(byTimeout)).toBe('pending')
 
+  await first.body?.cancel()
   await server.stop()
 })

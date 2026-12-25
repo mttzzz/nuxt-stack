@@ -2,8 +2,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { Browser, Page } from 'playwright-core'
+import { type Browser, chromium, type Page } from 'playwright-core'
 
+import { measureFirstScreen } from '../../src/test/e2e/first-screen.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 
@@ -342,7 +343,11 @@ describe.each(engines)('$name', ({ launch }) => {
 
     test('a tab that is never idle: the code of a notice comes all the same, and after the first screen', async () => {
       page = await browser.newPage()
-      await page.addInitScript(() => Object.assign(globalThis, { requestIdleCallback: () => 0 }))
+      await page.addInitScript(() => {
+        const requestIdleCallback = (run: () => void, { timeout = 1e6 }: { timeout?: number } = {}) =>
+          setTimeout(run, timeout)
+        Object.assign(globalThis, { requestIdleCallback })
+      })
       await page.goto(`${origin}/links`)
       await until(async () => (await loads('toast.close')).length > 0)
       const [afterShown] = await loads('toast.close')
@@ -461,4 +466,19 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(await decimals()).toBe('12.5 пусто')
     })
   })
+})
+
+/* On a busy machine a page is slower than the pause, and its weight would depend on the machine. */
+test('what the package leaves for later is not the first screen, however slow the page is', async () => {
+  const browser = await chromium.launch()
+  const page = await browser.newPage()
+  await page.addInitScript(() => {
+    setTimeout(() => document.body.append(document.createElement('hr')), 5000)
+  })
+  const { files } = await measureFirstScreen(page, `${origin}/links`, 'hr')
+  await browser.close()
+  const names = files.map(({ url }) => url.split('/').at(-1))
+  expect(names.length).toBeGreaterThan(1)
+  expect(names).not.toContain(await chunkWith('toast.close'))
+  expect(names).not.toContain(await chunkWith('страница по ссылке'))
 })
