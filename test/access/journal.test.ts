@@ -76,6 +76,17 @@ async function contents(): Promise<unknown[]> {
   )
 }
 
+test('which records already hold what would be set: by the column a name stands for, one without a column says nothing', async () => {
+  const asked = ['o1', 'o2', 'r1']
+  expect(await journal.holding(asked, { name: 'А', comment: 'any' })).toEqual(['o1'])
+  expect(await journal.holding(asked, { managerId: 'o1' })).toEqual(['o2'])
+  expect(await journal.holding(asked, { name: 'А', phone: 'other' })).toEqual([])
+  expect(await journal.holding(asked, { comment: 'any' })).toEqual([])
+  /* Another table has the same key and the same column, with something else in it. */
+  await database.client.unsafe(`insert into stamps values (1); update stamps set note = 'x'`)
+  expect(await journal.holding(['1'], { note: 'x' })).toEqual([])
+})
+
 test.each<[string, string, string[]]>([
   ['каскад и set null', `delete from owners where id = 'o1'`, ['-owners', '-orders', '-lines', '~owners', '~totals']],
   ['строки, неотличимые друг от друга', `insert into twins values ('раз'), ('два')`, ['+twins', '+twins']],
@@ -115,7 +126,7 @@ test('оставленное `keep` живёт до `close`, а с ним ухо
 })
 
 test('личные поля — у людей, а не у их записей; значения однозначны', async () => {
-  const planted = await journal.plant(['phone', 'birthDate', 'joinedAt'], ['o1'], ['o2', 'r1'])
+  const planted = await journal.plant(['phone', 'birthDate', 'joinedAt'], [], ['o1'], ['o2', 'r1'])
   expect(planted.map(({ field, person }) => `${field} ${person}`).toSorted()).toEqual([
     'birthDate o1',
     'birthDate o2',
@@ -171,6 +182,6 @@ test('чего в базе нет', async () => {
 })
 
 test('настоящую базу не трогает', async () => {
-  await expect(openJournal('postgres://user@127.0.0.1:1/shop')).rejects.toThrow('«shop» не тестовая')
+  await expect(openJournal('postgres://user@127.0.0.1:1/shop')).rejects.toThrow('the database "shop" is not a test one')
   await journal.close()
 })

@@ -43,40 +43,43 @@ it('права ролей', async () => {
 }, 120_000)
 ```
 
-Чужое, открытое тому, кому не положено, роняет тест списком — роль, ручка, что вышло и чья запись:
+Anything open to someone it should not be fails the test with a list — the role, the endpoint, what happened and whose record. The table is
+needed just then, so it is written to a file the error names:
 
 ```
-Роли открыто не то, что нужно:
-  ✖ manager: POST /api/users/:id/ban (администратор филиала) — изменила users (banned)
-  ✖ master: GET /api/clients/:id (чужая) — пустила: 200
-  ✖ master: PATCH /api/clients/:id (чужая) — ответила 403, но изменила clients (name)
-  ✖ master: POST /api/clients/:id/files (fileUrl=чужая) — записала адрес чужого файла: добавила строку в files
+Rights are not as declared:
+  ✖ manager: POST /api/users/:id/ban (администратор филиала) — changed users (banned)
+  ✖ master: GET /api/clients/:id (foreign) — let in: 200
+  ✖ master: PATCH /api/clients/:id (foreign) — answered 403 but changed clients (name)
+  ✖ master: POST /api/clients/:id/files (fileUrl=foreign) — stored the address of a foreign file: added a row to files
+The table: .tmp/access-table.txt
 ```
 
 Остальное — таблица в `__snapshots__`, по строке на ручку. Права сменились — строка видна в диффе, и новую таблицу записывают осознанно:
 `bun test … --update-snapshots`.
 
 ```
-Ручек 78, не проверено 3, без годного запроса 4, полей не описано 2
+Endpoints 78, not checked 3, without a valid request 4, fields not described 2
 
-GET /api/clients — пускает: все; userId=чужая, в ответе чужая: admin
-GET /api/clients/:id — своя: master, admin; чужая, в ответе phone: admin
-PATCH /api/clients/:id — своя: master, admin; чужая: admin; branchId=чужая: никто; не описано: supplierId
-POST /api/clients/:id/close — своя: master, admin; чужая: master?409, admin?409
-POST /api/invoices — пускает: admin?400; годный запрос не подобран: 400 «unp: Девять цифр»
-POST /api/sync — не проверена: ходит в чужую службу
+GET /api/clients — open: all; userId=foreign, shows foreign: admin
+GET /api/clients/:id — own: master, admin; foreign, shows phone: admin
+PATCH /api/clients/:id — own: master, admin; foreign: admin; branchId=foreign: nobody; not described: supplierId
+POST /api/clients/:id/close — own: master, admin; foreign: master?409, admin?409
+POST /api/invoices — open: admin?400; no valid request: 400 "unp: Девять цифр"
+POST /api/sync — not checked: ходит в чужую службу
 ```
 
-- **своя, чужая** или ваш ярлык — чья запись стоит в адресе, **`поле=чужая`** — она же в теле или в параметрах, **в ответе** — чужое, которое роль
-  увидела, хотя не просила. После двоеточия — кого пустили; **никто** — проверено и закрыто.
-- **`master?409`** — отказали не о праве, и сказать, пустили бы, нельзя. Дайте запись в другом состоянии или свой тест.
-- **`admin?200`** — ответила так же, как о записи, которой нет: или закрыла, или показать нечего. Дайте чужой записи то же содержимое, что своей.
-- **годный запрос не подобран** — проверено только право на саму ручку: `admin?400` дошёл до тела, остальных остановили раньше. Чтобы проверить и
-  запись, впишите тело в `bodies`.
-  A 404 is unclear there too (`guest?404`): it may be about a file the stand does not have.
-- **не проверена** — и почему.
-- **не описано** (not described) — the field looks like an id or a file, but there is no record for it, or the schema did not take your own one. A
-  foreign one would then be refused for its form, and that says nothing about rights.
+- **own, foreign** or your label — whose record stands in the address, **`field=foreign`** — the same in the body or in the query, **shows** —
+  a stranger the role saw without asking. After the colon — who was let in; **nobody** — checked and closed.
+- **`master?409`** — refused for something else than rights, so whether it would let in is unknown. Name a record in another state for this
+  endpoint (`params`) or write a test of your own.
+- **`admin?200`** — answered as about a record that is not there: closed, or nothing to show. Give the foreign record the content of your own.
+- **no valid request** — only the right to the endpoint itself was checked: `admin?400` got as far as the body, the others were stopped before
+  it. To check the records too, put the body into `bodies`. A 404 is unclear there too (`guest?404`): it may be about a file the stand does
+  not have.
+- **not checked** — and why.
+- **not described** — the field looks like an id or a file, but there is no record for it, or the schema did not take your own one. A foreign
+  one would then be refused for its form, and that says nothing about rights.
 
 ## Записи и роли
 
@@ -86,18 +89,36 @@ POST /api/sync — не проверена: ходит в чужую служб�
 - **`reads` и `writes`** — ярлыки, которые роли положены: видеть или видеть и менять. `foreign` там стоит у того, кому открыто всё.
 - На старшего в теле сослаться можно: отдать ему своего клиента — не находка. На `foreign` — нельзя.
 - **Адрес чужого файла не вправе принять никто,** и администратор тоже: удалят запись — сотрут чужой файл.
-- **Личные поля** таблица на время ставит людям свои, у каждого человека другие, и ищет их в ответах, как бы поле там ни назвали.
+- **Personal fields** get values of the table's own for the time of the walk, different for every person, and are looked for in the answers
+  whatever a field is called there. The table knows them in the tables where a person is the primary key. A copy elsewhere is named with the
+  column that makes its row a person's — of the same table holding the person's id, or of the people's table holding the row's key:
+
+  ```ts
+  personal: {
+    phone: ['admin'],
+    email: {
+      roles: ['admin'],
+      also: { 'crm.users.email': 'users.crm_user_id', 'duty.email': 'duty.user_id' },
+    },
+  },
+  ```
+
 - `buttons: { canBan: 'POST /api/users/:id/ban' }` — признак, который приходит вместе с записью ([docs/people.md](people.md#ручка-и-кнопка)),
   и его ручка. Признаки `can…`, которых тут нет, перечислит сама таблица.
 - A button that is one field of a wider route: `canSetStatus: { route: 'PATCH /api/clients/:id', body: { statusId: 'new' } }`. The table sends
-  the route's requests once more with that field and compares the button with those.
+  the route's requests once more with that field and compares the button with those. A record that already holds what the body sets
+  is left out: setting it again changes nothing, whoever asks.
 - **Extra labels of `files`** count like record labels: a role that may change a record holding such a file lists the label in `writes`, one
   that may only see it — in `reads`.
-- **`links: ['website', 'feedbackUrl']`** — fields with a plain link. Any other `…Url`, `image`, `file` or `key` is taken for a stored file.
+- **`links: ['website', 'feedbackUrl']`** — fields with a plain link. Any other `…Url`, `image` or `file` is taken for a stored file; a `…Key`
+  only after a word that says so (`fileKey`, `storageKey`, `pdfKey`), so `apiKey` is not one.
+- **`params`** names the records of the path for one endpoint, by the parameter's name: `{ 'POST /api/payments/:id/link': { id: fresh } }`.
+  What is named replaces the records of the kind label by label (a string is the own record), and the own record there is no stranger, even if
+  it carries a label elsewhere.
 - **Oneself is never "another's"** — except where `self: ['POST /api/users/:id/ban']` says so: the table sends these with the caller's own id
-  in place of a person's, in the address or in the body, and expects a refusal (`себя: никто`).
+  in place of a person's, in the address or in the body, and expects a refusal (`self: nobody`).
 - **The library's select** is also asked with `selectedIds` of a foreign record. The kind is the one the route names, or the one whose own
-  record it answers with; `не описано: selectedIds` — none of the described kinds.
+  record it answers with; `not described: selectedIds` — none of the described kinds.
 
 ## Тела
 
@@ -113,15 +134,34 @@ bodies: {
 },
 ```
 
-`skip` — чего не звать, `allowed` — чужое, открытое намеренно; причина обязательна, лишняя запись в `allowed` — ошибка:
+`skip` — what not to call, with the reason:
 
 ```ts
 skip: { 'POST /api/sync': 'ходит в чужую службу' },
+```
+
+## Open on purpose
+
+`allowed` says what of a stranger's is meant to be open: to whom, and why. A permit covers only the roles it names, only the records whose
+labels it names (`foreign` when it names none) and only one thing about the endpoint — the record asked for, or, after a space, a field: of the
+body or the query, a personal one, a secret column, a button.
+
+```ts
 allowed: {
-  'GET /api/cards/:id': 'карточку клиент открывает по ссылке',
-  'GET /api/cards/:id phone': 'с телефоном мастера', // поле — после пробела
+  // masters and the guest open a stranger's card: it is shared by a link
+  'GET /api/cards/:id': { roles: ['guest', 'master'], reason: 'the client opens the card by a link' },
+  // and see the master's phone on it — a field of its own
+  'GET /api/cards/:id phone': { roles: ['guest'], reason: 'the client calls the master' },
+  // others than `foreign` are named: the branch administrator here
+  'POST /api/users/:id/ban': { roles: ['manager'], labels: ['администратор филиала'], reason: '…' },
+  // an action on oneself that `self` would otherwise forbid
+  'POST /api/users/:id/demote': { roles: ['admin'], labels: ['self'], reason: '…' },
 },
 ```
+
+A second stranger in the same answer — a colleague's e-mail in a card open to all who see every card — stays a finding. A permit, or a role or
+a label in it, that covers nothing is an error: `allowed: "GET /api/cards/:id" — extra role manager`. Roles that may see or change some records
+everywhere get `reads` and `writes` instead. The type of a permit is `AccessPermit`.
 
 ## Secrets
 
@@ -133,32 +173,33 @@ whatever the answer calls it:
 - what the request itself writes there — a saved key echoed back;
 - in every answer: refusals, redirect addresses and text that is not JSON too.
 
-A column holding anything is only read, never changed — `sessions.token` signs nobody out; only a column empty in every row is marked. A row
-often leaks only where its own id is asked for, so give `records` the foreign record of a neighbour that holds secrets.
+A column holding anything is only read, never changed — `sessions.token` signs nobody out; only a column empty in every row is marked. The
+values are never put into a request, so do not list them in `records`: records are sent. A row often leaks only where its own id is asked
+for, so give `records` the foreign record of a neighbour that holds secrets.
 
-A finding names the role, the endpoint and the column, never the value: `✖ manager: GET /api/organizations/:id — в ответе banks.api_key`.
-A value from the caller's cookie is theirs already (Better Auth answers with their own session token). An intended answer goes to `allowed`,
-after a space: `'GET /api/phone sip_accounts.password': 'the softphone registers with it'`.
+A finding names the role, the endpoint and the column, never the value: `✖ manager: GET /api/organizations/:id — shows banks.api_key`.
+A value from the caller's cookie is theirs already (Better Auth answers with their own session token). An intended answer is a permit, the
+column after a space: `'GET /api/phone sip_accounts.password': { roles: ['manager'], reason: 'the softphone registers with it' }`.
 
 What proves nothing is said out loud:
 
 - a column holding nothing of four characters or more is an error. A column empty in every row gets a mark in each row for the run, unless a
   key, a check or its type refuses; an empty table gets nothing. Do not name an empty column the server acts on;
 - a column none of whose records any answer names — by its value or by the row's primary key, the caller's own session aside — is listed above
-  the table: `Секреты не проверены, … sip_accounts.password`. Give the stand a record that somebody's list shows. A key shorter than four
+  the table: `Secrets not checked, … sip_accounts.password`. Give the stand a record that somebody's list shows. A key shorter than four
   characters does not count.
 
 A secret mostly gets into an answer with a whole row: name `columns` in every relation of `db.query` and the fields in every `.returning()`.
 
 ## Насколько верить
 
-| Что в таблице               | Откуда известно                                                              |
-| --------------------------- | ---------------------------------------------------------------------------- |
-| изменила, удалила, добавила | из журнала базы: триггер на каждой таблице. Статус ответа не важен           |
-| пустила: 200                | ответ не такой, как о записи, которой нет. Пустой список чужому — не находка |
-| приняла адрес чужого файла  | из журнала; следа в базе нет — из того, что ответ не отказ                   |
-| отказ                       | 401, 403, 404; в поле тела — любой 4xx: со своей записью в нём тело годилось |
-| `роль?…`, «не проверена»    | неизвестно ничего                                                            |
+| In the table            | How it is known                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| changed, deleted, added | from the journal of the database: a trigger on every table. The status of the answer is moot      |
+| let in: 200             | the answer differs from one about a record that is not there. An empty list is no finding         |
+| accepted a foreign file | from the journal; no trace in the database — from the answer being no refusal                     |
+| a refusal               | 401, 403, 404; in a field of the body — any 4xx: with your own record in it the body went through |
+| `role?…`, not checked   | nothing is known                                                                                  |
 
 Чего таблица не видит:
 
@@ -166,14 +207,15 @@ A secret mostly gets into an answer with a whole row: name `columns` in every re
   ручку — в `skip`. Очереди `/jobs` учтены: возвращаются только сами задачи.
 - **`GET`, который пишет:** чтения идут разом, и чью строку записал какой из них, не понять.
 - **Работу после ответа** (`waitUntil`, задача из очереди): строку в очереди видно, а что сделает задача — нет.
-- **Хранилище, Redis, чужие службы:** назад возвращается только база. Внешнее на стенде и так заглушено; остальное — в `skip`.
+- **Storage, Redis, other services:** only the database is restored. An object a `DELETE` erased from the storage stays erased, so give the
+  table records whose files no other test needs. What is outside is stubbed on the stand anyway; the rest goes to `skip`.
 - **Право на отдельное поле** — роль, скидку: необязательные поля уходят, только если похожи на id или файл. Впишите их в `bodies`.
 - **Unknown read parameters:** checked are those named like a column of the database that change the answer, and `selectedIds` of the
   library's select.
 - **Поля в `FormData`,** вебсокеты, потоки.
 - **Личное поле в другом виде:** телефон, который сервер отформатировал.
 - **An id shorter than four characters** in answers and in database rows: they are full of such numbers. In an address or a described field it is
-  checked like any other, but the finding reads "пустила: 200" instead of naming the table.
+  checked like any other, but the finding reads "let in: 200" instead of naming the table.
 - **Свою запись в чужом состоянии:** одна запись вида — одно состояние.
 
 ## Стенд

@@ -18,8 +18,6 @@ export interface Mark extends Foreign {
   token: RegExp
 }
 
-export const word = (label: string): string => (label === 'foreign' ? 'чужая' : label)
-
 /** Whether a value can be recognised by itself: shorter ones are numbers that any answer and any row is full of. */
 export const isDistinct = (id: string): boolean => id.length >= 4
 
@@ -38,9 +36,17 @@ const wordsOf = (name: string): string[] =>
 
 /* The last word of a field that holds a file's address or key. */
 const FILE_WORDS = new Set(
-  split('url uri href src path key image avatar photo picture logo pdf file attachment document scan').map(stemOf),
+  split('url uri href src path image avatar photo picture logo pdf file attachment document scan').map(stemOf),
 )
-const isFile = (field: string): boolean => !isId(field) && FILE_WORDS.has(wordsOf(field).at(-1) ?? '')
+/* A field ending in `key` is as often a secret or a permission: it names a stored file only after a word that says so. */
+const KEY = stemOf('key')
+const KEY_OWNERS = new Set([...FILE_WORDS, ...split('storage object upload s3 blob').map(stemOf)])
+function isFile(field: string): boolean {
+  if (isId(field)) return false
+  const words = wordsOf(field)
+  const last = words.at(-1) ?? ''
+  return last === KEY ? KEY_OWNERS.has(words.at(-2) ?? '') : FILE_WORDS.has(last)
+}
 
 const RINGS = ['9876543210', 'abcdef', 'ghijklmnopqrstuvwxyz', 'ABCDEF', 'GHIJKLMNOPQRSTUVWXYZ']
 
@@ -54,22 +60,28 @@ export function nowhere(id: string): string {
   return id.slice(0, -6) + turned
 }
 
+/** A string stands for a record of one's own with nobody else's. */
+export const recordsOf = (records: string | AccessRecords): AccessRecords =>
+  typeof records === 'string' ? { own: records } : records
+
 export const foreignOf = (records: AccessRecords): Foreign[] =>
   Object.entries(records).flatMap(([label, value]) =>
-    label === 'own' || value === undefined ? [] : [{ label, value }],
+    label === 'own' || value === undefined || value === records.own ? [] : [{ label, value }],
   )
 
+/** `more` — records named for single endpoints: they have to be in the database and are searched for, but no name finds them. */
 export function createRecords(
   described: Readonly<Record<string, string | AccessRecords>>,
   files: AccessRecords = {},
   links: readonly string[] = [],
+  more: readonly AccessRecords[] = [],
 ) {
   const plain = new Set(links.map((name) => split(name).join()))
   const holdsFile = (field: string): boolean => isFile(field) && !plain.has(split(field).join())
   const kinds = Object.entries(described)
     .map(([name, records]) => ({
       words: wordsOf(name),
-      records: typeof records === 'string' ? { own: records } : records,
+      records: recordsOf(records),
     }))
     /* A longer name is more precise: `projectStatus` comes before `status`. */
     .toSorted((a, b) => b.words.length - a.words.length)
@@ -81,7 +93,7 @@ export function createRecords(
   }
 
   const marks = new Map<string, Mark>()
-  for (const { label, value } of [...all, files].flatMap(foreignOf)) {
+  for (const { label, value } of [...all, files, ...more].flatMap(foreignOf)) {
     if (!isDistinct(value) || marks.has(value)) continue
     marks.set(value, { label, value, token: tokenOf(value) })
   }
@@ -98,7 +110,7 @@ export function createRecords(
     /** The foreign values searched for in responses and in the database. */
     marks: [...marks.values()],
     /** Everything that is supposed to be in the database. */
-    ids: all.flatMap((records) => Object.values(records).filter((id) => id !== undefined)),
+    ids: [...all, ...more].flatMap((records) => Object.values(records).filter((id) => id !== undefined)),
     /** Own records that can be recognised: what a select is asked for to learn its kind. */
     owns: all.flatMap(({ own = '' }) => (isDistinct(own) ? [own] : [])),
     /** Records of an address parameter: `path` is the route up to it. */

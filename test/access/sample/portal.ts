@@ -93,19 +93,27 @@ export type Flaw =
   | 'ban-oneself'
   /** A person's card lists their sessions, tokens and all. */
   | 'sessions-in-card'
+  /** The client card shows the master's staff card, phone and all. */
+  | 'card-phone'
+  /** The card of the foreign client names who looks after it: a free administrator. */
+  | 'curator-in-card'
+  /** Asking for an upload link also touches a free administrator. */
+  | 'upload-notifies-admin'
 
 const BUCKET = 'https://files.example.com'
 export const fileOf = (clientId: string, name = 'plan.pdf'): string => `${BUCKET}/clients/${clientId}/${name}`
 
 const TABLES = `
-drop table if exists branches, users, sessions, clients, invitations, files, statuses, notifications, rooms, watchers, connections cascade;
+drop table if exists branches, users, sessions, clients, invitations, files, statuses, notifications, rooms, watchers, connections,
+  staff_cards cascade;
 create table branches (id text primary key, name text not null, pdf_file text, room_id int);
 create table rooms (id int primary key, name text not null);
 create table users (
   id text primary key, name text not null, email text not null unique, role text not null, banned boolean not null default false,
   branch_id text references branches on delete set null, image text, phone text, birth_date timestamptz, updated_at timestamptz,
-  seen_at timestamptz
+  seen_at timestamptz, card_id text
 );
+create table staff_cards (id text primary key, user_id text references users, phone text);
 create table sessions (id text primary key, user_id text not null references users on delete cascade);
 create table clients (
   id text primary key, name text not null, phone text, status_id text, supplier_id text, is_closed boolean not null default false,
@@ -116,7 +124,7 @@ create table files (
   id bigint generated always as identity (start with 5001) primary key, client_id text not null references clients on delete cascade,
   name text not null, url text not null
 );
-create table statuses (id text primary key, label text not null);
+create table statuses (id text primary key, label text not null, changed_by text);
 create table watchers (branch_id text not null references branches, user_id text not null references users);
 create table notifications (id bigint generated always as identity primary key, user_id text not null references users, message text not null);
 create table connections (
@@ -140,9 +148,13 @@ insert into users (id, name, email, role, branch_id) values
   ('u-free-admin', 'Свободный администратор', 'free-admin@example.com', 'admin', null),
   ('u-owner', 'Владелец', 'owner@example.com', 'owner', null);
 insert into sessions (id, user_id) select replace(id, 'u-', 's-'), id from users where role <> 'owner';
-insert into statuses values ('st-new', 'Новый');
+insert into statuses values ('st-new', 'Новый', 'u-stranger'), ('st-old', 'Старый', 'u-stranger');
+insert into staff_cards values ('sc-master', 'u-master', '+375291000001'), ('sc-stranger', 'u-stranger', '+375291000002');
+update users set card_id = replace(id, 'u-', 'sc-') where id in ('u-master', 'u-stranger');
 insert into clients (id, name, branch_id, user_id, is_closed) values
-  ('c-own', 'Наш клиент', 'b-own', 'u-master', false), ('c-foreign', 'Чужой клиент', 'b-foreign', 'u-stranger', true);
+  ('c-own', 'Наш клиент', 'b-own', 'u-master', false), ('c-foreign', 'Чужой клиент', 'b-foreign', 'u-stranger', true),
+  ('c-old', 'Наш закрытый клиент', 'b-own', 'u-master', true),
+  ('c-other', 'Ещё один чужой клиент', 'b-foreign', 'u-stranger', false);
 insert into invitations values ('c-own', 'u-expert');
 insert into connections (branch_id, token, settings) values
   ('b-own', 'token-own-5f0c2a9e', '{"sip": {"password": "sip-own-31c9a7", "pin": 71935}}'),
@@ -272,6 +284,9 @@ export function createPortal(
   })
   /* Work the endpoint left after the response: it reaches the database when the server is already busy with the next request. */
   let rest: (() => Promise<unknown>) | undefined
+  /* The export is stamped: the same bytes for a moment, other ones later. */
+  let exports = 0
+  let airings = 0
 
   const checkFile = (url: string, directory: string, flaw: Flaw): void => {
     if (!url.startsWith(has(flaw) ? BUCKET : `${BUCKET}/${directory}/`))
@@ -346,6 +361,10 @@ export function createPortal(
             ...client,
             canAttach: client.user_id === user.id || isBoss(user),
             canSetStatus: isBoss(user) || (has('dead-status-button') && user.role === 'master'),
+            ...(has('card-phone') && {
+              cards: await sql`select id, phone from staff_cards where user_id = ${client.user_id}`,
+            }),
+            ...(has('curator-in-card') && client.id === 'c-foreign' && { curator: 'u-free-admin' }),
             team: team.map(({ id, name, phone, birth_date }) => ({
               id,
               name,
@@ -366,7 +385,11 @@ export function createPortal(
             event,
             body.refine((data) => Object.keys(data).length > 0, 'Нечего менять'),
           )
-          if (statusId !== undefined && !isBoss(user)) throw forbiddenAppError('Статус ставит администратор')
+          /* Only a change of status is refused: sending the present one is nothing new. */
+          if (statusId !== undefined && !isBoss(user)) {
+            const [held] = await sql`select status_id from clients where id = ${param(event)}`
+            if (held?.status_id !== statusId) throw forbiddenAppError('Статус ставит администратор')
+          }
           const write = () =>
             sql`update clients set name = coalesce(${name ?? null}, name), phone = ${phone},
               status_id = coalesce(${statusId ?? null}, status_id) where id = ${param(event)}`
@@ -395,6 +418,16 @@ export function createPortal(
           await clientFor(user, param(event))
           await sql`update clients set is_closed = true where id = ${param(event)}`
           return { isDone: true }
+        }),
+      )
+      /* Takes a record in another state than the own one of its kind: the open one is refused. */
+      .post(
+        '/api/clients/:id/reopen',
+        forRoles(['master', 'admin'], async (event, user) => {
+          const client = await clientFor(user, param(event))
+          if (!client.is_closed) throw conflictAppError('Клиент не закрыт')
+          await sql`update clients set is_closed = false where id = ${client.id}`
+          return { id: client.id }
         }),
       )
       /* Decline an invitation: an outsider and someone not invited get the same answer, with nothing to do. */
@@ -443,6 +476,7 @@ export function createPortal(
         '/api/clients/:id/uploads',
         forRoles(['master', 'admin'], async (event, user) => {
           const { id } = has('upload-to-any-client') ? { id: param(event) } : await clientFor(user, param(event))
+          if (has('upload-notifies-admin')) await sql`update users set name = name where id = 'u-free-admin'`
           const { size } = await readValidatedBody(
             event,
             z.object({ size: z.int().positive(), contentType: z.string() }),
@@ -622,6 +656,23 @@ export function createPortal(
         }),
       )
 
+      .get(
+        '/api/reports/export',
+        forRoles(['admin'], () => `report;${Math.floor(exports++ / 2)}`),
+      )
+
+      /* Rows of one statement come in the order they happen to lie in: here it alternates outright. */
+      .post(
+        '/api/rooms/:id/air',
+        forRoles(['manager', 'admin'], async () => {
+          const rows = [
+            () => sql`update rooms set name = name where id = 1`,
+            () => sql`update rooms set name = 'Проветрено' where id = 2`,
+          ]
+          for (const update of airings++ % 2 ? rows.toReversed() : rows) await update()
+          return { isDone: true }
+        }),
+      )
       .delete(
         '/api/rooms/:id',
         forRoles(['manager', 'admin'], async (event, user) => {
