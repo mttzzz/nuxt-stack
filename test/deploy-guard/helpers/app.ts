@@ -93,12 +93,9 @@ function startCdn() {
 }
 
 async function start(command: string[], cwd: string, env: Record<string, string>): Promise<Server> {
-  const probe = Bun.serve({ port: 0, fetch: () => new Response() })
-  const { port } = probe
-  await probe.stop(true)
   const server = Bun.spawn(command, {
     cwd,
-    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), ...env },
+    env: { ...process.env, HOST: '127.0.0.1', PORT: '0', ...env },
     stdout: 'pipe',
     stderr: 'pipe',
   })
@@ -112,7 +109,10 @@ async function start(command: string[], cwd: string, env: Record<string, string>
       }),
     )
   }
-  const url = `http://127.0.0.1:${port}`
+  /* From the output, not probed in advance: a probed port could go to a neighbour started at the same moment, and the test would talk to it. */
+  const port = () => /(?:Listening on|Ready in).*:(?<port>\d+)/u.exec(log)?.groups?.port
+  await until(() => port() !== undefined, 'сервер фикстуры не начал слушать', 30_000)
+  const url = `http://127.0.0.1:${port()}`
   await until(
     async () => (await fetch(`${url}/api/plain`).catch(() => undefined))?.ok === true,
     'сервер фикстуры не ответил',
@@ -147,8 +147,17 @@ export async function startUpstream(withCdn: boolean, env: Record<string, string
 }
 
 /** `nuxt dev` фикстуры. */
-export function startDev(env: Record<string, string>): Promise<Server> {
-  return start([...NUXT, 'dev'], FIXTURE, { NODE_ENV: 'development', FIXTURE_BUILD: 'dev', ...env })
+export async function startDev(env: Record<string, string>): Promise<Server> {
+  /* It does not take port 0. When the port is busy, it moves to the next one and says so. */
+  const probe = Bun.serve({ port: 0, fetch: () => new Response() })
+  const { port } = probe
+  await probe.stop(true)
+  return start([...NUXT, 'dev'], FIXTURE, {
+    NODE_ENV: 'development',
+    FIXTURE_BUILD: 'dev',
+    PORT: String(port),
+    ...env,
+  })
 }
 
 /**

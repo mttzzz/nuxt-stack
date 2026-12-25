@@ -23,6 +23,11 @@ export function setupHeaders({ frameAncestors = ["'self'"] }: HeadersOptions, nu
 
 /** Закрывает сайт от поисковиков; `open` — страницы, которые видны всё равно. */
 export function setupSearch(open: readonly string[], nuxt: Nuxt): void {
+  /* In dev unhead complains about every page without a description until it sees the ban in the markup: it knows nothing of the header. */
+  if (nuxt.options.dev && open.length === 0) {
+    const { head } = nuxt.options.app
+    head.meta = [...(head.meta ?? []), { name: 'robots', content: 'noindex, nofollow' }]
+  }
   addServerHandler({ route: '/robots.txt', handler: { nitro3: pathOf('./runtime/robots.ts') } })
   nuxt.hook('nitro:init', ({ options }) => {
     /* Файл проекта Nitro отдаёт раньше ручки, а его `Disallow` спрятал бы от поисковика сам запрет. */

@@ -85,11 +85,12 @@ export function spawnServer(
 }
 
 /** Адрес сервера из строки готовности. */
-export async function listeningUrl(server: ReturnType<typeof spawnServer>): Promise<string> {
+/** The address a server started with `PORT=0` chose itself: a port probed in advance may go to a neighbour started at the same moment. */
+export async function listeningUrl(server: Pick<ReturnType<typeof spawnServer>, 'stdout'>): Promise<string> {
   let output = ''
   for await (const chunk of server.stdout.pipeThrough(new TextDecoderStream())) {
     output += chunk
-    const port = /Listening on \S+:(?<port>\d+)/u.exec(output)?.groups?.port
+    const port = /Listening on:? \S+:(?<port>\d+)/u.exec(output)?.groups?.port
     if (port !== undefined) return `http://127.0.0.1:${port}`
   }
   throw new Error(`сервер вышел, не начав слушать:\n${output}`)
