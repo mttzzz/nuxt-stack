@@ -703,7 +703,7 @@ describe('check:live', () => {
   })
 
   test('a portal with passwords: its own endpoint is asked, and no way is taken for the other', async () => {
-    const site = await startSite(deployed, { FIXTURE_FLAWS: 'password' })
+    const site = await startSite(deployed, { ...IN_CLUSTER, FIXTURE_FLAWS: 'password' })
     const byPassword = ['--build', COMMIT.slice(0, 7), '--closed', '/api/orders', '--sign-in', 'password']
     expect(wrong(await check(site, byPassword))).toEqual({})
     await site.stop()
