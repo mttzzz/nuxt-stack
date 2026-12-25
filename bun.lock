@@ -25,6 +25,7 @@
         "@tanstack/vue-query": "^5.108.9",
         "@types/bun": "^1.5.0",
         "acorn": "^8.19.2",
+        "axe-core": "4.14.1",
         "better-auth": "1.7.31",
         "crossws": "^0.4.17",
         "drizzle-kit": "1.0.0-rc.6",
@@ -56,6 +57,7 @@
         "@sentry/vite-plugin": "^11.29.0",
         "@sentry/vue": "^11.29.0",
         "@tanstack/vue-query": "^5.108.0",
+        "axe-core": "^4.14.0",
         "better-auth": "^1.7.31",
         "crossws": "^0.4.17",
         "drizzle-orm": ">=1.0.0-rc.6",
@@ -78,6 +80,7 @@
         "@playwright/test",
         "@sentry/vue",
         "@tanstack/vue-query",
+        "axe-core",
         "better-auth",
         "crossws",
         "drizzle-orm",
@@ -786,6 +789,8 @@
     "async-sema": ["async-sema@3.1.1", "", {}, "sha512-tLRNUXati5MFePdAk8dw7Qt7DpxPB60ofAgn8WRhW6a2rcimZnYBP9oxHiv0OHy+Wz7kPMG+t4LGdt31+4EmGg=="],
 
     "autoprefixer": ["autoprefixer@10.7.1", "", { "dependencies": { "browserslist": "^4.29.6", "caniuse-lite": "^1.0.30001828", "fraction.js": "^5.3.4", "picocolors": "^1.1.1", "postcss-value-parser": "^4.2.0" }, "peerDependencies": { "postcss": "^8.1.0" }, "bin": { "autoprefixer": "bin/autoprefixer" } }, "sha512-31gytPEDUG/d6BMWYKP32EyyLmA0fxcR1sRuLsaOXrxq4qNVFcRLx9SUuWRqqoNzpynlxcyDHvCuOMjnWNJ9mQ=="],
+
+    "axe-core": ["axe-core@4.14.1", "", {}, "sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ=="],
 
     "b4a": ["b4a@1.9.1", "", { "peerDependencies": { "react-native-b4a": "*" }, "optionalPeers": ["react-native-b4a"] }, "sha512-wQ4kgHP47WD4hWCOU8O5F+uqRpalCJLHxWmuY8KSjg2TttSIe7UP/MRvXHQi7jiV5B6N0aVWnMEZed0rDYtGdg=="],
 

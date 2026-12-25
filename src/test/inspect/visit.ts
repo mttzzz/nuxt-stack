@@ -1,0 +1,191 @@
+/* ОДНА СТРАНИЦА: шаги осмотра в четырёх окнах — телефон, телефон с клавиатурой, телефон с часами, компьютер. */
+import type { Address } from './addresses.ts'
+import type { Finding } from './browser/api.ts'
+import type { Seen } from './findings.ts'
+import { failures, idle, version } from './steps/failures.ts'
+import { ofPage } from './steps/finding.ts'
+import { numbers, search, texts, years } from './steps/input.ts'
+import { dates, look, lookStretched, widths } from './steps/look.ts'
+import { keyboard, popups, tabs } from './steps/open.ts'
+import { buttons, form, formOffline } from './steps/write.ts'
+import type { Stretch } from './stretch.ts'
+import { within } from './wait.ts'
+import { DESK, type InspectWindow, PHONE, type WindowOptions } from './window.ts'
+
+/** Срок шага: дольше не идёт ни один, даже сбои чтения страницы с десятком запросов. */
+const STEP_MS = 180_000
+const CLOSE_MS = 8_000
+
+export const WINDOWS = {
+  телефон: { device: PHONE },
+  'телефон с клавиатурой': { device: PHONE, hasKeyboard: true },
+  'телефон с часами': { device: PHONE, hasClock: true },
+  'телефон в Нью-Йорке': { device: PHONE, zone: 'America/New_York' },
+  компьютер: { device: DESK, theme: 'dark' },
+} satisfies Record<string, Partial<WindowOptions>>
+export type WindowKind = keyof typeof WINDOWS
+
+interface StepTools {
+  path: string
+  /** Кнопки меню и шапки, нажатые на прежних страницах. */
+  pressed: Set<string>
+  window: (kind: WindowKind) => Promise<InspectWindow>
+}
+
+export interface Step {
+  name: string
+  window: WindowKind
+  /** Входит в быстрый осмотр. */
+  isQuick?: true
+  data?: Stretch
+  size?: { width: number; height: number }
+  /** Страница уже открыта и стоит. */
+  run: (window: InspectWindow, tools: StepTools) => Promise<Finding[]>
+}
+
+export const STEPS: readonly Step[] = [
+  {
+    name: 'телефон',
+    window: 'телефон',
+    isQuick: true,
+    run: async (window) => [...(await look(window)), ...(await window.call('stickies'))],
+  },
+  { name: 'длинные данные', window: 'телефон', isQuick: true, data: 'длинно', run: lookStretched },
+  { name: 'поиск', window: 'телефон', isQuick: true, run: search },
+  { name: 'клавиатура', window: 'телефон с клавиатурой', isQuick: true, run: keyboard },
+  {
+    name: 'телефон лёжа',
+    window: 'телефон с клавиатурой',
+    isQuick: true,
+    size: { width: 844, height: 390 },
+    run: async (window) => [
+      ...(await lookStretched(window)),
+      ...(await keyboard(window)),
+      ...(await popups(window, { hasKeyboard: true })),
+    ],
+  },
+  { name: 'списки', window: 'телефон', run: (window) => popups(window, { hasKeyboard: false }) },
+  { name: 'вкладки', window: 'телефон', run: tabs },
+  {
+    name: 'ввод',
+    window: 'телефон',
+    async run(window) {
+      window.faults = { writes: 'refuse' }
+      return [...(await numbers(window)), ...(await texts(window)), ...(await years(window))]
+    },
+  },
+  { name: 'много данных', window: 'телефон', data: 'много', run: lookStretched },
+  { name: 'нет данных', window: 'телефон', data: 'пусто', run: lookStretched },
+  {
+    name: 'часовой пояс',
+    window: 'телефон',
+    run: async (window, tools) => dates(window, await tools.window('телефон в Нью-Йорке'), tools.path),
+  },
+  { name: 'простой', window: 'телефон с часами', run: idle },
+  { name: 'сбои чтения', window: 'телефон с часами', run: (window, { path }) => failures(window, path) },
+  { name: 'новая версия', window: 'телефон с часами', run: version },
+  { name: 'компьютер', window: 'компьютер', run: look },
+  { name: 'компьютер, длинные данные', window: 'компьютер', data: 'длинно', run: lookStretched },
+  { name: 'ширины', window: 'компьютер', run: widths },
+  { name: 'кнопки', window: 'компьютер', run: (window, { path, pressed }) => buttons(window, path, pressed) },
+  { name: 'форма', window: 'компьютер', run: (window) => form(window) },
+  { name: 'форма без сети', window: 'компьютер', run: formOffline },
+]
+
+export interface VisitOptions {
+  /** Открывает окно; `asGuest` — без входа. */
+  open: (kind: WindowKind, asGuest: boolean) => Promise<InspectWindow>
+  steps: readonly Step[]
+  pressed: Set<string>
+  /** Когда кончается срок всего обхода. */
+  deadline: number
+}
+
+export interface Visit {
+  seen: Seen[]
+  /** Шаги, которые не удались. */
+  failures: string[]
+  /** Страница только для гостя: вошедшего она уводит. */
+  isForGuest: boolean
+}
+
+/** Окно, которое не закрывается само, закроет конец браузера. */
+export const closeQuietly = (window: InspectWindow): Promise<void> => within(CLOSE_MS, window.close()).catch(() => {})
+
+export const reasonOf = (error: unknown): string =>
+  error instanceof Error ? error.message.split('\n')[0]! : String(error)
+
+const isAt = (window: InspectWindow, path: string): boolean => window.path().split('?')[0] === path.split('?')[0]
+
+/** Открывает страницу окном гостя, если вошедшего она уводит; увела и гостя — `undefined`. */
+export async function openEither(
+  path: string,
+  open: (asGuest: boolean) => Promise<InspectWindow>,
+): Promise<{ window: InspectWindow; isForGuest: boolean } | undefined> {
+  for (const isForGuest of [false, true]) {
+    const window = await open(isForGuest)
+    await window.open(path)
+    if (isAt(window, path)) return { window, isForGuest }
+    await closeQuietly(window)
+  }
+  return undefined
+}
+
+export async function visit({ page, path }: Address, options: VisitOptions): Promise<Visit> {
+  const { steps, pressed, deadline } = options
+  const result: Visit = { seen: [], failures: [], isForGuest: false }
+  const windows = new Map<WindowKind, InspectWindow>()
+  const take = async (kind: WindowKind): Promise<InspectWindow> => {
+    const window = windows.get(kind) ?? (await options.open(kind, result.isForGuest))
+    windows.set(kind, window)
+    return window
+  }
+  const drop = async (): Promise<void> => {
+    await Promise.all([...windows.values()].map(closeQuietly))
+    windows.clear()
+  }
+  const note = (step: string, found: readonly Finding[]): void => {
+    const command = `nuxt-stack inspect --only '${page}'`
+    result.seen.push(...found.map((finding) => ({ ...finding, page, step, look: command })))
+  }
+
+  async function run(step: Step): Promise<Finding[]> {
+    const window = await take(step.window)
+    await window.page.setViewportSize(step.size ?? WINDOWS[step.window].device.viewport)
+    window.faults = step.data === undefined ? {} : { data: step.data }
+    await window.open(path)
+    if (!isAt(window, path)) return [ofPage('увело со страницы', '', `${path} → ${window.path()}`)]
+    return step.run(window, { path, pressed, window: take })
+  }
+
+  try {
+    const opened = await within(
+      STEP_MS,
+      openEither(path, (asGuest) => options.open('телефон', asGuest)),
+    )
+    if (opened === undefined) {
+      note('открытие', [ofPage('увело со страницы', '', `${path} не открылась ни вошедшему, ни гостю`)])
+      return result
+    }
+    result.isForGuest = opened.isForGuest
+    windows.set('телефон', opened.window)
+  } catch (error) {
+    result.failures.push(`${page}, открытие: ${reasonOf(error)}`)
+    return result
+  }
+  for (const step of steps) {
+    if (Date.now() > deadline) {
+      result.failures.push(`${page}, ${step.name}: срок обхода вышел`)
+      break
+    }
+    try {
+      note(step.name, await within(STEP_MS, run(step)))
+    } catch (error) {
+      result.failures.push(`${page}, ${step.name}: ${reasonOf(error)}`)
+      /* Начатое в этих окнах ещё идёт и мешало бы следующему шагу. */
+      await drop()
+    }
+  }
+  await drop()
+  return result
+}

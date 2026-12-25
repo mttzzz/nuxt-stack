@@ -1,0 +1,208 @@
+/* ПОЛОМКИ, КОТОРЫЕ ВИДНО С ОДНОГО ВЗГЛЯДА, и те же вещи, сделанные верно. На каждой странице одна поломка, и своё правило обязано её назвать. */
+
+/** Поломка и правило, которое её называет. */
+export interface Defect {
+  rule: string
+  html: string
+}
+
+/* Оболочка портала: вынута из потока, `body` под ней нулевой высоты, листается только её тело. На такой правило однажды сочло обрезанным всё. */
+const shell = (header: string, body: string): string => `
+<style>
+  html, body { height: auto; margin: 0 }
+  body { overflow: hidden }
+  .shell { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden }
+  .body { flex: 1; overflow-y: auto; padding: 16px }
+</style>
+<div class="shell">${header}<main class="body">${body}</main></div>`
+
+const PHONE_AND_DATE = `
+<div style="position:relative;height:40px">
+  <span style="position:absolute;left:0">+375 29 123-45-67</span>
+  <span style="position:absolute;left:90px">12.12.2026</span>
+</div>`
+
+const CROWDED_HEADER = `
+<div style="display:flex;gap:8px;width:360px">
+  <h1 style="margin:0;min-width:0;flex:1 1 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Завершённые заказы</h1>
+  <button style="flex:none;width:190px">Все завершённые</button>
+  <button style="flex:none;width:160px">Столбцы</button>
+</div>`
+
+export const DEFECTS: Record<string, Defect> = {
+  '/overlap': { rule: 'тексты наехали', html: `<main><h1>Мои клиенты</h1>${PHONE_AND_DATE}</main>` },
+  '/overlap-below': {
+    rule: 'тексты наехали',
+    html: shell(
+      '<h1 style="margin:8px">Карточка заказа</h1>',
+      `<div style="height:1400px">Описание</div>${PHONE_AND_DATE}`,
+    ),
+  },
+  '/overlap-in-shell': {
+    rule: 'тексты наехали',
+    html: shell(
+      '<h1 style="margin:8px">Карточка заказа</h1>',
+      `<div style="display:flex;width:200px">
+        <span style="width:60px;white-space:nowrap">Запущен в производство</span>
+        <span style="white-space:nowrap">Частично на складе</span>
+      </div>`,
+    ),
+  },
+  '/glued-boxes': {
+    rule: 'слова слиплись',
+    html: '<main><h1>Карточка заказа</h1><div style="display:flex"><div>Склад</div><div>Конечный</div></div></main>',
+  },
+  '/glued-words': {
+    rule: 'слова слиплись',
+    html: '<main><h1>Доступ устройства</h1><p><span>Доступ до</span><span>Без срока</span></p></main>',
+  },
+  '/title-lost': {
+    rule: 'заголовок пропал',
+    html: `<main>${CROWDED_HEADER}<p>Список заказов за месяц</p></main>`,
+  },
+  '/title-lost-in-shell': {
+    rule: 'заголовок пропал',
+    html: shell(CROWDED_HEADER, '<p>Список заказов за месяц</p>'),
+  },
+  '/title-truncated': {
+    rule: 'подпись усечена',
+    html: `<main>
+      <h1 style="width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Анна Ковалёва, заказы за прошлый год</h1>
+      <p>Карточка клиента</p>
+    </main>`,
+  },
+  '/chart-label': {
+    rule: 'текст обрезан',
+    html: `<main><h1>Выручка по месяцам</h1><svg width="300" height="80"><text x="20" y="40" text-anchor="end">200 тыс.</text></svg></main>`,
+  },
+  '/out-of-plate': {
+    rule: 'текст вылез из плашки',
+    html: `<main>
+      <h1>Файлы заказа</h1>
+      <div style="width:200px;border:1px solid #ccc;padding:8px;white-space:nowrap">Акт приёмки заказа, вторая очередь.pdf</div>
+    </main>`,
+  },
+  '/over-cell': {
+    rule: 'текст на соседней ячейке',
+    html: `<main>
+      <h1>Клиенты партнёра</h1>
+      <table style="table-layout:fixed;width:360px"><tbody><tr>
+        <td style="width:100px;white-space:nowrap">Государственное учреждение</td>
+        <td style="width:260px;padding-left:120px">29 123-45-67</td>
+      </tr></tbody></table>
+    </main>`,
+  },
+  '/chevron': {
+    rule: 'значок на тексте',
+    html: `<main>
+      <h1>Выбор склада</h1>
+      <button role="combobox" aria-label="Склад" aria-expanded="false" style="position:relative;width:180px;text-align:left;overflow:hidden;white-space:nowrap">
+        Склад с длинным именем<svg width="20" height="20" style="position:absolute;right:2px;top:6px;background:#ccc"></svg>
+      </button>
+    </main>`,
+  },
+  '/search-cross': {
+    rule: 'значок на тексте',
+    html: `<main>
+      <h1>Поиск по складу</h1>
+      <div style="position:relative;width:240px">
+        <input type="search" placeholder="Поиск товара" style="width:100%;box-sizing:border-box">
+        <span style="position:absolute;right:4px;top:6px">
+          <button aria-label="Очистить" style="min-height:20px;width:24px;height:24px;padding:0">×</button>
+        </span>
+      </div>
+    </main>`,
+  },
+  '/sticky-header': {
+    rule: 'закреплённое закрыло',
+    html: `<main><h1>Права ролей</h1><div style="height:45vh;overflow:auto"><table>
+      <thead style="position:sticky;top:0;background:#eef"><tr><th style="height:38vh">Право</th><th>Менеджер</th></tr></thead>
+      <tbody>${'<tr><td>Просмотр заказов</td><td><input type="checkbox" aria-label="право"></td></tr>'.repeat(40)}</tbody>
+    </table></div></main>`,
+  },
+  '/unreachable': {
+    rule: 'не долистать',
+    html: `<div style="position:fixed;inset:0;overflow:hidden;display:flex;flex-direction:column">
+      <h1 style="margin:8px">Права сотрудника</h1>
+      <div style="flex:none;height:60vh;margin:8px;overflow:hidden">
+        <p>Сорок прав подряд</p><div style="height:70vh"></div><button>Сохранить</button>
+      </div>
+    </div>`,
+  },
+  '/dead-link': {
+    rule: 'ссылка в никуда',
+    html: '<main><h1>Меню портала</h1><nav><a href="/ok">Клиенты</a> <a href="/cals">Звонки за день</a></nav></main>',
+  },
+  '/mouse-only': {
+    rule: 'только мышью',
+    html: `<main><h1>Сортировка заявок</h1><table>
+      <thead><tr><th style="cursor:pointer" onclick="1">Дата заявки</th></tr></thead><tbody><tr><td>12.12.2026</td></tr></tbody>
+    </table></main>`,
+  },
+  '/broken-image': {
+    rule: 'битая картинка',
+    html: '<main><h1>Фото заказа</h1><img alt="Коробка" width="200" height="120" src="/photos/none.png"></main>',
+  },
+  '/raw-id': {
+    rule: 'сырой id',
+    html: `<main><h1>Карточка заказа</h1><dl>
+      <dt>Менеджер</dt><dd>clq2x8y7z0001abcd1234efgh</dd><dt>Склад</dt><dd>3f2504e0-4f89-41d3-9a0c-0305e82c3301</dd>
+    </dl></main>`,
+  },
+}
+
+/** Поломки, которых не видно ни с одного взгляда на правильной ширине: на компьютере всё на месте. */
+export const PHONE_ONLY: Record<string, Defect> = {
+  '/phone-only': {
+    rule: 'за краем',
+    html: `<style>.app { overflow: hidden }</style><div class="app"><main>
+      <h1>Черновик заказа</h1>
+      <div style="display:flex;gap:8px">
+        <button style="flex:none;width:340px">Отправить черновик</button><button aria-label="Удалить черновик" style="flex:none;width:60px"></button>
+      </div>
+    </main></div>`,
+  },
+}
+
+/** Правильные страницы: на них обязаны молчать все правила. */
+export const CORRECT: Record<string, string> = {
+  '/ok-clip': `<main>
+    <div style="display:flex;gap:8px;align-items:center">
+      <h1 title="Очень длинное название страницы целиком" style="margin:0;width:140px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:20px">Очень длинное название страницы целиком</h1>
+      <button>Создать роль</button>
+    </div>
+    <div style="height:120px;overflow:auto;border:1px solid">
+      ${['Первая', 'Вторая', 'Третья', 'Четвёртая', 'Пятая'].map((name) => `<p>${name} строка таблицы заказов</p>`).join('')}
+    </div>
+    <p style="margin:0">Загружено 50 из 181 заказа портала</p>
+    <a href="/docs" target="_blank">Документация</a>
+  </main>`,
+  '/ok-shell': shell(
+    '<div style="display:flex;gap:8px;padding:8px"><h1 style="margin:0">Создание заказа</h1></div>',
+    `<p>Клиент Анна Ковалёва</p><p>Телефон 29 123-45-67</p>
+    <p>Петр<mark>ов</mark> <b>N-7000</b>, <i>Минск</i></p>
+    <div style="display:flex;gap:8px"><div>Склад</div><div>Конечный</div></div>
+    <div style="height:1400px">Описание</div>
+    <button>Сохранить</button><p>Конец карточки</p>
+    <div role="status" style="position:absolute;transform:translateX(-100%);opacity:0;pointer-events:none">Step 1 of 13</div>`,
+  ),
+  '/ok-image': `<main>
+    <h1>Фото объекта</h1>
+    <img alt="Дверь" width="80" height="60" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+    <img alt="Логотип" width="80" height="60" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Crect width='10' height='10' fill='teal'/%3E%3C/svg%3E">
+    <p>Ниже — ещё фото</p>
+    <div style="height:3000px"></div>
+    <img alt="Окно" loading="lazy" width="80" height="60" src="/photos/lazy.gif">
+  </main>`,
+  '/ok-id': `<main>
+    <h1>Подключение к складу</h1>
+    <p>Ключ партнёра:</p><code>3f2504e0-4f89-41d3-9a0c-0305e82c3301</code>
+    <p>Заказ ORD-2026-000123, договор 001ИЕ-25к</p><p>check@example.com</p>
+  </main>`,
+  '/ok-table': `<main>
+    <h1>Клиенты области</h1>
+    <div style="overflow-x:auto"><table><tbody><tr>
+      <td style="white-space:nowrap">Государственное учреждение по подготовке кадров</td><td style="white-space:nowrap">29 123-45-67</td>
+    </tr></tbody></table></div>
+  </main>`,
+}

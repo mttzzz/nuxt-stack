@@ -1,0 +1,73 @@
+/* НАРОЧНЫЕ ПОЛОМКИ ДЛЯ САМОПРОВЕРКИ. Их вставляют в живую страницу портала перед осмотром: правило, которое на чистом стенде краснеет, на чужой
+   оболочке могло ослепнуть, а его молчание похоже на чистый портал. Стили — в разметке: общие стили портала поломку не починят. */
+
+import type { PageApi } from './api.ts'
+import { isShown } from './boxes.ts'
+
+const BUTTON = 'min-width:120px;height:40px;padding:4px 10px;border:1px solid #666'
+
+/** Имя правила — что вставить, чтобы оно покраснело. */
+const PLANTS: Record<string, string> = {
+  'страница едет вбок': '<div style="position:absolute;left:0;top:0;width:200vw;height:2px"></div>',
+  'за краем': `<div style="overflow:hidden"><button style="margin-left:100%;${BUTTON}">Сохранить</button></div>`,
+  'не долистать': `<div style="height:40px;overflow:hidden"><div style="height:60px"></div><button style="${BUTTON}">Сохранить</button></div>`,
+  'текст обрезан':
+    '<div style="width:120px;overflow:hidden;white-space:nowrap">Название заказа, которое не поместилось</div>',
+  'текст вылез из плашки':
+    '<div style="width:120px;border:1px solid #666;white-space:nowrap">Название заказа, которое не поместилось</div>',
+  'текст на соседней ячейке': `<table style="table-layout:fixed;width:300px"><tbody><tr>
+    <td style="width:100px;white-space:nowrap">Название заказа подлиннее</td><td style="width:200px;padding-left:160px">12</td>
+  </tr></tbody></table>`,
+  'подпись усечена': `<button style="${BUTTON};width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Отправить заказ на склад</button>`,
+  'заголовок пропал':
+    '<div style="display:flex;width:200px"><h1 style="min-width:0;flex:1 1 0;overflow:hidden;white-space:nowrap">Завершённые заказы</h1><div style="flex:none;width:200px">Все</div></div>',
+  'слова столбиком': '<div style="width:10px;overflow-wrap:anywhere">Иванова Мария Петровна</div>',
+  'видно только под мышью': `<button style="opacity:0;${BUTTON}">Удалить</button>`,
+  'значок на тексте': `<button style="position:relative;text-align:left;${BUTTON};width:180px">Склад с длинным именем<svg width="20" height="20" style="position:absolute;left:60px;top:8px"></svg></button>`,
+  'тексты наехали':
+    '<div style="position:relative;height:30px"><span style="position:absolute;left:0">12.12.2026 в обед</span><span style="position:absolute;left:40px">29 123-45-67</span></div>',
+  'слова слиплись': '<div style="display:flex"><div>Склад</div><div>Конечный</div></div>',
+  накрыто: `<div style="position:relative;width:120px"><button style="${BUTTON}">Сохранить</button><div style="position:absolute;inset:0;background:#999">Поверх</div></div>`,
+  'закреплённое закрыло': `<div style="height:120px;overflow:auto"><div style="position:sticky;top:0;height:110px;background:#999">Шапка</div><button style="${BUTTON}">Сохранить</button><div style="height:300px"></div></div>`,
+  'ссылка в никуда': '<a href="/no-such-page-of-inspect">Звонки за день</a>',
+  'только мышью': '<div style="cursor:pointer;width:120px;height:40px">Развернуть</div>',
+  'мелкая цель': `<div><button style="${BUTTON}">Фильтр</button><button aria-label="Убрать" style="display:inline-block;min-width:0;width:12px;height:12px;padding:0">×</button></div>`,
+  'мусор в тексте': '<p>Итого: NaN BYN</p>',
+  'сырой id': '<p>3f2504e0-4f89-41d3-9a0c-0305e82c3301</p>',
+  'ошибка не по-русски': '<p role="alert">Invalid input: expected string</p>',
+  'чужая тема': '<div data-foreign style="height:40vh"></div>',
+  'битая картинка': '<img alt="Фото" src="data:image/png;base64,AAAA" style="width:80px;height:60px">',
+  'вечная загрузка': '<div aria-busy="true" style="width:200px;height:40px"></div>',
+  'не прочесть': '<p style="color:#fdfdfd;background:#fff">Не видно никому</p>',
+  'кнопка без имени': `<button style="${BUTTON}"><svg width="20" height="20"></svg></button>`,
+}
+
+/* Тело страницы, которое видно: на телефоне первым в разметке идёт скрытое меню. */
+function host(): Element {
+  const bodies = [...document.querySelectorAll('[data-slot="body"],main,[id^="dashboard-panel"]')].filter((element) => {
+    const { width, height } = element.getBoundingClientRect()
+    return isShown(element) && width > 200 && height > 100
+  })
+  return bodies.at(-1) ?? document.body
+}
+
+/* Контраст и имена считает axe, а он есть не у каждого проекта. */
+const BY_AXE = new Set(['не прочесть', 'кнопка без имени'])
+
+export const plants: PageApi['plants'] = () =>
+  Object.keys(PLANTS).filter((rule) => window.axe !== undefined || !BY_AXE.has(rule))
+
+export const plant: PageApi['plant'] = (rule) => {
+  const planted = document.createElement('div')
+  planted.dataset.testid = 'planted'
+  planted.innerHTML = PLANTS[rule]!
+  const isDark = document.documentElement.classList.contains('dark')
+  const foreign = planted.querySelector<HTMLElement>('[data-foreign]')
+  if (foreign) foreign.style.background = isDark ? '#fff' : '#000'
+  if (rule === 'страница едет вбок') document.body.append(planted)
+  else host().prepend(planted)
+}
+
+export const unplant: PageApi['unplant'] = () => {
+  document.querySelector('[data-testid="planted"]')?.remove()
+}

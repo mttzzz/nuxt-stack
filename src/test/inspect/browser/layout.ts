@@ -1,0 +1,424 @@
+/* МЕСТО НА ЭКРАНЕ: что обрезано, накрыто, слиплось или уехало за край. Знать проект правилам не нужно. */
+
+import {
+  clipperOf,
+  cutBy,
+  heightOf,
+  holdersOf,
+  isCutter,
+  isScroller,
+  isShown,
+  isTransparent,
+  kindOf,
+  labelOf,
+  lineCount,
+  opacityOf,
+  POPUP,
+  type Rect,
+  type Scene,
+  scrollsSideways,
+  styleOf,
+  type Text,
+  widthOf,
+} from './boxes.ts'
+
+export type Add = (rule: string, element: Element, what: string) => void
+export type Rule = (scene: Scene, add: Add) => void
+
+const px = Math.round
+const SCROLL_TO: ScrollIntoViewOptions = { block: 'center', inline: 'center', behavior: 'instant' }
+
+const pageWider: Rule = ({ width }, add) => {
+  const { scrollWidth } = document.documentElement
+  if (scrollWidth <= width + 1) return
+  const wide = [...document.body.querySelectorAll('*')].filter(
+    (element) => element.getBoundingClientRect().right > width + 1 && !clipperOf(element),
+  )
+  const names = wide.slice(-2).map(labelOf).join('; ')
+  add('страница едет вбок', wide.at(-1) ?? document.body, `содержимое ${scrollWidth} px в окне ${width}: ${names}`)
+}
+
+const controlBeyondEdge: Rule = ({ width, controls }, add) => {
+  for (const control of controls) {
+    if (scrollsSideways(control)) continue
+    const { left, right } = control.getBoundingClientRect()
+    if (right > width + 1 || left < -1) {
+      add('за краем', control, `${px(left)}…${px(right)} при ширине ${width}`)
+      continue
+    }
+    for (const holder of holdersOf(control)) {
+      if (!isCutter(styleOf(holder).overflowX)) continue
+      const box = holder.getBoundingClientRect()
+      if (box.width <= 1 || (left <= box.right - 4 && right >= box.left + 4)) continue
+      add('за краем', control, `срезана ${labelOf(holder)}`)
+      break
+    }
+  }
+}
+
+const controlOutOfReach: Rule = ({ height, controls }, add) => {
+  const root = document.documentElement
+  const pageScrolls =
+    root.scrollHeight > height + 1 && [root, document.body].every((element) => styleOf(element).overflowY !== 'hidden')
+  for (const control of controls) {
+    const { top, height: own } = control.getBoundingClientRect()
+    const holders = [...holdersOf(control)]
+    const scrolls = holders.some(
+      (holder) => isScroller(styleOf(holder).overflowY) && holder.scrollHeight > holder.clientHeight + 1,
+    )
+    if (top > height && !scrolls && !pageScrolls) {
+      add('не долистать', control, `верх на ${px(top)} при высоте окна ${height}`)
+      continue
+    }
+    for (const holder of holders) {
+      const { overflowY } = styleOf(holder)
+      if (isScroller(overflowY)) break
+      if (!isCutter(overflowY) || holder.clientHeight <= 1) continue
+      if (top + own / 2 <= holder.getBoundingClientRect().bottom) continue
+      add('не долистать', control, `срезана ${labelOf(holder)}`)
+      break
+    }
+  }
+}
+
+const textCut: Rule = ({ texts }, add) => {
+  for (const { element, box } of texts) {
+    const holder = clipperOf(element)
+    if (!holder || isScroller(styleOf(holder).overflowX)) continue
+    const text = box()
+    const frame = holder.getBoundingClientRect()
+    if (!text.width || frame.width < 2 || frame.height < 2) continue
+    if (text.left < frame.left - 2 && holder.scrollLeft === 0) {
+      add('текст обрезан', element, `слева на ${px(frame.left - text.left)} px`)
+    } else if (
+      text.right > frame.right + 2 &&
+      ![holder, element].some((node) => styleOf(node).textOverflow === 'ellipsis') &&
+      !(Number.parseInt(styleOf(holder).webkitLineClamp, 10) > 0)
+    ) {
+      add('текст обрезан', element, `на ${px(text.right - frame.right)} px, многоточия нет`)
+    }
+  }
+}
+
+/* У карточки и плашки виден край: рамка, фон или обводка тенью. */
+function hasEdge(element: Element): boolean {
+  const { borderRightWidth, borderRightStyle, backgroundColor, boxShadow } = styleOf(element)
+  return (
+    (Number.parseFloat(borderRightWidth) > 0 && borderRightStyle !== 'none') ||
+    !isTransparent(backgroundColor) ||
+    /\b0px 0px 0px [1-9]/u.test(boxShadow)
+  )
+}
+
+const textOutOfPlate: Rule = ({ texts }, add) => {
+  for (const { element, box } of texts) {
+    if (element.closest('td,th') || ['fixed', 'absolute'].includes(styleOf(element).position)) continue
+    let plate: Element | null = element
+    while (plate && plate !== document.body && !hasEdge(plate) && styleOf(plate).overflowX === 'visible') {
+      plate = plate.parentElement
+    }
+    if (!plate || plate === document.body || styleOf(plate).overflowX !== 'visible') continue
+    const frame = plate.getBoundingClientRect()
+    const over = box().right - frame.right
+    if (frame.width > 20 && over > 2) add('текст вылез из плашки', element, `на ${px(over)} px за ${labelOf(plate)}`)
+  }
+}
+
+interface Line extends Rect {
+  text: Text
+}
+
+/* Отдельные коробки, а не соседние куски одной строки («Петр<mark>ов</mark>»). */
+function areApart(first: Element, second: Element): boolean {
+  return [first, second].some((element) => {
+    for (let node: Element | null = element; node; node = node.parentElement) {
+      if (node.contains(first) && node.contains(second)) return false
+      if (!styleOf(node).display.startsWith('inline')) return true
+    }
+    return false
+  })
+}
+
+/* Между словами одной строки пробел бывает и внутри куска, у отдельных коробок по краям он не виден. */
+function areGlued(left: Text, right: Text): boolean {
+  if (areApart(left.element, right.element)) {
+    return /[\p{L}\d]$/u.test(left.raw.trim()) && /^[\p{L}\d]/u.test(right.raw.trim())
+  }
+  return /[а-яё]$/u.test(left.raw) && /^[А-ЯЁ][а-яё]{2}/u.test(right.raw)
+}
+
+/* Верхний текст просвечивает: под ним нет своего фона, и сверху не лежит кто-то третий. */
+function areMixed(first: Text, second: Text, x: number, y: number): boolean {
+  const top = document.elementFromPoint(x, y)
+  const [one, other] = [first.element, second.element]
+  if (!top || !(one.contains(top) || other.contains(top) || (top.contains(one) && top.contains(other)))) return false
+  const under = one.contains(top) ? other : one
+  for (let node: Element | null = top; node && !node.contains(under); node = node.parentElement) {
+    if (!isTransparent(styleOf(node).backgroundColor)) return false
+  }
+  return true
+}
+
+function clashOf(first: Line, second: Line): 'вплотную' | 'внахлёст' | undefined {
+  const width = Math.min(first.right, second.right) - Math.max(first.left, second.left)
+  const height = Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top)
+  const share = height / Math.min(heightOf(first), heightOf(second))
+  if (width >= 4) return share >= 0.4 ? 'внахлёст' : undefined
+  return width > -1.5 && share > 0.6 ? 'вплотную' : undefined
+}
+
+const linesOf = (text: Text, scrolled: boolean): Line[] =>
+  cutBy(text.element, text.lines(), { scrolled }).map((rect) => ({ ...rect, text }))
+
+/* Сперва места столкновений по всей странице, прокрутка не в счёт; потом каждое — на экране: только там видно, кто сверху. */
+const textsClash: Rule = ({ height, texts }, add) => {
+  const lines = texts.flatMap((text) => linesOf(text, false)).toSorted((a, b) => a.top - b.top)
+  /* Одна разметка — одна находка: в списке из тысячи строк хватит трёх попыток. */
+  const tries = new Map<string, number>()
+
+  const judge = (first: Text, second: Text): boolean => {
+    first.element.scrollIntoView(SCROLL_TO)
+    const [ones, others] = [first, second].map((text) =>
+      linesOf(text, true).filter(({ top, bottom }) => top < height && bottom > 0),
+    )
+    for (const one of ones!) {
+      for (const other of others!) {
+        const clash = clashOf(one, other)
+        const [left, right] = one.left < other.left ? [one, other] : [other, one]
+        if (clash === 'вплотную' && areGlued(left.text, right.text)) {
+          add('слова слиплись', left.text.element, `вплотную к «${right.text.raw.trim().slice(0, 30)}»`)
+          return true
+        }
+        const [x, y] = [
+          (right.left + Math.min(one.right, other.right)) / 2,
+          (Math.max(one.top, other.top) + Math.min(one.bottom, other.bottom)) / 2,
+        ]
+        if (clash === 'внахлёст' && areMixed(first, second, x, y)) {
+          const width = Math.min(one.right, other.right) - right.left
+          add('тексты наехали', first.element, `на ${labelOf(second.element)}: ${px(width)} px`)
+          return true
+        }
+      }
+    }
+    return false
+  }
+
+  for (const [index, line] of lines.entries()) {
+    for (let next = index + 1; next < lines.length && lines[next]!.top < line.bottom; next += 1) {
+      const [first, second] = [line.text, lines[next]!.text]
+      if (first.element.contains(second.element) || second.element.contains(first.element)) continue
+      if (clashOf(line, lines[next]!) === undefined) continue
+      const pair = `${kindOf(first.element)} | ${kindOf(second.element)}`
+      const tried = tries.get(pair) ?? 0
+      if (tried < 3) tries.set(pair, judge(first, second) ? 3 : tried + 1)
+    }
+  }
+}
+
+const textOverCell: Rule = ({ texts }, add) => {
+  for (const { element, box } of texts) {
+    const cell = element.closest('td,th')
+    if (!cell) continue
+    const over = box().right - cell.getBoundingClientRect().right
+    if (over < 2) continue
+    let isCut = false
+    for (let node: Element | null = element; node && node !== cell.parentElement; node = node.parentElement) {
+      isCut ||= styleOf(node).overflowX !== 'visible'
+    }
+    if (!isCut) add('текст на соседней ячейке', element, `заходит на ${px(over)} px`)
+  }
+}
+
+const CAPTION = 'h1,h2,[role="tab"],button,[data-slot="title"],[data-slot="label"]'
+/* В таблице и в списке выбора многоточие законно: полное значение видно в карточке и в открытом списке. */
+const SHORT_BY_DESIGN = 'td,th,[role="listbox"],[role="combobox"],[aria-haspopup="listbox"]'
+
+const captionTruncated: Rule = ({ texts }, add) => {
+  for (const caption of document.querySelectorAll(CAPTION)) {
+    if (!isShown(caption) || caption.closest(SHORT_BY_DESIGN) || caption.getAttribute('title')) continue
+    if (caption.parentElement?.closest('h1,h2,[role="tab"],button')) continue
+    const cut = [caption, ...caption.querySelectorAll('*')].find((element) => {
+      const { textOverflow, overflowX } = styleOf(element)
+      return textOverflow === 'ellipsis' && overflowX !== 'visible' && element.scrollWidth > element.clientWidth + 2
+    })
+    /* Строка списка или карточка из нескольких текстов — не подпись. */
+    if (!cut?.textContent?.trim() || texts.filter(({ element }) => caption.contains(element)).length > 2) continue
+    add('подпись усечена', caption, `видно ${cut.clientWidth} из ${cut.scrollWidth} px`)
+  }
+}
+
+/* Кнопки шапки сжали заголовок до нуля или до пары букв. */
+const titleLost: Rule = (_, add) => {
+  for (const title of document.querySelectorAll('h1')) {
+    const text = title.textContent?.trim() ?? ''
+    if (text.length < 4 || title.closest('.sr-only,[aria-hidden="true"]')) continue
+    if (styleOf(title).visibility === 'hidden' || (styleOf(title).position === 'absolute' && title.clientWidth <= 1))
+      continue
+    const range = document.createRange()
+    range.selectNodeContents(title)
+    const total = (rects: Iterable<Rect>): number => [...rects].reduce((sum, rect) => sum + widthOf(rect), 0)
+    const full = total(range.getClientRects())
+    const seen = total(cutBy(title, range.getClientRects(), { scrolled: false }))
+    if (full > 0 && seen < 24) add('заголовок пропал', title, `видно ${px(seen)} из ${px(full)} px`)
+  }
+}
+
+const wordsInColumn: Rule = ({ texts }, add) => {
+  for (const text of texts) {
+    const value = text.raw.trim()
+    if (value.split(/\s+/u).length < 3) continue
+    const lines = lineCount(text)
+    if (lines >= 3 && value.length / lines <= 10) {
+      add('слова столбиком', text.element, `${lines} строк по ${px(value.length / lines)} знаков`)
+    }
+  }
+}
+
+const seenUnderMouseOnly: Rule = ({ touch, controls }, add) => {
+  if (!touch) return
+  for (const control of controls) {
+    if (opacityOf(control) >= 0.1 || styleOf(control).pointerEvents === 'none') continue
+    if (control.matches('input') && control.closest('label')) continue
+    add('видно только под мышью', control, 'прозрачна, а навести на телефоне нечем')
+  }
+}
+
+const ICON = 'svg,img,[class*="iconify"]'
+const overlapOf = (one: Rect, other: Rect): number => Math.min(one.right, other.right) - Math.max(one.left, other.left)
+
+const iconOverFieldText: Rule = ({ controls }, add) => {
+  for (const field of controls) {
+    if (
+      !field.matches('textarea,input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"],[type="color"])')
+    )
+      continue
+    const { left, right, top, bottom } = field.getBoundingClientRect()
+    const { paddingLeft, paddingRight } = styleOf(field)
+    const inside = {
+      left: left + Number.parseFloat(paddingLeft),
+      right: right - Number.parseFloat(paddingRight),
+      top,
+      bottom,
+    }
+    if (widthOf(inside) < 20) continue
+    for (const neighbour of field.parentElement!.children) {
+      if (neighbour === field || neighbour.contains(field) || !isShown(neighbour)) continue
+      if (styleOf(neighbour).position !== 'absolute') continue
+      const icon = [...neighbour.querySelectorAll(`button,${ICON}`), neighbour].find(
+        (element) => isShown(element) && element.getBoundingClientRect().width < 60,
+      )
+      const box = icon?.getBoundingClientRect()
+      if (!box || overlapOf(box, inside) <= 3 || box.bottom <= top || box.top >= bottom) continue
+      add('значок на тексте', field, `заходит на ${px(overlapOf(box, inside))} px`)
+      break
+    }
+  }
+}
+
+const iconOverLabel: Rule = ({ controls, texts }, add) => {
+  for (const control of controls) {
+    if (control.matches('input,textarea,select')) continue
+    const icons = [...control.querySelectorAll(ICON)].filter(isShown)
+    if (icons.length === 0) continue
+    const over = texts
+      .filter(({ element }) => control.contains(element))
+      .flatMap(({ element, box }) => {
+        const [text] = cutBy(element, [box()], { scrolled: false })
+        return text === undefined
+          ? []
+          : icons
+              .filter((icon) => !icon.contains(element))
+              .map((icon) => icon.getBoundingClientRect())
+              .filter((icon) => icon.bottom > text.top + 3 && icon.top < text.bottom - 3)
+              .map((icon) => overlapOf(icon, text))
+      })
+      .find((width) => width > 2)
+    if (over !== undefined) add('значок на тексте', control, `заходит на ${px(over)} px`)
+  }
+}
+
+/** Открытое поверх страницы: всё под ним закрыто по делу. */
+function openedOver(): Element | undefined {
+  return [...document.querySelectorAll(POPUP)].findLast(
+    (popup) =>
+      isShown(popup) &&
+      [popup, popup.parentElement!].some((element) => ['fixed', 'absolute'].includes(styleOf(element).position)),
+  )
+}
+
+const TOAST = 'ol[data-slot="viewport"]'
+
+const controlCovered: Rule = ({ width, height, toasts, controls }, add) => {
+  const over = openedOver()
+  const byKind = Map.groupBy(
+    controls.filter(
+      (control) =>
+        (!over || over.contains(control)) &&
+        !control.closest('label') &&
+        styleOf(control).pointerEvents !== 'none' &&
+        opacityOf(control) >= 0.1,
+    ),
+    kindOf,
+  )
+  /* Посередине прокрутки у одинаковых строк всё одинаково; отличиться могут первые и последние. */
+  const checked = [...byKind.values()].flatMap((same) =>
+    same.length > 6 ? [...same.slice(0, 3), ...same.slice(-3)] : same,
+  )
+  const blamed = new Set<Element>()
+  for (const control of checked) {
+    const coverOf = (): Element | undefined => {
+      const box = control.getBoundingClientRect()
+      const x = Math.min(Math.max(box.left + box.width / 2, 1), width - 1)
+      const y = box.top + box.height / 2
+      if (y < 0 || y > height || box.left > width || box.right < 0) return undefined
+      const top = document.elementFromPoint(x, y)
+      const isOwn = !top || control.contains(top) || top.contains(control) || top.closest('label')?.contains(control)
+      return isOwn || (!toasts && top.closest(TOAST)) ? undefined : top
+    }
+    /* Строку в прокрутке закреплённая шапка закрывает по делу, пока её можно вывести на середину. */
+    control.scrollIntoView(SCROLL_TO)
+    const cover = coverOf()
+    if (!cover) continue
+    let held: Element | null = cover
+    while (held && held !== document.body && !['sticky', 'fixed'].includes(styleOf(held).position)) {
+      held = held.parentElement
+    }
+    if (!held || held === document.body || held.contains(control)) {
+      add('накрыто', control, `сверху ${labelOf(cover)}`)
+    } else if (!blamed.has(held)) {
+      blamed.add(held)
+      const { width: w, height: h } = held.getBoundingClientRect()
+      add('закреплённое закрыло', held, `${px(w)}×${px(h)} px поверх, например, ${labelOf(control)}`)
+    }
+  }
+}
+
+/** Подпись кнопки в две строки: на всех ширинах разом — замысел, на части — поломка. Судит провод ширины. */
+export const captionTorn: Rule = ({ controls, texts }, add) => {
+  for (const control of controls) {
+    if (!control.matches('button,a,[role="tab"]')) continue
+    if (control.closest('td,th,li,[role="listbox"],[role="menu"]')) continue
+    const caption = control.innerText.trim()
+    if (caption.length < 4 || caption.length > 28 || caption.includes('\n')) continue
+    const text = texts.find(({ element }) => control.contains(element))
+    if (text && lineCount(text) > 1) add('подпись порвана', control, `${caption.length} знаков в две строки`)
+  }
+}
+
+export const LAYOUT: Rule[] = [
+  pageWider,
+  controlBeyondEdge,
+  controlOutOfReach,
+  textCut,
+  textOutOfPlate,
+  textOverCell,
+  captionTruncated,
+  titleLost,
+  wordsInColumn,
+  seenUnderMouseOnly,
+  iconOverFieldText,
+  iconOverLabel,
+  /* Листают страницу, поэтому последними. */
+  textsClash,
+  controlCovered,
+]

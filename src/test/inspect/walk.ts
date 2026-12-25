@@ -1,0 +1,184 @@
+/* ОБХОД ПОРТАЛА: адреса, самопроверка, каждая страница, роли. Кончается сам: срок есть и у шага, и у всего обхода. */
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+
+import type { Browser, BrowserContext } from '@playwright/test'
+
+import { standHosts, standRules } from '../e2e/stand.ts'
+import type { TestStack } from '../stack/index.ts'
+import { type Address, findAddresses } from './addresses.ts'
+import type { Finding } from './browser/api.ts'
+import { type Report, readKnown, reportOf, REPORTS, type Seen, updateKnown, writeJson } from './findings.ts'
+import { checkRules } from './selfcheck.ts'
+import { ofPage, ofRequest } from './steps/finding.ts'
+import { closeQuietly, openEither, reasonOf, type Step, STEPS, visit, type WindowKind, WINDOWS } from './visit.ts'
+import { within } from './wait.ts'
+import { type InspectWindow, openWindow } from './window.ts'
+
+/** Страниц разом: дальше упор в один процесс сервера стенда. */
+const POOL = 4
+/** Срок всего обхода: страница занимает около минуты, запас — на занятую машину. */
+const limitFor = (pages: number): number => 600_000 + (pages * 240_000) / POOL
+
+export interface PagesOptions<Who = string> {
+  /** Стенд проекта; осмотр поднимает его сам. */
+  stack: Pick<TestStack, 'host' | 'assertReady' | 'previewEnv'>
+  /**
+   * Вход в чистое окно: `(context, email) => context.request.get('/api/dev-login?email=' + email)` или cookie. Зовётся на каждое окно: под одним
+   * входом они мешали бы друг другу.
+   */
+  signIn?: (context: BrowserContext, who: Who) => Promise<unknown>
+  /**
+   * Кем входить. Первым осматриваются все страницы; остальные их только открывают: на странице, которую роль видит, ей не должны отказывать
+   * запросы. Нет ролей — портал без входа.
+   */
+  roles?: Readonly<Record<string, Who>>
+  /** Данные, на которых страницы не пусты: по нескольку записей в каждом списке. Зовётся раз, до обхода. */
+  seed?: () => Promise<unknown>
+  /** Адреса страниц, на которые не ведёт ни одна ссылка: `{ '/orders/[id]': '/orders/42' }`. Функция зовётся после `seed`. */
+  params?: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>)
+  /** Единственная тема портала. Без неё телефон осматривается в светлой, компьютер в тёмной. */
+  theme?: 'light' | 'dark'
+}
+
+export interface InspectOptions {
+  /** Телефон, длинные данные, поиск, клавиатура и телефон лёжа. */
+  isQuick?: boolean
+  /** Одна страница: `/orders`, `/orders/[id]` или готовый адрес. */
+  only?: string | undefined
+  /** Записать находки в файл известных. */
+  isUpdate?: boolean
+  /** Меняют только тесты пакета. */
+  steps?: readonly Step[]
+  log?: (line: string) => void
+}
+
+export async function walk<Who>(
+  browser: Browser,
+  { stack, signIn, roles = {}, params = {}, theme }: PagesOptions<Who>,
+  { isQuick = false, only, isUpdate = false, steps = STEPS, log = () => {} }: InspectOptions = {},
+): Promise<Report> {
+  const { origin } = new URL(stack.host)
+  const { foreign } = standRules(standHosts(stack, [stack.host]), [])
+  const [[, main] = [], ...others] = Object.entries(roles)
+  const isWhole = only === undefined && !isQuick
+  const seen: Seen[] = []
+  const troubles: string[] = []
+
+  const windowOf = (kind: WindowKind, who: Who | undefined): Promise<InspectWindow> =>
+    openWindow(browser, {
+      origin,
+      foreign,
+      ...WINDOWS[kind],
+      ...(theme !== undefined && { theme }),
+      signIn: who === undefined || signIn === undefined ? undefined : (context) => signIn(context, who),
+    })
+  const open = (kind: WindowKind, asGuest: boolean): Promise<InspectWindow> =>
+    windowOf(kind, asGuest ? undefined : main)
+  const note = (page: string, step: string, found: readonly Finding[]): void => {
+    seen.push(...found.map((finding) => ({ ...finding, page, step, look: 'nuxt-stack inspect' })))
+  }
+
+  /* Раз на портал: адрес, которого нет, и сбой чтения сессии. */
+  async function inspectOnce(inner: Address | undefined): Promise<void> {
+    const window = await windowOf('телефон', main)
+    await window.open('/no-such-page-of-inspect')
+    const text = (await window.call('lines')).join(' ')
+    if (!/[а-яё]{4}/iu.test(text) || /page not found|not found:/iu.test(text)) {
+      note('адрес, которого нет', 'раз на портал', [
+        ofPage('страница «не найдено» не по-русски', '', text.slice(0, 80)),
+      ])
+    }
+    if (inner !== undefined) {
+      window.faults = { session: 'refuse' }
+      await window.open(inner.path, { isReady: false })
+      await delay(7_000)
+      if (window.path() !== inner.path) {
+        const what = `${inner.path} → ${window.path()}`
+        note(inner.page, 'раз на портал', [ofPage('сбой чтения сессии выбросил со страницы', '', what)])
+      }
+    }
+    await closeQuietly(window)
+  }
+
+  async function openAs(role: string, who: Who, addresses: readonly Address[]): Promise<void> {
+    const window = await windowOf('телефон', who)
+    for (const { page, path } of addresses) {
+      await window.open(path)
+      if (window.path() !== path) continue
+      const refused = window.complaints.filter(({ rule }) => rule === 'сервер отказал')
+      note(
+        page,
+        `роль ${role}`,
+        refused.map(({ text }) => ofRequest('страница роли открыта, а запрос отказан', text, role)),
+      )
+    }
+    await closeQuietly(window)
+  }
+
+  const started = Date.now()
+  const scouts = await Promise.all(Array.from({ length: isWhole ? POOL : 1 }, () => windowOf('компьютер', main)))
+  const { addresses, missing } = await within(
+    limitFor(0),
+    findAddresses(scouts, { params: typeof params === 'function' ? params() : params, only }),
+  )
+  await Promise.all(scouts.map(closeQuietly))
+  troubles.push(...missing.map((page) => `${page}: на страницу не ведёт ни одна ссылка — назовите её адрес в params`))
+
+  const byLinks = addresses.toSorted((a, b) => Number(a.page.includes('[')) - Number(b.page.includes('[')))
+  const checked = await within(
+    limitFor(0),
+    checkRules(byLinks, async (path) => (await openEither(path, (asGuest) => open('телефон', asGuest)))?.window),
+  )
+  log(`Самопроверка: на ${checked.join(' и ')} увидели каждую вставленную поломку`)
+
+  const known = readKnown() ?? {}
+  let done = 0
+  const report = (isComplete: boolean): Report => {
+    const result = reportOf(seen, known, { by: 'inspect', isComplete, pages: done, failures: troubles })
+    writeJson(join(REPORTS, 'pages.json'), result)
+    return result
+  }
+
+  const deadline = Date.now() + limitFor(addresses.length)
+  const pressed = new Set<string>()
+  const forGuest = new Set<string>()
+  const queue = [...addresses]
+  await Promise.all(
+    Array.from({ length: POOL }, async () => {
+      for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+        const { page } = next
+        const began = Date.now()
+        const chosen = steps.filter((step) => !isQuick || step.isQuick)
+        const visited = await visit(next, { open, steps: chosen, pressed, deadline })
+        seen.push(...visited.seen)
+        troubles.push(...visited.failures)
+        if (visited.isForGuest) forGuest.add(page)
+        done += 1
+        /* Прерванный обход оставляет то, что успел. */
+        const { causes } = report(false)
+        const own = causes.filter(({ pages }) => pages.includes(page)).length
+        log(`${done} из ${addresses.length} ${page}: ${Math.round((Date.now() - began) / 1000)} с, находок ${own}`)
+      }
+    }),
+  )
+
+  if (isWhole) {
+    /* Чужая запись по адресу и должна отказать, поэтому роли смотрят страницы без id. */
+    const inner = addresses.filter(({ page }) => !page.includes('[') && !forGuest.has(page))
+    const session = main === undefined ? undefined : inner.find(({ page }) => page !== '/')
+    const last: [name: string, work: () => Promise<void>][] = [
+      ['раз на портал', () => inspectOnce(session)],
+      ...others.map(([role, who]): [string, () => Promise<void>] => [`роль ${role}`, () => openAs(role, who, inner)]),
+    ]
+    for (const [name, work] of last) {
+      await within(Math.max(deadline - Date.now(), 60_000), work()).catch((error: unknown) =>
+        troubles.push(`${name}: ${reasonOf(error)}`),
+      )
+    }
+  }
+  const isComplete = isWhole && troubles.length === 0
+  if (isUpdate) updateKnown(seen, known, { by: 'inspect', isComplete })
+  log(`Обход: ${Math.round((Date.now() - started) / 1000)} с`)
+  return report(isComplete)
+}

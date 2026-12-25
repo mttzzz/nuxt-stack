@@ -1,0 +1,233 @@
+/* ЗАПОЛНЯЕТ И ОТПРАВЛЯЕТ, А СЕРВЕР ОТКАЗЫВАЕТ. До него ни одна запись не доходит, поэтому нажимать можно всё. */
+import { setTimeout as delay } from 'node:timers/promises'
+
+import type { Finding, Spot } from '../browser/api.ts'
+import { until } from '../wait.ts'
+import type { InspectWindow } from '../window.ts'
+import { linesOf, SAYS, TECHNICAL } from './failures.ts'
+import { at } from './finding.ts'
+import { numbers, retype, years } from './input.ts'
+
+const MAX_FIELDS = 14
+const MAX_PICKS = 8
+const MAX_BUTTONS = 14
+
+const FIELDS =
+  'textarea:not([readonly]),input:not([type="hidden"],[type="checkbox"],[type="radio"],[type="file"],[type="search"],[readonly])'
+const OPTION = '[role="option"]:not([aria-disabled="true"],[data-disabled])'
+export const DIALOG = ':is([role="dialog"],[role="alertdialog"])'
+const SEND =
+  '^(?:сохран|созда|добав|отправ|примен|подтверд|войти|получить|приглас|обнов|запис|удал|заверш|закры|провер)'
+/* Окна открывают и такими словами. */
+const OPENS = /удал|заверш|закры|добав|созда|приглас/iu
+
+function valueFor({ role, type, inputMode, name }: Spot): string {
+  if (role === 'spinbutton' || type === 'number' || /numeric|decimal/u.test(inputMode)) return '7'
+  if (type === 'email' || /почт|e-?mail/iu.test(name)) return 'check@example.com'
+  if (type === 'tel' || /телефон/iu.test(name)) return '+375291234567'
+  if (type === 'url' || /ссылк|адрес сайт|url/iu.test(name)) return 'https://example.com/'
+  return 'Проверка осмотра'
+}
+
+async function pickFirst(window: InspectWindow, selector: string, index: number): Promise<void> {
+  const list = await window.call('spot', selector, index)
+  if (!list) return
+  await window.click(list)
+  const isFilled = async (): Promise<boolean> => (await window.call('names', OPTION)).length > 0
+  await until(isFilled, 600)
+  const option = await window.call('spot', OPTION, 0)
+  if (option) await window.click(option)
+  await delay(150)
+  if (await isFilled()) await window.press('Escape')
+}
+
+interface Typed {
+  index: number
+  field: Spot
+  value: string
+}
+
+/** Заполняет всё, что пусто или можно переписать; отдаёт набранное, чтобы потом сверить. */
+async function fill(window: InspectWindow, inside: string): Promise<Typed[]> {
+  const typed: Typed[] = []
+  const fields = `${inside} :is(${FIELDS})`
+  for (let index = 0; index < MAX_FIELDS; index += 1) {
+    const field = await window.call('spot', fields, index)
+    if (!field) break
+    if (/date|time|month|week|color|range/u.test(field.type)) continue
+    if (field.role === 'combobox') {
+      if (!field.value) await pickFirst(window, fields, index)
+      continue
+    }
+    await retype(window, field, valueFor(field))
+    await window.press('Tab')
+    typed.push({ index, field, value: (await window.call('spot', fields, index))?.value ?? '' })
+  }
+  const lists = `${inside} button[role="combobox"]`
+  for (let index = 0; index < MAX_PICKS; index += 1) {
+    const list = await window.call('spot', lists, index)
+    if (!list) break
+    if (list.isUnset) await pickFirst(window, lists, index)
+  }
+  return typed
+}
+
+/** Новые слова на экране, пока идёт это время. */
+async function listen(window: InspectWindow, usual: ReadonlySet<string>, ms: number): Promise<string> {
+  const said = new Set<string>()
+  const deadline = Date.now() + ms
+  do {
+    for (const line of await linesOf(window)) if (!usual.has(line)) said.add(line)
+    await delay(150)
+  } while (Date.now() < deadline)
+  return [...said].join(' ')
+}
+
+const writesOf = (window: InspectWindow, from: number): string[] =>
+  window.asked.slice(from).filter((request) => !/^(?:GET|HEAD|OPTIONS) /u.test(request))
+
+/** Отказ записи без слов или со словами для разработчика. */
+function wordsVerdict(rule: string, button: Spot, said: string, request: string): Finding[] {
+  const technical = TECHNICAL.exec(said)?.[0]
+  if (technical !== undefined) return [at(`${rule}: технический текст`, button, technical.slice(0, 60))]
+  if (SAYS.test(said)) return []
+  return [at(`${rule}: молчит`, button, `${request.slice(0, 60)}; нового на экране: «${said.slice(0, 60)}»`)]
+}
+
+/** Заполняет форму и отправляет двойным щелчком; `inside` — селектор окна, `where` — кнопка, которая его открыла. */
+export async function form(
+  window: InspectWindow,
+  { inside = '', where = '' }: { inside?: string; where?: string } = {},
+): Promise<Finding[]> {
+  const anyButton = `${inside} button`
+  /* Поле, которое сохраняет себя само, до сервера не дойдёт тоже. */
+  window.faults = { writes: 'refuse' }
+  const typed = await fill(window, inside)
+  const button = await window.call('spot', anyButton, await window.call('submit', anyButton, SEND))
+  if (!button) return []
+  const isDialog = inside !== ''
+  const [usual, from, path] = [new Set(await linesOf(window)), window.asked.length, window.path()]
+  window.faults = { writes: 'slow' }
+  await window.click(button)
+  await window.click(button)
+  await until(() => writesOf(window, from).length > 0, 500)
+  const found: Finding[] = []
+  const add = (finding: Finding): void => {
+    found.push(where === '' ? finding : { ...finding, where: `${where} → ${finding.where}` })
+  }
+
+  if (writesOf(window, from).length === 0) {
+    /* Форма не пустила: слова у полей обязаны быть русскими. */
+    for (const finding of await window.call('measure', 'open')) if (finding.rule === 'ошибка не по-русски') add(finding)
+    return found
+  }
+  let said = await listen(window, usual, 1_500)
+  await until(window.isQuiet, 3_000)
+  said += ` ${await listen(window, usual, 1_000)}`
+  const [request = '', ...more] = writesOf(window, from)
+  if (more.includes(request)) add(at('двойной щелчок: два запроса', button, request.slice(0, 70)))
+  for (const finding of wordsVerdict('отказ записи', button, said, request)) add(finding)
+
+  if (window.path() !== path) {
+    add(at('отказ записи: страница ушла', button, `→ ${window.path()}`))
+    return found
+  }
+  if (isDialog && (await window.call('names', inside)).length === 0) {
+    if (typed.length > 0) add(at('отказ записи: окно закрылось, набранное пропало', button, request.slice(0, 60)))
+    return found
+  }
+  for (const { index, field, value } of typed) {
+    const now = (await window.call('spot', `${inside} :is(${FIELDS})`, index))?.value
+    if (!value || now === undefined || now === value) continue
+    add(at('отказ записи: набранное стёрто', field, `было «${value}», стало «${now}»`))
+  }
+  if (await window.call('isBusy', anyButton, button.name)) add(at('отказ записи: кнопка крутится дальше', button))
+  return found
+}
+
+/** Та же форма без сети: сказать об этом, не крутиться и не отправить самой, когда сеть вернётся. */
+export async function formOffline(window: InspectWindow): Promise<Finding[]> {
+  window.faults = { writes: 'refuse' }
+  await fill(window, '')
+  const button = await window.call('spot', 'button', await window.call('submit', 'button', SEND))
+  if (!button) return []
+  const [usual, from] = [new Set(await linesOf(window)), window.asked.length]
+  const context = window.page.context()
+  window.faults = { writes: 'drop' }
+  await context.setOffline(true)
+  await window.click(button)
+  const said = await listen(window, usual, 2_500)
+  const sent = writesOf(window, from)
+  window.faults = { writes: 'refuse' }
+  await context.setOffline(false)
+  await until(() => writesOf(window, from).length > sent.length, 2_500)
+  const [late] = writesOf(window, from + sent.length)
+  const request = sent[0] ?? late
+  if (request === undefined) return []
+
+  const found = wordsVerdict('без сети', button, said, request)
+  if (late !== undefined) found.push(at('без сети: запись ушла сама, когда сеть вернулась', button, late.slice(0, 70)))
+  if (await window.call('isBusy', 'button', button.name)) found.push(at('без сети: кнопка крутится дальше', button))
+  return found
+}
+
+const BUTTONS =
+  'button:not([aria-haspopup],[role="combobox"],[role="tab"],[role="switch"],[role="checkbox"],[type="reset"])'
+
+/** Осматривает открытое окно: место, слова, цвета в обеих темах, числа, даты — и отправляет его форму. */
+async function inspectDialog(window: InspectWindow, name: string, usual: ReadonlySet<string>): Promise<Finding[]> {
+  const found = await window.call('measure', 'open')
+  for (const theme of ['light', 'dark'] as const) {
+    await window.call('setTheme', theme)
+    await window.call('finishAnimations')
+    found.push(...(await window.axe(DIALOG)))
+  }
+  found.push(...(await numbers(window, DIALOG)), ...(await years(window, DIALOG)))
+  const own = found
+    .filter(({ rule, kind }) => !usual.has(`${rule} | ${kind}`))
+    .map((finding) => ({ ...finding, where: `${name} → ${finding.where}` }))
+  return [...own, ...(await form(window, { inside: DIALOG, where: name }))]
+}
+
+/** Нажимает каждую кнопку. `pressed` — нажатые раньше: кнопки меню и шапки жмут один раз на весь портал. */
+export async function buttons(window: InspectWindow, path: string, pressed: Set<string>): Promise<Finding[]> {
+  const found: Finding[] = []
+  const usual = new Set((await window.call('measure', 'open')).map(({ rule, kind }) => `${rule} | ${kind}`))
+  const countDialogs = async (): Promise<number> => (await window.call('names', DIALOG)).length
+  let tried = 0
+  let isTouched = false
+  for (const { name, isShell } of await window.call('names', BUTTONS)) {
+    const key = `${isShell ? '' : path} ${name}`
+    if (pressed.has(key) || tried === MAX_BUTTONS) continue
+    /* Кнопку самой формы нажмёт её проверка. */
+    if (new RegExp(SEND, 'iu').test(name) && !OPENS.test(name)) continue
+    pressed.add(key)
+    tried += 1
+    window.faults = {}
+    if (isTouched) await window.open(path)
+    window.faults = { writes: 'refuse' }
+    const index = (await window.call('names', BUTTONS)).findIndex((other) => other.name === name)
+    const button = index === -1 ? undefined : await window.call('spot', BUTTONS, index)
+    if (!button) continue
+
+    const [lines, from, start, opened] = [
+      new Set(await linesOf(window)),
+      window.asked.length,
+      window.path(),
+      await countDialogs(),
+    ]
+    await window.click(button)
+    const isAnswered = async (): Promise<boolean> =>
+      window.path() !== start || writesOf(window, from).length > 0 || (await countDialogs()) > opened
+    isTouched = (await until(isAnswered, 500)) || (await linesOf(window)).some((line) => !lines.has(line))
+    if (window.path() !== start) continue
+    const [request] = writesOf(window, from)
+    if (request !== undefined) {
+      found.push(...wordsVerdict('отказ записи', button, await listen(window, lines, 2_000), request))
+    } else if ((await countDialogs()) > opened) {
+      await window.call('finishAnimations')
+      found.push(...(await inspectDialog(window, name, usual)))
+    }
+  }
+  return found
+}

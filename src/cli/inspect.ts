@@ -1,0 +1,52 @@
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+
+import { applyEnvTestFallback } from '../test/env.ts'
+import { KNOWN_FILE, newOf, type Report, REPORTS } from '../test/inspect/findings.ts'
+import { axeCode } from '../test/inspect/page.ts'
+import { type PagesOptions, walk } from '../test/inspect/walk.ts'
+
+const PAGES = 'test/pages.ts'
+
+async function loadPages(): Promise<PagesOptions<unknown>> {
+  if (!existsSync(PAGES)) throw new Error(`Нет ${PAGES}: опишите в нём страницы — export default definePages({ … })`)
+  const { default: pages }: { default?: PagesOptions<unknown> } = await import(resolve(PAGES))
+  if (pages === undefined) throw new Error(`${PAGES}: нет default-экспорта с definePages({ … })`)
+  return pages
+}
+
+function print({ pages, causes, failures, stale }: Report, isUpdate: boolean): void {
+  const fresh = newOf(causes)
+  const lines = [`\nСтраниц ${pages}, находок ${causes.length}, новых ${fresh.length} — ${REPORTS}/pages.json`]
+  for (const { text, weight, pages: where, look } of fresh) {
+    const places = `${where.slice(0, 3).join(', ')}${where.length > 3 ? ` и ещё ${where.length - 3}` : ''}`
+    lines.push(`- ${text} (мест ${weight}: ${places})`, `  ${look}`)
+  }
+  lines.push(...failures.map((failure) => `! не осмотрено — ${failure}`))
+  if (stale.length > 0)
+    lines.push(`Больше не встречаются, уберите из ${KNOWN_FILE}:`, ...stale.map((key) => `- ${key}`))
+  if (isUpdate) lines.push(`Записано в ${KNOWN_FILE}: впишите причины новым записям`)
+  else if (fresh.length > 0) lines.push(`Почините или впишите в ${KNOWN_FILE} с причиной; вписать все разом — --update`)
+  console.log(lines.join('\n'))
+}
+
+/** `nuxt-stack inspect`: код 1 — есть новые находки или осмотрено не всё. */
+export async function main(args: string[]): Promise<void> {
+  const { values } = parseArgs({
+    args,
+    options: { quick: { type: 'boolean' }, only: { type: 'string' }, update: { type: 'boolean' } },
+  })
+  const { quick: isQuick = false, only, update: isUpdate = false } = values
+  applyEnvTestFallback()
+  const pages = await loadPages()
+  await pages.stack.assertReady()
+  await pages.seed?.()
+  if ((await axeCode()) === undefined) console.log('Контраст и имена не проверяются: их считает axe-core, а его нет')
+  const { chromium } = await import('@playwright/test')
+  const browser = await chromium.launch()
+  const report = await walk(browser, pages, { isQuick, only, isUpdate, log: (line) => console.log(line) })
+  print(report, isUpdate)
+  /* Соединения посева с базой держали бы процесс открытым, а браузер гаснет вместе с ним. */
+  process.exit((newOf(report.causes).length > 0 && !isUpdate) || report.failures.length > 0 ? 1 : 0)
+}

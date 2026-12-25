@@ -1,0 +1,59 @@
+/* КОНТРАСТ И ИМЕНА считает axe-core: своё правило об имени окна не видело `aria-label` у кнопки, на которую ведёт `aria-labelledby`. */
+
+import type axe from 'axe-core'
+
+import type { Finding } from './api.ts'
+import { findingOn, labelOf } from './boxes.ts'
+
+declare global {
+  interface Window {
+    axe?: typeof axe
+  }
+}
+
+/** Правило axe и как сказать о нём человеку. */
+const RULES: Record<string, string> = {
+  'button-name': 'кнопка без имени',
+  'link-name': 'ссылка без имени',
+  label: 'поле без имени',
+  'select-name': 'список без имени',
+  'aria-input-field-name': 'поле без имени',
+  'aria-dialog-name': 'окно без имени',
+  'image-alt': 'картинка без описания',
+  'nested-interactive': 'кнопка внутри кнопки',
+  'duplicate-id-aria': 'один id у двух элементов',
+  'meta-viewport': 'страницу нельзя увеличить',
+}
+
+interface Contrast {
+  fgColor: string
+  bgColor: string
+  contrastRatio: number
+  expectedContrastRatio: string
+}
+
+export async function axeFindings(inside?: string): Promise<Finding[]> {
+  if (!window.axe) return []
+  const root = inside === undefined ? document : [...document.querySelectorAll(inside)].at(-1)
+  if (!root) return []
+  const { violations } = await window.axe.run(root, {
+    runOnly: { type: 'rule', values: ['color-contrast', ...Object.keys(RULES)] },
+    resultTypes: ['violations'],
+  })
+  return violations.flatMap(({ id, nodes }) =>
+    nodes.map(({ target, any: checks }) => {
+      const element = document.querySelector(String(target.at(-1))) ?? document.body
+      const contrast: Contrast | undefined = id === 'color-contrast' ? checks[0]?.data : undefined
+      if (contrast === undefined) return findingOn(RULES[id] ?? 'контраст', element, '')
+      /* Причина низкого контраста — пара цветов: сто строк серого по белому — одно решение. */
+      const { fgColor, bgColor, contrastRatio, expectedContrastRatio } = contrast
+      return {
+        rule: contrastRatio < 2 ? 'не прочесть' : 'контраст',
+        kind: `${fgColor} на ${bgColor}`,
+        isShared: true,
+        where: `${fgColor} на ${bgColor}, например ${labelOf(element)}`,
+        what: `${contrastRatio} при норме ${expectedContrastRatio}`,
+      }
+    }),
+  )
+}

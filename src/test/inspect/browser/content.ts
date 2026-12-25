@@ -1,0 +1,148 @@
+/* СЛОВА, ССЫЛКИ, КАРТИНКИ, ЦВЕТ: то, что видно на странице, когда она уже стоит. */
+
+import { isShown, type Scene, styleOf } from './boxes.ts'
+import type { Rule } from './layout.ts'
+
+interface Router {
+  currentRoute: { value: { matched: { path: string }[] } }
+  resolve: (path: string) => { matched: { path: string }[] }
+  getRoutes: () => { path: string; redirect?: unknown }[]
+  push: (path: string) => Promise<unknown>
+}
+
+interface NuxtApp {
+  $router?: Router
+  $colorMode?: { preference: string }
+}
+
+declare global {
+  var useNuxtApp: (() => NuxtApp) | undefined
+}
+
+/** Приложение Nuxt: у страницы не из сборки его нет. */
+export function nuxtApp(): NuxtApp | undefined {
+  try {
+    return globalThis.useNuxtApp?.()
+  } catch {
+    return undefined
+  }
+}
+
+const deadLink: Rule = (_, add) => {
+  const router = nuxtApp()?.$router
+  if (!router) return
+  /* Страниц мимо приложения роутер не знает: их открывают в новой вкладке. */
+  for (const link of document.querySelectorAll('a[href^="/"]:not([download],[target="_blank"])')) {
+    const path = link.getAttribute('href')!
+    if (/^\/(?:\/|(?:api|_nuxt)\/)|\.\w{2,5}(?:$|\?)/u.test(path)) continue
+    const route = router.resolve(path).matched.at(-1)?.path
+    if (route === undefined || route.includes('(.*)')) add('ссылка в никуда', link, path)
+  }
+}
+
+const FOCUSABLE =
+  'a[href],button,label,input,select,textarea,summary,[tabindex]:not([tabindex="-1"],[role="tabpanel"],[role="dialog"],[role="region"]),[role="option"],[role="menuitem"]'
+
+const mouseOnly: Rule = (_, add) => {
+  for (const element of document.querySelectorAll('body *')) {
+    if (styleOf(element).cursor !== 'pointer' || styleOf(element.parentElement!).cursor === 'pointer') continue
+    if (!isShown(element) || element.parentElement!.closest('svg') || element.closest(FOCUSABLE)) continue
+    if (element.querySelector('a[href],button,input,[tabindex]:not([tabindex="-1"])')) continue
+    add('только мышью', element, 'cursor: pointer, а фокус поставить нельзя')
+  }
+}
+
+/* WCAG 2.5.8: меньше 24×24 можно, если до соседней цели далеко. */
+const tinyTarget: Rule = ({ touch, controls }, add) => {
+  if (!touch) return
+  const boxes = controls.map((control) => ({ control, box: control.getBoundingClientRect() }))
+  for (const { control, box } of boxes) {
+    if (Math.min(box.width, box.height) >= 24 || styleOf(control).display === 'inline') continue
+    if (control.matches('input') && control.closest('label')) continue
+    const [x, y] = [box.left + box.width / 2, box.top + box.height / 2]
+    const isCrowded = boxes.some(
+      ({ control: other, box: next }) =>
+        !other.contains(control) &&
+        !control.contains(other) &&
+        Math.hypot(Math.max(next.left - x, 0, x - next.right), Math.max(next.top - y, 0, y - next.bottom)) < 12,
+    )
+    if (isCrowded)
+      add('мелкая цель', control, `${Math.round(box.width)}×${Math.round(box.height)} px вплотную к соседней`)
+  }
+}
+
+const JUNK =
+  /\b(?:undefined|NaN|null|TypeError|ZodError)\b|\[object Object\]|Invalid Date|\b(?:01\.01\.|1 января |1 янв\.? )1970|\{\{/u
+const RAW_ID = /^(?:c[a-z0-9]{24}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/u
+
+const junkText: Rule = ({ texts }, add) => {
+  for (const { raw, element } of texts) {
+    if (element.closest('pre,code')) continue
+    const junk = JUNK.exec(raw)?.[0]
+    if (junk !== undefined) add('мусор в тексте', element, junk)
+  }
+}
+
+const rawId: Rule = ({ texts }, add) => {
+  for (const { raw, element } of texts) {
+    if (RAW_ID.test(raw.trim()) && !element.closest('pre,code')) add('сырой id', element, raw.trim())
+  }
+}
+
+const englishError: Rule = (_, add) => {
+  for (const element of document.querySelectorAll<HTMLElement>(
+    '[role="alert"],[data-slot="error"],[data-slot="description"]',
+  )) {
+    if (!isShown(element)) continue
+    const text = element.innerText.trim()
+    if (/[a-z]{4,} [a-z]{2,}/iu.test(text) && !/[а-яё]/iu.test(text))
+      add('ошибка не по-русски', element, text.slice(0, 60))
+  }
+}
+
+/* Цвет приходит и в oklch: число из него считает холст. */
+function brightnessOf(color: string, canvas: CanvasRenderingContext2D): number | undefined {
+  canvas.clearRect(0, 0, 1, 1)
+  canvas.fillStyle = color
+  canvas.fillRect(0, 0, 1, 1)
+  const [red = 0, green = 0, blue = 0, alpha = 0] = canvas.getImageData(0, 0, 1, 1).data
+  /* Полупрозрачное решает подложка, а её мы меряем сами. */
+  return alpha < 242 ? undefined : (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
+}
+
+const foreignTheme: Rule = ({ width, height }: Scene, add) => {
+  const theme = ['light', 'dark'].find((name) => document.documentElement.classList.contains(name))
+  const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  if (theme === undefined || !canvas) return
+  for (const element of document.querySelectorAll('body *')) {
+    const box = element.getBoundingClientRect()
+    if (box.width * box.height < width * height * 0.1) continue
+    if (!isShown(element) || element.closest('canvas,img,video,iframe,svg')) continue
+    const brightness = brightnessOf(styleOf(element).backgroundColor, canvas)
+    if (brightness === undefined || (theme === 'light' ? brightness >= 0.25 : brightness <= 0.75)) continue
+    add('чужая тема', element, `яркость ${brightness.toFixed(2)} в теме ${theme}`)
+  }
+}
+
+export const CONTENT: Rule[] = [deadLink, mouseOnly, tinyTarget, junkText, rawId, englishError, foreignTheme]
+
+const brokenImage: Rule = (_, add) => {
+  for (const image of document.images) {
+    if (isShown(image) && image.complete && image.naturalWidth === 0) {
+      add('битая картинка', image, (image.currentSrc || image.src).slice(0, 100))
+    }
+  }
+}
+
+/** Заготовки и экран загрузки приложения. */
+export const LOADING = '[data-sdg-loading],[aria-busy="true"],.animate-pulse,[data-slot="skeleton"]'
+
+const endlessLoading: Rule = (_, add) => {
+  for (const waiting of document.querySelectorAll(LOADING)) {
+    if (!isShown(waiting) || waiting.parentElement?.closest(LOADING)) continue
+    add('вечная загрузка', waiting, 'страница стоит, а заготовка на месте')
+  }
+}
+
+/** Только для страницы, которой дали догрузиться. */
+export const LOADED: Rule[] = [brokenImage, endlessLoading]
