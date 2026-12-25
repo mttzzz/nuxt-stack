@@ -1,4 +1,5 @@
-/* Уборка, которую убили на полпути: файл уже стёрт, строка ещё есть. Аргументы — адрес базы и каталог файлов. */
+/* Уборка, которую убили на полпути: у первого файла объект уже стёрт, а строка ещё есть, до второго очередь дошла, но объект на месте.
+   Аргументы — адрес базы и каталог файлов. */
 
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
@@ -9,18 +10,24 @@ import { openStorage } from './kit.ts'
 
 const [, , url = '', root = ''] = process.argv
 const storage = openStorage()
-let deleted = 0
+const erased = Promise.withResolvers<void>()
+let calls = 0
 
 const { collect } = createUploads({
   db: drizzle({ client: postgres(url, { prepare: false }) }),
   storage: {
     ...storage,
     async delete(key) {
-      await storage.delete(key)
-      deleted += 1
-      if (deleted === 3) process.kill(process.pid, 'SIGKILL')
+      calls += 1
+      if (calls === 1) {
+        await storage.delete(key)
+        erased.resolve()
+        await Promise.withResolvers<void>().promise
+      }
+      await erased.promise
+      process.kill(process.pid, 'SIGKILL')
     },
   },
-  purposes: { contract: { rule: fileRule({ maxMb: 1 }), folder: (deal) => `${root}/${deal}/files` } },
+  purposes: { contract: { rule: fileRule({ maxMb: 1 }), folder: (deal) => `${root}/deals/${deal}/files` } },
 })
 await collect()

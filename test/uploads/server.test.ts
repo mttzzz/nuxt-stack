@@ -45,7 +45,7 @@ const open = (db: PostgresJsDatabase, own: Storage = storage, contract: Partial<
     purposes: {
       contract: {
         rule: fileRule({ maxMb: 1, formats: ['PDF', 'JPG', 'PNG'] }),
-        folder: (deal) => `${root}/${deal}/files`,
+        folder: (deal) => `${root}/deals/${deal}/files`,
         ...contract,
       },
       note: { rule: fileRule({ maxMb: 1 }), folder: (deal) => `${root}/notes-${deal}` },
@@ -446,7 +446,7 @@ describe('удаление и уборка', () => {
     const files = [
       other,
       storage.publicUrl(other),
-      `${root}/1/files/../../12/files/${other.split('/').at(-1)!}`,
+      `${root}/deals/1/files/../../12/files/${other.split('/').at(-1)!}`,
       storage.publicUrl(other).replace('http://', 'http://other.'),
       '',
     ]
