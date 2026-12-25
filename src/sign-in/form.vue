@@ -3,7 +3,7 @@
    проекта; логотип, фон и слова — пропсы и слоты. Свои стили — обычный CSS: Tailwind проекта классов пакета не читает, а значок из
    пакета не попал бы в набор иконок сборки. */
 
-import { navigateTo, useRoute } from 'nuxt/app'
+import { navigateTo, useNuxtApp, useRoute } from 'nuxt/app'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import { UAlert, UButton, UFormField, UInput, UPinInput, USeparator } from '#components'
@@ -95,6 +95,13 @@ const {
 })
 depart = leave === undefined ? useSignInReturn({ route: useRoute(), navigate: navigateTo, busy }) : () => leave()
 
+/* Форма бывает и в готовом HTML, и пока едет приложение, в ней уже печатают, а менеджер паролей — подставляет. Читаем поле раньше, чем Vue
+   запишет в него своё. Только при первом открытии: при переходе на экране ещё прежняя страница. */
+if (import.meta.client && useNuxtApp().isHydrating) {
+  email.value = document.querySelector<HTMLInputElement>('input[name="email"]')?.value ?? ''
+}
+const isStarted = ref(false)
+
 const addressError = ref<string>()
 watch(email, () => {
   addressError.value = undefined
@@ -163,16 +170,18 @@ watch(
 )
 
 onMounted(async () => {
-  if (email.value !== '') return
+  isStarted.value = true
+  const typed = email.value
   const [sentAt, sentTo = ''] = kept(SENT_CODE).split(' ')
-  if (ADDRESS.test(sentTo) && Date.now() - Number(sentAt) < SENT_CODE_MS) {
+  /* Набранное до запуска главнее запомненного. Но начал он тот же адрес — это он и вернулся, с кодом. */
+  if (ADDRESS.test(sentTo) && sentTo.startsWith(typed) && Date.now() - Number(sentAt) < SENT_CODE_MS) {
     resume(sentTo, Number(sentAt))
     await nextTick()
     focusCode()
     return
   }
   const last = kept(LAST_EMAIL)
-  if (!ADDRESS.test(last)) return
+  if (typed !== '' || !ADDRESS.test(last)) return
   email.value = last
   await nextTick()
   /* Другой человек просто печатает свой адрес поверх. */
@@ -284,13 +293,14 @@ const openDevLogin = (address: string): unknown =>
             >
               {{ waitLabel }}
             </p>
+            <!-- До запуска выключена: включённую по Enter отправил бы сам браузер, и адрес человека остался бы в журнале сервера. -->
             <UButton
               type="submit"
               label="Получить код"
               block
               size="xl"
               :loading="busy"
-              :disabled="email === ''"
+              :disabled="!isStarted || email === ''"
             />
           </form>
 
