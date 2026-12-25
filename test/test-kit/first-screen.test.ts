@@ -166,7 +166,9 @@ describe('первый экран собранного проекта', () => {
     /* Как ставит `bun install`: команду из сообщения запускаем как есть. */
     await mkdir(join(dir, 'node_modules/.bin'), { recursive: true })
     await symlink('../@playwright/test/cli.js', join(dir, 'node_modules/.bin/playwright'))
-    await Promise.all([buildFixture(own, {}), buildFixture(shared, { FIXTURE_SHARED_CHART: '1' })])
+    /* Не разом: две сборки Nuxt вдвое поднимают память, а выигрывают секунды. */
+    await buildFixture(own, {})
+    await buildFixture(shared, { FIXTURE_SHARED_CHART: '1' })
 
     host = await serve(dir)
     /* Шлюз, который до сервера просьбу о сжатии не доносит. */

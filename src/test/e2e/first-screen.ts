@@ -48,6 +48,7 @@ const KINDS: Partial<Record<string, FirstScreenKind>> = {
 }
 /* Замер повторяется байт в байт, запас — на мелкие правки. Доля не годится: 3 % тяжёлой страницы — это целый набор значков. */
 const SPREAD_KB = 4
+/* Запрос, который страница откладывает таймером короче этого срока, — всё то же ожидание. */
 const QUIET_MS = 100
 const READY_TIMEOUT_MS = 20_000
 
@@ -122,8 +123,8 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
   /* Остановлены до следующей волны. */
   const held = new Map<string, { requestId: string; url: string; kind: FirstScreenKind }>()
   const sent = new Map<string, FirstScreenFile>()
-  /* Страница попросила, а мы ещё не остановили, — или отправили, а ответа ещё нет. */
-  const pending = new Set<string>()
+  /* Адреса: страница попросила, а мы ещё не остановили, — или отправили, а ответа ещё нет. */
+  const pending = new Map<string, string>()
   let navigation: string | undefined
   let events = 0
   let steps = 0
@@ -138,17 +139,17 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
       const file = { url, kind, kb: 0, step: steps }
       files.push(file)
       sent.set(id, file)
-      pending.add(id)
+      pending.set(id, url)
     }
     held.clear()
   }
 
   cdp.on('Network.requestWillBeSent', (asked: Asked) => {
-    const { requestId, initiator } = asked
+    const { requestId, initiator, request } = asked
     events += 1
     if (!isAwaited(asked)) return
     awaited.add(requestId)
-    if (!held.has(requestId) && !afterPreflight.has(requestId)) pending.add(requestId)
+    if (!held.has(requestId) && !afterPreflight.has(requestId)) pending.set(requestId, request.url)
     if (initiator.requestId === undefined) return
     afterPreflight.add(initiator.requestId)
     pending.delete(initiator.requestId)
@@ -177,8 +178,7 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
     if (requestId !== navigation) return
     /* Прежней страницы больше нет, и ответов на её запросы не будет. */
     held.clear()
-    pending.clear()
-    pending.add(requestId)
+    for (const id of pending.keys()) if (id !== navigation) pending.delete(id)
   })
   cdp.on('Network.loadingFinished', ({ requestId, encodedBodyLength = 0 }: Finished) => {
     events += 1
@@ -206,8 +206,7 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
     let seen: number
     do {
       if (performance.now() > deadline) {
-        const endless = [...pending].flatMap((id) => sent.get(id)?.url ?? [])
-        const reason = endless.length > 0 ? `не кончился ответ ${endless.join(', ')}` : `нет «${ready}»`
+        const reason = pending.size > 0 ? `не кончился ответ ${[...pending.values()].join(', ')}` : `нет «${ready}»`
         const seconds = String(READY_TIMEOUT_MS / 1000)
         throw new Error(`${page.url()}: экран не готов за ${seconds} с — ${reason}\n${describeFirstScreen({ files })}`)
       }
