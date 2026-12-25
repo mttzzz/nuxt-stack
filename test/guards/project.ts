@@ -37,6 +37,7 @@ export const GREEN: Readonly<Record<string, string>> = {
     name: 'my-app',
     scripts: {
       build: 'bun --bun nuxt build',
+      check: 'nuxt-stack check',
       fmt: 'bun fmt --no-script',
       'fmt:check': 'bun fmt --no-script --check',
       lint: 'bun lint --no-script --type-aware -f unix',

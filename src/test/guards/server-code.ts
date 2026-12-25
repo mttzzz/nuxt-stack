@@ -252,7 +252,8 @@ function strictDiagnostics(project: Checkout, queries: readonly Query[]): Diagno
     '--pretty',
     'false',
   ]
-  const { stdout, stderr } = spawnSync(process.execPath, ['check', '-p', config, ...flags], {
+  /* Without `--no-script` Bun runs the project's own `check` script instead. */
+  const { stdout, stderr } = spawnSync(process.execPath, ['check', '--no-script', '-p', config, ...flags], {
     cwd: project.root,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
