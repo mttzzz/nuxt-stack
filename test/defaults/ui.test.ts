@@ -443,8 +443,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     )
 
     test('the code of a notice was lost to a short break: it comes with the network, and the next loss has words', async () => {
-      const notice = await chunkWith('toast.close')
+      const [notice, wanted] = [await chunkWith('toast.close'), await chunkWith('страница по ссылке')]
       page = await browser.newPage()
+      /* The page behind the link never comes, or it would have been fetched ahead and opened without a network. */
+      await page.route(`**/${wanted}`, (route) => route.abort())
       let isLost = false
       await page.route(`**/${notice}`, (route) => {
         isLost = true
@@ -452,12 +454,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       })
       await page.goto(`${origin}/links`)
       await until(async () => isLost)
+      /* Both Nuxt UI and, three seconds later, the package have their try. */
+      await page.waitForTimeout(4000)
       await page.unroute(`**/${notice}`)
       const asked = page.waitForResponse(`**/${notice}`)
-      /* Both the package and Nuxt UI have had their try by now. */
-      await page.waitForTimeout(3500)
       await page.evaluate(() => window.dispatchEvent(new Event('online')))
-      await (await asked).finished()
+      await asked
+      await page.waitForTimeout(500)
       await page.context().setOffline(true)
       await link().click()
       await page.locator('[data-slot="title"]').filter({ hasText: 'Страница не открылась' }).waitFor()

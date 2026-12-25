@@ -9,6 +9,12 @@
 - **New guard `lockedCommits`.** A commit replaced by hand in `bun.lock` leaves the archive and its checksum of the former one, and `bun install --frozen-lockfile`
   installs the old code without a word. Edit `package.json` only and run `bun install`; what is installed says `node_modules/@mttzzz/nuxt-stack/.bun-tag`.
 - **The code of notices is asked for again when the network is back.** Lost to a short break right after opening, it never came, and later losses were silent.
+- **`nuxt-stack check:live --sign-in password`** for a portal without codes by mail: its sign-in form is asked at `/sign-in/email`.
+- **`accessTable`, `self`:** the caller now stands in place of any person, not only of those in `people`: any record that is a row of the
+  table holding all of the signed-in (`{ userId }` of a stranger in the body no longer fails with "no person in the request").
+- **`accessTable`, exports:** an answer that is neither text nor JSON is no longer compared to find unknown query parameters, so
+  snapshot lines of exports stop changing from run to run. Re-record the snapshot once if it had such a parameter; name a parameter you
+  want probed in `bodies`.
 - **The phone width at the end of an e2e test no longer makes things up.** With an anchored popup open, a keyboard the test drew or the sides
   of a turned phone emulated, the address is loaded anew on a phone instead of resizing the page (a test that answers requests itself is not
   measured there then). The phone width now runs the touch rules too: with a known-findings file, tests may fail on new findings such as a

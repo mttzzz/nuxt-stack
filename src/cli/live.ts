@@ -35,6 +35,14 @@ const CLOSED_AUTH_READS = ['/list-sessions', '/admin/list-users', '/admin/get-us
    itself is never reached. */
 const SIGN_IN_ANSWERS = { refuse: '403 EMAIL_NOT_ALLOWED', allow: '400 INVALID_EMAIL' } as const
 
+/** Ways to sign in, `--sign-in`: the endpoint and what it is asked. The answers of the first depend on `--unknown-email`, the other says less. */
+const SIGN_IN_WAYS = {
+  code: { path: '/email-otp/send-verification-otp', body: { email: 'check', type: 'sign-in' } },
+  password: { path: '/sign-in/email', body: { email: 'check', password: 'check' } },
+} as const
+
+const isSignInWay = (way: string): way is keyof typeof SIGN_IN_WAYS => Object.hasOwn(SIGN_IN_WAYS, way)
+
 export type CheckState = 'ok' | 'failed' | 'skipped'
 
 export interface LiveCheck {
@@ -64,6 +72,8 @@ interface Context {
   hasBetterAuth: boolean
   /** `--closed`. */
   closed: string | undefined
+  /** `--sign-in`. */
+  signInWay: keyof typeof SIGN_IN_WAYS
   /** Sign-in form answers the project expects: `--unknown-email`. */
   signInAnswers: readonly string[]
   /** Queries the site itself; `path` is from the root. */
@@ -145,12 +155,13 @@ async function checkClosedAuth({ hasBetterAuth, get }: Context): Promise<Verdict
 /* The address is invalid: with open registration a real-looking one would get an email, and whether it is
    open cannot be seen from outside. `Origin` is that of the site's own page: without it Better Auth would
    answer even where it does not let in people from the site's own address. */
-async function checkSignIn({ hasBetterAuth, signInAnswers, origin, get }: Context): Promise<Verdict> {
+async function checkSignIn({ hasBetterAuth, signInWay, signInAnswers, origin, get }: Context): Promise<Verdict> {
   if (!hasBetterAuth) return ['skipped', 'Better Auth в проекте нет']
-  const answer = await get('/api/auth/email-otp/send-verification-otp', {
+  const { path, body } = SIGN_IN_WAYS[signInWay]
+  const answer = await get(`/api/auth${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin },
-    body: JSON.stringify({ email: 'check', type: 'sign-in' }),
+    body: JSON.stringify(body),
   })
   if (answer.status === 429) return ['skipped', '429: предел запросов, повторите позже']
   const outcome = `${String(answer.status)} ${String(parseJson(answer).code)}`
@@ -236,15 +247,27 @@ export async function checkLive(root: string, args: readonly string[]): Promise<
   const { values, positionals } = parseArgs({
     args: [...args],
     allowPositionals: true,
-    options: { build: { type: 'string' }, closed: { type: 'string' }, 'unknown-email': { type: 'string' } },
+    options: {
+      build: { type: 'string' },
+      closed: { type: 'string' },
+      'sign-in': { type: 'string', default: 'code' },
+      'unknown-email': { type: 'string' },
+    },
   })
   const origin = siteAddress(positionals[0])
-  const { build: expected, closed, 'unknown-email': unknownEmail } = values
+  const { build: expected, closed, 'sign-in': signInWay, 'unknown-email': unknownEmail } = values
   if (expected !== undefined && expected.length < 7) throw new Error(`--build ${expected}: нужно хотя бы семь знаков`)
   if (closed?.startsWith('/') === false) throw new Error(`--closed ${closed}: нужен путь, например /api/orders`)
-  const signInAnswers = Object.entries(SIGN_IN_ANSWERS).flatMap(([way, answer]) =>
-    unknownEmail === undefined || unknownEmail === way ? [answer] : [],
-  )
+  if (!isSignInWay(signInWay)) throw new Error(`--sign-in ${signInWay}: допустимо code или password`)
+  if (signInWay === 'password' && unknownEmail !== undefined) {
+    throw new Error('--unknown-email is about sign-in by code: with --sign-in password a stranger is never told apart')
+  }
+  const signInAnswers =
+    signInWay === 'password'
+      ? [SIGN_IN_ANSWERS.allow]
+      : Object.entries(SIGN_IN_ANSWERS).flatMap(([way, answer]) =>
+          unknownEmail === undefined || unknownEmail === way ? [answer] : [],
+        )
   if (signInAnswers.length === 0) {
     throw new Error(`--unknown-email ${unknownEmail ?? ''}: допустимо refuse или allow, как в portal()`)
   }
@@ -266,6 +289,7 @@ export async function checkLive(root: string, args: readonly string[]): Promise<
     hasScripts: options.features.noScripts === false,
     hasBetterAuth: 'better-auth' in dependencies,
     closed,
+    signInWay,
     signInAnswers,
     async get(path, question) {
       const answer = await ask(origin + path, question)

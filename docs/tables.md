@@ -96,6 +96,8 @@ It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page r
   number is broken inside its own column and never runs under the next one; give such a column a larger `minWidth` to keep it on one line.
 - **A column for wider screens:** `meta: { from: 'sm' }` (`md`, `lg`, `xl`, `2xl`) shows it once the table is that wide — Tailwind's breakpoints,
   measured on the table, so a panel on a laptop counts as narrow. The rest take its room.
+  To show the value elsewhere in a narrow table, repeat it in the first cell with `@min-[40rem]:hidden` (`48rem` for `md`): Tailwind's own `@sm` and
+  `@md` are other widths. It is in the page twice then, so `getByText` in a test needs `.filter({ visible: true })`.
 - **A row** leads to a page (`to`; a new tab with Ctrl or the wheel) or opens a panel (`@open`). Links, buttons and fields inside it act on their
   own: they need no `@click.stop`. Selecting text does not open the row.
 - **The selection** (`v-model:selected`) is the rows themselves, those that left the screen after a search or a sort included: take the sum over them

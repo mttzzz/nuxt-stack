@@ -702,6 +702,14 @@ describe('check:live', () => {
     expect(refused).toEqual({ 'форма входа': expect.stringContaining('ждали 403 EMAIL_NOT_ALLOWED, пришло 400') })
   })
 
+  test('a portal with passwords: its own endpoint is asked, and no way is taken for the other', async () => {
+    const site = await startSite(deployed, { FIXTURE_FLAWS: 'password' })
+    const byPassword = ['--build', COMMIT.slice(0, 7), '--closed', '/api/orders', '--sign-in', 'password']
+    expect(wrong(await check(site, byPassword))).toEqual({})
+    await site.stop()
+    expect(wrong(await check(live, byPassword))).toEqual({ 'форма входа': expect.stringContaining('пришло 404') })
+  })
+
   test('в портале забыли и сломали всё сразу — краснеет каждая строка, и только она', async () => {
     const site = await startSite(deployed, {
       FIXTURE_FLAWS: 'no-database no-portal',
@@ -874,6 +882,8 @@ describe('check:live', () => {
     ['короткий номер сборки', ['--build', 'c0ff'], 'хотя бы семь знаков'],
     ['ручка без косой черты', ['--closed', 'api/orders'], 'нужен путь'],
     ['неизвестный ответ незнакомцу', ['--unknown-email', 'reject'], 'refuse или allow'],
+    ['an unknown way to sign in', ['--sign-in', 'magic'], 'code или password'],
+    ['a word about strangers beside a password', ['--sign-in', 'password', '--unknown-email', 'allow'], 'by code'],
   ])('позвали не так: %s', async (_name, args, problem) => {
     await expect(check(live, args)).rejects.toThrow(problem)
   })

@@ -54,7 +54,7 @@ const COMMANDS: Record<string, { usage: string; run: (args: string[]) => Promise
   },
   'check:live': {
     usage:
-      '<адрес сайта> [--build <коммит>] [--closed /api/…] [--unknown-email refuse|allow] — жив ли сайт после выкатки',
+      '<адрес сайта> [--build <коммит>] [--closed /api/…] [--sign-in password] [--unknown-email refuse|allow] — жив ли сайт после выкатки',
     run: async (args) => (await import('./live.ts')).main(args),
   },
   'deps-freshness': {
