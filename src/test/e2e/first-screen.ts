@@ -53,8 +53,11 @@ const READY_TIMEOUT_MS = 20_000
 
 /* События протокола, только нужные поля. Поимённо, потому что у проекта без Playwright их типов нет. */
 interface Asked {
-  url: string
-  headers: Record<string, string>
+  requestId: string
+  loaderId: string
+  type?: string
+  initiator: { type: string; requestId?: string }
+  request: { url: string; headers: Record<string, string> }
 }
 interface Paused {
   requestId: string
@@ -62,43 +65,48 @@ interface Paused {
   redirectedRequestId?: string
   frameId: string
   resourceType: string
-  request: Asked
+  request: { url: string }
 }
 interface Finished {
   requestId: string
   encodedBodyLength?: number
 }
 
+/* Ждёт ли этого сама страница. Воркер — не она (`loaderId` пуст), и о конце его ответов браузер ей не сообщает. `prefetch` — впрок: файл,
+   который понадобится экрану, страница попросит ещё раз. favicon нужен браузеру с окном. `blob:` и `data:` по сети не идут. */
+function isAwaited({ loaderId, type, initiator, request }: Asked): boolean {
+  if (initiator.type === 'preflight') return true
+  const isFavicon = type === 'Other' && initiator.type === 'other'
+  const isPrefetch = request.headers['Sec-Purpose'] === 'prefetch'
+  return loaderId !== '' && !isFavicon && !isPrefetch && request.url.startsWith('http')
+}
+
 /* Исполняется в странице раньше её кода. До простоя откладывают то, без чего экран обойдётся: Nuxt — страницы по ссылкам, трекер ошибок —
    себя. Ответа на `keepalive` и beacon не ждёт никто: так уходят отчёты. При замере не происходит ни того, ни другого. */
 function dropLater(): void {
-  const { fetch } = window
+  const { fetch: send } = window
   Object.assign(window, {
     requestIdleCallback: () => 0,
-    fetch: (input: RequestInfo | URL, init?: RequestInit) => {
-      const isDetached = init?.keepalive ?? (input instanceof Request && input.keepalive)
-      return isDetached ? new Promise(() => {}) : fetch(input, init)
+    /* `fetch` берут и из пустого фрейма, которого уже нет: без `this` того, кто позвал, запрос бы не ушёл. */
+    fetch(this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+      const isDetached = init?.keepalive ?? (input as Request).keepalive
+      return isDetached ? new Promise(() => {}) : Reflect.apply(send, this, [input, init])
     },
   })
   navigator.sendBeacon = () => true
 }
 
 /* Исполняется в странице и отвечает, когда та затихла: прошли короткие таймеры, за ними кадр (раскладка просит шрифты, наблюдатели — строки
-   списка) и все задачи. Пока нет стиля, нет и кадров; бывают они заморожены и без причины, поэтому у ожидания есть срок. */
+   списка) и все задачи. Пока стиль в пути, кадров нет, поэтому у ожидания есть срок. */
 async function settled(ms: number): Promise<boolean> {
   const idle = (delay: number) => scheduler.postTask(() => true, { priority: 'background', delay })
   await idle(ms)
-  const styles = document.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')
-  const canPaint = document.body !== null && Array.from(styles).every(({ sheet }) => sheet !== null)
-  if (canPaint) await Promise.race([new Promise(requestAnimationFrame), idle(ms * 5)])
+  await Promise.race([new Promise(requestAnimationFrame), idle(ms * 4)])
   return idle(0)
 }
 
-/* `prefetch` не отправляем: понадобится файл экрану — страница попросит его ещё раз, и тогда он в счёт. */
-const isPrefetch = ({ headers }: Asked): boolean => headers['Sec-Purpose'] === 'prefetch'
-
 /**
- * Открывает адрес с пустым кешем и считает всё, что пришло по сети, пока не появилось `ready`, — вместе с тем, что попросил сам экран:
+ * Открывает адрес с выключенным кешем и считает всё, что пришло по сети, пока не появилось `ready`, — вместе с тем, что попросил сам экран:
  * значками и шрифтом. Только Chromium: протокола DevTools у других движков нет.
  *
  * Ответы страница получает волнами: всё, о чём она попросила, уходит разом, а следующая волна — когда ответы пришли и страница затихла.
@@ -108,11 +116,14 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
   const cdp = await page.context().newCDPSession(page)
   const { frameTree } = await cdp.send('Page.getFrameTree')
   const files: FirstScreenFile[] = []
-  const sent = new Map<string, FirstScreenFile>()
+  const awaited = new Set<string>()
+  /* Запросы, о которых браузер сперва спрашивает разрешения (OPTIONS): до ответа на него он их не остановит. */
+  const afterPreflight = new Set<string>()
+  /* Остановлены до следующей волны. */
   const held = new Map<string, { requestId: string; url: string; kind: FirstScreenKind }>()
+  const sent = new Map<string, FirstScreenFile>()
   /* Страница попросила, а мы ещё не остановили, — или отправили, а ответа ещё нет. */
   const pending = new Set<string>()
-  const cancelled = new Set<string>()
   let navigation: string | undefined
   let events = 0
   let steps = 0
@@ -120,31 +131,36 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
   /* Отказ — запроса больше нет: страница отменила его или ушла. */
   const send = (requestId: string) => void cdp.send('Fetch.continueRequest', { requestId }).catch(() => {})
   const sendHeld = () => {
-    if (held.size > 0) steps += 1
+    if ([...held.keys()].some((id) => awaited.has(id))) steps += 1
     for (const [id, { requestId, url, kind }] of held) {
+      send(requestId)
+      if (!awaited.has(id)) continue
       const file = { url, kind, kb: 0, step: steps }
       files.push(file)
       sent.set(id, file)
       pending.add(id)
-      send(requestId)
     }
     held.clear()
   }
 
-  cdp.on('Network.requestWillBeSent', ({ requestId, request }: { requestId: string; request: Asked }) => {
+  cdp.on('Network.requestWillBeSent', (asked: Asked) => {
+    const { requestId, initiator } = asked
     events += 1
-    if (!held.has(requestId) && !isPrefetch(request)) pending.add(requestId)
+    if (!isAwaited(asked)) return
+    awaited.add(requestId)
+    if (!held.has(requestId) && !afterPreflight.has(requestId)) pending.add(requestId)
+    if (initiator.requestId === undefined) return
+    afterPreflight.add(initiator.requestId)
+    pending.delete(initiator.requestId)
   })
   cdp.on('Fetch.requestPaused', (paused: Paused) => {
-    const { requestId, networkId, redirectedRequestId, resourceType, request } = paused
+    const { requestId, networkId = requestId, redirectedRequestId, resourceType, request } = paused
     events += 1
-    /* Без `networkId` — запрос самого браузера. Шрифт он останавливает дважды, а ожидание это одно; переадресация — ещё одно. */
-    if (networkId === undefined || (sent.has(networkId) && redirectedRequestId === undefined)) {
+    /* Шрифт браузер останавливает дважды, а ожидание это одно. Переадресация — ещё одно. */
+    if (sent.has(networkId) && redirectedRequestId === undefined) {
       send(requestId)
       return
     }
-    /* Отмена, бывает, обгоняет остановку. */
-    if (isPrefetch(request) || cancelled.has(networkId)) return
     const isNavigation = resourceType === 'Document' && paused.frameId === frameTree.frame.id
     if (isNavigation) held.clear()
     pending.delete(networkId)
@@ -155,7 +171,9 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
       sendHeld()
     }
   })
-  cdp.on('Network.responseReceived', ({ requestId }: { requestId: string }) => {
+  cdp.on('Network.responseReceived', ({ requestId, type }: { requestId: string; type: string }) => {
+    /* Поток событий не кончится вовсе, а звук браузер качает, пока его слушают. */
+    if (type === 'EventSource' || type === 'Media') pending.delete(requestId)
     if (requestId !== navigation) return
     /* Прежней страницы больше нет, и ответов на её запросы не будет. */
     held.clear()
@@ -170,11 +188,16 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
   })
   cdp.on('Network.loadingFailed', ({ requestId }: { requestId: string }) => {
     events += 1
-    cancelled.add(requestId)
+    /* Отменённого страница не ждёт, даже если остановка ещё в пути. */
+    awaited.delete(requestId)
     pending.delete(requestId)
-    held.delete(requestId)
   })
-  await Promise.all([cdp.send('Network.enable'), cdp.send('Network.clearBrowserCache'), cdp.send('Fetch.enable')])
+  await Promise.all([
+    cdp.send('Network.enable'),
+    /* Перехват чужих адресов в `standTest` кеш и так выключает: числа с ним и без него обязаны быть одни. */
+    cdp.send('Network.setCacheDisabled', { cacheDisabled: true }),
+    cdp.send('Fetch.enable'),
+  ])
   await page.addInitScript(dropLater)
 
   const deadline = performance.now() + READY_TIMEOUT_MS
@@ -183,14 +206,10 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
     let seen: number
     do {
       if (performance.now() > deadline) {
-        const waited = [...pending].flatMap((id) => sent.get(id)?.url ?? [])
-        throw new Error(
-          [
-            `«${ready}» нет на экране ${page.url()} спустя ${String(READY_TIMEOUT_MS / 1000)} с`,
-            ...(waited.length > 0 ? [`Ответ не кончился: ${waited.join(', ')}`] : []),
-            describeFirstScreen({ files }),
-          ].join('\n'),
-        )
+        const endless = [...pending].flatMap((id) => sent.get(id)?.url ?? [])
+        const reason = endless.length > 0 ? `не кончился ответ ${endless.join(', ')}` : `нет «${ready}»`
+        const seconds = String(READY_TIMEOUT_MS / 1000)
+        throw new Error(`${page.url()}: экран не готов за ${seconds} с — ${reason}\n${describeFirstScreen({ files })}`)
       }
       seen = events
       await page.waitForFunction(settled, QUIET_MS)

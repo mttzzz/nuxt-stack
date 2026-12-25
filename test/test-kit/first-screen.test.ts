@@ -15,8 +15,8 @@ import { installProject, type Outcome, type PlaywrightRun, readReport, run, runP
 setDefaultTimeout(60_000)
 
 const pathOf = (url: string) => new URL(url).pathname
-/** Ожидания по порядку: `1 /orders`. */
-const chainOf = ({ files }: FirstScreen) => files.map(({ step, url }) => `${String(step)} ${pathOf(url)}`)
+/** Ожидания по порядку: `1 /orders`. Внутри одного ожидания порядок ничего не значит. */
+const chainOf = ({ files }: FirstScreen) => files.map(({ step, url }) => `${String(step)} ${pathOf(url)}`).toSorted()
 
 /* Страницы из одного скрипта: каждая просит по сети своим порядком. */
 const show = "document.body.append(document.createElement('input'))"
@@ -28,18 +28,39 @@ const site: Record<string, string> = {
     location.replace('/landed')
     setTimeout(() => fetch('/api/abandoned'), 5)`,
   '/apart': `
-    await fetch('/api/session')
+    await fetch('/api/session').then((response) => response.json())
     setTimeout(() => fetch('/api/soon').then(() => ${show}), 90)
     await fetch('/api/data')`,
   '/cancelled': `
     const stop = new AbortController()
     fetch('/api/cancelled', { signal: stop.signal }).catch(() => {})
-    stop.abort()
+    setTimeout(() => stop.abort(), 50)
     await fetch('/api/data')
+    ${show}`,
+  '/pristine': `
+    const frame = document.body.appendChild(document.createElement('iframe'))
+    const own = frame.contentWindow.fetch.bind(window)
+    frame.remove()
+    await own('/api/data')
     ${show}`,
   '/mocked': `await fetch('/api/mocked'); await fetch('/api/data'); ${show}`,
   '/more': `await fetch('/api/data'); ${show}; fetch('/api/more').then(() => fetch('/api/later'))`,
   '/menu': `await fetch('/api/data'); await import('/menu.js'); ${show}`,
+  '/slow': `await fetch('/api/data'); ${show}; import('/slow.js')`,
+  '/cross': `
+    const neighbour = location.origin.replace('127.0.0.1', 'localhost')
+    await fetch(neighbour + '/api/data', { headers: { 'x-own': '1' } })
+    ${show}`,
+  '/worker': `
+    new Worker('/worker.js').onmessage = () => {
+      const own = new Worker(URL.createObjectURL(new Blob(['postMessage(1)'])))
+      own.onmessage = () => fetch('/api/data').then(() => ${show})
+    }`,
+  '/stream': `
+    new EventSource('/api/endless')
+    new Audio('/api/endless')
+    await fetch('/api/data')
+    ${show}`,
   '/observed': `
     fetch('/api/data')
     new IntersectionObserver((_, observer) => {
@@ -48,6 +69,12 @@ const site: Record<string, string> = {
     }).observe(document.body.appendChild(document.createElement('p')))`,
   '/endless': "fetch('/api/endless')",
 }
+/* Сессия приходит посреди ожидания тишины, а код последней волны — когда экран уже виден. */
+const DELAYS: Record<string, number> = { '/api/session': 60, '/slow.js': 300 }
+
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
+
+const reached = new Set<string>()
 
 const siteServer = Bun.serve({
   port: 0,
@@ -55,15 +82,22 @@ const siteServer = Bun.serve({
   idleTimeout: 0,
   async fetch(request) {
     const { pathname } = new URL(request.url)
+    reached.add(pathname)
     if (pathname === '/moved') return Response.redirect(new URL('/landed', request.url).href, 302)
-    if (pathname === '/api/endless') return new Response(new ReadableStream({ start: (sink) => sink.enqueue('…') }))
-    if (pathname === '/menu.js') {
-      return new Response('export default 1', { headers: { 'content-type': 'text/javascript' } })
+    if (pathname === '/api/endless') {
+      const isEvents = request.headers.get('accept') === 'text/event-stream'
+      return new Response(new ReadableStream({ start: (sink) => sink.enqueue('…') }), {
+        headers: { 'content-type': isEvents ? 'text/event-stream' : 'audio/wav' },
+      })
     }
-    /* Сессия приходит посреди ожидания тишины, а страница, с которой уходят, успевает попросить ещё. */
-    await Bun.sleep(pathname === '/api/session' ? 60 : 30)
+    /* Страница, с которой уходят, успевает попросить ещё. */
+    await Bun.sleep(DELAYS[pathname] ?? 30)
+    if (pathname.endsWith('.js')) {
+      const code = pathname === '/worker.js' ? "fetch('/api/data').then(() => postMessage(1))" : 'export default 1'
+      return new Response(code, { headers: { 'content-type': 'text/javascript' } })
+    }
     const script = site[pathname]
-    if (script === undefined) return Response.json({})
+    if (script === undefined) return Response.json({}, { headers: cors })
     const html = `<!doctype html><link rel="prefetch" href="/menu.js"><body><script type="module">${script}</script>`
     return new Response(html, { headers: { 'content-type': 'text/html' } })
   },
@@ -289,7 +323,7 @@ describe('первый экран собранного проекта', () => {
 
   test('экран не появился — ошибка называет адрес, на котором страница осталась', async () => {
     const error = await signedOut
-    expect(String(error)).toContain(`«tbody tr» нет на экране ${host}${SIGN_IN} спустя 20 с`)
+    expect(String(error)).toContain(`${host}${SIGN_IN}: экран не готов за 20 с — нет «tbody tr»`)
     expect(String(error)).toContain('3. /api/session')
   })
 
@@ -318,9 +352,17 @@ describe('что считается ожиданием', () => {
       ['1 /apart', '2 /api/session', '3 /api/data', '3 /api/soon'],
     ],
     ['отменённый запрос — нет', '/cancelled', ['1 /cancelled', '2 /api/data']],
+    ['`fetch`, взятый из пустого фрейма, — да', '/pristine', ['1 /pristine', '2 /api/data']],
     ['ответ, который подменил тест, — да', '/mocked', ['1 /mocked', '2 /api/mocked', '3 /api/data']],
     ['попросил сам экран — да, а что дальше — нет', '/more', ['1 /more', '2 /api/data', '3 /api/more']],
     ['prefetch — нет, пока файл не понадобился экрану', '/menu', ['1 /menu', '2 /api/data', '3 /menu.js']],
+    ['разрешение у чужого адреса (OPTIONS) — ещё одно', '/cross', ['1 /cross', '2 /api/data', '3 /api/data']],
+    ['воркер и то, что просит он, — нет', '/worker', ['1 /worker', '2 /api/data']],
+    [
+      'поток событий и звук — да, но конца их не ждём',
+      '/stream',
+      ['1 /stream', '2 /api/data', '2 /api/endless', '2 /api/endless'],
+    ],
   ])('%s', async (_name, path, chain) => {
     const screen = await measure(pages + path, 'input', (context) =>
       context.route('**/api/mocked', (route) => route.fulfill({ json: {} })),
@@ -329,28 +371,70 @@ describe('что считается ожиданием', () => {
     expect(screen.steps).toBe(Number(chain.at(-1)?.split(' ')[0]))
   })
 
-  /* На занятой машине браузер говорит об остановке позже, чем о самом запросе и его отмене: до 70 мс на полутора тысячах запросов. */
+  /* События одного запроса приходят из двух процессов браузера, и на занятой машине порядок между ними любой: остановка опаздывала до 70 мс
+     на полутора тысячах запросов. */
   test.each([
-    ['/apart', ['1 /apart', '2 /api/session', '3 /api/data', '3 /api/soon']],
-    ['/cancelled', ['1 /cancelled', '2 /api/data']],
-  ])('остановка запоздала — волны на %s те же', async (path, chain) => {
+    [
+      'остановка',
+      'Fetch.requestPaused',
+      '/api/data',
+      '/apart',
+      ['1 /apart', '2 /api/session', '3 /api/data', '3 /api/soon'],
+    ],
+    ['остановка отменённого', 'Fetch.requestPaused', '/api/cancelled', '/cancelled', ['1 /cancelled', '2 /api/data']],
+    [
+      'запрос, ждущий разрешения',
+      'Network.requestWillBeSent',
+      '"GET"',
+      '/cross',
+      ['1 /cross', '2 /api/data', '3 /api/data'],
+    ],
+  ])('опоздало событие «%s» — волны те же', async (_name, late, mark, path, chain) => {
     const screen = await measure(pages + path, 'input', async (context) => {
       const open = context.newCDPSession.bind(context)
       context.newCDPSession = async (page) => {
         const cdp = await open(page)
         const on = cdp.on.bind(cdp) as Subscribe
-        const late: Subscribe = (event, listener) =>
+        const delayed: Subscribe = (event, listener) =>
           on(event, (payload) => {
-            const isLate =
-              event === 'Fetch.requestPaused' && /\/api\/(?:data|cancelled)"/u.test(JSON.stringify(payload))
-            if (isLate) setTimeout(listener, 200, payload)
+            const text = JSON.stringify(payload)
+            /* Объявлению ждать меньше тишины: страница шлёт его раньше, чем отвечает нам. */
+            const delay = event === 'Network.requestWillBeSent' ? 50 : 400
+            if (event === late && text.includes('/api/') && text.includes(mark)) setTimeout(listener, delay, payload)
             else listener(payload)
           })
-        cdp.on = late as typeof cdp.on
+        cdp.on = delayed as typeof cdp.on
         return cdp
       }
     })
-    expect(chainOf(screen).toSorted()).toEqual(chain)
+    expect(chainOf(screen)).toEqual(chain)
+  })
+
+  test('разрешение, полученное при входе, ожидания не прячет', async () => {
+    const screen = await measure(`${pages}/cross`, 'input', async (context) => {
+      const page = await context.newPage()
+      await page.goto(`${pages}/cross`)
+      await page.locator('input').waitFor()
+    })
+    expect(chainOf(screen)).toEqual(['1 /cross', '2 /api/data', '3 /api/data'])
+  })
+
+  test('в браузере с окном favicon — не ожидание', async () => {
+    const full = await chromium.launch({ channel: 'chromium' })
+    try {
+      const screen = await measureFirstScreen(await full.newPage(), `${pages}/more`, 'input')
+      expect(chainOf(screen)).toEqual(['1 /more', '2 /api/data', '3 /api/more'])
+      /* Был ли он, знает сервер: Playwright о нём молчит. */
+      expect(reached).toContain('/favicon.ico')
+    } finally {
+      await full.close()
+    }
+  })
+
+  test('код последней волны пришёл не сразу — в вес он попал', async () => {
+    const screen = await measure(`${pages}/slow`, 'input')
+    expect(chainOf(screen)).toEqual(['1 /slow', '2 /api/data', '3 /slow.js'])
+    expect(screen.js).toBeGreaterThan(0)
   })
 
   /* Кадры выдаёт сам тест: под нагрузкой они опаздывают, а бывает, что не приходят вовсе. */
@@ -367,13 +451,13 @@ describe('что считается ожиданием', () => {
         if (path === '/observed' && request.url().endsWith('/api/data'))
           setTimeout(() => void cdp.send('HeadlessExperimental.beginFrame').catch(() => {}), 300)
       })
-      expect(chainOf(await measureFirstScreen(page, pages + path, 'input')).toSorted()).toEqual(chain)
+      expect(chainOf(await measureFirstScreen(page, pages + path, 'input'))).toEqual(chain)
     } finally {
       await still.close()
     }
   })
 
   test('ответ без конца — ошибка называет его', async () => {
-    expect(String(await endless)).toContain(`Ответ не кончился: ${pages}/api/endless`)
+    expect(String(await endless)).toContain(`экран не готов за 20 с — не кончился ответ ${pages}/api/endless`)
   })
 })
