@@ -16,6 +16,7 @@ import {
   watch,
 } from 'vue'
 
+import { watchDirectRead } from '../errors/direct-reads.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
 import { cacheGeneration } from './cache.ts'
 import type { SelectOption } from './filters.ts'
@@ -41,6 +42,8 @@ export interface SelectSearchOptions<V extends string | number> {
   openRef?: Ref<boolean>
   /** Читать при монтировании. */
   immediate?: boolean
+  /** О сбое скажет сама страница: общая полоска (`/query/notice`) промолчит. */
+  ownFailure?: boolean
   request?: ReadRequest<SelectOption[]>
 }
 
@@ -270,6 +273,14 @@ export function useSelectSearch(options: SelectSearchOptions<Value>): AnySelectS
       if (started.value && key !== requested) void load()
     },
   )
+  watchDirectRead({
+    error: () => {
+      const isShown = options.immediate || openRef?.value !== false
+      return isShown && !options.ownFailure ? failure.value?.cause : undefined
+    },
+    hasData: () => isInitialized.value,
+    retry: load,
+  })
   let disposed = false
   if (getCurrentScope()) {
     onScopeDispose(() => {

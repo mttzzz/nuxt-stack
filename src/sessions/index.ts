@@ -17,7 +17,7 @@ import {
 } from 'drizzle-orm'
 import type { AnyPgColumn, PgAsyncDatabase, PgQueryResultHKT, PgTable } from 'drizzle-orm/pg-core'
 
-import { notFoundAppError, unauthorizedAppError } from '../errors/server.ts'
+import { forbiddenAppError, notFoundAppError, unauthorizedAppError } from '../errors/server.ts'
 import { fits } from '../lists/columns.ts'
 
 /** Таблица `session` Better Auth: ключи — имена полей Better Auth, остальные колонки — проекта. */
@@ -64,6 +64,17 @@ export type ListedSession<TTable extends SessionTable> = Omit<InferSelectModel<T
 /** Сессия, из которой спрашивают, — `event.context.session` как есть. */
 export interface CurrentSession {
   id: string
+  /** Кто вошёл «как этот человек»; нет — обычный вход. */
+  impersonatedBy?: string | null | undefined
+}
+
+/**
+ * Под входом «как» личное человека — имя, фото, устройства — только читается: администратор смотрит его глазами, а не решает за него.
+ * `revoke` и `revokeOthers` проверяют это сами; первой строкой поставьте её в ручки имени и фото.
+ */
+export function assertOwnVisit({ impersonatedBy }: Pick<CurrentSession, 'impersonatedBy'>): void {
+  if (typeof impersonatedBy !== 'string') return
+  throw forbiddenAppError('Вы вошли как этот человек: имя, фото и устройства меняет только он сам')
 }
 
 export function createSessions<TTable extends SessionTable>({
@@ -114,8 +125,9 @@ export function createSessions<TTable extends SessionTable>({
       )
     },
 
-    /** Отзыв одной своей сессии. Чужая, скрытая и уже отозванная — 404; сама `current` уже завершена — 401. */
+    /** Отзыв одной своей сессии. Чужая, скрытая и уже отозванная — 404; сама `current` уже завершена — 401; `current` — вход «как» — 403. */
     async revoke(user: { id: string }, current: CurrentSession, id: string): Promise<void> {
+      assertOwnVisit(current)
       await requireAlive(db, user, current)
       /* `id` приходит из адреса, а негодный для колонки (`uuid`) Postgres не сравнит, а отвергнет ошибкой, то есть 500. */
       const sessions = !fits(table.id, id)
@@ -130,8 +142,9 @@ export function createSessions<TTable extends SessionTable>({
       await onEnded({ userId: user.id, sessions })
     },
 
-    /** «Выйти на других устройствах»: всё из списка, кроме `current`, и входы «как», открытые этим человеком. `current` уже завершена — 401. */
+    /** «Выйти на других устройствах»: всё из списка, кроме `current`, и входы «как», открытые этим человеком. Отказы — как у `revoke`. */
     async revokeOthers(user: { id: string }, current: CurrentSession): Promise<void> {
+      assertOwnVisit(current)
       await requireAlive(db, user, current)
       const others = or(and(eq(table.userId, user.id), visible), openedBy(user.id))
       const sessions = await remove(db, and(ne(table.id, current.id), others)!)

@@ -1,40 +1,36 @@
+import { createResolver } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
-
-import { isFields } from '../errors/fields.ts'
 
 /** Кусок темы Nuxt UI: слоты, варианты и сочетания вариантов. */
 export interface Theme {
   readonly [name: string]: string | boolean | Theme | readonly (string | Theme)[]
 }
 
-/* Классы складываются, как в самом Nuxt UI: из двух на одно место остаётся последний, свой. Замена целиком теряла бы заводское молча: проект,
-   который задал окну скругление, остался бы без его ширины. */
-function under(own: unknown, factory: unknown): unknown {
-  if (own === undefined || factory === undefined) return own ?? factory
-  if (typeof own === 'string' && typeof factory === 'string') return `${factory} ${own}`
-  if (Array.isArray(own))
-    return [...(Array.isArray(factory) ? (factory as unknown[]) : [factory]), ...(own as unknown[])]
-  if (!isFields(own) || !isFields(factory)) return own
-  const names = new Set([...Object.keys(factory), ...Object.keys(own)])
-  return Object.fromEntries(Array.from(names, (name) => [name, under(own[name], factory[name])]))
-}
+const fileOf = (component: string): string =>
+  `ui/${component.replaceAll(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`)}.ts`
 
-function classesOf(value: unknown): string[] {
-  if (typeof value === 'string') return [value]
-  if (!isFields(value) && !Array.isArray(value)) return []
-  return Object.values(value).flatMap(classesOf)
-}
-
-/** Кладёт заводскую тему под свою. Классы Tailwind берёт из файлов проекта и тем Nuxt UI, а эти лежат в пакете: отдаём их ему списком. */
+/**
+ * Дописывает заводские классы в темы самого Nuxt UI (`.nuxt/ui/*.ts`). Класть их в `appConfig` нельзя: строку из `app.config.ts` проекта Nuxt ставит
+ * вместо заводской. А поверх темы Nuxt UI складывает классы проекта сам, и в споре главнее последний — свой. Tailwind эти файлы читает.
+ */
 export function addTheme(theme: Theme, nuxt: Nuxt): void {
-  Object.assign(nuxt.options.appConfig, under(nuxt.options.appConfig, { ui: theme }))
-  nuxt.hook('app:templates', ({ templates }) => {
-    const styles = templates.find(({ filename }) => filename === 'ui.css')
-    const { getContents } = styles ?? {}
-    if (styles === undefined || getContents === undefined) {
-      throw new Error('[nuxt-stack] у Nuxt UI нет шаблона `ui.css`: классы заводской темы некуда добавить')
+  const helper = createResolver(import.meta.url).resolve('./runtime/extend-theme.ts')
+  nuxt.hook('modules:done', () => {
+    for (const [component, factory] of Object.entries(theme)) {
+      const file = fileOf(component)
+      const template = nuxt.options.build.templates.find(({ filename }) => filename === file)
+      const { getContents } = template ?? {}
+      if (template === undefined || getContents === undefined) {
+        throw new Error(`[nuxt-stack] у Nuxt UI нет темы \`${file}\`: заводские классы некуда добавить`)
+      }
+      template.getContents = async (data) => {
+        const own = await getContents(data)
+        return [
+          `import { extendTheme } from ${JSON.stringify(helper)}`,
+          own.replace('export default ', 'const nuxtUiTheme = '),
+          `export default extendTheme(nuxtUiTheme, ${JSON.stringify(factory, undefined, 2)})\n`,
+        ].join('\n\n')
+      }
     }
-    styles.getContents = async (data) =>
-      `${await getContents(data)}\n@source inline("${classesOf(theme).join(' ')}");\n`
   })
 }

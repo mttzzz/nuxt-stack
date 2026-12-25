@@ -8,7 +8,7 @@ import {
   defineSessionPlugin,
   type RequestSession,
 } from '../../src/access/server/index.ts'
-import { createSessions, type EndedSessions } from '../../src/sessions/index.ts'
+import { assertOwnVisit, createSessions, type CurrentSession, type EndedSessions } from '../../src/sessions/index.ts'
 import { until } from '../jobs/until.ts'
 import { cookiesAfter, createAuth, impersonate, type Person, read, register, signIn, type SignedIn } from './auth.ts'
 import { openSessionsDatabase, plainSession, session, uuidSession } from './database.ts'
@@ -307,6 +307,32 @@ describe('завершённая сессия из cookie-кеша', () => {
     }
 
     expect(await alive(home)).toBe(true)
+  })
+})
+
+describe('из входа «как» чужим личным не распоряжаются', () => {
+  test.each([
+    ['revoke', async (current: CurrentSession, own: SignedIn) => sessions.revoke({ id: ann.id }, current, own.id)],
+    ['revokeOthers', async (current: CurrentSession) => sessions.revokeOthers({ id: ann.id }, current)],
+    ['ручка имени или фото', async (current: CurrentSession) => assertOwnVisit(current)],
+  ])('%s — 403 словами, устройства человека на месте', async (_, act) => {
+    const own = await signIn(auth, ann.email)
+    const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
+    const current = { ...asAnn, ...(await read(auth, asAnn.cookie))?.session }
+
+    await expect(act(current, own)).rejects.toMatchObject({
+      status: 403,
+      message: 'Вы вошли как этот человек: имя, фото и устройства меняет только он сам',
+    })
+
+    expect(await Promise.all([own, asAnn].map(alive))).toEqual([true, true])
+    expect(ended).toEqual([])
+  })
+
+  test('своя сессия, с плагином admin и без него, проходит', () => {
+    for (const own of [{ impersonatedBy: null }, { impersonatedBy: undefined }, {}]) {
+      expect(() => assertOwnVisit(own)).not.toThrow()
+    }
   })
 })
 

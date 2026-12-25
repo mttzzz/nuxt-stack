@@ -113,10 +113,14 @@ describe.each(engines)('$name', ({ launch }) => {
       }
     }
 
-    test.each(['длинный список', 'длинный с поиском'])('%s: целиком в экране, названия не обрезаны', async (name) => {
+    test.each([
+      ['длинный список', 374, 768],
+      /* Предел у него свой, из `app.config.ts`, а растёт он по-заводскому: поле — 160. */
+      ['длинный с поиском', 320, 320],
+    ])('%s: целиком в экране, названия не обрезаны', async (name, phone, desktop) => {
       for (const [screen, limit] of [
-        [390, 374],
-        [1366, 768],
+        [390, phone],
+        [1366, desktop],
       ] as const) {
         await open(screen)
         const { list: box, isCut } = await list(name)

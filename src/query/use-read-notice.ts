@@ -1,10 +1,17 @@
 import { type QueryClient, VUE_QUERY_CLIENT } from '@tanstack/vue-query'
-import { getCurrentInstance, inject, onBeforeUnmount, onMounted, ref } from 'vue'
+import { getCurrentInstance, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
+import { directReads } from '../errors/direct-reads.ts'
 import { type ReadTrouble, readTrouble } from './trouble.ts'
 
 /* Страница успевает сказать о сбое сама, а полоска — заметить, что чтение ожило. Часы идут, только пока есть упавшее чтение. */
 const LOOK_MS = 1000
+
+/* Сервер ожил, а запросу об этом не скажет никто: у данных без срока свежести повторить упавшее чтение некому. Пауза растёт вдвое. */
+const AGAIN_MS = 30_000
+const MAX_AGAIN_MS = 5 * 60_000
+/* Вкладку переключают и по нескольку раз подряд. */
+const MIN_GAP_MS = 5000
 
 /* Шапок на странице бывает две (список и карточка), а сбой один: говорит первая из видимых. */
 const hosts = new Set<() => boolean>()
@@ -16,65 +23,122 @@ function timeOf(at: number): string {
   return `${date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}, ${time}`
 }
 
+function titleOf({ staleSince, isPartial }: ReadTrouble): string {
+  if (staleSince !== undefined) return `Данные не обновляются с ${timeOf(staleSince)}`
+  return isPartial ? 'Часть данных не загрузилась' : 'Не удалось загрузить данные'
+}
+
+function detailOf({ staleSince }: ReadTrouble): string | undefined {
+  if (!navigator.onLine) return 'Нет сети. Загрузим сами, когда она появится.'
+  return staleSince === undefined ? 'Это не значит, что их нет. Попробуем ещё раз сами.' : undefined
+}
+
 /** Что сказать полоске `notice.vue` и что делает её кнопка. */
 export function useReadNotice() {
   const client = inject<QueryClient | undefined>(VUE_QUERY_CLIENT, undefined)
   const instance = getCurrentInstance()
-  const title = ref<string>()
-  const isMissing = ref(false)
+  const words = ref<{ title: string; detail: string | undefined }>()
   const isRetrying = ref(false)
 
   let trouble: ReadTrouble | undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let unsubscribe: (() => void) | undefined
+  let looking: ReturnType<typeof setTimeout> | undefined
+  let waiting: ReturnType<typeof setTimeout> | undefined
+  let pause = AGAIN_MS
+  let readAt = 0
+  const listeners = new AbortController()
 
   function isVisible(): boolean {
     const element: unknown = instance?.proxy?.$el
     return element instanceof Node && (element.parentElement?.getClientRects().length ?? 0) > 0
   }
 
-  function look(): void {
-    clearTimeout(timer)
-    timer = undefined
-    /* Кнопку нажали: до ответа полоска стоит как есть. */
-    if (client === undefined || isRetrying.value) return
-    trouble = readTrouble(client)
-    if (trouble === undefined || [...hosts].find((isShown) => isShown()) !== isVisible) {
-      title.value = undefined
-    } else {
-      const { staleSince } = trouble
-      isMissing.value = staleSince === undefined
-      title.value =
-        staleSince === undefined ? 'Не удалось загрузить данные' : `Данные не обновляются с ${timeOf(staleSince)}`
-    }
-    if (trouble !== undefined) lookLater()
-  }
-  function lookLater(): void {
-    timer ??= setTimeout(look, LOOK_MS)
+  function hush(): void {
+    words.value = undefined
+    clearTimeout(waiting)
+    waiting = undefined
+    pause = AGAIN_MS
   }
 
+  function look(): void {
+    clearTimeout(looking)
+    looking = undefined
+    if (client === undefined || listeners.signal.aborted) return
+    trouble = readTrouble(client, trouble)
+    if (trouble === undefined) {
+      hush()
+      return
+    }
+    lookLater()
+    if ([...hosts].find((isShown) => isShown()) !== isVisible) {
+      hush()
+      return
+    }
+    words.value = { title: titleOf(trouble), detail: detailOf(trouble) }
+    /* Упало у всех сразу: разброс не даст всем вкладкам спросить в одну секунду. */
+    waiting ??= setTimeout(() => void again(), pause * (0.8 + Math.random() * 0.4))
+  }
+  function lookLater(): void {
+    looking ??= setTimeout(look, LOOK_MS)
+  }
+
+  async function read(): Promise<void> {
+    if (trouble === undefined) return
+    readAt = Date.now()
+    await Promise.allSettled([
+      /* `fetchMeta` помнит, что просили: у бесконечного списка — следующую страницу. */
+      ...trouble.queries.map((query) =>
+        query.fetch(undefined, query.state.fetchMeta === null ? {} : { meta: query.state.fetchMeta }),
+      ),
+      ...trouble.reads.map((one) => one.retry()),
+    ])
+    look()
+  }
+  async function again(): Promise<void> {
+    waiting = undefined
+    if (document.visibilityState !== 'visible') return
+    pause = Math.min(pause * 2, MAX_AGAIN_MS)
+    await read()
+  }
+  function comeBack(): void {
+    const isRecent = Date.now() - readAt < MIN_GAP_MS
+    if (words.value !== undefined && document.visibilityState === 'visible' && !isRecent) void read()
+  }
   async function retry(): Promise<void> {
-    const failed = new Set<object>(trouble?.queries)
     isRetrying.value = true
-    await client?.refetchQueries({ predicate: (query) => failed.has(query) })
+    await read()
     isRetrying.value = false
-    if (unsubscribe !== undefined) look()
   }
 
   onMounted(() => {
     if (client === undefined) return
+    const { signal } = listeners
     hosts.add(isVisible)
-    unsubscribe = client.getQueryCache().subscribe(({ query }) => {
+    const unsubscribe = client.getQueryCache().subscribe(({ query }) => {
       if (query.state.status === 'error') lookLater()
     })
+    signal.addEventListener('abort', unsubscribe, { once: true })
+    document.addEventListener('visibilitychange', comeBack, { signal })
+    window.addEventListener(
+      'online',
+      () => {
+        if (words.value !== undefined) void read()
+      },
+      { signal },
+    )
     lookLater()
   })
+  watch(
+    () => Array.from(directReads, (one) => one.error()),
+    (errors) => {
+      if (hosts.has(isVisible) && errors.some((error) => error !== undefined)) lookLater()
+    },
+  )
   onBeforeUnmount(() => {
     hosts.delete(isVisible)
-    unsubscribe?.()
-    unsubscribe = undefined
-    clearTimeout(timer)
+    listeners.abort()
+    clearTimeout(looking)
+    clearTimeout(waiting)
   })
 
-  return { title, isMissing, isRetrying, retry }
+  return { words, isRetrying, retry }
 }

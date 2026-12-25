@@ -35,7 +35,7 @@ const isByn = 'numberLabel' in token.definition && token.definition.numberLabel 
 
 /* Поиск вариантов — здесь, а не в редакторе: тот снимается при закрытии, и каждое открытие начиналось бы с пустого списка. */
 const source = token.definition.type === 'select' ? token.definition.asyncOptions : undefined
-const search = source && useSelectSearch({ ...source, openRef: isOpen })
+const search = source && useSelectSearch({ ...source, openRef: isOpen, ownFailure: true })
 
 const period = computed(() => {
   const { value } = token

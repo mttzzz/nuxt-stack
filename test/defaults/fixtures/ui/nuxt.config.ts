@@ -1,4 +1,4 @@
-/* Проект на Nuxt UI без своей темы. `componentDetection` оставляет Tailwind только темы найденных компонентов: классы пакета обязаны доехать
+/* Проект на Nuxt UI со своей темой в `app/app.config.ts`. `componentDetection` оставляет Tailwind только темы найденных компонентов: классы пакета обязаны доехать
    и так. */
 export default defineNuxtConfig({
   modules: ['@nuxt/ui', '@mttzzz/nuxt-stack'],

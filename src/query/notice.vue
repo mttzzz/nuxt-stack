@@ -8,7 +8,7 @@ import { computed } from 'vue'
 import { NoAnswerIcon } from '../icons.ts'
 import { useReadNotice } from './use-read-notice.ts'
 
-const { title, isMissing, isRetrying, retry } = useReadNotice()
+const { words, isRetrying, retry } = useReadNotice()
 
 const actions = computed(() => [
   {
@@ -23,7 +23,7 @@ const actions = computed(() => [
 
 <template>
   <div
-    v-if="title"
+    v-if="words"
     class="read-notice"
     role="alert"
   >
@@ -32,22 +32,25 @@ const actions = computed(() => [
       variant="subtle"
       orientation="horizontal"
       :icon="NoAnswerIcon"
-      :title="title"
-      :description="isMissing ? 'Сервер не ответил. Это не значит, что их нет.' : undefined"
+      :title="words.title"
+      :description="words.detail"
       :actions="actions"
     />
   </div>
 </template>
 
 <style scoped>
-.read-notice {
-  flex: none;
-  padding: 0.75rem 1rem 0;
-}
-
-@media (min-width: 640px) {
+/* В слое: `class` проекта на полоске снимает отступы обычной утилитой. */
+@layer components {
   .read-notice {
-    padding-inline: 1.5rem;
+    flex: none;
+    padding: 0.75rem 1rem;
+  }
+
+  @media (min-width: 640px) {
+    .read-notice {
+      padding-inline: 1.5rem;
+    }
   }
 }
 </style>

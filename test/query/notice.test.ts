@@ -29,16 +29,19 @@ afterAll(async () => {
 })
 
 const ORDERS = ['Заказ 1', 'Заказ 2']
-const MISSING = ['Не удалось загрузить данные', 'Сервер не ответил. Это не значит, что их нет.', 'Повторить']
+const MISSING = ['Не удалось загрузить данные', 'Это не значит, что их нет. Попробуем ещё раз сами.', 'Повторить']
 
 describe.each(engines)('$name', ({ launch }) => {
   let browser: Browser
   let page: Page
   let answer: (route: Route) => Promise<void>
   let reads: number
+  let asked: string[]
   const say = (status: number) => (route: Route) =>
     status === 200
-      ? route.fulfill({ json: ORDERS })
+      ? route.fulfill({
+          json: route.request().url().includes('limit=') ? ORDERS.map((label) => ({ value: label, label })) : ORDERS,
+        })
       : route.fulfill({ status, json: { statusCode: status, message: 'Server Error' } })
 
   beforeAll(async () => {
@@ -50,17 +53,25 @@ describe.each(engines)('$name', ({ launch }) => {
   async function open(path: string, first: typeof answer, width = 1280): Promise<void> {
     answer = first
     reads = 0
+    asked = []
     const context = await browser.newContext({ viewport: { width, height: 800 } })
     page = await context.newPage()
     page.setDefaultTimeout(15_000)
-    await page.route('**/api/orders', (route) => {
+    await page.clock.install()
+    await page.route('**/api/orders*', (route) => {
       reads += 1
+      asked.push(new URL(route.request().url()).search)
       return answer(route)
     })
     await page.goto(origin + path)
     await page.getByRole('heading').first().waitFor()
   }
   const strip = () => page.getByRole('alert')
+  /* Ответа не ждём: его держит сам тест. */
+  const reread = () =>
+    page.evaluate(() => {
+      void Reflect.apply(Reflect.get(globalThis, 'reread'), undefined, [])
+    })
   const words = async () => (await strip().innerText()).split('\n').filter((line) => line.trim() !== '')
   /* Полоска смотрит раз в секунду: за это время она успела бы встать дважды. */
   async function expectNone(): Promise<void> {
@@ -94,6 +105,12 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(reads).toBe(2)
   })
 
+  test('упала часть чтений, остальное на экране -> сказано про часть', async () => {
+    await open('/?menu', say(500))
+    await strip().waitFor()
+    expect(await words()).toEqual(['Часть данных не загрузилась', ...MISSING.slice(1)])
+  })
+
   test('повтор тоже упал -> полоска не мигает: ждёт ответа и остаётся', async () => {
     await open('/', say(500))
     await strip().waitFor()
@@ -119,7 +136,6 @@ describe.each(engines)('$name', ({ launch }) => {
     const time = () =>
       page.evaluate(() => new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }))
     const at = await time()
-    const reread = () => page.evaluate(() => Reflect.apply(Reflect.get(globalThis, 'reread'), undefined, []))
     answer = say(503)
     await reread()
     await strip().waitFor()
@@ -130,20 +146,121 @@ describe.each(engines)('$name', ({ launch }) => {
     await strip().waitFor({ state: 'detached' })
   })
 
+  describe('сервер ожил, а сказать об этом некому', () => {
+    test('полоска спрашивает сама и уходит; пока сервер лежит, паузы растут', async () => {
+      await open('/', say(500))
+      await strip().waitFor()
+      await page.clock.runFor(20_000)
+      expect(reads).toBe(1)
+      await page.clock.runFor(20_000)
+      expect(reads).toBe(2)
+      expect(await words()).toEqual(MISSING)
+      await page.clock.runFor(40_000)
+      expect(reads).toBe(2)
+      answer = say(200)
+      await page.clock.runFor(40_000)
+      await page.getByText('Заказ 1').waitFor()
+      await strip().waitFor({ state: 'detached' })
+      expect(reads).toBe(3)
+    })
+
+    test.each(['visibilitychange', 'online'])('%s -> спросила сразу', async (event) => {
+      await open('/', say(500))
+      await strip().waitFor()
+      await page.clock.runFor(10_000)
+      expect(reads).toBe(1)
+      answer = say(200)
+      await page.evaluate((name) => (name === 'online' ? window : document).dispatchEvent(new Event(name)), event)
+      await page.getByText('Заказ 1').waitFor()
+      await strip().waitFor({ state: 'detached' })
+    })
+
+    test('вкладка в фоне не спрашивает', async () => {
+      await open('/', say(500))
+      await strip().waitFor()
+      await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { value: 'hidden' }))
+      await page.clock.runFor(10 * 60_000)
+      expect(reads).toBe(1)
+    })
+  })
+
+  test('чтение повторяет кто-то другой -> полоска до ответа не пропадает', async () => {
+    await open('/', say(500))
+    await strip().waitFor()
+    const { promise: isLet, resolve: letGo } = Promise.withResolvers<undefined>()
+    answer = async (route) => {
+      await isLet
+      await say(500)(route)
+    }
+    const removals = await page.evaluateHandle(() => {
+      const seen: string[] = []
+      new MutationObserver((records) => {
+        for (const { removedNodes } of records) {
+          for (const node of removedNodes) {
+            if (node instanceof Element && node.getAttribute('role') === 'alert') seen.push(node.textContent)
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true })
+      return seen
+    })
+    await reread()
+    await page.waitForTimeout(2500)
+    letGo(undefined)
+    await page.waitForTimeout(1500)
+    expect(reads).toBe(2)
+    expect(await removals.jsonValue()).toEqual([])
+    expect(await words()).toEqual(MISSING)
+  })
+
+  test('не пришло продолжение списка -> сказано про часть, «Повторить» просит его, а не начало', async () => {
+    await open('/feed', say(200))
+    await page.getByText('страниц: 1').waitFor()
+    answer = say(500)
+    await page.getByRole('button', { name: 'Ещё' }).click()
+    await strip().waitFor()
+    expect(await words()).toEqual(['Часть данных не загрузилась', ...MISSING.slice(1)])
+    answer = say(200)
+    await page.getByRole('button', { name: 'Повторить' }).click()
+    await page.getByText('страниц: 2').waitFor()
+    await strip().waitFor({ state: 'detached' })
+    expect(asked).toEqual(['?page=1', '?page=2', '?page=2'])
+  })
+
+  test('у человека пропала сеть -> сервер ни при чём', async () => {
+    await open('/', say(200))
+    await page.getByText('Заказ 1').waitFor()
+    answer = (route) => route.abort('internetdisconnected')
+    await page.context().setOffline(true)
+    await reread()
+    await strip().waitFor()
+    const [title, detail] = await words()
+    expect(title).toStartWith('Данные не обновляются с ')
+    expect(detail).toBe('Нет сети. Загрузим сами, когда она появится.')
+  })
+
   test.each([404, 403])('отказ по делу (%d) -> полоски нет: повтор не поможет', async (status) => {
     await open('/', say(status))
     await expectNone()
   })
 
-  test('страница сказала о сбое сама -> второй раз не говорим', async () => {
-    await open('/?own', say(500))
-    await page.getByText('Заказы не загрузились').waitFor()
-    await expectNone()
-  })
+  test.each(['/?own', '/?own&wrapped', '/?own&described'])(
+    'страница сказала о сбое сама -> второй раз не говорим: %s',
+    async (path) => {
+      await open(path, say(500))
+      await page.getByText('Заказы не загрузились').waitFor()
+      await expectNone()
+    },
+  )
 
   test('чтение с `ownFailure` — забота страницы', async () => {
     await open('/?known', say(500))
     await expectNone()
+  })
+
+  test('то же чтение помечено у счётчика, но не у страницы -> полоска есть', async () => {
+    await open('/?counter', say(500))
+    await strip().waitFor()
+    expect(await words()).toEqual(MISSING)
   })
 
   test('ушли со страницы -> полоски нет', async () => {
@@ -152,6 +269,39 @@ describe.each(engines)('$name', ({ launch }) => {
     await page.getByRole('link', { name: 'Дальше' }).click()
     await page.getByRole('heading', { name: 'Другая' }).waitFor()
     await expectNone()
+  })
+
+  describe('селект читает мимо vue-query', () => {
+    test('выдача упала -> полоска та же, «Повторить» читает список заново', async () => {
+      await open('/form', say(500))
+      await strip().waitFor()
+      expect(await words()).toEqual(MISSING)
+      answer = say(200)
+      await page.getByRole('button', { name: 'Повторить' }).click()
+      await page.getByText('вариантов: 2').waitFor()
+      await strip().waitFor({ state: 'detached' })
+      expect(reads).toBe(2)
+    })
+
+    test('окно селекта закрыли -> полоска ушла; закрытое и не спрашивает', async () => {
+      await open('/form?closed', say(500))
+      await expectNone()
+      expect(reads).toBe(0)
+      const toggle = page.getByRole('button', { name: 'Окно' })
+      await toggle.click()
+      await strip().waitFor()
+      await toggle.click()
+      await strip().waitFor({ state: 'detached' })
+    })
+
+    test.each([
+      ['страница скажет сама', '/form?own', 500],
+      ['отказ по делу', '/form', 403],
+    ])('%s -> полоски нет', async (_name, path, status) => {
+      await open(path, say(status))
+      await expectNone()
+      expect(reads).toBe(1)
+    })
   })
 
   test('две шапки -> полоска одна, в первой видимой', async () => {
