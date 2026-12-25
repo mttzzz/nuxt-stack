@@ -2,6 +2,7 @@ import type * as SentryCore from '@sentry/core'
 
 import { SECRETS, applyRules } from '../../privacy.ts'
 import { clip } from './clip.ts'
+import { causeAmong, errorAmong } from './log-call.ts'
 
 /* Что оба логгера отправляют в Sentry по `warn` и `error`. Issue заводит сам логгер, а не `captureConsoleIntegration`: та склеивает
    аргументы через `String()`, и вместо причины в заголовке стоит `[object Object]`.
@@ -18,30 +19,15 @@ export type ReportingSdk = Pick<
 
 export type LogMethod = (message: string, ...args: unknown[]) => void
 
+export interface LoggedProblem {
+  level: 'warning' | 'error'
+  tag: string
+  message: string
+  args: unknown[]
+}
+
 const CAUSE_MAX_LENGTH = 120
 const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/giu
-
-/** Аргументы чужие, и логгер не должен ронять вызывающего: отозванный Proxy бросает уже на `instanceof`, геттер — при чтении. */
-export function attempt<T>(read: () => T): T | undefined {
-  try {
-    return read()
-  } catch {
-    return undefined
-  }
-}
-
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null) return false
-  const prototype: unknown = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-/* Причина без `Error` — поле `error` первого обычного объекта: `logger.error('шина', { error: text })`. */
-function causeFromFields(args: readonly unknown[]): unknown {
-  const fields = args.find((arg) => isPlainObject(arg))
-  const cause = isPlainObject(fields) ? fields.error : undefined
-  return typeof cause === 'object' && cause !== null && 'message' in cause ? cause.message : cause
-}
 
 /** `[тег] текст: причина`. Причина — первая строка, без UUID и не длиннее 120 знаков: заголовок читают люди. Секреты уходят раньше обрезки:
  *  половину токена правило уже не узнало бы. */
@@ -53,31 +39,25 @@ function titleOf(tag: string, message: string, cause: unknown): string {
 }
 
 /**
- * Крошка и одно событие на вызов логгера. Крошка кладётся явно: строка логгера идёт в консоль мимо SDK.
- * `caller` — метод логгера: стек события начинается с того, кто его вызвал.
+ * Крошка и одно событие на вызов логгера. Крошка кладётся явно: строка логгера идёт в консоль мимо SDK. `siteOf` отдаёт ошибку, чей стек
+ * начинается с того, кто вызвал логгер.
  */
 export function reportProblem(
   sdk: ReportingSdk,
-  level: 'warning' | 'error',
-  tag: string,
-  message: string,
-  args: unknown[],
-  caller: LogMethod,
+  { level, tag, message, args }: LoggedProblem,
+  siteOf: () => Error,
 ): void {
   if (!sdk.isEnabled()) return
-  const error = attempt(() => args.find((arg) => arg instanceof Error))
-  const title = titleOf(tag, message, error === undefined ? attempt(() => causeFromFields(args)) : error.message)
+  const error = errorAmong(args)
+  const title = titleOf(tag, message, error === undefined ? causeAmong(args) : error.message)
   sdk.addBreadcrumb({ category: tag, message: title, level, data: args.length > 0 ? { args } : undefined })
   if (error !== undefined) {
     sdk.captureException(error, { level, tags: { source: tag }, extra: { logger: `[${tag}] ${message}`, args } })
     return
   }
-  const syntheticException = new Error('logger call site')
-  /* Метода нет в Firefox: там кадры логгера остаются, но место вызова ниже них всё равно различает события. */
-  Error.captureStackTrace?.(syntheticException, caller)
   /* Метод scope, а не `Sentry.captureMessage`: только он принимает свой стек. */
   sdk.getCurrentScope().captureMessage(title, level, {
-    syntheticException,
+    syntheticException: siteOf(),
     captureContext: { level, tags: { source: tag }, extra: { message, args } },
   })
 }
