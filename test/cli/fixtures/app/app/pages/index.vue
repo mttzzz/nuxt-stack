@@ -1,0 +1,9 @@
+<template>
+  <main>
+    <h1>Заказы</h1>
+    <img
+      src="/logo.svg"
+      alt=""
+    />
+  </main>
+</template>

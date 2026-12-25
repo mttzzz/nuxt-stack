@@ -621,6 +621,8 @@ stackGuards({
 | `nuxt-stack test:server`, `test:down`              | держать тестовый стенд между прогонами; погасить любой                                                  |
 | `nuxt-stack publish-assets`                        | залить чанки сборки в бакет; рабочий каталог — `.output`                                                |
 | `nuxt-stack split-output <.output> <куда> [слоёв]` | разложить сборку по слоям образа                                                                        |
+| `nuxt-stack compare <адрес сайта>`                 | [даст ли сборка посетителю другое](docs/release.md), чем боевой сайт: код 0 — то же самое               |
+| `nuxt-stack check:live <адрес сайта>`              | [жив ли сайт после выкатки](docs/release.md#жив-ли-сайт--checklive): без входа, писем и записей         |
 | `nuxt-stack deps-freshness`                        | какие версии вне `package.json` отстали: Bun, шаблон выкатки, imgproxy и свои из `scripts/deps-pins.ts` |
 
 ## Разработка

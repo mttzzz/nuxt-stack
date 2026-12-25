@@ -48,6 +48,15 @@ function filesOf(path: string): string[] {
     .toSorted()
 }
 
+/** Правили ли исходники после того, как сборка легла на диск. По времени: чужая сборка отпечатка исходников не оставляет. */
+export function isOutdated(root: string): boolean {
+  const built = statSync(join(root, SERVER_ENTRY)).mtimeMs
+  return BUILD_INPUTS.map((input) => join(root, input))
+    .filter((path) => existsSync(path))
+    .flatMap(filesOf)
+    .some((file) => statSync(file).mtimeMs > built)
+}
+
 /* По содержимому, а не по времени правки: возврат на прежнюю ветку не пересобирает заново. */
 function hashInputs(root: string, extra: readonly string[], packageSources: string): string {
   for (const input of extra) {

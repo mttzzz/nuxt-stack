@@ -1,0 +1,692 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { networkInterfaces, tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { type Change, compare, type CompareResult } from '../../src/cli/compare.ts'
+import { checkLive, type LiveResult } from '../../src/cli/live.ts'
+import { ask, timing } from '../../src/cli/site.ts'
+import { removeFixture } from '../sentry/helpers/app.ts'
+import { type FakeSentry, startFakeSentry } from '../sentry/helpers/fake-sentry.ts'
+import { buildSite, type Passing, requestsIn, runCommand, type Site, type Spoil, startSite } from './helpers/site.ts'
+
+/* Боевой сайт и новая сборка — две настоящие сборки одного портала, сделанные в разных каталогах. Различается у них всё, что обязано: версия
+   пакета и путь к нему, номер сборки, выпуск, время. Остальные отличия и поломки вносит шлюз, который стоит перед сервером. */
+
+setDefaultTimeout(120_000)
+
+const COMMIT = 'c0ffee'.repeat(7).slice(0, 40)
+/* Что поду задаёт выкатка и видно в странице. */
+const DEPLOYED = { NUXT_PUBLIC_REGION: 'by' }
+/* Боевой под: Sentry в нём работает. */
+const IN_CLUSTER = {
+  ...DEPLOYED,
+  SENTRY_DISABLED: undefined,
+  HOSTSTACK_DB_BASE: undefined,
+  KUBERNETES_SERVICE_HOST: '10.0.0.1',
+}
+
+let sentry: FakeSentry
+/** Каталог проекта со свежей сборкой: из него зовут команды. */
+let project: string
+let deployed: string
+let live: Site
+let next: Site
+
+beforeAll(async () => {
+  sentry = startFakeSentry()
+  const env = { FIXTURE_DSN: sentry.dsn, SENTRY_AUTH_TOKEN: 'sntrys_test', SENTRY_URL: sentry.url }
+  deployed = await buildSite('3.0.1', { ...env, SENTRY_RELEASE: COMMIT })
+  project = await buildSite('3.2.0', env)
+  ;[live, next] = await Promise.all([startSite(deployed, IN_CLUSTER), startSite(project, DEPLOYED)])
+}, 900_000)
+afterAll(async () => {
+  await Promise.all([live?.stop(), next?.stop(), sentry?.stop()])
+  await Promise.all([deployed, project].filter((dir) => dir !== undefined).map(removeFixture))
+})
+beforeEach(() => {
+  for (const site of [live, next]) site.spoil = undefined
+})
+
+const publicOf = (dir: string): string => join(dir, '.output/public')
+const filesOf = (dir: string): string[] =>
+  readdirSync(publicOf(dir), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && !/\.(?:br|gz)$/u.test(entry.name))
+    .map((entry) => join(entry.parentPath, entry.name).slice(publicOf(dir).length))
+
+const rewrite = (answer: Passing, change: (text: string) => string): void => {
+  answer.body = Buffer.from(change(answer.body.toString()))
+}
+
+describe('compare: сборка из .output', () => {
+  /* Команду зовут из пода, с окружением прода. Портал уводит с чужого адреса на свой, а прежние чанки берёт из бакета, до которого отсюда не
+     дойти. */
+  const run = (
+    env: Record<string, string> = { FIXTURE_ORIGIN: live.url, FIXTURE_FLAWS: 'canonical' },
+    signal?: AbortSignal,
+  ) =>
+    runCommand(
+      project,
+      ['compare', live.url],
+      { ...IN_CLUSTER, NUXT_DEPLOY_GUARD_OLD_CHUNKS_FROM: 'http://127.0.0.1:1', ...env },
+      signal,
+    )
+  const RESULT = '.tmp/compare/result.json'
+  const result = (): CompareResult => JSON.parse(readFileSync(join(project, RESULT), 'utf8'))
+  const serverLog = (): string => readFileSync(join(project, '.tmp/compare/server.log'), 'utf8')
+  const askBuild = (): Promise<Response> => {
+    const port = /Listening on \S+:(?<port>\d+)/u.exec(serverLog())?.groups?.port
+    expect(port).toBeString()
+    return fetch(`http://127.0.0.1:${port!}`)
+  }
+
+  test('другие версия пакета, выпуск и номер сборки — код 0: посетитель получит то же самое', async () => {
+    const { code, output } = await run()
+    const found = result()
+
+    expect({ code, output }).toEqual({ code: 0, output: expect.stringContaining('посетитель получит то же самое') })
+    expect(found).toMatchObject({
+      verdict: 'same',
+      changes: [],
+      live: { address: live.url, release: COMMIT, stack: '3.0.1' },
+      next: { address: '.output', stack: '3.2.0' },
+      versions: ['3.1.0', '3.2.0'],
+    })
+    expect(found.live?.build).toMatch(/^[\da-f-]{36}$/u)
+    expect(found.live?.build).not.toBe(found.next?.build)
+    /* Каждый файл сборки сверен. */
+    expect(found.files).toBeGreaterThanOrEqual(filesOf(project).filter((path) => !path.endsWith('.html')).length)
+  })
+
+  test('обе стороны только читают, и настоящих ручек среди прочитанного нет', async () => {
+    const asked = requestsIn((await live.journalOf(run)) + serverLog())
+
+    expect(asked.length).toBeGreaterThan(20)
+    expect(asked.filter((line) => !line.startsWith('GET '))).toEqual([])
+    expect([...new Set(asked.filter((line) => line.includes('/api/')))]).toEqual(['GET /api/no-such-handler'])
+  })
+
+  test('сервер сборки задач из очереди не берёт и уходит вместе с командой', async () => {
+    await run()
+
+    expect(serverLog()).not.toContain('[jobs]')
+    await expect(askBuild()).rejects.toThrow('Unable to connect')
+  })
+
+  test('команду прервали — сервер сборки уходит с ней, а прежнего итога для робота нет', async () => {
+    await run()
+    expect(existsSync(join(project, RESULT))).toBe(true)
+    const asked = Promise.withResolvers<void>()
+    const held = Promise.withResolvers<void>()
+    live.spoil = () => {
+      asked.resolve()
+      return held.promise
+    }
+    const interruption = new AbortController()
+    const interrupted = run(undefined, interruption.signal)
+    await asked.promise
+    expect((await askBuild()).status).toBe(301)
+    interruption.abort()
+    const { code } = await interrupted
+    held.resolve()
+
+    expect(code).toBe(2)
+    expect(existsSync(join(project, RESULT))).toBe(false)
+    await expect(askBuild()).rejects.toThrow('Unable to connect')
+  })
+
+  test('своего окружения у команды нет — его даёт стенд проекта', async () => {
+    mkdirSync(join(project, 'test'), { recursive: true })
+    writeFileSync(
+      join(project, 'test/stack.ts'),
+      `import { defineTestStack } from '@mttzzz/nuxt-stack/test/stack'
+export default defineTestStack({ port: 3999, dbBase: 'site', migrate: ['true'], env: () => ({ FIXTURE_ORIGIN: '${live.url}' }) })`,
+    )
+    /* Стенд был в проекте и до сборки. */
+    utimesSync(join(project, 'test/stack.ts'), 0, 0)
+    const { code, output } = await run({})
+    rmSync(join(project, 'test'), { recursive: true })
+
+    expect({ code, output }).toEqual({ code: 0, output: expect.stringContaining('посетитель получит то же самое') })
+  })
+
+  test('сервер не поднялся — код 2 и конец его журнала, а Sentry о его падении не узнаёт', async () => {
+    sentry.takeEvents()
+    const { code, output } = await run({})
+
+    expect({ code, output }).toEqual({ code: 2, output: expect.stringContaining('не задан FIXTURE_ORIGIN') })
+    expect(result()).toMatchObject({ verdict: 'unknown', problem: expect.stringContaining('.output'), changes: [] })
+    expect(sentry.takeEvents()).toEqual([])
+  })
+
+  test('сборки нет или исходники новее её — свой код и команда, которой собрать', async () => {
+    const source = join(project, 'app/app.vue')
+    const { atime, mtime } = statSync(source)
+    utimesSync(source, new Date(), new Date())
+    const outdated = await run()
+    const { verdict } = result()
+    utimesSync(source, atime, mtime)
+    const empty = await runCommand(tmpdir(), ['compare', live.url])
+
+    expect(outdated).toEqual({
+      code: 3,
+      output: expect.stringMatching(/исходники новее сборки.*: SENTRY_AUTH_TOKEN=none .*bun run build/u),
+    })
+    expect(verdict).toBe('unbuilt')
+    expect(empty).toEqual({ code: 3, output: expect.stringMatching(/сервера нет.*bun run build/u) })
+  })
+
+  test('есть отличия — код 1, слова и тот же список для робота', async () => {
+    const listed = encodeURI('/список №1 #2 (100%).pdf').replace('#', '%23')
+    live.spoil = (path, answer) => {
+      answer.headers.delete('x-robots-tag')
+      if (path === listed) answer.body = Buffer.from('%PDF-1.4 old')
+    }
+    const { code, output } = await run()
+    const { verdict, changes } = result()
+
+    expect({ code, output }).toEqual({
+      code: 1,
+      output: expect.stringContaining('x-robots-tag: нет → noindex, nofollow'),
+    })
+    expect({ verdict, changes }).toEqual({
+      verdict: 'changed',
+      changes: [
+        {
+          kind: 'header',
+          text: 'x-robots-tag: нет → noindex, nofollow',
+          paths: expect.arrayContaining(['/', '/logo.svg']),
+        },
+        { kind: 'file-changed', text: 'другое содержимое', paths: [listed] },
+      ],
+    })
+  })
+})
+
+describe('compare: каждое отличие названо, и лишних нет', () => {
+  /* Обе стороны уже подняты, поэтому файлы здесь находятся только по ссылкам. */
+  const changes = async (): Promise<Change[]> => (await compare(project, [live.url, '--with', next.url])).changes
+
+  test('шлюз со своими заголовками и сжатием — не отличие', async () => {
+    expect(await changes()).toEqual([])
+  })
+
+  test('код ответа', async () => {
+    live.spoil = (path, answer) => {
+      if (path === '/auth/signin') answer.status = 404
+    }
+    expect(await changes()).toEqual([{ kind: 'status', text: 'код 404 → 200', paths: ['/auth/signin'] }])
+  })
+
+  test.each(['/robots.txt', '/sitemap.xml'])('буква в странице, о которой говорит только %s', async (source) => {
+    const silence = (path: string, answer: Passing): void => {
+      if (['/robots.txt', '/sitemap.xml'].includes(path) && path !== source) answer.body = Buffer.from('')
+    }
+    next.spoil = silence
+    live.spoil = (path, answer) => {
+      silence(path, answer)
+      if (path === '/about') rewrite(answer, (text) => text.replace('О портале', 'О портали'))
+    }
+    expect(await changes()).toEqual([
+      { kind: 'page', text: expect.stringMatching(/О портали.*→.*О портале/u), paths: ['/about'] },
+    ])
+  })
+
+  test('порядок стилей, а рядом буква', async () => {
+    live.spoil = (path, answer) => {
+      if (path !== '/about') return
+      rewrite(answer, (html) => {
+        const [first = '', second = ''] = html.match(/<link rel="stylesheet"[^>]*>|<style>.*?<\/style>/gsu) ?? []
+        return html
+          .replace(first, '\0')
+          .replace(second, () => first)
+          .replace('\0', () => second)
+          .replace('О портале', 'О портали')
+      })
+    }
+    expect(await changes()).toEqual([
+      { kind: 'styles', text: expect.stringMatching(/^порядок стилей: .+\.css.+ → .+\.css.+$/u), paths: ['/about'] },
+      { kind: 'page', text: expect.stringMatching(/О портали.*→.*О портале/u), paths: ['/about'] },
+    ])
+  })
+
+  test('файл сборки под новым именем', async () => {
+    const html = await (await fetch(next.url)).text()
+    const entry = /<script type="module" src="(?<path>[^"]+)"/u.exec(html)?.groups?.path ?? ''
+    const file = await fetch(live.url + entry)
+    const former = { status: 200, headers: new Headers(file.headers), body: Buffer.from(await file.arrayBuffer()) }
+    live.spoil = (path, answer) => {
+      if (path === entry) answer.status = 404
+      if (path === '/_nuxt/former.js') Object.assign(answer, former)
+      if (answer.headers.get('content-type')?.startsWith('text/html') === true) {
+        rewrite(answer, (text) => text.replaceAll(entry, '/_nuxt/former.js'))
+      }
+    }
+    const found = await changes()
+
+    expect(new Set(found.map(({ kind }) => kind))).toEqual(new Set(['page', 'file-new', 'file-gone']))
+    expect(found).toContainEqual({ kind: 'file-new', text: 'новый файл', paths: [entry] })
+    expect(found).toContainEqual({ kind: 'file-gone', text: 'файла больше нет', paths: ['/_nuxt/former.js'] })
+  })
+
+  test('под прежним именем другое содержимое — своя строка: такой файл браузер не переспросит', async () => {
+    const script = filesOf(project).find((path) => path.endsWith('.js'))!
+    live.spoil = (path, answer) => {
+      if (path === script) answer.body = Buffer.concat([answer.body, Buffer.from('\n')])
+    }
+    expect(await changes()).toEqual([
+      { kind: 'file-overwritten', text: expect.stringMatching(/^под прежним именем/u), paths: [script] },
+    ])
+  })
+
+  test('файл из public стал другим', async () => {
+    live.spoil = (path, answer) => {
+      if (path === '/price.pdf') answer.body = Buffer.from('%PDF-1.4 old')
+      if (path === '/logo.svg') rewrite(answer, (text) => text.replaceAll('8', '9'))
+    }
+    expect(await changes()).toEqual([
+      { kind: 'file-changed', text: 'другое содержимое', paths: ['/price.pdf'] },
+      { kind: 'file-changed', text: expect.stringMatching(/^другое содержимое: .*9.*→.*8/u), paths: ['/logo.svg'] },
+    ])
+  })
+
+  test('файл есть только с одной стороны; страница вместо него — тоже «нет»', async () => {
+    live.spoil = (path, answer) => {
+      if (path === '/price.pdf') answer.status = 404
+    }
+    next.spoil = (path, answer) => {
+      if (path === '/logo.svg') answer.headers.set('content-type', 'text/html;charset=utf-8')
+    }
+    expect(await changes()).toEqual([
+      { kind: 'file-new', text: 'новый файл', paths: ['/price.pdf'] },
+      { kind: 'file-gone', text: 'файла больше нет', paths: ['/logo.svg'] },
+    ])
+  })
+
+  test('адрес CDN задаёт выкатка, а не сборка: он — не отличие', async () => {
+    const cdn = Bun.serve({ port: 0, fetch: () => new Response(null, { status: 404 }) })
+    const site = await startSite(deployed, { ...DEPLOYED, NUXT_APP_CDN_URL: cdn.url.href })
+    const html = await (await fetch(site.url)).text()
+    const { verdict, changes: found } = await compare(project, [site.url, '--with', next.url])
+    await Promise.all([site.stop(), cdn.stop(true)])
+
+    expect(html).toContain(`src="${cdn.url.href}_nuxt/`)
+    expect({ verdict, found }).toEqual({ verdict: 'same', found: [] })
+  })
+})
+
+test('главная уводит на другую страницу — о сборке говорит та, и за чужой адрес команда не ходит', async () => {
+  const moved: Spoil = (path, { headers }) => {
+    if (path === '/') headers.set('location', 'https://my-app.example.com/about')
+  }
+  live.spoil = moved
+  next.spoil = moved
+  const found = await compare(project, [live.url, '--with', next.url])
+
+  expect(found).toMatchObject({ verdict: 'same', live: { stack: '3.0.1' }, next: { stack: '3.2.0' } })
+})
+
+test('с другим сайтом сверяют под его именем: с именем боевого шлюз отдал бы сам боевой', async () => {
+  const near = Object.values(networkInterfaces())
+    .flat()
+    .find((entry) => entry?.family === 'IPv4' && !entry.internal)
+  const stage = await startSite(project, { ...DEPLOYED, FIXTURE_FLAWS: 'canonical' }, near?.address)
+  const { verdict, changes } = await compare(project, [live.url, '--with', stage.url])
+  await stage.stop()
+
+  expect(stage.url).not.toContain('127.0.0.1')
+  expect({ verdict, changes }).toEqual({ verdict: 'same', changes: [] })
+})
+
+test('сайт принял запрос и молчит — отказ, а не вечное ожидание', async () => {
+  const silent = Bun.serve({ port: 0, fetch: () => new Promise<never>(() => undefined) })
+  const { answerMs } = timing
+  timing.answerMs = 200
+  try {
+    await expect(ask(silent.url.href)).rejects.toThrow(`${silent.url.href} не отвечает`)
+  } finally {
+    timing.answerMs = answerMs
+    await silent.stop(true)
+  }
+})
+
+test('соединение оборвалось один раз — запрос повторяется', async () => {
+  let connections = 0
+  const server = Bun.listen({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: {
+      data(socket) {
+        connections += 1
+        if (connections > 1) socket.write('HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok')
+        socket.end()
+      },
+    },
+  })
+  const { status, body } = await ask(`http://127.0.0.1:${String(server.port)}/`)
+  server.stop(true)
+
+  expect({ status, body: body.toString(), connections }).toEqual({ status: 200, body: 'ok', connections: 2 })
+})
+
+describe('compare: сверить не вышло — отказ, а не «то же самое»', () => {
+  test('сборка запустилась, но порт не открыла', async () => {
+    mkdirSync(join(project, 'stuck/server'), { recursive: true })
+    writeFileSync(join(project, 'stuck/server/index.mjs'), "console.log('жду базу')\nsetInterval(() => {}, 60_000)\n")
+    const { startMs } = timing
+    timing.startMs = 1_000
+    try {
+      await expect(compare(project, [live.url, '--with', 'stuck'])).rejects.toThrow('stuck: сервер не начал отвечать')
+    } finally {
+      timing.startMs = startMs
+    }
+  })
+
+  test.each([
+    ['сайт молчит', ['http://127.0.0.1:1', '--with', 'http://127.0.0.1:1'], 'не отвечает'],
+    ['адрес без протокола', ['my-app.example.com'], 'нужен адрес сайта'],
+    ['адрес с путём', ['https://my-app.example.com/about'], 'нужен адрес сайта'],
+    [
+      'названной сборки нет',
+      ['http://127.0.0.1:1', '--with', 'no-such-output'],
+      'no-such-output: собранного сервера нет',
+    ],
+    ['опечатка в ключе', ['http://127.0.0.1:1', '--wiht', '.output'], '--wiht'],
+  ])('%s', async (_name, args, problem) => {
+    await expect(compare(project, args)).rejects.toThrow(problem)
+  })
+
+  test.each<[name: string, side: 'live' | 'next', problem: string, spoil: Spoil]>([
+    [
+      'боевой сайт отвечает сбоем',
+      'live',
+      '/robots.txt отвечает кодом 503',
+      (path, answer) => {
+        if (path === '/robots.txt') answer.status = 503
+      },
+    ],
+    [
+      'посреди выкатки отвечают две сборки',
+      'live',
+      'идёт выкатка',
+      (path, { headers }) => {
+        if (path === '/about') headers.set('x-app-build-id', 'other-build')
+      },
+    ],
+    [
+      'сборка сделана не как выкатка: в скриптах нет меток Sentry',
+      'next',
+      'метки Sentry',
+      (path, answer) => {
+        if (path.endsWith('.js')) rewrite(answer, (text) => text.replaceAll('_sentryDebugIds', '_other'))
+      },
+    ],
+    [
+      'по адресу сайта нет',
+      'live',
+      'главная отвечает кодом 404',
+      (_path, answer) => {
+        answer.status = 404
+      },
+    ],
+  ])('%s', async (_name, side, problem, spoil) => {
+    const sites = { live, next }
+    sites[side].spoil = spoil
+    await expect(compare(project, [live.url, '--with', next.url])).rejects.toThrow(problem)
+  })
+})
+
+describe('check:live', () => {
+  const ARGS = ['--build', COMMIT.slice(0, 7), '--closed', '/api/orders', '--unknown-email', 'refuse']
+  const check = (site = live, args = ARGS): Promise<LiveResult> => checkLive(project, [site.url, ...args])
+  /** Строки, которые не зелёные: что и почему. */
+  const wrong = ({ checks }: LiveResult): Record<string, string> =>
+    Object.fromEntries(checks.flatMap(({ name, state, detail }) => (state === 'ok' ? [] : [[name, detail]])))
+
+  test('чего в проекте нет, о том сказано словами, а сайт цел', async () => {
+    const lean = join(project, 'lean')
+    mkdirSync(lean)
+    writeFileSync(
+      join(lean, 'nuxt.config.ts'),
+      'export default defineNuxtConfig({ features: { noScripts: true }, stack: { sentry: false, headers: false } })',
+    )
+    writeFileSync(join(lean, 'package.json'), '{}')
+    const found = await checkLive(lean, [live.url])
+
+    expect(found.verdict).toBe('passed')
+    expect(found.checks.filter(({ state }) => state === 'skipped').map(({ name }) => name)).toEqual([
+      'входной файл',
+      'чанк',
+      'закрытая ручка',
+      'закрытое у Better Auth',
+      'форма входа',
+      'туннель Sentry',
+      'защитные заголовки',
+      'поисковики',
+      'сборка',
+    ])
+  })
+
+  test('живой сайт: код 0, строка на проверку и ни одной пропущенной', async () => {
+    const { code, output } = await runCommand(project, ['check:live', live.url, ...ARGS])
+    const found: LiveResult = JSON.parse(readFileSync(join(project, '.tmp/check-live/result.json'), 'utf8'))
+
+    expect({ code, output }).toEqual({
+      code: 0,
+      output: expect.stringMatching(/проверок 12, сломано 0, пропущено 0, за [\d.]+ с/u),
+    })
+    expect(output.match(/^✓ .+: .+$/gmu)).toHaveLength(12)
+    expect(found).toMatchObject({ verdict: 'passed', live: { address: live.url, release: COMMIT, stack: '3.0.1' } })
+    expect(wrong(found)).toEqual({})
+  })
+
+  test('запросов — горсть: письмо и запись невозможны, событий в Sentry нет', async () => {
+    sentry.takeEvents()
+    const journal = await live.journalOf(check)
+    await fetch(`${live.url}/api/flush`, { method: 'POST' })
+    const asked = requestsIn(journal)
+    const envelope = expect.stringMatching(/^POST \/api\/sentry-tunnel ".*client_report.*discarded_events.*\[\]/u)
+
+    expect(asked.filter((line) => !/^GET \/_nuxt\/[\w-]+\.js$/u.test(line))).toEqual([
+      'GET /',
+      'GET /',
+      'GET /about',
+      'GET /api/auth/admin/get-user',
+      'GET /api/auth/admin/list-users',
+      'GET /api/auth/list-sessions',
+      'GET /api/health/ready',
+      'GET /api/orders',
+      'GET /terms',
+      `POST /api/auth/email-otp/send-verification-otp ${JSON.stringify('{"email":"check","type":"sign-in"}')}`,
+      envelope,
+    ])
+    expect(journal).not.toContain('[letter]')
+    expect(journal).not.toContain('[write]')
+    expect(sentry.takeEvents()).toEqual([])
+  })
+
+  test('регистрация открыта — письмо всё равно не уходит', async () => {
+    const site = await startSite(deployed, { ...IN_CLUSTER, FIXTURE_FLAWS: 'open-sign-up' })
+    const journal = await site.journalOf(async () => {
+      expect(wrong(await check(site, [...ARGS.slice(0, 4), '--unknown-email', 'allow']))).toEqual({})
+    })
+    /* Журнал письмо увидел бы. */
+    const letter = await site.journalOf(() =>
+      fetch(`${site.url}/api/auth/email-otp/send-verification-otp`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'anna@example.com', type: 'sign-in' }),
+      }),
+    )
+    const refused = wrong(await check(site))
+    await site.stop()
+
+    expect(journal).not.toMatch(/\[(?:letter|write)\]/u)
+    expect(letter).toContain('[letter] anna@example.com')
+    expect(letter).toContain('[write] verification')
+    /* Проект отказывает незнакомым, а сайт о них молчит. */
+    expect(refused).toEqual({ 'форма входа': expect.stringContaining('ждали 403 EMAIL_NOT_ALLOWED, пришло 400') })
+  })
+
+  test('в портале забыли и сломали всё сразу — краснеет каждая строка, и только она', async () => {
+    const site = await startSite(deployed, {
+      FIXTURE_FLAWS: 'no-database no-portal',
+      FIXTURE_ORIGIN: 'https://former.example.com',
+    })
+    const found = await check(site, ['--build', 'abcdef0', '--closed', '/api/prices'])
+    await site.stop()
+
+    expect(found.verdict).toBe('failed')
+    expect(wrong(found)).toEqual({
+      готовность: expect.stringMatching(/^503 .*starting/u),
+      'закрытая ручка': expect.stringMatching(/^\/api\/prices: гость получил 200/u),
+      'закрытое у Better Auth': 'отвечают снаружи: /list-sessions',
+      'форма входа': expect.stringContaining('INVALID_ORIGIN'),
+      'туннель Sentry': 'серверный Sentry выключен',
+      сборка: expect.stringMatching(/^ждали abcdef0, отвечает .+, выпуск c0ffee/u),
+    })
+  })
+
+  const isScript = (path: string): boolean => /^\/_nuxt\/[\w-]+\.js$/u.test(path) && !path.includes('/check-')
+  const isUnknown = (path: string): boolean => path.startsWith('/_nuxt/check-')
+  test.each<[name: string, spoil: Spoil, expected: Record<string, string>]>([
+    [
+      'главная отвечает сбоем',
+      (path, answer) => {
+        if (path === '/') Object.assign(answer, { status: 502, body: Buffer.from('upstream') })
+      },
+      {
+        главная: '502 upstream',
+        'входной файл': 'в странице его нет',
+        чанк: 'узнать не из чего',
+        сборка: expect.stringMatching(/^ждали c0ffeec, отвечает [\da-f-]{36}$/u),
+      },
+    ],
+    [
+      'пробы готовности у сайта нет, есть обычная',
+      (path, answer) => {
+        if (path === '/api/health/ready') answer.status = 404
+        if (path === '/api/health') answer.status = 200
+      },
+      {},
+    ],
+    [
+      'нет ни той, ни другой',
+      (path, answer) => {
+        if (path === '/api/health/ready') answer.status = 404
+      },
+      { готовность: expect.stringMatching(/^404 /u) },
+    ],
+    [
+      'весь сайт — один мелкий файл: сжимать в нём нечего',
+      (path, answer) => {
+        if (isScript(path)) Object.assign(answer, { isCompressed: false, body: Buffer.from('export {}') })
+      },
+      { чанк: 'других файлов у сайта нет' },
+    ],
+    [
+      'файлы без сжатия',
+      (path, answer) => {
+        if (isScript(path)) answer.isCompressed = false
+      },
+      { 'входной файл': expect.stringContaining('без сжатия'), чанк: expect.stringContaining('без сжатия') },
+    ],
+    [
+      'файлы без кеша на год',
+      (path, { headers }) => {
+        if (isScript(path)) headers.set('cache-control', 'public, max-age=3600')
+      },
+      { 'входной файл': 'кеш не на год: public, max-age=3600', чанк: 'кеш не на год: public, max-age=3600' },
+    ],
+    [
+      'вместо пропавшего файла — страница',
+      (path, answer) => {
+        if (isUnknown(path)) answer.status = 200
+      },
+      { 'неизвестный чанк': expect.stringContaining('код 200 вместо 404') },
+    ],
+    [
+      '404 с годом кеша',
+      (path, { headers }) => {
+        if (isUnknown(path)) headers.set('cache-control', 'public, max-age=31536000, immutable')
+      },
+      { 'неизвестный чанк': '404 закеширован: public, max-age=31536000, immutable' },
+    ],
+    [
+      'Sentry не узнаёт ключ',
+      (path, answer) => {
+        if (path === '/api/sentry-tunnel') answer.body = Buffer.from('{"status":403}')
+      },
+      { 'туннель Sentry': 'Sentry отвечает кодом 403' },
+    ],
+    [
+      'туннеля нет',
+      (path, answer) => {
+        if (path === '/api/sentry-tunnel') answer.status = 404
+      },
+      { 'туннель Sentry': expect.stringMatching(/^404 /u) },
+    ],
+    [
+      'пропал защитный заголовок',
+      (_path, { headers }) => headers.delete('strict-transport-security'),
+      { 'защитные заголовки': 'нет strict-transport-security' },
+    ],
+    [
+      'о фреймах не сказано ничего',
+      (_path, { headers }) => headers.delete('content-security-policy'),
+      { 'защитные заголовки': 'нет frame-ancestors' },
+    ],
+    [
+      'во фрейм пускают всех',
+      (_path, { headers }) => headers.set('content-security-policy', 'frame-ancestors *'),
+      { 'защитные заголовки': expect.stringContaining('frame-ancestors *') },
+    ],
+    [
+      'портал виден поисковикам',
+      (_path, { headers }) => headers.delete('x-robots-tag'),
+      { поисковики: '/ видна, а должна быть закрыта' },
+    ],
+    [
+      'открытая страница закрыта от поисковиков',
+      (_path, { headers }) => headers.set('x-robots-tag', 'noindex'),
+      { поисковики: '/about закрыта, а должна быть видна; /terms закрыта, а должна быть видна' },
+    ],
+    [
+      'отвечают две сборки',
+      (path, { headers }) => {
+        if (path === '/about') headers.set('x-app-build-id', 'other-build')
+      },
+      { сборка: expect.stringMatching(/^отвечают сразу 2: .*other-build/u) },
+    ],
+    [
+      'предел запросов кода — не поломка',
+      (path, answer) => {
+        if (path.endsWith('/send-verification-otp')) answer.status = 429
+      },
+      { 'форма входа': '429: предел запросов, повторите позже' },
+    ],
+  ])('%s', async (_name, spoil, expected) => {
+    live.spoil = spoil
+    expect(wrong(await check())).toEqual(expected)
+  })
+
+  test('сломанный сайт — код 1, молчащий — код 2', async () => {
+    live.spoil = (_path, { headers }) => headers.delete('x-robots-tag')
+    const broken = await runCommand(project, ['check:live', live.url, ...ARGS])
+    const silent = await runCommand(project, ['check:live', 'http://127.0.0.1:1', ...ARGS])
+
+    expect(broken).toEqual({ code: 1, output: expect.stringContaining('✗ поисковики: / видна, а должна быть закрыта') })
+    expect(silent).toEqual({
+      code: 2,
+      output: expect.stringContaining('проверить не вышло: http://127.0.0.1:1/ не отвечает'),
+    })
+  })
+
+  test.each([
+    ['короткий номер сборки', ['--build', 'c0ff'], 'хотя бы семь знаков'],
+    ['ручка без косой черты', ['--closed', 'api/orders'], 'нужен путь'],
+    ['неизвестный ответ незнакомцу', ['--unknown-email', 'reject'], 'refuse или allow'],
+  ])('позвали не так: %s', async (_name, args, problem) => {
+    await expect(check(live, args)).rejects.toThrow(problem)
+  })
+})
