@@ -1,12 +1,12 @@
-# Осмотр страниц
+# Page inspection
 
-Робот находит то, что люди замечают глазами: текст обрезан, кнопка за краем телефона, сервер отказал, а на экране «ничего не найдено».
-Знать проект ему не нужно. Работает он двумя способами, по отдельности:
+The robot finds what people notice by eye: text cut off, a button past the edge of the phone, the server refused while the screen says «ничего не найдено».
+It does not need to know the project. It works in two ways, separately:
 
-- **сам, в конце каждого e2e** — меряет страницу, на которой тест остановился;
-- **`nuxt-stack inspect`** — открывает каждую страницу портала, нажимает, набирает и портит ответы сервера.
+- **on its own, at the end of every e2e** — measures the page the test stopped on;
+- **`nuxt-stack inspect`** — opens every page of the portal, clicks, types and corrupts server responses.
 
-## В конце каждого e2e
+## At the end of every e2e
 
 Nothing to do: `standTest` from `/test/e2e` measures the open page after every passed test, at its own size and at the phone width. It costs a
 test tenths of a second; a page that does not answer is given 5 seconds, named in the summary, and the test still passes.
@@ -22,19 +22,19 @@ answers.
 Тесты на них не падают, пока нет test/known-findings.json: заведите его с «{}» и впишите их через --update-snapshots
 ```
 
-- Уведомления и загрузка в этот миг законны: тест мог остановиться посреди них.
-- Меряются страницы, открытые к концу теста, и те, что он закрыл вместе с контекстом (`context.close()`). Закрытая через `page.close()` — нет.
-- Упавший тест не меряется: сперва чинят его.
-- Прогонов два подряд (`--grep @serial` отдельно) — в `.tmp/inspect/e2e.json` итог последнего.
+- Notifications and loading are legitimate at this moment: the test could have stopped in the middle of them.
+- The pages measured are those open at the end of the test, and those it closed together with the context (`context.close()`). One closed with `page.close()` is not.
+- A failed test is not measured: fix it first.
+- With two runs in a row (`--grep @serial` separately), `.tmp/inspect/e2e.json` holds the result of the last one.
 
 ## Pictures
 
 Beside each new cause that has an element, a crop of the screen around it: `.tmp/inspect/pictures/` (`pages/` for the walk, `e2e/` for the
 tests), the path in the JSON and in the console. One per cause, not per place; a run replaces the pictures of the run before it.
 
-## Файл известных находок
+## Known findings file
 
-`test/known-findings.json` — что нашли и решили не чинить. Он один на оба способа.
+`test/known-findings.json` — what was found and decided not to fix. There is one for both ways.
 
 ```json
 {
@@ -46,17 +46,17 @@ tests), the path in the JSON and in the console. One per cause, not per place; a
 }
 ```
 
-- **Файла нет — e2e о находках только сообщает. Файл есть — новая находка роняет свой тест.** `nuxt-stack inspect` кончается кодом 1 на новой
-  находке и без файла.
-- Заводят файл сами, с `{}`, или `nuxt-stack inspect --update`. Дальше находки вписывают `--update` и `playwright test --update-snapshots`. Новые
-  записи — с пустым `reason`; пока причины нет, запись не действует.
-- Ключ — правило, страница и место в разметке, без текста, чисел и id. `*` вместо страницы — любая: так записано то, что узнаётся и без неё
-  (элемент с `data-testid`, меню, запрос, пара цветов), и так можно записать общий компонент.
-- Запись, которой полный прогон не встретил, он просит убрать, а с `--update` убирает сам. Полный — это все тесты без отбора и без падений либо обход
-  без `--quick` и `--only`. Чужих записей (`by`) прогон не трогает.
-- Элемент, который мерить незачем (карта, чужой виджет), помечают `data-inspect-ignore`.
+- **No file: e2e only reports findings. With the file, a new finding fails its test.** `nuxt-stack inspect` exits with code 1 on a new
+  finding even without the file.
+- Create the file yourself, with `{}`, or with `nuxt-stack inspect --update`. After that, findings are added by `--update` and `playwright test --update-snapshots`. New
+  entries have an empty `reason`; while there is no reason, the entry has no effect.
+- The key is the rule, the page and the place in the markup, without text, numbers and ids. `*` instead of the page means any page: this is how what is recognizable without the page is recorded
+  (an element with `data-testid`, a menu, a request, a pair of colors), and a shared component can be recorded this way too.
+- An entry that a full run did not encounter: the run asks to remove it, and with `--update` removes it itself. A full run is all tests with no filtering and no failures, or a walk
+  without `--quick` and `--only`. A run does not touch entries that are not its own (`by`).
+- An element there is no point in measuring (a map, a third-party widget) is marked `data-inspect-ignore`.
 
-## Обход портала — `nuxt-stack inspect`
+## Portal crawl — `nuxt-stack inspect`
 
 ```ts
 // test/pages.ts
@@ -74,88 +74,88 @@ export default definePages({
 ```
 
 ```sh
-bunx nuxt-stack inspect                  # весь портал
-bunx nuxt-stack inspect --quick          # телефон, телефон лёжа, длинные данные, клавиатура, поиск
-bunx nuxt-stack inspect --only /orders   # одна страница: имя, как у файла (/orders/[id]), или готовый адрес
-bunx nuxt-stack inspect --update         # вписать находки в файл известных
+bunx nuxt-stack inspect                  # the whole portal
+bunx nuxt-stack inspect --quick          # phone, phone in landscape, long data, keyboard, search
+bunx nuxt-stack inspect --only /orders   # one page: a name, as the file has it (/orders/[id]), or a ready address
+bunx nuxt-stack inspect --update         # write the findings into the known findings file
 ```
 
-Нужен `@playwright/test`. Контраст и имена кнопок и полей считает `axe-core`: поставьте его в `devDependencies`, без него эта часть молча пропускается, о
-чём говорит первая строка вывода.
+`@playwright/test` is required. Contrast and the names of buttons and fields are computed by `axe-core`: put it in `devDependencies`; without it this part is silently skipped, which
+the first line of the output says.
 
-| Поле     | Что в нём                                                                                                                                                                              |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `stack`  | стенд из `test/stack.ts`; осмотр поднимает его сам                                                                                                                                     |
-| `signIn` | signs in a clean context. Called once per role: the role's windows share the cookies and `localStorage` it left                                                                        |
-| `roles`  | кем входить. Первым осматривается всё, остальные страницы только открывают: на той, что роль видит, запросам не должны отказывать. Без ролей — портал без входа                        |
-| `seed`   | данные, на которых страницы не пусты: хотя бы по две-три записи в каждом списке. Длинные имена, 60 строк и пустые списки осмотр делает из них сам                                      |
-| `params` | адреса страниц, на которые не ведёт ни одна ссылка: `{ '/invite/[code]': '/invite/abc' }`. Функция — если id рождает `seed`. Остальные осмотр находит сам: по ссылкам и строкам таблиц |
-| `ignore` | страницы, осматривать которые незачем: `['/start']` — развилка, которая сразу уводит на другую                                                                                         |
-| `theme`  | единственная тема портала. Без неё телефон осматривается в светлой, компьютер в тёмной                                                                                                 |
+| Field    | What goes in it                                                                                                                                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stack`  | the test stand from `test/stack.ts`; the inspection starts it itself                                                                                                                            |
+| `signIn` | signs in a clean context. Called once per role: the role's windows share the cookies and `localStorage` it left                                                                                 |
+| `roles`  | whom to sign in as. The first one inspects everything, the others only open pages: on a page that a role sees, its requests must not be refused. Without roles — a portal without sign-in       |
+| `seed`   | data with which the pages are not empty: at least two or three records in every list. Long names, 60 rows and empty lists the inspection makes from them itself                                 |
+| `params` | addresses of pages that no link leads to: `{ '/invite/[code]': '/invite/abc' }`. A function if the id is produced by `seed`. The inspection finds the rest itself: through links and table rows |
+| `ignore` | pages there is no point in inspecting: `['/start']` — a routing page that immediately redirects to another page                                                                                 |
+| `theme`  | the portal's only theme. Without it the phone is inspected in the light one, the computer in the dark one                                                                                       |
 
-- **Записи до сервера не доходят:** с первого нажатия отказ на них отвечает осмотр. Данные стенда целы, нажимать можно всё.
-- Наружу браузер не ходит: чужой адрес — находка.
-- Срок есть у каждого шага и у всего обхода. Что осмотреть не вышло, названо в конце, и код тогда тоже 1.
-- «Проверять было нечего: поиск, вкладки» — этим шагам не нашлось дела ни на одной странице. Если поиск на портале есть, осмотр его не узнал, и
-  молчание о нём ничего не значит.
+- **Writes do not reach the server:** from the first click on, the inspection answers them with a refusal. The test stand's data stays intact, anything may be clicked.
+- The browser does not go outside: a foreign address is a finding.
+- Every step and the whole walk have a deadline. What could not be inspected is named at the end, and the exit code is then also 1.
+- «Проверять было нечего: поиск, вкладки» — these steps found nothing to do on any page. If the portal does have a search, the inspection did not recognize it, and
+  silence about it means nothing.
 - A search that is not in the address is checked on the way to a card and back: a word from the first row, Enter, the row opened, «Назад». A list
   without cards is left alone.
 - A refresh that fails is not expected to be named when every `useQuery` showing that read has marked it `meta: { ownFailure: true }` (a menu
   counter).
-- Первая опись бывает большой: разбирайте по странице (`--only /orders`), а решённое записывайте `--update` и причиной.
-- **Перед обходом — самопроверка.** В две страницы портала по очереди вставляются нарочные поломки, и увидеть нужно каждую. Ослепло правило — обход не
-  начнётся и назовёт его: иначе его молчание сошло бы за чистый портал.
+- The first inventory can be large: go through it page by page (`--only /orders`), and record what has been decided with `--update` and a reason.
+- **A self-test before the site inspection.** Deliberate breakages are inserted in turn into two pages of the portal, and each one must be seen. If a rule has gone blind, the walk will not
+  start and will name it: otherwise its silence would pass for a clean portal.
 
-## Что он видит
+## What it sees
 
-И в конце e2e, и в обходе:
+Both at the end of e2e and in the walk:
 
-| Где             | Что                                                                                                                                                                                               |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Место на экране | едет вбок; кнопка за краем или не долистать; текст обрезан, вылез из плашки, лёг на другой или на соседнюю ячейку; слова слиплись, стоят столбиком; заголовок пропал или усечён; значок на тексте |
-| Мышь            | кнопка накрыта, в том числе закреплённой шапкой; нажимается только мышью                                                                                                                          |
-| Слова и ссылки  | `undefined`, `NaN`, 1970 год, голый id, ошибка не по-русски; ссылка в никуда; блок чужой темы                                                                                                     |
+| Where               | What                                                                                                                                                                                                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Place on the screen | scrolls sideways; a button past the edge or cannot be scrolled to; text cut off, spilled out of a badge, lying over other text or over the neighboring cell; words stuck together, stacked in a column; a heading gone or truncated; an icon on top of text |
+| Mouse               | a button is covered, including by a sticky header; clickable only with a mouse                                                                                                                                                                              |
+| Words and links     | `undefined`, `NaN`, the year 1970, a bare id, an error not in Russian; a link to nowhere; a block of the wrong theme                                                                                                                                        |
 
-Только в обходе:
+Only in the walk:
 
-| Где                     | Что                                                                                                                                                                                                |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Открытие                | экран ошибки вместо страницы; запрос дважды, отказ сервера, чужой адрес, ошибка в консоли; битая картинка; вечная загрузка; контраст; кнопка, поле, окно без имени; дата зависит от часового пояса |
-| Палец                   | кнопка видна только под мышью, мельче 24 px вплотную к соседней; закреплённое съело экран; поле под клавиатурой телефона                                                                           |
-| Ширины от 320 до 1920   | всё о месте на экране и подпись кнопки, порванная на части ширин                                                                                                                                   |
-| Списки, меню, вкладки   | не поместился, увёл со страницы, не закрыть клавишей Escape                                                                                                                                        |
-| Ввод                    | `12.50` и `12,50` стали другим числом; колесо, Home и End меняют число; год подменён; набранное молча выброшено; поиск не ищет, стирает набранное, не возвращается по «Назад»                      |
-| Сервер не отдаёт данные | ответ 500, обрыв и молчание, на все запросы и на каждый по одному: сбой выдан за пустоту, экран молчит или пуст, слова для разработчика; страница не ожила со связью; долбит сервер                |
-| Сервер не берёт запись  | молчит; набранное стёрто; окно закрылось; кнопка крутится; двойной щелчок — два запроса; без сети запись ушла сама, когда та вернулась                                                             |
-| Страница просто открыта | один запрос чаще четырёх раз в минуту; уведомление о новой версии закрыло кнопку                                                                                                                   |
-| Раз на портал           | роль открыла страницу, а запрос отказан; сбой чтения сессии выбросил со страницы; страница «не найдено» не по-русски                                                                               |
+| Where                        | What                                                                                                                                                                                                                                                                 |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Opening                      | an error screen instead of the page; a request made twice, a server refusal, a foreign address, an error in the console; a broken image; endless loading; contrast; a button, field, window without a name; a date depends on the time zone                          |
+| Finger                       | a button visible only under the mouse, smaller than 24 px right next to a neighboring one; pinned content ate the screen; a field under the phone keyboard                                                                                                           |
+| Widths from 320 to 1920      | everything about place on the screen, and a button label that breaks apart at some of the widths                                                                                                                                                                     |
+| Lists, menus, tabs           | did not fit, led away from the page, cannot be closed with the Escape key                                                                                                                                                                                            |
+| Input                        | `12.50` and `12,50` became a different number; wheel, Home and End change a number; the year replaced; typed input silently discarded; search does not search, erases what was typed, does not come back on «Назад»                                                  |
+| The server returns no data   | response 500, a dropped connection and silence, for all requests and for each one separately: a failure passed off as emptiness, the screen says nothing or is blank, words meant for developers; the page did not come back with the connection; hammers the server |
+| The server rejects a write   | says nothing; typed input erased; the window closed; the button keeps spinning; a double click means two requests; without a network the write went off by itself when the network returned                                                                          |
+| The page is simply left open | one request more often than four times a minute; a new-version notification covered a button                                                                                                                                                                         |
+| Once per portal              | a role opened a page and a request was refused; a failure to read the session threw the user off the page; the "not found" page is not in Russian                                                                                                                    |
 
-Правдоподобное, но неверное число, молчание чужой службы и ввод, который форма не пускает, а ручка берёт, он не увидит.
+A plausible but wrong number, a third-party service's silence, and input that the form does not allow but the endpoint accepts — these it will not see.
 
-## Итог для программы
+## Summary for a program
 
-`.tmp/inspect/pages.json` (обход) и `.tmp/inspect/e2e.json` (тесты):
+`.tmp/inspect/pages.json` (crawl) and `.tmp/inspect/e2e.json` (tests):
 
 ```jsonc
 {
-  "isComplete": true, // осмотрено всё; иначе отсутствие находки ничего не значит
+  "isComplete": true, // everything was inspected; otherwise the absence of a finding means nothing
   "pages": 41,
-  "failures": [], // что осмотреть не вышло
+  "failures": [], // what could not be inspected
   "causes": [
     {
-      "key": "сбой: молчит | /orders | страница", // завтра тот же
+      "key": "сбой: молчит | /orders | страница", // the same tomorrow
       "text": "сбой: молчит: ответ 500 — нового на экране ничего; пропало: Анна Ковалёва",
-      "weight": 3, // мест
+      "weight": 3, // number of places
       "look": "nuxt-stack inspect --only '/orders'",
       "picture": ".tmp/inspect/pictures/pages/1a2b3c.png", // a crop around the element; new causes with an element
       "pages": ["/orders"],
       "steps": ["сбои чтения"],
-      "reason": "…", // только у известных: новая — та, у которой его нет
+      "reason": "…", // known ones only: a new one is one that lacks it
     },
   ],
-  "stale": [], // записи файла известных находок, которых полный прогон не встретил
-  "untried": ["вкладки"], // только у обхода: шаги, которым не нашлось дела
+  "stale": [], // entries of the known-findings file that a full run did not encounter
+  "untried": ["вкладки"], // crawl only: steps that found nothing to do
 }
 ```
 
-Обход пишет файл после каждой страницы: прерванный оставляет то, что успел, а не начавшийся (не прошла самопроверка) не оставляет ничего.
+The crawl writes the file after every page: an interrupted one leaves what it managed to do, and one that never started (the self-check failed) leaves nothing.

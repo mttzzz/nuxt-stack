@@ -1,7 +1,7 @@
-# Белорусские рубли
+# Belarusian rubles
 
-У рубля есть графический знак, он действует с 4 февраля 2026 года. Его код U+20C5 войдёт в Unicode 19, и пока системные шрифты рисуют вместо него
-пустой квадрат. Поэтому в тексте остаётся «BYN», а знак рисует свой шрифт на 1,2 КБ.
+The ruble has a graphic sign, in effect since February 4, 2026. Its code U+20C5 will enter Unicode 19, and until then system fonts draw an
+empty square in its place. So the text keeps "BYN", and the sign is drawn by our own 1.2 KB font.
 
 ```ts
 // nuxt.config.ts
@@ -18,22 +18,22 @@ import { formatByn } from '@mttzzz/nuxt-stack/money'
 </template>
 ```
 
-- `formatByn` принимает число и `numeric` из Postgres: «1 500,50 BYN», целое — без копеек, `null` — «—».
-- Рубли только на одной странице — подключите стиль в её компоненте, первый экран не потяжелеет:
+- `formatByn` accepts a number and a `numeric` from Postgres: «1 500,50 BYN», a whole amount comes without kopecks, `null` gives «—».
+- If rubles are on one page only, include the style in its component, and the first screen gets no heavier:
   `<style src="@mttzzz/nuxt-stack/money/byn.css"></style>`.
-- **Класс — на элемент с суммой, а не на абзац:** латинские `B`, `Y` и `N` в нём рисует тот же шрифт. Где валют несколько, ставьте его только
-  рублям: `:class="{ byn: code === 'BYN' }"`.
-- Чужому тексту (ответ банка, название плательщика, код из СМС) класс не ставьте: латинские буквы там свои.
-- Валюта отдельным элементом с отступом `ml-*` копируется слитно, «8 243,00BYN». Вместо отступа — неразрывный пробел внутри `<span class="byn">`.
-- Остальное рисует `--font-sans`. Без Tailwind задайте эту переменную сами.
-- Моноширинная сумма (`font-mono`) остаётся моноширинной.
-- Жирный знак мельче 13 px на обычном экране сливается в пятно: там ставьте обычное начертание.
-- Разрядку (`tracking-*`) класс снимает: с ней вместо знака видны буквы.
-- Письма, PDF, Excel, Telegram, `<title>` и `placeholder` шрифта не видят: там остаётся «BYN».
-- Проверка на экране: `Range` на три буквы «BYN» уже одного размера шрифта, а без знака — вдвое шире.
-- **Графики Unovis:** шрифт подписям осей ставит сама библиотека, и класс на графике их не меняет. Нужна своя строка:
-  `.unovis-xy-container.byn { --vis-axis-font-family: 'BYN', var(--vis-font-family) }`. Подсказка графика — готовый HTML, в неё —
-  `<span class="byn">`. Поле слева, посчитанное по тексту «… BYN», выйдет шире нужного: знак уже трёх букв.
-- **Подпись оси на iPhone:** Safari рисует один знак, а место оставляет под три буквы, и прижатое вправо число теряет начало: «250 000» → «0 000».
-  В `tick-format` ставьте сам символ `\u20C5` вместо «BYN»: он в шрифте есть. Безголовый WebKit этого не показывает.
-- Валюта отдельной строкой под суммой после замены — одинокий знак. Поставьте его в одну строку с числом.
+- **Put the class on the element with the amount, not on the paragraph:** the same font draws the Latin `B`, `Y` and `N` in it. Where there are several currencies, set it only
+  for rubles: `:class="{ byn: code === 'BYN' }"`.
+- Do not set the class on third-party text (a bank's response, a payer's name, a code from an SMS): the Latin letters there are its own.
+- A currency in a separate element with an `ml-*` margin is copied joined together, «8 243,00BYN». Instead of the margin, use a non-breaking space inside `<span class="byn">`.
+- Everything else is drawn by `--font-sans`. Without Tailwind, set this variable yourself.
+- A monospaced amount (`font-mono`) stays monospaced.
+- A bold sign smaller than 13 px on an ordinary screen blurs into a blot: use the regular weight there.
+- The class removes letter spacing (`tracking-*`): with it, the letters show instead of the sign.
+- Emails, PDF, Excel, Telegram, `<title>` and `placeholder` do not see the font: "BYN" stays there.
+- On-screen check: a `Range` over the three letters "BYN" is narrower than one font size, and without the sign it is twice as wide.
+- **Unovis charts:** the library itself sets the font of the axis labels, and a class on the chart does not change them. You need your own line:
+  `.unovis-xy-container.byn { --vis-axis-font-family: 'BYN', var(--vis-font-family) }`. The chart tooltip is ready-made HTML, put
+  `<span class="byn">` into it. A left margin calculated from the text «… BYN» will come out wider than needed: the sign is narrower than three letters.
+- **Axis label on iPhone:** Safari draws one sign but leaves room for three letters, and a right-aligned number loses its beginning: «250 000» → «0 000».
+  In `tick-format`, put the character `\u20C5` itself instead of "BYN": the font has it. Headless WebKit does not show this.
+- A currency on a separate line under the amount becomes a lone sign after the replacement. Put it on the same line as the number.

@@ -231,7 +231,7 @@ export function describeFailure(error: unknown): Failure {
 
 /**
  * The server or the connection is at fault, not the request itself. For a failed read, the `/query/notice`
- * bar reports such a failure before the page does, and your own panel is needed for a refusal on the merits
+ * strip reports such a failure before the page does, and your own panel is needed for a refusal on the merits
  * (403, 404): `v-if="error && !isOutage(error)"`.
  */
 export function isOutage(error: unknown): boolean {

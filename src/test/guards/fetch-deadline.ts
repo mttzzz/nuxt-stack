@@ -33,7 +33,7 @@ export const fetchDeadlineGuard = definePlacesGuard('Исходящие запр
           `${file}:${line}: timeout кончается на заголовках, тело ждёт без срока — signal: timeoutSignal(…) из /errors, на сервере AbortSignal.timeout(…), свой на каждый запрос`,
         ]
       }
-      /* In the browser the bar reports a silent server, and Nitro calls its own route within the process. */
+      /* In the browser the strip reports a silent server, and Nitro calls its own route within the process. */
       const isOutgoing = !isClient && file.startsWith('server/') && !/^["'`]\//u.test(address)
       return isOutgoing && !/\bsignal\b|\.\.\./u.test(own)
         ? [`${file}:${line}: запрос без срока — signal: AbortSignal.timeout(…)`]

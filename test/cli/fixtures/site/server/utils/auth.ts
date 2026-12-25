@@ -21,11 +21,13 @@ export const auth = betterAuth({
   database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
   databaseHooks: { user: written('user'), session: written('session'), verification: written('verification') },
   rateLimit: { enabled: false },
+  emailAndPassword: { enabled: has('password') },
   plugins: [
     ...(has('no-portal')
       ? []
       : [
           portal({
+            open: has('password') ? ['/sign-in/email'] : [],
             unknownEmail: has('open-sign-up') ? 'allow' : 'refuse',
             codeQuota: { perHour: has('quota-spent') ? 0 : 1000, perDay: 1000 },
           }),

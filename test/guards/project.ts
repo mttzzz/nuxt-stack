@@ -88,6 +88,7 @@ export const GREEN: Readonly<Record<string, string>> = {
   "lockfileVersion": 1,
   "packages": {
     "vue": ["vue@3.5.48", "", {}, "sha512-a"],
+    "@example/kit": ["@example/kit@github:example/kit#1f2e3d4", { "dependencies": { "vue": "^3.5.0" } }, "example-kit-1f2e3d4", "sha512-i"],
     "@ai-sdk/vue": ["@ai-sdk/vue@4.0.0", "", {}, "sha512-b"],
     "@floating-ui/vue": ["@floating-ui/vue@2.0.1", "", {}, "sha512-c"],
     "radix-vue/@floating-ui/vue": ["@floating-ui/vue@1.1.11", "", {}, "sha512-d"],

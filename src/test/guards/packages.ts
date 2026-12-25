@@ -36,6 +36,25 @@ function lockedVersions(project: Checkout): Map<string, string> {
   )
 }
 
+/**
+ * The entry of a package from GitHub names its commit twice: `…github:owner/name#1f2e3d4` and `owner-name-1f2e3d4`, the archive with its checksum. After an edit
+ * by hand they differ, and `bun install`, with `--frozen-lockfile` too, installs the former archive and says nothing: the checks and the release then run on
+ * the old code.
+ */
+export const lockedCommitsGuard = defineGuard('Commits in bun.lock', (project) => ({
+  'the archive is of the commit the entry names'() {
+    return Object.entries(record(at(project.jsonc('bun.lock'), 'packages'))).flatMap(([key, entry]) => {
+      const parts = list(entry).map(String)
+      const commit = /@github:[^#]+#(?<commit>\w+)$/u.exec(parts[0] ?? '')?.groups?.commit
+      const archive = parts.find((part) => /^[\w.-]+-[\da-f]{7,40}$/u.test(part))
+      if (commit === undefined || archive === undefined || archive.endsWith(`-${commit}`)) return []
+      return [
+        `bun.lock: ${key} is ${commit}, but the archive is ${archive} — edit package.json only and run bun install`,
+      ]
+    })
+  },
+}))
+
 /** Keys of nested copies `<parent>/<package>` whose version differs from that of the root package. */
 function foreignCopies(versions: Map<string, string>, name: string): string[] {
   return [...versions.keys()].filter((key) => {

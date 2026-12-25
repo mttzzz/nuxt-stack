@@ -1,4 +1,4 @@
-/* A project on Nuxt UI and vue-query that knows nothing about the bar. */
+/* A project on Nuxt UI and vue-query that knows nothing about the strip. */
 export default defineNuxtConfig({
   modules: ['@nuxt/ui', '@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',

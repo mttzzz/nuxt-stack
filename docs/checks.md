@@ -1,27 +1,27 @@
-# Линт, формат и типы
+# Lint, format and types
 
-У всех проектов одни команды, одни правила и под проверкой весь код: «зелено» у одного значит то же, что у другого. У проекта на этом пакете за этим
-следят гарды `checkScripts`, `lintConfig` и `formatConfig`, остальные берут то же копией.
+All projects have the same commands and the same rules, and all code is checked: "green" in one means the same as in another. In a project on this package the `checkScripts`, `lintConfig` and `formatConfig` guards
+enforce this; the others take the same by copying.
 
-## Все проверки разом: `nuxt-stack check`
+## All checks in one go: `nuxt-stack check`
 
 ```jsonc
 // package.json
 "scripts": { "check": "nuxt-stack check" },
-// Свои проверки — имена из scripts. Необязательно.
+// Your own checks — names from scripts. Optional.
 "nuxt-stack": { "check": ["test:docs", "typecheck:services"] },
 ```
 
 ```yaml
-# lefthook.yml: один шаг вместо пяти–семи
+# lefthook.yml: one step instead of five to seven
 pre-push:
   jobs:
-    - run: LANE_PLACE=<машина с полным чекаутом> sh scripts/hook-run.sh bun run check
+    - run: LANE_PLACE=<machine with a full checkout> sh scripts/hook-run.sh bun run check
 ```
 
-Запускает то, что у проекта есть из `fmt:check`, `lint`, `typecheck`, `lint:vue`, `test:unit`, `test:component`, и свои. Идут они разом (`lint:vue` goes after `typecheck`, they share a cache), поэтому видны
-все ошибки сразу. С **`--full`** — ещё `test:integration` и `test:e2e`, по очереди и только на зелёных быстрых; стенд из `test/stack.ts` поднимает сама,
-один на оба набора.
+Runs whichever of `fmt:check`, `lint`, `typecheck`, `lint:vue`, `test:unit`, `test:component` the project has, plus its own. They run in parallel (`lint:vue` goes after `typecheck`, they share a cache), so all
+errors are visible at once. With **`--full`** it also runs `test:integration` and `test:e2e`, one after the other and only if the fast ones are green; it brings up the test stand from `test/stack.ts` itself,
+one for both suites.
 
 ```
 ✓ fmt:check        0.9 с
@@ -32,41 +32,41 @@ pre-push:
 КРАСНО: lint — проверок 3, тестов 412, пропущено 83 (имена в .tmp/check/result.json), 7 с, коммит 1a2b3c4 и незакоммиченное
 ```
 
-- **Верить последней строке и коду выхода:** 0 — проверено всё и всё зелено, 1 — красное, 3 — nothing is red, but not everything lies here, 130 — прервали. Конвейер код съедает: `nuxt-stack check | tail`
-  «зелен» всегда. Вывод и так короткий, полный журнал каждого шага — в `.tmp/check/<шаг>.log`.
-- **Программе — `.tmp/check/result.json`,** поля ниже. Прерванная проверка файла не оставляет.
-- **Пропущенные тесты посчитаны и названы.** У Playwright — с причиной из `test.skip(условие, 'причина')`; у `bun test` причину пишите в названии. Со
-  `--only-failures` Bun имён не печатает, остаётся число.
-- **Забытый `.only` — ошибка:** тесты идут с `CI=1`, а Playwright — с `forbidOnly`.
-- **«ПРОВЕРЕНО НЕ ВСЁ»** — в этой копии нет файлов, которые ведёт git: документы на другую машину дорожка не возит, а формат того, чего нет, всегда
-  верен. Код — 3, и хук отправку остановит. Удалили файл сами — `git rm`; не приехал — остальное уже проверено, повторите там, где лежит весь чекаут,
-  один `bun run fmt:check`.
+- **Trust the last line and the exit code:** 0 — everything was checked and everything is green, 1 — red, 3 — nothing is red, but not everything lies here, 130 — interrupted. A pipe swallows the code: `nuxt-stack check | tail`
+  is always "green". The output is short as it is; the full log of each step is in `.tmp/check/<step>.log`.
+- **For a program: `.tmp/check/result.json`,** fields below. An interrupted check leaves no file.
+- **Skipped tests are counted and named.** For Playwright — with the reason from `test.skip(условие, 'причина')`; for `bun test` write the reason in the test name. With
+  `--only-failures` Bun prints no names, only the number remains.
+- **A forgotten `.only` is an error:** tests run with `CI=1`, and Playwright with `forbidOnly`.
+- **«ПРОВЕРЕНО НЕ ВСЁ»** — this copy lacks files that git tracks: the lane does not carry documents to another machine, and the format of what is not there is always
+  correct. The code is 3, and the hook will stop the push. If you deleted a file yourself — `git rm`; if it did not arrive — the rest is already checked, repeat just
+  `bun run fmt:check` where the whole checkout lies.
 - Ctrl+C and a closed window stop everything it started, browsers and servers in sessions of their own included. One exception: a stand build that
-  has begun is [finished first](tests.md#стенд), and the next run gets it ready.
+  has begun is [finished first](tests.md#stand), and the next run gets it ready.
 
 ### `result.json`
 
-Имена полей — договор: на них опираются программы, меняются они только с мажором.
+The field names are a contract: programs rely on them, they change only with a major version.
 
-| Поле      | Что в нём                                                                                                              |
-| --------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `outcome` | `green`; `red` — есть упавший шаг; `incomplete` — упавших нет, но проверено не всё                                     |
-| `commit`  | полный номер проверенного коммита; на другой машине — настоящего, а не её снимка                                       |
-| `dirty`   | было ли поверх него незакоммиченное, хотя бы в начале или в конце                                                      |
-| `missing` | файлы, которые ведёт git, а на диске их нет; на другой машине — одна строка словами                                    |
-| `notRun`  | шаги, до которых не дошло: тяжёлые при красных быстрых, все — когда не собрался `.nuxt`                                |
-| `steps`   | шаги по порядку: `step`, `code`, `seconds`, а у тестов ещё `passed`, `failed`, `skipped` и `skips` — имена пропущенных |
+| Field     | What it holds                                                                                                                       |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `outcome` | `green`; `red` — a step failed; `incomplete` — no step failed, but not everything was checked                                       |
+| `commit`  | full hash of the checked commit; on another machine — of the real one, not of its snapshot                                          |
+| `dirty`   | whether there was anything uncommitted on top of it, at least at the start or at the end                                            |
+| `missing` | files that git tracks but that are not on disk; on another machine — a single line in words                                         |
+| `notRun`  | steps that were not reached: the heavy ones when the fast ones are red, all of them when `.nuxt` failed to build                    |
+| `steps`   | steps in order: `step`, `code`, `seconds`, and for tests also `passed`, `failed`, `skipped` and `skips` — names of the skipped ones |
 
-`incomplete` с пустым `notRun` закрывает один `bun run fmt:check` там, где лежит весь чекаут.
+`incomplete` with an empty `notRun` is closed by just `bun run fmt:check` where the whole checkout lies.
 
 ### `nuxt-stack prepare`
 
-То же, что `nuxt prepare`, но только когда `.nuxt` от этого изменится: сменились `nuxt.config.ts` и всё, что он импортирует, модули, зависимости, имена
-файлов в `app`, `server` и `shared`, код для автоимпорта, `definePageMeta`, переменные окружения, которые читает конфиг. Правка шаблона, тела компонента или
-ручки подготовки не требует. Отпечаток лежит в самом `.nuxt`: удалили каталог — подготовит заново. Подходит и для `postinstall`. Не сторожит он один файл,
-`nuxt-icon-client-bundle.mjs`: набор иконок из шаблонов читают только `build` и `dev`, а они собирают его сами.
+The same as `nuxt prepare`, but only when `.nuxt` would change from it: a change in `nuxt.config.ts` and everything it imports, modules, dependencies, file
+names in `app`, `server` and `shared`, code for auto-import, `definePageMeta`, environment variables that the config reads. Editing a template, a component body or
+an endpoint needs no preparation. The fingerprint is kept in `.nuxt` itself: delete the directory and it prepares anew. Also suitable for `postinstall`. There is one file it does not watch,
+`nuxt-icon-client-bundle.mjs`: only `build` and `dev` read the icon set from templates, and they build it themselves.
 
-## Команды
+## Commands
 
 ```jsonc
 // package.json, scripts
@@ -74,17 +74,17 @@ pre-push:
 "fmt:check": "bun fmt --no-script --check",
 "lint": "bun lint --no-script --type-aware -f unix",
 "lint:fix": "bun lint --no-script --fix --type-aware --type-check -f unix",
-// проект с Vue
+// project with Vue
 "lint:vue": "vue-typecheck lint -p .nuxt/tsconfig.app.json",
 ```
 
-Типы — по устройству проекта:
+Types — according to the project's setup:
 
-| Проект       | `typecheck`                                                                            |
-| ------------ | -------------------------------------------------------------------------------------- |
-| Nuxt         | `nuxt-stack prepare && bun run typecheck:ts && bun run typecheck:vue`                  |
-| Vue без Nuxt | `bun check --no-script && vue-typecheck -p tsconfig.json --checker bun`                |
-| без Vue      | `bun check --no-script`, а проектов TypeScript несколько — по команде с `-p` на каждый |
+| Project          | `typecheck`                                                                                    |
+| ---------------- | ---------------------------------------------------------------------------------------------- |
+| Nuxt             | `nuxt-stack prepare && bun run typecheck:ts && bun run typecheck:vue`                          |
+| Vue without Nuxt | `bun check --no-script && vue-typecheck -p tsconfig.json --checker bun`                        |
+| without Vue      | `bun check --no-script`, and with several TypeScript projects — one command with `-p` for each |
 
 ```jsonc
 // Nuxt
@@ -92,21 +92,21 @@ pre-push:
 "typecheck:vue": "vue-typecheck -p .nuxt/tsconfig.app.json --checker bun"
 ```
 
-- **`--no-script` обязателен**: без него `bun check` и `bun lint` запускают одноимённый скрипт проекта, и проверка зелёная, ничего не проверив.
-- **`lint:fix` — без `--fix-suggestions`**: он меняет поведение. Забытый `await` закрывает словом `void`, и проверка по-прежнему ничего не ждёт; копию
-  `{ ...item, id }` в `map` превращает в `Object.assign(item, { id })`, и меняется исходный объект.
-- Своё — в конец общей команды, через `&&`: `… && bun run typecheck:packages`.
-- В pre-push (`lefthook.yml`) без условий идёт `nuxt-stack check` или по отдельности `fmt:check`, `lint`, `typecheck` и `lint:vue`. Последний — после
-  `typecheck`: тот пересобирает `.nuxt`. Пуш мимо хука — в той команде, без которой не выкатывают.
-- **Формат закрепите за машиной, где лежат все файлы:** `LANE_PLACE=<машина> sh scripts/hook-run.sh bun run check` (или `bun run fmt:check`). В копию на
-  другой машине `AGENTS.md` и `docs/` не ездят, и сам `fmt:check` там зелёный при любом их формате. То же — любой шаг, который читает документы.
-- **`@types/bun` — не ниже 1.5.0.** По типам 1.4 `expect(…).rejects` и `.resolves` ничего не возвращают, и `await-thenable` просит убрать нужный `await`.
-- `eslint`, `prettier`, `oxlint`, `oxfmt`, `vue-tsc` не нужны. `@mttzzz/vue-typecheck` у всех одной версии, её называет гард: `v0.3.1`.
+- **`--no-script` is required**: without it `bun check` and `bun lint` run the project's script of the same name, and the check is green having checked nothing.
+- **`lint:fix` without `--fix-suggestions`**: that flag changes behaviour. It closes a forgotten `await` with the word `void`, and the check still waits for nothing; it turns a
+  `{ ...item, id }` copy in `map` into `Object.assign(item, { id })`, and the original object changes.
+- Add your own to the end of the shared command, via `&&`: `… && bun run typecheck:packages`.
+- Pre-push (`lefthook.yml`) unconditionally runs `nuxt-stack check`, or `fmt:check`, `lint`, `typecheck` and `lint:vue` separately. The last one goes after
+  `typecheck`: that one rebuilds `.nuxt`. For a push that bypasses the hook, they go in the command without which nothing is rolled out.
+- **Pin the format to the machine that has all the files:** `LANE_PLACE=<machine> sh scripts/hook-run.sh bun run check` (or `bun run fmt:check`). `AGENTS.md` and `docs/` do not travel to a copy on
+  another machine, and `fmt:check` itself is green there whatever their format. The same goes for any step that reads documents.
+- **`@types/bun`: 1.5.0 or higher.** With the 1.4 types `expect(…).rejects` and `.resolves` return nothing, and `await-thenable` asks you to remove a needed `await`.
+- `eslint`, `prettier`, `oxlint`, `oxfmt`, `vue-tsc` are not needed. `@mttzzz/vue-typecheck` is the same version everywhere, the guard names it: `v0.3.1`.
 
-## Правила линта
+## Lint rules
 
 ```jsonc
-// .oxlintrc.json проекта на пакете
+// .oxlintrc.json of a project on the package
 {
   "extends": ["./node_modules/@mttzzz/nuxt-stack/oxlint.json"],
   "env": { "browser": true, "node": true, "es2025": true },
@@ -115,43 +115,43 @@ pre-push:
 }
 ```
 
-Плагины, категории и правила — общие. `env`, `ignorePatterns` и `options.reportUnusedDisableDirectives` через `extends` не приезжают: без них проект молча
-линтуется слабее.
+Plugins, categories and rules are shared. `env`, `ignorePatterns` and `options.reportUnusedDisableDirectives` do not come through `extends`: without them the project is silently
+linted more weakly.
 
-**Без пакета** положите `oxlint.json` рядом под именем `oxlint.base.json`, байт в байт, и расширяйте его: `"extends": ["./oxlint.base.json"]`. Своё — только в
-`.oxlintrc.json`: тогда расхождение видно сравнением файлов.
+**Without the package** put `oxlint.json` next to the config under the name `oxlint.base.json`, byte for byte, and extend it: `"extends": ["./oxlint.base.json"]`. Your own settings go only in
+`.oxlintrc.json`: then a divergence is visible by comparing files.
 
-**Программа командной строки или служба без Nuxt** берёт ещё `oxlint.program.json` (копия — `oxlint.program.json`), вторым:
-`"extends": ["./oxlint.base.json", "./oxlint.program.json"]`. Он разрешает `no-console` и `no-await-in-loop`: печать — ответ программы, а опрос с паузой и шаги по
-очереди — её работа. На сервере Nuxt оба правила ловят настоящее, там он не нужен.
+**A command-line program or service without Nuxt** also takes `oxlint.program.json` (a copy — `oxlint.program.json`), as the second one:
+`"extends": ["./oxlint.base.json", "./oxlint.program.json"]`. It allows `no-console` and `no-await-in-loop`: printing is the program's response, and polling with a pause and steps taken one
+after another are its job. On a Nuxt server both rules catch real problems, it is not needed there.
 
-**Общее не ослабляют.** Строже и под свой код — можно: запрет импорта, список разрешённых имён. Снятое или пониженное до `warn` правило гард просит вернуть или
-назвать с причиной: `lintConfig: { weakened: { 'no-console': 'службы в services/ печатают ответ' } }`; само правило снимайте в `overrides` на нужный каталог, а не
-на весь проект. Ослабление настройкой (`"threshold": 400`) гард не видит. `typescript/no-unsafe-type-assertion` строгое у всех: чужой JSON разбирают схемой или
-проверкой, а не `as`.
+**Shared rules are not relaxed.** Making them stricter and tailored to your code is allowed: an import ban, a list of allowed names. A rule that is removed or lowered to `warn` the guard asks you to restore or
+to name with a reason: `lintConfig: { weakened: { 'no-console': 'службы в services/ печатают ответ' } }`; remove the rule itself in `overrides` for the directory that needs it, not
+for the whole project. The guard does not see relaxation through a setting (`"threshold": 400`). `typescript/no-unsafe-type-assertion` is strict for everyone: foreign JSON is parsed with a schema or
+a check, not with `as`.
 
-**`.vue` проверяют две команды.** `bun lint --type-aware` (Bun 1.5) выполняет там только синтаксические правила: забытый `await` в компоненте он не назовёт и
-об этом не скажет. Остальные выполняет `lint:vue` — по тому же `.oxlintrc.json`, в блоках `<script>`. Отключить его строкой нельзя: `bun lint` счёл бы
-комментарий лишним. Код, которому нужно исключение, живёт в `.ts`.
+**`.vue` is checked by two commands.** `bun lint --type-aware` (Bun 1.5) runs only the syntactic rules there: it will not name a forgotten `await` in a component and
+does not say so. The rest are run by `lint:vue` — by the same `.oxlintrc.json`, in `<script>` blocks. It cannot be disabled with a line: `bun lint` would consider
+the comment unnecessary. Code that needs an exception is kept in `.ts`.
 
-**Под проверкой весь код, тесты и скрипты тоже.** Исключить можно `node_modules`, `.nuxt`, `.output`, `dist`, `.tmp`, `.lane`, `.data`, `drizzle`, `**/*.md`;
-остальное — с причиной: `lintConfig: { ignored: { 'vendor/**': 'копия чужого кода, правят её там' } }`. В `test/`, `tests/`, `scripts/`, `*.test.ts` и `*.test.tsx` общий
-конфиг снимает только то, что в них норма: `no-await-in-loop`, `no-console`, `no-empty-pattern`, `no-underscore-dangle`, `no-unsafe-type-assertion`,
+**All code is checked, tests and scripts too.** You may exclude `node_modules`, `.nuxt`, `.output`, `dist`, `.tmp`, `.lane`, `.data`, `drizzle`, `**/*.md`;
+anything else — with a reason: `lintConfig: { ignored: { 'vendor/**': 'копия чужого кода, правят её там' } }`. In `test/`, `tests/`, `scripts/`, `*.test.ts` and `*.test.tsx` the shared
+config removes only what is normal there: `no-await-in-loop`, `no-console`, `no-empty-pattern`, `no-underscore-dangle`, `no-unsafe-type-assertion`,
 `unbound-method`, `consistent-function-scoping`.
 
-## Формат
+## Format
 
-`.oxfmtrc.json` наследовать нечем: файл остаётся в проекте и повторяет `src/test/guards/oxfmtrc.json`. Свои элементы `ignorePatterns` и `overrides` и новые
-ключи — можно.
+`.oxfmtrc.json` has no inheritance mechanism: the file stays in the project and repeats `src/test/guards/oxfmtrc.json`. Your own `ignorePatterns` and `overrides` elements and new
+keys are allowed.
 
-## Как перевести проект
+## How to migrate a project
 
-1. Команды, конфиги, `lefthook.yml`.
-2. **`no-floating-promises` в тестах — первым и руками, через `await`.** Свой помощник без `await` зелёный при любой поломке; после `await` тест может
-   покраснеть, и это найденная ошибка. Просмотреть и готовые `void …` в тестах: их могла поставить прежняя автоправка.
-3. `bun run lint:fix`, затем `bun run fmt` и `bun run typecheck`. Дифф прочитать: автоправка бывает не про то и ломает типы — `expect<unknown>(x)` теряет
-   аргумент (пишите `expect(x).toEqual<unknown>(y)`), `new Set(…)` встаёт под тип массива, пропадает нужное `as unknown`. Просят снять `'a' as Kind`
-   внутри `reactive({ … })` — тип сузился бы до строки: пишите `reactive<Form>({ … })`.
-4. Лишние комментарии `oxlint-disable`: `bun <пакет>/scripts/drop-unused-directives.ts` из корня проекта, где `<пакет>` — копия этого репозитория.
-5. Остальное — правкой кода. Отключение в строке — с причиной.
-6. Чистка поведения не меняет. Нашли ошибку в коде — отдельный коммит.
+1. Commands, configs, `lefthook.yml`.
+2. **`no-floating-promises` in tests: first and by hand, with `await`.** A helper of your own without `await` is green whatever breaks; after adding `await` the test may
+   turn red, and that is a bug found. Also look through the existing `void …` in tests: an earlier autofix may have put them there.
+3. `bun run lint:fix`, then `bun run fmt` and `bun run typecheck`. Read the diff: the autofix is sometimes beside the point and breaks types — `expect<unknown>(x)` loses
+   its argument (write `expect(x).toEqual<unknown>(y)`), `new Set(…)` ends up with an array type, a needed `as unknown` disappears. If it asks to remove `'a' as Kind`
+   inside `reactive({ … })`, the type would narrow to a string: write `reactive<Form>({ … })`.
+4. Unneeded `oxlint-disable` comments: `bun <package>/scripts/drop-unused-directives.ts` from the project root, where `<package>` is a copy of this repository.
+5. The rest is fixed by editing code. A disable in a line comes with a reason.
+6. The cleanup does not change behavior. If you found a bug in the code, make a separate commit.

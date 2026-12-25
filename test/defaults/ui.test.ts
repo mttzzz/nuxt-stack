@@ -644,6 +644,35 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       },
     )
 
+    test('the code of a notice was lost to a short break: it comes with the network, and the next loss has words', async () => {
+      const [notice, wanted] = [await chunkWith('toast.close'), await chunkWith('страница по ссылке')]
+      page = await browser.newPage()
+      /* The page behind the link never comes, or it would have been fetched ahead and opened without a network. */
+      await page.route(`**/${wanted}`, (route) => route.abort())
+      let isLost = false
+      await page.route(`**/${notice}`, (route) => {
+        isLost = true
+        return route.abort()
+      })
+      await page.goto(`${origin}/links`)
+      await until(async () => isLost)
+      /* Both Nuxt UI and, three seconds later, the package have their try. */
+      await page.waitForTimeout(4000)
+      /* The first click has no words yet, and what it left behind must not swallow those of the next one. */
+      await page.context().setOffline(true)
+      await link().click()
+      await page.waitForTimeout(300)
+      await page.context().setOffline(false)
+      await page.unroute(`**/${notice}`)
+      const asked = page.waitForResponse(`**/${notice}`)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await asked
+      await page.waitForTimeout(500)
+      await page.context().setOffline(true)
+      await link().click()
+      await page.locator('[data-slot="title"]').filter({ hasText: 'Страница не открылась' }).waitFor()
+    })
+
     test('сети нет: страница на месте, сказано почему, а «Повторить» открывает другую', async () => {
       await openLinks(true)
       /* Nuxt UI takes the code of a notice separately, once the tab is idle. */

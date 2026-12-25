@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
 
-/* Defects: a read failure is passed off as emptiness: the bar is muted, and nothing says a word about it;
+/* Defects: a read failure is passed off as emptiness: the strip is muted, and nothing says a word about it;
    on a phone nothing is left of the heading. */
 const { data, isPending } = useQuery({
   queryKey: ['orders'],

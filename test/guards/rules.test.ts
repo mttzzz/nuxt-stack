@@ -1140,6 +1140,13 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
   ],
   /* All the ways to write it: as an arrow, a reference, a function of one's own, one's own arrow called from
      the handler, an object property and an object method. */
+  lockedCommits: [
+    {
+      rule: 'the archive is of the commit the entry names',
+      changes: edit('bun.lock', 'example/kit#1f2e3d4', 'example/kit#5a6b7c8'),
+      says: 'bun.lock: @example/kit is 5a6b7c8, but the archive is example-kit-1f2e3d4',
+    },
+  ],
   manifestReload: [
     "nuxtApp.hook('app:manifest:update', () => reloadNuxtApp())\n",
     "nuxtApp.hooks.hook('app:manifest:update', reloadNuxtApp)\n",

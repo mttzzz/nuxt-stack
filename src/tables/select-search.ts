@@ -56,7 +56,7 @@ export interface SelectSearchOptions<V extends string | number> {
   openRef?: Ref<boolean>
   /** Read on mount. */
   immediate?: boolean
-  /** The page reports the failure itself: both the list and the shared bar (`/query/notice`) stay silent. */
+  /** The page reports the failure itself: both the list and the shared strip (`/query/notice`) stay silent. */
   ownFailure?: boolean
   request?: ReadRequest<SelectOption[]>
 }
@@ -449,7 +449,7 @@ export function useSelectSearch(settings: SelectSearchOptions<Value>): AnySelect
   const isLoading = computed(() => loading.value && (answered.value === undefined || failure.value !== undefined))
 
   /* WAITING AND FAILURE ARE IN THE LIST ITSELF: an empty one would call itself «Нет данных»,
-     and the form's modal covers the common bar with its dimming. */
+     and the form's modal covers the common strip with its dimming. */
   const isHeld = ref(false)
   const retryRow: SelectMenuItem = {
     value: 'nuxt-stack:retry',

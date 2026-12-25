@@ -76,6 +76,13 @@ async function contents(): Promise<unknown[]> {
   )
 }
 
+test('the table of the signed-in is the one whose key holds each of them, and whoever stands in it is a person', async () => {
+  /* Two roles may be one person. */
+  expect(await journal.persons(['o1', 'o1'], ['o2', 'r1'])).toEqual(['o2'])
+  /* No table holds both: an order is no person. */
+  expect(await journal.persons(['o1', 'r1'], ['o2', 'r2'])).toEqual([])
+})
+
 test('which records already hold what would be set: by the column a name stands for, one without a column says nothing', async () => {
   const asked = ['o1', 'o2', 'r1']
   expect(await journal.holding(asked, { name: 'А', comment: 'any' })).toEqual(['o1'])

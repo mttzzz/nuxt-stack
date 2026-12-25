@@ -1,4 +1,4 @@
-/* Errors the user has already been told about in the words of `createFailureText`: the shared bar
+/* Errors the user has already been told about in the words of `createFailureText`: the shared strip
    (`/query/notice`) and `unavailable` from `watchSession` do not repeat them. A page names the request error
    itself, its parsed form (`describeFailure`) or its own error on top of it, so we remember everything down
    to the first cause. `watchSession` sees only the server response, so we remember that too. */

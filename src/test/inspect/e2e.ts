@@ -143,10 +143,10 @@ async function measureAnew(
   })
   try {
     /* The copy of the page changes nothing on the stand and reaches nobody outside. */
-    await phone.route('**/*', (route) =>
+    await phone.route('**/*', (route: playwright.Route) =>
       ['GET', 'HEAD', 'OPTIONS'].includes(route.request().method()) ? route.fallback() : route.abort(),
     )
-    await phone.route(foreign, (route) => route.abort())
+    await phone.route(foreign, (route: playwright.Route) => route.abort())
     const page = await phone.newPage()
     await page.goto(url, { waitUntil: 'networkidle', timeout: LOAD_MS })
     await prepare(page)

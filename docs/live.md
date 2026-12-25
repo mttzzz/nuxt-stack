@@ -1,13 +1,13 @@
-# Живое соединение
+# Live connection
 
-Веб-сокет, который сервер пускает только вошедших на их каналы, а браузер держит открытым сам: пинг, переподключение, заморозка вкладки,
-возврат «Назад». Нужны `crossws`, `stack.server.websocket` и плагин сессии (`defineSessionPlugin`).
+A WebSocket on which the server lets only logged-in users onto their channels, and which the browser keeps open by itself: ping, reconnect, tab freeze,
+return via the browser's "Back" button. Requires `crossws`, `stack.server.websocket` and the session plugin (`defineSessionPlugin`).
 
 ```ts
 // nuxt.config.ts
 stack: { server: { websocket: { path: '/api/ws', maxFrameBytes: 1024, backpressureLimitBytes: 262_144 } } }
 
-// server/utils/live.ts — отсюда `send` и `close` берут и ручки, и задачи
+// server/utils/live.ts — both endpoints and jobs take `send` and `close` from here
 import { defineLiveSocket } from '@mttzzz/nuxt-stack/live'
 
 export const live = defineLiveSocket({
@@ -30,10 +30,10 @@ const queryClient = useQueryClient()
 
 useLiveSocket({
   enabled: () => Boolean(session.value.data),
-  /* Другая сессия — другой адрес: новый подключается сразу. */
+  /* A different session means a different address: the new one connects immediately. */
   query: () => ({ session: session.value.data?.session.id ?? '' }),
   onMessage: (data) => apply(JSON.parse(data)),
-  /* И сессию: в соседнем окне «вернулись из входа как», и это окно подключилось уже с новой cookie, без `onRefused`. */
+  /* The session too: in a neighboring window they «вернулись из входа как», and this window has already connected with the new cookie, without `onRefused`. */
   onReconnect: () => {
     void session.value.refetch()
     void queryClient.invalidateQueries()
@@ -41,27 +41,27 @@ useLiveSocket({
   onRefused: () => session.value.refetch(),
 })
 
-// где что-то поменялось и где сессию отозвали — оба только на этом поде; подов несколько — мост ниже
+// where something changed and where a session was revoked — both act only on this pod; with several pods, use the bridge below
 live.send('all', JSON.stringify({ type: 'data', model: 'Order' }))
 live.close(`session:${sessionId}`, { code: 4000 })
 ```
 
-- `authorize` получает `{ request, user, session }`, отвечает каналами и своими данными сокета или `false`. Вкладка «войти как» сидит в
-  канале чужого человека, поэтому без канала сессии её не достать.
-- Отказ приходит HTTP-ответом до 101: 503 — сессию не прочитали или под полон, 401 — гость, 403 — нет права или чужой `Origin`, 429 —
-  много соединений у человека. Браузер статус не видит, поэтому клиент зовёт `onRefused`, и цикл идёт, пока `enabled` истинно.
-  `onRefused` бывает и при выключенном сервере: выходить по нему нельзя, только перечитать сессию.
-- `Origin` сверяется только по хосту с `Host`: TLS кончается на шлюзе. Без `Origin` решает сессия.
-- **Отозванную сессию закрывайте кодом 4000**, не 4401: на 4401 клиент сразу перечитывает сессию со старой cookie, и ответ, удаляющий её,
-  может прийти позже ответа, поставившего новую (вход, смена пароля, «вернуться из входа как»), — человека выбросит. На 4000 клиент
-  возвращается через 0,5–1 с с той cookie, что есть к этому времени, и решает апгрейд.
-- Коды 4401 и 4403 — «не спеши»: клиент зовёт `onRefused` и по прежнему адресу стучится раз в 30–60 с, пока `enabled` истинно, — так вкладка
-  узнает о выходе, даже если перечитывание не дошло. Любой другой код — переподключение с обычными паузами. Запрещает сокет не код, а
+- `authorize` receives `{ request, user, session }` and returns channels and its own socket data, or `false`. A "log in as" (impersonation) tab sits in
+  the other person's channel, so without the session channel you cannot reach it.
+- A refusal arrives as an HTTP response before 101: 503 — the session could not be read or the pod is full, 401 — guest, 403 — no permission or a foreign `Origin`, 429 —
+  too many connections for one person. The browser does not see the status, so the client calls `onRefused`, and the cycle continues while `enabled` is true.
+  `onRefused` also happens when the server is down: do not log out on it, only re-read the session.
+- `Origin` is compared with `Host` by host only: TLS ends at the gateway. Without `Origin`, the session decides.
+- **Close a revoked session with code 4000**, not 4401: on 4401 the client immediately re-reads the session with the old cookie, and the response that deletes it
+  may arrive after the response that set a new one (login, password change, returning from "log in as" (impersonation)) — the person gets thrown out. On 4000 the client
+  comes back in 0.5–1 s with whatever cookie exists by then, and the upgrade decides.
+- Codes 4401 and 4403 mean "don't rush": the client calls `onRefused` and knocks on the same address once every 30–60 s while `enabled` is true — this way the tab
+  learns about a logout even if the re-read did not get through. Any other code means a reconnect with the usual pauses. What forbids the socket is not the code but
   `authorize`.
-- В `query` — то, что меняется вместе с сессией: после «вернуться из входа как» и смены пароля с `revokeOtherSessions` у вкладки уже другая
-  сессия, и новый адрес подключается сразу.
-- `send` берёт готовую строку. `send` и `close` самого сокета действуют только на свой процесс. Подов несколько — берите мост
-  `/live/redis` (нужен `ioredis`); без него отозванная сессия на соседнем поде остаётся подключённой:
+- Put into `query` what changes together with the session: after returning from "log in as" (impersonation) and after a password change with `revokeOtherSessions` the tab already has a different
+  session, and the new address connects immediately.
+- `send` takes a ready string. The socket's own `send` and `close` act only on their own process. With several pods, use the
+  `/live/redis` bridge (requires `ioredis`); without it a revoked session on a neighboring pod stays connected:
 
   ```ts
   // server/utils/live-pods.ts
@@ -71,23 +71,23 @@ live.close(`session:${sessionId}`, { code: 4000 })
 
   export const pods = createLiveBridge(live, { redis: { host, port, db }, topic: 'my-app:live' })
 
-  // везде вместо `live.send` и `live.close`
+  // everywhere instead of `live.send` and `live.close`
   await pods.send('all', JSON.stringify({ type: 'data', model: 'Order' }))
   await pods.close(`session:${sessionId}`, { code: 4000 })
   ```
 
-  - Свои сокеты получают кадр и закрываются сразу, соседние — через Redis Pub/Sub. Вызов не бросает: не ушедшее пишется в лог, а когда
-    соединение вернётся, соседние поды закроют все свои сокеты.
-  - Pub/Sub ничего не хранит. Поэтому после каждой подписки (старт пода, смена мастера, молча умершее соединение — его находит пинг раз в
-    30 с) под закрывает все свои сокеты кодом 4000: они проходят проверку заново, а `onReconnect` перечитывает экран. Без `onReconnect`
-    пропущенное так и останется пропущенным.
-  - `where` через Redis не передать: называйте сокеты каналом, например `session:<id>`.
-  - `redis` — настройки `ioredis`, как у `createRedisClient`; клиентов моста закрывает ваш шаг `closeRedisClients`. `topic` — свой у каждого
-    приложения, номер базы пакет дописывает сам.
-  - Порядок кадров с разных подов не обещан. Версий и моделей проекта мост не несёт: нужны они — мост ваш.
+  - The pod's own sockets get the frame and are closed immediately, the neighboring ones through Redis Pub/Sub. The call does not throw: what was not sent is logged, and when
+    the connection returns, the neighboring pods close all their sockets.
+  - Pub/Sub stores nothing. So after every subscribe (pod start, master change, a silently dead connection — a ping once every
+    30 s finds it) the pod closes all its sockets with code 4000: they go through the check again, and `onReconnect` re-reads the screen. Without `onReconnect`
+    what was missed stays missed.
+  - `where` cannot be passed through Redis: address sockets by channel, for example `session:<id>`.
+  - `redis` is `ioredis` options, as for `createRedisClient`; the bridge's clients are closed by your `closeRedisClients` step. `topic` is unique to each
+    application, the package appends the database number itself.
+  - The order of frames from different pods is not guaranteed. The bridge does not carry versions or project models: if you need them, write your own bridge.
 
-- **Cookie-кеш Better Auth** (`session.cookieCache`): апгрейд по кешу пускает и отозванную сессию, а открытый сокет её больше не
-  перечитывает. С включённым кешем `authorize` обязан проверить строку сессии в базе (и права, от которых зависят каналы, — тоже из базы):
+- **Better Auth cookie cache** (`session.cookieCache`): an upgrade based on the cache also lets a revoked session in, and an open socket no longer
+  re-reads it. With the cache enabled, `authorize` must check the session row in the database (and the permissions the channels depend on must also come from the database):
 
   ```ts
   authorize: async ({ user, session }) => {
@@ -96,22 +96,22 @@ live.close(`session:${sessionId}`, { code: 4000 })
   }
   ```
 
-- Пока `onOpen` не закончил, кадры `send` этому сокету ждут (64, дальше идут сразу), а `peer.send` уходит мимо очереди: так первый кадр
-  остаётся первым. `onOpen` упал — очередь всё равно уходит.
-- `onMessage(peer, text)` получает и `ping` — после того как пакет ответил `pong`. Кадры чаще 10 разом и одного в секунду сверх
-  отбрасываются.
-- Пределы: 500 соединений на процесс и 20 на человека, `limits: { pod, user }`. Место занято с начала апгрейда, и волна переподключений
-  не доходит до базы.
-- **Первое, что пришло от сервера, — точка отсчёта, а не новость.** Шина, которая на первой сверке версий помечает всё «на всякий случай»,
-  заставит каждую страницу прочитать данные дважды: пометка посреди первой загрузки вызывает перечитывание.
-- Кадр, который несёт саму строку (`setQueryData`) или помечает запрос с `refetchType: 'none'`, посреди первой загрузки теряется: её ответ собран
-  до правки. Повторите чтение: `invalidateQueries({ queryKey, fetchStatus: 'fetching' }, { cancelRefetch: false })`. Обычную пометку пакет
-  повторяет сам.
-- `onReconnect` — кадры за перерыв потеряны, перечитайте. Зовётся раньше первого кадра нового соединения; молчит, только если
-  удалась самая первая попытка.
-- Пинг раз в 30 с, ответ ждут 10 с (ответом считается любой кадр). Пауза между попытками — от 1 до 30 с с разбросом, растёт заново только
-  после соединения, прожившего 30 с.
-- `path` — тот же, что в `stack.server.websocket`, по умолчанию `/api/ws`; с `app.baseURL` задайте его с префиксом. Параметры адреса —
-  `query`: изменились — новое соединение. Сокет закрывается вместе с компонентом, вызвавшим composable.
-- В тестах Playwright безголовый Chromium не шлёт `freeze` и `resume`: шлите события сами. Back/forward cache есть только с
-  `channel: 'chromium'` и без `--disable-back-forward-cache`. О закрытии сокета страницы, с которой ушли, Playwright не сообщает.
+- Until `onOpen` has finished, `send` frames to this socket wait (64, further ones go immediately), while `peer.send` bypasses the queue: this way the first frame
+  stays first. If `onOpen` fails, the queue is still sent.
+- `onMessage(peer, text)` receives `ping` too — after the package has replied `pong`. Frames beyond a burst of 10 plus one per second
+  are dropped.
+- Limits: 500 connections per process and 20 per person, `limits: { pod, user }`. A slot is taken from the start of the upgrade, so a wave of reconnects
+  does not reach the database.
+- **The first thing received from the server is the starting point, not news.** A bus that on the first version check marks everything "just in case"
+  makes every page read the data twice: a mark in the middle of the first load causes a refetch.
+- A frame that carries the row itself (`setQueryData`) or marks a query with `refetchType: 'none'` is lost in the middle of the first load: that load's response was assembled
+  before the change. Repeat the read: `invalidateQueries({ queryKey, fetchStatus: 'fetching' }, { cancelRefetch: false })`. The package repeats an ordinary mark
+  itself.
+- `onReconnect` — the frames for the gap are lost, re-read. It is called before the first frame of the new connection; it stays silent only if
+  the very first attempt succeeded.
+- Ping once every 30 s, the reply is awaited for 10 s (any frame counts as a reply). The pause between attempts is from 1 to 30 s with jitter, and starts growing anew only
+  after a connection that lasted 30 s.
+- `path` is the same as in `stack.server.websocket`, `/api/ws` by default; with `app.baseURL`, set it with the prefix. Address parameters are
+  `query`: if they change, a new connection. The socket closes together with the component that called the composable.
+- In Playwright tests headless Chromium does not send `freeze` and `resume`: dispatch the events yourself. Back/forward cache exists only with
+  `channel: 'chromium'` and without `--disable-back-forward-cache`. Playwright does not report the closing of the socket of a page that was navigated away from.

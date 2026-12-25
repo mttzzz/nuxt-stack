@@ -5,7 +5,7 @@ import { isInstalled } from '../installed.ts'
 
 const NAVBAR = '/@nuxt/ui/dist/runtime/components/DashboardNavbar.vue'
 
-/** The read failure bar goes under every `UDashboardNavbar`, so a new page can't miss it. A custom header of that name is left alone. */
+/** The read failure strip goes under every `UDashboardNavbar`, so a new page can't miss it. A custom header of that name is left alone. */
 export function setupReadNotice(nuxt: Nuxt): void {
   if (!hasNuxtModule('@nuxt/ui', nuxt) || !isInstalled('@tanstack/vue-query')) return
   const navbar = createResolver(import.meta.url).resolve('./navbar.ts')

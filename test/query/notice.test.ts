@@ -6,7 +6,7 @@ import type { Browser, Page, Route } from 'playwright-core'
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 
-/* The read failure bar in a production build of a project that did not add it:
+/* The read failure strip in a production build of a project that did not add it:
    the project only calls `createQueryClient` and renders the Nuxt UI header. */
 setDefaultTimeout(120_000)
 

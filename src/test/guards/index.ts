@@ -30,6 +30,7 @@ import { pgBossOnlyGuard, searchGuard, selfHostedFontsGuard, sentryIgnoreGuard }
 import {
   declaredImportsGuard,
   editorSingletonsGuard,
+  lockedCommitsGuard,
   nitroEntryGuard,
   pgBossPinGuard,
   playwrightGuard,
@@ -110,6 +111,7 @@ export const STANDARD_GUARDS = {
   laneContract: laneContractGuard,
   laneReset: laneResetGuard,
   lintConfig: lintConfigGuard,
+  lockedCommits: lockedCommitsGuard,
   manifestReload: manifestReloadGuard,
   migrationJob: migrationJobGuard,
   migrations: migrationsGuard,

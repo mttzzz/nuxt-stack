@@ -1,4 +1,4 @@
-# Отправка в Telegram
+# Sending to Telegram
 
 ```ts
 // server/utils/telegram.ts
@@ -11,12 +11,12 @@ export const telegram = createTelegram(() => {
 })
 ```
 
-- `send(html)` не бросает и отвечает `{ status: 'sent' | 'skipped' }` или `{ status: 'failed', reason }`. Подстановки — через `telegram.escape`.
-  Длиннее 4096 знаков — обрезается, теги и `&amp;` остаются целыми. Превью ссылок выключено.
-- Пустой токен или чат — `skipped` и одна строка в лог на процесс: так молчат дорожка и стенд.
-- Один срок на всю отправку, по умолчанию 10 секунд (`{ budgetMs }`). Повтор один и на новом соединении — если соединение отказало раньше ответа;
-  после срока повтора нет. Telegram, принявший запрос и оборвавший соединение без ответа, получит сообщение дважды.
-- Отказ — строка `info` без токена и текста сообщения, событие Sentry пакет не заводит: важно ли оно, знает тот, кто зовёт. Нужно событие —
-  `logger.error` по `status: 'failed'`, иначе об отозванном токене никто не узнает.
-- Другие методы Bot API (кнопки, `sendRichMessage`) — `callBotApi(token, method, body, { budgetMs })`: отдаёт `result`, бросает `BotApiError`
-  с `status`, `description`, `retryAfter` и `code`. Токена в ошибке нет.
+- `send(html)` does not throw and returns `{ status: 'sent' | 'skipped' }` or `{ status: 'failed', reason }`. Interpolations go through `telegram.escape`.
+  Anything longer than 4096 characters is truncated, tags and `&amp;` stay intact. Link preview is off.
+- An empty token or chat gives `skipped` and one log line per process: this is how the lane and the test stand stay silent.
+- One deadline for the whole send, 10 seconds by default (`{ budgetMs }`). There is one retry, on a new connection, if the connection failed before the response;
+  there is no retry after the deadline. If Telegram accepts the request and drops the connection without a response, it will get the message twice.
+- A failure is an `info` line without the token or the message text; the package does not create a Sentry event: the caller knows whether the failure matters. If you need an event, call
+  `logger.error` on `status: 'failed'`, otherwise nobody will find out about a revoked token.
+- Other Bot API methods (buttons, `sendRichMessage`): `callBotApi(token, method, body, { budgetMs })` returns `result` and throws `BotApiError`
+  with `status`, `description`, `retryAfter` and `code`. The error does not contain the token.

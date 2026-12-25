@@ -1,137 +1,137 @@
-# Интерфейс — компоненты Nuxt UI
+# Interface — Nuxt UI components
 
-Экран собирают из компонентов Nuxt UI. Своё — только когда у Nuxt UI такого нет, и после согласия владельца проекта. Прежде чем писать своё,
-откройте документацию той версии, что стоит в проекте. Вид меняют темой (`app/app.config.ts`) и `:ui`, а не своим CSS поверх частей компонента.
+A screen is built from Nuxt UI components. A custom one is allowed only when Nuxt UI has nothing of the kind, and after the project owner agrees. Before writing your own,
+open the documentation for the version the project uses. Change the look through the theme (`app/app.config.ts`) and `:ui`, not with your own CSS on top of a component's parts.
 
-Свой элемент — это ещё и клавиатура, фокус, диктор, тёмная тема и телефон, которые придётся сделать и держать самим.
+A custom element also means keyboard, focus, screen reader, dark theme and phone support, which you will have to build and maintain yourself.
 
-## Что чем заменить
+## What to replace with what
 
-| Своё                                                       | Nuxt UI                                                                                 |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `<button>`, ссылка с видом кнопки                          | `UButton`; строка или плитка целиком — `UButton variant="ghost"` или `"link"` со слотом |
-| переключатель из кнопок, `role="radiogroup"`               | `UToggleGroup`; разделы страницы — `UTabs :content="false"`                             |
-| карточки выбора, `<input type="radio">`                    | `URadioGroup variant="card"` или `"table"`                                              |
-| `<input type="checkbox">`, список с галками                | `UCheckbox`, `UCheckboxGroup`; с поиском — `USelectMenu multiple`                       |
-| `<table>`                                                  | `UTable`; a list from the server — [`DataTable`](tables.md#the-list-table)              |
-| полоса шириной в процентах, `role="progressbar"`           | `UProgress`; несколько частей — `UProgressGroup`                                        |
-| поле с «+» и «−», `<input type="number">`                  | `UInputNumber`                                                                          |
-| `<input type="date">`, свой календарь                      | `UInputDate`, `UCalendar`                                                               |
-| `<input type="range">`, `role="slider"`                    | `USlider`                                                                               |
-| метки в поле                                               | `UInputTags`                                                                            |
-| скрытый `<input type="file">` и площадка для файлов        | `UFileUpload`: своей кнопке — слот с `open()`, площадка — его собственная               |
-| `<details>`, «Показать ещё»                                | `UCollapsible`, `UAccordion`                                                            |
-| `<dialog>`, свой слой, `role="dialog"`                     | `UModal`, `USlideover`, `UPopover`                                                      |
-| `animate-pulse` на `div`                                   | `USkeleton`                                                                             |
-| график из `div`, своего SVG или `UChart`                   | Unovis (`@unovis/vue`) — исключение из правила, см. ниже                                |
-| подсказка браузера, `title`                                | `UTooltip`, its text as `aria-label` for a bare icon; guard `browserTooltips`           |
-| `confirm()`, `alert()`                                     | `UModal` через `useOverlay`                                                             |
-| карточка из `div` со своим классом                         | `UCard`, вид — в теме; кликабельная целиком — `UPageCard`                               |
-| плитка показателя                                          | `UPageCard`                                                                             |
-| плашка, пустой список, человек с аватаром, страница ошибки | `UAlert`, `UEmpty`, `UUser`, `UError`                                                   |
-| шапка и меню страниц из `div` и ссылок                     | `UDashboardGroup`, `UDashboardSidebar`, `UDashboardNavbar`, `UNavigationMenu`           |
-| страница входа                                             | [`/sign-in/form`](sign-in.md)                                                           |
+| Custom                                                    | Nuxt UI                                                                               |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `<button>`, a link styled as a button                     | `UButton`; a whole row or tile — `UButton variant="ghost"` or `"link"` with a slot    |
+| a switch made of buttons, `role="radiogroup"`             | `UToggleGroup`; page sections — `UTabs :content="false"`                              |
+| choice cards, `<input type="radio">`                      | `URadioGroup variant="card"` or `"table"`                                             |
+| `<input type="checkbox">`, a list with checkboxes         | `UCheckbox`, `UCheckboxGroup`; with search — `USelectMenu multiple`                   |
+| `<table>`                                                 | `UTable`; a list from the server — [`DataTable`](tables.md#the-list-table)            |
+| a bar with a percentage width, `role="progressbar"`       | `UProgress`; several parts — `UProgressGroup`                                         |
+| a field with «+» and «−», `<input type="number">`         | `UInputNumber`                                                                        |
+| `<input type="date">`, a custom calendar                  | `UInputDate`, `UCalendar`                                                             |
+| `<input type="range">`, `role="slider"`                   | `USlider`                                                                             |
+| tags in a field                                           | `UInputTags`                                                                          |
+| a hidden `<input type="file">` and a file drop area       | `UFileUpload`: for your own button — the slot with `open()`, the drop area is its own |
+| `<details>`, «Показать ещё»                               | `UCollapsible`, `UAccordion`                                                          |
+| `<dialog>`, a custom layer, `role="dialog"`               | `UModal`, `USlideover`, `UPopover`                                                    |
+| `animate-pulse` on a `div`                                | `USkeleton`                                                                           |
+| a chart made of `div`s, your own SVG or `UChart`          | Unovis (`@unovis/vue`) — an exception to the rule, see below                          |
+| a browser tooltip, `title`                                | `UTooltip`, its text as `aria-label` for a bare icon; guard `browserTooltips`         |
+| `confirm()`, `alert()`                                    | `UModal` via `useOverlay`                                                             |
+| a card made of a `div` with your own class                | `UCard`, the look goes in the theme; clickable as a whole — `UPageCard`               |
+| a metric tile                                             | `UPageCard`                                                                           |
+| notice box, empty list, person with an avatar, error page | `UAlert`, `UEmpty`, `UUser`, `UError`                                                 |
+| a header and page menu made of `div`s and links           | `UDashboardGroup`, `UDashboardSidebar`, `UDashboardNavbar`, `UNavigationMenu`         |
+| a sign-in page                                            | [`/sign-in/form`](sign-in.md)                                                         |
 
-## Ловушки
+## Pitfalls
 
-- `UTable`: `table-fixed` под сгруппированной шапкой ширин не держит, задавайте их листовым колонкам. Фон закреплённых ячеек в теме
-  полупрозрачный. `virtualize` читается один раз, при создании.
-- Колесо мыши над полем с числом пакет обезвредил сам: `disableWheelChange` и свои обработчики не нужны.
-- `UTooltip` пакет делает узкой колонкой. Текст — фраза, а не абзац: длинному объяснению место в `UPopover`, который открывается и касанием.
-  На телефоне подсказка не появляется вовсе, важное показывайте на странице.
-- `UToggleGroup`: повторный щелчок по выбранному снимает выбор, и `required` этого не меняет. Там, где что-то выбрано всегда, вместо `v-model` —
-  `:model-value` и `@update:model-value`, который пустое значение пропускает.
-- `UFileUpload`: файл чужого типа при перетаскивании отбрасывается молча, скажите об этом в `@reject`. Выбранное в окне `accept` не проверяет, своя
-  проверка типа остаётся. Без `reset` тот же файл второй раз не выбрать.
-- `UDashboardGroup` занимает весь экран и сам не прокручивается: страница на простом `div` внутри него обрежется снизу. Содержимое — в
-  `UDashboardPanel`, а карточке или таблице прямо в его `body` нужен `shrink-0`, иначе она сожмётся.
-- Кнопка в потоке под полем теряет щелчок: от нажатия поле теряет фокус, текст ошибки пропадает, и кнопка уезжает из-под пальца. Держите место
-  свойством `help` у `UFormField`: ошибка встаёт на его место.
-- `UTable`: под строкой, раскрытой через `getSubRows`, стоит ещё одна, пустая — убирает `td: 'empty:p-0'`. Пустой слот ячейки таблица заменяет
-  сырым значением: содержимое с `v-if` оборачивайте в `span`. Третий щелчок по заголовку снимает сортировку, если не задать
+- `UTable`: `table-fixed` does not hold widths under a grouped header, set them on the leaf columns. The background of pinned cells in the theme
+  is translucent. `virtualize` is read once, on creation.
+- The package has already neutralized the mouse wheel over a number field: `disableWheelChange` and your own handlers are not needed.
+- The package makes `UTooltip` a narrow column. The text is a phrase, not a paragraph: a long explanation belongs in `UPopover`, which also opens on tap.
+  On a phone the tooltip does not appear at all, so show important things on the page.
+- `UToggleGroup`: a second click on the selected item clears the selection, and `required` does not change that. Where something is always selected, use
+  `:model-value` and `@update:model-value`, whose handler ignores an empty value, instead of `v-model`.
+- `UFileUpload`: a dragged file of the wrong type is discarded silently, report it in `@reject`. `accept` does not check what was chosen in the dialog, your own
+  type check stays. Without `reset` the same file cannot be chosen a second time.
+- `UDashboardGroup` takes the whole screen and does not scroll by itself: a page on a plain `div` inside it gets cut off at the bottom. Put the content in
+  `UDashboardPanel`, and a card or table placed directly in its `body` needs `shrink-0`, or it gets squashed.
+- A button in the flow below a field loses the click: the press takes focus away from the field, the error text disappears, and the button moves out from under the finger. Reserve the space
+  with the `help` property of `UFormField`: the error takes its place.
+- `UTable`: below a row expanded via `getSubRows` there is one more, empty row — `td: 'empty:p-0'` removes it. The table replaces an empty cell slot
+  with the raw value: wrap content with `v-if` in a `span`. A third click on a header removes sorting unless you set
   `enableSortingRemoval: false`.
-- Подсветку столбца в большой таблице делайте атрибутом на ячейках, а не состоянием Vue: оно перерисовывает таблицу на каждое движение мыши.
-- `UInputDate` отдаёт наружу каждую цифру года: лишняя превращает 2026 в 0007, и `min-value` лишь красит поле, а год уходит в форму. Пока год
-  неполный, держите значение у себя, а наружу отдавайте последнюю целую дату; на `@blur` её и показывайте. Перевод через `new Date(7, …)`
-  прибавляет к двузначному году 1900. Период, который разворачивают в дни, при наборе даёт сотни тысяч дат.
-- `UPageCard` с `to`: ссылка лежит поверх содержимого, подсказкам, галкам и кнопкам внутри нужен `relative z-1`.
-- Кнопка `UError` переходит внутри приложения. Если после сбоя вкладку нужно загрузить заново — `:clear="false"` и своя `UButton external` в `#links`.
-- `UChip`, `UBadge` и `UAvatar` берут в `color` только цвета темы. Цвет из данных (ряд графика, метка) — CSS-переменной через `:ui`.
-- `h(UButton, …)` в композабле роняет проверку типов («union type that is too complex»): помогает `const SortButton: Component = UButton`.
-- Стёртое поле даты отдаёт `null`, а `z.coerce.date()` делает из него 01.01.1970. Нужна схема, которая пропускает `null` или отказывает.
-- `UFileUpload` со своей разметкой в слоте не принимает перетаскивание: брошенный файл молча пропадает, зона есть только у собственной площадки
-  компонента. Слот с `open()` — для кнопки выбора. Своей зоне нужен `useFileUpload` из `@nuxt/ui/composables`.
-- `UCarousel` в окне: сразу после открытия стрелки не листают, фокус стоит на «Закрыть» — ставьте его на карусель. На `<video>` внутри нужен
-  `@keydown.stop`, иначе стрелка и перематывает, и листает.
-- `UChatAttachment` пишет размер файла по-английски («82KB»): русский передайте в `description`.
-- Кнопка, видимая только при наведении (`opacity-0 group-hover:opacity-100`), прозрачная, но нажатия ловит: палец, который метил в строку,
-  удаляет запись. Нужны ещё `group-focus-within:opacity-100` и `any-pointer-coarse:opacity-100`: `pointer-coarse` и `hover: hover` не узнают
-  ноутбук с сенсорным экраном, главный указатель у него — мышь. Эмуляция телефона этого не покажет, Chromium запускают с
+- Do column highlighting in a large table with an attribute on the cells, not with Vue state: state re-renders the table on every mouse move.
+- `UInputDate` emits every digit of the year: an extra one turns 2026 into 0007, and `min-value` only colors the field while the year goes into the form. While the year
+  is incomplete, keep the value to yourself and emit the last complete date; show that one on `@blur`. Conversion through `new Date(7, …)`
+  adds 1900 to a two-digit year. A period that is expanded into days produces hundreds of thousands of dates during typing.
+- `UPageCard` with `to`: the link lies on top of the content, so tooltips, checkboxes and buttons inside need `relative z-1`.
+- The `UError` button navigates inside the application. If the tab has to be reloaded after a failure — `:clear="false"` and your own `UButton external` in `#links`.
+- `UChip`, `UBadge` and `UAvatar` accept only theme colors in `color`. A color from data (chart series, label) goes as a CSS variable through `:ui`.
+- `h(UButton, …)` in a composable fails the type check («union type that is too complex»): `const SortButton: Component = UButton` helps.
+- A cleared date field returns `null`, and `z.coerce.date()` turns it into 01.01.1970. You need a schema that lets `null` through or rejects it.
+- `UFileUpload` with your own markup in the slot does not accept drag and drop: a dropped file silently disappears, only the component's own drop area
+  has a drop zone. The slot with `open()` is for a choose button. Your own zone needs `useFileUpload` from `@nuxt/ui/composables`.
+- `UCarousel` in a modal: right after opening, the arrow keys do not page, focus is on «Закрыть» — put it on the carousel. A `<video>` inside needs
+  `@keydown.stop`, or an arrow key both seeks and pages.
+- `UChatAttachment` writes the file size in English («82KB»): pass the Russian one in `description`.
+- A button visible only on hover (`opacity-0 group-hover:opacity-100`) is transparent but still catches presses: a finger aiming at the row
+  deletes the record. It also needs `group-focus-within:opacity-100` and `any-pointer-coarse:opacity-100`: `pointer-coarse` and `hover: hover` do not detect
+  a laptop with a touchscreen, its primary pointer is the mouse. Phone emulation will not show this; launch Chromium with
   `--blink-settings=primaryPointerType=4,availablePointerTypes=6,primaryHoverType=2,availableHoverTypes=2`.
-- `UInputNumber` с `min` и `max` молча подменяет число за границей. Чтобы человек увидел ошибку под полем — `allow-invalid`, а границы в схеме.
-- `UForm` со схемой: `novalidate`, иначе над вашей ошибкой встаёт подсказка браузера на его языке (`type="email"`, `required`).
-- У `UTable` в шапке две строки, вторая — пустой разделитель: тест, который считает `getByRole('row')`, ошибётся на неё.
-- `UColorModeButton` рисует значок нынешней темы, а не той, на которую переключит: меняется в `ui.icons.light` и `ui.icons.dark`.
-- `UPageColumns` ставит карточкам `will-change-transform`, и подсказка графика уходит под соседнюю карточку: лечит `*:will-change-auto`.
-- Два поля в одном `UFormField` получают один `id`: второму — свой `UFormField`.
-- `UTable` добавляет первому экрану около 16 КБ. Бюджет покраснел — отдайте отдельным чанком (`Lazy…`) то, чего на первом экране не видно.
-- `UForm` на время проверки и отправки запирает поля: фокус теряется, на телефоне прячется клавиатура. Лечит `:loading-auto="false"`.
+- `UInputNumber` with `min` and `max` silently replaces an out-of-range number. For the person to see an error under the field — `allow-invalid`, with the limits in the schema.
+- `UForm` with a schema: `novalidate`, or a browser tooltip in the browser's language appears over your error (`type="email"`, `required`).
+- A `UTable` header has two rows, the second being an empty separator: a test that counts `getByRole('row')` will be off by it.
+- `UColorModeButton` draws the icon of the current theme, not of the one it will switch to: change it in `ui.icons.light` and `ui.icons.dark`.
+- `UPageColumns` puts `will-change-transform` on the cards, and a chart tooltip goes under the neighboring card: `*:will-change-auto` fixes it.
+- Two fields in one `UFormField` get the same `id`: give the second its own `UFormField`.
+- `UTable` adds about 16 KB to the first screen. If the budget turns red, move what is not visible on the first screen into a separate chunk (`Lazy…`).
+- `UForm` locks the fields during validation and submission: focus is lost, and on a phone the keyboard hides. `:loading-auto="false"` fixes it.
 - `defineShortcuts` with a letter is dead in the Russian layout: it compares «л» with `k`. Pass `{ layoutIndependent: true }`. `UDashboardSearch` and
   `UContentSearch` do not, so give them `shortcut=""` and define Ctrl+K yourself:
   `defineShortcuts({ meta_k: { usingInput: true, handler: () => (isOpen.value = !isOpen.value) } }, { layoutIndependent: true })`.
 - `USkeleton` has `role="alert"`: a test that looks for an alert finds the placeholder first, so look for the words.
-- `UFormField` связывает ошибку с полем, но диктору не объявляет: текст — в слот `#error` с `role="alert"`.
-- `UInputNumber` в `UFormField` с `name` рисует скрытую копию поля, и форма с одним полем по Enter не отправляется: дайте самому `UInputNumber`
+- `UFormField` links the error to the field but does not announce it to the screen reader: put the text in the `#error` slot with `role="alert"`.
+- `UInputNumber` in a `UFormField` with `name` renders a hidden copy of the field, and a form with a single field is not submitted on Enter: give `UInputNumber` itself
   `name=""`.
-- `UInputNumber` с `maximumFractionDigits: 0` отбивает разделитель, но не следующие цифры: из `2,5` выходит 25. Разрешите дробное и отказывайте
-  схемой, а чтобы поле не округлило само, добавьте `allow-invalid`.
-- `UTooltip` на блоке во всю ширину встаёт под его серединой, далеко от текста: блок сожмите (`self-start`).
-- `UEmpty loading` ставит `aria-busy`, и диктор может промолчать: `:aria-busy="false"`.
-- `UTabs` переключаются на `mousedown`: `element.click()` в тесте вкладку не меняет.
-- Ось Unovis держит место под засечки и при `tickLine: false`: в узком поле подпись обрежется, нужен `:tick-size="0"`.
-- `Lazy…` над другим содержимым сдвигает его, когда догрузится: дайте блоку постоянную высоту.
-- Объект в пропсе внутри `v-for` (`:ui="{ … }"`, `:avatar="{ … }"`) новый на каждой отрисовке, и Vue обновляет все строки. В списке на сотни
-  строк вынесите его в константу: щелчок по галке становится раз в десять быстрее.
-- `UCheckboxGroup` сверяет каждую строку со всеми отмеченными. Там, где строк сотни, — `UCheckbox` на строку.
-- **`UInputNumber` по выходу из поля молча округляет до `step`, а без `step` — до целого:** `12,50` станет 13. Деньгам — `:step="0.01"` или
-  `:step-snapping="false"`, если «+» и «−» нужны крупнее. Сетка идёт от `min`: с `min` 1 и шагом 10 из 50 выйдет 51.
-- Сумму дробных перед сравнением округляйте: 0,1 + 0,2 больше 0,3, и форма покажет превышение, которого нет.
-- `UInputNumber` отдаёт число только по выходу из поля. Итог, который считается за набором, ведите по `@input`.
-- `UAlert` прямо в прокручиваемой колонке `flex` сжимается и теряет вторую строку, как и `UCard`: нужен `shrink-0`.
-- У `UPageCard` с `to` сама ссылка нулевого размера: тест щёлкает по карточке, а не по `<a>`.
-- Календарь и `UInputNumber` внутри окна утяжеляют страницу, даже пока окно закрыто: его содержимое — отдельный компонент через `Lazy…`.
-- `UStepper`: какой шаг открыт, назовите в заголовке страницы. Свою строку «Step 2 of 5» reka-ui пишет диктору по-английски, пакет её прячет.
-- `UEditor` с `content-type="markdown"` теряет таблицы и разворачивает `<details>`: чужой markdown им не показать.
-- `UTable` с десятком узких колонок: им `w-px`, а не ширина с минимумом, иначе они выйдут вдвое шире.
-- `URadioGroup` в Playwright: стрелка отмечает пункт, только если клавишу держат, — `press('ArrowRight', { delay: 80 })`.
-- Кнопка, от которой на телефоне остаётся значок: `:ui="{ label: 'max-sm:sr-only' }"`, а не `hidden` — с ним у кнопки пропадает имя, и её не
-  найдут ни диктор, ни тест.
-- `UInputTags` с `delimiter`-шаблоном склеивает метки, когда текст приходит одним куском (перетаскивание, подсказка клавиатуры): вырезается
-  только первый разделитель. Кусок режьте сами при добавлении.
-- `UColorPicker` работает только мышью и пальцем: рядом нужно поле с кодом цвета.
-- `UTable` следит за строками вглубь: длинному списку дайте `:watch-options` без `deep`, а обработчику ячейки — номер строки, а не её саму. На
-  1000 строк прокрутка занимает вдвое меньше времени.
-- `UTable virtualize` не даёт поставить `aria-rowcount` на саму таблицу: диктор слышит только нарисованные строки. Полное число скажите рядом
-  текстом.
-- `UCard` кладёт содержимое в свою коробку, и прилипающая шапка внутри перестаёт прилипать. Плоское тело — вариантом темы, а не своим `div`.
-- `UError` берёт текст из ошибки, а у 404 он английский: слова передавайте свои.
-- `USelectMenu` с сотней пунктов и больше — с `virtualize`: без него каждая галка перерисовывает весь список. Высоту строк он назначает, а не
-  меряет, поэтому название там — в одну строку, а целиком — подсказкой.
-- Замена меняет разметку: тесты, которые ищут `button` или `table` по тегу, переведите на роль и имя.
-- `UTable` тяжёлый: около 30 КБ gzip на странице, где его ещё не было.
-- Вес страницы: проверьте бюджет критического пути, если компонент попадает в первый экран.
+- `UInputNumber` with `maximumFractionDigits: 0` rejects the separator but not the digits after it: `2,5` comes out as 25. Allow fractions and reject them
+  with the schema, and so that the field does not round by itself, add `allow-invalid`.
+- `UTooltip` on a full-width block appears under its middle, far from the text: shrink the block (`self-start`).
+- `UEmpty loading` sets `aria-busy`, and the screen reader may stay silent: `:aria-busy="false"`.
+- `UTabs` switch on `mousedown`: `element.click()` in a test does not change the tab.
+- The Unovis axis reserves space for tick marks even with `tickLine: false`: in a narrow margin the label gets cut off, `:tick-size="0"` is needed.
+- `Lazy…` above other content shifts it when it finishes loading: give the block a fixed height.
+- An object in a prop inside `v-for` (`:ui="{ … }"`, `:avatar="{ … }"`) is new on every render, and Vue updates all the rows. In a list of hundreds
+  of rows, move it into a constant: a checkbox click becomes about ten times faster.
+- `UCheckboxGroup` compares every row with all the checked ones. Where there are hundreds of rows, use a `UCheckbox` per row.
+- **On leaving the field, `UInputNumber` silently rounds to `step`, and without `step` to an integer:** `12,50` becomes 13. For money — `:step="0.01"`, or
+  `:step-snapping="false"` if «+» and «−» need a bigger step. The grid starts from `min`: with `min` 1 and step 10, 50 turns into 51.
+- Round a sum of fractional numbers before comparing: 0.1 + 0.2 is greater than 0.3, and the form will show an excess that does not exist.
+- `UInputNumber` emits the number only on leaving the field. A total that is calculated during typing has to follow `@input`.
+- `UAlert` placed directly in a scrolling `flex` column gets squashed and loses its second line, as `UCard` does: `shrink-0` is needed.
+- In a `UPageCard` with `to`, the link itself has zero size: a test clicks the card, not the `<a>`.
+- A calendar and `UInputNumber` inside a modal make the page heavier even while the modal is closed: make its content a separate component loaded via `Lazy…`.
+- `UStepper`: name the open step in the page heading. reka-ui writes its own «Step 2 of 5» line for the screen reader in English, the package hides it.
+- `UEditor` with `content-type="markdown"` loses tables and expands `<details>`: do not use it to show someone else's markdown.
+- `UTable` with a dozen narrow columns: give them `w-px`, not a width with a minimum, or they come out twice as wide.
+- `URadioGroup` in Playwright: an arrow key selects an item only if the key is held down — `press('ArrowRight', { delay: 80 })`.
+- A button reduced to an icon on a phone: `:ui="{ label: 'max-sm:sr-only' }"`, not `hidden` — with `hidden` the button loses its name, and neither
+  a screen reader nor a test will find it.
+- `UInputTags` with a pattern `delimiter` glues tags together when the text arrives in one piece (drag and drop, keyboard suggestion): only
+  the first delimiter is cut out. Split the piece yourself when adding.
+- `UColorPicker` works only with a mouse or finger: a field with the color code is needed next to it.
+- `UTable` watches rows deeply: give a long list `:watch-options` without `deep`, and give a cell handler the row number, not the row itself. With
+  1000 rows, scrolling takes half the time.
+- `UTable virtualize` does not let you set `aria-rowcount` on the table itself: the screen reader hears only the rendered rows. State the full count in
+  text nearby.
+- `UCard` puts the content in its own box, and a sticky header inside stops sticking. Make a flat body with a theme variant, not with your own `div`.
+- `UError` takes its text from the error, and for a 404 it is English: pass your own words.
+- `USelectMenu` with a hundred items or more goes with `virtualize`: without it every checkbox re-renders the whole list. It assigns the row height rather than
+  measuring it, so keep the title there to one line and show it in full in a tooltip.
+- A replacement changes the markup: move tests that look for `button` or `table` by tag to role and name.
+- `UTable` is heavy: about 30 KB gzip on a page that did not have it yet.
+- Page weight: check the critical path budget if the component gets into the first screen.
 
-## Графики — Unovis
+## Charts — Unovis
 
-Все графики рисует Unovis (`@unovis/ts`, `@unovis/vue`), а не `UChart` и не своя разметка. Всё вокруг графика — карточка, переключатели, период,
-пустое состояние — из Nuxt UI.
+Unovis (`@unovis/ts`, `@unovis/vue`) draws all charts, not `UChart` and not custom markup. Everything around a chart (card, toggles, period,
+empty state) comes from Nuxt UI.
 
-- График — отдельный компонент через `Lazy…`. С обычным импортом на странице его вес получают и соседние экраны: `NuxtLink` подгружает их заранее.
-- Импорт — по частям: `@unovis/vue/components/stacked-bar`, `@unovis/vue/containers/xy-container`. Из корня пакета в сборку попадает лишнее, например
-  рабочий файл карт: страница его не скачивает, но в образ и бакет он едет.
-- С клавиатуры столбик не выбрать: тому же выбору нужен обычный переключатель рядом.
+- A chart is a separate component loaded through `Lazy…`. With a regular import on a page, neighboring screens get its weight too: `NuxtLink` prefetches them.
+- Import piece by piece: `@unovis/vue/components/stacked-bar`, `@unovis/vue/containers/xy-container`. Importing from the package root pulls extras into the build, for example
+  the maps worker file: the page does not download it, but it still goes into the image and the bucket.
+- A bar cannot be selected from the keyboard: the same choice needs a regular toggle next to the chart.
 
-## Телефон и планшет
+## Phone and tablet
 
 The factory theme does this for every project on Nuxt UI; a project's `app.config.ts` and `:ui` win.
 
@@ -143,62 +143,62 @@ The factory theme does this for every project on Nuxt UI; a project's `app.confi
   Safari included. A project's override of these needs the `max-lg:` prefix too.
 - **Soft and subtle warning alerts** keep a yellow icon on a light page; their words are the dark amber of the status colours.
 
-Проекту на Nuxt UI пакет сам держит каркас (`UDashboardGroup`), окна, боковые панели и уведомления на видимой части экрана: экранная
-клавиатура не закрывает поле, шапка не уезжает за край, ничего не лежит под вырезом и полоской внизу. В `viewport` он дописывает
-`viewport-fit=cover`, остальное в строке ваше.
+In a Nuxt UI project the package itself keeps the shell (`UDashboardGroup`), modals, side panels and toasts within the visible part of the screen: the on-screen
+keyboard does not cover the field, the header does not slide past the edge, nothing lies under the notch or the bar at the bottom. It appends
+`viewport-fit=cover` to `viewport`; the rest of the line is yours.
 
-- **Своё у края экрана** (`fixed`, окно со своей высотой) берёт те же переменные: `--view-top` и `--view-h` вместо `0` и `100dvh`, `--safe-left`,
-  `--safe-right`, `--safe-bottom` вместо `env(safe-area-inset-*)`. `h-screen`, `100dvh`, `min-h-svh` в каркасе и окнах уйдут под клавиатуру.
-- **Значок на экране «Домой»** открывает страницу, с которой его добавили, пока в манифесте нет адреса. Положите `public/site.webmanifest` с
-  `id`, `start_url` и `scope` равными `/`, `name`, `short_name`, `display: standalone` и значками, и ссылку на него — в `app.head.link`.
-  Манифест и мета-теги телефон читает, когда значок добавляют: после правки его ставят заново.
-- **Манифест в `app.head`** попадает на все страницы. Значок страницы для людей без учётной записи открыл бы вместо неё вход: с такой страницы
-  ссылку на манифест снимите.
-- Картинки значка лежат в `public`: появилась эта папка впервые — добавьте её в `Dockerfile` и `.dockerignore`, стенд пропажи не покажет.
-- **Высота «до низа окна» скриптом** (`innerHeight - rect.top`) не знает ни полоски внизу, ни клавиатуры. Мерьте до низа панели:
+- **Your own elements at the screen edge** (`fixed`, a window with its own height) use the same variables: `--view-top` and `--view-h` instead of `0` and `100dvh`, `--safe-left`,
+  `--safe-right`, `--safe-bottom` instead of `env(safe-area-inset-*)`. `h-screen`, `100dvh`, `min-h-svh` in the shell and in modals will end up under the keyboard.
+- **Home Screen icon** opens the page it was added from, as long as the manifest has no address. Put `public/site.webmanifest` with
+  `id`, `start_url` and `scope` equal to `/`, `name`, `short_name`, `display: standalone` and icons, and a link to it in `app.head.link`.
+  The phone reads the manifest and meta tags when the icon is added: after an edit, the icon has to be added again.
+- **Manifest in `app.head`** applies to all pages. The icon of a page meant for people without an account would open the login instead of that page: remove
+  the manifest link from such a page.
+- The icon images are in `public`: if this folder has appeared for the first time, add it to `Dockerfile` and `.dockerignore`; the test stand will not show that it is missing.
+- **Height «down to the bottom of the window» set by script** (`innerHeight - rect.top`) knows nothing about the bar at the bottom or the keyboard. Measure to the bottom of the panel:
   `closest('[id^="dashboard-panel-"]')`.
-- **Спрятанное за край через `translateX(100%)`** при отступе `--safe-right` видно в полосе выреза: сдвигайте на `calc(100% + var(--safe-right))`.
-- **Ключ в поле со скрытыми знаками:** iPhone принимает его за новый пароль, закрывает пол-экрана предложением «Use Strong Password?» и по кнопке
-  впишет случайный. `autocomplete` (`off`, `current-password`) и `-webkit-text-security` вместо `type="password"` не спасают: помогает только
-  видимое поле с `autocomplete="off"`.
-- **Ширину списков выбора задаёт пакет.** Свой `min-w-fit` в теме `select` и `selectMenu` уберите, он уводит список за край экрана: `min-width`
-  сильнее `max-width`.
-- `@container` на каркасе сбрасывает в WebKit прокрутку таблиц внутри.
-- **Окно из мобильного меню** (поиск) iOS рисует под самим меню: сначала закройте меню.
-- **Список, прижатый к низу** (переписка), следит и за высотой своего окна прокрутки: её меняет клавиатура. На повороте iOS шлёт `scroll`
-  раньше, чем срабатывает `ResizeObserver`: пока размеры не те, что он видел, уход от низа не засчитывайте.
-- **Телефон лёжа шире 768 px**, и `max-width: 767px` отдаёт ему раскладку компьютера, а под клавишами остаётся около 160 px. Окно во весь экран
-  выбирайте по `(max-width: 767px), (pointer: coarse) and (max-height: 500px)`.
-- **Списки и панели на Reka** (`UPopover`, `USelectMenu`) меряют место по `visualViewport`, а повёрнутый iPhone называет там закрытой одну
-  полоску над клавишами: `--reka-*-available-height` больше настоящей. Поле внутри такой панели надёжнее в окне.
-- **`USlideover` со своими `top` и `bottom`**: заводская высота — `var(--view-h)`, и панель вылезет за окно. Добавьте `h-auto`.
-- `maximum-scale=1` и `user-scalable=no` можно убрать: они не дают увеличить страницу на Android, а iPhone, который без них приближал бы её на
-  мелком поле, пакет останавливает сам.
-- Свои `compoundVariants` в теме `modal`, `slideover` и `toaster` идут раньше заводских. Положение и высоту меняйте в `:ui` на месте.
-- **Отступы держит сам проект** (приложение внутри мессенджера, свой каркас) — `stack: { mobile: false }`.
-- Строка состояния у значка следует за темой. Известный остаток: на iPad, где до смены темы печатали, она держит прежний цвет до перезапуска.
-- Системные зоны показывает и безголовый Chromium: `Emulation.setSafeAreaInsetsOverride({ insets: { left, right, bottom } })` по CDP. Клавиатуру —
-  только настоящий WebKit.
+- **Hidden past the edge with `translateX(100%)`**, an element with a `--safe-right` offset is visible in the notch strip: shift it by `calc(100% + var(--safe-right))`.
+- **A key in a field with hidden characters:** iPhone takes it for a new password, covers half the screen with a «Use Strong Password?» suggestion and, on a button press,
+  fills in a random one. `autocomplete` (`off`, `current-password`) and `-webkit-text-security` instead of `type="password"` do not help: the only thing that helps is
+  a visible field with `autocomplete="off"`.
+- **The package sets the width of select lists.** Remove your own `min-w-fit` in the `select` and `selectMenu` theme, it pushes the list past the screen edge: `min-width`
+  is stronger than `max-width`.
+- `@container` on the shell resets the scroll of the tables inside in WebKit.
+- **A modal from the mobile menu** (search) is drawn by iOS under the menu itself: close the menu first.
+- **A list pinned to the bottom** (a conversation) also watches the height of its scroll window: the keyboard changes it. On rotation iOS sends `scroll`
+  before `ResizeObserver` fires: while the sizes differ from the ones the observer saw, do not count it as leaving the bottom.
+- **A phone in landscape is wider than 768 px**, so `max-width: 767px` gives it the desktop layout, while about 160 px remain with the keyboard up. Choose a full-screen window
+  by `(max-width: 767px), (pointer: coarse) and (max-height: 500px)`.
+- **Lists and panels on Reka** (`UPopover`, `USelectMenu`) measure space by `visualViewport`, and a rotated iPhone reports there as covered only the
+  one strip above the keys: `--reka-*-available-height` is larger than the real one. A field inside such a panel is more reliable in a modal.
+- **`USlideover` with its own `top` and `bottom`**: the default height is `var(--view-h)`, and the panel will stick out of the window. Add `h-auto`.
+- `maximum-scale=1` and `user-scalable=no` can be removed: they prevent zooming the page on Android, and the iPhone, which without them would zoom in on
+  a field with small text, is stopped by the package itself.
+- Your own `compoundVariants` in the `modal`, `slideover` and `toaster` theme come before the default ones. Change position and height in `:ui` in place.
+- **The project handles the insets itself** (an app inside a messenger, its own shell): `stack: { mobile: false }`.
+- The status bar of the Home Screen app follows the theme. A known leftover: on an iPad where someone typed before the theme change, it keeps the previous color until restart.
+- Headless Chromium can show the system zones too: `Emulation.setSafeAreaInsetsOverride({ insets: { left, right, bottom } })` over CDP. Only real WebKit
+  shows the keyboard.
 
-## Согласованные исключения
+## Agreed exceptions
 
-Чего в списке нет, то не исключение: своё — только после согласия владельца проекта.
+What is not on the list is not an exception: custom work only after the project owner agrees.
 
-- **Письма:** почтовые программы понимают только простую вёрстку.
-- **Тонкая полоса прокрутки:** в Nuxt UI такого вида нет, её рисует [пакет](defaults.md). Своя не нужна.
-- **Просмотр и правка картинки:** увеличение и сдвиг кадра, холст маски, расстановка ударений щелчком по букве, картинка с заготовкой и
-  значком сбоя, плитка с кадром ролика.
-- **Проигрыватель звука** с волной и рисованный персонаж. Кнопки, скорость и перемотка вокруг — из Nuxt UI.
-- **Перетаскивание порядка** пунктов и картинок.
-- **Эффекты чата с моделью:** свечение кнопки отправки, бегущая рамка поля, сияние карточки, точки «думает».
-- **Длинные списки, которых не умеет `UScrollArea virtualize`:** с липкими заголовками разделов и с полями ввода в строках.
-- **Таблица, которая на узком экране становится карточками,** и приём файлов на всё поле со словами «можно» и «нельзя».
-- **Кольцо размером со значок** (16–20 px) и мини-график в строке длинного списка: Unovis рисует десятки таких графиков в разы дольше.
-- **Флаг страны и значок сервиса** в строках списков: `UAvatar` сделан для людей и добавляет каждой строке лишнюю обёртку.
-- **Чужой markdown с таблицами** (описание выпуска библиотеки): `UEditor` их теряет.
-- **Рамка кода** на `UCard`, если `ui.prose` в проекте выключен: ради неё одной темы текста не включайте.
-- **Нижняя панель вкладок и строка настроек** приложения внутри мессенджера, пары «название — значение» (`<dl>`).
-- **Сайт целиком** — если владелец сам назвал его исключением.
+- **Emails:** mail clients understand only simple markup.
+- **Thin scrollbar:** Nuxt UI has no such look, the [package](defaults.md) draws it. You do not need your own.
+- **Viewing and editing an image:** zooming and panning the frame, a mask canvas, placing stress marks by clicking a letter, an image with a placeholder and
+  a failure icon, a tile with a video frame.
+- **Audio player** with a waveform; also, as a separate item, a drawn character. The buttons, speed and seeking around them come from Nuxt UI.
+- **Drag-and-drop reordering** of items and images.
+- **Effects for a chat with a model:** send button glow, running border on the input field, card shine, "thinking" dots.
+- **Long lists that `UScrollArea virtualize` cannot handle:** with sticky section headers and with input fields in rows.
+- **A table that turns into cards on a narrow screen,** and file drop on the whole field with the words «можно» and «нельзя».
+- **An icon-sized ring** (16–20 px) and a mini chart in a row of a long list: Unovis takes several times longer to draw dozens of such charts.
+- **Country flag and service icon** in list rows: `UAvatar` is made for people and adds an extra wrapper to each row.
+- **Third-party markdown with tables** (a library's release notes): `UEditor` loses them.
+- **Code frame** on `UCard`, if `ui.prose` is turned off in the project: do not turn on the text theme for it alone.
+- **Bottom tab bar and settings row** of an app inside a messenger, «name — value» pairs (`<dl>`).
+- **The whole site**, if the owner has called it an exception themselves.
 
-Фильтры над списком на `UToggleGroup`, `UTabs` и `USelectMenu`, со своими счётчиками, — тоже Nuxt UI: переводить их на `FilterBar` не обязательно.
-`UIcon` с `animate-spin`, разметка внутри слотов и `:ui` — это и есть Nuxt UI, а не исключение.
+Filters above a list, when the filters are built on `UToggleGroup`, `UTabs` and `USelectMenu`, with their own counters, are Nuxt UI too: moving them to `FilterBar` is not required.
+`UIcon` with `animate-spin`, markup inside slots and `:ui` are Nuxt UI, not an exception.
