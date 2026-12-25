@@ -1,6 +1,5 @@
 import { provideAccess, watchSession } from '@mttzzz/nuxt-stack/access/client'
 import { createLogger } from '@mttzzz/nuxt-stack/logger/client'
-import { flush } from '@sentry/vue'
 
 import { leftByUser, useSession } from '~/utils/auth-client'
 import { abilities } from '~~/shared/utils/abilities'
@@ -43,7 +42,6 @@ export default defineNuxtPlugin({
     /* Действия, которые зовёт тест. Их кадры — в бандле приложения: ошибку чужого скрипта Sentry отбросил бы. */
     const actions = {
       failures: 0,
-      flushSentry: () => flush(5000),
       go: (path: string) => void router.push(path),
       remount: () => {
         useState<number>('remounts').value += 1

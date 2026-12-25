@@ -542,6 +542,10 @@ test('тихое обновление упало — о нём узнаёт об
   await list.refresh()
   expect(list.failure.value?.status).toBe(500)
   expect(read.error()).toBeUndefined()
+
+  /* Строк на экране нет, и стареть нечему: полоска назвала бы время данных, которых не было. */
+  await list.refreshHead()
+  expect(read.error()).toBeUndefined()
 })
 
 describe('сбой', () => {

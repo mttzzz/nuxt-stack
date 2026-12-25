@@ -25,11 +25,12 @@ const DEFAULT_GRACE_S = 30
 
 /* Схема values у чарта закрыта: ключ, которого версия не знает, роняет рендер посреди выкатки. */
 const CHART_KEYS: Record<string, string> = {
-  migrations: '1.5.0',
-  kind: '1.10.0',
-  replicasFromAutoscaler: '1.12.0',
-  priorityClassName: '1.13.0',
-  podSecurity: '1.15.0',
+  'app.migrations': '1.5.0',
+  'app.kind': '1.10.0',
+  'app.replicasFromAutoscaler': '1.12.0',
+  'app.priorityClassName': '1.13.0',
+  'httpRoute.passAcceptEncoding': '1.14.0',
+  'app.podSecurity': '1.15.0',
 }
 
 /* Из чего собран образ. */
@@ -189,9 +190,9 @@ export const deployWorkflowsGuard = defineGuard(
           const range = textAt(inputs, 'chart_version')
           const lowest = lowestVersion(range)
           return Object.entries(CHART_KEYS)
-            .filter(([key]) => releases.some(({ values }) => at(values, `app.${key}`) !== undefined))
+            .filter(([key]) => releases.some(({ values }) => at(values, key) !== undefined))
             .filter(([, floor]) => lowest === undefined || !isAtLeast(lowest, floor))
-            .map(([key, floor]) => `${file}: chart_version '${range}' — values с app.${key} требуют не ниже ^${floor}`)
+            .map(([key, floor]) => `${file}: chart_version '${range}' — values с ${key} требуют не ниже ^${floor}`)
         })
       },
       'чанки публикуются в бакет прода'() {

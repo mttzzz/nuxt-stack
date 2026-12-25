@@ -1,7 +1,8 @@
 /* ЗАВОДСКИЕ НАСТРОЙКИ. Ставится только то, чего проект не задал; массивы дополняются, а не заменяются. */
 
-import { addVitePlugin } from '@nuxt/kit'
 import type { ModuleDependencies, Nuxt } from 'nuxt/schema'
+
+import { setupChunkNames } from './chunk-names.ts'
 
 /* Набор файлов самого сканера `@nuxt/icon` плюс `.ts`: имя иконки строкой в конфиге меню или таблицы он не видит, и браузер идёт за ней
    в сеть уже после первого кадра. */
@@ -18,15 +19,7 @@ export function setupDefaults(nuxt: Nuxt): void {
   if (own.every((layer) => layer?.defaults?.nuxtLink?.prefetchOn === undefined)) {
     experimental.defaults.nuxtLink.prefetchOn = { interaction: true, visibility: false }
   }
-  /* Экспорт с коротким именем (`t`, `n`, `r`) при правке одной страницы сдвигается у всех, кто берёт из того же файла, и вкладка после выкатки
-     качает почти всё заново. Плагин, а не `vite.build`: в настройках, которые он видит, уже стоит своё значение проекта. */
-  addVitePlugin(
-    {
-      name: 'nuxt-stack:export-names',
-      outputOptions: (options) => ({ ...options, minifyInternalExports: options.minifyInternalExports ?? false }),
-    },
-    { server: false, dev: false },
-  )
+  setupChunkNames()
   /* Не `preset`: тот перебил бы `NITRO_PRESET`, `--preset` и `nitro.config.ts`. */
   nitro.defaultPreset ??= 'bun'
   /* Только подстановка имён: `server/utils` в `#imports` остаётся. */

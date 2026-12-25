@@ -5,7 +5,6 @@ declare module '#nuxt-stack/sentry/config' {
   export const release: string | undefined
   export const tunnelIngestUrl: string
   export const ignoreErrors: (string | RegExp)[]
-  export const disabledRoutes: RegExp[]
 }
 
 declare module '#nuxt-stack/sentry/error-filter' {
