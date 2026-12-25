@@ -5,6 +5,8 @@ import { currentAccess, isReadFailure, isSignedIn, whenAnswered } from './store.
 /* База возвращается за секунды или минуты: перезапуск пулера, смена мастера. */
 const RETRY_MS = 5_000
 const WINDOW_MS = 120_000
+/* Соединение умирает и молча: спрашиваем заново. Каждый следующий срок вдвое длиннее — медленный сервер успеет ответить. */
+const SILENT_MS = 30_000
 
 /* После входа и выхода Better Auth перечитывает сессию не сразу, а таймером на 10 мс: до него стор отвечает по-старому и ничем этого не
    выдаёт. Таймер, заведённый позже и на больший срок, сработает после него. */
@@ -17,10 +19,17 @@ const delay = (ms: number): Promise<void> =>
     setTimeout(resolve, ms)
   })
 
-async function readAnswer(required: boolean, deadline: number): Promise<boolean> {
+async function readAnswer(required: boolean, deadline: number, silentMs = SILENT_MS): Promise<boolean> {
   const { session } = currentAccess()
   /* На открытой странице ответ «вошёл» уводит с неё, поэтому прежним данным там не верим: после выхода в сторе ещё старый пользователь. */
-  const store = await whenAnswered(session, { fresh: !required })
+  const store = await Promise.race([whenAnswered(session, { fresh: !required }), delay(silentMs)])
+  if (store === undefined) {
+    /* Ответа больше никто не ждёт: `answerInTime`. */
+    if (Date.now() >= deadline) return false
+    /* Новое чтение отменяет замолчавшее. */
+    void session.value.refetch()
+    return readAnswer(required, deadline, silentMs * 2)
+  }
   /* Перечитать не удалось, но сессия известна: вкладка работает дальше. */
   if (!isReadFailure(store) || (required && isSignedIn(store))) return isSignedIn(store)
   if (!required) return false
@@ -40,7 +49,7 @@ async function confirmedAnswer(required: boolean): Promise<boolean> {
   return readAnswer(required, deadline)
 }
 
-/** `undefined` — ответа нет две минуты: соединение умирает и молча, а своего срока у чтения сессии нет. */
+/** `undefined` — ответа нет две минуты. */
 function answerInTime(required: boolean): Promise<boolean | undefined> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(resolve, WINDOW_MS)

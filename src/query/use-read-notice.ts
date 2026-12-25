@@ -1,8 +1,8 @@
-import { type QueryClient, VUE_QUERY_CLIENT } from '@tanstack/vue-query'
+import { type Query, type QueryClient, VUE_QUERY_CLIENT } from '@tanstack/vue-query'
 import { getCurrentInstance, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { directReads } from '../errors/direct-reads.ts'
-import { isWaiting, type ReadTrouble, readTrouble } from './trouble.ts'
+import { isHung, isWaiting, type ReadTrouble, readTrouble } from './trouble.ts'
 
 /* Страница успевает сказать о сбое сама, а полоска — заметить, что чтение ожило. Часы идут, только пока есть чтение упавшее или без ответа. */
 const LOOK_MS = 1000
@@ -35,6 +35,15 @@ function detailOf({ staleSince, isSlow }: ReadTrouble): string | undefined {
   if (!navigator.onLine) return 'Нет сети. Загрузим сами, когда она появится.'
   if (isSlow) return 'Ждём. Можно спросить ещё раз.'
   return staleSince === undefined ? 'Это не значит, что их нет. Попробуем ещё раз сами.' : undefined
+}
+
+function ask(query: Query, isCut: boolean): Promise<unknown> {
+  /* Помнит, что просили: у бесконечного списка — следующую страницу. Отмена это стирает. */
+  const { fetchMeta: meta, fetchStatus } = query.state
+  /* Идущий запрос vue-query второй раз не отправит: ни замолчавший, ни тот, что ждёт паузы между повторами. Конца отмены не ждём: до новой
+     отправки не было бы видно ни запроса, ни сбоя, и прошлое нажатие, которое ещё ждёт ответа, погасило бы полоску. */
+  if (isCut && fetchStatus !== 'idle') void query.cancel({ revert: true })
+  return query.fetch(undefined, meta === null ? {} : { meta })
 }
 
 /** Что сказать полоске `notice.vue` и что делает её кнопка. */
@@ -89,25 +98,16 @@ export function useReadNotice() {
     looking ??= setTimeout(look, LOOK_MS)
   }
 
-  /** `isAsked` — попросил человек или вернулась сеть: идущие запросы обрываем и спрашиваем заново. Сами спрашиваем только упавшее: отчёт на
-   *  полминуты, который прерывают раз в полминуты, не пришёл бы никогда. */
-  async function read(isAsked: boolean): Promise<void> {
+  /** `isAsked` — попросил человек или вернулась сеть: спрашиваем и о том, что просто долго молчит. `isCut` — какой из идущих запросов прервать. */
+  async function read(isCut: (query: Query) => boolean, isAsked = false): Promise<void> {
     if (client === undefined) return
     /* Чтения падают вразнобой, а осмотр был до секунды назад: упавшее после него осталось бы неспрошенным. */
     trouble = readTrouble(client, trouble)
-    /* Список свой: пока ждём, `trouble` сменит следующий осмотр. */
-    const { queries = [], reads = [] } = trouble ?? {}
+    /* Списки свои: пока ждём, `trouble` сменит следующий осмотр. */
+    const { queries = [], slow = [], reads = [] } = trouble ?? {}
     readAt = Date.now()
-    if (isAsked) {
-      /* Идущий запрос vue-query второй раз не отправит: ни замолчавший, ни тот, что ждёт паузы между повторами. */
-      const busy = queries.filter(({ state }) => state.fetchStatus !== 'idle')
-      await Promise.all(busy.map(({ queryKey }) => client.cancelQueries({ queryKey, exact: true })))
-    }
     await Promise.allSettled([
-      /* `fetchMeta` помнит, что просили: у бесконечного списка — следующую страницу. */
-      ...queries.map((query) =>
-        query.fetch(undefined, query.state.fetchMeta === null ? {} : { meta: query.state.fetchMeta }),
-      ),
+      ...[...queries, ...(isAsked ? slow : [])].map((query) => ask(query, isCut(query))),
       ...reads.map((one) => one.retry()),
     ])
     look()
@@ -116,18 +116,20 @@ export function useReadNotice() {
     waiting = undefined
     if (document.visibilityState !== 'visible') return
     pause = Math.min(pause * 2, MAX_AGAIN_MS)
-    await read(false)
+    /* После отказа и новый запрос может замолчать: прерываем его сами. Паузы растут, и отчёт на минуты между ними успеет. */
+    await read(isHung)
   }
   function comeBack(): void {
     const isRecent = Date.now() - readAt < MIN_GAP_MS
-    if (words.value !== undefined && document.visibilityState === 'visible' && !isRecent) void read(false)
+    /* Вкладку переключают чаще, чем едет долгий отчёт: идущего не прерываем. */
+    if (words.value !== undefined && document.visibilityState === 'visible' && !isRecent) void read(() => false)
   }
   async function retry(): Promise<void> {
     isRetrying.value = true
     const limit = new Promise((resolve) => {
       setTimeout(resolve, MAX_RETRY_MS)
     })
-    await Promise.race([read(true), limit])
+    await Promise.race([read(() => true, true), limit])
     isRetrying.value = false
   }
 
@@ -143,7 +145,7 @@ export function useReadNotice() {
     window.addEventListener(
       'online',
       () => {
-        if (words.value !== undefined) void read(true)
+        if (words.value !== undefined) void read(() => true, true)
       },
       { signal },
     )

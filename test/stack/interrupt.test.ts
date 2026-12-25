@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { environOf, isPreview, processesOf } from '../../src/test/stack/processes.ts'
 import type { FakeProject } from './helpers/fake-project.ts'
 import { runCli, startBun, startCli } from './helpers/process.ts'
-import { gone, isUp, until, useStands } from './helpers/stands.ts'
+import { gone, isUp, servedSource, until, useStands } from './helpers/stands.ts'
 
 /* Прогон, держатель или сборка умирают посреди дела: ничего не остаётся жить и ничего не остаётся сломанным. */
 
@@ -14,6 +14,8 @@ const { env, createProject, startRun, startRunner } = useStands('interrupt')
 
 const LINGER = { lingerMs: 300 }
 const LONG_LINGER = { lingerMs: 30_000 }
+const SOURCE = 'server/api/items.get.ts'
+const EDITED = 'export default () => [1]\n'
 
 /** Гасит процесс, который держит стенд, — `nuxt-stack test:server`, поднятый прогоном или руками. */
 async function killHolder({ root }: FakeProject, signal: NodeJS.Signals): Promise<void> {
@@ -35,15 +37,49 @@ describe('прогон прерван', () => {
       await gone(project)
     })
 
-    it('посреди сборки', async () => {
+    it('посреди сборки — её стенд доделывает и гаснет, а следующему прогону она достаётся готовой', async () => {
       const project = await createProject('', LINGER)
-      project.write('.tmp/build-ms', '60000')
+      project.hold('read')
       const run = startRun(project, 'один', ['--parallel=2'], ['./test/run.test.ts', './test/second.test.ts'])
       await until('сборка началась', () => project.count('builds') === 1)
       run.kill(signal)
       await run.exited
+      /* Стенд, который ждёт прогонов и посреди сборки, успел бы здесь погаснуть. */
+      await delay(1_000)
+      project.release('read')
       await gone(project)
+      expect(await startRun(project, 'следующий').finish()).toBe(0)
+      expect(project.count('builds')).toBe(1)
     })
+  })
+
+  it('посреди сборки, а исходники изменились — собирать заново без прогонов некому', async () => {
+    const project = await createProject('', LINGER)
+    project.hold('read')
+    const run = startRun(project, 'один')
+    await until('сборка началась', () => project.count('builds') === 1)
+    run.kill('SIGKILL')
+    await run.exited
+    project.write(SOURCE, EDITED)
+    project.release('read')
+    await gone(project)
+    expect(project.count('builds')).toBe(1)
+  })
+
+  it('посреди сборки, которой ждёт второй, а исходники изменились — второй поднимает стенд сам', async () => {
+    const project = await createProject('', LINGER)
+    project.hold('read')
+    const first = startRun(project, 'первый')
+    await until('сборка началась', () => project.count('builds') === 1)
+    const second = startRun(project, 'второй')
+    await second.printed('• стенд уже поднимают — жду')
+    first.kill('SIGKILL')
+    await first.exited
+    project.write(SOURCE, EDITED)
+    project.release('read')
+    await second.started()
+    expect(await servedSource(project)).toBe(EDITED)
+    expect(await second.finish()).toBe(0)
   })
 
   it('посреди миграций', async () => {
@@ -104,17 +140,17 @@ describe('прерванная сборка', () => {
     const project = await createProject()
     expect(await startRun(project, 'первый').finish()).toBe(0)
     await gone(project)
-    const source = await Bun.file(join(project.root, 'server/api/items.get.ts')).text()
+    const source = await Bun.file(join(project.root, SOURCE)).text()
 
-    project.write('server/api/items.get.ts', 'export default () => [1]\n')
-    project.write('.tmp/build-ms', '60000')
-    const interrupted = startRun(project, 'прерван')
-    await until('вторая сборка началась', () => project.count('builds') === 2)
-    interrupted.kill('SIGKILL')
+    project.write(SOURCE, EDITED)
+    project.hold('end')
+    startRun(project, 'прерван')
+    await until('от прежней сборки ничего не осталось', () => project.count('reads') === 2)
+    await runCli(project.root, ['test:down'], env)
     await gone(project)
 
-    project.write('server/api/items.get.ts', source)
-    project.write('.tmp/build-ms', '0')
+    project.write(SOURCE, source)
+    project.release('end')
     expect(await startRun(project, 'третий').finish()).toBe(0)
     expect(project.count('builds')).toBe(3)
   })
@@ -237,14 +273,23 @@ describe('держателя убили, а сервер остался', () => 
     expect(await next.finish()).toBe(0)
   })
 
-  it('на порту сервер не этого чекаута — отказ, и он цел', async () => {
+  it.each<[string, (port: number) => { stop: (force: boolean) => unknown }]>([
+    [
+      'сервер не этого чекаута',
+      (port) => Bun.serve({ port, hostname: '127.0.0.1', fetch: () => new Response('<html>') }),
+    ],
+    [
+      'программа, которая HTTP не понимает и рвёт соединение',
+      (port) => Bun.listen({ port, hostname: '127.0.0.1', socket: { data: (socket) => void socket.end() } }),
+    ],
+  ])('на порту %s — отказ с её номером ещё до сборки', async (_name, listen) => {
     const project = await createProject()
-    const stranger = Bun.serve({ port: project.port, hostname: '127.0.0.1', fetch: () => new Response('<html>') })
+    const stranger = listen(project.port)
     const run = startRun(project, 'один')
     expect(await run.exited).toBe(1)
-    expect(run.output()).toContain('на порту чужой сервер')
+    expect(run.output()).toContain(`Порт ${project.port} занят чужим процессом: pid ${process.pid}, `)
     expect(run.output()).not.toContain('•')
-    expect(await isUp(project)).toBe(true)
+    expect(project.count('builds')).toBe(0)
     await stranger.stop(true)
   })
 })

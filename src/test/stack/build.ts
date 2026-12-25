@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative } from 'node:path'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { execute, isStandBuild, terminate } from './processes.ts'
+import { BUILD_KEY, execute, standBuildOf, terminate } from './processes.ts'
 
 export const SERVER_ENTRY = '.output/server/index.mjs'
 const BUILD_MANIFEST = '.output/public/_nuxt/builds/latest.json'
-const BUILD_MARK = '.tmp/test-stack/build'
+/* Внутри `.output`: Nitro сносит его целиком, и отметка исчезает вместе со сборкой, о которой говорит, — упала новая, прервали её или
+   пересобрали мимо стенда. */
+const BUILD_MARK = '.output/.test-stack'
 
 /* Всё, что Nuxt и Nitro кладут в `.output`; чего в проекте нет, пропускается. `.env.test` и `env` из `test/stack.ts` — тоже вход: их
    значения запекаются. */
@@ -48,6 +50,9 @@ function filesOf(path: string): string[] {
     .toSorted()
 }
 
+/** The stand built what lies in `.output`: with the values of `.env.test` and without the marks of Sentry. */
+export const isStandOutput = (root: string): boolean => existsSync(join(root, BUILD_MARK))
+
 /** Правили ли исходники после того, как сборка легла на диск. По времени: чужая сборка отпечатка исходников не оставляет. */
 export function isOutdated(root: string): boolean {
   const built = statSync(join(root, SERVER_ENTRY)).mtimeMs
@@ -57,51 +62,67 @@ export function isOutdated(root: string): boolean {
     .some((file) => statSync(file).mtimeMs > built)
 }
 
-/* По содержимому, а не по времени правки: возврат на прежнюю ветку не пересобирает заново. */
-function hashInputs(root: string, extra: readonly string[], packageSources: string): string {
-  for (const input of extra) {
-    if (!existsSync(join(root, input))) throw new Error(`buildInputs: ${input} не найден`)
-  }
-  const hash = createHash('sha256')
-  for (const path of [...[...BUILD_INPUTS, ...extra].map((input) => join(root, input)), packageSources]) {
+/** Файлы по этим путям проекта, у каждого — inode и время правки; каких путей нет, пропускает. */
+function stampsOf(root: string, paths: readonly string[]): Map<string, string> {
+  const stamps = new Map<string, string>()
+  for (const path of paths.map((input) => resolve(root, input))) {
     if (!existsSync(path)) continue
-    for (const file of filesOf(path)) hash.update(`${file}\0`).update(readFileSync(file)).update('\0')
+    for (const file of filesOf(path)) {
+      const { ino, mtimeMs } = statSync(file)
+      stamps.set(file, `${ino} ${mtimeMs}`)
+    }
   }
+  return stamps
+}
+
+/* По содержимому, а не по времени правки: возврат на прежнюю ветку не пересобирает заново. */
+function hashFiles(files: Iterable<string>): string {
+  const hash = createHash('sha256')
+  for (const file of files) hash.update(`${file}\0`).update(readFileSync(file)).update('\0')
   return hash.digest('hex')
 }
+
+/** Отпечаток файлов и каталогов проекта; каких нет, пропускает. */
+export const hashInputs = (root: string, paths: readonly string[]): string => hashFiles(stampsOf(root, paths).keys())
 
 export interface TestBuild {
   /** Отпечаток исходников. */
   hash: string
   /** Почему `.output` не годится; `undefined` — собран стендом из этих же исходников. */
   stale: string | undefined
-  /** `nuxt build` ровно с этим окружением: `runtimeConfig: { x: process.env.X }` запекает значение в `.output`. */
-  run: (env: Record<string, string>) => Promise<void>
+  /**
+   * `nuxt build` ровно с этим окружением: `runtimeConfig: { x: process.env.X }` запекает значение в `.output`. Отдаёт код и исходники,
+   * которые тем временем изменились: из чего собрано, тогда не сказать, и годной такая сборка не считается.
+   */
+  run: (env: Record<string, string>) => Promise<{ code: number | null; changed: string[] }>
 }
 
 export function testBuild(root: string, extraInputs: readonly string[], packageSources = PACKAGE_SOURCES): TestBuild {
-  const hash = hashInputs(root, extraInputs, packageSources)
+  for (const input of extraInputs) {
+    if (!existsSync(join(root, input))) throw new Error(`buildInputs: ${input} не найден`)
+  }
+  const read = (): Map<string, string> => stampsOf(root, [...BUILD_INPUTS, ...extraInputs, packageSources])
+  const stamps = read()
+  const hash = hashFiles(stamps.keys())
   const markFile = join(root, BUILD_MARK)
-  /* Вместе с id: `.output`, пересобранный мимо стенда, несёт настоящие секреты, хотя исходники те же. */
-  const mark = (): string => `${hash} ${builtId(root)}`
 
   let stale: string | undefined
   if (!existsSync(join(root, SERVER_ENTRY))) stale = 'нет .output'
-  else if (!existsSync(markFile) || readFileSync(markFile, 'utf8') !== mark())
-    stale = 'исходники или .output изменились'
+  else if (!existsSync(markFile) || readFileSync(markFile, 'utf8') !== hash) stale = 'исходники или .output изменились'
 
   return {
     hash,
     stale,
     async run(env) {
-      /* До сборки, а не после: упавшая или прерванная оставляет половину `.output`, и прежняя отметка выдала бы её за готовую. */
-      rmSync(markFile, { force: true })
       /* Держателя убили посреди сборки — она живёт дальше и писала бы в тот же `.output`. */
-      await terminate(root, isStandBuild)
-      const code = await execute(root, env, 'bun', ['--bun', 'nuxt', 'build'])
-      if (code !== 0) throw new Error(`nuxt build упал с кодом ${code}`)
-      mkdirSync(dirname(markFile), { recursive: true })
-      writeFileSync(markFile, mark())
+      await terminate(root, (argv, pid) => standBuildOf(argv, pid) !== undefined)
+      const code = await execute(root, { ...env, [BUILD_KEY]: hash }, 'bun', ['--bun', 'nuxt', 'build'])
+      /* Не по содержимому: исходник, который за время сборки сломали и вернули, прежний, а собраться мог сломанным. */
+      const now = read()
+      const files = new Set([...stamps.keys(), ...now.keys()])
+      const changed = [...files].filter((file) => stamps.get(file) !== now.get(file))
+      if (code === 0 && changed.length === 0) writeFileSync(markFile, hash)
+      return { code, changed: changed.map((file) => relative(root, file)) }
     },
   }
 }

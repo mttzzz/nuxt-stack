@@ -4,7 +4,7 @@ import { getQuery } from 'nitro/h3'
 import type { z } from 'zod'
 
 import type { Ability, SessionUser } from '../access/index.ts'
-import { defineProtectedEventHandler } from '../access/server/index.ts'
+import { defineProtectedEventHandler, type RequestSession } from '../access/server/index.ts'
 import { columnKey, columnKind, cursorSelection, fits, isSameColumn, timestampPrecision, toScalar } from './columns.ts'
 import { type CursorV1, encodeCursor, type SortOrder } from './cursor.ts'
 import { type ListQueryOptions, MAX_LIMIT, type NoFilters, parseListQuery, type RawQuery } from './query.ts'
@@ -109,22 +109,24 @@ export type ListResult<TResult, TMode> = TMode extends 'page'
   ? PageResponse<PublicRow<RowOf<TResult>>, ExtraOf<TResult>>
   : ListResponse<PublicRow<RowOf<TResult>>, ExtraOf<TResult>>
 
+/** `TViewer` — что `scope` и `fetch` знают о смотрящем сверх `user`: в `defineListHandler` это `session`. */
 export interface ListOptions<
   TSortKey extends string,
   TResult extends ListFetched,
   TSchema extends z.ZodType = NoFilters,
   TMode extends 'page' | undefined = undefined,
   TId extends AnyPgColumn = AnyPgColumn,
+  TViewer extends object = object,
 > extends ListQueryOptions<TSortKey, TSchema> {
   /** Первичный ключ: им добиваются равные значения сортировки. */
   id: TId
   sort: Record<TSortKey, SortColumn>
-  scope?: (context: ScopeContext<z.output<NoInfer<TSchema>>>) => Scope | Promise<Scope>
+  scope?: (context: ScopeContext<z.output<NoInfer<TSchema>>> & TViewer) => Scope | Promise<Scope>
   /** `false` — не считать: `ctx.withTotal` всегда `false`, `totalItems` в ответе нет. */
   countable?: boolean
   mode?: TMode
   fetch: (
-    context: ListContext<z.output<NoInfer<TSchema>>, NoInfer<TSortKey>, NoInfer<TId>['_']['data']>,
+    context: ListContext<z.output<NoInfer<TSchema>>, NoInfer<TSortKey>, NoInfer<TId>['_']['data']> & TViewer,
   ) => Promise<TResult>
 }
 
@@ -232,9 +234,11 @@ async function execute<
   TSchema extends z.ZodType,
   TMode extends 'page' | undefined,
   TId extends AnyPgColumn,
+  TViewer extends object,
 >(
-  options: ListOptions<TSortKey, TResult, TSchema, TMode, TId>,
+  options: ListOptions<TSortKey, TResult, TSchema, TMode, TId, TViewer>,
   { query, user }: ListInput,
+  viewer: TViewer,
 ): Promise<ListResult<TResult, TMode>> {
   const parsed = parseListQuery(query, options)
   const { sortBy, sortOrder, limit, search, filters, page } = parsed
@@ -261,7 +265,7 @@ async function execute<
 
   let scope: SQL | undefined
   if (options.scope !== undefined) {
-    const answer = await options.scope({ user, filters })
+    const answer = await options.scope({ ...viewer, user, filters })
     if (!answer) refuseScope()
     if (answer !== 'all') scope = answer
   }
@@ -271,6 +275,7 @@ async function execute<
   const withTotal = countable && (paged || cursor === null)
   const columns = { cursorSort: offset || column === undefined ? id : cursorSelection(column), cursorId: id }
   const fetched: ListFetched = await options.fetch({
+    ...viewer,
     user,
     filters,
     search,
@@ -339,7 +344,7 @@ export async function runList<
   TId extends AnyPgColumn = AnyPgColumn,
 >(input: ListInput, options: ListOptions<TSortKey, TResult, TSchema, TMode, TId>): Promise<ListResult<TResult, TMode>> {
   checkList(options)
-  return execute(options, input)
+  return execute(options, input, {})
 }
 
 /** Ручка списка для тех, у кого есть право. Ошибки объявления бросаются сразу, при загрузке модуля. */
@@ -349,9 +354,10 @@ export function defineListHandler<
   TSchema extends z.ZodType = NoFilters,
   TMode extends 'page' | undefined = undefined,
   TId extends AnyPgColumn = AnyPgColumn,
->(ability: Ability, options: ListOptions<TSortKey, TResult, TSchema, TMode, TId>) {
+>(ability: Ability, options: ListOptions<TSortKey, TResult, TSchema, TMode, TId, { session: RequestSession }>) {
   checkList(options)
-  return defineProtectedEventHandler(ability, (event) =>
-    execute(options, { query: getQuery(event), user: event.context.user }),
-  )
+  return defineProtectedEventHandler(ability, (event) => {
+    const { user, session } = event.context
+    return execute(options, { query: getQuery(event), user }, { session })
+  })
 }

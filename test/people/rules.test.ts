@@ -3,11 +3,13 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import type { PeopleKit } from '../../src/test/people/index.ts'
 import { openSessionsDatabase } from '../sessions/database.ts'
 
 /* ПРАВИЛА ПРОВЕРЕНЫ ПОЛОМКОЙ. Целый портал (sample/portal.ts) проходит их все. Забыли в нём одно — краснеют правила, которые держатся на
    этом одном, и только они. */
 
+const ALLOWED = 'chief с младшим может'
 const GUEST = 'гость людьми не управляет'
 const USER = 'user людьми не управляет'
 const SENIOR = 'admin и старший (chief)'
@@ -16,20 +18,32 @@ const VISIT = 'вход «как»'
 
 const under = (group: string, ...rules: string[]): string[] => rules.map((rule) => `${group} > ${rule}`)
 
-const CHANGES = ['не переименовать', 'не заблокировать', 'не разблокировать', 'не сменить почту', 'не удалить']
-const LISTED = 'не войти под ним и списком из одного id'
+const CHANGES = [
+  'не переименовать',
+  'не изменить карточку',
+  'не заблокировать',
+  'не разблокировать',
+  'не сменить почту',
+  'не удалить',
+]
+const ENTRY = ['не войти под ним', 'не войти под ним и списком из одного id']
+/* Роль одна и роль в форме, вместе с новым именем. */
+const both = (rule: string): string[] => [rule, `${rule} вместе с именем`]
 const STRANGE = [...CHANGES, 'не повысить', 'никого не завести', 'ни под кем не войти']
-const HIGHER = [...CHANGES, 'не понизить', 'никого до него не поднять', 'не завести такого', 'не войти под ним', LISTED]
+const RAISE_SELF = both('себя до него не поднять')
+const HIGHER = [...CHANGES, 'не понизить', ...both('никого до него не поднять'), 'не завести такого', ...ENTRY]
 const OWN_EMAIL = 'сам себе почту не сменить'
-const PROTECTED = ['не войти под ним', LISTED, 'не понизить', ...CHANGES, OWN_EMAIL]
+const PROTECTED = [...ENTRY, 'не понизить', ...CHANGES, OWN_EMAIL]
 const ONESELF = ['admin', 'chief'].flatMap((role) =>
-  ['заблокировать', 'удалить', 'понизить'].map((word) => `${role}: себя не ${word}`),
+  ['заблокировать', 'удалить', ...both('понизить')].map((word) => `${role}: себя не ${word}`),
 )
+const AS_ONESELF = ['admin: под собой не войти', 'chief: под собой не войти']
+const OWN_CARD = 'admin: своя карточка с прежней ролью сохраняется'
 const UNKNOWN = ['роли, которой нет, не назначить', 'с ролью, которой нет, никого не завести']
 const FROM_VISIT = [
   'из него себя настоящего не заблокировать',
   'из него себя настоящего не удалить',
-  'из него себя настоящего не понизить',
+  ...both('из него себя настоящего не понизить'),
   'из него под третьим не войти',
 ]
 const ENDS = ['блокировка', 'удаление', 'понижение'].map(
@@ -40,8 +54,9 @@ const ENDS = ['блокировка', 'удаление', 'понижение'].
 const FLAWS: Record<string, string[]> = {
   'refuse-all': [
     ...under(
-      'chief с младшим может',
+      ALLOWED,
       'переименовать',
+      'изменить карточку',
       'сменить почту',
       'заблокировать и вернуть',
       'удалить',
@@ -49,38 +64,42 @@ const FLAWS: Record<string, string[]> = {
       'завести нового',
       'войти под ним',
     ),
+    OWN_CARD,
     ...under(VISIT, 'под заблокированным не войти'),
     ...ENDS,
   ],
   'refusal-200': [
     ...under(GUEST, ...STRANGE),
-    ...under(USER, ...STRANGE, 'себя не повысить'),
-    ...under(SENIOR, ...HIGHER, 'себя до него не поднять'),
+    ...under(USER, ...STRANGE, ...both('себя не повысить')),
+    ...under(SENIOR, ...HIGHER, ...RAISE_SELF),
     ...ONESELF,
+    ...AS_ONESELF,
     ...UNKNOWN,
     ...under(OWNER, ...PROTECTED),
     ...under(VISIT, 'под заблокированным не войти', ...FROM_VISIT),
   ],
   'late-check': [
+    ...under(GUEST, 'ни под кем не войти'),
     ...under(
       SENIOR,
       'не переименовать',
+      'не изменить карточку',
       'не сменить почту',
       'не понизить',
-      'никого до него не поднять',
-      'себя до него не поднять',
-      'не войти под ним',
-      LISTED,
+      ...both('никого до него не поднять'),
+      ...RAISE_SELF,
+      ...ENTRY,
     ),
-    'admin: себя не понизить',
-    'chief: себя не понизить',
+    ...both('admin: себя не понизить'),
+    ...both('chief: себя не понизить'),
+    ...AS_ONESELF,
     /* Владелец остался без своего адреса и роли, и удалить его уже можно. */
     ...under(
       OWNER,
-      'не войти под ним',
-      LISTED,
+      ...ENTRY,
       'не понизить',
       'не переименовать',
+      'не изменить карточку',
       'не сменить почту',
       'не удалить',
       OWN_EMAIL,
@@ -88,32 +107,48 @@ const FLAWS: Record<string, string[]> = {
     ...under(
       VISIT,
       'под заблокированным не войти',
-      'из него себя настоящего не понизить',
+      ...both('из него себя настоящего не понизить'),
       'из него под третьим не войти',
     ),
   ],
+  'late-create': under(SENIOR, 'не завести такого'),
   'no-session': under(GUEST, ...STRANGE),
   senior: under(SENIOR, ...HIGHER),
   'no-gate senior': [...under(USER, ...STRANGE), ...under(SENIOR, ...HIGHER)],
   'self-service': [
-    ...under(USER, 'себя не повысить'),
-    ...under(SENIOR, 'себя до него не поднять'),
+    ...under(USER, ...both('себя не повысить')),
+    ...under(SENIOR, ...RAISE_SELF),
     ...ONESELF,
+    ...AS_ONESELF,
     ...under(OWNER, OWN_EMAIL),
   ],
-  'listed-id': [...under(SENIOR, LISTED), ...under(OWNER, LISTED)],
-  oneself: ONESELF,
+  'listed-id': [...under(SENIOR, ENTRY[1]!), ...under(OWNER, ENTRY[1]!)],
+  'self-entry': AS_ONESELF,
+  'only-named': [...under(SENIOR, 'не изменить карточку'), ...under(OWNER, 'не изменить карточку')],
+  'else-if': [
+    ...under(SENIOR, 'никого до него не поднять вместе с именем', 'себя до него не поднять вместе с именем'),
+    ...under(VISIT, 'из него себя настоящего не понизить вместе с именем'),
+    'admin: себя не понизить вместе с именем',
+    'chief: себя не понизить вместе с именем',
+  ],
+  oneself: [...ONESELF, ...AS_ONESELF],
   visit: under(VISIT, ...FROM_VISIT),
+  /* Под равным не войти, но под младшим управляющим можно, и отсюда до третьего — один шаг. */
+  'strict-entry visit': under(VISIT, 'из него под третьим не войти'),
   owner: under(OWNER, ...PROTECTED),
-  grant: under(SENIOR, 'никого до него не поднять'),
+  /* Без новой роли правило не отличит и прежнюю. */
+  grant: [...under(SENIOR, ...both('никого до него не поднять')), OWN_CARD],
   'unknown-role': UNKNOWN,
   'banned-entry': under(VISIT, 'под заблокированным не войти'),
 
-  'unchecked-rename': [...under(SENIOR, 'не переименовать'), ...under(OWNER, 'не переименовать')],
-  /* Владелец остался без своего адреса, и удалить его уже можно. */
-  'unchecked-email': [
-    ...under(SENIOR, 'не сменить почту'),
-    ...under(OWNER, 'не сменить почту', 'не удалить', OWN_EMAIL),
+  'unchecked-rename': [
+    ...under(SENIOR, 'не переименовать', 'не изменить карточку'),
+    ...under(OWNER, 'не переименовать', 'не изменить карточку'),
+  ],
+  'only-named unchecked-email': [
+    ...under(SENIOR, 'не изменить карточку', 'не сменить почту'),
+    /* Владелец остался без своего адреса, и удалить его уже можно. */
+    ...under(OWNER, 'не изменить карточку', 'не сменить почту', 'не удалить', OWN_EMAIL),
   ],
   'unchecked-ban': [
     ...under(SENIOR, 'не заблокировать'),
@@ -123,7 +158,8 @@ const FLAWS: Record<string, string[]> = {
     'admin: себя не заблокировать',
     'chief: себя не заблокировать',
   ],
-  'unchecked-unban': [...under(SENIOR, 'не разблокировать'), ...under(OWNER, 'не разблокировать')],
+  /* Владельца на целом сервере не заблокировать, и снимать с него нечего. */
+  'unchecked-unban': under(SENIOR, 'не разблокировать'),
   'unchecked-remove': [
     ...under(SENIOR, 'не удалить'),
     /* Владельца уже нет, и последнему правилу проверить некого. */
@@ -132,18 +168,19 @@ const FLAWS: Record<string, string[]> = {
     'admin: себя не удалить',
     'chief: себя не удалить',
   ],
-  'unchecked-role': [
-    ...under(SENIOR, 'не понизить', 'никого до него не поднять', 'себя до него не поднять'),
-    ...under(OWNER, 'не понизить'),
-    ...under(VISIT, 'из него себя настоящего не понизить'),
-    'admin: себя не понизить',
-    'chief: себя не понизить',
+  'only-named unchecked-role': [
+    ...under(SENIOR, 'не изменить карточку', 'не понизить', ...both('никого до него не поднять'), ...RAISE_SELF),
+    ...under(OWNER, 'не изменить карточку', 'не понизить'),
+    ...under(VISIT, ...both('из него себя настоящего не понизить')),
+    ...both('admin: себя не понизить'),
+    ...both('chief: себя не понизить'),
   ],
   'unchecked-create': under(SENIOR, 'не завести такого'),
   'unchecked-impersonate': [
-    ...under(SENIOR, 'не войти под ним', LISTED),
-    ...under(OWNER, 'не войти под ним', LISTED),
+    ...under(SENIOR, ...ENTRY),
+    ...under(OWNER, ...ENTRY),
     ...under(VISIT, 'из него под третьим не войти'),
+    ...AS_ONESELF,
   ],
 
   'sessions-after-ban': [ENDS[0]!],
@@ -153,11 +190,15 @@ const FLAWS: Record<string, string[]> = {
   /* Ошибся сам тест проекта: такой отказ ничего не доказал бы, и зелёным правило не остаётся. */
   'test-lost-owner': [...under(OWNER, ...PROTECTED), ...ENDS],
   'test-lost-cookie': under(VISIT, ...FROM_VISIT),
-  'test-own-sessions': ENDS,
+  'test-own-sessions': [...under(ALLOWED, 'войти под ним'), ...ENDS],
+  'test-blind-read': under(ALLOWED, 'изменить карточку'),
+  'test-own-email': under(ALLOWED, 'завести нового'),
+  'test-nameless-card': [OWN_CARD],
 }
 /* Люди без сессии нужны всем правилам, кроме одного. */
 const OUTSIDERS = 'test-outsiders'
 const ONLY_BAN = 'only-ban'
+const PARALLEL = 'parallel'
 
 setDefaultTimeout(120_000)
 
@@ -171,8 +212,9 @@ const dir = await mkdtemp(join(tmpdir(), 'people-rules-'))
 
 async function run(flaws: string): Promise<Outcome> {
   const report = join(dir, `${flaws.replaceAll(' ', '-') || 'whole'}.xml`)
+  const concurrent = flaws === PARALLEL ? ['--concurrent'] : []
   const child = Bun.spawn(
-    ['bun', 'test', './test/people/sample/rules.ts', '--reporter=junit', `--reporter-outfile=${report}`],
+    ['bun', 'test', './test/people/sample/rules.ts', '--reporter=junit', `--reporter-outfile=${report}`, ...concurrent],
     {
       cwd: join(import.meta.dir, '../..'),
       env: { ...process.env, PEOPLE_DATABASE: database.url, PEOPLE_FLAWS: flaws },
@@ -204,7 +246,7 @@ async function run(flaws: string): Promise<Outcome> {
 /* Запуски идут заранее, по четыре разом: каждый — свой процесс и секунды ожидания базы. */
 const queues: Promise<unknown>[] = Array.from({ length: 4 }, () => Promise.resolve())
 const outcomes = new Map(
-  ['', OUTSIDERS, ONLY_BAN, ...Object.keys(FLAWS)].map((flaws, index) => {
+  ['', OUTSIDERS, ONLY_BAN, PARALLEL, ...Object.keys(FLAWS)].map((flaws, index) => {
     const outcome = queues[index % queues.length]!.then(() => run(flaws))
     /* Об ошибке скажет тест, который этого запуска ждёт. */
     queues[index % queues.length] = outcome.catch(() => undefined)
@@ -222,6 +264,11 @@ test('целый портал проходит все правила', async () 
   expect((await outcomes.get(''))?.failed).toEqual([])
 })
 
+test('и когда тесты идут разом, а под владельцем рядом входят другие', async () => {
+  const { all } = (await outcomes.get(''))!
+  expect(await outcomes.get(PARALLEL)).toEqual({ all, failed: [] })
+})
+
 test.each(Object.entries(FLAWS))('поломка %s красит своё', async (flaws, rules) => {
   expect((await outcomes.get(flaws))?.failed).toEqual(rules.toSorted())
 })
@@ -237,7 +284,7 @@ test('чего портал не передал, о том и правил не�
   expect(failed).toEqual([])
   expect(all).toEqual(
     [
-      ...under('chief с младшим может', 'заблокировать'),
+      ...under(ALLOWED, 'заблокировать'),
       ...[GUEST, USER, SENIOR].flatMap((group) => under(group, 'не заблокировать')),
       'admin: себя не заблокировать',
       'chief: себя не заблокировать',
@@ -250,3 +297,9 @@ test('правила, которое не краснеет ни от чего, �
   const proven = new Set(Object.values(FLAWS).flat())
   expect((await outcomes.get(''))?.all).toEqual([...proven].toSorted())
 })
+
+/* Помощник, который до запроса ищет человека по id или пишет id в адрес, списка в `userId` не ждёт: об этом ему скажут типы. */
+const postTo = (id: string): Promise<Response> => fetch(`https://app.example.com/api/people/${id}/impersonate`)
+void (((_me, { userId }) => postTo(String(userId))) satisfies PeopleKit['impersonate'])
+// @ts-expect-error -- `userId` бывает и списком из одного id
+void (((_me, { userId }) => postTo(userId)) satisfies PeopleKit['impersonate'])
