@@ -38,7 +38,7 @@ bun add github:mttzzz/nuxt-stack#v3.8.0
 | `/query`                   | `@tanstack/vue-query`                       |
 | `/query/notice`            | `@tanstack/vue-query`, `@nuxt/ui`           |
 | `/test/component`          | `unimport`, `@happy-dom/global-registrator` |
-| `/test/e2e`                | `@playwright/test`, только для `standTest`  |
+| `/test/e2e`                | `@playwright/test`, кроме бюджета           |
 
 ## Настройка
 
@@ -101,7 +101,7 @@ export default defineNuxtConfig({
 | `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                            |
 | `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                                 |
 | `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                        |
-| `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов](docs/tests.md)                                                    |
+| `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов, вес первого экрана](docs/tests.md)                                |
 | `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                          |
 | —                                                | [интерфейс: чем из Nuxt UI заменить своё](docs/interface.md)                                   |
 
