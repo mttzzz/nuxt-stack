@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm'
 import { CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH } from '../../src/better-auth/index.ts'
 import { createSessions } from '../../src/sessions/index.ts'
 import { type Auth, createAuth, ORIGIN, PASSWORD, read, register, signIn } from './auth.ts'
-import { openSessionsDatabase, session } from './database.ts'
+import { openSessionsDatabase, session, user as users } from './database.ts'
 import { serveLive } from './socket.ts'
 
 /* Что отдаёт наружу настоящий Better Auth: каждая его ручка вызывается по HTTP от администратора, и в ответе ищутся токены сессий,
@@ -114,6 +114,20 @@ describe('CLOSED_AUTH_PATHS', () => {
       expect(await read(closed, victim.cookie)).not.toBeNull()
     },
   )
+
+  test('/update-user: открытая ручка пишет в карточку любой адрес картинки, закрытая — 404, и карточка цела', async () => {
+    const image = 'https://files.example.com/contracts/1.pdf'
+    const imageOf = async (id: string) =>
+      (await database.db.select({ image: users.image }).from(users).where(eq(users.id, id)))[0]?.image
+
+    const exposed = await seed(open)
+    expect((await call(open, '/update-user', exposed.own.cookie, 'POST', { image })).status).toBe(200)
+    expect(await imageOf(exposed.boss.id)).toBe(image)
+
+    const { boss, own } = await seed(closed)
+    expect((await call(closed, '/update-user', own.cookie, 'POST', { image })).status).toBe(404)
+    expect(await imageOf(boss.id)).toBeNull()
+  })
 
   test('/revoke-other-sessions остаётся старым вкладкам и закрывается своей константой', async () => {
     const before = await seed(closed)
