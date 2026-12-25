@@ -321,6 +321,26 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   })
 
   describe('список с сервера', () => {
+    test('набрали и сразу Enter -> из прежнего списка ничего не выбрано, а с ответом Enter берёт его строку', async () => {
+      await open('/')
+      await addButton().click()
+      await option('manager').click()
+      await until(names, ['Анна Ковалёва', 'Игорь Петров', 'Мария Лис'])
+      /* Одним вызовом в странице: иначе ответ успел бы прийти раньше Enter. */
+      await search().evaluate(async (input: HTMLInputElement) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'мар')
+        input.dispatchEvent(new InputEvent('input', { bubbles: true }))
+        await new Promise((resolve) => {
+          requestAnimationFrame(resolve)
+        })
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      })
+      await until(names, ['Мария Лис'])
+      expect(await query()).toEqual({})
+      await page.keyboard.press('Enter')
+      await until(query, { manager: '3' })
+    })
+
     test('поиск идёт на ручку, а повторное открытие сразу показывает прежний список и перечитывает его', async () => {
       await open('/?manager=1')
       await main('Менеджер').click()

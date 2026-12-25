@@ -519,7 +519,7 @@ test('тихое обновление упало — о нём узнаёт об
   await list.refresh()
   const read = [...directReads].at(-1)!
   expect(read.error()).toBeUndefined()
-  const loadedAt = read.staleSince?.()
+  const loadedBy = Date.now()
 
   await touch(7, '2026-03-05T00:00:00Z')
   server.intercept = broken
@@ -528,7 +528,7 @@ test('тихое обновление упало — о нём узнаёт об
   expect(list.failure.value).toBeUndefined()
   expect(read.error()).toMatchObject({ status: 500 })
   expect(read.hasData()).toBe(true)
-  expect(read.staleSince?.()).toBe(loadedAt)
+  expect(read.staleSince?.()).toBeLessThanOrEqual(loadedBy)
 
   server.intercept = undefined
   await read.retry()

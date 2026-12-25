@@ -7,7 +7,7 @@ import { computed, ref, toValue, useTemplateRef } from 'vue'
 import { UButton, UListbox } from '#components'
 
 import type { MissingName, SelectOption } from './filters.ts'
-import type { SingleSelectSearch } from './select-search.ts'
+import { isByHand, type SingleSelectSearch } from './select-search.ts'
 import type { FilterToken, Filters } from './use-filters.ts'
 
 const { token, filters, search } = defineProps<{
@@ -36,7 +36,9 @@ const refusal = computed(() =>
 )
 const isForbidden = computed(() => refusal.value === 'forbidden' || refusal.value === 'unauthorized')
 
-function toggle(value: string | number, label: string | undefined): void {
+function toggle(event: Event, value: string | number, label: string | undefined): void {
+  /* Набранное ещё не спросили, на экране прежний список: Enter взял бы его первую строку вслепую. */
+  if (search?.isCurrent.value === false && !isByHand(event)) return
   /* Название уже известно: без него чип спросил бы его у сервера ещё раз. */
   if (search && label !== undefined) filters.updateLabelCache(token.key, value, label)
   filters.toggleFilterValue(token.key, value)
@@ -64,9 +66,13 @@ const items = computed(() => {
     ...outside.map((value) => ({
       value,
       label: names[String(value)] ?? unnamed,
-      onSelect: () => toggle(value, undefined),
+      onSelect: (event: Event) => toggle(event, value, undefined),
     })),
-    ...options.map(({ value, label }) => ({ value, label, onSelect: () => toggle(value, label) })),
+    ...options.map(({ value, label }) => ({
+      value,
+      label,
+      onSelect: (event: Event) => toggle(event, value, label),
+    })),
   ]
 })
 const picked = computed(() => items.value.filter(({ value }) => ids.value.has(String(value))).map(({ value }) => value))
