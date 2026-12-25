@@ -19,7 +19,7 @@ export function setupDefaults(nuxt: Nuxt): void {
   if (own.every((layer) => layer?.defaults?.nuxtLink?.prefetchOn === undefined)) {
     experimental.defaults.nuxtLink.prefetchOn = { interaction: true, visibility: false }
   }
-  setupChunkNames()
+  setupChunkNames(nuxt)
   /* Не `preset`: тот перебил бы `NITRO_PRESET`, `--preset` и `nitro.config.ts`. */
   nitro.defaultPreset ??= 'bun'
   /* Только подстановка имён: `server/utils` в `#imports` остаётся. */

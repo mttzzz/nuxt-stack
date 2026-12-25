@@ -65,6 +65,7 @@ async function scriptsOutcome(dir: string) {
     layoutChunk: brand[0]!.includes('меню из '),
     fullExportNames: brand[0]!.includes(' as brand'),
     prefetchOn: /prefetchOn:(?<value>\{(?:interaction|visibility)[^}]*\})/u.exec(texts.join('\n'))?.groups?.value,
+    scope: /\bdata-v-(?<id>[\da-f]{8})/u.exec(texts.join('\n'))?.groups?.id,
   }
 }
 
@@ -124,6 +125,7 @@ describe('проект без своих настроек', () => {
       layoutChunk: false,
       fullExportNames: true,
       prefetchOn: '{interaction:!0,visibility:!1}',
+      scope: expect.stringMatching(/^[\da-f]{8}$/u),
     })
   })
 
@@ -169,6 +171,28 @@ describe('проект без своих настроек', () => {
     },
     BUILD_TIMEOUT_MS,
   )
+
+  /* Метки списков предзагрузки пакет нумерует сам. Одинаковые минификатор склеил бы в один вызов со списком одной из веток. */
+  test(
+    'импорт в двух ветках условия: у каждой свои стили',
+    async () => {
+      const part = (color: string): string =>
+        `<template>\n  <i class="part">${color}</i>\n</template>\n\n<style>\n.part {\n  color: ${color};\n}\n</style>\n`
+      const { dir } = await build(
+        { runtime: 'node' },
+        {
+          'app/pages/index.vue':
+            "<script setup lang=\"ts\">\nconst load = (isRed: boolean) => (isRed ? import('../parts/red.vue') : import('../parts/blue.vue'))\nconst part = shallowRef(await load(useRoute().hash === ''))\n</script>\n\n<template>\n  <component :is=\"part.default\" />\n</template>\n",
+          'app/parts/red.vue': part('red'),
+          'app/parts/blue.vue': part('blue'),
+        },
+      )
+      const lists = [...(await scriptsOf(dir)).values()].flatMap((text) => text.match(/\bm\.f=\[[^\]]*\]/gu) ?? [])
+
+      expect(lists.filter((list) => list.includes('/red.') && list.includes('/blue.'))).toHaveLength(1)
+    },
+    BUILD_TIMEOUT_MS,
+  )
 })
 
 describe('проект со своими настройками', () => {
@@ -185,7 +209,10 @@ describe('проект со своими настройками', () => {
               nitro: { imports: { autoImport: true }, compressPublicAssets: false, ignore: ['api/hidden.get.ts'] },
               icon: { clientBundle: { scan } },
               experimental: { layoutChunk: true, defaults: { nuxtLink: { prefetchOn: { visibility: true } } } },
-              vite: { build: { rolldownOptions: { output: { minifyInternalExports: true } } } },
+              vite: {
+                build: { rolldownOptions: { output: { minifyInternalExports: true } } },
+                vue: { features: { componentIdGenerator: 'filepath' } },
+              },
             },
           },
           { 'nitro.config.ts': "export default { preset: 'node-server' }\n" },
@@ -203,6 +230,8 @@ describe('проект со своими настройками', () => {
         layoutChunk: true,
         fullExportNames: false,
         prefetchOn: '{visibility:!0}',
+        /* `filepath`: номер — хеш одного пути, без текста страницы. */
+        scope: new Bun.CryptoHasher('sha256').update('pages/login.vue').digest('hex').slice(0, 8),
       })
     },
     BUILD_TIMEOUT_MS,

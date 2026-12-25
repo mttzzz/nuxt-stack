@@ -7,3 +7,9 @@ definePageMeta({ layout: false })
 <template>
   <div>{{ brand(useRoute().path.length) }}</div>
 </template>
+
+<style scoped>
+div {
+  color: gray;
+}
+</style>
