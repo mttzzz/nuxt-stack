@@ -207,21 +207,48 @@ export const toastBand: PageApi['toastBand'] = (words) => {
   return caught < 8 ? undefined : findingOn('пустота вокруг уведомления ловит нажатия', holder, `${caught} px`)
 }
 
+/* What is left above the keyboard; `undefined` — there is none. */
+let aboveKeys: number | undefined
+
 export const fakeKeyboard: PageApi['fakeKeyboard'] = () => {
-  const viewport = Object.assign(new EventTarget(), {
-    width: innerWidth,
-    height: innerHeight,
-    offsetTop: 0,
-    offsetLeft: 0,
-    scale: 1,
+  const viewport = Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, scale: 1 })
+  /* The size is asked for each time. At the start of a document, before its meta viewport is read, the window of a phone is still wider and
+     taller, and a list sized by that number would not fit. */
+  Object.defineProperties(viewport, {
+    width: { get: () => innerWidth },
+    height: { get: () => aboveKeys ?? innerHeight },
+    pageTop: { get: () => scrollY + viewport.offsetTop },
   })
-  Object.defineProperty(viewport, 'pageTop', { get: () => scrollY + viewport.offsetTop })
   Object.defineProperty(globalThis, 'visualViewport', { value: viewport, configurable: true })
 }
 
 export const keyboard: PageApi['keyboard'] = (visible) => {
-  Object.assign(visualViewport!, { width: innerWidth, height: visible ?? innerHeight, offsetTop: 0 })
+  aboveKeys = visible ?? undefined
   visualViewport!.dispatchEvent(new Event('resize'))
+}
+
+export const leave: PageApi['leave'] = () => {
+  ;(document.activeElement as HTMLElement | null)?.blur()
+}
+
+interface Read {
+  state: { error: unknown; fetchFailureReason: unknown }
+  observers: { options: { enabled?: boolean | ((read: Read) => boolean); meta?: { ownFailure?: unknown } } }[]
+}
+
+/* The mark is read the way the strip of the package reads it: someone who shows the read and has not marked it expects words. */
+export const silentReads: PageApi['silentReads'] = () => {
+  const client = nuxtApp()?.vueApp?._context.provides.VUE_QUERY_CLIENT as
+    | { getQueryCache: () => { getAll: () => Read[] } }
+    | undefined
+  return (client?.getQueryCache().getAll() ?? []).flatMap((read) => {
+    const { request } = (read.state.error ?? read.state.fetchFailureReason ?? {}) as { request?: unknown }
+    const isExpected = read.observers.some(
+      ({ options: { enabled, meta } }) =>
+        (typeof enabled === 'function' ? enabled(read) : enabled) !== false && meta?.ownFailure !== true,
+    )
+    return typeof request === 'string' && !isExpected ? [new URL(request, location.href).pathname] : []
+  })
 }
 
 export const hiddenField: PageApi['hiddenField'] = (visible) => {

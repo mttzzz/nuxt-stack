@@ -58,6 +58,11 @@ export interface InspectWindow {
   ready: () => Promise<void>
   /** Ни один запрос не ждёт ответа. */
   isQuiet: () => boolean
+  /**
+   * After a click: whether the address has changed. It waits while anything is loading, since the first way to a page loads its code too, and
+   * gives up after half a second in which nothing does.
+   */
+  moved: (from: string) => Promise<boolean>
   call: <Name extends keyof PageApi>(
     name: Name,
     ...args: Parameters<PageApi[Name]>
@@ -165,6 +170,15 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     faults: {},
     ready,
     isQuiet: () => waiting.size === 0,
+    async moved(from) {
+      const deadline = Date.now() + READY_MS
+      for (let calm = 0; calm < CALM_MS && Date.now() < deadline; calm += TICK_MS) {
+        await delay(TICK_MS)
+        if (window.path() !== from) return true
+        if (waiting.size > 0) calm = -TICK_MS
+      }
+      return false
+    },
     async open(path, { isReady = true } = {}) {
       await page.goto('about:blank')
       waiting.clear()

@@ -3,7 +3,7 @@
 import type axe from 'axe-core'
 
 import type { Finding } from './api.ts'
-import { findingOn, isForeign, labelOf } from './boxes.ts'
+import { findingOn, isForeign, isTransparent, labelOf, styleOf } from './boxes.ts'
 
 declare global {
   interface Window {
@@ -48,21 +48,32 @@ async function withOpenPage<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+const elementOf = ({ target }: axe.NodeResult): Element =>
+  document.querySelector(String(target.at(-1))) ?? document.body
+
+/* Text of the very colour of its background axe leaves undecided. Of all it leaves undecided only this is certain, unless the text is
+   transparent on purpose. */
+const isSameColour = (node: axe.NodeResult): boolean =>
+  node.any[0]?.data?.messageKey === 'equalRatio' && !isTransparent(styleOf(elementOf(node)).color)
+
 export async function axeFindings(inside?: string): Promise<Finding[]> {
   const { axe: engine } = window
   const root = inside === undefined ? document : [...document.querySelectorAll(inside)].at(-1)
   if (!engine || !root) return []
-  const { violations } = await withOpenPage(() =>
+  const { violations, incomplete } = await withOpenPage(() =>
     engine.run(root, {
       runOnly: { type: 'rule', values: ['color-contrast', ...Object.keys(RULES)] },
-      resultTypes: ['violations'],
+      resultTypes: ['violations', 'incomplete'],
     }),
   )
-  return violations.flatMap(({ id, nodes }) =>
-    nodes.flatMap(({ target, any: checks }) => {
-      const element = document.querySelector(String(target.at(-1))) ?? document.body
+  const certain = incomplete
+    .filter(({ id }) => id === 'color-contrast')
+    .map(({ id, nodes }) => ({ id, nodes: nodes.filter(isSameColour) }))
+  return [...violations, ...certain].flatMap(({ id, nodes }) =>
+    nodes.flatMap((node) => {
+      const element = elementOf(node)
       if (isForeign(element)) return []
-      const contrast: Contrast | undefined = id === 'color-contrast' ? checks[0]?.data : undefined
+      const contrast: Contrast | undefined = id === 'color-contrast' ? node.any[0]?.data : undefined
       if (contrast === undefined) return findingOn(RULES[id] ?? 'контраст', element, '')
       /* Причина низкого контраста — пара цветов: сто строк серого по белому — одно решение. */
       const { fgColor, bgColor, contrastRatio, expectedContrastRatio } = contrast

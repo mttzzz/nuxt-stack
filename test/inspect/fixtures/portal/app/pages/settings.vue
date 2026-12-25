@@ -9,6 +9,7 @@ const { data, error } = useQuery({
   queryFn: () => $fetch<{ city: string }>('/api/settings'),
 })
 const isOpen = ref(false)
+const zone = ref('Центр')
 const name = ref('')
 const isBusy = ref(false)
 
@@ -31,6 +32,18 @@ async function create() {
         {{ failureText(error, { fallback: 'Не удалось загрузить настройки' }) }}
       </p>
       <p v-else-if="data">Город: {{ data.city }}</p>
+      <!-- The list of a real select over the button below it: covered for a good reason. The active tab is light text on a pill behind it. -->
+      <USelectMenu
+        v-model="zone"
+        :items="['Центр', 'Юг', 'Север']"
+        class="w-full"
+      />
+      <UButton label="Показать на карте" />
+      <UTabs
+        :items="[{ label: 'Адрес' }, { label: 'Часы' }]"
+        :content="false"
+        :ui="{ trigger: 'data-[state=inactive]:text-default' }"
+      />
       <UModal
         v-model:open="isOpen"
         title="Новый склад"
