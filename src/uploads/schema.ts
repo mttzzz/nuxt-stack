@@ -1,11 +1,11 @@
-/* Своя схема, как у ключей операций: drizzle-kit проекта её не видит, а ставит шаг мигратора `./migrate.ts`. */
+/* A schema of its own, like that of operation keys: the project's drizzle-kit does not see it, the migrator step `./migrate.ts` installs it. */
 
 import { bigint, pgSchema, text, timestamp } from 'drizzle-orm/pg-core'
 
 export const SCHEMA_NAME = 'nuxt_stack_uploads'
 export const TABLE_NAME = 'tickets'
 
-/** Билеты. Есть строка — файл ничей: его ещё не записали или запись уже удалили. Срок вышел — его сотрёт уборка. */
+/** Tickets. A row means the file belongs to nobody: not written yet, or its record is gone. Once expired, the clean-up erases it. */
 export const tickets = pgSchema(SCHEMA_NAME).table(TABLE_NAME, {
   key: text('key').primaryKey(),
   purpose: text('purpose').notNull(),

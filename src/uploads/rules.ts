@@ -1,23 +1,24 @@
-/* ПРАВИЛО ФАЙЛА — одно для формы и сервера: форма сверяет файл до загрузки, сервер — выдавая билет. Без зависимостей: едет во вкладку. */
+/* THE RULE OF A FILE, one for the form and the server: the form checks a file before the upload, the server when it issues the ticket. No
+   dependencies: it goes to the browser. */
 
-/** Файл, каким его знает браузер: `File` подходит как есть. */
+/** A file as the browser knows it: a `File` fits as it is. */
 export interface FileFacts {
   name: string
   size: number
   type: string
 }
 
-/** Билет: куда браузеру положить файл. Ключ он вернёт в запись. */
+/** A ticket: where the browser puts the file. The key goes back into the write. */
 export interface UploadTicket {
   key: string
   uploadUrl: string
   headers: Record<string, string>
-  /** Запасной путь через сервер, если до хранилища браузер не достаёт. */
+  /** The way through the server when the browser cannot reach the storage. */
   relayUrl?: string
 }
 
-/* Формат под именем, каким его зовёт человек: типы и расширения. Здесь только то, что сервер узнаёт по первым байтам (`./content.ts`). SVG
-   нет намеренно: в нём бывает скрипт. */
+/* A format under the name a person calls it: types and extensions. Only what the server recognizes by the first bytes (`./content.ts`). No SVG
+   on purpose: it can carry a script. */
 const FORMATS = {
   JPG: ['image/jpeg', '.jpg', '.jpeg'],
   PNG: ['image/png', '.png'],
@@ -33,7 +34,7 @@ const FORMATS = {
 
 export type FileFormat = keyof typeof FORMATS
 
-/** Что браузер покажет картинкой. HEIC с iPhone добавляет тот, кто его перекодирует: Chrome и Edge его не рисуют. */
+/** What a browser shows as a picture. HEIC from an iPhone is added by whoever re-encodes it: Chrome and Edge do not draw it. */
 export const IMAGE_FORMATS = ['JPG', 'PNG', 'WebP', 'GIF', 'AVIF'] as const satisfies readonly FileFormat[]
 
 export const mimeOf = (format: FileFormat): string => FORMATS[format][0]
@@ -41,7 +42,7 @@ export const mimeOf = (format: FileFormat): string => FORMATS[format][0]
 const UNKNOWN_TYPE = 'application/octet-stream'
 const MEGABYTE = 1024 * 1024
 
-/** Тип файла. Формат, которого браузер не знает (HEIC в Chrome и Firefox), приходит без типа: такой выводится по имени. */
+/** The type of a file. A format the browser does not know (HEIC in Chrome and Firefox) comes without a type: it is taken from the name. */
 export function fileTypeOf({ name, type }: Pick<FileFacts, 'name' | 'type'>): string {
   const declared = type.trim().toLowerCase()
   if (declared !== '' && declared !== UNKNOWN_TYPE) return declared
@@ -49,17 +50,17 @@ export function fileTypeOf({ name, type }: Pick<FileFacts, 'name' | 'type'>): st
   return Object.values<readonly string[]>(FORMATS).find((marks) => marks.includes(extension))?.[0] ?? UNKNOWN_TYPE
 }
 
-/** «JPG, PNG или PDF». */
+/** The list in words: «JPG, PNG или PDF». */
 export const formatList = (formats: readonly FileFormat[]): string =>
   new Intl.ListFormat('ru', { type: 'disjunction' }).format(formats)
 
 export interface FileRule {
   readonly maxMb: number
-  /** Нет — любой файл, и содержимое не сверяется. */
+  /** Absent: any file, and the content is not checked. */
   readonly formats: readonly FileFormat[] | undefined
-  /** Для `<input accept>`: и расширения, потому что не каждая система знает тип HEIC. */
+  /** For `<input accept>`: extensions too, since not every system knows the HEIC type. */
   readonly accept: string
-  /** Чем файл не годится, словами для человека; `undefined` — годится. */
+  /** Why a file will not do, in words for a person; `undefined` — it will. */
   readonly check: (file: FileFacts) => string | undefined
 }
 
