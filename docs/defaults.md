@@ -15,6 +15,7 @@
 | `experimental.layoutChunk`                  | `false`                                    | `experimental.layoutChunk`                                                    |
 | `experimental.defaults.nuxtLink.prefetchOn` | `{ interaction: true, visibility: false }` | любое своё `prefetchOn` там же, у одной ссылки — атрибут `prefetch-on`        |
 | имена экспорта в чанках браузера            | полные                                     | `vite.build.rolldownOptions.output.minifyInternalExports`                     |
+| имена компонентов и директив в шаблоне      | проверяются с типами                       | `typescript.tsConfig.vueCompilerOptions`                                      |
 
 - `layoutChunk: false` касается проекта с одним файлом в `app/layouts`: Nuxt больше не склеивает всё, что импортирует макет, в один файл, и
   страница входа не качает меню. До первого показа ей нужно меньше кода, файлов больше, а всего с фоновой предзагрузкой выходит на 1–10 %
@@ -37,6 +38,10 @@
   })
   ```
 
+- **Неизвестный компонент или директива в шаблоне** — ошибка `typecheck:vue` и в редакторе: `checkUnknownComponents`, `checkUnknownDirectives`. На проде Vue рисует `<UButon>` и удалённое окно
+  пустым тегом и молчит. Компонент, который регистрирует плагин, объявите в `GlobalComponents`, директиву — в `GlobalDirectives`. Опечатку в
+  свойстве и в событии проверка не видит: `checkUnknownProps` ругается и на верный код — на обёртки с `$attrs` и на обобщённый компонент под
+  `Lazy…`, `<LazyUCalendar>` и `<LazyUTable>`.
 - `autoImport: false` выключает только подстановку имён: `server/utils` в `#imports` остаётся.
 - Свой вход сервера (`stack.server`) работает только с пресетом `bun`; другой пресет — ошибка сборки.
 - Если статику сжимает шлюз, ставьте `compressPublicAssets: false`: сборка будет быстрее.
@@ -138,6 +143,15 @@ stackGuards({
 | `search`         | проект не сказал, [виден ли он поисковикам](#поисковики--stacksearch)                                | `stack.search`                  |
 | `playwright`     | Playwright не той версии, что у пакета: от неё зависит Chromium                                      | `package.json`, свои пакеты     |
 | `formatConfig`   | формат разошёлся с общим                                                                             | `.oxfmtrc.json`                 |
+| `controlNames`   | у кнопки из значка, ссылки из картинки, поля или окна нет имени; на телефоне имя спрятано с подписью | шаблоны в `app/`                |
+| `keyboardClicks` | `@click` на `div`, `UBadge`, `UIcon`: с клавиатуры не нажать                                         | шаблоны в `app/`                |
+| `formWords`      | `UForm` со схемой без `novalidate`, а поле внутри проверяет браузер                                  | шаблоны в `app/`                |
+| `rejectedFiles`  | у `UFileUpload` с `accept` нет `@reject`: брошенный чужой файл пропадает молча                       | шаблоны в `app/`                |
+| `errorPage`      | нет `app/error.vue`, или она показывает английский текст самой ошибки                                | `app/error.vue`                 |
+| `pageWeight`     | вместе со страницей едет график или календарь, таблица и редактор закрытого окна                     | страницы, макеты                |
+| `apiRoutes`      | адрес `/api/…` в коде браузера не ведёт ни к одной ручке, или у неё другой метод                     | `app/`, `shared/`, `server/api` |
+| `fetchDeadline`  | у `fetch` или `$fetch` на сервере нет ни `signal`, ни `timeout`                                      | `server/`                       |
+| `migrations`     | схема drizzle изменилась без миграции; ветки миграций не сведены                                     | `drizzle.config.ts`             |
 
 - `mutationFrames` смотрит саму ручку, модуль за её реэкспортом и фабрику в `export default make(…)`; кадр из службы глубже — это `except`
   с причиной или имя службы в `call`.
@@ -152,3 +166,33 @@ stackGuards({
 - `emailCase` считает только уникальность одной колонки по всей таблице: ``.on(sql`lower(${t.email})`)`` или `.on(lower(t.email))`, без
   `.where(…)` и соседних колонок. Уникальность среди неудалённых — это `skip` с причиной.
 - Перезагрузка в `onClick` уведомления — можно: перезагружает человек.
+
+### Подключить, не исправляя всё сразу
+
+Гарды по местам — `controlNames`, `keyboardClicks`, `formWords`, `rejectedFiles`, `pageWeight`, `apiRoutes`, `fetchDeadline` — берут число
+известных мест:
+
+```ts
+stackGuards({
+  controlNames: { known: 94 },
+  fetchDeadline: { except: { 'server/modules/files/relay.ts': 'срок задаёт хранилище' } },
+})
+```
+
+- `known` — сколько таких мест сегодня; число назовёт сам гард. Стало больше — тест красный и перечисляет все, меньше — просит снизить число.
+- `except` — файлы, где так задумано, с причиной. В счёт не идут, а ненужное исключение гард просит убрать.
+- `controlNames`: имя — `aria-label`, `title` или слова внутри, полю — подпись `UFormField` или `label`. Подсказка `UTooltip` именем не становится, и
+  на телефоне её нет.
+- `pageWeight` называет место правки, а не страницу: `<LazyUCalendar>` в одном поле даты снимает вес со всех, кто его зовёт. График под `Lazy…`
+  сдвигает то, что ниже, — дайте блоку постоянную высоту.
+- `apiRoutes` не видит ручек, заведённых модулем или в `nuxt.config.ts`, и адресов, собранных не с `/api/`.
+- `fetchDeadline`: `AbortSignal.timeout(10_000)`, у `$fetch` — `timeout: 10_000`. Файлу, который течёт через сервер, срок оборвал бы долгую
+  загрузку: ему — `signal: event.req.signal`, запрос закроется вместе с вкладкой. Настройки из переменной (`fetch(url, init)`) гард пропускает.
+- `migrations` сверяет схему со снимком последней миграции, без базы. Миграцию заводит `bun run db:generate`, её SQL можно править;
+  `--custom` — только для данных: снимок она берёт с прошлой миграции. Писали миграции руками, и снимков нет — заведите один:
+
+  ```sh
+  rm -f drizzle/*/snapshot.json                 # читает их только drizzle-kit
+  bun run db:generate --name baseline           # снимок всей схемы
+  echo '-- снимок схемы, таблицы уже есть' > drizzle/*_baseline/migration.sql
+  ```

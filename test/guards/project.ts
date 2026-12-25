@@ -60,6 +60,7 @@ export const GREEN: Readonly<Record<string, string>> = {
       '@img/sharp-linuxmusl-x64': '0.35.6',
       '@mttzzz/nuxt-stack': 'github:mttzzz/nuxt-stack#v1.0.0',
       '@nuxt/ui': '^4.0.0',
+      '@unovis/vue': '^1.6.0',
       'drizzle-orm': '1.0.0-rc.6',
       nitro: '^3.0.0',
       nuxt: '^4.7.1',
@@ -485,8 +486,106 @@ const title = computed(() => 'useAsyncData(…) — строка, а не выз
 </template>
 `,
   'app/pages/share.vue': `<script setup lang="ts">
-const { data } = await useFetch('/api/share')
+const { data } = await useFetch('/api/orders')
 </script>
+`,
+  'app/error.vue': `<script setup lang="ts">
+const { error } = defineProps<{ error: { statusCode: number } }>()
+
+/* Не error.message: он английский. */
+const text = error.statusCode === 404 ? 'Такой страницы нет' : failureText(error, { fallback: 'Страница не открылась' })
+</script>
+
+<template>
+  <UError :error="{ statusCode: error.statusCode, statusMessage: text }" />
+</template>
+`,
+  /* Имя у каждого есть, но у каждого — по-своему. */
+  'app/pages/names.vue': `<script setup lang="ts">
+/* <UButton icon="i-lucide-x" /> здесь — только слова. */
+import FindField from '../components/search-field.vue'
+</script>
+
+<template>
+  <AppLogo aria-label="На главную" />
+  <UButton icon="i-lucide-x" aria-label="Закрыть" />
+  <UButton icon="i-lucide-x" :ariaLabel="title" />
+  <UButton icon="i-lucide-x" label="Удалить" :ui="{ label: 'max-sm:sr-only' }" />
+  <UButton icon="i-lucide-x" v-bind="action" />
+  <u-button icon="i-lucide-x">{{ title }}</u-button>
+  <UButton><OrderTitle /></UButton>
+  <UButton><OrderTree /></UButton>
+  <UButton><UUser :name="name" /></UButton>
+  <a href="/orders"><img src="/icon.svg" alt="Заказы" /></a>
+  <UFormField label="Почта"><FindField /></UFormField>
+  <UFormField><template #label>Город</template><USelect /></UFormField>
+  <label>Количество <UInputNumber /></label>
+  <OrderFields><template #price><UInputNumber /></template></OrderFields>
+  <USwitch aria-label="Включён" />
+  <URadioGroup legend="Срок" />
+  <UCheckbox><template #label>Согласен</template></UCheckbox>
+  <label for="city">Город</label><UInput id="city" />
+  <UInput placeholder="Поиск" />
+  <UModal title="Заказ" />
+  <USlideover><template #title>Заказ</template></USlideover>
+</template>
+`,
+  'app/components/app-logo.vue': '<template>\n  <NuxtLink to="/"><svg><path /></svg></NuxtLink>\n</template>\n',
+  'app/components/order-title.vue': '<template>\n  <span>Заказ</span>\n</template>\n',
+  /* Вложен сам в себя. */
+  'app/components/order-tree.vue': '<template>\n  <ul><OrderTitle /><OrderTree /></ul>\n</template>\n',
+  'app/components/order-link.vue': '<template>\n  <NuxtLink to="/orders"><slot /></NuxtLink>\n</template>\n',
+  'app/components/order-fields.vue': '<template>\n  <form><slot name="price" /></form>\n</template>\n',
+  'app/components/search-field.vue': '<template>\n  <UInput type="email" />\n</template>\n',
+  'app/components/order-chart.vue': `<script setup lang="ts">
+import { VisXYContainer } from '@unovis/vue/containers/xy-container'
+</script>
+
+<template>
+  <VisXYContainer />
+</template>
+`,
+  'app/pages/actions.vue': `<template>
+  <div @click.self="close"><p>Щелчок мимо</p></div>
+  <div @click="focus"><UInput aria-label="Поиск" /></div>
+  <UPageCard to="/orders"><UBadge @click="open" /></UPageCard>
+  <UBadge as="button" @click="toggle" />
+  <component :is="tag" @click="toggle" />
+  <li role="option" @click="choose"><p /></li>
+  <div @click.stop><p /></div>
+  <UForm :schema="schema" novalidate><SearchField /></UForm>
+  <UForm :schema="schema"><OrderTree /></UForm>
+  <UForm :schema="schema"><UInput type="email" aria-label="Почта" disabled /></UForm>
+  <UForm :state="state"><UInput type="email" aria-label="Почта" /></UForm>
+  <UFileUpload accept="image/*" @reject="explain" />
+  <UFileUpload v-slot="{ open }" accept="image/*"><UButton label="Выбрать" @click="open()" /></UFileUpload>
+  <UFileUpload accept="image/*"><UButton label="Выбрать" /></UFileUpload>
+  <UFileUpload accept="image/*" :dropzone="false" />
+  <UFileUpload accept="image/*" v-bind="upload" />
+  <UFileUpload accept="*" />
+</template>
+`,
+  'app/pages/weight.vue': `<template>
+  <LazyOrderChart />
+  <OrderTree />
+  <UCalendar />
+  <UModal title="Срок"><template #body><UCalendar /></template></UModal>
+  <UModal title="Строки"><UButton label="Открыть" /><template #body><LazyUTable /></template></UModal>
+</template>
+`,
+  'app/queries/orders.ts': `/* $fetch('/api/nope') здесь — только слова. */
+export const orders = () => $fetch<string[]>('/api/orders')
+export const add = (body: object) => $fetch('/api/orders', { method: 'POST', body })
+export const send = (options: object) => $fetch('/api/orders', options)
+export const order = (id: number, query: string) => $fetch(\`/api/orders/\${id}\${query}\`)
+export const file = (key: string) => '/api/files/' + key
+export const page = (kind: string) => (kind === 'files' ? '/api/files' : '/api/orders')
+export const isOwn = (url: string) => url.startsWith('/api/')
+`,
+  'app/pages/files.vue': `<template>
+  <img src="/api/files/a/b.png" alt="Схема" />
+  <img :src="\`/api/files/\${key}?w=100\`" alt="Фото" />
+</template>
 `,
 
   'server/runtime-config.ts': `import { useRuntimeConfig } from 'nuxt/server'\n\nexport const getRuntimeConfig = (): unknown => useRuntimeConfig()\n`,
@@ -540,6 +639,8 @@ export const relations = defineRelations({ orders, items }, (r) => ({
 `,
   'server/api/health/ready.get.ts': `import { defineHandler } from 'nitro'\n\nexport default defineHandler(() => ({ status: 'ready' }))\n`,
   'server/api/orders/index.get.ts': `/* Список заказов. */\nexport { ordersList as default } from '~~/server/modules/orders'\n`,
+  'server/api/orders/[id]/index.get.ts': `export { ordersList as default } from '~~/server/modules/orders'\n`,
+  'server/api/files/[...key].get.ts': `export { readUpload as default } from '~~/server/modules/files'\n`,
   'server/api/legacy.get.ts': `import { defineHandler } from 'nitro'\n\nexport default defineHandler(() => 'ещё не в модуле')\n`,
   'server/routes/feed.get.ts': `export { ordersFeed as default } from '~~/server/modules/orders'\n`,
   'server/modules/files/index.ts': `export { readUpload } from './upload'\nexport type { StoredFile } from './upload'\n`,
@@ -607,7 +708,21 @@ import { $fetch } from 'ofetch'
 
 export { sendCode } from '~~/server/utils/mail'
 
-export const ordersFeed = defineEventHandler(() => $fetch('https://example.com/feed'))
+export const ordersFeed = defineEventHandler(() => $fetch('https://example.com/feed', { timeout: 10_000 }))
+`,
+  /* Срок есть у каждого, кто ходит наружу сам. */
+  'server/utils/requests.ts': `import { $fetch } from 'ofetch'
+
+export const local = () => $fetch('/api/orders')
+export const read = (url: string, signal: AbortSignal) => fetch(url, { signal })
+export const pass = (url: string, init: RequestInit) => fetch(url, init)
+export const post = (url: string, init: RequestInit) => fetch(url, { ...init, method: 'POST' })
+export const inner = (service: { fetch: typeof fetch }, url: string) => service.fetch(url)
+export const list = {
+  async fetch(page: number): Promise<number> {
+    return page
+  },
+}
 `,
 
   'test/unit/infra/guards.test.ts': `import { stackGuards } from '@mttzzz/nuxt-stack/test/guards'\n\nstackGuards({})\n`,
@@ -625,6 +740,16 @@ it('ждёт проверки промисов', async () => {
 `,
   'test/integration/orders.test.ts': `import { ordersList } from '~~/server/modules/orders'\n\nexport { ordersList }\n`,
 
+  '.nuxt/components.d.ts': [
+    ...['app-logo', 'order-title', 'order-tree', 'order-link', 'order-fields', 'search-field', 'order-chart'].map(
+      (name) => {
+        const component = name.replaceAll(/(?:^|-)(?<letter>\w)/gu, (_, letter: string) => letter.toUpperCase())
+        return `export const ${component}: typeof import("../app/components/${name}.vue").default`
+      },
+    ),
+    'export const UModal: typeof import("../node_modules/@nuxt/ui/dist/runtime/components/Modal.vue").default',
+    '',
+  ].join('\n'),
   '.nuxt/tsconfig.server.json': json({
     compilerOptions: {
       lib: ['ESNext'],
@@ -676,8 +801,8 @@ export const OPTIONS: StackGuardsOptions = {
   vueSingletons: { except: { 'radix-vue/@floating-ui/vue': 'своя копия внутри пакета' } },
 }
 
-/* Настоящие пакеты нужны только проверке типов. */
-const LINKED = ['drizzle-orm', 'postgres']
+/* Настоящие пакеты нужны только проверке типов и сверке миграций. */
+const LINKED = ['drizzle-kit', 'drizzle-orm', 'postgres']
 
 /** Новое содержимое файлов: `undefined` удаляет файл. */
 export type Changes = Readonly<Record<string, string | undefined>>
