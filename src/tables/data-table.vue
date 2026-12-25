@@ -5,13 +5,13 @@
 
 import type { TableRow } from '@nuxt/ui'
 import { navigateTo, preloadRouteComponents, useAppConfig } from 'nuxt/app'
-import { type Component, computed, h, ref, useTemplateRef, watch } from 'vue'
+import { type Component, computed, h, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import { UButton, UCheckbox, UEmpty, UIcon, UTable } from '#components'
 
-import { createFailureText, isOutage } from '../errors/index.ts'
+import { createFailureText } from '../errors/index.ts'
 import { EmptyListIcon } from '../icons.ts'
-import { type DataTableColumn, sized } from './columns.ts'
+import { type DataTableColumn, fitting, sized } from './columns.ts'
 import { useListScroll } from './list-scroll.ts'
 import type { List } from './list.ts'
 import { usePlace } from './place.ts'
@@ -40,7 +40,7 @@ const { icons } = useAppConfig().ui
 const failureText = createFailureText()
 const formatCount = (count: number) => count.toLocaleString('ru')
 
-const { rows, status, stale, isLate, hasMore, totalItems, pendingHeadCount } = list
+const { rows, status, stale, isLate, refusal, hasMore, totalItems, pendingHeadCount } = list
 const table = useTemplateRef<{ $el: HTMLElement }>('table')
 const scroller = () => table.value?.$el
 useListScroll(scroller, list)
@@ -51,11 +51,6 @@ function onScroll(): void {
   isDeep.value = (scroller()?.scrollTop ?? 0) > 400
 }
 
-/* An outage is the strip's to name, and calling `failureText` would silence it: only a refusal on the merits is told here. */
-const refusal = computed(() => {
-  const failure = list.failure.value
-  return failure && (list.ownFailure || !isOutage(failure)) ? failure : undefined
-})
 /* A repeat cannot change these answers: no button, and no «try again» in the words. */
 const FINAL_ANSWERS: Record<number, string> = { 401: 'Нет доступа', 403: 'Нет доступа', 404: 'Не найдено' }
 const finalAnswer = computed(() => FINAL_ANSWERS[refusal.value?.status ?? 0])
@@ -67,14 +62,7 @@ const reason = computed(
 
 /* Прежние строки бледнеют и ждут под полосой, только если ответ задержался; первой загрузке показать нечего, и полоса нужна ей сразу. */
 const isPale = computed(() => isLate.value || isReturning.value)
-/* Nothing to show and nothing to tell: the first answer is on its way, or the strip is waiting for it. */
-const isAwaited = computed(
-  () =>
-    status.value === 'idle' ||
-    status.value === 'pending' ||
-    (status.value === 'error' && !refusal.value && rows.value.length === 0),
-)
-const isLoading = computed(() => isPale.value || (!stale.value && isAwaited.value))
+const isLoading = computed(() => isReturning.value || list.isLoading.value)
 
 /* Слова — про ответ, который на экране: пока едет следующий, причина прежняя. */
 const isNarrowed = computed<boolean>((shown) => {
@@ -82,6 +70,7 @@ const isNarrowed = computed<boolean>((shown) => {
   return list.search.value !== '' || Object.keys(list.filters.apiFilters.value).length > 0
 })
 /* Не `resetFilters`: он вернул бы фильтр по умолчанию, под который ничего и не подошло. */
+const OWN_SLOTS = ['empty', 'nothing-found', 'selected']
 function widen(): void {
   list.search.value = ''
   for (const key of Object.keys(list.filters.activeFilters)) list.filters.removeFilter(key)
@@ -109,7 +98,26 @@ const selectColumn: DataTableColumn<Row> = {
     }),
 }
 const isSelectable = computed(() => selected.value !== undefined)
-const shownColumns = computed(() => sized(isSelectable.value ? [selectColumn, ...columns] : columns))
+
+/* The table's width in rem, for `from`. Until it is measured — never, in a component test without layout — every column is shown. The
+   observer reports before the first paint, so a column that does not fit never flashes. */
+const width = ref(Number.POSITIVE_INFINITY)
+let resizes: ResizeObserver | undefined
+onMounted(() => {
+  const element = scroller()
+  if (!element) return
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+  resizes = new ResizeObserver(() => {
+    width.value = element.clientWidth / rem
+  })
+  resizes.observe(element)
+})
+onBeforeUnmount(() => resizes?.disconnect())
+
+const shownColumns = computed(() => {
+  const kept = fitting(columns, () => width.value)
+  return sized(isSelectable.value ? [selectColumn, ...kept] : kept)
+})
 
 /* Выбор хранит сами строки: у ушедшей с экрана сумму больше взять неоткуда. */
 const rowSelection = computed({
@@ -191,7 +199,7 @@ function preload(_: Event, row: TableRow<Row> | null): void {
       @auxclick="onMouse"
     >
       <template
-        v-for="name in Object.keys($slots).filter((slot) => slot !== 'empty' && slot !== 'selected')"
+        v-for="name in Object.keys($slots).filter((slot) => !OWN_SLOTS.includes(slot))"
         #[name]="scope"
       >
         <slot
@@ -221,14 +229,19 @@ function preload(_: Event, row: TableRow<Row> | null): void {
         />
         <!-- A stubbed `UTable` may ask for the empty words during an outage: they speak about answers only. -->
         <template v-else-if="stale || (slot === 'empty' && status !== 'error')">
-          <UEmpty
+          <slot
             v-if="isNarrowed"
-            variant="naked"
-            size="sm"
-            :icon="icons.search"
-            title="Ничего не нашлось"
-            :actions="[{ label: 'Сбросить поиск и фильтры', color: 'neutral', variant: 'outline', onClick: widen }]"
-          />
+            name="nothing-found"
+            :reset="widen"
+          >
+            <UEmpty
+              variant="naked"
+              size="sm"
+              :icon="icons.search"
+              title="Ничего не нашлось"
+              :actions="[{ label: 'Сбросить поиск и фильтры', color: 'neutral', variant: 'outline', onClick: widen }]"
+            />
+          </slot>
           <slot
             v-else
             name="empty"

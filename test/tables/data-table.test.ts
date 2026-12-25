@@ -776,6 +776,126 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  describe('a tab from the start, own words, columns by width, a spinner', () => {
+    const headers = () => page.locator('thead th').allInnerTexts()
+    /** Room left beside the header cells: a column that left must not leave a hole. */
+    const gap = () =>
+      scroller().evaluate(
+        (element) =>
+          element.clientWidth -
+          [...element.querySelectorAll('th')].reduce((sum, cell) => sum + cell.getBoundingClientRect().width, 0),
+      )
+
+    test('the initial tab is asked for at once and stays out of the address; its cached rows show on return', async () => {
+      await open('/tabs')
+      await row(5).waitFor()
+      await until(() => new URL(page.url()).searchParams.has('sortBy'), true)
+      expect(asked.map((url) => url.searchParams.get('client'))).toEqual(['Ромашка'])
+      expect(new URL(page.url()).searchParams.has('client')).toBe(false)
+      await page.getByRole('link', { name: 'Выбор' }).click()
+      await page.getByRole('heading', { name: 'Выберите заказы' }).waitFor()
+      const release = hold('client=')
+      await page.goBack()
+      /* From memory: the answer is still held. */
+      await row(5).waitFor()
+      release()
+      await button('Все').click()
+      await row(2).waitFor()
+      await until(() => new URL(page.url()).searchParams.get('client'), '')
+      await page.reload()
+      await row(2).waitFor()
+    })
+
+    test('own words for a search that found nothing, with the reset', async () => {
+      await open('/tabs?search=такого-нет')
+      await button('Показать все').waitFor()
+      expect(await count('Ничего не нашлось')).toBe(0)
+      await button('Показать все').click()
+      await row(1).waitFor()
+      expect(new URL(page.url()).searchParams.has('search')).toBe(false)
+    })
+
+    test('a column with `from` is there once the table is that wide, and the rest take its room', async () => {
+      await open('/tabs', { width: 390, height: 700 })
+      await row(1).waitFor()
+      expect(await headers()).toEqual(['Номер'])
+      expect(await row(1).locator('td').count()).toBe(1)
+      expect(Math.abs(await gap())).toBeLessThanOrEqual(1)
+      await page.setViewportSize({ width: 800, height: 700 })
+      await until(headers, ['Номер', 'Клиент'])
+      await until(() => row(1).locator('td').count(), 2)
+      await page.setViewportSize({ width: 1280, height: 700 })
+      await until(headers, ['Номер', 'Клиент', 'Сумма'])
+      /* The table decides, not the window: a narrow panel on a wide screen leaves them out too. */
+      await open('/tabs?narrow')
+      await row(1).waitFor()
+      expect(await headers()).toEqual(['Номер'])
+    })
+
+    test('the loading and the empty row span the columns that are left', async () => {
+      const span = (slot: string) => page.locator(`td[data-slot="${slot}"]`).getAttribute('colspan')
+      const release = hold()
+      await open('/tabs', { width: 800, height: 700 })
+      expect(await span('loading')).toBe('2')
+      release()
+      await row(1).waitFor()
+      answer = nothing
+      await button('Все').click()
+      await page.locator('td[data-slot="empty"]').waitFor()
+      expect(await span('empty')).toBe('2')
+    })
+
+    test('`isLoading` turns a spinner beside the table on the first load and on a late answer', async () => {
+      const field = () => page.getByRole('textbox', { name: 'Поиск' })
+      const spinner = () => field().locator('..').locator('.animate-spin').count()
+      const release = hold()
+      await open('/tabs')
+      await until(spinner, 1)
+      await field().pressSequentially('З-12')
+      release()
+      await row(1).waitFor()
+      await until(spinner, 0)
+      /* Typed, not sent yet: the spinner going off has not erased it. */
+      expect(await field().inputValue()).toBe('З-12')
+      await field().fill('')
+      const again = hold()
+      await button('Все').click()
+      await until(spinner, 1)
+      again()
+      await row(2).waitFor()
+      await until(spinner, 0)
+    })
+  })
+
+  test('a phone: a word that fits its column stays whole, a longer one breaks inside it', async () => {
+    await open('/words', { width: 390, height: 700 })
+    const first = page.locator('tr[data-index="0"]')
+    await first.waitFor()
+    const { cut, spills } = await first.evaluate((found) => {
+      const broken: string[] = []
+      const past: number[] = []
+      for (const cell of found.querySelectorAll('td')) {
+        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (const word of node.textContent!.matchAll(/[\p{L}\p{N}]+/gu)) {
+            const range = document.createRange()
+            range.setStart(node, word.index)
+            range.setEnd(node, word.index + word[0].length)
+            if (new Set([...range.getClientRects()].map((part) => Math.round(part.top))).size > 1) broken.push(word[0])
+          }
+        }
+        const text = document.createRange()
+        text.selectNodeContents(cell)
+        past.push(Math.round(text.getBoundingClientRect().right - cell.getBoundingClientRect().right))
+      }
+      return { cut: broken, spills: past }
+    })
+    expect(cut.filter((word) => /\p{Script=Cyrillic}/u.test(word))).toEqual([])
+    /* The long code is cut, so the columns really are narrower than it, and nothing runs under the next one. */
+    expect(cut).toContain('1234567890123456789012345678901234567890')
+    expect(Math.max(...spills)).toBeLessThanOrEqual(0)
+  })
+
   test('имена и роли — те, что слышит диктор', async () => {
     await open('/?search=12363')
     await says('Всего 1')

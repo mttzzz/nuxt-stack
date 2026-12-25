@@ -227,6 +227,37 @@ describe('два списка на одной странице', () => {
   })
 })
 
+describe('the initial tab', () => {
+  test('stays out of the address and is asked for; another one, «all», a link and «Back» are named', async () => {
+    const { router, address } = await open('/items', { tabInitial: 'a' })
+    const named = () => router.currentRoute.value.query.kind
+    expect([address.tab.value, address.query.value.kind, named()]).toEqual(['a', 'a', undefined])
+
+    address.tab.value = 'b'
+    await flush()
+    expect(named()).toBe('b')
+    address.tab.value = 'a'
+    await flush()
+    expect(Object.keys(router.currentRoute.value.query)).not.toContain('kind')
+    address.tab.value = ''
+    await flush()
+    expect(named()).toBe('')
+    expect(Object.keys(address.query.value)).not.toContain('kind')
+
+    await router.push('/items?kind=b')
+    await flush()
+    expect(address.tab.value).toBe('b')
+    router.back()
+    await flush()
+    expect([address.tab.value, named()]).toEqual([null, ''])
+    /* The menu link names nothing. */
+    await router.push('/items')
+    await flush()
+    expect(address.tab.value).toBe('a')
+    expect(Object.keys(router.currentRoute.value.query)).not.toContain('kind')
+  })
+})
+
 describe('чтение', () => {
   test('ссылка на ту же таблицу и «Назад» подменяют выборку', async () => {
     const { router, address, filters } = await open('/items?sortBy=title&sortOrder=asc&search=x&status=open')

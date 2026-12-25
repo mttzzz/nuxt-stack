@@ -1,5 +1,5 @@
 import { type List, useList } from '@mttzzz/nuxt-stack/tables'
-import DataTable, { type DataTableColumn } from '@mttzzz/nuxt-stack/tables/data-table'
+import DataTable, { type DataTableColumn, type DataTableSlots } from '@mttzzz/nuxt-stack/tables/data-table'
 import { createSortableHeader } from '@mttzzz/nuxt-stack/tables/sortable-header'
 
 interface Order {
@@ -18,7 +18,11 @@ export function tables(selected: Order[]): unknown[] {
     router: useRouter(),
     url: '/api/orders',
     defaultSort: { by: 'id', order: 'desc' },
+    tabKey: 'kind',
+    tabInitial: 'mine',
   })
+  const spinning: boolean = list.isLoading.value
+  const slots: DataTableSlots<Order> = { 'nothing-found': ({ reset }) => reset() }
   const columns: DataTableColumn<Order>[] = [
     {
       accessorKey: 'client',
@@ -28,9 +32,14 @@ export function tables(selected: Order[]): unknown[] {
     { id: 'amount', header: 'Сумма', meta: { width: '140px' } },
     // @ts-expect-error -- ширина — строка CSS
     { id: 'amount', header: 'Сумма', meta: { width: 140 } },
+    { id: 'client', header: 'Клиент', meta: { from: 'sm' } },
+    // @ts-expect-error -- a breakpoint of Tailwind
+    { id: 'client', header: 'Клиент', meta: { from: 'phone' } },
   ]
   const nameless = {} as List<{ title: string }>
   return [
+    spinning,
+    slots,
     DataTable({ list, columns, to: ({ id }) => `/orders/${id}`, selected, empty: 'Заказов нет' }),
     DataTable({ list, columns, to: ({ id }) => ({ path: '/orders', query: { id } }) }),
     DataTable({ list, columns, onOpen: (order) => order.amount.toFixed(), meta: { class: { tr: 'group' } } }),

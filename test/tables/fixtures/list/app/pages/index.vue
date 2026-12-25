@@ -44,6 +44,10 @@ const columns: DataTableColumn<Order>[] = [
 ]
 
 const selected = ref<Order[]>([])
+
+/* The typed text stays here until it is sent: with `v-model.lazy` any rerender would erase it. */
+const typed = ref(list.search.value)
+watch(list.search, (value) => (typed.value = value))
 const sum = (orders: Order[]) => orders.reduce((total, { amount }) => total + amount, 0).toLocaleString('ru')
 </script>
 
@@ -54,8 +58,9 @@ const sum = (orders: Order[]) => orders.reduce((total, { amount }) => total + am
       <UDashboardToolbar :ui="{ left: 'min-w-0 flex-1' }">
         <template #left>
           <UInput
-            v-model.lazy="list.search.value"
+            v-model="typed"
             :loading="list.isLate.value"
+            @change="list.search.value = typed"
             aria-label="Поиск"
             class="w-32"
           />

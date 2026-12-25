@@ -3,6 +3,7 @@
 
 import { computed, type ComputedRef, onMounted, onScopeDispose, type Ref, shallowRef, toValue, watch } from 'vue'
 
+import { type Failure, isOutage } from '../errors/index.ts'
 import { type ListAddress, type ListAddressOptions, useListAddress } from './address.ts'
 import type { FilterDefinition } from './filters.ts'
 import { type InfiniteRows, type InfiniteRowsOptions, useInfiniteRows } from './rows.ts'
@@ -21,8 +22,10 @@ export interface List<Row, Extra = unknown> extends InfiniteRows<Row, Extra>, Li
   isLate: Readonly<Ref<boolean>>
   /** Ручка и выборка одной строкой: тот же ли это список. */
   key: ComputedRef<string>
-  /** The option of the same name: what draws the list names its failures, an outage too. */
-  ownFailure: boolean
+  /** The screen waits for an answer: a late one over the previous rows, or the first, an outage included. For a spinner beside the table. */
+  isLoading: ComputedRef<boolean>
+  /** A failure that whoever draws the list names: a refusal on the merits, or any failure with `ownFailure`. The strip takes the others. */
+  refusal: ComputedRef<Failure | undefined>
 }
 
 /* Ответ почти всегда приходит быстрее: полоса и бледные строки, мелькнув на кадр, выглядели бы дрожанием. */
@@ -58,6 +61,18 @@ export function useList<Row, Extra = unknown>({
   })
   onScopeDispose(() => clearTimeout(timer))
 
+  const refusal = computed(() => {
+    const failure = rows.failure.value
+    return failure && (ownFailure || !isOutage(failure)) ? failure : undefined
+  })
+  /* A failure the strip is to name leaves the screen waiting: nothing else stands there. */
+  const isAwaited = computed(() => {
+    const status = rows.status.value
+    if (status === 'error') return !refusal.value && rows.rows.value.length === 0
+    return status === 'idle' || status === 'pending'
+  })
+  const isLoading = computed(() => isLate.value || (!rows.stale.value && isAwaited.value))
+
   const key = computed(() => JSON.stringify([toValue(url), query()]))
-  return { ...rows, ...address, filters, isLate, key, ownFailure }
+  return { ...rows, ...address, filters, isLate, isLoading, refusal, key }
 }

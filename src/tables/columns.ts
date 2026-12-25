@@ -7,13 +7,26 @@ export interface ColumnWidth {
   width?: string
   /** Доля остатка, по умолчанию 1. */
   weight?: number
-  /** Уже этого колонка не станет, по умолчанию `'8rem'`. Не поместились все — таблица прокручивается вбок. */
+  /** The column is never narrower than this. When not all of them fit, the table scrolls sideways. */
   minWidth?: string
+  /**
+   * The column appears once the table itself is this wide: Tailwind's breakpoints, measured on the table rather than the window, because a
+   * table in a panel is narrower than the window.
+   */
+  from?: keyof typeof BREAKPOINTS
 }
+
+/* Tailwind's breakpoints, in rem. */
+const BREAKPOINTS = { sm: 40, md: 48, lg: 64, xl: 80, '2xl': 96 }
 
 export type DataTableColumn<Row> = TableColumn<Row> & { meta?: ColumnWidth }
 
-const MIN_WIDTH = '8rem'
+/** `width` — the table's, in rem. */
+export const fitting = <Row>(columns: readonly DataTableColumn<Row>[], width: () => number): DataTableColumn<Row>[] =>
+  columns.filter(({ meta }) => meta?.from === undefined || width() >= BREAKPOINTS[meta.from])
+
+/* Room for a Russian word of about 17 letters beside the cell's padding: a narrower column cuts words like «Независимости» in two. */
+const MIN_WIDTH = '11rem'
 
 /* `cqw`, а не проценты: `calc()` с процентами у ячеек браузеры считают за `auto`, и доли пропали бы. */
 export function sized<Row>(columns: readonly DataTableColumn<Row>[]): TableColumn<Row>[] {

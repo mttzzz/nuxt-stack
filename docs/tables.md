@@ -34,13 +34,18 @@ const columns: DataTableColumn<OrderRow>[] = [
   { accessorKey: 'amount', header: createSortableHeader(list, 'amount', 'Сумма') },
 ]
 const selected = ref<OrderRow[]>([])
+
+/* The typed text stays here until it is sent: with `v-model.lazy` on `list.search` any rerender — an answer, the spinner — would erase it. */
+const typed = ref(list.search.value)
+watch(list.search, (value) => (typed.value = value))
 </script>
 
 <template>
   <UInput
-    v-model.lazy="list.search.value"
-    :loading="list.isLate.value"
+    v-model="typed"
+    :loading="list.isLoading.value"
     aria-label="Поиск"
+    @change="list.search.value = typed"
   />
   <FilterBar :filters="list.filters" />
   <DataTable
@@ -64,17 +69,25 @@ const selected = ref<OrderRow[]>([])
   «Показано 200 из 12 363», and the [strip](errors.md#полоска-о-сбое-чтения) under the page header says it in one place, asks again by itself and has
   the button. A failed quiet refresh keeps the rows, and the strip tells since when.
 - **A refusal on the merits** (403, 404, 422) stands instead of the rows, or under them for a next page: the reason and «Повторить» — none for 401,
-  403 and 404, which a repeat cannot change. The strip stays silent.
+  403 and 404, which a repeat cannot change. The strip stays silent. A page that draws a `useList` list itself shows `list.refusal`: exactly the failures
+  it has to name.
 - **Where the strip is not seen** — a modal or a panel, a page without `UDashboardNavbar`, a project without `createQueryClient` — pass
   `ownFailure: true` to `useList`: the table says every failure itself, and the strip stays silent about this list. A failed quiet refresh is then
   silent: the rows stay.
-- **Пусто** — слова `empty` или слот `#empty`, а из-за поиска и фильтров — «Ничего не нашлось» и кнопка, которая их снимет. Вкладку (`tabKey`) таблица
-  фильтром не считает: для пустой вкладки дайте свои слова в `empty`.
-- **Новая выборка:** прежние строки ждут ответа на экране и бледнеют, только если он задержался (`list.isLate`).
+- **Empty** — the `empty` words or the `#empty` slot. When a search or filters left nothing — «Ничего не нашлось» and a button that clears them, or your
+  own `#nothing-found="{ reset }"`. The tab (`tabKey`) does not count as a filter: give an empty tab its words in `empty`.
+- **A tab from the start:** `tabInitial` is the tab while the address names none, so the first read and the first-page cache are already its own. The
+  address names the tab only when it differs; «all» (`''` or `null`) is written as `?kind=`.
+- **Новая выборка:** прежние строки ждут ответа на экране и бледнеют, только если он задержался (`list.isLate`). `list.isLoading` is what the table
+  waits on — a late answer or the first one, an outage included: give it to the spinner of a search field beside the table.
 - **Высота — от страницы:** таблица занимает остаток колонки (`flex flex-col min-h-0`) и листается сама; без него — не выше экрана.
 - **Ширина колонки** — в `meta`: своя (`width`) — дате, числу, кнопкам, доля остатка (`weight`, не уже `minWidth`) — тексту. От содержимого не зависит, и
   при догрузке колонки стоят. Не поместился текст — переносится; дате со временем хватает `150px`, а числу, которое рвать нельзя, поставьте
-  `class: { td: 'whitespace-nowrap' }`. Не поместились колонки — таблица листается вбок. На телефоне лишние уберите из `columns` сами.
+  `class: { td: 'whitespace-nowrap' }`. Не поместились колонки — таблица листается вбок.
+- **Words stay whole** while they fit the column: `minWidth` is `11rem` by default, room for a word of about 17 letters. A longer word, an e-mail or a
+  number is broken inside its own column and never runs under the next one; give such a column a larger `minWidth` to keep it on one line.
+- **A column for wider screens:** `meta: { from: 'sm' }` (`md`, `lg`, `xl`, `2xl`) shows it once the table is that wide — Tailwind's breakpoints,
+  measured on the table, so a panel on a laptop counts as narrow. The rest take its room.
 - **Строка** ведёт на страницу (`to`; с Ctrl и колесом — в новой вкладке) или открывает панель (`@open`). Ссылки, кнопки и поля внутри неё — сами по
   себе: `@click.stop` им не нужен. Выделение текста строку не открывает.
 - **Выбор** (`v-model:selected`) — сами строки, и те, что ушли с экрана после поиска или сортировки: сумму считайте по ним в слоте `#selected`. Удалённую

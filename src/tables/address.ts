@@ -36,6 +36,8 @@ export interface ListAddressOptions {
   sortKeys?: readonly string[]
   /** Параметр быстрого переключателя вне фильтров. */
   tabKey?: string
+  /** The tab while the address names none, so the first read already asks for it. In the address, an empty value (`?kind=`) is «all». */
+  tabInitial?: string
 }
 
 export interface ListAddress {
@@ -59,7 +61,7 @@ function sameQuery(left: AddressQuery, right: AddressQuery): boolean {
 }
 
 export function useListAddress(options: ListAddressOptions): ListAddress {
-  const { route, router, filters, defaultSort, sortKeys, tabKey } = options
+  const { route, router, filters, defaultSort, sortKeys, tabKey, tabInitial = '' } = options
   const page = pageOf(route)
   const reserved = tabKey === undefined ? RESERVED : [...RESERVED, tabKey]
 
@@ -71,7 +73,8 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
     const order = firstValue(query.sortOrder)
     return { by: by ?? defaultSort.by, order: order === 'asc' || order === 'desc' ? order : defaultSort.order }
   }
-  const readTab = (query: AddressQuery) => (tabKey === undefined ? null : firstValue(query[tabKey]) || null)
+  const readTab = (query: AddressQuery) =>
+    tabKey === undefined ? null : (firstValue(query[tabKey]) ?? tabInitial) || null
 
   const sort = shallowRef(readSort(route.query, defaultSort))
   const search = ref(firstValue(route.query.search) ?? '')
@@ -86,13 +89,20 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
     ...filters?.apiFilters.value,
   }))
 
+  /* The address names the tab only while it is not the initial one. */
+  function tabInAddress(): AddressQuery {
+    if (tabKey === undefined) return {}
+    const chosen = tab.value ?? ''
+    return { [tabKey]: chosen === tabInitial ? undefined : chosen }
+  }
+
   /* Выборку только что принёс сам адрес. */
   let fromAddress = false
 
   function write(): void {
     /* Страницу покидают: писать пришлось бы уже в чужой адрес. */
     if (pageOf(route) !== page) return
-    const own = { ...query.value, ...filters?.addressFilters.value }
+    const own = { ...query.value, ...filters?.addressFilters.value, ...tabInAddress() }
     /* Тогда дописывается только то, чего в нём нет. Переписать названное — значит ответить второму списку на той же странице, а он
        ответит нам, и так без конца. */
     const next = fromAddress

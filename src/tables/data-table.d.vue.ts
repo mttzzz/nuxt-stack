@@ -40,6 +40,8 @@ export interface DataTableSlots<Row extends Identified> {
   [cell: `${string}-cell`]: (props: { row: TableRow<Row> }) => unknown
   /** Вместо слов `empty`: своя картинка, кнопка «Создать». */
   empty?: () => unknown
+  /** Instead of «Ничего не нашлось», when a search or a filter leaves nothing. `reset` clears both. */
+  'nothing-found'?: (props: { reset: () => void }) => unknown
   /** Рядом со словами «Выбрано 3»: сумма, кнопки над выбранным. */
   selected?: (props: { rows: Row[] }) => unknown
   /** Раскрытая строка (`v-model:expanded`). */
