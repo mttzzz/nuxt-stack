@@ -1,4 +1,4 @@
-import type { RendererPlugin } from 'nuxt/server'
+import { getRouteRules, type RendererPlugin } from 'nuxt/server'
 
 import { bodyClose, head } from '#nuxt-stack/inline-scripts'
 
@@ -6,7 +6,9 @@ import { bodyClose, head } from '#nuxt-stack/inline-scripts'
 const FIRST_RESOURCE = /<(?:script|link|style)\b|$/u
 
 export default (({ hooks }) => {
-  hooks.hook('render:html', (html) => {
+  hooks.hook('render:html', (html, { event }) => {
+    /* Приложение на эту страницу не приедет: сторожить и ускорять нечего. */
+    if (getRouteRules(event).noScripts) return
     html.head = [html.head.join('').replace(FIRST_RESOURCE, (tag) => head + tag)]
     html.bodyAppend.push(bodyClose)
   })

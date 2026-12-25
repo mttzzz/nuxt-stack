@@ -1,0 +1,14 @@
+{
+  "name": "nuxt-stack-open-pages-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@iconify-json/lucide": "*",
+    "@mttzzz/nuxt-stack": "*",
+    "@nuxt/ui": "*",
+    "better-auth": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "tailwindcss": "*"
+  }
+}

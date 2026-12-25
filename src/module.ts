@@ -8,6 +8,7 @@ import { defaultsDependencies, setupDefaults } from './defaults/setup.ts'
 import { setupDeployGuard } from './deploy-guard/setup.ts'
 import type { DeployGuardOptions } from './deploy-guard/types.ts'
 import { setupFetch } from './errors/setup.ts'
+import { type OpenPages, setupOpenPages } from './open-pages/setup.ts'
 import { setupReadNotice } from './query/setup.ts'
 import { setupSentry } from './sentry/setup.ts'
 import type { PublicSentryConfig, SentryOptions } from './sentry/types.ts'
@@ -41,6 +42,9 @@ export interface ModuleOptions {
   mobile?: false
   /** Неизвестный `/api/**` — JSON 404 `ROUTE_NOT_FOUND` вместо страницы приложения. `false` — выключить. */
   unknownApi?: false
+  /** Открытые страницы, которые рисует сервер: `'document'` — готовый HTML без единого скрипта, `'form'` — форма в HTML, а приложение
+   *  запускается поверх. Остальные — SPA, как и были. */
+  openPages?: OpenPages
   /** Оставить повторы `$fetch`, как у ofetch. Без настройки модуль ставит `retry: 0`. */
   keepFetchRetry?: boolean
 }
@@ -74,6 +78,7 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.version !== false) setupVersion(nuxt)
     if (options.unknownApi !== false) setupUnknownApi(nuxt)
     if (options.server !== false) setupServer(options.server ?? {}, nuxt)
+    if (options.openPages !== undefined) setupOpenPages(options.openPages, Boolean(options.access), nuxt)
     setupSignInReturn()
     if (options.access) setupAccess(options.access === true ? {} : options.access, nuxt)
   },
