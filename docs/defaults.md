@@ -175,7 +175,7 @@ stackGuards({
 
 ```ts
 stackGuards({
-  controlNames: { known: 94 },
+  controlNames: { known: 40 },
   fetchDeadline: { except: { 'server/modules/files/relay.ts': 'срок задаёт хранилище' } },
 })
 ```
