@@ -232,12 +232,20 @@ const textsClash: Rule = ({ height, texts }, add) => {
   }
 }
 
+/** Kept for a screen reader only: `sr-only` on the element, or on whatever holds it up to the table. */
+function isUnseen(element: Element): boolean {
+  for (let node: Element | null = element; node && node.tagName !== 'TABLE'; node = node.parentElement) {
+    if (styleOf(node).position === 'absolute' && node.clientWidth <= 1) return true
+  }
+  return false
+}
+
 const textOverCell: Rule = ({ texts }, add) => {
   for (const { element, box } of texts) {
     const cell = element.closest('td,th')
     if (!cell) continue
     const over = box().right - cell.getBoundingClientRect().right
-    if (over < 2) continue
+    if (over < 2 || isUnseen(cell)) continue
     let isCut = false
     for (let node: Element | null = element; node && node !== cell.parentElement; node = node.parentElement) {
       isCut ||= styleOf(node).overflowX !== 'visible'

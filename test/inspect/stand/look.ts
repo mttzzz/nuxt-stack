@@ -283,5 +283,8 @@ export const CORRECT: Record<string, string> = {
     <div style="overflow-x:auto"><table><tbody><tr>
       <td style="white-space:nowrap">Государственное учреждение по подготовке кадров</td><td style="white-space:nowrap">29 123-45-67</td>
     </tr></tbody></table></div>
+    <table><thead style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"><tr>
+      <th style="white-space:nowrap;max-width:0">Название организации</th><th>Телефон</th>
+    </tr></thead><tbody><tr><td>Отдел кадров</td><td>29 765-43-21</td></tr></tbody></table>
   </main>`,
 }
