@@ -51,6 +51,18 @@ export function filesOf(path: string): string[] {
     .toSorted()
 }
 
+/** The stand built what lies in `.output`: with the values of `.env.test` and without the marks of Sentry. */
+export const isStandOutput = (root: string): boolean => existsSync(join(root, BUILD_MARK))
+
+/** Правили ли исходники после того, как сборка легла на диск. По времени: чужая сборка отпечатка исходников не оставляет. */
+export function isOutdated(root: string): boolean {
+  const built = statSync(join(root, SERVER_ENTRY)).mtimeMs
+  return BUILD_INPUTS.map((input) => join(root, input))
+    .filter((path) => existsSync(path))
+    .flatMap(filesOf)
+    .some((file) => statSync(file).mtimeMs > built)
+}
+
 /** Файлы по этим путям проекта, у каждого — inode и время правки; каких путей нет, пропускает. */
 function stampsOf(root: string, paths: readonly string[]): Map<string, string> {
   const stamps = new Map<string, string>()

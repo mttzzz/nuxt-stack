@@ -47,6 +47,16 @@ const COMMANDS: Record<string, { usage: string; run: (args: string[]) => Promise
     usage: '[server/checks.ts] — задать вопросы к данным базе из POSTGRES_URL; только чтение',
     run: async (args) => (await import('./data-checks.ts')).main(args),
   },
+  compare: {
+    usage:
+      '<адрес сайта> [--with <.output | адрес>] [/путь …] — даст ли сборка посетителю другое: 0 — нет, 1 — да, 2 — не сверить, 3 — нет сборки',
+    run: async (args) => (await import('./compare.ts')).main(args),
+  },
+  'check:live': {
+    usage:
+      '<адрес сайта> [--build <коммит>] [--closed /api/…] [--unknown-email refuse|allow] — жив ли сайт после выкатки',
+    run: async (args) => (await import('./live.ts')).main(args),
+  },
   'deps-freshness': {
     usage: '[--github-output <файл>] — какие закреплённые версии отстали от релизов',
     run: async (args) => (await import('./deps-freshness.ts')).main(args),
