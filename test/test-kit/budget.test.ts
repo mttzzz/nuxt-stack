@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { statSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { brotliCompressSync } from 'node:zlib'
 
 import { criticalPathBudget } from '../../src/test/e2e/budget.ts'
 import { buildFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
-import { installProject } from './project.ts'
+import { installProject, run } from './project.ts'
 
 setDefaultTimeout(60_000)
 
@@ -57,6 +58,33 @@ describe('настоящая сборка Nuxt', () => {
       /^CSS критического пути/u,
     )
   })
+})
+
+/* Исходники пакета проверяет проект. Playwright он мог и не ставить: все типы оттуда становятся `any`, и колбэк без подписанных параметров
+   роняет проверку уже у него. */
+test('типы подпутя чисты и без Playwright', async () => {
+  const dir = await installProject('budget', ['@types', 'typescript'])
+  try {
+    const store = join(dir, 'node_modules/.bun/nuxt-stack/node_modules')
+    await Promise.all(['@playwright', 'playwright-core'].map((name) => rm(join(store, name))))
+    await Bun.write(join(dir, 'check.ts'), "export { criticalPathBudget } from '@mttzzz/nuxt-stack/test/e2e'\n")
+    const compilerOptions = {
+      strict: true,
+      noUncheckedIndexedAccess: true,
+      noEmit: true,
+      skipLibCheck: true,
+      allowImportingTsExtensions: true,
+      module: 'preserve',
+      target: 'ESNext',
+      lib: ['ESNext', 'DOM', 'DOM.Iterable'],
+      types: ['bun'],
+    }
+    await Bun.write(join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions, files: ['check.ts'] }))
+    const { code, output } = await run(dir, ['bun', 'check', '--no-script', '-p', 'tsconfig.json'])
+    expect({ code, output }).toEqual({ code: 0, output: expect.stringContaining('No type errors') })
+  } finally {
+    await removeFixture(dir)
+  }
 })
 
 const page = (head: string): string => `<!doctype html><head>${head}</head><body></body>`

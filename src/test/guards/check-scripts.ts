@@ -41,8 +41,9 @@ export const checkScriptsGuard = defineGuard('Команды проверок', 
   /* Дорожка на другой машине держит не все файлы (`AGENTS.md`, `docs/` остаются дома), а формат того, чего нет, всегда верен. */
   'формат проверяется там, где лежат все файлы'() {
     return list(at(project.yaml('lefthook.yml'), 'pre-push.jobs'))
+      .filter((job) => at(job, 'env.LANE_PLACE') === undefined)
       .map((job) => textAt(job, 'run'))
-      .filter((run) => run.includes('hook-run.sh') && !/^LANE_PLACE=\S+ /u.test(run))
+      .filter((run) => run.includes('hook-run.sh') && !/^LANE_PLACE=\S+ |\s--on\s+\S/u.test(run))
       .filter((run) => expandScripts(project, run).includes(COMMANDS['fmt:check'] ?? ''))
       .map((run) => `lefthook.yml: «${run}» — начните с LANE_PLACE=<машина с полным чекаутом>`)
   },

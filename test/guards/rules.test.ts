@@ -265,6 +265,11 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: "chart_version '' — values с app.migrations",
     },
     {
+      rule: 'версия чарта знает все ключи values',
+      changes: edit(VALUES, 'env:\n  NUXT_JOBS', 'httpRoute:\n  passAcceptEncoding: true\nenv:\n  NUXT_JOBS'),
+      says: "chart_version '^1.13.0' — values с httpRoute.passAcceptEncoding требуют не ниже ^1.14.0",
+    },
+    {
       rule: 'чанки публикуются в бакет прода',
       changes: edit(DEPLOY, 'publish_assets_bucket: my-app-files', 'publish_assets_bucket: other'),
       says: 'publish_assets_bucket other, а бакет прода — my-app-files',
@@ -1571,6 +1576,26 @@ it.each<[string, Name, string, Changes]>([
       [DEV_LOGIN]:
         "export function createDevLogin(auth: object) {\n  return () => {\n    if (!import.meta.dev) throw new Error('404')\n    return auth\n  }\n}\n",
     },
+  ],
+  [
+    'формат закреплён за машиной ключом --on',
+    'checkScripts',
+    'формат проверяется там, где лежат все файлы',
+    edit(
+      'lefthook.yml',
+      'LANE_PLACE=home sh scripts/hook-run.sh bun run fmt:check',
+      'sh scripts/hook-run.sh --on home bun run fmt:check',
+    ),
+  ],
+  [
+    'формат закреплён за машиной в env',
+    'checkScripts',
+    'формат проверяется там, где лежат все файлы',
+    edit(
+      'lefthook.yml',
+      'run: LANE_PLACE=home sh scripts/hook-run.sh bun run fmt:check',
+      'run: sh scripts/hook-run.sh bun run fmt:check\n      env: { LANE_PLACE: home }',
+    ),
   ],
   [
     '`level` чужого журнала и внутри обработчика',

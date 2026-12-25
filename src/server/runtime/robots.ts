@@ -1,3 +1,6 @@
+// oxlint-disable-next-line typescript/triple-slash-reference -- ручку маршрута проект типизирует сам, а объявления рядом с ней не видит
+/// <reference path="./virtual.d.ts" />
+
 import { defineHandler } from 'nitro'
 
 import { policy } from '#nuxt-stack/search'

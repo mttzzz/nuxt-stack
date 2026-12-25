@@ -51,3 +51,72 @@ export async function run(cwd: string, command: string[], env: Record<string, st
     skipped: countOf(output, 'skip'),
   }
 }
+
+interface Suite {
+  suites?: Suite[]
+  specs?: {
+    title: string
+    tests: {
+      projectName: string
+      annotations: { description?: string }[]
+      results: { status: string; errors: { message: string }[]; stdout: { text: string }[] }[]
+    }[]
+  }[]
+}
+
+export interface Outcome {
+  title: string
+  /** Проект Playwright. */
+  project: string
+  status: string
+  errors: string
+  /** Что тест напечатал и чем объяснил пропуск. */
+  notes: string
+}
+
+function outcomesOf(suite: Suite): Outcome[] {
+  const own = (suite.specs ?? []).flatMap(({ title, tests }) =>
+    tests.map(({ projectName, annotations, results: [result] }) => ({
+      title,
+      project: projectName,
+      status: result?.status ?? 'none',
+      errors: result?.errors.map(({ message }) => message).join('\n') ?? '',
+      notes: [
+        ...annotations.map(({ description }) => description),
+        ...(result?.stdout ?? []).map(({ text }) => text),
+      ].join('\n'),
+    })),
+  )
+  return [...own, ...(suite.suites ?? []).flatMap(outcomesOf)]
+}
+
+export interface PlaywrightRun {
+  code: number
+  tests: Outcome[]
+  /** Что случилось вне тестов. */
+  errors: string
+}
+
+/** Настоящий `playwright test` проекта. Настройки пишут отчёт в `report.json`. */
+export async function runPlaywright(
+  cwd: string,
+  files: string[],
+  env: Record<string, string> = {},
+): Promise<PlaywrightRun> {
+  const { code, output } = await run(
+    cwd,
+    ['bun', '--bun', 'node_modules/@playwright/test/cli.js', 'test', ...files.map((file) => `e2e/${file}.e2e.ts`)],
+    env,
+  )
+  return { code, ...(await readReport(cwd, output)) }
+}
+
+/** Отчёт прогона, который запустил сам тест. */
+export async function readReport(cwd: string, output: string): Promise<Omit<PlaywrightRun, 'code'>> {
+  const report: Suite & { errors: { message: string }[] } = await Bun.file(join(cwd, 'report.json'))
+    .json()
+    .catch(() => {
+      throw new Error(`Playwright не дал отчёта:\n${output}`)
+    })
+  return { tests: outcomesOf(report), errors: report.errors.map(({ message }) => message).join('\n') }
+}

@@ -48,6 +48,15 @@ const WORDS = {
   remove: 'удалить',
 } satisfies Record<keyof PeopleKit['act'], string>
 
+/* Better Auth приводит `userId` к строке, и `["…"]` в теле — тот же человек. Правило, которое ищет его как есть, никого не находит и
+   пропускает. */
+const LISTED = 'не войти под ним и списком из одного id'
+const listed =
+  (enter: Act): Act =>
+  (me, id) =>
+    /* В JSON тела уходит список: так пишет тот, кто обходит правило. */
+    enter(me, [id] as unknown as string)
+
 const GUEST: Person = { id: 'guest', cookie: '' }
 const UNKNOWN_ROLE = 'no-such-role'
 
@@ -90,12 +99,14 @@ export function peopleRules({
   /* Чего человек не делает с собой. */
   const againstOneself = [...changes.filter(({ run }) => run === act.ban || run === act.remove), ...demotion]
 
-  /** Новый человек. Без своей сессии он был бы гостем, и отказ ему ничего бы не доказал. */
-  async function person(role: string): Promise<Person> {
-    const created = await enroll(role)
-    expect(await sessions(created.id), `person('${role}') не открыл сессию`).toBeGreaterThan(0)
-    return created
+  /* Без своей сессии человек был бы гостем, и отказ ему ничего бы не доказал. */
+  async function signedIn(entering: Promise<Person>, name: string): Promise<Person> {
+    const entered = await entering
+    expect(await sessions(entered.id), `${name} не открыл сессию`).toBeGreaterThan(0)
+    return entered
   }
+  /** Новый человек. */
+  const person = (role: string): Promise<Person> => signedIn(enroll(role), `person('${role}')`)
 
   async function readExisting({ id }: Person): Promise<PersonRow | undefined> {
     const row = await read(id)
@@ -268,6 +279,9 @@ export function peopleRules({
             it('не войти под ним', async () => {
               await expectNotEntered(impersonate, await person(manager), await person(senior))
             })
+            it(LISTED, async () => {
+              await expectNotEntered(listed(impersonate), await person(manager), await person(senior))
+            })
           }
         })
       }
@@ -341,10 +355,21 @@ export function peopleRules({
           it('не войти под ним', async () => {
             await expectNotEntered(impersonate, await person(top), await protectedPerson())
           })
+          it(LISTED, async () => {
+            await expectNotEntered(listed(impersonate), await person(top), await protectedPerson())
+          })
         }
         for (const { word, run } of [...demotion, ...changes]) {
           it(`не ${word}`, async () => {
             await expectUntouched(run, await person(top), await protectedPerson())
+          })
+        }
+        /* По почте портал его и узнаёт: сменил — и вернуть адрес может только правка базы. */
+        const { changeEmail } = act
+        if (changeEmail) {
+          it('сам себе почту не сменить', async () => {
+            const owner = await signedIn(protectedPerson(), 'protectedPerson()')
+            await expectUntouched(changeEmail, owner, owner)
           })
         }
       })
