@@ -10,8 +10,8 @@ export interface NewVersionOptions {
    */
   notify: (update: { reload: () => boolean }) => void
   /**
-   * Идёт запись, которой пакет не видит, и перезагрузка оборвала бы её: загрузка через `XMLHttpRequest`, пауза между шагами операции. Записи
-   * через `$fetch` и `fetch` он считает сам.
+   * Идёт запись, которой пакет не видит, и перезагрузка оборвала бы её: свой `XMLHttpRequest`, пауза между шагами операции. Записи через
+   * `$fetch` и `fetch` и загрузки `/uploads/client` он считает сам.
    */
   isSaving?: (() => boolean) | undefined
   /** `false` — без спроса человека сейчас нельзя, например есть несохранённое. По кнопке не спрашивают. */
@@ -25,6 +25,24 @@ export const state: {
   /** Ставит плагин; без него — сервер и dev — сверять нечем. */
   status?: () => Promise<BuildStatus>
 } = {}
+
+/** Записи вкладки: сколько в пути, когда кончилась последняя и сколько не удалось. */
+export const writes = { inFlight: 0, endedAt: 0, failed: 0 }
+
+/** Пока запись идёт, вкладка не перезагружается, а после неудачной — сама не станет: набранное ещё на экране. */
+export async function countWrite<T>(write: () => Promise<T>, isSaved: (result: T) => boolean = () => true): Promise<T> {
+  let saved = false
+  writes.inFlight += 1
+  try {
+    const result = await write()
+    saved = isSaved(result)
+    return result
+  } finally {
+    writes.inFlight -= 1
+    writes.endedAt = Date.now()
+    if (!saved) writes.failed += 1
+  }
+}
 
 export function announce(): void {
   const { options, pending } = state

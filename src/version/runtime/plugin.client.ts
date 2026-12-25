@@ -6,7 +6,7 @@ import { emitManifestUpdate, navigationReload } from '#nuxt-stack/version/config
 import { loadState } from '../../deploy-guard/runtime/load-state.ts'
 import { describeFailure } from '../../errors/index.ts'
 import { isRead } from '../../request-kind.ts'
-import { announce, state } from '../state.ts'
+import { announce, countWrite, state, writes } from '../state.ts'
 import { BUILD_HEADER, createBuildWatch } from '../watch.ts'
 import { holdPage } from './hold-page.ts'
 
@@ -61,9 +61,6 @@ function accept(build: string): void {
   write(ACCEPTED_KEY, build)
   reload()
 }
-
-/* Записи вкладки: сколько в пути, когда кончилась последняя и сколько не удалось. */
-const writes = { inFlight: 0, endedAt: 0, failed: 0 }
 
 /* `keepalive` доходит и после ухода страницы; отметки Sentry идут так же. */
 function isWrite(input: RequestInfo | URL, init: RequestInit | undefined): boolean {
@@ -135,22 +132,11 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   const api = `${location.origin}${app.baseURL}api/`
   async function seeing(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    const isCounted = isWrite(input, init)
-    let isSaved = false
-    if (isCounted) writes.inFlight += 1
-    try {
-      const response = await request(input, init)
-      isSaved = response.ok
-      const build = response.headers.get(BUILD_HEADER)
-      if (build !== null && response.url.startsWith(api)) void watch.suspect(build)
-      return response
-    } finally {
-      if (isCounted) {
-        writes.inFlight -= 1
-        writes.endedAt = Date.now()
-        if (!isSaved) writes.failed += 1
-      }
-    }
+    const send = () => request(input, init)
+    const response = await (isWrite(input, init) ? countWrite(send, ({ ok }) => ok) : send())
+    const build = response.headers.get(BUILD_HEADER)
+    if (build !== null && response.url.startsWith(api)) void watch.suspect(build)
+    return response
   }
   /* `$fetch` берёт `globalThis.fetch` на каждом вызове. Клиент, запомнивший `fetch` при создании, сюда не попадёт: ему остаётся опрос. */
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- типы Bun добавляют `fetch` поле, которого у браузера нет */
