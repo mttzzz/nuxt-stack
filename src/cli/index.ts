@@ -16,11 +16,11 @@ async function loadStack(file = DEFAULT_STACK): Promise<TestStack> {
 /* Каждая команда грузит только своё: `split-output` и `deps-freshness` работают там, где зависимостей проекта нет. */
 const COMMANDS: Record<string, { usage: string; run: (args: string[]) => Promise<void> }> = {
   'test:server': {
-    usage: `[${DEFAULT_STACK}] — собрать, накатить миграции и держать сервер для integration и e2e`,
+    usage: `[${DEFAULT_STACK}] — поднять стенд тестов и держать, пока не погасят; прогоны поднимают его и сами`,
     run: async ([file]) => (await loadStack(file)).serve(),
   },
   'test:down': {
-    usage: `[${DEFAULT_STACK}] — погасить сервер тестов и браузеры`,
+    usage: `[${DEFAULT_STACK}] — погасить стенд тестов, кто бы его ни поднял, и браузеры`,
     run: async ([file]) => (await loadStack(file)).down(),
   },
   'split-output': {

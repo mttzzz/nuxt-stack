@@ -539,13 +539,22 @@ import { defineTestStack } from '@mttzzz/nuxt-stack/test/stack'
 export default defineTestStack({ port: 3401, dbBase: 'my_app_test', migrate: ['bun', 'scripts/migrate-prod.ts'] })
 ```
 
+```ts
+// прелоад `bun test`; у Playwright то же — в `globalSetup`
+import stack from '../stack'
+
+await stack.assertReady()
+```
+
+Стенд поднимает сам прогон: собирает прод-сборку, накатывает миграции, запускает сервер и ждёт, пока тот ответит. Живёт стенд, пока идёт хоть
+один прогон, и ещё 12 секунд, поэтому два прогона разом и `bun test a && bun test b` обходятся одним. Исходники изменились — следующий прогон
+соберёт заново. Сборка, мигратор и сервер видят только `.env.test`: настоящих секретов в них нет. Журнал — `.tmp/test-stack/server.log`.
+
 ```json
 { "test:server": "nuxt-stack test:server", "test:down": "nuxt-stack test:down" }
 ```
 
-`test:server` — долгоживущий процесс: собирает прод-сборку, накатывает миграции и держит сервер. Его запускают в фоне, ждут строку
-`preview ready on :<порт>`, гоняют тесты рядом и гасят `test:down`. Сборка, мигратор и сервер видят только `.env.test`: настоящих секретов в
-них нет. Прелоад тестов зовёт `stack.assertReady()`: он отличит живой сервер прошлой сборки от нынешнего.
+`test:server` держит стенд и между прогонами, пока вы его не погасите: Ctrl+C или `test:down`. Подробно — [docs/tests.md](docs/tests.md#стенд).
 
 ## Гарды
 
@@ -597,7 +606,7 @@ stackGuards({
 
 | Команда                                            | Что делает                                                                                              |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `nuxt-stack test:server`, `test:down`              | поднять и погасить тестовый стенд                                                                       |
+| `nuxt-stack test:server`, `test:down`              | держать тестовый стенд между прогонами; погасить любой                                                  |
 | `nuxt-stack publish-assets`                        | залить чанки сборки в бакет; рабочий каталог — `.output`                                                |
 | `nuxt-stack split-output <.output> <куда> [слоёв]` | разложить сборку по слоям образа                                                                        |
 | `nuxt-stack deps-freshness`                        | какие версии вне `package.json` отстали: Bun, шаблон выкатки, imgproxy и свои из `scripts/deps-pins.ts` |

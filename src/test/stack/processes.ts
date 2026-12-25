@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -12,19 +14,76 @@ export const isPreview = (argv: readonly string[]): boolean =>
 export const isTestServer = (argv: readonly string[]): boolean =>
   argv.some((arg, index) => arg.includes('nuxt-stack') && argv[index + 1] === 'test:server')
 
-/* `pkill -f` сравнивает всю командную строку и гасит заодно оболочку, в тексте которой стоит тот же образец. Здесь сверяются
-   отдельные аргументы, и только у процессов этого чекаута. */
-function findProcesses(root: string, matches: (argv: readonly string[]) => boolean): number[] {
+/** Окружение, с которым процесс запустили; процесса уже нет — пусто. */
+export function environOf(pid: number): Record<string, string> {
+  const env: Record<string, string> = {}
+  try {
+    for (const pair of readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0')) {
+      const eq = pair.indexOf('=')
+      if (eq > 0) env[pair.slice(0, eq)] = pair.slice(eq + 1)
+    }
+  } catch {
+    /* уже завершился */
+  }
+  return env
+}
+
+/** Сборка стенда: от той, что в этом же чекауте запустил человек, её отличает только окружение. */
+export const isStandBuild = (argv: readonly string[], pid: number): boolean =>
+  argv.some((arg, index) => /(?:^|\/)nuxt$/u.test(arg) && argv[index + 1] === 'build') &&
+  environOf(pid).NUXT_TEST_MODE === '1'
+
+/** Командная строка процесса по аргументам; процесса нет — пусто. */
+export function argvOf(pid: number): string[] {
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')
+  } catch {
+    return []
+  }
+}
+
+/** Живые процессы этого чекаута. По отдельным аргументам: `pkill -f` сравнивает всю командную строку и гасит заодно оболочку, в тексте
+ *  которой стоит тот же образец. */
+export function processesOf(root: string): { pid: number; argv: string[] }[] {
   return readdirSync('/proc').flatMap((name) => {
     if (!/^\d+$/u.test(name)) return []
     try {
       const cwd = readlinkSync(`/proc/${name}/cwd`)
       if (cwd !== root && !cwd.startsWith(`${root}/`)) return []
-      return matches(readFileSync(`/proc/${name}/cmdline`, 'utf8').split('\0')) ? [Number(name)] : []
+      return [{ pid: Number(name), argv: readFileSync(`/proc/${name}/cmdline`, 'utf8').split('\0') }]
     } catch {
       return [] /* процесс завершился между чтениями или принадлежит другому пользователю */
     }
   })
+}
+
+/* Имя процесса стоит в скобках и само бывает со скобками и пробелами: поля отсчитываются от последней. */
+function statOf(pid: number): string[] {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+  } catch {
+    return []
+  }
+}
+
+export const parentOf = (pid: number): number => Number(statOf(pid)[1] ?? 0)
+
+/** pid вместе со временем старта: освободившийся pid система отдаёт другому процессу. `undefined` — процесса нет; зомби — тоже нет. */
+export function identify(pid: number): string | undefined {
+  const { 0: state, 19: startedAt } = statOf(pid)
+  return startedAt === undefined || state === 'Z' ? undefined : `${pid}-${startedAt}`
+}
+
+/** Команда с выводом в журнал стенда; отдаёт код. Не `spawnSync`: пока она идёт, держатель слышит сигналы и следит за прогонами. */
+export async function execute(
+  root: string,
+  env: Record<string, string>,
+  command: string,
+  args: readonly string[],
+): Promise<number | null> {
+  const [code]: (number | null)[] = await once(spawn(command, args, { cwd: root, env, stdio: 'inherit' }), 'exit')
+  return code ?? null
 }
 
 function signal(pid: number, name: NodeJS.Signals): void {
@@ -36,11 +95,15 @@ function signal(pid: number, name: NodeJS.Signals): void {
 }
 
 /** Гасит процессы чекаута: SIGTERM, а тем, кто не вышел сам, — SIGKILL. */
-export async function terminate(root: string, matches: (argv: readonly string[]) => boolean): Promise<void> {
-  for (const pid of findProcesses(root, matches)) signal(pid, 'SIGTERM')
+export async function terminate(
+  root: string,
+  matches: (argv: readonly string[], pid: number) => boolean,
+): Promise<void> {
+  const found = () => processesOf(root).filter(({ argv, pid }) => matches(argv, pid))
+  for (const { pid } of found()) signal(pid, 'SIGTERM')
   const deadline = Date.now() + EXIT_TIMEOUT_MS
-  while (Date.now() < deadline && findProcesses(root, matches).length > 0) {
+  while (Date.now() < deadline && found().length > 0) {
     await delay(50)
   }
-  for (const pid of findProcesses(root, matches)) signal(pid, 'SIGKILL')
+  for (const { pid } of found()) signal(pid, 'SIGKILL')
 }
