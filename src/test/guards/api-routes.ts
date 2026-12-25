@@ -120,8 +120,8 @@ const SETTINGS = '{nuxt.config.ts,package.json,deploy/**/*.{yaml,yml},lanes/**/*
 
 /**
  * A route that nobody calls: neither the tab, nor the server, nor a script or a setting names its address. The page that called it is gone, and the route is
- * still open to everyone who is signed in, with the rules of the day it was written. Tests do not count: they outlive the page too. A catch-all is skipped,
- * its callers are libraries.
+ * still open to everyone who is signed in, with the rules of the day it was written. Tests do not count: they outlive the page too, and only `/api/test/…` is
+ * there for them. A catch-all is skipped, its callers are libraries.
  */
 export const idleRoutesGuard = definePlacesGuard('Idle routes', 'every route has a caller', (project) => {
   /* `const FILES = '/api/files'`, and `${FILES}/${id}/download` in this file or in another one. */
@@ -138,6 +138,10 @@ export const idleRoutesGuard = definePlacesGuard('Idle routes', 'every route has
         return address
       })
     }),
+    ...project
+      .files('test/**/*.ts')
+      .flatMap((file) => placesIn(project, file, ANY_ADDRESS))
+      .flatMap(({ address }) => (address.path.startsWith('/api/test/') ? [address] : [])),
     ...project
       .files(SETTINGS)
       .flatMap((file) => project.text(file).match(/\/api\/[\w./-]*/gu) ?? [])

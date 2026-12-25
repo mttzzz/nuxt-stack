@@ -1,19 +1,19 @@
-/* ЗАГРУЗКА ИЗ БРАУЗЕРА: билет у своей ручки, файл — прямо в хранилище, ключи — в запись. */
+/* UPLOAD FROM THE BROWSER: a ticket from the project's endpoint, the file straight to the storage, the keys into the write. */
 
 import { describeFailure, type Failure, type FailureKind } from '../errors/index.ts'
 import { countWrite } from '../version/state.ts'
 import type { FileFacts, UploadTicket } from './rules.ts'
 
-/* Хранилище, до которого не пускает сеть, чаще молчит, чем отказывает, и браузер ждал бы его минутами. */
+/* A storage the network does not let through usually stays silent rather than refuses, and the browser would wait for minutes. */
 const SILENCE_MS = 5_000
 
-/* Хранилища, до которых дотянулся только сервер: следующим файлам этой вкладки пробовать их незачем. */
+/* Storages only the server gets through to: the next files of this tab need not try them. */
 const unreachable = new Set<string>()
 
-/* Загруженное, о записи чего ещё не известно: повтор с теми же файлами шлёт те же ключи, и сервер отвечает тем, что уже записал. */
+/* Uploaded files not yet known to be written: a repeat sends the same keys, and the server answers with what it has already written. */
 const uploads = new WeakMap<File, Promise<string>>()
 
-/* Отказ в том виде, в каком его читает `/errors`: `createFailureText` покажет `text`. */
+/* A failure the way `/errors` reads it: `createFailureText` shows `text`. */
 function failureOf(
   file: File,
   kind: FailureKind,
@@ -32,12 +32,12 @@ interface PutOptions {
   headers: Record<string, string>
   onSent: (bytes: number) => void
   signal: AbortSignal | undefined
-  /** Сколько ждать первого отправленного байта. */
+  /** How long to wait for the first byte to leave. */
   silenceMs?: number
 }
 
-/* XHR, а не `fetch`: отправленное считает только он. Тело — сам файл: браузер читает его с диска потоком. `Promise.withResolvers` нет в iOS
-   до 17.4. */
+/* XHR, not `fetch`: only it counts what has been sent. The body is the file itself, streamed from disk. iOS below 17.4 has no
+   `Promise.withResolvers`. */
 function put(file: File, url: string, { headers, onSent, signal, silenceMs }: PutOptions): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -45,7 +45,7 @@ function put(file: File, url: string, { headers, onSent, signal, silenceMs }: Pu
       return
     }
     const xhr = new XMLHttpRequest()
-    /* Отказ хранилища — XML: вместо него придёт `null`. */
+    /* A storage refusal is XML: `null` arrives instead. */
     xhr.responseType = 'json'
     const abort = () => xhr.abort()
     signal?.addEventListener('abort', abort)
@@ -62,17 +62,17 @@ function put(file: File, url: string, { headers, onSent, signal, silenceMs }: Pu
       else if (status === 0) reject(failureOf(file, signal?.aborted ? 'aborted' : 'network'))
       else {
         const { kind, text } = describeFailure({ status, data })
-        reject(failureOf(file, kind, text))
+        reject(failureOf(file, kind, text && `Файл «${file.name}»: ${text}`))
       }
     })
     xhr.open('PUT', url)
-    /* Ровно те, что закрепила подпись: с другими хранилище откажет. */
+    /* Exactly the ones the signature pins: the storage refuses others. */
     for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value)
     xhr.send(file)
   })
 }
 
-/* Прямо в хранилище, а не вышло — через сервер: он подпишет заново и назовёт причину словами. */
+/* Straight to the storage, and through the server when that fails: it signs anew and names the reason in words. */
 async function send(file: File, ticket: UploadTicket, options: Pick<PutOptions, 'onSent' | 'signal'>): Promise<void> {
   const { headers, relayUrl, uploadUrl } = ticket
   if (relayUrl === undefined) {
@@ -80,31 +80,46 @@ async function send(file: File, ticket: UploadTicket, options: Pick<PutOptions, 
     return
   }
   const { origin } = new URL(uploadUrl)
+  let isCutOff = false
   if (!unreachable.has(origin)) {
+    let hasSent = false
+    const onSent = (bytes: number) => {
+      hasSent ||= bytes > 0
+      options.onSent(bytes)
+    }
     try {
-      await put(file, uploadUrl, { ...options, headers, silenceMs: SILENCE_MS })
+      await put(file, uploadUrl, { ...options, headers, onSent, silenceMs: SILENCE_MS })
       return
     } catch (error) {
       if (options.signal?.aborted) throw error
+      /* Only no answer with nothing sent: a refusal, or a loss after the file left, says nothing about the next file. */
+      isCutOff = !hasSent && describeFailure(error).kind === 'network'
     }
   }
-  await put(file, relayUrl, { ...options, headers })
-  unreachable.add(origin)
+  try {
+    await put(file, relayUrl, { ...options, headers })
+  } catch (error) {
+    /* The server does not get it through either (its limit, say): the next attempt tries the storage again. */
+    unreachable.delete(origin)
+    throw error
+  }
+  if (isCutOff) unreachable.add(origin)
 }
 
 export interface UploadOptions<Saved> {
-  /** Билет у своей ручки: `(file) => $fetch('/api/deals/7/uploads', { method: 'POST', body: file })`. */
+  /** The ticket from the project's endpoint: `(file) => $fetch('/api/deals/7/uploads', { method: 'POST', body: file })`. */
   ticket: (file: FileFacts) => Promise<UploadTicket>
-  /** Запись: `(keys) => $fetch('/api/deals/7/files', { method: 'POST', body: { keys, title } })`. */
+  /** The write: `(keys) => $fetch('/api/deals/7/files', { method: 'POST', body: { keys, title } })`. */
   save: (keys: string[]) => Promise<Saved>
-  /** Общий процент; 100 — уже записано. */
+  /** Percent of the whole; 100 means written. */
   onProgress?: (percent: number) => void
   signal?: AbortSignal
 }
 
 /**
- * Грузит файлы по одному, чтобы на медленном канале каждый ехал во всю ширину, и записывает их. Не вышло — зовите снова с теми же файлами:
- * что уже доехало, второй раз не поедет, а записанное не запишется дважды.
+ * Uploads the files one by one, so that each gets the whole width of a slow link, and writes them. Failed — call again with the same files:
+ * what has arrived does not travel twice, and what is written is not written twice. The same files may go elsewhere too: the write refuses
+ * keys of another purpose or target, and the files travel again with tickets of their own.
  */
 export function uploadFiles<Saved>(
   files: readonly File[],
@@ -123,31 +138,40 @@ export function uploadFiles<Saved>(
       return issued.key
     }
 
-    const keys: string[] = []
-    let before = 0
-    for (const file of files) {
-      let key = uploads.get(file)
-      if (key === undefined) {
-        key = upload(file, before)
-        uploads.set(file, key)
-        void key.catch(() => uploads.delete(file))
+    async function attempt(): Promise<Saved> {
+      /* What a remembered upload was sent for, the client cannot tell; the write can. */
+      const isReused = files.some((file) => uploads.has(file))
+      const keys: string[] = []
+      let before = 0
+      for (const file of files) {
+        let key = uploads.get(file)
+        if (key === undefined) {
+          key = upload(file, before)
+          uploads.set(file, key)
+          void key.catch(() => uploads.delete(file))
+        }
+        // oxlint-disable-next-line no-await-in-loop -- one at a time on purpose
+        keys.push(await key)
+        before += file.size
       }
-      // oxlint-disable-next-line no-await-in-loop -- по одному намеренно
-      keys.push(await key)
-      before += file.size
+
+      const forget = () => {
+        for (const file of files) uploads.delete(file)
+      }
+      try {
+        const saved = await save(keys)
+        forget()
+        show(100)
+        return saved
+      } catch (error) {
+        if (describeFailure(error).code !== 'UPLOAD_NOT_FOUND') throw error
+        forget()
+        /* Once: nothing is remembered now. */
+        if (!isReused) throw error
+        return attempt()
+      }
     }
 
-    const forget = () => {
-      for (const file of files) uploads.delete(file)
-    }
-    try {
-      const saved = await save(keys)
-      forget()
-      show(100)
-      return saved
-    } catch (error) {
-      if (describeFailure(error).code === 'UPLOAD_NOT_FOUND') forget()
-      throw error
-    }
+    return attempt()
   })
 }

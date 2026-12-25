@@ -4,7 +4,7 @@ import { SCHEMA_NAME, TABLE_NAME } from './schema.ts'
 
 const TABLE = `${SCHEMA_NAME}.${TABLE_NAME}`
 
-/* Внешних ключей нет намеренно: удаление человека стёрло бы строку раньше уборки, и файл остался бы без следа. */
+/* No foreign keys on purpose: deleting a person would drop the row before the clean-up, and the file would stay without a trace. */
 const INSTALL = `
   create schema ${SCHEMA_NAME};
   create table ${TABLE} (
@@ -21,8 +21,8 @@ const INSTALL = `
 `
 
 /**
- * Шаг мигратора: ставит таблицу билетов и схему ключей операций, на которой держится повтор записи. `appRole` — роль подов, если это не
- * роль мигратора: ей даются только чтение и запись строк.
+ * A migrator step: installs the table of tickets and the schema of operation keys the repeat of a write rests on. `appRole` is the role of the
+ * pods when it is not the migrator's: it gets only reading and writing of rows.
  */
 export function uploadsSchema({ appRole }: { appRole?: string } = {}): MigrationStep {
   return {
@@ -33,7 +33,7 @@ export function uploadsSchema({ appRole }: { appRole?: string } = {}): Migration
         select to_regclass(${TABLE}) is not null as installed`
       if (found?.installed !== true) {
         await client.begin((sql) => sql.unsafe(INSTALL))
-        log('схема установлена')
+        log('schema installed')
       }
       if (appRole === undefined) return
       await client`grant usage on schema ${client(SCHEMA_NAME)} to ${client(appRole)}`

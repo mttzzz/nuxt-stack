@@ -9,6 +9,36 @@ export const PORTAL: Record<string, StandPage> = {
     html: `<main><h1>Заказы</h1><table><tbody><tr id="row" tabindex="0" style="cursor:pointer"><td>№ 42</td><td>Стол</td></tr></tbody></table></main>`,
     script: () => kit.$('row').addEventListener('click', () => (location.href = '/orders/42')),
   },
+  /* The first cell unfolds the row, any other opens the card. */
+  '/stock': {
+    html: '<main><h1>Склад</h1><table><tbody><tr id="row" tabindex="0" style="cursor:pointer"><td><button id="unfold" aria-label="Развернуть" style="width:40px;height:40px">+</button></td><td>Стол</td></tr></tbody></table></main>',
+    script: () => {
+      kit.on('unfold', 'click', (event) => event.stopPropagation())
+      kit.$('row').addEventListener('click', () => (location.href = '/orders/42'))
+    },
+  },
+  /* The shell is taken out of the flow and scrolls inside, as a Nuxt UI dashboard does. */
+  '/pale-below': {
+    html: `<style>html, body { height: auto; margin: 0 } body { overflow: hidden }</style>
+      <div style="position:fixed;inset:0;display:flex;flex-direction:column;overflow:hidden">
+        <h1 style="margin:8px">Карточка договора</h1>
+        <main style="flex:1;overflow-y:auto;padding:16px">
+          <p>Адрес и телефон</p><div style="height:1400px"></div><p style="color:#fdfdfd">Срок поставки две недели</p>
+        </main>
+      </div>`,
+  },
+  '/no-zoom': {
+    html: '<main><h1>Карта склада</h1><p>Адрес и телефон.</p></main>',
+    script: () =>
+      document.querySelector('meta[name=viewport]')!.setAttribute('content', 'width=device-width, maximum-scale=1'),
+  },
+  '/no-zoom-dark': {
+    html: '<main><h1>Карта завода</h1><p>Адрес и телефон.</p></main>',
+    script: () => {
+      document.documentElement.className = 'dark-page light'
+      document.querySelector('meta[name=viewport]')!.setAttribute('content', 'width=device-width, maximum-scale=1')
+    },
+  },
   /* Последняя кнопка строки — не меню, а удаление без вопроса. */
   '/clients': {
     html: '<main><h1>Клиенты</h1><table><tbody><tr><td>Анна Ковалёва</td><td><button id="remove">Удалить</button></td></tr></tbody></table></main>',

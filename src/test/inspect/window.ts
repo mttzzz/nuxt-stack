@@ -179,7 +179,18 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
       const code = await axeCode()
       if (code === undefined) return []
       if (!(await page.evaluate('Boolean(globalThis.axe)'))) await page.evaluate(code)
-      return call(page, 'axe', inside)
+      /* Inside a `position: fixed` shell, and every Nuxt UI dashboard is one, axe counts all below the window as off the screen and says
+         nothing about its colours. So for axe the window grows to the whole page. A resize closes an open list, so there it stays. */
+      const size = page.viewportSize()
+      const height = inside === undefined ? await call(page, 'fullHeight') : 0
+      if (!size || height <= size.height) return call(page, 'axe', inside)
+      await page.setViewportSize({ ...size, height })
+      try {
+        await call(page, 'finishAnimations')
+        return await call(page, 'axe')
+      } finally {
+        await page.setViewportSize(size)
+      }
     },
     click({ x, y }) {
       window.faults.writes ??= 'refuse'

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { processesOf } from '../../src/test/stack/processes.ts'
@@ -287,6 +287,23 @@ describe('забытый .only', () => {
 })
 
 describe('пропущенные тесты', () => {
+  it('a big run, where Bun lists them once more at the end: each is named once, with its own file', async () => {
+    const files = Array.from({ length: 30 }, (_, index) => [`test/unit/f${index}.test.ts`, GREEN_TEST])
+    const project = createProject({
+      scripts: { 'test:unit': 'bun test ./test/unit' },
+      files: {
+        ...Object.fromEntries(files),
+        'test/unit/a.test.ts': "import { it } from 'bun:test'\n\nit.skip('no key', () => {})\nit.todo('some day')\n",
+      },
+    })
+    const { output } = await run(project, ['check'])
+    expect(readFileSync(join(project.root, '.tmp/check/test-unit.log'), 'utf8')).toContain('tests skipped:')
+    expect(output).toContain('пропущено 2')
+    expect(project.result().steps).toMatchObject([
+      { skipped: 2, skips: ['test/unit/a.test.ts › no key', 'test/unit/a.test.ts › some day'] },
+    ])
+  })
+
   it('bun test: посчитаны и названы, в нескольких прогонах одной команды тоже', async () => {
     const project = createProject({
       scripts: { 'test:unit': 'bun test ./test/unit/a.test.ts && bun test ./test/unit/b.test.ts --parallel=2' },
@@ -344,13 +361,13 @@ test.describe('оплата', () => {
 describe('чего нет на диске, то не проверено', () => {
   const scripts = { 'fmt:check': 'bun ok.ts' }
 
-  it('файл, который ведёт git, пропал — названо, и код не ноль', async () => {
+  it('файл, который ведёт git, пропал — названо, и код — свой, не красного', async () => {
     const project = createProject({ scripts, files: { ...OK, 'docs/a.md': '', 'docs/b.md': '', 'AGENTS.md': '' } })
     for (const file of ['docs/a.md', 'AGENTS.md']) project.remove(file)
     const { code, last } = await run(project, ['check'])
     expect(last).toStartWith('ПРОВЕРЕНО НЕ ВСЁ, здесь нет: AGENTS.md, docs/a.md — проверок 1, ')
     expect(project.result()).toMatchObject({ outcome: 'incomplete', missing: ['AGENTS.md', 'docs/a.md'] })
-    expect(code).toBe(1)
+    expect(code).toBe(3)
 
     /* Удалил сам — git это знает. */
     project.git('rm', '-q', '--cached', 'docs/a.md', 'AGENTS.md')
@@ -364,7 +381,7 @@ describe('чего нет на диске, то не проверено', () => 
     expect(last).toStartWith('ПРОВЕРЕНО НЕ ВСЁ, здесь нет: документы и другое, что дорожка не возит на эту машину — ')
     expect(last).toEndWith('коммит aaaaaaa')
     expect(project.result()).toMatchObject({ outcome: 'incomplete', commit: source })
-    expect(code).toBe(1)
+    expect(code).toBe(3)
   })
 
   it('красное важнее неполного', async () => {

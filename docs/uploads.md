@@ -1,25 +1,25 @@
-# Файлы людей — `/uploads`
+# People's files — `/uploads`
 
-Файл едет из браузера прямо в хранилище, мимо сервера. Сервер выдаёт **билет** — строку в базе и подписанный PUT, — а запись принимает не адрес, а
-**ключ билета**. Поэтому чужой файл не назвать, брошенный убирается сам, а повтор записи не добавляет второй файл. Нужен `drizzle-orm`; схему
-`nuxt_stack_uploads` ставит мигратор, вместе с ключами операций.
+A file goes from the browser straight to the storage, past the server. The server issues a **ticket** — a row in the database and a signed PUT — and a
+write takes not an address but the **key of a ticket**. So nobody can name a foreign file, an abandoned one is removed by itself, and a repeated write
+does not add a second file. Needs `drizzle-orm`; the migrator installs the `nuxt_stack_uploads` schema together with the operation keys.
 
 ```ts
 // scripts/migrate-prod.ts
 import { migrate } from '@mttzzz/nuxt-stack/migrate'
 import { uploadsSchema } from '@mttzzz/nuxt-stack/uploads/migrate'
 
-await migrate({ steps: [uploadsSchema()] }) // appRole — если поды ходят не под ролью мигратора
+await migrate({ steps: [uploadsSchema()] }) // appRole — when the pods do not run under the migrator's role
 ```
 
 ```ts
-// shared/utils/file-rules.ts — одно правило для формы и сервера
+// shared/utils/file-rules.ts — one rule for the form and the server
 import { fileRule, IMAGE_FORMATS } from '@mttzzz/nuxt-stack/uploads/rules'
 
 export const FILE_RULES = {
   avatar: fileRule({ maxMb: 5, formats: IMAGE_FORMATS }),
   contract: fileRule({ maxMb: 25, formats: ['PDF'] }),
-  attachment: fileRule({ maxMb: 200 }), // любой файл
+  attachment: fileRule({ maxMb: 200 }), // any file
 }
 ```
 
@@ -39,13 +39,13 @@ export const uploads = createUploads({
 ```
 
 ```ts
-// server/api/deals/[id]/uploads.post.ts — билет; право проверяет ручка
+// server/api/deals/[id]/uploads.post.ts — the ticket; the endpoint checks the right
 export default defineProtectedEventHandler(editDeals, async (event) => {
   const deal = await findDeal(event)
   return uploads.issue(event, 'contract', { target: deal.id, file: await readBody(event) })
 })
 
-// server/api/deals/[id]/files.post.ts — запись
+// server/api/deals/[id]/files.post.ts — the write
 const bodySchema = z.object({ keys: z.array(z.string()).min(1).max(20), title: z.string() })
 
 export default defineProtectedEventHandler(editDeals, async (event) => {
@@ -62,18 +62,18 @@ export default defineProtectedEventHandler(editDeals, async (event) => {
   })
 })
 
-// удаление записи — в её транзакции
+// deleting a record — in its transaction
 await uploads.release(tx, 'contract', { target: deal.id, files: [file.key] })
 
-// уборка — расписанием, раз в час
+// the clean-up — on a schedule, once an hour
 jobs.workSchedules({ 'uploads.collect': uploads.collect })
 ```
 
 ```ts
-// форма
+// the form
 import { uploadFiles } from '@mttzzz/nuxt-stack/uploads/client'
 
-const problem = FILE_RULES.contract.check(file) // «Файл «акт.docx» не подходит: нужен PDF» или undefined
+const problem = FILE_RULES.contract.check(file) // «Файл «акт.docx» не подходит: нужен PDF» or undefined
 
 const saved = await uploadFiles(files, {
   ticket: (file) => $fetch(`/api/deals/${id}/uploads`, { method: 'POST', body: file }),
@@ -83,64 +83,80 @@ const saved = await uploadFiles(files, {
 })
 ```
 
-## Запись — один вызов
+## A write is one call
 
-`write` проверяет, что каждый билет выдан этому человеку под эту цель и не старше суток, что файл лежит в хранилище и внутри он того формата, какой
-обещал, а потом тратит билеты и зовёт `save` в одной транзакции. Откатилась — билеты целы, и та же пачка запишется со следующей попытки.
+`write` checks that every ticket was issued to this person for this target less than a day ago, that the file is in the storage and is inside the
+format it promised, then spends the tickets and calls `save` in one transaction. Rolled back, the tickets survive, and the same batch is written by
+the next attempt.
 
-- **Повтор получает первый ответ.** Браузер сам переотправляет POST, а человек жмёт ещё раз после «неизвестно, выполнилось ли действие»: с теми же
-  ключами `save` второй раз не выполняется. `useOperation` здесь не нужен, пока файлы есть; у записи без файлов ключ операции — он. Те же файлы с другим
-  телом — 409 «Эти файлы уже сохранены».
-- Что обязано случиться один раз — задача, уведомление, — ставьте внутри `save`: код после `write` выполнится и у повтора.
-- `target` — та же цель, что при выдаче билета; не названа — ошибка, а не «любая». Записи ещё нет — цель сам человек, `event.context.user.id`, а каталог
-  общий, `folder: () => 'orders'`: удалять запись будет, может быть, другой.
-- Файл ровно один — `keys: z.tuple([z.string()])` в схеме тела, и в `save` придёт `[file]`. Прежний отпустите там же:
+- **A repeat gets the first answer.** The browser re-sends a POST by itself, and a person presses again after «неизвестно, выполнилось ли действие»:
+  with the same keys `save` does not run twice. `useOperation` is not needed while there are files; a write without files keys on it. The same files
+  with another body are a 409 «Эти файлы уже сохранены».
+- What has to happen once — a job, a notification — goes inside `save`: the code after `write` runs for a repeat too.
+- `target` is the one the ticket was issued for; not naming it is an error, not «any». With no record yet, the target is the person,
+  `event.context.user.id`, and the folder is a shared one, `folder: () => 'orders'`: somebody else may delete the record.
+- Exactly one file: `keys: z.tuple([z.string()])` in the body schema, and `save` gets `[file]`. Let the previous one go there too:
   `save: async (tx, [file]) => { …; await uploads.release(tx, 'avatar', { target: userId, files: [previous.image] }) }`.
-- `prepare(files)` — долгое до транзакции: перекодировать HEIC, проверить фото, снять превью. Его итог приходит третьим аргументом в `save`, а отказ из него
-  отказывает всей записи. Повтор может выполнить его второй раз.
-- `file.type` — настоящий тип по первым байтам, если правило называет форматы: PNG под именем `.jpg` придёт как `image/png`. Перекодируете файл — кладите
-  его под тем же ключом.
-- Предел из настроек — вторым правилом в ручке билета: `const problem = fileRule({ maxMb: settings.maxMb }).check(file)`.
-- Отказы — со словами для человека: 400 и 422. Код `UPLOAD_NOT_FOUND` — файл надо загрузить заново; `uploadFiles` со следующим вызовом сделает это сам.
+- `prepare(files)` is slow work before the transaction: re-encoding HEIC, checking a photo, making a preview. Its result is the third argument of
+  `save`, and its refusal refuses the whole write. A repeat may run it again.
+- `file.type` is the real type by the first bytes when the rule names formats: a PNG named `.jpg` arrives as `image/png`. A file you re-encode goes
+  under the same key.
+- A limit from settings is a second rule in the ticket endpoint: `const problem = fileRule({ maxMb: settings.maxMb }).check(file)`.
+- Refusals carry words for a person: 400 and 422. The code `UPLOAD_NOT_FOUND` means the file has to be uploaded again, and `uploadFiles` does that
+  itself: at once when it had sent files it remembered — the same `File` may have gone to another form before — and with the next call otherwise.
 
-## Удаление
+## Deleting
 
-Файлы стирает одна уборка, `collect`, раз в час: невостребованные сутки и те, что отдал `release`. Раньше срока их не стирает никто, поэтому откат
-удаления ничего не теряет, а упавшее хранилище или под только откладывают уборку. `release` берёт из базы и ключи, и публичные адреса; что лежит не в
-каталоге цели, не тронет. `onDelete(key)` зовётся перед файлом: превью, запись в кеше.
+One clean-up erases files, `collect`, once an hour: those nobody wrote within a day, and those `release` handed over. Nothing is erased earlier, so a
+rolled-back deletion loses nothing, and a storage or a pod that is down only postpones the work. The other side of it: a deleted file, a replaced
+public avatar too, stays reachable by its address for up to an hour. `onDelete(key)` is called before the file: previews, a cache entry. Tickets of
+a purpose this build does not know are left alone, with a line in the log: their files stay until the purpose is back under that name.
 
-## Когда браузер не достаёт до хранилища
+`release` takes keys and public addresses as the database holds them, but only inside `folder(target)`: otherwise a record holding a foreign address
+would delete someone else's file. Anything else stays in the storage and is named in the log. Files of an older layout are accepted once the purpose
+names their folders — for `release` only, nothing is written there:
+
+```ts
+contract: { rule: FILE_RULES.contract, folder: (dealId) => `deals/${dealId}/files`, formerFolders: (dealId) => [`deals/${dealId}`] },
+```
+
+Name them as narrowly as the old layout allows: a former folder opens everything under it to the records of that target.
+
+## When the browser cannot reach the storage
 
 ```ts
 // server/api/uploads.put.ts
 export default uploads.relay
 
-// nuxt.config.ts — файлам больше 128 МБ
+// nuxt.config.ts — for files over 128 MB
 stack: { server: { bodyLimitsMb: { '/api/uploads': 500 } } }
 ```
 
-С `relayUrl` файл, который не принял сам бакет, едет через сервер потоком: 200 МБ прибавляют ему единицы мегабайт памяти. Молчащий хост вкладка ждёт пять секунд
-и только на первом файле. Годится и бакету, где не настроен CORS: заработает CORS — файлы сами пойдут напрямую. Middleware проекта — на `defineMiddleware`
-из `nitro`: на `nuxt/server` он складывает тело каждого запроса в память целиком.
+With `relayUrl`, a file the storage did not take travels through the server as a stream: 200 MB add single megabytes to its memory. The tab takes a
+storage for unreachable only when no answer came and not a byte had left, and only while the server gets through; a refusal or a connection cut later
+concerns that file alone. A silent host is waited for five seconds, on the first file only. A bucket without CORS works this way too, and once CORS is
+set up, files go direct by themselves. Write the project's middleware with `defineMiddleware` from `nitro`: with `nuxt/server` every request body is
+held in memory whole.
 
-## Ночная сверка
+## The nightly audit
 
 ```ts
 const refs = await db.select({ key: dealFiles.key }).from(dealFiles)
 const { lost, orphans } = await uploads.audit(refs.map(({ key }) => key))
 ```
 
-`lost` — записи, у которых нет файла, `orphans` — файлы старше двух суток, на которые никто не ссылается; ничего не меняет. Передавайте ключи или публичные
-адреса из всех таблиц сразу: файл, о котором не сказали, окажется лишним. Копии, которых в базе нет (превью), отсейте по каталогу сами. Файлы, до которых не
-дошла остановившаяся уборка, тоже попадут в `orphans`.
+`lost` are records whose file is not there, `orphans` are files older than two days that nothing refers to; nothing is changed. Pass keys or public
+addresses from all tables at once: a file that was not named counts as extra. The audit looks under the `folder` of each purpose, so former folders
+with another beginning are not compared. Filter out the copies that have no row (previews) by folder yourself. Files a stopped clean-up has not
+reached show up in `orphans` too.
 
-## Ловушки
+## Traps
 
-- Проверку, которую первая попытка сама делает неправдой («место уже занято»), ставьте внутрь `prepare` или `save`. Перед `write` она откажет
-  повтору, хотя файл записан.
-- Итог `save` ждёт повтора в базе, поэтому это простой JSON: даты из него приходят строками и с первого раза.
-- Черновик живёт дольше билета: файл черновика записывайте сразу, а не при отправке.
-- Подписанная ссылка живёт 15 минут, и после записи тоже: свой файл за это время можно заменить другим того же размера и типа.
-- Прогресс на 99 — байты ушли, ждём запись. Отмена обрывает загрузку, но не запись.
-- Пока идёт `uploadFiles`, вкладка на новую версию не перезагружается; свой `isSaving` для этого не нужен.
-- Прежние вкладки пришлют адрес, а не ключ: один выпуск принимайте оба, адрес — только через `storage.keyUnder`.
+- A check the first attempt itself makes untrue («the slot is taken») goes inside `prepare` or `save`. Before `write` it refuses the repeat although
+  the file is written.
+- The result of `save` waits for a repeat in the database, so it is plain JSON: dates come back as strings, on the first answer too.
+- A draft lives longer than a ticket: write a draft's file at once, not when it is sent.
+- The signed link lives 15 minutes, after the write too: within them a person can replace their own file with another of the same size and type.
+- Progress at 99 means the bytes have left and the write is awaited. Cancel stops the upload, not the write.
+- While `uploadFiles` runs, the tab does not reload for a new version; no `isSaving` of your own is needed for it.
+- Old tabs send an address, not a key: accept both for one release, the address only through `storage.keyUnder`.
