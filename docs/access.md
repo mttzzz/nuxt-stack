@@ -106,7 +106,8 @@ POST /api/sync — not checked: ходит в чужую службу
 - `buttons: { canBan: 'POST /api/users/:id/ban' }` — признак, который приходит вместе с записью ([docs/people.md](people.md#ручка-и-кнопка)),
   и его ручка. Признаки `can…`, которых тут нет, перечислит сама таблица.
 - A button that is one field of a wider route: `canSetStatus: { route: 'PATCH /api/clients/:id', body: { statusId: 'new' } }`. The table sends
-  the route's requests once more with that field and compares the button with those.
+  the route's requests once more with that field and compares the button with those. A record that already holds what the body sets
+  is left out: setting it again changes nothing, whoever asks.
 - **Extra labels of `files`** count like record labels: a role that may change a record holding such a file lists the label in `writes`, one
   that may only see it — in `reads`.
 - **`links: ['website', 'feedbackUrl']`** — fields with a plain link. Any other `…Url`, `image` or `file` is taken for a stored file; a `…Key`

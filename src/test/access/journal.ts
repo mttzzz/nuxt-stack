@@ -44,6 +44,8 @@ export interface Journal {
   names: () => Promise<string[]>
   /** Which of these are not in any database row. */
   missing: (values: readonly string[]) => Promise<string[]>
+  /** Which of these records already hold every one of the values they have a column for, at least one. */
+  holding: (ids: readonly string[], values: Readonly<Record<string, unknown>>) => Promise<string[]>
   /** Gives people unique values of personal fields: by them the field is recognized in a response, whatever it is named there. */
   plant: (
     fields: readonly string[],
@@ -128,6 +130,27 @@ begin
       exit when is_here;
     end loop;
     if not is_here then return next id; end if;
+  end loop;
+end $$;
+
+/* The ids are primary keys. A value is compared with the column its name stands for; one without a column says nothing. */
+create function nuxt_stack_access.holding(ids text, wanted text) returns setof text language plpgsql as $$
+declare
+  target record;
+begin
+  for target in
+    select t.relation, quote_ident(k.attname) as key
+    from nuxt_stack_access.tables t
+    join pg_index i on i.indrelid = t.relation and i.indisprimary and i.indnkeyatts = 1
+    join pg_attribute k on k.attrelid = t.relation and k.attnum = i.indkey[0]
+  loop
+    return query execute format(
+      'select whole.%2$s::text from %1$s whole, lateral (
+         select count(*) as named, count(*) filter (where held.value <> asked.value) as differing
+         from jsonb_each($2) asked join jsonb_each(to_jsonb(whole)) held on lower(replace(held.key, ''_'', '''')) = lower(asked.key)
+       ) fields
+       where whole.%2$s::text in (select jsonb_array_elements_text($1)) and fields.named > 0 and fields.differing = 0',
+      target.relation, target.key) using ids::jsonb, wanted::jsonb;
   end loop;
 end $$;
 
@@ -325,6 +348,11 @@ export async function openJournal(url: string): Promise<Journal> {
     },
     async missing(values) {
       const rows: { id: string }[] = await sql`select id from nuxt_stack_access.missing(${JSON.stringify(values)}) id`
+      return rows.map(({ id }) => id)
+    },
+    async holding(ids, values) {
+      const rows: { id: string }[] = await sql`
+        select id from nuxt_stack_access.holding(${JSON.stringify(ids)}, ${JSON.stringify(values)}) id`
       return rows.map(({ id }) => id)
     },
     async plant(fields, sources, people, others) {

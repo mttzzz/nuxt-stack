@@ -76,6 +76,14 @@ async function contents(): Promise<unknown[]> {
   )
 }
 
+test('which records already hold what would be set: by the column a name stands for, one without a column says nothing', async () => {
+  const asked = ['o1', 'o2', 'r1']
+  expect(await journal.holding(asked, { name: 'А', comment: 'any' })).toEqual(['o1'])
+  expect(await journal.holding(asked, { managerId: 'o1' })).toEqual(['o2'])
+  expect(await journal.holding(asked, { name: 'А', phone: 'other' })).toEqual([])
+  expect(await journal.holding(asked, { comment: 'any' })).toEqual([])
+})
+
 test.each<[string, string, string[]]>([
   ['каскад и set null', `delete from owners where id = 'o1'`, ['-owners', '-orders', '-lines', '~owners', '~totals']],
   ['строки, неотличимые друг от друга', `insert into twins values ('раз'), ('два')`, ['+twins', '+twins']],

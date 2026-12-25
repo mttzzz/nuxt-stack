@@ -162,12 +162,13 @@ function textOf(
 }
 
 /** Checks buttons against their routes; a mismatch is added to the findings. */
-function checkButtons({ results, flags }: Walk, buttons: Readonly<Record<string, AccessButton>>): void {
+function checkButtons({ results, flags, settled }: Walk, buttons: Readonly<Record<string, AccessButton>>): void {
   for (const [name, button] of Object.entries(buttons)) {
     const [key, probe] = typeof button === 'string' ? [button, undefined] : [button.route, name]
     const own = flags.filter((flag) => flag.name === name)
     if (own.length === 0) throw new Error(`buttons: no answer carried the flag ${name}`)
     for (const { role, id, isShown } of own) {
+      if (settled.has(`${name} ${id}`)) continue
       const token = tokenOf(id)
       for (const { endpoint, shot, isOpen, status, problems, ...result } of results) {
         const isAbout =

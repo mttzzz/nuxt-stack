@@ -385,7 +385,11 @@ export function createPortal(
             event,
             body.refine((data) => Object.keys(data).length > 0, 'Нечего менять'),
           )
-          if (statusId !== undefined && !isBoss(user)) throw forbiddenAppError('Статус ставит администратор')
+          /* Only a change of status is refused: sending the present one is nothing new. */
+          if (statusId !== undefined && !isBoss(user)) {
+            const [held] = await sql`select status_id from clients where id = ${param(event)}`
+            if (held?.status_id !== statusId) throw forbiddenAppError('Статус ставит администратор')
+          }
           const write = () =>
             sql`update clients set name = coalesce(${name ?? null}, name), phone = ${phone},
               status_id = coalesce(${statusId ?? null}, status_id) where id = ${param(event)}`

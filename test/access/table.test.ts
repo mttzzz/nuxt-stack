@@ -346,6 +346,15 @@ test('a select of a kind that is not described is named', async () => {
   expect(table).toContain('\nGET /api/selects/clients — open: master, admin; not described: selectedIds\n')
 })
 
+test('a button is not judged on a record that already holds what it sets: sending it again changes nothing', async () => {
+  await database.client`update clients set status_id = 'st-new' where id = 'c-own'`
+  try {
+    expect(await problemsOf([])).toEqual([])
+  } finally {
+    await database.client`update clients set status_id = null where id = 'c-own'`
+  }
+})
+
 test('a field named as a link is not taken for a stored file', async () => {
   const table = await tableOf(['cancel-any-upload'], { links: ['url'] })
   expect(table).toContain('\nPOST /api/uploads/cancel — open: master\n')

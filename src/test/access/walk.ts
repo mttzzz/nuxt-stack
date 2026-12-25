@@ -102,6 +102,8 @@ export interface Walk {
   /** Endpoint → why it was not checked. */
   missed: ReadonlyMap<string, string>
   flags: readonly Flag[]
+  /** `button id`: the record already holds what the button's body sets, so the requests about it prove nothing about the button. */
+  settled: ReadonlySet<string>
   /** Secret columns no record of which any answer has shown. */
   unseen: readonly string[]
 }
@@ -604,5 +606,11 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
   const stranger = roles.find((role) => statusesOf(role) === statusesOf(GUEST))
   if (stranger !== undefined)
     throw new Error(`people: the server takes "${stranger}" for a guest — the cookie did not work`)
-  return { results, missed, flags, unseen: secrets.unseen() }
+  /* Every write is undone by now. Setting what a record already holds is no change, and a route lets that in to whoever may not change it. */
+  const settled = new Set<string>()
+  for (const [name, button] of Object.entries(buttons)) {
+    if (typeof button === 'string') continue
+    for (const id of await journal.holding(records.ids, button.body)) settled.add(`${name} ${id}`)
+  }
+  return { results, missed, flags, settled, unseen: secrets.unseen() }
 }
