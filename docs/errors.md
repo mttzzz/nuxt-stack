@@ -140,8 +140,23 @@ export default defineNuxtPlugin((nuxtApp) => {
 - Экран ждёт свежих данных, хотя прежние в кеше (`refetchOnMount: 'always'` и заготовка до `isFetchedAfterMount`), — полоска скажет о долгом
   ответе и ему.
 - Шапок на странице несколько — полоска одна, в первой видимой.
-- Таблица `useInfiniteRows`: о первой загрузке и о следующей странице говорит её `failure`, а упавшее тихое обновление (`refreshHead` по событию)
-  называет полоска: «Данные не обновляются с 12:40». Записей она не касается: там `onWriteFailure`.
+- Таблица `useInfiniteRows`: полоска говорит о первой загрузке, о следующей странице и об упавшем тихом обновлении (`refreshHead` по событию). Свою
+  панель под таблицей покажите только об отказе по делу: `list.failure.value && !isOutage(list.failure.value)`. Записей полоска не касается: там
+  `onWriteFailure`.
+- Чтение своего хранилища, мимо vue-query и `/tables`, отдайте ей сами, внутри `setup` или своей области эффектов:
+
+  ```ts
+  import { watchDirectRead } from '@mttzzz/nuxt-stack/query'
+
+  watchDirectRead({
+    error: () => failed.value, // держите до ответа, а не до новой попытки: иначе полоска мигает
+    hasData: () => items.value.length > 0,
+    retry: () => load(),
+  })
+  ```
+
+  Данные на экране есть, но перестали обновляться — ещё `staleSince: () => loadedAt.value`.
+
 - С `componentDetection` у Nuxt UI назовите в нём `'Alert'` и `'Button'`.
 
 ## `$fetch` без повторов
