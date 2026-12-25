@@ -25,8 +25,9 @@ const FILES = {
 
 export default defineNuxtConfig({ modules: ['@nuxt/ui'], runtimeConfig: { mail: process.env.MAIL_FROM, limits } })
 `,
-  'config/limits.ts': "import { MAX } from './max.ts'\n\nexport const limits = { MAX }\n",
-  'config/max.ts': 'export const MAX = 1\n',
+  /* За scripts сам Nuxt не следит, но этот файл — часть конфига. */
+  'config/limits.ts': "import { MAX } from '../scripts/max.ts'\n\nexport const limits = { MAX }\n",
+  'scripts/max.ts': 'export const MAX = 1\n',
   'modules/audit.ts': 'export default () => {}\n',
   'bun.lock': '{}\n',
   'locales/ru.json': '{ "price": "Цена" }\n',
@@ -69,7 +70,7 @@ const gone =
 describe('готовит заново', () => {
   it.each<[string, (project: Project) => void]>([
     ['настройка в конфиге', edit('nuxt.config.ts', "['@nuxt/ui']", "['@nuxt/ui', '@nuxt/icon']")],
-    ['файл, который конфиг берёт через другой', edit('config/max.ts', '1', '2')],
+    ['файл, который конфиг берёт через другой', edit('scripts/max.ts', '1', '2')],
     ['файл каталога, о котором пакет не знает: его мог прочитать модуль', edit('locales/ru.json', 'Цена', 'Стоимость')],
     ['модуль проекта', edit('modules/audit.ts', '{}', '{ return 1 }')],
     ['новый модуль проекта', added('modules/export.ts', 'export default () => {}\n')],
@@ -110,6 +111,12 @@ describe('готовит заново', () => {
     expect(project.prepares()).toBe(2)
   })
 
+  it('подготовленный проверкой .nuxt — другого проекта, а не этого', async () => {
+    const project = createProject({ files: FILES })
+    await run(project, ['prepare'], { NUXT_STACK_PREPARED: '/my-app' })
+    expect(project.prepares()).toBe(1)
+  })
+
   it('.nuxt пересобрала другая команда Nuxt', async () => {
     const project = await prepared()
     expect(await startBun(project.root, ['--bun', 'nuxt', 'dev']).exited).toBe(0)
@@ -123,6 +130,15 @@ describe('готовит заново', () => {
     project.write('.tmp/broken', '')
     expect(await run(project, ['prepare'])).toMatchObject({ code: 1, last: expect.stringContaining('с кодом 3') })
     project.remove('.tmp/broken')
+    expect(await run(project, ['prepare'])).toMatchObject({ code: 0 })
+    expect(project.prepares()).toBe(3)
+  })
+
+  it('прошлая упала, когда .nuxt держал dev-сервер: его она правит на месте и могла бросить на половине', async () => {
+    const project = await prepared()
+    for (const file of ['app/pages/orders.vue', '.tmp/dev', '.tmp/broken']) project.write(file, '')
+    expect(await run(project, ['prepare'])).toMatchObject({ code: 1 })
+    for (const file of ['app/pages/orders.vue', '.tmp/broken']) project.remove(file)
     expect(await run(project, ['prepare'])).toMatchObject({ code: 0 })
     expect(project.prepares()).toBe(3)
   })
@@ -179,11 +195,19 @@ describe('готовит заново', () => {
 describe('не готовит', () => {
   it.each<[string, (project: Project) => void]>([
     ['ничего не менялось', () => {}],
+    [
+      'файл в корне записан заново тем же',
+      ({ remove, write }) => {
+        remove('bun.lock')
+        write('bun.lock', FILES['bun.lock'])
+      },
+    ],
     ['тело страницы', edit('app/pages/index.vue', 'const count = 1', 'const count = 2')],
     ['вид компонента', edit('app/components/Price.vue', '1', '2')],
     ['тело ручки', edit('server/api/orders.get.ts', '[]', '[1]')],
     ['экспорт в модуле сервера', edit('server/modules/orders.ts', 'list', 'find')],
-    ['тесты и документы', ({ write }) => [write('test/unit/b.test.ts', ''), write('docs/b.md', '')]],
+    ['тесты', added('test/unit/b.test.ts', '')],
+    ['документы', ({ write }) => [write('docs/b.md', ''), write('AGENTS.md', '')]],
   ])('%s', async (_name, change) => {
     const project = await prepared()
     change(project)

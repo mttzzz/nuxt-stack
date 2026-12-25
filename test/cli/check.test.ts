@@ -14,6 +14,8 @@ afterEach(removeProjects)
 const GREEN_TEST = "import { it } from 'bun:test'\n\nit('складывает', () => {})\n"
 const RED_TEST = "import { expect, it } from 'bun:test'\n\nit('считает НДС', () => {\n  expect(18).toBe(20)\n})\n"
 
+const PROCESSES = join(import.meta.dirname, '../../src/test/stack/processes.ts')
+
 /** Программа вместо линтера: говорит `text` и выходит с `code`. */
 const says = (text: string, code: number): string => `console.log(${JSON.stringify(text)})\nprocess.exit(${code})\n`
 const OK = { 'ok.ts': says('чисто', 0) }
@@ -77,26 +79,33 @@ describe('итог', () => {
     expect(project.read('.tmp/check/test-unit.log')).toContain('(pass) зелёный 99')
   })
 
-  it('незакоммиченное названо, и правка посреди проверки тоже', async () => {
-    const project = createProject({
-      scripts: { lint: 'bun lint.ts' },
-      files: { 'lint.ts': "await Bun.write('new.ts', '')\n" },
-    })
+  it.each([
+    ['появилось посреди проверки', "await Bun.write('new.ts', '')\n", false],
+    ['исчезло посреди проверки', "await Bun.file('new.ts').delete()\n", true],
+  ])('незакоммиченное названо, даже если оно %s', async (_name, lint, isThere) => {
+    const project = createProject({ scripts: { lint: 'bun lint.ts' }, files: { 'lint.ts': lint } })
+    if (isThere) project.write('new.ts', '')
     const { last } = await run(project, ['check'])
     expect(last).toEndWith(' и незакоммиченное')
     expect(project.result().dirty).toBe(true)
-
-    project.write('lint.ts', '')
-    expect((await run(project, ['check'])).last).toEndWith(' и незакоммиченное')
   })
 
-  it('шаг погасила система — сказано, чем', async () => {
+  it('шаг погасила система — он красный, и сказано, чем', async () => {
     const project = createProject({
-      scripts: { lint: 'bun lint.ts' },
-      files: { 'lint.ts': "process.kill(process.pid, 'SIGKILL')\n" },
+      scripts: { lint: 'bun self.ts', 'test:unit': 'bun runner.ts' },
+      files: {
+        'self.ts': "process.kill(process.pid, 'SIGKILL')\n",
+        /* Сам `bun run`: код выхода у него тогда пустой. */
+        'runner.ts': `import { argvOf, parentOf } from '${PROCESSES}'
+let pid = process.pid
+while (!argvOf(pid).includes('--no-orphans')) pid = parentOf(pid)
+process.kill(pid, 'SIGKILL')
+`,
+      },
     })
-    const { code, output } = await run(project, ['check'])
+    const { code, output, last } = await run(project, ['check'])
     expect(output).toContain('terminated by signal SIGKILL')
+    expect(last).toStartWith('КРАСНО: lint, test:unit — ')
     expect(code).toBe(1)
   })
 })
@@ -125,8 +134,18 @@ while (!others.every((other) => existsSync(\`.tmp/here-\${other}\`))) {
     expect(code).toBe(0)
   })
 
-  it('.nuxt готов до всех, и готовят его один раз', async () => {
-    const needsNuxt = "if (!(await Bun.file('.nuxt/ready').exists())) throw new Error('нет .nuxt')\n"
+  it.each<[string, (project: Project) => void]>([
+    ['обычный проект', () => {}],
+    ['имена файлов сменились посреди проверки', ({ write }) => write('.tmp/edit', '')],
+    ['пропускать подготовку в этом проекте нельзя', ({ write }) => write('.tmp/import', '../../../base/price')],
+  ])('.nuxt готов до всех, и готовят его один раз: %s', async (_name, change) => {
+    const needsNuxt = `const isReady = () => Bun.file('.nuxt/ready').exists()
+if (await Bun.file('.tmp/edit').exists()) await Bun.write('app/pages/new.vue', '')
+for (let i = 0; i < 30; i += 1) {
+  if (!(await isReady())) throw new Error('нет .nuxt')
+  await Bun.sleep(10)
+}
+`
     const project = createProject({
       scripts: {
         lint: 'bun reads.ts',
@@ -136,6 +155,7 @@ while (!others.every((other) => existsSync(\`.tmp/here-\${other}\`))) {
       },
       files: { 'reads.ts': needsNuxt },
     })
+    change(project)
     const { code, output } = await run(project, ['check'])
     expect({ code, output }).toMatchObject({ code: 0 })
     expect(project.prepares()).toBe(1)
@@ -342,6 +362,20 @@ await Bun.write('.tmp/hangs', '')
 setInterval(() => {}, 1_000)
 `
   const alive = ({ root }: Project): string[] => processesOf(root).map(({ argv }) => argv.join(' '))
+
+  it('шаги, которые вышли по сигналу сами, — не упавшие, и итога нет', async () => {
+    const project = createProject({
+      scripts: { lint: 'bun waits.ts', 'test:unit': 'bun waits.ts' },
+      files: { 'waits.ts': 'setInterval(() => {}, 1_000)\n' },
+    })
+    const running = start(project, ['check'])
+    const waiting = (): number => alive(project).filter((command) => command.includes('waits.ts')).length
+    await until('оба шага идут', () => waiting() >= 2, 120_000)
+    running.kill('SIGINT')
+    expect(await running.exited).toBe(130)
+    expect(running.output()).toBe('ПРЕРВАНО: итога нет\n')
+    expect(existsSync(join(project.root, '.tmp/check/result.json'))).toBe(false)
+  })
 
   it.each([
     ['SIGINT', 130],

@@ -16,12 +16,12 @@ import { type Running, startCli } from '../../stack/helpers/process.ts'
 
 const REPO = join(import.meta.dirname, '../../..')
 
-/* Вместо Nuxt: чистит `.nuxt`, как настоящий, и пишет его заново. Настоящий — в prepare-nuxt.test.ts. */
+/* Вместо Nuxt: чистит `.nuxt`, как настоящий, если его не держит dev-сервер, и пишет заново. Настоящий — в prepare-nuxt.test.ts. */
 const FAKE_NUXT = `#!/usr/bin/env bun
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 mkdirSync('.tmp', { recursive: true })
 appendFileSync('.tmp/prepares', 'раз\\n')
-rmSync('.nuxt', { recursive: true, force: true })
+if (!existsSync('.tmp/dev')) rmSync('.nuxt', { recursive: true, force: true })
 mkdirSync('.nuxt/types', { recursive: true })
 if (existsSync('.tmp/broken')) process.exit(3)
 while (existsSync('.tmp/hold')) await Bun.sleep(10)

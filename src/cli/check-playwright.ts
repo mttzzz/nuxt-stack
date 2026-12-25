@@ -19,11 +19,6 @@ export default class CheckReporter {
     config.forbidOnly = true
   }
 
-  /** Иначе Playwright решил бы, что печатать уже есть кому, и промолчал бы сам. */
-  printsToStdio(): boolean {
-    return false
-  }
-
   onBegin(suite: playwright.Suite): void {
     this.#tests = suite.allTests()
   }

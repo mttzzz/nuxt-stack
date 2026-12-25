@@ -10,7 +10,7 @@ import { findCalls, readSource, readVueSource, specifiersOf } from '../test/guar
 import { filesOf, PACKAGE_SOURCES } from '../test/stack/build.ts'
 
 const MARK = '.nuxt/nuxt-stack.prepared'
-/* Здесь Nuxt ничего не ищет. Любой другой каталог, и незнакомый, — его вход: модуль вправе читать что угодно. */
+/* Здесь Nuxt ничего не ищет, как и в `*.md` корня. Всё остальное, и незнакомое, — его вход: модуль вправе читать что угодно. */
 const FOREIGN = new Set(['deploy', 'dist', 'docs', 'drizzle', 'lanes', 'node_modules', 'scripts', 'services', 'test'])
 const PAGE_MACRO = /\bdefine(?:PageMeta|RouteRules)\(/gu
 
@@ -50,10 +50,12 @@ function fingerprint(root: string): string {
     hash.update(`${name}\0`).update(value).update('\0')
   }
   const isWatched = (name: string, isDirectory: boolean): boolean =>
-    existsSync(join(root, name)) && !(isDirectory && (name.startsWith('.') || FOREIGN.has(name)))
+    existsSync(join(root, name)) && !(isDirectory ? name.startsWith('.') || FOREIGN.has(name) : name.endsWith('.md'))
   const watched = readdirSync(root, { withFileTypes: true })
     .filter((entry) => isWatched(entry.name, entry.isDirectory()))
     .flatMap(({ name }) => filesOf(join(root, name)))
+    /* Каталог отдаёт имена как попало: git и редактор пишут файл заново, и он встаёт на другое место. */
+    .toSorted()
   for (const file of watched) add(file, relevantText(relative(root, file), file))
 
   const config = configSources(root)
@@ -88,6 +90,10 @@ function overlooked(root: string): string | undefined {
 
 export function main(): void {
   const root = process.cwd()
+  if (process.env.NUXT_STACK_PREPARED === root) {
+    console.log('.nuxt готов: его подготовила nuxt-stack check')
+    return
+  }
   const mark = join(root, MARK)
   let inputs: string | undefined
   try {

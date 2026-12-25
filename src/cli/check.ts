@@ -171,6 +171,8 @@ async function execute({ fast, heavy, needsNuxt }: Plan, loadStack: () => Promis
   const isGreen = (): boolean => steps.every(({ code }) => code === 0)
   /* Один раз и до всех: `.nuxt` читают и линт, и типы, и тесты компонентов. */
   if (needsNuxt) steps.push(await run('prepare', [fileURLToPath(new URL('./index.ts', import.meta.url)), 'prepare']))
+  /* Дальше `.nuxt` не трогают до конца проверки: из-за правки посреди неё он исчезал бы из-под соседних шагов. */
+  process.env.NUXT_STACK_PREPARED = process.cwd()
   if (isGreen()) steps.push(...(await Promise.all(fast.map((step) => run(step)))))
   if (isGreen() && heavy.length > 0 && existsSync('test/stack.ts')) steps.push(await raiseStand(loadStack))
   if (!isGreen()) return steps
@@ -214,7 +216,7 @@ export async function main(args: readonly string[], loadStack: () => Promise<Tes
   const gap = `${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ` и ещё ${missing.length - 3}` : ''}`
   if (missing.length > 0) {
     console.log(
-      '○ Чего нет на диске, того проверки не видят. Удалили сами — git rm, не приехало на эту машину — запустите там, где лежит весь чекаут',
+      '○ Проверено то, что лежит на диске. Удалили сами — git rm. Не приехало на эту машину — повторите bun run fmt:check там, где лежит весь чекаут',
     )
   }
   const verdict = {
