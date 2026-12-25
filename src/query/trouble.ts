@@ -12,10 +12,17 @@ const judges = new WeakMap<QueryClient, (error: unknown) => boolean>()
 /** `isOutage` — виноваты сервер или связь. Отказ по делу (403, 404) повтором не лечится, и слова для него — у страницы. */
 export function judgeOutages(client: QueryClient, isOutage: (error: unknown) => boolean): void {
   judges.set(client, isOutage)
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.action.type !== 'fetch') return
+    waits.set(event.query, { askedAt: Date.now(), seenAt: Date.now(), ms: 0 })
+  })
 }
 
 export interface ReadTrouble {
+  /** Отказали. */
   queries: readonly Query[]
+  /** Молчат без отказа. */
+  slow: readonly Query[]
   reads: readonly DirectRead[]
   /** Когда осмотрели: ответ новее — сбоя уже нет. */
   seenAt: number
@@ -32,9 +39,10 @@ const REFUSED_MS = 3000
 /* Молчит без отказа: шлюз ждал бы его минуты, а человек смотрит на пустой экран. */
 const SLOW_MS = 10_000
 
-/* Сколько человек ждёт ответа. Счёт — у запроса к серверу, а не у ключа: страницу закрыли и открыли снова — ждём сначала; повторы — то же
-   обещание. Считаем только время на экране: осматриваем раз в секунду, и шаг длиннее — это сон вкладки. */
-const waits = new WeakMap<object, { seenAt: number; ms: number }>()
+/* Когда спросили и сколько человек ждёт ответа. Счёт начинает сам запрос, а не осмотр: тот опаздывал бы на секунду, а начатое на странице, с
+   которой ушли, досталось бы следующей. Повторы — то же ожидание. В `ms` — только время на экране: осматриваем раз в секунду, и шаг длиннее —
+   это сон вкладки. */
+const waits = new WeakMap<Query, { askedAt: number; seenAt: number; ms: number }>()
 const MAX_STEP_MS = 2000
 
 /* Сбой этого чтения страница уже назвала сама. Новая попытка стирает его вместе с её словами, а кончатся попытки — слова вернутся: полоска в
@@ -62,12 +70,17 @@ const isUnanswered = (query: Query): boolean => {
 
 /** Сколько уже ждём ответа на этот запрос. */
 function waitedFor(query: Query): number {
-  const request = query.promise ?? query
   const now = Date.now()
-  const { seenAt, ms } = waits.get(request) ?? { seenAt: now, ms: 0 }
+  const { askedAt, seenAt, ms } = waits.get(query) ?? { askedAt: now, seenAt: now, ms: 0 }
   const waited = document.visibilityState === 'hidden' ? ms : ms + Math.min(now - seenAt, MAX_STEP_MS)
-  waits.set(request, { seenAt: now, ms: waited })
+  waits.set(query, { askedAt, seenAt: now, ms: waited })
   return waited
+}
+
+/** Ответа нет так долго, что соединение могло умереть. */
+export function isHung(query: Query): boolean {
+  const askedAt = waits.get(query)?.askedAt
+  return askedAt !== undefined && Date.now() - askedAt >= SLOW_MS
 }
 
 /** На экране есть чтение, которое ждёт ответа: посмотреть на него надо ещё раз. */
@@ -90,16 +103,15 @@ export function readTrouble(client: QueryClient, before?: ReadTrouble): ReadTrou
   const slow: Query[] = []
   const queries = shown.filter((query) => {
     const { state } = query
-    /* Сказанное помним до ответа: новая попытка снимает с запроса ошибку и начинает ждать сначала, и полоска мигала бы на каждой. */
-    const isSaidSlow = before?.isSlow === true
-    const isNamed =
-      before?.queries.includes(query) === true && state.fetchStatus !== 'idle' && state.dataUpdatedAt <= before.seenAt
     if (state.status === 'success') ownWords.delete(query)
     if (state.status === 'error' && isSaid(state.error)) ownWords.add(query)
-    if (isNamed && !isSaidSlow) return true
+    /* Сказанное помним до ответа: новая попытка снимает с запроса ошибку и начинает ждать сначала, и полоска мигала бы на каждой. */
+    const isStillAsked = before !== undefined && state.fetchStatus !== 'idle' && state.dataUpdatedAt <= before.seenAt
+    if (isStillAsked && before.queries.includes(query)) return true
     if (!isUnanswered(query)) return state.status === 'error' && isExpected(query) && isSilent(state.error)
     const waited = waitedFor(query)
     if (!isExpected(query)) return false
+    const isNamed = isStillAsked && before.slow.includes(query)
     if (state.fetchFailureCount > 0) {
       return (isNamed || waited >= REFUSED_MS) && !ownWords.has(query) && isSilent(state.fetchFailureReason)
     }
@@ -112,7 +124,7 @@ export function readTrouble(client: QueryClient, before?: ReadTrouble): ReadTrou
   })
   const seenAt = Date.now()
   if (queries.length + reads.length === 0) {
-    return slow.length === 0 ? undefined : { queries: slow, reads, seenAt, isPartial: false, isSlow: true }
+    return slow.length === 0 ? undefined : { queries, slow, reads, seenAt, isPartial: false, isSlow: true }
   }
   const isPartial =
     shown.some((query) => isExpected(query) && query.state.data !== undefined) ||
@@ -121,10 +133,10 @@ export function readTrouble(client: QueryClient, before?: ReadTrouble): ReadTrou
   const isMissing =
     reads.some((read) => read.staleSince === undefined) ||
     queries.some(({ state }) => state.data === undefined || state.fetchMeta?.fetchMore !== undefined)
-  if (isMissing) return { queries, reads, seenAt, isPartial, isSlow: false }
+  if (isMissing) return { queries, slow, reads, seenAt, isPartial, isSlow: false }
   const loadedAt = [
     ...queries.map(({ state }) => state.dataUpdatedAt),
     ...reads.flatMap((read) => read.staleSince?.() ?? []),
   ]
-  return { queries, reads, seenAt, isPartial, isSlow: false, staleSince: Math.min(...loadedAt) }
+  return { queries, slow, reads, seenAt, isPartial, isSlow: false, staleSince: Math.min(...loadedAt) }
 }

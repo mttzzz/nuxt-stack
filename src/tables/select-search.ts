@@ -19,6 +19,7 @@ import {
 } from 'vue'
 
 import { watchDirectRead } from '../errors/direct-reads.ts'
+import { isFields } from '../errors/fields.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
 import { RetryIcon } from '../icons.ts'
 import { cacheGeneration } from './cache.ts'
@@ -109,6 +110,12 @@ interface AnySelectSearch extends Omit<SelectSearch<Value>, 'labelOf'> {
   value(): Value | Value[] | undefined
   setSelected(item: Selected): void
   setSelectedByValue(value: Value | Value[] | null | undefined): Promise<void>
+}
+
+/** Щёлкнули мышью или пальцем: Enter в списке Nuxt UI — тоже щелчок, но программный. */
+function isByHand(event: Event): boolean {
+  const detail: unknown = Reflect.get(event, 'detail')
+  return isFields(detail) && detail.originalEvent instanceof Event && detail.originalEvent.isTrusted
 }
 
 const isOptions = (body: unknown): body is SelectOption[] => Array.isArray(body)
@@ -436,10 +443,12 @@ export function useSelectSearch(settings: SelectSearchOptions<Value>): AnySelect
       void retry()
     },
   }
-  /* Ответа на набранное ещё нет: нажатый сразу Enter и щелчок выбрали бы строку прежней выдачи — чужую запись. */
+  /* Ответа на набранное ещё нет, на экране прежняя выдача. Enter взял бы подсвеченную в ней строку вслепую, а щелчком человек берёт ту, что
+     видит. */
   const notYet = (item: SelectMenuItem): SelectMenuItem => ({
     ...item,
     onSelect(event) {
+      if (isByHand(event)) return
       event.preventDefault()
       focusInput(event)
     },

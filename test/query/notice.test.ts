@@ -135,9 +135,9 @@ describe.each(engines)('$name', ({ launch }) => {
 
     test('сервер лежит при открытии -> сказано через три секунды, а не после всех повторов; ожил -> полоски нет', async () => {
       await open('/?retrying', say(503))
-      await pass(2000)
+      await pass(1000)
       expect(await strip().count()).toBe(0)
-      await pass(2000)
+      await pass(3000)
       expect(await words()).toEqual(MISSING)
       expect(reads).toBeLessThan(4)
 
@@ -163,7 +163,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await page.getByText('Заказ 1').waitFor()
       answer = say(503)
       await reread()
-      await pass(2000)
+      await pass(1000)
       expect(await strip().count()).toBe(0)
       await pass(4000)
       expect((await words())[0]).toStartWith('Данные не обновляются с ')
@@ -185,9 +185,9 @@ describe.each(engines)('$name', ({ launch }) => {
 
     test('сервер молчит десять секунд -> сказано; сами не прерываем, «Повторить» спрашивает заново', async () => {
       await open('/', hang)
-      await pass(8000)
+      await pass(7000)
       expect(await strip().count()).toBe(0)
-      await pass(4000)
+      await pass(5000)
       expect(await words()).toEqual(['Сервер отвечает дольше обычного', 'Ждём. Можно спросить ещё раз.', 'Повторить'])
       await pass(120_000)
       expect(reads).toBe(1)
@@ -245,6 +245,38 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(reads).toBe(2)
     })
 
+    test('после отказа новый запрос замолчал -> прерываем сами, но не при возврате на вкладку', async () => {
+      await open('/', say(500))
+      await strip().waitFor()
+      answer = hang
+      await pass(32_000)
+      expect(reads, 'спросили сами').toBe(2)
+      await pass(20_000)
+      await show(false)
+      await show(true)
+      await pass(1000)
+      expect(reads).toBe(2)
+
+      answer = say(200)
+      await pass(45_000)
+      await page.getByText('Заказ 1').waitFor()
+      await strip().waitFor({ state: 'detached' })
+      expect(reads).toBe(3)
+    })
+
+    test('одно чтение отказало, другое молчит -> «Повторить» спрашивает сразу о двух', async () => {
+      await open('/?menu=asks', (route) => (route.request().url().endsWith('?menu') ? hang() : say(500)(route)))
+      await strip().waitFor()
+      await pass(12_000)
+      const before = asked.length
+      answer = say(200)
+      await askAgain()
+      await page.getByText('Заказ 1').waitFor()
+      expect(asked.slice(before).toSorted()).toEqual(['', '?menu'])
+      await pass(1000)
+      expect(await strip().count()).toBe(0)
+    })
+
     test('возврат на вкладку долгое чтение не прерывает', async () => {
       await open('/', hang)
       await pass(12_000)
@@ -262,9 +294,9 @@ describe.each(engines)('$name', ({ launch }) => {
       await show(false)
       await pass(30_000)
       await show(true)
-      await pass(8000)
+      await pass(6000)
       expect(await strip().count()).toBe(0)
-      await pass(4000)
+      await pass(6000)
       await strip().waitFor()
     })
 
@@ -274,10 +306,10 @@ describe.each(engines)('$name', ({ launch }) => {
       await leave()
       await page.getByRole('link', { name: 'Назад' }).click()
       await page.getByRole('heading', { name: 'Заказы' }).waitFor()
-      await pass(8000)
+      await pass(7000)
       expect(reads).toBe(2)
       expect(await strip().count()).toBe(0)
-      await pass(4000)
+      await pass(5000)
       await strip().waitFor()
     })
 
@@ -288,9 +320,9 @@ describe.each(engines)('$name', ({ launch }) => {
       answer = hang
       await page.getByRole('link', { name: 'За свежими' }).click()
       await page.getByText('Ждём свежих').waitFor()
-      await pass(8000)
+      await pass(7000)
       expect(await strip().count()).toBe(0)
-      await pass(4000)
+      await pass(5000)
       expect((await words())[0]).toBe('Сервер отвечает дольше обычного')
       answer = say(200)
       await askAgain()

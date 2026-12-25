@@ -152,6 +152,21 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     await until(() => options().count(), 0)
   })
 
+  test('селект формы: набрали, ответ едет, а нужная строка уже на экране → щелчок её выбирает', async () => {
+    await open('/select')
+    await page.route(
+      (url) => url.searchParams.has('search'),
+      () => new Promise<void>(() => {}),
+    )
+    await page.getByLabel('Ответственный').click()
+    await options().first().waitFor()
+    await page.keyboard.type('Юрий')
+    await until(async () => asked.at(-1)?.searchParams.get('search'), 'Юрий')
+    await options().filter({ hasText: 'Юрий Зайцев' }).click()
+    await until(query, 7)
+    await until(() => options().count(), 0)
+  })
+
   describe('добавление', () => {
     test('редактор открывается и остаётся открытым, как бы долго список ни уезжал', async () => {
       await open()

@@ -33,6 +33,13 @@ async function answerOf(required: boolean): Promise<{ answer: unknown; waitedMs:
   throw new Error('waitForSession не ответил за 200 секунд')
 }
 
+/** С этого запроса сервер молчит на каждый. */
+function silence(server: AuthServer): void {
+  void server.hold().reached.then(() => {
+    silence(server)
+  })
+}
+
 test.each([
   ['вошёл', signedIn(), true],
   ['сессии нет', null, false],
@@ -79,17 +86,47 @@ test('сервис лежит дольше двух минут — страни�
 })
 
 test.each<[string, AuthServer['session'], (server: AuthServer) => void]>([
-  ['с первого чтения', signedIn(), (server) => void server.hold()],
-  ['после сбоя', 503, (server) => void setTimeout(() => void server.hold(), 1_000)],
-])('сервер принял запрос и молчит, %s — через две минуты страница ошибки 503', async (_name, session, silence) => {
-  silence(start(session).server)
+  ['с первого чтения', signedIn(), silence],
+  ['после сбоя', 503, (server) => void setTimeout(silence, 1_000, server)],
+])(
+  'сервер принимает запросы и молчит, %s — через две минуты страница ошибки 503',
+  async (_name, session, fallSilent) => {
+    const { server } = start(session)
+    fallSilent(server)
+    const { answer, waitedMs } = await answerOf(true)
+    expect(answer).toMatchObject({ statusCode: 503, fatal: true, message: expect.stringContaining('недоступен') })
+    expect(waitedMs).toBeWithin(120_000, 120_010)
+    const { reads } = server
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(server.reads, 'ответа уже никто не ждёт').toBe(reads)
+  },
+)
+
+test('соединение умерло, а сервер жив — через 30 секунд спрашиваем заново', async () => {
+  const { server } = start(signedIn())
+  server.hold()
   const { answer, waitedMs } = await answerOf(true)
-  expect(answer).toMatchObject({ statusCode: 503, fatal: true, message: expect.stringContaining('недоступен') })
-  expect(waitedMs).toBeWithin(120_000, 120_010)
+  expect(answer).toBe(true)
+  expect(waitedMs).toBeWithin(30_000, 30_100)
+  expect(server.reads).toBe(2)
+})
+
+test('медленный ответ не сбиваем: второй срок вдвое длиннее первого', async () => {
+  const { server } = start(signedIn())
+  server.hold()
+  /* Второй запрос уходит на 30-й секунде и отвечает через 50. */
+  setTimeout(() => {
+    const { release } = server.hold()
+    setTimeout(release, 50_000 + 1)
+  }, 29_999)
+  const { answer, waitedMs } = await answerOf(true)
+  expect(answer).toBe(true)
+  expect(waitedMs).toBeWithin(80_000, 80_100)
+  expect(server.reads).toBe(2)
 })
 
 test('открытая всем страница не ждёт молчащий сервер вечно: через две минуты открывается', async () => {
-  start(null).server.hold()
+  silence(start(null).server)
   const { answer, waitedMs } = await answerOf(false)
   expect(answer).toBe(false)
   expect(waitedMs).toBeWithin(120_000, 120_010)
