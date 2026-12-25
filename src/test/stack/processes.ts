@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const EXIT_TIMEOUT_MS = 2_000
@@ -28,10 +28,14 @@ export function environOf(pid: number): Record<string, string> {
   return env
 }
 
-/** Сборка стенда: от той, что в этом же чекауте запустил человек, её отличает только окружение. */
-export const isStandBuild = (argv: readonly string[], pid: number): boolean =>
-  argv.some((arg, index) => /(?:^|\/)nuxt$/u.test(arg) && argv[index + 1] === 'build') &&
-  environOf(pid).NUXT_TEST_MODE === '1'
+/** С этим ключом стенд запускает свою сборку; значение — отпечаток исходников. */
+export const BUILD_KEY = 'TEST_STACK_BUILD'
+
+/** Отпечаток исходников, из которых процесс собирает стенд. У сборки, которую в этом же чекауте запустил человек, его нет. */
+export const standBuildOf = (argv: readonly string[], pid: number): string | undefined =>
+  argv.some((arg, index) => /(?:^|\/)nuxt$/u.test(arg) && argv[index + 1] === 'build')
+    ? environOf(pid)[BUILD_KEY]
+    : undefined
 
 /** Командная строка процесса по аргументам; процесса нет — пусто. */
 export function argvOf(pid: number): string[] {
@@ -57,6 +61,25 @@ export function processesOf(root: string): { pid: number; argv: string[] }[] {
   })
 }
 
+/** Кто слушает порт; процессов другого пользователя не видит. */
+export function listenerOf(port: number): number | undefined {
+  const suffix = `:${port.toString(16).toUpperCase().padStart(4, '0')}`
+  const inode = ['/proc/net/tcp', '/proc/net/tcp6']
+    .flatMap((table) => (existsSync(table) ? readFileSync(table, 'utf8').split('\n') : []))
+    .map((line) => line.trim().split(/\s+/u))
+    .find(({ 1: address, 3: state }) => address?.endsWith(suffix) && state === '0A')?.[9]
+  if (inode === undefined) return undefined
+  const pid = readdirSync('/proc').find((name) => {
+    try {
+      const links = /^\d+$/u.test(name) ? readdirSync(`/proc/${name}/fd`) : []
+      return links.some((link) => readlinkSync(`/proc/${name}/fd/${link}`) === `socket:[${inode}]`)
+    } catch {
+      return false /* процесс завершился между чтениями или принадлежит другому пользователю */
+    }
+  })
+  return pid === undefined ? undefined : Number(pid)
+}
+
 /* Имя процесса стоит в скобках и само бывает со скобками и пробелами: поля отсчитываются от последней. */
 function statOf(pid: number): string[] {
   try {
@@ -69,8 +92,12 @@ function statOf(pid: number): string[] {
 
 export const parentOf = (pid: number): number => Number(statOf(pid)[1] ?? 0)
 
-/** pid вместе со временем старта: освободившийся pid система отдаёт другому процессу. `undefined` — процесса нет; зомби — тоже нет. */
+/**
+ * pid вместе со временем старта: освободившийся pid система отдаёт другому процессу. `undefined` — процесса нет; зомби — тоже нет. Процесс 1
+ * считается, только когда раннер — он сам: в поде ему достаются осиротевшие воркеры, а живёт он дольше всех.
+ */
 export function identify(pid: number): string | undefined {
+  if (pid === 1 && !argvOf(pid).includes('test')) return undefined
   const { 0: state, 19: startedAt } = statOf(pid)
   return startedAt === undefined || state === 'Z' ? undefined : `${pid}-${startedAt}`
 }
