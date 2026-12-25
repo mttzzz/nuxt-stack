@@ -26,8 +26,11 @@ export interface ChunkGuardOptions {
 }
 
 interface ChunkGuard {
-  /** Не загрузились prefetch или ленивый компонент. Вкладка работает — перезагрузить её можно, только если чанка больше нет. */
-  chunkFailed: (error: unknown) => Promise<void>
+  /**
+   * Чанк не загрузился, но вкладка работает: перезагрузить её можно, только если чанка больше нет. `isAwaited: false` — это предзагрузка по
+   * ссылке: её никто не ждёт, и вкладка со всем набранным остаётся как есть, а страницу откроет щелчок.
+   */
+  chunkFailed: (error: unknown, options: { isAwaited: boolean }) => Promise<void>
   /** Не открылась страница `target`. Клик уже не сработал — перезагружаем сразу на неё. */
   navigationFailed: (error: unknown, target: string) => void
 }
@@ -81,7 +84,9 @@ function countAttempt(): number {
 export function createChunkGuard(options: ChunkGuardOptions): ChunkGuard {
   const { buildId, report } = options
   const startedAt = Date.now()
-  let checking = false
+  /* Проверка, которая идёт: ждёт ли её исхода человек. */
+  let current: { isAwaited: boolean } | undefined
+  let isPrefetchChecked = false
 
   function reload(error: unknown, probes: string[], target?: string): void {
     if (options.retried && Date.now() - startedAt < COOLDOWN_MS) {
@@ -97,22 +102,33 @@ export function createChunkGuard(options: ChunkGuardOptions): ChunkGuard {
   }
 
   return {
-    async chunkFailed(error) {
-      if (checking || options.isLeaving() || !isStaleChunkError(error)) {
+    async chunkFailed(error, { isAwaited }) {
+      if (options.isLeaving() || !isStaleChunkError(error)) {
         return
       }
-      checking = true
+      /* Чанки пропадают разом, поэтому исход у всех один. */
+      if (current !== undefined) {
+        current.isAwaited ||= isAwaited
+        return
+      }
+      /* Мышь, проведённая по меню, роняет их подряд: хватит одной проверки на документ. */
+      if (!isAwaited && isPrefetchChecked) {
+        return
+      }
+      isPrefetchChecked ||= !isAwaited
+      const check = { isAwaited }
+      current = check
       const url = failedChunkUrl(error) ?? options.entryUrl
       const probes = url === undefined ? [] : await probeUntilMissing(url)
-      checking = false
+      current = undefined
       /* Пока проверяли, вкладку уже перезагрузил упавший переход или человек ушёл сам. */
       if (options.isLeaving()) {
         return
       }
-      if (probes.some(isMissing)) {
-        reload(error, probes)
-      } else {
+      if (!probes.some(isMissing)) {
         report({ reason: 'not-stale', error, probes, buildId })
+      } else if (check.isAwaited) {
+        reload(error, probes)
       }
     },
     navigationFailed(error, target) {

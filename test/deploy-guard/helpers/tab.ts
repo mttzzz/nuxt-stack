@@ -32,8 +32,8 @@ export interface Tab {
   path: () => string
 }
 
-export async function openTab(browser: Browser, app: App): Promise<Tab> {
-  const context = await browser.newContext({ colorScheme: 'dark' })
+export async function openTab(browser: Browser, app: App, { hasTouch = false } = {}): Promise<Tab> {
+  const context = await browser.newContext({ colorScheme: 'dark', hasTouch })
   const page = await context.newPage()
   const documents: string[] = []
   const reports: Tab['reports'] = []
