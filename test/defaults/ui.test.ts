@@ -353,6 +353,208 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     expect(await amount('4 500,50')).toEqual({ isSign: true, isMono: true, copied: '4\u00A0500,50\u00A0BYN' })
   })
 
+  describe('a phone header, tabs, steps and warnings', () => {
+    async function openPhone(width = 390): Promise<void> {
+      page = await browser.newPage({ viewport: { width, height: 844 } })
+      await page.goto(`${origin}/phone`)
+      await page.getByRole('tab', { name: 'Переписка с клиентом' }).first().waitFor()
+    }
+    const header = () => page.getByTestId('plain')
+    const widthOf = async (testid: string, name: string) =>
+      (await page.getByTestId(testid).getByRole('button', { name, exact: true }).boundingBox())!.width
+    /** Font, line height, lines shown and the clamp of a header title, the wrapper's span if it has one. */
+    const titleOf = (testid: string) =>
+      page
+        .getByTestId(testid)
+        .locator('[data-slot=title]')
+        .evaluate((title) => {
+          const text = title.querySelector('span:not([data-slot])') ?? title
+          const style = getComputedStyle(text)
+          return {
+            font: style.fontSize,
+            line: style.lineHeight,
+            lines: Math.round(text.getBoundingClientRect().height / Number.parseFloat(style.lineHeight)),
+            clamp: style.webkitLineClamp,
+          }
+        })
+    /** Where the active tab or step stands in its row, and whether the focus ring around its button has room. */
+    const activeIn = (testid: string, row: string) =>
+      page.getByTestId(testid).evaluate((root, selector) => {
+        const list = root.querySelector(selector)!
+        const inside = list.getBoundingClientRect()
+        const active = list.querySelector(':scope > [data-state=active]')!
+        const item = active.getBoundingClientRect()
+        const ringed = (active.querySelector('[data-slot=trigger]') ?? active).getBoundingClientRect()
+        return {
+          shown: item.left >= inside.left && item.right <= inside.right,
+          ring: [
+            ringed.left - inside.left,
+            inside.right - ringed.right,
+            ringed.top - inside.top,
+            inside.bottom - ringed.bottom,
+          ].every((room) => room >= 3),
+          vertical: list.scrollHeight > list.clientHeight,
+        }
+      }, row)
+    async function until(read: () => Promise<unknown>, expected: unknown): Promise<void> {
+      for (let attempt = 0; attempt < 100 && !Bun.deepEquals(await read(), expected); attempt += 1)
+        await page.waitForTimeout(50)
+      expect(await read()).toEqual(expected)
+    }
+    /** Whether the row scrolls sideways at all. */
+    const scrolls = (testid: string, row: string) =>
+      page
+        .getByTestId(testid)
+        .locator(row)
+        .evaluate((list) => {
+          list.scrollLeft = 10_000
+          return list.scrollLeft > 0
+        })
+    const cut = (testid: string) =>
+      page
+        .getByTestId(testid)
+        .locator('[data-slot=label], [data-slot=title]')
+        .evaluateAll((texts) =>
+          texts.filter((text) => text.scrollWidth > text.clientWidth + 1).map((text) => text.textContent),
+        )
+
+    test('the header is one row: a button with an icon shows only it, its words stay for a screen reader', async () => {
+      await openPhone()
+      for (const name of ['Создать', 'Добавить пользователя'])
+        expect(await widthOf('plain', name), name).toBeLessThanOrEqual(36)
+      expect(await widthOf('wrapper', 'Отмена'), 'no icon, so the words are all it has').toBeGreaterThan(50)
+      expect(await widthOf('wrapper', 'Сохранить'), '`data-worded` keeps the words').toBeGreaterThan(80)
+      const badge = (await page.getByTestId('wrapper').getByText('Активен').boundingBox())!
+      expect(badge.width, 'a badge is not a button').toBeGreaterThan(30)
+      const title = (await header().locator('[data-slot=title]').boundingBox())!
+      for (const name of ['Создать', 'Добавить пользователя']) {
+        const box = (await header().getByRole('button', { name, exact: true }).boundingBox())!
+        expect(Math.abs(box.y + box.height / 2 - title.y - title.height / 2), name).toBeLessThanOrEqual(2)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+    })
+
+    test('the title takes up to three lines at text-sm, and a class of the project wins', async () => {
+      await openPhone()
+      const plain = await titleOf('plain')
+      /* `max-sm:leading-snug` of the project, not `leading-tight` of the package. */
+      expect(plain).toMatchObject({ font: '14px', line: '19.25px', clamp: '3' })
+      expect(plain.lines).toBeGreaterThan(1)
+      expect(await titleOf('wrapper')).toMatchObject({ clamp: '3', lines: 3 })
+      const badge = (await page.getByTestId('wrapper').getByText('12').boundingBox())!
+      expect(badge.width, 'a count stays a badge').toBeLessThan(40)
+      const text = (await page
+        .getByTestId('wrapper')
+        .locator('[data-slot=title] > span:not([data-slot])')
+        .boundingBox())!
+      expect(badge.x, 'the count stays beside the title').toBeGreaterThan(text.x + text.width - 1)
+      /* A title of the project's own markup stays as before: on one line, inside the header. */
+      const custom = page.getByTestId('custom')
+      expect((await custom.locator('[data-slot=title] h1').boundingBox())!.height).toBeLessThanOrEqual(30)
+      expect((await custom.locator('[data-slot=title]').boundingBox())!.height).toBeLessThanOrEqual(64)
+      expect(await titleOf('two-lines'), 'the line clamp of a project wins').toMatchObject({ clamp: '2', lines: 2 })
+    })
+
+    test('tabs that do not fit scroll with whole labels, the active one in view, the underline in place', async () => {
+      await openPhone()
+      for (const id of ['pill', 'link']) {
+        await until(() => activeIn(id, '[role=tablist]'), { shown: true, ring: true, vertical: false })
+        expect(await cut(id), id).toEqual([])
+      }
+      const underline = await page
+        .getByTestId('link')
+        .locator('[role=tablist]')
+        .evaluate((list) => {
+          const style = getComputedStyle(list)
+          return {
+            line: style.boxShadow !== 'none' || style.borderBottomWidth !== '0px',
+            gap:
+              list.getBoundingClientRect().bottom -
+              list.querySelector('[data-slot=indicator]')!.getBoundingClientRect().bottom,
+          }
+        })
+      expect(underline).toEqual({ line: true, gap: 0 })
+      /* From the keyboard, the link tab draws its ring inside itself: a project may leave no padding around the list. */
+      const link = page.getByTestId('link')
+      await link.getByRole('tab', { selected: true }).focus()
+      await page.keyboard.press('ArrowLeft')
+      expect(await link.locator(':focus-visible').evaluate((tab) => getComputedStyle(tab).outlineOffset)).toBe('-3px')
+      for (const id of ['pill', 'link']) expect(await scrolls(id, '[role=tablist]'), id).toBe(true)
+    })
+
+    test('a stepper that does not fit scrolls, the active step in view, titles in whole words', async () => {
+      await openPhone()
+      await until(() => activeIn('steps', '[data-slot=header]'), { shown: true, ring: true, vertical: false })
+      expect(await cut('steps')).toEqual([])
+      expect(await scrolls('steps', '[data-slot=header]')).toBe(true)
+    })
+
+    test('a wide screen keeps the words, one line of title and the tabs and steps of Nuxt UI', async () => {
+      await openPhone(1280)
+      expect(await widthOf('plain', 'Создать')).toBeGreaterThan(80)
+      expect(
+        await header()
+          .locator('[data-slot=title]')
+          .evaluate((title) => getComputedStyle(title).whiteSpace),
+      ).toBe('nowrap')
+      const list = await page
+        .getByTestId('link')
+        .locator('[role=tablist]')
+        .evaluate((row) => {
+          const { borderBottomWidth, boxShadow, overflowX } = getComputedStyle(row)
+          return { borderBottomWidth, boxShadow, overflowX }
+        })
+      expect(list).toEqual({ borderBottomWidth: '1px', boxShadow: 'none', overflowX: 'visible' })
+      expect(
+        await page
+          .getByTestId('steps')
+          .locator('[data-slot=header]')
+          .evaluate((row) => getComputedStyle(row).overflowX),
+      ).toBe('visible')
+    })
+
+    test('a warning keeps dark words and a yellow icon on a light page, yellow ones on a dark page', async () => {
+      await openPhone()
+      const shade = (variable: string) =>
+        page.evaluate((name) => {
+          const probe = document.body.appendChild(document.createElement('i'))
+          probe.style.color = `var(${name})`
+          const { color } = getComputedStyle(probe)
+          probe.remove()
+          return color
+        }, variable)
+      const colors = () =>
+        page.getByTestId('warning').evaluate((root) => ({
+          title: getComputedStyle(root.querySelector('[data-slot=title]')!).color,
+          icon: getComputedStyle(root.querySelector('[data-slot=icon]')!).color,
+        }))
+      expect(await colors()).toEqual({
+        title: await shade('--ui-color-warning-800'),
+        icon: await shade('--ui-color-warning-500'),
+      })
+      /* A recoloured alert keeps its icon in its own colour. */
+      const own = await page.getByTestId('recoloured').evaluate((root) => ({
+        root: getComputedStyle(root).color,
+        icon: getComputedStyle(root.querySelector('[data-slot=icon]')!).color,
+      }))
+      expect(own.icon).toBe(own.root)
+      expect(
+        await page
+          .getByTestId('own-icon')
+          .locator('[data-slot=icon]')
+          .evaluate((icon) => getComputedStyle(icon).color),
+      ).toBe(await shade('--ui-color-neutral-900'))
+      await page.evaluate(() => {
+        document.documentElement.classList.remove('light')
+        document.documentElement.classList.add('dark')
+      })
+      expect(await colors()).toEqual({
+        title: await shade('--ui-color-warning-400'),
+        icon: await shade('--ui-color-warning-400'),
+      })
+    })
+  })
+
   describe('код страницы, на которую ведёт ссылка', () => {
     const loads = async (text = 'страница по ссылке'): Promise<number[]> => {
       const target = await chunkWith(text)

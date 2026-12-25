@@ -5,5 +5,6 @@ export default defineAppConfig({
     select: { slots: { content: 'ring-2' } },
     selectMenu: { slots: { content: 'max-w-80' } },
     dashboardGroup: { base: 'bg-default' },
+    dashboardNavbar: { slots: { title: 'max-sm:leading-snug' } },
   },
 })

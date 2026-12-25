@@ -29,7 +29,67 @@ const inView = ['sticky', 'left-1/2', 'ml-0', '-mr-[100%]', 'w-[min(100%,calc(10
   .map((name) => `[&>:not(span)]:${name}`)
   .join(' ')
 
+/* A phone header is one row: a button with an icon shows only the icon, its words stay for a screen reader (`data-worded` keeps them on the screen),
+   and the title takes the freed room. A badge is not a button and keeps its words. */
+const BUTTON = '&_:is(a,button)[data-slot=base]:not([data-worded]):has(>[data-slot=leadingIcon]'
+const iconOnly = [
+  `max-sm:[${BUTTON})]:px-1.5`,
+  `max-sm:[${BUTTON})>[data-slot=label]]:sr-only`,
+  /* Words written into the slot are bare text, which no selector reaches: a zero font hides them, and screen readers still read them. */
+  `max-sm:[${BUTTON})]:text-[0px]`,
+  `max-sm:[${BUTTON}:last-child)]:gap-0`,
+].join(' ')
+
+/* The active tab or step is in view when the page opens: by `scroll-initial-target` where the browser knows it, elsewhere by the plugin that
+   listens for this animation. */
+const ACTIVE =
+  'max-lg:data-[state=active]:[scroll-initial-target:nearest] max-lg:data-[state=active]:[animation:nuxt-stack-active_1ms]'
+
 const THEME: Theme = {
+  dashboardNavbar: {
+    slots: {
+      /* Up to three lines. The clamp is a plain class, so a project's `line-clamp` replaces it. A title of several elements stays a row, and only
+         a bare title or a wrapper's text span wraps: a title of the project's own markup would grow past the header. */
+      title: [
+        'max-sm:text-sm max-sm:leading-tight max-sm:line-clamp-3 max-sm:not-has-[*]:whitespace-normal max-sm:has-[>*+*]:flex',
+        'max-sm:[&>span:not([data-slot],:has(*),.truncate)]:whitespace-normal max-sm:[&>span:not([data-slot],:has(*),.truncate)]:line-clamp-3',
+      ].join(' '),
+      right: iconOnly,
+    },
+  },
+  /* Below the desktop layout, tabs that do not fit scroll sideways: squeezed, their labels shrank to nothing. */
+  tabs: {
+    compoundVariants: [
+      {
+        orientation: 'horizontal',
+        class: {
+          root: 'max-lg:min-w-0',
+          list: 'max-lg:overflow-x-auto max-lg:scroll-px-1',
+          trigger: `max-lg:shrink-0 ${ACTIVE}`,
+        },
+      },
+      /* A scrolling box cuts off the underline of link tabs: the line becomes an inner shadow, the layout stays. The focus ring is drawn
+         inside, as a project may take the list's padding away. */
+      {
+        orientation: 'horizontal',
+        variant: 'link',
+        class: {
+          list: 'max-lg:border-b-0 max-lg:mb-0 max-lg:shadow-[inset_0_-1px_0_var(--ui-border)]',
+          indicator: 'max-lg:bottom-0',
+          trigger: 'max-lg:focus-visible:-outline-offset-3',
+        },
+      },
+    ],
+  },
+  /* On a light page the words of a warning are dark amber; its icon stays the palette's yellow. Zero specificity: any class of the project
+     wins. */
+  alert: {
+    compoundVariants: ['soft', 'subtle'].map((variant) => ({
+      color: 'warning',
+      variant,
+      class: { icon: 'not-dark:[:where(.text-warning>&)]:text-warning-500' },
+    })),
+  },
   /* The tooltip is a single line with no width limit: long text stretched across the whole screen. `text-clip` removes its `truncate`. */
   tooltip: {
     slots: {
@@ -41,8 +101,17 @@ const THEME: Theme = {
   selectMenu: comboboxTheme,
   inputMenu: comboboxTheme,
   table: { slots: { empty: inView, loading: inView } },
-  /* The hidden screen reader line "Step 2 of 5" is hardcoded in English in reka-ui; the screen reader reads the steps themselves anyway. */
-  stepper: { slots: { root: '[&>[role=status]]:hidden' } },
+  stepper: {
+    /* The hidden screen reader line "Step 2 of 5" is hardcoded in English in reka-ui; the screen reader reads the steps themselves anyway. */
+    slots: { root: '[&>[role=status]]:hidden' },
+    /* A horizontal stepper that does not fit scrolls sideways, its titles whole words; the top padding keeps the focus ring whole. */
+    compoundVariants: [
+      {
+        orientation: 'horizontal',
+        class: { header: 'max-lg:-mt-1 max-lg:overflow-x-auto max-lg:pt-1', item: `max-lg:px-1 ${ACTIVE}` },
+      },
+    ],
+  },
   /* The area of the notices is 16 px taller than they are and would take the clicks there; the notices themselves have their own `pointer-events-auto`. */
   toaster: { slots: { viewport: 'pointer-events-none' } },
 }
@@ -55,7 +124,12 @@ export function setupInterface(nuxt: Nuxt): void {
   const runtime = createResolver(import.meta.url)
   addPlugin({ src: runtime.resolve('./runtime/number-field.client.ts'), mode: 'client' })
   if (!hasNuxtModule('@nuxt/ui', nuxt)) return
-  nuxt.options.css.unshift(runtime.resolve('./runtime/scrollbar.css'), runtime.resolve('./runtime/status-colors.css'))
+  addPlugin({ src: runtime.resolve('./runtime/reveal-active.client.ts'), mode: 'client' })
+  nuxt.options.css.unshift(
+    runtime.resolve('./runtime/scrollbar.css'),
+    runtime.resolve('./runtime/status-colors.css'),
+    runtime.resolve('./runtime/reveal-active.css'),
+  )
   addTheme(THEME, nuxt)
   setupPackageClasses(nuxt)
 }

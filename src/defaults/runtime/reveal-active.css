@@ -1,0 +1,6 @@
+/* Only the name matters: the theme starts it on the active tab or step, and `reveal-active.client.ts` listens. */
+@keyframes nuxt-stack-active {
+  from {
+    --nuxt-stack-active: 1;
+  }
+}
