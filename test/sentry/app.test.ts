@@ -348,8 +348,10 @@ describe('туннель', () => {
     expect((await fetch(`${url}/api/sentry-tunnel`, { method: 'POST' })).status).toBe(400)
   })
 
-  test.each<[string, Record<string, string>]>([
+  test.each<[string, Record<string, string | undefined>]>([
     ['SENTRY_DISABLED=1', { SENTRY_DISABLED: '1' }],
+    ['образ запущен руками, вне кластера', { KUBERNETES_SERVICE_HOST: undefined }],
+    ['дорожка с тестами', { HOSTSTACK_DB_BASE: 'my_app' }],
     ['NODE_ENV=test', { NODE_ENV: 'test' }],
   ])('тестовый стенд молчит: ни своих событий, ни пересылки — %s', async (_name, env) => {
     const quiet = spawnServer(dir, env)
@@ -361,6 +363,26 @@ describe('туннель', () => {
 
     expect([failed.status, tunnelled.status]).toEqual([500, 204])
     expect(sentry.takeEvents()).toEqual([])
+  })
+
+  test('вне кластера Sentry выключен не молча: в журнале сказано, чем его включить, и это включает', async () => {
+    const local = spawnServer(dir, { KUBERNETES_SERVICE_HOST: undefined })
+    let output = ''
+    for await (const chunk of local.stdout.pipeThrough(new TextDecoderStream())) {
+      output += chunk
+      if (output.includes('Listening on')) break
+    }
+    local.kill()
+    await local.exited
+    expect(output).toContain('Включить: SENTRY_DISABLED=0')
+
+    const asked = spawnServer(dir, { KUBERNETES_SERVICE_HOST: undefined, SENTRY_DISABLED: '0' })
+    const origin = await listeningUrl(asked)
+    await fetch(`${origin}/api/boom`)
+    await fetch(`${origin}/api/flush`, { method: 'POST' })
+    asked.kill()
+    await asked.exited
+    expect(errorsOf(sentry.takeEvents())).toEqual([['TypeError: boom']])
   })
 })
 

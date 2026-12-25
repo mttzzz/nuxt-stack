@@ -1,0 +1,171 @@
+import { expect, test } from 'bun:test'
+import { createHash, randomBytes } from 'node:crypto'
+
+import { mcp, requireMcpAuth } from '@better-auth/mcp'
+import type { BetterAuthOptions } from 'better-auth'
+import { jwt } from 'better-auth/plugins'
+
+import { openPaths, portal } from '../../src/better-auth/index.ts'
+import { ORIGIN, startServer } from './helpers/server.ts'
+
+/* ПОРТАЛ, К КОТОРОМУ ПОДКЛЮЧАЕТСЯ ВНЕШНЕЕ ПРИЛОЖЕНИЕ (OAuth 2.1, плагин `mcp`). Приложение знает один адрес, `/mcp`, остальное находит само.
+   Поэтому список из docs/sign-in.md проверяет настоящее подключение: с ним оно проходит, а без любой записи обрывается. */
+
+const RESOURCE = `${ORIGIN}/mcp`
+const REDIRECT = 'https://assistant.example.com/callback'
+
+/** Без них приложение не подключится. */
+const NEEDED = [
+  '/.well-known/oauth-protected-resource/mcp',
+  '/.well-known/oauth-authorization-server/api/auth',
+  '/oauth2/authorize',
+  '/oauth2/consent',
+  '/oauth2/token',
+]
+/** Те же документы под адресами, которые приложение пробует, если первых нет. */
+const FALLBACKS = [
+  '/.well-known/oauth-protected-resource',
+  '/.well-known/oauth-authorization-server',
+  '/.well-known/openid-configuration',
+]
+
+const start = (open: string[], options?: BetterAuthOptions) =>
+  startServer(
+    [
+      portal({ open, onClosed: () => undefined }),
+      jwt({ disableSettingJwtHeader: true }),
+      mcp({
+        loginPage: '/auth/signin',
+        consentPage: '/oauth/consent',
+        resource: RESOURCE,
+        scopes: ['openid', 'offline_access', 'data:read'],
+        clientPrivileges: ({ user }) => user?.id === 'boss',
+      }),
+    ],
+    options,
+  )
+type Server = ReturnType<typeof start>
+
+async function json<Body>(response: Response, what: string): Promise<Body> {
+  if (!response.ok) throw new Error(`${what}: ${String(response.status)}`)
+  return response.json()
+}
+
+async function createClient({ auth, signIn }: Server): Promise<string> {
+  const headers = new Headers({ cookie: await signIn('boss@example.com') })
+  const body = {
+    client_name: 'Assistant',
+    redirect_uris: [REDIRECT],
+    token_endpoint_auth_method: 'none',
+    grant_types: ['authorization_code', 'refresh_token'],
+    scope: 'offline_access data:read',
+    resources: [RESOURCE],
+  }
+  // @ts-expect-error -- список плагинов у помощника без имён, и серверных ручек `mcp` тип не знает
+  const client: { client_id: string } = await auth.api.adminCreateOAuthClient({ headers, body })
+  return client.client_id
+}
+
+/** Подключение от первого запроса без токена до продлённого доступа. Человек в портал ещё не вошёл. */
+async function connect(server: Server, verification: { jwksUrl?: string } = {}): Promise<void> {
+  const { auth, call, askCode, letters } = server
+  const client = await createClient(server)
+  const readData = requireMcpAuth(auth, () => new Response('данные'), { resource: RESOURCE, ...verification })
+
+  /* Где что лежит. */
+  const refusal = await readData(new Request(RESOURCE))
+  const resourceUrl = /resource_metadata="(?<url>[^"]+)"/u.exec(refusal.headers.get('www-authenticate') ?? '')
+  const about = await json<{ authorization_servers: string[] }>(await call(resourceUrl!.groups!.url!), 'ресурс')
+  const issuer = new URL(about.authorization_servers[0]!)
+  const place = `${issuer.origin}/.well-known/oauth-authorization-server${issuer.pathname}`
+  const { authorization_endpoint, token_endpoint } = await json<Record<string, string>>(
+    await call(place),
+    'сервер авторизации',
+  )
+
+  /* Человек: вход, согласие и возврат в приложение с кодом. */
+  const verifier = randomBytes(32).toString('base64url')
+  const query = new URLSearchParams({
+    response_type: 'code',
+    client_id: client,
+    redirect_uri: REDIRECT,
+    scope: 'offline_access data:read',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+    state: 'state-1',
+    resource: RESOURCE,
+  })
+  const signInPage = await call(`${authorization_endpoint!}?${query}`)
+  if (signInPage.status !== 302) throw new Error(`authorize: ${String(signInPage.status)}`)
+  const signInUrl = new URL(signInPage.headers.get('location')!, ORIGIN)
+  expect(signInUrl.pathname).toBe('/auth/signin')
+  await askCode('anna@example.com')
+  const signedIn = await call('/sign-in/email-otp', {
+    method: 'POST',
+    body: { email: 'anna@example.com', otp: letters.at(-1)?.otp, oauth_query: signInUrl.search.slice(1) },
+  })
+  const cookie = signedIn.headers.getSetCookie().map((item) => item.split(';', 1)[0])
+  const consentUrl = new URL((await json<{ url: string }>(signedIn, 'вход')).url, ORIGIN)
+  expect(consentUrl.pathname).toBe('/oauth/consent')
+  const consent = await call('/oauth2/consent', {
+    method: 'POST',
+    headers: { cookie: cookie.join('; '), accept: 'application/json' },
+    body: { accept: true, oauth_query: consentUrl.search.slice(1) },
+  })
+  const { url } = await json<{ url: string }>(consent, 'согласие')
+
+  /* Приложение: токен, данные, продление. */
+  const askToken = async (form: Record<string, string>) => {
+    const body = new URLSearchParams({ client_id: client, resource: RESOURCE, ...form })
+    const response = await auth.handler(new Request(token_endpoint!, { method: 'POST', body }))
+    return json<{ access_token: string; refresh_token: string }>(response, 'токен')
+  }
+  const issued = await askToken({
+    grant_type: 'authorization_code',
+    code: new URL(url).searchParams.get('code')!,
+    code_verifier: verifier,
+    redirect_uri: REDIRECT,
+  })
+  const headers = { authorization: `Bearer ${issued.access_token}` }
+  const data = await readData(new Request(RESOURCE, { headers }))
+  if (!data.ok) throw new Error(`данные: ${String(data.status)}`)
+  const renewed = await askToken({ grant_type: 'refresh_token', refresh_token: issued.refresh_token })
+  expect(renewed.access_token).not.toBe(issued.access_token)
+}
+
+test('с названными адресами приложение подключается, читает данные и продлевает доступ', async () => {
+  const server = start([...NEEDED, ...FALLBACKS])
+  await connect(server)
+  expect(await openPaths(server.auth)).toEqual(expect.arrayContaining([...NEEDED, ...FALLBACKS]))
+})
+
+test.each(NEEDED)('без %s подключение обрывается', async (missing) => {
+  await expect(connect(start(NEEDED.filter((path) => path !== missing)))).rejects.toThrow(/: 404$/u)
+})
+
+test('ключи по HTTP (`jwksUrl`) портал берёт у себя: закрыта /jwks — свой же токен проверить нечем', async () => {
+  const connectWithOwnKeys = async (open: string[]) => {
+    const server = start(open)
+    const loopback = Bun.serve({ port: 0, fetch: server.auth.handler })
+    try {
+      await connect(server, { jwksUrl: `${loopback.url.origin}/api/auth/jwks` })
+    } finally {
+      await loopback.stop(true)
+    }
+  }
+  await connectWithOwnKeys([...NEEDED, '/jwks'])
+  await expect(connectWithOwnKeys(NEEDED)).rejects.toThrow('Jwks failed')
+})
+
+test('отказ, который некому вернуть, ведёт человека на /error: её открывают или задают errorURL', async () => {
+  const refuse = async (options?: BetterAuthOptions) => {
+    const { call } = start(NEEDED, options)
+    const response = await call('/oauth2/authorize?response_type=code&client_id=stranger')
+    return new URL(response.headers.get('location') ?? '')
+  }
+  const lost = await refuse()
+  expect(lost.pathname).toBe('/api/auth/error')
+  expect((await start(NEEDED).call(lost.href)).status).toBe(404)
+  expect((await start([...NEEDED, '/error']).call(lost.href)).status).not.toBe(404)
+  expect((await refuse({ onAPIError: { errorURL: `${ORIGIN}/` } })).pathname).toBe('/')
+})

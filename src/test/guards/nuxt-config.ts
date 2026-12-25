@@ -62,6 +62,17 @@ export const selfHostedFontsGuard = defineGuard('Шрифты', (project) => ({
   },
 }))
 
+/** Пакет стоит и на порталах, и на витринах: виден ли сайт поисковикам, говорит проект, а не умолчание. */
+export const searchGuard = defineGuard('Поисковики', (project) => ({
+  async 'проект сказал, виден ли он в поиске'() {
+    return at(await project.nuxtConfig(), 'stack.search') === undefined
+      ? [
+          'nuxt.config.ts: нет stack.search — false закрывает сайт от поисковиков, список путей открывает только их, true открывает всё',
+        ]
+      : []
+  },
+}))
+
 const REAL_ERRORS: readonly (readonly [type: string, value: string])[] = [
   ['TypeError', "Cannot read properties of undefined (reading 'id')"],
   ['FetchError', '[GET] "/api/items": 500 Internal Server Error'],

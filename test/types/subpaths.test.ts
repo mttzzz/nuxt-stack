@@ -25,6 +25,7 @@ const BROWSER = [
   './tables/date-presets',
   './tables/filter-bar',
   './tables/sortable-header',
+  './people',
   './sessions/device',
   './live/client',
   './money',
@@ -32,7 +33,7 @@ const BROWSER = [
   './logger/client',
 ]
 /* И в браузере, и на сервере. */
-const SHARED = new Set(['./access', './errors', './money', './tables/date-presets', './sessions/device'])
+const SHARED = new Set(['./access', './errors', './money', './people', './tables/date-presets', './sessions/device'])
 const subpaths = Object.keys(manifest.exports).filter(
   (name) => !['.', './package.json'].includes(name) && !name.endsWith('.css'),
 )
@@ -67,7 +68,7 @@ async function run(...args: string[]): Promise<string> {
 beforeAll(async () => {
   dir = await installFixture({
     fixture: join(import.meta.dir, 'fixtures/app'),
-    project: ['@types', 'better-auth', 'playwright-core', 'typescript', ...peers],
+    project: ['@types', 'playwright-core', 'typescript', ...peers],
   })
   /* Раньше файлов: `modules/subpaths.ts` Nuxt исполнил бы как свой модуль. */
   expect(await run('--bun', 'node_modules/nuxt/bin/nuxt.mjs', 'prepare')).toBe('')

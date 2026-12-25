@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 
+import { searchPolicy } from '../../src/server/search.ts'
 import {
   buildFixture,
   installFixture,
@@ -24,6 +25,7 @@ const NAMES = [
   'accept-ch',
   'critical-ch',
   'x-powered-by',
+  'x-robots-tag',
 ]
 
 /* Заголовки ответа из списка выше; `null` — заголовка нет. */
@@ -42,6 +44,7 @@ const SECURE = {
   'accept-ch': null,
   'critical-ch': null,
   'x-powered-by': null,
+  'x-robots-tag': null,
 }
 
 const directories: string[] = []
@@ -108,6 +111,7 @@ describe('заголовки по умолчанию', () => {
         'referrer-policy': 'origin',
         'content-security-policy': "default-src 'self', frame-ancestors 'self'",
         'x-powered-by': 'my-app',
+        'x-robots-tag': 'noarchive',
       },
     ])
   })
@@ -182,6 +186,66 @@ describe('проект со своим входом сервера и чужим
     BUILD_TIMEOUT_MS,
   )
 })
+
+describe('поиск видит одну страницу', () => {
+  let server: RunningServer
+  const robotsTag = async (path: string) => (await fetch(server.origin + path)).headers.get('x-robots-tag')
+
+  beforeAll(async () => {
+    const dir = await install()
+    await buildFixture(dir, { config: { search: ['/about'] } })
+    server = await startServer(dir)
+    servers.push(server)
+  }, BUILD_TIMEOUT_MS)
+
+  test.each([
+    ['страница', '/'],
+    ['вложенная в открытую', '/about/team'],
+    ['ответ API', '/api/data'],
+    ['файл из public', '/asset.txt'],
+    ['отказ', '/api/missing'],
+  ])('%s: закрыта', async (_name, path) => {
+    expect(await robotsTag(path)).toBe('noindex, nofollow')
+  })
+
+  test.each(['/about', '/about/', '/about?from=mail'])('%s: открыта', async (path) => {
+    expect(await robotsTag(path)).toBeNull()
+  })
+
+  test('свой заголовок ручки остаётся', async () => {
+    expect(await robotsTag('/api/own')).toBe('noarchive')
+  })
+
+  test('robots.txt пускает поисковик прочесть запрет, а остальных — только к открытой странице и её файлам', async () => {
+    const response = await fetch(`${server.origin}/robots.txt`)
+    expect([response.status, response.headers.get('content-type')]).toEqual([200, 'text/plain; charset=utf-8'])
+    expect(await response.text()).toBe(`User-agent: Googlebot
+User-agent: Bingbot
+User-agent: Yandex
+User-agent: DuckDuckBot
+Allow: /
+
+User-agent: *
+Allow: /about
+Allow: /_nuxt/
+Disallow: /
+`)
+  })
+})
+
+test('закрыт весь сайт — остальных сборщиков не пускаем никуда', () => {
+  expect(searchPolicy([], '/_nuxt/').robots).toEndWith('\n\nUser-agent: *\nDisallow: /\n')
+})
+
+test(
+  'свой robots.txt при закрытом поиске — ошибка сборки',
+  async () => {
+    const dir = await install()
+    await Bun.write(join(dir, 'public/robots.txt'), 'User-agent: *\nDisallow: /\n')
+    await expect(buildFixture(dir, { config: { search: false } })).rejects.toThrow('удалите файл, его отдаёт пакет')
+  },
+  BUILD_TIMEOUT_MS,
+)
 
 describe('dev-сервер', () => {
   test(

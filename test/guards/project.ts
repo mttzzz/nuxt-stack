@@ -131,6 +131,7 @@ export default defineNuxtConfig({
       additionalIgnorePatterns: [/^Widget is not ready$/u],
     },
     deployGuard: { oldChunksFrom: 'https://my-app-files.example.com' },
+    search: false,
   },
 })
 `,
