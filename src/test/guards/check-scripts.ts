@@ -5,14 +5,15 @@ import { expandScripts, prePushCommands } from './test-code.ts'
 const CHECKS_VUE = 'github:mttzzz/vue-typecheck#v0.3.1'
 
 const typescript = ['server', 'shared', 'node'].map((name) => `bun check --no-script -p .nuxt/tsconfig.${name}.json`)
-/* `--no-script`: иначе `bun lint` и `bun check` запускают одноимённый скрипт проекта, и проверка зелёная, ничего не проверив. */
-/* Без `--fix-suggestions`: он закрывает забытый `await` словом `void`, и тест остаётся зелёным при любой поломке. */
+/* `--no-script`: otherwise `bun lint` and `bun check` run the project's script of the same name,
+   and the check is green having checked nothing. */
+/* No `--fix-suggestions`: it silences a forgotten `await` with `void`, and the test stays green whatever breaks. */
 const COMMANDS: Readonly<Record<string, string>> = {
   fmt: 'bun fmt --no-script',
   'fmt:check': 'bun fmt --no-script --check',
   lint: 'bun lint --no-script --type-aware -f unix',
   'lint:fix': 'bun lint --no-script --fix --type-aware --type-check -f unix',
-  /* В `.vue` сам `bun lint` правил с типами не выполняет и об этом молчит. */
+  /* In `.vue`, `bun lint` itself does not run type-aware rules and says nothing about it. */
   'lint:vue': 'vue-typecheck lint -p .nuxt/tsconfig.app.json',
   typecheck: 'nuxt-stack prepare && bun run typecheck:ts && bun run typecheck:vue',
   'typecheck:ts': typescript.join(' && '),
@@ -24,7 +25,8 @@ const REPLACED = /^(?:eslint|oxlint|oxlint-tsgolint|oxfmt|prettier|vue-tsc|@biom
 const isCommand = (command: string, expected: string): boolean =>
   command === expected || command.startsWith(`${expected} && `)
 
-/** Линт, формат и типы у всех проектов — одними командами: «зелено» у одного значит то же, что у другого. Своё дописывают в конец. */
+/** Lint, format and types: the same commands in all projects, so "green" in one means the same
+ * as in another. Project-specific extras are appended at the end. */
 export const checkScriptsGuard = defineGuard('Команды проверок', (project) => ({
   'линт, формат и типы — общими командами'() {
     const scripts = record(at(project.json('package.json'), 'scripts'))
@@ -38,7 +40,8 @@ export const checkScriptsGuard = defineGuard('Команды проверок', 
       (name) => `lefthook.yml: в pre-push нет «bun run ${name}»`,
     )
   },
-  /* Дорожка на другой машине держит не все файлы (`AGENTS.md`, `docs/` остаются дома), а формат того, чего нет, всегда верен. */
+  /* A lane on another machine does not hold all the files (`AGENTS.md`, `docs/` stay at home),
+     and the format of what is absent is always correct. */
   'формат проверяется там, где лежат все файлы'() {
     return list(at(project.yaml('lefthook.yml'), 'pre-push.jobs'))
       .filter((job) => at(job, 'env.LANE_PLACE') === undefined)

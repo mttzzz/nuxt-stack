@@ -22,7 +22,7 @@ function bunImages(project: Checkout): BunImage[] {
   )
 }
 
-/** Версия, которой Bun обязан соответствовать везде: та, что в первом образе. */
+/** The version Bun must match everywhere: the one in the first image. */
 function bunVersion(project: Checkout): string {
   const [first] = bunImages(project)
   if (first === undefined) throw new Error('не найдено ни одного FROM oven/bun — проверять нечего')
@@ -30,8 +30,9 @@ function bunVersion(project: Checkout): string {
 }
 
 /**
- * Один Bun в образах, раннере дорожки и CI. Плавающий тег менял бы рантайм прода от пересборки, а разные версии — значит, что тесты идут не
- * на том, что работает в проде. Содержимое digest по тексту не проверить: его сверяет `RUN test "$(bun --version)"` при сборке.
+ * One Bun in the images, the lane runner and CI. A floating tag would change the production runtime on a
+ * rebuild, and differing versions mean that tests do not run on what runs in production. The digest contents
+ * cannot be checked from the text: `RUN test "$(bun --version)"` verifies them during the build.
  */
 export const bunVersionGuard = defineGuard('Версия Bun', (project) => ({
   'каждый образ — точная версия с digest'() {
@@ -61,7 +62,7 @@ export const bunVersionGuard = defineGuard('Версия Bun', (project) => ({
     return project.files(WORKFLOWS).flatMap((file) =>
       Object.values(record(at(project.yaml(file), 'jobs'))).flatMap((job) => {
         const problems: string[] = []
-        /* Без входа шаблон и setup-bun ставят последний Bun. */
+        /* Without the input, the template and setup-bun install the latest Bun. */
         const builds = textAt(job, 'uses').startsWith(DEPLOY_TEMPLATE) && at(job, 'with.build_mode') === 'host'
         if (builds && at(job, 'with.bun_version') !== version)
           problems.push(`${file}: bun_version должен быть '${version}'`)
@@ -76,7 +77,7 @@ export const bunVersionGuard = defineGuard('Версия Bun', (project) => ({
   },
 }))
 
-/** Стадии файла и его образ: `docker build` без цели собирает последнюю стадию. */
+/** The file's stages and its image: `docker build` without a target builds the last stage. */
 function readImage(project: Checkout, file: string): { stages: Stage[]; image: Stage } {
   const stages = parseStages(project.text(file))
   const image = stages.at(-1)
@@ -90,7 +91,7 @@ function difference(left: readonly string[], right: readonly string[]): string[]
   return left.filter((item) => !right.includes(item))
 }
 
-/** CMD как список слов; оболочечная форма и пропажа — `undefined`. */
+/** CMD as a list of words; shell form or a missing CMD — `undefined`. */
 function commandOf(image: Stage): string[] | undefined {
   const command = image.instructions.findLast((instruction) => /^CMD /iu.test(instruction))?.slice('CMD '.length)
   if (command === undefined || !command.startsWith('[')) return undefined
@@ -102,7 +103,7 @@ function runtimeProblems({ instructions }: Stage): string[] {
     (directive) => !instructions.includes(directive),
   )
   if (!instructions.some((instruction) => instruction.startsWith('HEALTHCHECK '))) missing.push('HEALTHCHECK')
-  /* Простой соединений задаёт stack.server.idleTimeoutSeconds, переменную никто не читает. */
+  /* The connection idle time is set by stack.server.idleTimeoutSeconds, nobody reads the variable. */
   const dead = instructions.filter((instruction) => instruction.includes('NITRO_BUN_IDLE_TIMEOUT'))
   return [
     ...missing.map((directive) => `в образе нет «${directive}»`),
@@ -110,7 +111,7 @@ function runtimeProblems({ instructions }: Stage): string[] {
   ]
 }
 
-/* Каждый слой, который кладёт split-output, обязан приехать в образ ровно один раз. */
+/* Every layer that split-output writes must arrive in the image exactly once. */
 function layerProblems(split: Stage, image: Stage): string[] {
   const layers = split.instructions
     .map((instruction) => /^RUN bun \S*split-output\.ts \S+ (?<target>\S+) (?<count>\d+)$/u.exec(instruction)?.groups)
@@ -127,15 +128,15 @@ function layerProblems(split: Stage, image: Stage): string[] {
   ]
 }
 
-/** Пакеты, без которых образ собирается, но в проде не работает: `['ffmpeg']`. */
+/** Packages without which the image builds but does not work in production: `['ffmpeg']`. */
 export interface DockerfilesOptions {
   packages?: readonly string[]
 }
 
 /**
- * `Dockerfile` собирает приложение внутри, `Dockerfile.host` упаковывает готовый `.output`, а прод у них один. Правка только в одном файле
- * сделала бы поведение пода зависимым от режима сборки: так из образа пропадают системные пакеты. Проекту без режима `host` второй файл
- * не нужен.
+ * `Dockerfile` builds the app inside, `Dockerfile.host` packages a ready `.output`, yet they share one
+ * production. A change to only one file would make the pod's behavior depend on the build mode: that is how
+ * system packages vanish from the image. A project without `host` mode does not need the second file.
  */
 export const dockerfilesGuard = defineGuard(
   'Образ приложения',
@@ -182,7 +183,7 @@ export const dockerfilesGuard = defineGuard(
         )
       },
       'CMD — сам сервер, без оболочки и миграций'() {
-        /* Оболочка заняла бы PID 1 и съела SIGTERM: дренаж не начался бы. Схему меняет Job выкатки, а не стартующий под. */
+        /* A shell would take PID 1 and swallow SIGTERM: no draining would start. The rollout Job changes the schema, not a starting pod. */
         return files().flatMap((file) => {
           const command = commandOf(readImage(project, file).image)
           const isServer =
@@ -191,7 +192,7 @@ export const dockerfilesGuard = defineGuard(
         })
       },
       'владельца файлов задаёт COPY'() {
-        /* `chown -R` отдельной строкой удваивает слой образа. */
+        /* `chown -R` on a separate line doubles the image layer. */
         return files().flatMap((file) =>
           readImage(project, file)
             .stages.flatMap(({ instructions }) => instructions)

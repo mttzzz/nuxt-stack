@@ -4,7 +4,7 @@ import { connect, createServer } from 'node:net'
 
 import { closeRedisClients, createRedisClient, watchRedisClient } from '../../src/redis/index.ts'
 
-/* Клиенты настоящие, против Redis дорожки (`HOSTSTACK_REDIS_*`) и против порта, который никто не слушает. */
+/* The clients are real, against the lane's Redis (`HOSTSTACK_REDIS_*`) and against a port nobody listens on. */
 
 const server = {
   host: process.env.HOSTSTACK_REDIS_HOST ?? '127.0.0.1',
@@ -65,7 +65,7 @@ describe('клиенты Redis', () => {
   test('Redis умер молча: через срок соединение поднимается заново, тревоги нет; простаивающий подписчик живёт', async () => {
     let isSilent = false
     let connections = 0
-    /* Прокси, который может перестать передавать ответы, не закрывая соединений. */
+    /* A proxy that can stop passing replies without closing connections. */
     const proxy = createServer((socket) => {
       connections += 1
       const upstream = connect(server)
@@ -93,13 +93,13 @@ describe('клиенты Redis', () => {
 
     isSilent = true
     const stuck = client.ping()
-    /* Не `once`: он отклонился бы на событии `error`, а оно здесь и ожидается. */
+    /* Not `once`: it would reject on the `error` event, and that event is expected here. */
     const closed = Promise.withResolvers<void>()
     client.on('close', () => closed.resolve())
     await closed.promise
     isSilent = false
 
-    /* Команда не потеряна: ioredis повторяет её на новом соединении. */
+    /* The command is not lost: ioredis repeats it on the new connection. */
     expect(await stuck).toBe('PONG')
     expect(connections).toBe(3)
     expect(subscriber.status).toBe('ready')

@@ -5,7 +5,8 @@ import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer 
 import { type FakeSentry, startFakeSentry } from '../sentry/helpers/fake-sentry.ts'
 import { startDev } from './helpers/fixture.ts'
 
-/* `stack.requiredEnv` в прод-сборке потребителя. Модуль базы у него, как у проектов, без адреса бросает уже при импорте. */
+/* `stack.requiredEnv` in a consumer's production build. Its database module, as in the projects,
+   when it has no address, throws as early as import. */
 
 setDefaultTimeout(60_000)
 
@@ -21,7 +22,7 @@ let sentry: FakeSentry
 const dirs: string[] = []
 let server: ReturnType<typeof spawnServer> | undefined
 
-/** Сборка идёт как в дорожке, где настроек прода нет: сама она проверяться не должна. */
+/** The build runs as in the lane, where there are no production settings: the build itself must not be checked. */
 async function build(env: Record<string, string>): Promise<string> {
   const dir = await installFixture({ fixture: FIXTURE })
   dirs.push(dir)
@@ -33,7 +34,7 @@ beforeAll(() => {
   sentry = startFakeSentry()
 })
 afterEach(() => {
-  /* Упавший тест мог сервер не погасить. */
+  /* A failed test may have left the server running. */
   server?.kill('SIGKILL')
   server = undefined
   sentry.takeEvents()
@@ -42,7 +43,7 @@ afterAll(async () => {
   await Promise.all([sentry.stop(), ...dirs.map(removeFixture)])
 })
 
-/** Запускает сборку в поде. Отказ — код выхода и журнал; `undefined` — сервер начал слушать, чей бы вход у него ни стоял. */
+/** Starts the build in a pod. A failure is the exit code and the log; `undefined`: the server began listening, whatever entry it has. */
 async function start(dir: string, env: Env): Promise<{ code: number; log: string } | undefined> {
   const log = Bun.file(join(dir, `stderr-${crypto.randomUUID()}.log`))
   server = spawnServer(dir, env, log)

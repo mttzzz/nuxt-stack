@@ -1,4 +1,4 @@
-/* ОТКРЫВАЕТ СПИСКИ, МЕНЮ И ВКЛАДКИ и опускает клавиатуру на поля. Данных не трогает. */
+/* OPENS LISTS, MENUS AND TABS and brings the keyboard up on fields. Does not touch data. */
 import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Finding, Spot } from '../browser/api.ts'
@@ -14,26 +14,26 @@ const MAX_FIELDS = 5
 const FIELDS = 'textarea,input:not([type="checkbox"],[type="radio"],[type="file"],[type="hidden"])'
 export const IN_POPUP = ':is([role="listbox"],[role="menu"],[role="dialog"],[role="alertdialog"])'
 
-/* Поле в фокусе обязано остаться над клавиатурой телефона. */
+/* The focused field must stay above the phone keyboard. */
 async function underKeyboard(window: InspectWindow, field: Spot): Promise<Finding[]> {
   const { width, height } = window.page.viewportSize()!
   const visible = Math.round(height * (width > height ? 0.42 : 0.5))
   await window.click(field)
   await window.call('keyboard', visible)
   let hidden: string | undefined
-  /* Каркас встаёт над клавишами не сразу и по дороге бывает на месте случайно: важен итог. */
+  /* The frame doesn't rise above the keys immediately and on the way can be in place by chance: the end result matters. */
   for (let tick = 0; tick < 10; tick += 1) {
     await delay(150)
     hidden = await window.call('hiddenField', visible)
     if (hidden === undefined && tick > 2) break
   }
   await window.call('keyboard', null)
-  /* Человек не открывает её снова за доли секунды, и страница такого не ждёт. */
+  /* A person doesn't open the keyboard again within fractions of a second, and the page doesn't expect that. */
   await delay(600)
   return hidden === undefined ? [] : [at('поле под клавиатурой', field, hidden)]
 }
 
-/** Каждое поле страницы: виден ли текст, пока его набирают. */
+/** Every field of the page: whether the text is visible while it is being typed. */
 export async function keyboard(window: InspectWindow): Promise<Finding[] | undefined> {
   if ((await window.call('names', FIELDS)).length === 0) return undefined
   const found: Finding[] = []
@@ -48,7 +48,7 @@ export async function keyboard(window: InspectWindow): Promise<Finding[] | undef
 
 const TRIGGERS = '[aria-haspopup]:not([aria-haspopup="false"]),[role="combobox"]'
 
-/** Открывает каждый список, меню и окно с кнопки: поместились ли, есть ли имя, закрывает ли Escape. */
+/** Opens every list, menu and dialog from its button: do they fit, do they have a name, does Escape close. */
 export async function popups(
   window: InspectWindow,
   { hasKeyboard }: { hasKeyboard: boolean },
@@ -63,7 +63,7 @@ export async function popups(
 
   for (let index = 0; index < total && tried.size < MAX_POPUPS; index += 1) {
     const trigger = await window.call('spot', TRIGGERS, index)
-    /* В каждой строке таблицы своё меню, и все они одинаковы. */
+    /* Every table row has its own menu, and they are all identical. */
     if (!trigger || tried.has(trigger.name)) continue
     tried.add(trigger.name)
     const { length: before } = await window.call('popups')
@@ -106,7 +106,7 @@ export async function popups(
   return found
 }
 
-/** Каждая вкладка — ещё одна страница. */
+/** Each tab is one more page. */
 export async function tabs(window: InspectWindow): Promise<Finding[] | undefined> {
   const all = '[role="tab"]'
   const closed = await window.call('names', `${all}:not([aria-selected="true"])`)

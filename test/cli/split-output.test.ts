@@ -21,7 +21,7 @@ const root = mkdtempSync(join(tmpdir(), 'split-output-'))
 const source = join(root, 'output')
 const target = join(root, 'bins')
 
-/** Дерево каталога: путь → содержимое файла, цель ссылки или пометка каталога. */
+/** Directory tree: path → file content, link target or a directory mark. */
 function treeOf(directory: string): Map<string, string> {
   return new Map(
     readdirSync(directory, { recursive: true, withFileTypes: true }).map((entry) => {
@@ -39,7 +39,7 @@ function treeOf(directory: string): Map<string, string> {
 const countFiles = (directory: string): number =>
   Array.from(treeOf(directory).values()).filter((content) => content !== 'каталог').length
 
-/* Как в стадии Dockerfile: рядом со скриптом нет ни пакета, ни node_modules. */
+/* As in the Dockerfile stage: there is neither the package nor node_modules next to the script. */
 function split(...args: string[]) {
   copyFileSync(join(import.meta.dirname, '../../src/cli/split-output.ts'), join(root, 'split-output.ts'))
   return spawnSync(process.execPath, ['--no-install', 'split-output.ts', ...args], { cwd: root, encoding: 'utf8' })

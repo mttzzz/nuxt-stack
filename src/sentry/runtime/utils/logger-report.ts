@@ -4,14 +4,17 @@ import { SECRETS, applyRules } from '../../privacy.ts'
 import { clip } from './clip.ts'
 import { causeAmong, errorAmong } from './log-call.ts'
 
-/* Что оба логгера отправляют в Sentry по `warn` и `error`. Issue заводит сам логгер, а не `captureConsoleIntegration`: та склеивает
-   аргументы через `String()`, и вместо причины в заголовке стоит `[object Object]`.
+/* What both loggers send to Sentry on `warn` and `error`. The logger itself creates the issue, not
+   `captureConsoleIntegration`: that one joins the arguments via `String()`, and the title shows
+   `[object Object]` instead of the cause.
 
-   Есть `Error` среди аргументов — уходит он, со своим стеком. Иначе — сообщение `[тег] текст: причина` со стеком места вызова.
-   Fingerprint не задаётся: Sentry группирует по стеку, поэтому id или адрес в тексте не дробят issue на сотни. */
+   If there is an `Error` among the arguments, it is sent, with its own stack. Otherwise the message
+   `[tag] text: cause` is sent with the stack of the call site.
+   No fingerprint is set: Sentry groups by stack, so an id or address in the text does not split an issue
+   into hundreds. */
 
-/* Функции берутся у пакета, которым приложение делает init: своя копия `@sentry/core` при расхождении версий держит свой клиент, и
-   события молча уходили бы в пустоту. */
+/* The functions come from the package the app runs init with: on a version mismatch, our own copy of
+   `@sentry/core` holds its own client, and events would silently go nowhere. */
 export type ReportingSdk = Pick<
   typeof SentryCore,
   'addBreadcrumb' | 'captureException' | 'getCurrentScope' | 'isEnabled'
@@ -29,8 +32,8 @@ export interface LoggedProblem {
 const CAUSE_MAX_LENGTH = 120
 const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/giu
 
-/** `[тег] текст: причина`. Причина — первая строка, без UUID и не длиннее 120 знаков: заголовок читают люди. Секреты уходят раньше обрезки:
- *  половину токена правило уже не узнало бы. */
+/** `[tag] text: cause`. The cause is the first line, without UUIDs and at most 120 characters: people read
+ *  the title. Secrets are removed before clipping: the rule would no longer recognize half a token. */
 function titleOf(tag: string, message: string, cause: unknown): string {
   const [firstLine = ''] = typeof cause === 'string' ? cause.trim().split(/\r?\n/u, 1) : []
   const line = applyRules(firstLine, SECRETS).replaceAll(UUID, '<uuid>').replaceAll(/\s+/gu, ' ').trim()
@@ -39,8 +42,8 @@ function titleOf(tag: string, message: string, cause: unknown): string {
 }
 
 /**
- * Крошка и одно событие на вызов логгера. Крошка кладётся явно: строка логгера идёт в консоль мимо SDK. `siteOf` отдаёт ошибку, чей стек
- * начинается с того, кто вызвал логгер.
+ * A breadcrumb and one event per logger call. The breadcrumb is added explicitly: the logger's line goes to the console bypassing the SDK.
+ * `siteOf` returns an error whose stack starts at whoever called the logger.
  */
 export function reportProblem(
   sdk: ReportingSdk,
@@ -55,7 +58,7 @@ export function reportProblem(
     sdk.captureException(error, { level, tags: { source: tag }, extra: { logger: `[${tag}] ${message}`, args } })
     return
   }
-  /* Метод scope, а не `Sentry.captureMessage`: только он принимает свой стек. */
+  /* The scope method, not `Sentry.captureMessage`: only it accepts a custom stack. */
   sdk.getCurrentScope().captureMessage(title, level, {
     syntheticException: siteOf(),
     captureContext: { level, tags: { source: tag }, extra: { message, args } },

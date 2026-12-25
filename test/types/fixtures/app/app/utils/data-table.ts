@@ -8,7 +8,7 @@ interface Order {
   amount: number
 }
 
-/* Отсюда проверка типов Vue узнаёт события шаблона: `@open` с типом строки. */
+/* This is where the Vue type check learns the template events: `@open` with the row type. */
 type InTemplate = NonNullable<ReturnType<typeof DataTable<Order>>['__ctx']>['props']
 export const open: InTemplate['onOpen'] = (order) => order.amount.toFixed()
 
@@ -26,7 +26,7 @@ export function tables(selected: Order[]): unknown[] {
       meta: { weight: 2, class: { td: 'p-2' } },
     },
     { id: 'amount', header: 'Сумма', meta: { width: '140px' } },
-    // @ts-expect-error -- ширина — строка CSS
+    // @ts-expect-error -- width is a CSS string
     { id: 'amount', header: 'Сумма', meta: { width: 140 } },
   ]
   const nameless = {} as List<{ title: string }>
@@ -34,11 +34,11 @@ export function tables(selected: Order[]): unknown[] {
     DataTable({ list, columns, to: ({ id }) => `/orders/${id}`, selected, empty: 'Заказов нет' }),
     DataTable({ list, columns, to: ({ id }) => ({ path: '/orders', query: { id } }) }),
     DataTable({ list, columns, onOpen: (order) => order.amount.toFixed(), meta: { class: { tr: 'group' } } }),
-    // @ts-expect-error -- строке без адреса открыть нечего: `undefined` роутер понял бы как главную
+    // @ts-expect-error -- a row without an address has nothing to open: the router would take `undefined` as the home page
     DataTable({ list, columns, to: ({ id }) => (id > 1 ? `/orders/${id}` : undefined) }),
-    // @ts-expect-error -- строки узнаются по `id`
+    // @ts-expect-error -- rows are identified by `id`
     DataTable({ list: nameless, columns: [] }),
-    // @ts-expect-error -- без списка показать нечего
+    // @ts-expect-error -- without a list there is nothing to show
     DataTable({ columns }),
   ]
 }

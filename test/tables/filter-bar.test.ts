@@ -7,13 +7,13 @@ import { type DatePreset, presetDays } from '../../src/tables/date-presets.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 
-/* Панель фильтров в прод-сборке проекта на Nuxt UI: фокус, раскладка и анимации окон есть только в настоящем движке. */
+/* Filter panel in a production build of a Nuxt UI project: focus, layout and window animations exist only in a real engine. */
 setDefaultTimeout(60_000)
 
-/* Не зона сервера и тестов: дни периода обязаны считаться в зоне браузера. */
+/* Not the zone of the server and tests: the period's days must be computed in the browser's zone. */
 const ZONE = 'Asia/Tokyo'
 
-/* Все фильтры страницы заданы адресом. */
+/* All the page's filters are set by the URL. */
 const EVERY =
   '/?status=1&manager=1&tag=a&createdFrom=2026-03-10&createdTo=2026-03-12&closedPreset=today&sumMin=1&qty=2&paid=true&note=x'
 
@@ -41,9 +41,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   let browser: Browser
   let context: BrowserContext | undefined
   let page: Page
-  /* Ошибки и предупреждения консоли и значки, за которыми пошли в сеть. */
+  /* Console errors and warnings, and icons that were fetched from the network. */
   let noise: string[]
-  /* Запросы ручки селекта. */
+  /* Requests to the select's endpoint. */
   let asked: URL[]
 
   beforeAll(async () => {
@@ -60,7 +60,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     noise = []
     asked = []
     context = await browser.newContext({ viewport: { width, height }, timezoneId: ZONE, locale: 'ru-RU', hasTouch })
-    /* Ошибки окна, которые браузер в консоль не пишет: «ResizeObserver loop». */
+    /* Window errors that the browser does not write to the console: «ResizeObserver loop». */
     await context.addInitScript(() =>
       addEventListener('error', (event) => console.error((event as ErrorEvent).message)),
     )
@@ -73,7 +73,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     page.on('request', (request) => {
       const url = new URL(request.url())
       if (url.pathname === '/api/people') asked.push(url)
-      /* Значок, не доехавший со сборкой. */
+      /* An icon that was not shipped with the build. */
       if (url.pathname.startsWith('/api/_nuxt_icon') || url.host.includes('iconify')) {
         noise.push(`значок из сети: ${url.href}`)
       }
@@ -99,7 +99,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const strip = () => chips().first().locator('xpath=../..')
   const scrolled = () => strip().evaluate((element) => element.scrollLeft)
 
-  /** Дождаться значения; не дождались — сравнение покажет, что там. */
+  /** Wait for the value; if it never comes, the comparison shows what is there. */
   async function until(read: () => Promise<unknown>, expected: unknown): Promise<void> {
     for (let attempt = 0; attempt < 100; attempt += 1) {
       if (Bun.deepEquals(await read(), expected, true)) return
@@ -122,7 +122,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     await closed()
   }
 
-  /* Окно уезжает секунду: всё, что ждёт его конца по таймеру, это опередит. */
+  /* The window takes a second to leave: anything that uses a timer to wait for it to finish will fire too early. */
   const slowExit = () =>
     page.addStyleTag({ content: '[role="dialog"][data-state="closed"] { animation-duration: 1s !important; }' })
 
@@ -204,7 +204,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await page.mouse.click(900, 600)
       await closed()
       await focused(addButton())
-      /* Вернувшийся фокус — не повод для подсказки. */
+      /* Returning focus is no reason to show a tooltip. */
       await page.waitForTimeout(800)
       expect(await page.getByRole('tooltip').count()).toBe(0)
 
@@ -252,7 +252,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       for (const category of ['Заявка', 'Даты', 'Деньги']) {
         expect(await dialog().getByText(category, { exact: true }).count()).toBe(1)
       }
-      /* Темы Nuxt UI доехали: без них пункты без полей, а переключатель без размера. */
+      /* The Nuxt UI themes arrived: without them the items have no padding and the switch has no size. */
       expect(
         await options()
           .first()
@@ -294,7 +294,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await addButton().focus()
       await page.keyboard.press('Enter')
       await focused(finder())
-      /* Вторая строка списка. */
+      /* The second row of the list. */
       await page.keyboard.press('ArrowDown')
       await page.keyboard.press('Enter')
       await focused(search())
@@ -337,7 +337,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await addButton().click()
       await option('manager').click()
       await until(names, ['Анна Ковалёва', 'Игорь Петров', 'Мария Лис'])
-      /* Одним вызовом в странице: иначе ответ успел бы прийти раньше Enter. */
+      /* In a single call inside the page: otherwise the response could arrive before Enter. */
       await search().evaluate(async (input: HTMLInputElement) => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'мар')
         input.dispatchEvent(new InputEvent('input', { bubbles: true }))
@@ -387,10 +387,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         await route.continue()
       })
       await search().fill('ол')
-      /* Пока ответ едет, прежний список за него не выдаётся. */
+      /* While the response is in flight, the previous list is not passed off as it. */
       await until(names, [])
       found.resolve()
-      /* Выбранное, которого в ответе нет, — первым. */
+      /* A selected item missing from the response comes first. */
       await until(names, ['Анна Ковалёва', 'Олег Сидоров', 'Пётр Волков'])
       expect(asked.at(-1)?.searchParams.get('search')).toBe('ол')
       await escape()
@@ -453,7 +453,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await search().inputValue()).toBe('лис')
       expect(await dialog().getByText('Не удалось загрузить список').count()).toBe(0)
       await focused(search())
-      /* Ответ 500 браузер пишет в консоль сам. */
+      /* The browser itself logs a 500 response to the console. */
       noise = noise.filter((line) => !line.includes('500'))
     })
 
@@ -606,7 +606,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await dialog().getByRole('spinbutton').count()).toBe(0)
       await escape()
       await main('Сумма').click()
-      /* Пока файла нет, окно пустое и без размера: для Playwright — невидимо. */
+      /* Until the file arrives, the window is empty and has no size: invisible to Playwright. */
       await dialog().waitFor({ state: 'attached' })
       late.resolve()
       await focused(dialog().getByLabel('От', { exact: true }))
@@ -726,7 +726,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(query, { createdFrom: '2026-03-16', createdTo: '2026-04-02' })
       await closed()
 
-      /* Клавиатурой. */
+      /* With the keyboard. */
       await main('Дата создания').click()
       await day('2026-03-16').focus()
       await page.keyboard.press('ArrowRight')
@@ -760,11 +760,11 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(arrows, [true, false])
       await until(fades, ['fade-start'])
 
-      /* Подпись чипа выросла, а ширина полосы и прокрутка — нет: справа снова есть что листать. */
+      /* The chip label grew, but the bar width and scroll did not: there is something to scroll to on the right again. */
       await page.getByRole('button', { name: 'Переименовать метки' }).click()
       await until(arrows, [true, true])
 
-      /* Сняли столько, что остальное влезает: стрелок нет. */
+      /* Removed so many that the rest fits: no arrows. */
       for (const label of [
         'Комментарий',
         'Оплачено',
@@ -807,7 +807,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const view = (await strip().boundingBox())!
       const [x, y] = [view.x + view.width / 2, view.y + view.height / 2]
       if (engine === 'chromium') {
-        /* Палец: коснуться, повести влево, отпустить. */
+        /* Finger: touch, swipe left, release. */
         const devtools = await context!.newCDPSession(page)
         const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: number) =>
           devtools.send('Input.dispatchTouchEvent', {
@@ -818,7 +818,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         for (let step = 1; step <= 10; step += 1) await touch('touchMove', x + 50 - step * 10)
         await touch('touchEnd')
       } else {
-        /* Жеста пальцем у WebKit в Playwright нет: тот же скролл — тачпадом. */
+        /* Playwright has no finger gesture for WebKit: the same scroll with a touchpad. */
         await page.mouse.move(x, y)
         await page.mouse.wheel(120, 0)
       }
@@ -915,7 +915,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await header('Название, по убыванию').click()
       await until(sort, 'createdAt desc')
 
-      /* Колонка со значком вместо слова зовётся своим именем. */
+      /* A column with an icon instead of a word is called by its own name. */
       await header('Менеджер').click()
       await until(sort, 'owner asc')
       const icons = header('Менеджер, по возрастанию').locator('svg, .iconify')

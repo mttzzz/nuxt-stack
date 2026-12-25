@@ -6,7 +6,8 @@ import { registerReader } from '../../src/access/server/session.ts'
 import { defineLiveSocket, type LiveSocket, type LiveSocketOptions } from '../../src/live/server.ts'
 import type { Auth } from './auth.ts'
 
-/* Настоящий сокет пакета на настоящем Bun-сервере, сессию читает настоящий Better Auth: тут проверяются рецепты из описания. */
+/* The package's real socket on a real Bun server, real Better Auth reads the session: this checks the
+   recipes from the description. */
 
 export interface Tab {
   opened: Promise<boolean>
@@ -37,7 +38,7 @@ export function serveLive(auth: Auth, authorize: LiveSocketOptions<unknown>['aut
   return {
     live,
     connect(cookie) {
-      /* Bun принимает заголовки вторым аргументом, а конструктор из lib.dom — только подпротоколы. */
+      /* Bun accepts headers as the second argument, but the lib.dom constructor only accepts subprotocols. */
       const socket: WebSocket = Reflect.construct(WebSocket, [
         `ws://127.0.0.1:${String(server.port)}/api/ws`,
         { headers: { cookie } },

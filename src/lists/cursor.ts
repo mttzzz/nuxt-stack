@@ -1,5 +1,6 @@
-/* КУРСОР: base64url(JSON({ k, o, s, t, v })). Порядок ключей — часть формата: курсор читает и другой сервис, и сравнивают их строками.
-   `k` — сортировка, `o` — порядок, `s` — значение колонки у последней строки, `t` — её id (у `offset` — смещение), `v` — версия. */
+/* CURSOR: base64url(JSON({ k, o, s, t, v })). Key order is part of the format: another service reads the cursor too, and they are
+   compared as strings. `k` is the sort, `o` the order, `s` the column value of the last row, `t` its id (for `offset`, the offset),
+   `v` the version. */
 
 export type SortOrder = 'asc' | 'desc'
 
@@ -15,7 +16,7 @@ export function encodeCursor({ k, o, s, t }: Omit<CursorV1, 'v'> & { v?: 1 }): s
   return Buffer.from(JSON.stringify({ k, o, s, t, v: 1 })).toString('base64url')
 }
 
-/** `null` — курсора нет: чужой, битый, старой версии или другой сортировки. Это не ошибка, а первая страница. */
+/** `null`: there is no cursor: foreign, broken, of an old version or of another sort. This is not an error but the first page. */
 export function decodeCursor(raw: string | undefined, sortBy: string, sortOrder: SortOrder): CursorV1 | null {
   if (!raw) return null
   let parsed: unknown

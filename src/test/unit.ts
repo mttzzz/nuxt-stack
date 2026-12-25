@@ -4,7 +4,7 @@ import { relative } from 'node:path'
 
 import { applyEnvTestFallback, TEST_DATABASE } from './env.ts'
 
-/* Клиенту базы адрес нужен уже на импорте, а соединяется он лениво: юнит получает тот, по которому никто не отвечает. */
+/* The database client needs the address already at import, but connects lazily: a unit test gets one where nobody answers. */
 const DEAD_DATABASE_URL = 'postgres://unit:unit@127.0.0.1:1/unit'
 const LOCAL_PROTOCOLS: Record<string, true> = {
   'data:': true,
@@ -17,13 +17,13 @@ const NETWORK_HINT = 'Подставьте двойник клиента или 
 const DATABASE_HINT = 'Это база тестов, а файл её не просил: allowDatabase() из @mttzzz/nuxt-stack/test/unit'
 
 interface Unit {
-  /** `POSTGRES_URL` окружения до подмены. */
+  /** `POSTGRES_URL` of the environment before the substitution. */
   databaseUrl: string | undefined
-  /** `хост:порт` той базы: пускают к нему только файлы с `allowDatabase`, даже если он локальный. */
+  /** `host:port` of that database: only files with `allowDatabase` are let through to it, even if it is local. */
   database: string | undefined
-  /** Файл → адреса базы, которые он попросил. */
+  /** File → database addresses it has requested. */
   allowed: Map<string, Set<string>>
-  /** Отказы, за которые тест ещё не упал. */
+  /** Refusals for which the test has not failed yet. */
   blocked: string[]
 }
 
@@ -40,7 +40,7 @@ const addressOf = (host: string, port: number): string =>
 
 const testFile = (): string => relative(process.cwd(), Bun.main)
 
-/* Отказ и бросается на месте, и запоминается: проглоченный `catch`-ом, он всё равно уронит тест. */
+/* The refusal is both thrown on the spot and remembered: even if a `catch` swallows it, it will still fail the test. */
 function refuse(current: Unit, what: string, hint: string): Error {
   const name = expect.getState().currentTestName
   const where = name === undefined ? testFile() : `тест «${name}», ${testFile()}`
@@ -61,13 +61,13 @@ function isOpen(current: Unit, host: string, port: number): boolean {
 }
 
 function isLocalUrl(url: string): boolean {
-  /* Негодный адрес отклонит сам вызов. */
+  /* The call itself will reject an invalid address. */
   if (!URL.canParse(url)) return true
   const { protocol, hostname } = new URL(url)
   return protocol in LOCAL_PROTOCOLS || isLoopback(hostname)
 }
 
-/** Куда соединяется `net.Socket#connect`: `(options)`, `(port, host)` или уже разобранный `[[options, cb]]`. Путь — unix-сокет. */
+/** Where `net.Socket#connect` connects: `(options)`, `(port, host)` or the already parsed `[[options, cb]]`. A path is a unix socket. */
 function tcpTarget(args: readonly unknown[]): { host: string; port: number } | undefined {
   const [head] = args
   const first: unknown = Array.isArray(head) ? head[0] : head
@@ -89,11 +89,11 @@ function guardFetch(current: Unit): void {
     const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
     return Promise.reject(refuse(current, `${method} ${url}`, NETWORK_HINT))
   }
-  /* `preconnect` — только подсказка клиенту, а соединение открыл бы настоящее. */
+  /* `preconnect` is only a hint to the client, but it would open a real connection. */
   Object.assign(globalThis, { fetch: Object.assign(guarded, { preconnect: () => {} }) })
 }
 
-/** Аргументы `Bun.SQL(url?, options?)` или `Bun.SQL(options?)`: чужой адрес — отказ, а без адреса — тот, что никуда не ведёт. */
+/** Args of `Bun.SQL(url?, options?)` or `Bun.SQL(options?)`: a foreign address is refused; with none, one that leads nowhere is used. */
 function sqlArguments(current: Unit, args: readonly unknown[]): unknown[] {
   const [first, second] = args
   const byUrl = typeof first === 'string' || first instanceof URL
@@ -102,7 +102,7 @@ function sqlArguments(current: Unit, args: readonly unknown[]): unknown[] {
   const address = byUrl ? first : options.url
   const url = typeof address === 'string' || address instanceof URL ? String(address) : ''
   const parsed = URL.canParse(url) ? new URL(url) : undefined
-  /* sqlite и unix-сокет по сети никуда не идут. */
+  /* sqlite and a unix socket do not go anywhere over the network. */
   const isLocalFile =
     options.adapter === 'sqlite' ||
     options.filename !== undefined ||
@@ -111,14 +111,14 @@ function sqlArguments(current: Unit, args: readonly unknown[]): unknown[] {
     (parsed?.searchParams.get('host')?.startsWith('/') ?? false)
   if (isLocalFile) return [...args]
   const host = options.hostname ?? options.host ?? parsed?.hostname
-  /* Без адреса Bun сам берёт его из окружения (`DATABASE_URL` и прочие) — там бывает настоящая база. */
+  /* Without an address Bun takes it from the environment itself (`DATABASE_URL` and others), and a real database may be there. */
   if (typeof host !== 'string' || host === '') return [DEAD_DATABASE_URL, { ...options, url: undefined }]
   const port = Number(options.port ?? (parsed?.port || (url.startsWith('mysql') ? 3306 : 5432)))
   if (!isOpen(current, host, port)) throw refuseTcp(current, host, port)
   return [...args]
 }
 
-/* Bun.SQL — нативный клиент мимо node:net: адрес проверяем при создании клиента. */
+/* Bun.SQL is a native client that bypasses node:net: we check the address when the client is created. */
 function guardSql(current: Unit): void {
   const RealSql = Bun.SQL
   Object.assign(Bun, {
@@ -126,13 +126,13 @@ function guardSql(current: Unit): void {
       construct: (target, args) => Reflect.construct(target, sqlArguments(current, args)),
       apply: (target, self, args) => Reflect.apply(target, self, sqlArguments(current, args)),
     }),
-    /* Клиент по умолчанию берёт адрес из окружения. */
+    /* The default client takes the address from the environment. */
     sql: new RealSql(DEAD_DATABASE_URL),
   })
 }
 
 function guardSockets(current: Unit): void {
-  /* Через него идут node:net, node:tls, node:http и всё на них: клиенты Postgres и Redis, почта. */
+  /* node:net, node:tls, node:http and everything on top of them go through it: Postgres and Redis clients, mail. */
   const realSocketConnect = net.Socket.prototype.connect
   Object.assign(net.Socket.prototype, {
     connect(this: net.Socket, ...args: unknown[]): unknown {
@@ -141,7 +141,7 @@ function guardSockets(current: Unit): void {
         return Reflect.apply(realSocketConnect, this, args)
       }
       const error = refuseTcp(current, target.host, target.port)
-      /* Отказ соединения сокет отдаёт событием: бросок отсюда клиенты не ждут. */
+      /* A socket reports a refused connection as an event: clients do not expect a throw from here. */
       process.nextTick(() => this.destroy(error))
       return this
     },
@@ -174,9 +174,9 @@ function report(current: Unit): void {
 }
 
 /**
- * Прелоад юнитов `bun test`: вызов из прелоада проекта. `.env.test` — запасные значения, `BUN_UNIT_TEST=1`, `POSTGRES_URL` ведёт в
- * никуда, а `fetch`, `WebSocket`, `Bun.connect`, `Bun.SQL` и сокеты node пускают только на loopback. Отказ роняет тест, даже
- * проглоченный.
+ * Preload for `bun test` unit tests: call it from the project's preload. `.env.test` provides fallback values,
+ * `BUN_UNIT_TEST=1`, `POSTGRES_URL` points nowhere, and `fetch`, `WebSocket`, `Bun.connect`, `Bun.SQL` and
+ * node sockets are allowed to reach loopback only. A refusal fails the test, even if it is swallowed.
  */
 export function unitPreload(): void {
   applyEnvTestFallback()
@@ -197,7 +197,7 @@ export function unitPreload(): void {
   afterAll(() => report(current))
 }
 
-/* `хост` или `хост:порт`. Адрес целиком или с базой значил бы, что её имя кто-то проверил. */
+/* `host` or `host:port`. A full URL or one with a database would imply that someone checked the database name. */
 function directAddress(direct: string): string {
   const url = URL.canParse(`tcp://${direct}`) ? new URL(`tcp://${direct}`) : undefined
   if (url === undefined || url.host.toLowerCase() !== direct.toLowerCase()) {
@@ -207,13 +207,14 @@ function directAddress(direct: string): string {
 }
 
 export interface AllowDatabaseOptions {
-  /** `хост:порт` той же базы мимо пулера: роль, которую завёл сам тест, пулер не знает. */
+  /** `host:port` of the same database bypassing the pooler: the pooler does not know a role the test itself created. */
   direct?: string
 }
 
 /**
- * Файлу нужна настоящая база: адрес из `POSTGRES_URL` окружения, соединения с ней разрешены до конца этого файла. Нет адреса или база
- * не тестовая — ошибка, а не пропуск: файл без базы прошёл бы зелёным, ничего не проверив.
+ * The file needs a real database: the address comes from the environment's `POSTGRES_URL`, connections to it
+ * are allowed until the end of this file. No address, or a non-test database, is an error, not a skip:
+ * a file without a database would pass green having checked nothing.
  */
 export function allowDatabase({ direct }: AllowDatabaseOptions = {}): string {
   if (unit === undefined) throw new Error('allowDatabase() без unitPreload(): прелоад юнитов не подключён')

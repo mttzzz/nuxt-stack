@@ -1,4 +1,4 @@
-/* `badServiceRules` на клиентах склада — так его зовёт проект. Не `.test.ts`: поломанные обязаны покраснеть, и запускает их rules.test.ts. */
+/* `badServiceRules` on warehouse clients, as a project calls it. Not `.test.ts`: the broken ones must go red; rules.test.ts runs them. */
 import { describe } from 'bun:test'
 
 import { badServiceRules } from '../../../src/test/bad-service/index.ts'

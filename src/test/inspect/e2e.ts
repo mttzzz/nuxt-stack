@@ -1,9 +1,9 @@
-/* СТРАНИЦУ, НА КОТОРОЙ ТЕСТ ОСТАНОВИЛСЯ, МЕРЯЕТ СТЕНД: сценарии доводят её до состояний, куда обход страниц не попадает. */
+/* THE TEST STAND MEASURES THE PAGE WHERE A TEST STOPPED: scenarios bring it to states that the page crawl does not reach. */
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-// @ts-ignore: у проекта без Playwright модуля нет
+// @ts-ignore: a project without Playwright does not have the module
 import type * as playwright from '@playwright/test'
 
 import type { Finding } from './browser/api.ts'
@@ -23,32 +23,32 @@ import { call, prepare } from './page.ts'
 import { within } from './wait.ts'
 
 const PHONE = { width: 390, height: 844 }
-/** Страница, которая не отвечает, держит тест не дольше. */
+/** A page that does not respond holds up a test no longer than this. */
 const LIMIT_MS = 2_000
-/** Кадр-другой: страница отвечает на новую ширину и на конец анимаций. */
+/** A frame or two: the page reacts to the new width and to the end of animations. */
 const FRAME_MS = 50
 const SETTLE_MS = 200
 
-/* Одна строка на тест: сводит их главный процесс прогона. */
+/* One line per test: the main process of the run combines them. */
 interface TestRecord {
   pages: number
   failures: string[]
   seen: Seen[]
 }
 
-/* Воркер Playwright — свой процесс, тесты в нём идут по одному. */
+/* A Playwright worker is a separate process, tests in it run one at a time. */
 const open = new Set<playwright.BrowserContext>()
 const quiet = new WeakSet<playwright.BrowserContext>()
 let test: playwright.TestInfo | undefined
 let record: TestRecord = { pages: 0, failures: [], seen: [] }
 
-/** Страница под замером: что она при этом скажет, вызвал не тест. */
+/** The page is being measured: whatever it says meanwhile was not caused by the test. */
 export const isMeasured = (context: playwright.BrowserContext): boolean => quiet.has(context)
 
 const lookAgain = ({ file, line }: playwright.TestInfo): string =>
   `bun --bun playwright test ${relative(process.cwd(), file)}:${String(line)}`
 
-/** Делает дело со страницей и никогда не роняет тест: не вышло — строка в отчёте и `false`. */
+/** Does the work with the page and never fails the test: if it did not work out, a line in the report and `false`. */
 async function attempt(page: playwright.Page, work: () => Promise<void>): Promise<boolean> {
   try {
     await within(LIMIT_MS, work())
@@ -60,7 +60,7 @@ async function attempt(page: playwright.Page, work: () => Promise<void>): Promis
   }
 }
 
-/* Находка — то, что на экране и через четверть секунды: страница могла не успеть за последним действием теста. */
+/* A finding is what is still on screen a quarter of a second later: the page may not have caught up with the test's last action. */
 async function steadyFindings(page: playwright.Page): Promise<Finding[]> {
   const measure = async (): Promise<Finding[]> => {
     await call(page, 'finishAnimations')
@@ -83,7 +83,7 @@ async function measurePage(page: playwright.Page, look: string, isLast: boolean)
   const size = page.viewportSize()
   await measure(size === null ? 'окно' : `${size.width} px`)
   record.pages += 1
-  /* Почти всё ломается на телефоне, а сценарии идут на компьютере. */
+  /* Almost everything breaks on a phone, while scenarios run on desktop. */
   if (!isLast || size === null || size.width < 640) return
   await page.setViewportSize(PHONE)
   await delay(FRAME_MS)
@@ -91,11 +91,11 @@ async function measurePage(page: playwright.Page, look: string, isLast: boolean)
 }
 
 async function measureContext(context: playwright.BrowserContext, { isLast }: { isLast: boolean }): Promise<void> {
-  /* Упавший тест остановился где попало: сперва чинят его. */
+  /* A failed test stopped at a random point: it gets fixed first. */
   if (test?.status !== 'passed') return
   const look = lookAgain(test)
   const pages = context.pages().filter((page: playwright.Page) => /^https?:/u.test(page.url()))
-  /* Ответ страницы приходит после всего, что она сказала раньше: своё от чужого отделяет он. */
+  /* The page's answer arrives after everything it said earlier: it separates what the test caused from what the measurement causes. */
   const answered = await Promise.all(pages.map((page: playwright.Page) => attempt(page, () => prepare(page))))
   quiet.add(context)
   for (const [index, page] of pages.entries()) {
@@ -104,7 +104,7 @@ async function measureContext(context: playwright.BrowserContext, { isLast }: { 
   if (!isLast) quiet.delete(context)
 }
 
-/** Меряет страницы контекста перед его закрытием; открытый и после теста — в конце каждого, не меняя ему размера. */
+/** Measures a context's pages before it closes; one still open after the test — at the end of each test, without changing its size. */
 export function measureBeforeClose(context: playwright.BrowserContext): void {
   open.add(context)
   context.on('close', () => open.delete(context))
@@ -124,7 +124,7 @@ export function startTest(info: playwright.TestInfo): void {
   record = { pages: 0, failures: [], seen: [] }
 }
 
-/** Итог теста; строка — новые находки, на которых он должен упасть. */
+/** Test result; a string means new findings it must fail on. */
 export async function finishTest(info: playwright.TestInfo): Promise<string | undefined> {
   for (const context of open) await measureContext(context, { isLast: false })
   test = undefined
@@ -142,7 +142,7 @@ export async function finishTest(info: playwright.TestInfo): Promise<string | un
   return `Осмотр страницы в конце теста нашёл новое:\n${list.join('\n')}\nПочините или впишите в ${KNOWN_FILE} с причиной`
 }
 
-/* Настройки прогона, которые не сужают его: с любой другой часть находок просто не встретилась. */
+/* Run options that do not narrow the run: with any other one, some findings were simply not encountered. */
 const SWITCH = /^(?:-u|--(?:update-snapshots|quiet))(?:=|$)/u
 const SETTING = /^(?:-[cj]|--(?:config|workers|reporter|timeout|retries|output|trace))$/u
 
@@ -177,7 +177,7 @@ function summarize(code: number): void {
     failures: records.flatMap(({ failures }) => failures),
   })
   writeJson(join(REPORTS, 'e2e.json'), report)
-  /* Без файла этим переключателем обновляют снимки, а не находки. */
+  /* Without the file, this switch is for updating snapshots, not findings. */
   if (known !== undefined && process.argv.some((arg) => /^(?:-u|--update-snapshots)\b/u.test(arg))) {
     updateKnown(seen, known, { by: 'e2e', isComplete })
   }
@@ -200,11 +200,11 @@ function summarize(code: number): void {
 
 let isSummaryPlanned = false
 
-/** Файлы тестов читает и главный процесс прогона, а выходит он последним: он и сводит итог воркеров. */
+/** The main process of the run reads test files too, and it exits last: so it combines the workers' results. */
 export function summarizeAtExit(): void {
   if (isSummaryPlanned || process.env.TEST_WORKER_INDEX !== undefined) return
   isSummaryPlanned = true
-  /* Номера процессов в поде повторяются: строки оборванного прогона достались бы этому. */
+  /* Process ids repeat in a pod: the lines of an interrupted run would end up in this one. */
   rmSync(RUN_DIRECTORY(process.pid), { recursive: true, force: true })
   process.once('exit', summarize)
 }

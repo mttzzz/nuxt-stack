@@ -16,13 +16,13 @@ import {
 } from '../../src/tables/index.ts'
 import { gate, openTablesServer, settle, until } from './server.ts'
 
-/* Разбор адреса и подписи — чистые функции; состояние — с памятью вкладки и подписями с настоящей ручки селекта. */
+/* URL parsing and labels are pure functions; state uses tab memory and labels from a real select endpoint. */
 
 const server = await openTablesServer(90)
 afterAll(() => server.stop())
 
 const memory = new Map<string, string>()
-/* Хранилище браузера: в bun его нет. */
+/* Browser storage: bun does not have it. */
 Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: {
@@ -146,7 +146,7 @@ describe('подписи', () => {
     ])
     expect(filterLabel(code, 'x'.repeat(30))).toBe(`${'x'.repeat(24)}…`)
     expect(filterLabel(days, '3')).toBe('3')
-    /* Число без единицы бывает номером: разряды его исказили бы. */
+    /* A number without a unit may be an identifying number: digit grouping would distort it. */
     expect(filterLabel(days, '43009001')).toBe('43009001')
     expect(filterLabel({ ...days, numberLabel: 'BYN' } as FilterDefinition, '1000')).toBe('1\u00A0000 BYN')
   })
@@ -157,7 +157,7 @@ describe('подписи', () => {
     expect(filterLabel(status, [7])).toBe('Номер')
     expect(filterLabel(status, ['gone', 'open'])).toBe('Нет в списке +1')
     expect(filterLabel(status, [])).toBe('Выбрать...')
-    /* Вариантов проекта нет: едут или без сети не приедут. */
+    /* The project's options are not there: they are on the way, or without the network will not arrive. */
     const empty: FilterDefinition = { key: 'a', label: 'a', type: 'select', options: () => [] }
     expect(filterLabel(empty, ['secret-id', 'other'])).toBe('Выбрано: 2')
 
@@ -186,7 +186,7 @@ describe('состояние', () => {
     filters.resetFilters()
     expect(filters.activeFilters).toEqual({ status: ['open'] })
     expect(open().activeFilters).toEqual({ status: ['open'] })
-    /* Своя панель может дописать прямо в значение. */
+    /* A custom panel can append directly to the value. */
     const selected = filters.activeFilters.status
     if (Array.isArray(selected)) selected.push('done')
     filters.resetFilters()
@@ -277,7 +277,8 @@ describe('состояние', () => {
     next.apply({})
     expect(next.apiFilters.value).toEqual({ status: 'open', datePreset: 'today', code: 'B' })
 
-    /* Правка человека поверх выборки из ссылки — уже его выбор, и своя панель пишет прямо в значение. */
+    /* A person's edit on top of a selection from a link is already their choice, and a custom panel
+       writes directly to the value. */
     next.apply({ status: 'done' })
     const selected = next.activeFilters.status
     if (Array.isArray(selected)) selected.push('open')
@@ -302,7 +303,7 @@ describe('состояние', () => {
     await nextTick()
     expect(open().activeFilters).toEqual({})
 
-    /* Снятые все галочки — тот же выбор. */
+    /* Unchecking all the checkboxes is a choice too. */
     filters.addFilter('status', ['done'])
     await nextTick()
     filters.toggleFilterValue('status', 'done')
@@ -341,7 +342,7 @@ describe('подписи с ручки селекта', () => {
     await until(() => label(filters) === 'человек 003 +1')
     expect(server.hits.map((url) => url.searchParams.get('selectedIds'))).toEqual(['3,4'])
 
-    /* 150 принадлежит другому: ручка его не отдаёт. */
+    /* 150 belongs to someone else: the endpoint does not return it. */
     filters.updateFilter('owner', ['150'])
     await until(() => label(filters) === 'Нет в списке')
     await settle()

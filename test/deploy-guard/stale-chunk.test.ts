@@ -4,7 +4,7 @@ import { failedChunkUrl, isStaleChunkError } from '../../src/deploy-guard/stale-
 
 const URL = 'https://app.example.com/_nuxt/about.js'
 
-/* Тексты — как их пишут сами браузеры: обычный прогон идёт в одном Chromium. */
+/* The texts are as the browsers themselves write them: a normal run uses Chromium only. */
 test.each([
   ['Chromium', `Failed to fetch dynamically imported module: ${URL}`, URL],
   ['Firefox', `error loading dynamically imported module: ${URL}`, URL],

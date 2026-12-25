@@ -2,10 +2,10 @@ import { describe, it } from 'bun:test'
 
 import { checkout, type Checkout } from './checkout.ts'
 
-/** Нарушения правила: каждая строка называет место и говорит, что исправить. Пусто — порядок. */
+/** Rule violations: each line names the place and says what to fix. Empty means all is well. */
 export type Check = () => readonly string[] | Promise<readonly string[]>
 
-/** Правила гарда: название случая → проверка. Файлы читает проверка, а не сборка списка: сбой чтения красит только своё правило. */
+/** Guard rules: case name → check. The check reads the files, not the list builder: a failed read turns only its own rule red. */
 export type Rules = Record<string, Check>
 
 export interface Guard<Args extends unknown[]> {
@@ -14,10 +14,10 @@ export interface Guard<Args extends unknown[]> {
   rules: (project: Checkout, ...args: Args) => Rules
 }
 
-/* Типовая проверка фильтров запускает компилятор на всём сервере. */
+/* The type-aware check of filters runs the compiler over the whole server. */
 const TIMEOUT_MS = 60_000
 
-/** Гард — функция, которая заводит случаи `bun:test` для проекта в рабочем каталоге. */
+/** A guard is a function that registers `bun:test` cases for the project in the working directory. */
 export function defineGuard<Args extends unknown[]>(
   title: string,
   rules: (project: Checkout, ...args: Args) => Rules,
@@ -39,10 +39,10 @@ export function defineGuard<Args extends unknown[]>(
   return Object.assign(register, { title, rules })
 }
 
-/** Исключения с причинами: ключ — файл или имя, значение — почему ему можно. */
+/** Exceptions with reasons: the key is a file or a name, the value is why it is allowed. */
 export type Exceptions = Readonly<Record<string, string>>
 
-/** Исключения, которые больше ничего не исключают: список обязан сокращаться вместе с кодом. */
+/** Exceptions that no longer exempt anything: the list must shrink along with the code. */
 export function staleExceptions(exceptions: Exceptions, needed: Iterable<string>): string[] {
   const live = new Set(needed)
   return Object.keys(exceptions)
@@ -51,15 +51,16 @@ export function staleExceptions(exceptions: Exceptions, needed: Iterable<string>
 }
 
 export interface PlacesOptions {
-  /** Сколько таких мест было, когда гард подключили. Дальше число только уменьшается. */
+  /** How many such places there were when the guard was added. From then on the number only goes down. */
   known?: number
-  /** Файлы, где так и задумано, и почему. A key that ends with `/` is a whole directory. */
+  /** Files where this is intentional, and why. A key that ends with `/` is a whole directory. */
   except?: Exceptions
 }
 
 /**
- * Гард по местам в коде: `find` называет каждое строкой `файл:строка: что исправить`. Чинить все в день подключения не нужно: проект записывает,
- * сколько их, новое место красит тест, а исправленное просит снизить число.
+ * A guard for places in code: `find` reports each one as a `file:line: what to fix` string. There is no need
+ * to fix them all on the day of adoption: the project records how many there are, a new place turns the test
+ * red, and a fixed one makes it ask to lower the number.
  */
 export function definePlacesGuard(
   title: string,

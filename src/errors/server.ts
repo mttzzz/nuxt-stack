@@ -1,8 +1,9 @@
-/* Отказы нашего сервера. Тело ответа — `{ status, statusCode, message, data: { code?, details?, causeId? } }`: по метке `data.code`
-   браузер верит, что `message` написан для человека (`./index.ts`). Грузится и в голом `bun test`.
+/* Refusals of our server. The response body is
+   `{ status, statusCode, message, data: { code?, details?, causeId? } }`: by the `data.code` mark
+   the browser trusts that `message` is written for a person (`./index.ts`). Loads in bare `bun test` too.
 
-   `HTTPError`, а не `createError` из `nuxt/server`: вне сборки тот строит ошибку h3 v1, которую обёртки `nitro/h3` считают чужой и
-   отвечают без текста и кода. */
+   `HTTPError`, not `createError` from `nuxt/server`: outside a build the latter constructs an h3 v1 error,
+   which the `nitro/h3` wrappers treat as foreign and answer without the text and the code. */
 
 import { HTTPError } from 'nitro/h3'
 
@@ -14,7 +15,7 @@ export type { AppErrorCode, AppErrorData, AppErrorDetails } from './index.ts'
 export interface AppErrorOptions extends AppErrorData {
   statusCode: number
   message: string
-  /** Исходная ошибка: в ответ не уходит, в Sentry видна связанной. */
+  /** The original error: not sent in the response, visible in Sentry as a linked one. */
   cause?: unknown
   fatal?: boolean
 }
@@ -30,8 +31,9 @@ export function createAppError({ statusCode, message, code, details, causeId, ca
     }),
     body: { statusCode },
   })
-  /* Не параметром конструктора: с причины h3 берёт `statusText`, заголовки и `unhandled` — заголовки чужого API уехали бы в наш
-     ответ, а `unhandled` спрятал бы наш текст. Без причины h3 кладёт сюда свои параметры. */
+  /* Not via a constructor parameter: h3 takes `statusText`, headers and `unhandled` from the cause, so
+     a foreign API's headers would leak into our response, and `unhandled` would hide our text. Without a cause
+     h3 puts its own parameters here. */
   return Object.assign(error, { cause }, fatal !== undefined && { fatal })
 }
 
@@ -56,11 +58,11 @@ export function conflictAppError(message: string, options: ExtraOptions = {}) {
 }
 
 /**
- * Запись не должна была измениться с тех пор, как её прочла форма: 409 `STALE_RECORD`. `expected` — `updatedAt` из тела запроса. Его нет —
- * проверки нет: та же ручка служит и переключателю в строке таблицы.
+ * The record must not have changed since the form read it: 409 `STALE_RECORD`. `expected` is `updatedAt` from the request body. If it is
+ * absent, there is no check: the same endpoint also serves the toggle in a table row.
  *
- * Между этой сверкой и записью успевает вклиниться другой запрос. Где это важно, повторите условие в самом `UPDATE … WHERE updated_at = …`,
- * а на ноль строк бросьте `staleRecordError()`.
+ * Another request can slip in between this check and the write. Where that matters, repeat the condition in the
+ * `UPDATE … WHERE updated_at = …` itself, and on zero rows throw `staleRecordError()`.
  */
 export function assertNotStale(
   current: Date | string | null | undefined,
@@ -80,7 +82,7 @@ export function validationAppError(message = 'Ошибка валидации', 
   return createAppError({ statusCode: 422, message, code: 'VALIDATION_ERROR', ...options })
 }
 
-/** Сбой, о котором человеку нечего сказать: `causeId` из ответа находит его в журнале. */
+/** A failure there is nothing to tell the user about: `causeId` from the response finds it in the log. */
 export function internalAppError(
   logger: { error: (message: string, ...args: unknown[]) => void },
   error: unknown,
@@ -92,8 +94,8 @@ export function internalAppError(
   return createAppError({ statusCode: 500, message, causeId, code: 'INTERNAL_ERROR', cause: error, ...options })
 }
 
-/* Нарушение уникальности в ошибке драйвера: postgres.js кладёт SQLSTATE в `code`, Bun.SQL — в `errno`, drizzle заворачивает ошибку
-   драйвера в `cause`. */
+/* A uniqueness violation in a driver error: postgres.js puts SQLSTATE into `code`, Bun.SQL into `errno`,
+   drizzle wraps the driver error in `cause`. */
 function uniqueViolation(error: unknown): { constraint: string } | undefined {
   let current = error
   for (let depth = 0; depth < 5 && isFields(current); depth += 1) {
@@ -105,8 +107,8 @@ function uniqueViolation(error: unknown): { constraint: string } | undefined {
 }
 
 /**
- * Повтор записи упёрся в уникальный индекс: 409 `ALREADY_EXISTS` вместо 500, текст — по имени индекса или ограничения. Не то
- * нарушение — `undefined`: ошибку бросают дальше как есть.
+ * A repeated write hit a unique index: 409 `ALREADY_EXISTS` instead of 500, the message is chosen by the name
+ * of the index or constraint. Some other violation gives `undefined`: the error is rethrown as is.
  */
 export function conflictFromUnique(error: unknown, messages: Record<string, string> = {}) {
   const violation = uniqueViolation(error)

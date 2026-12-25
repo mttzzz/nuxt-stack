@@ -8,8 +8,8 @@ import { type Auth, createAuth, impersonate, ORIGIN, PASSWORD, read, register, s
 import { openSessionsDatabase, session, user as users } from './database.ts'
 import { serveLive } from './socket.ts'
 
-/* Что отдаёт наружу настоящий Better Auth: каждая его ручка вызывается по HTTP от администратора, и в ответе ищутся токены сессий,
-   которыми он не пользуется. Новая ручка с такими токенами попадёт сюда сама. */
+/* What a real Better Auth exposes: each of its endpoints is called over HTTP by an admin, and the response is
+   searched for tokens of sessions the admin is not using. A new endpoint with such tokens gets caught here by itself. */
 
 const database = await openSessionsDatabase(83)
 const { client } = database
@@ -29,7 +29,7 @@ const call = (auth: Auth, path: string, cookie: string, method: string, body?: o
     }),
   )
 
-/** Администратор с двумя своими входами и человек с двумя: `cookie` — то, чем администратор ходит. */
+/** An admin with two sign-ins of their own and a person with two: `cookie` is what the admin makes requests with. */
 async function seed(auth: Auth) {
   await database.clear()
   const boss = await register(database, auth, 'boss', 'admin')
@@ -50,7 +50,7 @@ const ENDPOINTS: Endpoint[] = Object.values(open.api).flatMap((endpoint) => {
   return [options.method].flat().map((method) => ({ path, method }))
 })
 
-/** Всё, что ручке может понадобиться: лишние ключи схемы Better Auth отбрасывают. */
+/** Everything an endpoint may need: the Better Auth schema drops extra keys. */
 async function probe(auth: Auth, { path, method }: Endpoint): Promise<{ status: number; leaked: boolean }> {
   const { boss, ann, own, others } = await seed(auth)
   const input = {
@@ -81,7 +81,7 @@ async function probe(auth: Auth, { path, method }: Endpoint): Promise<{ status: 
   return { status: response.status, leaked: others.some(({ token }) => sent.includes(token)) }
 }
 
-/** Ручки, в чьих ответах нашлись чужие токены. */
+/** Endpoints whose responses contained other sessions' tokens. */
 async function leaking(auth: Auth, rest = ENDPOINTS, found: string[] = []): Promise<string[]> {
   const [endpoint, ...next] = rest
   if (endpoint === undefined) return found.toSorted()
@@ -89,7 +89,7 @@ async function leaking(auth: Auth, rest = ENDPOINTS, found: string[] = []): Prom
   return leaking(auth, next, leaked ? [...found, endpoint.path] : found)
 }
 
-/* Свою и чужую ручку отзыва зовут разными ключами: лишний схема Better Auth отбрасывает. */
+/* The revoke endpoints for one's own and another's session take different keys: the Better Auth schema drops the extra one. */
 const byToken = (token: string) => ({ token, sessionToken: token })
 
 describe('CLOSED_AUTH_PATHS', () => {
@@ -129,7 +129,7 @@ describe('CLOSED_AUTH_PATHS', () => {
     expect(await imageOf(boss.id)).toBeNull()
   })
 
-  /* Список — от самого плагина: новая его ручка без решения о ней красит тест. */
+  /* The list comes from the plugin itself: a new endpoint of it with no decision about it turns the test red. */
   test('у плагина admin снаружи остаётся только вход «как» и выход из него', async () => {
     const admin = new Set(ENDPOINTS.map(({ path }) => path).filter((path) => path.startsWith('/admin/')))
     const left = [...admin].filter((path) => !CLOSED_AUTH_PATHS.includes(path))
@@ -174,7 +174,7 @@ describe('CLOSED_AUTH_PATHS', () => {
   })
 })
 
-/* То, что обещает README про кеши Better Auth: удалённая строка там ещё не конец сессии. */
+/* What the README promises about Better Auth caches: there, a deleted row is not yet the end of the session. */
 describe('отозванная сессия у Better Auth', () => {
   const sessions = createSessions({ db: database.db, table: session, onEnded: () => {} })
 
@@ -211,7 +211,7 @@ describe('отозванная сессия у Better Auth', () => {
     expect(await trusting.connect(revoked.cookie).opened).toBe(true)
     await trusting.stop()
 
-    /* Как в docs/live.md и docs/sessions.md. */
+    /* As in docs/live.md and docs/sessions.md. */
     const checking = serveLive(cached, async ({ user, session: current }) => {
       const [row] = await database.db.select({ id: session.id }).from(session).where(eq(session.id, current.id))
       return row !== undefined && { channels: [`user:${user.id}`] }

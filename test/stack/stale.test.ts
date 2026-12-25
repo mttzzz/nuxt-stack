@@ -7,7 +7,7 @@ import type { FakeProject } from './helpers/fake-project.ts'
 import { startBun, startCli } from './helpers/process.ts'
 import { gone, isUp, logOf, PRELOAD, servedSource, until, useStands } from './helpers/stands.ts'
 
-/* Исходники или миграции изменились после сборки либо во время неё. */
+/* Sources or migrations changed after the build or during it. */
 
 const { env, createProject, startRun } = useStands('stale')
 
@@ -52,11 +52,11 @@ describe('стенд прогонов', () => {
 
     const next = startRun(project, 'новый')
     await next.printed(`но на стенде идёт другой прогон (pid ${old.pid}) — жду его конца`)
-    /* Ожидание, которое ничего не ждёт, успело бы здесь пересобрать. */
+    /* A wait that waits for nothing would have had time to rebuild here. */
     await delay(700)
     expect(project.count('builds')).toBe(1)
 
-    /* Внутри прогона проверяется, что сервер под ним до конца был один. */
+    /* Inside the run it is checked that the server under it stayed the same one until the end. */
     expect(await old.finish()).toBe(0)
     expect(await next.started()).not.toBe(build)
     expect(await next.finish()).toBe(0)
@@ -69,8 +69,8 @@ describe('стенд прогонов', () => {
     const old = startRun(project, 'прежний')
     await old.started()
     project.write(SOURCE, EDITED)
-    /* Вывод воркера Bun показывает, лишь когда файл кончится: о том, что оба ждут, говорят файлы. Второй замирает, пока первый принимает
-       новый стенд, и, очнувшись, застаёт на нём свой же прогон. */
+    /* Bun shows a worker's output only when the file finishes: files are what tell that both are waiting. The second
+       freezes while the first accepts the new stand and, on waking up, finds its own run on it. */
     project.write(
       'test/preload.ts',
       `import { readFileSync, writeFileSync } from 'node:fs'

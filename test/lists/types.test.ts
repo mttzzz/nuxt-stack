@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 
-/* Типы потребителя: проверки лежат в самой фикстуре (fixtures/types) — верный код обязан собраться, под `@ts-expect-error` — ошибка. */
+/* Consumer types: the checks are in the fixture itself (fixtures/types): correct code must compile,
+   code under `@ts-expect-error` must be an error. */
 
 test('строка, ключи сортировки и фильтры выводятся без аннотаций', async () => {
   const child = Bun.spawn(['bun', 'check', '-p', join(import.meta.dir, 'fixtures/types/tsconfig.json')], {

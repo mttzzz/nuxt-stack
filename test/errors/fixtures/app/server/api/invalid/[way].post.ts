@@ -1,4 +1,4 @@
-/* Все способы, которыми проекты отвечают отказом проверки zod. */
+/* All the ways in which the projects respond with a zod validation refusal. */
 import { defineHandler, getValidatedQuery as nitroQuery, HTTPError, readValidatedBody as nitroBody } from 'nitro/h3'
 import { getValidatedQuery, readBody, readValidatedBody } from 'nuxt/server'
 import { z } from 'zod'

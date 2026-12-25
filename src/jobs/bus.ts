@@ -4,11 +4,11 @@ import { PGBOSS_SCHEMA_NAME } from './connection.ts'
 import type { BusDatabase } from './database.ts'
 import { attachBusLogging } from './logging.ts'
 
-/* До 1.4.4 Bun.SQL отдавал `uuid[]` строкой и не кодировал объект-параметр в JSON: `updateQueue` падал, а итог задачи с
-   данными не записывался, и она уходила на повтор. */
+/* Before 1.4.4 Bun.SQL returned `uuid[]` as a string and did not encode an object parameter to JSON: `updateQueue` failed, and the result
+   of a job with data was not written, so the job went to a retry. */
 const MIN_BUN_VERSION = '1.4.4'
 
-/** Старый Bun в образе обязан уронить процесс на загрузке, чтобы выкатка встала на первом поде, а не терять итоги задач. */
+/** An old Bun in the image must crash the process on load, so that the rollout stops at the first pod instead of losing job results. */
 export function assertBunVersion(version = Bun.version): void {
   if (Bun.semver.order(version, MIN_BUN_VERSION) < 0) {
     throw new Error(
@@ -17,27 +17,29 @@ export function assertBunVersion(version = Bun.version): void {
   }
 }
 
-/** Экземпляр pg-boss поверх базы шины, ещё не запущенный. Её соединений он не закрывает ни при остановке, ни при сорванном старте. */
+/** A pg-boss instance over the bus database, not yet started. It does not close the database connections,
+ *  either on stop or on a failed start. */
 export function createBus(options: {
   db: BusDatabase
-  /** Надзор: срок исполнения, повторы, чистка. Ведёт его тот, кто берёт задачи. */
+  /** Supervision: execution deadline, retries, cleanup. Run by whoever takes the jobs. */
   supervise: boolean
-  /** Порождать тики расписаний. */
+  /** Generate schedule ticks. */
   schedule: boolean
 }): PgBoss {
   const boss = new PgBoss({
     db: options.db,
     schema: PGBOSS_SCHEMA_NAME,
-    /* Схему ставит мигратор до выкатки: из пода индексы строились бы фоном на каждой реплике. На схеме старее своей pg-boss не
-       стартует, и под не станет Ready. */
+    /* The migrator installs the schema before the rollout: from a pod, indexes would be built in the background
+       on every replica. On a schema older than its own, pg-boss does not start, and the pod will not
+       become Ready. */
     migrate: false,
     supervise: options.supervise,
     schedule: options.schedule,
-    /* По умолчанию раз в минуту: задача умершего пода висела бы active лишнюю минуту сверх своего срока. */
+    /* The default is once a minute: a dead pod's job would stay active for an extra minute beyond its deadline. */
     monitorIntervalSeconds: 15,
     superviseIntervalSeconds: 15,
     registerInstance: false,
-    /* Sentry регистрирует глобальный OpenTelemetry, и каждый опрос очереди стал бы спаном. */
+    /* Sentry registers a global OpenTelemetry, and every queue poll would become a span. */
     openTelemetry: { enabled: false },
   })
   attachBusLogging(boss)
@@ -50,23 +52,23 @@ interface Startable {
 }
 
 export interface BusHandle<T> {
-  /** Запущенная шина. Первый вызов её поднимает, параллельные ждут тот же старт, после сбоя следующий начинает заново. После `stop` —
-   *  прежняя, а если её не было — новая, и обе только для отправки. */
+  /** The started bus. The first call starts it, parallel calls wait for the same start, after a failure the next one starts over. After
+   *  `stop` it is the previous one, or a new one if there was none, and both are for sending only. */
   get: () => Promise<T>
-  /** Воркеры не берут новые задачи, активным дают закончить, остаток отказывается и уходит на повтор. */
+  /** Workers take no new jobs, active ones are allowed to finish, the rest are failed and go to a retry. */
   stop: (timeoutMs: number) => Promise<void>
-  /** Поднялась хотя бы раз до остановки: разовый барьер готовности, а не «жива сейчас». */
+  /** Has started at least once before the stop: a one-time readiness barrier, not "alive right now". */
   isStarted: () => boolean
   isStopping: () => boolean
 }
 
-/* Запас на отказ активным задачам после того, как терпение остановки вышло. */
+/* Margin for failing the active jobs after the stop has run out of patience. */
 const STOP_RESERVE_MS = 10_000
 
 const AT_ONCE = { graceful: false, close: true, timeout: 1_000 }
 
-/** Общий старт и остановка одной шины. `prepare` заводит очереди и расписания: без них шина не считается поднявшейся. `sendsOnly` —
- *  процесс уже выключается, и экземпляр нужен только для отправки. */
+/** Shared start and stop of one bus. `prepare` creates queues and schedules: without them the bus does not count as started. `sendsOnly`:
+ *  the process is already shutting down, and the instance is needed only for sending. */
 export function createBusHandle<T extends Startable>(
   create: (sendsOnly: boolean) => T,
   prepare: (boss: T, sendsOnly: boolean) => Promise<void>,
@@ -79,13 +81,13 @@ export function createBusHandle<T extends Startable>(
     try {
       await boss.start()
       await prepare(boss, stopping)
-      /* Задачи pg-boss принимает и остановленный, а потребителя на него уже не поставить. */
+      /* A stopped pg-boss still accepts jobs, but a consumer can no longer be attached to it. */
       if (stopping) await boss.stop(AT_ONCE)
       else started = true
       return boss
     } catch (error) {
-      /* Сначала сброс, потом уборка: параллельный `get` уже начинает новый экземпляр. Без уборки каждая неудачная попытка
-         оставляла бы за собой таймеры. */
+      /* Reset first, then clean up: a parallel `get` is already starting a new instance. Without the cleanup every failed attempt
+         would leave timers behind. */
       if (current?.boss === boss) current = undefined
       await boss.stop(AT_ONCE).catch(() => undefined)
       throw error
@@ -116,8 +118,8 @@ export function createBusHandle<T extends Startable>(
 const RETRY_BASE_MS = 5_000
 const RETRY_MAX_MS = 60_000
 
-/** Повторяет `start` с удвоением паузы, пока не выйдет (`true`) или процесс не начнёт выключаться (`false`): тогда его и не зовут. Не
- *  бросает. */
+/** Retries `start`, doubling the pause, until it succeeds (`true`) or the process starts shutting down
+ *  (`false`): then `start` is not even called. Does not throw. */
 export async function startUntilReady(
   options: {
     start: () => Promise<unknown>

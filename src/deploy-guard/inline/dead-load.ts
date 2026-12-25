@@ -4,19 +4,21 @@ import { STALE_CHUNK_PATTERNS } from '../stale-chunk.ts'
 import type { DeployGuardOptions } from '../types.ts'
 import { EMIT_HELPER, screenHelpers, toInlineLiteral } from './helpers.ts'
 
-/* Страница не загрузилась: чанк или entry упал ДО монтирования. Роутер Nuxt начинает первую навигацию раньше любых плагинов, поэтому
-   ловить такой сбой может только скрипт из <head>: без него одна потеря пакета — это мёртвая вкладка с английской страницей 500.
+/* The page failed to load: a chunk or the entry failed BEFORE mounting. The Nuxt router starts the first navigation before any plugins,
+   so only a script from <head> can catch such a failure: without it one lost packet means a dead tab with an English 500 page.
 
-   - Первый сбой — автоповтор с маркером `sdg-retry`, повторный — экран с кнопкой и событие `retry-failed`. Маркер сразу убирается из
-     адреса: роутер и F5 его не видят, а «автоповтор потрачен» помнит состояние документа.
-   - Загрузку остановили («Стоп», `window.stop()`, браузер) до запуска entry: `readyState` — `complete`, а `DOMContentLoaded` не было и не
-     будет, ошибок нет. Повтор — когда вкладка СТАНОВИТСЯ видимой: на видимой «Стоп» мог нажать сам человек. Safari не меняет и
-     `readyState` — там о такой странице сообщит только сторож (load-watchdog.ts).
-   - Чужой сбой — не наш. Страницу открыли ещё раз, пока прошлая догружалась: Safari обрывает её импорты, когда `window` — уже новое окно, и
-     событие приходит сюда. Узнаётся по тому, что сделано оно в другом окне.
-   - Уходящий документ не трогаем (`leaving`, см. load-state.ts). Навигация тоже обрывает загрузку, и без этой пометки она неотличима от
-     остановленной. Safari на iOS не шлёт `beforeunload`, и об уходе документ узнаёт там на `pagehide` — когда новый сайт уже ответил. Чанк,
-     который упал сам и ровно в этом промежутке, вернёт человека на прежнюю ссылку: редкость, ради которой ничего не строим. */
+   - The first failure triggers an auto-retry with the `sdg-retry` marker, a repeated one shows a screen with a button and sends the
+     `retry-failed` event. The marker is removed from the address immediately: the router and F5 don't see it, and the document state
+     remembers that "the auto-retry is spent".
+   - Loading was stopped ("Stop", `window.stop()`, the browser) before the entry ran: `readyState` is `complete`, but `DOMContentLoaded`
+     never fired and never will, and there are no errors. Retry when the tab BECOMES visible: on a visible one the person may have pressed
+     "Stop" themselves. Safari doesn't even change `readyState` — there only the watchdog (load-watchdog.ts) reports such a page.
+   - Someone else's failure is not ours. The page was opened again while the previous one was still loading: Safari aborts its imports when
+     `window` is already the new window, and the event arrives here. It is recognized by having been created in another window.
+   - A document that is leaving is not touched (`leaving`, see load-state.ts). Navigation also aborts loading, and without this mark it is
+     indistinguishable from a stopped one. Safari on iOS doesn't send `beforeunload`, and there the document learns it is being left on
+     `pagehide` — when the new site has already responded. A chunk that fails on its own exactly in this interval will send the person back
+     to the previous link: a rarity we build nothing for. */
 export function buildDeadLoadScript(options: { theme: DeployGuardOptions['theme']; buildAssetsDir: string }): string {
   return String.raw`(function () {${EMIT_HELPER}${screenHelpers(options.theme)}
   var STALE_CHUNK = [${STALE_CHUNK_PATTERNS.join(', ')}];

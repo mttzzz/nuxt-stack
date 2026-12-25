@@ -1,8 +1,9 @@
-/* ОБРЫВ СОЕДИНЕНИЯ, КОТОРЫЙ ПРОХОДИТ САМ: остановка и запуск Postgres, смена мастера, выкатка PgBouncer. По этому признаку
-   вызывающий решает, шуметь ли сразу. Зависимостей нет: модуль берут и шина задач на Bun.SQL, и код на postgres.js. */
+/* A CONNECTION DROP THAT RESOLVES ON ITS OWN: Postgres stop and start, primary switchover, PgBouncer rollout.
+   The caller uses this sign to decide whether to make noise immediately. No dependencies: the module is used by
+   both the job bus on Bun.SQL and the code on postgres.js. */
 
-/* Драйверы кладут причину то в код, то только в текст. `server login has been failing` PgBouncer отвечает из кеша неудачного
-   входа, пока Postgres переключается. */
+/* Drivers put the cause sometimes in the code, sometimes only in the text. PgBouncer returns
+   `server login has been failing` from its cache of a failed login while Postgres is switching over. */
 const TRANSIENT_FRAGMENTS: readonly string[] = [
   'server shutting down',
   'connection closed',
@@ -22,7 +23,7 @@ const TRANSIENT_FRAGMENTS: readonly string[] = [
   'epipe',
 ]
 
-/* SQLSTATE лежит в `code` у postgres.js и в `errno` у Bun.SQL: там `code` занят ярлыком транспорта. */
+/* SQLSTATE is in `code` in postgres.js and in `errno` in Bun.SQL: there `code` is taken by the transport label. */
 const TRANSIENT_CODES: Readonly<Record<string, true>> = {
   ERR_POSTGRES_CONNECTION_CLOSED: true,
   ERR_POSTGRES_CONNECTION_REFUSED: true,
@@ -46,19 +47,19 @@ const TRANSIENT_CODES: Readonly<Record<string, true>> = {
 const CONNECTION_EXCEPTION = /^08[0-9A-Z]{3}$/u
 const SQLSTATE = /^[0-9A-Z]{5}$/u
 
-/* Отказ учётных данных и перегрузка сами не пройдут, хотя PgBouncer шлёт их тем же 08P01, что и обрыв: такой текст у любого
-   звена цепочки перевешивает и код, и транзиентный текст рядом. */
+/* A credentials failure and overload will not resolve on their own, although PgBouncer sends them with the same
+   08P01 as a drop: such text in any link of the chain outweighs both the code and transient text next to it. */
 const PERMANENT_FRAGMENTS: readonly string[] = [
   'password authentication failed',
   'too many clients',
   'no more connections allowed',
 ]
 
-/* Сама ошибка и три вложенные причины: обёртки короткие, а потолок не даёт зациклиться на циклической `cause`. */
+/* The error itself and three nested causes: wrappers are short, and the ceiling prevents looping on a cyclic `cause`. */
 const CHAIN_LENGTH = 4
 
-/* Ошибка бывает и простым объектом (так их шлёт pg-boss), и чужим значением с падающим геттером: одно нечитаемое поле не
-   должно прятать остальные. */
+/* An error can also be a plain object (that is how pg-boss sends them) or a foreign value with a throwing
+   getter: one unreadable field must not hide the others. */
 function fieldOf(value: unknown, key: string): unknown {
   if (typeof value !== 'object' || value === null) return undefined
   try {
@@ -76,19 +77,20 @@ function textOf(value: unknown): string {
 function isTransientLink(link: unknown, text: string): boolean {
   const codes = [fieldOf(link, 'code'), fieldOf(link, 'errno')].filter((code) => typeof code === 'string')
   if (codes.some((code) => Object.hasOwn(TRANSIENT_CODES, code) || CONNECTION_EXCEPTION.test(code))) return true
-  /* Ответ сервера цитирует значения запроса: «connection reset» в нём мог написать и пользователь. */
+  /* The server response quotes the query's values: a user could also have written «connection reset» in it. */
   if (codes.some((code) => SQLSTATE.test(code))) return false
   return TRANSIENT_FRAGMENTS.some((fragment) => text.includes(fragment))
 }
 
-/** Ошибка соединения с Postgres или пулером, которая проходит сама. Смотрит `code`, `errno`, текст и цепочку `cause`; любое
- *  значение, которое не удалось прочитать, — не транзиент. Не бросает: стоит на пути обработки ошибок. */
+/** A connection error with Postgres or the pooler that resolves on its own. Checks `code`, `errno`, the text and
+ *  the `cause` chain; any value that could not be read is not transient. Does not throw: it is on the error
+ *  handling path. */
 export function isTransientPgError(error: unknown): boolean {
   let transient = false
   let link = error
   for (let depth = 0; depth < CHAIN_LENGTH && link !== undefined && link !== null; depth += 1) {
     const text = textOf(link)
-    /* Текст DrizzleQueryError — сам запрос с параметрами, причина — в его `cause`. */
+    /* The DrizzleQueryError text is the query itself with its parameters; the cause is in its `cause`. */
     if (!text.startsWith('failed query:')) {
       if (PERMANENT_FRAGMENTS.some((fragment) => text.includes(fragment))) return false
       transient ||= isTransientLink(link, text)
@@ -100,9 +102,10 @@ export function isTransientPgError(error: unknown): boolean {
 
 const QUIET_MS = 60_000
 
-/** Минута тишины для обрывов соединения. Эпизод открывает обрыв, пришедший через минуту и больше после предыдущего; тишина
- *  отсчитывается от его начала, поэтому затяжной сбой не прячется. Зовётся на каждый обрыв, даже если строку съест ограничитель:
- *  эпизод кончается по тишине, а не по числу записей. */
+/** A minute of silence for connection drops. An episode is opened by a drop that arrives a minute or more after
+ *  the previous one; the silence is counted from the episode's start, so a prolonged failure is not hidden.
+ *  Called on every drop, even if the limiter will swallow the line: an episode ends on quiet, not on the number
+ *  of records. */
 export function createTransientGate(): () => boolean {
   let episode: { start: number; last: number } | undefined
   return () => {

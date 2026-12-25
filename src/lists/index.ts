@@ -1,4 +1,4 @@
-/* Списки на сервере: курсорная и постраничная выдача, фильтры адреса и варианты для селектов поверх `drizzle-orm` (Postgres) и `zod`. */
+/* Server-side lists: cursor and page-by-page results, URL filters and options for selects on top of `drizzle-orm` (Postgres) and `zod`. */
 
 export { type CursorV1, decodeCursor, encodeCursor, type SortOrder } from './cursor.ts'
 export { type DateKind, type DateRange, dateRangeWhere, dayBounds } from './dates.ts'

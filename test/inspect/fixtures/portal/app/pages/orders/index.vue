@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
 
-/* Поломки: сбой чтения выдан за пустоту — полоску заглушили, а слов о нём нет; на телефоне от заголовка ничего не осталось. */
+/* Defects: a read failure is passed off as emptiness: the bar is muted, and nothing says a word about it;
+   on a phone nothing is left of the heading. */
 const { data, isPending } = useQuery({
   queryKey: ['orders'],
   queryFn: () => $fetch<{ id: number; client: string; sum: string }[]>('/api/orders'),

@@ -18,7 +18,7 @@ import { usePlace } from './place.ts'
 
 defineOptions({ inheritAttrs: false })
 
-/* Что значит каждый проп — в data-table.d.vue.ts. */
+/* What each prop means is described in data-table.d.vue.ts. */
 const {
   list,
   columns,
@@ -65,7 +65,8 @@ const reason = computed(
     failureText(refusal.value, { isWrite: false, fallback: finalAnswer.value ?? 'Попробуйте ещё раз' }),
 )
 
-/* Прежние строки бледнеют и ждут под полосой, только если ответ задержался; первой загрузке показать нечего, и полоса нужна ей сразу. */
+/* The previous rows fade and wait under the bar only if the response is late; the first load
+   has nothing to show, so it needs the bar immediately. */
 const isPale = computed(() => isLate.value || isReturning.value)
 /* Nothing to show and nothing to tell: the first answer is on its way, or the strip is waiting for it. */
 const isAwaited = computed(
@@ -76,20 +77,20 @@ const isAwaited = computed(
 )
 const isLoading = computed(() => isPale.value || (!stale.value && isAwaited.value))
 
-/* Слова — про ответ, который на экране: пока едет следующий, причина прежняя. */
+/* The text is about the response on screen: while the next one is on its way, the reason stays the same. */
 const isNarrowed = computed<boolean>((shown) => {
   if (stale.value && shown !== undefined) return shown
   return list.search.value !== '' || Object.keys(list.filters.apiFilters.value).length > 0
 })
-/* Не `resetFilters`: он вернул бы фильтр по умолчанию, под который ничего и не подошло. */
+/* Not `resetFilters`: it would bring back the default filter, under which nothing matched in the first place. */
 function widen(): void {
   list.search.value = ''
   for (const key of Object.keys(list.filters.activeFilters)) list.filters.removeFilter(key)
 }
 
-/* `h(UCheckbox, …)` роняет проверку типов проекта: «union type that is too complex» (TS2590). */
+/* `h(UCheckbox, …)` breaks the project's type check: «union type that is too complex» (TS2590). */
 const Checkbox: Component = UCheckbox
-/* Подпись — на всю ячейку: промах мимо галочки открыл бы строку. */
+/* The label covers the whole cell: a click that missed the checkbox would open the row. */
 const checkbox = (props: Record<string, unknown>) =>
   h('label', { class: 'absolute inset-0 flex items-center justify-center' }, h(Checkbox, props))
 const selectColumn: DataTableColumn<Row> = {
@@ -111,7 +112,7 @@ const selectColumn: DataTableColumn<Row> = {
 const isSelectable = computed(() => selected.value !== undefined)
 const shownColumns = computed(() => sized(isSelectable.value ? [selectColumn, ...columns] : columns))
 
-/* Выбор хранит сами строки: у ушедшей с экрана сумму больше взять неоткуда. */
+/* The selection keeps the rows themselves: for a row that left the screen there is nowhere else to get its amount from. */
 const rowSelection = computed({
   get: () => Object.fromEntries((selected.value ?? []).map(({ id }) => [id, true])),
   set(chosen: Record<string, boolean>) {
@@ -132,7 +133,8 @@ function open(row: Row, isNewTab: boolean): void {
   if (to) void navigateTo(to(row), isNewTab ? { open: { target: '_blank' } } : {})
   else onOpen?.(row)
 }
-/* Щелчком кончается и выделение текста, а щелчок по уже выделенному его ещё не снял: важно, прибавилось ли оно за это нажатие. */
+/* Selecting text also ends with a click, and a click on already selected text has not cleared it yet:
+   what matters is whether the selection grew during this press. */
 let selectedText = ''
 function onSelect(event: Event, row: TableRow<Row>): void {
   const { shiftKey, altKey, ctrlKey, metaKey } = event as MouseEvent
@@ -141,7 +143,7 @@ function onSelect(event: Event, row: TableRow<Row>): void {
   if (to || onOpen) open(row.original, ctrlKey || metaKey)
   else row.toggleSelected()
 }
-/* Щелчка колесом `UTable` не замечает, а нажатие им Windows приняла бы за прокрутку. */
+/* `UTable` does not notice a wheel click, and Windows would take a wheel press for scrolling. */
 function onMouse(event: MouseEvent): void {
   if (event.type === 'mousedown') selectedText = String(getSelection())
   const target = event.target as Element
@@ -151,7 +153,7 @@ function onMouse(event: MouseEvent): void {
   event.preventDefault()
   if (event.type === 'auxclick') open(row, true)
 }
-/* Код страницы строки приезжает до щелчка, как у ссылки. */
+/* The code of the row's page arrives before the click, as with a link. */
 function preload(_: Event, row: TableRow<Row> | null): void {
   if (to && row) void preloadRouteComponents(to(row.original))
 }
@@ -200,7 +202,7 @@ function preload(_: Event, row: TableRow<Row> | null): void {
         />
       </template>
 
-      <!-- Прежний ответ был пустым, а новый задержался: `UTable` зовёт уже `loading`, но сказать надо то же. -->
+      <!-- The previous response was empty and the new one is late: `UTable` already calls `loading`, but the same thing has to be said. -->
       <template
         v-for="slot in ['empty', 'loading']"
         #[slot]

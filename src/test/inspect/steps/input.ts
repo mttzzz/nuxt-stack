@@ -1,4 +1,4 @@
-/* НАБИРАЕТ: поле обязано взять то, что набрали, или сказать, что не возьмёт. */
+/* TYPES: a field must accept what was typed, or say that it will not. */
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { openRow } from '../addresses.ts'
@@ -13,7 +13,7 @@ const NUMBERS =
 const TEXTS = 'textarea,input:not([type]),input[type="text"],input[type="search"]'
 const YEARS = '[data-reka-date-field-segment="year"],[data-segment="year"]'
 
-/** Набирает вместо того, что в поле. */
+/** Types in place of what is in the field. */
 export async function retype(window: InspectWindow, field: Spot, text: string): Promise<void> {
   await window.click(field)
   await window.press('ControlOrMeta+a')
@@ -27,7 +27,7 @@ function numberOf(text: string): number | undefined {
   return digits === '' ? undefined : Number(digits)
 }
 
-/** `inside` — селектор окна, в котором искать поля. */
+/** `inside` is the selector of the window to look for fields in. */
 export async function numbers(window: InspectWindow, inside = ''): Promise<Finding[]> {
   const found: Finding[] = []
   const selector = `${inside} :is(${NUMBERS})`
@@ -65,7 +65,8 @@ export async function numbers(window: InspectWindow, inside = ''): Promise<Findi
   return found
 }
 
-/** Год набирают по цифре: 2028 остаётся 2028, а лишняя цифра не делает из него 0007. Судят, когда из поля ушли: до того оно вправе показывать набранное. */
+/** A year is typed digit by digit: 2028 stays 2028, and an extra digit does not turn it into 0007.
+ * Judged after focus has left the field: until then it may show what was typed. */
 export async function years(window: InspectWindow, inside = ''): Promise<Finding[]> {
   const found: Finding[] = []
   const selector = `${inside} :is(${YEARS})`
@@ -86,7 +87,8 @@ export async function years(window: InspectWindow, inside = ''): Promise<Finding
   return found
 }
 
-/* Набранное не должно молча пропасть. Числа и коды проверяются отдельно, маски — по тем знакам, что поле обещало взять. */
+/* Typed input must not silently vanish. Numbers and codes are checked separately,
+   masks against the characters the field promised to accept. */
 async function texts(window: InspectWindow): Promise<Finding[]> {
   const found: Finding[] = []
   const typed = 'QQ98аб12.5'
@@ -113,7 +115,7 @@ async function texts(window: InspectWindow): Promise<Finding[]> {
   return found
 }
 
-/** Каждое поле страницы. */
+/** Every field of the page. */
 export async function input(window: InspectWindow): Promise<Finding[] | undefined> {
   if ((await window.call('names', `${NUMBERS},${TEXTS},${YEARS}`)).length === 0) return undefined
   return [...(await numbers(window)), ...(await texts(window)), ...(await years(window))]
@@ -122,7 +124,7 @@ export async function input(window: InspectWindow): Promise<Finding[] | undefine
 const SEARCH = 'input:is([type="search"],[placeholder*="оиск"],[placeholder*="айти"],[placeholder*="скать"])'
 const ROWS = 'tbody tr:has(td + td)'
 const LONG_QUERY = 'очень длинный запрос, который не помещается в поле поиска'
-/** Такого нет ни у кого. */
+/** Nobody has anything like this. */
 const NONSENSE = 'щъ7ы'
 
 /* Typed, opened a card, came back with «Back»: an empty field is a loss. No row for the word, or no card behind it, and nothing is said. */
@@ -141,7 +143,8 @@ async function lostBehindCard(window: InspectWindow, word: string): Promise<Find
   return back?.value === '' ? [at('«Назад» потерял поиск', field, `было ${word}, после карточки поле пустое`)] : []
 }
 
-/** Крестик не лежит на длинном запросе, чепуха ничего не находит, набранное не стирается, «Назад» возвращает и поле, и список. */
+/** The clear cross does not overlap a long query, nonsense finds nothing, typed input is not erased,
+ * «Назад» restores both the field and the list. */
 export async function search(window: InspectWindow): Promise<Finding[] | undefined> {
   const field = await window.call('spot', SEARCH, 0)
   if (!field) return undefined
@@ -162,11 +165,11 @@ export async function search(window: InspectWindow): Promise<Finding[] | undefin
   }
 
   await retype(window, field, NONSENSE)
-  /* Ищут с задержкой, и стереть набранное может уже ответ. */
+  /* The search is delayed, and it may be the response that erases the typed input. */
   await delay(500)
   await until(window.isQuiet, 2_000)
   const isEmpty = async (): Promise<boolean> => (await countRows()) === 0
-  /* Ищет, пока набирают, или по Enter. */
+  /* Searches while you type, or on Enter. */
   if (!(await until(isEmpty, 2_000))) {
     await window.press('Enter')
     await until(isEmpty, 2_000)
@@ -182,7 +185,7 @@ export async function search(window: InspectWindow): Promise<Finding[] | undefin
   const searched = window.path()
   /* Not in the address: whether a person loses it shows only on the way to a card and back. */
   if (searched === start) return word === undefined ? found : [...found, ...(await lostBehindCard(window, word))]
-  /* С главной уходить некуда: другой страницы у шага нет. */
+  /* There is nowhere to leave the home page for: the step has no other page. */
   if (start.split('?')[0] === '/') return found
   await window.call('push', '/')
   await window.ready()

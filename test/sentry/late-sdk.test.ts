@@ -8,18 +8,19 @@ import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer 
 import { eventsOf, type FakeSentry, type SentryEvent, startFakeSentry } from './helpers/fake-sentry.ts'
 import { flushSdk, play, sdkReady } from './helpers/tab.ts'
 
-/* SDK Sentry приходит после первого экрана. Что страница грузит до старта, что из случившегося раньше SDK доходит через него и что уходит
-   без него: страницу закрыли, файл SDK не пришёл. */
+/* The Sentry SDK arrives after the first screen. What the page loads before startup, which of the things
+   that happened before the SDK arrived get to Sentry through it, and what is sent without it: the page was
+   closed, the SDK file did not arrive. */
 
 setDefaultTimeout(60_000)
 
 let sentry: FakeSentry
 let dir: string
 let server: ReturnType<typeof spawnServer>
-/** Стоит перед сервером и запоминает, что отправила каждая вкладка. */
+/** Sits in front of the server and records what each tab sent. */
 let front: Bun.Server<undefined>
 const sent: { host: string; envelope: string }[] = []
-/** Файл с SDK. */
+/** The SDK file. */
 let sdkFile: string
 
 beforeAll(async () => {
@@ -28,7 +29,7 @@ beforeAll(async () => {
   await buildFixture(dir, {
     FIXTURE_DSN: sentry.dsn,
     SENTRY_RELEASE: 'release-1',
-    /* С картами: по ним видно, из каких модулей собран каждый файл. */
+    /* With source maps: they show which modules each file is built from. */
     SENTRY_AUTH_TOKEN: 'sntrys_test',
     SENTRY_URL: sentry.url,
     SENTRY_DEFERRED_UPLOAD_FILE: join(dir, 'upload/sentry.json'),
@@ -51,13 +52,13 @@ afterAll(async () => {
   await Promise.all([front?.stop(true), server?.exited, sentry?.stop(), dir && removeFixture(dir)])
 })
 
-/** Модули, из которых собран файл. */
+/** The modules the file is built from. */
 async function sourcesOf(file: string): Promise<string[]> {
   const map = Bun.file(join(dir, '.nuxt/dist/client/_nuxt', `${file}.map`))
   return (await map.exists()) ? (await map.json()).sources : []
 }
 
-/** Файл сборки, в котором лежит модуль: имена меняются от сборки к сборке. */
+/** The build file that contains the module: the names change from build to build. */
 async function fileWith(isWanted: (source: string) => boolean): Promise<string> {
   for await (const file of new Bun.Glob('*.js').scan(join(dir, '.output/public/_nuxt'))) {
     if ((await sourcesOf(file)).some(isWanted)) return file
@@ -65,7 +66,7 @@ async function fileWith(isWanted: (source: string) => boolean): Promise<string> 
   throw new Error('в сборке нет такого модуля')
 }
 
-/** Всё, что страница грузит до старта: названное в разметке и то, что эти файлы импортируют сами. */
+/** Everything the page loads before start: what the markup names and what those files import themselves. */
 async function filesBeforeStart(html: string): Promise<string[]> {
   const tags = html.match(/<(?:script|link)\b[^>]*>/gu) ?? []
   const named = tags.filter((tag) => /rel="modulepreload"|type="module"/u.test(tag))
@@ -100,7 +101,7 @@ describe.each(engines)('$name', ({ launch }) => {
 
   type SdkFile = 'free' | 'held' | ((route: Route) => Promise<void>)
   interface TabOptions {
-    /** Файл SDK: есть, придёт после `release()` или с ответом теста. */
+    /** The SDK file: available, arrives after `release()`, or comes with the test's response. */
     sdk?: SdkFile
     path?: string
     host?: string
@@ -108,15 +109,15 @@ describe.each(engines)('$name', ({ launch }) => {
   }
   const LOST: SdkFile = (route) => route.abort('connectionreset')
 
-  /** Вкладка на своём адресе петли: закрытая тоже шлёт, и её конверты не спутать с чужими. В списке тестовых стендов такого адреса нет,
-   *  браузерный Sentry на нём работает. */
+  /** A tab on its own loopback address: a closed one still sends, and its envelopes must not be mixed up with
+   *  others. Such an address is not in the list of test stands, so browser Sentry works on it. */
   async function openTab({ sdk = 'free', path = '/', host = `127.0.1.${(opened += 1)}`, before }: TabOptions = {}) {
     const context = await browser.newContext()
     const page = await context.newPage()
     const requests: Request[] = []
     const documents: string[] = []
     const printed: string[] = []
-    /* Что увидели бы deploy guard, Nuxt и проект: события сбоя чанка и исходы guard. */
+    /* What the deploy guard, Nuxt and the project would see: chunk failure events and guard outcomes. */
     const failures: string[] = []
     const { promise: released, resolve: release } = Promise.withResolvers<void>()
     page.on('console', (message) => printed.push(message.text()))
@@ -141,7 +142,7 @@ describe.each(engines)('$name', ({ launch }) => {
     await page.goto(`http://${host}:${front.port}${path}`)
     await page.getByRole('button').waitFor()
 
-    /* Без своего хоста: события разных вкладок сравниваются между собой. */
+    /* Without the tab's own host: events of different tabs are compared with each other. */
     const envelopes = () =>
       sent.flatMap((item) => (item.host === host ? item.envelope.replaceAll(host, 'app.example.com') : []))
     const own = () => envelopes().flatMap(eventsOf)
@@ -153,11 +154,11 @@ describe.each(engines)('$name', ({ launch }) => {
       failures,
       release,
       envelopes,
-      /** Отметки сеанса для Release Health. */
+      /** Session marks for Release Health. */
       marks: () => envelopes().filter((envelope) => envelope.includes('"type":"session"')),
-      /** Время вкладки, как в событиях. */
+      /** The tab's time, as in events. */
       now: (): Promise<number> => page.evaluate(() => Date.now() / 1000),
-      /** Дождаться `count` событий вкладки и ещё немного: лишние обязаны успеть выдать себя. */
+      /** Wait for `count` events from the tab and a bit longer: extra ones must have time to show themselves. */
       async events(count: number, settleMs = 400): Promise<SentryEvent[]> {
         for (let attempt = 0; own().length < count && attempt < 1200; attempt += 1) await Bun.sleep(25)
         await Bun.sleep(settleMs)
@@ -171,10 +172,10 @@ describe.each(engines)('$name', ({ launch }) => {
     events.map(({ message, exception }) => exception?.values.at(-1)?.value ?? message ?? '').toSorted()
   const isWithoutSdk = ({ sdk }: SentryEvent): boolean => sdk?.name === 'nuxt-stack.early-beacon'
 
-  /** Вкладка, которая так и не освободится. */
+  /** A tab that never becomes idle. */
   const neverIdle = (page: Page) => page.addInitScript(() => Object.assign(window, { requestIdleCallback: () => 0 }))
 
-  /** Вкладку свернули. О возвращении странице не сообщается. */
+  /** The tab was minimized. The page is not told about its return. */
   const hide = (page: Page) =>
     page.evaluate(() => {
       Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true })
@@ -201,7 +202,7 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(requested).toBeGreaterThan(mounted)
       expect(tab.requests).toHaveLength(1)
       expect(tab.marks()).toHaveLength(1)
-      /* О том, что приложение уже смонтировано, SDK предупреждал бы в консоль на каждой странице. */
+      /* The SDK would warn in the console on every page that the application is already mounted. */
       expect(tab.printed).toEqual([])
     })
 
@@ -273,17 +274,17 @@ describe.each(engines)('$name', ({ launch }) => {
 
     async function playAll(page: Page): Promise<void> {
       for (const scenario of SCENARIOS) await play(page, scenario)
-      /* Ошибка обработчика идёт хуком `vue:error`. */
+      /* The handler's error goes through the `vue:error` hook. */
       await page.getByRole('button').click()
     }
 
-    /** Всё, по чему событие попадает в issue и по чему его находят. Порядок прихода не важен. */
+    /** Everything that puts an event into an issue and that it is found by. Arrival order does not matter. */
     function gistOf(events: SentryEvent[]) {
       const gists = events.map(({ message, level, logger, tags, release, exception, threads }) => {
         const title = exception?.values.map(({ type, value }) => `${type}: ${value}`) ?? message
         const { type: how, handled, synthetic = false } = exception?.values.at(-1)?.mechanism ?? {}
         const trace = exception?.values.at(-1)?.stacktrace ?? threads?.values[0]?.stacktrace
-        /* Только кадры сборки: под ними — `eval` самого теста, над ними у строки консоли — SDK. */
+        /* Build frames only: below them is the test's own `eval`, above them, for a console line, the SDK. */
         const frames = trace?.frames?.filter(
           (frame) =>
             frame.filename?.includes('/_nuxt/') && !frame.filename.endsWith(sdkFile) && frame.function !== 'eval',
@@ -294,7 +295,7 @@ describe.each(engines)('$name', ({ launch }) => {
       return gists.toSorted((left, right) => (JSON.stringify(left) < JSON.stringify(right) ? -1 : 1))
     }
 
-    /** Эталон: то же самое поймал сам SDK. */
+    /** Reference: the same things caught by the SDK itself. */
     let caughtBySdk: SentryEvent[]
     beforeAll(async () => {
       const tab = await openTab()
@@ -357,7 +358,7 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(events.filter((event) => !isWithoutSdk(event))).toEqual([])
       expect(gistOf(events)).toEqual(gistOf(caughtBySdk))
       for (const { timestamp } of events) expect(timestamp).toBeWithin(startedAt, playedAt + 0.001)
-      /* По id карты Sentry находит исходник: без него тот же сбой стал бы новым issue. */
+      /* Sentry finds the source by the map id: without it the same failure would become a new issue. */
       const [rejected, bySdk] = [events, caughtBySdk].map((list) =>
         list.find(({ exception }) => exception?.values.at(-1)?.value === 'rejected boom'),
       )
@@ -462,7 +463,7 @@ describe.each(engines)('$name', ({ launch }) => {
   describe('страницу закрыли раньше, чем пришёл SDK', () => {
     test.each<[string, () => void]>([
       ['ушли на другую', () => undefined],
-      /* О том, что вкладку не видно, браузер сказал раньше, и при закрытии `visibilitychange` нет: здесь он есть, но пустой. */
+      /* The browser reported earlier that the tab is hidden, and there is no `visibilitychange` on close: here there is one, but empty. */
       ['закрыли скрытую', () => Object.defineProperty(document, 'visibilityState', { get: () => 'visible' })],
     ])('%s → замеченное уходит без SDK', async (_name, script) => {
       const tab = await openTab({ sdk: 'held', before: (page) => page.addInitScript(script) })
@@ -572,7 +573,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await play(tab.page, 'rejected')
       await tab.events(1)
       await play(tab.page, 'logged')
-      /* Проверка чанка у guard идёт до полутора секунд: за это время он сказал бы своё. */
+      /* The guard's chunk check takes up to one and a half seconds: within that time it would have had its say. */
       const events = await tab.events(2, 2000)
       const screens = await tab.page.locator('[data-sdg-dead-load]').count()
       await tab.close()
@@ -611,7 +612,7 @@ describe.each(engines)('$name', ({ launch }) => {
         sdk: 'held',
         before: (page) =>
           page.route('**/_nuxt/*.js', async (route) => {
-            /* Safari не называет упавший файл, и guard проверяет входной: пропал должен быть и он. */
+            /* Safari does not name the failed file, and the guard checks the entry file: that one must be missing too. */
             const isProbe = route.request().resourceType() === 'fetch'
             if (isProbe) probed(undefined)
             if (isProbe || route.request().url().endsWith(pageFile)) await route.fulfill({ status: 404, body: '' })
@@ -621,7 +622,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await play(tab.page, 'rejected')
       await tab.page.getByRole('link', { name: 'styled' }).hover()
       await isProbed
-      /* Вердикт вынесен, а перезагрузка, если бы её начали, успела бы. */
+      /* The verdict is in, and a reload, had one been started, would have had time to happen. */
       await Bun.sleep(700)
       await tab.close()
 
@@ -690,7 +691,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await play(tab.page, 'refused')
       await play(tab.page, 'resize')
       await tab.page.addScriptTag({ content: 'void Promise.reject(new Error("вставлено браузером"))' })
-      /* Скрипт с чужого домена: вместо ошибки браузер отдаёт «Script error.» */
+      /* A script from a foreign domain: instead of the error the browser gives «Script error.» */
       await tab.page.route('**/foreign.js', (route) =>
         route.fulfill({ contentType: 'text/javascript', body: 'throw new Error("чужая")' }),
       )
@@ -713,7 +714,7 @@ describe.each(engines)('$name', ({ launch }) => {
     })
   })
 
-  /* Недочитанный ответ Chromium считает запросом в пути, а `keepalive`-запросам на всю страницу отведено 64 КБ. */
+  /* Chromium counts a response not read to the end as an in-flight request, and `keepalive` requests get 64 KB for the whole page. */
   test.each<[string, SdkFile]>([
     ['через SDK', 'free'],
     ['без него', LOST],
@@ -756,7 +757,7 @@ describe.each(engines)('$name', ({ launch }) => {
     await tab.close()
 
     expect(survived).toBe(true)
-    /* Не остановилась запись — строка пришла бы дважды: от неё и от SDK. */
+    /* Had the recording not stopped, the line would arrive twice: from it and from the SDK. */
     expect(titlesOf(events).filter((title) => title === 'raw warning')).toHaveLength(1)
   })
 

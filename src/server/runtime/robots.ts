@@ -1,4 +1,4 @@
-// oxlint-disable-next-line typescript/triple-slash-reference -- ручку маршрута проект типизирует сам, а объявления рядом с ней не видит
+// oxlint-disable-next-line typescript/triple-slash-reference -- the project types the route handler itself and misses adjacent declarations
 /// <reference path="./virtual.d.ts" />
 
 import { defineHandler } from 'nitro'

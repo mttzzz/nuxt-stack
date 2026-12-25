@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 
 import { createPostgresClient, devSingleton, isTransientPgError } from '../../src/postgres/index.ts'
 
-/* Настоящий Postgres дорожки (`POSTGRES_URL`): что из настроек доехало, видно только по поведению сервера и пула. */
+/* The lane's real Postgres (`POSTGRES_URL`): which settings got through shows only in the behavior of the server and the pool. */
 
 const open: { end: () => Promise<unknown> }[] = []
 const environment = { ...process.env }
@@ -27,7 +27,7 @@ describe('createPostgresClient', () => {
     const [prepared] = await client`select count(*)::int as count from pg_prepared_statements`
 
     expect(row).toEqual({ one: 1, name: 'nuxt-stack-test' })
-    /* PgBouncer в режиме transaction: оставшийся statement достался бы чужому клиенту. */
+    /* PgBouncer in transaction mode: a leftover statement would go to another client. */
     expect(prepared).toEqual({ count: 0 })
   })
 

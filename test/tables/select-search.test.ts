@@ -11,7 +11,7 @@ import {
 } from '../../src/tables/index.ts'
 import { gate, openTablesServer, settle, until } from './server.ts'
 
-/* Поиск в селекте против настоящей ручки: 149 своих людей и один чужой. */
+/* Search in a select against a real endpoint: 149 own people and one belonging to someone else. */
 
 const server = await openTablesServer(91)
 afterAll(() => server.stop())
@@ -36,10 +36,10 @@ const open = (options: Partial<SelectSearchOptions<number>> = {}) =>
 const many = (options: Partial<SelectSearchOptions<number>> = {}) =>
   run(() => useSelectSearch<number>({ endpoint: '/api/people', initialLimit: 20, ...options, multiple: true }))
 
-/** Что список говорит о сбое вместо вариантов. */
+/** What the list says about a failure instead of options. */
 const FAILED = ['Не удалось загрузить список', 'Повторить']
 const labels = ({ items }: Pick<SingleSelectSearch<number>, 'items'>) => items.value.map(({ label }) => label)
-/** Выбранное стоит сразу, а название приходит следом. */
+/** The selected value is there immediately, and its name arrives later. */
 const named = ({ selected }: Pick<SingleSelectSearch<number>, 'selected'>) =>
   until(() => selected.value !== undefined && selected.value.label !== 'Загрузка…')
 
@@ -135,7 +135,7 @@ describe('выдача', () => {
     const slow = gate()
     server.intercept = () => slow.hold()
     search.searchTerm.value = '120'
-    /* Паузы набора тоже хватило бы, чтобы нажать Enter. */
+    /* A pause in typing would also be long enough to press Enter. */
     expect(canSelect()).toBe(false)
     await until(() => server.hits.length === 2)
     expect(canSelect()).toBe(false)
@@ -261,7 +261,7 @@ describe('loadInitial ждёт состояния выдачи, а не обещ
   })
 })
 
-/** Окно, открытое и закрытое один раз. */
+/** A window opened and closed once. */
 async function closed(options: Partial<SelectSearchOptions<number>> = {}) {
   const openRef = ref(false)
   const { search } = open({ openRef, ...options })
@@ -306,7 +306,7 @@ describe('повторное открытие', () => {
     server.intercept = () => Response.json({ message: 'нет', data: { code: 'FORBIDDEN' } }, { status: 403 })
     openRef.value = true
     await until(() => search.failure.value !== undefined)
-    /* Повтор отказа по праву не лечит. */
+    /* Retrying doesn't cure a permission refusal. */
     expect(labels(search)).toEqual(['Нет доступа к списку'])
     expect(search.isInitialized.value).toBe(false)
   })
@@ -350,7 +350,7 @@ describe('повторное открытие', () => {
     const modelValue = ref<number | number[] | undefined>()
     const { search, openRef } = await closed({ modelValue })
 
-    /* Правка записи: значение и открытие в одном такте. */
+    /* Editing a record: the value and the opening in the same tick. */
     modelValue.value = 120
     openRef.value = true
     await named(search)
@@ -367,7 +367,7 @@ describe('повторное открытие', () => {
     expect(modelValue.value).toBe(130)
     expect(askedIds()).toEqual(['120', '130'])
 
-    /* Снова та же запись: подпись уже известна. */
+    /* The same record again: the label is already known. */
     openRef.value = false
     await nextTick()
     openRef.value = true
@@ -376,7 +376,7 @@ describe('повторное открытие', () => {
     expect([modelValue.value, search.selected.value?.label]).toEqual([130, 'человек 130'])
     expect(askedIds()).toEqual(['120', '130'])
 
-    /* Форму сбросили — выбора нет. */
+    /* The form was reset: there is no selection. */
     openRef.value = false
     modelValue.value = undefined
     await nextTick()
@@ -558,7 +558,7 @@ describe('выбранное и форма', () => {
     const { search } = many({ modelValue, immediate: true })
     await search.loadInitial()
     await until(() => askedIds().length === 1)
-    /* Поле возвращает всё выбранное вместе с новым, и заглушки в нём за названия не считаются. */
+    /* The field returns everything selected along with the new item, and the placeholders in it don't count as names. */
     search.selected.value = [...search.selected.value, { value: 7, label: 'человек 007' }]
     expect(modelValue.value).toEqual([2, 130, 7])
     slow.release()
@@ -615,7 +615,7 @@ describe('выбранное и форма', () => {
     await late
     expect(modelValue.value).toBe(7)
 
-    /* Окно закрыли и открыли, ничего не выбрав: значение до и после сброса — одно и то же `undefined`. */
+    /* The window was closed and opened with nothing selected: the value before and after the reset is the same `undefined`. */
     search.reset()
     const again = gate()
     server.intercept = () => again.hold()

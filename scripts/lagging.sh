@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Проекты на этом пакете — по `package.json` чекаутов, а не по списку: новый проект в списке забыли бы.
-#   scripts/lagging.sh <каталог с чекаутами>          кто отстал от последнего тега
-#   scripts/lagging.sh <каталог с чекаутами> --dirs   каталоги всех проектов, для consumers.ts
-# Версия берётся из основной ветки на GitHub, у чекаута без origin — из HEAD. Не узнали версию — код 1, а не «отстал».
+# Projects on this package are found by the checkouts' `package.json`, not by a list: a new project
+# would be forgotten in a list.
+#   scripts/lagging.sh <directory with checkouts>          who is behind the latest tag
+#   scripts/lagging.sh <directory with checkouts> --dirs   directories of all projects, for consumers.ts
+# The version is read from the main branch on GitHub, for a checkout without origin from HEAD.
+# If the version could not be determined, it is exit code 1, not "behind".
 set -euo pipefail
 root=${1:?каталог с чекаутами}
 mode=${2:-}
 
-# Печатает «каталог версия» проекта на пакете; у остальных молчит.
+# Prints "directory version" for a project on the package; silent for the others.
 project() {
   local dir=$1 origin main known spec
-  # Чекаут бывает старым, а основная ветка — ещё не слитой: хватает любого из двух.
+  # The checkout may be old, and the main branch may not have it merged yet: either of the two is enough.
   known=$(cat "$dir/package.json"; git -C "$dir" show origin/HEAD:package.json 2>/dev/null || true)
   [[ $known == *'"@mttzzz/nuxt-stack":'* ]] || return 0
   if origin=$(git -C "$dir" remote get-url origin 2>/dev/null); then

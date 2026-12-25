@@ -2,18 +2,18 @@ import { withScope } from '@sentry/bun'
 
 import { createTransientGate, isTransientPgError } from '../postgres/transient.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
-/* Из своего файла, а не из `/logger`: юниты проектов подменяют тот модуль одним `createLogger`. */
+/* From its own file, not from `/logger`: project unit tests replace that module with `createLogger` alone. */
 import { createLogThrottle } from '../sentry/runtime/utils/log-throttle.ts'
 
-/* Запись `error` — это issue в Sentry, а pg-boss при падении базы шлёт одну и ту же ошибку на каждом проходе опроса и надзора,
-   десятки раз в минуту. Поэтому одинаковый текст пишется раз в окно, а обрыв соединения первую минуту — строкой info: плановое
-   переключение пулера или мастера проходит само. */
+/* An `error` record is an issue in Sentry, and when the database goes down pg-boss emits the same error on every polling and
+   supervision pass, dozens of times a minute. So identical text is logged once per window, and a dropped connection is logged
+   as an info line for the first minute: a planned switchover of the pooler or the master resolves by itself. */
 
 export const logger = createLogger('jobs')
 
-/** Запись `error` о проваленной задаче — со своим issue у каждой очереди. Сам логгер различает события по месту вызова, а оно у всех
- *  очередей одно: пока открыт issue первой, о второй сломанной очереди никто бы не узнал. Id и причины в отпечатке нет: с ними issue
- *  заводился бы на каждую задачу. */
+/** An `error` record about a failed job — with a separate issue for each queue. The logger itself tells events apart by
+ *  call site, and that is the same for all queues: while the first queue's issue is open, nobody would learn of a second
+ *  broken queue. The fingerprint has no id or reason: with them an issue would be created for every job. */
 export function reportFailedJob(
   queue: string,
   kind: 'failed' | 'invalid' | 'lost',
@@ -26,10 +26,11 @@ export function reportFailedJob(
   })
 }
 
-/* Текст ошибки идёт из драйвера и бывает длинным. */
+/* The error text comes from the driver and can be long. */
 const TEXT_MAX_CHARS = 500
 
-/* Сбой воркера pg-boss шлёт простым объектом, а не Error. Код стоит на пути обработки ошибок, поэтому не бросает сам. */
+/* pg-boss sends a worker failure as a plain object, not an Error. This code is on the error handling path,
+   so it does not throw itself. */
 function messageOf(value: unknown): string {
   try {
     return String(typeof value === 'object' && value !== null && 'message' in value ? value.message : value)
@@ -38,10 +39,10 @@ function messageOf(value: unknown): string {
   }
 }
 
-/** Отчёт о неудачной попытке старта — шины или потребителя очереди. */
+/** Report of a failed start attempt, of the bus or of a queue consumer. */
 export function createStartFailureReporter(what: string): (error: unknown, attempt: number, retryInMs: number) => void {
   const isQuiet = createTransientGate()
-  /* Поломка старта (чужая схема, неверный пароль) сама не проходит: чаще раза в десять минут о ней не напоминаем. */
+  /* A broken start (foreign schema, wrong password) does not fix itself: we remind about it at most once every ten minutes. */
   const throttle = createLogThrottle(10 * 60_000)
   return (error, attempt, retryInMs) => {
     const text = messageOf(error)
@@ -58,21 +59,21 @@ export interface BusEvents {
   }
 }
 
-/** Вешает слушателей событий шины. `error` обязателен: PgBoss — EventEmitter, и событие без слушателя роняет процесс. */
+/** Attaches bus event listeners. `error` is mandatory: PgBoss is an EventEmitter, an event without a listener crashes the process. */
 export function attachBusLogging(boss: BusEvents): void {
   const isQuiet = createTransientGate()
   const throttle = createLogThrottle(5 * 60_000)
   boss.on('error', (error) => {
     const text = messageOf(error)
     const quiet = isTransientPgError(error) && isQuiet()
-    /* У тихой строки свой ключ: иначе она заняла бы место записи `error`, которая выйдет на 60-й секунде. */
+    /* The quiet line has its own key: otherwise it would take the slot of the `error` record that is due at the 60th second. */
     const suppressed = throttle(`${quiet ? 'quiet' : 'error'}:${text}`)
     if (suppressed === undefined) return
     const fields = { error: text.slice(0, TEXT_MAX_CHARS), suppressed }
     if (quiet) logger.info('pg-boss: временная ошибка соединения', fields)
     else logger.error('pg-boss: ошибка', fields)
   })
-  /* Не сбой, а наблюдение pg-boss: длинная очередь, медленный запрос, дрейф часов. */
+  /* Not a failure but a pg-boss observation: a long queue, a slow query, clock drift. */
   boss.on('warning', ({ message, data }) => {
     const suppressed = throttle(`warning:${message}`)
     if (suppressed !== undefined) logger.info('pg-boss: предупреждение', { warning: message, data, suppressed })

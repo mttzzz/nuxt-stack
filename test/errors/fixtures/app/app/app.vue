@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { describeFailure } from '@mttzzz/nuxt-stack/errors'
 
-/* Каждый вызов помечен ключом: сервер считает, сколько раз тот пришёл. */
+/* Each call is tagged with a key: the server counts how many times it arrived. */
 await useAsyncData('ssr', async () => {
   await $fetch('/api/fail?key=ssr').catch(() => {})
   await $fetch('/api/fail?key=ssr-retry', { retry: 2 }).catch(() => {})

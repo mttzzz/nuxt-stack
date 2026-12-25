@@ -1,18 +1,19 @@
-/* ЧТЕНИЯ МИМО VUE-QUERY (селекты, строки таблиц, своё хранилище проекта): о сбое, про который страница молчит, скажет та же полоска
-   `/query/notice`. */
+/* READS THAT BYPASS VUE-QUERY (selects, table rows, the project's own store): a failure the page is silent about is reported by the
+   same `/query/notice` bar. */
 
 import { getCurrentScope, onScopeDispose, shallowReactive } from 'vue'
 
 export interface DirectRead {
-  /** Ошибка чтения, пока оно на экране. Держите её до ответа, а не до новой попытки: иначе полоска мигает. */
+  /** The read error while it is on screen. Keep it until an answer, not until a new attempt: otherwise the bar flickers. */
   error: () => unknown
   hasData: () => boolean
-  /** Данные на экране есть, но прежние: когда пришли. `undefined` — их нет или не хватает части. */
+  /** There is data on screen, but it is old: when it arrived. `undefined`: there is none, or part is missing. */
   staleSince?: () => number | undefined
   /** The read that is under way: since when an answer has been awaited, its own retries included, and what the last attempt failed with. With it the
    *  strip does not wait for the read to give up. */
   asking?: () => Asking | undefined
-  /** Прочитать заново: по «Повторить» и само, раз в полминуты и реже. `isAsked` — a person asks or the network is back: cut the attempt that hangs. */
+  /** Read again: on «Повторить» and on its own, every half a minute or less often.
+   *  `isAsked` — a person asks or the network is back: cut the attempt that hangs. */
   retry: (isAsked: boolean) => Promise<void>
 }
 
@@ -23,7 +24,7 @@ export interface Asking {
 
 export const directReads: Set<DirectRead> = shallowReactive(new Set())
 
-/** Отдаёт чтение полоске. До конца области: ушёл компонент — ушёл и его сбой. */
+/** Hands the read to the bar. Lasts until the scope ends: when the component is gone, its failure is gone too. */
 export function watchDirectRead(read: DirectRead): void {
   if (import.meta.server || getCurrentScope() === undefined) return
   directReads.add(read)

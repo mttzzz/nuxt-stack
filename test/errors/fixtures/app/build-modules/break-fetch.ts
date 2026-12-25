@@ -1,4 +1,4 @@
-/* Изображает Nuxt, в котором `$fetch` браузера создаётся уже не так (`changed`) или шаблона сервера нет (`missing`). */
+/* Imitates a Nuxt where the browser `$fetch` is no longer created this way (`changed`) or the server template is absent (`missing`). */
 import type { Nuxt } from 'nuxt/schema'
 
 export default function breakFetch(_options: unknown, nuxt: Nuxt) {

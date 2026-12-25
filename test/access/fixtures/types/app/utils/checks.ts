@@ -23,36 +23,36 @@ export const allowed: boolean[] = [
   can(editPartner, 'p1'),
   can('editPartner', 'p1'),
   can('movePartner', 'p1', 'p2'),
-  // @ts-expect-error -- опечатка в имени
+  // @ts-expect-error -- typo in the name
   can('viewUser2'),
-  // @ts-expect-error -- аргумент обязателен
+  // @ts-expect-error -- the argument is required
   can(editPartner),
-  // @ts-expect-error -- аргумент обязателен и по имени
+  // @ts-expect-error -- the argument is required when the ability is given by name, too
   can('editPartner'),
-  // @ts-expect-error -- аргумент другого типа
+  // @ts-expect-error -- argument of a different type
   can('ownPartner', 'p1'),
 ]
 
-/* Меню хранит ключи строками; ключ способности, которой нужен аргумент, туда не попадёт. */
+/* The menu stores keys as strings; the key of an ability that needs an argument cannot get into it. */
 const menu: { ability: PlainAbilityKey }[] = [{ ability: 'viewUsers' }, { ability: 'viewPeople' }]
-// @ts-expect-error -- без партнёра её не проверить
+// @ts-expect-error -- it cannot be checked without a partner
 export const wrongMenu: PlainAbilityKey = 'editPartner'
 export const visible = menu.filter(({ ability }) => can(ability))
 export const byAnyKey = (key: AbilityKey): boolean =>
-  // @ts-expect-error -- среди любых ключей есть и такие, которым нужен аргумент
+  // @ts-expect-error -- among arbitrary keys there are also ones that need an argument
   can(key)
 
 export const nodes = [
   h(Can, { ability: viewPeople }),
   h(Can, { ability: 'viewUsers' }),
   h(Cannot, { ability: viewPartner }),
-  // @ts-expect-error -- аргумент обязателен, а передать его нечем
+  // @ts-expect-error -- the argument is required, and there is no way to pass it
   h(Can, { ability: editPartner }),
-  // @ts-expect-error -- то же для <Cannot>
+  // @ts-expect-error -- the same for <Cannot>
   h(Cannot, { ability: movePartner }),
-  // @ts-expect-error -- опечатка
+  // @ts-expect-error -- typo
   h(Can, { ability: 'viewUzers' }),
-  // @ts-expect-error -- без способности компонент ничего не проверяет
+  // @ts-expect-error -- without an ability the component checks nothing
   h(Can, {}),
 ]
 
@@ -61,26 +61,26 @@ definePageMeta({ ability: 'viewPartner' })
 definePageMeta({ ability: { name: 'editPartner', params: ['id'] } })
 definePageMeta({ ability: { name: 'viewPartner', params: ['id'] } })
 definePageMeta({ ability: { name: 'movePartner', params: ['from', 'to'] } })
-// @ts-expect-error -- опечатка
+// @ts-expect-error -- typo
 definePageMeta({ ability: 'viewUzers' })
-// @ts-expect-error -- опечатка в имени с параметрами
+// @ts-expect-error -- typo in the name of an ability with params
 definePageMeta({ ability: { name: 'editPartners', params: ['id'] } })
-// @ts-expect-error -- способности нужен партнёр: без params проверять нечего
+// @ts-expect-error -- the ability needs a partner: without params there is nothing to check
 definePageMeta({ ability: 'editPartner' })
-// @ts-expect-error -- параметров два
+// @ts-expect-error -- there are two params
 definePageMeta({ ability: { name: 'movePartner', params: ['from'] } })
-// @ts-expect-error -- в адресе только строки
+// @ts-expect-error -- a URL holds only strings
 definePageMeta({ ability: { name: 'ownPartner', params: ['id'] } })
-// @ts-expect-error -- аргументов у способности нет
+// @ts-expect-error -- the ability has no arguments
 definePageMeta({ ability: { name: 'viewUsers', params: ['id'] } })
 
 export const byName: PageAbility = 'viewUsers'
 
 definePageMeta({ access: 'public' })
-// @ts-expect-error -- значение одно: страница без `access` и так закрыта
+// @ts-expect-error -- there is only one value: a page without `access` is already closed
 definePageMeta({ access: 'private' })
 
-/* Клиент Better Auth подходит формам входа как есть, а `data` сохраняет тип ответа. */
+/* The Better Auth client fits the sign-in forms as is, and `data` keeps the response type. */
 export const form = useOtpSignIn({
   send: (email, options) => authClient.emailOtp.sendVerificationOtp({ email, type: 'sign-in' }, options),
   verify: (email, otp, options) => authClient.signIn.emailOtp({ email, otp }, options),
@@ -89,16 +89,16 @@ export const form = useOtpSignIn({
 })
 export async function leave(): Promise<boolean | undefined> {
   const { data, failure } = await authCall(() => authClient.signOut())
-  // @ts-expect-error -- без проверки отказа ответа может не быть
+  // @ts-expect-error -- without a failure check there may be no response
   void data.success
   return failure === undefined ? data.success : undefined
 }
 
-/* Отправка через XMLHttpRequest: `fetch` она минует, и чей это 503, проект узнаёт сам. */
+/* Sending via XMLHttpRequest: it bypasses `fetch`, and the project finds out itself whose 503 it is. */
 export const uploadFailure = (xhr: XMLHttpRequest): UnavailableKind | undefined =>
   unavailableKind(xhr.status, xhr.response)
 
-/* Адрес уходит в `navigateTo` проекта как есть. */
+/* The address goes into the project's `navigateTo` as is. */
 export const middleware = defineNuxtRouteMiddleware(async (to) => {
   const target = await signInRedirect(to, { required: to.meta.layout !== false })
   if (target !== undefined) return navigateTo(...target)
@@ -110,17 +110,17 @@ export const ownRule = defineNuxtRouteMiddleware(async (to) => {
 export const busy = ref(false)
 export const openTarget: () => Promise<void> = useSignInReturn({ route: useRoute(), navigate: navigateTo, busy })
 export const callbackURL: string = returnPath(useRoute().query.redirect)
-// @ts-expect-error -- без `busy` свой вход и наблюдение увели бы дважды
+// @ts-expect-error -- without `busy`, the own sign-in and the watcher would navigate away twice
 useSignInReturn({ route: useRoute(), navigate: navigateTo })
 
-/* Тип ответа ручки доходит до `$fetch` через обёртку. */
+/* The endpoint's response type reaches `$fetch` through the wrapper. */
 export async function load(): Promise<string> {
   const signedIn: boolean = await waitForSession({ required: true })
   const users = await $fetch('/api/users')
   const me = await $fetch('/api/me', { method: 'POST' })
-  // @ts-expect-error -- такого поля ручка не отдаёт
+  // @ts-expect-error -- the endpoint returns no such field
   void users.missing
   const partnerId: string | undefined = me.links[0]?.partnerId
-  /* Дата по проводу — строка. */
+  /* Over the wire a date is a string. */
   return `${users.viewer.trim()} ${users.createdAt.slice(0, 10)} ${String(partnerId)} ${String(signedIn)}`
 }

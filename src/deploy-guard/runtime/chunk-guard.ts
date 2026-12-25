@@ -2,52 +2,55 @@ import { timeoutSignal } from '../../errors/index.ts'
 import type { ChunkReloadBlockedEventDetail } from '../events.ts'
 import { failedChunkUrl, isStaleChunkError } from '../stale-chunk.ts'
 
-/* Сбой чанка в работающем приложении: перезагружать вкладку или нет. */
+/* A chunk failure in a running application: whether to reload the tab or not. */
 
 const ATTEMPTS_KEY = 'chunk-reload:attempts'
 const ATTEMPTS_WINDOW_MS = 5 * 60_000
 const MAX_ATTEMPTS = 3
-/* Чанк пропал сразу после автоповтора — третья загрузка подряд его не вернёт. */
+/* The chunk went missing right after an auto-retry: a third load in a row will not bring it back. */
 const COOLDOWN_MS = 10_000
 
-/* В окне выката отвечают и старые, и новые поды: одна проверка могла попасть в старый, где чанк ещё лежит. */
+/* During a rollout both old and new pods respond: a single check could hit an old one, where the chunk still exists. */
 const PROBES = 4
 const PROBE_PAUSE_MS = 400
-/* Замолчавшая сеть не отвечает минутами, а щелчок ждёт человек. */
+/* A network gone silent does not answer for minutes, while a person is waiting on their click. */
 const DOCUMENT_ANSWER_MS = 5000
 
 export interface ChunkGuardOptions {
   buildId: string
-  /** Файл той же сборки. Safari упавший чанк не называет — тогда проверяем, живы ли файлы сборки вообще. */
+  /** A file of the same build. Safari does not name the failed chunk; then we check whether the build's files are alive at all. */
   entryUrl: string | undefined
-  /** Документ открыт автоповтором. */
+  /** The document was opened by an auto-retry. */
   retried: boolean
   isLeaving: () => boolean
-  /** Перезагрузить вкладку на `target`, без него — на текущую страницу. */
+  /** Reload the tab to `target`; without it, to the current page. */
   reload: (target?: string) => void
   report: (detail: ChunkReloadBlockedEventDetail) => void
 }
 
 interface ChunkGuard {
   /**
-   * Чанк не загрузился, но вкладка работает: перезагрузить её можно, только если чанка больше нет. `isAwaited: false` — это предзагрузка по
-   * ссылке: её никто не ждёт, и вкладка со всем набранным остаётся как есть, а страницу откроет щелчок.
+   * A chunk failed to load, but the tab works: it may be reloaded only if the chunk no longer exists.
+   * `isAwaited: false` is a link preload: nobody is waiting for it, so the tab stays as is with everything
+   * typed into it, and the click will open the page.
    */
   chunkFailed: (error: unknown, options: { isAwaited: boolean }) => Promise<void>
   /**
-   * Не открылась страница `target`. Щелчок уже не сработал, поэтому вкладка открывает её целиком. `isWanted` — её ещё ждут.
-   * `true` — не откроется и так: вкладка осталась как есть, и человеку об этом надо сказать.
+   * Page `target` did not open. The click has already failed, so the tab opens the page with a full load.
+   * `isWanted`: whether the page is still awaited.
+   * `true`: it will not open that way either: the tab stayed as is, and the person must be told about it.
    */
   navigationFailed: (error: unknown, target: string, isWanted: () => boolean) => Promise<boolean>
 }
 
-/* 403 — так S3 без права на список отвечает на отсутствующий файл. HTML — оболочка SPA вместо чанка. */
+/* 403 is how S3 without list permission answers for a missing file. HTML is the SPA shell instead of a chunk. */
 function isMissing(answer: string): boolean {
   return answer === '404' || answer === '403' || answer.endsWith(' html')
 }
 
-/* Адрес — ровно тот, что упал: чанки прошлых сборок часто лежат только на CDN, и свой origin ответил бы о них 404. `no-store` — ответ
-   нужен от сервера, а не из кеша. Без своих заголовков: с ними запрос к CDN потребовал бы preflight. */
+/* The URL is exactly the one that failed: chunks of past builds are often only on the CDN, and our own origin
+   would answer 404 for them. `no-store`: the answer is needed from the server, not from the cache. No custom
+   headers: with them a request to the CDN would require a preflight. */
 async function probe(url: string): Promise<string> {
   try {
     const response = await fetch(url, { cache: 'no-store' })
@@ -59,7 +62,8 @@ async function probe(url: string): Promise<string> {
   }
 }
 
-/* Дойдёт ли новый документ. Без связи от живой вкладки остался бы белый экран, а от ответа шлюза «сервера нет» — его страница. */
+/* Will a new document get through. With no connection a live tab would be left with a white screen, and
+   on a gateway "no server" response, with the gateway's page. */
 async function canLoad(url: string): Promise<boolean> {
   try {
     const { status } = await fetch(url, {
@@ -75,7 +79,7 @@ async function canLoad(url: string): Promise<boolean> {
 
 async function probeUntilMissing(url: string, answers: string[] = []): Promise<string[]> {
   if (answers.length > 0) {
-    /* Не Promise.withResolvers: его нет в iOS < 17.4. */
+    /* Not Promise.withResolvers: iOS < 17.4 does not have it. */
     await new Promise((resolve) => {
       setTimeout(resolve, PROBE_PAUSE_MS)
     })
@@ -84,8 +88,9 @@ async function probeUntilMissing(url: string, answers: string[] = []): Promise<s
   return next.length === PROBES || next.some(isMissing) ? next : probeUntilMissing(url, next)
 }
 
-/* Сколько раз вкладка хотела перезагрузиться за окно, считая этот. Во встроенных браузерах (Telegram, Instagram) и приватных режимах
-   бросает само обращение к `sessionStorage` — тогда от цикла защищает только пауза после автоповтора. */
+/* How many times the tab has wanted to reload within the window, counting this one. In in-app browsers
+   (Telegram, Instagram) and private modes merely accessing `sessionStorage` throws; then only the pause after
+   an auto-retry protects against a loop. */
 function countAttempt(): number {
   const now = Date.now()
   try {
@@ -104,11 +109,11 @@ function countAttempt(): number {
 export function createChunkGuard(options: ChunkGuardOptions): ChunkGuard {
   const { buildId, report } = options
   const startedAt = Date.now()
-  /* Проверка, которая идёт: ждёт ли её исхода человек. */
+  /* The check in progress: whether a person is waiting for its outcome. */
   let current: { isAwaited: boolean } | undefined
   let isPrefetchChecked = false
 
-  /** `false` — вкладка остаётся как есть. */
+  /** `false`: the tab stays as it is. */
   function reload(error: unknown, probes: string[], target?: string): boolean {
     if (options.retried && Date.now() - startedAt < COOLDOWN_MS) {
       report({ reason: 'cooldown', error, buildId })
@@ -128,12 +133,12 @@ export function createChunkGuard(options: ChunkGuardOptions): ChunkGuard {
       if (options.isLeaving() || !isStaleChunkError(error)) {
         return
       }
-      /* Чанки пропадают разом, поэтому исход у всех один. */
+      /* Chunks go missing together, so they all share one outcome. */
       if (current !== undefined) {
         current.isAwaited ||= isAwaited
         return
       }
-      /* Мышь, проведённая по меню, роняет их подряд: хватит одной проверки на документ. */
+      /* A mouse moved across the menu makes them fail one after another: one check per document is enough. */
       if (!isAwaited && isPrefetchChecked) {
         return
       }
@@ -145,7 +150,7 @@ export function createChunkGuard(options: ChunkGuardOptions): ChunkGuard {
       const isGone = probes.some(isMissing)
       const canReload = isGone && check.isAwaited && (await canLoad(location.href))
       current = undefined
-      /* Пока проверяли, вкладку уже перезагрузил упавший переход или человек ушёл сам. */
+      /* While we were checking, a failed navigation already reloaded the tab, or the person left on their own. */
       if (options.isLeaving()) {
         return
       }

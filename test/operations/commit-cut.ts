@@ -1,11 +1,11 @@
-/* Прокси перед Postgres: COMMIT доходит до базы, а ответ на него клиенту не достаётся — соединение обрывается. */
+/* A proxy in front of Postgres: COMMIT reaches the database, but the client never gets the response to it — the connection breaks. */
 
 import { connect, createServer, type Socket } from 'node:net'
 
 export interface CommitCut {
-  /** Адрес базы через прокси. */
+  /** The database address through the proxy. */
   url: string
-  /** Следующий COMMIT пройдёт без ответа. */
+  /** The next COMMIT will go through without a response. */
   arm: () => void
   stop: () => Promise<void>
 }
@@ -29,7 +29,7 @@ export async function openCommitCut(target: string): Promise<CommitCut> {
         client.write(chunk)
         return
       }
-      /* База ответила, значит COMMIT прошёл. */
+      /* The database has answered, so COMMIT went through. */
       client.destroy()
       upstream.destroy()
     })

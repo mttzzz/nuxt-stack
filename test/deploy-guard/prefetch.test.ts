@@ -7,8 +7,8 @@ import { engines } from '../errors/helpers/browsers.ts'
 import { type App, assetWith, buildFixture, openApp, startUpstream, until, type Upstream } from './helpers/app.ts'
 import { openTab, type Tab } from './helpers/tab.ts'
 
-/* Код страницы едет заранее, здесь — когда на ссылку навели мышь. Не доехал — человек этого не просил и заметить не должен: вкладка со всем
-   набранным цела, а страницу открывает щелчок. */
+/* Page code is loaded in advance, here when the mouse hovers over a link. If it did not arrive, the user did
+   not ask for it and must not notice: the tab with everything typed is intact, and a click opens the page. */
 
 setDefaultTimeout(60_000)
 
@@ -38,7 +38,8 @@ describe.each(engines)('$name', ({ launch }) => {
     await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()))
   })
 
-  /* Вкладка с начатой запиской. `probes` — ответы, полученные проверкой чанков: по ним guard и решает. */
+  /* A tab with a note in progress. `probes` are the responses received by the chunk check:
+     the guard decides by them. */
   async function openDraft(upstream: Upstream, hasTouch = false): Promise<{ app: App; tab: Tab; probes: number[] }> {
     const app = openApp(upstream)
     const tab = await openTab(browser, app, { hasTouch })
@@ -52,14 +53,14 @@ describe.each(engines)('$name', ({ launch }) => {
     await tab.page.clock.install()
     await tab.open('/')
     await tab.page.getByTestId('draft').fill('набранное')
-    /* Предзагрузка ждёт первого экрана. */
+    /* Preloading waits for the first screen. */
     await tab.page.clock.fastForward(3000)
     return { app, tab, probes }
   }
 
   const link = (tab: Tab, name: string) => tab.page.getByRole('link', { name, exact: true })
 
-  /* Мышь прошла по меню, и каждая страница не доехала. */
+  /* The mouse moved over the menu, and not one page arrived. */
   async function hover(tab: Tab, names: string[]): Promise<void> {
     for (const name of names) {
       const { length } = tab.failures
@@ -68,7 +69,7 @@ describe.each(engines)('$name', ({ launch }) => {
     }
   }
 
-  /* Вердикт уже вынесен, а перезагрузка, если бы её начали, успела бы. */
+  /* The verdict is already in, and a reload, had one been started, would have had time to happen. */
   async function expectUntouched(tab: Tab): Promise<void> {
     await Bun.sleep(700)
     expect(tab.documents).toEqual(['/'])
@@ -89,7 +90,7 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(tab.documents).toEqual(['/', '/settings?sdg-retry=chunk'])
   })
 
-  /* Свой чанк страницы уже упал, и о предзагрузке напоминают только эти двое. */
+  /* The page's own chunk has already failed, and only these two are left as reminders of the preload. */
   test.each([
     ['макет', 'макет настроек'],
     ['middleware', 'middleware настроек'],

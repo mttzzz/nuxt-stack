@@ -1,4 +1,4 @@
-/* Адрес настоящей базы взят мимо allowDatabase: так тест пишет в базу разработки. */
+/* The real database address is taken bypassing allowDatabase: this way a test writes to the development database. */
 import { test } from 'bun:test'
 
 import postgres from 'postgres'

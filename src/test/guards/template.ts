@@ -1,4 +1,4 @@
-/* РАЗБОР ШАБЛОНОВ ДЛЯ ГАРДОВ — парсером самого Vue: `>` в выражении, перенос атрибута и вложенность регулярка не разберёт. */
+/* TEMPLATE PARSING FOR GUARDS uses Vue's own parser: a regex cannot handle `>` in an expression, a wrapped attribute or nesting. */
 
 import { posix } from 'node:path'
 
@@ -13,20 +13,20 @@ type Nodes = NonNullable<SFCTemplateBlock['ast']>['children']
 export interface Tag {
   file: string
   line: number
-  /** `u-button`, `UButton` и `LazyUButton` — одно имя; тег HTML — как написан. */
+  /** `u-button`, `UButton` and `LazyUButton` are one name; an HTML tag is as written. */
   name: string
-  /** Написан с `Lazy`: код приедет отдельным чанком. */
+  /** Written with `Lazy`: the code arrives as a separate chunk. */
   isLazy: boolean
   parent: Tag | undefined
-  /** Вложенные теги и текст, как он написан; `{{ … }}` — тоже текст. */
+  /** Nested tags and text as written; `{{ … }}` is text too. */
   children: (Tag | string)[]
-  /** Атрибуты и свойства в kebab-case. У привязанных — выражение: `:open="false"` — `false`. */
+  /** Attributes and props in kebab-case. Bound ones hold the expression: `:open="false"` is `false`. */
   props: ReadonlyMap<string, string>
-  /** Событие → обработчик и его модификаторы. */
+  /** Event → handler and its modifiers. */
   events: ReadonlyMap<string, { code: string; modifiers: readonly string[] }>
-  /** Слот родителя, в который положен `<template #имя>`. */
+  /** The parent's slot that `<template #name>` is put into. */
   slot: string | undefined
-  /** `v-bind="…"` целым объектом: что в нём, шаблон не говорит. */
+  /** `v-bind="…"` with a whole object: the template does not say what is in it. */
   hasSpread: boolean
 }
 
@@ -85,7 +85,7 @@ function read(file: string, nodes: Nodes, parent: Tag | undefined, all: Tag[]): 
 
 const templates = new WeakMap<Checkout, Map<string, Tag[]>>()
 
-/** Все теги шаблона подряд, как в файле. */
+/** All tags of the template in sequence, as in the file. */
 export function tagsOf(project: Checkout, file: string): readonly Tag[] {
   let known = templates.get(project)
   if (known === undefined) templates.set(project, (known = new Map()))
@@ -93,14 +93,14 @@ export function tagsOf(project: Checkout, file: string): readonly Tag[] {
   if (tags === undefined) {
     tags = []
     known.set(file, tags)
-    /* Без `prefixIdentifiers: false` Vue разбирает Babel-ом каждое выражение: втрое дольше, а гардам хватает их текста. */
+    /* Without `prefixIdentifiers: false` Vue parses each expression with Babel: 3x slower, and the guards only need their text. */
     const options = { filename: file, sourceMap: false, templateParseOptions: { prefixIdentifiers: false } }
     read(file, parse(project.text(file), options).descriptor.template?.ast?.children ?? [], undefined, tags)
   }
   return tags
 }
 
-/** Теги всех экранов проекта. */
+/** Tags of all the project's screens. */
 export function screenTags(project: Checkout): Tag[] {
   const files = project.files('{app,layers}/**/*.vue')
   if (files.length === 0) throw new Error('app/: не найдено ни одного .vue — гард запущен не в корне проекта')
@@ -124,7 +124,7 @@ export function* descendants(tag: Tag): Generator<Tag> {
 const COMPONENTS = '.nuxt/components.d.ts'
 const declared = new WeakMap<Checkout, Map<string, string>>()
 
-/** Компоненты проекта по именам, которые дал им Nuxt. */
+/** The project's components by the names Nuxt gave them. */
 function autoImported(project: Checkout): Map<string, string> {
   let known = declared.get(project)
   if (known === undefined) {
@@ -141,7 +141,7 @@ function autoImported(project: Checkout): Map<string, string> {
 const IMPORT = /\bimport\s+(?<name>\w+)\s+from\s+(?<quote>["'])(?<specifier>[^"']+\.vue)\k<quote>/gu
 const imported = new WeakMap<Source, Map<string, string>>()
 
-/** Файл своего компонента: импортированного в скрипте или подставленного Nuxt. У библиотечных и у тегов HTML — `undefined`. */
+/** File of an own component: imported in the script or injected by Nuxt. `undefined` for library components and HTML tags. */
 export function componentFile(project: Checkout, { file, name }: Tag): string | undefined {
   if (!/^[A-Z]/u.test(name)) return undefined
   const source = project.source(file)

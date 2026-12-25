@@ -1,4 +1,5 @@
-/* СТЕНД С НАРОЧНЫМИ ПОЛОМКАМИ: один сервер без Nuxt. Роутер страницам подставлен: по нему осмотр узнаёт адреса. */
+/* TEST STAND WITH DELIBERATE DEFECTS: a single server without Nuxt. The pages are given a stand-in router:
+   the inspection learns the addresses from it. */
 import { ACTED, ACTED_CORRECT } from './act.ts'
 import { installKit } from './kit.ts'
 import { CORRECT, DEFECTS, PHONE_ONLY } from './look.ts'
@@ -43,7 +44,7 @@ const PEOPLE = [
 
 function answer(path: string, url: URL, cookie: string): Response {
   if (path === '/api/auth/get-session') return Response.json({ user: { name: 'Анна' } })
-  /* Роль — cookie: её видит только ручка, которая отказывает. */
+  /* The role is a cookie: only the endpoint that refuses sees it. */
   if (path === '/api/refused' || (path === '/api/salary' && cookie.includes('role=manager'))) {
     return Response.json({ message: 'Нет доступа' }, { status: 403 })
   }
@@ -54,9 +55,9 @@ function answer(path: string, url: URL, cookie: string): Response {
   return Response.json(PEOPLE.map(({ id, name }) => ({ id, name: `${name}, ${path.slice('/api/'.length)}` })))
 }
 
-/** `routes` — страницы, о которых знает роутер; без них — все. */
+/** `routes`: the pages the router knows about; if omitted, all of them. */
 export function startStand(routes: readonly string[] = Object.keys(PAGES)) {
-  /* Записи, которые дошли до сервера. */
+  /* Writes that reached the server. */
   const writes: string[] = []
   const server = Bun.serve({
     port: 0,

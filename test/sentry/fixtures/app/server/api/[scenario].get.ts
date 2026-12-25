@@ -8,7 +8,7 @@ import { $fetch } from 'ofetch'
 
 const logger = createLogger('fixture')
 
-/* Внешний API отвечает 401 с телом, в котором персональные данные, а в адресе — ключ. */
+/* The external API answers 401 with a body that contains personal data, and the URL contains a key. */
 const callUpstream = () => $fetch(`${process.env.UPSTREAM_URL}/v1/token?key=QUERY-SECRET`, { method: 'POST' })
 const callUpstreamCached = defineCachedFunction(callUpstream, { name: 'upstream', maxAge: 60 })
 const refuseCached = defineCachedFunction(
@@ -18,7 +18,8 @@ const refuseCached = defineCachedFunction(
   { name: 'refusal', maxAge: 60 },
 )
 
-/* Недоступный Bot API. Адрес с токеном — из окружения: строки кода вокруг кадра сами попадают в событие и в журнал. */
+/* An unreachable Bot API. The URL with the token comes from the environment: the code lines around a frame
+   themselves get into the event and the log. */
 const callBot: Record<string, () => Promise<unknown>> = {
   fetch: () => fetch(process.env.BOT_URL!),
   ofetch: () => $fetch(process.env.BOT_URL!, { retry: 0 }),

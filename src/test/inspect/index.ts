@@ -1,7 +1,7 @@
-/* Осмотр страниц: описание проекта — `test/pages.ts`, запуск — `nuxt-stack inspect`. */
+/* Page inspection: the project description is `test/pages.ts`, the launch is `nuxt-stack inspect`. */
 import type { PagesOptions } from './walk.ts'
 
 export type { PagesOptions } from './walk.ts'
 
-/** Описание страниц проекта для `nuxt-stack inspect`; у `test/pages.ts` это default-экспорт. */
+/** Description of the project's pages for `nuxt-stack inspect`; it is the default export of `test/pages.ts`. */
 export const definePages = <Who>(options: PagesOptions<Who>): PagesOptions<Who> => options

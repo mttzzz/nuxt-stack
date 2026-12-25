@@ -4,7 +4,7 @@ import type { Browser, Page } from 'playwright-core'
 
 import { type Reply, startFaultServer } from './fault-server.ts'
 
-/** Сервер со страницей, на которой собран `browser-kit.ts`. */
+/** A server with a page that runs the built `browser-kit.ts`. */
 export async function startKitServer(pages: Record<string, Reply> = {}) {
   const built = await Bun.build({
     entrypoints: [join(import.meta.dir, 'browser-kit.ts')],
@@ -22,7 +22,7 @@ export async function startKitServer(pages: Record<string, Reply> = {}) {
   })
 }
 
-/** Страница без того, чего нет в iOS 16.4 (а `randomUUID` — и на `http`): код пакета обязан работать и так. */
+/** A page without what iOS 16.4 lacks (and `randomUUID` is also missing on `http`): the package code must work even so. */
 export async function openKit(browser: Browser, url: string): Promise<Page> {
   const page = await browser.newPage()
   await page.addInitScript(() => {

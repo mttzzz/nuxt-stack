@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { jobs } from '../utils/jobs'
 
-/* Обработчик, который ставит следующую задачу под конец работы: сигнал застаёт его раньше. */
+/* A handler that sends the next job near the end of its work: the signal arrives before that. */
 export default jobs.plugin(() => {
   void jobs.work('outer', z.object({}), async () => {
     process.stdout.write('обработчик начат\n')

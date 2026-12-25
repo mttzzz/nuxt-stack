@@ -19,7 +19,7 @@ const PAGE = 'https://app.example.com/invite/abc?from=mail'
 
 type SendBeacon = (url: string, body: string) => boolean
 
-/* Скрипт исполняется в отдельном глобале, где есть только `window`: обращение к чему-то ещё — ReferenceError, а не чужое значение. */
+/* The script runs in a separate global that has only `window`: access to anything else is a ReferenceError, not someone else's value. */
 function open(
   options: Partial<EarlyBeaconOptions> = {},
   { page = PAGE, sendBeacon = () => true }: { page?: string; sendBeacon?: SendBeacon | null } = {},
@@ -92,7 +92,7 @@ test('конверт: DSN в заголовке, событие с релизо�
 })
 
 describe('исходы', () => {
-  /* Заголовок, fingerprint и теги — то, по чему Sentry узнаёт уже заведённые issue. */
+  /* The title, fingerprint and tags are what Sentry uses to recognize already existing issues. */
   test('браузер без import maps', () => {
     const page = open()
     page.chunk(UNSUPPORTED)
@@ -123,7 +123,7 @@ describe('исходы', () => {
     expect(chunk?.tags).toEqual({
       'chunk.reason': 'retry-failed',
       'chunk.kind': 'chunk',
-      /* 200 знаков — предел тега; половина эмодзи сделала бы событие нечитаемым для сервера. */
+      /* 200 characters is the tag limit; half an emoji would make the event unreadable for the server. */
       'chunk.error': `Failed to fetch module ${'x'.repeat(177)}`,
     })
     expect(entry).toMatchObject({
@@ -204,7 +204,7 @@ test('фрагмент адреса не уходит: в нём строка з
   expect(page.beacon.mock.calls.join('\n')).not.toMatch(new RegExp(`${SIGNATURE}|${PRIVATE_TEXT}`, 'u'))
 })
 
-/* Тело тяжелее 64 КБ не берёт ни `sendBeacon`, ни `keepalive`: событие пропало бы целиком. */
+/* Neither `sendBeacon` nor `keepalive` accepts a body over 64 KB: the event would be lost entirely. */
 test('длинный текст обрезан — после чистки, а не до: половину секрета правило уже не узнало бы', () => {
   const page = open()
   const image = `data:image/png;base64,${'A'.repeat(200_000)}`
@@ -213,7 +213,7 @@ test('длинный текст обрезан — после чистки, а �
     page.window.__nuxtStackSentry!.event({ message })
   }
 
-  /* От последнего — без половины эмодзи: с ней событие для сервера нечитаемо. */
+  /* The last one comes out without the half of an emoji: with it the event is unreadable for the server. */
   expect(page.events().map(({ message }) => message)).toEqual([
     image.slice(0, 5000),
     `${start}postgresql://app:[Filt`,

@@ -1,4 +1,4 @@
-/* Готовые вопросы — только к таблицам, устройство которых знает сам пакет. */
+/* Ready-made checks: only for tables whose structure the package itself knows. */
 
 import { sql } from 'drizzle-orm'
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
@@ -7,8 +7,8 @@ import { operations } from '../operations/schema.ts'
 import type { SessionTable } from '../sessions/index.ts'
 import type { Check } from './ask.ts'
 
-/** Ключи операций (`/operations`): под умер посреди работы, и человеку ответили «неизвестно, выполнилось ли». Строки живут сутки — спрашивайте
- *  каждую ночь. */
+/** Operation keys (`/operations`): a pod died in the middle of the work, and the person was told «неизвестно, выполнилось ли». Rows live for a
+ *  day, so ask every night. */
 export const interruptedOperations: Check = {
   says: 'действие оборвалось на середине, исход неизвестен',
   find: sql`
@@ -16,15 +16,15 @@ export const interruptedOperations: Check = {
     where ${operations.state} = 'running' and ${operations.heartbeatAt} < now() - interval '1 minute'`,
 }
 
-/** Таблица `user` Better Auth с плагином `admin`. */
+/** The `user` table of Better Auth with the `admin` plugin. */
 type UserTable = PgTable & {
   id: AnyPgColumn<{ data: string }>
   banned: AnyPgColumn<{ data: boolean }>
   banExpires: AnyPgColumn<{ data: Date }>
 }
 
-/** Сессии Better Auth: заблокированный всё ещё внутри — под своим именем или под чужим. `banUser` входов «как» не кончает, это делает `endUser` из
- *  `/sessions`. */
+/** Better Auth sessions: a banned user is still signed in, under their own name or someone else's. `banUser` does not end "sign in as"
+ *  sessions; `endUser` from `/sessions` does that. */
 export function bannedStillSignedIn({
   sessions,
   users,

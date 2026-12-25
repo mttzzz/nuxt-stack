@@ -1,4 +1,4 @@
-/* Компонентный тест проекта: вместо Nuxt UI — свои заглушки, вместо роутера — один `replace`, раскладки нет. */
+/* A project component test: its own stubs instead of Nuxt UI, a single `replace` instead of a router, no layout. */
 import { expect, test } from 'bun:test'
 
 import { type AddressQuery, type List, type RouteLike, useList } from '@mttzzz/nuxt-stack/tables'

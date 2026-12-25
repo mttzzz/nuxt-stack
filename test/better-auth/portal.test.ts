@@ -16,14 +16,14 @@ import {
 } from '../../src/better-auth/index.ts'
 import { ORIGIN, startServer } from './helpers/server.ts'
 
-/* Что отвечает снаружи, спрашивают у настоящего Better Auth: каждая его ручка вызывается по HTTP. */
+/* The real Better Auth is asked what answers from outside: each of its endpoints is called over HTTP. */
 
 const IMPERSONATION = ['/admin/impersonate-user', '/admin/stop-impersonating']
 const SIGN_IN = ['/email-otp/send-verification-otp', '/get-session', '/sign-in/email-otp', '/sign-out']
 
 const outage = new DrizzleQueryError('select 1', [], new Error('connect ECONNREFUSED 192.0.2.1:5432'))
 
-/** Плагин из «новой версии»: ручка, о которой портал ещё не знает. */
+/** A plugin from a "new version": an endpoint the portal does not know about yet. */
 const novelty = {
   id: 'novelty',
   endpoints: {
@@ -39,7 +39,7 @@ const novelty = {
   },
 } satisfies BetterAuthPlugin
 
-/** Так отдают метаданные плагины OAuth: в корне домена, мимо ручек. */
+/** This is how OAuth plugins serve metadata: at the domain root, bypassing the endpoints. */
 const rootDocument = {
   id: 'root-document',
   async onRequest(request) {
@@ -50,10 +50,10 @@ const rootDocument = {
 
 type Server = ReturnType<typeof startServer>
 
-/** `portal()`, который о закрытых ручках молчит. */
+/** `portal()` that stays silent about closed endpoints. */
 const quiet = (options: PortalOptions = {}) => portal({ onClosed: () => undefined, ...options })
 
-/** Ручки, которые на запрос администратора отвечают не 404. Вход — перед каждой: среди них есть и выход. */
+/** Endpoints that answer an administrator's request with other than 404. Sign-in comes before each: sign-out is among them. */
 async function answering(server: Server): Promise<string[]> {
   const endpoints = Object.values(server.auth.api).flatMap((endpoint) => {
     const { path, options } = endpoint as { path?: string; options?: { method?: string | string[] } }
@@ -94,7 +94,7 @@ describe('снаружи отвечает только названное', () =
   test('серверу (`auth.api.*`) закрытая ручка отвечает', async () => {
     const { auth, call } = startServer([quiet(), novelty])
     expect((await call('/brand-new')).status).toBe(404)
-    // @ts-expect-error -- список плагинов у помощника без имён, и ручку `novelty` тип не знает
+    // @ts-expect-error -- the helper's plugin list has no names, and the type does not know the `novelty` endpoint
     expect(await auth.api.brandNew()).toEqual({ isNew: true })
   })
 
@@ -165,7 +165,7 @@ describe('onClosed', () => {
     )
     const { call } = startServer([portal(), novelty])
     const fromPage = { headers: { 'sec-fetch-site': 'same-origin' } }
-    /* Сканер спросил раньше — забытую ручку это не прячет. */
+    /* The scanner asked first; that does not hide the forgotten endpoint. */
     await call('/brand-new')
     await call('/brand-new', { headers: { 'sec-fetch-site': 'cross-site' } })
     await call('/brand-new', fromPage)

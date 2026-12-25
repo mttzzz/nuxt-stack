@@ -1,14 +1,16 @@
 export interface AccessOptions {
-  /** Куда уводить со страницы, на которую нет права. Нельзя и туда — страница ошибки 403. По умолчанию она показывается сразу. */
+  /** Where to redirect from a page the user has no permission for. If that one is not allowed either,
+   *  the 403 error page is shown. By default the 403 page is shown immediately. */
   deniedRedirect?: string
-  /** Адреса открытых всем страниц, которым негде поставить `definePageMeta`: их добавил модуль. `'/docs'` — это и `/docs/**` той же
-   *  страницы; страницам проекта — `definePageMeta({ access: 'public' })`. */
+  /** Addresses of pages open to everyone that have nowhere to put `definePageMeta`: a module added them. `'/docs'` also covers `/docs/**`
+   *  of the same page; for the project's own pages use `definePageMeta({ access: 'public' })`. */
   publicPages?: string[]
-  /** `false` — запрос «кто вошёл» шлёт само приложение, когда загрузится. По умолчанию он уходит вместе с HTML. Выключают, если ручки
-   *  Better Auth не на `/api/auth` или клиент спрашивает со своими заголовками: ранний ответ там не нужен никому. */
+  /** `false`: the application itself sends the "who is signed in" request once it has loaded. By default
+   *  it goes out along with the HTML. Turn it off if the Better Auth endpoints are not at `/api/auth` or the
+   *  client asks with its own headers: nobody needs the early response there. */
   earlySession?: false
 }
 
-/** `definePageMeta({ access })`: открытая всем страница. Без него — только вошедшим. Само поле объявлено в `/access/client`: этот файл
- *  читают и настройки Nuxt, где `nuxt/app` нет. */
+/** `definePageMeta({ access })`: a page open to everyone. Without it, signed-in users only. The field itself
+ *  is declared in `/access/client`: this file is also read by the Nuxt config, where there is no `nuxt/app`. */
 export type PageAccess = 'public'

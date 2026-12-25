@@ -1,10 +1,11 @@
 import { setTimeout as delay } from 'node:timers/promises'
 
-/** Меняют только тесты пакета: проекту этот модуль недоступен. */
+/** Changed only by the package's tests: this module is not accessible to a project. */
 export const limits = {
-  /** Шаг: дольше не идут даже сбои чтения страницы с десятком запросов. */
+  /** Step: even the read failures of a page that makes a dozen requests take no longer than this. */
   stepMs: 180_000,
-  /** Весь обход: страница занимает около минуты окна, запас — на занятую машину. Адресам и самопроверке — столько же, сколько пустому. */
+  /** The whole walk: a page takes about a minute of window time, the margin is for a busy machine.
+   * Addresses and the self-test get as much as an empty walk does. */
   walkMs: (pages: number): number => 600_000 + pages * 60_000,
   /** A window that does not close by itself goes away with the browser. */
   closeMs: 8_000,
@@ -12,7 +13,7 @@ export const limits = {
   restMs: 60_000,
 }
 
-/** Срок на чужую работу: не успела — ошибка, `name` в ней — чья. Сама работа при этом не отменяется. */
+/** A deadline for someone else's work: not done in time means an error, `name` in it says whose. The work itself is not cancelled. */
 export async function within<T>(ms: number, work: Promise<T>, name?: string): Promise<T> {
   const timer = new AbortController()
   const expired = delay(ms, undefined, { signal: timer.signal }).then(() => {
@@ -25,7 +26,7 @@ export async function within<T>(ms: number, work: Promise<T>, name?: string): Pr
   }
 }
 
-/** Ждёт состояния, а не времени; не дождался — `false`. */
+/** Waits for a state, not for a time; `false` if it never came. */
 export async function until(isTrue: () => boolean | Promise<boolean>, limitMs: number): Promise<boolean> {
   const deadline = Date.now() + limitMs
   while (Date.now() < deadline) {

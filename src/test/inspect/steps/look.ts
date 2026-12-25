@@ -1,11 +1,12 @@
-/* СМОТРИТ И НЕ ТРОГАЕТ: страница открыта, замерена, прокручена, сжата и растянута. */
+/* LOOKS AND DOES NOT TOUCH: the page is opened, measured, scrolled, shrunk and stretched. */
 import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Finding } from '../browser/api.ts'
 import type { InspectWindow } from '../window.ts'
 import { ofPage, ofRequest, readsOf } from './finding.ts'
 
-/* Запрос дважды за открытие. Сессию перечитывает и соседнее окно под тем же входом: она не в счёт. */
+/* A request made twice per opening. A neighboring window under the same login also re-reads the session:
+   the session doesn't count. */
 function askedTwice({ asked }: InspectWindow): Finding[] {
   const reads = asked.filter((request) => request.startsWith('GET ') && !request.includes('/get-session'))
   return [...Map.groupBy(reads, (request) => request)]
@@ -18,19 +19,19 @@ function complaintsOf({ complaints }: InspectWindow): Finding[] {
   return [...once.values()].map(({ rule, text }) => ofRequest(rule, text))
 }
 
-/** Открытую страницу меряет всю: место, слова, цвета, запросы, ошибки. */
+/** Measures the whole of the open page: space, words, colors, requests, errors. */
 export async function look(window: InspectWindow): Promise<Finding[]> {
   const noise = [...complaintsOf(window), ...askedTwice(window)]
   return [...(await window.call('measure', 'open')), ...(await window.axe()), ...noise]
 }
 
-/** Та же страница с другими данными: цвета и запросы у неё те же. */
+/** The same page with different data: its colors and requests are the same. */
 export const lookStretched = async (window: InspectWindow): Promise<Finding[] | undefined> =>
   readsOf(window).length === 0 ? undefined : window.call('measure', 'open')
 
 const [NARROWEST, WIDEST, WIDTH_STEP] = [320, 1920, 40]
 
-/** Плавно от телефона до большого экрана: вёрстка ломается между привычными ширинами. */
+/** Smoothly from a phone to a large screen: layout breaks between the usual widths. */
 export async function widths(window: InspectWindow): Promise<Finding[]> {
   const seen = new Map<string, { finding: Finding; from: number; to: number }>()
   for (let width = NARROWEST; width <= WIDEST; width += WIDTH_STEP) {
@@ -46,7 +47,7 @@ export async function widths(window: InspectWindow): Promise<Finding[]> {
   }
   return (
     [...seen.values()]
-      /* Подпись, порванная на любой ширине, — замысел, а не поломка. */
+      /* A caption broken at every width is intentional, not a defect. */
       .filter(({ finding, from, to }) => !(finding.rule === 'подпись порвана' && from === NARROWEST && to === WIDEST))
       .map(({ finding, from, to }) => ({
         ...finding,
@@ -55,7 +56,7 @@ export async function widths(window: InspectWindow): Promise<Finding[]> {
   )
 }
 
-/** Дата без времени одна и та же в любом поясе: `goAway` открывает окно в другом. */
+/** A date without a time is the same in any time zone: `goAway` opens a window in another one. */
 export async function dates(
   home: InspectWindow,
   path: string,

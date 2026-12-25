@@ -23,7 +23,7 @@ import { flowsSchema } from '../../src/flows/migrate.ts'
 import { withDeadline } from '../../src/server/deadline.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 
-/* Настоящий Postgres: одновременные записи, блокировки, права и отказы драйвера — его, а не наши. */
+/* A real Postgres: concurrent writes, locks, permissions and driver errors are its own, not ours. */
 
 setDefaultTimeout(30_000)
 
@@ -34,18 +34,18 @@ const flowList = {
 } as const satisfies FlowList
 
 let database: TestDatabase
-/* Под с одним соединением: чтение строки встаёт за записью, даже если той не дождались. */
+/* A pod with one connection: a row read queues behind a write, even one that was not waited for. */
 let pod: postgres.Sql
 let db: PostgresJsDatabase
 let flows: Flows<typeof flowList>
-/* Роль подов. Права на схему уходят вместе с ней, поэтому каждый тест начинает без них. */
+/* The pods' role. Its schema privileges go away with the schema, so every test starts without them. */
 let role: string
-/* `warn` в проде — ещё и событие Sentry, `info` — нет. */
+/* In production `warn` is also a Sentry event, `info` is not. */
 let journal: Record<'warn' | 'info', Mock<(...line: unknown[]) => void>>
 
 const connect = (max: number): postgres.Sql => postgres(database.url, { max, prepare: false, onnotice: () => {} })
 
-/** Прогон шага мигратора: отдаёт его строки журнала. */
+/** A run of the migrator step: returns its log lines. */
 async function deploy(list: FlowList = flowList, appRole?: string): Promise<string[]> {
   const lines: string[] = []
   const step = flowsSchema({ flows: list, ...(appRole !== undefined && { appRole }) })
@@ -67,7 +67,7 @@ beforeAll(async () => {
   flows = createFlows({ db, flows: flowList })
   const [current] = await database.client<Array<{ name: string }>>`select current_database() as name`
   role = `${current!.name}_app`
-  /* Прошлый прогон мог оборваться. */
+  /* The previous run may have been cut short. */
   await dropRole()
   await database.client.unsafe(`create role "${role}"`)
 })
@@ -90,7 +90,7 @@ afterAll(async () => {
 
 const ZERO = { done: 0, empty: 0, refused: 0, skipped: 0, items: 0, succeeded: false, failed: false, reason: null }
 
-/** Что записано о потоке. `succeeded` и `failed` — отметка времени есть, и она по часам базы. */
+/** What is recorded about the flow. `succeeded` and `failed`: the timestamp exists and is by the database clock. */
 async function pulse(name: keyof typeof flowList = 'bank.statement') {
   const [row] = await pod`
     select done::int, empty::int, refused::int, skipped::int, items::int,
@@ -101,7 +101,7 @@ async function pulse(name: keyof typeof flowList = 'bank.statement') {
   return row
 }
 
-/** Поле, которого в ответе службы больше нет. */
+/** A field that is no longer in the service's response. */
 const renamed: { total: number } = JSON.parse('{}')
 
 describe.each<[string, (outcome: Outcome) => Promise<unknown>]>([
@@ -172,7 +172,7 @@ describe('исход', () => {
   })
 })
 
-/* Чужая служба: на `/silent` молчит, на прочее отвечает отказом с телом. */
+/* A third-party service: silent on `/silent`, answers everything else with a refusal that has a body. */
 const service = Bun.serve({
   port: 0,
   fetch: ({ url }) =>
@@ -194,7 +194,7 @@ describe('исключение', () => {
 
   test.each<[string, (signal: AbortSignal) => Promise<unknown>]>([
     ['fetch', (signal) => fetch(SILENT, { signal })],
-    /* `$fetch` заворачивает её в свою ошибку. */
+    /* `$fetch` wraps it in its own error. */
     ['$fetch', (signal) => ofetch(SILENT, { signal })],
   ])('AbortError от %s — попытку остановила выкатка: не записано ничего', async (_name, ask) => {
     const stop = new AbortController()
@@ -294,7 +294,7 @@ describe('причина — одна короткая строка', () => {
   })
 })
 
-/** Транзакция под ролью подов: пулеру соединение вернётся уже без неё. */
+/** A transaction under the pods' role: the connection goes back to the pooler without that role. */
 const asPod = (work: (own: Flows<typeof flowList>) => Promise<unknown>) =>
   db.transaction(async (tx) => {
     await tx.execute(sql.raw(`set local role "${role}"`))
@@ -304,7 +304,7 @@ const asPod = (work: (own: Flows<typeof flowList>) => Promise<unknown>) =>
 describe('запись не удалась — работа цела', () => {
   const failure = new Error('банк не ответил по договору 4711')
 
-  /** Три обмена подряд: каждый обязан кончиться так, будто пульса нет. */
+  /** Three exchanges in a row: each must end as if there were no pulse. */
   async function exchange(own: typeof flows): Promise<void> {
     expect(await own.run('bank.statement', async () => done(1, 'выписка'))).toBe('выписка')
     await expect(own.run('bank.statement', () => Promise.reject(failure))).rejects.toBe(failure)
@@ -330,7 +330,7 @@ describe('запись не удалась — работа цела', () => {
     const attempt = asPod(async (own) => {
       expect(await own.run('bank.statement', async () => done(1, 'выписка'))).toBe('выписка')
     })
-    /* Отказ обрывает и саму транзакцию, а без неё роль не примерить. */
+    /* The refusal also aborts the transaction itself, and without one the role cannot be tried on. */
     await expect(attempt).rejects.toThrow('permission denied')
 
     expect(journal.warn.mock.calls).toEqual([
@@ -378,7 +378,7 @@ describe('запись не удалась — работа цела', () => {
   })
 })
 
-/** Строки как есть: `ctid` меняет любая перезапись, даже теми же значениями. */
+/** Rows as they are: any rewrite changes `ctid`, even one with the same values. */
 const stored = async () => [
   ...(await database.client`select ctid, flows.* from nuxt_stack_flows.flows as flows order by name`),
 ]
@@ -396,7 +396,7 @@ test('пишут два пода, а мигратор всё это время �
     title = `Выписка, правка ${number}`
     await deploy({ ...flowList, 'bank.statement': { ...flowList['bank.statement'], title } })
   }
-  /* Пул закрывается, когда доиграл и то, чего `record` не дождался. */
+  /* The pool closes once it has also finished what `record` did not wait for. */
   await Promise.all(pools.map((client) => client.end()))
 
   expect(await pulse()).toMatchObject({ done: 200, items: 400 })

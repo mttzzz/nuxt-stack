@@ -8,7 +8,8 @@ import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import { type OpenPages, setupOpenPages } from '../../src/open-pages/setup.ts'
 import { installFixture, removeFixture } from '../sentry/helpers/app.ts'
 
-/* Что настройка говорит сборке: какие адреса сервер считает закрытыми и на чём сборка падает. Сами страницы — app.test.ts. */
+/* What the setting tells the build: which addresses the server considers closed and what the build fails on.
+   The pages themselves are in app.test.ts. */
 
 setDefaultTimeout(60_000)
 
@@ -30,7 +31,7 @@ beforeAll(async () => {
 })
 afterAll(() => removeFixture(dir))
 
-/** Уводит ли сервер гостя с адреса; `undefined` — не уводит ни с какого. */
+/** Whether the server redirects a guest away from an address; `undefined`: it redirects from none. */
 type Leads = ((path: string) => boolean) | undefined
 
 async function leadsOf({ options }: { options: Pick<Nitro['options'], 'virtual'> }): Promise<Leads> {
@@ -96,7 +97,7 @@ describe('с каких адресов сервер уводит гостя', ()
       cwd: dir,
       overrides: {
         _prepare: true,
-        /* С пятой Nuxt и сам читает чужие поля `definePageMeta`. */
+        /* As of version 5, Nuxt itself reads the extra `definePageMeta` fields too. */
         future: { compatibilityVersion: 4 },
         stack: { access: { earlySession: false }, openPages: FORM },
       } as object,

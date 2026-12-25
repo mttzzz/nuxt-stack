@@ -1,4 +1,4 @@
-/* Всё здесь законно: тесты обязаны пройти. */
+/* Everything here is legitimate: the tests must pass. */
 import { ask, expect, foreign, test } from '../fixtures'
 
 test('свои запросы, свой сокет и ответ 404', async ({ page, baseURL }) => {

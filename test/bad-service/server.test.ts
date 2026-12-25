@@ -3,13 +3,13 @@ import { join } from 'node:path'
 
 import { renamings, SILENCE, visit } from '../../src/test/bad-service/server.ts'
 
-/* Сама плохая служба: держит клиента, сколько надо, и ничего после себя не оставляет. Часы здесь настоящие: сроки считают сокеты и Bun, поддельные
-   таймеры до них не достают. */
+/* The bad service itself: it keeps the client waiting as long as needed and leaves nothing behind. The clock here is real:
+   sockets and Bun count the deadlines, and fake timers do not reach them. */
 
 setDefaultTimeout(60_000)
 
 describe.concurrent('плохая служба', () => {
-  /* Дольше, чем `Bun.serve` терпит тишину по умолчанию. */
+  /* Longer than `Bun.serve` tolerates silence by default. */
   test('молчит, пока ждёт клиент, и соединения сама не рвёт', async () => {
     const { outcome, requests } = await visit((baseUrl) => fetch(baseUrl), SILENCE, 13_000)
     expect({ outcome, requests: requests.length }).toEqual({ outcome: undefined, requests: 1 })

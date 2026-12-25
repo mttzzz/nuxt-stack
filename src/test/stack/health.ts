@@ -1,16 +1,17 @@
 import { builtId } from './build.ts'
 
-/** Заголовок ставит защита вкладок (`stack.deployGuard`) — единственная подпись сборки, которую несёт сам серверный процесс. */
+/** The header is set by the tab protection (`stack.deployGuard`): the only build signature that the server process itself carries. */
 const BUILD_ID_HEADER = 'x-app-build-id'
 
-/** Путь ручки `defineReadiness`: её ответ пакет знает целиком. */
+/** Path of the `defineReadiness` endpoint: the package knows its response in full. */
 export const READINESS_PATH = '/api/health/ready'
 
-/** `absent` — порт свободен, `waiting` — сервер ещё поднимается, `broken` — само не пройдёт: чужая сборка или нет такой ручки. */
+/** `absent`: the port is free, `waiting`: the server is still starting, `broken`: won't fix itself, a foreign build or no such endpoint. */
 export type Health = { state: 'ready' } | { state: 'absent' | 'waiting' | 'broken'; problem: string }
 
-/* Живой порт ещё не значит «та самая сборка». `lane exec` не гасит процессы в поде: осиротевший preview прошлой сборки держит порт
-   и отдаёт HTML со ссылками на чанки, которых на диске уже нет, — прогон падает по таймауту гидратации, будто сломан код. */
+/* A live port doesn't yet mean "that very build". `lane exec` does not stop processes in the pod:
+   an orphaned preview of a past build holds the port and serves HTML linking to chunks
+   that are no longer on disk, so the run fails on a hydration timeout as if the code were broken. */
 function foreignBuild(root: string, served: string | null): string | undefined {
   const built = builtId(root)
   if (served !== null && served === built) return undefined
@@ -29,7 +30,7 @@ function parseObject(text: string): { status?: unknown } | undefined {
   }
 }
 
-/** Состояние preview-сервера по одному запросу к пробе готовности. */
+/** State of the preview server, from a single request to the readiness probe. */
 export async function checkHealth(root: string, host: string, path: string): Promise<Health> {
   let response: Response
   let body: string
@@ -50,7 +51,7 @@ export async function checkHealth(root: string, host: string, path: string): Pro
     }
   }
 
-  /* SPA отвечает оболочкой с кодом 200 на любой неизвестный путь, поэтому одного кода мало. */
+  /* An SPA answers any unknown path with the shell and code 200, so the code alone is not enough. */
   const answer = parseObject(body)
   if (response.status === 404 || (response.ok && answer === undefined)) {
     return { state: 'broken', problem: `${path}: такой ручки в проекте нет — ответ ${response.status}, не JSON пробы` }

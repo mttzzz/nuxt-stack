@@ -1,23 +1,24 @@
-/* ВХОД ПО КОДУ: отказ Better Auth без исключений и состояние формы из двух шагов — адрес и код. Только Vue: клиент входа зовёт проект,
-   поэтому пакет не зависит ни от Better Auth, ни от Nuxt UI. */
+/* SIGN-IN BY CODE: Better Auth refusal without exceptions, and the state of a two-step form (address and code). Vue only: the project calls
+   the auth client, so the package depends on neither Better Auth nor Nuxt UI. */
 
 import { computed, getCurrentScope, onScopeDispose, reactive, type Ref, ref, watch } from 'vue'
 
 import { createFailureText, describeFailure, type Failure, MalformedResponseError } from '../errors/index.ts'
 
 export interface AuthFailure extends Failure {
-  /** Через сколько секунд сервер разрешит повтор: `X-Retry-After` лимитера Better Auth или `Retry-After` своего лимита. */
+  /** Seconds until the server allows a retry: `X-Retry-After` of the Better Auth limiter or `Retry-After` of our own limit. */
   retryAfter?: number
 }
 
 export type AuthResult<Data> = { data: Data; failure?: undefined } | { data?: undefined; failure: AuthFailure }
 
-/** Вторым аргументом вызова клиента Better Auth: без него не узнать срок паузы, заголовков в ответе клиента нет. */
+/** Second argument of a Better Auth client call: without it there is no way to learn how long the pause lasts,
+ * the client's response has no headers. */
 export interface AuthFetchOptions {
   onError: (context: { response: Response }) => void
 }
 
-/** Что отвечает вызов клиента Better Auth. */
+/** What a Better Auth client call returns. */
 export interface AuthAnswer {
   data: unknown
   error: { status: number } | null
@@ -34,7 +35,7 @@ function retryAfterOf({ headers }: Response): number | undefined {
   return seconds > 0 ? seconds : undefined
 }
 
-/** Вызов клиента Better Auth, который не бросает и не выдаёт отказ за успех. */
+/** A Better Auth client call that does not throw and does not pass off a refusal as success. */
 export async function authCall<Answer extends AuthAnswer>(
   call: (fetchOptions: AuthFetchOptions) => PromiseLike<Answer>,
 ): Promise<AuthResult<AuthData<Answer>>> {
@@ -45,63 +46,63 @@ export async function authCall<Answer extends AuthAnswer>(
         retryAfter = retryAfterOf(response)
       },
     })
-    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- без `error` в `data` лежит ответ, а не `null` отказа */
+    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- no `error`: `data` is the response, not a refusal's `null` */
     if (!error) return { data: data as AuthData<Answer> }
-    /* Поля тела клиент кладёт рядом со статусом: это и есть тело отказа. */
+    /* The client puts the body fields next to the status: this is the refusal body. */
     const failure = describeFailure({ status: error.status, data: error })
     return { failure: { ...failure, ...(retryAfter !== undefined && { retryAfter }) } }
   } catch (cause) {
-    /* Клиент бросает, только когда ответа нет, а что именно — зависит от браузера: текст не сверяется. */
+    /* The client throws only when there is no response, and what it throws depends on the browser: the text is not checked. */
     return { failure: { ...describeFailure(new MalformedResponseError()), cause } }
   }
 }
 
-/** Что не получилось: запрос кода (и повторный) или его проверка. */
+/** What failed: requesting the code (including a resend) or verifying it. */
 export type SignInStep = 'email' | 'code'
 
 export interface OtpSignInOptions {
-  /** Запросить код. `fetchOptions` передают клиенту вторым аргументом. */
+  /** Request a code. Pass `fetchOptions` to the client as the second argument. */
   send: (email: string, fetchOptions: AuthFetchOptions) => PromiseLike<AuthAnswer>
   verify: (email: string, code: string, fetchOptions: AuthFetchOptions) => PromiseLike<AuthAnswer>
-  /** Вход удался: уйти со страницы. Зовётся после ответа, а не из `onSuccess`: сессию клиент перечитывает только вслед за ним. */
+  /** Sign-in succeeded: leave the page. Called after the response, not from `onSuccess`: the client re-reads the session only after it. */
   onSignedIn: () => unknown
-  /** Код ушёл, в том числе повторный: запомните адрес и время, чтобы после выгрузки вкладки продолжить через `resume`. */
+  /** The code was sent, resends included: save the address and time to continue via `resume` after the tab is unloaded. */
   onSent?: (email: string) => void
-  /** Свои слова об отказе; `undefined` — слова пакета. */
+  /** Custom wording for a refusal; `undefined` means the package's wording. */
   describe?: (failure: AuthFailure, step: SignInStep) => string | undefined
-  /** Пауза перед повторной отправкой кода на тот же адрес, секунд; по умолчанию 60. `0` — без паузы, и серверной тоже. */
+  /** Pause before resending a code to the same address, seconds; default 60. `0`: no pause, the server one included. */
   cooldownSeconds?: number
 }
 
 export interface OtpSignIn {
   step: Readonly<Ref<SignInStep>>
-  /** Приводится к строчным при вводе; на шаге кода это адрес, на который ушёл код, и он не меняется. */
+  /** Lowercased on input; at the code step this is the address the code was sent to, and it does not change. */
   email: Ref<string>
-  /** По символу на ячейку. */
+  /** One character per cell. */
   code: Ref<string[]>
   /**
-   * Тот же код числами — `v-model` для `UPinInput` с `type="number"`: с ним на телефоне открываются цифры, а из вставленного «012 340»
-   * берутся только они. Пустая ячейка — `undefined`.
+   * The same code as numbers: the `v-model` for `UPinInput` with `type="number"`: with it a phone opens
+   * the digit keypad, and from a pasted «012 340» only the digits are taken. An empty cell is `undefined`.
    */
   digits: Ref<(number | undefined)[]>
-  /** Идёт запрос. После удачного входа остаётся `true`: страницу покидают. */
+  /** A request is in progress. Stays `true` after a successful sign-in: the page is being left. */
   busy: Readonly<Ref<boolean>>
-  /** Сколько секунд ждать повторной отправки на этот адрес. */
+  /** How many seconds to wait before resending to this address. */
   cooldown: Readonly<Ref<number>>
   error: Readonly<Ref<string | undefined>>
-  /** Сервер отверг сам адрес, а не запрос: обрыв, лимит и 5xx — не про него. */
+  /** The server rejected the address itself, not the request: a dropped connection, a limit and 5xx are not about it. */
   isEmailRejected: Readonly<Ref<boolean>>
-  /** Сервер отверг код: ячейки красные до первой набранной цифры. */
+  /** The server rejected the code: the cells are red until the first digit is typed. */
   isCodeRejected: Readonly<Ref<boolean>>
   submitEmail: () => Promise<void>
   submitCode: () => Promise<void>
   resend: () => Promise<void>
   back: () => void
-  /** Сразу к вводу кода, который уже ушёл на этот адрес: вкладку выгрузили, пока человек был в почте. */
+  /** Straight to entering a code already sent to this address: the tab was unloaded while the person was in their mail. */
   resume: (email: string, sentAt: number) => void
 }
 
-/* Ни слова о том, куда ушёл код: это не всегда почта. */
+/* Not a word about where the code was sent: it is not always email. */
 const failureText = createFailureText({
   codes: {
     INVALID_EMAIL: 'Проверьте адрес: в нём ошибка',
@@ -114,19 +115,19 @@ const failureText = createFailureText({
 const FALLBACK: Record<SignInStep, string> = { email: 'Не удалось отправить код', code: 'Не удалось войти' }
 
 function defaultText(failure: AuthFailure, step: SignInStep): string {
-  /* Лимитер Better Auth отвечает по-английски и без `code`. */
+  /* The Better Auth rate limiter responds in English and without `code`. */
   if (failure.status === 429 && failure.text === undefined) return 'Слишком много запросов, попробуйте позже'
-  /* Без текста остаётся только отмена, а у `authCall` её нет. */
+  /* Only a cancellation is left without text, and `authCall` has none. */
   return failureText(failure, { fallback: FALLBACK[step] }) ?? FALLBACK[step]
 }
 
 interface Pause {
   until: number
-  /** Код на этот адрес так и не ушёл: что сказать вместо перехода к вводу кода. */
+  /** The code never got sent to this address: what to say instead of moving on to code entry. */
   refusal: string | undefined
 }
 
-/* После обрыва, срока, лимита и 5xx то, что ввёл человек, ещё годно. */
+/* After a dropped connection, a timeout, a rate limit or a 5xx, what the user entered is still good. */
 const isInputRejected = ({ status = 0 }: AuthFailure): boolean => status >= 400 && status < 500 && status !== 429
 
 export function useOtpSignIn({
@@ -140,14 +141,14 @@ export function useOtpSignIn({
   const step = ref<SignInStep>('email')
   const typed = ref('')
   const busy = ref(false)
-  /* Человек видит ровно то, что уйдёт серверу: заглавная от клавиатуры телефона не должна стать второй учётной записью. */
+  /* The user sees exactly what will go to the server: a capital from the phone keyboard must not become a second account. */
   const email = computed({
     get: () => typed.value,
     set: (value: string) => {
       const address = value.trim().toLowerCase()
       if (step.value !== 'email' || address === typed.value) return
       typed.value = address
-      /* Отказ был про прежний адрес. Пока запрос в пути, не трогаем: его итог ещё впереди. */
+      /* The rejection was about the previous address. While a request is in flight, leave it: its result is still to come. */
       if (!busy.value) clearRefusal()
     },
   })
@@ -163,7 +164,7 @@ export function useOtpSignIn({
   const isCodeRejected = ref(false)
 
   const sent = new Set<string>()
-  /* Пауза — своя у каждого адреса: «назад» её не снимает, а другому адресу она не мешает. */
+  /* Each address has its own cooldown: «назад» does not lift it, and it does not get in the way of another address. */
   const pauses = reactive(new Map<string, Pause>())
   const now = ref(Date.now())
   let ticking: ReturnType<typeof setInterval> | undefined
@@ -196,7 +197,7 @@ export function useOtpSignIn({
   watch(
     code,
     (cells) => {
-      /* Набранная цифра — уже другая попытка. */
+      /* A typed digit is already another attempt. */
       if (cells.join('') !== '') clearRefusal()
     },
     { deep: true },
@@ -229,9 +230,9 @@ export function useOtpSignIn({
       error.value = paused.refusal
       return
     }
-    /* Пауза идёт, а код на этот адрес уже уходил: он ещё годен, и второй запрос не нужен. */
+    /* The cooldown is running and a code has already been sent to this address: it is still valid, no second request is needed. */
     if (paused === undefined && !(await request(address))) return
-    /* Пока код шёл, поле могли поправить: проверяют тот адрес, на который он ушёл. */
+    /* The field may have been edited while the code was being sent: the address it was sent to is the one verified. */
     typed.value = address
     clearRefusal()
     step.value = 'code'
@@ -244,7 +245,7 @@ export function useOtpSignIn({
     clearRefusal()
     const { failure } = await authCall((fetchOptions) => verify(email.value, value, fetchOptions))
     if (failure === undefined) {
-      /* `busy` не гаснет: браузер уходит, а повтор с тем же, уже потраченным кодом сказал бы «Неверный код». */
+      /* `busy` stays on: the browser is leaving, and a retry with the same, already used code would say «Неверный код». */
       await onSignedIn()
       return
     }

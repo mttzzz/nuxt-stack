@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Таблица, которую тихо обновляет событие; `?own` — о сбое загрузки говорит сама. */
+/* A table that an event updates quietly; with `?own` it reports a load failure itself. */
 import { createFailureText } from '@mttzzz/nuxt-stack/errors'
 import { useInfiniteRows } from '@mttzzz/nuxt-stack/tables'
 

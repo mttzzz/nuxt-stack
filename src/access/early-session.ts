@@ -4,23 +4,27 @@ import { toInlineLiteral } from '../deploy-guard/inline/helpers.ts'
 import { addInlineScript } from '../inline-scripts/setup.ts'
 import { type RoutedPage, sessionlessPages } from './public-pages.ts'
 
-/* ЗАПРОС «КТО ВОШЁЛ» ВМЕСТЕ С HTML. Без него страница ждёт по очереди: HTML, код, сессию, данные. Клиент Better Auth, который заводит
-   проект, о нём не знает: `fetch` он берёт из глобала, а глобал скрипт из <head> подменяет раньше любого кода. */
+/* THE "WHO IS SIGNED IN" REQUEST ALONG WITH THE HTML. Without it the page waits in turn for: HTML, code,
+   session, data. The Better Auth client that the project creates does not know about it: it gets `fetch` from
+   the global, and a script in <head> replaces the global before any code runs. */
 
-/* Столько живёт ранний ответ, и столько же ждём молчащий сервер. */
+/* The early response stays valid this long, and we wait this long for a silent server. */
 const FRESH_MS = 10_000
 
 /**
- * Скрипт в <head>, синтаксис — ES5. `skip` — источник регулярки: на страницах с таким `location.pathname` запроса нет.
+ * A script in <head>, ES5 syntax. `skip` is a regexp source: pages with such a `location.pathname` get no
+ * request.
  *
- * - Годится только удачный ответ, дошедший целиком. С чужим сбоем первое чтение приложения ждало бы повтора пять секунд.
- * - `no-store`: одинаковые запросы Chromium ставит в очередь к своему кешу, и за молчащим ранним чтение самого приложения простояло бы до
- *   двадцати секунд.
- * - Решает первый же запрос к Better Auth: на тот же вопрос — ранний ответ, любой другой его отменяет. После входа он уже неверен, а клиент
- *   со своими заголовками спрашивает о другом.
- * - `Proxy`, а не функция: без ловушки он зовёт родной `fetch` сам. Функция осталась бы в стеке каждого сетевого сбоя, и Sentry завёл бы на
- *   них новые issue.
- * - Возраст ответа — по часам, а не таймером: во сне и в кеше «назад — вперёд» таймеры стоят.
+ * - Only a successful response that arrived in full is usable. With someone else's failure, the app's first
+ *   read would wait five seconds for a retry.
+ * - `no-store`: Chromium queues identical requests on its cache, and behind a silent early read the app's own
+ *   read would be stuck for up to twenty seconds.
+ * - The very first request to Better Auth decides: the same question gets the early response, any other one
+ *   cancels it. After sign-in it is no longer correct, and a client with its own headers asks something else.
+ * - A `Proxy`, not a function: without a trap it calls the native `fetch` itself. A function would stay in
+ *   the stack of every network failure, and Sentry would open new issues for them.
+ * - The response age is measured by the clock, not by a timer: during sleep and in the back/forward cache
+ *   timers stand still.
  */
 export function buildEarlySessionScript({ baseURL, skip }: { baseURL: string; skip: string }): string {
   return String.raw`(function (w) {
@@ -66,10 +70,10 @@ export function buildEarlySessionScript({ baseURL, skip }: { baseURL: string; sk
 })(window);`
 }
 
-/** Проекту делать нечего: какие страницы открыты всем, известно при сборке. */
+/** Nothing for the project to do: which pages are open to everyone is known at build time. */
 export function setupEarlySession(nuxt: Nuxt): void {
   const { app, experimental } = nuxt.options
-  /* Иначе `access` из `definePageMeta` при сборке не виден. */
+  /* Otherwise `access` from `definePageMeta` is not visible at build time. */
   experimental.extraPageMetaExtractionKeys = [...(experimental.extraPageMetaExtractionKeys ?? []), 'access']
   let pages: RoutedPage[] = []
   nuxt.hook('pages:resolved', (resolved) => {
@@ -79,7 +83,7 @@ export function setupEarlySession(nuxt: Nuxt): void {
     {
       name: 'access-early-session',
       position: 'head',
-      /* Страницы становятся известны после модулей, а текст просит уже сборка сервера. */
+      /* Pages become known after the modules, while the text is not requested until the server build. */
       get code() {
         const baseURL = app.baseURL.replace(/\/?$/u, '/')
         return buildEarlySessionScript({ baseURL, skip: sessionlessPages(pages, baseURL) })

@@ -3,8 +3,8 @@ import { printableLine } from '../sentry/runtime/utils/server-text.ts'
 type CaptureError = (error: Error, context: { tags: string[] }) => unknown
 
 /**
- * Необработанная ошибка процесса, как у входа Nitro: идёт в журнал и в хук `error` (оттуда её берёт Sentry), а процесс живёт. Печатает мимо
- * консоли, поэтому чистит запись сама: одна строка без секретов.
+ * An unhandled process error, as in the Nitro entry: it goes to the log and to the `error` hook (Sentry picks it up there), and the process
+ * stays alive. It prints bypassing the console, so it sanitizes the record itself: a single line without secrets.
  */
 export function captureProcessErrors(captureError: CaptureError): void {
   for (const type of ['unhandledRejection', 'uncaughtException'] as const) {

@@ -4,7 +4,7 @@ import type { Nuxt } from 'nuxt/schema'
 
 import { addEarlyEntry } from '../sentry/build/server-build.ts'
 
-/** Собранный сервер без этих переменных окружения не стартует. */
+/** The built server does not start without these environment variables. */
 export function setupBootCheck(requiredEnv: readonly string[], nuxt: Nuxt): void {
   if (nuxt.options.dev) return
   nuxt.hook('nitro:init', ({ options }) => {

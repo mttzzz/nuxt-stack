@@ -8,7 +8,7 @@ async function readSession() {
     user.value = (await $fetch<{ user: string | null }>('/api/session')).user ?? undefined
     window.liveLog.push(`session ${user.value}`)
   } catch {
-    /* Сервер выключен: сессия прежняя. */
+    /* The server is down: the session stays as it was. */
   }
 }
 

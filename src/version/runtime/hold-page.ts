@@ -1,21 +1,22 @@
-/* Полная загрузка на переходе — только когда прежней страницы уже нет. Пока она смонтирована, после её гарда ухода тот же вопрос задал
-   бы её `beforeunload`, и «Остаться» уже ничего не спасло бы: маршрут сменён. Поэтому вместо новой страницы роутер рисует пустышку:
-   прежняя размонтируется, а новая не мигает и не шлёт своих запросов — это сделает новый документ. */
+/* A full load on navigation happens only once the previous page is gone. While it is mounted, its
+   `beforeunload` would ask the same question after its leave guard, and "Stay" would no longer save anything:
+   the route has already changed. So the router renders a placeholder instead of the new page: the previous one
+   unmounts, and the new one neither flashes nor sends its requests — the new document will do that. */
 import { type Component, defineComponent, h, onMounted, onUnmounted, shallowRef } from 'vue'
 
-/* Что нужно от маршрута; `vue-router` пакет в зависимостях не объявляет. */
+/* What is needed from a route; the package does not declare `vue-router` in its dependencies. */
 interface Route {
   matched: readonly { components?: Record<string, unknown> | null | undefined }[]
 }
 
-/* Документ всё ещё здесь: сервер не отвечает или человек отменил уход в диалоге чужого `beforeunload`. Тогда страницу показываем. */
+/* Document still here: server not responding, or user cancelled leaving in another `beforeunload` dialog. Then we show the page. */
 const STAYED_MS = 5_000
 
-/** Зовётся из `afterEach`: маршрут уже сменён, а отрисовки ещё не было. */
+/** Called from `afterEach`: the route has already changed, but nothing has been rendered yet. */
 export function holdPage(to: Route, from: Route, leave: () => void): void {
-  /* Первый уровень, который сменился; не сменился ни один (`/users/1` → `/users/2`) — самый вложенный. */
+  /* The first level that changed; if none changed (`/users/1` → `/users/2`), the most deeply nested one. */
   const components = to.matched.at(to.matched.findIndex((record, index) => record !== from.matched[index]))?.components
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- ленивую страницу роутер уже загрузил: гарды перехода пройдены */
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- router already loaded the lazy page: navigation guards passed */
   const page = components?.default as Component | undefined
   if (components === undefined || components === null || page === undefined) {
     leave()
@@ -26,7 +27,7 @@ export function holdPage(to: Route, from: Route, leave: () => void): void {
     setup(_, { attrs }) {
       const stayed = shallowRef(false)
       onMounted(() => {
-        /* Таймер пропускает вперёд `unmounted` прежней страницы. */
+        /* The timer lets the previous page's `unmounted` go first. */
         setTimeout(() => {
           leave()
           setTimeout(() => {

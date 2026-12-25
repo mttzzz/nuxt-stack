@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 
-/* Проект без pg-boss и скрипт без Nuxt ставят только `drizzle-orm`. А юниты проектов подменяют `/logger` одним `createLogger`: взять оттуда
-   что-то ещё — значит уронить их на импорте. */
+/* A project without pg-boss and a script without Nuxt install only `drizzle-orm`. And the projects' unit tests
+   replace `/logger` with just `createLogger`: taking anything else from there means crashing them on import. */
 test('`/flows` и его шаг мигратора просят только drizzle-orm, а у логгера — один createLogger', async () => {
   const requested = new Set<string>()
   await Bun.build({

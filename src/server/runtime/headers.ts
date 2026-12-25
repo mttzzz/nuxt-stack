@@ -4,7 +4,8 @@ import { policy } from '#nuxt-stack/headers'
 
 import { applyHeaders } from '../headers.ts'
 
-/* Обёртка `fetch`, а не хук `response`: хуки плагинов проекта идут внутри него, и заголовок «если его ещё нет» из них тоже главнее. */
+/* A `fetch` wrapper, not a `response` hook: the project's plugin hooks run inside it, so the "if not
+   already set" header from them takes precedence too. */
 export default definePlugin((nitroApp) => {
   const { fetch } = nitroApp
   nitroApp.fetch = async (request) => {

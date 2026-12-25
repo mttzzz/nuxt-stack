@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Кроме своего чанка, страница тянет ещё два: макет и именованный middleware. */
+/* Besides its own chunk, the page pulls two more: a layout and a named middleware. */
 definePageMeta({ layout: 'settings', middleware: 'settings' })
 </script>
 

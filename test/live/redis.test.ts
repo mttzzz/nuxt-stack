@@ -10,7 +10,8 @@ import { defineLiveSocket } from '../../src/live/server.ts'
 import { closeRedisClients } from '../../src/redis/index.ts'
 import { closeSockets, connectSocket, serveSockets, until } from './sockets.ts'
 
-/* Два «пода» — два настоящих сервера сокетов с мостом поверх Redis дорожки (`HOSTSTACK_REDIS_*`); обрывы делает прокси перед ним. */
+/* Two "pods" are two real socket servers with a bridge over the lane's Redis (`HOSTSTACK_REDIS_*`);
+   a proxy in front of it makes the disconnects. */
 
 const redis = {
   host: process.env.HOSTSTACK_REDIS_HOST ?? '127.0.0.1',
@@ -50,7 +51,7 @@ function sockets() {
   return { live, port: serveSockets(live) }
 }
 
-/** Под, уже слышащий соседей: первая подписка закрывает сокеты, открытые раньше неё. */
+/** A pod that already hears its neighbours: the first subscription closes sockets opened before it. */
 async function pod(options: RedisOptions = redis) {
   const { live, port } = sockets()
   const early = connectSocket(port, 'early')
@@ -68,7 +69,7 @@ async function joined(port: number, live: { size: () => number }, user: string) 
   return client
 }
 
-/* `warn` — это issue в Sentry, а смена мастера Redis проходит сама: о долгом обрыве скажет клиент Redis. */
+/* `warn` is an issue in Sentry, while a Redis master switch resolves by itself: the Redis client will report a long outage. */
 function expectQuietLoss(): void {
   expect(info.mock.calls.filter(([, message]) => message === 'кадр не ушёл соседним подам')).toHaveLength(1)
   expect(warn).not.toHaveBeenCalled()
@@ -89,7 +90,7 @@ async function startProxy() {
     links.add(link)
     let delayMs = 0
     socket.on('data', (chunk) => {
-      /* С команды подписки ответы этого соединения запаздывают. */
+      /* From the subscribe command on, this connection's replies are delayed. */
       if (chunk.includes('\r\nsubscribe\r\n')) delayMs = state.subscribeDelayMs
       if (!link.isDead) upstream.write(chunk)
     })
@@ -122,11 +123,11 @@ async function startProxy() {
   return {
     address: { host: '127.0.0.1', port: bound.port },
     state,
-    /** Открытые соединения умирают молча: ни байта и ни FIN, а Redis считает их живыми. Новые работают. */
+    /** Open connections die silently: not a byte and no FIN, and Redis considers them alive. New ones work. */
     mute: (): void => {
       for (const link of links) link.isDead = true
     },
-    /** Redis недоступен: соединения рвутся и не открываются. */
+    /** Redis is unavailable: connections are torn down and do not open. */
     cut: (isCut: boolean): void => {
       state.isCut = isCut
       if (isCut) destroyAll()
@@ -144,7 +145,7 @@ describe('мост между подами', () => {
     await first.bridge.send('all', 'one')
     await first.bridge.send('user:alice', 'two')
     await until(() => far.frames.length === 2)
-    /* Своё эхо Redis отдал бы раньше этого кадра соседа. */
+    /* Redis would have returned its own echo before this neighbour's frame. */
     await second.bridge.send('all', 'marker')
     await until(() => near.frames.includes('marker'))
 
@@ -193,7 +194,7 @@ describe('мост между подами', () => {
     proxy.state.isSilent = true
     const { live, port } = sockets()
     createLiveBridge(live, { redis: { ...proxy.address, socketTimeout: 100, maxRetriesPerRequest: 1 }, topic })
-    /* По нескольку попыток у обоих клиентов: всё, что ждало ответа, ioredis уже отклонил. */
+    /* Several attempts by both clients: ioredis has already rejected everything that was waiting for a reply. */
     await until(() => proxy.state.accepted >= 8)
     const early = await joined(port, live, 'alice')
 
@@ -246,7 +247,7 @@ describe('мост между подами', () => {
     const revoked = await joined(second.port, second.live, 'alice')
 
     proxy.cut(true)
-    /* Оба клиента уже стучатся заново: команда встанет в очередь, и следующий отказ её отклонит. */
+    /* Both clients are already reconnecting: the command will be queued, and the next refusal will reject it. */
     await until(() => proxy.state.refused >= 2)
     await first.bridge.close('user:alice', { code: 4401 })
     expect(revoked.socket.readyState).toBe(WebSocket.OPEN)

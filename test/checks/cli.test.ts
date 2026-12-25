@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 import { openChecksDatabase } from './database.ts'
 
-/* `nuxt-stack data-checks` на копии данных: отдельный процесс в каталоге проекта. */
+/* `nuxt-stack data-checks` on a copy of the data: a separate process in the project directory. */
 
 setDefaultTimeout(30_000)
 
@@ -42,7 +42,7 @@ test('чисто не всё — называет строки, причины �
     expect.stringMatching(/^вопросов 3 за [\d.]+ с, чисто у 1$/u),
   ])
   expect([code, stderr]).toEqual([1, ''])
-  /* Прогон на копии ничего не запоминает: ночью на бою об этих строках ещё скажут. */
+  /* A run on a copy remembers nothing: at night on production these rows will still be reported. */
   expect([...(await database.client`select * from nuxt_stack_checks.answers`)]).toEqual([])
 })
 

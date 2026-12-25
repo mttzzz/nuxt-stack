@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Переходы программные: NuxtLink подгружает чанк заранее, а сценариям нужен маршрут, чей чанк ещё не грузили. */
+/* Navigation is programmatic: NuxtLink preloads the chunk, but the scenarios need a route whose chunk has not been loaded yet. */
 const route = useRoute()
 const router = useRouter()
 const search = computed({
@@ -7,7 +7,7 @@ const search = computed({
   set: (q) => void router.replace({ query: { q } }),
 })
 
-/* Ломается то, что назвал тест: каждый вид сбоя приходит в `vue:error` со своим кодом Vue. */
+/* What the test named is what breaks: each kind of failure reaches `vue:error` with its own Vue code. */
 const broken = ref<'render' | 'setup' | 'loader' | 'update' | 'watch' | 'bounded'>()
 const failure = shallowRef<unknown>()
 const SetupFails = defineComponent({
@@ -19,7 +19,7 @@ const RenderFails = defineComponent(() => () => {
   throw new TypeError('bounded')
 })
 const LoaderFails = defineAsyncComponent(() => Promise.reject(new TypeError('loader')))
-/* Атрибут ставит патч DOM после отрисовки: это обновление компонента, а не render. */
+/* The attribute is set by the DOM patch after rendering: this is a component update, not `render`. */
 const unprintable = {
   toString(): string {
     throw new TypeError('update')

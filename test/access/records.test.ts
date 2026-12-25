@@ -46,9 +46,9 @@ describe('вид записи узнаётся по имени', () => {
     ['amoCRMLeadId', 0, LEAD],
     ['statusId', 'st-common', []],
     ['name', 'Проба', []],
-    /* Галка, хотя и названа по файлам. */
+    /* A checkbox, although it is named after files. */
     ['renameFiles', true, []],
-    /* Имя чужое, а значение — своей записи. */
+    /* The name is someone else's, but the value is of one's own record. */
     ['target', 'c-own', CLIENT],
   ])('поле %s', (field, value, expected) => {
     expect(records.foreignOf({ path: [field], value })).toEqual({ isFile: false, records: expected })
@@ -71,7 +71,7 @@ describe('вид записи узнаётся по имени', () => {
   test('похоже на id или файл, но не описано', () => {
     expect(records.foreignOf({ path: ['supplierId'], value: '' })).toBeUndefined()
     expect(createRecords({}).foreignOf({ path: ['fileUrl'], value: '' })).toBeUndefined()
-    /* Не id, хотя на него и кончается. */
+    /* Not an id, although it ends in one. */
     expect(records.foreignOf({ path: ['paid'], value: '' })).toEqual({ isFile: false, records: [] })
   })
 })

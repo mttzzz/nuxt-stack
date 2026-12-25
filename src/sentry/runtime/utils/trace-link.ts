@@ -1,10 +1,12 @@
 import { trace } from '@opentelemetry/api'
 import type { Event, Integration } from '@sentry/core'
 
-/* Событие, пойманное внутри спана OpenTelemetry самого проекта, несёт его trace_id и span_id: иначе из issue не найти трассу.
+/* An event captured inside an OpenTelemetry span of the project itself carries its trace_id and span_id:
+   otherwise the trace cannot be found from the issue.
 
-   Точка — `preprocessEvent`: контекст, уже лежащий на событии, важнее вычисленного SDK. Более поздние хуки оставляют от чужого контекста
-   `parent_span_id`, и у спана появляется родитель, которого у него нет. Вне спана событие не трогаем. */
+   The hook is `preprocessEvent`: a context already on the event takes priority over the one the SDK computes.
+   Later hooks leave `parent_span_id` from the foreign context, and the span gets a parent it does not have.
+   Outside a span the event is left untouched. */
 export function traceLinkIntegration(): Integration {
   return {
     name: 'TraceLink',

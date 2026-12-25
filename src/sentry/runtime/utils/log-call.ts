@@ -1,18 +1,20 @@
 import type { Problem } from './outlet.ts'
 
-/* Вызов логгера или консоли: откуда позвали и с чем. Отдельно от logger-report.ts: тот нужен вкладке вместе с SDK, а это — до него. */
+/* A logger or console call: where it was called from and with what.
+   Separate from logger-report.ts: the tab needs that one along with the SDK, and this one before it. */
 
 type Caller = (...args: never[]) => unknown
 
-/** Ошибка, чей стек начинается с того, кто вызвал `caller`. Метода нет в Firefox: там кадр `caller` остаётся, но место вызова ниже него всё
- *  равно различает события. */
+/** An error whose stack starts with whoever called `caller`. Firefox lacks the method: there the `caller`
+ *  frame stays, but the call site below it still tells events apart. */
 export function siteOf(caller: Caller): Error {
   const site = new Error('call site')
   Error.captureStackTrace?.(site, caller)
   return site
 }
 
-/** Аргументы чужие, и логгер не должен ронять вызывающего: отозванный Proxy бросает уже на `instanceof`, геттер — при чтении. */
+/** The arguments are foreign, and the logger must not crash the caller: a revoked Proxy throws already
+ *  on `instanceof`, a getter on read. */
 export function attempt<T>(read: () => T): T | undefined {
   try {
     return read()
@@ -30,7 +32,7 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return prototype === Object.prototype || prototype === null
 }
 
-/** Причина без `Error` — поле `error` первого обычного объекта: `logger.error('шина', { error: text })`. */
+/** Without an `Error`, the cause is the `error` field of the first plain object: `logger.error('шина', { error: text })`. */
 export function causeAmong(args: readonly unknown[]): unknown {
   return attempt(() => {
     const fields = args.find((arg) => isPlainObject(arg))
@@ -39,7 +41,7 @@ export function causeAmong(args: readonly unknown[]): unknown {
   })
 }
 
-/** Строка, написанная вызовом `caller`. */
+/** A line written by a `caller` call. */
 export const lineOf = (
   caller: Caller,
   message: string,

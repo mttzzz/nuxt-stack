@@ -1,7 +1,8 @@
-/* Имена заголовков, общие для сервера и браузера. */
+/* Header names shared by the server and the browser. */
 
-/** Ключ операции в запросе. */
+/** The operation key in the request. */
 export const KEY_HEADER = 'idempotency-key'
 
-/** В ответе с отказом: это исход самого ключа, следующее действие — с новым. Без заголовка вкладка повторяет тем же ключом. */
+/** In a failure response: this is the key's own outcome, the next action takes a new one.
+ * Without the header the tab retries with the same key. */
 export const OUTCOME_HEADER = 'x-operation-outcome'

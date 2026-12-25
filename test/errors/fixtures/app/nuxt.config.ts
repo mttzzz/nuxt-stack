@@ -1,4 +1,4 @@
-/* Собирается копией во временном каталоге с пакетом в node_modules (app.test.ts). Рендер на сервере включён: проверяется и его `$fetch`. */
+/* Built from a copy in a temp directory with the package in node_modules (app.test.ts). SSR is on: its `$fetch` is checked too. */
 export default defineNuxtConfig({
   modules: ['./build-modules/break-fetch.ts', './build-modules/fetch-retry.ts'],
   compatibilityDate: '2026-12-01',

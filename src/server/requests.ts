@@ -2,11 +2,12 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import { EXPIRED, withDeadline } from './deadline.ts'
 
-/* HTTP-ЗАПРОСЫ В РАБОТЕ: выключение ждёт их, прежде чем закрыть пулы.
+/* HTTP REQUESTS IN FLIGHT: shutdown waits for them before closing the pools.
 
-   Счётчиков два, потому что порознь каждый врёт. Bun забывает запрос, как только клиент оборвал соединение, а обработчик в это
-   время ещё пишет в базу. Обработчик же завершается раньше, чем уходит тело ответа, — его до последнего байта держит счётчик Bun.
-   Открытый сокет не считает ни один. Наполняет счётчики `entry.ts`; в dev и в тестах его нет, и ждать нечего. */
+   There are two counters because each one alone lies. Bun forgets a request as soon as the client drops the
+   connection, while the handler is still writing to the database. And the handler finishes before the response
+   body has gone out: Bun's counter holds the request until the last byte. Neither counts an open socket.
+   `entry.ts` fills the counters; it is absent in dev and in tests, and there is nothing to wait for. */
 
 const POLL_INTERVAL_MS = 50
 
@@ -15,7 +16,7 @@ let unsentResponses = (): number => 0
 
 let backgroundWork = (): Promise<unknown> => Promise.resolve()
 
-/** Исполняет обработчик; запрос в работе, пока обработчик не завершится — ответом или ошибкой. */
+/** Runs the handler; the request is in flight until the handler finishes, with a response or an error. */
 export async function trackRequest(handle: () => Response | Promise<Response>): Promise<Response> {
   handling += 1
   try {
@@ -25,22 +26,23 @@ export async function trackRequest(handle: () => Response | Promise<Response>): 
   }
 }
 
-/** Подключает счётчик запросов, чей ответ сервер ещё не отправил целиком. */
+/** Plugs in a counter of requests whose response the server has not yet sent in full. */
 export function countUnsentResponses(count: () => number): void {
   unsentResponses = count
 }
 
-/** Подключает ожидание работы, которую обработчики оставили после ответа: `event.waitUntil`. */
+/** Plugs in the wait for work that handlers left running after the response: `event.waitUntil`. */
 export function trackBackgroundWork(wait: () => Promise<unknown>): void {
   backgroundWork = wait
 }
 
-/** Ждёт работу после ответа, но не дольше `timeoutMs`. `false` — не дождались. Зовётся один раз, когда запросов уже нет. */
+/** Waits for post-response work, but no longer than `timeoutMs`. `false` means it did not finish in time.
+ *  Called once, when no requests remain. */
 export async function waitForBackgroundWork(timeoutMs: number): Promise<boolean> {
   return (await withDeadline(backgroundWork(), Math.max(timeoutMs, 0))) !== EXPIRED
 }
 
-/** Ждёт, пока запросов в работе не останется, но не дольше `timeoutMs`. Возвращает, сколько их осталось. */
+/** Waits until no requests are in flight, but no longer than `timeoutMs`. Returns how many remain. */
 export async function waitForIdleRequests(timeoutMs: number): Promise<number> {
   const deadline = performance.now() + timeoutMs
   const poll = async (): Promise<number> => {

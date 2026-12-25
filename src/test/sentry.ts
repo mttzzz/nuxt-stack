@@ -1,5 +1,5 @@
 import { type ErrorReportFilter, isReported } from '../sentry/runtime/utils/capture-nitro-error.ts'
 
-/** Дойдёт ли до Sentry ошибка, которую бросила ручка, с фильтром проекта: решает тот же код, что и в собранном сервере. */
+/** Whether an error thrown by an endpoint reaches Sentry with the project's filter: the same code decides as in the built server. */
 export const reachesSentry = (error: unknown, errorReportFilter: ErrorReportFilter): boolean =>
   isReported(error, errorReportFilter)

@@ -14,8 +14,8 @@ const INSTALL = `
 `
 
 /**
- * Шаг мигратора: ставит таблицу предела писем для `createCodeQuota({ db })`, владелец — роль мигратора. `appRole` — роль подов, если это
- * другая роль: ей даются только чтение и запись строк.
+ * Migrator step: creates the email limit table for `createCodeQuota({ db })`, the owner is the migrator role.
+ * `appRole` is the pods' role, if that is a different role: it is granted only reading and writing rows.
  */
 export function codeQuotaSchema({ appRole }: { appRole?: string } = {}): MigrationStep {
   return {

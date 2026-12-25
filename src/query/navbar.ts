@@ -1,4 +1,4 @@
-/* Шапка страницы Nuxt UI и под ней полоска о сбое чтения. */
+/* The Nuxt UI page header and, under it, the read failure banner. */
 
 import UDashboardNavbar from '@nuxt/ui/components/DashboardNavbar.vue'
 import { type FunctionalComponent, h } from 'vue'
@@ -10,5 +10,5 @@ const Navbar: FunctionalComponent = Object.assign(
   { inheritAttrs: false },
 )
 
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- проект видит прежний компонент: пропсы и слоты — от Nuxt UI
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the project sees the former component: props and slots come from Nuxt UI
 export default Navbar as unknown as typeof UDashboardNavbar

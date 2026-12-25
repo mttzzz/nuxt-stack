@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { clipHtml } from '../../src/telegram/html.ts'
 
-/* Длина, как её считает Telegram: после разбора разметки. Своя, а не из модуля: проверяем его же предел. */
+/* Length as Telegram counts it: after parsing the markup. Our own, not the module's: we are testing its limit. */
 const visibleLength = (html: string): number =>
   html.replaceAll(/<\/?[a-z](?:[^<>"]|"[^"]*")*>/giu, '').replaceAll(/&(?:lt|gt|amp|quot|#x?[\da-f]+);/giu, 'x').length
 

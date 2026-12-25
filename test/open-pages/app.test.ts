@@ -19,7 +19,8 @@ import {
   visit,
 } from './helpers.ts'
 
-/* Прод-сборка портала за входом: карточка без скриптов, вход готовым HTML, всё остальное — как в той же сборке без `openPages`. */
+/* Production build of a portal behind sign-in: the card without scripts, sign-in as ready HTML,
+   everything else as in the same build without `openPages`. */
 
 setDefaultTimeout(120_000)
 const BUILD_MS = 600_000
@@ -34,7 +35,7 @@ let closed: Portal
 beforeAll(async () => {
   dirs = [await buildPortal(false), await buildPortal(true)]
   ;[open, closed] = await Promise.all([startPortal(dirs[0]!), startPortal(dirs[1]!)])
-  /* Дальше гости получают готовую форму с первого раза. */
+  /* From here on guests get the ready form on the first try. */
   await formPage(open.url + SIGN_IN)
 }, BUILD_MS)
 afterAll(async () => {
@@ -42,7 +43,7 @@ afterAll(async () => {
   await Promise.all(dirs.map(removeFixture))
 })
 
-/* Сервер, которому тест не сосед: первый запрос у него — тестовый. */
+/* A server the test shares with no one: the first request it gets is the test's own. */
 const started: Portal[] = []
 async function fresh(env?: Record<string, string>): Promise<Portal> {
   const portal = await startPortal(dirs[0]!, env)
@@ -54,11 +55,11 @@ afterEach(async () => {
 })
 
 const hasForm = ({ html }: { html: string }): boolean => /<input\b[^>]*name="email"/u.test(html)
-/** Адреса, которые сервер рисовал сам, а не по запросу гостя. */
+/** URLs the server drew on its own rather than on a guest's request. */
 const ownDraws = async ({ renders }: Portal): Promise<string[]> =>
   (await renders()).map(({ url }) => url).filter((url) => url.startsWith('http://localhost/'))
 
-/* Отрисовка идёт сама по себе: на занятой машине гость уходит с ответом раньше, чем она кончилась. */
+/* Rendering runs on its own: on a busy machine the guest leaves with the response before it has finished. */
 async function until(isDone: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 30_000
   while (!(await isDone()) && Date.now() < deadline) await Bun.sleep(20)
@@ -162,7 +163,7 @@ describe('отрисовка входа сломана', () => {
   ])('%s — гость получает оболочку, а сервер не рисует её заново на каждого', async (_name, trouble, reason) => {
     const portal = await fresh({ NUXT_TROUBLE: trouble })
     const before = await visit(closed.url + SIGN_IN)
-    /* Сколько раз сервер брался за форму и что об этом написал. */
+    /* How many times the server set about drawing the form and what it logged about it. */
     const effort = async () => ({ drawn: await ownDraws(portal), log: await portal.log() })
     const now = await visit(portal.url + SIGN_IN)
     expect(now.status).toBe(200)
@@ -183,7 +184,7 @@ describe('отрисовка входа сломана', () => {
     expect(first.status).toBe(200)
     expect(hasForm(first)).toBe(false)
     await formPage(portal.url + SIGN_IN)
-    /* Отдельной страницы ради параметра гость ждёт не дольше. */
+    /* For a separate page drawn for the sake of a parameter, the guest's wait is no longer than that. */
     expect(hasForm(await visit(`${portal.url}${SIGN_IN}?sig=1`))).toBe(false)
     expect(await portal.log()).toBe('')
   })
@@ -340,7 +341,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
   const heading = (page: Page, text: string) => page.getByRole('heading', { name: text, exact: true })
   const person = (role: string): string => `${role}-${name}@example.com`
 
-  /** Код с экрана входа. */
+  /** The code from the sign-in screen. */
   async function enterCode(page: Page, email: string): Promise<void> {
     await page.getByText(`Код отправлен на ${email}`).waitFor()
     await cells(page).first().click()
@@ -358,7 +359,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await before.evaluate((node) => node.isConnected)).toBe(true)
     expect(await page.title()).toBe('Вход · my-app')
     expect(problems).toEqual([])
-    /* Ранний запрос ушёл вместе с HTML, и своего приложение уже не шлёт. */
+    /* The early request left together with the HTML, and the app does not send its own. */
     expect(requests.filter((path) => path === '/api/auth/get-session')).toHaveLength(1)
   })
 
@@ -409,7 +410,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await field(page).click()
     await page.keyboard.type(email.replace('@', ''))
     for (const _letter of 'example.com') await page.keyboard.press('ArrowLeft')
-    /* Enter до запуска ничего не делает: ни запроса, ни перехода. */
+    /* Enter before startup does nothing: no request, no navigation. */
     await page.keyboard.press('Enter')
     expect(await submit(page).isDisabled()).toBe(true)
     app.release()

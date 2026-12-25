@@ -16,7 +16,7 @@ export const configOf = (host: string): StorageConfig => ({
   doSpacesForcePathStyle: true,
 })
 
-/** Хранилище поверх сервера с заданными ответами: по одному на запрос, последний повторяется. `requests` — что пришло. */
+/** Storage on top of a server with preset responses: one per request, the last one repeats. `requests` is what arrived. */
 export function fakeS3(
   responses: Array<() => Response>,
   options: Partial<StorageOptions> = {},

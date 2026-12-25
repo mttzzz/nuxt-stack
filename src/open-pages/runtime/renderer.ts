@@ -9,12 +9,12 @@ import { createLogger, createLogThrottle } from '../../sentry/runtime/logger.ts'
 import { firstFrame, withoutApp, withoutData } from '../html.ts'
 import { patiently, storedPage } from '../stored-page.ts'
 
-/* НА МЕСТЕ РЕНДЕРЕРА NUXT, а не среди middleware: ручки, файлы и вебхуки отвечают раньше, и сюда доходит только то, на что Nuxt ответил бы
-   страницей. Здесь же и последнее слово о HTML: скрипт, который плагин проекта дописал в готовый документ, любой хук рендерера уже не увидел
-   бы. */
+/* IN PLACE OF THE NUXT RENDERER, not among the middleware: endpoints, files and webhooks respond earlier,
+   and only what Nuxt would answer with a page gets here. This is also the last word on the HTML: a script
+   that a project plugin appended to the finished document would no longer be seen by any renderer hook. */
 
-/* Приставку имени каждый проект ставит свою, а хвост у Better Auth один. Жива ли сессия, здесь не спрашиваем: с истёкшей приложение
-   разберётся само, как и раньше. */
+/* Each project sets its own name prefix, but Better Auth has one suffix. Whether the session is alive is
+   not asked here: the app will deal with an expired one itself, as before. */
 const SESSION_COOKIE = /(?:^|;)\s*[^=;]*\.session_token=/u
 const FIELD = /<input\b/iu
 
@@ -24,15 +24,16 @@ function report(path: string, error: unknown): void {
   if (isNews(path) !== undefined) logger.error(`сервер не нарисовал ${path}: гости ждут форму от приложения`, error)
 }
 
-/* Своим запросом, без единого слова от гостя: ни cookie, ни заголовков, ни имени сервера. Страница уйдёт всем, и чужому в ней взяться
-   неоткуда. Одноразовому в ней тоже не место: с `nonce` в CSP хранить её станет нельзя. */
+/* With a request of our own, without a single word from the guest: no cookies, no headers, no server name.
+   The page will go to everyone, and there is nowhere for anything of someone else's to come from. Nothing
+   single-use belongs in it either: with a `nonce` in CSP it could no longer be stored. */
 async function draw(path: string): Promise<string> {
   const request = new Request(`http://localhost${path}`)
-  /* Сбой нужен сам: без пометки Nuxt нарисовал бы вместо него `error.vue`. */
+  /* The failure itself is needed: without the mark Nuxt would render `error.vue` instead. */
   Object.assign(request, { context: { nuxt: { '~rendering-error': true } } })
   const response = await renderer.fetch(request)
   const html = await response.text()
-  /* Код 200 ничего не доказывает: на сервере страница могла нарисовать «подождите» или свой отказ. */
+  /* Status 200 proves nothing: on the server the page could have rendered “please wait” or its own refusal. */
   if (!response.ok || !FIELD.test(html)) throw new Error(`в HTML нет поля ввода, код ${String(response.status)}`)
   return new HTMLRewriter().on('body', firstFrame).transform(html)
 }
@@ -62,9 +63,9 @@ async function formPage({ pathname, search, searchParams }: URL): Promise<string
   return patiently(own)
 }
 
-/* 302, а не 301: постоянный браузер запомнил бы, и вошедший не попал бы к себе. */
+/* 302, not 301: the browser would remember a permanent one, and a signed-in user would not get to their own pages. */
 function toSignIn({ pathname, search }: URL): Response {
-  /* Браузер вернётся за формой через миг: первому же гостю ждать её не придётся. */
+  /* The browser will come back for the form in a moment: even the first guest will not have to wait for it. */
   void pages.get(SIGN_IN_PATH)?.()
   const target = pathname + search
   /* As the router of the app writes it, letter for letter. */
@@ -90,8 +91,9 @@ export default defineHandler(async (event) => {
       return toSignIn(url)
   }
 
-  /* Остальное рисует браузер, и ошибку тоже. При включённой серверной отрисовке Nuxt рисовал бы её здесь: `error.vue` проекта этого не ждёт,
-     а гость увидел бы её вместо входа. По той же причине в оболочке не остаётся и данных: в них лежит эта ошибка. */
+  /* The browser renders the rest, the error too. With server-side rendering on, Nuxt would render it here:
+     the project's `error.vue` does not expect that, and the guest would see it instead of the sign-in. For the
+     same reason no data is left in the shell either: that error is in it. */
   context.nuxt = { ...context.nuxt, noSSR: true }
   const shell = await renderer.fetch(req)
   return shell.ok ? shell : withoutData(shell)

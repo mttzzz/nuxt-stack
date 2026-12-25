@@ -4,35 +4,35 @@ import type { LoadTimeoutDetail } from '../../../src/deploy-guard/events.ts'
 import { type App, until } from './app.ts'
 
 declare global {
-  /** Отдаёт событие guard тесту; ставит `openTab`. */
+  /** Passes a guard event to the test; set by `openTab`. */
   var reportToTest: (type: string, detail: unknown) => void
-  /** «Повторить» из последнего `app:page-unreachable`; ставит `openTab`. */
+  /** "Retry" from the last `app:page-unreachable`; set by `openTab`. */
   var openAgain: () => void
 }
 
 export interface Tab {
   page: Page
-  /** Адреса документов вкладки по порядку, без origin: перезагрузка — новый документ, переход внутри приложения — нет. */
+  /** The tab's document URLs in order, without origin: a reload is a new document, in-app navigation is not. */
   documents: string[]
-  /** `app:chunk-reload-blocked` за всю жизнь вкладки; ошибка — текстом в `message`. */
+  /** `app:chunk-reload-blocked` over the tab's whole lifetime; the error is stored as text in `message`. */
   reports: Record<string, unknown>[]
-  /** `app:load-timeout` за всю жизнь вкладки. */
+  /** `app:load-timeout` over the tab's whole lifetime. */
   timeouts: LoadTimeoutDetail[]
-  /** `vite:preloadError` за всю жизнь вкладки: было ли приложение смонтировано, когда страница узнала о сбое чанка. */
+  /** `vite:preloadError` over the tab's whole lifetime: was the app mounted when the page learned of the chunk failure. */
   failures: { vueMounted: boolean }[]
-  /** `app:page-unreachable` за всю жизнь вкладки. */
+  /** `app:page-unreachable` over the tab's whole lifetime. */
   unreachable: unknown[]
-  /** Обрывать запросы файла до `restore()`. */
+  /** Abort requests for the file until `restore()`. */
   drop: (file: string) => Promise<void>
   restore: () => Promise<void>
-  /** Придержать файл: ответа нет, пока `fail()` не оборвёт все его запросы, как обрыв сети. Следующие проходят. */
+  /** Hold the file: no response until `fail()` aborts all its requests, like a network drop. Later ones pass. */
   hold: (file: string) => Promise<{ requested: () => Promise<void>; fail: () => Promise<void> }>
-  /** Сеть моргнула, когда `action` загружал файл. Не «оборвать один запрос»: Chromium сам перезапрашивает сорвавшуюся предзагрузку. */
+  /** The network blinked while `action` was loading the file. Not "abort one request": Chromium re-requests a failed preload by itself. */
   blip: (file: string, action: () => Promise<void>) => Promise<void>
-  /** У этого клиента нет дороги до CDN. */
+  /** This client has no route to the CDN. */
   blockCdn: () => Promise<void>
   open: (path: string) => Promise<void>
-  /** Путь и query текущего адреса. */
+  /** Path and query of the current address. */
   path: () => string
 }
 
@@ -60,7 +60,8 @@ export async function openTab(browser: Browser, app: App, { hasTouch = false } =
     events[type]!.push(detail)
   })
   await page.addInitScript(() => {
-    /* Нагруженный headless Chromium перестаёт звать idle-колбэки, а NuxtLink ждёт такой перед предзагрузкой. Без API Nuxt берёт таймер. */
+    /* A loaded headless Chromium stops calling idle callbacks, and NuxtLink waits for one before preloading.
+       Without the API Nuxt uses a timer. */
     Object.assign(globalThis, { requestIdleCallback: undefined })
     for (const type of ['app:chunk-reload-blocked', 'app:load-timeout']) {
       addEventListener(type, (event) => {

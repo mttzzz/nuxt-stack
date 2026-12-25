@@ -6,7 +6,8 @@ import { openOperationsDatabase } from '../operations/database.ts'
 import { createAuth, impersonate, register, signIn } from '../sessions/auth.ts'
 import { openSessionsDatabase, session, user } from '../sessions/database.ts'
 
-/* Готовые вопросы — на настоящих таблицах: ключи операций ставит мигратор пакета, сессии заводит Better Auth. */
+/* The ready-made questions on real tables: the package's migrator creates the operation keys, Better
+   Auth creates the sessions. */
 
 setDefaultTimeout(30_000)
 
@@ -20,7 +21,7 @@ afterAll(() => Promise.all([work.close(), people.client.end()]))
 const idsOf = async (db: Parameters<typeof askChecks>[0]['db'], check: Check) => {
   const [answer] = await askChecks({ db, checks: { check } })
   expect(answer?.failure).toBeUndefined()
-  /* Порядок ответа — по правилам сортировки базы, а не JavaScript. */
+  /* The response is ordered by the database's sorting rules, not JavaScript's. */
   return answer?.ids.toSorted()
 }
 
@@ -46,12 +47,12 @@ test('заблокированный внутри: под своим имене�
   const asAnn = await impersonate(auth, (await signIn(auth, boss.email)).cookie, ann.id)
   expect(await idsOf(people.db, check)).toEqual([])
 
-  /* `banUser` гасит его собственные сессии, а вход под чужим именем остаётся. */
+  /* `banUser` shuts down the user's own sessions, but a sign-in under another user's name stays. */
   const { cookie } = await signIn(auth, chief.email)
   await auth.api.banUser({ body: { userId: boss.id }, headers: new Headers({ cookie }) })
   expect(await idsOf(people.db, check)).toEqual([asAnn.id])
 
-  /* Бан мимо Better Auth не гасит ничего. */
+  /* A ban that bypasses Better Auth shuts nothing down. */
   await people.client`update "user" set banned = true where id = ${ann.id}`
   expect(await idsOf(people.db, check)).toEqual([asAnn.id, own.id].toSorted())
 

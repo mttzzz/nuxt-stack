@@ -1,4 +1,4 @@
-/* Настройка гейта страниц, которую `setup.ts` пишет в сборку. */
+/* Page gate setting that `setup.ts` writes into the build. */
 declare module '#nuxt-stack/access/config' {
   export const deniedRedirect: string | undefined
 }

@@ -8,7 +8,7 @@ import postgres from 'postgres'
 
 import { conflictFromUnique } from '../../src/errors/server.ts'
 
-/* Настоящие ошибки обоих драйверов, голые и завёрнутые drizzle. Таблицы временные, поэтому соединение у каждого одно. */
+/* Real errors of both drivers, bare and wrapped by drizzle. The tables are temporary, so each driver has a single connection. */
 
 const url = process.env.POSTGRES_URL!
 const options = { max: 1, onnotice: () => {} }

@@ -1,4 +1,5 @@
-/* Сайт, который рисует сервер и который не шлёт браузеру ни одного скрипта: события шлёт только сервер, `@sentry/vue` не установлен. */
+/* A site that the server renders and that sends the browser no scripts at all:
+   only the server sends events, `@sentry/vue` is not installed. */
 export default defineNuxtConfig({
   modules: ['@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',

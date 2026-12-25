@@ -1,11 +1,12 @@
 import { attempt, lineOf } from './log-call.ts'
 import { outlet, type Problem } from './outlet.ts'
 
-/* Как склеил бы SDK. */
+/* As the SDK would join them. */
 const textOf = (args: readonly unknown[]): string => args.map((arg) => attempt(() => String(arg)) ?? '?').join(' ')
 
-/** Ловит то, что потом будет ловить сам SDK: непойманные ошибки, отклонённые промисы, чужие строки консоли. Возвращает функцию, после которой
- *  молчит. Обёртки консоли остаются: поверх мог встать кто-то ещё, и из середины себя не вынуть. */
+/** Catches what the SDK itself will catch later: uncaught errors, rejected promises, other code's console
+ *  lines. Returns a function after which it stays silent. The console wrappers remain: someone else may have
+ *  wrapped over them, and a wrapper cannot be pulled out of the middle. */
 export function record(): () => void {
   let isDone = false
   function notice(problem: Problem): void {

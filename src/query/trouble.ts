@@ -1,21 +1,22 @@
-/* СБОЙ ЧТЕНИЯ, О КОТОРОМ СТРАНИЦА МОЛЧИТ. Запрос на экране упал, а его ошибку никто не прочёл: пустой ответ страница рисует как «ничего нет»,
-   а прежние данные — как свежие. */
+/* A READ FAILURE THE PAGE SAYS NOTHING ABOUT. A query on screen failed and nobody read its error: the page renders an empty response as
+   "there is nothing", and earlier data as fresh. */
 
 import type { Query, QueryClient } from '@tanstack/vue-query'
 
 import { type DirectRead, directReads } from '../errors/direct-reads.ts'
 import { isSaid } from '../errors/said.ts'
 
-/* Только клиенты из `createQueryClient`: чужой разбирает ошибки по-своему и говорит о них сам. */
+/* Only clients from `createQueryClient`: any other one handles errors its own way and reports them itself. */
 const judges = new WeakMap<QueryClient, (error: unknown) => boolean>()
 
-/* Когда спросили и сколько человек ждёт ответа. Счёт начинает сам запрос, а не осмотр: тот опаздывал бы на секунду, а начатое на странице, с
-   которой ушли, досталось бы следующей. Повторы — то же ожидание. В `ms` — только время на экране: осматриваем раз в секунду, и шаг длиннее —
-   это сон вкладки. */
+/* When it was asked and how long a person has been waiting for the answer. The query itself starts the count, not the inspection: that would
+   be a second late, and what was started on a page the user has left would go to the next one. Retries are the same wait. `ms` holds only
+   on-screen time: we inspect once a second, and a longer step means the tab was asleep. */
 const waits = new WeakMap<Query | DirectRead, { askedAt: number; seenAt: number; ms: number }>()
 const MAX_STEP_MS = 2000
 
-/** `isOutage` — виноваты сервер или связь. Отказ по делу (403, 404) повтором не лечится, и слова для него — у страницы. */
+/** `isOutage`: the server or connection is at fault. A retry doesn't cure a refusal on the merits (403, 404),
+ * and the wording for it is up to the page. */
 export function judgeOutages(client: QueryClient, isOutage: (error: unknown) => boolean): void {
   judges.set(client, isOutage)
   client.getQueryCache().subscribe((event) => {
@@ -25,51 +26,54 @@ export function judgeOutages(client: QueryClient, isOutage: (error: unknown) => 
 }
 
 export interface ReadTrouble {
-  /** Отказали. */
+  /** Failed. */
   queries: readonly Query[]
-  /** Молчат без отказа. */
+  /** Silent, without having failed. */
   slow: readonly Query[]
   reads: readonly DirectRead[]
   slowReads: readonly DirectRead[]
-  /** Когда осмотрели: ответ новее — сбоя уже нет. */
+  /** When inspected: if a response is newer, the failure is gone. */
   seenAt: number
-  /** С какого времени данные на экране не обновлялись; нет — они не пришли вовсе. */
+  /** Since when the on-screen data has not been updated; absent means it never arrived at all. */
   staleSince?: number
-  /** Другое чтение этой страницы удалось; неважное (`ownFailure`: меню, счётчик) не в счёт. */
+  /** Another read on this page succeeded; an unimportant one (`ownFailure`: menu, counter) doesn't count. */
   isPartial: boolean
-  /** Отказа не было: сервер просто долго не отвечает. */
+  /** There was no failure: the server is just taking long to respond. */
   isSlow: boolean
 }
 
-/* Отказ уже был, но запрос ещё повторяет сам: на выкатке второй ответ приходит через секунду, и полоска мигнула бы. */
+/* There has already been a failure, but the query is still retrying on its own: during a rollout the second
+   response arrives a second later, and the bar would just flash. */
 const REFUSED_MS = 3000
-/* Молчит без отказа: шлюз ждал бы его минуты, а человек смотрит на пустой экран. */
+/* Silent, without having failed: the gateway would wait minutes for it, while the person is looking at an empty screen. */
 const SLOW_MS = 10_000
 
-/* Сбой этого чтения страница уже назвала сама. Новая попытка стирает его вместе с её словами, а кончатся попытки — слова вернутся: полоска в
-   промежутке сменяла бы их своими по кругу. */
+/* The page has already reported this read's failure itself. A new attempt erases the failure along with the page's words, and when the
+   attempts run out the words come back: in between, the bar would keep swapping them for its own, round and round. */
 const ownWords = new WeakSet<Query>()
 
-/* `meta` — у места, а не у ключа: одно чтение бывает и счётчиком в меню, и вкладкой, которая его и показывает. В `query.meta` остаётся
-   пометка того, кто пришёл последним. */
+/* `meta` is read from the call site, not the key: the same read can be both a menu counter and the tab that
+   displays it. `query.meta` keeps the mark of whoever came last. */
 const isExpected = (query: Query): boolean =>
   query.observers.some(({ options: { enabled, meta } }) => {
     const isOn: unknown = typeof enabled === 'function' ? enabled(query) : enabled
     return isOn !== false && meta?.ownFailure !== true
   })
 
-/* Данные в кеше есть, а место просило свежих и показывает заготовку, пока они не придут (`isFetchedAfterMount`). */
+/* The cache has data, but the call site asked for fresh data and shows a placeholder until it arrives
+   (`isFetchedAfterMount`). */
 const isAwaited = ({ observers }: Query): boolean =>
   observers.some((one) => one.options.refetchOnMount === 'always' && !one.getCurrentResult().isFetchedAfterMount)
 
-/* Ответа ждут: первого — любого, следующего — только если он уже отказал. Долгое обновление показанного — не беда. */
+/* A response is awaited: the first one always, a later one only if the fetch has already failed. A long
+   refresh of what is shown is not a problem. */
 const isUnanswered = (query: Query): boolean => {
   const { status, fetchStatus, fetchFailureCount } = query.state
   if (fetchStatus === 'idle') return false
   return status === 'pending' || (status === 'success' && (fetchFailureCount > 0 || isAwaited(query)))
 }
 
-/** Сколько уже ждём ответа на этот запрос. `since` — когда спросили, если запрос не из vue-query. */
+/** How long we have already waited for this query's response. `since`: when it was asked, if the query is not from vue-query. */
 function waitedFor(read: Query | DirectRead, since?: number): number {
   const now = Date.now()
   const known = waits.get(read)
@@ -80,13 +84,13 @@ function waitedFor(read: Query | DirectRead, since?: number): number {
   return waited
 }
 
-/** Ответа нет так долго, что соединение могло умереть. */
+/** No response for so long that the connection may be dead. */
 export function isHung(query: Query): boolean {
   const askedAt = waits.get(query)?.askedAt
   return askedAt !== undefined && Date.now() - askedAt >= SLOW_MS
 }
 
-/** На экране есть чтение, которое ждёт ответа: посмотреть на него надо ещё раз. */
+/** The screen has a read that is waiting for a response: it has to be looked at again. */
 export const isWaiting = (client: QueryClient): boolean =>
   judges.has(client) &&
   (client
@@ -95,7 +99,7 @@ export const isWaiting = (client: QueryClient): boolean =>
     .some((query) => query.isActive() && isUnanswered(query) && isExpected(query)) ||
     [...directReads].some((read) => read.asking?.() !== undefined))
 
-/** `before` — что уже сказано. */
+/** `before`: what has already been said. */
 export function readTrouble(client: QueryClient, before?: ReadTrouble): ReadTrouble | undefined {
   const isOutage = judges.get(client)
   if (isOutage === undefined) return undefined
@@ -109,7 +113,8 @@ export function readTrouble(client: QueryClient, before?: ReadTrouble): ReadTrou
     const { state } = query
     if (state.status === 'success') ownWords.delete(query)
     if (state.status === 'error' && isSaid(state.error)) ownWords.add(query)
-    /* Сказанное помним до ответа: новая попытка снимает с запроса ошибку и начинает ждать сначала, и полоска мигала бы на каждой. */
+    /* What was said is remembered until a response: a new attempt clears the query's error and starts waiting
+       anew, and the bar would blink on every one. */
     const isStillAsked = before !== undefined && state.fetchStatus !== 'idle' && state.dataUpdatedAt <= before.seenAt
     if (isStillAsked && before.queries.includes(query)) return true
     if (!isUnanswered(query)) return state.status === 'error' && isExpected(query) && isSilent(state.error)
@@ -144,7 +149,7 @@ export function readTrouble(client: QueryClient, before?: ReadTrouble): ReadTrou
   const isPartial =
     shown.some((query) => isExpected(query) && query.state.data !== undefined) ||
     [...directReads].some((read) => read.hasData())
-  /* Не пришло продолжение бесконечного списка: показанное свежее, не хватает следующей страницы. */
+  /* The continuation of an infinite list did not arrive: what is shown is fresh, the next page is missing. */
   const isMissing =
     reads.some((read) => read.staleSince?.() === undefined) ||
     queries.some(({ state }) => state.data === undefined || state.fetchMeta?.fetchMore !== undefined)

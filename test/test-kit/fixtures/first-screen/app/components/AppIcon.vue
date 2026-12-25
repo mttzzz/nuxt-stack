@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Ссылки на набор значков в HTML нет: страница просит его сама, уже показав экран. */
+/* The HTML has no link to the icon set: the page requests it itself, after it has already shown the screen. */
 const { moreIcons } = useRuntimeConfig().public
 
 onMounted(async () => {

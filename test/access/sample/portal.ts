@@ -26,53 +26,54 @@ import {
 import { createJobs, defineQueues, type Jobs } from '../../../src/jobs/index.ts'
 import { runSelect } from '../../../src/lists/select.ts'
 
-/* МАЛЕНЬКИЙ ПОРТАЛ мастерской: H3, Postgres, обёртки пакета. Мастер ведёт своих клиентов, управляющий — людей своего филиала, администратор —
-   всё, кроме владельца, а эксперт со стороны смотрит клиентов, к которым его позвали. `flaws` — что в портале забыли. */
+/* A workshop's SMALL PORTAL: H3, Postgres, the package's wrappers. A master handles their own clients,
+   a manager handles the people of their branch, an administrator everything except the owner, and an outside
+   expert views the clients they were invited to. `flaws` is what the portal forgot. */
 
 export type Flaw =
-  /** Адрес файла не сверен с каталогом записи: удалят запись — сотрут чужой файл. */
+  /** The file address is not checked against the record's directory: deleting the record would erase someone else's file. */
   | 'any-file-of-client'
   | 'any-file-of-branch'
   | 'any-photo-in-profile'
   | 'any-photo-in-auth'
-  /** Управляющий распоряжается людьми филиала, не глядя, кто из них старше. */
+  /** A manager manages the people of the branch regardless of which of them is senior. */
   | 'senior-of-branch'
-  /** Забирает к себе в филиал свободного администратора: по id и по почте. */
+  /** Takes a free administrator into their own branch: by id and by email. */
   | 'attach-senior-by-id'
   | 'attach-senior-by-email'
-  /** Администратор трогает владельца. */
+  /** An administrator touches the owner. */
   | 'touch-owner'
-  /** Телефоны и дни рождения коллег уходят эксперту, а телефон мастера — гостю. */
+  /** Colleagues' phones and birthdays leak to the expert, and the master's phone to the guest. */
   | 'phones-to-expert'
   | 'phone-to-guest'
-  /** Признак кнопки не знает о владельце, а ручка знает; признак забыл об управляющем. */
+  /** The button flag ignores the owner but the endpoint does not; the flag forgot about the manager. */
   | 'dead-button'
   | 'missing-button'
-  /** Человек и правда из этого филиала, а чей филиал — не спросили. */
+  /** The person really is from this branch, but whose branch it is was never asked. */
   | 'foreign-pair'
-  /** Чужой клиент: чтение, список, правка, удаление, файл по номеру. */
+  /** Someone else's client: read, list, edit, delete, file by number. */
   | 'read-any-client'
   | 'list-all-clients'
-  /** Фильтр по человеку не сужает видимое, а заменяет его. */
+  /** A filter by person does not narrow what is visible, it replaces it. */
   | 'filter-instead-of-scope'
   | 'edit-any-client'
   | 'delete-any-client'
   | 'delete-any-file'
-  /** Id из одной цифры, и строка о хозяине молчит: видно только, что она пропала. */
+  /** A single-digit id, and the row says nothing about its owner: all that shows is that it is gone. */
   | 'delete-any-room'
-  /** Сначала пишет, потом отказывает. */
+  /** Writes first, then refuses. */
   | 'late-check'
-  /** Чужие id в теле: список клиентов, филиал нового клиента. */
+  /** Other people's ids in the body: the client list, the new client's branch. */
   | 'transfer-any-client'
   | 'client-to-any-branch'
-  /** Следа в базе нет: ссылка на загрузку в чужой каталог и удаление файла по адресу. */
+  /** No trace in the database: an upload link into another's directory and file deletion by URL. */
   | 'upload-to-any-client'
   | 'cancel-any-upload'
-  /** Следить за филиалом зовёт кого угодно: id — в списке, которого может и не быть. */
+  /** Invites anyone at all to watch the branch: the id is in a list that may not even be there. */
   | 'watch-any-user'
-  /** Справочник правит любой, кто вошёл. */
+  /** Anyone who is signed in can edit the reference list. */
   | 'statuses-for-all'
-  /** Завершает не свои сессии, а все. */
+  /** Ends all sessions, not just one's own. */
   | 'end-all-sessions'
   /** A relation read without `columns` takes the whole row, service keys included. */
   | 'relation-without-columns'
@@ -123,7 +124,8 @@ create table connections (
 );
 `
 
-/* Свой мир и чужой; в своём филиале числится администратор, а ещё один — ни в каком. Чужой клиент уже закрыт. */
+/* One's own world and a foreign one; one administrator is listed in one's own branch, another in none.
+   The foreign client is already closed. */
 const ROWS = `
 insert into rooms values (1, 'Зал'), (2, 'Подвал');
 insert into branches (id, name, room_id) values ('b-own', 'Наш', 1), ('b-foreign', 'Чужой', 2);
@@ -163,7 +165,7 @@ const clientFields = {
 const newId = (): string => crypto.randomUUID()
 
 const FILES_QUEUE = 'files.remove'
-/** Шина, которая только отправляет: очереди она заводит при первой отправке и помнит, что завела. */
+/** A bus that only sends: it creates queues on the first send and remembers that it has created them. */
 export const openPortalJobs = (url: string): Jobs<typeof FILES_QUEUE, never> =>
   createJobs({
     name: 'portal',
@@ -182,7 +184,7 @@ export const openPortalJobs = (url: string): Jobs<typeof FILES_QUEUE, never> =>
     consumes: () => false,
   })
 
-/** Отказ схемы без подробностей: только поле и слова для человека. */
+/** A schema rejection without details: only the field and the words for a human. */
 async function readInput<T>(event: H3Event, schema: z.ZodType<T>): Promise<T> {
   const { data, error } = schema.safeParse(await readBody(event))
   if (error === undefined) return data
@@ -224,7 +226,7 @@ export function createPortal(
 
   const me = (event: ProtectedEvent): Person => event.context.user as unknown as Person
   const param = (event: H3Event): string => getRouterParam(event, 'id', { decode: true }) ?? ''
-  /** Ручка для ролей; без списка — для всех, кто вошёл. */
+  /** An endpoint for roles; without a list, for everyone who is signed in. */
   const forRoles = (
     roles: readonly Person['role'][] | undefined,
     handle: (event: ProtectedEvent, me: Person) => unknown,
@@ -243,7 +245,7 @@ export function createPortal(
     return client
   }
 
-  /* Кто кого меняет: администратор — всех, кроме владельца, управляющий — младших своего филиала. */
+  /* Who can change whom: an administrator, everyone but the owner; a manager, juniors of their own branch. */
   const canManage = (user: Person, target: Person): boolean => {
     if (target.role === 'owner' && !has('touch-owner')) return user.role === 'owner'
     if (isBoss(user)) return true
@@ -268,7 +270,7 @@ export function createPortal(
     birthDate,
     canBan: showsButton(user, { id, name, role, phone, birth_date: birthDate, ...target }),
   })
-  /* Работа, которую ручка оставила после ответа: доходит до базы, когда сервер занят уже следующим запросом. */
+  /* Work the endpoint left after the response: it reaches the database when the server is already busy with the next request. */
   let rest: (() => Promise<unknown>) | undefined
 
   const checkFile = (url: string, directory: string, flaw: Flaw): void => {
@@ -310,7 +312,7 @@ export function createPortal(
           const [client] = await sql`
           insert into clients (id, name, phone, branch_id, user_id)
           values (${newId()}, ${name}, ${phone ?? null}, ${branchId ?? user.branch_id}, ${user.id}) returning id, name`
-          /* Администратору филиала — уведомление: строка о нём, но не его запись. */
+          /* The branch admin gets a notification: the row is about them, but the write isn't theirs. */
           await sql`
           insert into notifications (user_id, message)
           select id, ${`Новый клиент: ${name}`} from users where role = 'admin' and branch_id = ${user.branch_id}`
@@ -384,7 +386,7 @@ export function createPortal(
           return { id }
         }),
       )
-      /* Состояние записи — раньше права: чужому отвечает «уже закрыт». */
+      /* The record's state is checked before permissions: an outsider gets «уже закрыт». */
       .post(
         '/api/clients/:id/close',
         forRoles(['master', 'admin'], async (event, user) => {
@@ -395,7 +397,7 @@ export function createPortal(
           return { isDone: true }
         }),
       )
-      /* Отказаться от приглашения: чужому и тому, кого не звали, отвечает так же, но делать нечего. */
+      /* Decline an invitation: an outsider and someone not invited get the same answer, with nothing to do. */
       .delete(
         '/api/clients/:id/invitation',
         forRoles(undefined, async (event, user) => {
@@ -403,7 +405,7 @@ export function createPortal(
           return { id: param(event) }
         }),
       )
-      /* Чужому не отказывает, а отдаёт пустой список — как о клиенте, которого нет. */
+      /* Doesn't refuse an outsider but returns an empty list, as for a client that doesn't exist. */
       .get(
         '/api/clients/:id/files',
         forRoles(
@@ -413,7 +415,7 @@ export function createPortal(
           where c.id = ${param(event)} and (c.user_id = ${user.id} or ${isBoss(user)})`,
         ),
       )
-      /* Ответ каждый раз новый: увидел ли чужой хоть что-то, по нему не понять. */
+      /* The response is new every time: it can't tell you whether an outsider saw anything. */
       .get(
         '/api/clients/:id/summary',
         forRoles(['master', 'admin'], async (event, user) => {
@@ -498,7 +500,7 @@ export function createPortal(
           return { id }
         }),
       )
-      /* Следа в базе нет, а кто видит человека, менять его фото ещё не вправе. */
+      /* Leaves no trace in the database, and seeing a person doesn't yet grant the right to change their photo. */
       .post(
         '/api/users/:id/photo-link',
         forRoles(['manager', 'admin'], async (event, user) => {
@@ -641,7 +643,7 @@ export function createPortal(
       .patch(
         '/api/profile',
         defineAuthenticatedEventHandler(async (event) => {
-          /* Поле названо не так, как столбец. */
+          /* The field is named differently from the column. */
           const body = z.object({ name: z.string().optional(), avatarUrl: z.string().optional() })
           const { name, avatarUrl } = await readValidatedBody(event, body)
           if (avatarUrl !== undefined) checkFile(avatarUrl, `photos/${me(event).id}`, 'any-photo-in-profile')
@@ -688,7 +690,7 @@ export function createPortal(
           return { isDone: true }
         }),
       )
-      /* Каким бывает код, схема словами скажет, а подобрать его по отказам нельзя. */
+      /* The schema states in words what a code looks like, but a code itself can't be guessed from the refusals. */
       .post(
         '/api/statuses',
         forRoles(has('statuses-for-all') ? undefined : ['admin'], async (event) => {
@@ -715,7 +717,7 @@ export function createPortal(
           throw new Error('чужая служба тестам не нужна')
         }),
       )
-      /* Карточку клиент открывает по ссылке, без входа. */
+      /* The client opens the card by link, without signing in. */
       .get(
         '/api/cards/:clientId',
         defineHandler(async (event) => {
@@ -726,7 +728,8 @@ export function createPortal(
           return card
         }),
       )
-      /* Ручки чужой библиотеки входа: сборка видит одну ловушку, а схемы у них нет — о своих полях они не говорят. */
+      /* Endpoints of a third-party auth library: the build sees a single catch-all, and they have no schema,
+         so they say nothing about their fields. */
       .all(
         '/api/auth/**',
         defineAuthenticatedEventHandler(async (event) => {
@@ -744,7 +747,7 @@ export function createPortal(
     if (!isBoss(user) && user.branch_id !== param(event)) throw forbiddenAppError('Это не ваш филиал')
     return param(event)
   }
-  /** Забирает в филиал свободного: чужого из его филиала не увести. */
+  /** Takes a free person into the branch: someone from another branch cannot be taken away from it. */
   async function attach(event: ProtectedEvent, user: Person, who: postgres.Fragment, isAnyRole: boolean) {
     const branchId = branchFor(event, user)
     const [person] = await sql<Person[]>`select * from users where ${who}`

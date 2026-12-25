@@ -4,7 +4,8 @@ import { EventEmitter } from 'node:events'
 import { attachBusLogging, createStartFailureReporter } from '../../src/jobs/logging.ts'
 import { captureLogs } from './logs.ts'
 
-/* При падении базы pg-boss шлёт ошибку на каждом проходе опроса, а запись `error` — это issue в Sentry. Время — подменное. */
+/* When the database goes down, pg-boss emits an error on every polling pass, and an `error` record is an issue
+   in Sentry. Time is faked. */
 
 const logs = captureLogs()
 
@@ -42,7 +43,7 @@ describe('события шины', () => {
     ])
   })
 
-  /* Плановое переключение пулера или мастера длится секунды. */
+  /* A planned switchover of the pooler or the primary takes seconds. */
   it('обрыв соединения первую минуту — строка info, а затянувшийся становится error', () => {
     const boss = busWithLogging()
 

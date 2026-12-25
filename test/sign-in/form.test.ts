@@ -7,8 +7,9 @@ import type { Browser, BrowserContext, BrowserContextOptions, Locator, Page } fr
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 
-/* Страница входа в прод-сборке проекта на Nuxt UI, который ничего для неё не настроил. Состояние формы держит otp.test.ts, здесь — то,
-   что видно человеку: клавиатура, фокус, слова, размеры и куда вкладка ушла. */
+/* The sign-in page in a production build of a Nuxt UI project that configured nothing for it.
+   otp.test.ts checks the form state; here it is what a person sees: keyboard, focus, wording, sizes
+   and where the tab went. */
 setDefaultTimeout(120_000)
 
 const EMAIL = 'user@example.com'
@@ -34,7 +35,7 @@ afterAll(async () => {
   await removeFixture(dir)
 })
 
-/* Имя файла сборки с этим текстом. */
+/* Name of the build file that contains this text. */
 async function chunkWith(text: string): Promise<string> {
   const assets = join(dir, '.output/public/_nuxt')
   for (const name of await readdir(assets)) {
@@ -51,19 +52,19 @@ interface Answer {
 
 const cells = (page: Page) => page.locator('input[autocomplete="one-time-code"]')
 const alert = (page: Page) => page.getByRole('alert')
-/* Поле, которое Nuxt UI покрасил ошибкой. */
+/* A field that Nuxt UI has colored as an error. */
 const redFields = (page: Page): Promise<number> => page.locator('input[class*="ring-error"]').count()
 const focusedCell = (page: Page): Promise<number> =>
   cells(page).evaluateAll((inputs) => inputs.findIndex((input) => input === document.activeElement))
 const typed = (page: Page): Promise<string> =>
   cells(page).evaluateAll((inputs) => inputs.map((input) => String(Reflect.get(input, 'value'))).join('|'))
-/* Фокус Nuxt UI ставит тактом позже, чем поле видно: набранное раньше ушло бы мимо. */
+/* Nuxt UI sets focus one tick after the field becomes visible: anything typed earlier would miss it. */
 const focused = (page: Page, field: Locator): Promise<void> => field.and(page.locator(':focus')).waitFor()
 async function toCode(page: Page): Promise<void> {
   await page.keyboard.type(EMAIL)
   await page.keyboard.press('Enter')
   await focused(page, cells(page).first())
-  /* Ячейки берут фокус до ответа сервера, а шаг кода начинается с ним. */
+  /* The cells take focus before the server responds, while the code step begins with the response. */
   await page.getByLabel('Электронная почта').waitFor({ state: 'detached' })
 }
 
@@ -77,7 +78,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
   afterEach(() => context.close())
 
   async function open(path = '/auth/signin', options: BrowserContextOptions = {}) {
-    /* `isMobile` есть не у всех движков. */
+    /* Not all engines have `isMobile`. */
     const { isMobile, ...rest } = options
     context = await browser.newContext({ ...rest, ...(name === 'chromium' && isMobile && { isMobile }) })
     const page = await context.newPage()
@@ -109,7 +110,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await page.getByText('Нет письма? Проверьте папку «Спам»').isVisible()).toBe(true)
     expect(await cells(page).first().getAttribute('inputmode')).toBe('numeric')
     expect(await focusedCell(page)).toBe(0)
-    /* Шестая цифра отправляет сама; Enter следом — не второй запрос. */
+    /* The sixth digit submits by itself; an Enter right after it is not a second request. */
     await page.keyboard.type('012340')
     await page.keyboard.press('Enter')
     await page.getByRole('heading', { name: 'Заказы' }).waitFor()
@@ -206,7 +207,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.keyboard.press('Enter')
     await page.getByText('Ещё раз через 2 мин').waitFor()
     expect((await alert(page).textContent())?.trim()).toBe('Слишком много кодов')
-    /* До срока сервер ответит тем же: второго запроса нет. */
+    /* Until the deadline the server will answer the same: there is no second request. */
     await page.keyboard.press('Enter')
     await page.clock.runFor(91_000)
     await page.getByText('Ещё раз через').waitFor({ state: 'detached' })
@@ -214,7 +215,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     answers.send = {}
     await page.keyboard.press('Enter')
     await cells(page).first().waitFor()
-    /* Код ушёл, своя пауза идёт, но отказа не было — у адреса о ней ни слова. */
+    /* The code is sent and its own pause is running, but there was no refusal: the address step says nothing about it. */
     await page.getByRole('button', { name: 'Другой email' }).click()
     await page.getByLabel('Электронная почта').waitFor()
     expect(await page.getByText('Ещё раз через').count()).toBe(0)
@@ -230,7 +231,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.waitForFunction(() => document.activeElement?.getAttribute('type') === 'email')
   })
 
-  /** Держит ответ `/api/send`, пока не отпустят. */
+  /** Holds the `/api/send` response until released. */
   async function holdSend(page: Page, status = 200): Promise<() => void> {
     const { promise, resolve } = Promise.withResolvers<void>()
     await page.route('**/api/send', async (route) => {
@@ -245,7 +246,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     const { page, calls } = await open()
     const release = await holdSend(page)
     await page.keyboard.type(EMAIL)
-    /* Задача после `submit` — уже не нажатие. */
+    /* A task after `submit` is no longer part of the click. */
     await page.evaluate(() => {
       const order: string[] = []
       Reflect.set(window, 'order', order)
@@ -258,7 +259,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.waitForFunction(() => (Reflect.get(window, 'order') as string[]).length === 2)
     expect(await page.evaluate(() => Reflect.get(window, 'order'))).toEqual(['курсор в ячейке', 'нажатие кончилось'])
     expect(await page.getByLabel('Электронная почта').isVisible()).toBe(true)
-    /* Подставили раньше, чем ушло письмо: код проверят, когда дойдёт до него. */
+    /* Filled in before the email was sent: the code will be verified when its turn comes. */
     await page.keyboard.type('123456')
     expect(calls).toEqual([])
     release()
@@ -317,7 +318,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await field.getAttribute('autocomplete')).toBe('username')
     expect(await field.getAttribute('name')).toBe('email')
     await toCode(page)
-    /* Без логина в форме менеджер принял бы за него первую ячейку. Спрятанное через `display` он не считает. */
+    /* Without a login in the form the password manager would take the first cell for it. It ignores one hidden via `display`. */
     const login = page.locator('form input[autocomplete="username"]')
     expect(await login.inputValue()).toBe(EMAIL)
     expect(await login.evaluate((input: HTMLInputElement) => [input.tabIndex, input.offsetWidth > 0])).toEqual([
@@ -342,14 +343,14 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.goto(`${origin}/auth/signin`)
     await focused(page, field)
     expect(await field.inputValue()).toBe(EMAIL)
-    /* Другой человек печатает поверх, а своему хватает одного Enter. */
+    /* Another person types over it, while for the owner of the address one Enter is enough. */
     await page.keyboard.type('b')
     expect(await field.inputValue()).toBe('b')
     await page.reload()
     await focused(page, field)
     await page.keyboard.press('Enter')
     await focused(page, cells(page).first())
-    /* Фокус в ячейке раньше ответа, а с ответом форма запоминает отправленный код. */
+    /* The cell gets focus before the response, and on the response the form remembers the sent code. */
     await page.getByText(`Код отправлен на ${EMAIL}`).waitFor()
 
     await page.evaluate(() => {

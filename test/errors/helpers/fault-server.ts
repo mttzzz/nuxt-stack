@@ -1,7 +1,7 @@
 import { createServer, type Socket } from 'node:net'
 
-/* HTTP поверх голого сокета: обрывы до заголовков и посреди тела готовый сервер не изобразит. Каждое соединение — на один запрос,
-   чтобы браузер не переотправил его сам по уже открытому. */
+/* HTTP over a bare socket: a ready-made server cannot simulate drops before the headers and mid-body. Each connection serves one request,
+   so that the browser does not resend it on its own over an already open one. */
 
 export interface Reply {
   status?: number
@@ -11,7 +11,7 @@ export interface Reply {
 
 export interface FaultServer {
   url: string
-  /** Сколько запросов пришло на путь. */
+  /** How many requests have arrived at the path. */
   hits: (path: string) => number
   stop: () => Promise<void>
 }
@@ -28,12 +28,13 @@ const head = (status: number, type: string, length: number) =>
   ].join('\r\n')
 
 /**
- * Встроенные пути:
- * - `/drop` — соединение закрыто без ответа;
- * - `/hang` — ответа нет;
- * - `/cut` — 200, и соединение закрыто посреди тела (по частям без последней: при `content-length` WebKit молча отдал бы обрывок);
- * - `/stall` — 200, начало тела и тишина.
- * Остальные берутся из `pages`.
+ * Built-in paths:
+ * - `/drop` — the connection is closed without a response;
+ * - `/hang` — no response;
+ * - `/cut` — 200, and the connection is closed mid-body (chunked without the last chunk:
+ *   with `content-length` WebKit would silently return the fragment);
+ * - `/stall` — 200, the start of the body and then silence.
+ * The rest are taken from `pages`.
  */
 export async function startFaultServer(pages: Record<string, Reply>): Promise<FaultServer> {
   const hits = new Map<string, number>()
@@ -64,7 +65,7 @@ export async function startFaultServer(pages: Record<string, Reply>): Promise<Fa
       if (end === -1) return
       const headers = received.subarray(0, end).toString()
       const length = Number(/^content-length: (?<length>\d+)/imu.exec(headers)?.groups?.length ?? 0)
-      /* Ответ раньше конца тела запроса браузер принял бы за обрыв. */
+      /* The browser would treat a response sent before the end of the request body as a drop. */
       if (received.length < end + 4 + length) return
       socket.removeAllListeners('data')
       answer(socket, new URL(headers.split(' ')[1]!, 'http://localhost').pathname)

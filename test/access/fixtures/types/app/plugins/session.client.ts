@@ -13,7 +13,7 @@ export default defineNuxtPlugin({
       },
       ended: () => reloadNuxtApp({ force: true }),
     })
-    // @ts-expect-error -- список способностей проекта, а не часть его
+    // @ts-expect-error -- the project's list of abilities, not a part of it
     provideAccess({ session: useSession(), abilities: { users: abilities.users } })
   },
 })

@@ -8,7 +8,7 @@ import { type FakeSentry, type SentryEvent, startFakeSentry } from '../sentry/he
 import { type RunningServer, startServer } from '../server/helpers/fixture.ts'
 import { openChecksDatabase } from './database.ts'
 
-/* Прод-сборка потребителя: два сервера, настоящий Postgres и всё, что они отправили в Sentry. */
+/* A consumer's production build: two servers, a real Postgres and everything they sent to Sentry. */
 
 setDefaultTimeout(60_000)
 
@@ -67,7 +67,7 @@ test('тик расписания: событие с ключом строки �
     message: '[checks] заказ без позиций: новых 1, всего 1',
     extra: { args: [{ ids: ['7'] }] },
   })
-  /* Второй сервер видит, о чём сказал первый. */
+  /* The second server sees what the first one reported. */
   expect(await post(b, 'run')).toEqual({ asked: 3, found: { 'orders.empty': 1 }, unanswered })
   expect(about(sentry.takeEvents(), 'orders.empty')).toEqual([])
 

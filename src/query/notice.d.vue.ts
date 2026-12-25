@@ -1,4 +1,4 @@
-/* Объявление `notice.vue`: чужих `.vue` проверка типов проекта не разбирает. */
+/* Declaration of `notice.vue`: the project's type check does not parse third-party `.vue` files. */
 
 import type { AllowedComponentProps, ComponentCustomProps, VNodeProps } from 'vue'
 

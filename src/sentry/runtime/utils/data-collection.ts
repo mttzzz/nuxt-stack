@@ -1,9 +1,10 @@
 import type { ExhaustiveDataCollection } from '@sentry/core'
 
 /**
- * Что Sentry кладёт в события — по всем категориям и явно: умолчания SDK шире и меняются от версии к версии. Новую категорию SDK без
- * решения здесь не пропустит проверка типов. Тела запросов, задачи очередей и содержимое MCP не собираются: там пароли и платежи.
- * Значения cookie сессии, `authorization` и ключей в query SDK сам заменяет на `[Filtered]`.
+ * What Sentry puts into events, listed for every category and explicitly: the SDK defaults are broader and change between versions.
+ * The type check will not let a new SDK category through without a decision here. Request bodies, queue jobs and MCP contents are not
+ * collected: they hold passwords and payments. The SDK itself replaces the values of the session cookie, `authorization` and keys in
+ * the query with `[Filtered]`.
  */
 export const DATA_COLLECTION = {
   userInfo: true,

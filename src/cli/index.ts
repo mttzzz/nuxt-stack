@@ -13,7 +13,7 @@ async function loadStack(file = DEFAULT_STACK): Promise<TestStack> {
   return stack
 }
 
-/* Каждая команда грузит только своё: `split-output` и `deps-freshness` работают там, где зависимостей проекта нет. */
+/* Each command loads only its own code: `split-output` and `deps-freshness` work where the project dependencies are absent. */
 const COMMANDS: Record<string, { usage: string; run: (args: string[]) => Promise<void> }> = {
   check: {
     usage: '[--full] — все быстрые проверки проекта разом; с --full на зелёных ещё integration и e2e',

@@ -2,11 +2,12 @@ import { requiredEnv } from '#nuxt-stack/boot-check'
 
 import { isDeployed } from '../deployed.ts'
 
-/* РАНЬШЕ КОДА ПРИЛОЖЕНИЯ, отдельным входом сборки (../boot-check.ts). Плагин Nitro опоздал бы: модуль базы без адреса бросает уже при импорте, и
-   вместо всего списка журнал назвал бы одну переменную. Брошенное здесь печатает и отправляет Sentry, он же завершает процесс с ошибкой: под
-   не станет готовым, выкатка встанет, а прежние поды работают. */
+/* BEFORE THE APPLICATION CODE, as a separate build entry (../boot-check.ts). A Nitro plugin would be too
+   late: the database module without an address already throws on import, and instead of the whole list the log
+   would name a single variable. What is thrown here is printed and sent by Sentry, which also ends the process
+   with an error: the pod does not become ready, the rollout stalls, and the previous pods keep working. */
 
-/* Через `globalThis`: `process.env.NODE_ENV` сборщик заменил бы на "production". */
+/* Through `globalThis`: the bundler would replace `process.env.NODE_ENV` with "production". */
 const { env } = globalThis.process
 
 if (isDeployed(env)) {

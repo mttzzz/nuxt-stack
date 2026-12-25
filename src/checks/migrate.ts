@@ -12,8 +12,8 @@ const INSTALL = `
 `
 
 /**
- * Шаг мигратора: ставит таблицу прошлых ответов для `runChecks`, владелец — роль мигратора. `appRole` — роль подов, если это другая роль: ей
- * даются только чтение и запись строк.
+ * Migrator step: creates the table of previous answers for `runChecks`, owned by the migrator role. `appRole` is the pods' role, if it is a
+ * different role: it is granted only reading and writing rows.
  */
 export function checksSchema({ appRole }: { appRole?: string } = {}): MigrationStep {
   return {

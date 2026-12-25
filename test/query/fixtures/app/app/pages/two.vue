@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Список и карточка рядом, у каждой панели своя шапка; на узком экране списка нет. */
+/* A list and a card side by side, each panel with its own header; on a narrow screen there is no list. */
 import { useQuery } from '@tanstack/vue-query'
 
 const orders = useQuery({ queryKey: ['orders'], queryFn: () => $fetch<string[]>('/api/orders') })

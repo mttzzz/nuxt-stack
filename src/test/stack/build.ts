@@ -7,12 +7,12 @@ import { BUILD_KEY, execute, standBuildOf, terminate } from './processes.ts'
 
 export const SERVER_ENTRY = '.output/server/index.mjs'
 const BUILD_MANIFEST = '.output/public/_nuxt/builds/latest.json'
-/* Внутри `.output`: Nitro сносит его целиком, и отметка исчезает вместе со сборкой, о которой говорит, — упала новая, прервали её или
-   пересобрали мимо стенда. */
+/* Inside `.output`: Nitro wipes it entirely, and the mark disappears together with the build it describes, whether a new one failed, was
+   interrupted, or it was rebuilt bypassing the test stand. */
 const BUILD_MARK = '.output/.test-stack'
 
-/* Всё, что Nuxt и Nitro кладут в `.output`; чего в проекте нет, пропускается. `.env.test` и `env` из `test/stack.ts` — тоже вход: их
-   значения запекаются. */
+/* Everything Nuxt and Nitro put into `.output`; what the project does not have is skipped. `.env.test` and `env` from `test/stack.ts` are
+   inputs too: their values get baked in. */
 const BUILD_INPUTS = [
   '.env.test',
   'app',
@@ -31,10 +31,11 @@ const BUILD_INPUTS = [
   'tsconfig.json',
 ]
 
-/* Исходники самого пакета: проект собирает и их. Версию видно по `bun.lock`, но до выпуска правки приезжают в node_modules мимо него. */
+/* Sources of the package itself: the project builds them too. The version shows in `bun.lock`,
+   but before a release edits reach node_modules bypassing it. */
 export const PACKAGE_SOURCES = fileURLToPath(new URL('../../', import.meta.url))
 
-/** Идентификатор сборки, которая лежит на диске: его же сервер этой сборки отдаёт заголовком. */
+/** Identifier of the build on disk: the server of this build also returns it in a header. */
 export function builtId(root: string): string | undefined {
   const manifest = join(root, BUILD_MANIFEST)
   if (!existsSync(manifest)) return undefined
@@ -42,7 +43,7 @@ export function builtId(root: string): string | undefined {
   return id
 }
 
-/** Файлы каталога со всеми вложенными, по алфавиту; `node_modules` не входят. */
+/** Files of the directory including all nested ones, in alphabetical order; `node_modules` are excluded. */
 export function filesOf(path: string): string[] {
   if (!statSync(path).isDirectory()) return [path]
   return readdirSync(path, { recursive: true, withFileTypes: true })
@@ -54,7 +55,7 @@ export function filesOf(path: string): string[] {
 /** The stand built what lies in `.output`: with the values of `.env.test` and without the marks of Sentry. */
 export const isStandOutput = (root: string): boolean => existsSync(join(root, BUILD_MARK))
 
-/** Правили ли исходники после того, как сборка легла на диск. По времени: чужая сборка отпечатка исходников не оставляет. */
+/** Whether the sources were edited after the build landed on disk. By time: a foreign build leaves no source fingerprint. */
 export function isOutdated(root: string): boolean {
   const built = statSync(join(root, SERVER_ENTRY)).mtimeMs
   return BUILD_INPUTS.map((input) => join(root, input))
@@ -63,7 +64,7 @@ export function isOutdated(root: string): boolean {
     .some((file) => statSync(file).mtimeMs > built)
 }
 
-/** Файлы по этим путям проекта, у каждого — inode и время правки; каких путей нет, пропускает. */
+/** Files under these project paths, each with its inode and modification time; skips paths that don't exist. */
 function stampsOf(root: string, paths: readonly string[]): Map<string, string> {
   const stamps = new Map<string, string>()
   for (const path of paths.map((input) => resolve(root, input))) {
@@ -76,24 +77,24 @@ function stampsOf(root: string, paths: readonly string[]): Map<string, string> {
   return stamps
 }
 
-/* По содержимому, а не по времени правки: возврат на прежнюю ветку не пересобирает заново. */
+/* By content, not by modification time: switching back to the previous branch doesn't trigger a rebuild. */
 function hashFiles(files: Iterable<string>): string {
   const hash = createHash('sha256')
   for (const file of files) hash.update(`${file}\0`).update(readFileSync(file)).update('\0')
   return hash.digest('hex')
 }
 
-/** Отпечаток файлов и каталогов проекта; каких нет, пропускает. */
+/** Fingerprint of the project's files and directories; skips those that don't exist. */
 export const hashInputs = (root: string, paths: readonly string[]): string => hashFiles(stampsOf(root, paths).keys())
 
 export interface TestBuild {
-  /** Отпечаток исходников. */
+  /** Fingerprint of the sources. */
   hash: string
-  /** Почему `.output` не годится; `undefined` — собран стендом из этих же исходников. */
+  /** Why `.output` is unfit; `undefined` means the test stand built it from these same sources. */
   stale: string | undefined
   /**
-   * `nuxt build` ровно с этим окружением: `runtimeConfig: { x: process.env.X }` запекает значение в `.output`. Отдаёт код и исходники,
-   * которые тем временем изменились: из чего собрано, тогда не сказать, и годной такая сборка не считается.
+   * `nuxt build` with exactly this environment: `runtimeConfig: { x: process.env.X }` bakes the value into `.output`. Returns the exit code
+   * and the sources that changed in the meantime: then there is no telling what it was built from, and such a build is not considered fit.
    */
   run: (env: Record<string, string>) => Promise<{ code: number | null; changed: string[] }>
 }
@@ -115,10 +116,10 @@ export function testBuild(root: string, extraInputs: readonly string[], packageS
     hash,
     stale,
     async run(env) {
-      /* Держателя убили посреди сборки — она живёт дальше и писала бы в тот же `.output`. */
+      /* If the holder was killed mid-build, the build lives on and would write into the same `.output`. */
       await terminate(root, (argv, pid) => standBuildOf(argv, pid) !== undefined)
       const code = await execute(root, { ...env, [BUILD_KEY]: hash }, 'bun', ['--bun', 'nuxt', 'build'])
-      /* Не по содержимому: исходник, который за время сборки сломали и вернули, прежний, а собраться мог сломанным. */
+      /* Not by content: a source broken and then restored during the build is the same, yet it may have been built broken. */
       const now = read()
       const files = new Set([...stamps.keys(), ...now.keys()])
       const changed = [...files].filter((file) => stamps.get(file) !== now.get(file))

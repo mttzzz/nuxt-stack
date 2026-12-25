@@ -4,38 +4,41 @@ import { fromBunSql } from 'pg-boss'
 import { isTransientPgError } from '../postgres/transient.ts'
 import { logger } from './logging.ts'
 
-/* СРОК ЗАПРОСА ШИНЫ. Сеть до пулера умирает и молча, без FIN и RST: погиб узел, переехала виртуальная машина. Ответа на таком
-   соединении ядро ждёт около 16 минут, а соединений у шины три, поэтому опрос, расписания и итоги задач встают все разом — без единой
-   ошибки и при зелёной пробе готовности. */
+/* BUS QUERY DEADLINE. The network to the pooler can also die silently, without FIN or RST: a node is lost, a virtual machine
+   is moved. The kernel waits about 16 minutes for a reply on such a connection, and the bus has three connections, so
+   polling, schedules and job results all stall together — without a single error and with the readiness probe green. */
 
-/** Столько же ждёт клиент приложения. Сам pg-boss считает медленным запрос дольше 30 секунд. */
+/** The application client waits just as long. pg-boss itself considers a query slow if it takes over 30 seconds. */
 export const DEADLINE_MS = 60_000
 
-/* Обслуживание — сценарии `BEGIN … COMMIT` (подсчёт очередей, чистка) и перестройка индексов — длится тем дольше, чем больше
-   таблица, а перестройка ждёт ещё и чужих транзакций: с общим сроком оно могло бы не закончиться никогда. Срок у него вдесятеро
-   больше, но мёртвое соединение отпустит и его намного раньше: пул закроет срок соседнего опроса. */
+/* Maintenance — `BEGIN … COMMIT` scripts (queue counting, cleanup) and index rebuilds — takes longer the larger
+   the table is, and a rebuild also waits for other transactions: with the common deadline it might never finish. Its
+   deadline is ten times longer, but a dead connection will release it much sooner too: the deadline of a neighbouring
+   poll will close the pool. */
 const MAINTENANCE = /^\s*(?:BEGIN\b|(?:REINDEX|DROP) INDEX CONCURRENTLY\b)/iu
 const MAINTENANCE_FACTOR = 10
 
-/* Запись итога задач. Не записался итог выполненной — pg-boss объявит её проваленной, и она пойдёт второй раз, а сам он повторяет запись
-   чуть больше секунды и отказа в соединении от Bun не узнаёт: перезапуск пулера длиннее. Повтор безопасен: запись огорожена номером
-   попытки. Остальным запросам отказ нужен сразу: опрос придёт снова, а отправителя ждёт человек. */
+/* Writing job results. If the result of a completed job is not written, pg-boss will declare the job failed and it will
+   run a second time, while pg-boss itself retries the write for little more than a second and does not recognize a refused
+   connection from Bun: a pooler restart takes longer. A repeat is safe: the write is guarded by the attempt number.
+   Other queries need the failure immediately: a poll will come again, and a person is waiting for the sender. */
 const RESULTS = /\bretry_count int, output jsonb\b/u
 const RESULTS_RETRY_MS = 500
 
 type PgBossDatabase = ReturnType<typeof fromBunSql>
 
 export interface BusDatabase extends PgBossDatabase {
-  /** Закрывает соединения, и новых больше не будет. Запросы в работе ждёт не дольше `timeoutSeconds`; второй вызов с нулём
-   *  обрывает и ожидание первого. */
+  /** Closes the connections, and there will be no new ones. Waits for in-flight queries no longer than
+   *  `timeoutSeconds`; a second call with zero also cuts short the first call's wait. */
   close: (timeoutSeconds: number) => Promise<void>
 }
 
-/** База шины для pg-boss поверх сменного пула; пул открывает первый запрос.
+/** The bus database for pg-boss on top of a replaceable pool; the first query opens the pool.
  *
- *  Запрос, не ответивший в срок, рвёт пул целиком: медленное соединение от мёртвого не отличить, а соседние — в той же сети.
- *  Отказывают и все, кто ждал на старом пуле, с кодом обрыва соединения: опрос pg-boss повторит сам, а новый пул откроет следующий
- *  запрос. Запись итога повторяется здесь же, ещё один такой же срок. */
+ *  A query that has not replied by the deadline tears down the whole pool: a slow connection cannot be told from
+ *  a dead one, and the neighbouring ones are on the same network. Everyone waiting on the old pool also fails, with a
+ *  dropped-connection error code: pg-boss will repeat the poll itself, and the next query will open a new pool.
+ *  A result write is retried right here, for one more deadline of the same length. */
 export function openBusDatabase(open: () => SQL, deadlineMs = DEADLINE_MS): BusDatabase {
   let current: { sql: SQL; db: PgBossDatabase } | undefined
   let closed = false
@@ -52,7 +55,7 @@ export function openBusDatabase(open: () => SQL, deadlineMs = DEADLINE_MS): BusD
     const pool = (current ??= connect())
     const limitMs = MAINTENANCE.test(text) ? deadlineMs * MAINTENANCE_FACTOR : deadlineMs
     const timer = setTimeout(() => {
-      /* Срок выходит сразу у нескольких запросов, а меняется пул один раз. */
+      /* The deadline expires for several queries at once, but the pool is replaced only once. */
       if (current !== pool) return
       current = undefined
       logger.info('база не ответила в срок, соединения шины открываются заново', { limitMs })

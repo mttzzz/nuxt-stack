@@ -3,18 +3,18 @@ import { type Ability, type AbilityArgs, type AbilityKey, allows, type PlainAbil
 import { abilityNamed, currentAccess, userOf } from './store.ts'
 
 const logger = createLogger('access')
-/* `can` зовёт каждая перерисовка: без этого одна сломанная способность завалила бы Sentry. */
+/* Every re-render calls `can`: without this, one broken ability would flood Sentry. */
 const reported = new Set<unknown>()
 
 /**
- * Можно ли вошедшему человеку; реактивно — и в коде, и в шаблоне. Вместо способности годится её имя. Способность, которая упала, — «нельзя»
- * и один отчёт в Sentry: страница от неё не падает.
+ * Whether the signed-in person is allowed; reactive, both in code and in the template. The ability's name works in place of the ability.
+ * An ability that threw means "not allowed" and one report to Sentry: the page does not crash because of it.
  */
 export function can(ability: Ability | PlainAbilityKey): boolean
 export function can<Args extends unknown[]>(ability: Ability<Args>, ...args: Args): boolean
 export function can<Key extends AbilityKey>(ability: Key, ...args: AbilityArgs<Key>): boolean
 export function can(ability: Ability<unknown[]> | string, ...args: unknown[]): boolean {
-  /* Сессию знает только браузер. */
+  /* Only the browser knows the session. */
   if (import.meta.server) return false
   const user = userOf(currentAccess().session.value)
   try {

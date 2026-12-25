@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 
 import { serializeBuildLiteral } from '../../src/sentry/build/build-literal.ts'
 
-/* Литерал попадает в модуль сборки: важно, во что его прочитает движок. */
+/* The literal goes into a build module: what matters is how the engine reads it. */
 const read = (literal: string): unknown => runInNewContext(`(${literal})`)
 
 test.each<[string, unknown]>([

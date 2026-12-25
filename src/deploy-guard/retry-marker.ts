@@ -1,7 +1,8 @@
-/* Маркер автоповтора в query документа. Ставит его inline-скрипт или клиентский плагин, читают двое: сервер отдаёт такой документ с
-   ассетами со своего origin, а не с CDN (runtime/server/origin-retry.ts), а inline-скрипт знает, что автоповтор потрачен, и второго не
-   делает. Значение — причина повтора: по ней повторы считают в логах шлюза. */
+/* The auto-retry marker in the document's query. The inline script or the client plugin sets it, and two
+   read it: the server returns such a document with assets from its own origin, not from the CDN
+   (runtime/server/origin-retry.ts), and the inline script knows the auto-retry is spent and does not do a
+   second one. The value is the reason for the retry: retries are counted by it in the gateway logs. */
 export const RETRY_MARKER = 'sdg-retry'
 
-/** Есть ли маркер в `location.search`. Уходит литералом в ES5-скрипт. */
+/** Whether `location.search` has the marker. Goes into the ES5 script as a literal. */
 export const RETRY_MARKER_IN_SEARCH = /[?&]sdg-retry(?:=|&|$)/

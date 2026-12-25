@@ -7,7 +7,7 @@ import type { ListResponse } from '../../src/lists/index.ts'
 import { clearListCache, type InfiniteRows, type InfiniteRowsOptions, useInfiniteRows } from '../../src/tables/index.ts'
 import { gate, items, openTablesServer, settle, until } from './server.ts'
 
-/* Строки против настоящей ручки списка и настоящего Postgres: курсор, порядок и сравнение строк — не подделка. */
+/* Rows against the real list endpoint and a real Postgres: the cursor, the order and the row comparison are not faked. */
 
 interface Item {
   id: number
@@ -60,7 +60,7 @@ async function loadPages(list: InfiniteRows<Item, Extra>, pages: number): Promis
   }
 }
 
-/** Новые записи свежее всех прежних: в порядке «сначала свежие» встают сверху. */
+/** New records are newer than all previous ones: in "newest first" order they go to the top. */
 async function insertOnTop(from: number, count: number, title = 'новая'): Promise<number[]> {
   const added = numbers(from, from + count - 1)
   await server.db.insert(items).values(
@@ -76,7 +76,7 @@ async function insertOnTop(from: number, count: number, title = 'новая'): P
   return added.toReversed()
 }
 
-/** Переставить запись в сортировке. */
+/** Move a record in the sort order. */
 async function touch(id: number, updatedAt: string): Promise<void> {
   await server.db.$client.unsafe(`update tables_items set updated_at = '${updatedAt}' where id = ${String(id)}`)
 }
@@ -109,7 +109,7 @@ describe('страницы', () => {
     await list.loadMore()
     expect(server.hits.length).toBe(1)
 
-    /* Курсор был, а следующая страница пришла без него — тоже конец. */
+    /* There was a cursor, but the next page came without one: also the end. */
     server.intercept = (url) =>
       Response.json(url.searchParams.has('cursor') ? { data: [{ id: 2 }] } : { data: rows, nextCursor: 'x' })
     await list.refresh()
@@ -205,7 +205,7 @@ describe('страницы', () => {
   test('строки, переехавшие в сортировке, не теряются и не двоятся', async () => {
     const { list } = open()
     await loadPages(list, 2)
-    /* Из третьей, ещё не загруженной страницы — на самый верх; из первой — в самый низ. */
+    /* From the third, not yet loaded page to the very top; from the first to the very bottom. */
     await touch(150, '2026-03-02T00:00:00Z')
     await touch(5, '2026-01-01T00:00:00Z')
 
@@ -373,7 +373,7 @@ describe('один запрос первой страницы', () => {
 
   test('свой транспорт, не слушающий сигнал, список тоже не запирает', async () => {
     jest.useFakeTimers()
-    /* Ответ ручки `/lists` годится строкам как есть: расхождение протокола поймал бы `bun check`. */
+    /* The `/lists` endpoint response fits the rows as is: `bun check` would catch a protocol mismatch. */
     const { list } = open({ request: (): Promise<ListResponse<Item, Extra>> => new Promise(() => {}) })
     const loading = list.refresh()
     jest.advanceTimersByTime(20_000)
@@ -513,7 +513,7 @@ describe('один запрос первой страницы', () => {
 
 const broken = () => Response.json({ statusCode: 500, message: 'Сломалось' }, { status: 500 })
 
-/* Событие уже учтено и второй раз не придёт: без полоски строки остались бы прежними, и об этом не сказал бы никто. */
+/* The event is already accounted for and will not come again: without the bar the rows would stay as before, and nobody would say so. */
 test('тихое обновление упало — о нём узнаёт общая полоска; её повтор догоняет, удача снимает', async () => {
   const { list } = open()
   await list.refresh()
@@ -535,7 +535,7 @@ test('тихое обновление упало — о нём узнаёт об
   expect(ids(list)[0]).toBe(7)
   expect(read.error()).toBeUndefined()
 
-  /* Строк на экране нет, и стареть нечему: полоска назвала бы время данных, которых не было. */
+  /* There are no rows on screen, so nothing can go stale: the bar would name the time of data that never existed. */
   server.intercept = broken
   await list.refresh()
   expect(list.failure.value?.status).toBe(500)
@@ -690,7 +690,7 @@ describe('сбой', () => {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       await list.loadMore()
     }
-    /* Тихое обновление в глубине правит строки, но сбой догрузки не снимает. */
+    /* A silent refresh while deep in the list updates rows but does not clear the load-more failure. */
     await list.refreshHead()
     await list.loadMore()
     expect(cursorHits()).toBe(1)
@@ -753,7 +753,7 @@ describe('сбой', () => {
 
 const user = (id: string) => ({ cacheKey: () => id })
 
-/** Следующий ответ ручки прочитает базу, а доедет только после `release()`; `server.late === undefined` — уже прочитал. */
+/** The endpoint's next response reads the DB, arrives only after `release()`; `server.late === undefined`: already read. */
 function readBeforeWrite(): () => void {
   const slow = gate()
   server.late = () => {
@@ -867,7 +867,7 @@ describe('скрытая вкладка', () => {
     await settle()
     expect(server.hits.length, 'пропущенного не было — возврат не читает').toBe(2)
 
-    /* Пропущенное уже принёс другой запрос первой страницы. */
+    /* Another first-page request has already brought what was missed. */
     show('hidden')
     void list.refreshHead()
     await list.applyPendingHead()
@@ -875,7 +875,8 @@ describe('скрытая вкладка', () => {
     await settle()
     expect(server.hits.length).toBe(3)
 
-    /* Событие в окне тишины, а вкладку скрыли раньше его конца: ждёт возврата. Возврат внутри окна — ждёт конца. */
+    /* An event in the quiet window, and the tab was hidden before the window ended: it waits for the return.
+       A return inside the window waits for its end. */
     list.updateRow((row) => row.id === 1, { title: 'моя' })
     void list.refreshHead()
     show('hidden')
@@ -969,7 +970,7 @@ describe('кеш первой страницы и правки строк', () =
       server.intercept = () => slow.hold()
       const loading = list.refresh()
       await until(() => server.intercept !== undefined && list.status.value === 'pending')
-      /* В соседней вкладке вошёл другой или вышли вовсе, а здесь кеш уже очистили. */
+      /* In a neighboring tab someone else signed in, or the user signed out altogether, and here the cache has already been cleared. */
       who = next
       clearListCache()
       slow.release()
@@ -1013,7 +1014,7 @@ describe('кеш первой страницы и правки строк', () =
     expect(next.rows.value[1]?.title).toBe('исправлена')
     expect(next.totalItems.value).toBe(400)
 
-    /* В конец списка, у которого есть ещё страницы: в первую страницу кеша строка не попадает. */
+    /* At the end of a list that has more pages: the row doesn't get into the first cache page. */
     list.addRow({ id: 901, title: 'в конец', status: 'open' }, 'end')
     expect(ids(list).at(-1)).toBe(901)
     expect(ids(open(user('u1')).list)).not.toContain(901)
@@ -1033,12 +1034,12 @@ describe('кеш первой страницы и правки строк', () =
     const { list, scope } = open()
     await list.refresh()
     list.updateRow((row) => row.id === 1, { title: 'моя' })
-    /* Чужая правка в том же окне: эхо своей от неё не отличить. */
+    /* Someone else's edit in the same window: it can't be told apart from the echo of our own. */
     await insertOnTop(501, 1)
     void list.refreshHead()
     void list.refreshHead()
     jest.advanceTimersByTime(500)
-    /* Вторая своя правка окно продлевает. */
+    /* A second edit of our own extends the window. */
     list.updateRow((row) => row.id === 2, { title: 'тоже моя' })
     jest.advanceTimersByTime(699)
     await settle()

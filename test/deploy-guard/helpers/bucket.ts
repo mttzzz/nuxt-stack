@@ -1,10 +1,11 @@
-/* Публичный бакет S3. Список файлов закрыт, поэтому о пропаже он отвечает 403. И самый доверчивый из возможных: раскодирует путь и идёт по
-   `..`, — так утечка в тесте видна сразу. */
+/* A public S3 bucket. Listing files is not allowed, so it responds with 403 to a missing one.
+   And the most trusting one possible: it decodes the path and follows `..`,
+   so a leak is immediately visible in a test. */
 
 export interface Bucket {
-  /** Адрес с именем бакета в пути, как у хранилища стенда. */
+  /** URL with the bucket name in the path, as in the test stand's storage. */
   url: string
-  /** Ключ объекта → ответ. Чего здесь нет, того нет и в бакете. */
+  /** Object key → response. What is not here is not in the bucket either. */
   objects: Map<string, () => Response | Promise<Response>>
   requests: Request[]
   stop: () => Promise<void>

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type { UploadManifest } from '../../src/sentry/build/sourcemaps.ts'
 import { type FakeSentry, startFakeSentry } from './helpers/fake-sentry.ts'
 
-/* Загрузчик карт отдельным процессом, как его запускает сборка. Удачная загрузка — в app.test.ts. */
+/* The map uploader as a separate process, the way the build starts it. A successful upload is in app.test.ts. */
 
 const UPLOADER = join(import.meta.dir, '../../src/sentry/build/upload.ts')
 

@@ -5,12 +5,12 @@ import { join } from 'node:path'
 const REPO = join(import.meta.dir, '../../..')
 const FIXTURES = join(import.meta.dir, '../fixtures')
 
-/* Проект вне репозитория с изолированной установкой, самой строгой из тех, что есть у потребителей: пакет лежит настоящими файлами в
-   хранилище рядом со своими зависимостями, а в node_modules проекта — только то, что проект объявил сам. */
+/* A project outside the repository with an isolated install, the strictest of those consumers have: the package is kept as real files in
+   the store next to its dependencies, and the project's node_modules has only what the project declared itself. */
 const PROJECT_DEPENDENCIES = ['nuxt', 'nitro', 'ofetch', 'vue', '@sentry/bun', '@sentry/vue']
 
-/** `fixture` — каталог проекта. Необязательная зависимость (`@opentelemetry`) есть у пакета, только если её объявил проект: `project`.
-    `missing` — чего проект не ставил вовсе, из `@sentry`. */
+/** `fixture` is the project directory. An optional dependency (`@opentelemetry`) is present for the package only if
+    the project declared it: `project`. `missing` is which `@sentry` packages the project did not install at all. */
 export async function installFixture({
   fixture = join(FIXTURES, 'app'),
   project = [] as string[],
@@ -47,7 +47,7 @@ export async function installFixture({
 
 export const removeFixture = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true })
 
-/** `nuxt build` так, как его запускает потребитель; упавшая сборка — исключение с её выводом. */
+/** `nuxt build` the way a consumer runs it; a failed build is an exception with its output. */
 export async function buildFixture(dir: string, env: Record<string, string>): Promise<void> {
   const build = Bun.spawn(['bun', '--bun', 'node_modules/nuxt/bin/nuxt.mjs', 'build'], {
     cwd: dir,
@@ -63,7 +63,8 @@ export async function buildFixture(dir: string, env: Record<string, string>): Pr
   if (code !== 0) throw new Error(`фикстура не собралась (код ${code}):\n${stdout}\n${stderr}`)
 }
 
-/** Собранный сервер. `NODE_ENV=production` задаёт образ потребителя, `KUBERNETES_SERVICE_HOST` — кластер: без них Sentry молчит. `stderr` — файл, если тест читает журнал. */
+/** The built server. `NODE_ENV=production` is set by the consumer's image, `KUBERNETES_SERVICE_HOST` by the cluster: without them Sentry is silent.
+ * `stderr` is a file if the test reads the log. */
 export function spawnServer(
   dir: string,
   env: Record<string, string | undefined>,
@@ -84,7 +85,7 @@ export function spawnServer(
   })
 }
 
-/** Адрес сервера из строки готовности. */
+/** The server address from the readiness line. */
 /** The address a server started with `PORT=0` chose itself: a port probed in advance may go to a neighbour started at the same moment. */
 export async function listeningUrl(server: Pick<ReturnType<typeof spawnServer>, 'stdout'>): Promise<string> {
   let output = ''

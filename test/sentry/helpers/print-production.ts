@@ -1,4 +1,4 @@
-/* Что логгер пишет в журнал контейнера: одна запись — одна строка. Запускает logger.test.ts, с NODE_ENV=production. */
+/* What the logger writes to the container log: one record, one line. Run by logger.test.ts, with NODE_ENV=production. */
 import { createLogger } from '../../../src/sentry/runtime/logger.ts'
 import { BOT_URL } from './secrets.ts'
 
@@ -11,7 +11,7 @@ logger.info('поля', { a: 1, b: { c: 2 }, list: [1, 2], text: 'две\nстр
 logger.warn('текст\n  в две строки')
 logger.error('упало', sendMail(), { attempt: 2 })
 logger.warn('ошибка в поле', { error: sendMail() })
-/* Второй адрес обрезан, как в поле `error` из 200 знаков: закрывающей кавычки нет. */
+/* The second address is cut off, as in a 200-character `error` field: there is no closing quote. */
 logger.info(
   'секрет',
   Object.assign(new Error('Unable to connect'), { path: BOT_URL }),

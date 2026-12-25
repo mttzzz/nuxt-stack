@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Страница строки: у неё свой список на ту же таблицу. */
+/* The row's page: it has its own list over the same table. */
 import { useList } from '@mttzzz/nuxt-stack/tables'
 import DataTable from '@mttzzz/nuxt-stack/tables/data-table'
 

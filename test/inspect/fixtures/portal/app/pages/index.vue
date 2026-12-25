@@ -1,4 +1,4 @@
-<!-- Поломка: уведомление о новой версии ложится на кнопку внизу. -->
+<!-- Breakage: the new version notification covers the button at the bottom. -->
 <template>
   <UDashboardPanel>
     <template #header><UDashboardNavbar title="Главная" /></template>

@@ -34,7 +34,7 @@ function print({ pages, causes, failures, stale, untried = [] }: Report, isUpdat
   console.log(lines.join('\n'))
 }
 
-/** `nuxt-stack inspect`: код 1 — есть новые находки или осмотрено не всё. */
+/** `nuxt-stack inspect`: code 1 means there are new findings or not everything was inspected. */
 export async function main(args: string[]): Promise<void> {
   const { values } = parseArgs({
     args,
@@ -50,6 +50,6 @@ export async function main(args: string[]): Promise<void> {
   const browser = await chromium.launch()
   const report = await walk(browser, pages, { isQuick, only, isUpdate, log: (line) => console.log(line) })
   print(report, isUpdate)
-  /* Соединения посева с базой держали бы процесс открытым, а браузер гаснет вместе с ним. */
+  /* The seed's database connections would keep the process open, and the browser shuts down together with it. */
   process.exit((newOf(report.causes).length > 0 && !isUpdate) || report.failures.length > 0 ? 1 : 0)
 }

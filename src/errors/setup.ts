@@ -1,23 +1,25 @@
-/* `$fetch` без повторов. ofetch сам повторяет GET при обрыве и 408, 409, 425, 429, 500, 502–504, без паузы: поверх повторов
-   vue-query это двойные запросы и второй заход на 500. Nuxt создаёт свой `$fetch` в шаблоне сборки, поэтому правится он: подмена
-   `globalThis.$fetch` из плагина опоздала бы. `import { $fetch } from 'ofetch'` остаётся как есть. */
+/* `$fetch` without retries. ofetch retries a GET by itself on a dropped connection and on 408, 409, 425, 429,
+   500, 502–504, with no delay: on top of vue-query retries this means duplicate requests and a second attempt
+   on 500. Nuxt creates its own `$fetch` in a build template, so the template is what gets patched: replacing
+   `globalThis.$fetch` from a plugin would be too late. `import { $fetch } from 'ofetch'` stays as is. */
 
 import type { Nuxt } from 'nuxt/schema'
 
-/* Сервер рендера и браузер. */
+/* The render server and the browser. */
 const TEMPLATES = ['fetch.server.mjs', 'fetch.client.mjs']
 
-/* Правится не то, как `$fetch` создан, а что из шаблона выходит: на сервере его раньше шаблона ставит плагин Nitro. Свой `retry`
-   вызова главнее умолчания, а `$fetch.create` проекта его наследует. */
+/* What gets patched is not how `$fetch` is created but what comes out of the template: on the server a Nitro
+   plugin sets it before the template does. A call's own `retry` overrides the default, and the project's
+   `$fetch.create` inherits it. */
 const EXPORT = /^export const \$fetch = (?<created>.+)$/mu
 
 export function setupFetch(nuxt: Nuxt): void {
-  /* Здесь, а не в `getContents`: ошибку шаблона Nuxt только пишет в журнал и собирает дальше. */
+  /* Here and not in `getContents`: Nuxt only logs a template error and goes on building. */
   nuxt.hook('app:templates', async (app) => {
     for (const filename of TEMPLATES) {
       const index = app.templates.findIndex((template) => template.filename === filename)
       const template = app.templates[index]
-      // oxlint-disable-next-line no-await-in-loop -- шаблонов два, и сборка падает на первом
+      // oxlint-disable-next-line no-await-in-loop -- there are two templates, and the build fails on the first
       const source = await template?.getContents?.({ nuxt, app, options: template.options ?? {} })
       if (!template || !source || !EXPORT.test(source)) {
         throw new Error(

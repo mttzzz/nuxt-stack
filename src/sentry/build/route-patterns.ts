@@ -1,9 +1,10 @@
-/* Шаблоны `client.disabledRoutes`. Из шаблона получается ИСТОЧНИК регулярки без флагов и новых конструкций: один и тот же текст исполняют
-   клиентский плагин и ES5-скрипт раннего отчёта, поэтому решают они одинаково. */
+/* `client.disabledRoutes` patterns. A pattern is turned into the SOURCE of a regexp without flags
+   or newer constructs: the client plugin and the ES5 script of the early report execute the same text,
+   so they decide the same way. */
 
 const REGEXP_SPECIAL = /[$()*+.?[\\\]^{|}]/gu
 
-/** Бросает на `*` внутри сегмента и на `**` не в конце: такой шаблон молча совпал бы не с тем, что имел в виду автор. */
+/** Throws on `*` inside a segment and on `**` not at the end: such a pattern would silently match something other than the author meant. */
 export function routePatternSource(pattern: string): string {
   const prefix = pattern.replace(/\/\*\*$/u, '')
   const segments = prefix.split('/').map((segment) => {
@@ -15,6 +16,6 @@ export function routePatternSource(pattern: string): string {
     }
     return segment.replaceAll(REGEXP_SPECIAL, String.raw`\$&`)
   })
-  /* `[\s\S]`, а не точка: точка не берёт перевод строки. */
+  /* `[\s\S]`, not a dot: a dot does not match a newline. */
   return `^${segments.join('/')}${prefix === pattern ? '' : String.raw`(?:/[\s\S]*)?`}$`
 }

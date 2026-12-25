@@ -1,7 +1,8 @@
-/* Тексты бывают переменными: без потолка ключи копились бы в памяти. */
+/* Texts can be variable: without a ceiling the keys would pile up in memory. */
 const MAX_KEYS = 100
 
-/** Ограничитель одинаковых записей: `undefined` — промолчать, число — писать, столько таких же проглочено с прошлой записи. */
+/** Throttle for identical records: `undefined` means stay silent, a number means write;
+ *  that many identical ones were swallowed since the previous write. */
 export function createLogThrottle(windowMs: number): (key: string) => number | undefined {
   const seen = new Map<string, { at: number; suppressed: number }>()
   return (key) => {
@@ -11,7 +12,7 @@ export function createLogThrottle(windowMs: number): (key: string) => number | u
       last.suppressed += 1
       return undefined
     }
-    /* Вставка заново сдвигает ключ в конец: при переполнении уходит тот, что не писался дольше всех. */
+    /* Re-inserting moves the key to the end: on overflow the one not written for the longest time is dropped. */
     seen.delete(key)
     seen.set(key, { at: now, suppressed: 0 })
     if (seen.size > MAX_KEYS) {

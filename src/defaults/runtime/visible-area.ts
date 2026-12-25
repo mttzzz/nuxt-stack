@@ -1,40 +1,42 @@
-/* ВИДИМАЯ ЧАСТЬ СТРАНИЦЫ, ПОКА ОТКРЫТА ЭКРАННАЯ КЛАВИАТУРА. Телефон кладёт её поверх страницы и сдвигает страницу вверх, пока поле не
-   окажется на виду: шапка уходит за край. Высота самой страницы не меняется, о сдвиге знает только `visualViewport`. */
+/* THE VISIBLE PART OF THE PAGE WHILE THE ON-SCREEN KEYBOARD IS OPEN. The phone puts it over the page and shifts the page up until the field
+   is in view: the header goes off the edge. The height of the page itself does not change, only `visualViewport` knows about the shift. */
 
 export interface VisibleArea {
-  /** Где начинается видимая часть, px от верха страницы. */
+  /** Where the visible part starts, px from the top of the page. */
   top: number
   height: number
 }
 
-/* Меньшая разница — округление, а не клавиатура; полоса подсказок внешней клавиатуры выше. */
+/* A smaller difference is rounding, not a keyboard; the suggestion bar of an external keyboard is taller. */
 const SLACK_PX = 20
 
-/* Приложение с экрана «Домой» на iPhone, которое хоть раз повернули, до перезапуска называет закрытой одну полоску над клавишами: 68 px
-   вместо 369 (iOS 27.3). Верной высоты в странице взять неоткуда, поэтому помним ту, что была до поворота. */
+/* A Home Screen app on an iPhone that has been rotated at least once reports, until restarted, only a strip
+   above the keys as covered: 68 px instead of 369 (iOS 27.3). The page has nowhere to get the correct height from,
+   so we remember the one from before the rotation. */
 const KEYS_BAR_PX = 100
 
-/* Шапка и поле. На меньшем (вкладка Safari лёжа — 44 px) каркас спрятал бы поле под шапку: пусть страницу к нему двигает телефон. */
+/* The header and a field. With less (a Safari tab in landscape is 44 px) the frame would hide the field
+   under the header: let the phone move the page to it. */
 const LEAST_PX = 100
 
-/* Если до поворота клавиатуру не открывали. С запасом: просвет над клавишами лучше закрытого поля. */
+/* If the keyboard was not opened before the rotation. With a margin: a gap above the keys is better than a covered field. */
 const KEYBOARD_PX = { upright: 400, sideways: 240 }
 
 export type SeenViewport = Pick<VisualViewport, 'width' | 'height' | 'offsetTop' | 'scale'>
 
-/** Сколько px закрывала клавиатура при этой ширине окна. */
+/** How many px the keyboard covered at this window width. */
 export type KeyboardMemory = Readonly<Record<string, number>>
 
 const coveredOf = (viewport: SeenViewport, pageHeight: number): number => pageHeight - Math.round(viewport.height)
 
-/** Память с новым замером; прежняя — если закрыта не клавиатура или высота та же. */
+/** The memory with the new measurement; the previous one if the cover is not a keyboard or the height is the same. */
 export function rememberKeyboard(memory: KeyboardMemory, viewport: SeenViewport, pageHeight: number): KeyboardMemory {
   const covered = coveredOf(viewport, pageHeight)
   const width = Math.round(viewport.width)
   return covered > KEYS_BAR_PX && memory[width] !== covered ? { ...memory, [width]: covered } : memory
 }
 
-/** `null` — видна вся страница или человек приблизил её щипком и двигает сам. `turned` — память повёрнутого iPhone. */
+/** `null`: the whole page is visible, or the person pinch-zoomed it and moves it themselves. `turned` is a rotated iPhone's memory. */
 export function visibleAreaOf(viewport: SeenViewport, pageHeight: number, turned?: KeyboardMemory): VisibleArea | null {
   if (Math.abs(viewport.scale - 1) > 0.01) return null
   const top = Math.max(0, Math.round(viewport.offsetTop))

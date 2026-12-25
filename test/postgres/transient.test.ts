@@ -7,17 +7,17 @@ import { createTransientGate, isTransientPgError } from '../../src/postgres/inde
 
 const coded = (message: string, fields: object): Error => Object.assign(new Error(message), fields)
 const queryError = (cause: Error): Error => new DrizzleQueryError('select 1', [], cause)
-/* Запрос со словами, которые ввёл пользователь. */
+/* A query with words the user typed. */
 const insertError = (typed: string, cause: Error): Error =>
   new DrizzleQueryError('insert into notes (text) values ($1)', [typed], cause)
 
 interface Driver {
-  /** Запрос на одном соединении; отказ — ошибка драйвера как есть. */
+  /** A query on a single connection; a failure is the driver's error as is. */
   query: (statement: string) => Promise<unknown>
   close: () => Promise<unknown>
 }
 
-/* Оба драйвера, на которых стоят потребители: шина задач — на Bun.SQL, запросы приложения — на postgres.js. */
+/* Both drivers that consumers are built on: the job bus uses Bun.SQL, application queries use postgres.js. */
 const DRIVERS: Record<string, (url: string) => Driver> = {
   'postgres.js': (url) => {
     const client = postgres(url, { max: 1, prepare: false })
@@ -67,12 +67,12 @@ describe.each(Object.entries(DRIVERS))('настоящие ошибки %s', (_n
 
     expect(String(error)).toContain('connection reset')
     expect(isTransientPgError(error)).toBe(false)
-    /* Так ту же ошибку пересылает pg-boss: поля скопированы в простой объект. */
+    /* This is how pg-boss forwards the same error: the fields are copied into a plain object. */
     expect(isTransientPgError({ ...Object(error), message: String(error) })).toBe(false)
   })
 })
 
-/* В тексте DrizzleQueryError — весь запрос с параметрами, а в них что угодно. */
+/* The DrizzleQueryError text holds the whole query with its parameters, and those can contain anything. */
 describe('текст запроса ничего не решает', () => {
   test('нарушение ограничения на строке, где написано «connection reset», — не обрыв', () => {
     const duplicate = coded('duplicate key value violates unique constraint "notes_text"', { code: '23505' })
@@ -85,7 +85,7 @@ describe('текст запроса ничего не решает', () => {
   })
 })
 
-/* Обрыв на такой-то секунде: молчать ли о нём. */
+/* A connection drop at a given second: whether to keep quiet about it. */
 function gateAt(): (second: number) => boolean {
   const isQuiet = createTransientGate()
   const start = Date.parse('2026-01-15T12:00:00Z')
@@ -134,7 +134,7 @@ describe('ответы пулера и сервера во время перек
     'FATAL: server login has been failing, cached error: connect failed (server_login_retry)',
   ])('обрыв узнаётся по тексту, в любой форме ошибки: %s', (message) => {
     expect(isTransientPgError(new Error(message))).toBe(true)
-    /* Так ошибку воркера шлёт pg-boss. */
+    /* This is how pg-boss sends a worker error. */
     expect(isTransientPgError({ message, stack: 'at poll', queue: 'emails.send' })).toBe(true)
     expect(isTransientPgError(queryError(new Error(message)))).toBe(true)
   })

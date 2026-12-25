@@ -1,22 +1,25 @@
 import { connect, createServer, type Socket } from 'node:net'
 
-/** TCP-ворота перед Postgres. Они умеют замолчать, не закрывая соединений: так выглядит сеть, умершая без FIN и RST. */
+/**
+ * A TCP gate in front of Postgres. It can go silent without closing connections:
+ * that is how a network that died without FIN and RST looks.
+ */
 export interface Gate {
-  /** Адрес базы через ворота. */
+  /** Database URL through the gate. */
   url: string
-  /** Сколько соединений клиент держит открытыми, вместе с онемевшими. */
+  /** How many connections the client holds open, including the ones gone mute. */
   connections: () => number
-  /** Сколько из них работают. */
+  /** How many of them work. */
   alive: () => number
-  /** Сколько принято за всё время. */
+  /** How many have been accepted over the whole time. */
   accepted: () => number
-  /** Открытые соединения немеют навсегда, новые работают. `answers` — запросы ещё доходят до базы, а ответы уже нет. */
+  /** Open connections go mute forever, new ones work. `answers`: queries still reach the database, but the replies no longer get back. */
   silence: (lost?: 'everything' | 'answers') => void
-  /** Немеют и открытые, и новые. */
+  /** Both open and new connections go mute. */
   blackout: () => void
-  /** Сеть вернулась: новые соединения работают, а о повисших сервер не знает и сбрасывает их. */
+  /** The network is back: new connections work; the server knows nothing about the hung ones and resets them. */
   lift: () => void
-  /** Пулер перезапускается: открытые соединения оборваны, в новых отказано. */
+  /** The pooler restarts: open connections are cut, new ones are refused. */
   down: () => Promise<void>
   up: () => Promise<void>
   stop: () => Promise<void>

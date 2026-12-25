@@ -1,12 +1,12 @@
-/* ПЕРВЫЕ СТРАНИЦЫ на время жизни вкладки: таблица, на которую вернулись, показывает прошлую, пока едет свежая. Ключ несёт
-   того, кто смотрит, адрес и выборку. */
+/* FIRST PAGES for the lifetime of the browser tab: a table the user returns to shows the previous one while a fresh one
+   is on its way. The key carries the viewer, the address and the selection. */
 
 import type { ListPage } from './rows.ts'
 
-/* Одна страница на выборку; дальше вытесняется та, которой давно не пользовались. */
+/* One page per selection; beyond that the least recently used one is evicted. */
 const LIMIT = 24
 
-/* `Map` помнит порядок вставки: первыми идут давние. */
+/* `Map` keeps insertion order: the oldest come first. */
 const pages = new Map<string, ListPage<unknown>>()
 
 export function readPage<Row, Extra>(key: string): ListPage<Row, Extra> | undefined {
@@ -15,7 +15,7 @@ export function readPage<Row, Extra>(key: string): ListPage<Row, Extra> | undefi
     pages.delete(key)
     pages.set(key, page)
   }
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- ключ несёт адрес, а по адресу строки одного типа */
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the key carries the address, and rows at one address have one type */
   return page as ListPage<Row, Extra> | undefined
 }
 
@@ -34,10 +34,10 @@ export function dropPage(key: string): void {
 
 let generation = 0
 
-/** Растёт с каждым `clearListCache()`: прочитанное селектами до него тоже забывается. */
+/** Grows with every `clearListCache()`: what selects read before it is forgotten too. */
 export const cacheGeneration = (): number => generation
 
-/** Забыть все первые страницы и прочитанное селектами: выход и смена аккаунта. */
+/** Forget all first pages and what selects have read: sign-out and account switch. */
 export function clearListCache(): void {
   pages.clear()
   generation += 1

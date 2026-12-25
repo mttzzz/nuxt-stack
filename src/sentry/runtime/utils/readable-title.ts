@@ -1,9 +1,11 @@
 import type { Event } from '@sentry/core'
 
 /**
- * Заголовок issue у событий без `Error`. SDK шлёт их исключением без типа с меткой `synthetic`, и сервер Sentry берёт заголовком имя
- * верхней функции стека вместо текста. Строка чужой консоли получает тип `console.<метод>`. У `captureMessage` — им пользуется и логгер —
- * стек переезжает в `threads`: заголовком становится само сообщение, а группировка идёт по тому же стеку. Меняет событие на месте.
+ * Issue title for events without an `Error`. The SDK sends them as an exception without a type,
+ * marked `synthetic`, and the Sentry server takes the name of the top stack function as the title
+ * instead of the text. A third-party console line gets the type `console.<method>`. For `captureMessage`
+ * (the logger uses it too) the stack moves to `threads`: the message itself becomes the title,
+ * and grouping goes by the same stack. Mutates the event in place.
  */
 export function withReadableTitle<T extends Event>(event: T): T {
   const [value] = event.exception?.values ?? []

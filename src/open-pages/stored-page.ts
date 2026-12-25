@@ -1,11 +1,12 @@
-/* СТРАНИЦА, ОДНА НА ВСЕХ ГОСТЕЙ: рисуется при первом запросе и живёт, пока жив процесс. Не на старте: у того же образа бывают роли без
-   страниц, а готовность пода её ждать не должна. */
+/* A PAGE, ONE FOR ALL GUESTS: rendered on the first request and kept as long as the process lives. Not at
+   startup: the same image has roles without pages, and pod readiness must not wait for it. */
 
-/* Дольше гость не ждёт: пустая оболочка с приложением у него уже была бы. Отрисовка при этом доделывается. */
+/* A guest waits no longer: by then they would already have had the empty shell with the app. The rendering is still completed. */
 const PATIENCE_MS = 1_000
-/* Дольше страница не рисуется: она ждёт того, чего на сервере не будет. */
+/* A page does not take longer than this to render: one that does is waiting for something that will
+   not exist on the server. */
 const LIMIT_MS = 10_000
-/* Сломанную не рисуем заново на каждого гостя. */
+/* A broken one is not rendered anew for every guest. */
 const PAUSE_MS = 60_000
 
 const after = (ms: number): Promise<undefined> =>
@@ -13,12 +14,13 @@ const after = (ms: number): Promise<undefined> =>
     setTimeout(resolve, ms, undefined).unref()
   })
 
-/** Итог, если он успел за секунду. */
+/** The result, if it arrived within a second. */
 export const patiently = <T>(work: Promise<T>): Promise<T | undefined> => Promise.race([work, after(PATIENCE_MS)])
 
 /**
- * Возвращает готовую страницу, а пока её нет — `undefined`. Первые запросы ждут одну отрисовку и одну на всех секунду: кто пришёл позже, уходит
- * сразу. `onFailure` получает сбой не чаще раза в минуту.
+ * Returns the finished page, or `undefined` while there is none. The first requests wait for one rendering and
+ * one second shared by all: whoever came later leaves immediately. `onFailure` receives a failure at most
+ * once a minute.
  */
 export function storedPage(
   draw: () => Promise<string>,

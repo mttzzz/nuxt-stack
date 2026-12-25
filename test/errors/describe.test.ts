@@ -92,7 +92,7 @@ describe('отказ с ответом', () => {
     })
     expect(describeFailure(createError({ status: 400, message: 'Bad Request' })).text).toBeUndefined()
 
-    /* `createError` приложения Nuxt отдаёт обычный `Error` с теми же полями. */
+    /* The Nuxt app's `createError` returns a plain `Error` with the same fields. */
     const ofApp = Object.assign(new Error('Занято'), { status: 409, data: { code: 'BUSY', details: { action: 'x' } } })
     expect(describeFailure(ofApp)).toMatchObject({
       status: 409,
@@ -112,7 +112,7 @@ describe('отказ с ответом', () => {
   })
 })
 
-/* Тела строит настоящая h3 из настоящей ошибки zod: с функцией проверки весь список issues уезжает в `message` строкой JSON. */
+/* Real h3 builds the bodies from a real zod error: with a validation function, all issues end up in `message` as a JSON string. */
 async function zodRefusal(schema: z.ZodType) {
   const app = new H3().post(
     '/',
@@ -182,12 +182,12 @@ describe('запись без ответа и с чужим ответом', () 
     expect(say(unanswered(new TypeError('Load failed'), { method: 'POST' }), false)).toBe(
       'Нет связи, попробуйте ещё раз',
     )
-    /* Отказ сервера записью не становится неизвестным. */
+    /* A server refusal of a write does not become unknown. */
     expect(say(refused(409, { message: 'Уже есть' }, 'POST'), true)).toBe('Уже есть')
   })
 })
 
-/* Так WebKit называет и отмену, и вышедший срок. */
+/* WebKit uses this name for both a cancellation and an expired deadline. */
 const webkitAbort = () => new DOMException('Fetch is aborted', 'AbortError')
 const firefoxAbort = () => new DOMException('The operation was aborted.', 'AbortError')
 
@@ -240,7 +240,7 @@ describe('без ответа', () => {
     expect(describeFailure(webkitAbort()).kind).toBe('network')
   })
 
-  /* Firefox называет так тело, оборвавшееся после 200: по голой ошибке отмену от обрыва не отличить. */
+  /* Firefox uses this name for a body cut off after 200: a bare error does not tell a cancellation from a dropped connection. */
   test('голый AbortError — обрыв: о записи молчать нельзя', () => {
     const bare = firefoxAbort()
     expect(describeFailure(bare).kind).toBe('network')
@@ -283,7 +283,7 @@ describe('без ответа', () => {
   })
 })
 
-/* `throw new Error('Выберите партнёра')` из своего кода: слова для человека, а вид остаётся `bug` — ошибка уходит в Sentry. */
+/* `throw new Error('Выберите партнёра')` in our code: words for a person, but the kind stays `bug`, so the error goes to Sentry. */
 describe('своя ошибка по-русски', () => {
   test('её слова показаны', () => {
     const error = new Error('Выберите партнёра')
@@ -292,7 +292,7 @@ describe('своя ошибка по-русски', () => {
     expect(say(error, true)).toBe('Выберите партнёра')
   })
 
-  /* Safari кладёт в `TypeError` и `DOMException` слова системы на её языке: это не слова проекта. */
+  /* Safari puts system messages in its own language into `TypeError` and `DOMException`: these are not the project's words. */
   test.each([
     new TypeError('Сетевое соединение потеряно.'),
     new RangeError('Неверная длина'),
@@ -354,8 +354,8 @@ describe('словарь проекта', () => {
   })
 })
 
-/* Сервер зовёт чужое API через ofetch в Bun: формы у него свои. Сроки настоящие: `AbortSignal.timeout` и чтение сокета поддельным
-   часам не подчиняются. */
+/* The server calls a third-party API through ofetch in Bun, which has its own error shapes.
+   The deadlines are real: `AbortSignal.timeout` and socket reads do not obey fake timers. */
 describe('формы в Bun', () => {
   let server: FaultServer
   beforeAll(async () => {
@@ -411,7 +411,7 @@ test.each<[string, unknown, boolean]>([
   ['ошибка в коде чтения', new TypeError("Cannot read properties of undefined (reading 'id')"), true],
   ['нет права', createError({ statusCode: 403 }), false],
   ['такой записи нет', createError({ statusCode: 404 }), false],
-  /* Так отмену называет vue-query. */
+  /* This is what vue-query calls a cancellation. */
   ['запрос отменил сам экран', new Error('CancelledError'), false],
 ])('isOutage: %s — %s', (_name, error, expected) => {
   expect(isOutage(error)).toBe(expected)

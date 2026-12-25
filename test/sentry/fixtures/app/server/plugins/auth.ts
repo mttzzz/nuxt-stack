@@ -1,7 +1,7 @@
 import { definePlugin } from 'nitro'
 import type { H3Event } from 'nitro/h3'
 
-/* Как у потребителей: пользователя находит хук `request` проекта. */
+/* The same as in consumer projects: the user is found by the project's `request` hook. */
 export default definePlugin(({ hooks }) => {
   hooks.hook('request', async (event) => {
     await Promise.resolve()

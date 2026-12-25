@@ -7,14 +7,14 @@ import { engines } from '../errors/helpers/browsers.ts'
 import type { FaultServer } from '../errors/helpers/fault-server.ts'
 import { openKit, startKitServer } from '../errors/helpers/page.ts'
 
-/* Без сети в настоящем браузере: `navigator.onLine` и события ставит движок, клиент — тот же, что в приложении. */
+/* Offline in a real browser: the engine sets `navigator.onLine` and fires the events, the client is the same as in the application. */
 
 setDefaultTimeout(60_000)
 
-/* Глобал страницы: им пользуется только код внутри `page.evaluate`. */
+/* A page global: only code inside `page.evaluate` uses it. */
 declare const kit: typeof Kit
 
-/* Проверка «ничего не произошло» за пределами самой длинной первой паузы повтора (1 с): событием это не поймать. */
+/* A "nothing happened" check past the longest first retry pause (1 s): no event can catch this. */
 const PAST_FIRST_PAUSE_MS = 1500
 
 let server: FaultServer
@@ -76,7 +76,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
     })
     await page.waitForFunction(() => kit.query.readState('/fresh').status === 'success')
     await setOffline(true)
-    /* Соседнее чтение упало без сети: по его перечитыванию видно, что возврат сети обработан. */
+    /* A neighboring read failed while offline: its refetch shows that the network's return has been handled. */
     await page.evaluate(() => kit.query.read('/data'))
     await page.waitForFunction(() => kit.query.readState('/data').status === 'error')
     await setOffline(false)

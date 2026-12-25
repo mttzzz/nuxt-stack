@@ -1,9 +1,9 @@
-/** Маршруты сборки — файл в `.output`, по которому `guestAccess` обходит API. */
+/** Build routes: the file in `.output` by which `guestAccess` walks the API. */
 export const SERVER_ROUTES_FILE = 'server-routes.json'
 
 export interface ServerRoute {
-  /** Шаблон маршрута Nitro: `/api/users/:id`; `[...].ts` — это `/api/**`, а `[...key].ts` — `/api/files/:key(.*)`. */
+  /** Nitro route pattern: `/api/users/:id`; `[...].ts` is `/api/**`, and `[...key].ts` is `/api/files/:key(.*)`. */
   route: string
-  /** Метод заглавными буквами; `undefined` — ручка отвечает на любой. */
+  /** Method in capital letters; `undefined`: the endpoint answers any method. */
   method?: string | undefined
 }

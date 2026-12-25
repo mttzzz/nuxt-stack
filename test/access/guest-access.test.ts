@@ -7,7 +7,8 @@ import { H3 } from 'nitro/h3'
 
 import { guestAccess, type GuestAccessOptions } from '../../src/test/access/index.ts'
 
-/* Обход гостем на управляемом сервере: что он зовёт и на что жалуется. Список маршрутов настоящей сборки проверяет app.test.ts. */
+/* A guest crawl on a controlled server: what it calls and what it complains about. The route list
+   of a real build is checked by app.test.ts. */
 
 const cwd = process.cwd()
 const dir = await mkdtemp(join(tmpdir(), 'guest-access-'))
@@ -167,7 +168,7 @@ describe('open', () => {
   })
 })
 
-/* Обход приложения с настоящим маршрутизатором: кто ответит на адрес ловушки, решает он. */
+/* A sweep of the app with a real router: the router decides who answers the catch-all's address. */
 async function visitApp(handlers: Record<string, () => Response>, open?: GuestAccessOptions['open']): Promise<void> {
   const app = new H3()
   for (const [route, handler] of Object.entries(handlers)) app.get(route, handler)
@@ -176,7 +177,7 @@ async function visitApp(handlers: Record<string, () => Response>, open?: GuestAc
   await guestAccess({ host: listener.url.origin, ...(open && { open }) })
 }
 
-/* `[...].ts` в таблице Nitro — `/**`, `[...key].ts` — `/:key(.*)`; остальные формы приходят из настроек и модулей. */
+/* In the Nitro table `[...].ts` is `/**`, `[...key].ts` is `/:key(.*)`; the other forms come from config and modules. */
 describe('ловушка', () => {
   describe.each(['/**', '/:key(.*)', '/**:key', '/:key+', '/:key*', '/*'])('%s', (form) => {
     test.each(['/api', '/api/files'])(
@@ -196,7 +197,7 @@ describe('ловушка', () => {
         const folder = path.slice(0, path.lastIndexOf('/'))
         const open: GuestAccessOptions['open'] = { [`* ${path}`]: [200, 'открыто всем'] }
         await visitApp({ [folder + form]: OPEN, [`${folder}/users`]: GUEST }, open)
-        /* Соседа забыли закрыть, и отвечает он тем же статусом, что записан ловушке. */
+        /* A neighbor was left unclosed, and it answers with the same status as the one recorded for the catch-all. */
         await expect(visitApp({ [folder + form]: OPEN, [`${folder}/users`]: OPEN }, open)).rejects.toThrow(
           `✖ GET ${folder}/users: гость получил 200`,
         )

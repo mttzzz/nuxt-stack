@@ -1,32 +1,35 @@
-/* ЗАВОДСКИЕ НАСТРОЙКИ. Ставится только то, чего проект не задал; массивы дополняются, а не заменяются. */
+/* FACTORY SETTINGS. Only what the project has not set is applied; arrays are extended, not replaced. */
 
 import type { ModuleDependencies, Nuxt } from 'nuxt/schema'
 
 import { setupChunkNames } from './chunk-names.ts'
 
-/* Набор файлов самого сканера `@nuxt/icon` плюс `.ts`: имя иконки строкой в конфиге меню или таблицы он не видит, и браузер идёт за ней
-   в сеть уже после первого кадра. */
+/* The file set of the `@nuxt/icon` scanner itself plus `.ts`: it does not see an icon name given as a string in a menu or table config, and
+   the browser fetches it over the network only after the first frame. */
 export const FACTORY_ICON_SCAN = { globInclude: ['**/*.{vue,jsx,tsx,md,mdc,mdx,yml,yaml,ts}'] }
 
 export function setupDefaults(nuxt: Nuxt): void {
   const { nitro, experimental } = nuxt.options
-  /* Своё значение проекта видно только в слоях: в самих настройках уже стоит умолчание Nuxt. */
-  // oxlint-disable-next-line no-underscore-dangle -- другого списка слоёв у Nuxt нет
+  /* The project's own value is visible only in the layers: the options themselves already hold the Nuxt default. */
+  // oxlint-disable-next-line no-underscore-dangle -- Nuxt has no other list of layers
   const own = nuxt.options._layers.map(({ config }) => config.experimental)
-  /* С единственным макетом Nuxt склеивает всё, что тот импортирует, в один файл, и страница без макета качает меню ради общей мелочи. */
+  /* With a single layout Nuxt merges everything that layout imports into one file,
+     and a page without a layout downloads the menu for the sake of small shared code. */
   if (own.every((layer) => layer?.layoutChunk === undefined)) experimental.layoutChunk = false
   setupChunkNames(nuxt)
-  /* Не `preset`: тот перебил бы `NITRO_PRESET`, `--preset` и `nitro.config.ts`. */
+  /* Not `preset`: it would override `NITRO_PRESET`, `--preset` and `nitro.config.ts`. */
   nitro.defaultPreset ??= 'bun'
-  /* Только подстановка имён: `server/utils` в `#imports` остаётся. */
+  /* Only the auto-import of names is turned off: `server/utils` stays in `#imports`. */
   if (nitro.imports !== false) nitro.imports = { autoImport: false, ...nitro.imports }
-  /* Свой каталог `server/modules` Nitro считает своими модулями и исполняет каждый файл на сборке. */
+  /* Nitro treats the project's own `server/modules` directory as its modules and executes every file at build time. */
   nitro.ignore = [...new Set([...(nitro.ignore ?? []), 'modules/**'])]
-  /* `bun` даёт рантайм, а не npm. Под Bun Nitro знает это сам, а сборка под Node ругается на каждый его импорт. */
+  /* `bun` comes from the runtime, not npm. Under Bun Nitro knows this, but a Node build complains
+     about every import of it. */
   nitro.builtinModules = [...new Set([...(nitro.builtinModules ?? []), 'bun'])]
   nitro.compressPublicAssets ??= { brotli: true, gzip: true }
-  /* Опечатку в имени и удалённый компонент Vue на проде рисует пустым тегом и молчит. Свойства и события сюда не входят: их проверка ругается
-     на верный код — обёртки с `$attrs` и обобщённый компонент под `Lazy`. */
+  /* On production Vue renders a misspelled name or a removed component as an empty tag and stays silent.
+     Props and events are not included: checking them complains about correct code: wrappers with `$attrs`
+     and a generic component under `Lazy`. */
   nuxt.hook('prepare:types', ({ tsConfig }) => {
     tsConfig.vueCompilerOptions = {
       checkUnknownComponents: true,
@@ -37,8 +40,9 @@ export function setupDefaults(nuxt: Nuxt): void {
 }
 
 /**
- * `moduleDependencies` пакета: опции `@nuxt/icon` читает один раз, когда ставится, и модуль, стоящий в `modules` раньше, `setup` уже
- * прошёл. Свой `clientBundle.scan` проекта не трогаем вовсе: массивы из него и отсюда склеились бы.
+ * The package's `moduleDependencies`: `@nuxt/icon` reads its options once, when it is installed, and a module
+ * placed earlier in `modules` has already run its `setup`. We don't touch the project's own
+ * `clientBundle.scan` at all: the arrays from it and from here would be concatenated.
  */
 export function defaultsDependencies(nuxt: Nuxt): ModuleDependencies {
   const icon: unknown = Reflect.get(nuxt.options, 'icon')

@@ -1,7 +1,7 @@
 import { definePlugin } from 'nitro'
 import type { H3Event } from 'nitro/h3'
 
-/* Забытый старый плагин: кладёт пользователя в контекст сам, до обёрток. */
+/* A forgotten old plugin: puts the user into the context itself, before the wrappers. */
 export default definePlugin(({ hooks }) => {
   hooks.hook('request', (event) => {
     const id = event.req.headers.get('x-legacy-user')

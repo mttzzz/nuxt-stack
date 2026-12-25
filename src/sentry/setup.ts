@@ -25,7 +25,7 @@ import type { SentryOptions } from './types.ts'
 
 const TUNNEL_PATH = '/api/sentry-tunnel'
 
-/* Файла нет — сборка падает здесь, а не в CI на невнятном ENOENT. */
+/* If the file is missing, the build fails here, not in CI with an obscure ENOENT. */
 function resolveErrorFilter(path: string, nuxt: Nuxt): string {
   const file = resolveAlias(path, nuxt.options.alias)
   const found = [file, `${file}.ts`].find((candidate) => existsSync(candidate))
@@ -37,10 +37,10 @@ function resolveErrorFilter(path: string, nuxt: Nuxt): string {
   return found
 }
 
-/** Ошибки сервера и браузера — в Sentry. Только в прод-сборке: в dev нет ни SDK, ни туннеля, логгеры пишут в консоль. */
+/** Server and browser errors go to Sentry. Production build only: in dev there is neither SDK nor tunnel, loggers write to the console. */
 export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
-  /* `nuxt prepare` идёт и при установке зависимостей, когда файлов проекта ещё нет, а типам проекта модуль ничего не добавляет. */
-  // oxlint-disable-next-line no-underscore-dangle -- другого признака у Nuxt нет
+  /* `nuxt prepare` also runs on dependency install, before project files exist; the module adds nothing to project types. */
+  // oxlint-disable-next-line no-underscore-dangle -- Nuxt has no other indicator
   if (nuxt.options._prepare) return
 
   for (const key of ['dsn', 'org', 'project'] as const) {
@@ -54,7 +54,7 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
   const errorFilter = options.errorReportFilter && resolveErrorFilter(options.errorReportFilter, nuxt)
   const release = process.env.SENTRY_RELEASE?.trim() || undefined
   if (client !== false) {
-    /* Сборка без него проходит, и вкладка молча осталась бы без Sentry. */
+    /* The build passes without it, and the tab would silently be left without Sentry. */
     if (!isInstalled('@sentry/vue')) {
       throw new Error(
         '[nuxt-stack] ошибкам браузера нужен `@sentry/vue`: поставьте его или задайте `stack.sentry.client: false`',
@@ -66,7 +66,7 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
 
   const resolver = createResolver(import.meta.url)
 
-  /* Модуль, а не runtimeConfig: в нём не выжили бы регулярки. Без единого импорта: его берёт и вход, который исполняется раньше приложения. */
+  /* A module, not runtimeConfig: regexes would not survive there. No imports at all: the entry that runs before the app uses it too. */
   const config = {
     dsn,
     release,
@@ -90,7 +90,7 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
   addServerTemplate({
     filename: '#nuxt-stack/sentry/trace-link',
     getContents: () =>
-      /* Без OpenTelemetry его импорт уронил бы сборку. */
+      /* Without OpenTelemetry, importing it would break the build. */
       isInstalled('@opentelemetry/api')
         ? `export { traceLinkIntegration } from ${JSON.stringify(resolver.resolve('./runtime/utils/trace-link.ts'))}`
         : 'export const traceLinkIntegration = undefined',
@@ -107,17 +107,17 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
     method: 'post',
     handler: { nuxt: resolver.resolve('./runtime/server/tunnel.ts') },
   })
-  /* Трассировки нет ни у кого, а отладочную печать в проде никто не читает: без флагов код обеих ехал бы в первый файл страницы. */
+  /* Nobody has tracing, and nobody reads prod debug output: without the flags, both's code would ship in the page's first file. */
   nuxt.options.vite.define = { __SENTRY_TRACING__: false, __SENTRY_DEBUG__: false, ...nuxt.options.vite.define }
   addPlugin({ src: resolver.resolve('./runtime/plugin.client.ts'), mode: 'client' })
-  /* Подсказка предзагрузки в разметке скачивала бы SDK на каждой странице, и на той, где Sentry молчит. */
+  /* A preload hint in the markup would download the SDK on every page, including one where Sentry is silent. */
   nuxt.hook('build:manifest', (manifest) => {
     for (const file of Object.values(manifest)) {
       if (file.src?.endsWith('sentry/runtime/sdk.client.ts')) file.prefetch = false
     }
   })
 
-  /* Раньше скриптов deploy guard, чьи события он слушает: порядок добавления — порядок в разметке. */
+  /* Before the deploy guard scripts, whose events it listens to: the order of adding is the order in the markup. */
   addInlineScript(
     {
       name: 'sentry-early-beacon',

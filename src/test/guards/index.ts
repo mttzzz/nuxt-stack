@@ -76,7 +76,7 @@ export * from './reload.ts'
 export * from './server-code.ts'
 export * from './test-code.ts'
 
-/** Набор, который гоняет `stackGuards`. */
+/** The set that `stackGuards` runs. */
 export const STANDARD_GUARDS = {
   apiRoutes: apiRoutesGuard,
   authLog: authLogGuard,
@@ -135,7 +135,7 @@ export const STANDARD_GUARDS = {
   vueSingletons: vueSingletonsGuard,
 }
 
-/** Гард проекту не подходит, и почему: `{ skip: 'письма ещё идут через Bull' }`. */
+/** The guard does not fit the project, and why: `{ skip: 'emails still go through Bull' }`. */
 export interface Skip {
   skip: string
 }
@@ -152,12 +152,12 @@ export type StackGuardsOptions = {
   [Name in keyof Standard as NeedsOptions<Name> extends true ? never : Name]?: OptionsOf<Name> | Skip
 }
 
-/** Весь набор гардов с настройками проекта. Выключить гард можно только причиной — её видно в выводе тестов. */
+/** The whole set of guards with the project's settings. A guard can be turned off only with a reason, which shows in the test output. */
 export function stackGuards(options: StackGuardsOptions): void {
   const settings = new Map<string, object>(Object.entries(options))
   for (const [name, guard] of Object.entries(STANDARD_GUARDS)) {
     const setting = settings.get(name)
-    /* У обязательных настроек нет значения по умолчанию, поэтому `length` считает и второй параметр. */
+    /* Required settings have no default, so `length` counts the second parameter too. */
     const isMissing = setting === undefined && guard.rules.length > 1
     if (setting !== undefined && 'skip' in setting) {
       describe(guard.title, () => {

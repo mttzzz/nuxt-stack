@@ -1,6 +1,6 @@
 import { defineMiddleware } from 'nitro'
 
-/* С любого другого адреса портал уводит на свой: так живут проекты, у которых адрес менялся. */
+/* From any other address the portal redirects to its own: this is how projects whose address has changed behave. */
 export default defineMiddleware(({ req, url }) => {
   const { FIXTURE_FLAWS: flaws = '', FIXTURE_ORIGIN: own } = process.env
   const asked = `${req.headers.get('x-forwarded-proto') ?? ''}://${req.headers.get('host') ?? ''}`

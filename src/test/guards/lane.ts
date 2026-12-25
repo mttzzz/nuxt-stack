@@ -8,9 +8,10 @@ const RUNNER = 'lanes/runner.Dockerfile'
 const RESET = 'lanes/db-reset.sql'
 const REFERENCE = 'node_modules/@mttzzz/nuxt-stack/src/test/guards/lane-reset.sql'
 const READINESS = '/api/health/ready'
-/* git — установке пакетов с GitHub, chromium — системные библиотеки браузера Playwright. */
+/* git is for installing packages from GitHub, chromium for the system libraries of the Playwright browser. */
 const RUNNER_PACKAGES = ['git', 'chromium']
-/* Бинари с shebang на node: без `--bun` ушли бы в Node, а в дорожке и в проде его нет. Путь к файлу с тем же словом — не вызов. */
+/* Binaries with a node shebang: without `--bun` they would run under Node, which neither the lane
+   nor production has. A file path containing the same word is not a call. */
 const NODE_BINARY = /(?<![\w./-])(?<name>nuxt|drizzle-kit|playwright)(?![\w./-])/gu
 
 const devCommand = (project: Checkout): string => list(at(project.toml(CONTRACT), 'dev.cmd')).join(' ')
@@ -18,7 +19,7 @@ const laneEnv = (project: Checkout): Record<string, unknown> => record(at(projec
 
 const BOT_TOKEN = /(?<![\w$])NUXT_TELEGRAM_\w*TOKEN(?![\w$])/gu
 
-/* Переменные, которыми Nuxt переопределяет ключи `runtimeConfig`: `telegram.botToken` → `NUXT_TELEGRAM_BOT_TOKEN`. */
+/* The variables Nuxt uses to override `runtimeConfig` keys: `telegram.botToken` → `NUXT_TELEGRAM_BOT_TOKEN`. */
 function envNames(config: unknown, prefix = 'NUXT'): string[] {
   return Object.entries(record(config)).flatMap(([key, value]) => {
     const name = `${prefix}_${key.replaceAll(/(?<=[a-z0-9])(?=[A-Z])/gu, '_').toUpperCase()}`
@@ -26,7 +27,7 @@ function envNames(config: unknown, prefix = 'NUXT'): string[] {
   })
 }
 
-/* Токены ботов, которые может прочитать приложение. Одного `.env.test` мало: дорожка получает секреты и без строки в нём. */
+/* The bot tokens the application can read. `.env.test` alone is not enough: the lane gets secrets even without a line in it. */
 async function botTokens(project: Checkout): Promise<string[]> {
   const declared = envNames(at(await project.nuxtConfig(), 'runtimeConfig')).join('\n')
   const texts = [
@@ -38,13 +39,13 @@ async function botTokens(project: Checkout): Promise<string[]> {
 }
 
 export interface LaneContractOptions {
-  /** Системные пакеты, которых ждут тесты проекта: `['ffmpeg']`. */
+  /** System packages the project's tests expect: `['ffmpeg']`. */
   packages?: readonly string[]
-  /** Токены ботов, оставленные дорожке намеренно: имя переменной и чем защищены настоящие люди. */
+  /** Bot tokens deliberately left to the lane: the variable name and what protects real people. */
   telegram?: Exceptions
 }
 
-/** Контракт дорожки: поды тем же Bun, что и прод, без Node — иначе скрипт молча работает не тем рантаймом. */
+/** Lane contract: pods run the same Bun as prod, without Node; otherwise a script silently runs on the wrong runtime. */
 export const laneContractGuard = defineGuard(
   'Контракт дорожки',
   (project, { packages = [], telegram = {} }: LaneContractOptions = {}) => ({
@@ -63,7 +64,7 @@ export const laneContractGuard = defineGuard(
         .filter((name) => !new RegExp(String.raw`(?:^|\s)${name}(?:\s|$)`, 'mu').test(runner))
         .map((name) => `${RUNNER}: не ставит ${name}`)
       if (/nodejs\.org|NODE_VERSION/u.test(runner)) problems.push(`${RUNNER}: ставит Node`)
-      /* Пакеты Debian тянут node и шим `node → bun` сами. */
+      /* Debian packages pull in node and a `node → bun` shim by themselves. */
       if (!runner.includes('rm -f /usr/local/bin/node /usr/bin/node')) {
         problems.push(`${RUNNER}: нет rm -f /usr/local/bin/node /usr/bin/node после установки пакетов`)
       }
@@ -80,7 +81,7 @@ export const laneContractGuard = defineGuard(
       return problems
     },
     'режим задач не задан всей дорожке'() {
-      /* [env] видят и тесты: потребители и расписания включились бы в тестовом сервере. Dev-процессу их задаёт его команда. */
+      /* Tests see [env] too: consumers and schedules would turn on in the test server. The dev process gets them from its command. */
       return ['NUXT_WORKERS', 'NUXT_JOBS_SCHEDULE']
         .filter((key) => key in laneEnv(project))
         .map((key) => `${CONTRACT}: ${key} в [env] включит задачи и в тестах — перенесите в команду [dev]`)
@@ -106,7 +107,7 @@ export const laneContractGuard = defineGuard(
   }),
 )
 
-/* SQL без комментариев и пробелов, вне строк — строчными: ключевые слова пишут и так и так. */
+/* SQL without comments and whitespace, lowercased outside strings: keywords are written both ways. */
 function normalizeSql(sql: string): string {
   return sql.replaceAll(
     /(?<literal>'(?:[^']|'')*')|--[^\n]*|\/\*[\s\S]*?\*\/|\s+|(?<code>[^'\s/-]+|[/-])/gu,
@@ -115,8 +116,8 @@ function normalizeSql(sql: string): string {
 }
 
 /**
- * Копия прода в дорожке не выполняет его задачи. Снапшот несёт живые задачи и расписания pg-boss, а в них письма настоящим людям:
- * сброс дорожки гасит их раньше, чем поднимется воркер.
+ * A copy of prod in a lane does not run prod's jobs. The snapshot carries live pg-boss jobs and schedules,
+ * and they include emails to real people: the lane reset shuts them down before the worker starts.
  */
 export const laneResetGuard = defineGuard('Сброс дорожки', (project) => ({
   'сброс гасит задачи и расписания pg-boss'() {
@@ -135,15 +136,16 @@ export const laneResetGuard = defineGuard('Сброс дорожки', (project)
 }))
 
 export interface LaneBucketsOptions {
-  /** Бакет прода: в файлах дорожки его быть не должно. */
+  /** Prod bucket: it must not appear in the lane files. */
   prod: string
-  /** Бакет дорожек и dev-серверов: о нём не знает выкатка. */
+  /** Bucket of the lanes and dev servers: the rollout knows nothing about it. */
   dev: string
-  /** Свой домен CDN бакета прода, если он есть. */
+  /** Custom CDN domain of the prod bucket, if there is one. */
   cdn?: string
 }
 
-/* Имя целиком: `my-app` внутри `my-app-dev` — другой бакет, а адрес с ним внутри (`my-app.example.com`) — тот же. */
+/* The whole name: `my-app` inside `my-app-dev` is a different bucket,
+   but an address containing it (`my-app.example.com`) is the same one. */
 function mentions(text: string, bucket: string): boolean {
   return new RegExp(String.raw`(?<![\w-])${bucket.replaceAll('.', String.raw`\.`)}(?![\w-])`, 'u').test(text)
 }
@@ -151,7 +153,7 @@ function mentions(text: string, bucket: string): boolean {
 const DEV_CORS = 'lanes/spaces/dev-bucket-cors.xml'
 const DEV_LIFECYCLE = 'lanes/spaces/dev-bucket-lifecycle.xml'
 
-/** Прод и дорожка ходят в разные бакеты: с общим удаление вложения в копии прода стирает настоящий файл. */
+/** Prod and a lane use different buckets: with a shared one, deleting an attachment in a copy of prod erases the real file. */
 export const laneBucketsGuard = defineGuard(
   'Бакеты прода и дорожки',
   (project, { prod, dev, cdn }: LaneBucketsOptions) => {
@@ -192,10 +194,10 @@ export const laneBucketsGuard = defineGuard(
         const lifecycle = project.text(DEV_LIFECYCLE)
         const required = [
           ...['PUT', 'GET', 'HEAD'].map((method) => `<AllowedMethod>${method}</AllowedMethod>`),
-          /* Их закрепляет подпись загрузки. */
+          /* The upload signature pins them. */
           ...['content-type', 'x-amz-acl'].map((header) => `<AllowedHeader>${header}</AllowedHeader>`),
         ].filter((tag) => !cors.includes(tag))
-        /* У каждой дорожки свой адрес, поэтому источник — по маске. */
+        /* Every lane has its own address, so the origin is a wildcard mask. */
         const origins = ['http', 'https']
           .filter((scheme) => !cors.includes(`<AllowedOrigin>${scheme}://*.`))
           .map((scheme) => `<AllowedOrigin>${scheme}://*.<домен дорожек></AllowedOrigin>`)

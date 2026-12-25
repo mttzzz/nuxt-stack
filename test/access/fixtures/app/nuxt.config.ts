@@ -1,4 +1,5 @@
-/* Проект с настоящим Better Auth на Postgres. Собирается копией во временном каталоге с пакетом в node_modules (app.test.ts). */
+/* A project with a real Better Auth on Postgres. Built as a copy in a temporary directory with the package
+   in node_modules (app.test.ts). */
 import { fileURLToPath } from 'node:url'
 
 const { FIXTURE_DSN, FIXTURE_DENIED_REDIRECT: deniedRedirect, FIXTURE_SSR } = process.env
@@ -6,7 +7,7 @@ const { FIXTURE_DSN, FIXTURE_DENIED_REDIRECT: deniedRedirect, FIXTURE_SSR } = pr
 export default defineNuxtConfig({
   modules: ['@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',
-  /* Обычно весь проект — SPA; с `FIXTURE_SSR` одну страницу рендерит и сервер. */
+  /* Normally the whole project is an SPA; with `FIXTURE_SSR` the server also renders one page. */
   ssr: FIXTURE_SSR === '1',
   ...(FIXTURE_SSR === '1' && { routeRules: { '/**': { ssr: false }, '/reports': { ssr: true } } }),
   devtools: { enabled: false },
@@ -16,7 +17,7 @@ export default defineNuxtConfig({
     access: { publicPages: ['/docs'], ...(deniedRedirect && { deniedRedirect }) },
   },
   hooks: {
-    /* Страница «модуля»: `definePageMeta` ей поставить негде. */
+    /* A "module" page: there is nowhere to put `definePageMeta` for it. */
     'pages:extend': (pages) => {
       const file = fileURLToPath(new URL('./app/module-pages/docs.vue', import.meta.url))
       pages.push({ name: 'docs', path: '/docs/:pathMatch(.*)*', file })

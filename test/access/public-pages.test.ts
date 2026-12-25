@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test'
 
 import { openPages, type RoutedPage } from '../../src/access/public-pages.ts'
 
-/* Адреса `stack.access.publicPages` против дерева страниц, каким его отдаёт `pages:resolved`. Та же настройка в сборке — в app.test.ts. */
+/* `stack.access.publicPages` addresses against the page tree as `pages:resolved` provides it.
+   The same setting in a build is in app.test.ts. */
 
 const pages = (): RoutedPage[] => [
   { path: '/' },

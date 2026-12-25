@@ -4,7 +4,7 @@ import { createRedisOutageTracker } from '../../src/redis/index.ts'
 
 const MINUTE_MS = 60_000
 
-/* Так выглядит рукопожатие, пока новый мастер не встал: TCP принимают и сразу закрывают. */
+/* This is what the handshake looks like until the new master is up: TCP is accepted and immediately closed. */
 const epipe = (): Error => Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })
 
 describe('createRedisOutageTracker', () => {

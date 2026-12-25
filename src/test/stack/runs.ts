@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url'
 
 import { argvOf, environOf, identify, parentOf } from './processes.ts'
 
-/* Прогоны и стенд, который они поднимают сами. Держит его отдельный процесс — `nuxt-stack test:server` с пометкой, — и живёт он, пока жив
-   хоть один прогон, принявший этот стенд. */
+/* Runs and the stand they bring up themselves. A separate process keeps it (`nuxt-stack test:server` with a
+   marker), and it lives as long as at least one run that has accepted this stand is alive. */
 
 export const STAND_LOG = '.tmp/test-stack/server.log'
 const RUNS = '.tmp/test-stack/runs'
@@ -18,29 +18,29 @@ const CLI = fileURLToPath(new URL('../../cli/index.ts', import.meta.url))
 const HELD = '--held='
 const LOG_TAIL_LINES = 40
 
-/** Описание стенда, который поднимают прогоны. */
+/** Description of the stand that the runs bring up. */
 export const STACK_FILE = 'test/stack.ts'
-/** С этим кодом держатель выходит, когда исходники изменились, пока он собирал: его запускают заново. */
+/** The holder exits with this code when the sources changed while it was building: it is started again. */
 export const SOURCES_CHANGED = 75
 
-/** Меняют только тесты пакета: проекту этот модуль недоступен. */
+/** Changed only by the package's tests: this module is not accessible to a project. */
 export const timing = {
-  /** Сколько серверу даётся на старт. */
+  /** How long the server is given to start. */
   startMs: 90_000,
-  /** Сколько прогон ждёт Postgres и Redis: после сна дорожки они поднимаются секунды. */
+  /** How long a run waits for Postgres and Redis: after the lane sleeps, they take seconds to come up. */
   servicesMs: 15_000,
-  /** Сколько ждать одного ответа службы. */
+  /** How long to wait for a single reply from a service. */
   answerMs: 3_000,
-  /** Сколько стенд ждёт следующего прогона: `bun test a && bun test b` обходится одним. */
+  /** How long the stand waits for the next run: `bun test a && bun test b` gets by with one stand. */
   lingerMs: 12_000,
-  /** Сколько прогон ждёт соседей: часть служб дорожки готова только после подъёма стенда. */
+  /** How long a run waits for neighbors: some of the lane's services are ready only after the stand is up. */
   neighboursMs: 180_000,
 }
 
-/** `held` — стенд живёт, пока живы прогоны; `manual` — поднят руками, и гасят его руками. */
+/** `held`: the stand lives while runs are alive; `manual`: started by hand, and stopped by hand. */
 type StandKind = 'held' | 'manual'
 
-/** Пометка держателя прогонов: порт его стенда. У поднятого руками её нет. */
+/** Marker of the run holder: the port of its stand. A stand started by hand has none. */
 export const heldPortOf = (argv: readonly string[]): string | undefined =>
   argv.find((arg) => arg.startsWith(HELD))?.slice(HELD.length)
 
@@ -56,8 +56,9 @@ async function tryLock(path: string): Promise<Server | undefined> {
 }
 
 /**
- * Принять стенд, поднять его и погасить может только владелец замка: иначе прогон принял бы сервер, который уже гасят. Замок — сокет в
- * абстрактном пространстве имён: ядро убирает его вместе с процессом, и отнимать замок у мёртвого не приходится.
+ * Only the lock owner may accept the stand, bring it up and shut it down: otherwise a run could accept a server
+ * that is already being shut down. The lock is a socket in the abstract namespace: the kernel removes it
+ * together with the process, so a lock never has to be taken away from a dead one.
  */
 export async function exclusively<T>(root: string, work: () => Promise<T>): Promise<T> {
   const path = `\0nuxt-stack:${createHash('sha256').update(root).digest('hex')}`
@@ -74,7 +75,7 @@ export async function exclusively<T>(root: string, work: () => Promise<T>): Prom
   }
 }
 
-/* Что прогон о себе уже решил — на диске, а не в памяти: прелоад исполняется заново в каждом файле и в каждом воркере. */
+/* What a run has already decided about itself is on disk, not in memory: the preload is executed anew in every file and in every worker. */
 const isNoted = (root: string, run: string, what: string): boolean => existsSync(join(root, RUNS, `${run}.${what}`))
 
 function note(root: string, run: string, what: string): void {
@@ -82,11 +83,11 @@ function note(root: string, run: string, what: string): void {
   writeFileSync(join(root, RUNS, `${run}.${what}`), '')
 }
 
-/** Какой стенд прогон уже принял. */
+/** Which stand the run has already accepted. */
 export const acceptedStand = (root: string, run: string): StandKind | undefined =>
   (['held', 'manual'] as const).find((kind) => isNoted(root, run, kind))
 
-/** Живые прогоны, принявшие стенд; записи умерших убирает. */
+/** Live runs that have accepted the stand; removes the records of dead ones. */
 export function liveRuns(root: string): string[] {
   const dir = join(root, RUNS)
   if (!existsSync(dir)) return []
@@ -100,16 +101,16 @@ export function liveRuns(root: string): string[] {
 }
 
 export function register(root: string, run: string, kind: StandKind): void {
-  /* Со стендом, поднятым руками, записи умерших больше убирать некому. */
+  /* With a stand started by hand, nothing else removes the records of dead runs. */
   liveRuns(root)
   note(root, run, kind)
 }
 
-/** Служб и соседей прогон ждёт один раз: не дождался — каждый следующий файл ждал бы их заново. */
+/** A run waits for services and neighbors only once: if it gave up, each following file would wait for them again. */
 export const hasWaited = (root: string, run: string): boolean => isNoted(root, run, 'waited')
 export const setWaited = (root: string, run: string): void => note(root, run, 'waited')
 
-/** Прогон, который уже принял стенд: сам процесс или кто-то из его предков. */
+/** A run that has already accepted the stand: the process itself or one of its ancestors. */
 export function acceptedRunOf(root: string, pid: number): string | undefined {
   for (let ancestor = pid; ancestor > 0; ancestor = parentOf(ancestor)) {
     const run = identify(ancestor)
@@ -119,13 +120,14 @@ export function acceptedRunOf(root: string, pid: number): string | undefined {
 }
 
 /**
- * Прогон, к которому относится этот процесс, — главный процесс раннера. Сначала ищем среди предков уже принявшего стенд: программа, которую
- * запустил тест, — часть прогона, и как новый прогон она ждала бы конца того, кто ждёт её.
+ * The run this process belongs to is the runner's main process. First we look among the ancestors for one that
+ * has already accepted the stand: a program started by a test is part of the run, and as a new run it would
+ * wait for the end of the one that is waiting for it.
  */
 export function currentRun(root: string): string {
   const accepted = acceptedRunOf(root, process.pid)
   if (accepted !== undefined) return accepted
-  /* `process.argv` в прелоаде Bun подменяет; `TEST_WORKER_INDEX` ставит своим воркерам Playwright. */
+  /* Bun replaces `process.argv` in the preload; Playwright sets `TEST_WORKER_INDEX` for its workers. */
   const isWorker = argvOf(process.pid).includes('--test-worker') || process.env.TEST_WORKER_INDEX !== undefined
   const run = identify(isWorker ? process.ppid : process.pid)
   if (run === undefined) throw new Error('Прогон уже закончился')
@@ -133,9 +135,10 @@ export function currentRun(root: string): string {
 }
 
 /**
- * Запускает держателя стенда. Через `sh`, который сразу выходит: своих детей `bun test` гасит после каждого файла, даже отвязанных. Код
- * выхода дописывает в журнал он же — от чего бы держатель ни умер. И он же начинает заново, если исходники изменились посреди сборки: новым
- * процессом, потому что описание стенда со всеми импортами прежний уже прочёл.
+ * Starts the test stand holder. Goes through `sh`, which exits immediately: `bun test` kills its children
+ * after every file, even detached ones. The same `sh` appends the exit code to the log, whatever the holder
+ * died of. It also starts over if the sources changed in the middle of the build: with a new process, because
+ * the old one has already read the stand description with all its imports.
  */
 export async function startHolder(root: string, run: string, port: string): Promise<void> {
   const log = join(root, STAND_LOG)
@@ -146,9 +149,10 @@ export async function startHolder(root: string, run: string, port: string): Prom
   const holder = ['bun', CLI, 'test:server', STACK_FILE, `${HELD}${port}`]
   const shell = spawn('sh', ['-c', script, 'sh', ...holder], {
     cwd: root,
-    /* То, с которым запустили прогон: своё прелоад успевает переписать значениями из `.env.test`, а стенду нужны настоящие адреса и
-       ключи — те же, что у поднятого руками. Без метки `lane exec`: оборванный запуск дорожка гасит по ней целиком, а на стенде может
-       идти и соседний прогон. */
+    /* The environment the run was started with: the preload manages to overwrite its own with the values from
+       `.env.test`, while the stand needs the real addresses and keys, the same as a manually started one has.
+       Without the `lane exec` mark: the lane kills an aborted launch as a whole by it, and a neighboring run
+       may also be using the stand. */
     env: { ...environOf(Number.parseInt(run, 10)), LANE_EXEC_ID: undefined },
     detached: true,
     stdio: ['ignore', output, output],
@@ -157,10 +161,10 @@ export async function startHolder(root: string, run: string, port: string): Prom
   await once(shell, 'exit')
 }
 
-/** Конец журнала достаётся первому отказу прогона: прелоад исполняется в каждом файле, и в сотне копий итог утонул бы. */
+/** The log tail goes to the run's first failure: the preload runs in every file, and in a hundred copies the summary would drown. */
 export function standFailure(root: string, run: string): Error {
   if (isNoted(root, run, 'told')) {
-    /* Без стека: вместе с ним Bun печатает и кусок исходника. */
+    /* No stack: with it Bun also prints a piece of the source. */
     const { stackTraceLimit } = Error
     Error.stackTraceLimit = 0
     const error = new Error(`Стенд не поднялся или погас: причина — в первой ошибке прогона и в ${STAND_LOG}`)
@@ -173,7 +177,7 @@ export function standFailure(root: string, run: string): Error {
   return new Error(`Стенд не поднялся или погас. Конец ${STAND_LOG}:\n${lines.slice(-LOG_TAIL_LINES).join('\n')}`)
 }
 
-/** Гасит стенд, когда прогонов не осталось. Последняя проверка — под замком: прогон мог принять стенд в последний миг. */
+/** Shuts down the stand when no runs are left. The last check is under the lock: a run may have taken the stand at the last moment. */
 export async function stopAfterRuns(root: string, stop: () => Promise<void>): Promise<void> {
   let lastSeen = Date.now()
   for (;;) {

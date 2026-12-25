@@ -2,17 +2,18 @@ import { expect, test } from 'bun:test'
 
 import { withoutApp, withoutData } from '../../src/open-pages/html.ts'
 
-/* Что остаётся от страницы `'document'` и от оболочки с ошибкой. То же на настоящей сборке, после всех хуков проекта, — app.test.ts. */
+/* What is left of a `'document'` page and of a shell with an error. The same on a real build, after all of
+   the project's hooks, is in app.test.ts. */
 
 const clean = async (html: string): Promise<string> => (await withoutApp(new Response(html))).text()
 
-/* Куски страницы по порядку: остаётся ли каждый. */
+/* Page pieces in order: whether each one stays. */
 const PIECES: readonly (readonly [piece: string, stays: boolean])[] = [
   ['<!DOCTYPE html><html lang="ru" class="dark"><head><meta charset="utf-8"><title>Карточка</title>', true],
   ['<script type="importmap">{"imports":{"#entry":"/_nuxt/entry.js"}}</script>', false],
   ['<script src="/foreign.js" async></script>', false],
   ['<script data-stack-keep="gallery">document.title = "</" + "p>"</script>', true],
-  /* Метка в чужом тексте ничего не значит. */
+  /* A marker inside someone else's text means nothing. */
   ['<script>var mark = "<b data-stack-keep>"</script>', false],
   ['<SCRIPT TYPE="module" SRC="/_nuxt/entry.js"></SCRIPT>', false],
   ['<script type="speculationrules">{"prefetch":[]}</script>', false],
@@ -27,7 +28,7 @@ const PIECES: readonly (readonly [piece: string, stays: boolean])[] = [
   ['<link rel="prefetch" href="/own.pdf" data-stack-keep>', true],
   ['<link rel="dns-prefetch" href="//cdn.example.com"><link rel="icon" href="/favicon.ico">', true],
   ['<link rel="apple-touch-icon" href="/icon.png"><link rel="canonical" href="https://example.com/cards/1">', true],
-  /* Имя клиента уходит в описание страницы как есть: для парсера это значение атрибута, а не тег. */
+  /* The client's name goes into the page description as is: for the parser it is an attribute value, not a tag. */
   ['<meta name="description" content="ООО <script> и партнёры <link rel=manifest>">', true],
   ['</head><body class="card">', true],
   ['<p>&lt;script&gt;</p><noscript>Включите JavaScript</noscript>', true],
@@ -35,7 +36,7 @@ const PIECES: readonly (readonly [piece: string, stays: boolean])[] = [
   ['</body></html>', true],
 ]
 
-/* Холст, ради которого Safari показывает страницу сразу: в самом начале тела. */
+/* The canvas that makes Safari show the page immediately: at the very start of the body. */
 const CANVAS = /(?<=<body[^>]*>)<canvas aria-hidden="true" style="[^"]*"><\/canvas>/u
 
 test('остаётся всё, кроме скриптов и того, что нужно только им', async () => {

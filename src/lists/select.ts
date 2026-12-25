@@ -15,32 +15,32 @@ import { assertNoNul, MAX_LIMIT, type NoFilters, parseFilters, single } from './
 import { refuseQuery, refuseScope } from './refusal.ts'
 import { searchWhere } from './search.ts'
 
-/* ВАРИАНТЫ ДЛЯ СЕЛЕКТА: `?search=&limit=` — список, `?selectedIds=a,b` — подписи уже выбранного. Права (`scope`) действуют и на то, и на
-   другое: отдельный поиск по id отдавал бы чужие записи. */
+/* OPTIONS FOR A SELECT: `?search=&limit=` is the list, `?selectedIds=a,b` is the labels of what is already
+   selected. Permissions (`scope`) apply to both: a separate lookup by id would return other people's records. */
 
 export interface SelectItem {
   value: string | number
   label: string
 }
 
-/** Что знает выборка в `runSelect`. */
+/** What the query in `runSelect` knows. */
 export interface SelectInput<TFilters> {
   user: SessionUser
   filters: TFilters
 }
 
 export interface SelectContext<TFilters> extends SelectInput<TFilters> {
-  /** Для параметров маршрута и заголовков. */
+  /** For route parameters and headers. */
   event: ProtectedEvent
 }
 
-/** Экземпляр drizzle проекта. */
+/** The project's drizzle instance. */
 export type SelectDatabase = Pick<PgAsyncDatabase<PgQueryResultHKT, AnyRelations>, 'select'>
 
 interface CommonSelect<TSchema extends z.ZodType> {
-  /** Размер списка, когда `limit` не прислали: от 1 до 200, по умолчанию 20. */
+  /** List size when `limit` was not sent: from 1 to 200, default 20. */
   limit?: number
-  /** Схема остальных ключей адреса. */
+  /** Schema of the other URL keys. */
   filters?: TSchema
 }
 
@@ -53,11 +53,11 @@ export interface TableSelect<
   db: SelectDatabase
   table: TTable
   id: AnyPgColumn
-  /** Колонки и выражения поиска; по первой же и порядок, если нет `orderBy`. */
+  /** Search columns and expressions; the first one also sets the order if there is no `orderBy`. */
   search: readonly (AnyPgColumn | SQL)[]
-  /** Чьи записи видно — и в списке, и по id. */
+  /** Whose records are visible, both in the list and by id. */
   scope: 'all' | ((context: TContext) => Scope | Promise<Scope>)
-  /** Что ещё не предлагать (уволенный, архив): только список, выбранное раньше остаётся видно. */
+  /** What else not to offer (dismissed employee, archive): list only, a previous selection stays visible. */
   offered?: (context: TContext) => SQL | undefined | Promise<SQL | undefined>
   orderBy?: readonly (AnyPgColumn | SQL)[]
   toItem: (row: InferSelectModel<NoInfer<TTable>>) => TItem
@@ -72,7 +72,7 @@ export interface LoadSelect<
   TContext = SelectContext<z.output<NoInfer<TSchema>>>,
 > extends CommonSelect<TSchema> {
   load: (input: { search: string | null; limit: number; ctx: TContext }) => Promise<readonly TRow[]>
-  /** Права — здесь же: чужой id не должен вернуться. */
+  /** Permissions belong here too: someone else's id must not be returned. */
   byIds: (ids: string[], ctx: TContext) => Promise<readonly TRow[]>
   toItem: (row: NoInfer<TRow>) => TItem
   table?: never
@@ -153,7 +153,7 @@ async function execute<TContext>(
 ): Promise<SelectItem[]> {
   assertNoNul(query)
   const search = single(query, 'search')?.trim() || null
-  /* Мусор в `limit` — размер по умолчанию: список всё равно нужен. */
+  /* Garbage in `limit` means the default size: the list is still needed. */
   const wanted = query.limit
   const limit =
     typeof wanted === 'string' && /^\d+$/u.test(wanted)
@@ -171,12 +171,12 @@ async function execute<TContext>(
   return [...selected.filter((item) => !listed.has(String(item.value))), ...found]
 }
 
-/* Право проверяет своя ручка: `ability` здесь молча ничего бы не закрыла, поэтому её запрещает тип. */
+/* The permission is checked by your own endpoint: `ability` here would silently protect nothing, so the type forbids it. */
 interface NoAbility {
   ability?: never
 }
 
-/** Селект без обёртки: когда ручка заворачивается по-своему. Вход и право проверяете до вызова, `scope` действует как обычно. */
+/** Select without the wrapper: for an endpoint wrapped its own way. Check login and permission before the call; `scope` works as usual. */
 export function runSelect<TTable extends PgTable, TItem extends SelectItem, TSchema extends z.ZodType = NoFilters>(
   input: ListInput,
   options: NoAbility & TableSelect<TTable, TItem, TSchema, SelectInput<z.output<NoInfer<TSchema>>>>,
@@ -194,11 +194,11 @@ export async function runSelect(
 }
 
 interface Guarded {
-  /** Без неё список открыт любому, кто вошёл. */
+  /** Without it the list is open to anyone who is logged in. */
   ability?: Ability
 }
 
-/** Ручка селекта: по типу ответа Nuxt выводит тип `$fetch`. */
+/** Select endpoint: Nuxt infers the `$fetch` type from the response type. */
 export type SelectHandler<TItem> = EventHandlerWithFetch<EventHandlerRequest, Promise<TItem[]>>
 
 export function defineSelectHandler<

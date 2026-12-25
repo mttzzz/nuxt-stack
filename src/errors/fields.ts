@@ -1,6 +1,6 @@
 export type Fields = Record<string, unknown>
 
-/** Поля читать можно у любого объекта: ошибки приходят какими угодно. */
+/** Fields can be read from any object: errors come in any shape. */
 export function isFields(value: unknown): value is Fields {
   return typeof value === 'object' && value !== null
 }

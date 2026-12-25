@@ -19,10 +19,10 @@ export const test = standTest(base, {
 
 export { expect }
 
-/** Адрес чужого сервера: не loopback, и браузер достал бы до него, не стой запрет. */
+/** Address of a foreign server: not loopback, and the browser would reach it were it not for the block. */
 export const foreign = process.env.FOREIGN ?? ''
 
-/** Запрос и сокет со страницы: что бы с ними ни стало, сам тест не падает. */
+/** A request and a socket from the page: whatever happens to them, the test itself does not fail. */
 export async function ask(page: import('@playwright/test').Page, url: string): Promise<string> {
   return page.evaluate(async (target) => {
     if (target.startsWith('ws')) {

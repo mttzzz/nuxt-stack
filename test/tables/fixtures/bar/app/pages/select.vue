@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Селект формы, который ищет по ручке. */
+/* A form select that searches through an endpoint. */
 import { useSelectSearch } from '@mttzzz/nuxt-stack/tables'
 
 const owner = ref<number>()
