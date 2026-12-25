@@ -456,6 +456,11 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(async () => isLost)
       /* Both Nuxt UI and, three seconds later, the package have their try. */
       await page.waitForTimeout(4000)
+      /* The first click has no words yet, and what it left behind must not swallow those of the next one. */
+      await page.context().setOffline(true)
+      await link().click()
+      await page.waitForTimeout(300)
+      await page.context().setOffline(false)
       await page.unroute(`**/${notice}`)
       const asked = page.waitForResponse(`**/${notice}`)
       await page.evaluate(() => window.dispatchEvent(new Event('online')))
