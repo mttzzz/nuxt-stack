@@ -101,13 +101,25 @@ const saved = await uploadFiles(files, {
 - `file.type` — настоящий тип по первым байтам, если правило называет форматы: PNG под именем `.jpg` придёт как `image/png`. Перекодируете файл — кладите
   его под тем же ключом.
 - Предел из настроек — вторым правилом в ручке билета: `const problem = fileRule({ maxMb: settings.maxMb }).check(file)`.
-- Отказы — со словами для человека: 400 и 422. Код `UPLOAD_NOT_FOUND` — файл надо загрузить заново; `uploadFiles` со следующим вызовом сделает это сам.
+- Refusals carry words for a person: 400 and 422. The code `UPLOAD_NOT_FOUND` means the file has to be uploaded again, and `uploadFiles` does that
+  itself: at once when it had sent files it remembered — the same `File` may have gone to another form before — and with the next call otherwise.
 
-## Удаление
+## Deleting
 
-Файлы стирает одна уборка, `collect`, раз в час: невостребованные сутки и те, что отдал `release`. Раньше срока их не стирает никто, поэтому откат
-удаления ничего не теряет, а упавшее хранилище или под только откладывают уборку. `release` берёт из базы и ключи, и публичные адреса; что лежит не в
-каталоге цели, не тронет. `onDelete(key)` зовётся перед файлом: превью, запись в кеше.
+One clean-up erases files, `collect`, once an hour: those nobody wrote within a day, and those `release` handed over. Nothing is erased earlier, so a
+rolled-back deletion loses nothing, and a storage or a pod that is down only postpones the work. The other side of it: a deleted file, a replaced
+public avatar too, stays reachable by its address for up to an hour. `onDelete(key)` is called before the file: previews, a cache entry. Tickets of
+a purpose this build does not know are left alone, with a line in the log: their files stay until the purpose is back under that name.
+
+`release` takes keys and public addresses as the database holds them, but only inside `folder(target)`: otherwise a record holding a foreign address
+would delete someone else's file. Anything else stays in the storage and is named in the log. Files of an older layout are accepted once the purpose
+names their folders — for `release` only, nothing is written there:
+
+```ts
+contract: { rule: FILE_RULES.contract, folder: (dealId) => `deals/${dealId}/files`, formerFolders: (dealId) => [`deals/${dealId}`] },
+```
+
+Name them as narrowly as the old layout allows: a former folder opens everything under it to the records of that target.
 
 ## Когда браузер не достаёт до хранилища
 
@@ -119,9 +131,10 @@ export default uploads.relay
 stack: { server: { bodyLimitsMb: { '/api/uploads': 500 } } }
 ```
 
-С `relayUrl` файл, который не принял сам бакет, едет через сервер потоком: 200 МБ прибавляют ему единицы мегабайт памяти. Молчащий хост вкладка ждёт пять секунд
-и только на первом файле. Годится и бакету, где не настроен CORS: заработает CORS — файлы сами пойдут напрямую. Middleware проекта — на `defineMiddleware`
-из `nitro`: на `nuxt/server` он складывает тело каждого запроса в память целиком.
+With `relayUrl`, a file the storage did not take travels through the server as a stream: 200 MB add single megabytes to its memory. The tab takes a
+storage for unreachable only when no answer came and not a byte had left; a refusal or a connection cut later concerns that file alone. A silent host
+is waited for five seconds, on the first file only. A bucket without CORS works this way too, and once CORS is set up, files go direct by themselves.
+Write the project's middleware with `defineMiddleware` from `nitro`: with `nuxt/server` every request body is held in memory whole.
 
 ## Ночная сверка
 
@@ -130,9 +143,10 @@ const refs = await db.select({ key: dealFiles.key }).from(dealFiles)
 const { lost, orphans } = await uploads.audit(refs.map(({ key }) => key))
 ```
 
-`lost` — записи, у которых нет файла, `orphans` — файлы старше двух суток, на которые никто не ссылается; ничего не меняет. Передавайте ключи или публичные
-адреса из всех таблиц сразу: файл, о котором не сказали, окажется лишним. Копии, которых в базе нет (превью), отсейте по каталогу сами. Файлы, до которых не
-дошла остановившаяся уборка, тоже попадут в `orphans`.
+`lost` are records whose file is not there, `orphans` are files older than two days that nothing refers to; nothing is changed. Pass keys or public
+addresses from all tables at once: a file that was not named counts as extra. The audit looks under the `folder` of each purpose, so former folders
+with another beginning are not compared. Filter out the copies that have no row (previews) by folder yourself. Files a stopped clean-up has not
+reached show up in `orphans` too.
 
 ## Ловушки
 
