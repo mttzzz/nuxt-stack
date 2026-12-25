@@ -8,6 +8,8 @@
   `aria-label` on a button without words; until then write the number down as `known`.
 - **New guard `lockedCommits`.** A commit replaced by hand in `bun.lock` leaves the archive and its checksum of the former one, and `bun install --frozen-lockfile`
   installs the old code without a word. Edit `package.json` only and run `bun install`; what is installed says `node_modules/@mttzzz/nuxt-stack/.bun-tag`.
+- **Safari: a list scrolled deep and then shortened by a search opens at its first row again.** After the search was cleared it showed its middle: Safari moves
+  a shortened list without telling the page. `useListScroll` is cured too, for a table of your own.
 - **The code of notices is asked for again when the network is back.** Lost to a short break right after opening, it never came, and later losses were silent.
 - **`nuxt-stack check:live --sign-in password`** for a portal without codes by mail: its sign-in form is asked at `/sign-in/email`.
 - **`accessTable`, `self`:** the caller now stands in place of any person, not only of those in `people`: any record that is a row of the
