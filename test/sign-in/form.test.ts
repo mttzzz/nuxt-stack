@@ -349,6 +349,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await focused(page, field)
     await page.keyboard.press('Enter')
     await focused(page, cells(page).first())
+    /* Фокус в ячейке раньше ответа, а с ответом форма запоминает отправленный код. */
+    await page.getByText(`Код отправлен на ${EMAIL}`).waitFor()
 
     await page.evaluate(() => {
       for (const key of Object.keys(localStorage)) localStorage.setItem(key, 'не адрес')
