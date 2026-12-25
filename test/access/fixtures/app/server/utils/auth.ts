@@ -1,6 +1,7 @@
 import {
   clientAddressOptions,
   createBetterAuthLogHandler,
+  portal,
   rethrowSessionReadFailure,
 } from '@mttzzz/nuxt-stack/better-auth'
 import { createLogger } from '@mttzzz/nuxt-stack/logger'
@@ -31,6 +32,9 @@ export const auth = betterAuth({
     log: createBetterAuthLogHandler({ logger: createLogger('auth'), publicOrigin: 'http://app.example.test' }),
   },
   plugins: [
+    /* The tab of this fixture lives behind `portal()`: its early request of the session, its sign-in and sign-out read answers without the
+       session token. Named beyond the sign-in: what the fixture's tests call. */
+    portal({ open: ['/sign-up/email', '/sign-in/email', '/update-user'] }),
     /* Писать некуда: код тест читает из базы. */
     emailOTP({ async sendVerificationOTP() {} }),
     customSession(async ({ session, user }) => {
