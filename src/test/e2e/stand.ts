@@ -7,7 +7,14 @@
 import type * as playwright from '@playwright/test'
 
 import { publicBaseUrl, storageConfigFromEnv } from '../../storage/credentials.ts'
-import { finishTest, isMeasured, measureBeforeClose, startTest, summarizeAtExit } from '../inspect/e2e.ts'
+import {
+  finishTest,
+  isMeasured,
+  measureBeforeClose,
+  type StandContext,
+  startTest,
+  summarizeAtExit,
+} from '../inspect/e2e.ts'
 import { argvOf } from '../stack/processes.ts'
 
 export interface StandOptions {
@@ -80,8 +87,7 @@ export function standHosts(stack: StandOptions['stack'], addresses: readonly str
   )
 }
 
-async function guard(context: playwright.BrowserContext, { own, foreign }: Rules): Promise<void> {
-  measureBeforeClose(context)
+async function guard(context: playwright.BrowserContext, { own, foreign }: Rules, stand: StandContext): Promise<void> {
   const complain = (problem: string): void => {
     if (!isMeasured(context)) problems.push(problem)
   }
@@ -107,6 +113,8 @@ async function guard(context: playwright.BrowserContext, { own, foreign }: Rules
     complain(`чужой запрос: ${route.request().method()} ${route.request().url()}`)
     await route.abort()
   })
+  /* After the stand's own route: from here on a route is the test's answer. */
+  measureBeforeClose(context, stand)
 }
 
 /* All contexts: the `page` fixtures, `browser.newContext()` and `browser.newPage()` go through `newContext`. */
@@ -114,7 +122,7 @@ function guardBrowser(browser: playwright.Browser, rules: Rules): void {
   const newContext = browser.newContext.bind(browser)
   browser.newContext = async (options?: playwright.BrowserContextOptions) => {
     const context = await newContext(options)
-    await guard(context, rules)
+    await guard(context, rules, { newContext, options: options ?? {}, foreign: rules.foreign })
     return context
   }
 }

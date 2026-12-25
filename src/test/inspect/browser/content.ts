@@ -102,14 +102,19 @@ const englishError: Rule = (_, add) => {
   }
 }
 
+/* How far a white or a black background may be tinted, of 255. */
+const MAX_TINT = 96
+
 /* The color may also come in oklch: the canvas computes the number from it. */
 function brightnessOf(color: string, canvas: CanvasRenderingContext2D): number | undefined {
   canvas.clearRect(0, 0, 1, 1)
   canvas.fillStyle = color
   canvas.fillRect(0, 0, 1, 1)
   const [red = 0, green = 0, blue = 0, alpha = 0] = canvas.getImageData(0, 0, 1, 1).data
-  /* A translucent color is decided by the backdrop, and we measure that one ourselves. */
-  return alpha < 242 ? undefined : (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
+  /* A translucent color is decided by the backdrop, and we measure that one ourselves. A saturated one, a yellow warning say, is the same
+     in both themes: a theme left behind is a white or a black one. */
+  const isColor = Math.max(red, green, blue) - Math.min(red, green, blue) > MAX_TINT
+  return alpha < 242 || isColor ? undefined : (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
 }
 
 /** A picture fills the element: its background is seen only until the picture has come. */

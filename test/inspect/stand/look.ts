@@ -138,6 +138,25 @@ export const DEFECTS: Record<string, Defect> = {
       <tbody>${'<tr><td>Просмотр заказов</td><td><input type="checkbox" aria-label="право"></td></tr>'.repeat(40)}</tbody>
     </table></div></main>`,
   },
+  /* A pinned column that leaves no side free: whatever way the table is scrolled, the button stays under it. */
+  '/pinned-wide': {
+    rule: 'закреплённое закрыло',
+    html: `<main><h1>Матрица прав</h1><div style="overflow:auto"><table style="width:900px"><tbody>${'<tr><td style="position:sticky;left:0;background:#eef"><div style="width:364px">Просмотр заказов</div></td><td><button aria-label="Разрешить" style="width:40px;height:40px">+</button></td><td style="width:400px"></td></tr>'.repeat(
+      3,
+    )}</tbody></table></div></main>`,
+  },
+  /* A defect far below the first screen. */
+  '/below-fold': {
+    rule: 'за краем',
+    html: `<main><h1>Отчёт склада</h1><div style="height:1400px">Таблица</div><div style="overflow:hidden">
+      <button style="width:500px;height:40px;background:#0a0;border:0">Выгрузить отчёт</button>
+    </div></main>`,
+  },
+  /* One defect in every row: one cause. */
+  '/glued-rows': {
+    rule: 'слова слиплись',
+    html: `<main><h1>Склады области</h1><ul>${'<li style="display:flex"><div>Склад</div><div>Конечный</div></li>'.repeat(5)}</ul></main>`,
+  },
   '/unreachable': {
     rule: 'не долистать',
     html: `<div style="position:fixed;inset:0;overflow:hidden;display:flex;flex-direction:column">
@@ -242,6 +261,22 @@ export const CORRECT: Record<string, string> = {
       <td style="overflow:hidden">Новая заявка</td><td style="overflow:hidden">В работе</td>
       <td style="overflow:hidden"><button aria-label="Удалить статус" style="width:40px;height:40px">×</button></td>
     </tr></tbody></table></div>
+  </main>`,
+  /* A column pinned on one side: what it hides comes into view when the table is scrolled sideways. */
+  '/ok-pinned-column': `<main><h1>Права ролей</h1><div style="overflow:auto"><table style="width:900px"><tbody>${'<tr><td style="position:sticky;left:0;background:#eef"><div style="width:190px">Просмотр заказов</div></td><td><button aria-label="Разрешить" style="width:40px;height:40px">+</button></td><td style="width:600px"></td></tr>'.repeat(
+    3,
+  )}</tbody></table></div></main>`,
+  /* A notice lies over the page text, and its words end where the covered words begin. */
+  '/ok-toast-over-text': `<main>
+    <h1>Заметки проекта</h1>
+    <p style="position:absolute;left:150px;top:100px;margin:0">первое сообщение</p>
+    <div role="status" style="position:fixed;left:0;top:92px;width:200px;height:40px;background:#fff;border:1px solid #999">
+      <span style="position:absolute;left:0;top:7px;width:149px;text-align:right">сбой</span>
+    </div>
+    <p style="position:absolute;left:0;top:200px;width:150px;margin:0;text-align:right">последнее слово</p>
+    <div role="status" style="position:fixed;left:130px;top:192px;width:200px;height:40px;background:#fff;border:1px solid #999">
+      <span style="position:absolute;left:19px;top:7px">итог</span>
+    </div>
   </main>`,
   '/ok-table': `<main>
     <h1>Клиенты области</h1>

@@ -60,6 +60,40 @@ export const PORTAL: Record<string, StandPage> = {
     html: '<main><h1>Сейчас откроем</h1></main>',
     script: () => location.replace('/ok-lists'),
   },
+  /* A long page of cards, as a dashboard draws them: each card has a body of its own. */
+  '/ok-cards': {
+    html: `<style>html, body { height: auto; margin: 0 } body { overflow: hidden }</style>
+      <div style="position:fixed;inset:0;display:flex;flex-direction:column">
+        <h1 style="margin:8px">Карточка договора</h1>
+        <main data-slot="body" style="flex:1;overflow-y:auto;padding:16px">${Array.from(
+          { length: 12 },
+          (_, index) => `<section data-slot="body" style="height:800px">Раздел ${index + 1}</section>`,
+        ).join('')}</main>
+      </div>`,
+  },
+  /* A list grouped by city: the first row heads a group, and a card is behind a button of a data row. */
+  '/stock-grouped': {
+    html: `<main><h1>Склад по городам</h1><table><tbody>
+      <tr><td><button id="fold">Склад Минск</button></td><td></td><td></td></tr>
+      <tr><td><input type="checkbox" aria-label="Выбрать"></td><td>Стол</td><td><button id="view">Смотреть</button></td></tr>
+    </tbody></table></main>`,
+    script: () => kit.on('view', 'click', () => (location.href = '/orders/42')),
+  },
+  /* A drag handle takes the first cell, drawn without a button. */
+  '/stock-drag': {
+    html: `<main><h1>Статусы склада</h1><table><tbody><tr id="row" tabindex="0" style="cursor:pointer">
+      <td><span style="display:inline-block;width:24px;cursor:move">⠿</span></td><td>Новый</td>
+    </tr></tbody></table></main>`,
+    script: () =>
+      kit.$('row').addEventListener('click', (event) => {
+        if (!(event.target as Element).closest('td:first-child')) location.href = '/orders/42'
+      }),
+  },
+  /* Forwards a signed-in user; a guest is sent to sign in, and that is not where the page leads. */
+  '/do': {
+    html: '<main><h1>Открываем счета</h1></main>',
+    script: () => location.replace(document.cookie.includes('role=') ? '/ok-lists' : '/auth/signin?redirect=/ok-lists'),
+  },
   '/orders/42': { html: '<main><h1>Заказ</h1><p>Итого: NaN BYN</p></main>' },
   '/salary': {
     html: '<main><h1>Премии отдела</h1><ul id="list">Загрузка…</ul></main>',

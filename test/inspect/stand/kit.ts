@@ -34,6 +34,8 @@ export interface Kit {
   form: (send: () => Promise<void>) => void
   /** The `open` button shows and hides the window; `byEscape: false`: Escape does not close it. */
   popover: (html: string, options?: { byEscape: boolean }) => void
+  /** The button opens a popup that follows it, as floating-ui places one. */
+  anchored: (id: string, html: string) => void
   /**
    * A list whose search is not in the address, and a card behind every row, as in an application: the address changes, the page is not loaded
    * again. `isKept` — the query is there after the way back.
@@ -160,6 +162,20 @@ export function installKit(routes: string[]): void {
     void list()
   }
 
+  function anchored(id: string, html: string): void {
+    const holder = document.body.appendChild(document.createElement('div'))
+    const place = (): void => {
+      const box = $(id).getBoundingClientRect()
+      const popper = holder.querySelector<HTMLElement>('[data-reka-popper-content-wrapper]')
+      if (popper) Object.assign(popper.style, { position: 'fixed', left: `${box.left}px`, top: `${box.bottom + 4}px` })
+    }
+    on(id, 'click', () => {
+      holder.innerHTML = `<div data-reka-popper-content-wrapper>${html}</div>`
+      place()
+    })
+    addEventListener('resize', place)
+  }
+
   const matched = (path: string): { path: string }[] =>
     routes
       .filter((route) => new RegExp(`^${route.replaceAll(/:\w+\(\)/gu, '[^/]+')}$`, 'u').test(path.split('?')[0]!))
@@ -186,6 +202,7 @@ export function installKit(routes: string[]): void {
       live,
       form,
       popover,
+      anchored,
       cardList,
     } satisfies Kit,
     useNuxtApp: () => ({

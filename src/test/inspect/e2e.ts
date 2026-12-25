@@ -20,14 +20,30 @@ import {
 } from './findings.ts'
 import { pageOf } from './keys.ts'
 import { call, prepare } from './page.ts'
-import { within } from './wait.ts'
+import { type Photograph, photographer } from './pictures.ts'
+import { until, within } from './wait.ts'
 
 const PHONE = { width: 390, height: 844 }
 /** A page that does not respond holds up a test no longer than this. */
-const LIMIT_MS = 2_000
+const LIMIT_MS = 5_000
+/** A page loaded anew on a phone comes from scratch. */
+const LOAD_MS = 10_000
+/** Pictures of what was found come after it is recorded, in their own time. */
+const PICTURES_MS = 3_000
 /** A frame or two: the page reacts to the new width and to the end of animations. */
 const FRAME_MS = 50
 const SETTLE_MS = 200
+const PICTURES = join(REPORTS, 'pictures', 'e2e')
+
+/** What the stand knows of a context, for measuring it on a phone. */
+export interface StandContext {
+  /** A context without the stand's guard. */
+  newContext: (options: playwright.BrowserContextOptions) => Promise<playwright.BrowserContext>
+  /** What the context was opened with. */
+  options: playwright.BrowserContextOptions
+  /** Addresses the browser must not visit. */
+  foreign: RegExp
+}
 
 /* One line per test: the main process of the run combines them. */
 interface TestRecord {
@@ -39,8 +55,11 @@ interface TestRecord {
 /* A Playwright worker is a separate process, tests in it run one at a time. */
 const open = new Set<playwright.BrowserContext>()
 const quiet = new WeakSet<playwright.BrowserContext>()
+/* Contexts whose test answers requests itself: a page loaded anew would not get its answers. */
+const answering = new WeakSet<playwright.BrowserContext>()
 let test: playwright.TestInfo | undefined
 let record: TestRecord = { pages: 0, failures: [], seen: [] }
+let photograph: Photograph | undefined
 
 /** The page is being measured: whatever it says meanwhile was not caused by the test. */
 export const isMeasured = (context: playwright.BrowserContext): boolean => quiet.has(context)
@@ -49,9 +68,9 @@ const lookAgain = ({ file, line }: playwright.TestInfo): string =>
   `bun --bun playwright test ${relative(process.cwd(), file)}:${String(line)}`
 
 /** Does the work with the page and never fails the test: if it did not work out, a line in the report and `false`. */
-async function attempt(page: playwright.Page, work: () => Promise<void>): Promise<boolean> {
+async function attempt(page: playwright.Page, work: () => Promise<void>, limitMs = LIMIT_MS): Promise<boolean> {
   try {
-    await within(LIMIT_MS, work())
+    await within(limitMs, work(), 'замер')
     return true
   } catch (error) {
     const reason = error instanceof Error ? error.message.split('\n')[0]! : String(error)
@@ -74,43 +93,126 @@ async function steadyFindings(page: playwright.Page): Promise<Finding[]> {
   return found.filter(({ rule, kind }) => still.has(`${rule} | ${kind}`))
 }
 
-async function measurePage(page: playwright.Page, look: string, isLast: boolean): Promise<void> {
+/** Records what is on the page now. */
+async function keep(page: playwright.Page, look: string, step: string): Promise<Seen[]> {
+  const into = record
   const route = pageOf(await call(page, 'route'))
-  const measure = async (step: string): Promise<void> => {
-    const found = await steadyFindings(page)
-    record.seen.push(...found.map((finding) => ({ ...finding, page: route, step, look })))
-  }
-  const size = page.viewportSize()
-  await measure(size === null ? 'окно' : `${size.width} px`)
-  record.pages += 1
-  /* Almost everything breaks on a phone, while scenarios run on desktop. */
-  if (!isLast || size === null || size.width < 640) return
-  await page.setViewportSize(PHONE)
-  await delay(FRAME_MS)
-  await measure(`${PHONE.width} px`)
+  const found = (await steadyFindings(page)).map((finding) => ({ ...finding, page: route, step, look }))
+  into.seen.push(...found)
+  return found
 }
 
-async function measureContext(context: playwright.BrowserContext, { isLast }: { isLast: boolean }): Promise<void> {
+/** A picture of each new cause; a slow or failed one loses nothing. */
+async function takePictures(page: playwright.Page, found: Seen[]): Promise<void> {
+  photograph ??= photographer(PICTURES, readKnown() ?? {})
+  await within(PICTURES_MS, photograph(page, found)).catch(() => {})
+}
+
+async function measureOwn(page: playwright.Page, look: string): Promise<Seen[]> {
+  const into = record
+  const size = page.viewportSize()
+  const found = await keep(page, look, size === null ? 'окно' : `${size.width} px`)
+  into.pages += 1
+  return found
+}
+
+/* A finger on a computer: what a phone's styles show is shown, and the touch rules run. Chromium only, elsewhere they stay off. */
+async function emulateTouch(page: playwright.Page): Promise<void> {
+  try {
+    const session = await page.context().newCDPSession(page)
+    await session.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+  } catch {
+    /* Not Chromium. */
+  }
+}
+
+/* The address loaded anew on a phone, with the test's session: what a person opening it there would see. */
+async function measureAnew(
+  url: string,
+  look: string,
+  context: playwright.BrowserContext,
+  { newContext, options, foreign }: StandContext,
+): Promise<void> {
+  const { recordVideo: _video, recordHar: _har, ...kept } = options
+  const phone = await newContext({
+    ...kept,
+    viewport: PHONE,
+    isMobile: context.browser()?.browserType().name() !== 'firefox',
+    hasTouch: true,
+    storageState: await context.storageState(),
+  })
+  try {
+    /* The copy of the page changes nothing on the stand and reaches nobody outside. */
+    await phone.route('**/*', (route) =>
+      ['GET', 'HEAD', 'OPTIONS'].includes(route.request().method()) ? route.fallback() : route.abort(),
+    )
+    await phone.route(foreign, (route) => route.abort())
+    const page = await phone.newPage()
+    await page.goto(url, { waitUntil: 'networkidle', timeout: LOAD_MS })
+    await prepare(page)
+    await until(() => call(page, 'isReady'), LIMIT_MS)
+    await takePictures(page, await keep(page, look, `${PHONE.width} px`))
+  } finally {
+    await phone.close()
+  }
+}
+
+/* Almost everything breaks on a phone, while scenarios run on desktop. Resizing keeps the state the test reached, so the page itself is
+   resized, unless that would show what no phone shows: then its address is loaded anew on a phone, which the test's answers do not reach. */
+async function measurePhone(page: playwright.Page, look: string, stand: StandContext): Promise<void> {
+  const size = page.viewportSize()
+  if (size === null || size.width < 640) return
+  if (!(await call(page, 'isSkewed'))) {
+    await page.setViewportSize(PHONE)
+    await emulateTouch(page)
+    await delay(FRAME_MS)
+    if (!(await call(page, 'isSkewed'))) return takePictures(page, await keep(page, look, `${PHONE.width} px`))
+  }
+  if (!answering.has(page.context())) await measureAnew(page.url(), look, page.context(), stand)
+}
+
+/** `stand` is given for a context that closes: then its pages are also measured on a phone. */
+async function measureContext(context: playwright.BrowserContext, stand?: StandContext): Promise<void> {
   /* A failed test stopped at a random point: it gets fixed first. */
   if (test?.status !== 'passed') return
   const look = lookAgain(test)
   const pages = context.pages().filter((page: playwright.Page) => /^https?:/u.test(page.url()))
   /* The page's answer arrives after everything it said earlier: it separates what the test caused from what the measurement causes. */
-  const answered = await Promise.all(pages.map((page: playwright.Page) => attempt(page, () => prepare(page))))
+  const ready = await Promise.all(pages.map((page: playwright.Page) => attempt(page, () => prepare(page))))
   quiet.add(context)
   for (const [index, page] of pages.entries()) {
-    if (answered[index]) await attempt(page, () => measurePage(page, look, isLast))
+    if (!ready[index]) continue
+    let own: Seen[] = []
+    const measure = async (): Promise<void> => {
+      own = await measureOwn(page, look)
+    }
+    if (!(await attempt(page, measure))) continue
+    await takePictures(page, own)
+    if (stand) await attempt(page, () => measurePhone(page, look, stand), LOAD_MS)
   }
-  if (!isLast) quiet.delete(context)
+  if (!stand) quiet.delete(context)
+}
+
+/* Notes the answers a test gives to requests itself. */
+function noteAnswers(context: playwright.BrowserContext, target: playwright.BrowserContext | playwright.Page): void {
+  for (const name of ['route', 'routeFromHAR', 'routeWebSocket']) {
+    const answer: (...args: unknown[]) => unknown = Reflect.get(target, name)
+    Reflect.set(target, name, (...args: unknown[]) => {
+      answering.add(context)
+      return Reflect.apply(answer, target, args)
+    })
+  }
 }
 
 /** Measures a context's pages before it closes; one still open after the test — at the end of each test, without changing its size. */
-export function measureBeforeClose(context: playwright.BrowserContext): void {
+export function measureBeforeClose(context: playwright.BrowserContext, stand: StandContext): void {
+  noteAnswers(context, context)
+  context.on('page', (page: playwright.Page) => noteAnswers(context, page))
   open.add(context)
   context.on('close', () => open.delete(context))
   const close = context.close.bind(context)
   context.close = async (options?: { reason?: string }) => {
-    if (open.has(context)) await measureContext(context, { isLast: true })
+    if (open.has(context)) await measureContext(context, stand)
     open.delete(context)
     await close(options)
   }
@@ -126,7 +228,7 @@ export function startTest(info: playwright.TestInfo): void {
 
 /** Test result; a string means new findings it must fail on. */
 export async function finishTest(info: playwright.TestInfo): Promise<string | undefined> {
-  for (const context of open) await measureContext(context, { isLast: false })
+  for (const context of open) await measureContext(context)
   test = undefined
   if (record.pages === 0 && record.failures.length === 0) return undefined
   const directory = RUN_DIRECTORY(process.ppid)
@@ -136,8 +238,12 @@ export async function finishTest(info: playwright.TestInfo): Promise<string | un
   if (known === undefined || isUpdating(info)) return undefined
   const fresh = newOf(causesOf(record.seen, known))
   if (fresh.length === 0) return undefined
-  const list = fresh.map(
-    ({ key, text }) => `- ${text}\n  ${key}${key in known ? ' — в файле есть, но без причины' : ''}`,
+  const list = fresh.map(({ key, text, picture }) =>
+    [
+      `- ${text}`,
+      `  ${key}${key in known ? ' — в файле есть, но без причины' : ''}`,
+      ...(picture ? [`  ${picture}`] : []),
+    ].join('\n'),
   )
   return `Осмотр страницы в конце теста нашёл новое:\n${list.join('\n')}\nПочините или впишите в ${KNOWN_FILE} с причиной`
 }
@@ -191,7 +297,12 @@ function summarize(code: number): void {
       `Тесты на них не падают, пока нет ${KNOWN_FILE}: заведите его с «{}» и впишите их через --update-snapshots`,
     )
   }
-  if (report.failures.length > 0) lines.push(`Не осмотрено: ${report.failures.length}, первая — ${report.failures[0]}`)
+  if (report.failures.length > 0) {
+    lines.push(
+      `Не осмотрено (${report.failures.length}):`,
+      ...[...new Set(report.failures)].map((failure) => `- ${failure}`),
+    )
+  }
   if (report.stale.length > 0) {
     lines.push(`Больше не встречаются, уберите из ${KNOWN_FILE}:`, ...report.stale.map((key) => `- ${key}`))
   }
@@ -206,5 +317,6 @@ export function summarizeAtExit(): void {
   isSummaryPlanned = true
   /* Process ids repeat in a pod: the lines of an interrupted run would end up in this one. */
   rmSync(RUN_DIRECTORY(process.pid), { recursive: true, force: true })
+  rmSync(PICTURES, { recursive: true, force: true })
   process.once('exit', summarize)
 }

@@ -73,6 +73,7 @@ describe('nuxt-stack inspect', () => {
     expect(code).toBe(1)
     const count = PLANTED.length
     expect(output).toContain(`Страниц 5, находок ${count}, новых ${count} — .tmp/inspect/pages.json`)
+    expect(output).toMatch(/\.tmp\/inspect\/pictures\/pages\/\w+\.png/u)
     expect(output).toContain('Проверять было нечего: поиск, часовой пояс')
     expect(report.causes[2]).toEqual({
       key: PLANTED[2]!,
@@ -81,6 +82,7 @@ describe('nuxt-stack inspect', () => {
       look: "nuxt-stack inspect --only '/orders/[id]'",
       pages: ['/orders/[id]'],
       steps: expect.arrayContaining(['телефон', 'компьютер']),
+      picture: expect.stringMatching(/^\.tmp\/inspect\/pictures\/pages\/\w+\.png$/u),
     })
   })
 

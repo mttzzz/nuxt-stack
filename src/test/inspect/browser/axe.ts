@@ -3,7 +3,7 @@
 import type axe from 'axe-core'
 
 import type { Finding } from './api.ts'
-import { findingOn, isForeign, isTransparent, labelOf, styleOf } from './boxes.ts'
+import { findingOn, isForeign, isTransparent, labelOf, spotOf, styleOf } from './boxes.ts'
 
 declare global {
   interface Window {
@@ -84,6 +84,7 @@ export async function axeFindings(inside?: string): Promise<Finding[]> {
         isShared: true,
         where: `${fgColor} на ${bgColor}, например ${labelOf(element)}`,
         what: `${contrastRatio} при норме ${expectedContrastRatio}`,
+        spot: spotOf(element),
       }
     }),
   )

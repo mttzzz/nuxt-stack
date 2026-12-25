@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -74,6 +74,21 @@ describe('адреса', () => {
   test('a card whose code is still loading after the click', async () => {
     const { report } = await inspect(['/stock-slow', '/orders/:id()'])
     expect(report).toMatchObject({ pages: 2, failures: [] })
+  })
+
+  test('a card behind a button of the second row: the first one heads a group', async () => {
+    const { report } = await inspect(['/stock-grouped', '/orders/:id()'])
+    expect(report).toMatchObject({ pages: 2, failures: [] })
+  })
+
+  test('a card behind a row whose first cell is a drag handle drawn without a button', async () => {
+    const { report } = await inspect(['/stock-drag', '/orders/:id()'])
+    expect(report).toMatchObject({ pages: 2, failures: [] })
+  })
+
+  test('a forwarding page is named with where it leads a signed-in user, not the sign-in a guest is sent to', async () => {
+    const { report } = await inspect(['/do', '/ok-lists', '/auth/signin'])
+    expect(report.causes).toContainEqual(expect.objectContaining({ text: 'увело со страницы: /do → /ok-lists' }))
   })
 
   test('a card behind a row whose first cell only unfolds it', async () => {
@@ -264,10 +279,13 @@ describe('signing in', () => {
     )
   })
 
-  test('one at a time: the code of an address may lie in one row', async () => {
+  test('one at a time and once per role: the windows of a role share its session', async () => {
     let [now, most] = [0, 0]
-    const { report } = await inspect(['/', '/ok-lists', '/orders', '/ok-table'], {
+    const roles: string[] = []
+    const { report } = await inspect(['/', '/ok-lists', '/orders', '/salary'], {
+      roles: { админ: 'admin', менеджер: 'manager', наблюдатель: 'observer' },
       async signIn(context, role) {
+        roles.push(role)
         now += 1
         most = Math.max(most, now)
         await Bun.sleep(50)
@@ -277,6 +295,11 @@ describe('signing in', () => {
     })
     expect(report.failures).toEqual([])
     expect(most).toBe(1)
+    expect(roles.toSorted()).toEqual(['admin', 'manager', 'observer'])
+    /* The manager's windows are signed in: the server refuses them. */
+    expect(report.causes).toContainEqual(
+      expect.objectContaining({ text: expect.stringContaining('403 GET /api/salary') }),
+    )
   })
 })
 
@@ -313,6 +336,7 @@ describe('самопроверка', () => {
     ['inside a shell out of the flow and without one', '/ok-shell', '/ok-clip'],
     ['in a row and in a column of flex', '/ok-row', '/ok-column'],
     ['without a theme', '/ok-themeless', '/ok-lists'],
+    ['on a long page of cards', '/ok-cards', '/ok-lists'],
   ])('every plant is seen on clean pages: %s', async (_, first, second) => {
     const { log } = await inspect([first, second])
     expect(log[0]).toBe(`Самопроверка: на ${first} и ${second} увидели каждую вставленную поломку`)
@@ -364,5 +388,55 @@ describe('раз на портал', () => {
     })
     expect(report.failures).toEqual([])
     expect(keys).not.toContainEqual(expect.stringContaining('страница роли открыта'))
+  })
+})
+
+describe('pictures', () => {
+  const steps = STEPS.filter(({ name }) => name === 'телефон')
+
+  /* Pixels of the green button in a picture: the crop is around the element, wherever it was on the page. */
+  async function greenIn(file: string): Promise<number> {
+    const page = await browser.newPage()
+    const data = Buffer.from(await Bun.file(file).arrayBuffer()).toString('base64')
+    const count = await page.evaluate(async (base64) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${base64}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      Object.assign(canvas, { width: image.width, height: image.height })
+      const context = canvas.getContext('2d')!
+      context.drawImage(image, 0, 0)
+      const { data: pixels } = context.getImageData(0, 0, image.width, image.height)
+      let green = 0
+      for (let at = 0; at < pixels.length; at += 4) if (pixels[at + 1] === 170 && pixels[at] === 0) green += 1
+      return green
+    }, data)
+    await page.close()
+    return count
+  }
+
+  test('one crop of each new cause around its element, none of a known one or of the self-test', async () => {
+    const known = 'подпись усечена | /title-truncated | main > h1'
+    await Bun.write(join(dir, 'test/known-findings.json'), JSON.stringify({ [known]: { reason: 'решено' } }))
+    await Bun.write(join(dir, '.tmp/inspect/pictures/pages/old.png'), 'of an earlier run')
+    const { report } = await inspect(['/below-fold', '/glued-rows', '/title-truncated'], {}, { steps })
+    const pictures = new Map(report.causes.map(({ key, picture }) => [key.split(' | ')[0]!, picture]))
+    /* The one about the address that does not exist has no element to show. */
+    expect([...pictures.keys()].toSorted()).toEqual([
+      'за краем',
+      'подпись усечена',
+      'слова слиплись',
+      'страница «не найдено» не по-русски',
+    ])
+    expect([pictures.get('подпись усечена'), pictures.get('страница «не найдено» не по-русски')]).toEqual([
+      undefined,
+      undefined,
+    ])
+    const taken = [pictures.get('за краем'), pictures.get('слова слиплись')].map((picture) => String(picture))
+    expect(await greenIn(taken[0]!)).toBeGreaterThan(1_000)
+    const files = readdirSync(join(dir, '.tmp/inspect/pictures/pages')).map(
+      (name) => `.tmp/inspect/pictures/pages/${name}`,
+    )
+    expect(files.toSorted()).toEqual(taken.toSorted())
   })
 })

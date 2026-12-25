@@ -30,6 +30,8 @@ export interface Cause {
   look: string
   pages: string[]
   steps: string[]
+  /** A picture of one of the places, a path from the project root; only for a new cause that has an element. */
+  picture?: string
   /** From the known findings file: why it is not being fixed. If absent, the finding is new. */
   reason?: string
 }
@@ -66,13 +68,20 @@ export const REPORTS = '.tmp/inspect'
 
 const ANY_PAGE = '*'
 const joined = (rule: string, page: string, kind: string): string => [rule, page, kind].join(' | ')
-const keyOf = ({ rule, page, kind, isShared }: Seen): string => joined(rule, isShared ? ANY_PAGE : page, kind)
+export const keyOf = ({ rule, kind, isShared }: Finding, page: string): string =>
+  joined(rule, isShared ? ANY_PAGE : page, kind)
 /* An entry for this page or for all pages. */
-const entryKeys = (one: Seen): string[] => [keyOf(one), joined(one.rule, ANY_PAGE, one.kind)]
+const entryKeys = (one: Finding, page: string): string[] => [keyOf(one, page), joined(one.rule, ANY_PAGE, one.kind)]
+
+/** Why a finding of the page is not being fixed; `undefined` for a new one. */
+export const reasonFor = (one: Finding, page: string, known: Known): string | undefined =>
+  entryKeys(one, page)
+    .map((entry) => known[entry]?.reason?.trim())
+    .find(Boolean)
 
 /** `known` is for naming the reasons why a finding is not being fixed. */
 export function causesOf(seen: readonly Seen[], known: Known = {}): Cause[] {
-  return [...Map.groupBy(seen, keyOf)]
+  return [...Map.groupBy(seen, (one) => keyOf(one, one.page))]
     .map(([key, places]) => {
       const [first] = places as [Seen]
       const byPage = Map.groupBy(places, ({ page }) => page)
@@ -81,9 +90,8 @@ export function causesOf(seen: readonly Seen[], known: Known = {}): Cause[] {
         Math.max(...[...Map.groupBy(onPage, ({ step }) => step).values()].map(({ length }) => length)),
       )
       const { rule, where, what, look } = first
-      const reason = entryKeys(first)
-        .map((entry) => known[entry]?.reason?.trim())
-        .find(Boolean)
+      const reason = reasonFor(first, first.page, known)
+      const picture = places.find((one) => one.picture !== undefined)?.picture
       return {
         key,
         text: `${rule}: ${[where, what].filter(Boolean).join(' — ')}`,
@@ -91,6 +99,7 @@ export function causesOf(seen: readonly Seen[], known: Known = {}): Cause[] {
         look,
         pages: [...byPage.keys()].toSorted(),
         steps: [...new Set(places.map(({ step }) => step))],
+        ...(picture !== undefined && { picture }),
         ...(reason !== undefined && { reason }),
       }
     })
@@ -113,7 +122,7 @@ export function readKnown(root = process.cwd()): Known | undefined {
 
 /* Entries that a full run did not come across. */
 function staleKeys(seen: readonly Seen[], known: Known, by: Source): string[] {
-  const met = new Set(seen.flatMap(entryKeys))
+  const met = new Set(seen.flatMap((one) => entryKeys(one, one.page)))
   return Object.keys(known).filter((key) => known[key]!.by === by && !met.has(key))
 }
 

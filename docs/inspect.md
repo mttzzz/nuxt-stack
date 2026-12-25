@@ -8,8 +8,14 @@
 
 ## В конце каждого e2e
 
-Делать ничего не нужно: `standTest` из `/test/e2e` меряет открытую страницу после каждого прошедшего теста, в её размере и в ширину телефона.
-Тесту это стоит десятые доли секунды; страница, которая не отвечает, ждётся две секунды, и теста это не роняет.
+Nothing to do: `standTest` from `/test/e2e` measures the open page after every passed test, at its own size and at the phone width. It costs a
+test tenths of a second; a page that does not answer is given 5 seconds, named in the summary, and the test still passes.
+
+At the phone width the page itself is resized, with a finger's styles (Chromium), so the state the test reached is kept. When a resize would
+show what no phone shows — an anchored popup is open (menu, list, popover, tooltip), the test drew a keyboard over the window or emulated the
+sides of a turned phone — the same address is loaded anew on a phone instead, with the test's session; that copy writes nothing and reaches
+nobody outside. A test that answers requests itself (`page.route`, `context.route`) is not measured on a phone then: a copy would not get its
+answers.
 
 ```
 Осмотр страниц в конце тестов: страниц 164, находок 21, новых 21 — .tmp/inspect/e2e.json
@@ -20,6 +26,11 @@
 - Меряются страницы, открытые к концу теста, и те, что он закрыл вместе с контекстом (`context.close()`). Закрытая через `page.close()` — нет.
 - Упавший тест не меряется: сперва чинят его.
 - Прогонов два подряд (`--grep @serial` отдельно) — в `.tmp/inspect/e2e.json` итог последнего.
+
+## Pictures
+
+Beside each new cause that has an element, a crop of the screen around it: `.tmp/inspect/pictures/` (`pages/` for the walk, `e2e/` for the
+tests), the path in the JSON and in the console. One per cause, not per place; a run replaces the pictures of the run before it.
 
 ## Файл известных находок
 
@@ -75,7 +86,7 @@ bunx nuxt-stack inspect --update         # вписать находки в фа
 | Поле     | Что в нём                                                                                                                                                                              |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `stack`  | стенд из `test/stack.ts`; осмотр поднимает его сам                                                                                                                                     |
-| `signIn` | вход в чистое окно браузера. Зовётся на каждое окно: под одним входом окна мешали бы друг другу                                                                                        |
+| `signIn` | signs in a clean context. Called once per role: the role's windows share the cookies and `localStorage` it left                                                                        |
 | `roles`  | кем входить. Первым осматривается всё, остальные страницы только открывают: на той, что роль видит, запросам не должны отказывать. Без ролей — портал без входа                        |
 | `seed`   | данные, на которых страницы не пусты: хотя бы по две-три записи в каждом списке. Длинные имена, 60 строк и пустые списки осмотр делает из них сам                                      |
 | `params` | адреса страниц, на которые не ведёт ни одна ссылка: `{ '/invite/[code]': '/invite/abc' }`. Функция — если id рождает `seed`. Остальные осмотр находит сам: по ссылкам и строкам таблиц |
@@ -136,6 +147,7 @@ bunx nuxt-stack inspect --update         # вписать находки в фа
       "text": "сбой: молчит: ответ 500 — нового на экране ничего; пропало: Анна Ковалёва",
       "weight": 3, // мест
       "look": "nuxt-stack inspect --only '/orders'",
+      "picture": ".tmp/inspect/pictures/pages/1a2b3c.png", // a crop around the element; new causes with an element
       "pages": ["/orders"],
       "steps": ["сбои чтения"],
       "reason": "…", // только у известных: новая — та, у которой его нет

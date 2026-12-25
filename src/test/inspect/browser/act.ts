@@ -1,7 +1,20 @@
 /* What the inspection uses to touch the page: find a field, read the screen, lower the keyboard. */
 
 import type { Edges, Finding, PageApi, Spot } from './api.ts'
-import { findingOn, isScroller, isShown, isTransparent, labelOf, MENU, placeOf, POPUP, styleOf } from './boxes.ts'
+import {
+  ancestorsOf,
+  elementAt,
+  findingOn,
+  isScroller,
+  isShown,
+  isTransparent,
+  labelOf,
+  MENU,
+  placeOf,
+  POPUP,
+  rememberScroll,
+  styleOf,
+} from './boxes.ts'
 import { LOADING, nuxtApp } from './content.ts'
 
 const usable = (selector: string): HTMLElement[] =>
@@ -225,6 +238,62 @@ export const fakeKeyboard: PageApi['fakeKeyboard'] = () => {
 export const keyboard: PageApi['keyboard'] = (visible) => {
   aboveKeys = visible ?? undefined
   visualViewport!.dispatchEvent(new Event('resize'))
+}
+
+/* Popups placed by the button that opened them. */
+const ANCHORED = '[data-reka-popper-content-wrapper] > *, [role="menu"], [role="listbox"]'
+
+export const isSkewed: PageApi['isSkewed'] = () => {
+  /* A keyboard drawn over the window: what the page sizes by it would be left behind by a resize. */
+  const view = visualViewport
+  const { clientWidth, clientHeight } = document.documentElement
+  if (
+    view &&
+    (Math.abs(view.width * view.scale - clientWidth) > 1 || Math.abs(view.height * view.scale - clientHeight) > 1)
+  )
+    return true
+  /* The sides of a turned phone: a phone held upright has none. */
+  const probe = document.body.appendChild(document.createElement('div'))
+  probe.style.cssText = 'position:fixed;padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)'
+  const { paddingLeft, paddingRight } = getComputedStyle(probe)
+  const hasSides = paddingLeft !== '0px' || paddingRight !== '0px'
+  probe.remove()
+  return (
+    hasSides ||
+    [...document.querySelectorAll(ANCHORED)].some(
+      (popup) =>
+        isShown(popup) &&
+        !popup.closest(MENU) &&
+        [popup, ...ancestorsOf(popup)].some((element) => ['fixed', 'absolute'].includes(styleOf(element).position)),
+    )
+  )
+}
+
+let unframing: (() => void) | undefined
+
+/* For a picture: the element is brought into view and outlined, without the outline changing where anything is. */
+export const frame: PageApi['frame'] = (number) => {
+  const element = elementAt(number)
+  if (!(element instanceof HTMLElement || element instanceof SVGElement) || !isShown(element)) return undefined
+  const restore = rememberScroll()
+  const { outline, outlineOffset } = element.style
+  const { top, left, bottom, right } = element.getBoundingClientRect()
+  if (top < 0 || left < 0 || bottom > innerHeight || right > innerWidth)
+    element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+  element.style.setProperty('outline', '2px solid #f0f', 'important')
+  element.style.setProperty('outline-offset', '1px', 'important')
+  unframing = () => {
+    element.style.outline = outline
+    element.style.outlineOffset = outlineOffset
+    restore()
+  }
+  const box = element.getBoundingClientRect()
+  return { left: box.left, top: box.top, right: box.right, bottom: box.bottom }
+}
+
+export const unframe: PageApi['unframe'] = () => {
+  unframing?.()
+  unframing = undefined
 }
 
 export const leave: PageApi['leave'] = () => {

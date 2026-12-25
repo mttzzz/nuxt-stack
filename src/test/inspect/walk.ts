@@ -10,11 +10,12 @@ import type { TestStack } from '../stack/index.ts'
 import { type Address, findAddresses } from './addresses.ts'
 import type { Finding } from './browser/api.ts'
 import { type Report, readKnown, reportOf, REPORTS, type Seen, updateKnown, writeJson } from './findings.ts'
+import { photographer, type Photograph } from './pictures.ts'
 import { checkRules } from './selfcheck.ts'
 import { ofPage, ofRequest } from './steps/finding.ts'
 import { closeQuietly, openEither, reasonOf, type Step, STEPS, visit, type WindowKind, WINDOWS } from './visit.ts'
 import { limits, until, within } from './wait.ts'
-import { type InspectWindow, openWindow } from './window.ts'
+import { type InspectWindow, openWindow, type Session, sessionOf } from './window.ts'
 
 /** Pages in parallel: beyond this the single process of the stand's server is the bottleneck. */
 const POOL = 4
@@ -23,8 +24,8 @@ export interface PagesOptions<Who = string> {
   /** The project's stand; the inspection starts it itself. */
   stack: Pick<TestStack, 'host' | 'assertReady' | 'previewEnv'>
   /**
-   * Sign-in into a clean window: `(context, email) => context.request.get('/api/dev-login?email=' + email)`
-   * or a cookie. Called for every window: under one sign-in they would get in each other's way.
+   * Sign-in into a clean context: `(context, email) => context.request.get('/api/dev-login?email=' + email)`
+   * or a cookie. Called once for each role; the windows of the role share the cookies and `localStorage` it left.
    */
   signIn?: (context: BrowserContext, who: Who) => Promise<unknown>
   /**
@@ -71,29 +72,44 @@ export async function walk<Who>(
   const troubles: string[] = []
   const tried = new Set<string>()
   const file = join(REPORTS, 'pages.json')
-  /* A walk that never started must not leave the previous report in place of its own. */
+  const pictures = join(REPORTS, 'pictures', 'pages')
+  /* A walk that never started must not leave the previous report and pictures in place of its own. */
   rmSync(file, { force: true })
+  rmSync(pictures, { recursive: true, force: true })
+  const known = readKnown() ?? {}
 
-  /* One at a time: a project may keep the code of an address in one row, and two sign-ins at once take it from each other. A refusal is an
-     answer like any other, and without a look at it the pages would be inspected as a guest. */
+  /* One sign-in per role: each one tells the server of a new device, and the open pages read their sessions again. One at a time: a
+     project may keep the code of an address in one row, and two sign-ins at once take it from each other. A refusal is an answer like any
+     other, and without a look at it the pages would be inspected as a guest. */
+  const sessions = new Map<Who, Promise<Session>>()
   let turn: Promise<unknown> = Promise.resolve()
-  async function enter(context: BrowserContext, who: Who): Promise<void> {
-    const mine = turn.then(() => signIn?.(context, who))
-    turn = mine.catch(() => {})
-    const answer: unknown = await mine
-    if (isRefusal(answer)) throw new Error(`вход не удался: ${answer.status()} ${answer.url()}`)
+  function sessionFor(who: Who): Promise<Session> {
+    let session = sessions.get(who)
+    if (session === undefined) {
+      session = turn.then(() =>
+        sessionOf(browser, origin, async (context) => {
+          const answer: unknown = await signIn!(context, who)
+          if (isRefusal(answer)) throw new Error(`вход не удался: ${answer.status()} ${answer.url()}`)
+        }),
+      )
+      turn = session.catch(() => {})
+      sessions.set(who, session)
+    }
+    return session
   }
 
-  const windowOf = (kind: WindowKind, who: Who | undefined): Promise<InspectWindow> =>
+  const windowOf = async (kind: WindowKind, who: Who | undefined, photograph?: Photograph): Promise<InspectWindow> =>
     openWindow(browser, {
       origin,
       foreign,
       ...WINDOWS[kind],
       ...(theme !== undefined && { theme }),
-      signIn: who === undefined || signIn === undefined ? undefined : (context) => enter(context, who),
+      ...(who !== undefined && signIn !== undefined && { session: await sessionFor(who) }),
+      photograph,
     })
+  const photograph = photographer(pictures, known)
   const open = (kind: WindowKind, asGuest: boolean): Promise<InspectWindow> =>
-    windowOf(kind, asGuest ? undefined : main)
+    windowOf(kind, asGuest ? undefined : main, photograph)
   const note = (page: string, step: string, found: readonly Finding[]): void => {
     seen.push(...found.map((finding) => ({ ...finding, page, step, look: 'nuxt-stack inspect' })))
   }
@@ -155,14 +171,15 @@ export async function walk<Who>(
   if (addresses.length === 0) throw new Error(troubles.join('\n'))
 
   const byLinks = addresses.toSorted((a, b) => Number(a.page.includes('[')) - Number(b.page.includes('[')))
+  /* The plants of the self-test are not findings: no pictures of them. */
+  const plain = (asGuest: boolean): Promise<InspectWindow> => windowOf('телефон', asGuest ? undefined : main)
   const checked = await within(
     limits.walkMs(0),
-    checkRules(byLinks, async (path) => (await openEither(path, (asGuest) => open('телефон', asGuest))).window),
+    checkRules(byLinks, async (path) => (await openEither(path, plain)).window),
     'самопроверка',
   )
   log(`Самопроверка: на ${checked.join(' и ')} увидели каждую вставленную поломку`)
 
-  const known = readKnown() ?? {}
   let done = 0
   const report = (isComplete: boolean): Report => {
     const untried = chosen.map(({ name }) => name).filter((name) => !tried.has(name))

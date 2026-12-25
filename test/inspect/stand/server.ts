@@ -3,6 +3,7 @@
 import { ACTED, ACTED_CORRECT } from './act.ts'
 import { installKit } from './kit.ts'
 import { CORRECT, DEFECTS, PHONE_ONLY } from './look.ts'
+import { PHONE_PASS } from './phone.ts'
 import { PORTAL } from './portal.ts'
 
 export interface StandPage {
@@ -17,6 +18,7 @@ const PAGES: Record<string, StandPage> = {
   ...ACTED,
   ...ACTED_CORRECT,
   ...PORTAL,
+  ...PHONE_PASS,
 }
 
 const STYLE = `
