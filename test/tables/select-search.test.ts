@@ -311,6 +311,24 @@ describe('повторное открытие', () => {
     expect(search.isInitialized.value).toBe(false)
   })
 
+  test('права на список забрали, а названия выбранного страница дала сама — они остаются', async () => {
+    const modelValue = ref<number>()
+    const { search } = open({ modelValue })
+    search.setSelected({ value: 500, label: 'из записи' })
+    server.intercept = () => Response.json({ message: 'нет', data: { code: 'FORBIDDEN' } }, { status: 403 })
+    await search.loadInitial()
+    expect(labels(search)).toEqual(['из записи', 'Нет доступа к списку'])
+    expect(search.selected.value).toEqual({ value: 500, label: 'из записи' })
+  })
+
+  test('крестик `USelectMenu` шлёт `null` — выбор снят', async () => {
+    const modelValue = ref<number | undefined>(7)
+    const { search } = open({ modelValue })
+    await search.loadInitial()
+    Reflect.set(search.selected, 'value', null)
+    expect([search.selected.value, modelValue.value]).toEqual([undefined, undefined])
+  })
+
   test('отказ без прежнего списка — не «выдача есть»; следующее открытие пробует снова', async () => {
     server.intercept = () => Response.json({ message: 'нет' }, { status: 500 })
     const openRef = ref(false)
@@ -885,10 +903,8 @@ describe('ожидание и сбой выдачи — строкой спис�
     search.items.value.at(-1)!.onSelect!(new Event('select', { cancelable: true }))
     await until(() => search.isInitialized.value)
     expect(search.options.value).toHaveLength(20)
-    expect(search.items.value.map(({ type, label }) => [type, label])).toEqual([
-      ['label', 'Не удалось загрузить список'],
-      ['label', 'Загрузка…'],
-    ])
+    expect(labels(search)).toEqual(['Не удалось загрузить список', 'Загрузка…'])
+    expect(search.items.value.every(({ type, disabled }) => type === 'label' || disabled)).toBe(true)
     await until(() => search.items.value.length === 20)
   })
 

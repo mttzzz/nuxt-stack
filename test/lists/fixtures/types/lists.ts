@@ -18,6 +18,7 @@ import {
   runList,
   runSelect,
 } from '../../../../src/lists/index.ts'
+import { byPermissions, definePeoplePolicy } from '../../../../src/people/index.ts'
 
 declare module '../../../../src/access/index.ts' {
   interface Register {
@@ -43,6 +44,10 @@ const filters = z.object({
   min: intFilter().optional(),
 })
 
+const peoplePolicy = definePeoplePolicy({
+  outranks: byPermissions(({ permissions }: { permissions: readonly string[] }) => permissions),
+})
+
 const options = {
   id: orders.id,
   sort: { createdAt: { column: orders.createdAt }, total: { strategy: 'offset' as const } },
@@ -52,8 +57,11 @@ export const list = defineListHandler(ability, {
   ...options,
   defaultSort: { sortBy: 'createdAt', sortOrder: 'desc' },
   filters,
-  scope: ({ user, filters: parsed }) => (parsed.min ? 'all' : eq(orders.companyId, user.companyId)),
+  scope: ({ user, session, filters: parsed }) =>
+    parsed.min && session.impersonatedBy === null ? 'all' : eq(orders.companyId, user.companyId),
   fetch: async (ctx) => {
+    /* Правило людей берёт того, кто спрашивает, как есть. */
+    const canBan: boolean = peoplePolicy.can(ctx, { id: 'u1', permissions: [] }, 'ban')
     const sortBy: 'createdAt' | 'total' = ctx.sortBy
     // @ts-expect-error ключ сортировки — не любой из строк
     const wrong: 'createdAt' = ctx.sortBy
@@ -74,7 +82,7 @@ export const list = defineListHandler(ability, {
       .orderBy(...ctx.orderBy)
       .limit(ctx.take)
       .offset(ctx.skip)
-    return { rows, extra: { sortBy, wrong, status, ids, missing } }
+    return { rows, extra: { sortBy, wrong, status, ids, missing, canBan } }
   },
 })
 
@@ -106,6 +114,8 @@ export async function twoStep(user: { id: string; permissions: string[]; company
       defaultSort: { sortBy: 'total', sortOrder: 'asc' },
       mode: 'page',
       fetch: async (ctx) => {
+        // @ts-expect-error сессии здесь нет: её не передавали
+        void ctx.session
         const keys = await db.select(ctx.columns).from(orders).where(ctx.where()).limit(ctx.take)
         const ids: number[] = keys.map((key) => key.cursorId)
         // @ts-expect-error id — тип колонки, а не any

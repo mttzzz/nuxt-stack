@@ -297,8 +297,8 @@ describe.each(engines)('$name', ({ launch }) => {
   })
 
   describe('код страницы, на которую ведёт ссылка', () => {
-    const loads = async (): Promise<number[]> => {
-      const target = await chunkWith('страница по ссылке')
+    const loads = async (text = 'страница по ссылке'): Promise<number[]> => {
+      const target = await chunkWith(text)
       return page.evaluate((file) => {
         const [shown] = performance.getEntriesByName('ссылки на экране')
         const files = performance.getEntriesByType('resource').filter(({ name }) => name.endsWith(file))
@@ -342,6 +342,8 @@ describe.each(engines)('$name', ({ launch }) => {
 
     test('сети нет: страница на месте, сказано почему, а «Повторить» открывает другую', async () => {
       await openLinks(true)
+      /* Код самого уведомления Nuxt UI берёт отдельно, когда страница открылась. */
+      await until(async () => (await loads('toast.swipeStart')).length > 0)
       const documents: string[] = []
       page.on('request', (request) => {
         if (request.isNavigationRequest()) documents.push(request.url())

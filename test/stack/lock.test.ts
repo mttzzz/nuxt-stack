@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -90,12 +91,15 @@ describe('стенд гаснет', () => {
     expect(await isUp(project)).toBe(true)
   })
 
-  it('чужой процесс с pid прогона стенд не держит', async () => {
+  it.each([
+    /* Живой процесс, но родился он не тогда, когда прогон. */
+    ['чужой процесс с pid прогона', `${process.pid}-1`],
+    ['процесс 1, который переживёт всех', `1-${readFileSync('/proc/1/stat', 'utf8').split(') ')[1]?.split(' ')[19]}`],
+  ])('%s стенд не держит', async (_name, record) => {
     const project = await createProject('', { lingerMs: 300 })
     const run = startRun(project, 'один')
     await run.started()
-    /* Живой процесс, но родился он не тогда, когда прогон. */
-    register(project.root, `${process.pid}-1`, 'held')
+    register(project.root, record, 'held')
     expect(await run.finish()).toBe(0)
     await gone(project)
   })
