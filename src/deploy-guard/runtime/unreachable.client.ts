@@ -25,7 +25,8 @@ export default defineNuxtPlugin(() => {
       icon: NoAnswerIcon,
       title: 'Страница не открылась',
       description: navigator.onLine ? 'Сервер не отвечает.' : 'Нет сети.',
-      actions: [{ label: 'Повторить', color: 'neutral', variant: 'outline', onClick: retry }],
+      /* A button closes its toast by default, and the words about the next failure would be dropped with it: success closes it below. */
+      actions: [{ label: 'Повторить', color: 'neutral', variant: 'outline', closeOnClick: false, onClick: retry }],
       duration: 0,
     })
   })

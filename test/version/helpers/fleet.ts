@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Browser, Page } from 'playwright-core'
 
 import { until } from '../../deploy-guard/helpers/app.ts'
+import { listeningUrl } from '../../sentry/helpers/app.ts'
 
 declare global {
   /** Показывает и прячет вкладку; ставит `openTab`. */
@@ -39,16 +40,13 @@ export async function buildAll(): Promise<void> {
 }
 
 async function startPod(build: Build, env: Record<string, string>) {
-  const probe = Bun.serve({ port: 0, fetch: () => new Response() })
-  const { port } = probe
-  await probe.stop(true)
   const server = Bun.spawn(['bun', 'server/index.mjs'], {
     cwd: outputOf(build),
-    env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: String(port), ...env },
-    stdout: 'ignore',
+    env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '0', ...env },
+    stdout: 'pipe',
     stderr: 'inherit',
   })
-  const url = `http://127.0.0.1:${String(port)}`
+  const url = await listeningUrl(server)
   await until(
     async () => (await fetch(`${url}/api/about`).catch(() => undefined))?.ok === true,
     `под «${build}» не ответил`,
