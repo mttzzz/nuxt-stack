@@ -44,6 +44,8 @@ export interface Journal {
   names: () => Promise<string[]>
   /** Which of these are not in any database row. */
   missing: (values: readonly string[]) => Promise<string[]>
+  /** Which of these ids stand in the table of the signed-in: the one whose key holds each of `people`. */
+  persons: (people: readonly string[], ids: readonly string[]) => Promise<string[]>
   /** Which of these records already hold every one of the values they have a column for, at least one; tables may share a key. */
   holding: (ids: readonly string[], values: Readonly<Record<string, unknown>>) => Promise<string[]>
   /** Gives people unique values of personal fields: by them the field is recognized in a response, whatever it is named there. */
@@ -82,6 +84,11 @@ create view nuxt_stack_access.tables as
   where c.relkind in ('r', 'p') and not c.relispartition and c.relpersistence <> 't'
     and n.nspname !~ '^pg_' and n.nspname not in ('information_schema', 'nuxt_stack_access')
     and (n.nspname <> 'pgboss' or c.relname = 'job');
+/* Tables whose primary key is one column: a record is found in them by its id. */
+create view nuxt_stack_access.keyed as
+  select t.relation, quote_ident(k.attname) as key from nuxt_stack_access.tables t
+  join pg_index i on i.indrelid = t.relation and i.indisprimary and i.indnkeyatts = 1
+  join pg_attribute k on k.attrelid = t.relation and k.attnum = i.indkey[0];
 create table nuxt_stack_access.changes (
   id bigint generated always as identity primary key, relation regclass not null, before text, after text, old jsonb, new jsonb
 );
@@ -139,12 +146,7 @@ create function nuxt_stack_access.differences(ids text, wanted text) returns tab
 declare
   target record;
 begin
-  for target in
-    select t.relation, quote_ident(k.attname) as key
-    from nuxt_stack_access.tables t
-    join pg_index i on i.indrelid = t.relation and i.indisprimary and i.indnkeyatts = 1
-    join pg_attribute k on k.attrelid = t.relation and k.attnum = i.indkey[0]
-  loop
+  for target in select * from nuxt_stack_access.keyed loop
     return query execute format(
       'select whole.%2$s::text, fields.differing from %1$s whole, lateral (
          select count(*) as named, count(*) filter (where held.value <> asked.value) as differing
@@ -152,6 +154,20 @@ begin
        ) fields
        where whole.%2$s::text in (select jsonb_array_elements_text($1)) and fields.named > 0',
       target.relation, target.key) using ids::jsonb, wanted::jsonb;
+  end loop;
+end $$;
+
+/* The table of the signed-in is the one whose key holds each of them; whoever else stands in it is a person as well. */
+create function nuxt_stack_access.persons(people text, ids text) returns setof text language plpgsql as $$
+declare
+  target record;
+begin
+  for target in select * from nuxt_stack_access.keyed loop
+    return query execute format(
+      'select whole.%2$s::text from %1$s whole
+       where whole.%2$s::text in (select jsonb_array_elements_text($2))
+         and (select count(*) from %1$s where $1 ? %2$s::text) = (select count(distinct value) from jsonb_array_elements_text($1))',
+      target.relation, target.key) using people::jsonb, ids::jsonb;
   end loop;
 end $$;
 
@@ -187,12 +203,10 @@ declare
   number int := 0;
 begin
   for target in
-    select f.name, t.relation, a.attname as attribute, format_type(a.atttypid, null) as type, quote_ident(k.attname) as key
-    from nuxt_stack_access.tables t
+    select f.name, t.relation, a.attname as attribute, format_type(a.atttypid, null) as type, t.key
+    from nuxt_stack_access.keyed t
     join pg_attribute a on a.attrelid = t.relation and a.attnum > 0 and not a.attisdropped
     join jsonb_array_elements_text(fields::jsonb) f (name) on lower(f.name) = lower(replace(a.attname, '_', ''))
-    join pg_index i on i.indrelid = t.relation and i.indisprimary and i.indnkeyatts = 1
-    join pg_attribute k on k.attrelid = t.relation and k.attnum = i.indkey[0]
   loop
     /* A person's field lies in a table where the person is the primary key: the phone of their client is not their phone. */
     execute format('select exists (select from %s where $1 ? %s::text)', target.relation, target.key) into is_people
@@ -349,6 +363,11 @@ export async function openJournal(url: string): Promise<Journal> {
     },
     async missing(values) {
       const rows: { id: string }[] = await sql`select id from nuxt_stack_access.missing(${JSON.stringify(values)}) id`
+      return rows.map(({ id }) => id)
+    },
+    async persons(people, ids) {
+      const rows: { id: string }[] = await sql`
+        select id from nuxt_stack_access.persons(${JSON.stringify(people)}, ${JSON.stringify(ids)}) id`
       return rows.map(({ id }) => id)
     },
     async holding(ids, values) {

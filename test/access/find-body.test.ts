@@ -160,10 +160,13 @@ test('id внутри объекта и списка называет то, в �
 
 describe('параметры чтения, которые ручка знает', () => {
   const filters = ['clientId', 'userId', 'branchId'].map((name) => ({ path: [name], value: 'nowhere' }))
-  const known = async (read: (query: object) => { status?: number; list?: unknown }, query = {}): Promise<unknown> => {
+  const known = async (
+    read: (query: object) => { status?: number; list?: unknown; isOpaque?: boolean },
+    query = {},
+  ): Promise<unknown> => {
     const send = (body: unknown): Promise<Answer> => {
-      const { status = 200, list } = read(body as object)
-      return Promise.resolve({ status, text: JSON.stringify(list ?? 'отказ'), json: undefined })
+      const { status = 200, list, isOpaque = false } = read(body as object)
+      return Promise.resolve({ status, text: JSON.stringify(list ?? 'отказ'), json: undefined, isOpaque })
     }
     const found = await knownFilters(send, query, await send(query), filters)
     return found.map(({ path }) => path[0])
@@ -189,5 +192,8 @@ describe('параметры чтения, которые ручка знает'
   })
   test('ответ каждый раз новый — сравнивать не с чем', async () => {
     expect(await known(() => ({ list: crypto.randomUUID() }))).toEqual([])
+  })
+  test('an export proves nothing by its bytes: no parameter is taken for a filter', async () => {
+    expect(await known((query) => ({ list: 'userId' in query ? [] : [1], isOpaque: true }))).toEqual([])
   })
 })

@@ -13,6 +13,8 @@ export interface Answer {
   json: unknown
   /** What the caller holds: the cookie sent and the ones the answer set. */
   cookies?: string
+  /** The body is neither text nor JSON: an export, a picture. */
+  isOpaque?: boolean
 }
 type Send = (body: unknown) => Promise<Answer>
 export type Path = readonly PropertyKey[]
@@ -159,6 +161,8 @@ export async function knownFilters(
   answer: Answer,
   filters: readonly Leaf[],
 ): Promise<Leaf[]> {
+  /* Such bytes may carry the moment they were made: equal twice in a row and different a second later. */
+  if (answer.isOpaque) return []
   const content = contentOf(answer)
   const others = filters.filter(({ path }) => !Object.hasOwn(query, path[0]!))
   const answerTo = (chosen: readonly Leaf[]): Promise<Answer> =>

@@ -660,6 +660,14 @@ export function createPortal(
         '/api/reports/export',
         forRoles(['admin'], () => `report;${Math.floor(exports++ / 2)}`),
       )
+      /* A sheet is not text: it carries the moment it was made, so equal or different bytes say nothing about a query. */
+      .get(
+        '/api/reports/sheet',
+        forRoles(['manager', 'admin'], (event) => {
+          event.res.headers.set('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+          return new TextEncoder().encode(`PK ${String(getQuery(event).userId)}`)
+        }),
+      )
 
       /* Rows of one statement come in the order they happen to lie in: here it alternates outright. */
       .post(

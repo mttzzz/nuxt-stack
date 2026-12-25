@@ -112,6 +112,8 @@ export interface Walk {
    all or is sending a stream. */
 const TIMEOUT_MS = 20_000
 const READERS = 16
+/* The content types whose bodies say the same thing twice. */
+const TEXTUAL = /^text\/|[/+]json\b/u
 /* 404 is about permission too: someone else's record was "not found". */
 const REFUSED = new Set([401, 403, 404])
 /* The column is named differently from the field that carries the file address. */
@@ -307,6 +309,7 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
         status: response.status,
         text: `${response.headers.get('location') ?? ''}${text}`,
         json: parsed(text),
+        isOpaque: !TEXTUAL.test(response.headers.get('content-type') ?? ''),
         cookies: [headers.get('cookie'), ...response.headers.getSetCookie()].join('; '),
       }
     } catch {
@@ -412,7 +415,8 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
     })
   }
 
-  const persons = new Set<string | undefined>(everyone)
+  /* Whoever stands in the table of the signed-in is a person too: `self` puts the caller in their place. */
+  const persons = new Set<string | undefined>([...everyone, ...(await journal.persons(everyone, records.ids))])
   /** The request about a record of one's own, with the caller where a person stands. */
   function selfShot(route: ApiRoute, parameters: readonly Parameter[], places: readonly Place[], own: Shot): Shot {
     let at = 0
