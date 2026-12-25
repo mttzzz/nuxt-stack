@@ -1,8 +1,9 @@
-/* Браузер Playwright, который не выходит за пределы стенда, и тест, падающий на то, чего страница не должна делать. */
+/* A Playwright browser that does not go outside the test stand, and a test that fails on what a page must not do. */
 
-/* Проект без Playwright берёт из этого подпутя только бюджет, и модуля у него нет: типы тогда `any`, поэтому параметры колбэков
-   названы явно — иначе его проверка типов упала бы здесь на неявном `any`. */
-// @ts-ignore: модуля нет только у такого проекта
+/* A project without Playwright uses only the budget from this subpath and does not have the module: the types
+   are then `any`, so callback parameters are named explicitly, otherwise its type check would fail here on an
+   implicit `any`. */
+// @ts-ignore: only such a project lacks the module
 import type * as playwright from '@playwright/test'
 
 import { publicBaseUrl, storageConfigFromEnv } from '../../storage/credentials.ts'
@@ -11,39 +12,39 @@ import { argvOf } from '../stack/processes.ts'
 
 export interface StandOptions {
   /**
-   * Стенд проекта (`defineTestStack`): перед тестами проверяется, что он готов, а из окружения его сервера берётся адрес хранилища, куда
-   * браузер ходит напрямую.
+   * The project's test stand (`defineTestStack`): before the tests it is checked to be ready, and the address
+   * of the storage that the browser calls directly is taken from its server's environment.
    */
   stack?: { previewEnv: () => Record<string, string>; assertReady?: () => Promise<void> }
-  /** Чужие хосты, куда браузеру можно: `api.example.com`, `centrifugo:8000`, `https://cdn.example.com`. */
+  /** Foreign hosts the browser is allowed to reach: `api.example.com`, `centrifugo:8000`, `https://cdn.example.com`. */
   allow?: readonly string[]
 }
 
 export interface StandFixtures {
-  /** Что вызывает сам тест и что не должно его ронять: часть сообщения или шаблон. Список свой у каждого теста. */
+  /** What the test itself triggers and must not fail it: part of a message or a pattern. Each test has its own list. */
   expectedErrors: (string | RegExp)[]
 }
 
 interface Rules {
-  /** Свой ли хост из адреса. */
+  /** Whether the host from an address is our own. */
   own: RegExp
-  /** Адреса, которые перехватываются: только чужие. Свои браузер шлёт сам — перехват гонялся с уходом со страницы. */
+  /** Addresses that are intercepted: foreign only. The browser sends our own itself: interception raced with leaving the page. */
   foreign: RegExp
-  /** Аргументы Chromium проекта с запретом разрешать чужие имена: им пойманы сокеты и сервис-воркеры мимо перехвата. */
+  /** The project's Chromium args plus a ban on resolving foreign names: it catches sockets and service workers that bypass interception. */
   args: string[]
 }
 
-/* Loopback — это стенд. */
+/* Loopback is the stand. */
 const LOOPBACK = ['localhost', '[^/?#:]+\\.localhost', '127(?:\\.\\d{1,3}){3}', '0\\.0\\.0\\.0', '\\[::1\\]']
 const RESOLVER_RULES = '--host-resolver-rules='
-/* Отказ в загрузке или сокете браузер пишет в консоль сам, на любой 4xx и 5xx тоже: что с ним делает страница, проверяет тест. */
+/* The browser itself logs a failed load or socket, on any 4xx or 5xx too: a test checks how the page handles it. */
 const REFUSAL = /^(?:Failed to load resource:|WebSocket connection to '(?<socket>[^']+)' failed:)/u
 
-/* Что копится за тестом. Воркер Playwright — свой процесс, и список у каждого свой. */
+/* What accumulates during a test. A Playwright worker is a separate process, and each has its own list. */
 const problems: string[] = []
 
 export function standRules(hosts: readonly string[], args: readonly string[]): Rules {
-  /* Из повторённого переключателя Chromium берёт последний, поэтому правила проекта и наши — одним значением. */
+  /* Of a repeated switch Chromium uses the last one, so the project's rules and ours go in a single value. */
   const theirs = args.findLast((arg) => arg.startsWith(RESOLVER_RULES))?.slice(RESOLVER_RULES.length) ?? ''
   const mapped = theirs.split(',').flatMap((rule) => {
     const { from, to } = /^\s*map\s+(?<from>\S+)\s+(?<to>\S+)/iu.exec(rule)?.groups ?? {}
@@ -51,7 +52,7 @@ export function standRules(hosts: readonly string[], args: readonly string[]): R
       ? []
       : [{ from: from.replace(/:\d+$/u, ''), to: to.replace(/:\d+$/u, '') }]
   })
-  /* Имя, которое проект направил на loopback, — тоже стенд. */
+  /* A name that the project pointed at loopback is the stand too. */
   const aliases = mapped
     .filter(({ to }) => new RegExp(`^(?:${LOOPBACK.join('|')}|::1)$`, 'iu').test(to))
     .map(({ from }) => from.split('*').map(RegExp.escape).join('[^/?#:]*'))
@@ -70,7 +71,7 @@ export function standRules(hosts: readonly string[], args: readonly string[]): R
   }
 }
 
-/** Хосты стенда сверх loopback: хранилище его сервера и названные `addresses` — адресом или хостом с портом. */
+/** Stand hosts beyond loopback: its server's storage and the listed `addresses`, each an address or a host with a port. */
 export function standHosts(stack: StandOptions['stack'], addresses: readonly string[]): string[] {
   const env = stack?.previewEnv() ?? {}
   const hasStorage = env.NUXT_DO_SPACES_URL && env.NUXT_DO_SPACES_BUCKET
@@ -89,14 +90,14 @@ async function guard(context: playwright.BrowserContext, { own, foreign }: Rules
   })
   context.on('console', (message: playwright.ConsoleMessage) => {
     if (message.type() !== 'error') return
-    /* У сообщений самого браузера нет аргументов, у `console.error` страницы есть, какими бы словами он ни говорил. */
+    /* The browser's own messages have no arguments, the page's `console.error` has them, whatever words it uses. */
     const refusal = message.args().length === 0 ? REFUSAL.exec(message.text()) : null
-    /* Чужой ресурс пойман перехватом, а чужой сокет из воркера WebKit виден только здесь. */
+    /* A foreign resource is caught by interception, but a foreign socket from a WebKit worker is visible only here. */
     const socket = refusal?.groups?.socket
     if (refusal && (socket === undefined || own.test(new URL(socket).hostname))) return
     complain(`console.error на ${message.page()?.url() ?? ''}: ${message.text()}`)
   })
-  /* Сокеты перехват не видит, а `routeWebSocket` подменил бы и свои: их только замечаем, чужое имя не разрешится. */
+  /* Interception misses sockets, and `routeWebSocket` would replace our own too: we only notice them, a foreign name won't resolve. */
   context.on('page', (page: playwright.Page) => {
     page.on('websocket', (socket: playwright.WebSocket) => {
       if (!own.test(new URL(socket.url()).hostname)) complain(`чужой websocket: ${socket.url()}`)
@@ -108,7 +109,7 @@ async function guard(context: playwright.BrowserContext, { own, foreign }: Rules
   })
 }
 
-/* Все контексты: фикстуры `page`, `browser.newContext()` и `browser.newPage()` идут через `newContext`. */
+/* All contexts: the `page` fixtures, `browser.newContext()` and `browser.newPage()` go through `newContext`. */
 function guardBrowser(browser: playwright.Browser, rules: Rules): void {
   const newContext = browser.newContext.bind(browser)
   browser.newContext = async (options?: playwright.BrowserContextOptions) => {
@@ -118,9 +119,9 @@ function guardBrowser(browser: playwright.Browser, rules: Rules): void {
   }
 }
 
-/* Без стенда не пройдёт ни один тест, а ждал бы каждый свой срок. Остановить прогон воркеру нечем, кроме того же Ctrl+C. Сигнал — на
-   выходе воркера: об отказе Playwright к этому времени уже доложил, а следующего воркера ещё не начал. Окну `--ui` и редактору он
-   закрыл бы сам Playwright. */
+/* Without the stand not a single test will pass, yet each would wait out its own timeout. A worker has no way to stop the run
+   except the same Ctrl+C. The signal is sent on worker exit: by then Playwright has already reported the failure and has not
+   started the next worker yet. With the `--ui` window and the editor, the signal would close Playwright itself. */
 export function stopRunOnExit(): void {
   process.once('exit', () => {
     const runner = argvOf(process.ppid)
@@ -135,8 +136,8 @@ function report(found: readonly string[]): void {
 }
 
 /**
- * `test` проекта, в котором браузер не ходит наружу: чужой запрос оборван, и тест на нём падает — как и на непойманной ошибке страницы
- * и на `console.error`. `base` — `test` из `@playwright/test` или `@nuxt/test-utils/playwright`.
+ * The project's `test` in which the browser does not go outside: a foreign request is aborted and the test fails on it, just as on
+ * an uncaught page error and on `console.error`. `base` is `test` from `@playwright/test` or `@nuxt/test-utils/playwright`.
  */
 export function standTest<
   TestArgs extends playwright.PlaywrightTestArgs & playwright.PlaywrightTestOptions,
@@ -151,12 +152,12 @@ export function standTest<
 
 type Added = StandFixtures & { standGuard: void }
 
-/* `object`, а не тип фикстуры: проекту её имя ни к чему, а `base.extend` с параметрами проекта в типах её не принял бы. */
+/* `object`, not the fixture type: the project needn't know its name, and `base.extend` with project parameters would reject it in types. */
 function readyStand(stack: StandOptions['stack']): object {
   return {
     standReady: [
       async ({}, use: () => Promise<void>, { workerIndex, config }: playwright.WorkerInfo) => {
-        /* До тестов, а не посреди: воркеру, начатому взамен упавшего, минутная заминка соседа — не повод останавливать прогон. */
+        /* Before the tests, not midway: for a worker replacing a crashed one, a neighbor's brief hiccup is no reason to stop the run. */
         if (workerIndex < config.workers) {
           try {
             await stack?.assertReady?.()
@@ -167,7 +168,7 @@ function readyStand(stack: StandOptions['stack']): object {
         }
         await use()
       },
-      /* Без срока: подъём стенда в срок теста не помещается. */
+      /* No timeout: bringing up the stand does not fit into the test timeout. */
       { scope: 'worker', auto: true, timeout: 0 },
     ],
   }
@@ -195,7 +196,7 @@ function standFixtures({
         for (const type of [library.chromium, library.firefox, library.webkit]) {
           const launch = type.launch.bind(type)
           type.launch = async (options?: playwright.LaunchOptions) => {
-            /* Свои аргументы `chromium.launch()` главнее `launchOptions` из настроек, как и без нас. */
+            /* The caller's own `chromium.launch()` arguments take precedence over `launchOptions` from the config, same as without us. */
             const isChromium = type === library.chromium
             const rules = standRules(hosts, isChromium ? (options?.args ?? launchOptions.args ?? []) : [])
             const browser = await launch(isChromium ? { ...options, args: rules.args } : options)
@@ -204,7 +205,7 @@ function standFixtures({
           }
         }
         await use(library)
-        /* Пришедшее после последнего теста воркера, из `afterAll`, иначе пропало бы. */
+        /* Whatever arrived after the worker's last test, from `afterAll`, would otherwise be lost. */
         report(problems.splice(0))
       },
       { scope: 'worker' },

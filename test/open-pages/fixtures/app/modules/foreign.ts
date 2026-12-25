@@ -1,6 +1,6 @@
 import { addRendererPlugin, createResolver, defineNuxtModule } from '@nuxt/kit'
 
-/* Чужой модуль, который стоит после пакета и вставляет свой скрипт. */
+/* A third-party module that comes after the package and inserts its own script. */
 export default defineNuxtModule({
   meta: { name: 'foreign' },
   setup() {

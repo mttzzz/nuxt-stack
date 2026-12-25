@@ -1,5 +1,6 @@
-/* КЛИЕНТ ПРОЕКТА ПРОТИВ ПЛОХОЙ СЛУЖБЫ. «Не ответила» под видом «такого нет» не видно нигде: ни ошибки, ни строки в журнале. Поэтому набор
-   сравнивает слова: что клиент вернул или бросил, то и увидит человек. */
+/* THE PROJECT'S CLIENT AGAINST A BAD SERVICE. "Did not answer" passing for "no such thing" is visible
+   nowhere: no error, no log line. So the suite compares words: what the client returned or threw is what
+   a person will see. */
 import { describe, it } from 'bun:test'
 
 import {
@@ -18,40 +19,40 @@ import {
 } from './server.ts'
 
 export interface BadServiceKit {
-  /** Клиент проекта, который идёт к службе по этому адресу. Его ответ или слова его ошибки увидит человек. */
+  /** The project's client that calls the service at this address. A person will see its response or the words of its error. */
   call: (baseUrl: string) => Promise<unknown>
   /**
-   * Здоровый ответ, каждый раз новый. В JSON — только поля, без которых клиенту нельзя: их по очереди переименуют. Тело клиент не читает —
-   * `new Response()`.
+   * A healthy response, a new one each time. In JSON, only the fields the client can't do without:
+   * they are renamed one by one. If the client does not read the body, `new Response()`.
    */
   healthy: () => Response
-  /** Честное «такого нет»: 404, пустой список, отказ по делу. */
+  /** An honest "no such thing": 404, an empty list, a refusal on the merits. */
   none: () => Response
-  /** Срок самого клиента вместе с повторами и запас. */
+  /** The client's own deadline including retries, plus a margin. */
   withinMs: number
-  /** Запрос что-то меняет у службы, и вслепую его не повторяют. */
+  /** The request changes something in the service, and it is not retried blindly. */
   changes?: boolean
-  /** Свои странности, словами после «служба»: `{ 'прислала пустой список': () => Response.json([]) }`. */
+  /** Its own quirks, worded to follow «служба»: `{ 'прислала пустой список': () => Response.json([]) }`. */
   own?: Readonly<Record<string, () => Response>>
 }
 
-/** Слова клиента одной короткой строкой. */
+/** The client's words as one short line. */
 function wordsOf(outcome: Outcome): string {
   const text = 'error' in outcome ? outcome.error : Bun.inspect(outcome.value, { compact: true })
   return text.replaceAll(/\s+/gu, ' ').slice(0, 200)
 }
 
-/** Заполненные поля значения; у ошибки, строки и списка их нет. */
+/** The filled fields of a value; an error, a string and a list have none. */
 function fieldsOf(outcome: Outcome): Set<string> {
   const value = 'value' in outcome ? outcome.value : undefined
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return new Set()
   return new Set(Object.entries(value).flatMap(([key, item]) => (item === undefined || item === null ? [] : [key])))
 }
 
-/** Отказ с кодом 4xx: запроса служба не исполняла, а сказать об этом клиент вправе по-своему. */
+/** A refusal with a 4xx code: the service did not execute the request, and the client may say so in its own way. */
 const isRefused = (status = 0): boolean => status >= 400 && status < 500
 
-/** Первый зовёт, остальные ждут того же. */
+/** The first one calls, the rest wait for the same result. */
 function once<Result>(run: () => Promise<Result>): () => Promise<Result> {
   let result: Promise<Result> | undefined
   return () => (result ??= run())
@@ -61,7 +62,7 @@ function report(problems: readonly string[]): void {
   if (problems.length > 0) throw new Error(problems.join('\n'))
 }
 
-/** Служба ведёт себя плохо всеми известными способами, а клиент обязан сказать об этом в срок и не теми словами, что «такого нет». */
+/** The service misbehaves in every known way, and the client must report it in time, in words other than those for "no such thing". */
 export function badServiceRules(
   client: string,
   { call, healthy, none, withinMs, changes = false, own = {} }: BadServiceKit,
@@ -69,7 +70,7 @@ export function badServiceRules(
   const ask = (answer: Answer): Promise<Visit> => visit(call, answer, withinMs)
   const down = once(() => ask(DOWN))
 
-  /** Дважды одно и то же: слова со временем или номером не совпали бы ни с чем, и правила молчали бы. */
+  /** The same thing twice: words with a time or a number in them would match nothing, and the rules would stay silent. */
   async function steadyOutcome(what: string, answer: Answer): Promise<Outcome> {
     const [first, second] = [await ask(answer), await ask(answer)]
     if (first.requests.length === 0 || second.requests.length === 0) {
@@ -100,12 +101,13 @@ export function badServiceRules(
     return answers
   })
 
-  /** Клиент говорит то же, что на здоровый ответ, или отдаёт значение с дырой. */
+  /** The client says the same as for a healthy answer, or returns a value with a hole in it. */
   async function looksHealthy(outcome: Outcome, sound: Outcome, status: number | undefined): Promise<boolean> {
     if (Bun.deepEquals(outcome, sound)) return true
     if ('error' in outcome || isRefused(status)) return false
-    /* Сказать о сбое клиент умеет: на 503 сказал. Сказал ошибкой — любое значение вместо неё пустое или с дырой. Сказал значением — ответ с дырой
-       выдают поля: они из здорового ответа, а не из отказа. */
+    /* The client knows how to report a failure: it did on 503. If it reported it as an error, any value
+       in its place is empty or has a hole. If it reported it as a value, an answer with a hole is given away
+       by its fields: they come from the healthy answer, not from the failure one. */
     const { outcome: failure } = await down()
     if (failure === undefined) return false
     if ('error' in failure) return true
@@ -113,7 +115,7 @@ export function badServiceRules(
     return fields.isSubsetOf(fieldsOf(sound)) && !fields.isSubsetOf(fieldsOf(failure))
   }
 
-  /** По фразе на каждое нарушенное правило. */
+  /** One sentence per broken rule. */
   async function problemsOf(what: string, { outcome, requests }: Visit): Promise<string[]> {
     const answers = await proof()
     const last = requests.at(-1)
@@ -129,7 +131,7 @@ export function badServiceRules(
 
     const repeats = requests.flatMap((request, index) => {
       const next = requests.slice(index + 1).find(({ target }) => target === request.target)
-      /* Вверх: часы клиента считают миллисекунды целыми. */
+      /* Rounded up: the client's clock counts milliseconds as integers. */
       return next ? [{ ...request, afterMs: Math.ceil(next.at - request.at) }] : []
     })
     const hasty = repeats.find(({ afterMs, retryAfterMs }) => afterMs < retryAfterMs)
@@ -137,7 +139,7 @@ export function badServiceRules(
       const pause = `через ${hasty.afterMs} мс вместо ${hasty.retryAfterMs}`
       problems.push(`служба ${what}, а клиент вернулся ${pause}: его закроют надолго, и ответа не получит никто`)
     }
-    /* 503 — служба запроса не приняла. После всего, кроме него и 4xx, запрос мог быть исполнен. */
+    /* 503: the service did not accept the request. After anything other than it and 4xx, the request may have been executed. */
     const blind = repeats.find(({ status }) => status !== 503 && !isRefused(status))
     if (changes && blind) {
       problems.push(`служба ${what}, а клиент послал ${blind.target} ещё раз: сделанное человеком может задвоиться`)
@@ -157,11 +159,11 @@ export function badServiceRules(
     'лежит (503)': DOWN,
     'прислала страницу HTML с кодом 200': PAGE,
     ...own,
-    /* Последней: клиент, который после 429 придерживает все свои запросы, задержал бы ими чужое правило. */
+    /* Last: a client that holds back all its requests after a 429 would delay another rule with them. */
     'просит зайти позже (429)': BUSY,
   }
 
-  /* Срок 0 — без срока: каждый вызов кончается сам, через `withinMs`. */
+  /* Timeout 0 means no timeout: every call ends by itself, after `withinMs`. */
   describe(`${client}: служба ведёт себя плохо`, () => {
     it('ответ и «такого нет» звучат по-разному', async () => void (await proof()), 0)
 
@@ -171,7 +173,7 @@ export function badServiceRules(
         const problems: string[] = []
         for (const [field, json] of renamings(await healthy().json())) {
           const seen = await ask(() => Response.json(json, healthy()))
-          /* Спросил и ответил по-прежнему — поле ему не нужно. */
+          /* It asked and answered as before: it does not need the field. */
           if (seen.requests.length > 0 && Bun.deepEquals(seen.outcome, answers.healthy)) continue
           problems.push(...(await problemsOf(`переименовала поле «${field}»`, seen)))
         }

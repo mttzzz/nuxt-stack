@@ -8,15 +8,15 @@ import { provideAccess, type SessionHandlers, type SessionStore, watchSession } 
 import { createFailureText, describeFailure } from '../../src/errors/index.ts'
 import { type Auth, type AuthServer, signedIn, startAuth } from './helpers/auth-store.ts'
 
-/* Настоящий стор Better Auth и обёртка `fetch` вокруг управляемого сервера: что вкладка узнала о сессии и дошёл ли ответ до вызвавшего
-   целым. */
+/* The real Better Auth store and the `fetch` wrapper around a controllable server: what the tab learned
+   about the session and whether the response reached the caller intact. */
 
 const { fetch: nativeFetch } = globalThis
 const unavailable = mock<SessionHandlers['unavailable']>()
 const ended = mock()
 const network = mock<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
 let auth: Auth
-/* Как у плагина Nuxt: наблюдение живёт в области эффектов, и прошлый тест следующему не мешает. */
+/* As in the Nuxt plugin: the watcher lives in an effect scope, and a past test does not disturb the next. */
 let scope: EffectScope
 
 const refusal = (statusCode: number, code: string) =>
@@ -24,7 +24,7 @@ const refusal = (statusCode: number, code: string) =>
 const UNAVAILABLE = () => refusal(503, 'SESSION_UNAVAILABLE')
 const UNAUTHORIZED = () => refusal(401, 'UNAUTHORIZED')
 
-/* Уведомление ждёт, не назовёт ли отказ сам проект. */
+/* The notification waits to see whether the project itself will name the refusal. */
 const saidOrNot = () => Bun.sleep(400)
 
 async function start(session: AuthServer['session'], answer: () => Response): Promise<void> {
@@ -35,7 +35,7 @@ async function start(session: AuthServer['session'], answer: () => Response): Pr
   scope.run(() => {
     watchSession({ unavailable, ended })
   })
-  /* Первое чтение — вкладка открыта. */
+  /* First read: the tab is open. */
   await auth.session.value.refetch()
 }
 
@@ -74,7 +74,8 @@ describe('503', () => {
     expect(unavailable.mock.calls).toEqual([['gateway']])
   })
 
-  /* Слова проекта точнее: «неизвестно, выполнилось ли действие». Два уведомления на одно нажатие спорили бы. */
+  /* The project's words are more precise: «неизвестно, выполнилось ли действие».
+     Two notifications for one click would contradict each other. */
   test.each([
     ['сам отказ', (error: unknown) => error],
     ['его разбор', describeFailure],
@@ -122,7 +123,7 @@ describe('503', () => {
     expect(unavailable).not.toHaveBeenCalled()
   })
 
-  /* Полоска перечитывает сама: уведомление всплывало бы на каждой её попытке. */
+  /* The banner re-reads on its own: a notification would pop up on every one of its attempts. */
   test.each([
     ['приложения', UNAVAILABLE],
     ['шлюза', () => new Response('no healthy upstream', { status: 503 })],
@@ -181,7 +182,7 @@ describe('401 нашего API', () => {
     await fetch('/api/d')
 
     expect(order).toEqual(['ended', 'ответ', 'ответ', 'ответ'])
-    /* Стор уже пуст: вход, увидев в нём прежнего пользователя, вернул бы на главную, под новый 401. */
+    /* The store is already empty: the sign-in page, seeing the former user in it, would send them back to the home page, into a new 401. */
     expect(auth.session.value.data).toBeNull()
     expect(auth.server.reads - reads).toBe(1)
   })
@@ -194,7 +195,7 @@ describe('401 нашего API', () => {
     const first = fetch('/api/a')
     await reached
     const second = fetch('/api/b')
-    /* Оборот цикла событий: второй отказ уже разобран. */
+    /* One turn of the event loop: the second refusal has already been processed. */
     await setImmediate()
     release()
     await Promise.all([first, second])
@@ -326,7 +327,8 @@ const storeWith = (fields: Partial<SessionStore>): SessionStore => ({
 })
 
 test('ожидание и сбой — не ответ, даже если стор при них пуст', () => {
-  /* Нынешний Better Auth держит при них прежние данные. Версия, которая их обнулит, не должна выбросить из приложения всех разом. */
+  /* Current Better Auth keeps the previous data alongside them. A version that nulls it
+     must not throw everyone out of the app in one go. */
   const session = shallowRef(storeWith({ data: signedIn() }))
   provideAccess({ session, abilities: {} })
   scope.run(() => {

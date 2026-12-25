@@ -7,12 +7,12 @@ import postgres from 'postgres'
 import { pgBossSchema } from '../../src/jobs/migrate.ts'
 import { dropPgBossSchema, openTestDatabase, reinstallPgBossSchema } from './database.ts'
 
-/* Схема pg-boss на настоящем Postgres: этим же кодом её обновляет Job выкатки. Старая схема получается откатом свежей планами
-   самого pg-boss. */
+/* The pg-boss schema on a real Postgres: the rollout Job upgrades it with this same code. The old schema is
+   obtained by rolling back a fresh one with pg-boss's own plans. */
 
 const SCHEMA_VERSION = pgBossPackage.pgboss.schema
 
-/* С этой версии обновление строит несколько индексов вне транзакции, то есть работают обе части плана. */
+/* From this version on, the upgrade builds several indexes outside a transaction, so both parts of the plan run. */
 const OLD_VERSION = 45
 
 const database = await openTestDatabase(71)
@@ -21,7 +21,7 @@ const { client } = database
 beforeEach(() => reinstallPgBossSchema(database))
 afterAll(() => client.end())
 
-/* Прогон шага: отдаёт его запись в журнале. */
+/* A run of the step: returns its log record. */
 async function runStep(on: postgres.Sql = client): Promise<string> {
   const lines: string[] = []
   await pgBossSchema({ name: 'test' }).run(on, (line) => lines.push(line))
@@ -33,7 +33,7 @@ async function schemaVersion(): Promise<number | undefined> {
   return row?.version
 }
 
-/* Форма схемы: индексы с действительностью и колонки. */
+/* Schema shape: indexes with their validity, and columns. */
 async function schemaShape(): Promise<string[]> {
   const rows = await client<Array<{ item: string }>>`
     select pg_get_indexdef(indexrelid) || ' valid=' || indisvalid as item
@@ -43,7 +43,7 @@ async function schemaShape(): Promise<string[]> {
   return rows.map(({ item }) => item).toSorted()
 }
 
-/* Планы открывают BEGIN сами, а postgres.js пускает его только на зарезервированном соединении. */
+/* The plans issue BEGIN themselves, and postgres.js allows it only on a reserved connection. */
 async function rollbackToOldVersion(): Promise<void> {
   const connection = await client.reserve()
   try {
@@ -54,7 +54,7 @@ async function rollbackToOldVersion(): Promise<void> {
   }
 }
 
-/* Ждёт, пока условие в базе не станет истинным: сигнала у чужого запроса нет. */
+/* Waits until the condition in the database becomes true: another session's query gives no signal. */
 async function until(condition: () => Promise<boolean>): Promise<void> {
   if (await condition()) return
   await Bun.sleep(20)
@@ -94,8 +94,9 @@ describe('установка и обновление', () => {
 })
 
 describe('индексы', () => {
-  /* Транзакция плана уже записала новую версию, а под убит посреди CREATE INDEX CONCURRENTLY: первый индекс остался недействительным,
-     до остальных дело не дошло, и по номеру версии схема выглядит актуальной. */
+  /* The plan's transaction has already written the new version, and the pod is killed in the middle of
+     CREATE INDEX CONCURRENTLY: the first index is left invalid, the rest were never reached,
+     and by the version number the schema looks up to date. */
   it('обрыв посреди постройки индекса: следующий прогон достраивает и оборванный, и остальные', async () => {
     const fresh = await schemaShape()
     await rollbackToOldVersion()
@@ -129,7 +130,7 @@ describe('индексы', () => {
     expect(await runStep()).toBe('схема актуальна')
   }, 20_000)
 
-  /* Этот индекс ставится только вместе со схемой: оборванным обновлением его пропажу не объяснить. */
+  /* This index is created only together with the schema: an interrupted upgrade cannot explain its absence. */
   it('пропал индекс, которого обновления не строят, — прогон называет его и останавливается', async () => {
     await client`drop index pgboss.job_common_i1`
 
@@ -143,7 +144,7 @@ describe('индексы', () => {
     await expect(runStep()).rejects.toThrow('индексы другой формы: job_common_i11')
   })
 
-  /* Распухшие индексы pg-boss перестраивает сам, и под, убитый посреди REINDEX CONCURRENTLY, оставляет недействительную копию. */
+  /* pg-boss rebuilds bloated indexes itself, and a pod killed in the middle of REINDEX CONCURRENTLY leaves an invalid copy. */
   it('остаток прерванной перестройки (_ccnew) выкатку не останавливает', async () => {
     await client`create index job_common_i11_ccnew on pgboss.job_common (name)`
     await client`update pg_index set indisvalid = false where indexrelid = 'pgboss.job_common_i11_ccnew'::regclass`
@@ -163,7 +164,7 @@ describe('проба пула шины', () => {
     await expect(probe('postgres://user:password@127.0.0.1:1/db')).rejects.toThrow(/^проба пула шины не прошла.*: ./u)
   })
 
-  /* Bun.SQL отвергает этот режим при создании пула голой TypeError, а postgres.js мигратора его принимает. */
+  /* Bun.SQL rejects this mode with a bare TypeError when the pool is created, while the migrator's postgres.js accepts it. */
   it('адрес, который понимает только postgres.js, — тот же отказ', async () => {
     await expect(probe(`${database.url}?sslmode=no-verify`)).rejects.toThrow('проба пула шины не прошла')
   })

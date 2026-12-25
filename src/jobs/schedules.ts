@@ -5,20 +5,20 @@ import { z } from 'zod'
 
 import type { QueueRegistry, QueueSpec } from './queues.ts'
 
-/* Расписание pg-boss — строка `pgboss.schedule` с ключом (имя, ключ владельца): тик кладёт задачу в очередь с тем же именем,
-   поэтому имя расписания равно имени очереди. Тики порождает только экземпляр с `schedule: true`, время cron — UTC. */
+/* A pg-boss schedule is a `pgboss.schedule` row keyed by (name, owner key): a tick puts a job into the queue of the same name,
+   so the schedule name equals the queue name. Only an instance with `schedule: true` produces ticks; cron time is UTC. */
 
 export interface ScheduleSpec {
-  /** Пять числовых полей, время UTC: минута, час, день месяца, месяц, день недели. */
+  /** Five numeric fields, time in UTC: minute, hour, day of month, month, day of week. */
   cron: string
-  /** Тик, наступивший без единого ведущего расписания пода (выкатка, простой): `once` — одна задача за последний пропущенный,
-   *  `skip` — ничего. */
+  /** A tick that came due while no pod was running the schedules (rollout, downtime): `once` — one job for the
+   *  last missed one, `skip` — nothing. */
   missed: 'once' | 'skip'
 }
 
 export type ScheduleRegistry = Readonly<Record<string, ScheduleSpec>>
 
-/** Тело задачи-тика: версия формата, как у любого тела очереди. Периода в нём нет — обработчик берёт его из своих данных. */
+/** Body of a tick job: the format version, as in any queue body. It has no period — the handler takes it from its own data. */
 export const SCHEDULE_TICK_DATA = { v: 1 } as const
 
 export const scheduleTickSchema = z.object({ v: z.literal(SCHEDULE_TICK_DATA.v) })
@@ -33,7 +33,7 @@ const CRON_FIELDS = [
   { label: 'день недели', min: 0, max: 7 },
 ] as const
 
-/* `*`, число или диапазон, с необязательным шагом. Имена дней и расширения (L, W, #) не нужны ни одному реестру. */
+/* `*`, a number or a range, with an optional step. No registry needs day names or extensions (L, W, #). */
 const CRON_ITEM = /^(?:\*|(?<from>\d+)(?:-(?<to>\d+))?)(?:\/(?<step>\d+))?$/u
 
 function itemProblem(item: string, min: number, max: number): string | undefined {
@@ -49,7 +49,7 @@ function itemProblem(item: string, min: number, max: number): string | undefined
 
 function cronProblems(cron: string): string[] {
   const fields = cron.trim().split(/\s+/u)
-  /* pg-boss принял бы и четыре поля, и шесть, а четыре прочёл бы как совсем другое расписание. */
+  /* pg-boss would accept both four fields and six, and would read four as a completely different schedule. */
   if (fields.length !== CRON_FIELDS.length)
     return [`cron «${cron}»: нужно пять полей, получено ${String(fields.length)}`]
   return CRON_FIELDS.flatMap(({ label, min, max }, index) =>
@@ -64,14 +64,14 @@ function specProblems(name: string, spec: ScheduleSpec, queues: QueueRegistry): 
   const problems = cronProblems(spec.cron)
   if (queues[name] === undefined) problems.push('нет одноимённой очереди в реестре очередей')
   for (const key of Object.keys(spec)) if (key !== 'cron' && key !== 'missed') problems.push(`неизвестная опция ${key}`)
-  /* Рестарт пода в минуту запуска не должен съедать сутки, а частому расписанию после простоя нужен следующий тик, а не
-     нагоняющая задача. Минута и час одним числом — срабатывает не чаще раза в сутки. */
+  /* A pod restart at the launch minute must not eat a whole day, while a frequent schedule needs the next tick
+     after downtime, not a catch-up job. Minute and hour each a single number — fires at most once a day. */
   const missed = /^\s*\d+\s+\d+\s/u.test(spec.cron) ? 'once' : 'skip'
   if (spec.missed !== missed) problems.push(`missed «${spec.missed}» при cron «${spec.cron}»: нужен ${missed}`)
   return problems.map((problem) => `${name}: ${problem}`)
 }
 
-/** Реестр расписаний: ключи — имена очередей. Кривое описание бросает при загрузке модуля, а не на старте первого пода. */
+/** Schedule registry: keys are queue names. A malformed definition throws on module load, not when the first pod starts. */
 export function defineSchedules<const R extends ScheduleRegistry>(
   registry: R,
   queues: Readonly<Record<keyof R & string, QueueSpec>>,
@@ -81,7 +81,7 @@ export function defineSchedules<const R extends ScheduleRegistry>(
   return registry
 }
 
-/* pg-boss отдаёт список страницей. Заполненная страница могла оборваться, и «лишнее» по ней не посчитать. */
+/* pg-boss returns the list as a page. A full page may have been cut off, and the "extra" rows cannot be worked out from it. */
 const LIST_LIMIT = 1_000
 
 function inSync(row: Schedule, cron: string, options: ScheduleOptions): boolean {
@@ -94,13 +94,13 @@ function inSync(row: Schedule, cron: string, options: ScheduleOptions): boolean 
   )
 }
 
-/** Сводит `pgboss.schedule` к реестру и отдаёт имена записанных и снятых. Идемпотентно: совпавшая строка не пишется. Очереди
- *  расписаний уже должны существовать.
+/** Brings `pgboss.schedule` in line with the registry and returns the names written and removed. Idempotent: a matching
+ *  row is not written. The schedule queues must already exist.
  *
- *  Чужое не трогается: строки владельца отличает ключ `owner`, а расписание, заведённое руками, живёт с пустым ключом. Но имя,
- *  занятое и под другим ключом, — почти всегда след прежнего имени шины: такие тики пойдут вдобавок к нашим, и их имена отдаёт
- *  `doubled`. Снятое из реестра расписание снимается и тогда, когда его очереди в реестре уже нет: иначе тики копились бы без
- *  потребителя. */
+ *  Rows that are not ours are left alone: the `owner` key marks the owner's rows, and a schedule created by hand has
+ *  an empty key. But a name that is also taken under another key is almost always a leftover of the bus's former name:
+ *  such ticks will fire in addition to ours, and `doubled` returns their names. A schedule dropped from the registry
+ *  is removed even when its queue is no longer in the registry: otherwise ticks would pile up without a consumer. */
 export async function ensureSchedules(
   boss: Pick<PgBoss, 'getSchedules' | 'schedule' | 'unschedule'>,
   schedules: ScheduleRegistry,

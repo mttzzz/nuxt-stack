@@ -11,7 +11,7 @@ import {
   useListAddress,
 } from '../../src/tables/index.ts'
 
-/* Выборка в адресе против настоящего vue-router. То же в браузере, с историей и перезагрузкой, — в browser.test.ts. */
+/* The selection in the address against the real vue-router. The same in a browser, with history and reload, is in browser.test.ts. */
 
 const memory = new Map<string, string>()
 Object.defineProperty(globalThis, 'localStorage', {
@@ -210,7 +210,7 @@ describe('запись', () => {
   })
 })
 
-/** Список без фильтров со своим единственным ключом сортировки. */
+/** A list without filters, with its own single sort key. */
 const own = (by: string): Partial<ListAddressOptions> => ({
   filters: undefined,
   sortKeys: [by],
@@ -221,7 +221,7 @@ describe('два списка на одной странице', () => {
   test('разные ключи сортировки: каждый держит свою, адрес они друг другу не перебрасывают', async () => {
     const { router, address: first } = await open('/items', own('title'))
     let navigations = 0
-    /* Без этого круг переходов не дал бы тесту даже упасть. */
+    /* Without this, a loop of navigations would not even let the test fail. */
     router.beforeEach(() => {
       navigations += 1
       return navigations < 30

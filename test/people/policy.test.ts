@@ -8,7 +8,7 @@ import { forbiddenAppError } from '../../src/errors/server.ts'
 import { byPermissions, byRank, definePeoplePolicy, type PeopleAction } from '../../src/people/index.ts'
 import { isDeliberateRefusal } from '../../src/sentry/runtime/utils/http-error.ts'
 
-/* Правило без сервера: кто кого может. Настоящий сервер с ним — rules.test.ts. */
+/* The rule without a server: who can act on whom. A real server with it is in rules.test.ts. */
 
 const OWNER = 'owner@example.com'
 const ladder = definePeoplePolicy({ outranks: byRank(['user', 'admin', 'chief']), owner: OWNER })
@@ -71,7 +71,7 @@ describe('права из базы', () => {
     expect(rights.can(head, holder('a', 'viewOrders'), 'ban')).toBe(true)
     expect(rights.can(head, holder('a'), 'ban')).toBe(true)
     expect(rights.can(head, holder('a', 'viewOrders', 'viewMoney'), 'ban')).toBe(false)
-    /* Личная надбавка сильнее роли: одно чужое право — и человек уже не младше. */
+    /* A personal extra grant outweighs the role: one permission the actor lacks, and the person is no longer junior. */
     expect(rights.can(head, holder('a', 'viewMoney'), 'rename')).toBe(false)
   })
 
@@ -80,7 +80,7 @@ describe('права из базы', () => {
     expect(rights.can(head, target, 'role', { permissions: ['viewOrders', 'editOrders'] })).toBe(true)
     expect(rights.can(head, target, 'role', { permissions: ['viewOrders', 'viewMoney'] })).toBe(false)
     expect(rights.can(head, { permissions: ['viewMoney'] }, 'create')).toBe(false)
-    // @ts-expect-error -- одной роли мало: какие с ней права, политика из неё не узнает
+    // @ts-expect-error -- the role alone is not enough: the policy cannot learn from it which permissions come with it
     rights.can(head, target, 'role', { role: 'admin' })
   })
 
@@ -158,7 +158,7 @@ describe('себя', () => {
   })
 
   test('кто вошёл на самом деле, назвать обязаны, хоть и пустым', () => {
-    // @ts-expect-error -- без `impersonatedBy` вошедший «как» другой заблокировал бы себя настоящего
+    // @ts-expect-error -- without `impersonatedBy`, someone logged in "as" another would ban their real self
     ladder.can({ user: chief, session: { id: 's1' } }, user, 'ban')
     expect(ladder.can({ user: chief, session: { id: 's1', impersonatedBy: undefined } }, user, 'ban')).toBe(true)
   })
@@ -204,14 +204,14 @@ describe('закреплённый владелец', () => {
       expect(policy.can(as(chief), { id: 'a', role: 'user', email }, 'ban')).toBe(true)
       expect(policy.isOwner({ email })).toBe(false)
     }
-    /* На стенде она бывает пустой, а о забытой почте узнать надо и там. */
+    /* On a test stand the email can be empty, and a forgotten email must be detected there too. */
     expect(() => policy.can(as(chief), { id: 'a', role: 'user' }, 'ban')).toThrow('email')
   })
 
   test('isOwner узнаёт его так же, как правило', () => {
     expect(ladder.isOwner(owner)).toBe(true)
     expect(ladder.isOwner(chief)).toBe(false)
-    // @ts-expect-error -- без почты владелец сошёл бы за обычного человека
+    // @ts-expect-error -- without an email the owner would pass for an ordinary person
     ladder.isOwner({ id: 'owner' })
   })
 })
@@ -220,11 +220,11 @@ test('поле, которое забыли прочитать, — ошибка
   const { id, role, email } = admin
   expect(() => ladder.can(as(chief), { id, role }, 'ban')).toThrow('email')
   expect(() => ladder.can(as(chief), { role }, 'create')).toThrow('email')
-  // @ts-expect-error -- роль у цели обязательна
+  // @ts-expect-error -- the target's role is required
   expect(() => ladder.can(as(chief), { id, email }, 'ban')).toThrow('role')
-  // @ts-expect-error -- и у того, кого заводят
+  // @ts-expect-error -- and so is the role of the person being created
   expect(() => ladder.can(as(chief), { email }, 'create')).toThrow('role')
-  /* Владельца нет — и почта правилу не нужна. */
+  /* There is no owner, so the rule does not need the email. */
   expect(definePeoplePolicy({ outranks: byRank(['user', 'admin', 'chief']) }).can(as(chief), { id, role }, 'ban')).toBe(
     true,
   )
@@ -248,7 +248,7 @@ test('вход «как» бывает строже правки: равного
   const equal = person('admin-2', 'admin')
   expect(CHANGES.filter((action) => !policy.can(as(admin), equal, action))).toEqual(['impersonate'])
   expect(policy.can(as(admin), user, 'impersonate')).toBe(true)
-  /* Только строже: старшего настройка не откроет. */
+  /* Only stricter: the setting will not allow impersonating a senior. */
   const loose = definePeoplePolicy({ outranks: rank, mayImpersonate: () => true })
   expect(loose.can(as(admin), chief, 'impersonate')).toBe(false)
   expect(policy.refusal(as(admin), equal, 'impersonate')).toBe('Войти под этим человеком вам нельзя')
@@ -262,7 +262,7 @@ test('под заблокированным не войти, а срок выш�
   expect(enter({ banned: true, banExpires: inDays(1) })).toBe(false)
   expect(enter({ banned: true, banExpires: inDays(1).toJSON() })).toBe(false)
   expect(enter({ banned: true, banExpires: inDays(-1) })).toBe(true)
-  /* Во вкладку дата приходит строкой. */
+  /* In the browser tab the date arrives as a string. */
   expect(enter({ banned: true, banExpires: inDays(-1).toJSON() })).toBe(true)
   expect(enter({ banned: false })).toBe(true)
 })
@@ -351,9 +351,9 @@ describe('assert', () => {
   })
 
   test('каким человек станет, серверу обязаны сказать', () => {
-    // @ts-expect-error -- без новой роли не видно, что её не выдать
+    // @ts-expect-error -- without the new role there is no way to see that it cannot be granted
     ladder.assert(as(chief), user, 'role')
-    // @ts-expect-error -- без нового адреса не видно, что он — владельца
+    // @ts-expect-error -- without the new address there is no way to see that it is the owner's
     ladder.assert(as(chief), user, 'email')
   })
 })

@@ -1,4 +1,4 @@
-/* Отказ вне тестов: на уровне файла и после последнего теста. */
+/* A failure outside tests: at file level and after the last test. */
 import { afterAll, test } from 'bun:test'
 
 afterAll(async () => {

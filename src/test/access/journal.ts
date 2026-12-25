@@ -1,5 +1,6 @@
-/* ЧТО ЗАПРОС СДЕЛАЛ С БАЗОЙ, говорит сама база: триггер на каждой таблице пишет строку до и после. Прочитанное тут же возвращается назад,
-   поэтому запросы шлют настоящие, и каждый следующий видит прежний мир. */
+/* WHAT A REQUEST DID TO THE DATABASE is told by the database itself: a trigger on every table writes
+   the row as it was before and as it is after. What has been read is reverted right away, so the requests
+   sent are real ones, and each next one sees the previous world. */
 
 import { TEST_DATABASE } from '../env.ts'
 
@@ -7,44 +8,46 @@ type Row = Record<string, unknown>
 
 export interface Change {
   table: string
-  /** Нет — строку добавили. */
+  /** Absent: the row was added. */
   before: Row | null
-  /** Нет — строку удалили. */
+  /** Absent: the row was deleted. */
   after: Row | null
 }
 
-/** Значение личного поля, одно на всю базу. */
+/** A value of a personal field, unique across the whole database. */
 export interface PersonalMark {
   field: string
-  /** Id человека, у которого оно стоит. */
+  /** Id of the person who has it. */
   person: string
   value: string
 }
 
 export interface Journal {
-  /** Имена колонок так, как их зовут в запросах. */
+  /** Column names as they are called in requests. */
   names: () => Promise<string[]>
-  /** Чего из этого нет ни в одной строке базы. */
+  /** Which of these are not in any database row. */
   missing: (values: readonly string[]) => Promise<string[]>
-  /** Ставит людям однозначные значения личных полей: по ним поле узнают в ответе, как бы его там ни назвали. */
+  /** Gives people unique values of personal fields: by them the field is recognized in a response, whatever it is named there. */
   plant: (fields: readonly string[], people: readonly string[], others: readonly string[]) => Promise<PersonalMark[]>
-  /** Записанное до сих пор остаётся до `close`. */
+  /** What has been written so far remains until `close`. */
   keep: () => Promise<void>
-  /** Что записано с прошлого раза, по порядку; база возвращается к прежнему. */
+  /** What has been written since the last time, in order; the database is reverted to its previous state. */
   take: () => Promise<Change[]>
-  /** Возвращает всё, как было, и снимает триггеры. */
+  /** Restores everything as it was and removes the triggers. */
   close: () => Promise<void>
 }
 
 const REMOVE = 'drop schema if exists nuxt_stack_access cascade'
 
-/* Строка хранится текстом: так она вернётся байт в байт, а `jsonb` потерял бы NULL рядом с json-ным null. Время в тексте зависит от пояса
-   соединения, а пишет и возвращает не одно и то же: у обоих он свой. Возврат идёт с ролью `replica`: при ней молчат внешние ключи и триггеры
-   проекта, и порядок строк не важен. Имя триггера — с нуля, чтобы он был первым по алфавиту: строка ложится в журнал раньше всего, что каскад
-   и чужие триггеры сделают следом.
+/* A row is stored as text: that way it comes back byte for byte, while `jsonb` would lose a NULL next to
+   a json null. Time in text depends on the connection's time zone, and the one that writes is not the one
+   that restores: each has its own. The restore runs with the `replica` role: under it the project's foreign
+   keys and triggers are silent, and the order of rows does not matter. The trigger's name starts with a zero
+   so that it is first alphabetically: the row gets into the log before anything that a cascade and other
+   triggers do next.
 
-   Из таблиц pg-boss здесь только сами задачи. Очереди сервер заводит при первой отправке и второй раз не станет: верни их назад — и он не
-   отправит больше ничего, пока его не перезапустят. */
+   Of the pg-boss tables only the jobs themselves are here. The server creates queues on the first send and
+   will not do it a second time: revert them and it sends nothing more until it is restarted. */
 const INSTALL = `
 ${REMOVE};
 create schema nuxt_stack_access;

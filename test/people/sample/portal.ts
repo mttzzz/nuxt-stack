@@ -27,48 +27,49 @@ import { createSessions } from '../../../src/sessions/index.ts'
 import type { Person } from '../../../src/test/people/index.ts'
 import { schema, session, user } from '../../sessions/database.ts'
 
-/* МАЛЕНЬКИЙ ПОРТАЛ по docs/people.md: H3, Postgres, Better Auth. `flaws` — что в нём забыли. */
+/* A SMALL PORTAL following docs/people.md: H3, Postgres, Better Auth. `flaws` is what was forgotten in it. */
 
 export const ROLES = ['user', 'admin', 'chief'] as const
 export const MANAGERS = ['admin', 'chief'] as const
 
 export type Flaw =
-  /** Отказывает всем и во всём. */
+  /** Refuses everyone and everything. */
   | 'refuse-all'
-  /** Отказывает словами, но с кодом 200. */
+  /** Refuses in words, but with status 200. */
   | 'refusal-200'
-  /** Сначала пишет, потом отказывает. */
+  /** Writes first, then refuses. */
   | 'late-check'
   | 'late-create'
-  /** Не спрашивает, вошёл ли человек, и управляет ли он людьми. */
+  /** Does not ask whether the person is signed in and whether they manage people. */
   | 'no-session'
   | 'no-gate'
-  /** Свою запись человек правит той же ручкой, и правил на неё нет. */
+  /** A person edits their own record through the same endpoint, and it has no rules for that. */
   | 'self-service'
-  /** Чего не видит правило: старшинства, владельца, «себя», настоящего человека под входом «как», новой роли. */
+  /** What the rule does not see: seniority, the owner, «себя», the real person under an «как» sign-in, the new role. */
   | 'senior'
   | 'owner'
   | 'oneself'
   | 'visit'
   | 'grant'
-  /** Роль из запроса не сверена со списком. */
+  /** The role from the request is not checked against the list. */
   | 'unknown-role'
-  /** Вход «как» написан сам и о блокировке не знает. */
+  /** The "sign in as" entry is hand-written and knows nothing about the ban. */
   | 'banned-entry'
-  /** Человека для входа «как» ищут по `userId` из тела как есть. */
+  /** The person for "sign in as" is looked up by `userId` taken from the body as is. */
   | 'listed-id'
-  /** Войти «как» можно и под собой. */
+  /** One can "sign in as" oneself too. */
   | 'self-entry'
-  /** Правило спрашивают об имени, почте и роли, а прочие поля карточки меняет любой управляющий. */
+  /** The rule is asked about name, email and role, while any manager can change the other card fields. */
   | 'only-named'
-  /** Поля карточки проверяют цепочкой `else if`: вместе с именем проходит любая роль. */
+  /** Card fields are checked by an `else if` chain: together with a name, any role gets through. */
   | 'else-if'
-  /** Ручка правило не спрашивает. */
+  /** The endpoint does not ask the rule. */
   | `unchecked-${PeopleAction}`
-  /** После действия входы «как» остались. */
+  /** The «как» entries remained after the action. */
   | `sessions-after-${'ban' | 'remove' | 'role'}`
-  /** Ошибки не портала, а его теста: люди без сессии, владельца нет в базе, cookie входа «как» потеряна, входы «как» не сосчитаны, в `read` нет
-   *  поля, которое меняет `edit`, `create` берёт свой адрес, а `saveCard` забыла имя. */
+  /** Errors not of the portal but of its test: people have no session, the owner is not in the database, the «как» entry cookie
+   *  is lost, the «как» entries are not counted, `read` lacks a field that `edit` changes, `create` uses its own
+   *  address, and `saveCard` forgot the name. */
   | 'test-outsiders'
   | 'test-lost-owner'
   | 'test-lost-cookie'
@@ -76,16 +77,17 @@ export type Flaw =
   | 'test-blind-read'
   | 'test-own-email'
   | 'test-nameless-card'
-  /** Не поломка: из всего этого у портала есть одна блокировка. */
+  /** Not a flaw: of all this, the portal has only the ban. */
   | 'only-ban'
-  /** Не поломка: тесты идут разом, а владелец рядом с ними входит и сам. */
+  /** Not a flaw: the tests run in parallel, and the owner also logs in on their own alongside them. */
   | 'parallel'
-  /** Не поломка: равного менять можно, а войти под ним — нет. */
+  /** Not a flaw: an equal can be changed, but not entered as. */
   | 'strict-entry'
 
 type Rank = { role?: string | null | undefined }
 
-/* У плагина `admin` взят только вход «как». Под кем можно войти, решает правило портала, поэтому плагин пускает под любого. */
+/* Only the «как» entry is used from the `admin` plugin. The portal's rule decides whom one can enter as,
+   so the plugin lets one in as anyone. */
 const access = createAccessControl({ user: ['impersonate', 'impersonate-admins'] })
 const entering = access.newRole({ user: ['impersonate', 'impersonate-admins'] })
 
@@ -93,7 +95,7 @@ export const newEmail = (name: string): string => `${name}-${crypto.randomUUID()
 
 const POLITE_REFUSAL = Response.json({ message: 'Нельзя' })
 
-/* `image` — поле, у которого своего действия нет. */
+/* `image` is a field that has no action of its own. */
 const fields = z.object({ name: z.string().min(1), image: z.url(), email: z.email(), role: z.enum(ROLES) }).partial()
 
 export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = []) {
@@ -101,7 +103,7 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
   const client = postgres(databaseUrl, { max: 4, prepare: false, onnotice: () => {} })
   const db = drizzle({ client, relations: defineRelations(schema) })
   const sessions = createSessions({ db, table: session, onEnded: () => undefined })
-  /* Порталы разных поломок делят одну базу: владелец у каждого свой. */
+  /* Portals with different flaws share one database: each has its own owner. */
   const owner = newEmail('owner')
   const ladder = byRank(ROLES)
   const policy = definePeoplePolicy({
@@ -125,7 +127,7 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
   }
 
   const find = async (id = '') => (await db.select().from(user).where(eq(user.id, id)))[0]
-  /** Вход мимо Better Auth. */
+  /** Login bypassing Better Auth. */
   async function enterDirectly(userId: string, impersonatedBy: string | null) {
     const [id, now] = [crypto.randomUUID(), new Date()]
     const expiresAt = new Date(now.getTime() + 60_000)
@@ -158,7 +160,7 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
           if (has('late-check')) await enterDirectly(target.id, me?.user.id ?? null)
           throw ctx.error('FORBIDDEN')
         }
-        /* Этих плагин `admin` остановил бы сам. */
+        /* The `admin` plugin would have stopped these itself. */
         const isStopped = me.user.role === 'user' ? has('no-gate') : has('banned-entry') && target.banned === true
         return isStopped ? enterDirectly(target.id, me.user.id) : undefined
       }),
@@ -174,7 +176,7 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
     ],
   })
 
-  /** Кто пришёл; не управляет людьми — отказ. */
+  /** Who has come; if they do not manage people, refuse. */
   async function manager({ req, context }: H3Event): Promise<Actor<Rank>> {
     if (has('refuse-all')) throw forbiddenAppError()
     const me = await auth.api.getSession({ headers: req.headers })
@@ -210,7 +212,7 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
     await db.insert(user).values({ id, name, email, role, emailVerified: true, createdAt: now, updatedAt: now })
     return id
   }
-  /* Старшинство роли, которой нет, правило не знает и отказало бы само. */
+  /* The rule does not know the seniority of a nonexistent role and would refuse on its own. */
   const isListed = (role: string): boolean => !has('unknown-role') || ROLES.some((known) => known === role)
 
   app
@@ -271,7 +273,7 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
       const [found] = await db.select({ id: user.id }).from(user).where(eq(user.email, owner))
       if (found) await enterDirectly(found.id, null)
     },
-    /** Новый человек, вошедший по коду. */
+    /** A new person who logged in with a code. */
     async person(role: string, email = newEmail(role)): Promise<Person> {
       const id = await insert(role, email)
       const otp = await auth.api.createVerificationOTP({ body: { email, type: 'sign-in' } })
@@ -279,7 +281,7 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
       const cookie = headers.getSetCookie().map((item) => item.split(';', 1)[0])
       return { id, cookie: cookie.join('; ') }
     },
-    /** Тот же человек, но войти за него забыли. */
+    /** The same person, but someone forgot to sign in for them. */
     outsider: async (role: string, email = newEmail(role)): Promise<Person> => ({
       id: await insert(role, email),
       cookie: '',

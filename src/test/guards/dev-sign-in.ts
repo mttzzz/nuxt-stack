@@ -3,18 +3,18 @@ import { defineGuard } from './guard.ts'
 import { calledImports, handlerFiles } from './imports.ts'
 import { closing, findCalls, type Source } from './source.ts'
 
-/* Ручка, которая впускает без письма с кодом. */
+/* An endpoint that lets you in without an email with a code. */
 export const DEV_ROUTE = /(?:^|\/)dev[-_/]?(?:log[-_]?in|sign[-_]?in|otp)[^/]*(?:\.ts|\/)/iu
-/* Признак dev или тестового стенда: в проде он ложен. */
+/* A flag of dev or the test stand: it is false in production. */
 const FLAG = String.raw`[\w$().]*(?:import\.meta\.dev|testMode|isDev)\b`
-/* Отказ всем, кроме них: `!a && !b`, `!(a || b)` или `NODE_ENV === 'production'`. */
+/* A refusal to everyone but them: `!a && !b`, `!(a || b)` or `NODE_ENV === 'production'`. */
 const CLOSED = new RegExp(
   String.raw`!\s*import\.meta\.dev\b|![\w$().]*testMode\b|!\s*\(\s*(?:${FLAG}\s*\|\|\s*)*${FLAG}\s*\)|NODE_ENV(?:'\])?\s*===?\s*(?<quote>["'])production\k<quote>`,
   'u',
 )
 const TEST_FLAG = /\bNUXT_TEST_MODE['"]?\s*[:=]\s*['"]?(?:1|true)\b/u
 
-/* `if` с таким условием, чьё тело бросает или возвращает отказ. */
+/* An `if` with such a condition whose body throws or returns a refusal. */
 function hasGate(source: Source): boolean {
   return findCalls(source, /\bif\s*\(/gu).some(({ open, close }) => {
     if (!CLOSED.test(source.code.slice(open + 1, close))) return false
@@ -24,7 +24,7 @@ function hasGate(source: Source): boolean {
   })
 }
 
-/* Ручка и то, что она зовёт: вход по коду собирают фабрикой модуля, а условие выносят в общий помощник. */
+/* The endpoint and what it calls: sign-in by code is built by a module factory, and the condition is moved into a shared helper. */
 function isClosed(project: Checkout, file: string, depth: number): boolean {
   if (hasGate(project.source(file))) return true
   if (depth === 0) return false
@@ -35,8 +35,9 @@ const devRoutes = (project: Checkout): string[] =>
   project.files('server/{api,routes}/**/*.ts').filter((file) => DEV_ROUTE.test(file))
 
 /**
- * Dev-вход закрыт в проде. Он впускает под любым адресом без письма, поэтому отвечает только в `nuxt dev` и на тестовом стенде, а прод
- * тестового режима не включает: `runtimeConfig.testMode` переопределяет `NUXT_TEST_MODE` уже у собранного сервера.
+ * Dev sign-in is closed in production. It lets you in under any address without an email, so it responds only
+ * in `nuxt dev` and on the test stand, and production does not enable test mode: `NUXT_TEST_MODE` overrides
+ * `runtimeConfig.testMode` even on an already built server.
  */
 export const devSignInGuard = defineGuard('Dev-вход', (project) => ({
   'dev-вход отказывает всем, кроме dev и тестов'() {

@@ -1,8 +1,9 @@
-/* СТРОКИ БЕСКОНЕЧНОГО СПИСКА по протоколу `/lists`: `{ data, nextCursor, totalItems?, extra? }`. Ни сессии, ни сокета: кто
-   смотрит, когда освежить и чем читать — от проекта.
+/* ROWS OF AN INFINITE LIST over the `/lists` protocol: `{ data, nextCursor, totalItems?, extra? }`. No session and no socket:
+   who is viewing, when to refresh and what to read with are up to the project.
 
-   Запрос первой страницы (загрузка или тихое обновление) летит один: первая страница — пачка SQL, и две одинаковые выборки одной
-   вкладки сидели бы в пуле базы вдвоём. Строки не стираются до ответа и подменяются им одним куском. */
+   Only one first-page request (a load or a quiet refresh) is in flight: the first page is a batch of SQL, and two identical
+   queries from one tab would occupy the database pool together. Rows are not cleared before the response and are replaced
+   by it in one piece. */
 
 import {
   computed,
@@ -24,23 +25,23 @@ import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
 export interface ListPage<Row, Extra = unknown> {
   data: Row[]
   nextCursor: string | null
-  /** Только на первой странице. */
+  /** Only on the first page. */
   totalItems?: number
-  /** Только на первой странице. */
+  /** Only on the first page. */
   extra?: Extra
 }
 
-/** `idle` — ещё не спрашивали; `pending` — едет первая страница; `error` — смотри `failure`. */
+/** `idle`: not requested yet; `pending`: the first page is on its way; `error`: see `failure`. */
 export type RowsStatus = 'idle' | 'pending' | 'fetching-more' | 'success' | 'error'
 
 export interface InfiniteRowsOptions<Row, Extra> {
   url: MaybeRefOrGetter<string>
-  /** Выборка без курсора: сортировка, поиск, фильтры. Читается реактивно: сменилась — список перечитывается. */
+  /** The query without the cursor: sorting, search, filters. Read reactively: when it changes, the list is re-read. */
   query?: () => Record<string, unknown>
   request?: ReadRequest<ListPage<Row, Extra>>
-  /** По чему строки узнаются при догрузке и тихом обновлении. По умолчанию `row.id`. */
+  /** What rows are identified by on load-more and quiet refresh. Defaults to `row.id`. */
   rowKey?: (row: Row) => unknown
-  /** Чей кеш первой страницы: id пользователя и аккаунта. `undefined` — кеш не читается и не пишется. */
+  /** Whose first-page cache: user and account id. `undefined`: the cache is neither read nor written. */
   cacheKey?: () => string | undefined
   /**
    * The strip (`/query/notice`) stays silent about this list, and what draws it names every failure, an outage too. For a list in a modal or
@@ -54,33 +55,33 @@ export interface InfiniteRows<Row, Extra = unknown> {
   totalItems: Readonly<Ref<number | undefined>>
   extra: Readonly<Ref<Extra | undefined>>
   status: Readonly<Ref<RowsStatus>>
-  /** Что случилось, пока `status === 'error'`. */
+  /** What happened, while `status === 'error'`. */
   failure: Readonly<Ref<Failure | undefined>>
-  /** На экране ответ прежней выборки или кеша, пусть и пустой, а ответ новой в пути. */
+  /** The screen shows the response of the previous query or of the cache, even if empty, while the new one is in flight. */
   stale: ComputedRef<boolean>
   hasMore: ComputedRef<boolean>
   isEmpty: ComputedRef<boolean>
-  /** Человек у верха списка: тихое обновление подменяет строки сразу. Ставит `useListScroll`. */
+  /** The user is at the top of the list: a quiet refresh replaces rows immediately. Set by `useListScroll`. */
   nearTop: Ref<boolean>
-  /** Растёт, когда список пора вернуть к началу. Слушает `useListScroll`. */
+  /** Increments when the list should return to the start. `useListScroll` listens to it. */
   scrollTopSeq: Readonly<Ref<number>>
-  /** Сколько новых строк ждёт, пока человек в глубине. */
+  /** How many new rows are waiting while the user is deep in the list. */
   pendingHeadCount: ComputedRef<number>
-  /** Перечитать первую страницу; первый вызов запускает список. */
+  /** Re-read the first page; the first call starts the list. */
   refresh: () => Promise<void>
   /** Tells of rows that left the list: `removeRow`, or a quiet refresh that passed one over. The table drops them from its selection.
    *  Returns how to stop. */
   onRemoved: (listener: (isGone: (row: Row) => boolean) => void) => () => void
-  /** Следующая страница. После сбоя молчит до `retry()`. */
+  /** Next page. After a failure it stays silent until `retry()`. */
   loadMore: () => Promise<void>
   retry: () => Promise<void>
-  /** Тихо обновить голову по событию: без индикатора и без сдвига строк под руками. В скрытой вкладке — при возврате на неё. */
+  /** Quietly refresh the head on an event: no indicator, no rows shifting under the user's hands. In a hidden tab — on return to it. */
   refreshHead: () => Promise<void>
-  /** Показать отложенные новые строки и вернуться к началу. */
+  /** Show the held-back new rows and return to the top. */
   applyPendingHead: () => Promise<void>
   /**
-   * Отложить `refreshHead` на это время: эхо своей же правки и её пачка. `drop` — не отложить, а выбросить: чужая правка, пришедшая в это
-   * окно, останется не замеченной до следующего события.
+   * Postpone `refreshHead` for this long: the echo of one's own edit and its batch. `drop` — discard instead of postponing: someone else's
+   * edit that arrives within this window will go unnoticed until the next event.
    */
   suspendInvalidation: (ms: number, options?: { drop?: boolean }) => void
   updateRow: (predicate: (row: Row) => boolean, updater: Partial<Row> | ((row: Row) => Row)) => void
@@ -88,16 +89,16 @@ export interface InfiniteRows<Row, Extra = unknown> {
   addRow: (row: Row, position?: 'start' | 'end') => void
 }
 
-/* Столько тишины после своей правки покрывает событие от неё же с запасом на склейку кадров. */
+/* This much silence after one's own edit covers the event it causes, with a margin for coalescing frames. */
 const OWN_ECHO_MS = 700
-/* Сколько ещё ждать ответ на выборку, которую уже сменили: быстрый освободит место сам, и второй пачки SQL рядом не будет, а зависший
-   держал бы новую весь свой срок. */
+/* How much longer to wait for the response to an already replaced query: a fast one frees the slot itself, and there will be no second
+   SQL batch running alongside, while a hung one would hold up the new one for its whole deadline. */
 const REPLACED_GRACE_MS = 3000
 
 interface Request {
   url: string
   query: Record<string, unknown>
-  /* Ключ кеша снят при отправке: пока ответ едет, в соседней вкладке могут войти другим. */
+  /* The cache key is taken at send time: while the response is on its way, another user may log in from a neighboring tab. */
   key: string | undefined
 }
 
@@ -127,8 +128,9 @@ export function useInfiniteRows<Row, Extra = unknown>(
   const status = shallowRef<RowsStatus>('idle')
   const failure = shallowRef<Failure>()
   const pending = shallowRef<Row[]>([])
-  /* Последний сбой, пока на него нет ответа: о нём говорит общая полоска. От `failure` отдельно: ту стирает уже новая попытка, и полоска
-     мигала бы. `staleSince` — строки на экране целы, но прежние. */
+  /* The last failure while it has no answer yet: the shared banner reports it. Separate from `failure`:
+     that one is cleared as soon as a new attempt starts, and the banner would flicker.
+     `staleSince` — the rows on the screen are intact but old. */
   const unanswered = shallowRef<{ error: unknown; staleSince?: number }>()
   /* The request under way. `isQuiet` — the rows on the screen are whole meanwhile, and only a refusal is worth a word. */
   const asking = shallowRef<Asking & { isQuiet: boolean }>()
@@ -138,11 +140,11 @@ export function useInfiniteRows<Row, Extra = unknown>(
   const nearTop = shallowRef(true)
   const scrollTopSeq = shallowRef(0)
 
-  /* Выборка ответа на экране: следующая страница продолжает её, а не то, что выбрали только что. `undefined` — ответа нет. */
+  /* The query of the response on the screen: the next page continues it, not what has just been selected. `undefined` — no response. */
   const shown = shallowRef<Request>()
-  /* Растёт с каждой загрузкой: ответ прежней выборки никуда не попадает. */
+  /* Grows with every load: a response to a previous query goes nowhere. */
   let epoch = 0
-  /* Растёт, когда список начинается с головы заново. По курсору этого не узнать: у `offset` он у нового списка тот же. */
+  /* Grows when the list starts over from the head. The cursor cannot tell this: with `offset` the new list has the same one. */
   let restarts = 0
   let wantsLoad = false
   let wantsHead: { toTop: boolean } | undefined
@@ -151,9 +153,9 @@ export function useInfiniteRows<Row, Extra = unknown>(
   let suspendedUntil = 0
   let droppedUntil = 0
   let deferred: ReturnType<typeof setTimeout> | undefined
-  /* Событие пришло в скрытую вкладку и ещё не прочитано. */
+  /* An event arrived in a hidden tab and has not been read yet. */
   let missed = false
-  /* Счётчик своих правок: ответ первой страницы, отправленной до правки, старее того, что на экране. */
+  /* Counter of one's own edits: a first-page response to a request sent before an edit is older than what is on the screen. */
   let edits = 0
   /* Rows of the server's order the list holds, and the rows of one ordinary page: a quiet refresh reads the former anew. */
   let depth = 0
@@ -162,13 +164,13 @@ export function useInfiniteRows<Row, Extra = unknown>(
   let busy = false
   const waiting: (() => void)[] = []
   const flights = new Set<AbortController>()
-  /* Из них те, что ждут повтора: базу они не занимают, а слот первой страницы держат. */
+  /* Those of them waiting for a retry: they do not occupy the database, but they do hold the first-page slot. */
   const paused = new Set<AbortController>()
 
   const current = () => ({ url: toValue(options.url), query: options.query?.() ?? {} })
 
   function cacheEntry({ url, query }: Omit<Request, 'key'>): string | undefined {
-    /* На сервере модуль общий для всех запросов: чужой список утёк бы. */
+    /* On the server the module is shared by all requests: someone else's list would leak. */
     if (import.meta.server) return undefined
     const scope = cacheKey?.()
     return scope === undefined ? undefined : JSON.stringify([scope, url, query])
@@ -180,7 +182,8 @@ export function useInfiniteRows<Row, Extra = unknown>(
   }
 
   function remember(request: Request, page: ListPage<Row, Extra>): void {
-    /* Другой ключ к приходу ответа — вошли другим или вышли: чьи это строки, уже не сказать. */
+    /* A different key when the response arrives — another user logged in or this one logged out:
+       whose rows these are is unknown. */
     if (request.key !== undefined && request.key === cacheEntry(request)) writePage(request.key, page)
   }
 
@@ -212,13 +215,13 @@ export function useInfiniteRows<Row, Extra = unknown>(
         if (!sleeping) paused.delete(controller)
         else if (mine === epoch) paused.add(controller)
         else {
-          /* Выборку уже сменили: повторять прежнюю незачем. */
+          /* The query has already been replaced: no point in retrying the previous one. */
           controller.abort()
         }
       })
     return (
       withDeadline(controller, (signal) => read(url, { query: params, signal }))
-        /* Ручка не на `/lists` может не прислать курсор вовсе: это конец списка, а не вечная догрузка первой страницы. */
+        /* An endpoint outside `/lists` may send no cursor at all: that is the end of the list, not endless reloading of the first page. */
         .then((page) => ({ ...page, nextCursor: page.nextCursor || null }))
         .finally(() => {
           flights.delete(controller)
@@ -301,7 +304,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
   async function runLoad(): Promise<void> {
     const mine = epoch
     const written = edits
-    /* Всё, о чём просили до старта, эта загрузка и так принесёт. */
+    /* Everything asked for before the start will be brought by this load anyway. */
     if (wantsHead?.toTop) jumpOnSwap = true
     wantsHead = undefined
     const request = selection()
@@ -322,7 +325,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
       }
     } catch (error) {
       if (mine !== epoch) return
-      /* Строки прежней выборки не выдают себя за ответ на новую. */
+      /* Rows of the previous selection must not pass themselves off as the answer to the new one. */
       shown.value = undefined
       rows.value = []
       nextCursor.value = null
@@ -331,7 +334,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
       pending.value = []
       jumpOnSwap = false
       unanswered.value = { error }
-      /* Сервер только что отказал: отложенное на время загрузки перечитает «Повторить» или следующее событие. */
+      /* The server has just refused: what was postponed during the load will be re-read by «Повторить» or the next event. */
       wantsHead = undefined
       failure.value = describeFailure(error)
       failedMore = false
@@ -398,7 +401,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
         isLong ? { ...page, data: page.data.slice(0, pageSize), nextCursor: page.nextCursor ?? '' } : page,
       )
     } catch (error) {
-      /* Строки остаются, а событие уже учтено и второй раз не придёт: догонит полоска. */
+      /* The rows stay, but the event is already counted and will not come a second time: the bar will make up for it. */
       /* Asked again meanwhile: that answer decides. */
       if (mine !== epoch || shown.value === undefined || wantsHead !== undefined) return
       unanswered.value = { error, staleSince: loadedAt }
@@ -409,17 +412,17 @@ export function useInfiniteRows<Row, Extra = unknown>(
     busy = true
     try {
       while (wantsLoad || wantsHead !== undefined) {
-        /* Запрос, уходящий сейчас, принесёт и то, ради чего отложено или пропущено обновление. */
+        /* The request going out now will also bring what a refresh was postponed or skipped for. */
         clearTimeout(deferred)
         missed = false
         if (wantsLoad) {
           wantsLoad = false
-          // oxlint-disable-next-line no-await-in-loop -- в этом и смысл: первая страница летит одна
+          // oxlint-disable-next-line no-await-in-loop -- that is the point: the first page is in flight alone
           await runLoad()
         } else {
           const toTop = wantsHead?.toTop === true
           wantsHead = undefined
-          // oxlint-disable-next-line no-await-in-loop -- то же
+          // oxlint-disable-next-line no-await-in-loop -- same
           await runHead(toTop)
         }
       }
@@ -429,7 +432,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     }
   }
 
-  /* Обещание кончается, когда очередь первой страницы пуста. */
+  /* The promise resolves when the first-page queue is empty. */
   function queue(): Promise<void> {
     const done = new Promise<void>((resolve) => waiting.push(resolve))
     if (!busy) void drain()
@@ -463,7 +466,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     try {
       const page = await send(request, cursor)
       if (mine !== epoch || turn !== turns) return
-      /* Список начался с головы заново: эта страница ему не продолжение. */
+      /* The list has started over from the head: this page is not its continuation. */
       if (list === restarts) {
         const seen = new Set(rows.value.map((row) => rowKey(row)))
         rows.value = [...rows.value, ...page.data.filter((row) => !seen.has(rowKey(row)))]
@@ -500,20 +503,22 @@ export function useInfiniteRows<Row, Extra = unknown>(
   }
 
   function readHead(): Promise<void> {
-    /* Скрытую вкладку никто не видит, а события идут весь день: читаем один раз, когда на неё вернутся. */
+    /* Nobody sees a hidden tab, while events keep coming all day: we read once, when the user returns to it. */
     if (isHidden()) {
       missed = true
       return Promise.resolve()
     }
     const wait = suspendedUntil - Date.now()
     if (wait <= 0) return head(false)
-    /* Эхо своей правки от чужой не отличить: событие не выбрасывается, а ждёт конца окна. */
+    /* The echo of our own edit is indistinguishable from someone else's: the event is not discarded but
+       waits for the window to end. */
     clearTimeout(deferred)
     deferred = setTimeout(() => void readHead(), wait)
     return Promise.resolve()
   }
 
-  /* Отложенное до окна тишины и пропущенное в скрытой вкладке читают мимо этой проверки: их никто не выбрасывал. */
+  /* What was postponed until the quiet window ends and what was skipped in a hidden tab is read bypassing this
+     check: nobody discarded those. */
   const refreshHead = (): Promise<void> => (Date.now() < droppedUntil ? Promise.resolve() : readHead())
 
   function updateRow(predicate: (row: Row) => boolean, updater: Partial<Row> | ((row: Row) => Row)): void {
@@ -550,7 +555,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
   function addRow(row: Row, position: 'start' | 'end' = 'start'): void {
     edits += 1
     const key = rowKey(row)
-    /* Тихое обновление могло принести эту строку раньше ответа на запись. */
+    /* A quiet refresh could have brought this row before the response to the write. */
     if (rows.value.some((other) => rowKey(other) === key)) {
       updateRow(
         (other) => rowKey(other) === key,
@@ -563,7 +568,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     if (totalItems.value !== undefined) totalItems.value += 1
     patchCache((page) => ({
       ...page,
-      /* Конец списка попадает в первую страницу, только если других нет. */
+      /* The end of the list falls into the first page only if there are no other pages. */
       data: position === 'start' || page.nextCursor === null ? place(page.data) : page.data,
       totalItems: totalItems.value,
     }))
@@ -571,7 +576,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
 
   const request = selection()
   const cached = request.key === undefined ? undefined : readPage<Row, Extra>(request.key)
-  /* `status` остаётся `idle`: свежую страницу принесёт первый `refresh()`. */
+  /* `status` stays `idle`: the first `refresh()` will bring a fresh page. */
   if (cached !== undefined) {
     swap(request, cached)
     pageSize = cached.data.length
@@ -586,8 +591,8 @@ export function useInfiniteRows<Row, Extra = unknown>(
     },
   )
 
-  /* Вернулся наверх сам: отложенное показываем, как показали бы у верха сразу. Запрос первой страницы, который уже летит, сделает это и без
-     второго. */
+  /* The user returned to the top on their own: we show what was postponed, as it would have been shown
+     immediately near the top. A first-page request already in flight will do this without a second one. */
   watch(nearTop, (isTop) => {
     if (isTop && pending.value.length > 0 && !busy) void readHead()
   })
@@ -595,7 +600,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
   function onVisible(): void {
     if (missed && !isHidden()) void readHead()
   }
-  /* На сервере область компонента не закрывается: слушатель копился бы на каждый запрос. */
+  /* On the server the component scope is not closed: a listener would pile up with every request. */
   watchDirectRead({
     error: () => (ownFailure ? undefined : unanswered.value?.error),
     hasData: () => shown.value !== undefined,

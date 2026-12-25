@@ -1,8 +1,10 @@
-/* ПОЛУЧИТ ЛИ ПОСЕТИТЕЛЬ ОТ НОВОЙ СБОРКИ ЧТО-НИБУДЬ ДРУГОЕ. Сверяется всё, что до него доходит: код ответа, заголовки, текст страниц и файлы
-   браузера. Одного HTML мало: `X-Robots-Tag` убирает сайт из поиска, не меняя в странице ни байта, а у портала за входом страница одна на все
-   адреса, и новое видно только по файлам.
+/* WILL A VISITOR GET ANYTHING DIFFERENT FROM THE NEW BUILD. Everything that reaches them is compared:
+   status code, headers, page text and browser files. HTML alone is not enough: `X-Robots-Tag` removes a
+   site from search without changing a byte of the page, and a portal behind sign-in has one page for all
+   addresses, so what is new shows only in the files.
 
-   «Сверить не вышло» — отдельный ответ: молчащий сайт не должен сойти за одинаковый. Запросы — только GET и только открытое гостю. */
+   "Could not compare" is a separate answer: a silent site must not pass for an identical one. Requests are
+   GET only and only for what is open to a guest. */
 
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -22,9 +24,9 @@ const DIRECTORY = '.tmp/compare'
 const REQUESTS_AT_ONCE = 16
 const DAY_SECONDS = 86_400
 
-/* Место номера сборки в пути и в тексте: у каждой стороны он свой. */
+/* Placeholder for the build number in paths and text: each side has its own. */
 const BUILD = '<сборка>'
-/* Есть у каждого сайта — или нет ни у кого: ответ на неизвестный адрес тоже видят люди и поисковики. */
+/* Every site has these, or none does: people and search engines also see the response to an unknown address. */
 const COMMON_PATHS = [
   '/',
   SIGN_IN_PATH,
@@ -39,7 +41,7 @@ const COMMON_PATHS = [
   '/api/no-such-handler',
 ]
 
-/* Ставят и меняют шлюз, сжатие и часы. Всё остальное — наше. */
+/* Set and changed by the gateway, compression and the clock. Everything else is ours. */
 const FOREIGN_HEADERS = new Set([
   'accept-ranges',
   'age',
@@ -59,7 +61,8 @@ const FOREIGN_HEADERS = new Set([
   'x-request-id',
 ])
 
-/* Чем страницы двух сборок одного кода обязаны отличаться: выпуск (без него поля в раннем отчёте нет вовсе), версия пакета, время сборки. */
+/* What pages of two builds of the same code are bound to differ in: the release (without it the early report
+ * has no such field at all), the package version, the build time. */
 const EXPECTED: readonly [RegExp, string][] = [
   [/(?<="sentry-early-beacon">[^<]*)"release":"[^"]*",/gu, ''],
   [/(?<=\bsentry:\{[^}]*\brelease:")[^"]*/gu, ''],
@@ -68,7 +71,8 @@ const EXPECTED: readonly [RegExp, string][] = [
   [/(?<="timestamp":)1\d{12}\b/gu, '0'],
 ]
 
-/* Ссылка на файл в странице, стиле или скрипте: путь от корня или от самого файла, а у воркеров и картинок Vite — голое имя. */
+/* A file link in a page, style or script: a path from the root or from the file itself, and for Vite's
+ * workers and images a bare name. */
 const FILE_LINK =
   /(?<=["'`(\s,=])(?:\.{1,2})?\/[^"'`()\s\\<>,?#]+\.[a-z][\da-z]{1,10}(?=["'`)\s,?#])|(?<=\bnew URL\(["'`])[\w@.-]+\.[a-z][\da-z]{1,10}(?=["'`])/giu
 const STYLES = /<link\b[^>]*\brel="?stylesheet\b[^>]*>|<style\b[^>]*>[^]*?<\/style>/giu
@@ -77,47 +81,48 @@ export type ChangeKind =
   | 'status'
   | 'header'
   | 'page'
-  /** Те же стили в другом порядке: из равных правил побеждает другое. */
+  /** The same styles in a different order: among equal rules a different one wins. */
   | 'styles'
   | 'file-new'
   | 'file-gone'
   | 'file-changed'
-  /** Под прежним именем другое содержимое, а браузер хранит файл не переспрашивая. Хуже нового имени: старое ложится поверх нового. */
+  /** Different content under the previous name, while the browser keeps the file without revalidating. Worse
+   * than a new name: the old one ends up on top of the new one. */
   | 'file-overwritten'
 
 export interface Change {
   kind: ChangeKind
-  /** Что стало другим, словами. */
+  /** What became different, in words. */
   text: string
   paths: string[]
 }
 
 export interface CompareResult {
-  /** `same` — код выхода 0, `changed` — 1, `unknown` — 2, `unbuilt` (нет сборки нынешних исходников) — 3. */
+  /** `same` — exit code 0, `changed` — 1, `unknown` — 2, `unbuilt` (no build of the current sources) — 3. */
   verdict: 'same' | 'changed' | 'unknown' | 'unbuilt'
-  /** Почему сверить не вышло; у `unknown` и `unbuilt`. */
+  /** Why the comparison failed; for `unknown` and `unbuilt`. */
   problem?: string
   live?: { address: string } & BuildFacts
   next?: { address: string } & BuildFacts
-  /** Версии пакета после боевой и до этой включительно. Нет поля — страница своей версии не назвала. */
+  /** Package versions after the production one, up to and including this one. No field: the page did not name its version. */
   versions?: string[]
   changes: Change[]
-  /** Сколько сверено. */
+  /** How much was compared. */
   pages: number
   files: number
 }
 
 interface Side {
   address: string
-  /** Куда идут запросы: у сборки под рукой — свой порт. */
+  /** Where requests go: a locally available build has its own port. */
   url: string
   headers: Record<string, string>
   facts: BuildFacts
-  /** Откуда браузер берёт файлы сборки; пусто — с самого сайта. */
+  /** Where the browser gets the build files from; empty means from the site itself. */
   cdn: string
-  /** Сборки, которые назвались в ответах. */
+  /** Builds that identified themselves in responses. */
   builds: Set<string>
-  /** Есть ли в скриптах метки, по которым Sentry находит карту: у каждого скрипта. */
+  /** Whether the scripts carry the markers Sentry uses to find the source map: one value per script. */
   marks: Set<boolean>
 }
 
@@ -135,13 +140,13 @@ async function openSide(address: string, url: string, headers: Record<string, st
   return { address, url, headers, facts, cdn, builds: new Set(), marks: new Set() }
 }
 
-/** Сайт, который уже работает. */
+/** A site that is already running. */
 function runningSite(text: string): Target {
   const address = siteAddress(text)
   return { address, url: address, files: [], stop: () => undefined }
 }
 
-/** Страницы, которые сайт сам назвал поисковикам. */
+/** Pages that the site itself named to search engines. */
 async function namedPages({ url, headers }: Side): Promise<string[]> {
   const [robots, sitemap] = await Promise.all([
     ask(`${url}/robots.txt`, { headers }),
@@ -168,7 +173,7 @@ const linksIn = (text: string, path: string): string[] =>
     url?.host === 'site' && !url.pathname.startsWith('/api/') ? [url.pathname] : [],
   )
 
-/** Место, где тексты расходятся: одинаковые начало и конец отрезаны. */
+/** The place where the texts diverge: the identical beginning and end are cut off. */
 function difference(was: string, now: string): string {
   const shortest = Math.min(was.length, now.length)
   let start = 0
@@ -185,7 +190,8 @@ function difference(was: string, now: string): string {
 const orderOf = (styles: readonly string[]): string =>
   styles.map((tag) => /\bhref="?(?<href>[^\s">]+)/u.exec(tag)?.groups?.href ?? tag.slice(0, 60)).join(' ')
 
-/** Что изменилось в тексте страницы. О порядке стилей — отдельно: глазами в тексте его не заметить, а спор равных правил решает он. */
+/** What changed in the page text. Style order is reported separately: it is hard to spot by eye in the text,
+ * yet it decides conflicts between equal rules. */
 function pageChanges(was: string, now: string): [ChangeKind, string][] {
   const [before, after] = [was.match(STYLES) ?? [], now.match(STYLES) ?? []]
   const isReordered = before.join('') !== after.join('') && before.toSorted().join('') === after.toSorted().join('')
@@ -197,13 +203,14 @@ function pageChanges(was: string, now: string): [ChangeKind, string][] {
   ]
 }
 
-/** Обходит обе стороны, от названных путей и дальше по ссылкам на файлы. */
+/** Crawls both sides, starting from the named paths and then following file links. */
 async function compareSides(
   live: Side,
   next: Side,
   start: readonly string[],
 ): Promise<Pick<CompareResult, 'changes' | 'pages' | 'files'>> {
-  /* Адреса сайта и CDN знает выкатка, а не сборка: у запущенной здесь их нет. Длинные раньше: один бывает началом другого. */
+  /* The site and CDN addresses are known to the rollout, not the build: the one started here does not have them.
+   * Longer ones go first: one can be the beginning of another. */
   const deployed = next.cdn === '' ? live.cdn : ''
   const addresses = [deployed.replace(/\/$/u, ''), live.address, live.url, next.address, next.url]
     .filter((address) => address !== '')
@@ -253,7 +260,7 @@ async function compareSides(
       visits.set(path, await Promise.all([visit(live, path), visit(next, path)]))
     })
     const found: string[] = []
-    /* По порядку путей, а не ответов: у двух прогонов отчёт одинаковый. */
+    /* In the order of paths, not of responses: two runs produce the same report. */
     for (const path of paths) {
       const [was, now] = visits.get(path) ?? []
       if (was === undefined || now === undefined) continue
@@ -279,7 +286,7 @@ async function compareSides(
       }
       compareHeaders(path, was.answer.headers, now.answer.headers)
       if (isSame || (was.isText && now.isText && before === after)) continue
-      /* В имени манифеста стоит номер сборки: прежнего имени у него не бывает. */
+      /* The manifest name contains the build number: it never has a previous name. */
       if (was.isFile && maxAge(was.answer.headers) > DAY_SECONDS && !path.includes(BUILD)) {
         add(
           path,
@@ -305,7 +312,7 @@ async function compareSides(
   return { changes: [...changes.values()], ...counts }
 }
 
-/* Версии — из журнала установленного пакета. У пакета, положенного руками, журнала может не быть. */
+/* Versions come from the installed package's changelog. A package put there by hand may have no changelog. */
 function versionsBetween(from: string | undefined, to: string | undefined): string[] | undefined {
   const changelog = new URL('../../CHANGELOG.md', import.meta.url)
   if (from === undefined || to === undefined || !existsSync(changelog)) return undefined
@@ -315,7 +322,7 @@ function versionsBetween(from: string | undefined, to: string | undefined): stri
     .toSorted(compareVersions)
 }
 
-/** `root` — корень проекта; `args` — как в командной строке. Не вышло сверить — исключение. */
+/** `root` is the project root; `args` are as on the command line. Throws if the comparison fails. */
 export async function compare(root: string, args: readonly string[]): Promise<CompareResult> {
   const { values, positionals } = parseArgs({
     args: [...args],
@@ -333,7 +340,7 @@ export async function compare(root: string, args: readonly string[]): Promise<Co
       : await startOutput(root, values.with, resolve(root, DIRECTORY, 'server.log'))
   try {
     const { host, protocol } = new URL(address)
-    /* Серверу под рукой запрос приходит таким, каким его передал бы шлюз: иначе часть проектов увела бы его на свой основной адрес. */
+    /* The local server gets the request as the gateway would pass it: otherwise some projects would redirect it to their main address. */
     const isNear = LOCAL_HOSTS.includes(new URL(target.url).hostname)
     const [live, next] = await Promise.all([
       openSide(address, address),
@@ -358,7 +365,7 @@ export async function compare(root: string, args: readonly string[]): Promise<Co
 const EXIT_CODES = { same: 0, changed: 1, unknown: 2, unbuilt: 3 } as const
 
 export async function main(args: readonly string[]): Promise<void> {
-  /* Прежний итог робот принял бы за нынешний. */
+  /* The robot would take the previous result for the current one. */
   rmSync(DIRECTORY, { recursive: true, force: true })
   const startedAt = performance.now()
   const result = await compare('.', args).catch((error: unknown): CompareResult => ({

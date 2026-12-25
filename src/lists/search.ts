@@ -1,10 +1,10 @@
 import { type SQL, ilike, or } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
-/** Образец `ILIKE` «содержит»: `%`, `_` и `\` в тексте — обычные буквы. */
+/** `ILIKE` "contains" pattern: `%`, `_` and `\` in the text are ordinary characters. */
 export const containsPattern = (text: string): string => `%${text.replaceAll(/[\\%_]/gu, String.raw`\$&`)}%`
 
-/** `ILIKE` по любой из колонок или выражений; пустой поиск — `undefined`. */
+/** `ILIKE` over any of the columns or expressions; an empty search gives `undefined`. */
 export function searchWhere(text: string | null | undefined, columns: readonly (AnyPgColumn | SQL)[]): SQL | undefined {
   const term = text?.trim()
   if (!term) return undefined

@@ -2,7 +2,8 @@ import type { Checkout } from './checkout.ts'
 import { defineGuard, definePlacesGuard } from './guard.ts'
 import { ancestors, componentFile, descendants, place, screenTags, type Tag, tagsOf } from './template.ts'
 
-/* Сами фокус не берут. Остальные компоненты за клавиатуру отвечают сами, а чем станет `<component>`, шаблон не говорит. */
+/* These do not take focus themselves. The other components handle the keyboard on their own,
+   and the template does not say what `<component>` will become. */
 const PASSIVE = /^(?!component$)(?:[a-z][\w-]*|U(?:Alert|Avatar|Badge|Card|Chip|Empty|Icon|Skeleton|User))$/u
 const REACHABLE =
   /^(?:a|button|input|label|select|summary|textarea|NuxtLink|U(?:Button|Checkbox|Input|Link|RadioGroup|Select|Slider|Switch|Tabs|Textarea|ToggleGroup)\w*)$/u
@@ -10,14 +11,14 @@ const REACHABLE =
 function isMouseOnly(tag: Tag): boolean {
   const click = tag.events.get('click')
   if (click === undefined || click.code === '' || !PASSIVE.test(tag.name) || REACHABLE.test(tag.name)) return false
-  /* `.self` — щелчок мимо содержимого, `as` — на деле другой тег, а у своей роли и клавиши свои. */
+  /* `.self` is a click outside the content, `as` means it is really another tag, and a custom `role` comes with its own keys. */
   if (click.modifiers.includes('self') || ['as', 'role'].some((name) => tag.props.has(name))) return false
-  /* Рядом есть настоящая кнопка, поле или ссылка: щелчок только расширяет её. */
+  /* A real button, field or link is nearby: the click only widens its clickable area. */
   const isReachable = ({ name, props }: Tag): boolean => REACHABLE.test(name) || props.has('to')
   return !ancestors(tag).some(isReachable) && !descendants(tag).some(isReachable)
 }
 
-/** На `div`, `UBadge` и `UIcon` фокус не встаёт: действие по щелчку остаётся только мыши и пальцу. */
+/** `div`, `UBadge` and `UIcon` do not get focus: the click action is left to the mouse and finger only. */
 export const keyboardClicksGuard = definePlacesGuard('Щелчки', 'нажать можно и с клавиатуры', (project) =>
   screenTags(project)
     .filter(isMouseOnly)
@@ -26,13 +27,13 @@ export const keyboardClicksGuard = definePlacesGuard('Щелчки', 'нажат
 
 const NATIVE = /^(?:input|select|textarea|U(?:Input|InputMenu|InputNumber|Select|SelectMenu|Textarea))$/u
 
-/* Поле, которое браузер проверит сам. */
+/* A field that the browser will validate itself. */
 function hasNativeRule({ name, props }: Tag): boolean {
   if (!NATIVE.test(name) || (props.has('disabled') && ['', 'true'].includes(props.get('disabled') ?? ''))) return false
   return /^(?:email|url)$/u.test(props.get('type') ?? '') || props.has('required') || props.has('pattern')
 }
 
-/** Теги внутри, вместе с содержимым своих компонентов. */
+/** The tags inside, along with the contents of the project's own components. */
 function contentOf(project: Checkout, tag: Tag, seen: readonly string[] = []): Tag[] {
   return [...descendants(tag)].flatMap((child) => {
     const own = componentFile(project, child)
@@ -42,7 +43,8 @@ function contentOf(project: Checkout, tag: Tag, seen: readonly string[] = []): T
   })
 }
 
-/** Без `novalidate` раньше схемы отказывает браузер: своей подсказкой, на своём языке, и слов схемы человек не видит. */
+/** Without `novalidate` the browser rejects before the schema does: with its own tooltip,
+ * in its own language, and the person never sees the schema's words. */
 export const formWordsGuard = definePlacesGuard('Слова формы', 'отказывает схема, а не браузер', (project) =>
   screenTags(project)
     .filter(({ name, props }) => name === 'UForm' && props.has('schema') && !props.has('novalidate'))
@@ -50,7 +52,7 @@ export const formWordsGuard = definePlacesGuard('Слова формы', 'отк
     .map((form) => `${place(form)}: <UForm> без novalidate, а поле внутри проверяет браузер`),
 )
 
-/** Файл не того типа площадка `UFileUpload` при перетаскивании отбрасывает молча. */
+/** The `UFileUpload` dropzone silently discards a dragged file of the wrong type. */
 export const rejectedFilesGuard = definePlacesGuard('Чужие файлы', 'об отвергнутом файле сказано', (project) =>
   screenTags(project)
     .filter(
@@ -60,7 +62,7 @@ export const rejectedFilesGuard = definePlacesGuard('Чужие файлы', 'о
         props.get('dropzone') !== 'false' &&
         !events.has('reject') &&
         !hasSpread &&
-        /* Со своей разметкой площадки нет: это кнопка выбора. */
+        /* With custom markup there is no dropzone: it is a file picker button. */
         slot === undefined &&
         children.every((child) => typeof child !== 'string' && ![undefined, 'default'].includes(child.slot)),
     )
@@ -69,7 +71,7 @@ export const rejectedFilesGuard = definePlacesGuard('Чужие файлы', 'о
 
 const ERROR_PAGE = 'app/error.vue'
 
-/** Текст 404 у Nuxt и `message` упавшего кода — английские и человеку ничего не объясняют. */
+/** Nuxt's 404 text and the `message` of crashed code are in English and explain nothing to a person. */
 export const errorPageGuard = defineGuard('Страница ошибки', (project) => ({
   'слова на ней свои'() {
     if (!project.exists(ERROR_PAGE)) return [`${ERROR_PAGE}: файла нет — человек увидит английскую страницу Nuxt`]
@@ -82,7 +84,8 @@ export const errorPageGuard = defineGuard('Страница ошибки', (proj
     const isRaw =
       /\berror\.(?:message|status(?:Message|Text))\b/u.test(text) ||
       tags.some(({ name, props }) => name === 'UError' && props.get('error') === 'error')
-    /* Упавший код — это 500: со своими словами и у него на экран попадёт только текст своих отказов. */
+    /* Crashed code means a 500: with the project's own wording, for a 500 too, the only error text that reaches
+       the screen is that of the project's own refusals. */
     return isRaw && !/(?<![-\w])500\b/u.test(text)
       ? [`${ERROR_PAGE}: показан текст самой ошибки — failureText(error, { fallback }) из /errors и свои слова у 404`]
       : []

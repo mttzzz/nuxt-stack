@@ -1,11 +1,11 @@
-/** Координаты стенда: в дорожке адреса Postgres и Redis приходят из `HOSTSTACK_*`, вне её — запасные значения. */
+/** Test stand coordinates: in the lane Postgres and Redis addresses come from `HOSTSTACK_*`, outside it, fallback values. */
 export interface StackAddress {
   port: number
-  /** Адрес preview-сервера: `http://127.0.0.1:<port>`. */
+  /** Address of the preview server: `http://127.0.0.1:<port>`. */
   host: string
-  /** Начало имён тестовых БД. Дорожка при сносе удаляет всё, что начинается с него, — своя БД набора называется `<dbBase>_w92`. */
+  /** Prefix of test DB names. On teardown the lane deletes everything starting with it; a suite's own DB is named `<dbBase>_w92`. */
   dbBase: string
-  /** БД preview-сервера: `<dbBase>_w1`. */
+  /** DB of the preview server: `<dbBase>_w1`. */
   dbName: string
   postgresUrl: string
   postgresUrlFor: (database: string) => string
@@ -40,7 +40,8 @@ export function stackAddress(port: number, fallbackDbBase: string): StackAddress
       host: process.env.HOSTSTACK_REDIS_HOST ?? '127.0.0.1',
       port: numberFromEnv('HOSTSTACK_REDIS_PORT', 6379),
       password: process.env.HOSTSTACK_REDIS_PASSWORD ?? '',
-      /* База рядом с базой dev-сервера. Больше 15 нельзя: у Redis их 16, и на несуществующей клиент молча остаётся в нулевой. */
+      /* The database next to the dev server's one. Must not exceed 15: Redis has 16,
+         and on a nonexistent one the client silently stays in database 0. */
       db: numberFromEnv('HOSTSTACK_REDIS_DB_BASE', 14) + 1,
     },
   }

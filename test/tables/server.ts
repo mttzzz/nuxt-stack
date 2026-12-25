@@ -1,5 +1,5 @@
-/* Настоящие ручки `/lists` на настоящем Postgres за настоящим сервером, и `$fetch` приложения — ofetch к нему. Перехватчик
-   изображает только сбои: зависание, чужой ответ, обрыв тела. */
+/* Real `/lists` endpoints on a real Postgres behind a real server, and the app's `$fetch` is ofetch pointed at it. The
+   interceptor only simulates failures: a hang, a foreign response, a cut-off body. */
 
 import { eq, inArray, sum } from 'drizzle-orm'
 import { integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
@@ -45,7 +45,7 @@ create table tables_items (
 create table tables_people (id int primary key, owner_id text not null, name text not null);
 `
 
-/* 400 своих записей по минуте друг от друга и чужие вперемешку; 150 людей, из них один чужой. */
+/* 400 own records a minute apart, with other users' records mixed in; 150 people, one of them someone else's. */
 const ROWS = `
 insert into tables_items
 select i, case when i > 400 then 'other' else 'me' end, 'запись ' || i, case when i % 2 = 0 then 'open' else 'done' end, i,
@@ -56,7 +56,7 @@ from generate_series(1, 150) i;
 `
 
 const viewItems = permission('viewItems')
-/* Адрес для `settle()` текущего стенда. */
+/* The address for `settle()` of the current test stand. */
 let fence = ''
 
 defineSessionPlugin({
@@ -69,13 +69,13 @@ defineSessionPlugin({
 export interface TablesServer {
   url: string
   db: ReturnType<typeof drizzle>
-  /** Все принятые запросы. */
+  /** All received requests. */
   hits: URL[]
-  /** Сбой вместо ответа ручки; `undefined` — отвечает ручка. */
+  /** A failure instead of the endpoint's response; `undefined` means the endpoint responds. */
   intercept: ((url: URL) => Response | Promise<Response | undefined> | undefined) | undefined
-  /** Придержать уже готовый ответ ручки: базу он прочитал раньше, чем доедет. */
+  /** Hold back the endpoint's already prepared response: the database was read for this response before it arrives. */
   late: ((url: URL) => Promise<undefined> | undefined) | undefined
-  /** Данные как в начале, перехватчик и счётчик пусты. */
+  /** Data as at the start; the interceptor and the counter are empty. */
   reset: () => Promise<void>
   stop: () => Promise<void>
 }
@@ -140,7 +140,8 @@ export async function openTablesServer(number: number): Promise<TablesServer> {
   const stand: Pick<TablesServer, 'hits' | 'intercept' | 'late'> = { hits: [], intercept: undefined, late: undefined }
   const server = Bun.serve({
     port: 0,
-    /* Зависший запрос обязан висеть: по умолчанию Bun через 10 с рвёт его сам, и проверку срока прошёл бы код без срока. */
+    /* A hung request must stay hung: by default Bun aborts it itself after 10 s, and code without a deadline
+       would pass the deadline check. */
     idleTimeout: 0,
     async fetch(request) {
       const url = new URL(request.url)
@@ -151,7 +152,7 @@ export async function openTablesServer(number: number): Promise<TablesServer> {
       return response
     },
   })
-  /* Как Nuxt: `$fetch` приложения лежит в `globalThis`. */
+  /* As in Nuxt: the app's `$fetch` is in `globalThis`. */
   Reflect.set(globalThis, '$fetch', ofetch.create({ baseURL: server.url.href }))
   fence = `${server.url.href}fence`
 
@@ -174,16 +175,16 @@ export async function openTablesServer(number: number): Promise<TablesServer> {
   return full
 }
 
-/** Оборот цикла событий: фальшивые таймеры его не держат, а сеть и база идут. */
+/** One turn of the event loop: fake timers don't hold it up, while the network and the database proceed. */
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
-/** Придержать ответы ручки до `release()`: порядок событий задаёт тест, а не задержка. */
+/** Hold the endpoint's responses until `release()`: the test sets the order of events, not a delay. */
 export function gate(): { hold: () => Promise<undefined>; release: () => void } {
   const { promise, resolve } = Promise.withResolvers<undefined>()
   return { hold: () => promise, release: () => resolve(undefined) }
 }
 
-/** Дождаться состояния; без таймеров, поэтому работает и под `jest.useFakeTimers()`. */
+/** Wait for a state; uses no timers, so it also works under `jest.useFakeTimers()`. */
 export async function until(done: () => boolean, what = 'условие'): Promise<void> {
   const deadline = performance.now() + 10_000
   while (!done()) {
@@ -192,7 +193,7 @@ export async function until(done: () => boolean, what = 'условие'): Promi
   }
 }
 
-/** Дать доехать всему, что уже отправлено, — для «больше ничего не случилось»: несколько настоящих обменов с тем же сервером. */
+/** Let everything already sent arrive, for "nothing else happened": several real round trips to the same server. */
 export async function settle(): Promise<void> {
   for (let index = 0; index < 20; index += 1) {
     await fetch(fence)

@@ -4,13 +4,13 @@ import { type Call, findCalls, lineOf, type Source, valueEnd } from './source.ts
 
 /* `pgTable(…)`, `snakeCase.table(…)`, `schema.table(…)`. */
 const TABLE = /\b(?:pgTable|[\w$]+\.table)\s*\(/gu
-/* Таблица входа Better Auth: почта и отметка о её проверке. */
+/* The Better Auth sign-in table: the email and the mark that it is verified. */
 const LOGIN_COLUMNS = [/(?<![\w$.])email\s*:/u, /(?<![\w$.])emailVerified\s*:/u]
 
 const COLUMN = String.raw`\$\{\s*[\w$]+\.email\s*\}`
-/* Порядок и класс операторов приписывают к выражению индекса хвостом. */
+/* Ordering and operator class are appended to an index expression as a tail. */
 const TAIL = String.raw`(?:\.\w+\([^()]*\))*$`
-/* Адрес строчными: `sql` или своим `lower`, как в руководстве drizzle. */
+/* The address in lowercase: with `sql` or a custom `lower`, as in the drizzle guide. */
 const LOWERED = new RegExp(
   String.raw`^(?:sql\s*${'`'}\s*lower\(\s*${COLUMN}\s*\)\s*${'`'}|lower\(\s*[\w$]+\.email\s*\))${TAIL}`,
   'u',
@@ -21,8 +21,8 @@ const CHECKED = new RegExp(
   'u',
 )
 
-/* Единственное выражение, по которому `uniqueIndex('…').on(…)` уникален во всей таблице. Составной держит только пару, частичный
-   (`.where`) — только свои строки: у них пусто. */
+/* The single expression by which `uniqueIndex('…').on(…)` is unique across the whole table. A composite index
+   enforces only the pair, a partial one (`.where`) only its own rows: for those the result is empty. */
 function uniqueKey(source: Source, index: Call): string {
   const end = valueEnd(source.bare, index.close + 1)
   if (/\.where\s*\(/u.test(source.bare.slice(index.close + 1, end))) return ''
@@ -30,7 +30,7 @@ function uniqueKey(source: Source, index: Call): string {
   return on?.args.length === 1 ? (on.args[0] ?? '') : ''
 }
 
-/* Значение свойства `email` в объекте колонок. */
+/* The value of the `email` property in the columns object. */
 function emailColumn(source: Source, table: Call): string {
   const match = /(?<![\w$.])email\s*:/u.exec(source.bare.slice(table.open, table.close))
   if (match === null) return ''
@@ -62,8 +62,9 @@ function unsafeTables(project: Checkout, file: string): string[] {
 }
 
 /**
- * Почта входа уникальна без учёта регистра. Better Auth ищет адрес строчными, а запись, заведённая мимо него как введена, не найдётся —
- * и вход заведёт второго человека с тем же ящиком.
+ * The sign-in email is unique case-insensitively. Better Auth looks up the address in lowercase, so a record
+ * created bypassing it, as typed, will not be found, and sign-in will create a second person with the same
+ * mailbox.
  */
 export const emailCaseGuard = defineGuard('Регистр почты', (project) => ({
   'у таблицы входа почта уникальна без учёта регистра'() {

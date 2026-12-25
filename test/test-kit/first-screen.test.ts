@@ -10,19 +10,20 @@ import { buildFixture, listeningUrl, removeFixture, spawnServer } from '../sentr
 import { randomText } from './fixtures/first-screen/random-text.ts'
 import { installProject, type Outcome, type PlaywrightRun, readReport, run, runPlaywright } from './project.ts'
 
-/* Настоящая сборка Nuxt, её сервер и тест проекта под настоящим Playwright. Поломки те, ради которых проверка и нужна: стенд на каждую. */
+/* A real Nuxt build, its server and the project's test under real Playwright. The breakages are the ones
+   the check exists for: a test stand for each. */
 
 setDefaultTimeout(60_000)
 
 const pathOf = (url: string) => new URL(url).pathname
-/** Ожидания по порядку: `1 /orders`. Внутри одного ожидания порядок ничего не значит. */
+/** Waits in order: `1 /orders`. Order within one wait means nothing. */
 const chainOf = ({ files }: FirstScreen) => files.map(({ step, url }) => `${String(step)} ${pathOf(url)}`).toSorted()
 
-/* Страницы из одного скрипта: каждая просит по сети своим порядком. */
+/* Pages with a single script: each one makes network requests in its own order. */
 const show = "document.body.append(document.createElement('input'))"
 const site: Record<string, string> = {
   '/landed': `await fetch('/api/data'); ${show}`,
-  /* Уходит чуть погодя: первый запрос тогда уже остановлен и ждёт волны, а не соревнуется с переходом. */
+  /* Leaves a little later: by then the first request is already paused and waiting for the wave rather than racing the navigation. */
   '/leaving': `
     await fetch('/api/session')
     fetch('/api/unsent')
@@ -72,7 +73,7 @@ const site: Record<string, string> = {
   '/endless': "fetch('/api/endless')",
   '/bare': "fetch('/api/data')",
 }
-/* Сессия приходит посреди ожидания тишины, а код последней волны — когда экран уже виден. */
+/* The session arrives in the middle of the wait for quiet, and the last wave's code when the screen is already visible. */
 const DELAYS: Record<string, number> = { '/api/session': 60, '/slow.js': 300 }
 
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
@@ -90,7 +91,7 @@ const siteServer = Bun.serve({
         headers: { 'content-type': isEvents ? 'text/event-stream' : 'audio/wav' },
       })
     }
-    /* Страница, с которой уходят, успевает попросить ещё. */
+    /* The page being left has time to request more. */
     await Bun.sleep(DELAYS[pathname] ?? 30)
     if (pathname.endsWith('.js')) {
       const code = pathname === '/worker.js' ? "fetch('/api/data').then(() => postMessage(1))" : 'export default 1'
@@ -114,7 +115,7 @@ beforeAll(async () => {
 
 afterAll(() => Promise.all([browser.close(), siteServer.stop(true)]))
 
-/** Замер в своём окне: `prepare` — до него. */
+/** A measurement in its own window: `prepare` runs before it. */
 async function measure(
   address: string,
   ready: string,
@@ -163,15 +164,15 @@ describe('первый экран собранного проекта', () => {
       () => removeFixture(own),
       () => removeFixture(shared),
     )
-    /* Как ставит `bun install`: команду из сообщения запускаем как есть. */
+    /* As `bun install` sets it up: we run the command from the message as is. */
     await mkdir(join(dir, 'node_modules/.bin'), { recursive: true })
     await symlink('../@playwright/test/cli.js', join(dir, 'node_modules/.bin/playwright'))
-    /* Не разом: две сборки Nuxt вдвое поднимают память, а выигрывают секунды. */
+    /* Not in parallel: two Nuxt builds double the memory use and save only seconds. */
     await buildFixture(own, {})
     await buildFixture(shared, { FIXTURE_SHARED_CHART: '1' })
 
     host = await serve(dir)
-    /* Шлюз, который до сервера просьбу о сжатии не доносит. */
+    /* A gateway that does not pass the compression request on to the server. */
     const gateway = Bun.serve({
       port: 0,
       hostname: '127.0.0.1',
@@ -231,7 +232,7 @@ describe('первый экран собранного проекта', () => {
       [ORDERS, 'failed'],
     ])
     for (const { errors } of missing.tests) expect(errors).toMatch(/нет в \.\/first-screen\.json, пришло \{"js":\d/u)
-    /* Адрес, который вернул `prepare`. */
+    /* The address that `prepare` returned. */
     expect(missing.tests[1]?.errors).toContain('\n  1. /orders/second\n')
     expect(isWrittenSilently).toBe(false)
   })
@@ -293,9 +294,9 @@ describe('первый экран собранного проекта', () => {
     const scripts = names.filter((name) => name.endsWith('.js'))
     const texts = await Promise.all(scripts.map((script) => Bun.file(join(assets, '_nuxt', script)).text()))
     const chunkWith = (part: string) => `/_nuxt/${String(scripts[texts.findIndex((text) => text.includes(part))])}`
-    /* Трекер и страница, на которую ведёт ссылка. */
+    /* The tracker and the page the link leads to. */
     const later = [chunkWith(randomText('tracker', 20)), chunkWith('/api/orders')]
-    /* Обычное открытие просит и их: иначе проверка ничего не держала бы. */
+    /* A normal open requests them too: otherwise the check would enforce nothing. */
     const page = await browser.newPage()
     const asked = (path: string, type: string) =>
       page.waitForRequest((request) => pathOf(request.url()) === path && request.resourceType() === type)
@@ -375,8 +376,8 @@ describe('что считается ожиданием', () => {
     expect(screen.steps).toBe(Number(chain.at(-1)?.split(' ')[0]))
   })
 
-  /* События одного запроса приходят из двух процессов браузера, и на занятой машине порядок между ними любой: остановка опаздывала до 70 мс
-     на полутора тысячах запросов. */
+  /* Events of one request come from two browser processes, and on a busy machine their order can be any:
+     the pause event was up to 70 ms late over one and a half thousand requests. */
   test.each([
     [
       'остановка',
@@ -402,7 +403,7 @@ describe('что считается ожиданием', () => {
         const delayed: Subscribe = (event, listener) =>
           on(event, (payload) => {
             const text = JSON.stringify(payload)
-            /* Объявлению ждать меньше тишины: страница шлёт его раньше, чем отвечает нам. */
+            /* The announcement must be delayed less than the quiet period: the page sends it before it answers us. */
             const delay = event === 'Network.requestWillBeSent' ? 50 : 400
             if (event === late && text.includes('/api/') && text.includes(mark)) setTimeout(listener, delay, payload)
             else listener(payload)
@@ -428,7 +429,7 @@ describe('что считается ожиданием', () => {
     try {
       const page = await full.newPage()
       const cdp = await page.context().newCDPSession(page)
-      /* Экран появляется, когда браузер попросил favicon: раньше этого замер не кончится. */
+      /* The screen appears once the browser has requested the favicon: the measurement won't end before that. */
       cdp.on('Network.requestWillBeSent', ({ request }) => {
         if (pathOf(request.url) === '/favicon.ico') void page.evaluate(show)
       })
@@ -446,7 +447,7 @@ describe('что считается ожиданием', () => {
     expect(screen.js).toBeGreaterThan(0)
   })
 
-  /* Кадры выдаёт сам тест: под нагрузкой они опаздывают, а бывает, что не приходят вовсе. */
+  /* The test issues the frames itself: under load they are late, and sometimes they never arrive at all. */
   test.each([
     ['опоздал', '/observed', ['1 /observed', '2 /api/data', '2 /api/visible']],
     ['не пришёл', '/landed', ['1 /landed', '2 /api/data']],

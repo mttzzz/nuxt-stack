@@ -10,10 +10,10 @@ import { importProjectComponents, libraryComponent, linkComponents } from './com
 import { type AutoImport, isNuxtRuntime, isProjectFile, readComponents, readImports } from './nuxt.ts'
 import { type Compiler, compileSfc } from './sfc.ts'
 
-/* Модуль рантайма Nuxt в тестах: по умолчанию каждый вызов падает с подсказкой. */
+/* The Nuxt runtime module in tests: by default every call fails with a hint. */
 const RUNTIME = 'virtual:nuxt-stack/runtime'
-/* Что в тесте работает без заглушки: макросы страницы сборка вырезает, обёртки объявления отдают то, что в них передали, а предзагрузка —
-   просьба к браузеру, которого нет. */
+/* What works in a test without a stub: the build cuts out page macros, definition wrappers return
+   what was passed to them, and preloading is a request to a browser that does not exist. */
 const BUILT_IN: Record<string, (value: unknown) => unknown> = {
   definePageMeta: () => {},
   useSeoMeta: () => {},
@@ -22,17 +22,17 @@ const BUILT_IN: Record<string, (value: unknown) => unknown> = {
   defineNuxtRouteMiddleware: (middleware) => middleware,
 }
 
-/* В приложении авто-импорт `$fetch` и `globalThis.$fetch` — один объект, а код из node_modules берёт второй. */
+/* In the app the `$fetch` auto-import and `globalThis.$fetch` are one object, and code from node_modules uses the latter. */
 function shareFetch(names: Readonly<Record<string, unknown>>): void {
   if ('$fetch' in names) Object.assign(globalThis, { $fetch: names.$fetch })
 }
 
 export interface ComponentPreloadOptions {
-  /** Корень проекта: там `.nuxt`, `app/` и зависимости. */
+  /** Project root: `.nuxt`, `app/` and the dependencies are there. */
   root?: string
-  /** Модуль с заглушками проекта, путь от корня: каждый его экспорт — авто-импорт вместо одноимённого. */
+  /** Module with the project's stubs, path from the root: each of its exports is an auto-import replacing the one of the same name. */
   stubs?: string
-  /** Каталоги, чьи авто-импорты получают обычные `.ts` под `app/`, сверх библиотек и заглушек. */
+  /** Directories whose auto-imports are given to plain `.ts` files under `app/`, in addition to libraries and stubs. */
   tsDirs?: readonly string[]
 }
 
@@ -51,7 +51,8 @@ function notStubbed(name: string): () => never {
   }
 }
 
-/* Зависимости берём у проекта, когда прелоад зовут: статический `import` искал бы их у пакета, а vue загрузил бы раньше DOM. */
+/* Dependencies come from the project, when the preload is called: a static `import` would look for them
+   in the package, and would load vue before the DOM. */
 async function fromProject<Loaded>(root: string, specifier: string, name = specifier): Promise<Loaded> {
   let path: string
   try {
@@ -65,13 +66,13 @@ async function fromProject<Loaded>(root: string, specifier: string, name = speci
 
 async function registerDom(root: string): Promise<typeof vue> {
   const { GlobalRegistrator } = await fromProject<typeof happyDom>(root, '@happy-dom/global-registrator')
-  /* У страницы в браузере всегда есть адрес: с `about:blank` клиент, берущий от него базовый URL, падает на импорте. */
+  /* A page in a browser always has an address: with `about:blank`, a client deriving its base URL from it fails on import. */
   if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register({ url: 'http://localhost/' })
-  /* happy-dom его не знает, а библиотеки (KaTeX) без него считают страницу без doctype. */
+  /* happy-dom does not know it, and without it libraries (KaTeX) consider the page to lack a doctype. */
   if (!('compatMode' in document)) {
     Object.defineProperty(document, 'compatMode', { configurable: true, value: 'CSS1Compat' })
   }
-  /* В happy-dom и Bun их нет, а Nuxt в таком браузере берёт таймер — так же и здесь. */
+  /* happy-dom and Bun do not have them, and in such a browser Nuxt uses a timer — same here. */
   if (!('requestIdleCallback' in globalThis)) {
     Object.assign(globalThis, {
       requestIdleCallback: (callback: IdleRequestCallback) => {
@@ -84,7 +85,7 @@ async function registerDom(root: string): Promise<typeof vue> {
       cancelIdleCallback: (id: Parameters<typeof clearTimeout>[0]) => clearTimeout(id),
     })
   }
-  /* runtime-dom запоминает `document` при загрузке: статический `import` в прелоаде поднимается выше регистрации. */
+  /* runtime-dom remembers `document` on load: a static `import` in the preload is hoisted above the registration. */
   const loaded = await fromProject<typeof vue>(root, 'vue')
   try {
     loaded.render(loaded.h('div'), document.createElement('div'))
@@ -98,8 +99,8 @@ async function registerDom(root: string): Promise<typeof vue> {
 }
 
 /**
- * Прелоад компонентных тестов `bun test`: happy-dom и компиляция `.vue` с авто-импортами и компонентами проекта из `.nuxt`, как в
- * сборке Nuxt. Хуки проекта (Pinia, cleanup) — в его прелоаде после вызова.
+ * Preload for `bun test` component tests: happy-dom and `.vue` compilation with auto-imports and the project's components from `.nuxt`,
+ * as in the Nuxt build. Project hooks (Pinia, cleanup) go in its own preload after the call.
  */
 export async function componentPreload({
   root = process.cwd(),
@@ -118,7 +119,7 @@ export async function componentPreload({
   const pristine: Record<string, unknown> = {}
   const imports: AutoImport[] = []
   for (const item of readImports(projectRoot)) {
-    /* `app/compat` Nuxt — функции самого браузера: имя остаётся глобалом, и поддельные таймеры его подменяют. */
+    /* Nuxt's `app/compat` is the browser's own functions: the name stays a global, and fake timers replace it. */
     if (stubbed.includes(item.as) || item.from.includes('/nuxt/dist/app/compat/')) continue
     if (!isNuxtRuntime(projectRoot, item.from)) {
       imports.push(item)
@@ -132,7 +133,7 @@ export async function componentPreload({
 
   const components = readComponents(projectRoot)
   const vueImports = createUnimport({ imports, addons: { vueTemplate: true }, parser: 'oxc', injectAtEnd: true })
-  /* Обычный `.ts` не видит своих каталогов сверх названных: иначе подставленный клиент входа ехал бы в каждый тест. */
+  /* A plain `.ts` sees no project directories beyond the named ones: otherwise the injected sign-in client would ride into every test. */
   const visible = tsDirs.map((directory) => `${join(projectRoot, directory)}/`)
   const tsImports = createUnimport({
     imports: imports.filter(
@@ -148,8 +149,8 @@ export async function componentPreload({
     name: 'nuxt-stack-component',
     setup(build) {
       build.module(RUNTIME, () => ({ exports: pristine, loader: 'object' }))
-      /* Библиотеки берут рантайм отсюда: авто-импортов чужому коду Nuxt не подставляет. Перечисление, а не копия: подмена действует на оба
-         модуля. */
+      /* Libraries get the runtime from here: Nuxt does not inject auto-imports into third-party code. An enumeration, not a copy: a mock
+         applies to both modules. */
       build.module('nuxt/app', () => ({
         contents: [RUNTIME, stubsPath]
           .filter((from) => from !== undefined)
@@ -163,14 +164,14 @@ export async function componentPreload({
       }))
       build.onLoad({ filter: /\.vue$/u }, async ({ path }) => {
         const code = compileSfc(compiler, path, await Bun.file(path).text())
-        /* Чужим компонентам авто-импорты не подставляет и сам Nuxt. */
+        /* Nuxt itself does not inject auto-imports into third-party components either. */
         if (path.includes('/node_modules/')) return { contents: code, loader: 'ts' }
-        /* С именем на `.vue` unimport молча не подставил бы ничего из скрипта. */
+        /* With a name ending in `.vue`, unimport would silently inject nothing from the script. */
         const injected = await vueImports.injectImports(code, `${path}.ts`)
         const linked = linkComponents(injected.code, components.project)
         return { contents: importProjectComponents(compiler, linked, components.project), loader: 'ts' }
       })
-      /* Все `.ts` проекта, не только `app/`: `#components` называют и файлы тестов. */
+      /* All of the project's `.ts`, not only `app/`: test files name `#components` too. */
       build.onLoad(
         { filter: new RegExp(`^${RegExp.escape(projectRoot)}/(?!.*node_modules/).+\\.ts$`, 'u') },
         async ({ path }) => {
@@ -183,7 +184,7 @@ export async function componentPreload({
   })
 }
 
-/** Подменяет вызовы рантайма Nuxt (`useRoute`, `$fetch`, `useToast` …). Подмены копятся; зовётся до рендера. */
+/** Mocks Nuxt runtime calls (`useRoute`, `$fetch`, `useToast` …). Mocks accumulate; call before render. */
 export function mockNuxtRuntime(overrides: Readonly<Record<string, unknown>>): void {
   if (runtime === undefined)
     throw new Error('mockNuxtRuntime() без componentPreload(): прелоад компонентов не подключён')

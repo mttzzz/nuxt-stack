@@ -13,7 +13,7 @@ declare global {
 
 const TOAST_ID = 'nuxt-stack:page-unreachable'
 
-/* Щелчок не открыл страницу, потому что нет связи: вкладка цела, но без слов это выглядит как сломанная ссылка. */
+/* A click did not open the page because there is no connection: the tab is intact, but without a message it looks like a broken link. */
 export default defineNuxtPlugin((nuxtApp) => {
   const toast = useToast()
   let isShown = false

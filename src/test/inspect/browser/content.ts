@@ -1,4 +1,4 @@
-/* СЛОВА, ССЫЛКИ, КАРТИНКИ, ЦВЕТ: то, что видно на странице, когда она уже стоит. */
+/* WORDS, LINKS, IMAGES, COLOR: what is visible on the page once it has settled. */
 
 import { isShown, type Scene, styleOf } from './boxes.ts'
 import type { Rule } from './layout.ts'
@@ -20,7 +20,7 @@ declare global {
   var useNuxtApp: (() => NuxtApp) | undefined
 }
 
-/** Приложение Nuxt: у страницы не из сборки его нет. */
+/** The Nuxt app: a page that is not from the build has none. */
 export function nuxtApp(): NuxtApp | undefined {
   try {
     return globalThis.useNuxtApp?.()
@@ -32,7 +32,7 @@ export function nuxtApp(): NuxtApp | undefined {
 const deadLink: Rule = (_, add) => {
   const router = nuxtApp()?.$router
   if (!router) return
-  /* Страниц мимо приложения роутер не знает: их открывают в новой вкладке. */
+  /* The router does not know pages outside the app: they are opened in a new tab. */
   for (const link of document.querySelectorAll('a[href^="/"]:not([download],[target="_blank"])')) {
     const path = link.getAttribute('href')!
     if (/^\/(?:\/|(?:api|_nuxt)\/)|\.\w{2,5}(?:$|\?)/u.test(path)) continue
@@ -53,7 +53,7 @@ const mouseOnly: Rule = (_, add) => {
   }
 }
 
-/* WCAG 2.5.8: меньше 24×24 можно, если до соседней цели далеко. */
+/* WCAG 2.5.8: smaller than 24×24 is allowed if the neighboring target is far away. */
 const tinyTarget: Rule = ({ touch, controls }, add) => {
   if (!touch) return
   const boxes = controls.map((control) => ({ control, box: control.getBoundingClientRect() }))
@@ -101,13 +101,13 @@ const englishError: Rule = (_, add) => {
   }
 }
 
-/* Цвет приходит и в oklch: число из него считает холст. */
+/* The color may also come in oklch: the canvas computes the number from it. */
 function brightnessOf(color: string, canvas: CanvasRenderingContext2D): number | undefined {
   canvas.clearRect(0, 0, 1, 1)
   canvas.fillStyle = color
   canvas.fillRect(0, 0, 1, 1)
   const [red = 0, green = 0, blue = 0, alpha = 0] = canvas.getImageData(0, 0, 1, 1).data
-  /* Полупрозрачное решает подложка, а её мы меряем сами. */
+  /* A translucent color is decided by the backdrop, and we measure that one ourselves. */
   return alpha < 242 ? undefined : (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
 }
 
@@ -135,7 +135,7 @@ const brokenImage: Rule = (_, add) => {
   }
 }
 
-/** Заготовки и экран загрузки приложения. */
+/** Skeleton placeholders and the app loading screen. */
 export const LOADING = '[data-sdg-loading],[aria-busy="true"],.animate-pulse,[data-slot="skeleton"]'
 
 const endlessLoading: Rule = (_, add) => {
@@ -145,5 +145,5 @@ const endlessLoading: Rule = (_, add) => {
   }
 }
 
-/** Только для страницы, которой дали догрузиться. */
+/** Only for a page that has been given time to finish loading. */
 export const LOADED: Rule[] = [brokenImage, endlessLoading]

@@ -1,7 +1,7 @@
 import type { SQL } from 'bun'
 import { getConstructionPlans, getMigrationPlans, PgBoss } from 'pg-boss'
-/* Версия схемы, которую ждёт установленный pg-boss. JSON вкладывается в бандл мигратора, поэтому node_modules ему не нужны, а
-   бамп pg-boss не требует правок здесь. */
+/* The schema version the installed pg-boss expects. The JSON is inlined into the migrator bundle, so it needs no node_modules, and
+   a pg-boss bump requires no edits here. */
 import pgBossPackage from 'pg-boss/package.json' with { type: 'json' }
 import type postgres from 'postgres'
 
@@ -10,12 +10,13 @@ import { openBusPool, PGBOSS_SCHEMA_NAME } from './connection.ts'
 
 const SCHEMA_VERSION = pgBossPackage.pgboss.schema
 
-/** Проверяет, что шина поднимется на этом адресе. Bun.SQL и postgres.js разбирают один и тот же URL по-своему, и адрес,
- *  который мигратор принял, а шина нет, обнаружился бы уже после миграций — на неготовом поде. */
+/** Checks that the bus will start on this address. Bun.SQL and postgres.js each parse the same URL their own
+ *  way, and an address the migrator accepted but the bus did not would surface only after the migrations, on a
+ *  pod that is not ready. */
 async function probeBusPool(url: string, name: string): Promise<void> {
   let pool: SQL | undefined
   try {
-    /* Часть адресов Bun.SQL отвергает уже при создании пула. */
+    /* Bun.SQL rejects some addresses already when the pool is created. */
     pool = openBusPool(url, name)
     await pool`select 1`
   } catch (error) {
@@ -26,7 +27,7 @@ async function probeBusPool(url: string, name: string): Promise<void> {
   }
 }
 
-/* План обновления — транзакция `BEGIN; … COMMIT;`, а за ней `CREATE INDEX CONCURRENTLY`, которым в транзакции жить нельзя. */
+/* The upgrade plan is a `BEGIN; … COMMIT;` transaction followed by `CREATE INDEX CONCURRENTLY`, which cannot run inside a transaction. */
 function splitPlan(plan: string): { transaction: string; concurrent: string[] } {
   const commit = plan.lastIndexOf('COMMIT;')
   if (commit === -1) throw new Error('в плане обновления pg-boss нет COMMIT: формат плана изменился')
@@ -41,8 +42,8 @@ function splitPlan(plan: string): { transaction: string; concurrent: string[] } 
   }
 }
 
-/* План открывает BEGIN сам, а postgres.js пускает его только на зарезервированном соединении. Упавший план оставляет соединение
-   в оборванной транзакции: откат — до возврата в пул. */
+/* The plan issues BEGIN itself, and postgres.js allows that only on a reserved connection. A failed plan leaves
+   the connection in an aborted transaction: roll back before returning it to the pool. */
 async function runTransaction(client: postgres.Sql, transaction: string): Promise<void> {
   const connection = await client.reserve()
   try {
@@ -55,7 +56,7 @@ async function runTransaction(client: postgres.Sql, transaction: string): Promis
   }
 }
 
-/* Операторы после транзакции: по одному, `fromAsync` ждёт каждый. */
+/* Statements after the transaction: one at a time, `fromAsync` awaits each. */
 async function runInOrder(client: postgres.Sql, statements: string[]): Promise<void> {
   try {
     await Array.fromAsync(statements, (statement) => client.unsafe(statement))
@@ -67,7 +68,7 @@ async function runInOrder(client: postgres.Sql, statements: string[]): Promise<v
   }
 }
 
-/* Схема версии 0 — «не установлена». */
+/* Schema version 0 means "not installed". */
 async function readVersion(client: postgres.Sql): Promise<number> {
   const [table] = await client<Array<{ installed: boolean }>>`
     select to_regclass(${`${PGBOSS_SCHEMA_NAME}.version`}) is not null as installed`
@@ -77,9 +78,10 @@ async function readVersion(client: postgres.Sql): Promise<number> {
   return row.version
 }
 
-/* Версия записана уже в транзакции плана, поэтому после обрыва на индексах следующий прогон видит «актуальную» схему. Чтобы он
-   не спрятал пропажу, индексы сверяются каждый раз — сверкой самого pg-boss. Остаток его же перестройки (`…_ccnew`) в неё не
-   входит. Отдаёт, сколько индексов достроено. */
+/* The version is already written in the plan's transaction, so after a failure on the indexes the next run sees
+   an "up-to-date" schema. So that it does not hide the loss, the indexes are verified every time, using pg-boss's
+   own check. Leftovers of pg-boss's own index rebuild (`…_ccnew`) are not covered by that check. Returns how many
+   indexes were built to complete the schema. */
 async function repairIndexes(client: postgres.Sql): Promise<number> {
   const boss = new PgBoss({
     schema: PGBOSS_SCHEMA_NAME,
@@ -91,8 +93,9 @@ async function repairIndexes(client: postgres.Sql): Promise<number> {
     throw new Error(`в схеме ${PGBOSS_SCHEMA_NAME} индексы другой формы: ${names}. Удалить их и повторить миграцию`)
   }
 
-  /* `definition` из сверки не годится: в ней нет приведений типов. Операторы — из плана «с нуля»: в его хвосте все индексы,
-     которые обновления строят вне транзакции, а обрыв мог оставить недостроенными только их. */
+  /* `definition` from the check is unusable: it has no type casts. The statements come from the "from scratch"
+     plan: its tail has all the indexes that upgrades build outside a transaction, and only those could have been
+     left unbuilt by an interruption. */
   const { concurrent } = splitPlan(getMigrationPlans(PGBOSS_SCHEMA_NAME, 0))
   const broken = [...missing, ...invalid].map(({ name }) => {
     const statement = concurrent.findLast((candidate) => candidate.includes(` ${name} ON `))
@@ -103,7 +106,7 @@ async function repairIndexes(client: postgres.Sql): Promise<number> {
   })
   await runInOrder(
     client,
-    /* Недействительный индекс `CREATE … IF NOT EXISTS` счёл бы существующим. */
+    /* `CREATE … IF NOT EXISTS` would treat an invalid index as existing. */
     broken.flatMap(({ name, statement }) => [
       `drop index concurrently if exists ${PGBOSS_SCHEMA_NAME}.${name}`,
       statement,
@@ -116,7 +119,7 @@ type SchemaState = 'installed' | 'upgraded' | 'repaired' | 'current' | 'newer'
 
 async function ensureSchema(client: postgres.Sql): Promise<SchemaState> {
   const version = await readVersion(client)
-  /* Откат образа: pg-boss работает и на более новой схеме. */
+  /* Image rollback: pg-boss works on a newer schema too. */
   if (version > SCHEMA_VERSION) return 'newer'
   if (version === 0) {
     await runTransaction(client, getConstructionPlans(PGBOSS_SCHEMA_NAME))
@@ -140,8 +143,9 @@ const STATE_TEXT: Record<SchemaState, string> = {
   newer: 'новее пакета, не тронута',
 }
 
-/** Шаг мигратора: до миграций проверяет пул шины, после них приводит схему pg-boss к версии установленного пакета — ставит с
- *  нуля, обновляет или достраивает индексы, на которых оборвалось прошлое обновление. `name` — то же, что у `createJobs`. */
+/** Migrator step: checks the bus pool before the migrations; after them brings the pg-boss schema to the version
+ *  of the installed package: installs it from scratch, upgrades it, or builds the indexes on which the previous
+ *  upgrade broke off. `name` is the same as in `createJobs`. */
 export function pgBossSchema({ name }: { name: string }): MigrationStep {
   return {
     name: 'pgboss',

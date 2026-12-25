@@ -1,12 +1,13 @@
-# Собирает src/money/byn.css: `python3 scripts/byn-font.py && bun run fmt`, нужны fonttools и brotli.
-# Пропорции знака — byn-ico.svg с nbrb.by: высота 9 толщин, чаша 5,25, хвост средней черты 1,27.
+# Builds src/money/byn.css: `python3 scripts/byn-font.py && bun run fmt`, needs fonttools and brotli.
+# Sign proportions follow byn-ico.svg from nbrb.by: height 9 stroke widths, bowl 5.25,
+# tail of the middle bar 1.27.
 import base64, io, pathlib
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.pens.cu2quPen import Cu2QuPen
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 
-H = 700  # высота прописной буквы
+H = 700  # capital letter height
 S = H / 446.4
 K = 0.5522847
 
@@ -16,7 +17,7 @@ def rect(pen, x0, y0, x1, y1):
 
 
 def bowl(pen, x0, y0, y1, cx, right, hole):
-    """Прямоугольник слева, полуэллипс справа. hole — обратный обход."""
+    """Rectangle on the left, half-ellipse on the right. hole: reverse winding."""
     ry, rx, cy = (y1 - y0) / 2, right - cx, (y0 + y1) / 2
     if hole:
         pen.moveTo((x0, y0)); pen.lineTo((cx, y0))
@@ -34,11 +35,11 @@ def glyph(draw):
 
 
 def build(v, h, name, weight):
-    """v — толщина вертикалей, h — горизонталей (у жирного тоньше: иначе слипаются просветы чаши)."""
+    """v: thickness of verticals, h: of horizontals (thinner in bold: otherwise the bowl counters merge)."""
     pad = 45
     left = pad + 63.1 * S
     right = pad + 360.67 * S
-    top = 262.6 * S  # высота чаши
+    top = 262.6 * S  # bowl height
 
     def sign(p):
         rect(p, left, 0, left + v, H)

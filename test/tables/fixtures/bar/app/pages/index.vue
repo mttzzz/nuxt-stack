@@ -3,7 +3,7 @@ import { type FilterDefinition, useFilters } from '@mttzzz/nuxt-stack/tables'
 import FilterBar from '@mttzzz/nuxt-stack/tables/filter-bar'
 
 const STATUSES = ['Новая', 'В работе', 'Ждёт клиента', 'Согласование', 'Выполнена', 'Отменена']
-/* Варианты, которые приезжают после открытия страницы. */
+/* Options that arrive after the page has opened. */
 const tags = ref([{ label: 'первая метка', value: 'a' }])
 
 const definitions: FilterDefinition[] = [

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Поле выбора в окне: общую полоску под ним закрывает затемнение. `?payee` — выбрано заранее. */
+/* A select field in a modal: the overlay covers the common bar beneath it. `?payee` — selected in advance. */
 import { useSelectSearch } from '@mttzzz/nuxt-stack/tables'
 
 const isOpen = ref(false)

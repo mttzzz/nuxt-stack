@@ -5,15 +5,15 @@ import { HTTPError } from 'nitro/h3'
 import { captureNitroError } from '../../src/sentry/runtime/utils/capture-nitro-error.ts'
 import { startSdk, titlesOf } from './helpers/sdk.ts'
 
-/* Формы ошибок, которые Nitro отдаёт хуку `error`. То же на настоящем сервере — в app.test.ts. */
+/* The error shapes Nitro passes to the `error` hook. The same on a real server is in app.test.ts. */
 
 const sdk = startSdk({})
 afterAll(() => sdk.stop())
 
-/** Как h3 оборачивает непойманную ошибку обработчика: статус и `data` копируются с неё. */
+/** How h3 wraps an uncaught handler error: the status and `data` are copied from it. */
 const wrapped = (error: Error) => Object.assign(new HTTPError(error), { unhandled: true })
 
-/** Ошибка `createError` из копии h3 v1 внутри библиотеки. */
+/** A `createError` error from the h3 v1 copy inside a library. */
 class H3Error extends Error {
   static readonly __h3_error__ = true
   readonly statusCode: number

@@ -5,7 +5,8 @@ import { buildFixture, installFixture, removeFixture } from '../sentry/helpers/a
 import { type RunningServer, startServer } from '../server/helpers/fixture.ts'
 import { openTestDatabase, reinstallPgBossSchema } from './database.ts'
 
-/* SIGTERM собранному серверу с шиной внутри. Обработчик и запрос начаты до сигнала, а задачи ставят после него. */
+/* SIGTERM to a built server with the bus inside. The handler and the request are started before the signal,
+   and they enqueue jobs after it. */
 
 setDefaultTimeout(60_000)
 
@@ -20,7 +21,7 @@ beforeAll(async () => {
 }, 120_000)
 beforeEach(() => reinstallPgBossSchema(database))
 afterAll(async () => {
-  /* Упавший тест мог сервер не погасить. */
+  /* A failed test may have left the server running. */
   server?.kill('SIGKILL')
   await removeFixture(dir)
   await client.end()

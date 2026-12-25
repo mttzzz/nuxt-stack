@@ -1,38 +1,39 @@
 import type { Event, Mechanism, StackFrame } from '@sentry/core'
 
-/* ЗАМЕЧЕННОЕ ВО ВКЛАДКЕ. Всё, о чём она сообщает в Sentry, проходит здесь: до загрузки SDK его копит ../plugin.client.ts, потом принимает
-   ../sdk.client.ts. Из `@sentry` ни в этом модуле, ни у тех, кто в него пишет, нет ничего: они едут в первом файле страницы. */
+/* WHAT WAS NOTICED IN THE TAB. Everything the tab reports to Sentry passes through here: until the SDK loads,
+   ../plugin.client.ts accumulates it, then ../sdk.client.ts takes it. Neither this module nor those that
+   write to it have anything from `@sentry`: they ship in the first file of the page. */
 
 export interface Problem {
   level: 'warning' | 'error'
-  /** Кто поймал — именами самого SDK. Нет — сообщил код приложения. */
+  /** Who caught it, in the SDK's own names. Absent: application code reported it. */
   mechanism?: Mechanism
-  /** Брошенное; у строки логгера и консоли — ошибка среди аргументов, если она там есть. */
+  /** What was thrown; for a logger or console line, the error among the arguments, if there is one. */
   thrown?: unknown
-  /** Место, названное окном: у брошенного не-исключения своего стека нет. */
+  /** The location named by the window: a thrown non-exception has no stack of its own. */
   frame?: StackFrame
   line?: Line
 }
 
 export interface Line {
-  /** Нет — писали мимо логгера. */
+  /** Absent: written bypassing the logger. */
   tag?: string
   message: string
   args: unknown[]
-  /** Ошибка, чей стек начинается с того, кто написал. */
+  /** An error whose stack starts at whoever wrote the line. */
   site: Error
 }
 
 export interface Noticed extends Problem {
-  /** То же готовым событием, на случай если SDK не придёт. Время и адрес в нём — той минуты, когда заметили: пока SDK грузится, человек
-   *  успеет перейти на другую страницу. */
+  /** The same as a ready event, in case the SDK never arrives. Its time and address are those of the moment
+   *  it was noticed: while the SDK loads, the user may have moved to another page. */
   event: Event & { timestamp: number; request: { url: string } }
 }
 
 interface Outlet {
-  /** Нет — Sentry здесь молчит: dev, тестовый стенд, отключённый маршрут. */
+  /** Absent: Sentry is silent here: dev, test stand, disabled route. */
   take?: (problem: Problem) => void
-  /** Печатает мимо тех, кто слушает консоль: о строке логгера уже сообщил он сам. */
+  /** Prints bypassing those who listen to the console: the logger has already reported its own line. */
   print: (method: 'warn' | 'error', args: unknown[]) => void
 }
 

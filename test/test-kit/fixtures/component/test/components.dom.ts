@@ -9,7 +9,7 @@ test('компоненты проекта подключаются по имен
   expect(render(ParentList)).toBe('«первая»«вторая»«третья»значок')
 })
 
-/* Lazy-вариант — свой компонент, как в Nuxt: подменяют его по своему имени. */
+/* The Lazy variant is a separate component, as in Nuxt: it is substituted by its own name. */
 test('зарегистрированный тестом компонент главнее', () => {
   const Fake = defineComponent({ props: ['title'], setup: (props) => () => h('s', `подмена ${String(props.title)}`) })
   expect(render(ParentList, {}, (app) => app.component('ChildCard', Fake))).toBe(

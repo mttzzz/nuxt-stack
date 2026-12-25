@@ -1,8 +1,8 @@
 import { createAppError } from '../errors/server.ts'
 
-/* Отказы списков: текст для человека и `code`, по которому вкладка ему верит. */
+/* List refusals: text for a person, and a `code` on the strength of which the tab trusts that text. */
 
-/** Кривой запрос — 400, а не 500: сканер и старая вкладка не должны заводить событие в Sentry. */
+/** A malformed query is 400, not 500: a scanner or a stale tab must not create an event in Sentry. */
 export function refuseQuery(message: string, details?: Record<string, unknown>): never {
   throw createAppError({ statusCode: 400, message, code: 'INVALID_QUERY', details })
 }

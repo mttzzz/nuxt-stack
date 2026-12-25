@@ -7,10 +7,10 @@ import type { HeadersOptions, ServerOptions } from '../../../src/server/types.ts
 const REPO = join(import.meta.dirname, '..', '..', '..')
 const FIXTURE = join(import.meta.dirname, '..', 'fixtures', 'app')
 
-/* Проект вне репозитория с изолированной установкой (`linker = "isolated"`), самой строгой из тех, что есть у потребителей: пакет
-   лежит настоящими файлами в хранилище рядом со своими зависимостями, а в node_modules проекта — ссылка на него и только то, что
-   проект объявил сам. `without` — зависимость, которой у пакета нет: импорт её из пакета не резолвится. `extra` — что проект объявил
-   сверх `nuxt`, `nitro` и `vue`. */
+/* A project outside the repository with an isolated install (`linker = "isolated"`), the strictest one consumers have: the package
+   is kept as real files in the store next to its dependencies, and the project's node_modules holds a link to it and only what the
+   project declared itself. `without` is a dependency the package lacks: importing it from the package does not resolve. `extra` is what
+   the project declared beyond `nuxt`, `nitro` and `vue`. */
 export async function installFixture(
   without: readonly string[] = [],
   { fixture = FIXTURE, extra = [] as readonly string[] } = {},
@@ -41,17 +41,17 @@ export async function installFixture(
 export const removeFixture = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true })
 
 export interface FixtureOptions {
-  /** `stack.server` проекта. */
+  /** The project's `stack.server`. */
   server?: ServerOptions | false
-  /** `stack.headers` проекта. */
+  /** The project's `stack.headers`. */
   headers?: HeadersOptions
-  /** Его настройки Nitro. */
+  /** Its Nitro settings. */
   nitro?: Record<string, unknown>
-  /** Всё остальное из `nuxt.config.ts`, что понимает фикстура. */
+  /** Everything else from `nuxt.config.ts` that the fixture understands. */
   config?: Record<string, unknown>
-  /** Переменные окружения сборки. */
+  /** Build environment variables. */
   env?: Record<string, string>
-  /** Чем собирать: под Bun Nitro выбрал бы пресет `bun` и сам, и заводской пресет пакета не был бы виден. */
+  /** What to build with: under Bun, Nitro would pick the `bun` preset itself, and the package's default preset would not show. */
   runtime?: 'node'
 }
 
@@ -72,8 +72,8 @@ const environment = (
   ...options.env,
 })
 
-/** `nuxt build` и его вывод; упавшая сборка — исключение с ним. Без обратных кавычек: в терминале consola их снимает, а в CI
- *  оставляет. */
+/** `nuxt build` and its output; a failed build is an exception carrying it. No backticks: consola strips them in a
+ * terminal but  keeps them in CI. */
 export async function buildFixture(dir: string, options: FixtureOptions = {}): Promise<string> {
   const build = Bun.spawn(nuxt('build', options.runtime), {
     cwd: dir,
@@ -93,27 +93,27 @@ export async function buildFixture(dir: string, options: FixtureOptions = {}): P
 
 export interface RunningServer {
   origin: string
-  /** Всё, что сервер написал в stdout и stderr. */
+  /** Everything the server wrote to stdout and stderr. */
   output: () => string
-  /** Ждёт строку в этом выводе. */
+  /** Waits for a line in this output. */
   printed: (line: string | RegExp) => Promise<void>
   kill: (signal: 'SIGTERM' | 'SIGINT' | 'SIGKILL') => void
   exited: Promise<number>
 }
 
-/** Запускает собранный сервер так, как его запускает образ потребителя. `env` — окружение самого проекта. */
+/** Starts the built server the way the consumer's image starts it. `env` is the project's own environment. */
 export function startServer(dir: string, env: Record<string, string> = {}): Promise<RunningServer> {
   return run(
     ['bun', '--bun', '.output/server/index.mjs'],
     dir,
-    /* `localhost` в окружении не должен оторвать сервер от внешних интерфейсов. */
+    /* `localhost` in the environment must not cut the server off from external interfaces. */
     { ...process.env, NODE_ENV: 'production', PORT: '0', HOST: 'localhost', NITRO_HOST: 'localhost', ...env },
-    /* `Listening on:` пишет вход пресета Nitro — проект с `stack.server: false`. */
+    /* `Listening on:` is printed by the Nitro preset's entry, that is, in a project with `stack.server: false`. */
     /Listening on:? (?<url>\S+).*\n/u,
   )
 }
 
-/** `nuxt dev` на свободном порту. */
+/** `nuxt dev` on a free port. */
 export async function startDev(dir: string, options: FixtureOptions): Promise<RunningServer> {
   const placeholder = Bun.serve({ port: 0, fetch: () => new Response() })
   await placeholder.stop(true)
@@ -125,7 +125,7 @@ export async function startDev(dir: string, options: FixtureOptions): Promise<Ru
   )
 }
 
-/** Запускает сервер и ждёт строку готовности; группа `url` в ней — его адрес. */
+/** Starts the server and waits for the ready line; the `url` group in it is the server's address. */
 async function run(
   command: string[],
   cwd: string,

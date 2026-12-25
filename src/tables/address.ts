@@ -17,7 +17,7 @@ import { type AddressQuery, filterKeys, firstValue, foreignQuery, pageOf, type R
 import { VISIT_MARK } from './place.ts'
 import type { Filters } from './use-filters.ts'
 
-/** Что нужно от роутера: `useRouter()` Nuxt подходит как есть. */
+/** What is needed from the router: Nuxt's `useRouter()` fits as is. */
 export interface RouterLike {
   replace(to: { query: AddressQuery; hash?: string }): unknown
   /** Needed for `history: 'push'`. */
@@ -30,14 +30,14 @@ export interface ListSort {
 }
 
 export interface ListAddressOptions {
-  /** Маршрут страницы (`useRoute()` Nuxt, а не `vue-router`: тот на уходе уже показывает чужую). */
+  /** The page's route (Nuxt's `useRoute()`, not `vue-router`'s: on leaving, the latter already shows the other page's). */
   route: RouteLike
   router: RouterLike
   filters?: Filters
   defaultSort: ListSort
-  /** Разрешённые `sortBy`: чужое из адреса заменяется умолчанием. */
+  /** Allowed `sortBy` values: a foreign one from the address is replaced with the default. */
   sortKeys?: readonly string[]
-  /** Параметр быстрого переключателя вне фильтров. */
+  /** Parameter of the quick switch outside the filters. */
   tabKey?: string
   /** The tab while the address names none, so the first read already asks for it. In the address, an empty value (`?kind=`) is «all». */
   tabInitial?: string
@@ -51,13 +51,13 @@ export interface ListAddress {
   search: Ref<string>
   tab: Ref<string | null>
   setSort: (by: string, order: 'asc' | 'desc') => void
-  /** Щелчок по заголовку: по возрастанию → по убыванию → как список открывается. */
+  /** Header click: ascending → descending → the order the list opens with. */
   toggleSort: (by: string) => void
-  /** Параметры запроса списка, без `cursor` и `limit`. */
+  /** List request parameters, without `cursor` and `limit`. */
   query: ComputedRef<Record<string, string>>
 }
 
-/* `cursor` и `limit` — из запроса строк, в адресе им не место. */
+/* `cursor` and `limit` come from the rows request; they do not belong in the address. */
 const RESERVED = ['cursor', 'limit', 'sortBy', 'sortOrder', 'search']
 
 function sameQuery(left: AddressQuery, right: AddressQuery): boolean {
@@ -94,7 +94,7 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
     sortBy: sort.value.by,
     sortOrder: sort.value.order,
     ...(search.value !== '' && { search: search.value }),
-    /* Пустая строка — «все», как и `null`: так её называет переключатель на странице. */
+    /* An empty string means "all", same as `null`: that is what the switch on the page calls it. */
     ...(tabKey !== undefined && tab.value ? { [tabKey]: tab.value } : {}),
     ...filters?.apiFilters.value,
   }))
@@ -118,7 +118,7 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
     return { [tabKey]: chosen === tabInitial ? undefined : chosen }
   }
 
-  /* Выборку только что принёс сам адрес. */
+  /* The address itself has just brought the selection. */
   let fromAddress = false
 
   /* Fields typed into: an entry per letter would bury the way out of the list. */
@@ -139,11 +139,11 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
 
   /* `isOpening`: the address only catches up with the list as it opens, which is no choice of a person. */
   function write(isOpening = false): void {
-    /* Страницу покидают: писать пришлось бы уже в чужой адрес. */
+    /* The page is being left: writing now would go to another page's address. */
     if (pageOf(route) !== page) return
     const own = { ...query.value, ...filters?.addressFilters.value, ...sortInAddress(), ...tabInAddress() }
-    /* Тогда дописывается только то, чего в нём нет. Переписать названное — значит ответить второму списку на той же странице, а он
-       ответит нам, и так без конца. */
+    /* Then only what is missing from it is appended. Rewriting what it names means answering the second list on the same page,
+       and it will answer us, and so on endlessly. */
     const next = fromAddress
       ? { ...own, ...route.query }
       : { ...foreignQuery(route.query, filters?.definitions ?? [], reserved), ...own }
@@ -173,7 +173,7 @@ export function useListAddress(options: ListAddressOptions): ListAddress {
       filters?.apply(changed)
     },
   )
-  /* Первая запись — после монтирования: переход из `setup` сорвал бы идущий. */
+  /* The first write happens after mounting: a navigation from `setup` would break the one in progress. */
   if (getCurrentInstance()) onMounted(() => write(true))
   else void nextTick(() => write(true))
 

@@ -1,9 +1,9 @@
-/* Модуль, который пишет setup.ts. */
+/* The module that setup.ts writes. */
 declare module '#nuxt-stack/open-pages' {
-  /** Рендерер самого Nuxt. */
+  /** Nuxt's own renderer. */
   export const renderer: { fetch: (request: Request) => Promise<Response> }
-  /** Адреса `'form'`. */
+  /** The `'form'` addresses. */
   export const forms: readonly string[]
-  /** Адреса страниц только для вошедших и открытых всем. `undefined` — гостей уводит приложение. */
+  /** Addresses of pages only for logged-in users and pages open to all. `undefined`: the app redirects guests. */
   export const guests: { closed: RegExp; open: RegExp } | undefined
 }

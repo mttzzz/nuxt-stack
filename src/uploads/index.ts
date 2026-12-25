@@ -32,7 +32,7 @@ const hoursAgo = (hours: number) => sql`now() - make_interval(hours => ${hours})
 /* Час запаса: транзакция, успевшая потратить билет в последний миг, к этому времени закончилась. */
 const COLLECTED_BEFORE = hoursAgo(1)
 
-/** База drizzle поверх postgres.js или Bun.SQL. */
+/** A drizzle database on top of postgres.js or Bun.SQL. */
 export type UploadsDatabase = OperationsDatabase & Pick<PgAsyncDatabase<PgQueryResultHKT, AnyRelations>, 'delete'>
 
 type TransactionOf<Db extends UploadsDatabase> = Parameters<Parameters<Db['transaction']>[0]>[0]

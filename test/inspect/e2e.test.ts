@@ -7,7 +7,7 @@ import { installFixture, removeFixture } from '../sentry/helpers/app.ts'
 import { run } from '../test-kit/project.ts'
 import { startStand } from './stand/server.ts'
 
-/* Настоящий `playwright test` проекта: страницу, на которой тест остановился, меряет сам стенд. */
+/* The project's real `playwright test`: the stand itself measures the page where the test stopped. */
 setDefaultTimeout(180_000)
 
 const REPO = join(import.meta.dir, '../..')

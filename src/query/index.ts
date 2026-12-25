@@ -1,5 +1,6 @@
-/* КЛИЕНТ VUE-QUERY проекта: что повторять, что делать без сети, после возврата на вкладку и куда сообщать о сбоях. Тостов нет:
-   текст ошибки строит `createFailureText` из `/errors`. Без виртуальных модулей: грузится в `bun test`. */
+/* THE PROJECT'S VUE-QUERY CLIENT: what to retry, what to do offline and after returning to the tab, and where
+   to report failures. No toasts: the error text is built by `createFailureText` from `/errors`. No virtual
+   modules: it is loaded in `bun test`. */
 
 import {
   type DefaultOptions,
@@ -24,8 +25,8 @@ export { retryRead, shouldRetry } from './retry.ts'
 const REPORT_EVERY_MS = 10 * 60_000
 
 /**
- * Перечитать после записи. Чтение, начатое до неё, ответит старыми данными: когда данные уже есть, `invalidateQueries` заменяет его
- * сам, а первое чтение присоединил бы к себе, поэтому оно отменяется.
+ * Re-read after a write. A read started before the write will return stale data: when data already exists,
+ * `invalidateQueries` replaces that read itself, but it would join a first read, so the first read is cancelled.
  */
 export async function readAfterWrite(client: QueryClient, queryKey: QueryKey): Promise<void> {
   await client.cancelQueries({ queryKey, predicate: (query) => query.state.data === undefined })
@@ -35,9 +36,9 @@ export async function readAfterWrite(client: QueryClient, queryKey: QueryKey): P
 export interface ReadFailureReport {
   kind: FailureKind
   queryKey: QueryKey
-  /** Были ли данные на экране: плашка поверх них или пустой экран. */
+  /** Whether data was on screen: a banner over it or an empty screen. */
   hadData: boolean
-  /* Строки, а не сама ошибка: событие с `Error` «Failed to fetch» выбросил бы фильтр сетевых сбоев Sentry. */
+  /* Strings, not the error itself: Sentry's network failure filter would drop an event with an `Error` «Failed to fetch». */
   errorName: string
   errorMessage: string
 }
@@ -46,23 +47,23 @@ type QueryDefaults = NonNullable<DefaultOptions['queries']>
 type MutationDefaults = NonNullable<DefaultOptions['mutations']>
 
 export interface QueryClientSettings {
-  /** Общего верного значения нет: где свежесть держат кадры сокета — `Infinity`, где нет — 0. */
+  /** There is no common correct value: `Infinity` where socket frames keep data fresh, 0 where they do not. */
   staleTime: number
-  /** Перечитывать ли по возврату на вкладку: `true` — устаревшее, число — то, что старше стольких мс. Помеченное — всегда. */
+  /** Whether to re-read on return to the tab: `true` - stale data, a number - data older than that many ms. Marked data - always. */
   refetchOnReturn: boolean | number
-  /** Повторы чтения при обрыве и 502–504, паузы 1–2–4–8 с. `0` — решает кнопка «Повторить». */
+  /** Read retries on a drop and 502–504, pauses 1–2–4–8 s. `0` - the «Повторить» button decides. */
   retries?: number
-  /** Для своего клиента API: код ответа, `0` — ответа нет, `undefined` — это не сбой вызова, не повторять. */
+  /** For your own API client: response status, `0` — no response, `undefined` — not a call failure, do not retry. */
   statusOf?: (error: unknown) => number | undefined
-  /** Каждый 401 чтения и записи, сразу. */
+  /** Every 401 from reads and writes, immediately. */
   onUnauthorized?: (error: unknown) => void
   defaultOptions?: Omit<DefaultOptions, 'queries' | 'mutations'> & {
     queries?: Omit<QueryDefaults, 'retry' | 'networkMode' | 'staleTime' | 'refetchOnWindowFocus' | 'refetchOnReconnect'>
     mutations?: Omit<MutationDefaults, 'retry' | 'networkMode'>
   }
-  /** Чтение осталось без ответа или упало в своём коде: раз в 10 минут на запрос, без наблюдателей молчит. */
+  /** A read got no response or failed in its own code: once per 10 minutes per query, silent without observers. */
   onReadFailure?: (report: ReadFailureReport) => void
-  /** Каждая упавшая запись. */
+  /** Every failed write. */
   onWriteFailure?: (error: unknown, meta: MutationMeta | undefined) => void
 }
 
@@ -84,9 +85,11 @@ function textsOf(error: unknown): Pick<ReadFailureReport, 'errorName' | 'errorMe
   }
 }
 
-/* ПРАВКА ЗАСТАЛА ЧТЕНИЕ. Когда данные уже есть, библиотека начинает его заново, а первую загрузку, чтение без экрана и любое при
-   `cancelRefetch: false` оставляет. Ответ собран, возможно, до правки, но пометку «устарело» снимает: экран держал бы старое до следующей
-   правки. Поэтому такой ответ помечаем снова. Не обрываем: под частыми правками первая загрузка не кончилась бы вовсе. */
+/* AN EDIT CAUGHT A READ IN FLIGHT. When data already exists, the library restarts the read, but it leaves
+   alone a first load, a read without a screen and any read with `cancelRefetch: false`. The response may have
+   been built before the edit, yet it clears the "stale" mark: the screen would keep the old data until the
+   next edit. So we mark such a response again. We do not abort: under frequent edits the first load would
+   never finish. */
 function rereadOutrun(client: QueryClient): void {
   const cache = client.getQueryCache()
   const outrun = new WeakMap<object, { read: Promise<unknown>; refetchType: 'active' | 'none' }>()
@@ -107,7 +110,7 @@ function rereadOutrun(client: QueryClient): void {
   cache.config.onSuccess = (_data, query) => {
     const late = outrun.get(query)
     outrun.delete(query)
-    /* Чтение начали заново уже после правки: ответ свежий. */
+    /* The read was restarted after the edit: the response is fresh. */
     if (late === undefined || late.read !== query.promise) return
     void invalidate({ queryKey: query.queryKey, exact: true, refetchType: late.refetchType })
   }
@@ -126,7 +129,7 @@ export function createQueryClient({
   const reported = new Map<string, number>()
 
   const report = (error: unknown, { kind, status, offline }: Verdict, query: Query<unknown, unknown, unknown>) => {
-    /* Ответ с кодом уже видел сервер; без сети сообщать не о чем. */
+    /* A response with a status has already been seen by the server; without a network there is nothing to report. */
     if (status !== undefined || offline || kind === 'aborted' || query.getObserversCount() === 0) return
     const now = Date.now()
     for (const [key, at] of reported) {
@@ -142,8 +145,9 @@ export function createQueryClient({
     queryCache: new QueryCache({
       onError(error, query) {
         const verdict = verdictOf(error, statusOf)
-        /* Библиотека считает, что сеть есть, пока не увидит `offline`: страница, открытая без сети или проспавшая событие, не заметила бы и
-           её возврата, и чтение осталось бы с ошибкой. */
+        /* The library assumes there is a network until it sees `offline`: a page opened without a network, or one
+           that slept through the event, would not notice its return either, and the read would be left with the
+           error. */
         if (verdict.offline) onlineManager.setOnline(false)
         if (verdict.status === 401) onUnauthorized?.(error)
         report(error, verdict, query)
@@ -166,11 +170,11 @@ export function createQueryClient({
             ? refetchOnReturn
             : ({ state }) =>
                 state.isInvalidated || Date.now() - state.dataUpdatedAt > refetchOnReturn ? 'always' : false,
-        /* `online` по умолчанию копит запись без сети и отправляет сам, когда человек уже ушёл со страницы, а чтение оставляет
-           без ответа и без ошибки. */
+        /* The default `online` holds a write while there is no network and sends it on its own after the person
+           has already left the page, and it leaves a read with neither a response nor an error. */
         networkMode: 'always',
-        /* При `always` библиотека сама выключает перечитывание по возврату сети, и упавшая без сети страница так и осталась бы с
-           ошибкой. После настроек проекта: принесённое оттуда `false` вернуло бы это. */
+        /* With `always` the library itself turns off refetching on network return, and a page that failed without a network would stay with
+           the error. Placed after the project's settings: a `false` brought from there would restore that. */
         refetchOnReconnect: true,
         retry: (failureCount, error) => failureCount < retries && isTransient(verdictOf(error, statusOf)),
       },

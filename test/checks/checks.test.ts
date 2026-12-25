@@ -12,7 +12,7 @@ import type { SentryEvent } from '../sentry/helpers/fake-sentry.ts'
 import { startSdk } from '../sentry/helpers/sdk.ts'
 import { openChecksDatabase, orders } from './database.ts'
 
-/* Настоящие Postgres и SDK: события — в том виде, в каком ушли бы на провод. */
+/* Real Postgres and SDK: events are in the form in which they would go over the wire. */
 
 setDefaultTimeout(60_000)
 
@@ -24,7 +24,8 @@ for (const method of ['info', 'warn', 'error'] as const) {
     journal.push(values)
   })
 }
-/* Опции — боевые, без перехвата процесса: глубина, на которой SDK обрезает поля, и чистка текста. */
+/* The options are the production ones, without process hooking: the depth at which the SDK truncates
+   fields, and text scrubbing. */
 const sdk = startSdk({ ...buildServerSentryOptions({ extraIntegrations: [] }), integrations: [] })
 let app = database.open()
 
@@ -43,7 +44,7 @@ const EMPTY_ORDER = {
 }
 const CHECKS: Checks = { 'orders.empty': EMPTY_ORDER }
 
-/** Одна ночь: прогон и то, что от него ушло в Sentry. */
+/** One night: a run and what it sent to Sentry. */
 async function night(
   checks: Checks = CHECKS,
   options: Partial<ChecksOptions> = {},
@@ -271,7 +272,8 @@ test('два сервера разом — событие одно', async () =>
     const first = night(checks, { deadlineMs: 50_000 })
     await database.blocked(1)
     const second = runChecks({ db: neighbour.db, checks, deadlineMs: 50_000 })
-    /* Второй стоит: на таблице ответов за первым, а не будь её замка — рядом с ним, на воротах. */
+    /* The second one is waiting: on the answers table behind the first, and without that table's lock it would be
+       next to the first, at the gate. */
     await database.blocked(2)
     await openGate()
 

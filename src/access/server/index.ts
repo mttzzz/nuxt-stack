@@ -31,10 +31,10 @@ export {
   type SessionState,
 } from './session.ts'
 
-/* ДОСТУП К РУЧКАМ. Сессию читает обёртка, а не хук `request`: ошибку хука Nitro глотает и пускает запрос дальше без пользователя, а
-   ошибка обёртки — это ответ. Публичная ручка сессию не читает вовсе. */
+/* ACCESS TO HANDLERS. The session is read by the wrapper, not by the `request` hook: Nitro swallows a hook error and lets the request go on
+   without a user, while a wrapper error is the response. A public handler does not read the session at all. */
 
-/** Событие, у которого проверен вход. */
+/** An event whose sign-in has been verified. */
 export type ProtectedEvent<Event extends AccessEvent = H3Event> = Event & {
   readonly context: { user: SessionUser; session: RequestSession }
 }
@@ -45,21 +45,21 @@ const REFUSALS = {
   unavailable: { status: 503, code: SESSION_UNAVAILABLE, message: SESSION_UNAVAILABLE_MESSAGE },
 }
 
-/* Текст — в `message`: из `statusText` h3 вырезает кириллицу. `statusCode` в теле — явно: Nuxt добавляет его не при всех настройках, а
-   вкладка по нему отличает наш отказ от ответа шлюза. */
+/* The text goes in `message`: h3 strips Cyrillic from `statusText`. `statusCode` in the body is explicit: Nuxt does not add it under all
+   settings, and the browser tab uses it to tell our refusal from a gateway response. */
 function refusal({ status, code, message }: { status: number; code: string; message: string }): HTTPError {
   return new HTTPError({ status, message, data: { code }, body: { statusCode: status } })
 }
 
-/** Плагин Nitro (`server/plugins/session.ts`), который говорит обёрткам, как читать сессию. */
+/** The Nitro plugin (`server/plugins/session.ts`) that tells the wrappers how to read the session. */
 export function defineSessionPlugin(reader: SessionReader): () => void {
   return () => {
     registerReader(reader)
   }
 }
 
-/** Проверяет вход и кладёт пользователя в `event.context`; отказ — ошибка h3. Уже лежащему там пользователю не верит: его мог оставить
- *  старый плагин, который не знает о блокировке. */
+/** Verifies the sign-in and puts the user into `event.context`; a refusal is an h3 error. Does not trust a user already there: it could
+ *  have been left by an old plugin that knows nothing about banning. */
 export async function authenticate<Event extends AccessEvent>(event: Event): Promise<ProtectedEvent<Event>> {
   const state = await requestSession(event)
   const { user, session } = state.status === 'user' ? state : {}
@@ -71,11 +71,12 @@ export async function authenticate<Event extends AccessEvent>(event: Event): Pro
     throw refusal(REFUSALS[state.status])
   }
   setUser(requestUser(state.user))
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- оба поля заполнены выше */
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- both fields are filled above */
   return event as ProtectedEvent<Event>
 }
 
-/** Второй шаг внутри ручки, когда право зависит от загруженного: `authorize(event, editPartner, partnerId)`. Нельзя — бросает 403. */
+/** The second step inside a handler, when the permission depends on loaded data:
+ *  `authorize(event, editPartner, partnerId)`. Throws 403 if not allowed. */
 export function authorize<Args extends unknown[]>(
   event: { readonly context: { readonly user: SessionUser } },
   ability: Ability<Args>,
@@ -86,7 +87,7 @@ export function authorize<Args extends unknown[]>(
   }
 }
 
-/** Проверяет вход и право — то же, что `defineProtectedEventHandler`, для своей обёртки проекта. */
+/** Verifies the sign-in and the permission, same as `defineProtectedEventHandler`, for a project's own wrapper. */
 export async function protect<Event extends AccessEvent>(
   event: Event,
   ability: Ability,
@@ -98,10 +99,12 @@ export async function protect<Event extends AccessEvent>(
 
 const logger = createLogger('access')
 
-/* Нулевой байт проходит `z.string()`, а Postgres его не хранит. Ловим отказ базы, а не ищем символ в каждом запросе: ввод бывает телом,
-   адресом и именем файла. Строка в журнале — на случай, когда символ принёс не человек, а чужой API. */
+/* A null byte passes `z.string()`, but Postgres does not store it. We catch the database's refusal instead
+   of searching every request for the character: input can be a body, a URL or a file name. The log line is
+   for when the character came from a third-party API, not a person. */
 
-/** Исполняет ручку; символ, которого база не хранит, — отказ 400, а не 500. В обёртках пакета уже есть, нужна своей поверх `protect`. */
+/** Runs the handler; a character the database does not store is a 400 refusal, not a 500.
+ *  The package's wrappers already include it, your own on top of `protect` needs it. */
 export async function refuseUnstorable<Event extends AccessEvent, Result>(
   event: Event,
   handler: (event: Event) => Result | Promise<Result>,
@@ -117,10 +120,10 @@ export async function refuseUnstorable<Event extends AccessEvent, Result>(
 
 type AccessHandler<Result> = EventHandlerWithFetch<EventHandlerRequest, Promise<Result>>
 
-/* `defineHandler` — из `nitro/h3`: обёртка `nuxt/server` держит тело запроса в памяти до конца, и загрузке файла понадобилась бы своя.
-   Тело читается один раз. */
+/* `defineHandler` is from `nitro/h3`: the `nuxt/server` wrapper holds the request body in memory to the end, and file upload would need its
+   own. The body is read once. */
 
-/** Ручка для тех, у кого есть право. */
+/** A handler for those who have the permission. */
 export function defineProtectedEventHandler<Result>(
   ability: Ability,
   handler: (event: ProtectedEvent) => Result | Promise<Result>,
@@ -128,7 +131,7 @@ export function defineProtectedEventHandler<Result>(
   return defineHandler(async (event) => refuseUnstorable(await protect(event, ability), handler))
 }
 
-/** Ручка для любого, кто вошёл: доступ решает сам ресурс. */
+/** A handler for anyone signed in: the resource itself decides access. */
 export function defineAuthenticatedEventHandler<Result>(
   handler: (event: ProtectedEvent) => Result | Promise<Result>,
 ): AccessHandler<Result> {
@@ -137,7 +140,7 @@ export function defineAuthenticatedEventHandler<Result>(
 
 declare module 'nuxt/schema' {
   interface RequestEventContext {
-    /** Под обёрткой `defineProtectedEventHandler` или `defineAuthenticatedEventHandler` есть всегда, вне её — никогда. */
+    /** Always present under the `defineProtectedEventHandler` or `defineAuthenticatedEventHandler` wrapper, never outside it. */
     user?: SessionUser
     session?: RequestSession
   }

@@ -1,4 +1,4 @@
-/* Свои аргументы Chromium проекта: имя стенда и что-то постороннее. */
+/* The project's own Chromium arguments: the test stand's name and something unrelated. */
 import { ask, expect, foreign, test } from '../fixtures'
 
 test.use({

@@ -14,7 +14,7 @@ import {
 import { pageAfterSignIn } from '../../src/access/client/sign-in.ts'
 import { type Auth, type AuthServer, signedIn, startAuth } from './helpers/auth-store.ts'
 
-/* Настоящий стор Better Auth. Тот же вход в браузере, с роутером и соседней вкладкой, — в app.test.ts. */
+/* The real Better Auth store. The same sign-in in a browser, with a router and a neighboring tab, is in app.test.ts. */
 
 const DELETED = { session: { token: 't1' }, user: { permissions: [] } }
 
@@ -29,14 +29,14 @@ function routeOf(fullPath: string, meta: { access?: 'public' } = {}) {
   return { path: pathname, fullPath, query: Object.fromEntries(searchParams), meta }
 }
 
-/** Куда вкладку отправил сам пакет, мимо роутера. */
+/** Where the package itself sent the tab, bypassing the router. */
 function watchAssign() {
   const assign = mock((_url: string) => {})
   Object.assign(globalThis.location, { assign })
   return () => assign.mock.calls.map(([url]) => url)
 }
 
-/** Возврат к вкладке: Better Auth перечитывает сессию. */
+/** Return to the tab: Better Auth re-reads the session. */
 async function readAgain({ server, session }: Auth, answer: AuthServer['session']): Promise<void> {
   server.session = answer
   await session.value.refetch()
@@ -68,9 +68,9 @@ test.each([
   ['/auth/signin', '/'],
   ['/auth/signin?redirect=/orders?tab=chat', '/orders?tab=chat'],
   ['/auth/signin?redirect=//example.org', '/'],
-  /* Файл скачивает сам браузер, а человек остаётся на главной. */
+  /* The browser downloads the file itself, and the person stays on the home page. */
   ['/auth/signin?redirect=/api/files/1', '/'],
-  /* Дальше ведёт сервер: своей страницы за входом нет. */
+  /* From here on the server directs the user: there is no page of our own after sign-in. */
   ['/auth/signin?redirect=/orders&sig=abc', undefined],
 ])('страница после входа с %s — %s', (address, page) => {
   expect(pageAfterSignIn(routeOf(address).query)).toBe(page)
@@ -86,7 +86,7 @@ describe('middleware', () => {
     expect(await signInRedirect(routeOf(redirect))).toEqual([{ path: '/auth/signin', query: { redirect } }])
     expect(await signInRedirect(routeOf('/'))).toEqual(['/auth/signin'])
     expect(await signInRedirect(routeOf(`/auth/signin?redirect=${redirect}`))).toBeUndefined()
-    /* Забыли сказать, что она открыта всем: круга всё равно нет. */
+    /* Even if someone forgot to declare it open to everyone, there is still no loop. */
     expect(await signInRedirect(routeOf('/auth/signin/'), { required: true })).toBeUndefined()
   })
 
@@ -204,7 +204,7 @@ describe('страница входа', () => {
     expect(assigned()).toEqual(['/api/export?year=2026'])
   })
 
-  /* Юниты проектов зовут свой middleware в голом `bun test`, где `location` нет. */
+  /* Projects' unit tests call their middleware in bare `bun test`, where there is no `location`. */
   test('без `location` middleware не падает', async () => {
     start(signedIn())
     const { location } = globalThis

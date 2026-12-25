@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
 import { type Journal, openJournal } from '../../src/test/access/journal.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 
-/* База возвращается байт в байт, что бы запрос с ней ни сделал: на этом стоит всё остальное. */
+/* The database is restored byte for byte, whatever a query has done to it: everything else rests on this. */
 
 let database: TestDatabase
 let journal: Journal
@@ -12,7 +12,7 @@ const TABLES = ['owners', 'orders', 'lines', 'parts', 'twins', 'totals', 'odditi
 
 beforeAll(async () => {
   database = await openTestDatabase(121)
-  /* Полночь здесь — ещё вчера по Гринвичу. Пояс базы достаётся только новым соединениям. */
+  /* Midnight here is still yesterday by Greenwich time. Only new connections get the database's time zone. */
   await database.client.unsafe(`alter database ${new URL(database.url).pathname.slice(1)} set timezone to 'Asia/Tokyo'`)
   await database.client.end()
   database = await openTestDatabase(121)

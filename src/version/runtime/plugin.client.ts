@@ -11,19 +11,20 @@ import { BUILD_HEADER, createBuildWatch } from '../watch.ts'
 import { holdPage } from './hold-page.ts'
 
 const POLL_INTERVAL_MS = 60_000
-/* Перезагрузка попала на старый под — следующая не раньше: иначе переход, сделанный самим приложением при открытии, пошёл бы по кругу. */
+/* A reload hit an old pod: the next one is no sooner than this, else a navigation the app itself makes on opening would loop. */
 const RELOAD_GAP_MS = 15_000
-/* Следующий шаг той же операции уходит сразу за ответом прошлого. */
+/* The next step of the same operation goes out immediately after the previous one's response. */
 const SAVED_GAP_MS = 500
 const ACCEPTED_KEY = 'nuxt-stack:accepted-build'
 const ERROR_KEY = 'nuxt-stack:error-reload-build'
 const RELOADED_AT_KEY = 'nuxt-stack:reloaded-at'
-/* Коды ошибок Vue, после которых страница сломана сама: setup, отрисовка, загрузчик асинхронного компонента, обновление. Обработчики,
-   watch и хуки приходят после действия человека, и набранное перезагрузка бы стёрла. */
+/* Vue error codes after which the page itself is broken: setup, render, async component loader, update.
+   Handlers, `watch` and hooks come after a user action, and a reload would erase what has been typed. */
 const BROKEN_PAGE = /#runtime-(?:0|1|13|15)$/u
 
-/* Ошибку показал блоком сам `<NuxtErrorBoundary>`: остальная страница цела, и набранное рядом с ним перезагрузка бы стёрла. Хук он зовёт
-   такой же, поэтому узнаём его среди родителей. Свою отрисовку граница не ловит — её саму не считаем. */
+/* `<NuxtErrorBoundary>` itself showed the error as a block: the rest of the page is intact, and a reload would
+   erase what has been typed next to it. It calls the same hook, so we look for it among the parents. The
+   boundary does not catch its own render, so the boundary itself does not count. */
 function isShownByBoundary(instance: ComponentPublicInstance | null): boolean {
   for (let parent = instance?.$.parent; parent; parent = parent.parent) {
     if (parent.type.name === 'NuxtErrorBoundary') return true
@@ -31,7 +32,7 @@ function isShownByBoundary(instance: ComponentPublicInstance | null): boolean {
   return false
 }
 
-/* Во встроенных браузерах и приватных режимах бросает само обращение к `sessionStorage`. */
+/* In embedded browsers and private modes, merely accessing `sessionStorage` throws. */
 function read(key: string): string | null {
   try {
     return sessionStorage.getItem(key)
@@ -50,7 +51,7 @@ function write(key: string, value: string): boolean {
 }
 
 function reload(): void {
-  /* Чтобы упавший чанк не начал вторую перезагрузку. */
+  /* So that a failed chunk does not start a second reload. */
   const guard = loadState()
   if (guard !== undefined) guard.leaving = true
   write(RELOADED_AT_KEY, String(Date.now()))
@@ -62,7 +63,7 @@ function accept(build: string): void {
   reload()
 }
 
-/* `keepalive` доходит и после ухода страницы; отметки Sentry идут так же. */
+/* `keepalive` gets through even after the page is gone; Sentry marks are sent the same way. */
 function isWrite(input: RequestInfo | URL, init: RequestInit | undefined): boolean {
   const isDetached = init?.keepalive ?? (input instanceof Request && input.keepalive)
   return !isDetached && !isRead(input, init)
@@ -70,7 +71,7 @@ function isWrite(input: RequestInfo | URL, init: RequestInit | undefined): boole
 
 const isSaving = (): boolean => writes.inFlight > 0 || state.options?.isSaving?.() === true
 
-/* Можно ли этот переход сделать полной загрузкой. */
+/* Whether this navigation can be done as a full load. */
 function mayLeave(): boolean {
   const { canReload, isSaving: hasOwn } = state.options ?? {}
   if (!navigationReload && canReload === undefined && hasOwn === undefined) return false
@@ -90,7 +91,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     pageUrl: () => location.pathname + location.search,
     request,
     onNewBuild(build) {
-      /* Человек уже нажал «Обновить» и получил старый под: второй раз не зовём. */
+      /* The user has already clicked «Обновить» and got the old pod: we do not prompt a second time. */
       if (read(ACCEPTED_KEY) === build) return
       offer(build)
       if (emitManifestUpdate) void nuxtApp.callHook('app:manifest:update', { id: build, timestamp: Date.now() })
@@ -105,7 +106,7 @@ export default defineNuxtPlugin((nuxtApp) => {
       if (isSaving() || Date.now() - writes.endedAt < SAVED_GAP_MS) return
       clearInterval(waiting)
       waiting = undefined
-      /* Запись не удалась: набранное и слова об отказе ещё на экране, решает снова человек. */
+      /* The write failed: the typed input and the failure message are still on screen, the user decides again. */
       if (writes.failed === failed) accept(build)
       else offer(build)
     }, SAVED_GAP_MS)
@@ -122,7 +123,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   function tick(): void {
     const build = watch.newBuild()
-    /* Проекту уже сказали — спрашивать больше нечего. */
+    /* The project has already been told: there is nothing more to ask. */
     if (document.visibilityState === 'visible' && (build === undefined || build === read(ACCEPTED_KEY))) {
       void watch.poll()
     }
@@ -138,8 +139,8 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (build !== null && response.url.startsWith(api)) void watch.suspect(build)
     return response
   }
-  /* `$fetch` берёт `globalThis.fetch` на каждом вызове. Клиент, запомнивший `fetch` при создании, сюда не попадёт: ему остаётся опрос. */
-  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- типы Bun добавляют `fetch` поле, которого у браузера нет */
+  /* `$fetch` reads `globalThis.fetch` on every call. A client that saved `fetch` at creation will not get here: it is left with polling. */
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Bun types add a field to `fetch` that the browser does not have */
   globalThis.fetch = seeing as typeof fetch
 
   async function reloadAfterError(mayReload: boolean): Promise<void> {
@@ -147,19 +148,19 @@ export default defineNuxtPlugin((nuxtApp) => {
     const build = watch.newBuild()
     if (!mayReload || build === undefined || loadState()?.leaving === true) return
     if (isSaving() || state.options?.canReload?.('error') === false || read(ERROR_KEY) === build) return
-    /* Без хранилища «один раз на сборку» не удержать: остаётся `notify`. */
+    /* Without storage, "once per build" cannot be enforced: `notify` remains. */
     if (write(ERROR_KEY, build)) reload()
   }
 
   nuxtApp.hook('vue:error', (error, instance, info) => {
     if (state.options === undefined) return
-    /* Отказ запроса новая сборка не чинит: перезагружаем только из-за ошибки кода. */
+    /* A new build does not fix a failed request: we reload only because of a code error. */
     const isBroken = BROKEN_PAGE.test(info) && !isShownByBoundary(instance) && describeFailure(error).kind === 'bug'
     void reloadAfterError(isBroken)
   })
 
   router.afterEach((to, from, failure) => {
-    /* Только на другую страницу: поиск, фильтры и панели живут в query. */
+    /* Only to a different page: search, filters and panels are kept in the query. */
     if (failure !== undefined && failure !== null) return
     if (to.path === from.path || watch.newBuild() === undefined || !mayLeave()) return
     holdPage(to, from, reload)

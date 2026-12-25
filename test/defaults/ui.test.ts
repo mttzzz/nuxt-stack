@@ -7,14 +7,14 @@ import type { Browser, Page } from 'playwright-core'
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 
-/* Заводской вид Nuxt UI в прод-сборке проекта, который ничего для этого не настроил. */
+/* The stock look of Nuxt UI in a production build of a project that configured nothing for it. */
 setDefaultTimeout(120_000)
 
 let dir: string
 let server: ReturnType<typeof spawnServer>
 let origin: string
 
-/* Имя файла сборки с этим текстом. */
+/* Name of the build file that contains this text. */
 async function chunkWith(text: string): Promise<string> {
   const assets = join(dir, '.output/public/_nuxt')
   for (const name of await readdir(assets)) {
@@ -59,7 +59,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await page.getByRole('button', { name: button, exact: true }).hover()
       const content = page.locator('[data-slot="content"][data-state$="open"]')
       await content.waitFor()
-      /* Появление — масштаб: размер меряем без него. */
+      /* The appear animation is a scale: we measure the size without it. */
       return content.evaluate((element) => {
         const text = element.querySelector('[data-slot="text"]')!
         const lineHeight = Number.parseFloat(getComputedStyle(text).lineHeight)
@@ -111,7 +111,7 @@ describe.each(engines)('$name', ({ launch }) => {
       const options = page.getByRole('option')
       await options.first().waitFor()
       const content = page.locator('[data-slot="content"][data-state="open"]').last()
-      /* Появление — масштаб: размер меряем без него. */
+      /* The appear animation is a scale: we measure the size without it. */
       await content.evaluate((element) => Promise.all(element.getAnimations().map(({ finished }) => finished)))
       return {
         field: (await field.boundingBox())!.width,
@@ -125,7 +125,7 @@ describe.each(engines)('$name', ({ launch }) => {
 
     test.each([
       ['длинный список', 374, 768],
-      /* Предел у него свой, из `app.config.ts`, а растёт он по-заводскому: поле — 160. */
+      /* It has its own limit, from `app.config.ts`, but grows the stock way: the field is 160. */
       ['длинный с поиском', 320, 320],
     ])('%s: целиком в экране, названия не обрезаны', async (name, phone, desktop) => {
       for (const [screen, limit] of [
@@ -160,7 +160,7 @@ describe.each(engines)('$name', ({ launch }) => {
   })
 
   describe('пустая таблица', () => {
-    /* Блок в ячейке против видимой части таблицы; `inner` — то, что человек читает. */
+    /* The block in the cell versus the visible part of the table; `inner` is what the user reads. */
     async function placeOf(name: string, width: number, inner = '[data-slot="title"]') {
       page = await browser.newPage({ viewport: { width, height: 768 } })
       await page.goto(`${origin}/table`)
@@ -268,7 +268,7 @@ describe.each(engines)('$name', ({ launch }) => {
     for (const key of ['End', 'PageDown', 'PageUp', 'Home']) await page.keyboard.press(key)
     expect(await field.inputValue()).toBe('5')
     expect(await field.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(0)
-    /* Стрелка меняет, как прежде. */
+    /* The arrow key changes it, as before. */
     await page.keyboard.press('ArrowUp')
     expect(await field.inputValue()).toBe('6')
   })
@@ -276,7 +276,7 @@ describe.each(engines)('$name', ({ launch }) => {
   test('рубль: на экране один знак, а копируется «BYN»; разрядка заголовка его не ломает', async () => {
     await open()
     await page.evaluate(() => document.fonts.ready)
-    /* Ширина «BYN» в долях размера шрифта: знак — уже одной «N» с «Y», буквы — вдвое шире. */
+    /* Width of «BYN» in fractions of the font size: the sign is narrower than «N» plus «Y», letters are twice as wide. */
     const amount = (text: string) =>
       page.getByText(text).evaluate((element) => {
         const node = element.firstChild!
@@ -310,7 +310,7 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(await condition()).toBe(true)
     }
 
-    /* `isEndless` — первый экран не кончается: предзагрузка так и не началась. */
+    /* `isEndless`: the first screen never finishes, so prefetching never starts. */
     async function openLinks(isEndless = false): Promise<void> {
       page = await browser.newPage()
       if (isEndless) {
@@ -359,7 +359,7 @@ describe.each(engines)('$name', ({ launch }) => {
       })
       await page.context().setOffline(true)
       await link().click()
-      /* Те же слова читает и скрытая от глаз подпись для диктора. */
+      /* The visually hidden screen reader label reads the same words too. */
       const slot = (name: string, text: string) => page.locator(`[data-slot="${name}"]`).filter({ hasText: text })
       await slot('title', 'Страница не открылась').waitFor()
       await slot('description', 'Нет сети.').waitFor()
@@ -402,7 +402,7 @@ describe.each(engines)('$name', ({ launch }) => {
             bubbles: true,
             cancelable: true,
           })
-          /* Сама вставка — дело браузера: происходит, если её никто не отменил. */
+          /* The insertion itself is the browser's job: it happens if nobody cancelled it. */
           if (document.activeElement!.dispatchEvent(event)) document.execCommand('insertText', false, value)
         }, text)
       } else {
@@ -430,7 +430,7 @@ describe.each(engines)('$name', ({ launch }) => {
       ['1,234.56', '1234.56'],
       ['1.234,56', '1234.56'],
       ['1234,56', '1234.56'],
-      /* Полторы тысячи или полтора — неизвестно: пустое поле честнее угаданной суммы. */
+      /* Whether it is one and a half thousand or one and a half is unknown: an empty field is more honest than a guessed amount. */
       ['1.500', 'пусто'],
     ])('вставили %s в русское поле', async (text, value) => {
       await open()

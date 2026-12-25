@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** Имена баз, которые тесту можно ломать: дорожки (`_dev`, `_w<N>`) и тестовые. */
+/** Names of databases a test is allowed to break: lane ones (`_dev`, `_w<N>`) and test ones. */
 export const TEST_DATABASE = /(?:^|_)(?:dev|test|w\d+)$/u
 
-/** Пары `KEY=VALUE` из `.env.test`; файла нет — пусто. */
+/** `KEY=VALUE` pairs from `.env.test`; empty if there is no file. */
 export function readEnvTest(root = process.cwd()): Record<string, string> {
   const file = join(root, '.env.test')
   if (!existsSync(file)) return {}
@@ -19,8 +19,8 @@ export function readEnvTest(root = process.cwd()): Record<string, string> {
 }
 
 /**
- * `.env.test` как запасные значения для прелоада тестов: настоящее окружение выигрывает. Наоборот нельзя — в поде дорожки адреса
- * Postgres и Redis приходят окружением, а в файле лежат адреса для запуска вне её.
+ * `.env.test` as fallback values for the test preload: the real environment wins. It cannot be the other way round: in a lane pod the
+ * Postgres and Redis addresses come from the environment, while the file holds the addresses for running outside it.
  */
 export function applyEnvTestFallback(): void {
   for (const [key, value] of Object.entries(readEnvTest())) process.env[key] ??= value

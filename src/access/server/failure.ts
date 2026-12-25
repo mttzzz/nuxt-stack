@@ -2,19 +2,19 @@ import { rootCauseMessage } from '../../postgres/root-cause.ts'
 import { createLogger } from '../../sentry/runtime/logger.ts'
 import { isDatabaseFailure } from './database-failure.ts'
 
-/* СЕССИЮ НЕ УДАЛОСЬ ПРОЧИТАТЬ. Пока база лежит, это случается на каждом запросе, а warn и error логгера — события Sentry: поэтому одна
-   строка в минуту, с числом пропущенных. */
+/* FAILED TO READ THE SESSION. While the database is down this happens on every request, and the logger's warn and error are Sentry events:
+   hence one line per minute, with the number of skipped ones. */
 
 const INTERVAL_MS = 60_000
 const MAX_CAUSE_CHARS = 200
 
 export interface ReadFailure {
-  /** Адрес запроса без query: в нём бывают подписи и токены. У `readSession` его нет. */
+  /** Request path without the query: it can carry signatures and tokens. `readSession` has none. */
   path: string | undefined
   cause: unknown
-  /** Сколько сбоев прошло молча с прошлого отчёта. */
+  /** How many failures passed silently since the previous report. */
   suppressed: number
-  /** Причина — база, а не ошибка в коде чтения. */
+  /** The cause is the database, not a bug in the reading code. */
   database: boolean
 }
 
@@ -31,7 +31,7 @@ function logFailure({ path, cause, suppressed, database }: ReadFailure): void {
 
 export type ReportFailure = (cause: unknown, path: string | undefined) => void
 
-/** Отчёт о сбое чтения, не чаще раза в минуту. */
+/** Report of a read failure, at most once a minute. */
 export function createFailureReporter(report = logFailure): ReportFailure {
   let reportedAt = Number.NEGATIVE_INFINITY
   let suppressed = 0

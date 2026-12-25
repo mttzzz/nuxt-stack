@@ -6,8 +6,8 @@ import type { Browser, Page } from 'playwright-core'
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 
-/* Строка спора в прод-сборке проекта на Nuxt UI, который ничего для неё не настроил. Когда спор есть и что в нём, держит
-   edit-form.test.ts, здесь — то, что видно человеку. */
+/* The dispute row in a production build of a Nuxt UI project that has configured nothing for it. edit-form.test.ts
+   checks when there is a dispute and what is in it; this file checks what the user sees. */
 setDefaultTimeout(120_000)
 
 let dir: string
@@ -138,7 +138,7 @@ describe.each(engines)('$name', ({ launch }) => {
     ]
     expect(text.width).toBeGreaterThan(60)
     expect(button.y).toBeGreaterThanOrEqual(text.y + text.height)
-    /* Слово на строку, не больше: «Новый», «вариант:», «300». */
+    /* One word per line, no more: «Новый», «вариант:», «300». */
     expect(text.height).toBeLessThan(80)
   })
 })

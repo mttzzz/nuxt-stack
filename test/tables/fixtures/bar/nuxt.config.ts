@@ -1,5 +1,7 @@
-/* Проект на Nuxt UI, который берёт панель фильтров из пакета и ничего о ней не настраивает: ни `@source`, ни иконок, ни своих стилей.
-   `componentDetection` оставляет Tailwind темы только тех компонентов, что проект зовёт сам или назвал: список — из docs/tables.md. */
+/* A Nuxt UI project that uses the filter panel from the package and configures nothing about it: no `@source`,
+   no icons, no styles of its own.
+   `componentDetection` leaves Tailwind the themes of only those components that the project calls itself or
+   has named: the list is from docs/tables.md. */
 export default defineNuxtConfig({
   modules: ['@nuxt/ui', '@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',

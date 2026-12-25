@@ -1,4 +1,4 @@
-/* Своя схема, как у ключей операций: drizzle-kit проекта её не видит, а ставит шаг мигратора `./migrate.ts`. */
+/* Its own schema, as with the operation keys: the project's drizzle-kit does not see it, the `./migrate.ts` migrator step installs it. */
 
 import { bigint, pgSchema, text, timestamp } from 'drizzle-orm/pg-core'
 

@@ -41,14 +41,14 @@ const actions = computed(() => [
 </template>
 
 <style scoped>
-/* В слое: `class` проекта на полоске снимает отступы обычной утилитой. */
+/* In a layer: the project's `class` on the banner removes the padding with an ordinary utility. */
 @layer components {
   .read-notice {
     flex: none;
     padding: 0.75rem 1rem;
   }
 
-  /* Жёлтые буквы на светло-жёлтом не прочесть. */
+  /* Yellow letters on light yellow are unreadable. */
   .warning :deep(:is([data-slot='title'], [data-slot='description'])) {
     color: var(--ui-text-highlighted);
   }

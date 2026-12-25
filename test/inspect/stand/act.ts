@@ -1,9 +1,9 @@
-/* ПОЛОМКИ, КОТОРЫЕ ВИДНО, ТОЛЬКО ЕСЛИ СО СТРАНИЦЕЙ ЧТО-ТО СДЕЛАТЬ, и те же вещи, сделанные верно. Скрипт уезжает в страницу текстом: из модуля
-   ему видно только `kit`. */
+/* DEFECTS THAT SHOW ONLY IF SOMETHING IS DONE WITH THE PAGE, and the same things done right. The script goes into the page as text: of the
+   module it sees only `kit`. */
 import type { Defect } from './look.ts'
 
 export interface Acted extends Defect {
-  /** Шаг осмотра, который её ловит. */
+  /** The inspection step that catches this defect. */
   step: string
   script?: () => unknown
 }
@@ -43,7 +43,7 @@ const READS: Record<string, Acted> = {
       try {
         kit.show('debts', `<h2>Долг клиента</h2><ul>${kit.items(await kit.read('/api/debts'))}</ul>`)
       } catch {
-        /* молчит */
+        /* silent */
       }
     },
   },
@@ -468,7 +468,7 @@ const INPUTS: Record<string, Acted> = {
       const load = async () =>
         kit.show('rows', kit.rows(await kit.get(`/api/table?q=${encodeURIComponent(search.value)}`)))
       history.replaceState({}, '', location.pathname)
-      /* Поля возвращает сам браузер, а новый экземпляр компонента их стирает. */
+      /* The browser itself brings the fields back, and a new component instance erases them. */
       addEventListener('pageshow', () => {
         search.value = ''
         void load()
@@ -596,7 +596,7 @@ const POPUPS: Record<string, Acted> = {
 
 export const ACTED: Record<string, Acted> = { ...READS, ...WRITES, ...INPUTS, ...POPUPS }
 
-/** Правильные страницы: на них обязаны молчать все шаги. */
+/** Correct pages: all steps must be silent on them. */
 export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknown }> = {
   '/ok-lists': {
     html: page(
@@ -630,7 +630,8 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
       return load()
     },
   },
-  /* Один список ждёт сеть, которая правда пропадала, другой — возврата на вкладку, и слушает его на окне: так делает клиент запросов. */
+  /* One list waits for the network, which really was lost, the other for a return to the tab,
+     and listens for it on the window: that is what the query client does. */
   '/ok-heal': {
     html: page('Дежурные', '<ul id="list">Загрузка…</ul><h2>В отпуске</h2><ul id="orders">Загрузка…</ul>'),
     script: () => {
@@ -661,7 +662,7 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
     html: page('Создать склад', `<p>Заполните название и адрес склада.</p>${FORM}`),
     script: () => {
       kit.form(() => kit.save().catch(() => kit.show('said', 'Не удалось сохранить, повторите')))
-      /* Счётчик, которого человеку здесь не ждать. */
+      /* A counter that a person is not expecting here. */
       return kit.get('/api/unread').catch(() => {})
     },
   },
@@ -795,7 +796,7 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
         if (typed.length === 4) saved = typed
         kit.show('year', typed)
       })
-      /* Ушли с недобранным годом — на месте последняя целая дата. */
+      /* Left with the year not fully typed: the last complete date is back in place. */
       kit.on('year', 'blur', () => {
         typed = ''
         kit.show('year', saved)
@@ -821,7 +822,7 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
       })
     },
   },
-  /* Поле, которое сохраняет себя само: набрать в нём можно, а записи дойти до сервера нельзя. */
+  /* A field that saves itself: you can type in it, but the write must not reach the server. */
   '/ok-autosave': {
     html: page(
       'Настройки склада',

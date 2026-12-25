@@ -11,8 +11,8 @@ import type { InfiniteRows, ListAddress, Filters } from '../../src/tables/index.
 import { engines } from '../errors/helpers/browsers.ts'
 import { openKit } from '../errors/helpers/page.ts'
 
-/* Прокрутка и адрес — только в настоящем движке: раскладка, ResizeObserver, история и перезагрузка. Сервер — в памяти, но разбор
-   запроса и курсор — из `/lists`. */
+/* Scrolling and the address are tested only in a real engine: layout, ResizeObserver, history and reload.
+   The server is in memory, but request parsing and the cursor come from `/lists`. */
 
 setDefaultTimeout(60_000)
 
@@ -24,7 +24,7 @@ interface Kit {
   remount: () => void
 }
 
-/* Глобал страницы: им пользуется только код внутри `page.evaluate`. */
+/* A page global: only code inside `page.evaluate` uses it. */
 declare const kit: Kit
 
 const ITEMS = Array.from({ length: 200 }, (_, index) => ({
@@ -39,7 +39,7 @@ const options = {
   filters: z.object({ status: enumArray(['open', 'done']).optional() }),
 }
 
-/** Записи, добавленные тестом: при обычном порядке встают первыми. */
+/** Records added by the test: with the usual order they come first. */
 let added: typeof ITEMS = []
 let failPages = false
 const hits: URL[] = []
@@ -85,7 +85,7 @@ async function startServer() {
       const url = new URL(request.url)
       if (url.pathname === '/api/items') return list(url)
       if (url.pathname === '/kit.js') return new Response(script, { headers: { 'content-type': 'text/javascript' } })
-      /* `?hidden` — список смонтирован скрытым, как во вкладке, на которую не смотрят. */
+      /* `?hidden`: the list is mounted hidden, as in a tab that nobody is looking at. */
       const style = url.searchParams.has('hidden') ? '<style>#app { display: none }</style>' : ''
       return new Response(
         `<!doctype html><meta charset="utf-8">${style}<div id="app"></div><script type="module" src="/kit.js"></script>`,
@@ -111,7 +111,7 @@ const cursorHits = () => hits.filter((url) => url.searchParams.has('cursor')).le
 
 const rowCount = (page: Page) => page.evaluate(() => kit.rows.rows.value.length)
 
-/** Список загружен и успокоился: больше ничего не едет. */
+/** The list has loaded and settled: nothing else is coming. */
 async function loaded(page: Page): Promise<void> {
   await page.waitForFunction(() => kit.rows.status.value === 'success' && kit.rows.rows.value.length > 0)
   for (;;) {
@@ -121,7 +121,7 @@ async function loaded(page: Page): Promise<void> {
   }
 }
 
-/** Сколько пикселей осталось под окном списка. */
+/** How many pixels are left below the list's viewport. */
 const below = (page: Page) =>
   page.locator('#box').evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight)
 
@@ -165,7 +165,7 @@ for (const engine of engines) {
         expect(await rowCount(page), 'две страницы не заполняли окно с запасом').toBe(30)
         expect(await below(page)).toBeGreaterThan(200)
 
-        /* Окно растянули, не прокручивая: события прокрутки нет. */
+        /* The viewport was stretched without scrolling: there is no scroll event. */
         await resize(page, '900px')
         await page.waitForFunction(() => kit.rows.rows.value.length > 30)
         await loaded(page)
@@ -221,7 +221,7 @@ for (const engine of engines) {
 
       test('прокрутка говорит строкам, у верха ли человек; новая выборка возвращает к началу', async () => {
         const page = await open()
-        /* Окно ниже первой страницы: браузер сам к началу не вернёт. */
+        /* The viewport is shorter than the first page: the browser will not return to the start by itself. */
         await resize(page, '100px')
         await scrollTo(page, 250)
         await page.waitForFunction(() => !kit.rows.nearTop.value)
@@ -245,7 +245,7 @@ for (const engine of engines) {
         await page.mouse.wheel(0, -2000)
         await page.waitForFunction(() => kit.rows.pendingHeadCount.value === 0)
         await page.waitForTimeout(300)
-        /* Строки встали над теми, на которые человек смотрит, или прямо перед ним: рывка вниз нет. */
+        /* The rows were inserted above the ones the person is looking at, or right in front of them: no jump down. */
         await page.mouse.wheel(0, -2000)
         await page.waitForFunction(() => document.querySelector('#box')!.scrollTop === 0)
         const first = await page.locator('#box > div').first().innerText()
@@ -255,7 +255,7 @@ for (const engine of engines) {
 
       test('с конца списка сменили выборку: сначала к началу, потом вопрос о конце — второй страницы не просит', async () => {
         const page = await open()
-        /* Первой страницы хватает окну с запасом. */
+        /* The first page is enough to fill the viewport with a margin. */
         await page.addStyleTag({ content: '#box > div { height: 60px !important }' })
         await scrollTo(page, 10_000)
         await page.waitForFunction(() => kit.rows.rows.value.length > 30)
@@ -285,7 +285,7 @@ for (const engine of engines) {
           kit.address.search.value = '1'
           kit.address.setSort('id', 'desc')
         })
-        /* Чётные с «1» в названии, по убыванию. */
+        /* Even ones with «1» in the title, in descending order. */
         await page.waitForFunction(() => kit.rows.rows.value[0]?.id === 198)
         const chosen = { view: 'grid', sortBy: 'id', sortOrder: 'desc', search: '1', status: 'done' }
         expect(query(page)).toEqual(chosen)
@@ -315,7 +315,7 @@ for (const engine of engines) {
           kit.filters.addFilter('status', ['done'])
         })
         await page.waitForFunction(() => location.search.includes('status=done'))
-        /* oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` на странице удалён, как в старых браузерах */
+        /* oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` is removed on the page, as in old browsers */
         expect(await page.evaluate(() => Object.keys(localStorage).sort())).toEqual([
           'mega-filter-persist:items-id',
           'mega-filter-state:items-id',

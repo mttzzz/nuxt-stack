@@ -7,8 +7,8 @@ const send = async () => ({ data: {}, error: null })
 export const forms: Props[] = [
   { send, verify: send },
   { send, verify: send, title: 'my-app', notice: { text: 'Войдите снова', color: 'warning' }, leave: () => {} },
-  // @ts-expect-error -- без `verify` войти нечем
+  // @ts-expect-error -- without `verify` there is no way to log in
   { send },
-  // @ts-expect-error -- плашка — не число
+  // @ts-expect-error -- a notice is not a number
   { send, verify: send, notice: 7 },
 ]

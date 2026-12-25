@@ -6,23 +6,23 @@ import type { Credentials } from './credentials.ts'
 import { StorageError, StorageObjectTooLargeError } from './errors.ts'
 import { encodeKey, type Method, presignRequest, signRequest } from './sigv4.ts'
 
-/* Операции с бакетом, каждая — одна попытка. Листинг разбирает Bun.S3Client, остальное идёт своим SigV4: там важны точный набор
-   заголовков и статус ответа. */
+/* Bucket operations, each a single attempt. The listing is parsed by Bun.S3Client, everything else goes
+   through our own SigV4: there the exact set of headers and the response status matter. */
 
 export type StorageAcl = 'public-read' | 'private'
 
 export interface StoredObject {
   size: number
   contentType: string | null
-  /** Чем сжаты байты в бакете (`br`); `null` — лежат как есть. */
+  /** What the bytes in the bucket are compressed with (`br`); `null` means they are stored as is. */
   contentEncoding: string | null
-  /** `null` — хранилище не прислало дату: возраст неизвестен, и судить по нему нельзя. */
+  /** `null` means the storage sent no date: the age is unknown and must not be used to judge the object. */
   lastModified: Date | null
 }
 
 export interface StoragePage {
   objects: { key: string; lastModified: Date | null }[]
-  /** Токен следующей страницы; нет — страница последняя. */
+  /** Token of the next page; absent means this is the last page. */
   next?: string
 }
 
@@ -36,17 +36,17 @@ export interface PutObject {
   cacheControl?: string
 }
 
-/* У fetch в Bun свой предел только по простою сокета, 300 с: зависшее соединение держало бы запрос пользователя всё это время. */
+/* Bun's fetch has only its own socket idle limit, 300 s: a hung connection would hold the user's request for all that time. */
 const TIMEOUT_MS = 30_000
 const PUT_TIMEOUT_MS = 60_000
 
-/* Перевод строки в значении подписанного заголовка сдвинул бы строки канонического запроса. */
+/* A line break in the value of a signed header would shift the lines of the canonical request. */
 const CONTROL_CHARACTER = /\p{Cc}/u
 
 export type Bucket = ReturnType<typeof openBucket>
 
 export function openBucket(credentials: Credentials) {
-  /* Идемпотентный запрос, попавший на закрытое keep-alive соединение, Bun переотправляет сам: повтор здесь не нужен. */
+  /* Bun itself resends an idempotent request that hit a closed keep-alive connection: no retry is needed here. */
   function send(
     method: Method,
     key: string,
@@ -82,7 +82,8 @@ export function openBucket(credentials: Credentials) {
         if (response.status === 404 && error.name !== 'NoSuchBucket') return null
         throw error
       }
-      /* Потолок проверяется до чтения тела, а без Content-Length — по мере прихода: большой объект не должен лечь в память. */
+      /* The ceiling is checked before the body is read, and without Content-Length as the data arrives:
+         a large object must not end up in memory. */
       const declared = Number(response.headers.get('content-length') ?? 0)
       const chunks: Uint8Array[] = []
       let total = 0
@@ -116,8 +117,9 @@ export function openBucket(credentials: Credentials) {
       await assertOk(response, 'PutObject')
     },
 
-    /** Поднимает LastModified копией объекта на себя. DO Spaces принимает её только с REPLACE, поэтому тип, сжатие и Cache-Control
-     *  задаются заново, а ACL — явно: копия его не наследует, и публичный объект стал бы закрытым. */
+    /** Bumps LastModified by copying the object onto itself. DO Spaces accepts this only with REPLACE,
+     *  so the type, compression and Cache-Control are set anew, and the ACL explicitly: the copy does not
+     *  inherit it, and a public object would become private. */
     async touch(
       object: Pick<PutObject, 'key' | 'contentType' | 'contentEncoding' | 'acl'> & { cacheControl: string },
     ): Promise<void> {
@@ -134,7 +136,7 @@ export function openBucket(credentials: Credentials) {
       await assertOk(response, 'CopyObject')
     },
 
-    /** Отсутствующий ключ — не ошибка. */
+    /** A missing key is not an error. */
     async delete(key: string): Promise<void> {
       await assertOk(await send('DELETE', key), 'DeleteObject')
     },
@@ -158,7 +160,7 @@ export function openBucket(credentials: Credentials) {
       })
     },
 
-    /** Подпись закрепляет размер, тип и ACL. Значение, которое браузер не сможет прислать, — TypeError сразу, а не 403 у него. */
+    /** The signature pins the size, type and ACL. A value the browser cannot send is an immediate TypeError, not a 403 on its side. */
     presignPut(object: { key: string; contentType: string; size: number; acl: StorageAcl; expiresIn: number }): string {
       const { key, contentType, size, acl, expiresIn } = object
       if (!Number.isSafeInteger(size) || size < 0) {
@@ -171,14 +173,14 @@ export function openBucket(credentials: Credentials) {
         method: 'PUT',
         key,
         expiresIn,
-        /* ACL — заголовком: параметр адреса DO Spaces игнорирует, и объект остался бы закрытым. */
+        /* ACL goes in a header: DO Spaces ignores the URL parameter, and the object would stay private. */
         headers: { 'content-length': String(size), 'content-type': contentType, 'x-amz-acl': acl },
       })
     },
   }
 }
 
-/* fetch не берёт тело над разделяемой памятью, а тип Buffer её не исключает. Обычный буфер уходит без копии. */
+/* fetch rejects a body over shared memory, and the Buffer type doesn't rule it out. A plain buffer goes without a copy. */
 function transferable(body: Uint8Array): Uint8Array<ArrayBuffer> {
   return isPlain(body) ? body : new Uint8Array(body)
 }
@@ -187,7 +189,7 @@ function isPlain(body: Uint8Array): body is Uint8Array<ArrayBuffer> {
   return body.buffer instanceof ArrayBuffer
 }
 
-/* Копия, сорвавшаяся посреди работы, приходит с 200 и `<Error>` в теле. */
+/* A copy operation that fails midway comes back as 200 with `<Error>` in the body. */
 async function assertOk(response: Response, operation: string): Promise<void> {
   const body = await response.text()
   if (!response.ok || body.includes('<Error>')) throw new StorageError(response.status, body, operation)
@@ -198,7 +200,7 @@ function parseDate(raw: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-/* С `virtualHostedStyle` и своим endpoint опцию `bucket` Bun игнорирует: бакет уже в адресе. */
+/* With `virtualHostedStyle` and a custom endpoint, Bun ignores the `bucket` option: the bucket is already in the URL. */
 function listingOptions({ bucket, host, key, secret, region, pathStyle }: Credentials) {
   const access = { accessKeyId: key, secretAccessKey: secret, region }
   return pathStyle

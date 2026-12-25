@@ -1,4 +1,5 @@
-/* ОДНО ЧТЕНИЕ для строк, подписей и поиска в селекте: транспорт проекта или `$fetch` с повторами, и срок на всё вместе. */
+/* ONE READ for rows, labels and select search: the project's transport or `$fetch` with retries,
+   and one deadline for all of it. */
 
 import { MalformedResponseError } from '../errors/index.ts'
 import { retryRead } from '../query/retry.ts'
@@ -8,14 +9,14 @@ export interface ReadOptions {
   signal: AbortSignal
 }
 
-/** Свой транспорт вместо `$fetch`: свой клиент API, добавка заголовков. Повторы и форма ответа тогда на нём. */
+/** Custom transport instead of `$fetch`: your own API client, extra headers. Retries and response shape are then its responsibility. */
 export type ReadRequest<T> = (url: string, options: ReadOptions) => Promise<T>
 
 type Fetch = (url: string, options: ReadOptions & { retry: 0 }) => Promise<unknown>
 
 /**
- * `$fetch` приложения. Без `retry: 0` повторы ofetch легли бы поверх повторов `retryRead`.
- * `onPause(true, error)` — попытка упала и дальше, если повторять, пауза; `onPause(false)` — идёт попытка.
+ * The app's `$fetch`. Without `retry: 0`, ofetch retries would stack on top of the `retryRead` retries.
+ * `onPause(true, error)`: the attempt failed, and a pause follows if retrying; `onPause(false)`: an attempt is in progress.
  */
 export function fetchRead<T>(
   isShape: (body: unknown) => body is T,
@@ -25,14 +26,14 @@ export function fetchRead<T>(
     retryRead(
       async () => {
         onPause?.(false)
-        /* Nuxt кладёт свой `$fetch` в `globalThis`, а автоимпорта у пакета нет. Через `object`: в проекте тип `$fetch` объявлен и к
-           нашему не приводится. */
+        /* Nuxt puts its `$fetch` into `globalThis`, and the package has no auto-import. Via `object`: the project declares a type
+           for `$fetch`, and it does not convert to ours. */
         const scope: object = globalThis
-        /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- тип `$fetch` объявляет Nuxt */
+        /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the `$fetch` type is declared by Nuxt */
         const appFetch = Reflect.get(scope, '$fetch') as Fetch
         try {
           const body = await appFetch(url, { query, signal, retry: 0 })
-          /* Обрезанный JSON разбирается в строку без ошибки: это обрыв, а не ответ. */
+          /* Truncated JSON parses into a string without an error: this is a broken connection, not a response. */
           if (!isShape(body)) throw new MalformedResponseError('ответ не той формы')
           return body
         } catch (error) {
@@ -47,8 +48,9 @@ export function fetchRead<T>(
 const DEADLINE_MS = 20_000
 
 /**
- * Срок своим сигналом: `timeout` ofetch снимается с заголовками ответа и не заводится на повторе, поэтому зависшее тело ждали бы
- * вечно. Гонка с обещанием срока освобождает и тот транспорт, что сигнал не слушает.
+ * The deadline uses its own signal: the ofetch `timeout` is cleared once the response headers arrive and is not set again on
+ * a retry, so a hung body would be awaited forever. A race against the deadline promise also frees a transport that
+ * ignores the signal.
  */
 export async function withDeadline<T>(
   controller: AbortController,
@@ -62,7 +64,7 @@ export async function withDeadline<T>(
   let left = DEADLINE_MS
   let since: number | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
-  /* Идёт только время на экране: в скрытой вкладке `retryRead` ждёт возврата, и срок кончился бы раньше него. */
+  /* Only on-screen time counts: in a hidden tab `retryRead` waits for the return, and the deadline would expire before it. */
   function count(): void {
     clearTimeout(timer)
     if (since !== undefined) left -= Date.now() - since

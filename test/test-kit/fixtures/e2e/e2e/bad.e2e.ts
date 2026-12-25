@@ -1,4 +1,4 @@
-/* Здесь каждый тест сам по себе проходит: уронить его может только фикстура. */
+/* Every test here passes on its own: only the fixture can fail it. */
 import { chromium } from '@playwright/test'
 
 import { ask, expect, foreign, test } from '../fixtures'

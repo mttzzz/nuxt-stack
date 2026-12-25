@@ -13,11 +13,11 @@ import {
 } from '../../src/query/index.ts'
 import { refused, unanswered } from '../errors/helpers/fetch-errors.ts'
 
-/* Настоящий клиент vue-query; сбои — настоящие `FetchError`. «Нет сети» — то, что меняет браузер: `navigator.onLine` и событие,
-   которое слушает библиотека. */
+/* A real vue-query client; the failures are real `FetchError`s. "No network" is what the browser changes: `navigator.onLine` and the
+   event the library listens to. */
 
 const offline = () => unanswered(new TypeError('Failed to fetch'))
-/* Отменили сами: сигнал запроса погашен. */
+/* Cancelled by us: the request's signal is aborted. */
 const cancelled = () => unanswered(new DOMException('aborted', 'AbortError'), { signal: AbortSignal.abort() })
 
 let client: QueryClient
@@ -28,10 +28,10 @@ function setUp(settings: Partial<QueryClientSettings> = {}): QueryClient {
   client.mount()
   return client
 }
-/* Без пауз: тест считает попытки, а не ждёт их. */
+/* No pauses: the test counts attempts, it does not wait for them. */
 const instantly = { queries: { retryDelay: 0 } }
 
-/* Наблюдатель, как у компонента на странице. */
+/* An observer, like the one a component on a page has. */
 function watch(queryKey: string[], queryFn: () => Promise<unknown>) {
   const observer = new QueryObserver(client, { queryKey, queryFn })
   observers.push(observer.subscribe(() => {}))
@@ -52,14 +52,14 @@ async function microtasks() {
     await Promise.resolve()
   }
 }
-/* Продвигает поддельные часы и даёт отработать тому, что от этого проснулось. */
+/* Advances the fake clock and lets whatever that woke up run. */
 async function advance(ms: number) {
   await microtasks()
   jest.advanceTimersByTime(ms)
   await microtasks()
 }
 
-/** Ждёт результат наблюдателя: уведомления vue-query приходят таймером. */
+/** Waits for the observer's result: vue-query notifications arrive by timer. */
 async function until(condition: () => boolean) {
   const deadline = performance.now() + 5000
   while (!condition()) {
@@ -79,7 +79,7 @@ afterEach(() => {
   client?.clear()
 })
 
-/* Сколько раз клиент позовёт чтение, которое всегда падает так. */
+/* How many times the client calls a read that always fails this way. */
 async function attempts(failure: unknown, settings: Partial<QueryClientSettings> = {}) {
   setUp({ defaultOptions: instantly, ...settings })
   const queryFn = jest.fn(() => Promise.reject(failure))
@@ -236,7 +236,7 @@ describe('без сети', () => {
     const observer = watch(['items'], queryFn)
     await until(() => observer.getCurrentResult().isError)
 
-    /* Следующие чтения и записи по-прежнему отказывают сразу, а не встают на паузу. */
+    /* Subsequent reads and writes still fail immediately instead of pausing. */
     const later = watch(['later'], () => Promise.reject(offline()))
     await until(() => later.getCurrentResult().isError || later.getCurrentResult().fetchStatus === 'paused')
     expect(later.getCurrentResult()).toMatchObject({ status: 'error', fetchStatus: 'idle' })
@@ -252,7 +252,7 @@ describe('без сети', () => {
   test('refetchOnReconnect из старых настроек проекта не оставляет упавшее чтение с ошибкой', async () => {
     setUp({
       defaultOptions: {
-        // @ts-expect-error — перечитывание по возврату сети за пакетом: типом не задать, а мимо типа не действует
+        // @ts-expect-error — the package owns refetching on reconnect: the type forbids setting it, and bypassing the type has no effect
         queries: { refetchOnReconnect: false },
       },
     })
@@ -436,7 +436,7 @@ describe('возврат на вкладку', () => {
   })
 })
 
-/* Первое чтение отвечает тем, что было до записи, и только когда его отпустят. */
+/* The first read returns what was there before the write, and only once it is released. */
 function heldServer() {
   let value = 'до записи'
   const releases: (() => void)[] = []
@@ -484,7 +484,7 @@ describe('readAfterWrite', () => {
 })
 
 describe('правка застала чтение', () => {
-  /* Каждое чтение отдаёт то, что было сохранено к его началу, и ждёт, пока его отпустят. */
+  /* Each read returns what was saved by the time it started, and waits until it is released. */
   let saved: string
   let answers: (() => void)[]
   beforeEach(() => {
@@ -507,7 +507,7 @@ describe('правка застала чтение', () => {
     saved = 'новое'
     void client.invalidateQueries({ queryKey: ['items'], ...filters }, options)
   }
-  /* Лишнее чтение ушло бы ближайшим тактом. */
+  /* An extra read would have gone out on the next tick. */
   async function settled(count: number): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(answers).toHaveLength(count)

@@ -1,12 +1,12 @@
-/* Что Nuxt подставил бы сам: читаем объявления, которые `nuxt prepare` пишет для проверки типов. */
+/* What Nuxt would inject itself: we read the declarations that `nuxt prepare` writes for type checking. */
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 
 export interface AutoImport {
-  /** Имя экспорта; `*` — весь модуль. */
+  /** Export name; `*` is the whole module. */
   name: string
   as: string
-  /** Пакет, `#`-алиас или полный путь к файлу. */
+  /** Package, `#` alias or full path to the file. */
   from: string
 }
 
@@ -16,15 +16,15 @@ export interface ProjectComponent {
 }
 
 export interface Components {
-  /** Компоненты самого проекта: их подключаем файлом. */
+  /** The project's own components: we wire them in by file. */
   project: Map<string, ProjectComponent>
-  /** Имена чужих (`@nuxt/ui` и прочих): их модули живут только в сборке Nuxt, они остаются тесту. */
+  /** Names of third-party components (`@nuxt/ui` and others): their modules exist only in the Nuxt build, they are left to the test. */
   library: string[]
 }
 
-/* Пакеты, чей код живёт только внутри сборки Nuxt: он импортирует виртуальные модули. */
+/* Packages whose code lives only inside the Nuxt build: it imports virtual modules. */
 const NUXT_PACKAGE = /^(?:nuxt$|nuxt-|@nuxt\/|@nuxtjs\/|@pinia\/)/u
-/* `@pinia/nuxt` отдаёт их из самой pinia. */
+/* `@pinia/nuxt` re-exports them from pinia itself. */
 const FROM_PINIA: Record<string, true> = { defineStore: true, storeToRefs: true, acceptHMRUpdate: true }
 
 function read(root: string, file: string): string {
@@ -33,7 +33,7 @@ function read(root: string, file: string): string {
   return readFileSync(path, 'utf8')
 }
 
-/** Пакет, из которого приходит импорт; у файла проекта — нет. */
+/** The package an import comes from; a project file has none. */
 function packageOf(from: string): string | undefined {
   const installed = from.lastIndexOf('/node_modules/')
   if (installed === -1 && isAbsolute(from)) return undefined
@@ -43,13 +43,13 @@ function packageOf(from: string): string | undefined {
 
 export const isProjectFile = (from: string): boolean => packageOf(from) === undefined && !from.startsWith('#')
 
-/** Рантайм Nuxt: в `bun test` его модули не загрузить, их место занимают заглушки. */
+/** Nuxt runtime: its modules cannot be loaded in `bun test`, stubs take their place. */
 export function isNuxtRuntime(root: string, from: string): boolean {
   if (from.startsWith('#') || from.startsWith(`${join(root, '.nuxt')}/`)) return true
   return NUXT_PACKAGE.test(packageOf(from) ?? '')
 }
 
-/** `.nuxt/types/imports.d.ts`: в `declare global` только значения, типы идут отдельными `export type`. */
+/** `.nuxt/types/imports.d.ts`: `declare global` has only values, types come as separate `export type`. */
 export function readImports(root: string): AutoImport[] {
   const directory = join(root, '.nuxt/types')
   const lines = read(root, 'types/imports.d.ts').matchAll(
@@ -62,7 +62,7 @@ export function readImports(root: string): AutoImport[] {
   })
 }
 
-/** Компоненты из `.nuxt/components.d.ts`: свои и чужие. */
+/** Components from `.nuxt/components.d.ts`: the project's own and third-party ones. */
 export function readComponents(root: string): Components {
   const directory = join(root, '.nuxt')
   const lines = read(root, 'components.d.ts').matchAll(

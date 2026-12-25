@@ -1,13 +1,13 @@
 import { type Mock, spyOn } from 'bun:test'
 import { Buffer } from 'node:buffer'
 
-/* Поддельный Bot API на голом TCP: умеет то, чего не умеет `Bun.serve`, — закрыть соединение без ответа и посреди него.
-   Модуль ходит на `https://api.telegram.org`, поэтому `redirectBotApi` переписывает только адрес, запрос остаётся настоящим. */
+/* A fake Bot API on bare TCP: does what `Bun.serve` cannot — closes the connection without a response and in the middle of one.
+   The module calls `https://api.telegram.org`, so `redirectBotApi` rewrites only the address; the request stays real. */
 
 export interface BotRequest {
-  /** Номер TCP-соединения с нуля жизни сервера. */
+  /** TCP connection number, counting from zero over the server's lifetime. */
   connection: number
-  /** Который это запрос на соединении. */
+  /** Ordinal of this request on the connection. */
   served: number
   path: string
   headers: string
@@ -15,13 +15,13 @@ export interface BotRequest {
 }
 
 export type BotReply =
-  /** Ответ целиком. */
+  /** The whole response. */
   | { status: number; body: string }
-  /** Не отвечать вовсе. */
+  /** Do not respond at all. */
   | 'hang'
-  /** Закрыть соединение без ответа. */
+  /** Close the connection without a response. */
   | 'close'
-  /** Отдать статус и начало тела, потом закрыть. */
+  /** Send the status and the start of the body, then close. */
   | 'cut'
 
 export const json = (status: number, body: unknown): BotReply => ({ status, body: JSON.stringify(body) })
@@ -31,7 +31,7 @@ export const ok = (result: unknown = { message_id: 1 }): BotReply => json(200, {
 export interface FakeBotApi {
   origin: string
   requests: BotRequest[]
-  /** Ждёт, пока запросов станет не меньше `count`. */
+  /** Waits until there are at least `count` requests. */
   received: (count: number) => Promise<void>
   stop: () => void
 }
@@ -107,7 +107,7 @@ export function startBotApi(reply: (request: BotRequest) => BotReply | Promise<B
   }
 }
 
-/** Все запросы на `api.telegram.org` из этого процесса идут на `origin`. Возвращает шпиона: вызовы и `mockRestore`. */
+/** All requests to `api.telegram.org` from this process go to `origin`. Returns the spy: calls and `mockRestore`. */
 export function redirectBotApi(origin: string): Mock<typeof fetch> {
   const real = globalThis.fetch
   const redirected = (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>

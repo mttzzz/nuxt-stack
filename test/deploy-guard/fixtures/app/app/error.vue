@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* Своя страница ошибки, как у проектов: сама она в entry, а ленивый компонент догружает после монтирования — через минуту, чтобы не
-   мешать другим сценариям. */
+/* A custom error page, as in the projects: the page itself is in the entry, and it loads a lazy component
+   after mounting, a minute later, so as not to interfere with other scenarios. */
 const details = ref(false)
 onMounted(() => {
   setTimeout(() => {

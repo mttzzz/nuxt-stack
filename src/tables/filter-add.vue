@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* КНОПКА «ДОБАВИТЬ ФИЛЬТР»: список с поиском по разделам и переключатель памяти фильтров. */
+/* THE «ДОБАВИТЬ ФИЛЬТР» BUTTON: a list with search across sections and the filter memory switch. */
 
 import { useAppConfig } from 'nuxt/app'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
@@ -42,8 +42,9 @@ const button = useTemplateRef<{ $el: HTMLElement }>('button')
 const panel = useTemplateRef<HTMLElement>('panel')
 const onLeave = keepHighlight(panel, search)
 
-/* Выбранный ждёт, пока список уйдёт с экрана. `closeAutoFocus` Reka отдаёт, когда содержимое уже снято, — тогда появляется чип и
-   открывает свой редактор. Раньше срока он закрылся бы сам: возврат фокуса на кнопку для него — щелчок мимо. */
+/* The chosen item waits until the list leaves the screen. Reka fires `closeAutoFocus` once the content
+   is already removed; only then the chip appears and opens its editor. Any earlier, the editor would close
+   by itself: the focus returning to the button is an outside click to it. */
 let chosen: string | undefined
 function choose(key: string): void {
   chosen = key
@@ -51,7 +52,7 @@ function choose(key: string): void {
 }
 
 function onCloseAutoFocus(event: Event): void {
-  /* Reka зовёт обработчик дважды за одно закрытие: после первого раза событие уже отменено. */
+  /* Reka calls the handler twice per close: after the first time the event is already cancelled. */
   if (event.defaultPrevented) return
   const key = chosen
   if (key !== undefined) {
@@ -60,8 +61,10 @@ function onCloseAutoFocus(event: Event): void {
     emit('add', key)
     return
   }
-  /* Reka не возвращает фокус после щелчка мимо и после Esc, если до него щёлкнули по кнопке, пока окно уезжало. Ушедший в другое место
-     не отнимаем. Рамка — только тому, кто закрыл клавишей: WebKit, видевший раньше Esc, показал бы её и подсказку после щелчка мышью. */
+  /* Reka does not return focus after an outside click, nor after Esc if the button was clicked before it
+     while the popup was leaving. Focus that has moved elsewhere is not taken back. The ring is only for
+     whoever closed with a key: WebKit that had seen Esc earlier would show the ring and the tooltip after
+     a mouse click. */
   const active = document.activeElement
   const isNowhere = active === document.body
   if (isNowhere || (event.target as Node).contains(active)) button.value?.$el.focus({ focusVisible: !isNowhere })
@@ -72,7 +75,7 @@ watch(isOpen, (open) => {
   if (!open) return
   chosen = undefined
   search.value = ''
-  /* Открыли, пока прежнее окно ещё уезжало: оно то же самое, и фокус в поиск сам не вернётся. */
+  /* Opened while the previous popup was still leaving: it is the same one, and focus will not return to the search by itself. */
   void nextTick(() => panel.value?.querySelector('input')?.focus())
 })
 </script>
@@ -153,7 +156,7 @@ watch(isOpen, (open) => {
   max-width: calc(100vw - 1rem);
 }
 
-/* Рамка — у окна, а не у списка внутри него. */
+/* The outline belongs to the popup, not to the list inside it. */
 .add > :deep([data-slot='root']) {
   border-radius: 0;
   box-shadow: none;

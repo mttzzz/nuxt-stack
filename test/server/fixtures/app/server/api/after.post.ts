@@ -2,7 +2,7 @@ import { defineHandler } from 'nitro/h3'
 
 import { pool } from '../pool'
 
-/* Ответ уходит сразу, а работа остаётся. */
+/* The response is sent immediately, but the work remains. */
 export default defineHandler((event) => {
   event.waitUntil(
     Bun.sleep(700).then(() => {

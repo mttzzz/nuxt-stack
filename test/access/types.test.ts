@@ -3,8 +3,9 @@ import { join } from 'node:path'
 
 import { installFixture, removeFixture } from '../sentry/helpers/app.ts'
 
-/* Типы потребителя: `nuxt prepare` и `bun check` каждого его проекта TypeScript. Проверки — в самой фикстуре (fixtures/types): верный код
-   обязан собраться, а под каждым `@ts-expect-error` — ошибка. */
+/* Consumer types: `nuxt prepare` and `bun check` of each of its TypeScript projects. The checks are in the
+   fixture itself (fixtures/types): correct code must compile, and under each `@ts-expect-error` there is an
+   error. */
 
 setDefaultTimeout(60_000)
 

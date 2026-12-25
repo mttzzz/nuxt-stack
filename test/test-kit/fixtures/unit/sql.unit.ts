@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-/* Клиент базы Bun идёт мимо node:net: его закрывают отдельно. */
+/* Bun's database client bypasses node:net: it is blocked separately. */
 import { SQL, sql } from 'bun'
 
 const caught = (error: unknown): void => console.log(`caught: ${String(error)}`)
@@ -21,7 +21,7 @@ test('Bun.SQL к чужому серверу', () => {
   }
 })
 
-/* Без адреса Bun берёт его из окружения, а там настоящая база. */
+/* Without an address Bun takes it from the environment, and the real database is there. */
 test('адрес из окружения не берётся', async () => {
   await expect(Promise.resolve(new SQL({ max: 1 })`select 1`)).rejects.toThrow()
   await expect(Promise.resolve(sql`select 1`)).rejects.toThrow()

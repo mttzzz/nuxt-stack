@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'bun:test'
 import { provideAccess, waitForSession } from '../../src/access/client/index.ts'
 import { type AuthServer, signedIn, startAuth } from './helpers/auth-store.ts'
 
-/* Ожидание сессии на настоящем сторе Better Auth: его состояния «ответа ещё нет» и «ответ устарел» и есть всё, ради чего оно нужно. */
+/* Waiting for the session on the real Better Auth store: its states "no response yet" and "response is
+   stale" are the whole reason the wait is needed. */
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -18,7 +19,7 @@ function start(session: AuthServer['session']) {
   return auth
 }
 
-/** Ответ `waitForSession` и сколько его ждали. */
+/** The answer of `waitForSession` and how long it was awaited. */
 async function answerOf(required: boolean): Promise<{ answer: unknown; waitedMs: number }> {
   const startedAt = Date.now()
   const settled: { answer: unknown; waitedMs: number }[] = []
@@ -33,7 +34,7 @@ async function answerOf(required: boolean): Promise<{ answer: unknown; waitedMs:
   throw new Error('waitForSession не ответил за 200 секунд')
 }
 
-/** С этого запроса сервер молчит на каждый. */
+/** From this request on the server is silent on every one. */
 async function silence(server: AuthServer): Promise<void> {
   await server.hold().reached
   void silence(server)
@@ -113,7 +114,7 @@ test('соединение умерло, а сервер жив — через 3
 test('медленный ответ не сбиваем: второй срок вдвое длиннее первого', async () => {
   const { server } = start(signedIn())
   server.hold()
-  /* Второй запрос уходит на 30-й секунде и отвечает через 50. */
+  /* The second request is sent at the 30th second and responds after 50. */
   setTimeout(() => {
     const { release } = server.hold()
     setTimeout(release, 50_000 + 1)
@@ -182,7 +183,8 @@ test('после выхода сессию перечитывают долго �
 })
 
 test('после выхода сессию не перечитать — страница входа всё равно не верит прежнему пользователю', async () => {
-  /* Поверь она — увела бы на главную, та получила бы 401 и вернула обратно: круг. */
+  /* If the page believed the previous user, it would redirect to the home page, which would get a 401 and
+     send the user back: a loop. */
   const { server, session, signOut } = start(signedIn())
   await answerOf(true)
   await signOut()

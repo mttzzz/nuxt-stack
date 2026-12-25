@@ -1,4 +1,4 @@
-# Потребитель ставит пакет архивом GitHub: тесты с их фикстурами и настройки разработки ему не нужны.
+# A consumer installs the package as a GitHub archive: it has no use for tests, their fixtures and dev settings.
 /.github export-ignore
 /AGENTS.md export-ignore
 /test export-ignore

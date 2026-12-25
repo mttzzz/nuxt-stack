@@ -1,27 +1,28 @@
-/* ПРОКРУТКА СПИСКА: догрузить у конца, сказать строкам, у верха ли человек, и вернуть к началу, когда встала новая выборка. */
+/* LIST SCROLLING: load more near the end, tell the rows whether the person is at the top,
+   and return to the start once a new selection is in place. */
 
 import { getCurrentScope, onScopeDispose, watch } from 'vue'
 
 import type { InfiniteRows } from './rows.ts'
 
-/* За столько пикселей до конца — следующая страница; ближе стольких к верху — «человек наверху». */
+/* This many pixels from the end triggers the next page; closer than this to the top means "the person is at the top". */
 const END_DISTANCE = 200
 const TOP_DISTANCE = 100
 
 export type ScrolledList = Pick<InfiniteRows<unknown>, 'rows' | 'status' | 'nearTop' | 'scrollTopSeq' | 'loadMore'>
 
 /**
- * `container` — прокручиваемый элемент списка; реактивный: появился позже — подхватится. Конец проверяется по прокрутке и ещё
- * после смены строк и размера контейнера: список бывает короче экрана, и прокручивать тогда нечем.
+ * `container` is the list's scrollable element; reactive: if it appears later, it gets picked up. The end is checked on scroll
+ * and also after the rows or the container size change: the list may be shorter than the screen, leaving nothing to scroll.
  */
 export function useListScroll(
   container: () => HTMLElement | null | undefined,
   list: ScrolledList,
 ): { check: () => void } {
-  /* Нужна ли страница и можно ли её просить, решает `loadMore`: после сбоя он молчит до `retry()`. */
+  /* `loadMore` decides whether a page is needed and may be requested: after a failure it does nothing until `retry()`. */
   function check(): void {
     const element = container()
-    /* Скрытый контейнер (вкладка, `display: none`) высоты не имеет и «у конца» всегда. */
+    /* A hidden container (a tab, `display: none`) has no height and is always "near the end". */
     if (!element || element.clientHeight === 0) return
     if (element.scrollHeight - element.scrollTop - element.clientHeight <= END_DISTANCE) void list.loadMore()
   }
@@ -29,7 +30,7 @@ export function useListScroll(
   let observer: ResizeObserver | undefined
   let watched: HTMLElement | undefined
 
-  /* Свой слушатель на каждое событие: прореживание теряет одиночное, а возврат к началу — ровно одно. */
+  /* Own listener, run on every event: throttling loses a lone event, and a return to the start produces exactly one. */
   function onScroll(): void {
     if (watched) list.nearTop.value = watched.scrollTop < TOP_DISTANCE
     check()
@@ -47,7 +48,7 @@ export function useListScroll(
       detach()
       if (!element) return
       watched = element
-      /* Новый контейнер (список сменил блок ошибки и вернул) стоит, где стоит: прежнее «в глубине» не про него. */
+      /* A new container (the list swapped in an error block and back) is wherever it is: the earlier "scrolled deep" is not about it. */
       list.nearTop.value = element.scrollTop < TOP_DISTANCE
       element.addEventListener('scroll', onScroll, { passive: true })
       observer = new ResizeObserver(check)
@@ -60,8 +61,9 @@ export function useListScroll(
   watch(
     [() => list.scrollTopSeq.value, () => list.rows.value.length, () => list.status.value],
     ([seq], [shownSeq]) => {
-      /* После подмены строк, а не раньше ответа; без плавности: прежних строк уже нет. И раньше вопроса о конце: от прежней прокрутки
-         короткая новая выборка вся «у конца», и за ней ушла бы ненужная вторая страница. */
+      /* After the rows are replaced, not before the response; no smooth scrolling: the old rows are
+         already gone. And before asking about the end: at the old scroll position a short new selection
+         is entirely "near the end", and a needless second page would be requested. */
       if (seq !== shownSeq) container()?.scrollTo({ top: 0 })
       check()
     },

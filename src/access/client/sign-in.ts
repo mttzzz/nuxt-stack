@@ -6,36 +6,39 @@ import { openAfterPage } from './file-return.ts'
 import { currentAccess, isSignedIn } from './store.ts'
 import { waitForSession } from './wait-for-session.ts'
 
-/* ВХОД И ВОЗВРАТ ТУДА, КУДА ЧЕЛОВЕК ШЁЛ. Адрес возврата едет в `?redirect=` страницы входа. */
+/* SIGN-IN AND RETURN TO WHERE THE PERSON WAS GOING. The return address travels in `?redirect=` of the sign-in page. */
 
-/* `//хост`, `/\хост` и то же с пробельным символом между ними браузер читает как чужой адрес. */
+/* The browser reads `//host`, `/\\host` and the same with a whitespace character between them as a foreign address. */
 const OWN_PATH = /^\/(?![/\\\s])/u
 
 type Query = Readonly<Record<string, unknown>>
 
-/** Аргументы `navigateTo`. Сам пакет его не зовёт: `nuxt/app` грузится только в сборке, а middleware и страницу входа тестируют и без неё. */
+/** `navigateTo` arguments. The package does not call it itself: `nuxt/app` loads only in a build,
+ * and middleware and the sign-in page are also tested without it. */
 export type SignInTarget = [to: string | { path: string; query: { redirect: string } }, options?: { replace: boolean }]
 
-/** Куда вернуть человека после входа: значение `?redirect=`, если это адрес внутри приложения, иначе — главная. Страница входа — тоже
- *  главная: возврат на неё замкнул бы круг. */
+/** Where to return the person after sign-in: the `?redirect=` value if it is an address inside the application, otherwise the home page.
+ *  The sign-in page also means the home page: returning to it would close a loop. */
 export function returnPath(value: unknown): string {
   if (typeof value !== 'string' || !OWN_PATH.test(value)) return '/'
   return SIGN_IN_PAGE.test(value.replace(/[?#].*$/su, '')) ? '/' : value
 }
 
-/* Подписанный запрос провайдера OAuth из Better Auth: страница входа — шаг чужого подключения, и дальше ведёт ответ сервера. */
+/* A signed OAuth provider request from Better Auth: the sign-in page is a step of another party's
+ * connection, and the server's response leads on. */
 const isOAuthStep = (query: Query): boolean => typeof query.sig === 'string'
 
-/** Страница, которую человек увидит после входа; нет — уводит не приложение. */
+/** The page the person will see after sign-in; none means it is not the app that navigates away. */
 export function pageAfterSignIn(query: Query): string | undefined {
   if (isOAuthStep(query)) return undefined
   const path = returnPath(query.redirect)
   return path.startsWith('/api/') ? '/' : path
 }
 
-/* Переход, которым человека отпускают со страницы входа. Ручка `/api/…` может ответить файлом (`Content-Disposition: attachment`): вкладка
-   тогда никуда не уходит, и обновление скачало бы файл снова. Поэтому приложение идёт на главную, а когда она показана, адрес открывает
-   сам браузер — пришедшая вместо файла страница всё равно её сменит. */
+/* The navigation that lets the person leave the sign-in page. An `/api/…` endpoint may respond with a file
+   (`Content-Disposition: attachment`): the tab then goes nowhere, and a refresh would download the file again.
+   So the app goes to the home page, and once it is shown, the browser itself opens the address: if a page
+   arrives instead of a file, it will replace the home page anyway. */
 function leaveFor(query: Query): SignInTarget {
   const path = returnPath(query.redirect)
   if (!path.startsWith('/api/')) return [path, { replace: true }]
@@ -44,9 +47,11 @@ function leaveFor(query: Query): SignInTarget {
 }
 
 /**
- * Для глобального middleware проекта: куда увести с `to`, или `undefined` — страница открывается. Гостя ведёт на вход с адресом возврата,
- * вошедшего со страницы входа — по этому адресу. Без входа открыты страница входа и страницы с `definePageMeta({ access: 'public' })`:
- * они сессии не ждут. `required` говорит это сам и главнее `access`. На сервере — всегда `undefined`: сессию знает браузер.
+ * For the project's global middleware: where to redirect from `to`, or `undefined` if the page opens. A guest
+ * is sent to sign-in with the return address, a signed-in person on the sign-in page is sent to that address.
+ * Open without sign-in: the sign-in page and pages with `definePageMeta({ access: 'public' })`: they do not
+ * wait for the session. `required` states this itself and overrides `access`. On the server it is always
+ * `undefined`: the browser knows the session.
  */
 export async function signInRedirect(
   to: { path: string; fullPath: string; query: Query; meta?: { readonly access?: PageAccess | undefined } },
@@ -62,17 +67,19 @@ export async function signInRedirect(
 }
 
 export interface SignInReturn {
-  /** `useRoute()` страницы входа. */
+  /** `useRoute()` of the sign-in page. */
   route: { readonly query: Query }
   /** `navigateTo`. */
   navigate: (...target: SignInTarget) => unknown
-  /** Форма занята своим входом: он уводит сам, и второй переход ему помешал бы. */
+  /** The form is busy with its own sign-in: it navigates away itself, a second navigation would interfere. */
   busy: MaybeRefOrGetter<boolean>
 }
 
 /**
- * Для страницы входа. Возвращает переход туда, куда человек шёл: его зовут после ответа на свой вход. И зовёт его само, когда человек вошёл в
- * соседней вкладке: Better Auth перечитывает сессию, и форма уже не нужна. На шаге OAuth не уводит никуда.
+ * For the sign-in page. Returns the navigation to where the person was heading: it is called after the
+ * response to the page's own sign-in. `useSignInReturn` also calls that navigation itself when the person has
+ * signed in in another tab: Better Auth re-reads the session, and the form is no longer needed. At the OAuth
+ * step it navigates nowhere.
  */
 export function useSignInReturn({ route, navigate, busy }: SignInReturn): () => Promise<void> {
   let isLeaving = false
@@ -85,7 +92,7 @@ export function useSignInReturn({ route, navigate, busy }: SignInReturn): () => 
 
   if (import.meta.server) return leave
   const { session } = currentAccess()
-  /* `immediate`: войти могли и пока грузился чанк этой страницы. */
+  /* `immediate`: the sign-in could also have happened while this page's chunk was loading. */
   watch(
     () => isSignedIn(session.value) && !toValue(busy),
     (isFormObsolete) => {

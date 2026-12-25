@@ -2,8 +2,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { StorageError, StorageObjectTooLargeError } from './errors.ts'
 
-/* DO Spaces изредка отвечает 5xx (SlowDown, InternalError) или не отвечает вовсе. 4xx повтор не вылечит: дело в ключе, подписи
-   или политике бакета. Ошибка листинга приходит от Bun без статуса, поэтому повторяется любая. */
+/* DO Spaces occasionally answers 5xx (SlowDown, InternalError) or does not answer at all. A retry will not
+   cure a 4xx: the cause is the key, the signature or the bucket policy. A listing error comes from Bun
+   without a status, so any such error is retried. */
 function isTransient(error: unknown): boolean {
   if (error instanceof StorageObjectTooLargeError) return false
   return !(error instanceof StorageError) || error.status >= 500
@@ -11,7 +12,7 @@ function isTransient(error: unknown): boolean {
 
 const PAUSES_MS = [200, 400]
 
-/** Операция с повтором сбоев, которые могут пройти сами: до трёх попыток, одна за другой. */
+/** An operation with retries of failures that may pass by themselves: up to three attempts, one after another. */
 export async function withRetry<T>(operation: () => Promise<T>, attempt = 0): Promise<T> {
   try {
     return await operation()

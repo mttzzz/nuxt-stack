@@ -1,4 +1,4 @@
-/* Явный импорт из ofetch сборка не трогает: у него свой повтор GET. */
+/* The build leaves an explicit import from ofetch untouched: it has its own GET retry. */
 import { defineHandler, getRequestURL } from 'nitro/h3'
 import { $fetch } from 'ofetch'
 

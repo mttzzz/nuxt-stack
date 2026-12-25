@@ -7,7 +7,7 @@ import { admin, emailOTP } from 'better-auth/plugins'
 
 import { refuseUnknownEmail } from '../../src/better-auth/index.ts'
 
-/* Настоящий Better Auth с закрытой регистрацией: отказ обязан дойти до формы, а письмо — не уйти. */
+/* A real Better Auth with sign-up closed: the refusal must reach the form, and no email may be sent. */
 
 const ORIGIN = 'https://app.example.com'
 const DAY = 24 * 60 * 60_000

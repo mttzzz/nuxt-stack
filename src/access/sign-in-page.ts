@@ -1,4 +1,4 @@
-/** Страница входа. */
+/** Sign-in page. */
 export const SIGN_IN_PATH = '/auth/signin'
-/** Как её узнаёт роутер: регистр и косая черта в конце не важны. */
+/** How the router recognizes it: case and a trailing slash do not matter. */
 export const SIGN_IN_PAGE = /^\/auth\/signin\/?$/iu

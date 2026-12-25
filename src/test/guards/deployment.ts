@@ -6,15 +6,15 @@ export interface Release {
   values: unknown
 }
 
-/** Вызов общего шаблона выкатки: один job одного workflow. */
+/** A call of the shared rollout template: one job of one workflow. */
 export interface Deployment {
   file: string
-  /** Коммит шаблона — всё, что после `@`. */
+  /** The template commit: everything after `@`. */
   pin: string
-  /** Событие `push` этого workflow и его остальные события. */
+  /** This workflow's `push` event and its other events. */
   events: unknown
   inputs: Record<string, unknown>
-  /** Выкатка приложения, а не соседнего сервиса со своим образом. */
+  /** A rollout of the app, not of a neighboring service with its own image. */
   isApp: boolean
   releases: Release[]
 }
@@ -29,7 +29,7 @@ export function deployments(project: Checkout): Deployment[] {
       .filter((job) => textAt(job, 'uses').startsWith(TEMPLATE_CALL))
       .map((job): Deployment => {
         const inputs = record(at(job, 'with'))
-        /* Шаблон сам находит values по суффиксу образа: основной релиз и дополнительные. */
+        /* The template finds the values itself by the image suffix: the main release and the additional ones. */
         const suffix = textAt(inputs, 'image_suffix')
         const files = project
           .files(`deploy/values${suffix}.yaml`)
@@ -54,8 +54,8 @@ export const HOST_DOCKERFILE = 'Dockerfile.host'
 export const MAIN_DOCKERFILE = 'Dockerfile'
 
 /**
- * Файл, из которого выкатка собирает образ приложения: при `build_mode: host` это `Dockerfile.host` с готовым `.output`, иначе — `Dockerfile`,
- * где приложение собирается внутри.
+ * The file the rollout builds the app image from: with `build_mode: host` it is `Dockerfile.host` with a
+ * ready `.output`, otherwise `Dockerfile`, where the app is built inside.
  */
 export function appDockerfile(project: Checkout): string {
   const app = deployments(project).find(({ isApp }) => isApp)
@@ -64,7 +64,7 @@ export function appDockerfile(project: Checkout): string {
   return at(app?.inputs, 'build_mode') === 'host' ? HOST_DOCKERFILE : MAIN_DOCKERFILE
 }
 
-/** Релизы приложения: у всех один образ, значит, один сервер и одно выключение. */
+/** The app's releases: they all have one image, hence one server and one shutdown. */
 export function appReleases(project: Checkout): Release[] {
   return deployments(project)
     .filter(({ isApp }) => isApp)
@@ -74,7 +74,7 @@ export function appReleases(project: Checkout): Release[] {
 const TEMPLATE_HELM_TIMEOUT = '15m'
 const HELM_DEFAULT_WAIT_S = 300
 
-/** Сколько секунд helm ждёт hook-и и готовность подов. */
+/** How many seconds helm waits for hooks and pod readiness. */
 export function helmWaitSeconds({ file, inputs }: Deployment): number {
   if (inputs.helm_atomic !== true) return HELM_DEFAULT_WAIT_S
   const duration = 'helm_timeout' in inputs ? textAt(inputs, 'helm_timeout') : TEMPLATE_HELM_TIMEOUT
@@ -84,7 +84,7 @@ export function helmWaitSeconds({ file, inputs }: Deployment): number {
   return Number(parts.h ?? 0) * 3600 + Number(parts.m ?? 0) * 60 + Number(parts.s ?? 0)
 }
 
-/* Глоб фильтра GitHub: `*` не переходит через `/`, `**` переходит. */
+/* GitHub filter glob: `*` does not cross `/`, `**` does. */
 function matchesGlob(glob: string, path: string): boolean {
   const pattern = glob
     .split('**')
@@ -93,12 +93,12 @@ function matchesGlob(glob: string, path: string): boolean {
   return new RegExp(`^${pattern}$`, 'u').test(path)
 }
 
-/** Запустит ли GitHub workflow на правку этого файла. */
+/** Whether GitHub will run the workflow on a change to this file. */
 export function triggersOn({ events }: Deployment, path: string): boolean {
   const ignored = list(at(events, 'push.paths-ignore')).map(String)
   if (ignored.some((glob) => matchesGlob(glob, path))) return false
   const paths = list(at(events, 'push.paths')).map(String)
-  /* Побеждает последнее совпадение: `!` исключает путь, обычный шаблон после него возвращает. */
+  /* The last match wins: `!` excludes a path, a regular pattern after it brings it back. */
   const last = paths.findLast((entry) => matchesGlob(entry.replace(/^!/u, ''), path))
   return paths.length === 0 || (last !== undefined && !last.startsWith('!'))
 }

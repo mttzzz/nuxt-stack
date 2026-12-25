@@ -12,7 +12,7 @@ const OPTIONS: SentryOptions = { dsn: 'https://key@sentry.example.com/42', org: 
 let dir: string
 let nuxt: Nuxt
 
-/* Настоящий Nuxt в dev, сам пакет в нём не запущен: Sentry проверяет настройки и дальше не идёт. */
+/* A real Nuxt in dev, the package itself is not running in it: Sentry checks the settings and goes no further. */
 beforeAll(async () => {
   dir = await installFixture()
   nuxt = await loadNuxt({ cwd: dir, dev: true, ready: false })

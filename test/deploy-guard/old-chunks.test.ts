@@ -19,7 +19,7 @@ import {
 import { type Bucket, startBucket } from './helpers/bucket.ts'
 import { openTab, type Tab } from './helpers/tab.ts'
 
-/* `oldChunksFrom` на прод-сборке: файлы, которых нет в образе, сервер берёт из бакета. */
+/* `oldChunksFrom` on a production build: files that are not in the image, the server gets from the bucket. */
 
 setDefaultTimeout(60_000)
 
@@ -57,7 +57,7 @@ function ask(path: string, init: RequestInit = {}): Promise<Response> {
   return fetch(server.url + path, init)
 }
 
-/** Ответ на путь, отправленный как есть: `fetch` сам свернул бы `..`. */
+/** The response to a path sent as is: `fetch` would collapse `..` itself. */
 function askRaw(path: string): Promise<string> {
   const { promise, resolve, reject } = Promise.withResolvers<string>()
   const { hostname, port } = new URL(server.url)
@@ -135,7 +135,8 @@ describe('файл прошлой сборки', () => {
   })
 })
 
-/* Чанки лежат в бакете и сжатыми, и, от прежних выкаток, как есть. Хранилище настоящее: что оно отвечает о сжатом файле, подделка не знает. */
+/* Chunks are in the bucket both compressed and, from earlier rollouts, as is. The storage is real: a fake
+   does not know what the real storage answers about a compressed file. */
 describe('настоящее хранилище', () => {
   const config = storageConfigFromEnv(JSON.parse(process.env.HOSTSTACK_SERVER_ENV_JSON ?? '{}'))
   const storage = createStorage(() => config, { acl: 'public-read' })
@@ -172,7 +173,7 @@ describe('настоящее хранилище', () => {
 })
 
 describe('сбой бакета', () => {
-  /* Что сервер написал с этого места. */
+  /* What the server has written since this point. */
   let from = 0
   beforeEach(() => {
     from = server.log().length
@@ -304,7 +305,7 @@ describe('вкладка, открытая до выкатки', () => {
     await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()))
   })
 
-  /** Вкладка на прежней сборке: сервер уже новый, а чанки прежней лежат в бакете. */
+  /** A tab on the previous build: the server is already new, and the previous build's chunks are in the bucket. */
   async function openBeforeDeploy(): Promise<Tab> {
     for (const name of assets()) bucket.objects.set(`_nuxt/v1-${name}`, () => new Response(readAsset(name)))
     const app = openApp(server)

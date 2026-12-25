@@ -1,5 +1,5 @@
-/* Портал, каким его пишут: каркас Nuxt UI, вход, сессия и клиент запросов из пакета, таблица, форма, окно. Нарочные поломки названы в
-   `cli.test.ts`. */
+/* A portal as portals are written: the Nuxt UI shell; sign-in, session and query client from the package; a table, a form, a modal.
+   The deliberate defects are named in `cli.test.ts`. */
 export default defineNuxtConfig({
   modules: ['@nuxt/ui', '@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',

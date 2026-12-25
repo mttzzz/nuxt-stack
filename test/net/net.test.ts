@@ -34,8 +34,9 @@ describe('isConnectionClosed', () => {
   })
 })
 
-/* Сервер, который закрывает соединение, не ответив на его n-й запрос (`closeOn`): так клиент видит keep-alive сокет, закрытый в тот
-   миг, когда пул отдал его запросу. Запросы записываются как `<соединение>:<метод>`. */
+/* A server that closes the connection without replying to its nth request (`closeOn`): this is how the
+   client sees a keep-alive socket closed at the very moment the pool handed it to a request. Requests are
+   recorded as `<connection>:<method>`. */
 const running: { stop: (force: boolean) => void }[] = []
 
 function startClosingServer(closeOn: (served: number) => boolean) {
@@ -109,7 +110,7 @@ describe('retryOnFreshConnection на настоящем сервере', () => 
   })
 })
 
-/* i-я попытка отдаёт i-й исход. */
+/* The i-th attempt returns the i-th outcome. */
 function attempts<T>(...outcomes: (T | Error)[]) {
   const seen: { fresh: boolean; leftMs: number }[] = []
   const run = async (attempt: { fresh: boolean; leftMs: number }): Promise<T> => {

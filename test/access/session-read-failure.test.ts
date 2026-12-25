@@ -4,7 +4,7 @@ import { DrizzleQueryError } from 'drizzle-orm/errors'
 
 import { rethrowSessionReadFailure } from '../../src/better-auth/index.ts'
 
-/* Что уходит из `customSession`, когда чтение пользователя упало. Ответ настоящего Better Auth проверяет app.test.ts. */
+/* What comes out of `customSession` when reading the user failed. app.test.ts checks the response of the real Better Auth. */
 
 function thrownFor(error: unknown): unknown {
   try {

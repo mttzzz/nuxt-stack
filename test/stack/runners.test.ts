@@ -7,7 +7,7 @@ import type { FakeProject, Limits } from './helpers/fake-project.ts'
 import { startBun, startProgram } from './helpers/process.ts'
 import { gone, until, useStands } from './helpers/stands.ts'
 
-/* Кто считается прогоном у разных раннеров: главный процесс, а не его воркеры. */
+/* What counts as a run for different runners: the main process, not its workers. */
 
 const { createProject, startRun, startRunner } = useStands('runners')
 
@@ -64,7 +64,7 @@ describe('Playwright: globalSetup поднимает стенд, и гаснет
       'playwright.config.ts',
       "export default { testDir: './test/e2e', globalSetup: './test/global-setup.ts', reporter: 'line' }\n",
     )
-    /* Без обёртки: Playwright зовёт функцию без `this` и со своей настройкой в аргументе. */
+    /* No wrapper: Playwright calls the function without `this` and with its config as the argument. */
     project.write('test/global-setup.ts', "import stack from './stack.ts'\n\nexport default stack.assertReady\n")
     project.write(
       'test/e2e/stand.spec.ts',
@@ -94,12 +94,12 @@ test('воркер — часть прогона: правка исходник�
 
   it('на Bun', () => runSuite(process.execPath, ['--bun', PLAYWRIGHT, 'test']))
 
-  /* В CI пакета Node нет намеренно. */
+  /* The package's CI intentionally has no Node. */
   it.skipIf(NODE === null)('на Node', () => runSuite(NODE!, [PLAYWRIGHT, 'test']))
 })
 
 describe('Playwright без globalSetup: стенд проверяет сам `standTest`', () => {
-  /* Два файла по два теста, и у каждого свой `beforeAll`: без стенда не должен начаться ни один. */
+  /* Two files with two tests each, and each has its own `beforeAll`: without the stand none must start. */
   async function createSuite(options: string, limits?: Limits): Promise<FakeProject> {
     const project = await createProject(options, limits)
     symlinkSync(join(REPO, 'node_modules/@playwright'), join(project.root, 'node_modules/@playwright'))

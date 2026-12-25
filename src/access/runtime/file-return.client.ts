@@ -2,20 +2,22 @@ import { defineNuxtPlugin, useRouter } from 'nuxt/app'
 
 import { dropPendingFile, openPendingFile, type PendingFile, pendingFile } from '../client/file-return.ts'
 
-/* Файл открывается, когда сошлось оба: переход со входа дошёл и ничего не идёт, а страница, на которой он кончился, показана. События
-   загрузки Nuxt (`page:loading:*`) для этого не годятся: `<NuxtPage :key>` монтирует прежнюю страницу заново посреди перехода, и она
-   шлёт их за него, а за настоящей потом может не прислать вовсе. */
+/* The file opens when both hold: the navigation from sign-in has arrived and nothing else is in progress,
+   and the page it ended on is shown. Nuxt loading events (`page:loading:*`) don't work for this:
+   `<NuxtPage :key>` remounts the previous page in the middle of the navigation, and that page sends the
+   events on the navigation's behalf, and then may not send any at all for the real page. */
 export default defineNuxtPlugin((nuxtApp) => {
   const router = useRouter()
-  /* Файл, переход с которым уже дошёл, и показана ли страница, куда он дошёл. */
+  /* The file whose navigation has already arrived, and whether the page it arrived at is shown. */
   let arrived: PendingFile | undefined
   let isShown = false
 
-  /* Идёт ли переход, в том числе ждёт в middleware: публично Nuxt это не отдаёт, а сам узнаёт так же (`isNavigationPending`). */
-  // oxlint-disable-next-line no-underscore-dangle -- поле Nuxt
+  /* Whether a navigation is in progress, including waiting in middleware:
+     Nuxt doesn't expose this publicly and checks it the same way (`isNavigationPending`). */
+  // oxlint-disable-next-line no-underscore-dangle -- Nuxt field
   const isNavigating = (): boolean => nuxtApp._middlewareTo !== undefined
 
-  /* Задачей позже: страница может увести дальше из своего `onMounted`, и тогда ждём ту, куда увела. */
+  /* One task later: the page may navigate further from its `onMounted`, and then we wait for the one it went to. */
   function openWhenShown(): void {
     if (pendingFile() === undefined) return
     setTimeout(() => {
@@ -28,12 +30,12 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (file === undefined) return
     if (arrived !== file) {
       if (failure) {
-        /* Перебит другим переходом — решит тот. Отменён, и другого нет — файла не будет. */
+        /* Superseded by another navigation: that one decides. Cancelled with no other one: there will be no file. */
         if (!isNavigating()) dropPendingFile()
         return
       }
-      /* Дошёл не тот переход, которым отпустили со входа (на главную или сам вход с этим адресом возврата): человек ушёл в другое
-         место, и файл не должен свалиться на него там. */
+      /* The navigation that arrived is not the one by which the user was let go from sign-in (to the home page or
+         sign-in itself with this return path): the user went somewhere else, and the file must not drop on them there. */
       const origin = to.redirectedFrom ?? to
       if (origin.path !== '/' && origin.query.redirect !== file.path) {
         dropPendingFile()
@@ -47,7 +49,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     openWhenShown()
   })
 
-  /* Показанное до конца перехода — в том числе смонтированное заново — не в счёт: приход на страницу сбрасывает `isShown`. */
+  /* What was shown before the navigation ended, remounted pages included, doesn't count: arriving at a page resets `isShown`. */
   nuxtApp.hook('page:finish', () => {
     isShown = true
     openWhenShown()

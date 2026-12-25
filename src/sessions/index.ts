@@ -1,6 +1,7 @@
-/* СЕССИИ BETTER AUTH по таблице проекта: список, отзыв по `id` и конец пользователя. Токен наружу не уходит: браузер называет `id`, а
-   токен получает только `onEnded` на сервере. Строки удаляются своим запросом, мимо Better Auth, поэтому его хуки `session.delete` здесь
-   не срабатывают: всё, что должно случиться после конца сессии, — в `onEnded`. */
+/* BETTER AUTH SESSIONS over the project's table: list, revocation by `id` and the end of a user.
+   The token does not leave the server: the browser names an `id`, and only `onEnded` on the server
+   gets the token. Rows are deleted with our own query, bypassing Better Auth, so its `session.delete`
+   hooks do not fire here: everything that must happen after a session ends goes into `onEnded`. */
 
 import {
   type AnyRelations,
@@ -20,57 +21,58 @@ import type { AnyPgColumn, PgAsyncDatabase, PgQueryResultHKT, PgTable } from 'dr
 import { forbiddenAppError, notFoundAppError, unauthorizedAppError } from '../errors/server.ts'
 import { fits } from '../lists/columns.ts'
 
-/** Таблица `session` Better Auth: ключи — имена полей Better Auth, остальные колонки — проекта. */
+/** Better Auth `session` table: keys are Better Auth field names, the other columns are the project's. */
 export type SessionTable = PgTable & {
   id: AnyPgColumn<{ data: string; notNull: true }>
   userId: AnyPgColumn<{ data: string; notNull: true }>
   token: AnyPgColumn<{ data: string; notNull: true }>
-  /** Есть с плагином admin; без него входов «как» не бывает. */
+  /** Present with the admin plugin; without it there are no «sign in as» sign-ins. */
   impersonatedBy?: AnyPgColumn<{ data: string }>
   expiresAt: AnyPgColumn<{ data: Date }>
   createdAt: AnyPgColumn<{ data: Date }>
   updatedAt: AnyPgColumn<{ data: Date }>
 }
 
-/** Экземпляр drizzle проекта. */
+/** The project's drizzle instance. */
 export type SessionDatabase = Pick<PgAsyncDatabase<PgQueryResultHKT, AnyRelations>, 'select' | 'delete' | 'transaction'>
 
 export interface EndedSession {
   id: string
   token: string
-  /** Чья строка. У входа «как» это тот, под кем вошли, а не тот, кто вошёл. */
+  /** Whose row it is. For a «sign in as» sign-in it is the one signed in as, not the one who signed in. */
   userId: string
 }
 
 export interface EndedSessions {
-  /** Над кем действие. */
+  /** Whom the action is on. */
   userId: string
-  /** Удалённые строки. У `endUser` и `endImpersonated` бывает пустой: каскад уже всё снёс или сменилась только роль. */
+  /** Deleted rows. In `endUser` and `endImpersonated` it can be empty: the cascade has already removed all, or only the role changed. */
   sessions: EndedSession[]
 }
 
 export interface SessionsOptions<TTable extends SessionTable> {
   db: SessionDatabase
   table: TTable
-  /** После удаления строк: кадр вкладкам и закрытие их сокетов. */
+  /** After the rows are deleted: a frame to the tabs and closing their sockets. */
   onEnded: (ended: EndedSessions) => unknown
-  /** Показывать человеку входы администратора «как он» и давать их отзывать. */
+  /** Show a person the administrator's "as them" sign-ins and let the person revoke them. */
   showImpersonated?: boolean
 }
 
-/** Строка таблицы без токена. */
+/** Table row without the token. */
 export type ListedSession<TTable extends SessionTable> = Omit<InferSelectModel<TTable>, 'token'> & { current: boolean }
 
-/** Сессия, из которой спрашивают, — `event.context.session` как есть. */
+/** The session the request is made from: `event.context.session` as is. */
 export interface CurrentSession {
   id: string
-  /** Кто вошёл «как этот человек»; нет — обычный вход. */
+  /** Who signed in "as this person"; absent means an ordinary sign-in. */
   impersonatedBy?: string | null | undefined
 }
 
 /**
- * Под входом «как» личное человека — имя, фото, устройства — только читается: администратор смотрит его глазами, а не решает за него.
- * `revoke` и `revokeOthers` проверяют это сами; первой строкой поставьте её в ручки имени и фото.
+ * Under an "as" sign-in the person's own things (name, photo, devices) are read-only:
+ * the administrator sees through their eyes and does not decide for them.
+ * `revoke` and `revokeOthers` check this themselves; put it as the first line of the name and photo endpoints.
  */
 export function assertOwnVisit({ impersonatedBy }: Pick<CurrentSession, 'impersonatedBy'>): void {
   if (typeof impersonatedBy !== 'string') return
@@ -85,9 +87,9 @@ export function createSessions<TTable extends SessionTable>({
 }: SessionsOptions<TTable>) {
   const { impersonatedBy } = table
   const isOwn = impersonatedBy && isNull(impersonatedBy)
-  /* Что человек видит в списке, то он и отзывает: скрытый от него вход «как» для него не существует. */
+  /* What the person sees in the list is what they can revoke: an "as" sign-in hidden from them does not exist for them. */
   const visible = showImpersonated ? undefined : isOwn
-  /* Условие обязательно: без него `delete` снёс бы всю таблицу. */
+  /* The condition is mandatory: without it `delete` would wipe the whole table. */
   const remove = (executor: Pick<SessionDatabase, 'delete'>, where: SQL): Promise<EndedSession[]> =>
     executor.delete(table).where(where).returning({ id: table.id, token: table.token, userId: table.userId })
 
@@ -97,8 +99,8 @@ export function createSessions<TTable extends SessionTable>({
     return opened === undefined ? [] : remove(executor, opened)
   }
 
-  /* Чтение сессии бывает из cookie-кеша, и завершённая ещё минуты проходит обёртку ручки: без этой проверки чужая вкладка, которую человек
-     уже выгнал, завершила бы его живые сессии. */
+  /* A session read may come from the cookie cache, and an ended one still passes the endpoint wrapper for minutes: without this check
+     another tab that the person has already kicked out would end their live sessions. */
   async function requireAlive(
     executor: Pick<SessionDatabase, 'select'>,
     user: { id: string },
@@ -112,37 +114,40 @@ export function createSessions<TTable extends SessionTable>({
   }
 
   return {
-    /** Действующие сессии человека, свежие первыми; `current` — та, из которой спрашивают. */
+    /** The person's active sessions, newest first; `current` is the one the request comes from. */
     async list(user: { id: string }, current: CurrentSession): Promise<ListedSession<TTable>[]> {
       const rows = await db
         .select()
         .from<PgTable>(table)
         .where(and(eq(table.userId, user.id), visible, gt(table.expiresAt, new Date())))
         .orderBy(desc(table.updatedAt), desc(table.createdAt))
-      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- для обобщённой таблицы drizzle строку не выводит, а это она */
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- drizzle infers no row for a generic table; this is it */
       return (rows as Array<InferSelectModel<TTable> & { id: string; token: string }>).map(
         ({ token: _token, ...row }) => Object.assign(row, { current: row.id === current.id }),
       )
     },
 
-    /** Отзыв одной своей сессии. Чужая, скрытая и уже отозванная — 404; сама `current` уже завершена — 401; `current` — вход «как» — 403. */
+    /** Revokes one own session. Another's, hidden, revoked: 404; `current` already ended: 401; `current` is an «как» sign-in: 403. */
     async revoke(user: { id: string }, current: CurrentSession, id: string): Promise<void> {
       assertOwnVisit(current)
       await requireAlive(db, user, current)
-      /* `id` приходит из адреса, а негодный для колонки (`uuid`) Postgres не сравнит, а отвергнет ошибкой, то есть 500. */
+      /* `id` comes from the URL, and Postgres will not compare a value that is invalid for the column (`uuid`):
+         it rejects it with an error, that is, a 500. */
       const sessions = !fits(table.id, id)
         ? []
         : await db.transaction(async (tx) => {
             const own = await remove(tx, and(eq(table.id, id), eq(table.userId, user.id), visible)!)
-            /* Из какой сессии открыт вход «как», база не знает: в строке только кто вошёл (`impersonatedBy`), а связь с его сессией
-               лежит в cookie его браузера. Поэтому отзыв своей сессии кончает все входы «как», открытые этим человеком. */
+            /* The database does not know from which session an "as" sign-in was opened: the row holds only who signed in
+               (`impersonatedBy`), and the link to their session is in their browser's cookie. So revoking one's own
+               session ends all "as" sign-ins opened by this person. */
             return own.length === 0 ? own : [...own, ...(await removeOpenedBy(tx, user.id))]
           })
       if (sessions.length === 0) throw notFoundAppError('Сессия не найдена')
       await onEnded({ userId: user.id, sessions })
     },
 
-    /** «Выйти на других устройствах»: всё из списка, кроме `current`, и входы «как», открытые этим человеком. Отказы — как у `revoke`. */
+    /** "Sign out on other devices": everything in the list except `current`, plus the "as" sign-ins opened
+     * by this person. Refusals as in `revoke`. */
     async revokeOthers(user: { id: string }, current: CurrentSession): Promise<void> {
       assertOwnVisit(current)
       await requireAlive(db, user, current)
@@ -151,19 +156,19 @@ export function createSessions<TTable extends SessionTable>({
       if (sessions.length > 0) await onEnded({ userId: user.id, sessions })
     },
 
-    /** Бан, удаление: все сессии человека и входы «как», открытые им самим. */
+    /** Ban, deletion: all of the person's sessions and the "as" sign-ins they opened themselves. */
     async endUser(userId: string): Promise<void> {
       const sessions = await remove(db, or(eq(table.userId, userId), openedBy(userId))!)
       await onEnded({ userId, sessions })
     },
 
-    /** Смена роли: свои сессии остаются, а входы «как» кончаются — право на них дала прежняя роль. */
+    /** Role change: one's own sessions stay, while "as" sign-ins end: the right to them came from the previous role. */
     async endImpersonated(userId: string): Promise<void> {
       const sessions = await removeOpenedBy(db, userId)
       await onEnded({ userId, sessions })
     },
 
-    /** Потолок устройств: оставляет `keep` самых новых входов человека. Входы «как» не считает и не трогает. */
+    /** Device limit: keeps the person's `keep` newest sign-ins. Does not count or touch "as" sign-ins. */
     async evictOldest(userId: string, keep: number): Promise<void> {
       const excess = db
         .select({ id: table.id })

@@ -1,4 +1,4 @@
-/* МЕСТО НА ЭКРАНЕ: что обрезано, накрыто, слиплось или уехало за край. Знать проект правилам не нужно. */
+/* PLACE ON SCREEN: what is clipped, covered, stuck together or gone past the edge. The rules need no knowledge of the project. */
 
 import {
   clipperOf,
@@ -101,7 +101,7 @@ const textCut: Rule = ({ texts }, add) => {
   }
 }
 
-/* У карточки и плашки виден край: рамка, фон или обводка тенью. */
+/* A card and a badge have a visible edge: a border, a background or a shadow outline. */
 function hasEdge(element: Element): boolean {
   const { borderRightWidth, borderRightStyle, backgroundColor, boxShadow } = styleOf(element)
   return (
@@ -129,7 +129,7 @@ interface Line extends Rect {
   text: Text
 }
 
-/* Отдельные коробки, а не соседние куски одной строки («Петр<mark>ов</mark>»). */
+/* Separate boxes, not adjacent pieces of one line («Петр<mark>ов</mark>»). */
 function areApart(first: Element, second: Element): boolean {
   return [first, second].some((element) => {
     for (let node: Element | null = element; node; node = node.parentElement) {
@@ -140,7 +140,7 @@ function areApart(first: Element, second: Element): boolean {
   })
 }
 
-/* Между словами одной строки пробел бывает и внутри куска, у отдельных коробок по краям он не виден. */
+/* Between words of one line the space may also be inside a piece; for separate boxes it is not visible at the edges. */
 function areGlued(left: Text, right: Text): boolean {
   if (areApart(left.element, right.element)) {
     return /[\p{L}\d]$/u.test(left.raw.trim()) && /^[\p{L}\d]/u.test(right.raw.trim())
@@ -148,7 +148,7 @@ function areGlued(left: Text, right: Text): boolean {
   return /[а-яё]$/u.test(left.raw) && /^[А-ЯЁ][а-яё]{2}/u.test(right.raw)
 }
 
-/* Верхний текст просвечивает: под ним нет своего фона, и сверху не лежит кто-то третий. */
+/* The upper text shows through: it has no background of its own under it, and no third element lies on top. */
 function areMixed(first: Text, second: Text, x: number, y: number): boolean {
   const top = document.elementFromPoint(x, y)
   const [one, other] = [first.element, second.element]
@@ -171,10 +171,10 @@ function clashOf(first: Line, second: Line): 'вплотную' | 'внахлё�
 const linesOf = (text: Text, scrolled: boolean): Line[] =>
   cutBy(text.element, text.lines(), { scrolled }).map((rect) => ({ ...rect, text }))
 
-/* Сперва места столкновений по всей странице, прокрутка не в счёт; потом каждое — на экране: только там видно, кто сверху. */
+/* First the collision spots across the whole page, ignoring scroll; then each one on screen: only there can you see which is on top. */
 const textsClash: Rule = ({ height, texts }, add) => {
   const lines = texts.flatMap((text) => linesOf(text, false)).toSorted((a, b) => a.top - b.top)
-  /* Одна разметка — одна находка: в списке из тысячи строк хватит трёх попыток. */
+  /* One markup, one finding: in a list of a thousand rows three attempts are enough. */
   const tries = new Map<string, number>()
 
   const judge = (first: Text, second: Text): boolean => {
@@ -231,7 +231,7 @@ const textOverCell: Rule = ({ texts }, add) => {
 }
 
 const CAPTION = 'h1,h2,[role="tab"],button,[data-slot="title"],[data-slot="label"]'
-/* В таблице и в списке выбора многоточие законно: полное значение видно в карточке и в открытом списке. */
+/* In a table and in a select list an ellipsis is legitimate: the full value is visible in the card and in the open list. */
 const SHORT_BY_DESIGN = 'td,th,[role="listbox"],[role="combobox"],[aria-haspopup="listbox"]'
 
 const captionTruncated: Rule = ({ texts }, add) => {
@@ -244,14 +244,14 @@ const captionTruncated: Rule = ({ texts }, add) => {
       if (position === 'absolute' && element.clientWidth <= 1) return false
       return textOverflow === 'ellipsis' && overflowX !== 'visible' && element.scrollWidth > element.clientWidth + 2
     })
-    /* Строка списка или карточка из нескольких текстов — не подпись. */
+    /* A list row or a card made of several texts is not a caption. */
     if (!cut?.textContent?.trim() || texts.filter(({ element }) => caption.contains(element)).length > 2) continue
     if (cut.closest('[title]')) continue
     add('подпись усечена', caption, `видно ${cut.clientWidth} из ${cut.scrollWidth} px`)
   }
 }
 
-/* Кнопки шапки сжали заголовок до нуля или до пары букв. */
+/* Header buttons have squeezed the title to zero or to a couple of letters. */
 const titleLost: Rule = (_, add) => {
   for (const title of document.querySelectorAll('h1')) {
     const text = title.textContent?.trim() ?? ''
@@ -341,7 +341,7 @@ const iconOverLabel: Rule = ({ controls, texts }, add) => {
   }
 }
 
-/** Открытое поверх страницы: всё под ним закрыто по делу. */
+/** Opened on top of the page: everything under it is covered legitimately. */
 function openedOver(): Element | undefined {
   return [...document.querySelectorAll(POPUP)].findLast(
     (popup) =>
@@ -362,7 +362,7 @@ const controlCovered: Rule = ({ width, height, toasts, controls }, add) => {
     ),
     kindOf,
   )
-  /* Посередине прокрутки у одинаковых строк всё одинаково; отличиться могут первые и последние. */
+  /* In the middle of a scroll area identical rows are all alike; the first and last ones may differ. */
   const checked = [...byKind.values()].flatMap((same) =>
     same.length > 6 ? [...same.slice(0, 3), ...same.slice(-3)] : same,
   )
@@ -377,7 +377,7 @@ const controlCovered: Rule = ({ width, height, toasts, controls }, add) => {
       const isOwn = !top || control.contains(top) || top.contains(control) || top.closest('label')?.contains(control)
       return isOwn || (!toasts && top.closest(TOASTS)) ? undefined : top
     }
-    /* Строку в прокрутке закреплённая шапка закрывает по делу, пока её можно вывести на середину. */
+    /* A sticky header legitimately covers a row in a scroll area as long as the row can be brought to the middle. */
     control.scrollIntoView(SCROLL_TO)
     const cover = coverOf()
     if (!cover) continue
@@ -395,7 +395,7 @@ const controlCovered: Rule = ({ width, height, toasts, controls }, add) => {
   }
 }
 
-/** Подпись кнопки в две строки: на всех ширинах разом — замысел, на части — поломка. Судит провод ширины. */
+/** A button caption on two lines: at all widths it is by design, at only some it is breakage. The pass over the widths decides. */
 export const captionTorn: Rule = ({ controls, texts }, add) => {
   for (const control of controls) {
     if (!control.matches('button,a,[role="tab"]')) continue
@@ -420,7 +420,7 @@ export const LAYOUT: Rule[] = [
   seenUnderMouseOnly,
   iconOverFieldText,
   iconOverLabel,
-  /* Листают страницу, поэтому последними. */
+  /* They scroll the page, so they go last. */
   textsClash,
   controlCovered,
 ]

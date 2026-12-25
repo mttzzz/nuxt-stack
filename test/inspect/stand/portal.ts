@@ -1,4 +1,4 @@
-/* Страницы, которые нужны обходу целого портала: главная, карточка по ссылке, вход, роли, сессия. */
+/* Pages needed to crawl a whole portal: home, a card opened by link, sign-in, roles, session. */
 import type { StandPage } from './server.ts'
 
 export const PORTAL: Record<string, StandPage> = {
@@ -9,12 +9,12 @@ export const PORTAL: Record<string, StandPage> = {
     html: `<main><h1>Заказы</h1><table><tbody><tr id="row" tabindex="0" style="cursor:pointer"><td>№ 42</td><td>Стол</td></tr></tbody></table></main>`,
     script: () => kit.$('row').addEventListener('click', () => (location.href = '/orders/42')),
   },
-  /* Последняя кнопка строки — не меню, а удаление без вопроса. */
+  /* The last button in the row is not a menu but a delete without confirmation. */
   '/clients': {
     html: '<main><h1>Клиенты</h1><table><tbody><tr><td>Анна Ковалёва</td><td><button id="remove">Удалить</button></td></tr></tbody></table></main>',
     script: () => kit.on('remove', 'click', () => kit.save().catch(() => {})),
   },
-  /* Развилка: своей страницы нет. */
+  /* A fork: it has no page of its own. */
   '/fork': {
     html: '<main><h1>Сейчас откроем</h1></main>',
     script: () => location.replace('/ok-lists'),
@@ -24,7 +24,7 @@ export const PORTAL: Record<string, StandPage> = {
     html: '<main><h1>Премии отдела</h1><ul id="list">Загрузка…</ul></main>',
     script: () => kit.live('list', '/api/salary'),
   },
-  /* Вошедшего уводит на главную. */
+  /* Redirects a signed-in user to the home page. */
   '/auth/signin': {
     html: '<main><h1>Вход на портал</h1><p>Введите почту, пришлём код.</p></main>',
     script: () => {
@@ -63,7 +63,8 @@ export const PORTAL: Record<string, StandPage> = {
     html: '<main><h1>Сайт завода</h1><p>Адрес и телефон отдела продаж.</p></main>',
     script: () => document.documentElement.removeAttribute('class'),
   },
-  /* Содержимое — в ряду и в столбце флекса, посередине: так верстают вход. Вставленная поломка сжалась бы в них до нуля. */
+  /* The content is in a flex row and a flex column, centered: that is how a login page is laid out. An injected
+     defect would shrink to zero in them. */
   '/ok-row': {
     html: `<main style="display:flex;align-items:center;justify-content:center;min-height:90vh">
       <div style="flex:none;width:280px;padding:16px;border:1px solid #999"><h1>Вход в помощника</h1><p>Откройте портал из чата.</p></div>
@@ -75,7 +76,7 @@ export const PORTAL: Record<string, StandPage> = {
       <div style="position:relative;z-index:1;padding-top:18vh"><h1>Вход в портал</h1><p>Введите почту, пришлём код.</p></div>
     </main>`,
   },
-  /* Общий стиль проекта не даёт увидеть свою же поломку: самопроверка обязана это заметить. */
+  /* A project-wide style hides the self-test's own defect: the self-test must notice this. */
   '/blinding': {
     html: '<style>button { opacity: 1 !important }</style><main><h1>Настройки портала</h1><p>Название и адрес.</p></main>',
   },

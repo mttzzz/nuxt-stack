@@ -15,12 +15,13 @@ import { afterHtml, isReadBeforeCode } from './helpers/early-read.ts'
 import type { kit as Kit } from './helpers/session-kit.ts'
 import { type Failure, type SessionServer, startSessionServer } from './helpers/session-server.ts'
 
-/* Запрос «кто вошёл» уходит вместе с HTML, а ответ достаётся первому чтению приложения. Страница — скрипт пакета и настоящий клиент
-   Better Auth, который о раннем запросе ничего не знает; сбои устраивает сервер. То же в прод-сборке проекта — app.test.ts. */
+/* The "who is signed in" request goes out together with the HTML, and the answer goes to the app's first
+   read. The page is the package's script and a real Better Auth client, which knows nothing about the early
+   request; the server stages the failures. The same in a project's production build is in app.test.ts. */
 
 setDefaultTimeout(60_000)
 
-/* Глобал страницы: им пользуется только код внутри `page.evaluate`. */
+/* A page global: only code inside `page.evaluate` uses it. */
 declare const kit: typeof Kit
 
 const PAGES: RoutedPage[] = [
@@ -58,9 +59,9 @@ async function until(isDone: () => boolean, what: string, limitMs = 20_000): Pro
 
 interface Tab {
   page: Page
-  /** Ошибки, которых никто не поймал. */
+  /** Errors that nobody caught. */
   errors: string[]
-  /** Что приложение узнало о сессии, когда ответ получен: имя вошедшего и сколько сбоев чтения оно видело. */
+  /** What the app learned about the session once the answer arrived: the signed-in user's name and how many read failures it saw. */
   known: () => Promise<{ name?: string; failures: number }>
 }
 
@@ -89,10 +90,10 @@ async function openTab(browser: Browser, path: string, prepare?: (page: Page) =>
 
 const readsOf = (count: number, limitMs?: number) =>
   until(() => server.reads.length === count, `чтений сессии: ${String(count)}`, limitMs)
-/* Одинаковый запрос Chromium держит в очереди к своему кешу, пока прежний без ответа, — до 20 секунд. */
+/* Chromium keeps an identical request queued for its cache while the previous one is unanswered, for up to 20 seconds. */
 const AT_ONCE_MS = 5_000
 
-/** Первое чтение стор начинает нулевым таймером: следующий такой же срабатывает уже после него. */
+/** The store starts the first read with a zero timer: the next such timer fires after it. */
 const afterFirstRead = (page: Page): Promise<void> =>
   page.evaluate(
     () =>
@@ -108,7 +109,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
   })
   afterAll(() => browser?.close())
   const open = (path: string, prepare?: (page: Page) => Promise<unknown>) => openTab(browser, path, prepare)
-  /** Код страницы приходит позже, чем ушёл запрос из её HTML. */
+  /** The page code arrives later than the request from its HTML went out. */
   async function openEarly(path: string): Promise<Tab> {
     const release = server.holdCode()
     const tab = await open(path)
@@ -202,7 +203,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
     expect(await known()).toEqual({ name: 'Анна', failures: 0 })
   })
 
-  /* Часы ушли вперёд, а таймеры нет: так просыпается ноутбук и так вкладка возвращается по кнопке «Назад». */
+  /* The clock has moved forward but the timers have not: this is how a laptop wakes up and how a tab comes back via the Back button. */
   test.each([
     ['свежий ответ берут', 9_999, 1],
     ['ответу 10 секунд — спрашивают заново', 10_000, 2],
@@ -275,7 +276,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
   test('вкладка прежней выкатки открыла ссылку в новой: у той свой запрос и свой ответ', async () => {
     const first = await open('/orders')
     await first.known()
-    /* Выкатка: у кода страницы новое имя. */
+    /* Rollout: the page code has a new name. */
     server.codeFile = 'kit.v2.js'
     server.answer = () => signedIn(`чтение ${String(server.reads.length)}`)
     const release = server.holdCode()
@@ -305,7 +306,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
     expect(server.reads).toEqual([])
   })
 
-  /* WebKit стека у таких ошибок не пишет. */
+  /* WebKit writes no stack for such errors. */
   test.if(name === 'chromium')(
     'ответ отдан — и скрипта нет в стеках сетевых сбоев: по ним Sentry узнаёт issue',
     async () => {
@@ -319,7 +320,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
 })
 
 test('страница вернулась из кеша «назад — вперёд»: сессию спрашивает заново, прежний ответ ей не достаётся', async () => {
-  /* Кеш есть только у полного Chromium, и Playwright его выключает. */
+  /* Only full Chromium has this cache, and Playwright turns it off. */
   const browser = await chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] })
   try {
     const { page, known } = await openTab(browser, '/orders')
@@ -347,7 +348,7 @@ describe('текст скрипта', () => {
     expect(text).not.toMatch(/<\/script|<!--/i)
   })
 
-  /* Он едет в HTML каждой страницы. */
+  /* It ships in the HTML of every page. */
   test('не больше двух килобайт до сжатия', () => {
     expect(script().length).toBeLessThan(2_000)
   })
@@ -360,7 +361,7 @@ describe('настройка проекта', () => {
   })
   afterAll(() => removeFixture(dir))
 
-  /** Что модуль положил бы в <head> страниц. */
+  /** What the module would put into the <head> of pages. */
   async function headOf(options: AccessOptions, { baseURL = '/', dev = false } = {}): Promise<string> {
     const nuxt = await loadNuxt({ cwd: dir, dev, ready: false, overrides: { app: { baseURL } } })
     try {
@@ -401,7 +402,7 @@ describe('какие страницы открыты', () => {
     { path: '/help', meta: { access: 'public' }, children: [{ path: '' }, { path: 'api' }] },
     { path: '/team', children: [{ path: 'jobs', meta: { access: 'public' } }] },
     { path: '/auth/signin', meta: { access: 'public' } },
-    /* Подходит любому адресу, хотя роутер покажет по нему свою страницу. */
+    /* Matches any address, although the router will show its own page for it. */
     { path: '/:slug(.*)*', meta: { access: 'public' } },
   ]
 

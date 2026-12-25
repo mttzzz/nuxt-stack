@@ -8,7 +8,8 @@ import { printable, printableLine } from './utils/server-text.ts'
 
 export { createLogThrottle } from './utils/log-throttle.ts'
 
-/* Серверный логгер. `debug` в проде молчит, `info` — строка и крошка для следующих событий, `warn` и `error` — ещё и issue. */
+/* Server logger. `debug` is silent in production, `info` is a line and a breadcrumb for later events,
+   `warn` and `error` are also an issue. */
 
 export interface Logger {
   debug: LogMethod
@@ -21,7 +22,7 @@ const sdk: ReportingSdk = { addBreadcrumb, captureException, getCurrentScope, is
 const isProduction = process.env.NODE_ENV === 'production'
 const loggers = new Map<string, Logger>()
 
-/* Мимо инструментирования консоли: иначе `captureConsoleIntegration` завела бы по той же строке второй issue. */
+/* Bypasses console instrumentation: otherwise `captureConsoleIntegration` would create a second issue for the same line. */
 function print(method: keyof Logger, tag: string, message: string, args: unknown[]): void {
   const values = [message, ...args]
   const line = isProduction ? [printableLine(values)] : values.map((value) => printable(value, method))

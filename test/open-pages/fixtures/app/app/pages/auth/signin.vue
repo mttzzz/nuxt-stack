@@ -5,11 +5,11 @@ import SignInForm from '@mttzzz/nuxt-stack/sign-in/form'
 definePageMeta({ layout: false, access: 'public' })
 useHead({ title: 'Вход' })
 
-/* Параметры читаются один раз: чего нет в HTML с сервера, того не будет и на экране. */
+/* The parameters are read once: what is not in the server HTML will not be on screen either. */
 const { query } = useRoute()
 const notice = query.sig ? { text: 'Приложение просит доступ' } : undefined
 
-/* Рождается на сервере: браузер обязан взять его из данных страницы, а не придумать своё. */
+/* Born on the server: the browser must take it from the page data, not make up its own. */
 const hint = useState('hint', () => `Запрос ${Math.random()}`)
 
 const send = (email: string, options: AuthFetchOptions) =>

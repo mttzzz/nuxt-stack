@@ -1,6 +1,6 @@
 import { provideAccess, type SessionStore } from '@mttzzz/nuxt-stack/access/client'
 
-/* Стор сессии, каким его отдаёт клиент Better Auth. */
+/* The session store as the Better Auth client returns it. */
 export default defineNuxtPlugin(() => {
   const session = shallowRef<SessionStore>({ data: null, error: null, isPending: true, isRefetching: false, refetch })
 

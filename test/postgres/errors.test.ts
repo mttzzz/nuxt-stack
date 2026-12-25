@@ -12,13 +12,13 @@ import {
 } from '../../src/postgres/index.ts'
 import { isUnstorableText } from '../../src/postgres/sql-state.ts'
 
-/* Ошибки — настоящие, от Postgres дорожки через Drizzle: форму обёртки и место кода решают они, а не тест. */
+/* The errors are real, from the lane's Postgres via Drizzle: they, not the test, decide the wrapper's shape and where the code sits. */
 
 const client = createPostgresClient({ applicationName: 'nuxt-stack-test', max: 1 })
 const db = drizzle({ client })
 
 beforeAll(async () => {
-  /* Одно соединение на пул, поэтому временные таблицы видны всем запросам файла. */
+  /* One connection per pool, so temporary tables are visible to all queries in the file. */
   await db.execute(sql`create temp table parents (id int primary key)`)
   await db.execute(sql`create temp table children (parent_id int references parents (id))`)
   await db.execute(sql`insert into parents values (1)`)

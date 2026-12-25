@@ -1,5 +1,5 @@
 import { componentPreload } from '@mttzzz/nuxt-stack/test/component'
-/* Статический import поднимается выше вызова: vue загружается без DOM. */
+/* A static import is hoisted above the call: vue loads without a DOM. */
 import { ref } from 'vue'
 
 await componentPreload()

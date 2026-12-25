@@ -1,12 +1,14 @@
-/* ПОЛОМКИ, КОТОРЫЕ ВИДНО С ОДНОГО ВЗГЛЯДА, и те же вещи, сделанные верно. На каждой странице одна поломка, и своё правило обязано её назвать. */
+/* BREAKAGES VISIBLE AT A GLANCE, and the same things done right. Each page has one breakage,
+   and its rule must name it. */
 
-/** Поломка и правило, которое её называет. */
+/** A breakage and the rule that names it. */
 export interface Defect {
   rule: string
   html: string
 }
 
-/* Оболочка портала: вынута из потока, `body` под ней нулевой высоты, листается только её тело. На такой правило однажды сочло обрезанным всё. */
+/* The portal shell: taken out of the flow, `body` under it has zero height, only the shell's body scrolls.
+ * On such a page a rule once judged everything to be clipped. */
 const shell = (header: string, body: string): string => `
 <style>
   html, body { height: auto; margin: 0 }
@@ -48,7 +50,7 @@ export const DEFECTS: Record<string, Defect> = {
       </div>`,
     ),
   },
-  /* `body` ростом в экран, а содержимое длиннее: режет его окно, а не `body`. */
+  /* `body` is as tall as the screen and the content is longer: the window clips it, not `body`. */
   '/overlap-past-body': {
     rule: 'тексты наехали',
     html: `<style>html, body { height: 100% } body { overflow-x: hidden }</style>
@@ -157,7 +159,7 @@ export const DEFECTS: Record<string, Defect> = {
   },
 }
 
-/** Поломки, которых не видно ни с одного взгляда на правильной ширине: на компьютере всё на месте. */
+/** Breakages that cannot be seen at a glance at the right width: on a computer everything is in place. */
 export const PHONE_ONLY: Record<string, Defect> = {
   '/phone-only': {
     rule: 'за краем',
@@ -170,7 +172,7 @@ export const PHONE_ONLY: Record<string, Defect> = {
   },
 }
 
-/** Правильные страницы: на них обязаны молчать все правила. */
+/** Correct pages: all rules must stay silent on them. */
 export const CORRECT: Record<string, string> = {
   '/ok-clip': `<main>
     <div style="display:flex;gap:8px;align-items:center">
@@ -205,7 +207,7 @@ export const CORRECT: Record<string, string> = {
     <p>Ключ партнёра:</p><code>3f2504e0-4f89-41d3-9a0c-0305e82c3301</code>
     <p>Заказ ORD-2026-000123, договор 001ИЕ-25к</p><p>check@example.com</p>
   </main>`,
-  /* Вынутое из потока обычные предки не режут, как бы малы они ни были. */
+  /* Ordinary ancestors do not clip what is taken out of the flow, however small they are. */
   '/ok-fixed': `<main>
     <h1>Переписка</h1><p>Здравствуйте, когда доставка?</p>
     <div style="width:60px;height:20px;overflow:hidden"><button style="position:fixed;right:16px;bottom:16px">Ответить клиенту</button></div>
@@ -213,12 +215,12 @@ export const CORRECT: Record<string, string> = {
       <span style="position:absolute;left:0;top:20px;white-space:nowrap">Ответим в течение дня</span>
     </div></div>
   </main>`,
-  /* Чужой виджет: каким бы он ни был, осмотр просили на него не смотреть. */
+  /* A third-party widget: whatever it is like, the inspection was asked not to look at it. */
   '/ok-ignored': `<main>
     <h1>Доставка</h1><p>Склад на проспекте</p>
     <div data-inspect-ignore><p style="color:#eee">undefined</p><a href="/cals">Карта</a><div style="cursor:pointer">+</div></div>
   </main>`,
-  /* Подпись в две строки на любой ширине — замысел. */
+  /* A two-line caption at any width is intentional. */
   '/ok-caption': '<main><h1>Быстрые действия</h1><button style="width:110px;height:60px">Новый заказ</button></main>',
   /* An icon button whose caption is left to a screen reader on a phone. */
   '/ok-reader-caption': `<main><h1>Заказ</h1><button style="position:relative;width:60px;height:60px;padding:0"><svg width="20" height="20"><rect width="20" height="20"/></svg><span

@@ -2,8 +2,8 @@ import { defineGuard } from './guard.ts'
 import { closing, findCalls, valueEnd } from './source.ts'
 
 /**
- * С заданным `logger.level` Better Auth печатает каждый отказ («Этой почты нет в портале») ещё и своим журналом, мимо `logger.log`: опечатка в
- * адресе приходит ошибкой в Sentry. Уровень по умолчанию — тот же `warn`.
+ * With `logger.level` set, Better Auth also prints every rejection («Этой почты нет в портале») to its own log, bypassing `logger.log`:
+ * a typo in an address arrives in Sentry as an error. The default level is the same `warn`.
  */
 export const authLogGuard = defineGuard('Журнал входа', (project) => ({
   'у betterAuth не задан logger.level'() {

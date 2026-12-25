@@ -1,19 +1,19 @@
 import postgres from 'postgres'
 
 export interface PostgresClientOptions<Types extends Record<string, postgres.PostgresType>> {
-  /** Имя в `pg_stat_activity`: по нему видно, чьи это соединения. */
+  /** Name in `pg_stat_activity`: it shows whose connections these are. */
   applicationName: string
-  /** По умолчанию — `POSTGRES_URL`. */
+  /** Defaults to `POSTGRES_URL`. */
   url?: string | undefined
   max?: number
   idleTimeoutSeconds?: number
-  /** Срок запроса вместе с ожиданием соединения; дольше — отмена и ошибка `QUERY_TIMEOUT`. */
+  /** Query deadline including the wait for a connection; past it: cancellation and a `QUERY_TIMEOUT` error. */
   queryTimeoutSeconds?: number
-  /** Свои парсеры типов postgres.js. */
+  /** Custom postgres.js type parsers. */
   types?: Types
 }
 
-/** Пул postgres.js для приложения за PgBouncer в режиме transaction. Соединение открывает первый запрос, а не вызов. */
+/** postgres.js pool for an app behind PgBouncer in transaction mode. The first query opens a connection, not the call. */
 export function createPostgresClient<Types extends Record<string, postgres.PostgresType> = {}>({
   applicationName,
   url = process.env.POSTGRES_URL,
@@ -25,16 +25,16 @@ export function createPostgresClient<Types extends Record<string, postgres.Postg
   if (!url) throw new Error('не задан адрес базы: переменная POSTGRES_URL или опция url')
   return postgres(url, {
     max,
-    /* После каждой транзакции пулер отдаёт серверное соединение другому клиенту: именованный prepared statement остался бы там. */
+    /* After every transaction the pooler hands the server connection to another client: a named prepared statement would stay there. */
     prepare: false,
-    /* Простаивающий клиент серверного соединения не держит, а новое стоит TLS и SCRAM: с коротким простоем их платил бы первый
-       запрос после каждой паузы. */
+    /* An idle client holds no server connection, while a new one costs TLS and SCRAM: with a short idle timeout
+       the first request after every pause would pay for them. */
     idle_timeout: idleTimeoutSeconds,
     max_lifetime: 30 * 60,
-    /* Форма и джиттер библиотеки, но потолок паузы 2 с вместо 20: иначе после долгого отказа пулера приложение ещё 10–20 с не видит,
-       что база вернулась. */
+    /* The library's formula and jitter, but the pause ceiling is 2 s instead of 20: otherwise after a long pooler
+       outage the app would not see for another 10–20 s that the database is back. */
     backoff: (retries: number) => (0.5 + Math.random() / 2) * Math.min(3 ** retries / 100, 2),
-    /* Соединение, умершее без RST, держало бы запрос до ~15 минут TCP-ретрансмитов. */
+    /* A connection that died without an RST would hold a query for up to ~15 minutes of TCP retransmits. */
     query_timeout: queryTimeoutSeconds,
     connection: { application_name: applicationName },
     onnotice: () => {},

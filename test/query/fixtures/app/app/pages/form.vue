@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* Форма, где всё чтение — селект: `?closed` — в закрытом окне, `?own` — о сбое скажет сама. */
+/* A form where the only read is a select's: `?closed` — in a closed modal, `?own` — reports a failure itself. */
 import { useSelectSearch } from '@mttzzz/nuxt-stack/tables'
 
 const { query } = useRoute()

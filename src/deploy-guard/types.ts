@@ -1,41 +1,43 @@
-/** Цвета экрана, который guard рисует до старта приложения: CSS проекта ещё нет. */
+/** Colors of the screen the guard draws before the app starts: the project's CSS is not there yet. */
 export interface ScreenPalette {
-  /** Фон. */
+  /** Background. */
   bg: string
-  /** Текст. */
+  /** Text. */
   fg: string
-  /** Заметка под кнопкой, текст долгой загрузки. */
+  /** Note under the button, the text shown when loading takes long. */
   muted: string
-  /** Заголовок, фон кнопки, точки загрузки. */
+  /** Heading, button background, loading dots. */
   accent: string
-  /** Текст кнопки. */
+  /** Button text. */
   onAccent: string
-  /** Рамка поля с адресом. */
+  /** Border of the address field. */
   line: string
-  /** Фон поля с адресом. */
+  /** Background of the address field. */
   fieldBg: string
 }
 
 export interface DeployGuardOptions {
   /**
-   * Вид экрана загрузки и экранов «Страница не загрузилась» и «Браузер устарел». Незаданный цвет — из нейтральной палитры; годятся и
-   * переменные CSS: `var(--my-bg, #fff)`.
+   * Look of the loading screen and of the «Страница не загрузилась» and «Браузер устарел» screens. An unset
+   * color comes from the neutral palette; CSS variables work too: `var(--my-bg, #fff)`.
    */
   theme?: {
     light?: Partial<ScreenPalette>
     dark?: Partial<ScreenPalette>
-    /** Семейство шрифта приложения. Сам файл guard не грузит: если CSS проекта не доехал, экран рисует системный шрифт. */
+    /** App font family. The guard does not load the font file itself: if the project's CSS did not arrive,
+     *  the screen uses the system font. */
     font?: string
   }
-  /** Сколько видимого времени ждать приложение, прежде чем сообщить `app:load-timeout`. 0 — не следить. По умолчанию 45 000. */
+  /** How much visible time to wait for the app before reporting `app:load-timeout`. 0: do not watch. Default: 45 000. */
   loadTimeoutMs?: number
   /**
-   * Пути файлов с хешем в имени, им `Cache-Control: immutable`. Дополняет `/_nuxt/` и `/_fonts/`.
+   * Paths of files with a hash in the name; they get `Cache-Control: immutable`. Adds to `/_nuxt/` and `/_fonts/`.
    */
   immutablePrefixes?: string[]
   /**
-   * Публичный адрес бакета, куда выкатка публикует чанки: `https://my-app.fra1.digitaloceanspaces.com`. Файлы прошлых сборок, которых в
-   * образе уже нет, сервер отдаёт оттуда. С CDN не нужен: сервер возьмёт их по `app.cdnURL`.
+   * Public URL of the bucket the rollout publishes chunks to: `https://my-app.fra1.digitaloceanspaces.com`.
+   * The server serves files of past builds that are no longer in the image from there. Not needed with a CDN:
+   * the server gets them from `app.cdnURL`.
    */
   oldChunksFrom?: string
 }

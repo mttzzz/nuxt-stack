@@ -6,7 +6,7 @@ import { processesOf } from '../../src/test/stack/processes.ts'
 import { until } from '../stack/helpers/stands.ts'
 import { createProject, type Project, removeProjects, run, start } from './helpers/project.ts'
 
-/* Маленькие проекты и настоящие процессы: `bun run`, `bun test`, `playwright test`, git. */
+/* Small projects and real processes: `bun run`, `bun test`, `playwright test`, git. */
 
 setDefaultTimeout(300_000)
 afterEach(removeProjects)
@@ -16,7 +16,7 @@ const RED_TEST = "import { expect, it } from 'bun:test'\n\nit('считает Н
 
 const PROCESSES = join(import.meta.dirname, '../../src/test/stack/processes.ts')
 
-/** Программа вместо линтера: говорит `text` и выходит с `code`. */
+/** A program in place of the linter: prints `text` and exits with `code`. */
 const says = (text: string, code: number): string => `console.log(${JSON.stringify(text)})\nprocess.exit(${code})\n`
 const OK = { 'ok.ts': says('чисто', 0) }
 
@@ -101,7 +101,7 @@ describe('итог', () => {
       scripts: { lint: 'bun self.ts', 'test:unit': 'bun runner.ts' },
       files: {
         'self.ts': "process.kill(process.pid, 'SIGKILL')\n",
-        /* Сам `bun run`: код выхода у него тогда пустой. */
+        /* `bun run` itself: its exit code is then empty. */
         'runner.ts': `import { argvOf, parentOf } from '${PROCESSES}'
 let pid = process.pid
 while (!argvOf(pid).includes('--no-orphans')) pid = parentOf(pid)
@@ -117,7 +117,7 @@ process.kill(pid, 'SIGKILL')
 })
 
 describe('какие проверки идут', () => {
-  /* Каждая ждёт остальных: по очереди не дождалась бы ни одна. */
+  /* Each one waits for the others: run one after another, none would ever see the rest arrive. */
   const MEET = `import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 const [name, ...others] = process.argv.slice(2)
 mkdirSync('.tmp', { recursive: true })
@@ -223,7 +223,7 @@ describe('--full', () => {
     'test:integration': 'bun heavy.ts integration',
     'test:e2e': 'bun heavy.ts e2e',
   }
-  /* База у наборов одна: второй не вправе застать первый. */
+  /* The suites share one database: the second must not find the first still running. */
   const HEAVY = `import { existsSync, rmSync, writeFileSync } from 'node:fs'
 if (existsSync('.tmp/busy')) throw new Error('база занята другим набором')
 writeFileSync('.tmp/busy', '')
@@ -352,7 +352,7 @@ describe('чего нет на диске, то не проверено', () => 
     expect(project.result()).toMatchObject({ outcome: 'incomplete', missing: ['AGENTS.md', 'docs/a.md'] })
     expect(code).toBe(1)
 
-    /* Удалил сам — git это знает. */
+    /* Deleted it yourself: git knows that. */
     project.git('rm', '-q', '--cached', 'docs/a.md', 'AGENTS.md')
     expect(await run(project, ['check'])).toMatchObject({ code: 0 })
   })
@@ -378,7 +378,7 @@ describe('чего нет на диске, то не проверено', () => 
 })
 
 describe('прерванная', () => {
-  /* Шаг глух к сигналам, а его ребёнок ушёл в свою сессию — как браузер или сервер. */
+  /* The step ignores signals, and its child has moved to its own session, like a browser or a server. */
   const HANGS = `import { spawn } from 'node:child_process'
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => {})
 spawn('sh', ['-c', 'trap "" INT TERM HUP; while :; do sleep 1; done'], { detached: true, stdio: 'ignore' })
@@ -404,7 +404,7 @@ setInterval(() => {}, 1_000)
   it.each([
     ['SIGINT', 130],
     ['SIGTERM', 130],
-    /* Сказать об этом уже некому, но и остаться ничего не должно. */
+    /* There is no one left to report this to, but nothing must be left behind either. */
     ['SIGKILL', null],
   ] as const)('%s: от проверок ничего не остаётся, и прежнего итога тоже', async (signal, expected) => {
     const project = createProject({

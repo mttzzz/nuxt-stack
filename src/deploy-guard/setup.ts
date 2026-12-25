@@ -14,11 +14,12 @@ import type { DeployGuardOptions } from './types.ts'
 
 const DEFAULT_LOAD_TIMEOUT_MS = 45_000
 
-/* Свой шаблон проекта главнее: и файл, и `spaLoadingTemplate`, в том числе `false` — пустая страница. Файл ищем там же, где Nuxt. */
+/* The project's own template takes precedence: both the file and `spaLoadingTemplate`, including `false`,
+   an empty page. We look for the file where Nuxt does. */
 function setupLoadingScreen(theme: DeployGuardOptions['theme'], nuxt: Nuxt): void {
   const { options } = nuxt
   if (options.spaLoadingTemplate !== null) return
-  // oxlint-disable-next-line no-underscore-dangle -- другого списка слоёв у Nuxt нет
+  // oxlint-disable-next-line no-underscore-dangle -- Nuxt has no other list of layers
   const own = options._layers.map(({ config }) =>
     resolve(config.srcDir, config.dir?.app ?? 'app', 'spa-loading-template.html'),
   )
@@ -29,12 +30,12 @@ function setupLoadingScreen(theme: DeployGuardOptions['theme'], nuxt: Nuxt): voi
     getContents: () => buildLoadingScreen(theme),
   })
   options.spaLoadingTemplate = dst
-  /* Проект завёл свой при работающем `nuxt dev`: Nuxt смотрит уже на наш файл, поэтому нужен перезапуск. */
+  /* The project added its own template while `nuxt dev` is running: Nuxt already points at our file, so a restart is needed. */
   options.watch.push(...own)
 }
 
-/* Вкладка переживает выкатку и сбой CDN. Сервер: заголовки кеша, `x-app-build-id`, ассеты со своего origin для автоповтора. Браузер:
-   inline-скрипты до монтирования, плагин после. */
+/* A tab survives a rollout and a CDN failure. Server: cache headers, `x-app-build-id`, assets from its own
+   origin for the auto-retry. Browser: inline scripts before mount, the plugin after. */
 export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void {
   const resolver = createResolver(import.meta.url)
   const { immutablePrefixes = [], oldChunksFrom = '', theme } = options
@@ -48,14 +49,15 @@ export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void 
   addRendererPlugin(resolver.resolve('./runtime/server/origin-retry.ts'))
   setupLoadingScreen(theme, nuxt)
 
-  /* В dev чанки падают при каждой пересборке Vite, перезагрузки и экраны там только мешают. */
+  /* In dev, chunks fail on every Vite rebuild; reloads and screens would only get in the way there. */
   if (nuxt.options.dev) {
     return
   }
   setupOldChunks(nuxt)
 
-  /* Перезагрузка упавшего перехода — наша: у Nuxt 4.7.1 она отменяет навигацию, которую человек уже начал (nuxt/nuxt#37510), и не знает
-     второго пути мимо CDN. `manual` оставляет хук `app:chunkError`. */
+  /* Reloading a failed navigation is our job: Nuxt 4.7.1 cancels a navigation the user has already started
+     (nuxt/nuxt#37510), and knows no second route that bypasses the CDN. `manual` keeps the `app:chunkError`
+     hook. */
   nuxt.options.experimental.emitRouteChunkError = 'manual'
   addPlugin({ src: resolver.resolve('./runtime/plugin.client.ts'), mode: 'client' })
   addPlugin({ src: resolver.resolve('./runtime/first-screen.client.ts'), mode: 'client' })

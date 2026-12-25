@@ -4,16 +4,16 @@ import { fontOf, palettesOf } from './helpers.ts'
 const colors = ({ bg, accent, muted }: ScreenPalette): string =>
   `--sdg-bg:${bg};--sdg-accent:${accent};--sdg-muted:${muted}`
 
-/* Экран, пока приложение не смонтировано: едет entry или `waitForSession` ждёт сессию. Только HTML и CSS — он нужен раньше любого скрипта.
-   Снимает его Nuxt, когда готова первая страница.
+/* The screen shown while the app isn't mounted: the entry is still loading or `waitForSession` waits for the session. HTML and CSS only —
+   it is needed before any script. Nuxt removes it when the first page is ready.
 
-   - Сразу виден один фон: точки ждут 0,6 с, и быстрая загрузка не мигает. `visibility`, а не только `opacity`: до невидимой ссылки не
-     дойти и с клавиатуры.
-   - Стили раньше разметки: браузер вправе показать страницу, разобрав её до середины.
-   - Пустой `<canvas>` — ради Safari. Пока содержимого мало, а объявленные веб-шрифты не загружены, WebKit ничего не рисует: ни этот экран, ни
-     само приложение (`LocalFrameView::checkAndDispatchDidReachVisuallyNonEmptyState`). Холст он считает содержимым.
-   - Тему выбирает так же, как `openScreen` (helpers.ts): класс на <html>, без него — система; `light` главнее `dark`.
-   - `z-index` ниже экранов guard и оверлея ошибок Vite. */
+   - At first only the background is visible: the dots wait 0.6 s, so a fast load doesn't blink. `visibility`, not just `opacity`: an
+     invisible link must not be reachable from the keyboard either.
+   - Styles come before the markup: a browser may show a page after parsing only half of it.
+   - The empty `<canvas>` is for Safari. While there is little content and the declared web fonts aren't loaded, WebKit paints nothing:
+     neither this screen nor the app itself (`LocalFrameView::checkAndDispatchDidReachVisuallyNonEmptyState`). It counts a canvas as content.
+   - The theme is chosen the same way as in `openScreen` (helpers.ts): the class on <html>, without it the system; `light` beats `dark`.
+   - `z-index` is below the guard screens and the Vite error overlay. */
 export function buildLoadingScreen(theme: DeployGuardOptions['theme']): string {
   const { light, dark } = palettesOf(theme)
   const css = `
@@ -32,7 +32,7 @@ export function buildLoadingScreen(theme: DeployGuardOptions['theme']): string {
   @keyframes sdg-pulse{0%,60%,100%{opacity:.25}20%{opacity:1}}
   @media (prefers-reduced-motion:reduce){[data-sdg-loading] i{animation:none;opacity:.6}}
 `
-  /* `<` в значении не закроет тег: в CSS он пишется и так. */
+  /* `<` in a value won't close the tag: CSS allows writing it this way too. */
   return `<style>${css.replaceAll('<', String.raw`\3c `)}</style>
 <div data-sdg-loading role="status" aria-busy="true" aria-label="Загрузка">
   <canvas aria-hidden="true"></canvas>

@@ -4,12 +4,12 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { refuseQuery } from './refusal.ts'
 import { calendarDay, type Day, parseDay, startOfDay } from './zone.ts'
 
-/* ДНИ И МОМЕНТЫ. Правая граница — «раньше следующего дня»: `between` до полуночи терял последний день. */
+/* DAYS AND INSTANTS. The right bound is "earlier than the next day": `between` up to midnight lost the last day. */
 
 const STAMP =
   /^(?<date>\d{4}-\d{2}-\d{2})(?:[ T](?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2})(?:\.\d{1,9})?)?(?:Z|[+-](?<offset>\d{2})(?::?[0-5]\d){0,2})?)?$/u
 
-/** Дата или время, которые Postgres разберёт: вид `toISOString` и текст самой базы. */
+/** A date or time that Postgres will parse: the `toISOString` form and the database's own text. */
 export function isCalendarStamp(text: string): boolean {
   if (text === 'infinity' || text === '-infinity') return true
   const groups = STAMP.exec(text)?.groups
@@ -24,23 +24,23 @@ export function isCalendarStamp(text: string): boolean {
   )
 }
 
-/* Годы дальше этих превращают границу в текст, который Postgres не примет: год ноль, год из пяти цифр. */
+/* Years beyond these turn a bound into text that Postgres will not accept: year zero, a five-digit year. */
 export function parseFilterDay(text: string): Day | undefined {
   const day = parseDay(text)
   return day !== undefined && day.year >= 1000 && day.year <= 9998 ? day : undefined
 }
 
-/** `'date'` — дата без времени (в колонке времени лежит полночью UTC); `{ moment }` — момент, дни которого считаются в этой зоне. */
+/** `'date'` is a date without time (midnight UTC in a time column); `{ moment }` is a moment whose days are counted in this zone. */
 export type DateKind<Context = never> = 'date' | { moment: string | ((context: Context) => string | null | undefined) }
 
 export interface DateRange<TBound = string | Date> {
-  /** `YYYY-MM-DD` — с начала этого дня; `Date` — готовая граница момента, включительно. */
+  /** `YYYY-MM-DD`: from the start of this day; `Date`: a ready-made moment bound, inclusive. */
   from?: TBound | null | undefined
-  /** `YYYY-MM-DD` — по конец этого дня; `Date` — готовая граница момента, не включительно. */
+  /** `YYYY-MM-DD`: through the end of this day; `Date`: a ready-made moment bound, exclusive. */
   to?: TBound | null | undefined
 }
 
-/** Момент, с которого день `side: 'from'` начался или `side: 'to'` уже кончился. */
+/** The moment from which the day has started (`side: 'from'`) or has already ended (`side: 'to'`). */
 function edgeOf(value: string, side: 'from' | 'to', zone: string | null | undefined): Date {
   const parsed = parseFilterDay(value)
   if (parsed === undefined) refuseQuery('Дата фильтра — в виде ГГГГ-ММ-ДД')
@@ -48,8 +48,9 @@ function edgeOf(value: string, side: 'from' | 'to', zone: string | null | undefi
 }
 
 /**
- * Дни `YYYY-MM-DD` — моментами `[from, to)`: день `to` входит целиком. Для сервиса, который фильтрует сам; пустая граница пропущена,
- * негодный день — 400, негодная зона — UTC. У пресета то же отдаёт `presetBounds`.
+ * `YYYY-MM-DD` days as moments `[from, to)`: the `to` day is included in full. For a service that does its
+ * own filtering; an empty bound is omitted, an invalid day is a 400, an invalid zone means UTC.
+ * For a preset, `presetBounds` returns the same.
  */
 export function dayBounds(
   { from, to }: DateRange<string>,
@@ -67,8 +68,8 @@ function bound(
 ): SQL {
   const operator = side === 'from' ? sql`>=` : sql`<`
   if (value instanceof Date) {
-    /* Момент на колонке без времени Postgres обрезает до дня по UTC, а «дату без времени» моменты чужой зоны сдвигают на соседний
-       день: в обоих случаях суммы неверны молча. */
+    /* On a column without time Postgres truncates a moment to its UTC day, and moments from another zone shift
+       a "date without time" to the adjacent day: in both cases the sums are silently wrong. */
     if (kind === 'date' || column.getSQLType() === 'date') {
       throw new Error(
         "[nuxt-stack] dateRangeWhere: границы Date — только для моментов (колонка времени и kind: { moment }). Для дат без времени передайте дни 'YYYY-MM-DD', у пресета — presetDays(…)",
@@ -76,12 +77,12 @@ function bound(
     }
     return sql`${column} ${operator} ${value.toISOString()}`
   }
-  /* У колонки `date` зоны нет: Postgres отбросил бы время и взял день полуночи, то есть предыдущий восточнее Гринвича. */
+  /* A `date` column has no zone: Postgres would drop the time and use midnight's day, i.e. the previous one east of Greenwich. */
   const start = edgeOf(value, side, column.getSQLType() === 'date' ? undefined : zone)
   return sql`${column} ${operator} ${start.toISOString()}`
 }
 
-/** Условие «дата в диапазоне»; обе границы пусты — `undefined`. */
+/** The "date in range" condition; `undefined` if both bounds are empty. */
 export function dateRangeWhere(
   column: AnyPgColumn,
   range: DateRange<string> & { kind: 'date' | { moment: string | null | undefined } },
@@ -104,7 +105,7 @@ export function dateRangeWhere(
   let zone: string | null | undefined
   if (kind !== 'date') {
     const moment = kind.moment
-    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- типы перегрузок: функция или строка */
+    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- overload types: a function or a string */
     zone = typeof moment === 'function' ? moment(context) : (moment as string | null | undefined)
   }
   const kindName = kind === 'date' ? 'date' : 'moment'

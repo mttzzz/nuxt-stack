@@ -1,5 +1,5 @@
 <script lang="ts">
-/* Чанк загрузился, а модуль падает при исполнении — для Vite это то же событие `vite:preloadError`. */
+/* The chunk loaded, but the module throws during execution: for Vite this is the same `vite:preloadError` event. */
 const runtime = globalThis as unknown as { missing: { bytes: () => void } }
 runtime.missing.bytes()
 

@@ -3,23 +3,26 @@ import { definePlacesGuard } from './guard.ts'
 import { ancestors, componentFile, place, type Tag, tagsOf } from './template.ts'
 
 const ENTRIES = '{app,layers/*/app}/{app.vue,error.vue,{layouts,pages}/**/*.vue}'
-/* От 15 КБ brotli каждый. */
+/* 15 KB brotli or more each. */
 const HEAVY = new Set(['UCalendar', 'UEditor', 'UTable'])
 const WINDOWS = new Set(['UContextMenu', 'UDrawer', 'UDropdownMenu', 'UModal', 'UPopover', 'USlideover'])
 
 const CHART = 'Unovis'
 const CHART_IMPORT = /\bfrom\s*["']@unovis\//u
 
-/* Вне слотов у окна — кнопка, которая его открывает. */
+/* Outside its slots, a window holds the button that opens it. */
 const isInWindow = (tag: Tag): boolean =>
   [tag, ...ancestors(tag)].some(({ slot, parent }) => slot !== undefined && WINDOWS.has(parent?.name ?? ''))
 
-/** Тяжёлое → теги, с которых оно начинается: у спрятанного в окне — тег внутри окна, у графика — он сам. `undefined` — видно сразу. */
+/**
+ * Heavy item → tags it starts from: for one hidden in a window, the tag inside the window;
+ * for a chart, the chart itself. `undefined`: visible immediately.
+ */
 type Cargo = Map<string, Set<Tag | undefined>>
 
 const cargoes = new WeakMap<Checkout, Map<string, Cargo>>()
 
-/** Что приедет вместе с файлом. */
+/** What arrives along with the file. */
 function cargoOf(project: Checkout, file: string): Cargo {
   let known = cargoes.get(project)
   if (known === undefined) cargoes.set(project, (known = new Map()))
@@ -27,7 +30,7 @@ function cargoOf(project: Checkout, file: string): Cargo {
   if (cargo !== undefined) return cargo
 
   cargo = new Map()
-  /* До обхода: компонент бывает вложен сам в себя. */
+  /* Before the traversal: a component can be nested in itself. */
   known.set(file, cargo)
   const add = (what: string, tag: Tag | undefined): void => {
     cargo.set(what, (cargo.get(what) ?? new Set()).add(tag))
@@ -40,7 +43,7 @@ function cargoOf(project: Checkout, file: string): Cargo {
     const own = componentFile(project, tag)
     if (own === undefined) continue
     for (const [what, tags] of cargoOf(project, own)) {
-      /* Самое глубокое окно: правка в нём снимает вес со всех, кто его зовёт. */
+      /* The deepest window: a fix in it takes the weight off everyone who uses it. */
       for (const inner of tags) add(what, inner ?? (what === CHART ? tag : hidden))
     }
   }
@@ -48,8 +51,8 @@ function cargoOf(project: Checkout, file: string): Cargo {
 }
 
 /**
- * Страница показывается, когда приехал весь её код, а календарь закрытого окна и график ей для этого не нужны. С `Lazy` они едут отдельно: окно
- * берёт своё, когда его открыли, график — следом за страницей.
+ * A page is shown once all of its code has arrived, yet it does not need a closed window's calendar or a chart for that. With `Lazy` they are
+ * shipped separately: a window fetches its own when it is opened, a chart right after the page.
  */
 export const pageWeightGuard = definePlacesGuard(
   'Вес страниц',

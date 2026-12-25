@@ -6,7 +6,7 @@ import { abilities } from '~~/shared/utils/abilities'
 
 const logger = createLogger('fixture')
 
-/* Журнал переживает перезагрузку вкладки. */
+/* The journal survives a tab reload. */
 function record(entry: string): void {
   sessionStorage.journal = JSON.stringify([...JSON.parse(sessionStorage.journal ?? '[]'), entry])
 }
@@ -23,13 +23,14 @@ export default defineNuxtPlugin({
         ended: () => {
           if (leftByUser()) return record('вышел сам')
           record('ended')
-          /* Без перезагрузки документа: стор сессии остаётся тот же. */
+          /* Without a document reload: the session store stays the same. */
           void router.push('/auth/signin')
         },
       })
     }
 
-    /* Свой гард роутера, а не middleware, — на главной он перенаправляет или падает: тест включает это метками. */
+    /* Our own router guard, not a middleware: on the home page it redirects or throws, and the test
+       turns this on with flags. */
     router.beforeEach((to) => {
       if (to.path !== '/') return true
       if (localStorage.getItem('homeThrow')) {
@@ -39,7 +40,7 @@ export default defineNuxtPlugin({
       return localStorage.getItem('homeGuard') ? '/reports' : true
     })
 
-    /* Действия, которые зовёт тест. Их кадры — в бандле приложения: ошибку чужого скрипта Sentry отбросил бы. */
+    /* Actions the test calls. Their frames are in the app bundle: Sentry would drop an error from a third-party script. */
     const actions = {
       failures: 0,
       go: (path: string) => void router.push(path),
@@ -48,12 +49,12 @@ export default defineNuxtPlugin({
       },
       refetch: () => session.value.refetch(),
       detached: (path: string) => void $fetch(path, { retry: 0 }),
-      /* Так ошибку API отдаёт `useFetch`. */
+      /* This is how `useFetch` returns an API error. */
       rewrapped: (path: string) =>
         void $fetch(path, { retry: 0 }).catch((error) => {
           throw createError(error)
         }),
-      /* Об этой ошибке код сообщает намеренно. */
+      /* The code reports this error deliberately. */
       logged: (path: string) =>
         void $fetch(path, { retry: 0 }).catch((error) => {
           logger.error('не сохранилось', error)
@@ -61,16 +62,17 @@ export default defineNuxtPlugin({
         }),
     }
     Object.assign(window, actions)
-    /* Сколько ошибок никто не поймал. Sentry подписан раньше: здесь посчитано — он уже увидел. */
+    /* How many errors nobody caught. Sentry subscribed earlier: by the time an error is counted here,
+       Sentry has already seen it. */
     const count = () => Object.assign(window, { failures: (actions.failures += 1) })
     addEventListener('unhandledrejection', count)
     nuxtApp.hook('vue:error', count)
-    /* Сколько раз вкладка сменила страницу: два перехода подряд на один адрес видны только здесь. */
+    /* How many times the tab changed pages: two navigations in a row to one address are visible only here. */
     let transitions = 0
     router.afterEach(() => {
       Object.assign(window, { transitions: (transitions += 1) })
     })
-    /* Первый переход вместе с middleware к этому моменту закончен. */
+    /* The first navigation, middleware included, is finished by this moment. */
     nuxtApp.hook('app:mounted', () => {
       Object.assign(window, { isMounted: true })
     })

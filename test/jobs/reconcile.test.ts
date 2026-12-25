@@ -8,7 +8,7 @@ import { openBusDatabase } from '../../src/jobs/database.ts'
 import { ensureQueues, ensureSchedules, type QueueSpec, SCHEDULE_TICK } from '../../src/jobs/index.ts'
 import { openTestDatabase, reinstallPgBossSchema } from './database.ts'
 
-/* Сведение базы к реестрам на старте шины — настоящий pg-boss на настоящем Postgres. */
+/* Reconciling the database with the registries on bus startup: a real pg-boss on a real Postgres. */
 
 const database = await openTestDatabase(72)
 const { client } = database
@@ -57,7 +57,7 @@ describe('очереди', () => {
     expect(await boss.getQueue('tick.new')).toMatchObject({ policy: 'exclusive', retryLimit: 0, expireInSeconds: 300 })
   })
 
-  /* `createQueue` существующую очередь не трогает: без обновления правка реестра не доехала бы до базы. */
+  /* `createQueue` does not touch an existing queue: without an update, a registry edit would never reach the database. */
   it('правка реестра доезжает до существующей очереди, снятые потолок паузы и отметка — тоже', async () => {
     await ensureQueues(boss, { 'mail.edited': MAIL })
     const { retryDelayMax: _max, heartbeatSeconds: _heartbeat, ...required } = MAIL
@@ -118,7 +118,7 @@ describe('расписания', () => {
     expect(second).toEqual({ written: [], removed: [], doubled: [] })
   })
 
-  /* Чужой ключ у нашего имени — чаще всего прежнее имя шины: сказать о нём обязан старт, сам он такие строки не снимает. */
+  /* A foreign key under our name is most often the bus's former name: startup must report it, it does not remove such rows itself. */
   it('правка строки руками чинится, снятое из реестра снимается, чужие строки не трогаются, но названы', async () => {
     await ensureSchedules(boss, SCHEDULES, OWNER)
     await client`update pgboss.schedule set cron = '*/5 * * * *' where name = 'sla.check'`
@@ -138,7 +138,7 @@ describe('расписания', () => {
     ])
   })
 
-  /* По оборванной странице «лишнее» не посчитать: свои строки могли остаться за её краем. */
+  /* The "extra" rows cannot be computed from a truncated page: our own rows may be left beyond its edge. */
   it('строк больше, чем отдаёт pg-boss за раз, — отказ, а не сведение наугад', async () => {
     await client`
       insert into pgboss.schedule (name, key, cron) select 'sla.check', 'other-' || n, '0 0 * * *'

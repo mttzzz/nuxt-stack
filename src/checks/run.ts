@@ -7,19 +7,19 @@ import { answers, type Told } from './table.ts'
 
 export interface ChecksReport {
   asked: number
-  /** Имя вопроса → сколько строк, которых быть не должно. */
+  /** Check name → number of rows that must not exist. */
   found: Record<string, number>
-  /** Имя вопроса → почему ответа нет. */
+  /** Check name → why there is no answer. */
   unanswered: Record<string, string>
 }
 
-/* Столько ключей хватает, чтобы начать разбираться; остальные отдаст сам запрос. */
+/* This many keys are enough to start investigating; the query itself returns the rest. */
 const MAX_NAMED = 20
 
 const logger = createLogger('checks')
 
-/* Issue — на каждую новость, а не на вопрос: пока открыт прежний, о четвёртой строке рядом с тремя старыми никто бы не узнал. Те же строки
-   вернулись — тот же issue. */
+/* An issue per piece of news, not per question: while the previous one is open, nobody would learn of a fourth
+   row next to three old ones. The same rows came back — the same issue. */
 function tell(level: 'error' | 'warn', about: string[], message: string, fields: Record<string, unknown>): void {
   withScope((scope) => {
     scope.setFingerprint(['checks', ...about])
@@ -29,7 +29,7 @@ function tell(level: 'error' | 'warn', about: string[], message: string, fields:
 
 const newOnes = (now: string[], before: string[]): string[] => [...new Set(now).difference(new Set(before))]
 
-/** Говорит только о том, чего в прошлый раз не было. */
+/** Reports only what was not there the last time. */
 function tellNews({ name, says, ids, unneeded, failure }: Answer, before: Told): void {
   if (failure !== undefined) {
     if (failure !== before.failure) tell('error', [name, 'failure'], `${name}: ответа нет`, { error: failure })
@@ -47,12 +47,13 @@ function tellNews({ name, says, ids, unneeded, failure }: Answer, before: Told):
 }
 
 /**
- * Задаёт вопросы, сравнивает ответы с прошлыми и сообщает только о новом: строка, вопрос без ответа, лишнее исключение. Прошлые ответы лежат в
- * таблице, её ставит `checksSchema` из `/checks/migrate`. Звать из расписания.
+ * Asks the questions, compares the answers with the previous ones and reports only what is new: a row, an
+ * unanswered question, an unneeded exception. Previous answers are kept in a table, which is created by
+ * `checksSchema` from `/checks/migrate`. Call it from a schedule.
  */
 export function runChecks(options: ChecksOptions): Promise<ChecksReport> {
   return options.db.transaction(async (tx) => {
-    /* Два сервера разом: второй ждёт первого и видит, о чём тот уже сказал. */
+    /* Two servers in parallel: the second waits for the first and sees what it has already reported. */
     await tx.execute(sql`lock table ${answers} in exclusive mode`)
     const stored = new Map((await tx.select().from(answers)).map(({ name, told }) => [name, told]))
     const toldOf = ({ name }: Answer): Told => stored.get(name) ?? { ids: [], unneeded: [] }
@@ -60,7 +61,7 @@ export function runChecks(options: ChecksOptions): Promise<ChecksReport> {
     const asked = await askAll(tx, options)
     const rows = asked.map((answer) => {
       const { name, ids, unneeded, failure } = answer
-      /* Без ответа прежние строки остаются известными: иначе следующий удачный назвал бы их новыми. */
+      /* With no answer the previous rows stay known: otherwise the next successful one would call them new. */
       return { name, told: failure === undefined ? { ids, unneeded } : { ...toldOf(answer), failure } }
     })
     await tx
@@ -68,8 +69,9 @@ export function runChecks(options: ChecksOptions): Promise<ChecksReport> {
       .values(rows)
       .onConflictDoUpdate({ target: answers.name, set: { told: sql`excluded.told` } })
 
-    /* После записи: с оборванным соединением «ответа нет» сказал бы каждый вопрос, а так падает весь прогон. И до COMMIT: не пройдёт он — в
-       следующий раз скажем ещё раз, а промолчать нельзя. */
+    /* After the write: with a broken connection every question would report «ответа нет», whereas this way the
+       whole run fails. And before COMMIT: if it fails, we will report again next time, but staying silent is not
+       an option. */
     for (const answer of asked) tellNews(answer, toldOf(answer))
 
     const report: ChecksReport = { asked: asked.length, found: {}, unanswered: {} }

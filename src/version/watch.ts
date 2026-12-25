@@ -1,51 +1,54 @@
-/* Есть ли сборка новее и можно ли на неё перезагружаться — два вопроса и два источника. Новее ли — `builds/latest.json`: он на CDN, а
-   старый под посреди выкатки ответил бы неправду. Можно ли — несколько HEAD самой страницы: пока поды отвечают по-разному, перезагрузка
-   попала бы на старый. Но и согласные пробы могут все прийтись на старые поды, поэтому против `latest.json` одной сверки мало. */
+/* Is there a newer build, and is it safe to reload into it: two questions, two sources. Newer: `builds/latest.json`, which is on the CDN,
+   while an old pod would answer wrongly mid-rollout. Safe: several HEADs of the page itself; while pods answer differently, a reload
+   could land on an old one. But probes that agree may also all have hit old pods, so a single check is not enough to overrule
+   `latest.json`. */
 
-/** Сборка пода, давшего ответ. */
+/** Build of the pod that answered. */
 export const BUILD_HEADER = 'x-app-build-id'
 
 const PROBES = 4
-/* Пауза между проверками одного вида: возвраты на вкладку и ответы API идут пачками. */
+/* Pause between checks of the same kind: returns to the tab and API responses come in bursts. */
 const GAP_MS = 15_000
 const ANSWER_MS = 5_000
-/* Через сколько вторая такая же сверка убеждает, что поды и правда на чужой сборке, когда `latest.json` называет свою. */
+/* How long until a second identical check proves that the pods really are on another build while `latest.json` names the tab's own. */
 const CONFIRM_MS = 60_000
 
 export type BuildStatus = 'current' | 'outdated'
 
 export interface BuildWatchOptions {
-  /** Сборка этой вкладки. */
+  /** Build of this tab. */
   buildId: string
-  /** Адрес `builds/latest.json` без query. */
+  /** URL of `builds/latest.json` without a query. */
   latestUrl: string
-  /** Текущая страница: пробуем её, а не ручку за охраной. */
+  /** The current page: we probe it, not an endpoint behind a guard. */
   pageUrl: () => string
-  /** Поды отдают другую сборку. Один раз на сборку, пока они не вернутся на свою. */
+  /** The pods serve another build. Called once per build, until they return to this tab's own. */
   onNewBuild: (buildId: string) => void
-  /** `fetch` без обёрток вкладки: пробы не должны заводить проверку заново. */
+  /** `fetch` without the tab's wrappers: probes must not start a check again. */
   request: (url: string, init: RequestInit) => Promise<Response>
 }
 
 export interface BuildWatch {
-  /** `latest.json`, при расхождении или непроверенной находке — пробы. Не чаще раза в 15 с; пока проверка идёт, отдаёт её же. */
+  /** `latest.json`, then probes on a mismatch or an unverified finding. At most once per 15 s; while a check
+   * is running, returns that one. */
   poll: () => Promise<unknown>
   /**
-   * То же после сломанной отрисовки, со своей паузой: опрос мог только что видеть прежние поды, а чинить страницу надо сейчас. Одна на
-   * пачку ошибок.
+   * The same after a broken render, with its own pause: the poll may have just seen the previous pods, but the
+   * page has to be fixed now. One per burst of errors.
    */
   recheck: () => Promise<unknown>
-  /** Ответ пода назвал не ту сборку, которую вкладка считает текущей: пробы сразу — откат выкатки `latest.json` не выдаёт. */
+  /** A pod response named a build other than the one the tab considers current: probe immediately, as
+   * `latest.json` does not reveal a rollout rollback. */
   suspect: (buildId: string) => Promise<unknown>
-  /** Свежие `latest.json` и пробы, без паузы. CDN не ответил за 5 с — `current`. */
+  /** Fresh `latest.json` and probes, without a pause. If the CDN has not answered within 5 s: `current`. */
   status: () => Promise<BuildStatus>
-  /** Сборка, на которой сошлись поды, если она не своя. */
+  /** The build the pods agreed on, if it is not this tab's own. */
   newBuild: () => string | undefined
 }
 
 export function createBuildWatch({ buildId, latestUrl, pageUrl, onNewBuild, request }: BuildWatchOptions): BuildWatch {
   let found: string | undefined
-  /* Чужая сборка, на которой поды сошлись против `latest.json`, и когда это увидели впервые. */
+  /* A foreign build that the pods agreed on contrary to `latest.json`, and when this was first seen. */
   let doubted: { build: string; at: number } | undefined
   let polledAt = Number.NEGATIVE_INFINITY
   let probedAt = Number.NEGATIVE_INFINITY
@@ -54,8 +57,8 @@ export function createBuildWatch({ buildId, latestUrl, pageUrl, onNewBuild, requ
   let recheckedAt = Number.NEGATIVE_INFINITY
   let rechecking: Promise<void> | undefined
 
-  /* Срок на запрос и чтение тела. Не `AbortSignal.timeout`: его нет в Chromium до 103, `catch` проглотил бы TypeError, и такая вкладка
-     молча не узнала бы о выкатке. */
+  /* Deadline for the request and for reading the body. Not `AbortSignal.timeout`: Chromium before 103 lacks it, `catch` would swallow the
+     TypeError, and such a tab would silently never learn of a rollout. */
   async function answerOf<Result>(
     url: string,
     init: RequestInit,
@@ -79,7 +82,7 @@ export function createBuildWatch({ buildId, latestUrl, pageUrl, onNewBuild, requ
         ? meta.id
         : undefined
     } catch {
-      /* Нет сети или CDN занят: следующий тик. */
+      /* No network or the CDN is busy: the next tick. */
       return undefined
     }
   }
@@ -92,8 +95,8 @@ export function createBuildWatch({ buildId, latestUrl, pageUrl, onNewBuild, requ
     }
   }
 
-  /* Сборка, на которой сошлись все ответившие поды; `undefined` — разошлись или не ответил никто. `named` — сборка из `latest.json`,
-     если её уже спросили. */
+  /* The build that all answering pods agreed on; `undefined` if they differ or none answered. `named` is the build from `latest.json`,
+     if it has already been requested. */
   async function verify(named?: string): Promise<string | undefined> {
     const at = Date.now()
     probedAt = at
@@ -109,7 +112,8 @@ export function createBuildWatch({ buildId, latestUrl, pageUrl, onNewBuild, requ
       doubted = undefined
     } else if (fleet !== found) {
       const id = named ?? (await latest())
-      /* Свою `latest.json` называет после отката — и в начале выкатки, когда все пробы попали на старые поды. Молчит — не отличить. */
+      /* `latest.json` names the tab's own build after a rollback, and early in a rollout when all probes hit old
+         pods. If it gives no answer, the two cases can't be told apart. */
       if (id === undefined || id === buildId) {
         if (doubted?.build !== fleet) doubted = { build: fleet, at }
         if (at - doubted.at < CONFIRM_MS) return fleet
@@ -151,14 +155,15 @@ export function createBuildWatch({ buildId, latestUrl, pageUrl, onNewBuild, requ
       return rechecking
     },
     suspect(build) {
-      /* Свою в ответе слушаем, только пока считаем вышедшей другую: поды могли вернуться. */
+      /* Our own build in a response counts only while another is considered released: the pods may have returned. */
       if (build === (found ?? buildId)) return Promise.resolve()
       return probing ?? (Date.now() - probedAt >= GAP_MS ? probeFleet() : Promise.resolve())
     },
     async status() {
       const id = await latest()
       if ((id === undefined || id === buildId) && found === undefined) return 'current'
-      /* Слово подов главнее `latest.json`: все на своей сборке — `current`. Разошлись — `outdated`: сокет мог сесть на новый. */
+      /* The pods' word outranks `latest.json`: all on our build means `current`. If they differ, it is `outdated`:
+         the socket may have landed on a new one. */
       return (await probeFleet(id)) === buildId ? 'current' : 'outdated'
     },
     newBuild: () => found,

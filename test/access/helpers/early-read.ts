@@ -1,19 +1,20 @@
 import type { Page } from 'playwright-core'
 
-/* Ушло ли чтение сессии вместе с HTML. Код страницы тест придерживает: запрос самого приложения начинается только после него. */
+/* Whether the session read went out together with the HTML. The test holds back the page code:
+   the app's own request starts only after it. */
 
-/** HTML разобран, и встроенные скрипты отработали, а код страницы ещё не исполнялся. */
+/** The HTML is parsed and inline scripts have run, but the page code has not executed yet. */
 export async function afterHtml(page: Page): Promise<void> {
   await page.waitForFunction(() => document.readyState === 'interactive')
 }
 
-/** Началось ли первое чтение раньше, чем пришёл код; `code` — часть его адреса. */
+/** Whether the first read started before the code arrived; `code` is a part of its address. */
 export async function isReadBeforeCode(page: Page, code: string): Promise<boolean> {
   const times = await page.waitForFunction((part) => {
     const entries = performance.getEntriesByType('resource') as PerformanceResourceTiming[]
     const read = entries.find(({ name }) => name.endsWith('/get-session'))
     const arrivals = entries.filter(({ name }) => name.includes(part)).map(({ responseEnd }) => responseEnd)
-    /* Запись появляется, когда ответ дошёл. */
+    /* The entry appears once the response has arrived. */
     return read && { asked: read.startTime, arrived: Math.min(...arrivals) }
   }, code)
   const { asked, arrived } = (await times.jsonValue())!

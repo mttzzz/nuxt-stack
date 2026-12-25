@@ -1,5 +1,5 @@
-/* Убирает комментарии oxlint-disable, которые `bun lint` назвал лишними: `--fix` их не трогает. Из корня проекта:
-   `bun <путь к этому файлу>`. */
+/* Removes the oxlint-disable comments that `bun lint` reported as unused: `--fix` does not touch them.
+   From the project root: `bun <path to this file>`. */
 const WHOLE_LINE = /^\s*(?:\/\/ oxlint-disable|\/\*\s*oxlint-disable.*\*\/\s*$|<!--\s*oxlint-disable.*-->\s*$)/u
 const TAIL = /\s*\/\/ oxlint-disable-line.*$/u
 const UNUSED = /^(?<file>.+?):(?<row>\d+):\d+: Unused oxlint-disable directive \(no problems were reported\)/u
@@ -15,7 +15,7 @@ let removed = 0
 const left: string[] = []
 for (const [file, indexes] of found) {
   const lines = (await Bun.file(file).text()).split('\n')
-  /* Снизу вверх: удалённая строка не сдвигает оставшиеся. */
+  /* Bottom up: a removed line does not shift the remaining ones. */
   for (const index of indexes.toSorted((a, b) => b - a)) {
     const text = lines[index] ?? ''
     if (WHOLE_LINE.test(text)) lines.splice(index, 1)

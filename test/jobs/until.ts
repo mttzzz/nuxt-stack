@@ -1,4 +1,4 @@
-/** Ждёт, пока `read` не отдаст значение: своего сигнала у строки в базе нет. */
+/** Waits until `read` returns a value: a database row has no signal of its own. */
 export async function until<T>(
   what: string,
   read: () => Promise<T | undefined>,

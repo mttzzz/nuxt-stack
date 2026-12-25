@@ -13,7 +13,7 @@ import {
   startServer,
 } from './helpers/fixture.ts'
 
-/* Настоящий `nuxt build` проекта, у которого пакет стоит в node_modules, и собранный сервер под Bun. */
+/* A real `nuxt build` of a project that has the package in node_modules, and the built server under Bun. */
 
 const BUILD_TIMEOUT_MS = 120_000
 
@@ -29,7 +29,7 @@ afterAll(async () => {
   await Promise.all(directories.map(removeFixture))
 })
 
-/* Запрос апгрейда без клиента WebSocket: видно, что ответил сервер, если сокет не открылся. */
+/* An upgrade request without a WebSocket client: shows what the server answered if the socket did not open. */
 const upgrade = (server: RunningServer, path: string): Promise<Response> =>
   fetch(server.origin + path, {
     headers: {
@@ -85,7 +85,7 @@ describe('проект без сокетов, crossws не установлен'
     server.kill('SIGTERM')
     await server.printed('step jobs')
     expect(await ready()).toEqual([503, { status: 'shutting_down' }])
-    /* Пришёл уже после сигнала и закончит позже первого. */
+    /* Arrived after the signal and will finish later than the first one. */
     const late = slow('late', 1_000)
     await server.printed('start late')
     server.kill('SIGINT')
@@ -111,7 +111,8 @@ describe('проект без сокетов, crossws не установлен'
   })
 })
 
-/* Без обработчика сигнал для PID 1 пропал бы, а здесь, вне пода, процесс умер бы с кодом 143: ноль значит, что обработчик есть. */
+/* Without a handler the signal to PID 1 would be lost, while here, outside a pod, the process would die
+   with code 143: zero means the handler exists. */
 describe('проект, который не подключил плагин выключения', () => {
   let dir: string
 
@@ -144,7 +145,7 @@ describe('проект, который не подключил плагин вы
   })
 })
 
-/* Открывает сокет и отправляет кадр: первый ответ приложения и код, с которым соединение потом закрылось. */
+/* Opens a socket and sends a frame: the app's first answer and the code the connection was then closed with. */
 function openSocket(server: RunningServer, frame: string) {
   const socket = new WebSocket(`${server.origin.replace('http', 'ws')}/api/ws`)
   const closed = Promise.withResolvers<number>()
@@ -180,7 +181,7 @@ describe('проект с сокетом и расписанием Nitro', () =>
     server = await startServer(dir)
   }, BUILD_TIMEOUT_MS)
 
-  /* Без дренажа: обработчик оборванного соединения ниже ещё работает, и выключение его честно ждало бы. */
+  /* No drain: the handler of the dropped connection below is still running, and shutdown would dutifully wait for it. */
   afterAll(() => {
     server.kill('SIGKILL')
   })
@@ -245,7 +246,7 @@ describe('проект с сокетом и расписанием Nitro', () =>
     expect(await (await fetch(`${server.origin}/api/health`)).json()).toEqual({ status: 'ok' })
   })
 
-  /* Умолчание Bun — 10 секунд, поэтому обрыв раньше них значит, что до Bun дошла настройка. */
+  /* Bun's default is 10 seconds, so a disconnect earlier than that means the setting reached Bun. */
   test('молчащее соединение живёт столько, сколько задал проект', async () => {
     const startedAt = performance.now()
 

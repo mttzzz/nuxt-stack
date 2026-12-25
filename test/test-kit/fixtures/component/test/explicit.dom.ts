@@ -1,4 +1,4 @@
-/* Явный импорт из `#components`: свои компоненты — настоящие, библиотечные — как неподключённые. */
+/* Explicit import from `#components`: own components are real, library ones behave as not wired up. */
 import { expect, mock, test } from 'bun:test'
 
 import { defineComponent, h } from 'vue'
@@ -28,7 +28,7 @@ test('в .ts под app и в файле теста — те же компоне
   )
 })
 
-/* Последним: подмена модуля живёт до конца файла. */
+/* Last: the module mock lasts until the end of the file. */
 test('mock.module(#components) теста по-прежнему действует', () => {
   void mock.module('#components', () => ({ UIcon: 'i' }))
   expect(mount({ render: () => iconLabel('лупа') })).toBe('<i name="лупа"></i>')

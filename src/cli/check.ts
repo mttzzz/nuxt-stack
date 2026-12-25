@@ -1,6 +1,7 @@
-/* ВСЕ ПРОВЕРКИ ПРОЕКТА ОДНОЙ КОМАНДОЙ. Независимые идут разом, и видны все ошибки, а не первая; тяжёлые начинаются только на зелёных быстрых.
-   Последняя строка — итог для человека, `.tmp/check/result.json` — он же для программы. Код 0 — только когда проверено всё: чего в этой копии
-   проекта нет, то названо. */
+/* ALL PROJECT CHECKS IN ONE COMMAND. Independent ones run in parallel, and all errors are visible, not just
+   the first; heavy ones start only after the fast ones are green. The last line is the summary for a human,
+   `.tmp/check/result.json` is the same for a program. Exit code 0 only when everything has been checked:
+   whatever is missing in this copy of the project is named. */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -24,7 +25,7 @@ interface TestCounts {
   passed: number
   failed: number
   skipped: number
-  /** Имена пропущенных, у Playwright — с причиной. Пусто, если их прячет сам скрипт: `--only-failures`. */
+  /** Names of skipped tests, for Playwright with the reason. Empty if the script itself hides them: `--only-failures`. */
   skips: string[]
 }
 
@@ -34,7 +35,7 @@ interface StepResult extends Partial<TestCounts> {
   seconds: number
 }
 
-/** Итоги наборов, как их печатает `bun test`. Строка «Ran …» отличает их от похожего текста, который вывели сами тесты. */
+/** Suite summaries as `bun test` prints them. The «Ran …» line tells them apart from similar text printed by the tests themselves. */
 function countTests(output: string): Partial<TestCounts> {
   const summaries = output.match(/(?:^ *\d+ .+\n)+^Ran \d+ tests? across /gmu)
   if (summaries === null) return {}
@@ -53,7 +54,7 @@ function countTests(output: string): Partial<TestCounts> {
   return { passed: total('pass'), failed: total('fail'), skipped: total('skip') + total('todo'), skips }
 }
 
-/** Конец вывода без прошедших тестов и заголовков их файлов: в большом наборе они отодвинули бы причину за край. */
+/** The end of the output without passed tests and their file headers: in a big suite they would push the cause out of view. */
 const endOf = (output: string): string =>
   output
     .replaceAll(/^(?:\((?:pass|skip|todo)\) |\$ |error: script ".+" exited with code ).*\n/gmu, '')
@@ -64,7 +65,7 @@ const endOf = (output: string): string =>
     .slice(-TAIL_LINES)
     .join('\n')
 
-/** Печатает строку шага, а упавшему — что случилось. */
+/** Prints the line of a step and, for a failed one, what happened. */
 function report(result: StepResult, trouble: string): StepResult {
   const { step, code, seconds, passed = 0, failed = 0, skipped = 0 } = result
   const facts = [`${code === 0 ? '✓' : '✗'} ${step.padEnd(16)} ${seconds.toFixed(1)} с`]
@@ -81,24 +82,24 @@ let isInterrupted = false
 async function interrupt(): Promise<void> {
   isInterrupted = true
   for (const child of running) child.kill('SIGTERM')
-  /* Кто глух к SIGTERM, погаснет силой, как только выйдем мы. */
+  /* Whatever is deaf to SIGTERM is killed by force as soon as we exit. */
   await Promise.race([Promise.all(Array.from(running, (child) => once(child, 'exit'))), delay(GRACE_MS)])
   console.log('ПРЕРВАНО: итога нет')
   process.exit(130)
 }
 
-/** Шаг со своим журналом; `command` — что после `bun run`. */
+/** A step with its own log; `command` is what follows `bun run`. */
 async function run(step: string, command: readonly string[] = [step]): Promise<StepResult> {
   const log = `${LOGS}/${step.replaceAll(/[^\w.-]/gu, '-')}.log`
-  /* Новый файл, а не прежний с начала: в прежний ещё может писать соседний прогон. */
+  /* A new file, not the old one overwritten from the beginning: a neighboring run may still be writing to the old one. */
   rmSync(log, { force: true })
   const output = openSync(log, 'a')
   const from = performance.now()
-  /* `--no-orphans`: вместе с шагом гаснет всё, что он запустил, пусть и в своей сессии, — от чего бы ни умерли мы сами. */
+  /* `--no-orphans`: everything the step started stops with it, even in its own session, whatever we die of. */
   const child = spawn(process.execPath, ['run', '--no-orphans', ...command], {
     env: {
       ...process.env,
-      /* С ним `bun test` отказывает забытому `.only`, а без него зелен по одному тесту. */
+      /* With it `bun test` rejects a forgotten `.only`; without it, it passes green after running just that one test. */
       CI: '1',
       NO_COLOR: '1',
       PW_TEST_REPORTER: fileURLToPath(new URL('./check-playwright.ts', import.meta.url)),
@@ -109,14 +110,14 @@ async function run(step: string, command: readonly string[] = [step]): Promise<S
   running.add(child)
   const [code]: (number | null)[] = await once(child, 'exit')
   running.delete(child)
-  /* Дальше только выход: погашенный шаг — не упавший. */
+  /* Only exit from here: a step that was shut down is not a failed one. */
   if (isInterrupted) return new Promise(() => {})
   const text = Bun.stripANSI(readFileSync(log, 'utf8'))
   const seconds = (performance.now() - from) / 1_000
   return report({ step, code: code ?? 1, seconds, ...countTests(text) }, `${endOf(text)}\nвесь вывод: ${log}`)
 }
 
-/** Стенд держит эта команда, а не набор: с набором он гас бы, и следующий поднимал бы его заново. */
+/** This command holds the test stand, not the suite: with the suite it would stop, and the next one would start it again. */
 async function raiseStand(loadStack: () => Promise<TestStack>): Promise<StepResult> {
   const from = performance.now()
   let trouble = ''
@@ -132,10 +133,10 @@ async function raiseStand(loadStack: () => Promise<TestStack>): Promise<StepResu
 const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8' }).trimEnd()
 const isDirty = (): boolean => git('status', '--porcelain') !== ''
 
-/** Чего нет в этой копии проекта, хотя git это ведёт. */
+/** What is missing from this copy of the project although git tracks it. */
 function missingFiles(): string[] {
-  /* На другую машину дорожка везёт снимок: документов нет и в его HEAD, поэтому git пропажи не видит. Выдаёт снимок только номер настоящего
-     коммита. */
+  /* The lane takes a snapshot to another machine: the documents are not in its HEAD either, so git does not
+     see them as missing. Only the number of the real commit reveals that it is a snapshot. */
   const { LANE_SOURCE_COMMIT } = process.env
   if (LANE_SOURCE_COMMIT && LANE_SOURCE_COMMIT !== git('rev-parse', 'HEAD')) {
     return ['документы и другое, что дорожка не возит на эту машину']
@@ -170,9 +171,9 @@ async function execute({ fast, heavy, needsNuxt }: Plan, loadStack: () => Promis
   const steps: StepResult[] = []
   const isGreen = (): boolean => steps.every(({ code }) => code === 0)
   if (needsNuxt) {
-    /* Один раз и до всех: `.nuxt` читают и линт, и типы, и тесты компонентов. */
+    /* Once and before all: lint, types and component tests all read `.nuxt`. */
     steps.push(await run('prepare', [fileURLToPath(new URL('./index.ts', import.meta.url)), 'prepare']))
-    /* До конца проверки его больше не трогают: из-за правки посреди неё он исчезал бы из-под соседних шагов. */
+    /* It is not touched again until the check ends: an edit midway would make it vanish from under neighboring steps. */
     process.env.NUXT_STACK_PREPARED = process.cwd()
   }
   if (isGreen()) {
@@ -187,7 +188,7 @@ async function execute({ fast, heavy, needsNuxt }: Plan, loadStack: () => Promis
   }
   if (isGreen() && heavy.length > 0 && existsSync('test/stack.ts')) steps.push(await raiseStand(loadStack))
   if (!isGreen()) return steps
-  /* oxlint-disable-next-line no-await-in-loop -- база у наборов одна */
+  /* oxlint-disable-next-line no-await-in-loop -- the suites share one database */
   for (const step of heavy) steps.push(await run(step))
   return steps
 }
@@ -202,12 +203,12 @@ export async function main(args: readonly string[], loadStack: () => Promise<Tes
   const missing = missingFiles()
   const wasDirty = isDirty()
   mkdirSync(LOGS, { recursive: true })
-  /* Прерванный прогон итога не оставляет, а прежний сошёл бы за его. */
+  /* An interrupted run leaves no result, and the previous one would pass for it. */
   rmSync(RESULT, { force: true })
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, () => void interrupt())
 
   const steps = await execute(plan, loadStack)
-  /* Правили, пока шла проверка, — это тоже не чистый коммит. */
+  /* Edits made while the check was running also mean it is not a clean commit. */
   const dirty = wasDirty || isDirty()
   const red = steps.filter(({ code }) => code !== 0).map(({ step }) => step)
   const notRun = [...plan.fast, ...plan.heavy].filter((name) => steps.every(({ step }) => step !== name))

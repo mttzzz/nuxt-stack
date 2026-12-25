@@ -1,4 +1,4 @@
-/** Пользователь запроса полями Sentry. Пустых полей в ответе нет. */
+/** The request's user as Sentry fields. The result has no empty fields. */
 export function requestUser(user: unknown): Record<string, string> {
   if (typeof user !== 'object' || user === null) return {}
   const { id, email, name }: { id?: unknown; email?: unknown; name?: unknown } = user

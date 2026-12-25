@@ -1,29 +1,30 @@
-/* События окна, которыми guard сообщает о том, чего не починил сам. Имена и поля — контракт с отчётами в Sentry (src/sentry). */
+/* Window events by which the guard reports what it did not fix itself. Names and fields are a contract
+   with the reports to Sentry (src/sentry). */
 
-/** Чанк не загрузился или приложение не стартует, а перезагрузки не будет. */
+/** A chunk failed to load or the app is not starting, and there will be no reload. */
 export const CHUNK_RELOAD_BLOCKED_EVENT = 'app:chunk-reload-blocked'
 
-/** Приложение не смонтировалось за отведённое видимое время. */
+/** The app did not mount within the allotted visible time. */
 export const LOAD_TIMEOUT_EVENT = 'app:load-timeout'
 
-/** Щелчок не открыл страницу, и новый документ сейчас тоже не придёт: связи нет. Вкладка осталась как была. */
+/** A click did not open the page, and a new document won't arrive now either: no connection. The tab stays as it was. */
 export const PAGE_UNREACHABLE_EVENT = 'app:page-unreachable'
 
 export interface PageUnreachableDetail {
-  /** Открыть ту же страницу ещё раз. */
+  /** Open the same page once more. */
   retry: () => void
 }
 
-/** Чанк лежит на месте или сервер не ответил: рабочую вкладку не трогаем. */
+/** The chunk is in place or the server did not respond: we leave the working tab alone. */
 interface NotStaleDetail {
   reason: 'not-stale'
   error: unknown
-  /** Ответы на проверку адреса чанка по порядку: `''` — ответа нет, иначе HTTP-статус (`'200'`, `'404'`, `'200 html'`). */
+  /** Responses to the chunk URL probe, in order: `''` means no response, otherwise the HTTP status (`'200'`, `'404'`, `'200 html'`). */
   probes: string[]
   buildId: string
 }
 
-/** Чанка нет, но перезагрузок за окно уже слишком много. У упавшего перехода проверки нет: `probes: []`. */
+/** The chunk is missing, but there have already been too many reloads within the window. A failed navigation has no probe: `probes: []`. */
 interface CircuitBreakerDetail {
   reason: 'circuit-breaker'
   error: unknown
@@ -33,29 +34,29 @@ interface CircuitBreakerDetail {
   windowMs: number
 }
 
-/** Чанка нет, а эту страницу только что открыла перезагрузка guard'а: ещё одна не поможет. */
+/** The chunk is missing, and this page has just been opened by the guard's reload: another one won't help. */
 interface CooldownDetail {
   reason: 'cooldown'
   error: unknown
   buildId: string
 }
 
-/** Браузер без import maps: приложение не стартует, показан экран. */
+/** A browser without import maps: the app does not start, a screen is shown. */
 interface UnsupportedBrowserDetail {
   reason: 'unsupported-browser'
   missing: 'importmap'
 }
 
-/** Что не загрузилось: чанк (динамический импорт) или entry (`<script type="module">`). */
+/** What failed to load: a chunk (dynamic import) or the entry (`<script type="module">`). */
 type RetryFailedKind = 'chunk' | 'entry'
 
-/** Страница не загрузилась и после автоповтора: показан экран «Страница не загрузилась». Один раз за документ. */
+/** The page failed to load even after the auto-retry: the «Страница не загрузилась» screen is shown. Once per document. */
 interface RetryFailedDetail {
   reason: 'retry-failed'
   kind: RetryFailedKind
-  /** У `entry` ошибки нет: событие `error` скрипта её не несёт. */
+  /** `entry` has no error: the script's `error` event does not carry one. */
   error?: unknown
-  /** Адрес упавшего скрипта entry. */
+  /** URL of the failed entry script. */
   url?: string
 }
 
@@ -66,43 +67,43 @@ export type ChunkReloadBlockedEventDetail =
   | UnsupportedBrowserDetail
   | RetryFailedDetail
 
-/** `network` — не пришли ресурсы или сам документ; `boot` — всё пришло, а приложение не поднялось. */
+/** `network`: resources or the document itself did not arrive; `boot`: everything arrived, but the app did not start. */
 type LoadTimeoutStage = 'network' | 'boot'
 
-/** Ошибка до монтирования: `error` окна или `unhandledrejection`. */
+/** An error before mount: the window's `error` or `unhandledrejection`. */
 interface LoadTimeoutError {
-  /** До 200 символов. */
+  /** Up to 200 characters. */
   message: string
-  /** `host + pathname:строка:колонка`, если браузер их назвал. */
+  /** `host + pathname:line:column`, if the browser reported them. */
   source?: string
 }
 
 export interface LoadTimeoutDetail {
   reason: 'load-timeout'
-  /** Порог видимого ожидания (`loadTimeoutMs`). */
+  /** Threshold of visible waiting (`loadTimeoutMs`). */
   timeoutMs: number
-  /** Сколько вкладка пробыла на экране. */
+  /** How long the tab was on screen. */
   visibleMs: number
-  /** Сколько была скрыта, заморожена или спала. */
+  /** How long it was hidden, frozen or asleep. */
   hiddenMs: number
-  /** С открытия документа, а если приложение ждало сессию — с конца ожидания. Предыдущие два — за то же время. */
+  /** Since the document was opened, or since the end of the session wait, if any. Previous two: same period. */
   elapsedMs: number
-  /** Адрес, с которым документ открыли: по `sdg-retry` в нём видно автоповтор. */
+  /** The URL the document was opened with: `sdg-retry` in it shows an auto-retry. */
   url: string
-  /** Что не загрузилось, если сбой уже видели. */
+  /** What failed to load, if the failure has already been seen. */
   kind?: RetryFailedKind
   stage: LoadTimeoutStage
-  /** Только у `network`: хост первого зависшего ресурса, а если ждём сам документ — хост страницы. */
+  /** `network` only: host of the first hung resource, or the page's host if we are waiting for the document itself. */
   host?: string
   readyState: string
   online: boolean
-  /** До пяти зависших ресурсов, `host + pathname` без query: в нём бывают токены. */
+  /** Up to five hung resources, `host + pathname` without the query: it may contain tokens. */
   pending: string[]
   pendingCount: number
   criticalCount: number
   vueMounted: boolean
-  /** `false` при `readyState: 'complete'` — загрузку остановили до запуска entry. */
+  /** `false` with `readyState: 'complete'` means loading was stopped before the entry ran. */
   domContentLoaded: boolean
-  /** Первые три. */
+  /** The first three. */
   errors: LoadTimeoutError[]
 }

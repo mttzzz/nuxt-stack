@@ -2,7 +2,7 @@ import { spyOn } from 'bun:test'
 
 import { until } from './until.ts'
 
-/** Что шина пишет в журнал пода. Запись `error` в проде — ещё и issue в Sentry, `info` — нет. */
+/** What the bus writes to the pod log. In production an `error` record is also an issue in Sentry, `info` is not. */
 export function captureLogs() {
   const spies = {
     info: spyOn(console, 'info').mockImplementation(() => {}),
@@ -11,12 +11,12 @@ export function captureLogs() {
   const of = (level: 'info' | 'error'): Record<string, unknown>[] =>
     spies[level].mock.calls.map(([, message, fields]) => ({ message, ...fields }))
   return {
-    /** Записи уровня: текст и поля вместе. */
+    /** Records of a level: text and fields together. */
     of,
     clear() {
       for (const spy of Object.values(spies)) spy.mockClear()
     },
-    /** Ждёт, пока у очередей не встанут потребители. */
+    /** Waits until the queues have their consumers attached. */
     attached: (queues: readonly string[]): Promise<true> =>
       until(`потребители ${queues.join(', ')}`, async () => {
         const lines = new Set(of('info').map(({ message }) => message))

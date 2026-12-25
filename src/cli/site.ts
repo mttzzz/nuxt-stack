@@ -1,4 +1,5 @@
-/* САЙТ ГЛАЗАМИ ПОСЕТИТЕЛЯ — общее у `compare` и `check:live`: запрос без входа и то, что ответ говорит о своей сборке. */
+/* THE SITE AS A VISITOR SEES IT, shared by `compare` and `check:live`: a request without login
+   and what the response says about its build. */
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -6,21 +7,22 @@ import { join } from 'node:path'
 import { retryOnFreshConnection } from '../net/index.ts'
 import { BUILD_HEADER } from '../version/watch.ts'
 
-/** Меняют только тесты пакета: проекту этот модуль недоступен. */
+/** Changed only by the package's tests: this module is not accessible to a project. */
 export const timing = {
-  /** Сколько ждать ответа сайта, вместе с повтором. */
+  /** How long to wait for the site's response, including the retry. */
   answerMs: 20_000,
-  /** Сколько сборке даётся на старт. */
+  /** How long a build is given to start. */
   startMs: 60_000,
 }
 
-/* Страницу браузер просит переходом, а файлы и ручки — уже из неё, и по `Accept` сервер их различает: переходу он запрещает кеш. */
+/* A browser requests a page by navigation, but requests files and endpoints from within that page; the server
+   tells them apart by `Accept`: it forbids caching for a navigation. */
 const NOT_PAGE = /\.[a-z\d]+$|^\/api\//iu
 
 export interface Answer {
   status: number
   headers: Headers
-  /** Уже распакованное. */
+  /** Already decompressed. */
   body: Buffer
 }
 
@@ -28,7 +30,8 @@ export interface Question extends RequestInit {
   headers?: Record<string, string>
 }
 
-/** Ответ сайта. Обрыв повторяется один раз, на новом соединении: запросов сотни, и один сорвавшийся о сайте ничего не говорит. */
+/** The site's response. A dropped connection is retried once, on a new one: with hundreds of requests,
+ *  one failure says nothing about the site. */
 export async function ask(url: string, { headers, ...init }: Question = {}): Promise<Answer> {
   const accept = NOT_PAGE.test(new URL(url).pathname) ? '*/*' : 'text/html,*/*;q=0.8'
   try {
@@ -50,7 +53,8 @@ export async function ask(url: string, { headers, ...init }: Question = {}): Pro
   }
 }
 
-/** Главная страница, а если она уводит на другую — та. С самого `origin` запрос не уходит: сборка под рукой увела бы на боевой сайт. */
+/** The home page, or the page it redirects to. The request never leaves `origin`:
+ *  the build at hand would send it off to the production site. */
 export async function askHome(origin: string, headers: Record<string, string> = {}): Promise<Answer> {
   const home = await ask(`${origin}/`, { headers })
   const location = home.headers.get('location')
@@ -59,7 +63,7 @@ export async function askHome(origin: string, headers: Record<string, string> = 
   return ask(`${origin}${pathname}${search}`, { headers })
 }
 
-/** Адрес сайта из командной строки, без косой черты в конце. */
+/** The site address from the command line, without a trailing slash. */
 export function siteAddress(text = ''): string {
   const url = URL.parse(text)
   if (url === null || url.href !== `${url.origin}/`) {
@@ -68,17 +72,17 @@ export function siteAddress(text = ''): string {
   return url.origin
 }
 
-/** Сколько секунд браузер хранит ответ, не переспрашивая. */
+/** How many seconds the browser keeps the response without revalidating. */
 export const maxAge = (headers: Headers): number =>
   Number(/\bmax-age=(?<seconds>\d+)/u.exec(headers.get('cache-control') ?? '')?.groups?.seconds ?? 0)
 
-/** Что страница говорит о сборке, которая её отдала. Чего нет, того сайт о себе не сообщает. */
+/** What the page says about the build that served it. Whatever is missing, the site does not report about itself. */
 export interface BuildFacts {
-  /** `buildId` Nuxt: свой у каждой сборки. */
+  /** Nuxt `buildId`: unique to each build. */
   build: string | undefined
-  /** `SENTRY_RELEASE` сборки; у выкатки это коммит. */
+  /** The build's `SENTRY_RELEASE`; for a rollout it is the commit. */
   release: string | undefined
-  /** Версия этого пакета. */
+  /** Version of this package. */
   stack: string | undefined
 }
 
@@ -101,7 +105,7 @@ export async function siteFacts(url: string, home: Answer, headers: Record<strin
   return { ...facts, build: /"id":"(?<value>[^"]+)"/u.exec(body.toString())?.groups?.value }
 }
 
-/** Каталог команды в проекте: `result.json` в нём читает робот. */
+/** The command's directory in the project: a robot reads `result.json` in it. */
 export function writeResult(directory: string, result: object): void {
   mkdirSync(directory, { recursive: true })
   writeFileSync(join(directory, 'result.json'), `${JSON.stringify(result, undefined, 2)}\n`)

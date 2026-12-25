@@ -1,31 +1,31 @@
-/* Что умеет код, который выполняется на странице. Здесь только типы: их видит и проект, а DOM в его проверке может не быть. */
+/* What the code that runs on the page can do. Types only here: the project sees them too, and its check may lack the DOM. */
 
-/** Одна неправильность на странице. */
+/** One defect on the page. */
 export interface Finding {
   rule: string
-  /** Место в разметке без текста, чисел и id, запрос или пара цветов; `страница` — беда не в элементе, а в ней самой. */
+  /** Spot in markup without text, numbers, ids; a request or a color pair; `страница`: the fault is the page itself, not an element. */
   kind: string
-  /** Место узнаётся и без страницы: у элемента есть `data-testid`, он в меню, или это запрос либо пара цветов. */
+  /** The place is recognizable without the page too: the element has `data-testid` or is in the menu, or it is a request or color pair. */
   isShared: boolean
-  /** Элемент словами: тег и то, что на нём написано. */
+  /** The element in words: the tag and what is written on it. */
   where: string
   what: string
 }
 
-/** Поле или кнопка, до которой долистали. */
+/** A field or button that has been scrolled to. */
 export interface Spot {
-  /** Куда нажимать. */
+  /** Where to click. */
   x: number
   y: number
   kind: string
   isShared: boolean
-  /** Подпись: из неё человек узнаёт поле. */
+  /** Label: a person recognizes the field by it. */
   name: string
   text: string
-  /** Набранное; у кнопки пусто. */
+  /** What has been typed; empty for a button. */
   value: string
   isInvalid: boolean
-  /** Список, в котором ещё ничего не выбрано. */
+  /** A dropdown in which nothing has been selected yet. */
   isUnset: boolean
   type: string
   role: string
@@ -44,63 +44,63 @@ export interface Edges {
 
 export interface PageApi {
   /**
-   * `test` — страница в том виде, в каком её оставил тест: уведомления и загрузка на ней законны; `open` — открытая и готовая страница;
-   * `layout` — только место на экране, `widths` — оно же вместе с порванными подписями.
+   * `test`: the page as the test left it, notifications and loading on it are legitimate; `open`: an opened and ready page;
+   * `layout`: only the placement on screen, `widths`: the same together with broken labels.
    */
   measure: (what: 'test' | 'open' | 'layout' | 'widths') => Finding[]
-  /** Контраст и имена, axe; `inside` — только последнее открытое окно с таким селектором. */
+  /** Contrast and names, axe; `inside`: only the last opened dialog matching this selector. */
   axe: (inside?: string) => Promise<Finding[]>
-  /** Доводит до конца всё, что двигается: мерить нужно то, что останется на экране. */
+  /** Finishes everything that is moving: what must be measured is what will stay on screen. */
   finishAnimations: () => void
-  /** Маршрут открытой страницы, как он записан в роутере; без роутера — путь. */
+  /** Route of the open page as written in the router; without a router, the path. */
   route: () => string
 
-  /** Вместо страницы — экран ошибки приложения: чем она упала. */
+  /** The app's error screen instead of the page: what it crashed with. */
   crash: () => string | undefined
-  /** Страница стоит: шрифты на месте, заготовок нет, слова появились. */
+  /** The page has settled: fonts are in place, no skeletons, the words have appeared. */
   isReady: () => boolean
-  /** Портал без переключателя тем остаётся при своей. */
+  /** A portal without a theme switcher keeps its own theme. */
   setTheme: (theme: 'light' | 'dark') => void
-  /** Строки текста на экране. */
+  /** Lines of text on the screen. */
   lines: () => string[]
   isLoading: () => boolean
 
-  /** Маршруты сборки, кроме перенаправлений. */
+  /** Routes of the build, except redirects. */
   routes: () => string[]
-  /** Маршрут адреса; такой страницы нет — `undefined`. */
+  /** Route of an address; `undefined` if there is no such page. */
   resolve: (path: string) => string | undefined
-  /** Ссылки внутри портала и маршруты, на которые они ведут. */
+  /** Links within the portal and the routes they lead to. */
   links: (inside?: string) => [route: string, path: string][]
   push: (path: string) => Promise<void>
 
-  /** Подписи видимых и доступных элементов; `isShell` — в меню или шапке, на каждой странице те же. */
+  /** Labels of visible and enabled elements; `isShell`: in the menu or header, the same on every page. */
   names: (selector: string) => { name: string; isShell: boolean }[]
-  /** Листает до видимого элемента с этим номером. */
+  /** Scrolls to the visible element with this index. */
   spot: (selector: string, index: number) => Spot | undefined
-  /** На вкладку вернулись. */
+  /** The user came back to the tab. */
   comeBack: () => void
 
-  /** Кнопка, которой отправляют форму: её номер среди `buttons`. */
+  /** The button that submits the form: its number among `buttons`. */
   submit: (buttons: string, words: string) => number
-  /** На кнопке с такой подписью крутится значок, доступна она или нет. */
+  /** A spinner is turning on the button with this label, whether the button is enabled or not. */
   isBusy: (buttons: string, name: string) => boolean
-  /** Открытые списки, меню и окна. */
+  /** Open lists, menus and dialogs. */
   popups: () => Edges[]
-  /** Закреплённое при прокрутке: сколько съело и что видно в щели над ним. */
+  /** What stays pinned on scroll: how much space it ate and what is visible in the gap above it. */
   stickies: () => Finding[]
-  /** Прозрачная пустота вокруг уведомления с такими словами ловит нажатия, предназначенные странице. */
+  /** The transparent empty area around a toast with these words catches clicks meant for the page. */
   toastBand: (words: string) => Finding | undefined
 
-  /** Ставит вместо клавиатуры телефона подставную: `visualViewport` слушается `keyboard`. */
+  /** Replaces the phone keyboard with a fake one: `visualViewport` obeys `keyboard`. */
   fakeKeyboard: () => void
-  /** Сколько пикселей окна осталось над клавиатурой; `null` — её закрыли. */
+  /** How many pixels of the window are left above the keyboard; `null` means it was closed. */
   keyboard: (visible: number | null) => void
-  /** Поле в фокусе ушло под клавиатуру: где оно. */
+  /** The focused field went under the keyboard: where it is. */
   hiddenField: (visible: number) => string | undefined
 
-  /** Правила, для которых есть нарочная поломка. */
+  /** Rules that have a deliberate breakage. */
   plants: () => string[]
-  /** Вставляет поломку в тело открытой страницы. */
+  /** Inserts the breakage into the body of the open page. */
   plant: (rule: string) => void
   unplant: () => void
 }

@@ -5,7 +5,8 @@ import { defineConfig, type LaunchOptions, webkit } from '@playwright/test'
 
 const browserName = process.env.ENGINE === 'webkit' ? 'webkit' : 'chromium'
 
-/* Сборки WebKit под этот Playwright может не быть: тогда та, что лежит в `PLAYWRIGHT_BROWSERS_PATH`, с библиотеками из `webkit-libs`. */
+/* This Playwright's WebKit build may be missing: then use the one in `PLAYWRIGHT_BROWSERS_PATH`,
+   with the libraries from `webkit-libs`. */
 function launchOptions(): LaunchOptions {
   const root = process.env.PLAYWRIGHT_BROWSERS_PATH
   if (browserName === 'chromium' || existsSync(webkit.executablePath()) || !root) return {}
@@ -25,7 +26,7 @@ function launchOptions(): LaunchOptions {
   }
 }
 
-/* Один воркер и общий стенд — тоже законный режим. */
+/* One worker and a shared test stand is also a legitimate mode. */
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.e2e.ts',

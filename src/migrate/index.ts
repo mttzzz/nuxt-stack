@@ -2,29 +2,30 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate as applyDrizzle } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
 
-/* Мигратор: Job выкатки до обновления подов, накат дорожки и тест-стека. Бандлится `bun build --target=bun` в один файл.
-   pg-boss здесь не упоминается, иначе проект без него не собрался бы: его схему ставит шаг `./jobs/migrate`. */
+/* Migrator: the rollout Job before the pods are updated, applying migrations in the lane and the test stack.
+   Bundled into a single file with `bun build --target=bun`. pg-boss is not mentioned here, otherwise a project
+   without it would not build: its schema is set up by the `./jobs/migrate` step. */
 
 type Log = (line: string) => void
 
 export interface MigrationStep {
-  /** Приставка строк шага в журнале. */
+  /** Prefix of the step's lines in the log. */
   name: string
-  /** До миграций: исключение останавливает выкатку раньше, чем изменилась хоть одна таблица. */
+  /** Before migrations: an exception stops the rollout before any table has changed. */
   before?: (url: string, log: Log) => Promise<void>
-  /** После миграций. Клиент — одно соединение, транзакции шаг открывает сам. */
+  /** After migrations. The client is a single connection; the step opens transactions itself. */
   run: (client: postgres.Sql, log: Log) => Promise<void>
 }
 
 export interface MigrateOptions {
-  /** По умолчанию `POSTGRES_URL`. */
+  /** Defaults to `POSTGRES_URL`. */
   url?: string
-  /** Каталог миграций drizzle относительно рабочего, по умолчанию `./drizzle`. */
+  /** drizzle migrations directory relative to the working directory, `./drizzle` by default. */
   drizzleFolder?: string
   steps?: readonly MigrationStep[]
-  /** Когда лок уже отпущен: сиды и прочее, чему не страшен параллельный прогон. */
+  /** Once the lock is released: seeds and other things that are safe under a parallel run. */
   after?: (client: postgres.Sql, log: Log) => Promise<void>
-  /** Ключ advisory-лока: целое, отличное от прочих локов этой базы. */
+  /** Advisory lock key: an integer different from the other locks of this database. */
   lockKey?: number
   log?: Log
 }
@@ -35,10 +36,11 @@ const writeLine: Log = (line) => {
   process.stdout.write(`${line}\n`)
 }
 
-/** Приводит базу к состоянию кода под одним локом: `before` шагов, миграции drizzle, `run` шагов; затем `after`.
+/** Brings the database to the state of the code under one lock: the steps' `before`, drizzle migrations, the steps' `run`;
+ *  then `after`.
  *
- *  Лок нужен, потому что мигратор drizzle своего не берёт: Job упавшей выкатки, ещё доживающий свой под, и Job следующей
- *  применили бы один SQL дважды. */
+ *  The lock is needed because the drizzle migrator does not take its own: the Job of a failed rollout, its pod still
+ *  alive, and the Job of the next one would apply the same SQL twice. */
 export async function migrate({
   url = process.env.POSTGRES_URL,
   drizzleFolder = './drizzle',
@@ -54,14 +56,15 @@ export async function migrate({
     (line) =>
       log(`${step.name}: ${line}`)
 
-  /* Лок держит открытая транзакция, а миграции открывают свои, поэтому соединений два. */
+  /* The lock is held by an open transaction, and migrations open their own, hence two connections. */
   const lockClient = connect(url)
   const client = connect(url)
   try {
     await lockClient.begin(async (sql) => {
-      /* Лок транзакционный: сессионный под PgBouncer в режиме transaction пережил бы клиента на серверном соединении, и
-         следующий мигратор ждал бы его вечно. Запрос без параметров идёт простым протоколом: портал запроса с параметром держит
-         снапшот до конца транзакции, и `CREATE INDEX CONCURRENTLY` на соседнем соединении ждал бы собственный мигратор. */
+      /* The lock is transaction-level: a session-level one under PgBouncer in transaction mode would outlive the client on
+         the server connection, and the next migrator would wait for it forever. A query without parameters goes over the
+         simple protocol: the portal of a parameterized query keeps the snapshot until the end of the transaction, and
+         `CREATE INDEX CONCURRENTLY` on the neighboring connection would wait for its own migrator. */
       const [attempt] = await sql.unsafe<Array<{ locked: boolean }>>(
         `select pg_try_advisory_xact_lock(${String(lockKey)}) as locked`,
       )
@@ -70,7 +73,7 @@ export async function migrate({
         await sql.unsafe(`select pg_advisory_xact_lock(${String(lockKey)})`)
       }
 
-      /* `fromAsync` начинает следующий шаг, когда закончен предыдущий. */
+      /* `fromAsync` starts the next step when the previous one has finished. */
       await Array.fromAsync(steps, (step) => step.before?.(url, logOf(step)))
       await applyDrizzle(drizzle({ client }), { migrationsFolder: drizzleFolder })
       log('миграции drizzle применены')

@@ -9,7 +9,7 @@ import {
 } from '../../src/storage/index.ts'
 import { configOf, fakeS3, s3Error, stopServers } from './fake-s3.ts'
 
-/* Поведение хранилища на ответах S3. Настоящее хранилище — storage-live.test.ts. */
+/* The storage's behavior on S3 responses. The real storage is in storage-live.test.ts. */
 
 afterEach(stopServers)
 
@@ -49,7 +49,7 @@ describe('конфигурация', () => {
     expect(storageWith({ doSpacesBucket, doSpacesUrl }).publicUrl('files/a.jpg')).toBe(
       'https://my-bucket.fra1.digitaloceanspaces.com/files/a.jpg',
     )
-    /* Nitro кладёт флаг булевым, `process.env` — строкой. */
+    /* Nitro puts the flag as a boolean, `process.env` as a string. */
     for (const flag of [true, 'true']) {
       const lane = { doSpacesBucket, doSpacesUrl: 'rustfs:9000', doSpacesForcePathStyle: flag }
       expect(storageWith(lane).publicUrl('files/a.jpg')).toBe('http://rustfs:9000/my-bucket/files/a.jpg')
@@ -98,7 +98,7 @@ describe('конфигурация', () => {
     ]) {
       expect(storage.keyUnder('avatars/7', url), url).toBeNull()
     }
-    /* Забытый id: пустой каталог — не «весь бакет». */
+    /* A forgotten id: an empty directory is not «the whole bucket». */
     expect(storage.keyUnder('', mine)).toBeNull()
   })
 
@@ -218,7 +218,7 @@ describe('read', () => {
     expect(requests).toHaveLength(1)
   })
 
-  /* Потолок, проверенный после чтения, бесполезен: объект уже лёг в память. */
+  /* A ceiling checked after reading is useless: the object is already in memory. */
   it('без Content-Length потолок обрывает загрузку на ходу', async () => {
     let sent = 0
     const cancelled = Promise.withResolvers<void>()
@@ -285,7 +285,7 @@ describe('touch и deleteMany', () => {
 })
 
 describe('list', () => {
-  /* По возрасту объекты удаляет ротация: нечитаемая дата, принятая за 1970 год, снесла бы живой файл. */
+  /* Rotation deletes objects by age: an unreadable date taken as the year 1970 would wipe out a live file. */
   it('объект без даты или с нечитаемой датой — null, а не древний', async () => {
     const listing = spyOn(Bun.S3Client.prototype, 'list').mockResolvedValue({
       contents: [

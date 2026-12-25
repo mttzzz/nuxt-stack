@@ -1,7 +1,8 @@
 import { defineNuxtPlugin } from 'nuxt/app'
 
-/* ПРЕДЗАГРУЗКА ПО ССЫЛКАМ ЖДЁТ ПЕРВОГО ЭКРАНА. Меню показывается вместе с ним, и Nuxt тут же взялся бы за код всех разделов, пока едут данные
-   самой страницы. К этому сроку они обычно на месте, а щелчок не ждёт ничего. */
+/* LINK PREFETCH WAITS FOR THE FIRST SCREEN. The menu appears together with it, and Nuxt would immediately
+   start on the code of all sections while the page's own data is still loading. By this deadline the data
+   has usually arrived, and a click waits for nothing. */
 const FIRST_SCREEN_MS = 3000
 
 let isShown = false
@@ -10,10 +11,10 @@ const shown = new Promise<void>((resolve) => {
   show = resolve
 })
 
-/** `undefined` — ждать нечего. */
+/** `undefined`: nothing to wait for. */
 export const firstScreen = (): Promise<void> | undefined => (isShown ? undefined : shown)
 
-/* `pre`: раньше самого Nuxt, который по этому хуку берётся за макет и middleware страницы. */
+/* `pre`: ahead of Nuxt itself, which on this hook starts on the page's layout and middleware. */
 export default defineNuxtPlugin({
   enforce: 'pre',
   setup(nuxtApp) {

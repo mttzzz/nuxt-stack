@@ -6,7 +6,7 @@ import { join } from 'node:path'
 
 import { GREEN } from './project.ts'
 
-/* Общий конфиг линтера так, как его берёт проект: `extends` по пути в node_modules и настоящий `bun lint`. */
+/* The shared linter config the way a project uses it: `extends` by a path into node_modules and a real `bun lint`. */
 
 const dir = await mkdtemp(join(tmpdir(), 'lint-preset-'))
 afterAll(() => rm(dir, { recursive: true, force: true }))
@@ -23,7 +23,7 @@ run()
 export const a = (): unknown => b
 console.log(/(\\d+)/u.exec('1'))
 `,
-  /* Обещание, которого никто не ждёт, в тесте — такая же ошибка: он зелёный, что бы ни случилось. */
+  /* A promise that nobody awaits is just as much an error in a test: the test is green whatever happens. */
   'test/unit/a.test.ts': `const run = async (): Promise<number> => 1
 run()
 console.log('шаг')
@@ -35,7 +35,7 @@ export const b = (): unknown => a
 }
 
 it('приносит правила всех своих плагинов, проверку типов и строгость', async () => {
-  /* Настоящий архив пакета: из его корня приезжает только названное в `files`. */
+  /* A real package archive: only what is named in `files` arrives from its root. */
   const installed = join(dir, 'node_modules', '@mttzzz', 'nuxt-stack')
   await mkdir(installed, { recursive: true })
   const archive = join(dir, 'package.tgz')

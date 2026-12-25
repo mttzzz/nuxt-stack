@@ -1,4 +1,4 @@
 import { defineHandler } from 'nuxt/server'
 
-/* Заголовки такого ответа неизменяемы, как и у `return fetch(...)`. */
+/* The headers of such a response are immutable, as with `return fetch(...)`. */
 export default defineHandler(() => Response.redirect('http://example.com/', 302))

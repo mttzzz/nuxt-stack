@@ -26,7 +26,7 @@ import {
 } from '../../src/lists/index.ts'
 import { clients, openListsDatabase, partners } from './database.ts'
 
-/* Листание на настоящем Postgres: склеенные страницы обязаны дать ровно то, что даёт один запрос с тем же порядком. */
+/* Paging on a real Postgres: the concatenated pages must give exactly what one query with the same order gives. */
 
 const database = await openListsDatabase(86)
 const { db } = database
@@ -67,7 +67,7 @@ const options = {
 
 type Query = Record<string, string>
 
-/** Листает до конца, как вкладка: курсор из прошлого ответа. Бесконечный круг — падение, а не зависание. */
+/** Pages to the end like a tab does: the cursor from the previous response. An endless loop fails, not hangs. */
 async function pages(
   load: (query: Query) => Promise<{ data: { id: number }[]; nextCursor: string | null }>,
   query: Query,
@@ -99,7 +99,7 @@ const ORDERS: [SortKey, string, string][] = [
 ]
 
 describe.each(ORDERS)('сортировка %s', (sortBy, ascending, descending) => {
-  /* Размер 1 ставит границу страницы после каждой строки: и внутри равных, и на стыке с NULL. */
+  /* Size 1 puts a page boundary after every row: both within equal values and at the junction with NULL. */
   test.each([1, 3, 8])('страницами по %i каждая строка ровно один раз и в порядке базы', async (limit) => {
     const query = { sortBy, limit: String(limit) }
     expect(await all({ ...query, sortOrder: 'asc' })).toEqual(await expected(ascending))
@@ -136,7 +136,7 @@ describe('вставки посреди листания', () => {
   })
 })
 
-/** Первый шаг берёт ключи в порядке списка, второй — строки, как получится. */
+/** The first step gets the keys in list order, the second gets the rows in whatever order they come. */
 const twoStep =
   <TRow extends object>(rows: (ids: number[]) => Promise<TRow[]>) =>
   (query: Query) =>
@@ -213,7 +213,7 @@ describe('выборка в два шага', () => {
   })
 })
 
-/** План того самого запроса, который собрал пакет для второй страницы. */
+/** The plan of the very query that the package built for the second page. */
 async function plan(sortOrder: string): Promise<string> {
   await database.client.unsafe(`
     insert into lists_clients (id, owner_id, name, archived, created_at)
@@ -332,7 +332,7 @@ const resetKinds = () =>
       100000000 + (1 + i % 4) * 0.0000000001, 9007199254740993 + i % 3, (i % 5) * 1234567.89, 'метка ' || (i % 3)
     from generate_series(1, 11) i`)
 
-/* Каждый вид колонки: то, что пакет кладёт в курсор, он же обязан принять обратно — иначе список идёт по кругу. */
+/* Every column kind: what the package puts into the cursor it must also accept back, else the list loops. */
 describe('виды колонок', () => {
   const mood = pgEnum('lists_mood', ['calm', 'busy', 'done'])
   const money = customType<{ data: { cents: number }; driverData: string }>({
@@ -358,7 +358,7 @@ describe('виды колонок', () => {
     cost: money().notNull(),
     label: text().notNull(),
     size: integer().notNull(),
-    /* В режиме number drizzle отдаёт число, в котором дальних цифр уже нет. */
+    /* In number mode drizzle returns a number that has already lost the trailing digits. */
     amount: numeric({ precision: 30, scale: 10, mode: 'number' }).notNull(),
     big53: bigint({ mode: 'number' }).notNull(),
     sum: numeric({ precision: 12, scale: 2, mode: 'number' }).notNull(),
@@ -384,7 +384,7 @@ describe('виды колонок', () => {
       },
     )
 
-  /* Второе значение — то, что Postgres для этой колонки не примет. */
+  /* The second value is one that Postgres will not accept for this column. */
   const CASES: [Key, string | number][] = [
     ['flag', 'x'],
     ['price', 'x'],
@@ -479,7 +479,7 @@ describe('виды колонок', () => {
 })
 
 describe('offset', () => {
-  /* Число соседей по прозвищу: выражение, курсором по значению его не пролистать. */
+  /* The number of peers by nickname: an expression, it cannot be paged with a by-value cursor. */
   const peers = sql`count(*) over (partition by ${clients.nickname})`
   const offsetOptions = {
     id: clients.id,

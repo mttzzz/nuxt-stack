@@ -1,34 +1,35 @@
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-/* РЕЕСТР ВЕРСИЙ, КОТОРЫХ НЕТ В package.json: образы, Bun в CI, SHA шаблона выкатки. Боты обновлений этих строк не видят, а плавающий тег
-   менял бы прод без коммита. Общие для всех проектов пины заданы здесь, свои проект добавляет в `scripts/deps-pins.ts`. */
+/* REGISTRY OF VERSIONS THAT ARE NOT IN package.json: images, Bun in CI, the SHA of the rollout template.
+   Update bots do not see these lines, and a floating tag would change production without a commit.
+   Pins common to all projects are set here, a project adds its own in `scripts/deps-pins.ts`. */
 
-/** Где узнать последнюю версию. */
+/** Where to find out the latest version. */
 export interface Sources {
-  /** Тег последнего релиза GitHub как есть: `v4.0.24`, `bun-v1.5.0`. */
+  /** Tag of the latest GitHub release as is: `v4.0.24`, `bun-v1.5.0`. */
   githubRelease: (repo: string) => Promise<string>
-  /** Полный SHA головы ветки. */
+  /** Full SHA of the branch head. */
   githubHead: (repo: string, branch: string) => Promise<string>
 }
 
 export interface PinSite {
-  /** Файл или глоб от корня проекта. */
+  /** A file or glob from the project root. */
   files: string
-  /** Строка с пином; версия — в группе `v`. */
+  /** The line with the pin; the version is in group `v`. */
   pattern: RegExp
-  /** Пина может не быть. Без этого пустой поиск — ошибка: пин переехал или сменил форму. */
+  /** The pin may be absent. Without this, an empty search is an error: the pin has moved or changed shape. */
   optional?: true
 }
 
 export interface Pin {
   id: string
   title: string
-  /** Все места, где версия записана: они обязаны совпадать. */
+  /** All the places where the version is written: they must match. */
   sites: readonly PinSite[]
-  /** Сравнивать целиком (SHA коммита), а не как номер версии. */
+  /** Compare as a whole (a commit SHA), not as a version number. */
   exact?: true
-  /** Порядок обновления: попадает в issue, когда пин отстал. */
+  /** How to update: goes into the issue when the pin falls behind. */
   how?: string
   latest: (sources: Sources) => Promise<string>
 }
@@ -92,7 +93,7 @@ const COMMON_PINS: readonly Pin[] = [
   },
 ]
 
-/** Общие пины и пины проекта. Файл проекта берёт отсюда только типы: проверка в CI идёт без `node_modules`. */
+/** Common pins and project pins. The project file imports only types from here: the CI check runs without `node_modules`. */
 export async function loadPins(root: string): Promise<readonly Pin[]> {
   const file = join(root, PROJECT_PINS)
   if (!existsSync(file)) return COMMON_PINS
@@ -106,7 +107,7 @@ export interface PinLine {
   version: string
 }
 
-/** Строки проекта, в которых записан пин. */
+/** Project lines in which the pin is written. */
 export function pinLines(root: string, { files, pattern }: PinSite): PinLine[] {
   return globSync(files, { cwd: root })
     .toSorted()
@@ -122,11 +123,11 @@ export function pinLines(root: string, { files, pattern }: PinSite): PinLine[] {
 
 export interface PinReading {
   version: string
-  /** Первое место, `файл:строка`, и сколько ещё подтвердили ту же версию. */
+  /** The first place, as `file:line`, and how many more confirmed the same version. */
   where: string
 }
 
-/** Версия пина в репозитории; `undefined` — такого пина в проекте нет. */
+/** The pin's version in the repository; `undefined` means the project has no such pin. */
 export function readPin(root: string, pin: Pin): PinReading | undefined {
   const lines = pin.sites.flatMap((site) => {
     const found = pinLines(root, site)

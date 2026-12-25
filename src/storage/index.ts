@@ -11,13 +11,14 @@ export { type StorageConfig, storageConfigFromEnv } from './credentials.ts'
 export { StorageError, StorageObjectTooLargeError } from './errors.ts'
 
 export interface StorageOptions {
-  /** ACL новых объектов: `public-read`, если ссылки на них открывают без подписи. */
+  /** ACL of new objects: `public-read` if links to them are opened without a signature. */
   acl: StorageAcl
-  /** Ошибка для пользователя вместо сбоя хранилища: код S3 ему ни о чём не скажет. Сам сбой приходит аргументом — для `cause`. */
+  /** Error for the user instead of a storage failure: an S3 code means nothing to them.
+   *  The failure itself is passed as the argument, for `cause`. */
   unavailable?: (cause: unknown) => Error
 }
 
-/** Что браузеру нужно для прямой загрузки: PUT на `uploadUrl` ровно с этими заголовками. */
+/** What the browser needs for a direct upload: a PUT to `uploadUrl` with exactly these headers. */
 export interface UploadTicket {
   key: string
   uploadUrl: string
@@ -25,22 +26,22 @@ export interface UploadTicket {
 }
 
 export interface Storage {
-  /** Бакет задан и не `dummy` (сборки и тесты без хранилища). */
+  /** The bucket is set and is not `dummy` (builds and tests without storage). */
   isConfigured: () => boolean
-  /** Ключ — как есть, не закодированный. */
+  /** The key is as is, not encoded. */
   publicUrl: (key: string) => string
-  /** Ключ объекта по его публичному адресу; `null` — адрес не из этого бакета. Чей это файл, не говорит: адрес от браузера сверяйте
-   *  `keyUnder`. */
+  /** Object key by its public URL; `null` means the URL is not from this bucket.
+   *  It doesn't say whose file it is: check a URL from the browser with `keyUnder`. */
   keyOf: (url: string) => string | null
-  /** То же, но только для файла внутри каталога: `keyUnder('avatars/7', url)`. Адрес, который прислал браузер, сверяют при записи: потом по
-   *  нему удаляют, и чужой адрес стёр бы чужой файл. */
+  /** The same, but only for a file inside a directory: `keyUnder('avatars/7', url)`. A URL sent by the browser is checked on write: it is
+   *  later used for deletion, and someone else's URL would erase someone else's file. */
   keyUnder: (directory: string, url: string) => string | null
-  /** `null` — объекта нет. */
+  /** `null`: there is no object. */
   head: (key: string) => Promise<StoredObject | null>
-  /** Объект целиком в память, не больше `maxBytes`, иначе `StorageObjectTooLargeError`. `null` — объекта нет. */
+  /** The whole object into memory, at most `maxBytes`, otherwise `StorageObjectTooLargeError`. `null`: there is no object. */
   read: (key: string, maxBytes: number) => Promise<Buffer | null>
-  /** Записывает объект и отдаёт его публичный адрес. Без `contentDisposition` ставит `inline` с именем файла из ключа, `null` —
-   *  не ставит ничего. `contentEncoding` — чем уже сжато `body` (`br`): браузер распакует сам. */
+  /** Writes the object and returns its public URL. Without `contentDisposition` sets `inline` with the file name from the key, `null`
+   *  sets nothing. `contentEncoding` is what `body` is already compressed with (`br`): the browser decompresses it itself. */
   put: (object: {
     key: string
     body: Uint8Array
@@ -50,8 +51,8 @@ export interface Storage {
     contentDisposition?: string | null
     acl?: StorageAcl
   }) => Promise<string>
-  /** Обновляет LastModified, не заливая байты. Тип, сжатие и Cache-Control задаются заново: у сжатого объекта назовите `contentEncoding` из
-   *  `head`, иначе браузер получит нераспакованное. */
+  /** Updates LastModified without uploading the bytes. Type, compression and Cache-Control are set anew: for a compressed object pass
+   *  `contentEncoding` from `head`, otherwise the browser gets it still compressed. */
   touch: (object: {
     key: string
     contentType: string
@@ -59,31 +60,31 @@ export interface Storage {
     cacheControl: string
     acl?: StorageAcl
   }) => Promise<void>
-  /** Отсутствующий ключ — не ошибка. */
+  /** A missing key is not an error. */
   delete: (key: string) => Promise<void>
-  /** Отказ на одном ключе не оставляет остальные: ошибка — одна на всех, в конце. */
+  /** A failure on one key does not abandon the rest: there is one error for all, at the end. */
   deleteMany: (keys: readonly string[]) => Promise<void>
-  /** Страница листинга; следующую отдаёт `after` со значением `next` этой. */
+  /** A listing page; to get the next one, pass this page's `next` value as `after`. */
   list: (options: { prefix: string; after?: string }) => Promise<StoragePage>
-  /** Ссылка для прямой загрузки браузером, мимо сервера. Размер, тип и ACL закреплены подписью: другой файл хранилище отобьёт.
-   *  Срок (по умолчанию 15 минут) — до начала загрузки, а не до её конца. */
+  /** A URL for direct upload by the browser, bypassing the server. Size, type and ACL are locked by the signature: the storage rejects a
+   *  different file. The lifetime (15 minutes by default) is until the upload starts, not until it ends. */
   presignUpload: (object: { key: string; contentType: string; size: number; expiresIn?: number }) => UploadTicket
-  /** Ссылка на чтение, по умолчанию на 15 минут. `contentDisposition` — принудительный заголовок ответа: публичный адрес
-   *  скачивание не форсирует. */
+  /** A read URL, for 15 minutes by default. `contentDisposition` is a forced response header: the public URL
+   *  does not force a download. */
   presignRead: (key: string, options?: { expiresIn?: number; contentDisposition?: string }) => string
 }
 
 const PRESIGN_SECONDS = 15 * 60
 const DELETE_CONCURRENCY = 16
 
-/** Хранилище файлов: DO Spaces, а в дорожке RustFS. Конфиг читается при первом обращении, поэтому модуль с ним грузится и там, где
- *  хранилища нет; ошибка называет незаданные переменные. На 5xx и сбоях сети запрос идёт до трёх раз. */
+/** File storage: DO Spaces, and RustFS in the lane. The config is read on first access, so a module using it loads even where
+ *  there is no storage; the error names the unset variables. On 5xx and network failures a request is tried up to three times. */
 export function createStorage(config: () => StorageConfig, { acl, unavailable }: StorageOptions): Storage {
   let opened: Bucket | undefined
   const bucket = (): Bucket => (opened ??= openBucket(credentialsOf(config())))
 
   async function request<T>(operation: (bucket: Bucket) => Promise<T>): Promise<T> {
-    /* Вне `try`: ошибка конфигурации — не сбой хранилища, её не повторяют и не прячут за «временно недоступно». */
+    /* Outside `try`: a configuration error is not a storage failure, it is not retried or hidden behind "temporarily unavailable". */
     const target = bucket()
     try {
       return await withRetry(() => operation(target))
@@ -93,8 +94,9 @@ export function createStorage(config: () => StorageConfig, { acl, unavailable }:
     }
   }
 
-  /* Только знаки, на которых адрес обрывается или читается иначе. Остальные браузер кодирует сам, а выданные адреса уже лежат в базах, и
-     прежний ключ обязан давать прежний. */
+  /* Only the characters at which a URL gets cut off or is read differently. The browser encodes the rest
+     itself, and the URLs already issued are stored in databases, and the same key must give the same URL
+     as before. */
   const publicUrl = (key: string): string =>
     `${publicBaseUrl(config())}/${key.replaceAll(/[#%?\\]/gu, (char) => encodeURIComponent(char))}`
   const keyOf = (url: string): string | null => relativeTo(publicUrl(''), url)
@@ -118,7 +120,7 @@ export function createStorage(config: () => StorageConfig, { acl, unavailable }:
         target.put({
           ...object,
           key,
-          /* Пустая строка — тоже «неизвестно»: таким приходит `type` у части файлов браузера. */
+          /* An empty string also means "unknown": that is how `type` arrives for some browser files. */
           contentType: contentType || 'application/octet-stream',
           contentDisposition: contentDisposition ?? undefined,
           acl: objectAcl,
@@ -143,8 +145,8 @@ function inlineName(key: string): string {
   return `inline; filename="${encodeURIComponent(key.slice(key.lastIndexOf('/') + 1))}"`
 }
 
-/* Адрес разбирается как URL, а не режется строкой: `?x=1`, `%61` и `/./` — тот же объект, и ключ у него один. «..» внутри `%2F`
-   разбор не сворачивает, а по началу ключа проверяют, чей это файл, поэтому такой ключ — не наш. */
+/* The address is parsed as a URL, not sliced as a string: `?x=1`, `%61` and `/./` are the same object, and it has one key. Parsing does not
+   collapse ".." inside `%2F`, and whose file it is gets checked by the start of the key, so such a key is not ours. */
 function relativeTo(base: string, url: string): string | null {
   const root = URL.parse(base)
   const parsed = URL.parse(url)
@@ -153,7 +155,7 @@ function relativeTo(base: string, url: string): string | null {
     const key = decodeURIComponent(parsed.pathname.slice(root.pathname.length))
     return key === '' || key.split('/').includes('..') ? null : key
   } catch {
-    /* Битая percent-последовательность: такого объекта нет. */
+    /* Broken percent sequence: there is no such object. */
     return null
   }
 }

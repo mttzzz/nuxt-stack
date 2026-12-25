@@ -8,7 +8,7 @@ import { UAlert } from '#components'
 
 import type { EditForm } from './index.ts'
 
-/* Что значит каждый проп — в dispute.d.vue.ts; там же и настоящие типы: здесь поле — любое. */
+/* What each prop means is in dispute.d.vue.ts; the real types are there too: here it can be any field. */
 const { form, name, text } = defineProps<{
   form: Pick<EditForm<object, Record<string, unknown>>, 'state' | 'disputes' | 'take' | 'restore' | 'showsDispute'>
   name: string
@@ -42,7 +42,7 @@ const actions = computed(() => {
 const line = useTemplateRef<HTMLElement>('line')
 let hide: () => void
 onMounted(() => {
-  /* Отказ приходит вместе со спором: строки в этот момент ещё нет. */
+  /* The rejection arrives together with the dispute: the line does not exist yet at this moment. */
   hide = form.showsDispute(name, () => {
     void nextTick(() => line.value?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
   })
@@ -76,7 +76,7 @@ onBeforeUnmount(() => hide())
 }
 
 .dispute :deep([data-slot='wrapper']) {
-  /* Уже девяти rem — кнопка уходит под слова. */
+  /* When the width is less than nine rem, the button wraps below the text. */
   flex: 1 1 9rem;
 }
 

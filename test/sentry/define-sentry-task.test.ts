@@ -2,7 +2,7 @@ import { afterAll, expect, mock, spyOn, test } from 'bun:test'
 
 import { startSdk, titlesOf } from './helpers/sdk.ts'
 
-/* Настоящий `nitro/task` существует только внутри сборки. */
+/* The real `nitro/task` exists only inside a build. */
 void mock.module('nitro/task', () => ({ defineTask: (task: unknown) => task }))
 const { defineSentryTask } = await import('../../src/sentry/runtime/define-sentry-task.ts')
 

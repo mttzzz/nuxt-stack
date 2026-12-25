@@ -8,51 +8,51 @@ import { ASSETS_PREFIXES, isPublishableAsset, type PlannedAsset, planAssetUpload
 
 export { ASSETS_PREFIXES, type PlannedAsset, planAssetUpload } from './plan.ts'
 
-/* ЧАНКИ СБОРОК НАКАПЛИВАЮТСЯ В БАКЕТЕ: вкладка со старым HTML после выкатки находит свои файлы на CDN. Живым чанк считается по
-   дате изменения: её обновляет каждая заливка (`publish`), а между выкатками — `mark`; `sweep` удаляет то, чего давно никто не
-   трогал. */
+/* BUILD CHUNKS ACCUMULATE IN THE BUCKET: a tab with old HTML finds its files on the CDN after a rollout. A chunk counts as live by
+   its modification date: every upload (`publish`) refreshes it, and between rollouts `mark` does; `sweep` deletes what nobody has
+   touched for a long time. */
 
 const DAY_MS = 86_400_000
 
-/* Отметка обновляется задолго до срока удаления: неудачным проходам `mark` остаётся две недели на повтор. */
+/* The mark is refreshed long before the deletion deadline: failed `mark` passes have two weeks left to retry. */
 const REFRESH_AFTER_MS = 15 * DAY_MS
 const DELETE_AFTER_MS = 30 * DAY_MS
 
-/* Чанки CDN отдаёт без подписи, даже если остальные файлы бакета закрыты. */
+/* The CDN serves chunks without a signature, even if the other files in the bucket are private. */
 const ACL = 'public-read'
 
 export interface AssetRotationOptions {
-  /** Публичный каталог сборки относительно рабочего: сервер и заливка запускаются из `.output`. */
+  /** The build's public directory relative to the working one: the server and the upload are run from `.output`. */
   publicDir?: string
-  /** Сколько файлов идёт одновременно. */
+  /** How many files are processed concurrently. */
   concurrency?: number
 }
 
 const SKIPPED = { skipped: true } as const
 
 interface LocalAsset extends PlannedAsset {
-  /** Рядом лежит копия, сжатая сборкой (`<файл>.br`): в бакет под именем файла едет она. */
+  /** A copy compressed by the build (`<file>.br`) lies next to it: it is what goes to the bucket under the file's name. */
   isEncoded: boolean
 }
 
 export interface AssetRotation {
-  /** Заливает все файлы сборки, даже неизменные: это и есть отметка «живой». Звать до выкатки: пока чанков нет в бакете, HTML
-   *  новой сборки отдавать нельзя. `bytes` — сколько уехало, со сжатием. */
+  /** Uploads all build files, even unchanged ones: this is the "live" mark. Call before the rollout: while the chunks are not in the
+   *  bucket, the new build's HTML must not be served. `bytes` is how much was sent, with compression. */
   publish: () => Promise<{ files: number; bytes: number }>
-  /** Возвращает в бакет пропавшие чанки живой сборки и обновляет отметку старым. Проход не обрывается на ошибке, но
-   *  заканчивается ею: необновлённый чанк в итоге удалил бы `sweep`. */
+  /** Puts the live build's missing chunks back into the bucket and refreshes the mark on old ones. The pass does not abort on an
+   *  error, but ends with it: `sweep` would eventually delete a chunk that was not refreshed. */
   mark: () => Promise<{ put: number; touched: number; fresh: number } | typeof SKIPPED>
-  /** Удаляет из префиксов сборки то, что не обновлялось 30 дней. Объект без даты остаётся: его возраст неизвестен. */
+  /** Deletes from the build prefixes whatever has not been refreshed for 30 days. An object with no date stays: its age is unknown. */
   sweep: () => Promise<{ scanned: number; deleted: number } | typeof SKIPPED>
 }
 
-/** Публикация и ротация чанков. `mark` и `sweep` — готовые обработчики расписаний: без хранилища отвечают `{ skipped: true }`. */
+/** Chunk publishing and rotation. `mark` and `sweep` are ready-made schedule handlers: without storage they return `{ skipped: true }`. */
 export function createAssetRotation(
   storage: Pick<Storage, 'isConfigured' | 'head' | 'put' | 'touch' | 'list' | 'deleteMany'>,
   { publicDir = './public', concurrency = 8 }: AssetRotationOptions = {},
 ): AssetRotation {
-  /* Пустой список — всегда чужой каталог: в сборке чанки есть. Молчаливый `mark` ничего бы не обновил, и через месяц `sweep` удалил бы
-     живые. */
+  /* An empty list always means the wrong directory: a build does have chunks. A silent `mark` would refresh nothing, and in a month
+     `sweep` would delete the live ones. */
   async function listAssets(): Promise<LocalAsset[]> {
     const entries = await readdir(publicDir, { withFileTypes: true, recursive: true })
     const files = new Set(
@@ -67,8 +67,8 @@ export function createAssetRotation(
     return assets
   }
 
-  /* CDN сжимает на лету и слабее, чем успела сборка. Того, кто `br` не понимает, здесь нет: страницам Nuxt нужны import maps, а с ними браузер
-     принимает `br` по https всегда. */
+  /* The CDN compresses on the fly and more weakly than the build managed to. Nobody here lacks `br` support:
+     Nuxt pages need import maps, and a browser that has them always accepts `br` over https. */
   async function upload({ isEncoded, ...asset }: LocalAsset): Promise<number> {
     const body = await readFile(join(publicDir, isEncoded ? `${asset.key}.br` : asset.key))
     const contentEncoding = isEncoded ? 'br' : undefined
@@ -78,14 +78,14 @@ export function createAssetRotation(
 
   async function sweepPrefix(prefix: string, after?: string): Promise<{ scanned: number; deleted: number }> {
     const { objects, next } = await storage.list({ prefix, after })
-    /* В бакете живут и файлы пользователей, а удаление необратимо, поэтому префикс сверяется ещё раз. */
+    /* The bucket also holds user files, and deletion is irreversible, so the prefix is checked once more. */
     const expired = objects.filter(
       ({ key, lastModified }) =>
         key.startsWith(prefix) && lastModified !== null && isOlder(lastModified, DELETE_AFTER_MS),
     )
     let deleted = 0
     await settlePooled('удаление старых чанков', expired, concurrency, async ({ key }) => {
-      /* Пока шёл проход, чанк могли обновить заливка или `mark`: он снова живой. */
+      /* During the pass an upload or `mark` could have refreshed the chunk: it is live again. */
       const stored = await storage.head(key)
       if (stored === null || stored.lastModified === null || !isOlder(stored.lastModified, DELETE_AFTER_MS)) return
       await storage.deleteMany([key])
@@ -118,7 +118,8 @@ export function createAssetRotation(
           counts.put += 1
         } else if (stored.lastModified === null || isOlder(stored.lastModified, REFRESH_AFTER_MS)) {
           const { key, contentType, cacheControl } = asset
-          /* Сжатие называет сам объект, а не наш каталог: байты остаются те, что залила прошлая выкатка, и она могла не сжимать. */
+          /* The compression is named by the object itself, not by our directory: the bytes remain those
+             the previous rollout uploaded, and it may not have compressed them. */
           const contentEncoding = stored.contentEncoding ?? undefined
           await storage.touch({ key, contentType, contentEncoding, cacheControl, acl: ACL })
           counts.touched += 1

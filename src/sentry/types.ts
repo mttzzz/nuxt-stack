@@ -1,28 +1,30 @@
 export interface SentryOptions {
-  /** DSN проекта. Литералом: в браузере он виден всем, секретом не является. */
+  /** Project DSN. A literal: everyone can see it in the browser, it is not a secret. */
   dsn: string
-  /** Организация и проект Sentry, куда сборка грузит карты исходников. */
+  /** Sentry organization and project the build uploads source maps to. */
   org: string
   project: string
   /**
-   * Молчать о сетевых сбоях браузера («Failed to fetch», «Load failed», «NetworkError…», в том числе через `$fetch`) и о «Page not
-   * found:». Настоящий отказ API виден по серверным 5xx. По умолчанию `false`.
+   * Keep quiet about browser network failures («Failed to fetch», «Load failed», «NetworkError…», including
+   * through `$fetch`) and about «Page not found:». A real API failure shows up as server 5xx. Defaults to `false`.
    */
   ignoreNetworkErrors?: boolean
-  /** Шум самого проекта поверх встроенного списка: `ignoreErrors` браузерного SDK. На сервере не действует. */
+  /** The project's own noise on top of the built-in list: `ignoreErrors` of the browser SDK. No effect on the server. */
   additionalIgnorePatterns?: (string | RegExp)[]
   /**
-   * Файл с `export default (error: unknown) => boolean`: `false` — ошибка запроса в Sentry не уходит. Намеренные 4xx отсеяны и без него.
-   * Пример: `~~/server/utils/error-filter`.
+   * A file with `export default (error: unknown) => boolean`: `false` means the request error is not sent to Sentry.
+   * Intentional 4xx are filtered out even without it.
+   * Example: `~~/server/utils/error-filter`.
    */
   errorReportFilter?: string
-  /** `false` — браузер в Sentry ничего не шлёт: сайт без JavaScript. Нет ни скрипта в `<head>`, ни туннеля, и `@sentry/vue` не нужен. */
+  /** `false`: browser sends nothing to Sentry: a site without JavaScript. No script in `<head>`, no tunnel, `@sentry/vue` not needed. */
   client?:
     | false
     | {
         /**
-         * Пути, на которых браузерный Sentry не работает вовсе: публичные страницы, чьё окружение не починить. `/a` — ровно этот путь,
-         * `*` — один сегмент, `/**` в конце — всё под префиксом. Решает адрес, с которым открыт документ; переход внутри SPA его не меняет.
+         * Paths where browser Sentry does not work at all: public pages whose environment cannot be fixed. `/a` is
+         * exactly this path, `*` is one segment, `/**` at the end is everything under the prefix. The address the
+         * document was opened with decides; navigation inside the SPA does not change it.
          */
         disabledRoutes?: string[]
       }
@@ -31,8 +33,8 @@ export interface SentryOptions {
 /** `runtimeConfig.public.sentry`. */
 export interface PublicSentryConfig {
   dsn: string
-  /** Адрес приложения, через который браузер шлёт события: прямые запросы к Sentry режут блокировщики. */
+  /** App address through which the browser sends events: blockers cut direct requests to Sentry. */
   tunnelEndpoint: string
-  /** `SENTRY_RELEASE` сборки. */
+  /** `SENTRY_RELEASE` of the build. */
   release?: string
 }

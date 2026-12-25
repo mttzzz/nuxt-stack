@@ -6,7 +6,7 @@ import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 import { removeFixture } from '../sentry/helpers/app.ts'
 import { installProject, run } from './project.ts'
 
-/* Настоящий `bun test` проекта-потребителя отдельным процессом: прелоад, его хуки и коды выхода те же, что у проекта. */
+/* The consumer project's real `bun test` in a separate process: preload, its hooks and exit codes are the same as in the project. */
 
 setDefaultTimeout(60_000)
 
@@ -41,9 +41,9 @@ describe('юниты не ходят в сеть', () => {
       ['Bun.connect наружу', 'TCP 192.0.2.1:25'],
     ]) {
       const message = `Юнит-тест пошёл в сеть: ${address} (тест «${name}», network.unit.ts)`
-      /* Отказ дошёл до вызывающего… */
+      /* The rejection reached the caller… */
       expect(result.output).toContain(`caught: Error: ${message}`)
-      /* …и всё равно уронил тест, который его проглотил. */
+      /* …and still failed the test that swallowed it. */
       expect(result.output).toContain(`(fail) ${name}`)
     }
     expect(result).toMatchObject({ code: 1, passed: 1, failed: 6 })

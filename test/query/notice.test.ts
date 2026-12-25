@@ -6,7 +6,8 @@ import type { Browser, Page, Route } from 'playwright-core'
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 
-/* Полоска о сбое чтения в прод-сборке проекта, который её не ставил: он только зовёт `createQueryClient` и рисует шапку Nuxt UI. */
+/* The read failure bar in a production build of a project that did not add it:
+   the project only calls `createQueryClient` and renders the Nuxt UI header. */
 setDefaultTimeout(120_000)
 
 let dir: string
@@ -60,7 +61,7 @@ describe.each(engines)('$name', ({ launch }) => {
     page = await context.newPage()
     page.setDefaultTimeout(15_000)
     await page.clock.install()
-    /* Пауза с разбросом: без него сроки известны. */
+    /* A pause with jitter: without the jitter the delays are known. */
     await page.addInitScript(() => {
       Math.random = () => 0.5
     })
@@ -87,18 +88,18 @@ describe.each(engines)('$name', ({ launch }) => {
     await page.getByRole('link', { name: 'Дальше' }).click()
     await page.getByRole('heading', { name: 'Другая' }).waitFor()
   }
-  /* Ответа не ждём: его держит сам тест. */
+  /* We don't wait for the response: the test itself holds it. */
   const reread = () =>
     page.evaluate(() => {
       void Reflect.apply(Reflect.get(globalThis, 'reread'), undefined, [])
     })
-  /* Часы страницы прокручены сразу, а запрос, который они отправили, доходит до нас позже. */
+  /* The page clock is advanced immediately, but the request it sent reaches us later. */
   async function pass(ms: number): Promise<void> {
     await page.clock.runFor(ms)
     await page.waitForTimeout(300)
   }
   const words = async () => (await strip().innerText()).split('\n').filter((line) => line.trim() !== '')
-  /* Полоска смотрит раз в секунду: за это время она успела бы встать дважды. */
+  /* The banner checks once a second: in this time it would have managed to appear twice. */
   async function expectNone(): Promise<void> {
     await page.waitForTimeout(2500)
     expect(await strip().count()).toBe(0)
@@ -239,7 +240,7 @@ describe.each(engines)('$name', ({ launch }) => {
               if (document.querySelector('[role="alert"]') === null) resolve(false)
             })
             watcher.observe(document.body, { childList: true, subtree: true })
-            /* Часы страницы стоят: ждёт сам тест. */
+            /* The page clock is stopped: the test itself does the waiting. */
             Object.assign(globalThis, { finish: () => resolve(true) })
           }),
       )
@@ -470,7 +471,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await say(500)(route)
     })
     await strip().waitFor()
-    /* Часы стоят: следующего осмотра не будет. */
+    /* The clock is stopped: there will be no next check. */
     await page.clock.pauseAt(new Date(Date.now() + 2000))
     const refused = page.waitForResponse('**/api/orders?second')
     letGo(undefined)
@@ -668,7 +669,7 @@ describe.each(engines)('$name', ({ launch }) => {
   })
 
   describe('селект читает мимо vue-query', () => {
-    /* Слова «нет данных» Nuxt UI пишет над самим списком, вне его роли. */
+    /* Nuxt UI writes the words «нет данных» above the list itself, outside its role. */
     const listLines = async (): Promise<string[]> => {
       const text = await page.locator('[data-slot="content"][data-state="open"]').last().innerText()
       return text.split('\n').filter((line) => line.trim() !== '')
@@ -778,7 +779,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await page.getByRole('option', { name: 'Заказ 2' }).waitFor()
       expect(await field.innerText()).toBe('Не выбран')
 
-      /* Строка исчезла, а клавиатура работает, и подсвечен первый вариант. */
+      /* The row is gone, the keyboard works, and the first option is highlighted. */
       await page.keyboard.press('Enter')
       await field.getByText('Заказ 1').waitFor()
     })

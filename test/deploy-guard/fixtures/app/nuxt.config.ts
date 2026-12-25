@@ -1,7 +1,7 @@
 import { setupDeployGuard } from '../../../../src/deploy-guard/setup.ts'
 
-/* Одно приложение в нескольких сборках. У каждой свой каталог: файлы тестов собирают их одновременно. Адреса CDN и бакета сервер получает
-   при запуске, порог сторожа — маленький, чтобы тест его дождался. */
+/* One app in several builds. Each has its own directory: the test files build them concurrently. The server gets
+   the CDN and bucket URLs at startup; the watchdog threshold is small so that a test can wait for it. */
 const {
   FIXTURE_BUILD: build = 'plain',
   FIXTURE_OLD_CHUNKS: oldChunksFrom,
@@ -30,7 +30,7 @@ export default defineNuxtConfig({
     },
   ],
   ssr: false,
-  /* Меню само ничего не качает: сценариям нужна страница, чей чанк ещё не грузили. */
+  /* The menu downloads nothing by itself: the scenarios need a page whose chunk has not been loaded yet. */
   experimental: { defaults: { nuxtLink: { prefetchOn: { interaction: true, visibility: false } } } },
   buildDir: `.nuxt/${build}`,
   compatibilityDate: '2026-12-01',
@@ -44,7 +44,7 @@ export default defineNuxtConfig({
   },
   routeRules: { '/api/by-rule': { headers: { 'cache-control': 'private, max-age=60' } } },
   hooks: {
-    /* Подсказки предзагрузки Nuxt запрашивают ленивый чанк когда угодно, а сценариям нужен тот, которого во вкладке ещё нет. */
+    /* Nuxt prefetch hints request a lazy chunk at any time, but the scenarios need one the tab does not have yet. */
     'build:manifest'(manifest) {
       for (const file of Object.values(manifest)) file.prefetch = false
     },

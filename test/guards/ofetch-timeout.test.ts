@@ -5,10 +5,11 @@ import { ofetch } from 'ofetch'
 import { describeFailure, timeoutSignal } from '../../src/errors/index.ts'
 import { startFaultServer } from '../errors/helpers/fault-server.ts'
 
-/* На этом стоит правило `fetchDeadline` о `timeout`. Покраснело после обновления ofetch — он научился обрывать и тело: уберите правило. */
+/* The `fetchDeadline` rule about `timeout` rests on this. If it turned red after an ofetch update,
+   ofetch has learned to abort the body too: remove the rule. */
 it('timeout у ofetch кончается на заголовках, а signal обрывает и тело', async () => {
   const server = await startFaultServer({})
-  /* Заголовки приходят сразу, тело — никогда. */
+  /* The headers arrive immediately, the body never does. */
   const request = (options: { timeout?: number; signal?: AbortSignal }): Promise<string> =>
     ofetch(`${server.url}/stall`, { retry: 0, ...options }).then(
       () => 'ответ',

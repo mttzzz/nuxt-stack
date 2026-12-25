@@ -1,12 +1,12 @@
 declare global {
   interface Window {
-    /** Что фикстуре делать, говорит тест: ставит до загрузки документа. */
+    /** The test says what the fixture must do: it sets this before the document loads. */
     fixtureFlags?: { silent?: boolean; noCanReload?: boolean; isSaving?: boolean; appGuard?: boolean }
     fixtureReport: (event: string) => Promise<void>
   }
 }
 
-/** Событие — тесту: он переживает перезагрузку документа, переменные страницы — нет. */
+/** An event for the test: the test survives a document reload, page variables don't. */
 export function report(event: string): void {
   void window.fixtureReport(event)
 }

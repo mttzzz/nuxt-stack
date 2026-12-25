@@ -10,9 +10,10 @@ import { plainEvent, sendPlain, type SessionOutcome } from './utils/plain-event.
 import { importQuietly } from './utils/quiet-import.ts'
 import { record } from './utils/record.ts'
 
-/* ПОЗДНИЙ SENTRY. SDK — самая тяжёлая часть первого файла страницы, а нужен он, когда что-то уже сломалось, поэтому грузится после первого
-   экрана. До него замеченное копится здесь и уходит через SDK, когда тот придёт. Закроют страницу раньше или чанк SDK не дойдёт — уйдёт
-   без него (plain-event.ts), через отправку раннего отчёта из <head>. */
+/* LATE SENTRY. The SDK is the heaviest part of the page's first file, and it is needed only once something has already broken, so it
+   is loaded after the first screen. Until then, what is noticed piles up here and is sent through the SDK when it arrives. If the page
+   is closed earlier or the SDK chunk never arrives, it is sent without the SDK (plain-event.ts), through the early report sender
+   from <head>. */
 
 /** What broke and where. The rest of the stack does not count: one cell of a table is rendered by many roads. */
 function faultOf({ message, exception, threads }: Event): string {
@@ -21,9 +22,9 @@ function faultOf({ message, exception, threads }: Event): string {
   return JSON.stringify([message, type, value, place])
 }
 
-/* Сколько ждать, пока вкладка освободится. Где `requestIdleCallback` нет (Safari), это просто пауза. */
+/* How long to wait for the tab to become idle. Where there is no `requestIdleCallback` (Safari), this is just a pause. */
 const IDLE_WAIT_MS = 2_000
-/* Первые важнее: остальные чаще всего их следствие. */
+/* The first ones matter more: the rest are most often their consequence. */
 const MAX_NOTICED = 30
 
 function onHook(thrown: unknown): void {
@@ -31,12 +32,12 @@ function onHook(thrown: unknown): void {
 }
 
 export default defineNuxtPlugin((nuxtApp) => {
-  /* Нет отправки — скрипт из <head> решил, что документ молчит: тестовый стенд или отключённый маршрут. Решение одно на документ, переход
-     внутри SPA его не меняет. */
+  /* No sender means the script from <head> decided the document stays silent: a test stand or a disabled route. The decision is made
+     once per document; navigation inside the SPA does not change it. */
   const { __nuxtStackSentry: sender } = window
   if (!sender) return
 
-  /* V8 хранит 10 кадров, и почти все занимает обвязка консоли: место вызова в событие не попало бы. */
+  /* V8 keeps 10 frames, and console wrappers take almost all of them: the call site would not get into the event. */
   Error.stackTraceLimit = 50
 
   const visited = new Set<string>()
@@ -65,7 +66,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (!isMarked) sender!.session(outcome)
     isMarked = true
   }
-  /* Без сети отправленное пропало бы: ждём её, а не дождались — отправляем при закрытии страницы. */
+  /* Without a network, what is sent would be lost: we wait for it, and if it does not come, we send on page close. */
   function flushLost(): void {
     if (isLost && navigator.onLine) flushPlain()
   }
@@ -111,7 +112,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     flushPlain()
     mark()
   })
-  /* Свёрнутую вкладку телефон закрывает без предупреждения. */
+  /* A phone closes a backgrounded tab without warning. */
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'hidden' || !navigator.onLine || noticed.length === 0) return
     flushPlain()

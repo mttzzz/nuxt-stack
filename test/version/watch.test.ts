@@ -7,14 +7,14 @@ import { setupVersion } from '../../src/version/setup.ts'
 import { state } from '../../src/version/state.ts'
 import { BUILD_HEADER, createBuildWatch } from '../../src/version/watch.ts'
 
-/* Сверка сборки против настоящего HTTP: `latest.json` CDN и поды, называющие сборку заголовком. */
+/* Build check against real HTTP: the CDN's `latest.json` and pods that name the build in a header. */
 
 const current = 'build-current'
 const next = 'build-new'
 
-/* Сборка из `latest.json`; `'silent'` — CDN не отвечает. */
+/* The build from `latest.json`; `'silent'`: the CDN does not respond. */
 let latest: string
-/* Ответы подов на HEAD по порядку; `''` — без заголовка; кончились — повторяется последний. */
+/* Pod responses to HEAD, in order; `''`: no header; once exhausted, the last one repeats. */
 let pods: string[]
 let latestRequests = 0
 let probes = 0
@@ -35,7 +35,7 @@ const server = Bun.serve({
 
 afterAll(() => server.stop(true))
 
-/* Паузу между проверками считают по `Date.now()`. */
+/* The pause between checks is measured by `Date.now()`. */
 const later = (ms: number) => setSystemTime(Date.now() + ms)
 
 afterEach(() => {
@@ -296,13 +296,13 @@ describe('поводы для сверки', () => {
 test('вне вкладки (сервер, юнит-тест) — тишина: ни подписки, ни ожидания', async () => {
   useNewVersion({ notify: () => expect.unreachable('на сервере сообщать некому') })
 
-  /* Состояние модуля на сервере общее на все запросы: оставлять в нём чужие замыкания нельзя. */
+  /* Module state on the server is shared by all requests: other callers' closures must not be left in it. */
   expect(state.options).toBeUndefined()
   expect(await whenBuildChecked()).toBe('current')
 })
 
 test('без манифеста сборки опрашивать нечего: сборка проекта падает, а не молчит', () => {
-  /* Проверка стоит до первого обращения к Nuxt, поэтому целого приложения не нужно. */
+  /* The check comes before the first access to Nuxt, so a whole application is not needed. */
   const options = { dev: false, experimental: { appManifest: false, checkOutdatedBuildInterval: 1000 } }
 
   const nuxt = { options } as unknown as Nuxt

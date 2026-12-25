@@ -1,4 +1,4 @@
-/* Собирается копией во временном каталоге с пакетом в node_modules (test/server/helpers/fixture.ts) — как у потребителя. */
+/* Built as a copy in a temporary directory with the package in node_modules (test/server/helpers/fixture.ts), as at a consumer. */
 const { nitro, server } = JSON.parse(process.env.FIXTURE ?? '{}')
 
 export default defineNuxtConfig({

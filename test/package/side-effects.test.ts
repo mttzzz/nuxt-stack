@@ -5,13 +5,13 @@ import { type Directive, parseSync, type Statement } from 'oxc-parser'
 
 import manifest from '../../package.json' with { type: 'json' }
 
-/* `sideEffects` в package.json разрешает сборщику проекта выбросить файл, из которого ничего не взяли. Файл с делом на верхнем уровне, которого
-   нет в списке, исчез бы молча: например, запуск Sentry на сервере. */
+/* `sideEffects` in package.json lets the project's bundler drop a file from which nothing was used. A file that
+   acts at the top level and is missing from the list would disappear silently: for example, the Sentry startup on the server. */
 
 const REPO = join(import.meta.dir, '../..')
 const isListed = (file: string) => manifest.sideEffects.some((glob) => new Bun.Glob(glob).match(`./${file}`))
 
-/** Дело, а не объявление: импорт ради исполнения, вызов, присваивание, условие. */
+/** An action, not a declaration: an import for execution, a call, an assignment, a condition. */
 function acts(node: Statement | Directive): boolean {
   if (node.type === 'ImportDeclaration') return node.specifiers.length === 0
   return (
@@ -32,7 +32,7 @@ test('файлы, у которых есть дело при загрузке, �
 
   expect(found).toContain('src/sentry/runtime/server/instrument.ts')
   expect(found.filter((file) => !isListed(file))).toEqual([
-    /* Дело — только у запущенного файла (`import.meta.main`). */
+    /* Acts only when run as the entry file (`import.meta.main`). */
     'src/cli/publish-assets.ts',
     'src/cli/split-output.ts',
   ])
