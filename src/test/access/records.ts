@@ -34,7 +34,7 @@ const wordsOf = (name: string): string[] =>
     .slice(0, isId(name) ? -1 : undefined)
     .map(stemOf)
 
-/* The last word of a field that holds the address or the key of a file. */
+/* The last word of a field that holds a file's address or key. */
 const FILE_WORDS = new Set(
   split('url uri href src path image avatar photo picture logo pdf file attachment document scan').map(stemOf),
 )
@@ -109,7 +109,7 @@ export function createRecords(
   return {
     /** The foreign values searched for in responses and in the database. */
     marks: [...marks.values()],
-    /** Everything that has to be in the database. */
+    /** Everything that is supposed to be in the database. */
     ids: [...all, ...more].flatMap((records) => Object.values(records).filter((id) => id !== undefined)),
     /** Own records that can be recognised: what a select is asked for to learn its kind. */
     owns: all.flatMap(({ own = '' }) => (isDistinct(own) ? [own] : [])),

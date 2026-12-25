@@ -126,7 +126,7 @@ function laneServerEnv(): Record<string, string> {
   return env
 }
 
-/** Сосед по дорожке с пробой здоровья. Сон дорожки гасит его, а `lane exec` будит не всех: без проверки тесты падали бы вразнобой. */
+/** A neighbour in the lane with a health probe. The sleep of the lane stops it, and `lane exec` does not wake them all: without the check tests would fail at random. */
 export function laneService(name: string, urlKey: string, healthPath = '/health'): ReadinessCheck {
   return async (env) => {
     const url = env[urlKey]

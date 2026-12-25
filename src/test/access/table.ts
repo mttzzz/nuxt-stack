@@ -64,7 +64,7 @@ export interface AccessTableOptions<Role extends string = string> {
   files?: AccessRecords
   /** Fields whose address is a plain link, not a stored file: `['website', 'feedbackUrl']`. */
   links?: readonly string[]
-  /** Personal fields of people and the roles that see them on others: `{ phone: ['admin'] }`. */
+  /** People's personal fields and the roles that see them on others: `{ phone: ['admin'] }`. */
   personal?: Readonly<Record<string, AccessPersonal<NoInfer<Role>>>>
   /**
    * A flag that comes with a record and shows a button → the route of that button: `{ canBan: 'POST /api/users/:id/ban' }`. A button that
@@ -99,7 +99,7 @@ export interface AccessTableOptions<Role extends string = string> {
   skip?: Readonly<Record<string, string>>
 }
 
-/** A line per endpoint: whom it lets, and to what. */
+/** One line per route: whom it lets in and to what. */
 function textOf(
   { results, missed, flags, unseen }: Walk,
   visitors: readonly string[],
@@ -161,7 +161,7 @@ function textOf(
   ].join('\n')
 }
 
-/** Compares the buttons with their routes; a mismatch joins the findings. */
+/** Checks buttons against their routes; a mismatch is added to the findings. */
 function checkButtons({ results, flags }: Walk, buttons: Readonly<Record<string, AccessButton>>): void {
   for (const [name, button] of Object.entries(buttons)) {
     const [key, probe] = typeof button === 'string' ? [button, undefined] : [button.route, name]
@@ -205,9 +205,9 @@ function namedRoutes(keys: readonly string[], routes: readonly ApiRoute[]): ApiR
 }
 
 /**
- * Every role calls every endpoint of the build under `/api/**` with its own record and with a stranger's, in the address and in the body.
- * What is open to someone it should not be is an error that lists it: the role, the endpoint, what happened, whose record. Returns the
- * table, a line per endpoint: kept in the repository as a snapshot, it shows a change of rights in the diff.
+ * Every role calls every route of the build under `/api/**` with its own record and with another's, in the address and in the body fields.
+ * Others' data open to someone not entitled to it is an error with a list: role, route, what happened and whose record. Returns a table,
+ * one line per route: it is kept in the repository as a snapshot, so a change of rights shows in the diff.
  */
 export async function accessTable<Role extends string>(options: AccessTableOptions<Role>): Promise<string> {
   const { people, bodies = {}, skip = {}, buttons = {}, allowed = {}, params = {} } = options

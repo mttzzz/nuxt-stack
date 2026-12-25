@@ -44,7 +44,7 @@ export interface Journal {
   names: () => Promise<string[]>
   /** Which of these are not in any database row. */
   missing: (values: readonly string[]) => Promise<string[]>
-  /** Gives people values of the personal fields nobody else has: a field is known by them in an answer, whatever it is called there. */
+  /** Gives people unique values of personal fields: by them the field is recognized in a response, whatever it is named there. */
   plant: (
     fields: readonly string[],
     sources: readonly PersonalSource[],

@@ -68,7 +68,7 @@ export interface Endpoint extends ApiRoute {
 
 interface Problem {
   text: string
-  /** The body field with the foreign value, the personal field, the secret column or the button; none for the record itself. */
+  /** The body field with another's value, the personal field, the secret column or the button; none for the record itself. */
   field: string | undefined
   /** Whose records it is about: a permit has to name each. */
   labels: readonly string[]
@@ -488,7 +488,7 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
     const isAnswered = status > 0 && status < 400
     const writes = new Set(me?.writes)
     const visible = new Set([...(me?.reads ?? []), ...writes])
-    /* Oneself is no stranger, whatever label one's record has; neither is what the endpoint takes for its own record. */
+    /* A person is not foreign to themselves, even if their record has a label; neither is what the endpoint takes for its own record. */
     const marks = records.marks.filter(({ value }) => value !== me?.id && !endpoint.ownIds.includes(value))
     const foreign = shot.foreign.filter(({ value }) => value !== me?.id)
     const isForeign = (label: string): boolean => foreign.some((record) => record.label === label)

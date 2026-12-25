@@ -40,7 +40,7 @@ afterAll(async () => {
   await removeFixture(dir)
 })
 
-describe.each(engines)('$name', ({ launch }) => {
+describe.each(engines)('$name', ({ name: engine, launch }) => {
   let browser: Browser
   let page: Page
   beforeAll(async () => {
@@ -352,6 +352,39 @@ describe.each(engines)('$name', ({ launch }) => {
       await page.goto(`${origin}/links`)
       await until(async () => (await loads('toast.close')).length > 0)
     })
+
+    /* Safari never asks again for a module that has failed; there Nuxt UI takes this code a millisecond after the start, not when the tab is idle. */
+    test.skipIf(engine === 'webkit')(
+      'the network died before the code of a notice came: a later click still brings the words',
+      async () => {
+        const [notice, wanted] = [await chunkWith('toast.close'), await chunkWith('страница по ссылке')]
+        page = await browser.newPage()
+        let isDown = false
+        let hasNotice = false
+        await page.route('**/*', (route) => {
+          const file = route.request().url().split('/').at(-1)
+          /* What a notice is made of can be had again, the page and the site cannot. */
+          const isAlive = hasNotice ? file!.endsWith('.js') && file !== wanted : !isDown && file !== notice
+          return isAlive ? route.continue() : route.abort()
+        })
+        await page.goto(`${origin}/links`)
+        await link().waitFor()
+        isDown = true
+        const title = page.locator('[data-slot="title"]').filter({ hasText: 'Страница не открылась' })
+        const isTold = page.evaluate(
+          () => new Promise((resolve) => window.addEventListener('app:page-unreachable', resolve, { once: true })),
+        )
+        await link().click()
+        await isTold
+        await page.waitForTimeout(300)
+        expect(await title.count()).toBe(0)
+
+        hasNotice = true
+        await link().click()
+        await title.waitFor()
+        expect(await title.count()).toBe(1)
+      },
+    )
 
     test('сети нет: страница на месте, сказано почему, а «Повторить» открывает другую', async () => {
       await openLinks(true)

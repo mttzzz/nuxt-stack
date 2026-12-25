@@ -26,7 +26,7 @@ function fontFamilyProblems(project: Checkout, family: unknown): string[] {
       problems.push(`${css}: нет файла для набора ${subset}`)
     }
   }
-  /* Начертание, которого в файле нет, @nuxt/fonts молча пропустит, и текст останется на запасном шрифте. */
+  /* A weight the file does not have is skipped by @nuxt/fonts in silence, and the text stays in the fallback font. */
   for (const [option, property] of [
     ['weights', 'font-weight'],
     ['styles', 'font-style'],
