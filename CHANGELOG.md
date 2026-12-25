@@ -171,7 +171,7 @@ Everything below is optional.
   - a table in a modal or a panel, on a page without `UDashboardNavbar`, or in a project without `createQueryClient`: `useList({ ownFailure: true })`, and
     it names every failure itself.
 
-  A list with page numbers moves together with its handler: it needs the `/lists` protocol (`defineListHandler`). [docs/tables.md](docs/tables.md#таблица-списка).
+  A list with page numbers moves together with its handler: it needs the `/lists` protocol (`defineListHandler`). [docs/tables.md](docs/tables.md#the-list-table).
 
 - **`useInfiniteRows`: a quiet refresh reads everything loaded, not only the first page.** A row further down no longer stays changed or deleted on the
   screen, and a row that leaves the top no longer announces «Новых: 1». One page deep the request is as before; deeper, a request takes up to 200 rows with
@@ -179,7 +179,7 @@ Everything below is optional.
 - **The default sort is no longer written to the address.** `/orders` stays `/orders`. A test that expected `?sortBy=…&sortOrder=…` after opening a list
   drops that expectation.
 - **A search field with `v-model.lazy` loses typed characters** when it rerenders on an answer. Hold the text in a `ref` and send it on `@change`:
-  [docs/tables.md](docs/tables.md#таблица-списка).
+  [docs/tables.md](docs/tables.md#the-list-table).
 - **The package's components are written in ordinary Tailwind and Nuxt UI classes, with `ui.experimental.componentDetection` too.** The module shows the
   project's Tailwind its components and tells Nuxt UI what they are built from: listing `'Alert'`, `'Button'`, `'Calendar'` and the rest in
   `componentDetection` for the sake of the filter bar, the failure strip and sign-in is no longer needed — remove it. Styles grow by 0.1 KB (brotli), with
