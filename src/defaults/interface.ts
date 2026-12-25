@@ -12,6 +12,13 @@ const selectTheme = (component: 'select' | 'combobox'): Theme => ({
     itemDescription: 'text-clip whitespace-normal wrap-anywhere',
   },
 })
+const comboboxTheme: Theme = {
+  ...selectTheme('combobox'),
+  /* Высоту строк `virtualize` не меряет, а назначает: перенесённая вторая строка легла бы на следующую. */
+  variants: {
+    virtualize: { true: { itemLabel: 'truncate whitespace-nowrap', itemDescription: 'truncate whitespace-nowrap' } },
+  },
+}
 
 const THEME: Theme = {
   /* Подсказка — одна строка без предела ширины: длинный текст растягивался на весь экран. `text-clip` снимает её `truncate`. */
@@ -22,8 +29,8 @@ const THEME: Theme = {
     },
   },
   select: selectTheme('select'),
-  selectMenu: selectTheme('combobox'),
-  inputMenu: selectTheme('combobox'),
+  selectMenu: comboboxTheme,
+  inputMenu: comboboxTheme,
   /* Скрытая строка для диктора «Step 2 of 5» зашита в reka-ui по-английски; сами шаги он читает и так. */
   stepper: { slots: { root: '[&>[role=status]]:hidden' } },
 }

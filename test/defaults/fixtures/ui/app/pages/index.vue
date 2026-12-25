@@ -78,6 +78,21 @@ const short = ref()
         class="w-40"
         aria-label="длинный с поиском"
       />
+      <USelectMenu
+        v-model="place"
+        :items="PLACES"
+        virtualize
+        aria-label="окно строк с поиском"
+        class="w-48"
+      />
+      <UInputMenu
+        v-model="place"
+        :items="PLACES"
+        virtualize
+        open-on-click
+        aria-label="окно строк с вводом"
+        class="w-48"
+      />
       <USelect
         v-model="short"
         :items="['Да', 'Нет']"

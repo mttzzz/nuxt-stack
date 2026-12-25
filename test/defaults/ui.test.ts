@@ -127,6 +127,17 @@ describe.each(engines)('$name', ({ launch }) => {
       }
     })
 
+    test.each(['окно строк с поиском', 'окно строк с вводом'])('%s: длинные названия не налезают', async (name) => {
+      await open()
+      await list(name)
+      const rows = await page
+        .getByRole('option')
+        .evaluateAll((options) => options.map((option) => option.getBoundingClientRect().toJSON() as DOMRect))
+      expect(rows).toHaveLength(3)
+      const overlaps = rows.slice(1).map(({ top }, index) => Math.max(0, Math.round(rows[index]!.bottom - top)))
+      expect(overlaps).toEqual([0, 0])
+    })
+
     test('короткие названия — список шириной с поле', async () => {
       await open()
       const { field, list: box } = await list('короткий список')
