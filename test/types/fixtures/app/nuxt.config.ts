@@ -5,5 +5,15 @@ export default defineNuxtConfig({
   ssr: false,
   devtools: { enabled: false },
   ui: { fonts: false },
-  stack: { sentry: false, access: true },
+  /* Включено всё: ручки пакета попадают в типы маршрутов проекта, и их импорты обязаны разрешаться и там. */
+  stack: {
+    sentry: {
+      dsn: 'https://0123456789abcdef0123456789abcdef@o1.ingest.de.sentry.io/1',
+      org: 'my-org',
+      project: 'my-app',
+    },
+    access: true,
+    search: false,
+    server: { websocket: { path: '/api/ws', maxFrameBytes: 65_536, backpressureLimitBytes: 1_048_576 } },
+  },
 })

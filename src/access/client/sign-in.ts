@@ -26,6 +26,13 @@ export function returnPath(value: unknown): string {
 /* Подписанный запрос провайдера OAuth из Better Auth: страница входа — шаг чужого подключения, и дальше ведёт ответ сервера. */
 const isOAuthStep = (query: Query): boolean => typeof query.sig === 'string'
 
+/** Страница, которую человек увидит после входа; нет — уводит не приложение. */
+export function pageAfterSignIn(query: Query): string | undefined {
+  if (isOAuthStep(query)) return undefined
+  const path = returnPath(query.redirect)
+  return path.startsWith('/api/') ? '/' : path
+}
+
 /* Переход, которым человека отпускают со страницы входа. Ручка `/api/…` может ответить файлом (`Content-Disposition: attachment`): вкладка
    тогда никуда не уходит, и обновление скачало бы файл снова. Поэтому приложение идёт на главную, а когда она показана, адрес открывает
    сам браузер — пришедшая вместо файла страница всё равно её сменит. */

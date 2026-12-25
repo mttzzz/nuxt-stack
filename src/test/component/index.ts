@@ -12,10 +12,12 @@ import { type Compiler, compileSfc } from './sfc.ts'
 
 /* Модуль рантайма Nuxt в тестах: по умолчанию каждый вызов падает с подсказкой. */
 const RUNTIME = 'virtual:nuxt-stack/runtime'
-/* Что в тесте работает без заглушки: макросы страницы сборка вырезает, а обёртки объявления отдают то, что в них передали. */
+/* Что в тесте работает без заглушки: макросы страницы сборка вырезает, обёртки объявления отдают то, что в них передали, а предзагрузка —
+   просьба к браузеру, которого нет. */
 const BUILT_IN: Record<string, (value: unknown) => unknown> = {
   definePageMeta: () => {},
   useSeoMeta: () => {},
+  preloadRouteComponents: () => {},
   defineNuxtPlugin: (plugin) => plugin,
   defineNuxtRouteMiddleware: (middleware) => middleware,
 }

@@ -24,7 +24,7 @@ const link = ref(false)
     >
       about link
     </NuxtLink>
-    <!-- Меню портала: код страниц едет, когда на ссылку навели. -->
+    <!-- Меню: код страниц едет, когда на ссылку навели. -->
     <nav>
       <NuxtLink
         v-for="name in ['about', 'styled', 'settings']"

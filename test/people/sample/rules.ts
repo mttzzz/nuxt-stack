@@ -18,7 +18,7 @@ const call = ({ cookie }: Person, method: string, path: string, body: object = {
   })
 
 async function signInOwner(): Promise<Person> {
-  const person = await portal.person('chief', portal.owner)
+  const person = await (has('test-outsiders') ? portal.outsider : portal.person)('chief', portal.owner)
   if (has('test-lost-owner')) await portal.forget(person)
   return person
 }
@@ -27,7 +27,7 @@ let owner: Promise<Person> | undefined
 const people = {
   ranks: ROLES,
   managers: MANAGERS,
-  person: has('test-outsiders') ? portal.outsider : (role) => portal.person(role),
+  person: (role) => (has('test-outsiders') ? portal.outsider : portal.person)(role),
   read: portal.find,
   sessions: portal.sessionsOf,
 } satisfies Partial<PeopleKit>
