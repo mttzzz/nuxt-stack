@@ -219,6 +219,8 @@ describe.each(engines)('$name', ({ launch }) => {
       const done = page.getByRole('dialog').getByRole('button', { name: 'Готово' })
       await done.waitFor()
       expect(await seen(done), button).toMatchObject({ right: true, bottom: true })
+      const cross = page.getByRole('dialog').locator('[data-slot="close"]')
+      expect((await edges(cross)).right, button).toBe(safe.right - 16)
       expect(await seen(page.getByRole('dialog').getByRole('textbox')), button).toEqual(clear)
       await page.keyboard.press('Escape')
       await page.getByRole('dialog').waitFor({ state: 'detached' })

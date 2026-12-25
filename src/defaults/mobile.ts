@@ -1,12 +1,15 @@
 import { addPlugin, createResolver, hasNuxtModule } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
-import { addTheme } from './ui-theme.ts'
+import { addTheme, type Theme } from './ui-theme.ts'
 
 /* Что закреплено у края экрана, стоит на видимой части страницы (`--view-*`) и отступает от системных зон (`--safe-*`): runtime/mobile.css. */
 const VISIBLE = 'top-(--view-top) h-(--view-h)'
 
-const THEME = {
+/* Крестик закреплён в углу окна, и отступ самого окна его не двигает. */
+const CLOSE = 'end-[calc(1rem+var(--safe-right))]'
+
+const THEME: Theme = {
   dashboardGroup: {
     base: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)`,
   },
@@ -20,7 +23,7 @@ const THEME = {
   modal: {
     variants: {
       fullscreen: {
-        true: { content: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)` },
+        true: { content: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)`, close: CLOSE },
       },
     },
     /* Поля заводские, но не больше десятой части высоты: телефону лёжа с клавиатурой от окна осталась бы половина. */
@@ -38,7 +41,11 @@ const THEME = {
   slideover: {
     compoundVariants: [
       { side: 'left', inset: false, class: { content: `${VISIBLE} pb-(--safe-bottom) pl-(--safe-left)` } },
-      { side: 'right', inset: false, class: { content: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom)` } },
+      {
+        side: 'right',
+        inset: false,
+        class: { content: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom)`, close: CLOSE },
+      },
     ],
   },
   drawer: {
