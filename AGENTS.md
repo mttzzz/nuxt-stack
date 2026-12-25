@@ -20,7 +20,9 @@
   экземпляром. `lockKey` мигратора по умолчанию не меняем: на выкатке старый и новый мигратор обязаны видеть друг друга.
 - **`src/server/entry.ts` повторяет вход пресета `bun` из Nitro.** Поднимаете `nitro` — тест отпечатка (`upstream.ts`) покраснеет: сравнить файлы,
   перенести правки апстрима, обновить версию и хеш.
-- Комментарий — по-русски и только причина, которой не видно из кода. Без истории правок.
+- **What agents read is in English, what people see in a portal is in Russian.** Comments, test names, guard messages, `docs/`, `CHANGELOG.md` and
+  commit messages: new text is in English. Old Russian text is not translated in bulk — rewrite a passage in English when you change it.
+- A comment gives only the reason the code does not show, without the history of edits.
 - Меньше кода — лучше. То, что нужно одному проекту, остаётся в проекте; опция появляется, когда значений правда два.
 
 ## Проверка
