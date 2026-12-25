@@ -46,10 +46,10 @@ interface Built {
   server: RunningServer
 }
 
-/* Скрипты браузера: имя → текст. */
-async function scriptsOf(dir: string): Promise<Map<string, string>> {
+/* Скрипты или стили браузера: имя → текст. */
+async function scriptsOf(dir: string, extension = '.js'): Promise<Map<string, string>> {
   const assets = join(dir, '.output', 'public', '_nuxt')
-  const names = (await readdir(assets)).filter((name) => name.endsWith('.js'))
+  const names = (await readdir(assets)).filter((name) => name.endsWith(extension))
   return new Map(
     await Promise.all(names.map(async (name) => [name, await Bun.file(join(assets, name)).text()] as const)),
   )
@@ -59,13 +59,14 @@ async function scriptsOf(dir: string): Promise<Map<string, string>> {
    именем вышло из него. Ссылки: когда `NuxtLink` качает код страницы. */
 async function scriptsOutcome(dir: string) {
   const texts = [...(await scriptsOf(dir)).values()]
+  const styles = [...(await scriptsOf(dir, '.css')).values()].join('\n')
   const brand = texts.filter((text) => text.includes('марка с '))
   expect(brand).toHaveLength(1)
   return {
     layoutChunk: brand[0]!.includes('меню из '),
     fullExportNames: brand[0]!.includes(' as brand'),
     prefetchOn: /prefetchOn:(?<value>\{(?:interaction|visibility)[^}]*\})/u.exec(texts.join('\n'))?.groups?.value,
-    scope: /\bdata-v-(?<id>[\da-f]{8})/u.exec(texts.join('\n'))?.groups?.id,
+    scope: /\[data-v-(?<id>[\da-f]{8})\]\{color:gray/u.exec(styles)?.groups?.id,
   }
 }
 
@@ -124,7 +125,7 @@ describe('проект без своих настроек', () => {
       inline: GUARD_SCRIPTS,
       layoutChunk: false,
       fullExportNames: true,
-      prefetchOn: '{interaction:!0,visibility:!1}',
+      prefetchOn: '{visibility:!0}',
       scope: expect.stringMatching(/^[\da-f]{8}$/u),
     })
   })
