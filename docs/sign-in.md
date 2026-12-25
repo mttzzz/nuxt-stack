@@ -1,6 +1,7 @@
 # Вход по коду
 
-Страница входа, письмо с кодом и предел таких писем на адрес. От проекта — название или логотип, цвета темы и вызовы его клиента.
+Страница входа, письмо с кодом, предел таких писем на адрес и ручки Better Auth, открытые снаружи. От проекта — название или логотип, цвета темы и
+вызовы его клиента.
 
 ## Страница — `/sign-in/form`
 
@@ -73,28 +74,84 @@ await mailer.send({ from, to: email, subject, html, text })
 - Код для другого — `title`, `subject`, `unasked`: `title: 'Код для смены адреса'`.
 - `previewCode: false` убирает код из строки предпросмотра: иначе он виден в уведомлении на заблокированном экране.
 
-## Предел писем на адрес — `createCodeQuota` из `/better-auth`
+## Что отвечает снаружи — `portal()`
 
-Лимитер Better Auth считает запросы с одного IP: с многих IP чужой ящик можно залить письмами от вашего домена.
+Вкладка зовёт у Better Auth четыре–шесть ручек, а отвечает он с плагинами на полсотни: отдаёт токены чужих сессий, меняет людей мимо ваших правил.
+Новая версия приносит ещё. С плагином `portal()` снаружи отвечает только названное:
 
 ```ts
-import { createCodeQuota } from '@mttzzz/nuxt-stack/better-auth'
+// server/utils/auth.ts
+import { portal, rethrowSessionReadFailure } from '@mttzzz/nuxt-stack/better-auth'
 
-const codeQuota = createCodeQuota() // 10 писем в час и 30 в сутки: { perHour, perDay }
-
-betterAuth({
-  hooks: {
-    before: createAuthMiddleware(async (ctx) => {
-      await codeQuota(ctx)
-      // остальное — ваше
-    }),
-  },
+export const auth = betterAuth({
+  // logger, baseURL, database, cookie, session — ваши
+  plugins: [
+    portal({ open: ['/admin/impersonate-user', '/admin/stop-impersonating'] }),
+    admin(),
+    customSession((data) => withPortalFields(data).catch(rethrowSessionReadFailure)),
+    emailOTP({ disableSignUp: true, sendVerificationOTP }),
+  ],
 })
 ```
 
+- Вход открыт и так: `/get-session`, `/sign-out`, `/email-otp/send-verification-otp`, `/sign-in/email-otp`. Остальное, что зовёт вкладка, назовите в
+  `open`; `:имя` в записи — любой один кусок пути.
+- Прочее — 404 без тела, и ручка нового плагина или новой версии сама не откроется. Серверным вызовам `auth.api.*` это не мешает.
+- Внутри — [предел писем на адрес](#предел-писем-на-адрес) (`codeQuota`), [отказ незнакомому](#незнакомый-адрес) (`unknownEmail`) и адрес клиента за
+  шлюзом. `disabledPaths`, `clientAddressOptions`, `createCodeQuota` и `refuseUnknownEmail` из конфига уберите. Своя `advanced.ipAddress` главнее.
+- **Стоит первым в `plugins`**: плагин до него ответил бы сам. Не на месте — Better Auth не запустится.
+- Хук `hooks.before` проекта идёт раньше: его отказ предел не тратит, а поправленный им адрес доходит до письма.
+- `logger` остаётся строкой конфига: журнал Better Auth создаёт раньше плагинов.
+- Позвали закрытую ручку — `warn`, то есть issue, один раз на ручку: в `open` её забыли. Адрес, которого у Better Auth нет, — строка в журнале.
+  Своё вместо этого — `onClosed: (path) => …`.
+
+Опечатка в `open` видна только на проде, поэтому список держит тест. Запись, которая ничего не открывает, — ошибка:
+
+```ts
+import { openPaths } from '@mttzzz/nuxt-stack/better-auth'
+
+test('снаружи отвечает только это', async () => {
+  expect(await openPaths(auth)).toEqual([
+    '/admin/impersonate-user',
+    '/admin/stop-impersonating',
+    '/email-otp/send-verification-otp',
+    '/get-session',
+    '/sign-in/email-otp',
+    '/sign-out',
+  ])
+})
+```
+
+### К порталу подключается внешнее приложение
+
+У провайдера OAuth (`mcp()`, `oauthProvider()`) адреса зовёт не вкладка, и по коду страниц их не найти. Закрытый рвёт подключение:
+
+| В `open`                                           | Кто зовёт                                                          |
+| -------------------------------------------------- | ------------------------------------------------------------------ |
+| `/.well-known/oauth-protected-resource/mcp`        | приложение: кто выдаёт доступ; хвост — путь вашего ресурса         |
+| `/.well-known/oauth-authorization-server/api/auth` | приложение: адреса входа и токена; хвост — путь Better Auth        |
+| `/oauth2/authorize`                                | браузер человека, которого привело приложение                      |
+| `/oauth2/consent`                                  | ваша страница согласия                                             |
+| `/oauth2/token`                                    | приложение: токен и его продление                                  |
+| `/jwks`                                            | тот, кто проверяет подпись по HTTP                                 |
+| `/error`                                           | браузер: отказ, который приложению не вернуть; нужен не всем, ниже |
+
+- **`/jwks` чаще всего зовёт сам портал**: задан `jwksUrl` у `requireMcpAuth` — без этой ручки не пройдёт ни один запрос к ресурсу. Не задан —
+  ключи берутся в процессе, и ручку можно не открывать.
+- **`/error`** не открываете — задайте `onAPIError: { errorURL }`. Иначе человек, которого привело неизвестное приложение, увидит пустую страницу.
+- Документы `/.well-known/…` отдают плагины, а не ручки: пишите адрес целиком, без `:имя`.
+- `/oauth2/register` — только если приложения регистрируются сами. `/token` плагина `jwt` меняет сессию вкладки на JWT, подписанный тем же ключом:
+  не открывайте.
+- Перед переходом сверьте список с журналом шлюза: что под `/api/auth` и `/.well-known` зовут на самом деле.
+
+## Предел писем на адрес
+
+Лимитер Better Auth считает запросы с одного IP: с многих IP чужой ящик можно залить письмами от вашего домена. `portal()` держит предел сам — 10
+писем в час и 30 в сутки; свой — `portal({ codeQuota: { perHour, perDay } })`.
+
 - Сверх предела — 429 `CODE_QUOTA_EXCEEDED` с `Retry-After`: форма покажет причину и сколько ждать.
 - Счётчик — в памяти пода: подов несколько — предел у каждого свой, после выкатки — заново. Общий — в Redis,
-  `createCodeQuota({ redis: { client: () => redis, prefix: 'my-app' } })`, или в базе, `createCodeQuota({ db })`: тогда мигратору нужен шаг
+  `codeQuota: { redis: { client: () => redis, prefix: 'my-app' } }`, или в базе, `codeQuota: { db }`: тогда мигратору нужен шаг
   `codeQuotaSchema()` из `/better-auth/migrate`. **Поды ходят не под ролью мигратора — обязательно `{ appRole: 'my_app' }`**: без прав на таблицу предела нет,
   письма уходят все, а говорит об этом только `warn` в журнале.
 - Хранилище не отвечает — письмо уходит без предела. Забыли шаг мигратора — тоже, но с `warn` в журнале и Sentry.
@@ -102,24 +159,33 @@ betterAuth({
   действует.
 - В самом `sendVerificationOTP` пределу не место: исключение оттуда Better Auth только пишет в лог и отвечает 200.
 
-## Незнакомый адрес
-
-С `disableSignUp: true` Better Auth адресу не из базы письма не шлёт, но отвечает успехом. Форма обещает код, и человек с опечаткой в адресе ищет
-его в «Спаме». `refuseUnknownEmail` в том же хуке отвечает 403 `EMAIL_NOT_ALLOWED` со словами, и форма показывает их под полем:
+Без `portal()` — в своём хуке, с теми же настройками:
 
 ```ts
 import { createCodeQuota, refuseUnknownEmail } from '@mttzzz/nuxt-stack/better-auth'
 
-before: createAuthMiddleware(async (ctx) => {
-  await codeQuota(ctx)
-  await refuseUnknownEmail(ctx)
-}),
+const codeQuota = createCodeQuota()
+
+betterAuth({
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      await codeQuota(ctx)
+      await refuseUnknownEmail(ctx)
+      // остальное — ваше
+    }),
+  },
+})
 ```
 
+## Незнакомый адрес
+
+С `disableSignUp: true` Better Auth адресу не из базы письма не шлёт, но отвечает успехом. Форма обещает код, и человек с опечаткой в адресе ищет
+его в «Спаме». `portal()` (а без него `refuseUnknownEmail`) отвечает 403 `EMAIL_NOT_ALLOWED` со словами, и форма показывает их под полем.
+
 - Заблокированному (`banned` плагина `admin`, срок учтён) — 403 `BANNED_USER` сразу, а не после того, как он ввёл код.
-- **Отказ говорит, есть ли адрес в портале.** Где это тайна (админка), не ставьте, а в `codeHint` предупредите: «Письмо придёт, если этот адрес
-  есть в списке».
-- Список доступа не в таблице людей — нужна своя проверка: тот же `throw ctx.error('FORBIDDEN', { code: 'EMAIL_NOT_ALLOWED', message: '…' })`.
+- **Отказ говорит, есть ли адрес в портале.** Где это тайна (админка), — `unknownEmail: 'allow'`, а в `codeHint` предупредите: «Письмо придёт, если этот
+  адрес есть в списке». То же, когда регистрация открыта.
+- Список доступа не в таблице людей — нужна своя проверка в `hooks.before`: `throw ctx.error('FORBIDDEN', { code: 'EMAIL_NOT_ALLOWED', message: '…' })`.
 - В журнале остаётся строка с доменом адреса: опечатка чаще всего в нём.
 - `logger.level` у `betterAuth` не задавайте: с ним Better Auth печатает каждый отказ ещё и сам, ошибкой, и опечатка приходит в Sentry. Умолчание —
   тот же `warn`. Держит гард `authLog`.
