@@ -615,6 +615,52 @@ describe.each(engines)('$name', ({ launch }) => {
     await strip().waitFor({ state: 'detached' })
   })
 
+  test('the table asks again by itself -> the strip does not wait for it to give up', async () => {
+    await open('/table', say(503))
+    await pass(1500)
+    expect(await strip().count()).toBe(0)
+    await pass(2500)
+    expect(await words()).toEqual(MISSING)
+
+    answer = () => new Promise<void>(() => {})
+    await askAgain()
+    await pass(2500)
+    expect(await words(), 'the words stay until the answer').toEqual(MISSING)
+    answer = rows('строка')
+    await askAgain()
+    await page.getByText('строка').waitFor()
+    await strip().waitFor({ state: 'detached' })
+  })
+
+  test('a quiet page, the table refreshes and is refused -> said while it still asks by itself', async () => {
+    await open('/table', rows('строка'))
+    await page.getByText('строка').waitFor()
+    await pass(5000)
+    answer = say(503)
+    await page.evaluate(() => {
+      void Reflect.apply(Reflect.get(globalThis, 'refreshTable'), undefined, [])
+    })
+    /* The clock outruns the network: the first refusal has to arrive. */
+    await pass(100)
+    await pass(4500)
+    /* `words()` would wait until the read gives up. */
+    expect(await strip().count()).toBe(1)
+    expect((await words())[0]).toStartWith('Данные не обновляются с ')
+  })
+
+  test('the server is silent about the table -> said in ten seconds, «Повторить» asks anew', async () => {
+    await open('/table', () => new Promise<void>(() => {}))
+    await pass(8000)
+    expect(await strip().count()).toBe(0)
+    await pass(3000)
+    expect(await words()).toEqual(['Сервер отвечает дольше обычного', 'Ждём. Можно спросить ещё раз.', 'Повторить'])
+    answer = rows('строка')
+    await askAgain()
+    await page.getByText('строка').waitFor()
+    await strip().waitFor({ state: 'detached' })
+    expect(reads).toBe(2)
+  })
+
   test('таблица назвала сбой сама -> второй раз не говорим', async () => {
     await open('/table?own', say(500))
     await page.getByText('Таблица не загрузилась').waitFor()

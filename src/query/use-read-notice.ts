@@ -104,11 +104,11 @@ export function useReadNotice() {
     /* Чтения падают вразнобой, а осмотр был до секунды назад: упавшее после него осталось бы неспрошенным. */
     trouble = readTrouble(client, trouble)
     /* Списки свои: пока ждём, `trouble` сменит следующий осмотр. */
-    const { queries = [], slow = [], reads = [] } = trouble ?? {}
+    const { queries = [], slow = [], reads = [], slowReads = [] } = trouble ?? {}
     readAt = Date.now()
     await Promise.allSettled([
       ...[...queries, ...(isAsked ? slow : [])].map((query) => ask(query, isCut(query))),
-      ...reads.map((one) => one.retry()),
+      ...[...reads, ...(isAsked ? slowReads : [])].map((one) => one.retry(isAsked)),
     ])
     look()
   }
@@ -152,9 +152,9 @@ export function useReadNotice() {
     lookLater()
   })
   watch(
-    () => Array.from(directReads, (one) => one.error()),
-    (errors) => {
-      if (hosts.has(isVisible) && errors.some((error) => error !== undefined)) lookLater()
+    () => Array.from(directReads, (one) => one.error() ?? one.asking?.()),
+    (found) => {
+      if (hosts.has(isVisible) && found.some((one) => one !== undefined)) lookLater()
     },
   )
   onBeforeUnmount(() => {

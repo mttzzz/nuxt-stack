@@ -681,7 +681,7 @@ describe('labelOf: слова чужого значения', () => {
     expect(askedIds()).toEqual(['120'])
 
     server.intercept = undefined
-    await [...directReads].at(-1)!.retry()
+    await [...directReads].at(-1)!.retry(false)
     await until(() => search.labelOf(120) === 'человек 120')
     expect([...directReads].at(-1)!.error()).toBeUndefined()
   })
@@ -863,7 +863,7 @@ describe('ожидание и сбой выдачи — строкой спис�
     expect(reading.error()).toBeDefined()
     server.intercept = undefined
     const before = server.hits.length
-    await reading.retry()
+    await reading.retry(false)
     expect(server.hits.length).toBe(before + 1)
     expect(search.selected.value?.label).toBe('человек 120')
     expect(reading.error()).toBeUndefined()

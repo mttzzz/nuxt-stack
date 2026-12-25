@@ -142,8 +142,8 @@ export default defineNuxtPlugin((nuxtApp) => {
   скажет «Часть данных не загрузилась», когда на странице не загрузилось ничего.
 - `meta` действует у места: у `useQuery` со своей пометкой, а не у всех, кто читает тот же ключ. Счётчик в меню молчит, а вкладка, которая эти
   данные и показывает, — нет.
-- Слова «ничего не найдено» под полоской с ней спорят: показывайте их, только когда ответ пришёл. Проще всего отдавать таблице строки без `?? []`:
-  `undefined` — ответа не было, и пустая таблица молчит.
+- Слова «ничего не найдено» под полоской с ней спорят: показывайте их, только когда ответ пришёл. Rows given to a `UTable` as
+  `undefined` do not keep it silent: it takes them for an empty list and writes «Нет данных».
 - Каркас без `UDashboardNavbar` ставит полоску сам, под своей шапкой: `import ReadNotice from '@mttzzz/nuxt-stack/query/notice'`. Ставьте её вне
   ветки «данные есть»: рядом с заготовками загрузки она говорит о сервере, который молчит. Забыть полоску не даст гард `readNotice`, а места он
   не видит.
@@ -167,7 +167,9 @@ export default defineNuxtPlugin((nuxtApp) => {
   })
   ```
 
-  Данные на экране есть, но перестали обновляться — ещё `staleSince: () => loadedAt.value`.
+  Данные на экране есть, но перестали обновляться — ещё `staleSince: () => loadedAt.value`. If the read retries by itself or may be answered slowly, add
+  `asking: () => ({ since, error })` while it is under way: without it the strip learns of the failure only when the read has given up. `retry` gets `true`
+  when a person asks or the network is back: cut the attempt that hangs then.
 
 ## `$fetch` без повторов
 

@@ -76,6 +76,7 @@
 - Два поля в одном `UFormField` получают один `id`: второму — свой `UFormField`.
 - `UTable` добавляет первому экрану около 16 КБ. Бюджет покраснел — отдайте отдельным чанком (`Lazy…`) то, чего на первом экране не видно.
 - `UForm` на время проверки и отправки запирает поля: фокус теряется, на телефоне прячется клавиатура. Лечит `:loading-auto="false"`.
+- `USkeleton` has `role="alert"`: a test that looks for an alert finds the placeholder first, so look for the words.
 - `UFormField` связывает ошибку с полем, но диктору не объявляет: текст — в слот `#error` с `role="alert"`.
 - `UInputNumber` в `UFormField` с `name` рисует скрытую копию поля, и форма с одним полем по Enter не отправляется: дайте самому `UInputNumber`
   `name=""`.

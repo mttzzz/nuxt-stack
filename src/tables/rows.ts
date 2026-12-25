@@ -16,7 +16,7 @@ import {
   watch,
 } from 'vue'
 
-import { watchDirectRead } from '../errors/direct-reads.ts'
+import { type Asking, watchDirectRead } from '../errors/direct-reads.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
 import { dropPage, readPage, writePage } from './cache.ts'
 import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
@@ -123,6 +123,10 @@ export function useInfiniteRows<Row, Extra = unknown>(
   /* Последний сбой, пока на него нет ответа: о нём говорит общая полоска. От `failure` отдельно: ту стирает уже новая попытка, и полоска
      мигала бы. `staleSince` — строки на экране целы, но прежние. */
   const unanswered = shallowRef<{ error: unknown; staleSince?: number }>()
+  /* The request under way. `isQuiet` — the rows on the screen are whole meanwhile, and only a refusal is worth a word. */
+  const asking = shallowRef<Asking & { isQuiet: boolean }>()
+  /* Grows with every next page asked for: a request that was cut has no say any more. */
+  let turns = 0
   let loadedAt = 0
   const nearTop = shallowRef(true)
   const scrollTopSeq = shallowRef(0)
@@ -175,13 +179,24 @@ export function useInfiniteRows<Row, Extra = unknown>(
     if (key !== undefined && page !== undefined) writePage(key, patch(page))
   }
 
-  function send({ url, query }: Request, cursor: string | null): Promise<ListPage<Row, Extra>> {
+  function send(
+    { url, query }: Request,
+    cursor: string | null,
+    { isQuiet = false }: { isQuiet?: boolean } = {},
+  ): Promise<ListPage<Row, Extra>> {
     const controller = new AbortController()
     const mine = epoch
     flights.add(controller)
+    const since = Date.now()
+    let asked: typeof asking.value = { since, isQuiet }
+    asking.value = asked
     const read =
       options.request ??
-      fetchRead<ListPage<Row, Extra>>(isListPage, (sleeping) => {
+      fetchRead<ListPage<Row, Extra>>(isListPage, (sleeping, error) => {
+        if (sleeping && asking.value === asked) {
+          asked = { since, isQuiet, error }
+          asking.value = asked
+        }
         if (!sleeping) paused.delete(controller)
         else if (mine === epoch) paused.add(controller)
         else {
@@ -196,6 +211,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
         .finally(() => {
           flights.delete(controller)
           paused.delete(controller)
+          if (asking.value === asked) asking.value = undefined
         })
     )
   }
@@ -263,7 +279,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     const written = edits
     const request = selection()
     try {
-      const page = await send(request, null)
+      const page = await send(request, null, { isQuiet: shown.value !== undefined })
       if (mine !== epoch) return
       if (written !== edits) {
         wantsHead = { toTop: toTop || wantsHead?.toTop === true }
@@ -296,7 +312,9 @@ export function useInfiniteRows<Row, Extra = unknown>(
       remember(request, page)
     } catch (error) {
       /* Строки остаются, а событие уже учтено и второй раз не придёт: догонит полоска. */
-      if (mine === epoch && shown.value !== undefined) unanswered.value = { error, staleSince: loadedAt }
+      /* Asked again meanwhile: that answer decides. */
+      if (mine !== epoch || shown.value === undefined || wantsHead !== undefined) return
+      unanswered.value = { error, staleSince: loadedAt }
     }
   }
 
@@ -352,10 +370,12 @@ export function useInfiniteRows<Row, Extra = unknown>(
     if (status.value !== 'success' || cursor === null || request === undefined) return
     const mine = epoch
     const list = restarts
+    turns += 1
+    const turn = turns
     status.value = 'fetching-more'
     try {
       const page = await send(request, cursor)
-      if (mine !== epoch) return
+      if (mine !== epoch || turn !== turns) return
       /* Список начался с головы заново: эта страница ему не продолжение. */
       if (list === restarts) {
         const seen = new Set(rows.value.map((row) => rowKey(row)))
@@ -365,7 +385,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
       status.value = 'success'
       if (unanswered.value?.staleSince === undefined) unanswered.value = undefined
     } catch (error) {
-      if (mine !== epoch) return
+      if (mine !== epoch || turn !== turns) return
       if (list !== restarts) {
         status.value = 'success'
         return
@@ -486,11 +506,25 @@ export function useInfiniteRows<Row, Extra = unknown>(
   watchDirectRead({
     error: () => (ownFailure ? undefined : unanswered.value?.error),
     hasData: () => shown.value !== undefined,
-    staleSince: () => unanswered.value?.staleSince,
-    retry() {
+    staleSince() {
+      if (unanswered.value !== undefined) return unanswered.value.staleSince
+      return asking.value?.isQuiet ? loadedAt : undefined
+    },
+    asking() {
+      if (ownFailure || (asking.value?.isQuiet && asking.value.error === undefined)) return undefined
+      return asking.value
+    },
+    retry(isAsked) {
       if (status.value === 'error') return retry()
-      /* Список уже перечитывают, и срок у этого чтения свой. */
-      return status.value === 'pending' ? queue() : readHead()
+      /* Without a person's word the request under way is left alone: it has its own deadline. */
+      if (status.value === 'pending') return isAsked ? refresh() : queue()
+      if (isAsked) for (const flight of paused) flight.abort()
+      if (status.value !== 'fetching-more') return isAsked ? head(false) : readHead()
+      if (!isAsked) return Promise.resolve()
+      turns += 1
+      for (const flight of flights) flight.abort()
+      status.value = 'success'
+      return loadMore()
     },
   })
   if (!import.meta.server) globalThis.document?.addEventListener('visibilitychange', onVisible)

@@ -1,6 +1,6 @@
 import { describe, it } from 'bun:test'
 
-import { apiRoutesGuard } from './api-routes.ts'
+import { apiRoutesGuard, idleRoutesGuard } from './api-routes.ts'
 import { authLogGuard } from './auth-log.ts'
 import { checkScriptsGuard } from './check-scripts.ts'
 import { controlNamesGuard } from './control-names.ts'
@@ -100,6 +100,7 @@ export const STANDARD_GUARDS = {
   formWords: formWordsGuard,
   handlerWrappers: handlerWrappersGuard,
   iconNames: iconNamesGuard,
+  idleRoutes: idleRoutesGuard,
   imgproxy: imgproxyGuard,
   keyboardClicks: keyboardClicksGuard,
   laneBuckets: laneBucketsGuard,

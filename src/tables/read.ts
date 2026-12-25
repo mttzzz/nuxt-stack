@@ -15,11 +15,11 @@ type Fetch = (url: string, options: ReadOptions & { retry: 0 }) => Promise<unkno
 
 /**
  * `$fetch` приложения. Без `retry: 0` повторы ofetch легли бы поверх повторов `retryRead`.
- * `onPause(true)` — попытка упала и дальше, если повторять, пауза; `onPause(false)` — идёт попытка.
+ * `onPause(true, error)` — попытка упала и дальше, если повторять, пауза; `onPause(false)` — идёт попытка.
  */
 export function fetchRead<T>(
   isShape: (body: unknown) => body is T,
-  onPause?: (paused: boolean) => void,
+  onPause?: (paused: boolean, error?: unknown) => void,
 ): ReadRequest<T> {
   return (url, { query, signal }) =>
     retryRead(
@@ -36,7 +36,7 @@ export function fetchRead<T>(
           if (!isShape(body)) throw new MalformedResponseError('ответ не той формы')
           return body
         } catch (error) {
-          onPause?.(true)
+          onPause?.(true, error)
           throw error
         }
       },

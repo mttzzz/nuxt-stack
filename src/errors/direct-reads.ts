@@ -9,8 +9,16 @@ export interface DirectRead {
   hasData: () => boolean
   /** Данные на экране есть, но прежние: когда пришли. `undefined` — их нет или не хватает части. */
   staleSince?: () => number | undefined
-  /** Прочитать заново: по «Повторить» и само, раз в полминуты и реже. */
-  retry: () => Promise<void>
+  /** The read that is under way: since when an answer has been awaited, its own retries included, and what the last attempt failed with. With it the
+   *  strip does not wait for the read to give up. */
+  asking?: () => Asking | undefined
+  /** Прочитать заново: по «Повторить» и само, раз в полминуты и реже. `isAsked` — a person asks or the network is back: cut the attempt that hangs. */
+  retry: (isAsked: boolean) => Promise<void>
+}
+
+export interface Asking {
+  since: number
+  error?: unknown
 }
 
 export const directReads: Set<DirectRead> = shallowReactive(new Set())

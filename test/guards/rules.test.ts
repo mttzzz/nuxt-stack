@@ -95,6 +95,8 @@ export const queryClient = createQueryClient({ staleTime: 0, refetchOnReturn: tr
 }
 
 /* Общее у гардов по местам: исключение, под которым ничего нет. */
+const EMPTY_ROUTE = 'export default defineHandler(() => null)\n'
+
 const unused = (name: Name): Red => ({
   rule: 'исключения ещё нужны',
   changes: {},
@@ -738,6 +740,34 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       options: { handlerWrappers: { bodyReaders: ['readStream'] } },
       says: 'server/modules/orders/orders-feed.ts: обработчик на обёртке nuxt/server',
     },
+  ],
+  idleRoutes: [
+    {
+      rule: 'every route has a caller',
+      changes: { 'server/api/reports/export.get.ts': EMPTY_ROUTE },
+      says: 'server/api/reports/export.get.ts:1: GET /api/reports/export — nobody calls it',
+    },
+    {
+      /* A record is read; nobody deletes it. */
+      rule: 'every route has a caller',
+      changes: {
+        'server/api/reports/[id]/index.delete.ts': EMPTY_ROUTE,
+        'server/api/reports/[id]/index.get.ts': EMPTY_ROUTE,
+        'app/queries/reports.ts': 'export const report = (id: string) => $fetch(`/api/reports/${id}`)\n',
+      },
+      says: 'DELETE /api/reports/[id]',
+    },
+    {
+      /* The page is gone, only its test and a remark remember the address. */
+      rule: 'every route has a caller',
+      changes: {
+        'server/api/orders/[id]/people/free.get.ts': EMPTY_ROUTE,
+        'test/integration/free.test.ts': "await fetch('/api/orders/1/people/free')\n",
+        'app/queries/free.ts': "/* It was '/api/orders/1/people/free'. */\nexport const base = '/api/orders'\n",
+      },
+      says: 'GET /api/orders/[id]/people/free',
+    },
+    unused('idleRoutes'),
   ],
   imgproxy: [
     {
@@ -2137,6 +2167,41 @@ it.each([
 ])('readNotice молчит: %s', async (_, page) => {
   const project = broken.change({ ...QUERY_CLIENT, 'app/layouts/default.vue': page })
   for (const check of Object.values(rulesOf('readNotice', project))) expect(await check()).toEqual([])
+})
+
+it.each<[string, Changes, Record<string, string>?]>([
+  [
+    'the address is a constant, the code adds the id',
+    {
+      'server/api/reports/[id].get.ts': EMPTY_ROUTE,
+      'app/queries/reports.ts':
+        "const BASE = '/api/reports'\nexport const report = (id: string) => $fetch(BASE + '/' + id)\n",
+    },
+  ],
+  [
+    'the address is a constant of another file, the code adds several parts',
+    {
+      'server/api/reports/[year]/files/[id]/download.get.ts': EMPTY_ROUTE,
+      'shared/utils/reports.ts': "export const REPORTS = '/api/reports'\n",
+      'server/utils/report-link.ts':
+        'export const link = (year: number, id: string) => `${REPORTS}/${year}/files/${id}/download`\n',
+    },
+  ],
+  [
+    'another service calls it',
+    {
+      'server/api/internal/sync.post.ts': EMPTY_ROUTE,
+      'services/worker/index.ts': "await fetch(`${process.env.WEB_URL}/api/internal/sync`, { method: 'POST' })\n",
+    },
+  ],
+  [
+    'a whole directory is called from outside',
+    { 'server/api/hooks/bank.post.ts': EMPTY_ROUTE, 'server/api/hooks/mail.post.ts': EMPTY_ROUTE },
+    { 'server/api/hooks/': 'the bank and the mail service' },
+  ],
+])('idleRoutes is silent: %s', async (_, changes, except = {}) => {
+  const rules = rulesOf('idleRoutes', broken.change(changes), { idleRoutes: { except } })
+  for (const check of Object.values(rules)) expect(await check()).toEqual([])
 })
 
 const isName = (name: string): name is Name => name in STANDARD_GUARDS

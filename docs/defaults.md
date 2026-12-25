@@ -149,6 +149,7 @@ stackGuards({
 | `errorPage`      | нет `app/error.vue`, или она показывает английский текст самой ошибки                                | `app/error.vue`                 |
 | `pageWeight`     | вместе со страницей едет график или календарь, таблица и редактор закрытого окна                     | страницы, макеты                |
 | `apiRoutes`      | адрес `/api/…` в коде браузера не ведёт ни к одной ручке, или у неё другой метод                     | `app/`, `shared/`, `server/api` |
+| `idleRoutes`     | nobody calls an `/api` endpoint: neither the tab, nor the server, nor a script or a setting          | `server/api`, all the code      |
 | `fetchDeadline`  | у запроса с сервера нет `signal`; у любого `$fetch` стоит `timeout`: зависшее тело он не обрывает    | `app/`, `shared/`, `server/`    |
 | `migrations`     | схема drizzle изменилась без миграции; ветки миграций не сведены                                     | `drizzle.config.ts`             |
 
@@ -168,7 +169,7 @@ stackGuards({
 
 ### Подключить, не исправляя всё сразу
 
-Гарды по местам — `controlNames`, `keyboardClicks`, `formWords`, `rejectedFiles`, `pageWeight`, `apiRoutes`, `fetchDeadline` — берут число
+Гарды по местам — `controlNames`, `keyboardClicks`, `formWords`, `rejectedFiles`, `pageWeight`, `apiRoutes`, `idleRoutes`, `fetchDeadline` — берут число
 известных мест:
 
 ```ts
@@ -179,12 +180,16 @@ stackGuards({
 ```
 
 - `known` — сколько таких мест сегодня; число назовёт сам гард. Стало больше — тест красный и перечисляет все, меньше — просит снизить число.
-- `except` — файлы, где так задумано, с причиной. В счёт не идут, а ненужное исключение гард просит убрать.
+- `except`: files where it is meant to be so, with the reason. A key that ends with `/` is a whole directory. They are not counted, and the guard asks to
+  remove an exception that is no longer needed.
 - `controlNames`: имя — `aria-label`, `title` или слова внутри, полю — подпись `UFormField` или `label`. Подсказка `UTooltip` именем не становится, и
   на телефоне её нет.
 - `pageWeight` называет место правки, а не страницу: `<LazyUCalendar>` в одном поле даты снимает вес со всех, кто его зовёт. График под `Lazy…`
   сдвигает то, что ниже, — дайте блоку постоянную высоту.
 - `apiRoutes` не видит ручек, заведённых модулем или в `nuxt.config.ts`, и адресов, собранных не с `/api/`.
+- `idleRoutes` looks for addresses in `app`, `shared`, `layers`, `server`, `services`, `packages`, `scripts` and the settings of delivery. Tests do not count:
+  they outlive the page too. A client that hides `/api` in its base address (`openapi-fetch`) is invisible, so name its directory in `except`. Before you
+  delete an endpoint, look for it in the gateway log: a program outside may be calling it.
 - `fetchDeadline`: на сервере `signal: AbortSignal.timeout(10_000)`, в браузере — `timeoutSignal(10_000)` из `/errors`.
   **`timeout` у `$fetch` — не срок:** ofetch 1.5 снимает его, как только пришли заголовки, и зависшее тело ждёт дальше, а рядом с `signal` не ставит
   вовсе. Сигнал — свой на каждый запрос, не в `$fetch.create`: там вышедший срок оборвал бы и все следующие. С `retry` он один на все попытки.

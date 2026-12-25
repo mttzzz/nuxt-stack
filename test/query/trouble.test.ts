@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, jest, test } from 'bun:test'
 
 import { QueryObserver } from '@tanstack/vue-query'
 
+import { type DirectRead, directReads } from '../../src/errors/direct-reads.ts'
 import { createQueryClient } from '../../src/query/index.ts'
 import { type ReadTrouble, readTrouble } from '../../src/query/trouble.ts'
 import { refused } from '../errors/helpers/fetch-errors.ts'
@@ -14,6 +15,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   jest.useRealTimers()
+  directReads.clear()
   Reflect.deleteProperty(globalThis, 'document')
 })
 
@@ -39,4 +41,30 @@ test.each([
   }
   expect([passed, found?.isSlow]).toEqual([seconds, isSlow])
   leave()
+})
+
+test.each([
+  ['the server is silent', undefined, 10, true],
+  ['the server refused and the read goes on by itself', refused(503, {}), 3, false],
+])('a table read, %s: the same terms as for a query', async (_name, error, seconds, isSlow) => {
+  const client = createQueryClient({ staleTime: 0, refetchOnReturn: false })
+  let asking: ReturnType<NonNullable<DirectRead['asking']>> = { since: Date.now(), error }
+  const read = { error: () => undefined, hasData: () => false, asking: () => asking, retry: async () => {} }
+  directReads.add(read)
+  let found: ReadTrouble | undefined
+  let passed = 0
+  while (found === undefined && passed < 30) {
+    jest.advanceTimersByTime(1000)
+    passed += 1
+    found = readTrouble(client, found)
+  }
+  expect([passed, found?.isSlow]).toEqual([seconds, isSlow])
+
+  /* Asked anew: what has been said stays until the answer. */
+  asking = { since: Date.now() }
+  jest.advanceTimersByTime(1000)
+  found = readTrouble(client, found)
+  expect(found?.isSlow).toBe(isSlow)
+  asking = undefined
+  expect(readTrouble(client, found)).toBeUndefined()
 })

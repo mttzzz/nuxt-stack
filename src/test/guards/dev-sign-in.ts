@@ -4,7 +4,7 @@ import { calledImports, handlerFiles } from './imports.ts'
 import { closing, findCalls, type Source } from './source.ts'
 
 /* Ручка, которая впускает без письма с кодом. */
-const DEV_ROUTE = /(?:^|\/)dev[-_/]?(?:log[-_]?in|sign[-_]?in|otp)[^/]*(?:\.ts|\/)/iu
+export const DEV_ROUTE = /(?:^|\/)dev[-_/]?(?:log[-_]?in|sign[-_]?in|otp)[^/]*(?:\.ts|\/)/iu
 /* Признак dev или тестового стенда: в проде он ложен. */
 const FLAG = String.raw`[\w$().]*(?:import\.meta\.dev|testMode|isDev)\b`
 /* Отказ всем, кроме них: `!a && !b`, `!(a || b)` или `NODE_ENV === 'production'`. */

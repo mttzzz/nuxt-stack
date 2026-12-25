@@ -1,9 +1,11 @@
 import type { Checkout } from './checkout.ts'
+import { DEV_ROUTE } from './dev-sign-in.ts'
 import { definePlacesGuard } from './guard.ts'
 import { closing, findCalls, lineOf, readSource, type Source, topLevel } from './source.ts'
 import { tagsOf } from './template.ts'
 
 interface Route {
+  file: string
   segments: readonly string[]
   /** Нет метода в имени файла — отвечает на любой. */
   method: string | undefined
@@ -16,8 +18,12 @@ function routesOf(project: Checkout): Route[] {
   return (
     project
       .files('{server,layers/*/server}/{api,routes}/**/*.ts')
-      .map((file) => ROUTE_FILE.exec(file)?.groups ?? {})
-      .map(({ path = '', method }) => ({ segments: path.split('/'), method: method?.toUpperCase() }))
+      .map((file) => ({ file, ...ROUTE_FILE.exec(file)?.groups }))
+      .map(({ file, path = '', method }: { file: string; path?: string; method?: string }) => ({
+        file,
+        segments: path.split('/'),
+        method: method?.toUpperCase(),
+      }))
       /* Ловушка всего `/api/**` отвечает только «такой ручки нет». */
       .filter(({ segments: [root, next = ''] }) => root === 'api' && !next.startsWith('[...'))
   )
@@ -32,11 +38,15 @@ interface Address {
   method: string | undefined
 }
 
-function addressesIn(source: Source): Address[] {
+const OWN_ADDRESS = /["'`]\/api\//gu
+/* `${host}/api/…` as well: in the tab that is somebody else's service, in our own services it is this project. */
+const ANY_ADDRESS = /["'`}]\/api\//gu
+
+function addressesIn(source: Source, start: RegExp): Address[] {
   const { code, bare } = source
   if (!code.includes('/api/')) return []
   const calls = findCalls(source, /(?<![\w$.])\$fetch(?:<[^()]*>)?\(/gu)
-  return Array.from(code.matchAll(/["'`]\/api\//gu), ({ index }) => {
+  return Array.from(code.matchAll(start), ({ index }) => {
     let path = ''
     let end = index + 1
     for (; end < code.length && !/["'`\s?#]/u.test(code[end] ?? ''); end += 1) {
@@ -61,18 +71,30 @@ function addressesIn(source: Source): Address[] {
   })
 }
 
-function isServed({ path, isWhole, method }: Address, routes: readonly Route[]): boolean {
+function leadsTo({ path, isWhole, method }: Address, route: Route): boolean {
   const address = path.split('/').filter(Boolean)
-  return routes.some((route) => {
-    if (method !== undefined && route.method !== undefined && route.method !== method) return false
-    const catchAll = route.segments.findIndex((segment) => segment.startsWith('[...'))
-    if (catchAll === -1 && isWhole && route.segments.length !== address.length) return false
-    return address.slice(0, catchAll === -1 ? undefined : catchAll).every((segment, index) => {
-      const own = route.segments[index]
-      if (own === undefined || own.includes('[')) return own !== undefined
-      return segment.includes('*') ? own.startsWith(segment.slice(0, segment.indexOf('*'))) : own === segment
-    })
+  if (method !== undefined && route.method !== undefined && route.method !== method) return false
+  const catchAll = route.segments.findIndex((segment) => segment.startsWith('[...'))
+  if (catchAll === -1 && isWhole && route.segments.length !== address.length) return false
+  return address.slice(0, catchAll === -1 ? undefined : catchAll).every((segment, index) => {
+    const own = route.segments[index]
+    if (own === undefined || own.includes('[')) return own !== undefined
+    return segment.includes('*') ? own.startsWith(segment.slice(0, segment.indexOf('*'))) : own === segment
   })
+}
+
+/** Every `/api/…` a source names, in its script and in its template. */
+function placesIn(project: Checkout, file: string, start: RegExp): { line: number; address: Address }[] {
+  const source = project.source(file)
+  const inScript = addressesIn(source, start).map((address) => ({ line: lineOf(source.code, address.offset), address }))
+  const inTemplate = (file.endsWith('.vue') ? tagsOf(project, file) : []).flatMap((tag) =>
+    [...tag.props.values(), ...tag.events.values().map(({ code }) => code)]
+      .filter((value) => value.includes('/api/'))
+      /* Значение без кавычек — обычный атрибут: `src="/api/avatar"`. */
+      .flatMap((value) => addressesIn(readSource(value.startsWith('/api/') ? `'${value}'` : value), start))
+      .map((address) => ({ line: tag.line, address })),
+  )
+  return [...inScript, ...inTemplate]
 }
 
 /**
@@ -82,20 +104,63 @@ function isServed({ path, isWhole, method }: Address, routes: readonly Route[]):
  */
 export const apiRoutesGuard = definePlacesGuard('Адреса API', 'у каждого адреса есть ручка', (project) => {
   const routes = routesOf(project)
-  const missing = (source: Source): Address[] => addressesIn(source).filter((address) => !isServed(address, routes))
-  const report = (file: string, line: number, { path, method }: Address): string =>
-    `${file}:${line}: ${method === undefined ? '' : `${method} `}${path} — такой ручки нет`
+  return project.files('{app,shared,layers}/**/*.{ts,vue}').flatMap((file) =>
+    placesIn(project, file, OWN_ADDRESS)
+      .filter(({ address }) => !routes.some((route) => leadsTo(address, route)))
+      .map(
+        ({ line, address: { path, method } }) =>
+          `${file}:${line}: ${method === undefined ? '' : `${method} `}${path} — такой ручки нет`,
+      ),
+  )
+})
 
-  return project.files('{app,shared,layers}/**/*.{ts,vue}').flatMap((file) => {
-    const source = project.source(file)
-    const inScript = missing(source).map((address) => report(file, lineOf(source.code, address.offset), address))
-    const inTemplate = (file.endsWith('.vue') ? tagsOf(project, file) : []).flatMap((tag) =>
-      [...tag.props.values(), ...tag.events.values().map(({ code }) => code)]
-        .filter((value) => value.includes('/api/'))
-        /* Значение без кавычек — обычный атрибут: `src="/api/avatar"`. */
-        .flatMap((value) => missing(readSource(value.startsWith('/api/') ? `'${value}'` : value)))
-        .map((address) => report(file, tag.line, address)),
+const CODE = '{app,shared,layers,server,services,packages,scripts}/**/*.{ts,vue}'
+/* Probes, webhooks and rollout checks are named here. */
+const SETTINGS = '{nuxt.config.ts,package.json,deploy/**/*.{yaml,yml},lanes/**/*,.github/**/*.yml}'
+
+/**
+ * A route that nobody calls: neither the tab, nor the server, nor a script or a setting names its address. The page that called it is gone, and the route is
+ * still open to everyone who is signed in, with the rules of the day it was written. Tests do not count: they outlive the page too. A catch-all is skipped,
+ * its callers are libraries.
+ */
+export const idleRoutesGuard = definePlacesGuard('Idle routes', 'every route has a caller', (project) => {
+  /* `const FILES = '/api/files'`, and `${FILES}/${id}/download` in this file or in another one. */
+  const constants = new Map<string, Address>()
+  const called = [
+    ...project.files(CODE).flatMap((file) => {
+      const { code } = project.source(file)
+      return placesIn(project, file, ANY_ADDRESS).map(({ address }) => {
+        const name = /\b(?<name>\w+)\s*=\s*$/u.exec(code.slice(Math.max(0, address.offset - 80), address.offset))
+          ?.groups?.name
+        if (name !== undefined) constants.set(name, address)
+        return address
+      })
+    }),
+    ...project
+      .files(SETTINGS)
+      .flatMap((file) => project.text(file).match(/\/api\/[\w./-]*/gu) ?? [])
+      .map((path): Address => ({ offset: 0, path, isWhole: true, method: undefined })),
+  ]
+  for (const file of project.files(CODE)) {
+    const { code } = project.source(file)
+    for (const { groups } of code.matchAll(/`\$\{(?<name>\w+)\}(?<tail>\/[^`\s?#]+)/gu)) {
+      const base = constants.get(groups?.name ?? '')
+      if (base === undefined) continue
+      called.push({ ...base, path: base.path + (groups?.tail ?? '').replaceAll(/\$\{[^}]*\}/gu, '*') })
+    }
+  }
+  return routesOf(project)
+    .filter(({ file, segments }) => !DEV_ROUTE.test(file) && !segments.some((segment) => segment.startsWith('[...')))
+    .filter(
+      (route) =>
+        /* `${base}/${id}`: code adds one part to an address kept in a variable, hardly more. */
+        !called.some(
+          (address) =>
+            leadsTo(address, route) && route.segments.length <= address.path.split('/').filter(Boolean).length + 1,
+        ),
     )
-    return [...inScript, ...inTemplate]
-  })
+    .map(
+      ({ file, segments, method = 'any method' }) =>
+        `${file}:1: ${method} /${segments.join('/')} — nobody calls it: delete it, or name in \`except\` who calls it from outside`,
+    )
 })

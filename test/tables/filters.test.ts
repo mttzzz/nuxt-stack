@@ -378,7 +378,7 @@ describe('подписи с ручки селекта', () => {
     expect(reading.error()).toBeDefined()
 
     server.intercept = undefined
-    await reading.retry()
+    await reading.retry(false)
     expect([label(filters), reading.error()]).toEqual(['человек 003', undefined])
   })
 

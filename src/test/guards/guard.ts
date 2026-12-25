@@ -53,7 +53,7 @@ export function staleExceptions(exceptions: Exceptions, needed: Iterable<string>
 export interface PlacesOptions {
   /** Сколько таких мест было, когда гард подключили. Дальше число только уменьшается. */
   known?: number
-  /** Файлы, где так и задумано, и почему. */
+  /** Файлы, где так и задумано, и почему. A key that ends with `/` is a whole directory. */
   except?: Exceptions
 }
 
@@ -70,14 +70,20 @@ export function definePlacesGuard(
     let found: readonly string[] | undefined
     const places = (): readonly string[] => (found ??= find(project))
     const fileOf = (place: string): string => place.slice(0, place.indexOf(':'))
+    const keys = Object.keys(except)
+    const isUnder = (file: string, key: string): boolean => (key.endsWith('/') ? file.startsWith(key) : file === key)
     return {
       [rule]() {
-        const own = places().filter((place) => !(fileOf(place) in except))
+        const own = places().filter((place) => !keys.some((key) => isUnder(fileOf(place), key)))
         if (own.length < known) return [`мест осталось ${own.length} — снизьте known: ${known} до ${own.length}`]
         if (own.length === known) return []
         return known === 0 ? own : [`мест ${own.length}, а известных ${known} — новое среди этих:`, ...own]
       },
-      'исключения ещё нужны': () => staleExceptions(except, places().map(fileOf)),
+      'исключения ещё нужны': () =>
+        staleExceptions(
+          except,
+          keys.filter((key) => places().some((place) => isUnder(fileOf(place), key))),
+        ),
     }
   })
 }

@@ -531,7 +531,7 @@ test('тихое обновление упало — о нём узнаёт об
   expect(read.staleSince?.()).toBeLessThanOrEqual(loadedBy)
 
   server.intercept = undefined
-  await read.retry()
+  await read.retry(false)
   expect(ids(list)[0]).toBe(7)
   expect(read.error()).toBeUndefined()
 
@@ -552,11 +552,11 @@ test('первая загрузка упала — полоска помнит �
   const slow = gate()
   server.intercept = () => slow.hold()
   const before = server.hits.length
-  const reading = read.retry()
+  const reading = read.retry(false)
   await until(() => server.hits.length === before + 1)
   expect(list.status.value).toBe('pending')
   expect(read.error()).toMatchObject({ status: 500 })
-  const again = read.retry()
+  const again = read.retry(false)
   slow.release()
   await Promise.all([reading, again])
   expect(server.hits.length).toBe(before + 1)
@@ -577,9 +577,104 @@ test('не пришла следующая страница — полоска �
   expect(read.error(), 'свежая голова страницу не вернула').toBeDefined()
 
   server.intercept = undefined
-  await read.retry()
+  await read.retry(false)
   expect(ids(list)).toEqual(numbers(1, 100))
   expect(read.error()).toBeUndefined()
+})
+
+describe('a read under way, as the strip sees it', () => {
+  const down = () => new Response('no healthy upstream', { status: 503 })
+  const lastRead = () => [...directReads].at(-1)!
+
+  test('the first load: awaited since the request, its own retries included, and named by its last refusal', async () => {
+    const { list } = open()
+    server.intercept = down
+    const before = Date.now()
+    void list.refresh()
+    expect(lastRead().asking?.()).toEqual({ since: expect.any(Number), isQuiet: false } as never)
+    await until(() => lastRead().asking?.()?.error !== undefined)
+    const { since, error } = lastRead().asking!()!
+    expect(error).toMatchObject({ status: 503 })
+    await until(() => server.hits.length >= 2)
+    expect(lastRead().asking?.()?.since).toBe(since)
+    expect(since - before).toBeLessThan(100)
+    expect(lastRead().error()).toBeUndefined()
+
+    /* A person asks: the pause between the retries is not waited for. */
+    server.intercept = undefined
+    const asked = Date.now()
+    await lastRead().retry(true)
+    expect([list.status.value, lastRead().asking?.()]).toEqual(['success', undefined])
+    expect(Date.now() - asked, 'the second pause is a second at least').toBeLessThan(900)
+  })
+
+  test('a quiet refresh is worth a word only once it is refused; the time of the rows is known', async () => {
+    const { list } = open()
+    await list.refresh()
+    const slow = gate()
+    server.intercept = () => slow.hold()
+    const loadedBy = Date.now()
+    void list.refreshHead()
+    await until(() => server.hits.length === 2)
+    expect(lastRead().asking?.()).toBeUndefined()
+
+    server.intercept = down
+    slow.release()
+    void list.refreshHead()
+    await until(() => lastRead().asking?.()?.error !== undefined)
+    expect(lastRead().staleSince?.()).toBeGreaterThanOrEqual(loadedBy)
+    expect(lastRead().hasData()).toBe(true)
+
+    const again = gate()
+    const before = server.hits.length
+    server.intercept = () => again.hold()
+    const asked = lastRead().retry(true)
+    await until(() => server.hits.length === before + 1)
+    expect(lastRead().error(), 'the attempt that was cut is not a failure').toBeUndefined()
+    again.release()
+    await asked
+    expect([lastRead().error(), lastRead().asking?.(), list.status.value]).toEqual([undefined, undefined, 'success'])
+  })
+
+  test('the next page: «Повторить» cuts the silent request and brings the page once', async () => {
+    const { list } = open()
+    await list.refresh()
+    const slow = gate()
+    server.intercept = (url) => (url.searchParams.has('cursor') ? slow.hold() : undefined)
+    void list.loadMore()
+    await until(() => cursorHits() === 1)
+    expect([lastRead().asking?.()?.error, lastRead().staleSince?.(), lastRead().hasData()]).toEqual([
+      undefined,
+      undefined,
+      true,
+    ])
+    /* Not a person: the request has a deadline of its own. */
+    await lastRead().retry(false)
+    expect(cursorHits()).toBe(1)
+
+    const again = gate()
+    server.intercept = (url) => (url.searchParams.has('cursor') ? again.hold() : undefined)
+    const asked = lastRead().retry(true)
+    await until(() => cursorHits() === 2)
+    slow.release()
+    await settle()
+    expect([list.status.value, list.failure.value, lastRead().error()], 'the request that was cut has no say').toEqual([
+      'fetching-more',
+      undefined,
+      undefined,
+    ])
+    again.release()
+    await asked
+    expect(ids(list)).toEqual(numbers(1, 100))
+    expect([list.status.value, cursorHits(), lastRead().asking?.()]).toEqual(['success', 2, undefined])
+  })
+
+  test('the page that names failures itself keeps this one too', () => {
+    const { list } = open({ ownFailure: true })
+    server.intercept = down
+    void list.refresh()
+    expect(lastRead().asking?.()).toBeUndefined()
+  })
 })
 
 describe('сбой', () => {

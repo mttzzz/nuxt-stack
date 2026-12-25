@@ -69,7 +69,7 @@ Everything below is optional.
 
 ### Guards and types
 
-- **Nine new guards in `stackGuards`** for mistakes that used to reach people:
+- **Ten new guards in `stackGuards`** for mistakes that used to reach people:
   - `controlNames`: an icon button, a field, a window or a picture link without a name, a caption hidden on a phone together with the name;
   - `keyboardClicks`: a click that the keyboard cannot make;
   - `formWords`: a form where the browser refuses before the schema, in its own language;
@@ -77,6 +77,8 @@ Everything below is optional.
   - `errorPage`: an error page with Nuxt's English text, or none of your own;
   - `pageWeight`: a chart, a calendar, a table or an editor of a closed window that the page waits for;
   - `apiRoutes`: a call to an endpoint that does not exist, or with a wrong method;
+  - `idleRoutes`: an endpoint that nobody calls. Its page is gone, and it still answers everyone who is signed in, by the rules of the day it was written.
+    Delete it; what is called from outside (a webhook, a neighbour service) goes to `except`, a whole directory at once: `'server/api/webhooks/'`;
   - `fetchDeadline`: a request from the server without a deadline, and `timeout` of `$fetch`;
   - `migrations`: a drizzle schema changed without a migration.
 
@@ -136,6 +138,8 @@ Everything below is optional.
 - **Filters: Enter takes the found row even when the mouse lies on the list.** The list shrank from under the pointer, the highlight was gone, and Enter did nothing.
 - **Errors of a foreign script on the page do not come to Sentry from its timers either.** The SDK wrapped `setTimeout` and the like, a frame of our bundle got
   into the stack, and the script passed for ours. The wrapping is off; what your own code throws there still arrives, as an error of the window.
+- **The strip speaks about a table as soon as about any other read:** three seconds after a refusal, ten seconds of silence. `useInfiniteRows` used to tell it only when
+  its own retries were over, 8–16 seconds later. A read of your own given to `watchDirectRead` may do the same with `asking`, see [docs/errors.md](docs/errors.md).
 - **A notice appears even when the network is lost right after the page has opened.** Nuxt UI loads its code when the tab is idle, and until then a click without
   a network looked dead: neither «Страница не открылась» nor the page's own words. Now it comes right after the first screen.
 - **Notices do not take clicks beside themselves.** A strip of 16 px above them did. Remove your own `pointer-events-none` of `toaster.slots.viewport`.

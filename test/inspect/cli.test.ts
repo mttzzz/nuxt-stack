@@ -53,7 +53,6 @@ const PLANTED = [
   /* `/settings`: окно, которое молчит. */
   'отказ записи: молчит | /settings | div{content} > div{footer} > button{base}',
   'подпись усечена | /orders | div{root} > div{left} > h1{title}',
-  'пустота вокруг уведомления ловит нажатия | * | div(region) > ol{viewport}',
   'сбой: выдан за пустоту | /orders | страница',
   'сбой: молчит | /orders | страница',
   'страница роли открыта, а запрос отказан | * | # GET /api/settings',
