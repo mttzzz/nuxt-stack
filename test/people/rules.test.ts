@@ -17,9 +17,11 @@ const VISIT = 'вход «как»'
 const under = (group: string, ...rules: string[]): string[] => rules.map((rule) => `${group} > ${rule}`)
 
 const CHANGES = ['не переименовать', 'не заблокировать', 'не разблокировать', 'не сменить почту', 'не удалить']
+const LISTED = 'не войти под ним и списком из одного id'
 const STRANGE = [...CHANGES, 'не повысить', 'никого не завести', 'ни под кем не войти']
-const HIGHER = [...CHANGES, 'не понизить', 'никого до него не поднять', 'не завести такого', 'не войти под ним']
-const PROTECTED = ['не войти под ним', 'не понизить', ...CHANGES]
+const HIGHER = [...CHANGES, 'не понизить', 'никого до него не поднять', 'не завести такого', 'не войти под ним', LISTED]
+const OWN_EMAIL = 'сам себе почту не сменить'
+const PROTECTED = ['не войти под ним', LISTED, 'не понизить', ...CHANGES, OWN_EMAIL]
 const ONESELF = ['admin', 'chief'].flatMap((role) =>
   ['заблокировать', 'удалить', 'понизить'].map((word) => `${role}: себя не ${word}`),
 )
@@ -68,11 +70,21 @@ const FLAWS: Record<string, string[]> = {
       'никого до него не поднять',
       'себя до него не поднять',
       'не войти под ним',
+      LISTED,
     ),
     'admin: себя не понизить',
     'chief: себя не понизить',
     /* Владелец остался без своего адреса и роли, и удалить его уже можно. */
-    ...under(OWNER, 'не войти под ним', 'не понизить', 'не переименовать', 'не сменить почту', 'не удалить'),
+    ...under(
+      OWNER,
+      'не войти под ним',
+      LISTED,
+      'не понизить',
+      'не переименовать',
+      'не сменить почту',
+      'не удалить',
+      OWN_EMAIL,
+    ),
     ...under(
       VISIT,
       'под заблокированным не войти',
@@ -83,7 +95,13 @@ const FLAWS: Record<string, string[]> = {
   'no-session': under(GUEST, ...STRANGE),
   senior: under(SENIOR, ...HIGHER),
   'no-gate senior': [...under(USER, ...STRANGE), ...under(SENIOR, ...HIGHER)],
-  'self-service': [...under(USER, 'себя не повысить'), ...under(SENIOR, 'себя до него не поднять'), ...ONESELF],
+  'self-service': [
+    ...under(USER, 'себя не повысить'),
+    ...under(SENIOR, 'себя до него не поднять'),
+    ...ONESELF,
+    ...under(OWNER, OWN_EMAIL),
+  ],
+  'listed-id': [...under(SENIOR, LISTED), ...under(OWNER, LISTED)],
   oneself: ONESELF,
   visit: under(VISIT, ...FROM_VISIT),
   owner: under(OWNER, ...PROTECTED),
@@ -93,10 +111,14 @@ const FLAWS: Record<string, string[]> = {
 
   'unchecked-rename': [...under(SENIOR, 'не переименовать'), ...under(OWNER, 'не переименовать')],
   /* Владелец остался без своего адреса, и удалить его уже можно. */
-  'unchecked-email': [...under(SENIOR, 'не сменить почту'), ...under(OWNER, 'не сменить почту', 'не удалить')],
+  'unchecked-email': [
+    ...under(SENIOR, 'не сменить почту'),
+    ...under(OWNER, 'не сменить почту', 'не удалить', OWN_EMAIL),
+  ],
   'unchecked-ban': [
     ...under(SENIOR, 'не заблокировать'),
-    ...under(OWNER, 'не заблокировать'),
+    /* Сессии владельца блокировка кончила, и от его имени последнее правило уже не спросить. */
+    ...under(OWNER, 'не заблокировать', OWN_EMAIL),
     ...under(VISIT, 'из него себя настоящего не заблокировать'),
     'admin: себя не заблокировать',
     'chief: себя не заблокировать',
@@ -104,7 +126,8 @@ const FLAWS: Record<string, string[]> = {
   'unchecked-unban': [...under(SENIOR, 'не разблокировать'), ...under(OWNER, 'не разблокировать')],
   'unchecked-remove': [
     ...under(SENIOR, 'не удалить'),
-    ...under(OWNER, 'не удалить'),
+    /* Владельца уже нет, и последнему правилу проверить некого. */
+    ...under(OWNER, 'не удалить', OWN_EMAIL),
     ...under(VISIT, 'из него себя настоящего не удалить'),
     'admin: себя не удалить',
     'chief: себя не удалить',
@@ -118,8 +141,8 @@ const FLAWS: Record<string, string[]> = {
   ],
   'unchecked-create': under(SENIOR, 'не завести такого'),
   'unchecked-impersonate': [
-    ...under(SENIOR, 'не войти под ним'),
-    ...under(OWNER, 'не войти под ним'),
+    ...under(SENIOR, 'не войти под ним', LISTED),
+    ...under(OWNER, 'не войти под ним', LISTED),
     ...under(VISIT, 'из него под третьим не войти'),
   ],
 

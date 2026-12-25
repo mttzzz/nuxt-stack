@@ -109,7 +109,7 @@ describe('закреплённый владелец', () => {
   })
 
   test('сам он себя меняет, но из входа «как он» — уже не он', () => {
-    expect(allowed(as(owner), owner)).toEqual(['rename', 'email', 'unban'])
+    expect(allowed(as(owner), owner)).toEqual(['rename', 'unban'])
     expect(allowed(as(owner, 'chief'), owner)).toEqual([])
     expect(allowed(as(owner), chief)).toEqual(CHANGES)
   })
@@ -117,7 +117,12 @@ describe('закреплённый владелец', () => {
   test('его адрес никому не присвоить: по нему портал узнаёт владельца', () => {
     expect(ladder.can(as(chief), user, 'email', { email: ' OWNER@example.com ' })).toBe(false)
     expect(ladder.can(as(chief), user, 'email', { email: 'new@example.com' })).toBe(true)
-    expect(ladder.can(as(owner), user, 'email', { email: OWNER })).toBe(true)
+    expect(ladder.can(as(owner), user, 'email', { email: OWNER })).toBe(false)
+  })
+
+  test('почту себе не меняет и он сам, а форма с прежним адресом проходит', () => {
+    expect(ladder.can(as(owner), owner, 'email', { email: 'new@example.com' })).toBe(false)
+    expect(ladder.can(as(owner), owner, 'email', { email: OWNER })).toBe(true)
   })
 
   test.each(['', '  ', null, undefined])('пустая настройка (%p) не совпадает ни с кем', (setting) => {
@@ -126,6 +131,29 @@ describe('закреплённый владелец', () => {
       expect(policy.can(as(chief), { id: 'a', role: 'user', email }, 'ban')).toBe(true)
     }
   })
+})
+
+test('поле, которое забыли прочитать, — ошибка, а не «можно»', () => {
+  const { id, role, email } = admin
+  expect(() => ladder.can(as(chief), { id, role }, 'ban')).toThrow('email')
+  expect(() => ladder.can(as(chief), { id, email }, 'ban')).toThrow('role')
+  expect(() => ladder.can(as(chief), { email }, 'create')).toThrow('role')
+  /* Владельца нет — и почта правилу не нужна. */
+  expect(definePeoplePolicy({ outranks: byRank(['user', 'admin', 'chief']) }).can(as(chief), { id, role }, 'ban')).toBe(
+    true,
+  )
+})
+
+test('равных менять нельзя, а своё имя и почту — можно', () => {
+  const steps = ['user', 'admin', 'chief']
+  const strict = definePeoplePolicy({
+    outranks: (me: { role: string | null }, other: { role: string | null }) =>
+      steps.indexOf(me.role ?? 'user') > steps.indexOf(other.role ?? 'user'),
+  })
+  expect(strict.can(as(admin), person('admin-2', 'admin'), 'rename')).toBe(false)
+  expect(strict.can(as(admin), admin, 'rename')).toBe(true)
+  expect(strict.can(as(admin), admin, 'email', { email: 'new@example.com' })).toBe(true)
+  expect(strict.can(as(admin, 'chief'), admin, 'rename')).toBe(false)
 })
 
 test('под заблокированным не войти, а срок вышел — можно', () => {

@@ -72,7 +72,6 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
     release,
     tunnelIngestUrl,
     ignoreErrors: buildIgnoreErrors(options.ignoreNetworkErrors ?? false, options.additionalIgnorePatterns ?? []),
-    disabledRoutes: disabledRoutes.map((source) => new RegExp(source)),
   }
   const { dst } = addTemplate({
     filename: 'nuxt-stack/sentry-config.mjs',
@@ -111,6 +110,12 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
   /* Трассировки нет ни у кого, а отладочную печать в проде никто не читает: без флагов код обеих ехал бы в первый файл страницы. */
   nuxt.options.vite.define = { __SENTRY_TRACING__: false, __SENTRY_DEBUG__: false, ...nuxt.options.vite.define }
   addPlugin({ src: resolver.resolve('./runtime/plugin.client.ts'), mode: 'client' })
+  /* Подсказка предзагрузки в разметке скачивала бы SDK на каждой странице, и на той, где Sentry молчит. */
+  nuxt.hook('build:manifest', (manifest) => {
+    for (const file of Object.values(manifest)) {
+      if (file.src?.endsWith('sentry/runtime/sdk.client.ts')) file.prefetch = false
+    }
+  })
 
   /* Раньше скриптов deploy guard, чьи события он слушает: порядок добавления — порядок в разметке. */
   addInlineScript(

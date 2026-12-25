@@ -53,6 +53,8 @@ export type Flaw =
   | 'unknown-role'
   /** Вход «как» написан сам и о блокировке не знает. */
   | 'banned-entry'
+  /** Человека для входа «как» ищут по `userId` из тела как есть. */
+  | 'listed-id'
   /** Ручка правило не спрашивает. */
   | `unchecked-${PeopleAction}`
   /** После действия входы «как» остались. */
@@ -126,7 +128,8 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== '/admin/impersonate-user') return undefined
         const me = await getSessionFromCtx<Rank>(ctx)
-        const target = await find(ctx.body.userId)
+        if (has('listed-id') && typeof ctx.body.userId !== 'string') return undefined
+        const target = await find(String(ctx.body.userId))
         if (target === undefined) return undefined
         if (me === null) return has('no-session') ? enterDirectly(target.id, 'guest') : undefined
         const seen = has('banned-entry') ? { ...target, banned: false } : target
@@ -242,7 +245,10 @@ export async function startPortal(databaseUrl: string, flaws: readonly Flaw[] = 
       return { id, cookie: cookie.join('; ') }
     },
     /** Тот же человек, но войти за него забыли. */
-    outsider: async (role: string): Promise<Person> => ({ id: await insert(role, newEmail(role)), cookie: '' }),
+    outsider: async (role: string, email = newEmail(role)): Promise<Person> => ({
+      id: await insert(role, email),
+      cookie: '',
+    }),
     async forget({ id }: Person): Promise<void> {
       await db.delete(user).where(eq(user.id, id))
     },

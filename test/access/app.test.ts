@@ -9,6 +9,7 @@ import type { TestDatabase } from '../jobs/database.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 import { type FakeSentry, type SentryEvent, startFakeSentry } from '../sentry/helpers/fake-sentry.ts'
 import { titlesOf } from '../sentry/helpers/sdk.ts'
+import { flushSdk, sdkReady } from '../sentry/helpers/tab.ts'
 import { type DatabaseProxy, openAccessDatabase, startDatabaseProxy } from './helpers/database.ts'
 import { afterHtml, isReadBeforeCode } from './helpers/early-read.ts'
 
@@ -350,7 +351,9 @@ async function openTab(
     visited,
     journal: () => page.evaluate(() => JSON.parse(sessionStorage.journal ?? '[]')),
     async events() {
-      await page.evaluate('flushSentry()')
+      /* SDK приходит после первого экрана и забирает всё, что вкладка заметила до него. */
+      await sdkReady(page)
+      await flushSdk(page)
       await page.evaluate(() => {
         navigator.sendBeacon('/api/sentry-tunnel', '{}\n{"type":"event"}\n{"message":"end"}\n')
       })

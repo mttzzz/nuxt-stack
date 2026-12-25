@@ -63,13 +63,22 @@ export interface PeoplePolicy<Rank> {
 
 export interface PeoplePolicyOptions<Rank> {
   outranks: Outranks<Rank>
-  /** Почта закреплённого владельца: меняет его только он сам. Пустая не совпадает ни с кем. */
+  /**
+   * Почта закреплённого владельца: меняет его только он сам, а почту — никто: по ней портал его узнаёт. С ней у каждого человека обязано
+   * быть прочитано поле `email`. Пустая не совпадает ни с кем.
+   */
   owner?: string | null | undefined
+}
+
+/* Поле, которое забыли прочитать, выглядит пустым: старший сошёл бы за младшего, а владелец — за обычного человека. */
+function assertRead(person: object, field: string): void {
+  if (!(field in person)) throw new Error(`[nuxt-stack] definePeoplePolicy: у человека не прочитано поле ${field}`)
 }
 
 /** Лестница ролей, младшая первой. Без роли — младший; с ролью не из списка человек не меняет никого, и его не меняет никто. */
 export function byRank(roles: readonly string[]): Outranks<{ role?: string | null | undefined }> {
   return (me, other) => {
+    assertRead(other, 'role')
     const [mine = -1, theirs = -1] = [me, other].map(({ role }) => (role ? roles.indexOf(role) : 0))
     return theirs !== -1 && mine >= theirs
   }
@@ -113,16 +122,23 @@ export function definePeoplePolicy<Rank>({ outranks, owner }: PeoplePolicyOption
     /* Вошедший «как владелец» — не владелец. */
     const isOwnerHimself = isOwner(user) && !isVisit
     if (action === 'create') return outranks(user, target) ? undefined : 'Нельзя выдать больше прав, чем есть у вас'
+    if (ownerEmail !== '') assertRead(target, 'email')
     /* Отсюда в сессию записали бы того, под кем вошли, и настоящего человека было бы не узнать. */
     if (action === 'impersonate' && isVisit) return 'Вы уже вошли под чужим именем, сначала вернитесь к себе'
     if ((target.id === user.id || target.id === impersonatedBy) && action in ONESELF) return ONESELF[action]
     if (isOwner(target) && !isOwnerHimself) return 'Владельца портала меняет только он сам'
-    if (!outranks(user, target)) return 'У этого человека больше прав, чем у вас: менять его нельзя'
+    /* Своё имя и почту человек меняет и там, где равный уже не младше. */
+    const isOwnCard = target.id === user.id && !isVisit && (action === 'rename' || action === 'email')
+    if (!isOwnCard && !outranks(user, target)) return 'У этого человека больше прав, чем у вас: менять его нельзя'
     if (action === 'impersonate' && isBanned(target)) return 'Человек заблокирован, войти под ним нельзя'
+    if (action === 'email' && isOwner(target)) {
+      const isSame = next !== undefined && isOwner(next)
+      return isSame ? undefined : 'Почта владельца закреплена в настройках портала, меняют её там'
+    }
     if (next === undefined) return undefined
     const after = { ...target, ...next }
-    if (!outranks(user, after)) return 'Нельзя выдать больше прав, чем есть у вас'
-    return isOwner(after) && !isOwnerHimself ? 'Этот адрес закреплён за владельцем портала' : undefined
+    if (!isOwnCard && !outranks(user, after)) return 'Нельзя выдать больше прав, чем есть у вас'
+    return isOwner(after) && !isOwner(target) ? 'Этот адрес закреплён за владельцем портала' : undefined
   }
 
   return {

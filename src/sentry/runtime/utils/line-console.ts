@@ -1,6 +1,6 @@
 import { format } from 'node:util'
 
-import { attempt } from './logger-report.ts'
+import { attempt } from './log-call.ts'
 import { cleanText, printableLine } from './server-text.ts'
 
 /* Метка общая через `Symbol.for`: вход Sentry и приложение — разные входы сборки, и модуль у каждого может быть свой. */
