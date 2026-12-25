@@ -77,7 +77,9 @@ describe('nuxt-stack test:down', () => {
 describe('nuxt-stack test:server', () => {
   it('собирает, мигрирует и поднимает сервер; настоящие секреты не попадают ни в сборку, ни в базу, ни в сервер', async () => {
     const project = await createProject()
-    const server = startCli(project.root, ['test:server'], ENV)
+    /* Не `0`, как в дорожке: вписанное в код значение прошло бы проверку и без окружения. */
+    const cache = { BUN_RUNTIME_TRANSPILER_CACHE_PATH: join(project.root, '.tmp/transpiler') }
+    const server = startCli(project.root, ['test:server'], { ...ENV, ...cache })
     await server.printed(`preview ready on :${project.port}`)
 
     const callback = `http://127.0.0.1:${project.port}/callback`
@@ -90,7 +92,7 @@ describe('nuxt-stack test:server', () => {
     const built = project.readJson('.output/build-env.json')
     const served = await serverEnv(project)
     expect(built).toMatchObject({ ...expected, NODE_ENV: 'production' })
-    expect(served).toMatchObject({ ...expected, NODE_ENV: 'test', PREPARED_FOR: `${DB_BASE}_w1` })
+    expect(served).toMatchObject({ ...expected, ...cache, NODE_ENV: 'test', PREPARED_FOR: `${DB_BASE}_w1` })
     /* Ключ, которого в `.env.test` нет: своё значение ему взять неоткуда, а настоящего быть не должно. */
     expect([built.API_KEY, served.API_KEY]).toEqual([undefined, undefined])
 

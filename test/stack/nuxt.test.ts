@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -7,9 +7,9 @@ import postgres from 'postgres'
 
 import { stackAddress } from '../../src/test/stack/address.ts'
 import { defineTestStack } from '../../src/test/stack/index.ts'
-import { freePort, runCli, type Running, startCli } from './helpers/process.ts'
+import { freePort, runCli, type Running, startBun } from './helpers/process.ts'
 
-/* Настоящий проект на Nuxt с пакетом: сборка, миграции drizzle в Postgres дорожки, сервер, прелоад и остановка. */
+/* Настоящий проект на Nuxt с пакетом: стенд поднимает прелоад прогона — сборка, миграции drizzle в Postgres дорожки, сервер. */
 
 const REPO = join(import.meta.dirname, '../..')
 const REAL_TOKEN = 'real-token-must-not-leak'
@@ -18,7 +18,7 @@ const saved = { cwd: process.cwd(), dbBase: process.env.HOSTSTACK_DB_BASE }
 const dbBase = `${saved.dbBase ?? 'nuxt_stack'}_nuxt`
 const root = mkdtempSync(join(tmpdir(), 'test-stack-nuxt-'))
 let env: Record<string, string>
-let server: Running
+let run: Running
 
 beforeAll(async () => {
   cpSync(join(import.meta.dirname, 'fixtures/app'), root, { recursive: true })
@@ -28,14 +28,15 @@ beforeAll(async () => {
     if (name !== '@mttzzz') symlinkSync(join(REPO, 'node_modules', name), join(root, 'node_modules', name))
   }
   env = { HOSTSTACK_DB_BASE: dbBase, FIXTURE_PORT: String(await freePort()), NUXT_API_TOKEN: REAL_TOKEN }
-  server = startCli(root, ['test:server'], env)
-  await server.printed('preview ready on')
+  run = startBun(root, ['test', '--preload', './test/preload.ts', '--timeout', '60000', './test/orders.ts'], env)
+  await run.printed('стенд отвечает')
 }, 120_000)
 
 afterAll(async () => {
   process.chdir(saved.cwd)
   if (saved.dbBase === undefined) delete process.env.HOSTSTACK_DB_BASE
   else process.env.HOSTSTACK_DB_BASE = saved.dbBase
+  run.kill('SIGKILL')
   await runCli(root, ['test:down'], env)
   rmSync(root, { recursive: true, force: true })
   const sql = postgres(stackAddress(0, '').postgresUrlFor('postgres'), { max: 1, onnotice: () => {} })
@@ -43,12 +44,7 @@ afterAll(async () => {
   await sql.end()
 })
 
-describe('nuxt-stack test:server на проекте Nuxt', () => {
-  it('сервер отвечает данными из накатанной базы и тестовыми значениями вместо настоящих', async () => {
-    const response = await fetch(`http://127.0.0.1:${env.FIXTURE_PORT}/api/orders`)
-    expect(await response.json()).toEqual({ orders: [{ title: 'первый' }], apiToken: 'dummy' })
-  })
-
+describe('стенд проекта Nuxt', () => {
   it('настоящего секрета из окружения нет ни в одном файле сборки', async () => {
     const files = readdirSync(join(root, '.output'), { recursive: true, withFileTypes: true }).filter((entry) =>
       entry.isFile(),
@@ -58,7 +54,7 @@ describe('nuxt-stack test:server на проекте Nuxt', () => {
     expect(texts.filter((text) => text.includes(REAL_TOKEN))).toEqual([])
   })
 
-  it('прелоад узнаёт сборку по подписи, а после пересборки мимо стенда — отказывается', async () => {
+  it('второй прогон узнаёт сборку по подписи, а после пересборки мимо стенда — отказывается', async () => {
     process.env.HOSTSTACK_DB_BASE = dbBase
     process.chdir(root)
     const stack = defineTestStack({ port: Number(env.FIXTURE_PORT), dbBase: '', migrate: ['true'] })
@@ -74,9 +70,10 @@ describe('nuxt-stack test:server на проекте Nuxt', () => {
   })
 
   it('test:down даёт серверу закрыть пул и выйти самому', async () => {
+    writeFileSync(join(root, '.tmp/finish'), '')
+    expect(await run.exited).toBe(0)
     const { code } = await runCli(root, ['test:down'], env)
     expect(code).toBe(0)
-    expect(await server.exited).toBe(0)
-    expect(server.output()).toContain('выключился за')
+    expect(readFileSync(join(root, '.tmp/test-stack/server.log'), 'utf8')).toContain('выключился за')
   })
 })

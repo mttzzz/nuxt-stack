@@ -2,6 +2,7 @@
    адресе ищет его в «Спаме». */
 
 import { isFields } from '../errors/fields.ts'
+import { isBanned } from '../people/banned.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { codeRequestAddress } from './code-request.ts'
 
@@ -13,14 +14,6 @@ export interface KnownEmailContext {
   body?: unknown
   context: { internalAdapter: { findUserByEmail: (email: string) => Promise<{ user: unknown } | null> } }
   error: (status: 'FORBIDDEN', body: { message: string; code: string }) => Error
-}
-
-/* Срок бана вышел — плагин `admin` снимет его сам, при входе. */
-function isBanned(user: unknown): boolean {
-  if (!isFields(user) || user.banned !== true) return false
-  const { banExpires } = user
-  const isTimed = banExpires instanceof Date || typeof banExpires === 'string'
-  return !isTimed || new Date(banExpires).getTime() > Date.now()
 }
 
 /**
@@ -39,5 +32,7 @@ export async function refuseUnknownEmail({ path, body, context, error }: KnownEm
       message: 'Этой почты нет в портале. Проверьте, нет ли опечатки, или попросите доступ у администратора',
     })
   }
-  if (isBanned(found.user)) throw error('FORBIDDEN', { code: 'BANNED_USER', message: 'Пользователь деактивирован' })
+  if (isFields(found.user) && isBanned(found.user)) {
+    throw error('FORBIDDEN', { code: 'BANNED_USER', message: 'Пользователь деактивирован' })
+  }
 }

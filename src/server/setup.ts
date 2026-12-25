@@ -1,10 +1,13 @@
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { addServerHandler } from '@nuxt/kit'
 import { runtimeDir } from 'nitro/meta'
 import type { Nuxt } from 'nuxt/schema'
 
 import { headerPolicy } from './headers.ts'
+import { searchPolicy } from './search.ts'
 import type { HeadersOptions, ServerOptions } from './types.ts'
 
 const pathOf = (file: string): string => fileURLToPath(new URL(file, import.meta.url))
@@ -15,6 +18,22 @@ export function setupHeaders({ frameAncestors = ["'self'"] }: HeadersOptions, nu
     options.virtual['#nuxt-stack/headers'] = `export const policy = ${JSON.stringify(headerPolicy(frameAncestors))}`
     /* Первым: вход пресета и dev берут `fetch` сразу после синхронных плагинов, а плагин после асинхронного они бы уже не увидели. */
     options.plugins.unshift(pathOf('./runtime/headers.ts'))
+  })
+}
+
+/** Закрывает сайт от поисковиков; `open` — страницы, которые видны всё равно. */
+export function setupSearch(open: readonly string[], nuxt: Nuxt): void {
+  addServerHandler({ route: '/robots.txt', handler: { nitro3: pathOf('./runtime/robots.ts') } })
+  nuxt.hook('nitro:init', ({ options }) => {
+    /* Файл проекта Nitro отдаёт раньше ручки, а его `Disallow` спрятал бы от поисковика сам запрет. */
+    if (options.publicAssets.some(({ dir }) => existsSync(join(dir, 'robots.txt')))) {
+      throw new Error(
+        '[nuxt-stack] у проекта свой `public/robots.txt`, а `stack.search` закрывает сайт от поиска: удалите файл, его отдаёт пакет',
+      )
+    }
+    const policy = searchPolicy(open, nuxt.options.app.buildAssetsDir)
+    options.virtual['#nuxt-stack/search'] = `export const policy = ${JSON.stringify(policy)}`
+    options.plugins.unshift(pathOf('./runtime/search.ts'))
   })
 }
 

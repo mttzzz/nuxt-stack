@@ -33,12 +33,11 @@ export default defineAuthenticatedEventHandler((event) =>
   sessions.revoke(event.context.user, event.context.session, getRouterParam(event, 'id') ?? ''),
 )
 
-// server/utils/auth.ts — ручки Better Auth мимо ваших правил: токены чужих устройств, `/update-user` (имя и картинка) и весь `/admin/*`, кроме
-// входа «как» и выхода из него. Серверные вызовы `auth.api.*` запрет не задевает.
-import { CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH } from '@mttzzz/nuxt-stack/better-auth'
+// server/utils/auth.ts — снаружи только вход и названное: ручки Better Auth отдают токены чужих устройств и гасят их мимо ваших правил
+import { portal } from '@mttzzz/nuxt-stack/better-auth'
 
 betterAuth({
-  disabledPaths: [...CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH],
+  plugins: [portal({ open: ['/admin/impersonate-user', '/admin/stop-impersonating'] }), admin(), emailOTP(…)],
   databaseHooks: {
     /* Бан из любой ручки. Здесь, а не после `banUser`: тот к ответу уже стёр строки, и `onEnded` не назвал бы сессии. */
     user: {
@@ -108,9 +107,11 @@ betterAuth({
 
 - **`secondaryStorage`**: сессия оттуда живёт до своего срока (по умолчанию 7 дней), удаление строки её не кончает. С сессиями в нём `/sessions` не
   годится; счётчикам лимита хватает `rateLimit.customStorage`.
-- `/revoke-other-sessions` закрыт отдельной константой: вкладки прежней сборки ещё зовут его, а клиент Better Auth отказ не бросает, и старый код на 404
-  покажет успех. Добавляйте её выпуском позже того, в котором страница перешла на `revokeOthers`. Есть вход «как» — не откладывайте: из него эта
-  ручка гасит устройства человека мимо `assertOwnVisit`.
+- `/revoke-other-sessions` ещё зовут вкладки прежней сборки, а клиент Better Auth отказ не бросает, и старый код на 404 покажет успех. Если страница
+  переходит на `revokeOthers` этим же выпуском, на один выпуск назовите ручку в `open` — константа `REVOKE_OTHER_SESSIONS_PATH`. Есть вход «как» — не
+  откладывайте: из него она гасит устройства человека мимо `assertOwnVisit`.
+- Без [`portal()`](sign-in.md#что-отвечает-снаружи--portal) ручки закрывает список: `disabledPaths: [...CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH]`. В
+  `CLOSED_AUTH_PATHS` — токены чужих устройств, `/update-user` и весь `/admin/*`, кроме входа «как» и выхода из него; ручку новой версии он не закроет.
 - Потолок держится из хука: `databaseHooks: { session: { create: { after: (s) => sessions.evictOldest(s.userId, 3) } } }`.
 
 ## Устройство по User-Agent — `/sessions/device`

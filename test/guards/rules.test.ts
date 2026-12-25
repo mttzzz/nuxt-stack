@@ -1228,6 +1228,13 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'server/api/health/ready.get.ts: такого файла нет',
     },
   ],
+  search: [
+    {
+      rule: 'проект сказал, виден ли он в поиске',
+      changes: edit('nuxt.config.ts', '    search: false,\n', ''),
+      says: 'nuxt.config.ts: нет stack.search',
+    },
+  ],
   selfHostedFonts: [
     {
       rule: 'сборка и страница не ходят за шрифтами в сеть',

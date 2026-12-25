@@ -1,0 +1,46 @@
+<script setup lang="ts">
+/* Пустые таблицы рядом с меню: широкая прокручивается вбок, узкая на компьютере помещается. */
+const columnsOf = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({ id: String(index), header: `Ответственный_${index}` }))
+const TABLES = [
+  { name: 'широкая', count: 14, loading: false },
+  { name: 'узкая', count: 5, loading: false },
+  { name: 'ждёт', count: 14, loading: true },
+]
+</script>
+
+<template>
+  <UDashboardGroup>
+    <UDashboardSidebar><template #footer>низ меню</template></UDashboardSidebar>
+    <UDashboardPanel>
+      <template #header><UDashboardNavbar title="Таблицы" /></template>
+      <template #body>
+        <UTable
+          v-for="{ name, count, loading } in TABLES"
+          :key="name"
+          :data-testid="name"
+          :data="[]"
+          :columns="columnsOf(count)"
+          :loading="loading"
+        >
+          <template #empty>
+            <UEmpty
+              variant="outline"
+              title="По этим условиям ничего не найдено"
+            />
+          </template>
+          <template #loading>
+            <div><USkeleton class="h-6 w-full" /></div>
+          </template>
+        </UTable>
+        <UTable
+          data-testid="строка"
+          :data="[]"
+          :columns="columnsOf(5)"
+        >
+          <template #empty><span>Пусто</span></template>
+        </UTable>
+      </template>
+    </UDashboardPanel>
+  </UDashboardGroup>
+</template>

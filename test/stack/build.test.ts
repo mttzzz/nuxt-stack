@@ -10,10 +10,10 @@ afterAll(() => project.remove())
 it.each([
   ['самого пакета, даже без новой версии', 'node_modules/@my/stack/src/module.ts'],
   ['слоя', 'layers/base/app/app.vue'],
-])('правка %s — новая сборка', (_name, file) => {
+])('правка %s — новая сборка', async (_name, file) => {
   const build = () => testBuild(project.root, [], join(project.root, 'node_modules/@my/stack/src'))
   project.write(file, 'было')
-  build().run({ PATH: process.env.PATH ?? '' })
+  await build().run({ PATH: process.env.PATH ?? '' })
   expect(build().stale).toBeUndefined()
 
   project.write(file, 'стало')
