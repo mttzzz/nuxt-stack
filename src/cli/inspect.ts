@@ -20,9 +20,9 @@ async function loadPages(): Promise<PagesOptions<unknown>> {
 function print({ pages, causes, failures, stale, untried = [] }: Report, isUpdate: boolean): void {
   const fresh = newOf(causes)
   const lines = [`\nСтраниц ${pages}, находок ${causes.length}, новых ${fresh.length} — ${REPORTS}/pages.json`]
-  for (const { text, weight, pages: where, look } of fresh) {
+  for (const { text, weight, pages: where, look, picture } of fresh) {
     const places = `${where.slice(0, 3).join(', ')}${where.length > 3 ? ` и ещё ${where.length - 3}` : ''}`
-    lines.push(`- ${text} (мест ${weight}: ${places})`, `  ${look}`)
+    lines.push(`- ${text} (мест ${weight}: ${places})`, `  ${look}`, ...(picture ? [`  ${picture}`] : []))
   }
   lines.push(...failures.map((failure) => `! не осмотрено — ${failure}`))
   if (untried.length > 0)

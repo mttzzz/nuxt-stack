@@ -10,6 +10,10 @@ export interface Finding {
   /** The element in words: the tag and what is written on it. */
   where: string
   what: string
+  /** Which element of the page it is, for a picture of it. */
+  spot?: number
+  /** A picture of the element: a path from the project root. */
+  picture?: string
 }
 
 /** A field or button that has been scrolled to. */
@@ -101,6 +105,11 @@ export interface PageApi {
   hiddenField: (visible: number) => string | undefined
   /** Leaves the field in focus, as a tap outside of it does. */
   leave: () => void
+  /** Resizing the page would show what no phone shows: an anchored popup is open, or a keyboard or a notch is drawn over the window. */
+  isSkewed: () => boolean
+  /** Shows the element of a finding and outlines it; its box in the window, or `undefined` if it is gone. */
+  frame: (spot: number) => Edges | undefined
+  unframe: () => void
   /** Addresses of failed reads that the project has marked as silent about their failure. */
   silentReads: () => string[]
 

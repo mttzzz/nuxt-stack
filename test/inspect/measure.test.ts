@@ -1,8 +1,12 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { type Browser, type BrowserContextOptions, chromium, type Page } from 'playwright-core'
 
 import { call, prepare } from '../../src/test/inspect/page.ts'
+import { photographer } from '../../src/test/inspect/pictures.ts'
 import { CORRECT, DEFECTS } from './stand/look.ts'
 import { startStand } from './stand/server.ts'
 
@@ -108,6 +112,75 @@ test('a read is silent on purpose when everyone who shows it has marked it so', 
   const silent = await call(page, 'silentReads')
   await page.close()
   expect(silent).toEqual(['/api/counts', '/api/retried', '/api/idle'])
+})
+
+test('a block of one colour in both themes is not a foreign theme: only a white or a black one is', async () => {
+  const foreign = async (theme: string, colour: string) => {
+    const page = await browser.newPage(DESK)
+    await page.setContent(
+      `<html class="${theme}"><body><main style="width:800px;height:300px;background:${colour}">Предупреждение</main>`,
+    )
+    await prepare(page)
+    const found = await call(page, 'measure', 'open')
+    await page.close()
+    return found.filter(({ rule }) => rule === 'чужая тема').length
+  }
+  /* A solid warning, the same yellow in both themes, and a saturated blue. */
+  expect([await foreign('dark', '#facc15'), await foreign('light', '#0000ff')]).toEqual([0, 0])
+  /* A white block in the dark theme, a slate one in the light: these are the other theme. */
+  expect([await foreign('dark', '#f8fafc'), await foreign('light', '#0f172a')]).toEqual([1, 1])
+})
+
+/* A portal's big table: ids on rows and on their buttons, an icon in each button. Counted, not timed: a count does not depend on the machine. */
+test('a long table is measured in work that grows with its rows, not with their square', async () => {
+  const rows = 500
+  const page = await browser.newPage(PHONE)
+  const button = (id: string) =>
+    `<td><button data-testid="${id}" style="width:40px;height:40px"><svg width="16" height="16"></svg>Ок</button></td>`
+  await page.setContent(
+    `<body><table><tbody>${Array.from(
+      { length: rows },
+      (_, index) =>
+        `<tr data-testid="order-${index}"><td>Заказ</td>${button('order-open')}${button('order-delete')}</tr>`,
+    ).join('')}</tbody></table>`,
+  )
+  await prepare(page)
+  await page.evaluate(() => {
+    const calls = { ids: 0, contains: 0 }
+    const { getAttribute } = Element.prototype
+    Element.prototype.getAttribute = function (name) {
+      if (name === 'data-testid') calls.ids += 1
+      return getAttribute.call(this, name)
+    }
+    const { contains } = Node.prototype
+    Node.prototype.contains = function (other) {
+      calls.contains += 1
+      return contains.call(this, other)
+    }
+    Object.assign(globalThis, { calls })
+  })
+  await call(page, 'measure', 'open')
+  const calls = await page.evaluate(() => (globalThis as unknown as { calls: { ids: number; contains: number } }).calls)
+  await page.close()
+  expect(calls.ids).toBeLessThan(100 * rows)
+  expect(calls.contains).toBeLessThan(100 * rows)
+})
+
+test('a picture leaves the page as it was, and one that cannot be taken leaves the finding without it', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'nuxt-stack-pictures-'))
+  const page = await open('/below-fold', PHONE)
+  const state = () => page.evaluate(() => [scrollY, document.querySelector('button')!.style.cssText])
+  const before = await state()
+  const [found, again] = [await call(page, 'measure', 'open'), await call(page, 'measure', 'open')]
+  await photographer(directory, {})(page, found)
+  expect(found.map(({ picture }) => picture)).toEqual([expect.stringMatching(/\.png$/u)])
+  expect(await state()).toEqual(before)
+  /* No directory can be made under a device. */
+  await photographer('/dev/null/pictures', {})(page, again)
+  expect(again.map(({ picture }) => picture)).toEqual([undefined])
+  expect(await state()).toEqual(before)
+  await page.close()
+  await rm(directory, { recursive: true, force: true })
 })
 
 describe('правильные страницы', () => {

@@ -21,31 +21,46 @@ function staticPath(route: string): string | undefined {
 
 const OPENS = /откры|редакт|просмотр|правк|измен|подроб/iu
 
+/** A cell with nothing in it to press: a click there is a click on the row. */
+const PLAIN = 'td:visible:not(:has(button,a,input,[role="checkbox"]))'
+
 /**
- * Clicks through a table row towards the card behind it: its cells, then the item of its menu that opens it. `links` — where that menu leads.
- * A button in a row may delete without asking, so writes have to be refused by now.
+ * Clicks through the first rows of a table towards a card behind one of them: the cells, the last button of a row and the item of its
+ * menu that opens it. `links` — where those menus lead. A button in a row may delete without asking, so writes have to be refused by now.
  */
 export async function openRow(
   window: InspectWindow,
-  row: Locator,
+  rows: Locator,
 ): Promise<{ isOpened: boolean; links: [route: string, path: string][] }> {
   const start = window.path()
-  /* The first cell may hold an expander, a checkbox or a menu: a click there never opens the card. */
-  const plain = row.locator('td:not(:has(button,a,input,[role="checkbox"]))').first()
-  for (const cell of [row.locator('td').first(), plain]) {
-    if ((await cell.count()) === 0) continue
-    await cell.click({ timeout: 1_500 }).catch(() => {})
-    if (await window.moved(start)) return { isOpened: true, links: [] }
+  const links: [route: string, path: string][] = []
+  const opened = { isOpened: true, links }
+  const click = async (target: Locator): Promise<boolean> => {
+    if ((await target.count()) === 0) return false
+    await target.click({ timeout: 1_500 }).catch(() => {})
+    return window.moved(start)
   }
-  const menu = row.getByRole('button').last()
-  if ((await menu.count()) === 0) return { isOpened: false, links: [] }
-  await menu.click({ timeout: 1_500 }).catch(() => {})
-  await until(async () => (await window.call('popups')).length > 0, 500)
-  const links = await window.call('links', '[role="menu"]')
-  const item = window.page.getByRole('menuitem', { name: OPENS }).first()
-  if ((await item.count()) === 0) return { isOpened: false, links }
-  await item.click({ timeout: 1_500 }).catch(() => {})
-  return { isOpened: await window.moved(start), links }
+  /* The first cell may hold an expander, a checkbox or a drag handle, and the first row may head a group: a click there opens nothing. */
+  for (const index of [0, 1, 2]) {
+    const plain = rows.nth(index).locator(PLAIN)
+    if ((await click(plain.first())) || (await click(plain.nth(1)))) return opened
+  }
+  /* The last button of a row opens the card or a menu with it. The first row goes last: the button of a group header folds the group. */
+  for (const index of [1, 2, 0]) {
+    const button = rows.nth(index).getByRole('button').last()
+    if ((await button.count()) === 0) continue
+    await button.click({ timeout: 1_500 }).catch(() => {})
+    await until(async () => window.path() !== start || (await window.call('popups')).length > 0, 500)
+    if ((await window.call('popups')).length === 0) {
+      if (await window.moved(start)) return opened
+      continue
+    }
+    links.push(...(await window.call('links', '[role="menu"]')))
+    if (await click(window.page.getByRole('menuitem', { name: OPENS }).first())) return opened
+    await window.press('Escape')
+  }
+  /* And the first cell, in case its button is the way to the card. */
+  return { isOpened: await click(rows.first().locator('td').first()), links }
 }
 
 /** Where the page's links, its table row and that row's menu lead. */
@@ -55,7 +70,7 @@ async function linksFrom(window: InspectWindow, path: string): Promise<[route: s
   const links = await window.call('links')
 
   window.faults = { writes: 'refuse' }
-  const { isOpened, links: behind } = await openRow(window, window.page.locator('tbody tr').first())
+  const { isOpened, links: behind } = await openRow(window, window.page.locator('tbody tr'))
   links.push(...behind)
   if (isOpened) links.push([await window.call('route'), window.path()])
   return links

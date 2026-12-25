@@ -47,19 +47,27 @@ const PLANTS: Record<string, string> = {
 const WRAPPER = 'position:relative;z-index:1;flex:none;width:100%;grid-column:1/-1'
 
 const widthOf = (element: Element): number => element.getBoundingClientRect().width
+/** How much of the window the element takes now. */
+function onScreen(element: Element): number {
+  const { left, top, right, bottom } = element.getBoundingClientRect()
+  const width = Math.min(right, innerWidth) - Math.max(left, 0)
+  const height = Math.min(bottom, innerHeight) - Math.max(top, 0)
+  return Math.max(width, 0) * Math.max(height, 0)
+}
 const isRow = (element: Element): boolean => {
   const { display, flexDirection } = styleOf(element)
   return display.includes('flex') && flexDirection.startsWith('row') && element.children.length > 0
 }
 
-/* The visible page body: on a phone the hidden menu comes first in the markup. In a flex row the inserted content would end up beside the
-   content, so from a row we descend into the widest thing in it. */
+/* The page body that takes the most of the screen: a hidden menu comes first in the markup, and the last card of a long page lies far below,
+   where a planted breakage is not looked at. In a flex row the inserted content would end up beside the content, so from a row we descend
+   into the widest thing in it. */
 function host(): Element {
   const bodies = [...document.querySelectorAll('[data-slot="body"],main,[id^="dashboard-panel"]')].filter((element) => {
     const { width, height } = element.getBoundingClientRect()
     return isShown(element) && width > 200 && height > 100
   })
-  let place = bodies.at(-1) ?? document.body
+  let place = bodies.toSorted((a, b) => onScreen(b) - onScreen(a))[0] ?? document.body
   while (isRow(place)) {
     place = [...place.children].reduce((widest, child) => (widthOf(child) > widthOf(widest) ? child : widest))
   }

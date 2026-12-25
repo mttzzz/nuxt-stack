@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { existsSync } from 'node:fs'
 import { mkdir, rm, symlink } from 'node:fs/promises'
+import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 
 import type { Known, Report } from '../../src/test/inspect/findings.ts'
@@ -14,6 +16,21 @@ const REPO = join(import.meta.dir, '../..')
 const stand = startStand()
 let dir: string
 
+/* A server a browser of the stand must never reach: not on loopback, so the block is the only thing in its way. */
+const reached: string[] = []
+const foreign = Bun.serve({
+  port: 0,
+  hostname: '0.0.0.0',
+  fetch(request) {
+    reached.push(new URL(request.url).pathname)
+    return new Response('')
+  },
+})
+const address = Object.values(networkInterfaces())
+  .flat()
+  .find((found) => found?.family === 'IPv4' && !found.internal)?.address
+const foreignUrl = `http://${String(address)}:${String(foreign.port)}/asked`
+
 beforeAll(async () => {
   dir = await installFixture({ fixture: join(import.meta.dir, 'fixtures/e2e') })
   await mkdir(join(dir, 'node_modules/@playwright'), { recursive: true })
@@ -21,6 +38,7 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await stand.stop()
+  await foreign.stop(true)
   await removeFixture(dir)
 })
 beforeEach(async () => {
@@ -43,6 +61,7 @@ const outcomesOf = ({ specs = [], suites = [] }: Suite): [title: string, status:
 async function playwright(...args: string[]) {
   const { code, output } = await run(dir, ['bun', '--bun', 'node_modules/@playwright/test/cli.js', 'test', ...args], {
     STAND_URL: stand.origin,
+    FOREIGN_URL: foreignUrl,
   })
   const suite: Suite = await Bun.file(join(dir, 'report.json')).json()
   const report: Report | undefined = await Bun.file(join(dir, '.tmp/inspect/e2e.json'))
@@ -60,7 +79,11 @@ const entry = (reason: string): Known[string] => ({ text: '', by: 'e2e', reason 
 
 describe('без файла известных находок', () => {
   test('находки только в отчёте, и по нему видно, что, где, сколько и как посмотреть', async () => {
+    /* A picture of an earlier run. */
+    const old = join(dir, '.tmp/inspect/pictures/e2e/old.png')
+    await Bun.write(old, 'old')
     const { code, output, report, tests } = await playwright('pages')
+    expect(existsSync(old)).toBe(false)
     expect(tests.map(([title, status]) => [title, status])).toEqual([
       ['чистая страница', 'passed'],
       ['усечённый заголовок', 'passed'],
@@ -76,7 +99,9 @@ describe('без файла известных находок', () => {
       look: expect.stringMatching(/^bun --bun playwright test e2e\/pages\.e2e\.ts:\d+$/u),
       pages: ['/phone-only'],
       steps: ['390 px'],
+      picture: expect.stringMatching(/^\.tmp\/inspect\/pictures\/e2e\/\w+\.png$/u),
     })
+    expect(report?.causes.map(({ picture }) => existsSync(join(dir, String(picture))))).toEqual([true, true, true])
     expect(report?.causes[1]?.steps).toEqual(['1280 px', '390 px'])
     expect(report).toMatchObject({ pages: 4, failures: [], stale: [] })
     expect(output).toContain('страниц 4, находок 3, новых 3 — .tmp/inspect/e2e.json')
@@ -103,6 +128,8 @@ describe('с файлом известных находок', () => {
       [TRUNCATED, 'полное имя — в карточке'],
       [GLUED, undefined],
     ])
+    /* A known finding has been judged already: no picture of it. */
+    expect(report?.causes.map(({ picture }) => picture !== undefined)).toEqual([true, false, true])
   })
 
   test('запись со звёздочкой действует на любой странице', async () => {
@@ -160,10 +187,11 @@ describe('с файлом известных находок', () => {
 describe('замер не роняет тест сам', () => {
   test('зависла, ругается на ширину, закрыта, мигнула — тесты проходят, а чего не осмотрели, сказано в отчёте', async () => {
     await Bun.write(knownFile(), '{}')
-    const { tests, report } = await playwright('harmless')
+    const { tests, report, output } = await playwright('harmless')
     expect(tests.filter(([, status]) => status !== 'passed')).toEqual([])
     expect(tests).toHaveLength(8)
-    expect(report?.failures).toEqual(['/ok-shell: не кончилось за 2 с'])
+    expect(report?.failures).toEqual(['/ok-shell: замер: не кончилось за 5 с'])
+    expect(output).toContain('Не осмотрено (1):\n- /ok-shell: замер: не кончилось за 5 с')
     expect(report?.causes).toEqual([])
   })
 
@@ -194,5 +222,29 @@ describe('замер не роняет тест сам', () => {
     ])
     expect(tests[1]![2]).toContain('последнее слово теста')
     expect(report).toMatchObject({ pages: 1, causes: [] })
+  })
+})
+
+describe('the phone width at the end of a test', () => {
+  test('finds what a phone shows, never what resizing the page makes up', async () => {
+    const posts = (): number => stand.writes.filter((write) => write === 'POST /api/seen').length
+    const [seen, before] = [posts(), reached.length]
+    const { code, output, report, tests } = await playwright('--config', 'playwright.phone.config.ts')
+    expect(tests.filter(([, status]) => status !== 'passed')).toEqual([])
+    expect(tests).toHaveLength(9)
+    expect(code).toBe(0)
+    expect(report?.causes.map(({ key }) => key.split(' | ').slice(0, 2).join(' | '))).toEqual([
+      'видно только под мышью | /desk-hover',
+      /* Only a phone of its own shows it: the page was not resized there. */
+      'видно только под мышью | /desk-insets',
+      'за краем | /desk-reveal',
+      'страница едет вбок | /desk-mocked',
+      'текст обрезан | /desk-reveal',
+    ])
+    expect(report?.failures).toEqual([])
+    expect(output).toContain('страниц 9, находок 5, новых 5')
+    /* The copy loaded on a phone wrote nothing and reached nobody outside: one write per page the test opened itself. */
+    expect(posts() - seen).toBe(1)
+    expect(reached.slice(before)).toEqual([])
   })
 })

@@ -135,7 +135,7 @@ async function lostBehindCard(window: InspectWindow, word: string): Promise<Find
   await window.press('Enter')
   await delay(500)
   await until(window.isQuiet, 2_000)
-  if (!(await openRow(window, window.page.locator(ROWS).first())).isOpened) return []
+  if (!(await openRow(window, window.page.locator(ROWS))).isOpened) return []
   await window.ready()
   await window.page.goBack({ waitUntil: 'commit' })
   await window.ready()

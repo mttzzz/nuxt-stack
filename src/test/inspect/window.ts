@@ -5,6 +5,7 @@ import type { Browser, BrowserContext, BrowserContextOptions, Page, Route } from
 
 import type { Finding, PageApi } from './browser/api.ts'
 import { axeCode, browserCode, call } from './page.ts'
+import type { Photograph } from './pictures.ts'
 import { stretch, type Stretch } from './stretch.ts'
 
 export const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
@@ -37,8 +38,10 @@ export interface WindowOptions {
   /** Addresses the browser must not visit. */
   foreign: RegExp
   device: BrowserContextOptions
-  /** Without a sign-in it is a guest window. */
-  signIn?: ((context: BrowserContext) => Promise<unknown>) | undefined
+  /** The session of a sign-in, from `sessionOf`; without it, a guest window. */
+  session?: Session
+  /** Takes pictures of what the window measures. */
+  photograph?: Photograph | undefined
   theme?: 'light' | 'dark'
   zone?: string
   /** The page clock is fake: a minute can be fast-forwarded. */
@@ -86,19 +89,43 @@ const REFUSAL = {
 }
 const NO_SOURCE = /^Failed to load resource:/u
 const isRead = (method: string): boolean => ['GET', 'HEAD', 'OPTIONS'].includes(method)
+/** What of the page code returns findings with an element on the page. */
+const FINDS = new Set<keyof PageApi>(['measure', 'stickies', 'toastBand'])
+
+const contextOptions = (origin: string, zone = 'Europe/Minsk'): BrowserContextOptions => ({
+  baseURL: origin,
+  locale: 'ru-RU',
+  timezoneId: zone,
+  serviceWorkers: 'block',
+})
+
+/** What a sign-in leaves in a context: its cookies and `localStorage`. */
+export type Session = BrowserContextOptions['storageState']
+
+/** Signs in once, in a context of its own, and gives the session it left: what the windows of one role share. */
+export async function sessionOf(
+  browser: Browser,
+  origin: string,
+  signIn: (context: BrowserContext) => Promise<unknown>,
+): Promise<Session> {
+  const context = await browser.newContext(contextOptions(origin))
+  try {
+    await signIn(context)
+    return await context.storageState()
+  } finally {
+    await context.close()
+  }
+}
 
 export async function openWindow(browser: Browser, options: WindowOptions): Promise<InspectWindow> {
-  const { origin, foreign, device, signIn, theme = 'light', zone = 'Europe/Minsk', hasClock, hasKeyboard } = options
+  const { origin, foreign, device, session, photograph, theme = 'light', zone, hasClock, hasKeyboard } = options
   const context = await browser.newContext({
     ...device,
-    baseURL: origin,
-    locale: 'ru-RU',
-    timezoneId: zone,
-    serviceWorkers: 'block',
+    ...contextOptions(origin, zone),
+    ...(session !== undefined && { storageState: session }),
   })
   await context.addInitScript(await browserCode())
   if (hasKeyboard) await context.addInitScript('nuxtStackInspect.fakeKeyboard()')
-  await signIn?.(context)
   const page = await context.newPage()
   if (hasClock) await page.clock.install()
 
@@ -164,6 +191,11 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     await call(page, 'finishAnimations')
   }
 
+  /* Pictures of what has just been found, while it is still on the screen; a picture never fails a step. */
+  async function picture(found: Finding | Finding[] | undefined): Promise<void> {
+    if (photograph && found) await photograph(page, [found].flat()).catch(() => {})
+  }
+
   const window: InspectWindow = {
     page,
     asked,
@@ -189,7 +221,14 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
       await page.goto(path, { waitUntil: 'commit' })
       if (isReady) await ready()
     },
-    call: (name, ...args) => call(page, name, ...args),
+    call: async <Name extends keyof PageApi>(
+      name: Name,
+      ...args: Parameters<PageApi[Name]>
+    ): Promise<Awaited<ReturnType<PageApi[Name]>>> => {
+      const result = await call(page, name, ...args)
+      if (FINDS.has(name)) await picture(result as Finding | Finding[] | undefined)
+      return result
+    },
     async axe(inside) {
       const code = await axeCode()
       if (code === undefined) return []
@@ -198,14 +237,19 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
          nothing about its colours. So for axe the window grows to the whole page. A resize closes an open list, so there it stays. */
       const size = page.viewportSize()
       const height = inside === undefined ? await call(page, 'fullHeight') : 0
-      if (!size || height <= size.height) return call(page, 'axe', inside)
-      await page.setViewportSize({ ...size, height })
-      try {
-        await call(page, 'finishAnimations')
-        return await call(page, 'axe')
-      } finally {
-        await page.setViewportSize(size)
+      let found: Finding[]
+      if (!size || height <= size.height) found = await call(page, 'axe', inside)
+      else {
+        await page.setViewportSize({ ...size, height })
+        try {
+          await call(page, 'finishAnimations')
+          found = await call(page, 'axe')
+        } finally {
+          await page.setViewportSize(size)
+        }
       }
+      await picture(found)
+      return found
     },
     click({ x, y }) {
       window.faults.writes ??= 'refuse'

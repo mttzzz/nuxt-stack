@@ -181,18 +181,32 @@ export const sceneOf = ({ toasts }: { toasts: boolean }): Scene => ({
 
 /** Scrolls the page while measuring and puts it back in place. */
 export function keepingScroll<T>(work: () => T): T {
+  const restore = rememberScroll()
+  try {
+    return work()
+  } finally {
+    restore()
+  }
+}
+
+/** Notes where everything is scrolled to; the returned function puts it back. */
+export function rememberScroll(): () => void {
   const scrolled = new Map<Element, [left: number, top: number]>()
   for (const element of document.querySelectorAll('*')) {
     if (element.scrollLeft || element.scrollTop) scrolled.set(element, [element.scrollLeft, element.scrollTop])
   }
-  try {
-    return work()
-  } finally {
+  return () => {
     for (const element of document.querySelectorAll('*')) {
       const [left, top] = scrolled.get(element) ?? [0, 0]
       if (element.scrollLeft !== left || element.scrollTop !== top) element.scrollTo({ left, top, behavior: 'instant' })
     }
   }
+}
+
+export function ancestorsOf(element: Element): Element[] {
+  const all: Element[] = []
+  for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) all.push(node)
+  return all
 }
 
 const ROW = 'tbody tr,li,[role="row"]'
@@ -223,6 +237,42 @@ const isSteady = (name: string): boolean => /^[a-z][a-z-]*$/iu.test(name)
 const testIdsIn = (row: Element): string[] =>
   [row, ...row.querySelectorAll('[data-testid]')].map((element) => steady(element.getAttribute('data-testid') ?? ''))
 
+/** The rows of one list: in how many of them each id, and each of its starts up to a dash, occurs. */
+interface Rows {
+  ids: Map<string, number>
+  starts: Map<string, number>
+}
+
+/* Counted once per task: rows do not change within one, and every control of a long table asks about them. */
+let lists: Map<Element, Rows> | undefined
+
+const startsOf = (id: string): string[] => {
+  const words = id.split('-')
+  return words.slice(1).map((_, index) => `${words.slice(0, index + 1).join('-')}-`)
+}
+
+function count(counts: Map<string, number>, values: readonly string[]): void {
+  for (const value of new Set(values)) counts.set(value, (counts.get(value) ?? 0) + 1)
+}
+
+function rowsOf(list: Element): Rows {
+  if (lists === undefined) {
+    lists = new Map()
+    queueMicrotask(() => (lists = undefined))
+  }
+  let rows = lists.get(list)
+  if (rows === undefined) {
+    rows = { ids: new Map(), starts: new Map() }
+    for (const row of list.children) {
+      const ids = testIdsIn(row)
+      count(rows.ids, ids)
+      count(rows.starts, ids.flatMap(startsOf))
+    }
+    lists.set(list, rows)
+  }
+  return rows
+}
+
 /**
  * An id may be made of the data of its row, and in words: `template-delete-refusal`, `template-delete-reminder`. Then only the part the other
  * rows repeat names the place: `template-delete-*`. The part has to be the only such one in the row, or two buttons would become one.
@@ -230,13 +280,19 @@ const testIdsIn = (row: Element): string[] =>
 function testIdOf(element: Element): string {
   const id = steady(element.getAttribute('data-testid') ?? '')
   const row = element.closest(ROW)
-  const others = [...(row?.parentElement?.children ?? [])].filter((other) => other !== row).flatMap(testIdsIn)
-  if (row === null || others.length === 0 || others.includes(id)) return id
+  const list = row?.parentElement
+  if (!row || !list || list.children.length === 1) return id
+  const { ids, starts } = rowsOf(list)
+  const own = testIdsIn(row)
+  const isElsewhere = (counts: Map<string, number>, value: string, isOwn: boolean): boolean =>
+    (counts.get(value) ?? 0) > (isOwn ? 1 : 0)
+  if (isElsewhere(ids, id, own.includes(id))) return id
   const words = id.split('-')
   while (words.pop() !== undefined && words.length > 0) {
     const start = `${words.join('-')}-`
-    if (!others.some((other) => other.startsWith(start))) continue
-    return testIdsIn(row).filter((own) => own.startsWith(start)).length === 1 ? `${start}*` : id
+    const inRow = own.filter((one) => one.startsWith(start))
+    if (!isElsewhere(starts, start, inRow.length > 0)) continue
+    return inRow.length === 1 ? `${start}*` : id
   }
   return id
 }
@@ -279,9 +335,16 @@ export function placeOf(element: Element): Pick<Finding, 'kind' | 'isShared'> {
 
 export const kindOf = (element: Element): string => placeOf(element).kind
 
+/* The elements of the findings on this page, so that any of them can be shown to a person. */
+const shown: Element[] = []
+
+export const spotOf = (element: Element): number => shown.push(element) - 1
+export const elementAt = (spot: number): Element | undefined => shown[spot]
+
 export const findingOn = (rule: string, element: Element, what: string): Finding => ({
   rule,
   ...placeOf(element),
   where: labelOf(element),
   what,
+  spot: spotOf(element),
 })

@@ -118,7 +118,8 @@ export async function openEither(path: string, open: (asGuest: boolean) => Promi
     const window = await open(isForGuest)
     await window.open(path)
     if (isAt(window, path)) return { window, isForGuest }
-    ledTo = window.path()
+    /* Where the page leads a signed-in user; the sign-in a guest is sent to says nothing of it. */
+    ledTo ||= window.path()
     await closeQuietly(window)
   }
   return { window: undefined, ledTo }

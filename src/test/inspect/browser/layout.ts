@@ -1,6 +1,7 @@
 /* PLACE ON SCREEN: what is clipped, covered, stuck together or gone past the edge. The rules need no knowledge of the project. */
 
 import {
+  ancestorsOf,
   clipperOf,
   cutBy,
   heightOf,
@@ -148,6 +149,17 @@ function areGlued(left: Text, right: Text): boolean {
   return /[а-яё]$/u.test(left.raw) && /^[А-ЯЁ][а-яё]{2}/u.test(right.raw)
 }
 
+/* Nothing with a background lies over the element at this point. */
+function isSeenAt(element: Element, x: number, y: number): boolean {
+  const top = document.elementFromPoint(x, y)
+  if (!top) return false
+  if (element.contains(top)) return true
+  for (let node: Element | null = top; node && !node.contains(element); node = node.parentElement) {
+    if (!isTransparent(styleOf(node).backgroundColor)) return false
+  }
+  return true
+}
+
 /* The upper text shows through: it has no background of its own under it, and no third element lies on top. */
 function areMixed(first: Text, second: Text, x: number, y: number): boolean {
   const top = document.elementFromPoint(x, y)
@@ -186,14 +198,18 @@ const textsClash: Rule = ({ height, texts }, add) => {
       for (const other of others!) {
         const clash = clashOf(one, other)
         const [left, right] = one.left < other.left ? [one, other] : [other, one]
-        if (clash === 'вплотную' && areGlued(left.text, right.text)) {
+        const y = (Math.max(one.top, other.top) + Math.min(one.bottom, other.bottom)) / 2
+        /* Words under a notice or a popup are not next to anything: both sides of the seam have to be seen. */
+        if (
+          clash === 'вплотную' &&
+          areGlued(left.text, right.text) &&
+          isSeenAt(left.text.element, left.right - 2, y) &&
+          isSeenAt(right.text.element, right.left + 2, y)
+        ) {
           add('слова слиплись', left.text.element, `вплотную к «${right.text.raw.trim().slice(0, 30)}»`)
           return true
         }
-        const [x, y] = [
-          (right.left + Math.min(one.right, other.right)) / 2,
-          (Math.max(one.top, other.top) + Math.min(one.bottom, other.bottom)) / 2,
-        ]
+        const x = (right.left + Math.min(one.right, other.right)) / 2
         if (clash === 'внахлёст' && areMixed(first, second, x, y)) {
           const width = Math.min(one.right, other.right) - right.left
           add('тексты наехали', first.element, `на ${labelOf(second.element)}: ${px(width)} px`)
@@ -320,12 +336,24 @@ const iconOverFieldText: Rule = ({ controls }, add) => {
 }
 
 const iconOverLabel: Rule = ({ controls, texts }, add) => {
-  for (const control of controls) {
-    if (control.matches('input,textarea,select')) continue
-    const icons = [...control.querySelectorAll(ICON)].filter(isShown)
-    if (icons.length === 0) continue
-    const over = texts
-      .filter(({ element }) => control.contains(element))
+  const withIcons = new Map<Element, Element[]>(
+    controls
+      .filter((control) => !control.matches('input,textarea,select'))
+      .map((control): [Element, Element[]] => [control, [...control.querySelectorAll(ICON)].filter(isShown)])
+      .filter(([, icons]) => icons.length > 0),
+  )
+  /* The texts of each control are gathered in one pass: asking every control about every text is slow on a long table. */
+  const labels = new Map<Element, Text[]>()
+  for (const text of texts) {
+    for (let node: Element | null = text.element; node; node = node.parentElement) {
+      if (!withIcons.has(node)) continue
+      const own = labels.get(node)
+      if (own) own.push(text)
+      else labels.set(node, [text])
+    }
+  }
+  for (const [control, icons] of withIcons) {
+    const over = (labels.get(control) ?? [])
       .flatMap(({ element, box }) => {
         const [text] = cutBy(element, [box()], { scrolled: false })
         return text === undefined
@@ -339,12 +367,6 @@ const iconOverLabel: Rule = ({ controls, texts }, add) => {
       .find((width) => width > 2)
     if (over !== undefined) add('значок на тексте', control, `заходит на ${px(over)} px`)
   }
-}
-
-const ancestorsOf = (element: Element): Element[] => {
-  const all: Element[] = []
-  for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) all.push(node)
-  return all
 }
 
 /** Opened on top of the page: everything under it is covered legitimately. */
@@ -385,7 +407,13 @@ const controlCovered: Rule = ({ width, height, toasts, controls }, add) => {
     }
     /* A sticky header legitimately covers a row in a scroll area as long as the row can be brought to the middle. */
     control.scrollIntoView(SCROLL_TO)
-    const cover = coverOf()
+    let cover = coverOf()
+    /* A column pinned on one side leaves the other free: a person scrolls sideways. */
+    for (const inline of ['end', 'start'] as const) {
+      if (!cover) break
+      control.scrollIntoView({ ...SCROLL_TO, inline })
+      cover = coverOf()
+    }
     if (!cover) continue
     let held: Element | null = cover
     while (held && held !== document.body && !['sticky', 'fixed'].includes(styleOf(held).position)) {
