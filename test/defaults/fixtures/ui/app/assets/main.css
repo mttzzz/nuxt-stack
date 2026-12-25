@@ -1,2 +1,7 @@
 @import 'tailwindcss';
 @import '@nuxt/ui';
+
+/* A project with shades of its own. */
+.own {
+  --ui-warning: #010203;
+}

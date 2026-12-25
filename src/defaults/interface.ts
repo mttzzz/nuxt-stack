@@ -55,7 +55,7 @@ export function setupInterface(nuxt: Nuxt): void {
   const runtime = createResolver(import.meta.url)
   addPlugin({ src: runtime.resolve('./runtime/number-field.client.ts'), mode: 'client' })
   if (!hasNuxtModule('@nuxt/ui', nuxt)) return
-  nuxt.options.css.unshift(runtime.resolve('./runtime/scrollbar.css'))
+  nuxt.options.css.unshift(runtime.resolve('./runtime/scrollbar.css'), runtime.resolve('./runtime/status-colors.css'))
   addTheme(THEME, nuxt)
   setupPackageClasses(nuxt)
 }

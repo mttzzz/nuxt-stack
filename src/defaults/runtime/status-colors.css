@@ -1,0 +1,13 @@
+@layer theme, base, components, utilities;
+
+/* Shade 500, which Nuxt UI takes on a light page, cannot be read there: yellow words have a contrast of 1.8, green 2.0, red 3.3, and 4.5 is the least a text needs.
+   These shades give 5.3 and more, on the pale background of a badge too. The brand colour and the dark theme stay as they are.
+   Nuxt UI writes its shades into this same layer, sometimes after this file: a selector stronger by one class outranks it in any order. */
+@layer theme {
+  :root:not(.dark),
+  .light:not(.dark) {
+    --ui-success: var(--ui-color-success-800);
+    --ui-warning: var(--ui-color-warning-800);
+    --ui-error: var(--ui-color-error-700);
+  }
+}

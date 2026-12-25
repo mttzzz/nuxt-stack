@@ -1,5 +1,12 @@
 # Изменения
 
+## 3.10.0
+
+- **Words about a state can be read on a light page:** green, yellow and red of text, badges and alerts are shade 800 or 700 instead of 500, contrast from 1.8–3.3 to
+  5.3 and more. The dark theme and the shades a project has set itself (`--ui-success`, `--ui-warning`, `--ui-error`) stay.
+- **New guard `browserTooltips`:** `title` on an HTML tag, `UButton`, `UIcon` and the like shows the browser's own tooltip. Put `UTooltip` around the element, and
+  `aria-label` on a button without words; until then write the number down as `known`.
+
 ## 3.9.0
 
 Роботу: нельзя — `typecheck` меняет строку в `package.json`, новые гарды просят записать число нынешних мест.
