@@ -15,7 +15,11 @@ import { type Noticed, outlet, type Problem } from './utils/outlet.ts'
    Имена поимённо, а не `import * as Sentry`: объект пространства имён, взятый значением, удерживает в сборке весь пакет вместе с replay и
    feedback — десятки килобайт. */
 
-function send({ level, mechanism, thrown, line, frame }: Problem): void {
+/* For something thrown that is not an `Error` the SDK takes the stack of its own call. While it sends what happened before it, that stack is the same
+   for all of them, and Sentry would merge different faults into one issue. */
+const NO_STACK = Object.assign(new Error('before the SDK'), { stack: '' })
+
+function send({ level, mechanism, thrown, line, frame }: Problem, syntheticException?: Error): void {
   if (line?.tag !== undefined) {
     const { tag, message, args, site } = line
     reportProblem(
@@ -33,7 +37,7 @@ function send({ level, mechanism, thrown, line, frame }: Problem): void {
     return
   }
   withScope((scope) => {
-    const hint = { mechanism, captureContext: { level, extra: line && { arguments: line.args } } }
+    const hint = { mechanism, syntheticException, captureContext: { level, extra: line && { arguments: line.args } } }
     if (line) scope.addEventProcessor((event) => Object.assign(event, { logger: 'console' }))
     if (line && !isError) scope.captureMessage(line.message, level, { ...hint, syntheticException: line.site })
     else scope.captureException(thrown, hint)
@@ -76,10 +80,18 @@ export function startSdk({ nuxtApp, documentUrls, noticed, isMarked }: SdkStart)
     event.request = { ...event.request, url: applyRules(past.event.request.url, [SECRET_QUERY]) }
   })
 
-  outlet.take = send
+  outlet.take = (problem) => send(problem)
   /* О сбоях чанков дальше говорит SDK, а не скрипт из <head>. */
   Reflect.deleteProperty(window, '__nuxtStackSentry')
   reportBlockedChunks({ captureEvent, addBreadcrumb })
-  for (past of noticed.splice(0)) send(past)
+  for (const problem of noticed.splice(0)) {
+    past = problem
+    try {
+      send(problem, NO_STACK)
+    } catch {
+      /* A value that throws when read must not take the rest of the queue with it. */
+      captureEvent(problem.event)
+    }
+  }
   past = undefined
 }
