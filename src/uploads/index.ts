@@ -1,8 +1,8 @@
-/* ФАЙЛЫ ЛЮДЕЙ — ПРЯМО В ХРАНИЛИЩЕ, мимо сервера. Сервер выдаёт билет: строку в таблице и подписанный PUT. Запись принимает не адрес, а ключ
-   билета, поэтому чужой файл не назвать, а брошенный уберётся сам.
+/* PEOPLE'S FILES go straight to the storage, past the server. The server issues a ticket: a row in the table and a signed PUT. A write takes the
+   key of a ticket, not an address, so nobody can name a foreign file, and an abandoned one goes away by itself.
 
-   Есть строка в `tickets` — файл ничей. Удаляет файлы одно место, `collect`, и только по этим строкам: сначала объект, потом строку, чтобы
-   упавшая на полпути уборка не оставила файла без следа. */
+   A row in `tickets` means the file belongs to nobody. One place deletes files, `collect`, and only by these rows: the object first, then the row,
+   so a clean-up that fell halfway leaves no file without a trace. */
 
 import { createHash, randomUUID } from 'node:crypto'
 
@@ -31,38 +31,38 @@ const COLLECT_PARALLEL = 8
 const ROWS_PER_STATEMENT = 5_000
 /* The type goes into a signed header and into a column of the project; no real one is longer. */
 const CARRIED_TYPE = /^[\u0020-\u007E]{1,100}$/u
-/* Расширение попадает в адрес, а имя прислал браузер. */
+/* The extension goes into the address, and the browser sent the name. */
 const EXTENSION = /\.[\p{L}\p{N}]{1,16}$/u
 
 const hoursAgo = (hours: number) => sql`now() - make_interval(hours => ${hours})`
 
-/* Час запаса: транзакция, успевшая потратить билет в последний миг, к этому времени закончилась. */
+/* An hour of margin: a transaction that spent a ticket at the very last moment has ended by then. */
 const COLLECTED_BEFORE = hoursAgo(1)
 
-/** База drizzle поверх postgres.js или Bun.SQL. */
+/** A drizzle database over postgres.js or Bun.SQL. */
 export type UploadsDatabase = OperationsDatabase & Pick<PgAsyncDatabase<PgQueryResultHKT, AnyRelations>, 'delete'>
 
 type TransactionOf<Db extends UploadsDatabase> = Parameters<Parameters<Db['transaction']>[0]>[0]
 
-/** Событие под обёрткой `defineProtectedEventHandler`: кто грузит, модуль берёт из него, а не из тела запроса. */
+/** An event behind `defineProtectedEventHandler`: the module takes who uploads from it, not from the request body. */
 export interface UploadEvent extends OperationEvent {
   readonly context: { readonly user: { readonly id: string } }
 }
 
-/** Загруженный файл. `type` — настоящий, по содержимому, если правило называет форматы. */
+/** An uploaded file. `type` is the real one, by content, when the rule names formats. */
 export interface Upload extends FileFacts {
   key: string
 }
 
 export interface UploadPurpose {
   rule: FileRule
-  /** Каталог цели: `(dealId) => `deals/${dealId}``. */
+  /** The folder of a target: `(dealId) => `deals/${dealId}``. */
   folder: (target: string) => string
   /** Folders where the files of a target lay before: `release` accepts them too, nothing is written there. */
   formerFolders?: (target: string) => readonly string[]
-  /** Своё хранилище: доступ к файлу закрепляет подпись. */
+  /** A storage of its own: the signature pins the access to a file. */
   storage?: Storage
-  /** Что уходит вместе с файлом: превью, запись в кеше. Зовёт уборка, и повтор обязан быть безвреден. */
+  /** What goes away with a file: previews, a cache entry. The clean-up calls it, so a repeat must be harmless. */
   onDelete?: (key: string) => Promise<unknown>
 }
 
@@ -70,7 +70,7 @@ export interface UploadsOptions<Db extends UploadsDatabase, Purpose extends stri
   db: Db
   storage: Storage
   purposes: Readonly<Record<Purpose, UploadPurpose>>
-  /** Адрес ручки `relay`: браузер, который не достаёт до хранилища, пошлёт файл через неё. */
+  /** The address of the `relay` endpoint: a browser that cannot reach the storage sends the file through it. */
   relayUrl?: string
 }
 
@@ -78,21 +78,21 @@ interface UploadsBody {
   keys: readonly string[]
 }
 
-/* Файлов столько же, сколько ключей: `keys: z.tuple([z.string()])` — ровно один, и `[file]` в `save` есть всегда. */
+/* As many files as keys: with `keys: z.tuple([z.string()])` there is exactly one, and `[file]` in `save` is always there. */
 type FilesOf<Keys extends readonly string[]> = { [Index in keyof Keys]: Upload }
 
 export interface WriteOptions<Tx, Body extends UploadsBody, Prepared, Saved> {
-  /** Чей файл: тот же, что при выдаче билета. */
+  /** Whose file it is: the same as when the ticket was issued. */
   target: string
-  /** Тело запроса целиком: `keys` — билеты, а по остальному видно, повтор это или другая запись. */
+  /** The whole request body: `keys` are the tickets, and the rest tells a repeat from another write. */
   body: Body
-  /** Долгое до транзакции: перекодировать, проверить фото. Повтор может выполнить его второй раз. */
+  /** Slow work before the transaction: re-encoding, checking a photo. A repeat may run it again. */
   prepare?: (files: FilesOf<Body['keys']>) => Promise<Prepared>
-  /** Пишет в базу. Итог — простой JSON: сутки он ждёт повтора. */
+  /** Writes to the database. The result is plain JSON: it waits a day for a repeat. */
   save: (tx: Tx, files: FilesOf<Body['keys']>, prepared: Prepared) => Promise<Saved>
 }
 
-/* Одни слова на чужой, просроченный и потраченный билет: в базе следа не осталось, а подсказывать чужому незачем. */
+/* The same words for a foreign, an expired and a spent ticket: the database keeps no trace, and a stranger needs no hint. */
 const LOST = 'Файл уже сохранён или ждал дольше суток. Обновите страницу и, если его там нет, загрузите ещё раз'
 
 const lost = (message = LOST) => createAppError({ statusCode: 422, code: 'UPLOAD_NOT_FOUND', message })
@@ -100,7 +100,7 @@ const lost = (message = LOST) => createAppError({ statusCode: 422, code: 'UPLOAD
 const unavailable = (cause: unknown) =>
   createAppError({ statusCode: 502, message: 'Хранилище временно недоступно, попробуйте ещё раз', cause })
 
-/* Тело просьбы о билете как есть: его никто не проверял. */
+/* The body of a ticket request as it came: nobody has checked it. */
 function factsOf(file: unknown): FileFacts {
   const { name, size, type } = isFields(file) ? file : {}
   if (typeof name !== 'string' || typeof type !== 'string' || !Number.isSafeInteger(size) || Number(size) < 0) {
@@ -111,7 +111,7 @@ function factsOf(file: unknown): FileFacts {
 }
 
 /**
- * Загрузки проекта:
+ * The uploads of a project:
  *
  *     export const uploads = createUploads({
  *       db,
@@ -132,18 +132,18 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
 
   function purposeOf(name: string) {
     const purpose = known.get(name)
-    if (purpose === undefined) throw new Error(`[nuxt-stack] у загрузок нет цели «${name}»`)
+    if (purpose === undefined) throw new Error(`[nuxt-stack] uploads have no purpose «${name}»`)
     return purpose
   }
 
-  /* Пустая цель дала бы каталог, общий для всех: через него дотянулись бы до чужого. */
+  /* An empty target would give a folder shared by everyone, and through it foreign files could be reached. */
   function placeOf(name: string, target: string) {
-    if (!target) throw new Error(`[nuxt-stack] загрузка «${name}»: не названо, чей это файл`)
+    if (!target) throw new Error(`[nuxt-stack] upload «${name}»: the target is not named`)
     const purpose = purposeOf(name)
     return { ...purpose, folder: purpose.folder(target) }
   }
 
-  /** Билет на один файл: `file` — тело запроса с `name`, `size` и `type`. Право на цель ручка проверила сама. */
+  /** A ticket for one file: `file` is a request body with `name`, `size` and `type`. The endpoint has checked the right to the target itself. */
   async function issue(
     { context }: Pick<UploadEvent, 'context'>,
     purpose: Purpose,
@@ -154,17 +154,17 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     const problem = rule.check({ name, size, type })
     if (problem !== undefined) throw validationAppError(problem)
 
-    /* HEIC — без расширения: его перекодируют под тем же ключом. */
+    /* HEIC gets no extension: it is re-encoded under the same key. */
     const extension = type === mimeOf('HEIC') ? '' : (EXTENSION.exec(name)?.[0] ?? '')
     const key = `${folder}/${randomUUID()}${extension}`
-    /* Подпись считается без сети и идёт первой: неверная настройка хранилища не оставит строки. */
+    /* Signing needs no network and goes first: wrong storage settings leave no row behind. */
     const ticket = own.presignUpload({ key, contentType: type, size })
     const expiresAt = sql`now() + interval '24 hours'`
     await db.insert(tickets).values({ key, purpose, target, userId: context.user.id, name, type, size, expiresAt })
     return relayUrl === undefined ? ticket : { ...ticket, relayUrl: `${relayUrl}?key=${encodeURIComponent(key)}` }
   }
 
-  /* Дошёл ли файл и то ли в нём, что обещано. Размер закрепила подпись. */
+  /* Has the file arrived, and is it what was promised? The signature has pinned the size. */
   async function inspect({ key, name, type }: typeof tickets.$inferSelect, purpose: string): Promise<Upload> {
     const { rule, storage: own } = purposeOf(purpose)
     const stored = await readStart(own, key).catch((error: unknown) => {
@@ -180,8 +180,8 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
   }
 
   /**
-   * Записывает загруженное: билеты выданы этому человеку под эту цель, файлы лежат в хранилище, и `save` тратит билеты в одной транзакции с
-   * записью. Ключ операции — сами билеты: повтор браузера или человека с теми же файлами получает ответ первой записи.
+   * Writes what was uploaded: the tickets were issued to this person for this target, the files are in the storage, and `save` spends the tickets
+   * in one transaction with the record. The operation key is the tickets themselves: a repeat by the browser or the person gets the first answer.
    */
   async function write<Body extends UploadsBody, Saved, Prepared = undefined>(
     event: UploadEvent,
@@ -216,7 +216,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
       return [files, await prepare?.(files)]
     }
 
-    /* Отказ подготовки ещё не ответ: первая попытка могла тем временем всё записать, и билетов уже нет. */
+    /* A failed preparation is no answer yet: meanwhile the first attempt may have written everything, and the tickets are gone. */
     const [attempt] = await Promise.allSettled([ready()])
     const headers = new Headers(event.req.headers)
     if (keys.length > 0) headers.set(KEY_HEADER, createHash('sha256').update(keys.join('\n')).digest('hex'))
@@ -278,7 +278,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     }
   }
 
-  /** Уборка, раз в час: файлы, которые не записали за сутки, и файлы удалённых записей. */
+  /** The clean-up, once an hour: files nobody wrote within a day, and files of deleted records. */
   async function collect(): Promise<{ deleted: number }> {
     const expired = await db
       .select({ key: tickets.key, purpose: tickets.purpose })
@@ -290,7 +290,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
       logger.warn('collect: files of purposes this build does not know stay in the storage', { purposes: [...unknown] })
     }
     const mine = expired.filter(({ purpose }) => known.has(purpose))
-    await settlePooled('уборка загрузок', mine, COLLECT_PARALLEL, async ({ key, purpose }) => {
+    await settlePooled('uploads clean-up', mine, COLLECT_PARALLEL, async ({ key, purpose }) => {
       const { onDelete, storage: own } = purposeOf(purpose)
       await onDelete?.(key)
       await own.delete(key)
@@ -300,15 +300,15 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
   }
 
   /**
-   * Расхождения бакета с базой, только чтение: `lost` — записи без файла, `orphans` — файлы старше двух суток без записи и без билета.
-   * `refs` — ключи или публичные адреса из всех таблиц проекта, где они лежат.
+   * The differences between the bucket and the database, read only: `lost` are records without a file, `orphans` are files older than two days
+   * without a record or a ticket. `refs` are keys or public addresses from all tables of the project that hold them.
    */
   async function audit(refs: Iterable<string | null>): Promise<{ lost: string[]; orphans: string[] }> {
     const recorded = new Set<string>()
     const stored = new Map<string, Date | null>()
     const addresses = [...refs]
     for (const { folder, storage: own } of known.values()) {
-      /* Общее начало каталогов этой цели: `deals/<цель>/files` → `deals/`. */
+      /* The common start of this purpose's folders: `deals/<target>/files` → `deals/`. */
       const prefix = `${folder('\0')}/`.split('\0')[0]!
       for (const address of addresses) {
         const key = address && (own.keyOf(address) ?? address)
@@ -316,19 +316,19 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
       }
       let after: string | undefined
       do {
-        // oxlint-disable-next-line no-await-in-loop -- следующую страницу называет предыдущая
+        // oxlint-disable-next-line no-await-in-loop -- the previous page names the next one
         const page = await own.list({ prefix, after })
         for (const { key, lastModified } of page.objects) stored.set(key, lastModified)
         after = page.next
       } while (after !== undefined)
     }
-    /* Просроченный билет, который уборка так и не взяла, файла не оправдывает: значит, она не ходит. */
+    /* An expired ticket the clean-up never took excuses no file: it means the clean-up does not run. */
     const rows = await db
       .select({ key: tickets.key })
       .from(tickets)
       .where(gt(tickets.expiresAt, hoursAgo(3)))
     const waiting = new Set(rows.map(({ key }) => key))
-    /* Записанное, пока шла сверка, в `refs` не попало. */
+    /* What was written while the audit ran is not in `refs`. */
     const settledAt = Date.now() - 48 * 3_600_000
     const isOrphan = ([key, at]: [string, Date | null]) =>
       at !== null && at.getTime() < settledAt && !recorded.has(key) && !waiting.has(key)
@@ -338,8 +338,8 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     }
   }
 
-  /** ЗАПАСНОЙ ПУТЬ, `server/api/uploads.put.ts`: файл идёт через сервер потоком, в памяти его нет. Куда, какой и сколько — из билета, а не
-   *  из запроса. Файлам больше 128 МБ нужен `stack.server.bodyLimitsMb`. */
+  /** THE WAY THROUGH THE SERVER, `server/api/uploads.put.ts`: the file goes as a stream, never held in memory. Where, what and how big come from
+   *  the ticket, not from the request. Files over 128 MB need `stack.server.bodyLimitsMb`. */
   const relay = defineAuthenticatedEventHandler(async (event) => {
     const key = event.url.searchParams.get('key') ?? ''
     const [ticket] = await db
@@ -356,7 +356,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
       const response = await fetch(uploadUrl, {
         method: 'PUT',
         body: event.req.body,
-        /* Без длины тело ушло бы кусками, а такого S3 не принимает. */
+        /* Without a length the body would go chunked, which S3 does not take. */
         headers: { ...headers, 'content-length': String(size) },
       })
       if (!response.ok) throw new StorageError(response.status, await response.text(), 'PutObject')

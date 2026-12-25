@@ -15,7 +15,7 @@ import { type RunningServer, startServer } from '../server/helpers/fixture.ts'
 import { openStorage, openUploadsDatabase, storageEnv, type UploadsTestDatabase } from './kit.ts'
 import { openRoad, type Road } from './road.ts'
 
-/* Прод-сборка потребителя, её сервер, настоящие Postgres, S3 и браузеры. */
+/* A consumer's production build, its server, real Postgres, S3 and browsers. */
 
 setDefaultTimeout(120_000)
 
@@ -64,16 +64,16 @@ const file = (name: string, mb: number, fill = 7) => ({
 const records = () =>
   database.client<Array<{ deal: string; key: string; name: string; title: string }>>`select * from files order by id`
 
-/** Вкладка вошедшего человека с формой загрузки. */
+/** A tab of a signed-in person with the upload form. */
 async function openTab(browser: Browser, url = server.origin) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
   await context.addCookies([{ name: 'user', value: 'anna', url: new URL(url).origin }])
   const page = await context.newPage()
   tabs.push(page)
-  /* Куда уходили файлы. */
+  /* Where the files went. */
   const puts: string[] = []
   page.on('request', (request) => {
-    if (request.method() === 'PUT') puts.push(new URL(request.url()).host === storageHost ? 'хранилище' : 'сервер')
+    if (request.method() === 'PUT') puts.push(new URL(request.url()).host === storageHost ? 'storage' : 'server')
   })
   await page.goto(url)
   const read = (id: string) => page.getByTestId(id).textContent()
@@ -84,10 +84,12 @@ async function openTab(browser: Browser, url = server.origin) {
     press: (name: string) => page.getByRole('button', { name }).click(),
     /** Ждёт ответа формы. */
     answer: () => until('ответ формы', async () => ((await read('answer')) === 'идёт' ? undefined : read('answer'))),
+    answer: () =>
+      until('the answer of the form', async () => ((await read('answer')) === 'идёт' ? undefined : read('answer'))),
     percents: async () => ((await read('percents')) || '0').split(' ').map(Number),
-    /** Ждёт, пока файл не окажется в пути. */
+    /** Waits until a file is on its way. */
     halfway: () =>
-      until('файл в пути', async () => {
+      until('a file on its way', async () => {
         const percent = Number((await read('percents'))?.split(' ').at(-1))
         return percent > 5 && percent < 90 ? true : undefined
       }),
@@ -101,14 +103,14 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
   })
   afterAll(() => browser?.close())
 
-  test('файлы едут прямо в хранилище байт в байт, а 100 % — это уже записанное', async () => {
+  test('files go straight to the storage byte for byte, and 100 % means written', async () => {
     const tab = await openTab(browser)
     const files = [file('акт.pdf', 3, 1), file('смета № 7.xlsx', 2, 2)]
     await tab.choose(...files)
     await tab.press('Сохранить')
 
     expect(await tab.answer()).toBe(`сохранено акт.pdf:${3 * MB}, смета № 7.xlsx:${2 * MB}`)
-    expect(tab.puts).toEqual(['хранилище', 'хранилище'])
+    expect(tab.puts).toEqual(['storage', 'storage'])
     const stored = await Promise.all((await records()).map(({ key }) => storage.read(key, 5 * MB)))
     expect(stored.map((body, index) => body?.equals(files[index]!.buffer))).toEqual([true, true])
     const percents = await tab.percents()
@@ -116,7 +118,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
     expect(percents.slice(-2)).toEqual([99, 100])
   })
 
-  test('ответ записи потерялся, человек нажал ещё раз — файл второй раз не едет, запись одна', async () => {
+  test('the answer of the write was lost and the person pressed again: the file does not travel twice, one record', async () => {
     const tab = await openTab(browser)
     await tab.page.route(
       '**/api/deals/1/files',
@@ -133,11 +135,11 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
     await tab.press('Сохранить')
 
     expect(await tab.answer()).toBe(`сохранено акт.pdf:${MB}`)
-    expect(tab.puts).toEqual(['хранилище'])
+    expect(tab.puts).toEqual(['storage'])
     expect(await records()).toHaveLength(1)
   })
 
-  test('два щелчка подряд — один файл и одна запись', async () => {
+  test('two clicks in a row: one file and one record', async () => {
     const tab = await openTab(browser)
     await tab.choose(file('акт.pdf', 1))
     await tab.page.evaluate(() => {
@@ -147,21 +149,21 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
     })
 
     expect(await tab.answer()).toBe(`сохранено акт.pdf:${MB}`)
-    await until('оба ответа', async () =>
+    await until('both answers', async () =>
       (await tab.percents()).filter((it) => it === 100).length > 1 ? true : undefined,
     )
-    expect(tab.puts).toEqual(['хранилище'])
+    expect(tab.puts).toEqual(['storage'])
     expect(await records()).toHaveLength(1)
   })
 
-  test('хранилище обрывает загрузку — файлы едут через сервер, и пробуют его один раз', async () => {
+  test('the storage cuts the upload: the files go through the server, and the storage is tried once', async () => {
     const tab = await openTab(browser)
     await tab.page.route(`http://${storageHost}/**`, (route) => route.abort())
     await tab.choose(file('акт.pdf', 1), file('смета.xlsx', 1))
     await tab.press('Сохранить')
 
     expect(await tab.answer()).toBe(`сохранено акт.pdf:${MB}, смета.xlsx:${MB}`)
-    expect(tab.puts).toEqual(['хранилище', 'сервер', 'сервер'])
+    expect(tab.puts).toEqual(['storage', 'server', 'server'])
   })
 
   test('a ticket that expired while the form stood: the next press uploads again and saves', async () => {
@@ -190,7 +192,7 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
 
     expect(await tab.answer()).toBe(`сохранено акт.pdf:${MB}`)
     expect((await records()).map(({ deal }) => deal)).toEqual(['2'])
-    expect(tab.puts).toEqual(['хранилище', 'хранилище'])
+    expect(tab.puts).toEqual(['storage', 'storage'])
   })
 
   test('a write that refuses fresh tickets too is asked once more and no further', async () => {
@@ -223,11 +225,11 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
     await tab.press('Сохранить')
 
     expect(await tab.answer()).toBe(`сохранено акт.pdf:${MB}, смета.xlsx:${MB}`)
-    expect(tab.puts).toEqual(['хранилище', 'сервер', 'хранилище'])
+    expect(tab.puts).toEqual(['storage', 'server', 'storage'])
   })
 })
 
-describe('Chromium, у которого своя дорога до хранилища', () => {
+describe('Chromium with a road of its own to the storage', () => {
   let browser: Browser
   beforeAll(async () => {
     const [host] = storageHost.split(':')
@@ -236,7 +238,7 @@ describe('Chromium, у которого своя дорога до хранил�
   afterAll(() => browser?.close())
 
   test.each(['silent', 'no-cors'] as const)(
-    'хранилище не достать (%s) — файл едет через сервер, следующий прямой дороги уже не пробует',
+    'the storage cannot be reached (%s): the file goes through the server, and the next one does not try the direct way',
     async (state) => {
       road.become(state)
       const tab = await openTab(browser)
@@ -245,7 +247,7 @@ describe('Chromium, у которого своя дорога до хранил�
       await tab.press('Сохранить')
 
       expect(await tab.answer()).toBe(`сохранено акт.pdf:${2 * MB}, смета.xlsx:${MB}`)
-      expect(tab.puts.filter((to) => to === 'сервер')).toHaveLength(2)
+      expect(tab.puts.filter((to) => to === 'server')).toHaveLength(2)
       expect(road.preflights()).toBe(1)
       const stored = await Promise.all((await records()).map(({ key }) => storage.read(key, 5 * MB)))
       expect(stored.map((body, index) => body?.equals(files[index]!.buffer))).toEqual([true, true])
@@ -259,10 +261,10 @@ describe('Chromium, у которого своя дорога до хранил�
     await tab.press('Сохранить')
 
     expect(await tab.answer()).toBe(`сохранено акт.pdf:${MB}, смета.xlsx:${MB}`)
-    expect(tab.puts).toEqual(['хранилище', 'сервер', 'хранилище', 'сервер'])
+    expect(tab.puts).toEqual(['storage', 'server', 'storage', 'server'])
   })
 
-  test('отмена на полпути: ни файла, ни записи; следующее нажатие грузит с начала', async () => {
+  test('cancel halfway: no file, no record; the next press uploads from the start', async () => {
     road.become('slow')
     const tab = await openTab(browser)
     await tab.choose(file('ролик.mp4', 20))
@@ -279,10 +281,10 @@ describe('Chromium, у которого своя дорога до хранил�
     expect(await tab.answer()).toBe(`сохранено ролик.mp4:${20 * MB}`)
   })
 
-  test('вышла новая версия, а файл в пути — «Обновить» его не обрывает и перезагружает, когда всё записано', async () => {
+  test('a new version is out while a file is on its way: «Обновить» does not cut it off and reloads once all is written', async () => {
     road.become('slow')
     const tab = await openTab(browser)
-    /* Поды отвечают другой сборкой. */
+    /* The pods answer with another build. */
     await tab.page.route('**/*', async (route) => {
       const request = route.request()
       if (request.url().includes('/builds/latest.json')) return route.fulfill({ json: { id: 'next', timestamp: 1 } })
@@ -304,7 +306,7 @@ describe('Chromium, у которого своя дорога до хранил�
   })
 })
 
-test('Chromium сам переотправил запись после обрыва HTTP/2 — она одна, и страница видит её ответ', async () => {
+test('Chromium re-sent the write itself after a dropped HTTP/2 connection: one record, and the page sees its answer', async () => {
   const [key, cert] = [join(dir, 'key.pem'), join(dir, 'cert.pem')]
   await $`openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout ${key} -out ${cert}`.quiet()
   const front = await startFront([server.origin], {
@@ -328,15 +330,15 @@ test('Chromium сам переотправил запись после обры�
     expect(await tab.answer()).toBe(`сохранено акт.pdf:${2 * MB}`)
     expect(front.posts.filter(({ path }) => path.endsWith('/files'))).toHaveLength(2)
     expect(await records()).toHaveLength(1)
-    /* Со страницы по https хранилище дорожки по http браузер не пускает: файл доехал через сервер. */
-    expect(tab.puts.at(-1)).toBe('сервер')
+    /* A browser does not let an https page reach the lane's http storage: the file came through the server. */
+    expect(tab.puts.at(-1)).toBe('server')
   } finally {
     await browser.close()
     await front.stop()
   }
 })
 
-test('хранилище лежит и для сервера — человек видит его слова', async () => {
+test('the storage is down for the server too: the person sees its words', async () => {
   const down = await startServer(dir, { POSTGRES_URL: database.url, ...storageEnv, NUXT_DO_SPACES_URL: '127.0.0.1:1' })
   const browser = await chromium.launch()
   try {
@@ -351,7 +353,7 @@ test('хранилище лежит и для сервера — человек 
   }
 })
 
-/** Файл на диске, у которого есть только размер. */
+/** A file on disk that has nothing but a size. */
 async function sparse(mb: number) {
   const path = join(dir, `${mb}.bin`)
   await $`truncate -s ${mb}M ${path}`
@@ -372,8 +374,8 @@ async function issue(size: number): Promise<UploadTicket> {
 const relay = ({ relayUrl }: UploadTicket, body: BodyInit, headers: Record<string, string> = as('anna')) =>
   fetch(server.origin + relayUrl!, { method: 'PUT', headers, body })
 
-describe('запасной путь', () => {
-  test('200 МБ доезжают байт в байт, а памяти серверу стоят в разы меньше', async () => {
+describe('the way through the server', () => {
+  test('200 MB arrive byte for byte and cost the server many times less memory', async () => {
     const pid = readdirSync('/proc').find((name) => {
       try {
         return /^\d+$/u.test(name) && readlinkSync(`/proc/${name}/cwd`) === dir
@@ -391,7 +393,7 @@ describe('запасной путь', () => {
       return hash.digest('hex')
     }
     const ticket = await issue(200 * MB)
-    /* Пик считается заново. */
+    /* The peak is counted anew. */
     writeFileSync(`/proc/${pid}/clear_refs`, '5')
     const before = memory('VmRSS')
 
@@ -400,14 +402,14 @@ describe('запасной путь', () => {
     expect(response.status).toBe(200)
     const spent = memory('VmHWM') - before
     process.stdout.write(
-      `запасной путь, 200 МБ: память сервера ${before.toFixed(0)} МБ, прибавка ${spent.toFixed(0)} МБ\n`,
+      `way through the server, 200 MB: server memory ${before.toFixed(0)} MB, plus ${spent.toFixed(0)} MB\n`,
     )
     expect(spent).toBeLessThan(64)
     const stored = await fetch(storage.presignRead(ticket.key))
     expect(await digest(stored.body!)).toBe(await digest(Bun.file(path).stream()))
   })
 
-  test('чужой билет, гость, другой размер, просроченный и потраченный — отказ словами, в хранилище ничего', async () => {
+  test('a foreign ticket, a guest, another size, an expired and a spent ticket are refused in words, and nothing is stored', async () => {
     const body = new Uint8Array(1_000)
     const ticket = await issue(1_000)
     const answer = async (sent: Promise<Response>) => {
@@ -426,7 +428,7 @@ describe('запасной путь', () => {
     expect(await storage.head(ticket.key)).toBeNull()
   })
 
-  test('клиент оборвал передачу — половины файла в хранилище нет, и сбоем хранилища это не считается', async () => {
+  test('a client that cut the transfer leaves no half file, and it does not count as a storage failure', async () => {
     const ticket = await issue(50 * MB)
     const cancel = new AbortController()
     let sent = 0
@@ -446,16 +448,16 @@ describe('запасной путь', () => {
     })
     await expect(cut).rejects.toThrow()
 
-    await server.printed('отказ ручки: Загрузка прервана')
+    await server.printed('endpoint refused: Загрузка прервана')
     expect(await storage.head(ticket.key)).toBeNull()
     expect((await relay(ticket, await sparse(50))).status).toBe(200)
   })
 })
 
-describe('предел тела запроса', () => {
+describe('request body limit', () => {
   const post = (path: string, body: BodyInit, headers = {}) =>
     fetch(server.origin + path, { method: 'POST', body, headers: { 'content-type': 'application/json', ...headers } })
-  /** Тело без длины: так шлёт клиент, который её не знает. */
+  /** A body without a length: what a client sends that does not know it. */
   const pieces = (mb: number, text = ' ') => {
     let left = mb
     return new ReadableStream({
@@ -468,10 +470,10 @@ describe('предел тела запроса', () => {
   }
 
   test.each<[string, () => Promise<Response>, number]>([
-    ['с длиной', async () => post('/api/length', await sparse(129)), 128],
-    ['кусками', async () => post('/api/length', pieces(129)), 128],
-    ['по адресу со своим пределом', async () => post('/api/uploads', await sparse(251)), 250],
-  ])('больше предела, %s — отказ словами, а не пустой 413', async (_name, send, limit) => {
+    ['with a length', async () => post('/api/length', await sparse(129)), 128],
+    ['chunked', async () => post('/api/length', pieces(129)), 128],
+    ['at an address with its own limit', async () => post('/api/uploads', await sparse(251)), 250],
+  ])('over the limit, %s: refused in words, not with an empty 413', async (_name, send, limit) => {
     const response = await send()
 
     expect(response.status).toBe(413)
@@ -482,7 +484,7 @@ describe('предел тела запроса', () => {
     })
   })
 
-  test('обычное тело доходит до ручки и с длиной, и кусками', async () => {
+  test('an ordinary body reaches the endpoint, with a length and chunked', async () => {
     expect(await (await post('/api/length', '{"a":1}')).json()).toEqual({ length: 7 })
     expect(await (await post('/api/length', pieces(1))).json()).toEqual({ length: 7 })
   })

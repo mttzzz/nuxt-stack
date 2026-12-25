@@ -1,10 +1,10 @@
-/* ЗАГРУЗКА ИЗ БРАУЗЕРА: билет у своей ручки, файл — прямо в хранилище, ключи — в запись. */
+/* UPLOAD FROM THE BROWSER: a ticket from the project's endpoint, the file straight to the storage, the keys into the write. */
 
 import { describeFailure, type Failure, type FailureKind } from '../errors/index.ts'
 import { countWrite } from '../version/state.ts'
 import type { FileFacts, UploadTicket } from './rules.ts'
 
-/* Хранилище, до которого не пускает сеть, чаще молчит, чем отказывает, и браузер ждал бы его минутами. */
+/* A storage the network does not let through usually stays silent rather than refuses, and the browser would wait for minutes. */
 const SILENCE_MS = 5_000
 
 /* Storages only the server gets through to: the next files of this tab need not try them. */
@@ -13,7 +13,7 @@ const unreachable = new Set<string>()
 /* Uploaded files not yet known to be written: a repeat sends the same keys, and the server answers with what it has already written. */
 const uploads = new WeakMap<File, Promise<string>>()
 
-/* Отказ в том виде, в каком его читает `/errors`: `createFailureText` покажет `text`. */
+/* A failure the way `/errors` reads it: `createFailureText` shows `text`. */
 function failureOf(
   file: File,
   kind: FailureKind,
@@ -32,12 +32,12 @@ interface PutOptions {
   headers: Record<string, string>
   onSent: (bytes: number) => void
   signal: AbortSignal | undefined
-  /** Сколько ждать первого отправленного байта. */
+  /** How long to wait for the first byte to leave. */
   silenceMs?: number
 }
 
-/* XHR, а не `fetch`: отправленное считает только он. Тело — сам файл: браузер читает его с диска потоком. `Promise.withResolvers` нет в iOS
-   до 17.4. */
+/* XHR, not `fetch`: only it counts what has been sent. The body is the file itself, streamed from disk. iOS below 17.4 has no
+   `Promise.withResolvers`. */
 function put(file: File, url: string, { headers, onSent, signal, silenceMs }: PutOptions): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -45,7 +45,7 @@ function put(file: File, url: string, { headers, onSent, signal, silenceMs }: Pu
       return
     }
     const xhr = new XMLHttpRequest()
-    /* Отказ хранилища — XML: вместо него придёт `null`. */
+    /* A storage refusal is XML: `null` arrives instead. */
     xhr.responseType = 'json'
     const abort = () => xhr.abort()
     signal?.addEventListener('abort', abort)
@@ -66,13 +66,13 @@ function put(file: File, url: string, { headers, onSent, signal, silenceMs }: Pu
       }
     })
     xhr.open('PUT', url)
-    /* Ровно те, что закрепила подпись: с другими хранилище откажет. */
+    /* Exactly the ones the signature pins: the storage refuses others. */
     for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value)
     xhr.send(file)
   })
 }
 
-/* Прямо в хранилище, а не вышло — через сервер: он подпишет заново и назовёт причину словами. */
+/* Straight to the storage, and through the server when that fails: it signs anew and names the reason in words. */
 async function send(file: File, ticket: UploadTicket, options: Pick<PutOptions, 'onSent' | 'signal'>): Promise<void> {
   const { headers, relayUrl, uploadUrl } = ticket
   if (relayUrl === undefined) {
@@ -101,11 +101,11 @@ async function send(file: File, ticket: UploadTicket, options: Pick<PutOptions, 
 }
 
 export interface UploadOptions<Saved> {
-  /** Билет у своей ручки: `(file) => $fetch('/api/deals/7/uploads', { method: 'POST', body: file })`. */
+  /** The ticket from the project's endpoint: `(file) => $fetch('/api/deals/7/uploads', { method: 'POST', body: file })`. */
   ticket: (file: FileFacts) => Promise<UploadTicket>
-  /** Запись: `(keys) => $fetch('/api/deals/7/files', { method: 'POST', body: { keys, title } })`. */
+  /** The write: `(keys) => $fetch('/api/deals/7/files', { method: 'POST', body: { keys, title } })`. */
   save: (keys: string[]) => Promise<Saved>
-  /** Общий процент; 100 — уже записано. */
+  /** Percent of the whole; 100 means written. */
   onProgress?: (percent: number) => void
   signal?: AbortSignal
 }
@@ -144,7 +144,7 @@ export function uploadFiles<Saved>(
           uploads.set(file, key)
           void key.catch(() => uploads.delete(file))
         }
-        // oxlint-disable-next-line no-await-in-loop -- по одному намеренно
+        // oxlint-disable-next-line no-await-in-loop -- one at a time on purpose
         keys.push(await key)
         before += file.size
       }

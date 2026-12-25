@@ -34,7 +34,7 @@ const records = pgTable('files', {
   title: text('title').notNull(),
 })
 
-/* Свой каталог на прогон: бакет у дорожки один на все тесты. */
+/* A folder per run: the lane's bucket is shared by all tests. */
 const root = `uploads-test/${crypto.randomUUID()}`
 const storage = openStorage()
 
@@ -70,7 +70,7 @@ beforeEach(async () => {
 
 const facts = ({ name, type, body }: Sample) => ({ name, type, size: body.byteLength })
 
-/** Билет и файл по нему; отвечает ключом. */
+/** A ticket and the file put by it; answers with the key. */
 async function put(
   sample: Sample,
   {
@@ -95,7 +95,7 @@ interface Attempt {
   prepare?: (files: Upload[]) => Promise<unknown>
 }
 
-/** Ручка записи проекта. */
+/** The project's write endpoint. */
 const save = ({ keys, user = 'anna', deal = '1', title = 'акт', by = uploads, prepare }: Attempt) =>
   by.write(eventOf(user), 'contract', {
     target: deal,
@@ -113,7 +113,7 @@ const waiting = async () => {
   const rows = await database.client<Array<{ key: string }>>`select key from nuxt_stack_uploads.tickets order by key`
   return rows.map(({ key }) => key)
 }
-/** Билеты этих файлов выданы столько часов назад. */
+/** The tickets of these files were issued this many hours ago. */
 const age = (hours: number, keys: string[]) => database.client`
   update nuxt_stack_uploads.tickets set expires_at = expires_at - make_interval(mins => ${hours * 60})
   where key in ${database.client(keys)}`
@@ -130,7 +130,7 @@ async function warningsOf(work: () => Promise<unknown>): Promise<string> {
   }
 }
 
-/** Отказ ручки: статус, код, слова. */
+/** An endpoint's refusal: status, code, words. */
 async function refusalOf(work: Promise<unknown>) {
   try {
     await work
@@ -139,7 +139,7 @@ async function refusalOf(work: Promise<unknown>) {
     const { code } = (error.data ?? {}) as { code?: string }
     return { status: error.status, code, message: error.message }
   }
-  throw new Error('ожидали отказ')
+  throw new Error('expected a refusal')
 }
 
 const LOST = {
@@ -148,8 +148,8 @@ const LOST = {
   message: 'Файл уже сохранён или ждал дольше суток. Обновите страницу и, если его там нет, загрузите ещё раз',
 }
 
-describe('билет', () => {
-  test('ключ — в каталоге цели, с расширением файла; HEIC — без него: его перекодируют под тем же ключом', async () => {
+describe('ticket', () => {
+  test('the key lies in the folder of the target with the extension of the file; HEIC gets none: it is re-encoded under the same key', async () => {
     const issue = (name: string, type: string) =>
       uploads.issue(eventOf('anna'), 'note', { target: '7', file: { name, type, size: 10 } })
     const keys = await Promise.all(
@@ -169,17 +169,17 @@ describe('билет', () => {
   })
 
   test.each<[string, unknown, string]>([
-    ['больше предела', { name: 'a.pdf', type: 'application/pdf', size: 1024 * 1024 + 1 }, 'Файл «a.pdf» больше 1 МБ'],
-    ['пустой', { name: 'a.pdf', type: 'application/pdf', size: 0 }, 'Файл «a.pdf» пустой'],
+    ['over the limit', { name: 'a.pdf', type: 'application/pdf', size: 1024 * 1024 + 1 }, 'Файл «a.pdf» больше 1 МБ'],
+    ['empty', { name: 'a.pdf', type: 'application/pdf', size: 0 }, 'Файл «a.pdf» пустой'],
     [
-      'не тот тип',
+      'wrong type',
       { name: 'a.exe', type: 'application/x', size: 1 },
       'Файл «a.exe» не подходит: нужен PDF, JPG или PNG',
     ],
-    ['размер строкой', { name: 'a.pdf', type: 'application/pdf', size: '1' }, 'Не названы имя, размер или тип файла'],
-    ['не объект', 'a.pdf', 'Не названы имя, размер или тип файла'],
+    ['size as a string', { name: 'a.pdf', type: 'application/pdf', size: '1' }, 'Не названы имя, размер или тип файла'],
+    ['not an object', 'a.pdf', 'Не названы имя, размер или тип файла'],
     ['a negative size', { name: 'a.pdf', type: 'application/pdf', size: -1 }, 'Не названы имя, размер или тип файла'],
-  ])('%s — отказ словами, билета нет', async (_name, file, message) => {
+  ])('%s: refused in words, no ticket', async (_name, file, message) => {
     const refusal = await refusalOf(uploads.issue(eventOf('anna'), 'contract', { target: '1', file }))
 
     expect(refusal.message).toBe(message)
@@ -197,7 +197,7 @@ describe('билет', () => {
     expect(tickets.map(({ headers }) => headers['Content-Type'])).toEqual(types.map(() => 'application/octet-stream'))
   })
 
-  test('подпись держит размер и тип: другой файл хранилище не примет, и записать нечего', async () => {
+  test('the signature pins size and type: the storage takes no other file, and there is nothing to write', async () => {
     const { pdf } = SAMPLES
     const issue = () => uploads.issue(eventOf('anna'), 'contract', { target: '1', file: facts(pdf) })
     const [longer, page] = [await issue(), await issue()]
@@ -214,8 +214,8 @@ describe('билет', () => {
   })
 })
 
-describe('запись', () => {
-  test('файлы пачки записаны в порядке ключей, билеты потрачены; тип — по содержимому, а не по имени', async () => {
+describe('write', () => {
+  test('a batch is written in the order of its keys and spends the tickets; the type comes from the content, not from the name', async () => {
     const renamed = { ...SAMPLES.png, name: 'на самом деле PNG.jpg', type: 'image/jpeg' }
     const keys = [await put(SAMPLES.pdf), await put(renamed)]
 
@@ -230,11 +230,11 @@ describe('запись', () => {
   })
 
   test.each<[string, (key: string) => Partial<Attempt>]>([
-    ['чужой ключ', () => ({ user: 'boris' })],
-    ['ключ другой сделки', () => ({ deal: '2' })],
-    ['выдуманный ключ', (key) => ({ keys: [`${key}x`] })],
-    ['тот же ключ дважды', (key) => ({ keys: [key, key] })],
-  ])('%s — отказ, в базе ни строки, а билет цел', async (_name, change) => {
+    ['a key of someone else', () => ({ user: 'boris' })],
+    ['a key of another deal', () => ({ deal: '2' })],
+    ['a made-up key', (key) => ({ keys: [`${key}x`] })],
+    ['one key twice', (key) => ({ keys: [key, key] })],
+  ])('%s: refused, no row, and the ticket survives', async (_name, change) => {
     const key = await put(SAMPLES.pdf)
 
     expect(await refusalOf(save({ keys: [key], ...change(key) }))).toEqual(LOST)
@@ -244,7 +244,7 @@ describe('запись', () => {
     expect(await save({ keys: [key] })).toHaveLength(1)
   })
 
-  test('ключ, выданный под другое, и просроченный — тот же отказ', async () => {
+  test('a key issued for something else and an expired one get the same refusal', async () => {
     const note = await put(SAMPLES.pdf, { purpose: 'note' })
     const old = await put(SAMPLES.pdf)
     await age(24, [old])
@@ -254,27 +254,27 @@ describe('запись', () => {
     expect(await recorded()).toEqual([])
   })
 
-  test('просроченный, пока его готовили, не записывается: уборка могла уже взяться за файл', async () => {
+  test('a ticket that expired while its file was being prepared is not written: the clean-up may have taken the file', async () => {
     const key = await put(SAMPLES.pdf)
 
     expect(await refusalOf(save({ keys: [key], prepare: () => age(24, [key]) }))).toEqual(LOST)
     expect(await recorded()).toEqual([])
   })
 
-  test('цель не названа — отказ, а не «любая»', async () => {
+  test('a target that is not named is refused, not read as «any»', async () => {
     const key = await put(SAMPLES.pdf)
     for (const target of ['', undefined as unknown as string]) {
       const event = eventOf('anna')
-      await expect(uploads.issue(event, 'contract', { target, file: facts(SAMPLES.pdf) })).rejects.toThrow('не названо')
+      await expect(uploads.issue(event, 'contract', { target, file: facts(SAMPLES.pdf) })).rejects.toThrow('not named')
       await expect(
         uploads.write(event, 'contract', { target, body: { keys: [key] }, save: async () => 'записано' }),
-      ).rejects.toThrow('не названо')
-      await expect(uploads.release(database.db, 'contract', { target, files: [key] })).rejects.toThrow('не названо')
+      ).rejects.toThrow('not named')
+      await expect(uploads.release(database.db, 'contract', { target, files: [key] })).rejects.toThrow('not named')
     }
     expect(await waiting()).toEqual([key])
   })
 
-  test('пачка — всё или ничего: один файл не дошёл, другой ждёт следующей попытки', async () => {
+  test('a batch is all or nothing: one file did not arrive, the other waits for the next attempt', async () => {
     const loaded = await put(SAMPLES.pdf)
     const missing = await uploads.issue(eventOf('anna'), 'contract', { target: '1', file: facts(SAMPLES.png) })
 
@@ -284,16 +284,16 @@ describe('запись', () => {
   })
 
   test.each<[string, Sample, string]>([
-    ['страница под именем фото', SAMPLES.html, 'Файл «фото.jpg» повреждён или это не PDF, JPG или PNG'],
-    ['нули под именем PDF', SAMPLES.zeros, 'Файл «договор.pdf» повреждён или это не PDF, JPG или PNG'],
-  ])('%s — отказ словами', async (_name, sample, message) => {
+    ['a page under the name of a photo', SAMPLES.html, 'Файл «фото.jpg» повреждён или это не PDF, JPG или PNG'],
+    ['zeros under the name of a PDF', SAMPLES.zeros, 'Файл «договор.pdf» повреждён или это не PDF, JPG или PNG'],
+  ])('%s: refused in words', async (_name, sample, message) => {
     const key = await put(sample)
 
     expect(await refusalOf(save({ keys: [key] }))).toEqual({ status: 422, code: 'VALIDATION_ERROR', message })
     expect(await recorded()).toEqual([])
   })
 
-  test('правило без форматов содержимого не сверяет', async () => {
+  test('a rule without formats does not look at the content', async () => {
     const key = await put(SAMPLES.html, { purpose: 'note' })
 
     const files = await uploads.write(eventOf('anna'), 'note', {
@@ -304,24 +304,24 @@ describe('запись', () => {
     expect(files).toEqual([{ key, ...facts(SAMPLES.html) }])
   })
 
-  test('транзакция откатилась — записи нет, а файл ждёт: следующая попытка его запишет', async () => {
+  test('a rolled-back transaction leaves no record, and the file waits: the next attempt writes it', async () => {
     const key = await put(SAMPLES.pdf)
     const failed = uploads.write(eventOf('anna'), 'contract', {
       target: '1',
       body: { keys: [key] },
       async save(tx, files) {
         await tx.insert(records).values(files.map((file) => ({ ...file, deal: '1', title: 'пропадёт' })))
-        throw new Error('соседняя вставка упала')
+        throw new Error('a neighbouring insert failed')
       },
     })
 
-    await expect(failed).rejects.toThrow('соседняя вставка упала')
+    await expect(failed).rejects.toThrow('a neighbouring insert failed')
     expect(await recorded()).toEqual([])
     expect(await waiting()).toEqual([key])
     expect(await save({ keys: [key] })).toHaveLength(1)
   })
 
-  test('хранилище не отвечает — 502 словами, билет цел', async () => {
+  test('a storage that does not answer gets 502 in words, and the ticket survives', async () => {
     const key = await put(SAMPLES.pdf)
 
     expect(
@@ -334,7 +334,7 @@ describe('запись', () => {
     expect(await waiting()).toEqual([key])
   })
 
-  test('без файлов — обычная запись', async () => {
+  test('without files it is an ordinary write', async () => {
     const saved = await uploads.write(eventOf('anna'), 'contract', {
       target: '1',
       body: { keys: [], text: 'без вложений' },
@@ -347,8 +347,8 @@ describe('запись', () => {
   })
 })
 
-describe('повтор', () => {
-  /** Другой под: свой пул, своя память. */
+describe('repeat', () => {
+  /** Another pod: its own pool, its own memory. */
   async function onOtherPod<T>(work: (pod: ReturnType<typeof open>) => Promise<T>, url = database.url): Promise<T> {
     const client = postgres(url, { max: 3, prepare: false, onnotice: () => {} })
     try {
@@ -358,7 +358,7 @@ describe('повтор', () => {
     }
   }
 
-  test('тот же запрос после ответа получает его же, второй записи нет — и на другом поде', async () => {
+  test('the same request after the answer gets the same answer and no second record, on another pod too', async () => {
     const keys = [await put(SAMPLES.pdf)]
     const first = await save({ keys })
 
@@ -367,7 +367,7 @@ describe('повтор', () => {
     expect(await recorded()).toHaveLength(1)
   })
 
-  test('два одинаковых запроса разом — одна запись и один ответ', async () => {
+  test('two identical requests at once make one record and one answer', async () => {
     const keys = [await put(SAMPLES.pdf), await put(SAMPLES.png)]
 
     const [first, ...repeats] = await onOtherPod((by) =>
@@ -378,7 +378,7 @@ describe('повтор', () => {
     expect(await recorded()).toHaveLength(2)
   })
 
-  test('подготовка повтора сорвалась, пока первая попытка всё записала, — ответ первой, а не отказ', async () => {
+  test('a repeat whose preparation failed while the first attempt wrote everything gets the first answer, not a refusal', async () => {
     const keys = [await put(SAMPLES.pdf)]
     const gate = Promise.withResolvers<void>()
     const started = Promise.withResolvers<void>()
@@ -387,7 +387,7 @@ describe('повтор', () => {
       async prepare() {
         started.resolve()
         await gate.promise
-        throw new Error('фото не прошло проверку')
+        throw new Error('the photo failed the check')
       },
     })
     await started.promise
@@ -398,7 +398,7 @@ describe('повтор', () => {
     expect(await recorded()).toHaveLength(1)
   })
 
-  test('связь с базой оборвалась на COMMIT — повтор получает записанное', async () => {
+  test('the database connection dropped at COMMIT: the repeat gets what was written', async () => {
     const keys = [await put(SAMPLES.pdf)]
     const cut = await openCommitCut(database.url)
     try {
@@ -414,7 +414,7 @@ describe('повтор', () => {
     expect(await recorded()).toHaveLength(1)
   })
 
-  test('те же файлы с другим текстом — отказ словами: молча вернуть прежний ответ значило бы потерять правку', async () => {
+  test('the same files with another text are refused in words: answering as before would silently lose the edit', async () => {
     const keys = [await put(SAMPLES.pdf)]
     await save({ keys, title: 'акт' })
 
@@ -426,7 +426,7 @@ describe('повтор', () => {
     expect((await recorded()).map(({ title }) => title)).toEqual(['акт'])
   })
 
-  test('записанный файл в другой пачке — отказ; чужому человеку ответ записи не достаётся', async () => {
+  test('a written file in another batch is refused; a stranger does not get the answer of the write', async () => {
     const keys = [await put(SAMPLES.pdf), await put(SAMPLES.png)]
     await save({ keys })
 
@@ -436,24 +436,24 @@ describe('повтор', () => {
   })
 })
 
-describe('удаление и уборка', () => {
-  test('файлы удалённой записи уходят со следующей уборкой, а откат удаления их не трогает', async () => {
+describe('delete and clean-up', () => {
+  test('files of a deleted record go with the next clean-up, and a rolled-back deletion leaves them', async () => {
     const keys = [await put(SAMPLES.pdf), await put(SAMPLES.png)]
     await save({ keys })
-    /* В базе у проектов лежит и ключ, и публичный адрес. */
+    /* Projects keep keys in the database, and public addresses too. */
     const files = [keys[0]!, storage.publicUrl(keys[1]!), null, undefined]
     const remove = (isBroken: boolean) =>
       database.db.transaction(async (tx) => {
         await tx.delete(records)
         await uploads.release(tx, 'contract', { target: '1', files })
-        if (isBroken) throw new Error('удаление сорвалось')
+        if (isBroken) throw new Error('the deletion failed')
       })
 
-    await expect(remove(true)).rejects.toThrow('удаление сорвалось')
+    await expect(remove(true)).rejects.toThrow('the deletion failed')
     expect(await waiting()).toEqual([])
     await remove(false)
     expect(await waiting()).toEqual(keys.toSorted())
-    /* Билет уже просрочен: записать удалённое нельзя. */
+    /* The ticket has expired: what was deleted cannot be written again. */
     await database.client`truncate nuxt_stack_operations.operations`
     expect(await refusalOf(save({ keys }))).toEqual(LOST)
 
@@ -462,7 +462,7 @@ describe('удаление и уборка', () => {
     expect(await waiting()).toEqual([])
   })
 
-  test('адрес из чужого каталога, чужого бакета и соседней сделки файла не удалит', async () => {
+  test('an address from another folder, another bucket or a neighbouring deal deletes nothing', async () => {
     const other = await put(SAMPLES.pdf, { deal: '12' })
     await save({ keys: [other], deal: '12' })
     const files = [
@@ -539,7 +539,7 @@ describe('удаление и уборка', () => {
     expect(warned).toContain('former')
   })
 
-  test('уборка берёт просроченное больше часа назад; живой билет и записанный файл остаются', async () => {
+  test('the clean-up takes what expired over an hour ago; a live ticket and a written file stay', async () => {
     const [alive, justExpired, old, saved] = await putMany<[string, string, string, string]>(4)
     await save({ keys: [saved] })
     await age(24.5, [justExpired])
@@ -551,7 +551,7 @@ describe('удаление и уборка', () => {
     expect(await waiting()).toEqual([alive, justExpired].toSorted())
   })
 
-  test('убита на полпути — следующая заканчивает, и ни одного файла без следа не остаётся', async () => {
+  test('a clean-up killed halfway is finished by the next one, and no file is left without a trace', async () => {
     const old = await putMany(12)
     const saved = await put(SAMPLES.pdf)
     await save({ keys: [saved] })
@@ -562,7 +562,7 @@ describe('удаление и уборка', () => {
     expect(killed.signalCode).toBe('SIGKILL')
     const stored = await Promise.all(old.map(isStored))
     expect(stored).toContain(false)
-    /* У каждого оставшегося файла есть строка. */
+    /* Every file still there has its row. */
     const rows = await waiting()
     expect(old.filter((key, index) => stored[index] && !rows.includes(key))).toEqual([])
 
@@ -573,19 +573,19 @@ describe('удаление и уборка', () => {
     expect(await isStored(saved)).toBe(true)
   })
 
-  test('производное уходит раньше файла; не ушло — файл и строка ждут, остальных это не держит, а причина названа', async () => {
+  test('derived files go before the file; a failed one keeps file and row, does not hold back the rest, and names the reason', async () => {
     const [good, stuck, foreign] = await putMany<[string, string, string]>(3)
     await age(26, [good, stuck, foreign])
-    await database.client`update nuxt_stack_uploads.tickets set purpose = 'из соседней сборки' where key = ${foreign}`
+    await database.client`update nuxt_stack_uploads.tickets set purpose = 'of another build' where key = ${foreign}`
     const seen = new Map<string, boolean>()
     const { collect } = open(database.db, storage, {
       async onDelete(key) {
         seen.set(key, await isStored(key))
-        if (key === stuck) throw new Error('превью не удалилось')
+        if (key === stuck) throw new Error('the preview was not deleted')
       },
     })
 
-    await expect(collect()).rejects.toThrow('уборка загрузок: не удалось 1 из 2')
+    await expect(collect()).rejects.toThrow('uploads clean-up: не удалось 1 из 2')
 
     expect(Object.fromEntries(seen)).toEqual({ [good]: true, [stuck]: true })
     expect(await Promise.all([good, stuck, foreign].map(isStored))).toEqual([false, true, true])
@@ -593,8 +593,8 @@ describe('удаление и уборка', () => {
   })
 })
 
-describe('сверка', () => {
-  test('называет записи без файла и файлы без записи; свежее и ждущее уборки — не расхождение; ничего не меняет', async () => {
+describe('audit', () => {
+  test('names records without a file and files without a record; fresh ones and ones awaiting the clean-up do not count; changes nothing', async () => {
     const own = await putMany<[string, string, string, string, string, string]>(6)
     const [saved, lost, forgotten, expired, overdue, fresh] = own
     const note = await put(SAMPLES.pdf, { purpose: 'note' })
@@ -603,7 +603,7 @@ describe('сверка', () => {
     await database.client`delete from nuxt_stack_uploads.tickets where key in ${spent}`
     await age(25, [expired])
     await age(30, [overdue])
-    /* Бакет, где всё, кроме одного файла, лежит третьи сутки. */
+    /* A bucket where everything but one file is three days old. */
     const aged: Storage = {
       ...storage,
       async list(options) {
@@ -623,7 +623,7 @@ describe('сверка', () => {
     ])
 
     expect(found.lost).toEqual([lost])
-    /* Рядом лежат файлы соседних тестов. */
+    /* Files of neighbouring tests lie next to them. */
     expect(found.orphans.filter((key) => [...own, note].includes(key)).toSorted()).toEqual(
       [forgotten, note, overdue].toSorted(),
     )
@@ -631,7 +631,7 @@ describe('сверка', () => {
   })
 })
 
-test('поды под своей ролью грузят, пишут, удаляют и убирают, а шаг мигратора на готовой схеме повторяется без вреда', async () => {
+test('pods under their own role upload, write, delete and clean up, and the migrator step repeats harmlessly on a ready schema', async () => {
   const role = `${new URL(database.url).pathname.slice(1)}_app`
   await database.client.unsafe(`drop owned by "${role}"`).catch(() => undefined)
   await database.client.unsafe(`drop role if exists "${role}"`)
