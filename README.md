@@ -35,6 +35,7 @@ bun add github:mttzzz/nuxt-stack#v3.8.0
 | `/live/redis`              | `crossws`, `ioredis`                        |
 | `/lists`                   | `drizzle-orm`, `zod`                        |
 | `/sessions`, `/operations` | `drizzle-orm`                               |
+| `/checks`                  | `drizzle-orm`                               |
 | `/query`                   | `@tanstack/vue-query`                       |
 | `/query/notice`            | `@tanstack/vue-query`, `@nuxt/ui`           |
 | `/test/component`          | `unimport`, `@happy-dom/global-registrator` |
@@ -57,6 +58,7 @@ export default defineNuxtConfig({
 | ---------------------- | --------------------------------------------------------------------------------------- | --------- |
 | `stack.deployGuard`    | вкладка переживает выкатку                                                              | `false`   |
 | `stack.server`         | свой вход Bun                                                                           | `false`   |
+| `stack.requiredEnv`    | [без чего сервер не стартует](docs/boot-check.md): по умолчанию не проверяется          | —         |
 | `stack.headers`        | [защитные заголовки](docs/defaults.md); приложению во фрейме нужен `frameAncestors`     | `false`   |
 | `stack.search`         | [виден ли сайт поисковикам](docs/defaults.md#поисковики--stacksearch): ответ обязателен | `true`    |
 | `stack.version`        | [опрос новой сборки](docs/version.md)                                                   | `false`   |
@@ -103,6 +105,7 @@ export default defineNuxtConfig({
 | `/money`, `/money/byn.css`                       | [сумма в белорусских рублях и её знак](docs/money.md)                                          |
 | `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                            |
 | `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                                 |
+| `/checks`                                        | [ночная сверка: каких строк в базе быть не должно](docs/data-checks.md)                        |
 | `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                        |
 | `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов, вес первого экрана](docs/tests.md)                                |
 | `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                          |
@@ -153,7 +156,7 @@ logger.error('заказ не сохранён', error) // строка и issue
 | `SENTRY_DEFERRED_UPLOAD_FILE` | карты грузит отдельный процесс, сборка его не ждёт; рядом появятся `.log`, `.pid` и `.exit` |
 | `SENTRY_DISABLED`             | `1` — серверный Sentry выключен, туннель отвечает 204; `0` — включён где угодно             |
 
-**Серверный Sentry работает только в поде Kubernetes** и не там, где идут тесты (`HOSTSTACK_DB_BASE`): прод-сборка, запущенная ради проверки, слала бы свои
+**Серверный Sentry работает только в поде Kubernetes** и не там, где [идут тесты](docs/boot-check.md): прод-сборка, запущенная ради проверки, слала бы свои
 падения в прод-проект. О том, что он выключен, говорит строка в журнале. Сервер живёт не в кластере — задайте `SENTRY_DISABLED=0`, но не ради проверки:
 события пойдут в настоящий проект.
 
@@ -627,6 +630,7 @@ stackGuards({
 | `nuxt-stack test:server`, `test:down`              | держать тестовый стенд между прогонами; погасить любой                                                  |
 | `nuxt-stack publish-assets`                        | залить чанки сборки в бакет; рабочий каталог — `.output`                                                |
 | `nuxt-stack split-output <.output> <куда> [слоёв]` | разложить сборку по слоям образа                                                                        |
+| `nuxt-stack data-checks [server/checks.ts]`        | задать [вопросы к данным](docs/data-checks.md) базе из `POSTGRES_URL`; только чтение                    |
 | `nuxt-stack deps-freshness`                        | какие версии вне `package.json` отстали: Bun, шаблон выкатки, imgproxy и свои из `scripts/deps-pins.ts` |
 
 ## Разработка

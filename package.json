@@ -19,6 +19,7 @@
     "./src/sentry/build/upload.ts",
     "./src/sentry/runtime/server/instrument.ts",
     "./src/server/entry.ts",
+    "./src/server/runtime/boot-check.ts",
     "./src/test/**"
   ],
   "exports": {
@@ -66,6 +67,8 @@
     "./telegram": "./src/telegram/index.ts",
     "./better-auth": "./src/better-auth/index.ts",
     "./better-auth/migrate": "./src/better-auth/migrate.ts",
+    "./checks": "./src/checks/index.ts",
+    "./checks/migrate": "./src/checks/migrate.ts",
     "./jobs": "./src/jobs/index.ts",
     "./jobs/migrate": "./src/jobs/migrate.ts",
     "./migrate": "./src/migrate/index.ts",

@@ -17,7 +17,7 @@ import { isInstalled } from '../installed.ts'
 import { serializeBuildLiteral } from './build/build-literal.ts'
 import { buildEarlyBeaconScript } from './build/early-beacon.ts'
 import { routePatternSource } from './build/route-patterns.ts'
-import { addInstrumentEntry } from './build/server-build.ts'
+import { addEarlyEntry } from './build/server-build.ts'
 import { setupSourcemaps } from './build/sourcemaps.ts'
 import { buildIgnoreErrors } from './ignore-errors.ts'
 import { tunnelIngestUrlOf } from './runtime/utils/tunnel-ingest-url.ts'
@@ -96,7 +96,7 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
         : 'export const traceLinkIntegration = undefined',
   })
 
-  addInstrumentEntry(nuxt, resolver.resolve('./runtime/server/instrument.ts'))
+  addEarlyEntry(nuxt, 'instrument.server', resolver.resolve('./runtime/server/instrument.ts'))
   addNitroPlugin({ nitro3: resolver.resolve('./runtime/server/plugin.ts') })
   addServerHandler({ middleware: true, handler: { nitro3: resolver.resolve('./runtime/server/user.ts') } })
   setupSourcemaps(nuxt, { org, project, release })

@@ -11,6 +11,7 @@ import { setupFetch } from './errors/setup.ts'
 import { setupReadNotice } from './query/setup.ts'
 import { setupSentry } from './sentry/setup.ts'
 import type { PublicSentryConfig, SentryOptions } from './sentry/types.ts'
+import { setupBootCheck } from './server/boot-check.ts'
 import { setupHeaders, setupSearch, setupServer } from './server/setup.ts'
 import type { HeadersOptions, ServerOptions } from './server/types.ts'
 import { setupVersion } from './version/setup.ts'
@@ -28,6 +29,8 @@ export interface ModuleOptions {
   deployGuard?: DeployGuardOptions | false
   /** Свой вход Bun: простой соединений, лимиты сокета, счёт запросов в работе. Нужен пресет `bun`. */
   server?: ServerOptions | false
+  /** Переменные окружения, без которых прод-сборка в кластере не стартует: выкатка встаёт, и журнал называет все недостающие разом. */
+  requiredEnv?: readonly string[]
   /** Защитные заголовки каждого ответа. `false` — без них. */
   headers?: HeadersOptions | false
   /** Виден ли сайт поисковикам: `false` — `X-Robots-Tag: noindex` на каждом ответе и `robots.txt` пакета, список путей — видны только эти
@@ -69,6 +72,8 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.search !== undefined && options.search !== true) setupSearch(options.search || [], nuxt)
     /* Sentry — первым: его хук ошибок обязан стоять раньше любого кода, который может упасть. */
     if (options.sentry !== false) setupSentry(options.sentry, nuxt)
+    /* После Sentry: отказ стартовать уходит и туда. */
+    if (options.requiredEnv !== undefined) setupBootCheck(options.requiredEnv, nuxt)
     if (options.deployGuard !== false) setupDeployGuard(options.deployGuard ?? {}, nuxt)
     if (!options.keepFetchRetry) setupFetch(nuxt)
     if (options.version !== false) setupVersion(nuxt)

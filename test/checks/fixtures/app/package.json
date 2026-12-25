@@ -1,0 +1,14 @@
+{
+  "name": "nuxt-stack-checks-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "drizzle-orm": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "pg-boss": "*",
+    "postgres": "*",
+    "zod": "*"
+  }
+}
