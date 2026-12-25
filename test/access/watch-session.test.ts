@@ -109,13 +109,15 @@ describe('503', () => {
     expect(unavailable).toHaveBeenCalledTimes(2)
   })
 
-  test('назван отказ одной из них — об остальных молчим', async () => {
+  test.each(['первой', 'последней'])('назван отказ одной из них, %s — об остальных молчим', async (place) => {
     await start(signedIn(), () => new Response('no healthy upstream', { status: 503 }))
     const failureText = createFailureText()
-    const named = ofetch('/api/a', { method: 'PUT', baseURL: 'https://app.example.com' }).catch((error: unknown) =>
-      failureText(error, { fallback: 'Не удалось сохранить' }),
-    )
-    await Promise.all([named, fetch('/api/b', { method: 'PUT' }), fetch('/api/c', { method: 'PUT' })])
+    const named = () =>
+      ofetch('/api/a', { method: 'PUT', baseURL: 'https://app.example.com' }).catch((error: unknown) =>
+        failureText(error, { fallback: 'Не удалось сохранить' }),
+      )
+    const unnamed = () => fetch('/api/b', { method: 'PUT' })
+    await Promise.all((place === 'первой' ? [named, unnamed] : [unnamed, named]).map((save) => save()))
     await saidOrNot()
     expect(unavailable).not.toHaveBeenCalled()
   })

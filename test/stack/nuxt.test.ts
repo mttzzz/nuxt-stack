@@ -57,7 +57,8 @@ describe('стенд проекта Nuxt', () => {
   it('второй прогон узнаёт сборку по подписи, а после пересборки мимо стенда — отказывается', async () => {
     process.env.HOSTSTACK_DB_BASE = dbBase
     process.chdir(root)
-    const stack = defineTestStack({ port: Number(env.FIXTURE_PORT), dbBase: '', migrate: ['true'] })
+    const migrate = ['bun', 'scripts/migrate.ts'] as const
+    const stack = defineTestStack({ port: Number(env.FIXTURE_PORT), dbBase: '', migrate })
     await stack.assertReady()
 
     const manifest = Bun.file('.output/public/_nuxt/builds/latest.json')

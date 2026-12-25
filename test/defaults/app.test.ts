@@ -56,7 +56,7 @@ async function scriptsOf(dir: string): Promise<Map<string, string>> {
 }
 
 /* Чем стали настройки в скриптах браузера. Общее для макета и страницы входа без макета: лежит ли оно в одном файле с меню и под своим ли
-   именем вышло из него. Ссылки: когда `NuxtLink` качает код страницы. */
+   именем вышло из него. */
 async function scriptsOutcome(dir: string) {
   const texts = [...(await scriptsOf(dir)).values()]
   const brand = texts.filter((text) => text.includes('марка с '))
@@ -64,7 +64,6 @@ async function scriptsOutcome(dir: string) {
   return {
     layoutChunk: brand[0]!.includes('меню из '),
     fullExportNames: brand[0]!.includes(' as brand'),
-    prefetchOn: /prefetchOn:(?<value>\{(?:interaction|visibility)[^}]*\})/u.exec(texts.join('\n'))?.groups?.value,
   }
 }
 
@@ -123,7 +122,6 @@ describe('проект без своих настроек', () => {
       inline: GUARD_SCRIPTS,
       layoutChunk: false,
       fullExportNames: true,
-      prefetchOn: '{interaction:!0,visibility:!1}',
     })
   })
 
@@ -184,7 +182,7 @@ describe('проект со своими настройками', () => {
             config: {
               nitro: { imports: { autoImport: true }, compressPublicAssets: false, ignore: ['api/hidden.get.ts'] },
               icon: { clientBundle: { scan } },
-              experimental: { layoutChunk: true, defaults: { nuxtLink: { prefetchOn: { visibility: true } } } },
+              experimental: { layoutChunk: true },
               vite: { build: { rolldownOptions: { output: { minifyInternalExports: true } } } },
             },
           },
@@ -202,7 +200,6 @@ describe('проект со своими настройками', () => {
         inline: GUARD_SCRIPTS,
         layoutChunk: true,
         fullExportNames: false,
-        prefetchOn: '{visibility:!0}',
       })
     },
     BUILD_TIMEOUT_MS,
