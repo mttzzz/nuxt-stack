@@ -38,7 +38,10 @@ export function setupSearch(open: readonly string[], nuxt: Nuxt): void {
 }
 
 /** Ставит вход пакета в прод-сборку и передаёт ему настройки. */
-export function setupServer({ idleTimeoutSeconds = 255, websocket = false }: ServerOptions, nuxt: Nuxt): void {
+export function setupServer(
+  { idleTimeoutSeconds = 255, bodyLimitsMb = {}, websocket = false }: ServerOptions,
+  nuxt: Nuxt,
+): void {
   const { nitro } = nuxt.options
   /* Без флага Nitro не поднимает сокеты в dev. */
   if (websocket !== false) nitro.features = { ...nitro.features, websocket: true }
@@ -80,6 +83,7 @@ export function setupServer({ idleTimeoutSeconds = 255, websocket = false }: Ser
         ? `export { startScheduleRunner } from ${JSON.stringify(join(runtimeDir, 'internal/task.mjs'))}`
         : 'export const startScheduleRunner = undefined',
       `export const idleTimeoutSeconds = ${JSON.stringify(idleTimeoutSeconds)}`,
+      `export const bodyLimitsMb = ${JSON.stringify(bodyLimitsMb)}`,
     ].join('\n')
     options.entry = pathOf('./entry.ts')
   })

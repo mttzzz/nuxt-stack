@@ -10,6 +10,7 @@ export interface Register {}
 type PackageCode =
   | 'ALREADY_EXISTS'
   | 'BAD_REQUEST'
+  | 'BODY_TOO_LARGE'
   | 'CONFLICT'
   | 'FORBIDDEN'
   | 'INTERNAL_ERROR'
@@ -22,6 +23,7 @@ type PackageCode =
   | 'ROUTE_NOT_FOUND'
   | 'STALE_RECORD'
   | 'UNAUTHORIZED'
+  | 'UPLOAD_NOT_FOUND'
   | 'VALIDATION_ERROR'
 
 type KnownCode = Register extends { errorCode: infer Code extends string } ? Code | PackageCode : PackageCode
