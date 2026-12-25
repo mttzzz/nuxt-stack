@@ -30,20 +30,34 @@ async function must(cwd: string, ...command: string[]): Promise<string> {
   return output
 }
 
-/** Исходники коммита вместо установленных. Каталог создаётся заново: файлы установленного пакета — ссылки в общий кеш Bun. */
+/* What the package in the copy was made from. */
+const MARK = 'candidate.txt'
+
+/**
+ * The sources of a commit instead of the installed ones. Through the lane: `node_modules` lives where the copy does, and that may be another machine. The
+ * directory is made anew: the files of an installed package are links into the shared cache of Bun.
+ */
 async function install(copy: string, commit: string): Promise<void> {
-  const target = (await must(copy, 'readlink', '-f', PACKAGE)).trim()
-  await rm(target, { recursive: true, force: true })
-  await mkdir(target, { recursive: true })
+  const archive = '.tmp/nuxt-stack.tar'
+  await mkdir(join(copy, '.tmp'), { recursive: true })
   await must(
     ROOT,
     'bash',
     '-c',
-    'git archive "$1" $(git ls-tree --name-only "$1" src package.json oxlint.json oxlint.program.json) | tar -x -C "$2"',
+    'git archive -o "$2" "$1" $(git ls-tree --name-only "$1" src package.json oxlint.json oxlint.program.json)',
     '-',
     commit,
-    target,
+    join(copy, archive),
   )
+  const unpack = `T=$(readlink -f ${PACKAGE}) && rm -rf "$T" && mkdir -p "$T" && tar -x -C "$T" -f ${archive} && echo ${commit} > "$T/${MARK}"`
+  await must(copy, 'lane', 'exec', '--with', archive, '--', 'sh', '-c', unpack)
+}
+
+/** Green means nothing if the checks have met another version. */
+async function assertInstalled(copy: string, commit: string): Promise<void> {
+  const output = await must(copy, 'lane', 'exec', '--', 'sh', '-c', `cat ${PACKAGE}/${MARK} || echo none`)
+  if (!output.split('\n').includes(commit))
+    throw new Error(`the checks did not run on ${commit}: ${output.slice(-300)}`)
 }
 
 /* Что покраснело, без времени и цвета: по этим строкам прогоны сравниваются. */
@@ -61,9 +75,10 @@ async function check(project: string, commit: string): Promise<string[]> {
   const logs = join(ROOT, '.tmp/consumers', name)
   await rm(logs, { recursive: true, force: true })
   await must(project, 'git', 'fetch', '-q', 'origin')
-  const { scripts }: { scripts: Record<string, string> } = JSON.parse(
-    await must(project, 'git', 'show', 'origin/HEAD:package.json'),
-  )
+  const manifest = await must(project, 'git', 'show', 'origin/HEAD:package.json')
+  const { scripts }: { scripts: Record<string, string> } = JSON.parse(manifest)
+  const version = /nuxt-stack#v(?<version>[\d.]+)/u.exec(manifest)?.groups?.version
+  if (version === undefined) throw new Error('no version of the package in package.json')
   const created = await must(project, 'lane', 'worktree', 'add', BRANCH, '--base', 'origin/HEAD', '--json')
   const { path: copy }: { path: string } = JSON.parse(created.slice(created.indexOf('{'), created.lastIndexOf('}') + 1))
   const verify = async (script: string, attempt: string): Promise<{ isGreen: boolean; errors: Set<string> }> => {
@@ -73,14 +88,13 @@ async function check(project: string, commit: string): Promise<string[]> {
   }
   try {
     await must(copy, 'lane', 'exec', '--', 'bun', 'install', '--frozen-lockfile')
-    const installed = join(copy, PACKAGE, 'package.json')
-    const { version }: { version: string } = await Bun.file(installed).json()
     await install(copy, commit)
     const red = new Map<string, Set<string>>()
     for (const script of CHECKS.filter((item) => scripts[item] !== undefined)) {
       const { isGreen, errors } = await verify(script, 'candidate')
       if (!isGreen) red.set(script, errors)
     }
+    await assertInstalled(copy, commit)
     if (red.size === 0) return [`✓ ${name}: ${CHECKS.filter((item) => scripts[item] !== undefined).join(', ')}`]
     await install(copy, `v${version}`)
     const lines: string[] = []
