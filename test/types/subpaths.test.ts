@@ -30,10 +30,20 @@ const BROWSER = [
   './live/client',
   './money',
   './operations/client',
+  './uploads/client',
+  './uploads/rules',
   './logger/client',
 ]
 /* И в браузере, и на сервере. */
-const SHARED = new Set(['./access', './errors', './money', './people', './tables/date-presets', './sessions/device'])
+const SHARED = new Set([
+  './access',
+  './errors',
+  './money',
+  './people',
+  './tables/date-presets',
+  './sessions/device',
+  './uploads/rules',
+])
 const subpaths = Object.keys(manifest.exports).filter(
   (name) => !['.', './package.json'].includes(name) && !name.endsWith('.css'),
 )

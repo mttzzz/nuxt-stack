@@ -35,6 +35,7 @@ bun add github:mttzzz/nuxt-stack#v3.8.0
 | `/live/redis`              | `crossws`, `ioredis`                        |
 | `/lists`                   | `drizzle-orm`, `zod`                        |
 | `/sessions`, `/operations` | `drizzle-orm`                               |
+| `/uploads`                 | `drizzle-orm`                               |
 | `/query`                   | `@tanstack/vue-query`                       |
 | `/query/notice`            | `@tanstack/vue-query`, `@nuxt/ui`           |
 | `/test/component`          | `unimport`, `@happy-dom/global-registrator` |
@@ -103,6 +104,7 @@ export default defineNuxtConfig({
 | `/money`, `/money/byn.css`                       | [сумма в белорусских рублях и её знак](docs/money.md)                                          |
 | `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                            |
 | `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                                 |
+| `/uploads`, `/uploads/client`, `/uploads/rules`  | [файлы людей прямо в хранилище](docs/uploads.md)                                               |
 | `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                        |
 | `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов](docs/tests.md)                                                    |
 | `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                          |
@@ -216,6 +218,8 @@ export default defineReadiness({ db: () => db.execute(sql`select 1`), jobs: jobs
 
 Веб-сокеты включает `stack.server.websocket: { path, maxFrameBytes, backpressureLimitBytes }`. Файл `server/server.ts` и свой `nitro.entry`
 с пакетом несовместимы: сборка скажет об этом.
+
+Тело запроса больше 128 МБ сервер отклоняет словами. Ручке, которая читает его потоком, предел задаёт `stack.server.bodyLimitsMb: { '/api/uploads': 500 }`.
 
 ## Права и сессия
 

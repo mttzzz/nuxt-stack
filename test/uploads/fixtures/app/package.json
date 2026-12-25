@@ -1,0 +1,12 @@
+{
+  "name": "nuxt-stack-uploads-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "drizzle-orm": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "postgres": "*"
+  }
+}

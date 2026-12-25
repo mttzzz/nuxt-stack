@@ -1,0 +1,47 @@
+import { Buffer } from 'node:buffer'
+
+import { type Storage, StorageError } from '../storage/index.ts'
+import { withRetry } from '../storage/retry.ts'
+import type { FileFormat } from './rules.ts'
+
+/* НАСТОЯЩИЙ ФОРМАТ — по первым байтам: тип в билете назвал браузер, а подпись закрепляет его слова, а не содержимое. */
+
+const START_BYTES = 4096
+const TIMEOUT_MS = 10_000
+
+/* Байт — один знак (latin1). У HEIC, AVIF, MP4 и MOV начало общее, `ftyp`, а различают их марки по четыре знака: главная и совместимые. */
+const SIGNATURES: Readonly<Record<FileFormat, RegExp>> = {
+  JPG: /^\u00FF\u00D8\u00FF/u,
+  PNG: /^\u0089PNG\r\n/u,
+  WebP: /^RIFF.{4}WEBP/su,
+  GIF: /^GIF8[79]a/u,
+  AVIF: /^.{4}ftyp(?:.{4}){0,16}avi[fs]/su,
+  HEIC: /^.{4}ftyp(?:.{4}){0,16}(?:hei[cmsx]|hev[cx])/su,
+  MP4: /^.{4}ftyp(?!avi[fs]|hei|hev|mif1|msf1|qt )/su,
+  /* Снятое до появления `ftyp` начинается сразу с содержимого. */
+  MOV: /^.{4}(?:ftypqt {2}|free|mdat|moov|pnot|skip|wide)/su,
+  WebM: /^.E\u00DF\u00A3.{0,60}webm/su,
+  /* Перед заголовком PDF бывает мусор; просмотрщики ищут его в первом килобайте. */
+  PDF: /^.{0,1023}%PDF-/su,
+}
+
+/** Какому из форматов отвечает начало файла. */
+export function formatOf(start: Buffer, formats: readonly FileFormat[]): FileFormat | undefined {
+  const text = start.toString('latin1')
+  return formats.find((format) => SIGNATURES[format].test(text))
+}
+
+/** Начало объекта и его полный размер одним запросом; `null` — объекта нет. */
+export function readStart(storage: Storage, key: string): Promise<{ start: Buffer; size: number } | null> {
+  return withRetry(async () => {
+    const response = await fetch(storage.presignRead(key), {
+      headers: { range: `bytes=0-${String(START_BYTES - 1)}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+    if (response.status === 404) return null
+    if (!response.ok) throw new StorageError(response.status, await response.text(), 'GetObject')
+    /* `Content-Range: bytes 0-4095/123456`. */
+    const size = Number(response.headers.get('content-range')?.split('/')[1])
+    return { start: Buffer.from(await response.arrayBuffer()), size }
+  })
+}
