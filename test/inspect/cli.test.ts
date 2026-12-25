@@ -41,7 +41,7 @@ async function inspect(...args: string[]) {
   return { code, output, report, keys: report.causes.map(({ key }) => key) }
 }
 
-/* Поломки, названные в страницах фикстуры, и две, с которыми приходит само уведомление Nuxt UI. */
+/* What is broken in the pages of the fixture on purpose, and one that the notice of Nuxt UI brings along. */
 const PLANTED = [
   /* `/orders`: кнопки шапки не оставили места заголовку. */
   'за краем | /orders | div{root} > div{right} > button{base}',
@@ -71,7 +71,8 @@ describe('nuxt-stack inspect', () => {
       untried: ['поиск', 'вкладки', 'часовой пояс'],
     })
     expect(code).toBe(1)
-    expect(output).toContain('Страниц 5, находок 11, новых 11 — .tmp/inspect/pages.json')
+    const count = PLANTED.length
+    expect(output).toContain(`Страниц 5, находок ${count}, новых ${count} — .tmp/inspect/pages.json`)
     expect(output).toContain('Проверять было нечего: поиск, вкладки, часовой пояс')
     expect(report.causes[2]).toEqual({
       key: PLANTED[2]!,
