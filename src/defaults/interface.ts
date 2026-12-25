@@ -1,20 +1,41 @@
 import { addPlugin, createResolver, hasNuxtModule } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
-import { addTheme } from './ui-theme.ts'
+import { addTheme, type Theme } from './ui-theme.ts'
 
-/* Подсказка Nuxt UI — одна строка без предела ширины: длинный текст растягивался на весь экран. `text-clip` снимает её `truncate`. */
-const TOOLTIP = {
+/* Список выбора у Nuxt UI — шириной с поле, и длинные названия обрезаны до одинаковых. Растёт по самому длинному, но не шире экрана; что не
+   поместилось, переносится: похожие записи различаются последними словами. */
+const selectTheme = (component: 'select' | 'combobox'): Theme => ({
+  slots: {
+    content: `w-max min-w-(--reka-${component}-trigger-width) max-w-[min(calc(100vw-1rem),48rem)]`,
+    itemLabel: 'text-clip whitespace-normal wrap-anywhere',
+    itemDescription: 'text-clip whitespace-normal wrap-anywhere',
+  },
+})
+
+const THEME: Theme = {
+  /* Подсказка — одна строка без предела ширины: длинный текст растягивался на весь экран. `text-clip` снимает её `truncate`. */
   tooltip: {
     slots: {
       content: 'h-auto min-h-6 max-w-64',
       text: 'text-clip whitespace-pre-line wrap-anywhere text-pretty',
     },
   },
+  select: selectTheme('select'),
+  selectMenu: selectTheme('combobox'),
+  inputMenu: selectTheme('combobox'),
+  /* Скрытая строка для диктора «Step 2 of 5» зашита в reka-ui по-английски; сами шаги он читает и так. */
+  stepper: { slots: { root: '[&>[role=status]]:hidden' } },
 }
 
-/** Заводской вид Nuxt UI и поля с числом: колесо мыши их не меняет, точка годится вместо запятой. Что задал проект в своём `app.config.ts`, главнее. */
+/**
+ * Заводской вид Nuxt UI и поля с числом: колесо мыши их не меняет, точка годится вместо запятой. Что задал проект в своём `app.config.ts` и
+ * стилях, главнее.
+ */
 export function setupInterface(nuxt: Nuxt): void {
-  addPlugin({ src: createResolver(import.meta.url).resolve('./runtime/number-field.client.ts'), mode: 'client' })
-  if (hasNuxtModule('@nuxt/ui', nuxt)) addTheme(TOOLTIP, nuxt)
+  const runtime = createResolver(import.meta.url)
+  addPlugin({ src: runtime.resolve('./runtime/number-field.client.ts'), mode: 'client' })
+  if (!hasNuxtModule('@nuxt/ui', nuxt)) return
+  nuxt.options.css.unshift(runtime.resolve('./runtime/scrollbar.css'))
+  addTheme(THEME, nuxt)
 }

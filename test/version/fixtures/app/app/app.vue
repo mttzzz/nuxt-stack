@@ -24,6 +24,8 @@ if (!flags.silent) {
 }
 useNuxtApp().hook('app:manifest:update', () => report('manifest'))
 /* Охрана на всё приложение, а не на страницу: например, пока грузится файл. */
+/* Как пишет страница проекта: ответ не ждут, отказ показывают. */
+const save = (keepalive = false) => $fetch('/api/save', { method: 'POST', keepalive }).catch(() => report('refused'))
 if (flags.appGuard) onMounted(() => addEventListener('beforeunload', (event) => event.preventDefault()))
 </script>
 
@@ -39,6 +41,8 @@ if (flags.appGuard) onMounted(() => addEventListener('beforeunload', (event) => 
     type="checkbox"
     data-testid="busy"
   />
+  <button @click="save()">save</button>
+  <button @click="save(true)">save in passing</button>
   <button
     v-if="update"
     data-testid="update"

@@ -38,8 +38,8 @@ describe.each(engines)('$name', ({ launch }) => {
   afterAll(() => browser.close())
   afterEach(() => page.close())
 
-  async function open(): Promise<void> {
-    page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
+  async function open(width = 1366): Promise<void> {
+    page = await browser.newPage({ viewport: { width, height: 768 } })
     await page.goto(origin)
     await page.getByRole('button', { name: 'короткая' }).waitFor()
   }
@@ -92,6 +92,59 @@ describe.each(engines)('$name', ({ launch }) => {
       await open()
       expect((await tooltip('своя')).width).toBeLessThanOrEqual(96)
     })
+  })
+
+  describe('список выбора', () => {
+    async function list(name: string) {
+      const field = page.getByLabel(name, { exact: true })
+      await field.click()
+      const options = page.getByRole('option')
+      await options.first().waitFor()
+      const content = page.locator('[data-slot="content"][data-state="open"]').last()
+      /* Появление — масштаб: размер меряем без него. */
+      await content.evaluate((element) => Promise.all(element.getAnimations().map(({ finished }) => finished)))
+      return {
+        field: (await field.boundingBox())!.width,
+        list: (await content.boundingBox())!,
+        isCut: await options
+          .first()
+          .locator('[data-slot="itemLabel"]')
+          .evaluate((label) => label.scrollWidth > label.clientWidth),
+      }
+    }
+
+    test.each(['длинный список', 'длинный с поиском'])('%s: целиком в экране, названия не обрезаны', async (name) => {
+      for (const [screen, limit] of [
+        [390, 374],
+        [1366, 768],
+      ] as const) {
+        await open(screen)
+        const { list: box, isCut } = await list(name)
+        expect({ width: Math.round(box.width), isCut }).toEqual({ width: limit, isCut: false })
+        expect(box.x).toBeGreaterThanOrEqual(0)
+        expect(box.x + box.width).toBeLessThanOrEqual(screen)
+        if (screen === 390) await page.close()
+      }
+    })
+
+    test('короткие названия — список шириной с поле', async () => {
+      await open()
+      const { field, list: box } = await list('короткий список')
+      expect(Math.abs(box.width - field)).toBeLessThan(1)
+    })
+  })
+
+  test('полоса прокрутки тонкая, а утилита проекта главнее', async () => {
+    await open()
+    const widths = () =>
+      page.getByTestId('scroll').evaluateAll((boxes) => boxes.map((box) => getComputedStyle(box).scrollbarWidth))
+    expect(await widths()).toEqual(['thin', 'none'])
+  })
+
+  test('диктору шаги не считают по-английски', async () => {
+    await open()
+    expect(await page.getByText('Первый').isVisible()).toBe(true)
+    expect(await page.getByRole('status').filter({ hasText: 'Step' }).count()).toBe(0)
   })
 
   describe('колесо мыши над числом', () => {

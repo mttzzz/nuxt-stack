@@ -310,6 +310,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     const { page } = await open()
     await toCode(page)
     const field = page.getByLabel('Электронная почта')
+    await page.getByRole('button', { name: 'Другой email' }).click()
     await page.reload()
     await focused(page, field)
     expect(await field.inputValue()).toBe('')
@@ -334,6 +335,33 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.goto(`${origin}/auth/signin`)
     await focused(page, field)
     expect(await field.inputValue()).toBe('')
+  })
+
+  test('вкладку выгрузили, пока человек в почте: форма ждёт код, а после входа — снова адрес', async () => {
+    const { page, calls } = await open()
+    await page.clock.install()
+    await toCode(page)
+    await page.clock.runFor(9 * 60_000)
+    await page.reload()
+    await page.getByText(`Код отправлен на ${EMAIL}`).waitFor()
+    await focused(page, cells(page).first())
+    await page.keyboard.type('123456')
+    await page.getByRole('heading', { name: 'Главная' }).waitFor()
+    expect(calls).toEqual([{ send: { email: EMAIL } }, { verify: { email: EMAIL, code: '123456' } }])
+
+    await page.goto(`${origin}/auth/signin`)
+    await focused(page, page.getByLabel('Электронная почта'))
+    expect(await cells(page).count()).toBe(0)
+  })
+
+  test('код старше десяти минут форма не ждёт', async () => {
+    const { page } = await open()
+    await page.clock.install()
+    await toCode(page)
+    await page.clock.runFor(10 * 60_000)
+    await page.reload()
+    await focused(page, page.getByLabel('Электронная почта'))
+    expect(await cells(page).count()).toBe(0)
   })
 
   test('хранилище закрыто — вход работает, адрес не запомнен', async () => {

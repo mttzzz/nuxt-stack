@@ -103,6 +103,8 @@ export default defineNuxtPlugin((nuxtApp) => {
 - `defaultOptions` — всё остальное от vue-query; `retry`, `networkMode`, `staleTime`, `refetchOnWindowFocus` и `refetchOnReconnect` задаёт
   пакет. `refetchOnReconnect: false` не ставьте и в отдельном запросе: упавший без сети так и останется с ошибкой.
 - `readAfterWrite(queryClient, queryKey)` — перечитать после записи: чтение, начатое до неё, не победит.
+- `invalidateQueries` посреди первой загрузки не теряется: ответ, собранный до правки, показан, и чтение идёт ещё раз. Сам vue-query присоединил бы
+  правку к идущему чтению и счёл его ответ свежим. `refetchQueries` и `refetch` такого не обещают: о чужой правке говорите пометкой.
 - `retryRead(() => $fetch(url), { signal, retries })` — тот же повтор для чтений мимо vue-query; ждёт видимую вкладку и сеть.
   `onUnauthorized` о таких чтениях не знает.
 

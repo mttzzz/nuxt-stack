@@ -11,6 +11,7 @@ import {
   QueryClient,
   type QueryKey,
 } from '@tanstack/vue-query'
+import { toValue } from 'vue'
 
 import { isFields } from '../errors/fields.ts'
 import { describeFailure, type FailureKind } from '../errors/index.ts'
@@ -81,6 +82,35 @@ function textsOf(error: unknown): Pick<ReadFailureReport, 'errorName' | 'errorMe
   }
 }
 
+/* ПРАВКА ЗАСТАЛА ЧТЕНИЕ. Когда данные уже есть, библиотека начинает его заново, а первую загрузку, чтение без экрана и любое при
+   `cancelRefetch: false` оставляет. Ответ собран, возможно, до правки, но пометку «устарело» снимает: экран держал бы старое до следующей
+   правки. Поэтому такой ответ помечаем снова. Не обрываем: под частыми правками первая загрузка не кончилась бы вовсе. */
+function rereadOutrun(client: QueryClient): void {
+  const cache = client.getQueryCache()
+  const outrun = new WeakMap<object, { read: Promise<unknown>; refetchType: 'active' | 'none' }>()
+
+  const invalidate = client.invalidateQueries.bind(client)
+  client.invalidateQueries = (filters, options) => {
+    const given = toValue(filters)
+    const isSilent = toValue(given?.refetchType) === 'none'
+    for (const query of cache.findAll(given)) {
+      const { promise: read } = query
+      if (read === undefined) continue
+      const known = outrun.get(query)
+      const isAwaited = known?.read === read && known.refetchType === 'active'
+      outrun.set(query, { read, refetchType: isSilent && !isAwaited ? 'none' : 'active' })
+    }
+    return invalidate(filters, options)
+  }
+  cache.config.onSuccess = (_data, query) => {
+    const late = outrun.get(query)
+    outrun.delete(query)
+    /* Чтение начали заново уже после правки: ответ свежий. */
+    if (late === undefined || late.read !== query.promise) return
+    void invalidate({ queryKey: query.queryKey, exact: true, refetchType: late.refetchType })
+  }
+}
+
 export function createQueryClient({
   staleTime,
   refetchOnReturn,
@@ -106,7 +136,7 @@ export function createQueryClient({
     onReadFailure?.({ kind, queryKey: query.queryKey, hadData: query.state.data !== undefined, ...textsOf(error) })
   }
 
-  return new QueryClient({
+  const client = new QueryClient({
     queryCache: new QueryCache({
       onError(error, query) {
         const verdict = verdictOf(error, statusOf)
@@ -145,4 +175,6 @@ export function createQueryClient({
       mutations: { ...defaultOptions?.mutations, networkMode: 'always', retry: 0 },
     },
   })
+  rereadOutrun(client)
+  return client
 }

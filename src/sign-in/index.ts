@@ -65,6 +65,8 @@ export interface OtpSignInOptions {
   verify: (email: string, code: string, fetchOptions: AuthFetchOptions) => PromiseLike<AuthAnswer>
   /** Вход удался: уйти со страницы. Зовётся после ответа, а не из `onSuccess`: сессию клиент перечитывает только вслед за ним. */
   onSignedIn: () => unknown
+  /** Код ушёл, в том числе повторный: запомните адрес и время, чтобы после выгрузки вкладки продолжить через `resume`. */
+  onSent?: (email: string) => void
   /** Свои слова об отказе; `undefined` — слова пакета. */
   describe?: (failure: AuthFailure, step: SignInStep) => string | undefined
   /** Пауза перед повторной отправкой кода на тот же адрес, секунд; по умолчанию 60. `0` — без паузы, и серверной тоже. */
@@ -95,6 +97,8 @@ export interface OtpSignIn {
   submitCode: () => Promise<void>
   resend: () => Promise<void>
   back: () => void
+  /** Сразу к вводу кода, который уже ушёл на этот адрес: вкладку выгрузили, пока человек был в почте. */
+  resume: (email: string, sentAt: number) => void
 }
 
 /* Ни слова о том, куда ушёл код: это не всегда почта. */
@@ -129,6 +133,7 @@ export function useOtpSignIn({
   send,
   verify,
   onSignedIn,
+  onSent,
   describe,
   cooldownSeconds = 60,
 }: OtpSignInOptions): OtpSignIn {
@@ -205,6 +210,7 @@ export function useOtpSignIn({
     if (failure === undefined) {
       sent.add(address)
       pause(address, cooldownSeconds)
+      onSent?.(address)
       return true
     }
     isEmailRejected.value = isInputRejected(failure)
@@ -263,6 +269,14 @@ export function useOtpSignIn({
     clearRefusal()
   }
 
+  function resume(address: string, sentAt: number): void {
+    if (busy.value || step.value !== 'email') return
+    typed.value = address
+    sent.add(address)
+    pause(address, cooldownSeconds - (Date.now() - sentAt) / 1000)
+    step.value = 'code'
+  }
+
   return {
     step,
     email,
@@ -277,5 +291,6 @@ export function useOtpSignIn({
     submitCode,
     resend,
     back,
+    resume,
   }
 }

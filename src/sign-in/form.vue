@@ -43,6 +43,26 @@ const {
 
 const CODE_LENGTH = 6
 
+/* Пароля нет, и сохранить один логин менеджеры паролей сами не предлагают. */
+const LAST_EMAIL = 'nuxt-stack:last-email'
+/* Телефон выгружает вкладку, пока человек в почте: он вернулся с кодом, а форма снова просит адрес. */
+const SENT_CODE = 'nuxt-stack:sent-code'
+const SENT_CODE_MS = 10 * 60_000
+
+/* Хранилище бывает закрыто: вход важнее. */
+function keep(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+  } catch {}
+}
+function kept(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? ''
+  } catch {
+    return ''
+  }
+}
+
 /* Переходу нужен `busy` формы, а форме — переход: он назначается следом. */
 let depart: () => unknown
 const {
@@ -59,12 +79,17 @@ const {
   submitCode,
   resend,
   back,
+  resume,
 } = useOtpSignIn({
   send: (address, options) => send(address, options),
   verify: (address, otp, options) => verify(address, otp, options),
   describe: (failure, at) => describe?.(failure, at),
+  onSent: (address) => {
+    keep(SENT_CODE, `${Date.now()} ${address}`)
+  },
   onSignedIn: () => {
-    rememberEmail(email.value)
+    keep(LAST_EMAIL, email.value)
+    keep(SENT_CODE, '')
     return depart()
   },
 })
@@ -137,28 +162,27 @@ watch(
   { flush: 'post' },
 )
 
-/* Пароля нет, и сохранить один логин менеджеры паролей сами не предлагают. Хранилище бывает закрыто: вход важнее. */
-const LAST_EMAIL = 'nuxt-stack:last-email'
-function rememberEmail(address: string): void {
-  try {
-    localStorage.setItem(LAST_EMAIL, address)
-  } catch {}
-}
-function lastEmail(): string {
-  try {
-    return localStorage.getItem(LAST_EMAIL) ?? ''
-  } catch {
-    return ''
-  }
-}
 onMounted(async () => {
-  const last = lastEmail()
-  if (email.value !== '' || !ADDRESS.test(last)) return
+  if (email.value !== '') return
+  const [sentAt, sentTo = ''] = kept(SENT_CODE).split(' ')
+  if (ADDRESS.test(sentTo) && Date.now() - Number(sentAt) < SENT_CODE_MS) {
+    resume(sentTo, Number(sentAt))
+    await nextTick()
+    focusCode()
+    return
+  }
+  const last = kept(LAST_EMAIL)
+  if (!ADDRESS.test(last)) return
   email.value = last
   await nextTick()
   /* Другой человек просто печатает свой адрес поверх. */
   field.value?.inputRef?.select()
 })
+
+function changeEmail(): void {
+  keep(SENT_CODE, '')
+  back()
+}
 
 /* Своя пауза — минута, а предел писем на адрес просит ждать до суток: такой срок в секундах не прочитать. */
 const waitLabel = computed((): string => {
@@ -329,7 +353,7 @@ const openDevLogin = (address: string): unknown =>
                 color="neutral"
                 size="sm"
                 :disabled="busy"
-                @click="back"
+                @click="changeEmail"
               >
                 <svg
                   class="arrow"

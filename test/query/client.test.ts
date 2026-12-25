@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, setSystemTime, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, jest, setSystemTime, spyOn, test } from 'bun:test'
 
 import { focusManager, MutationObserver, onlineManager, type QueryClient, QueryObserver } from '@tanstack/vue-query'
 
@@ -480,6 +480,110 @@ describe('readAfterWrite', () => {
     release()
     await Promise.all([read, stale])
     expect(client.getQueryData(['items'])).toBe('после записи')
+  })
+})
+
+describe('правка застала чтение', () => {
+  /* Каждое чтение отдаёт то, что было сохранено к его началу, и ждёт, пока его отпустят. */
+  let saved: string
+  let answers: (() => void)[]
+  beforeEach(() => {
+    saved = 'старое'
+    answers = []
+    setUp({ staleTime: Infinity })
+  })
+  const read = async (): Promise<string> => {
+    const value = saved
+    const { promise, resolve } = Promise.withResolvers<void>()
+    answers.push(resolve)
+    await promise
+    return value
+  }
+  const reads = (count: number) => until(() => answers.length === count)
+  const answer = () => answers.at(-1)!()
+  const state = () => client.getQueryState(['items'])
+  const onScreen = (value: string) => until(() => state()?.data === value && state()?.fetchStatus === 'idle')
+  function change(filters: { refetchType?: 'none' } = {}, options?: { cancelRefetch: boolean }): void {
+    saved = 'новое'
+    void client.invalidateQueries({ queryKey: ['items'], ...filters }, options)
+  }
+  /* Лишнее чтение ушло бы ближайшим тактом. */
+  async function settled(count: number): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(answers).toHaveLength(count)
+  }
+
+  test('первую загрузку: после её ответа читает ещё раз', async () => {
+    watch(['items'], read)
+    change()
+    await settled(1)
+    answer()
+    await reads(2)
+    expect(state()?.data).toBe('старое')
+    answer()
+    await onScreen('новое')
+    await settled(2)
+  })
+
+  test('данные на экране: чтение начато заново, третьего нет', async () => {
+    client.setQueryData(['items'], 'прежнее')
+    watch(['items'], read)
+    void client.invalidateQueries({ queryKey: ['items'] })
+    await reads(1)
+    change()
+    await reads(2)
+    answer()
+    await onScreen('новое')
+    await settled(2)
+  })
+
+  test('`cancelRefetch: false`: идущее не обрывает, читает следом', async () => {
+    client.setQueryData(['items'], 'прежнее')
+    watch(['items'], read)
+    void client.invalidateQueries({ queryKey: ['items'] })
+    await reads(1)
+    change({}, { cancelRefetch: false })
+    await settled(1)
+    answer()
+    await reads(2)
+    answer()
+    await onScreen('новое')
+  })
+
+  test('чтение без экрана остаётся устаревшим: экран прочитает заново', async () => {
+    void client.prefetchQuery({ queryKey: ['items'], queryFn: read })
+    change()
+    answer()
+    await until(() => state()?.data === 'старое' && state()?.isInvalidated === true)
+    await settled(1)
+    watch(['items'], read)
+    await reads(2)
+    answer()
+    await onScreen('новое')
+  })
+
+  test("`refetchType: 'none'` — только пометка; просили и так и так — читает", async () => {
+    watch(['items'], read)
+    change({ refetchType: 'none' })
+    answer()
+    await until(() => state()?.isInvalidated === true && state()?.data === 'старое')
+    await settled(1)
+
+    client.removeQueries()
+    watch(['items'], read)
+    await reads(2)
+    change()
+    change({ refetchType: 'none' })
+    answer()
+    await reads(3)
+  })
+
+  test('правки не было — чтение одно', async () => {
+    void client.invalidateQueries({ queryKey: ['items'] })
+    watch(['items'], read)
+    answer()
+    await onScreen('старое')
+    await settled(1)
   })
 })
 

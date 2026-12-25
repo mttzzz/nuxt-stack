@@ -264,7 +264,7 @@ describe('переход на другую страницу', () => {
     expect(await tab.page.getByTestId('draft').inputValue()).toBe('')
   })
 
-  test('идёт запись → «Обновить» отвечает «нет», переход обычный; кончилась → «Обновить» загружает', async () => {
+  test('идёт запись, о которой сказал проект → «Обновить» ждёт её конца, переход обычный', async () => {
     const tab = await open('/', { noCanReload: true, isSaving: true })
     await learn(tab)
     await tab.page.getByTestId('busy').check()
@@ -273,10 +273,88 @@ describe('переход на другую страницу', () => {
     await until(() => tab.count('reload:false') === 1, 'кнопка не сказала, что идёт запись')
     await tab.click('/about')
     await tab.see('about')
+    await tab.pass(5000)
+    await settle()
     expect(tab.documents).toEqual(['/'])
 
     await tab.page.getByTestId('busy').uncheck()
+    await tab.pass(1000)
+    await loaded(tab, 2)
+    expect(await release(tab)).toBe('b')
+  })
+
+  /** Держит записи страницы, пока не ответят; отвечает по одной, по порядку. */
+  async function holdSaves(tab: Tab) {
+    const waiting: ((status: number) => void)[] = []
+    await tab.page.route('**/api/save', async (route) => {
+      const { promise, resolve } = Promise.withResolvers<number>()
+      waiting.push(resolve)
+      await route.fulfill({ status: await promise, json: {} }).catch(() => {})
+    })
+    return {
+      arrived: (count: number) => until(() => waiting.length === count, 'запись не ушла'),
+      answer: (index: number, status = 200) => waiting[index]!(status),
+    }
+  }
+
+  test('запись через `$fetch` в пути → «Обновить» её не обрывает и загружает сама, когда та кончится', async () => {
+    const tab = await open('/', { noCanReload: true })
+    const saves = await holdSaves(tab)
+    await learn(tab)
+    await tab.click('save')
+    await saves.arrived(1)
+
     await tab.page.getByTestId('update').click()
+    await until(() => tab.count('reload:false') === 1, 'кнопка не сказала, что идёт запись')
+    await tab.click('/about')
+    await tab.see('about')
+    await tab.pass(5000)
+    /* Второй шаг той же операции уходит сразу за ответом первого. */
+    saves.answer(0)
+    await settle()
+    await tab.click('save')
+    await saves.arrived(2)
+    await tab.pass(5000)
+    await settle()
+    expect(tab.documents).toEqual(['/'])
+
+    saves.answer(1)
+    await settle()
+    await tab.pass(1000)
+    await loaded(tab, 2)
+    expect(await release(tab)).toBe('b')
+    expect(tab.count('refused')).toBe(0)
+  })
+
+  test('запись не удалась → страница с набранным на месте, обновить предлагают снова', async () => {
+    const tab = await open('/', { noCanReload: true })
+    const saves = await holdSaves(tab)
+    await learn(tab)
+    await tab.click('save')
+    await saves.arrived(1)
+    await tab.page.getByTestId('update').click()
+
+    saves.answer(0, 500)
+    await until(() => tab.count('refused') === 1, 'страница не узнала об отказе')
+    await tab.pass(1000)
+    await until(() => tab.count('notify') === 2, 'второй раз не предложили')
+    await settle()
+    expect(tab.documents).toEqual(['/'])
+
+    await tab.page.getByTestId('update').click()
+    await loaded(tab, 2)
+    expect(await release(tab)).toBe('b')
+  })
+
+  test('чтение и `keepalive` перезагрузку не держат', async () => {
+    const tab = await open('/', { noCanReload: true })
+    const saves = await holdSaves(tab)
+    await learn(tab)
+    await tab.click('save in passing')
+    await saves.arrived(1)
+    await tab.page.evaluate(() => void fetch('/api/about?delay=3000'))
+    await tab.page.getByTestId('update').click()
+    await until(() => tab.count('reload:true') === 1, 'кнопка чего-то ждёт')
     await loaded(tab, 2)
     expect(await release(tab)).toBe('b')
   })

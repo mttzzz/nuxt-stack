@@ -118,6 +118,8 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
     method: 'post',
     handler: { nuxt: resolver.resolve('./runtime/server/tunnel.ts') },
   })
+  /* Трассировки нет ни у кого, а отладочную печать в проде никто не читает: без флагов код обеих ехал бы в первый файл страницы. */
+  nuxt.options.vite.define = { __SENTRY_TRACING__: false, __SENTRY_DEBUG__: false, ...nuxt.options.vite.define }
   addPlugin({ src: resolver.resolve('./runtime/plugin.client.ts'), mode: 'client' })
 
   /* Раньше скриптов deploy guard, чьи события он слушает: порядок добавления — порядок в разметке. */

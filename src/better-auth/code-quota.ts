@@ -9,6 +9,7 @@ import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
 import { hasSqlState } from '../postgres/sql-state.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { codeQuotas } from './code-quota-table.ts'
+import { codeRequestAddress } from './code-request.ts'
 
 const HOUR = 60 * 60
 const DAY = 24 * HOUR
@@ -118,14 +119,6 @@ function inPostgres(db: QuotaDatabase): Consume {
 const isNotInstalled = (error: unknown): boolean =>
   ['42P01', '3F000', '42501'].some((state) => hasSqlState(error, state))
 
-function addressOf({ path, body }: CodeQuotaContext): string | undefined {
-  if (path !== '/email-otp/send-verification-otp' || typeof body !== 'object' || body === null) return undefined
-  /* Письмо уходит только с кодом входа. Запросы других видов закрывали бы вход чужому адресу, не послав ни письма. */
-  if (Reflect.get(body, 'type') !== 'sign-in') return undefined
-  const email: unknown = Reflect.get(body, 'email')
-  return typeof email === 'string' && email !== '' ? email.trim().toLowerCase() : undefined
-}
-
 /**
  * Проверка для хука `before` Better Auth; сверх предела бросает 429 с `Retry-After`. В самом `sendVerificationOTP` ей не место: исключение
  * оттуда Better Auth глотает, и отказ стал бы тихим 200. Адрес считается, есть такой пользователь или нет: по отказу этого не узнать.
@@ -139,7 +132,8 @@ export function createCodeQuota({ perHour = 10, perDay = 30, redis, db }: CodeQu
   else consume = inMemory()
 
   return async (context) => {
-    const address = addressOf(context)
+    /* Запросы кодов других видов закрывали бы вход чужому адресу, не послав ни письма. */
+    const address = codeRequestAddress(context)
     if (address === undefined) return
     const key = createHash('sha256').update(address).digest('hex')
     let retryAfter: number | undefined

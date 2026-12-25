@@ -1,0 +1,11 @@
+/* Порядок слоёв Tailwind назван здесь: этот файл встаёт раньше стилей проекта. */
+@layer theme, base, components, utilities;
+
+/* Всё, что прокручивается: системная полоса на Windows — серая, 15 px, со стрелками на концах. В слое `base` её главнее утилита проекта,
+   например `[scrollbar-width:none]` у ленты вкладок. */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--ui-text-muted) 55%, transparent) transparent;
+  }
+}

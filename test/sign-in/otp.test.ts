@@ -326,3 +326,22 @@ describe('пауза повторной отправки', () => {
     expect(jest.getTimerCount()).toBe(0)
   })
 })
+
+test('продолжить с шага кода: письмо второй раз не уходит, пауза — остаток прежней', async () => {
+  const sentTo: string[] = []
+  const { form, sends } = open({ onSent: (email) => sentTo.push(email) })
+  form.resume(EMAIL, Date.now() - 20_000)
+  expect([form.step.value, form.email.value, form.cooldown.value]).toEqual(['code', EMAIL, 40])
+
+  await form.resend()
+  form.back()
+  await form.submitEmail()
+  expect(form.step.value).toBe('code')
+  expect([sends(), sentTo]).toEqual([0, []])
+
+  form.back()
+  form.resume(EMAIL, Date.now() - 90_000)
+  expect(form.cooldown.value).toBe(0)
+  await form.resend()
+  expect([sends(), sentTo]).toEqual([1, [EMAIL]])
+})

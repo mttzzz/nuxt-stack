@@ -12,6 +12,8 @@ import { holdPage } from './hold-page.ts'
 const POLL_INTERVAL_MS = 60_000
 /* Перезагрузка попала на старый под — следующая не раньше: иначе переход, сделанный самим приложением при открытии, пошёл бы по кругу. */
 const RELOAD_GAP_MS = 15_000
+/* Следующий шаг той же операции уходит сразу за ответом прошлого. */
+const SAVED_GAP_MS = 500
 const ACCEPTED_KEY = 'nuxt-stack:accepted-build'
 const ERROR_KEY = 'nuxt-stack:error-reload-build'
 const RELOADED_AT_KEY = 'nuxt-stack:reloaded-at'
@@ -54,12 +56,27 @@ function reload(): void {
   location.reload()
 }
 
-const isSaving = (): boolean => state.options?.isSaving?.() === true
+function accept(build: string): void {
+  write(ACCEPTED_KEY, build)
+  reload()
+}
+
+/* Записи вкладки: сколько в пути, когда кончилась последняя и сколько не удалось. */
+const writes = { inFlight: 0, endedAt: 0, failed: 0 }
+
+/* `keepalive` доходит и после ухода страницы; отметки Sentry идут так же. */
+function isWrite(input: RequestInfo | URL, init: RequestInit | undefined): boolean {
+  const given = input instanceof Request ? input : undefined
+  if (init?.keepalive ?? given?.keepalive) return false
+  return !['GET', 'HEAD'].includes((init?.method ?? given?.method ?? 'GET').toUpperCase())
+}
+
+const isSaving = (): boolean => writes.inFlight > 0 || state.options?.isSaving?.() === true
 
 /* Можно ли этот переход сделать полной загрузкой. */
 function mayLeave(): boolean {
-  const { canReload, isSaving: asked } = state.options ?? {}
-  if (!navigationReload && canReload === undefined && asked === undefined) return false
+  const { canReload, isSaving: hasOwn } = state.options ?? {}
+  if (!navigationReload && canReload === undefined && hasOwn === undefined) return false
   if (isSaving() || canReload?.('navigation') === false) return false
   return Date.now() - Number(read(RELOADED_AT_KEY)) >= RELOAD_GAP_MS
 }
@@ -78,17 +95,33 @@ export default defineNuxtPlugin((nuxtApp) => {
     onNewBuild(build) {
       /* Человек уже нажал «Обновить» и получил старый под: второй раз не зовём. */
       if (read(ACCEPTED_KEY) === build) return
-      state.pending = () => {
-        if (isSaving()) return false
-        write(ACCEPTED_KEY, build)
-        reload()
-        return true
-      }
-      announce()
+      offer(build)
       if (emitManifestUpdate) void nuxtApp.callHook('app:manifest:update', { id: build, timestamp: Date.now() })
     },
   })
   state.status = watch.status
+
+  let waiting: ReturnType<typeof setInterval> | undefined
+  function acceptWhenSaved(build: string): void {
+    const { failed } = writes
+    waiting ??= setInterval(() => {
+      if (isSaving() || Date.now() - writes.endedAt < SAVED_GAP_MS) return
+      clearInterval(waiting)
+      waiting = undefined
+      /* Запись не удалась: набранное и слова об отказе ещё на экране, решает снова человек. */
+      if (writes.failed === failed) accept(build)
+      else offer(build)
+    }, SAVED_GAP_MS)
+  }
+  function offer(build: string): void {
+    state.pending = () => {
+      const isLater = isSaving()
+      if (isLater) acceptWhenSaved(build)
+      else accept(build)
+      return !isLater
+    }
+    announce()
+  }
 
   function tick(): void {
     const build = watch.newBuild()
@@ -102,10 +135,22 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   const api = `${location.origin}${app.baseURL}api/`
   async function seeing(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    const response = await request(input, init)
-    const build = response.headers.get(BUILD_HEADER)
-    if (build !== null && response.url.startsWith(api)) void watch.suspect(build)
-    return response
+    const isCounted = isWrite(input, init)
+    let isSaved = false
+    if (isCounted) writes.inFlight += 1
+    try {
+      const response = await request(input, init)
+      isSaved = response.ok
+      const build = response.headers.get(BUILD_HEADER)
+      if (build !== null && response.url.startsWith(api)) void watch.suspect(build)
+      return response
+    } finally {
+      if (isCounted) {
+        writes.inFlight -= 1
+        writes.endedAt = Date.now()
+        if (!isSaved) writes.failed += 1
+      }
+    }
   }
   /* `$fetch` берёт `globalThis.fetch` на каждом вызове. Клиент, запомнивший `fetch` при создании, сюда не попадёт: ему остаётся опрос. */
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- типы Bun добавляют `fetch` поле, которого у браузера нет */

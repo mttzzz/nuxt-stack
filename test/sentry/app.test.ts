@@ -60,6 +60,8 @@ describe('встроенный скрипт', () => {
     const html = await (await fetch(url)).text()
 
     expect(files.filter((_file, index) => texts[index]!.includes('release-1'))).toEqual([])
+    /* Флаги SDK подставлены — значит, код трассировки и отладочной печати сборщик выбросил. */
+    expect(files.filter((_file, index) => /__SENTRY_(?:TRACING|DEBUG)__/u.test(texts[index]!))).toEqual([])
     expect(html).toContain('"release":"release-1"')
   })
 

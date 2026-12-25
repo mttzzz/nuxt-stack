@@ -9,6 +9,10 @@ const russian = ref<number | undefined>()
 const english = ref<number | undefined>()
 const bounded = ref(5)
 const plain = ref('текст')
+const TAIL = 'Республиканское унитарное предприятие почтовой связи, отделение в городе с длинным названием'
+const PLACES = Array.from({ length: 3 }, (_, index) => ({ label: `${TAIL.repeat(9)} № ${index}`, value: index }))
+const place = ref()
+const short = ref()
 </script>
 
 <template>
@@ -62,6 +66,37 @@ const plain = ref('текст')
       <b class="byn text-3xl font-bold tracking-tight">{{ formatByn(2500.5) }}</b>
       <span>{{ formatByn(3500.5) }}</span>
       <span class="byn font-mono">{{ formatByn(4500.5) }}</span>
+      <USelect
+        v-model="place"
+        :items="PLACES"
+        class="w-40"
+        aria-label="длинный список"
+      />
+      <USelectMenu
+        v-model="place"
+        :items="PLACES"
+        class="w-40"
+        aria-label="длинный с поиском"
+      />
+      <USelect
+        v-model="short"
+        :items="['Да', 'Нет']"
+        class="w-40"
+        aria-label="короткий список"
+      />
+      <div
+        v-for="strip in ['', '[scrollbar-width:none]']"
+        :key="strip"
+        class="size-20 overflow-auto"
+        :class="strip"
+        data-testid="scroll"
+      >
+        <p class="h-96">прокрутка</p>
+      </div>
+      <UStepper
+        :items="[{ title: 'Первый' }, { title: 'Второй' }]"
+        class="w-96"
+      />
       <output data-testid="decimal">{{ russian ?? 'пусто' }} {{ english ?? 'пусто' }}</output>
     </div>
   </div>
