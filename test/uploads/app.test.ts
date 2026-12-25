@@ -82,8 +82,7 @@ async function openTab(browser: Browser, url = server.origin) {
     puts,
     choose: (...files: ReturnType<typeof file>[]) => page.setInputFiles('input[type=file]', files),
     press: (name: string) => page.getByRole('button', { name }).click(),
-    /** Ждёт ответа формы. */
-    answer: () => until('ответ формы', async () => ((await read('answer')) === 'идёт' ? undefined : read('answer'))),
+    /** Waits for the form's answer. */
     answer: () =>
       until('the answer of the form', async () => ((await read('answer')) === 'идёт' ? undefined : read('answer'))),
     percents: async () => ((await read('percents')) || '0').split(' ').map(Number),
@@ -214,13 +213,41 @@ describe.each(engines.map(({ name, launch }) => [name, launch] as const))('%s', 
     expect(tab.puts).toHaveLength(2)
   })
 
+  /* The routes stay for the whole test: Playwright switches interception off when one with `times` is spent, and the request in flight at
+     that moment, the way through the server here, goes unreported. */
+  test('a way through the server that fails sends the next attempt straight to the storage again', async () => {
+    const tab = await openTab(browser)
+    let direct = 0
+    let relayed = 0
+    await tab.page.route(`http://${storageHost}/**`, (route) => {
+      direct += 1
+      return direct === 1 ? route.abort() : route.continue()
+    })
+    await tab.page.route('**/api/uploads?*', (route) => {
+      relayed += 1
+      return relayed === 2 ? route.fulfill({ status: 413 }) : route.continue()
+    })
+    await tab.choose(file('акт.pdf', 1))
+    await tab.press('Сохранить')
+    expect(await tab.answer()).toBe(`сохранено акт.pdf:${MB}`)
+    await tab.choose(file('смета.xlsx', 1))
+    await tab.press('Сохранить')
+    expect(await tab.answer()).toBe('Файл «смета.xlsx» не загрузился, попробуйте ещё раз')
+
+    await tab.press('Сохранить')
+
+    expect(await tab.answer()).toBe(`сохранено смета.xlsx:${MB}`)
+    expect(tab.puts).toEqual(['storage', 'server', 'server', 'storage'])
+  })
+
   test('a refusal the storage answers with does not move the tab to the server', async () => {
     const tab = await openTab(browser)
-    await tab.page.route(
-      `http://${storageHost}/**`,
-      (route) => route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' } }),
-      { times: 1 },
-    )
+    let direct = 0
+    await tab.page.route(`http://${storageHost}/**`, (route) => {
+      direct += 1
+      const busy = { status: 503, headers: { 'access-control-allow-origin': '*' } }
+      return direct === 1 ? route.fulfill(busy) : route.continue()
+    })
     await tab.choose(file('акт.pdf', 1), file('смета.xlsx', 1))
     await tab.press('Сохранить')
 

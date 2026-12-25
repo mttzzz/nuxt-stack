@@ -96,7 +96,13 @@ async function send(file: File, ticket: UploadTicket, options: Pick<PutOptions, 
       isCutOff = !hasSent && describeFailure(error).kind === 'network'
     }
   }
-  await put(file, relayUrl, { ...options, headers })
+  try {
+    await put(file, relayUrl, { ...options, headers })
+  } catch (error) {
+    /* The server does not get it through either (its limit, say): the next attempt tries the storage again. */
+    unreachable.delete(origin)
+    throw error
+  }
   if (isCutOff) unreachable.add(origin)
 }
 
