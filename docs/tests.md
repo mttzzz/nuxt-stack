@@ -195,6 +195,8 @@ test('обрыв показывает ошибку', async ({ page, expectedErro
 - Отказ своего сервера тест не роняет: о 4xx, 5xx и неоткрывшемся сокете (401 на upgrade отозванной сессии) браузер пишет в консоль сам.
   Прочие его сообщения (CSP, тип модуля) и те же слова из `console.error` страницы — роняют.
 - Браузер по `connectOptions` и `launchPersistentContext` не охраняются.
+- A test that goes offline right after the page has opened and waits for a notice is a race: Nuxt UI takes the code of notices when the tab is idle. Wait for
+  `page.waitForLoadState('networkidle')` first.
 - Better Auth отдаёт с одного адреса три кода в минуту, и четвёртый тест входа получает 429. Дайте каждому свой адрес клиента — фикстурой
   `extraHTTPHeaders: async ({}, use) => use({ 'x-forwarded-for': свойАдрес() })`.
 
