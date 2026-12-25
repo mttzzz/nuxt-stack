@@ -8,7 +8,7 @@ import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 let database: TestDatabase
 let journal: Journal
 
-const TABLES = ['owners', 'orders', 'lines', 'parts', 'twins', 'totals', 'oddities', 'stamps']
+const TABLES = ['owners', 'orders', 'lines', 'parts', 'twins', 'totals', 'oddities', 'stamps', 'vaults']
 
 beforeAll(async () => {
   database = await openTestDatabase(121)
@@ -33,6 +33,13 @@ beforeEach(async () => {
     create table totals (id int primary key, lines int not null);
     create table oddities (id int primary key, json json, nothing jsonb, point point, bytes bytea, list text[], at timestamptz, sum numeric);
     create table stamps (id int primary key, note text);
+    create table vaults (
+      id int primary key, api_token text, config jsonb, codes text[], note varchar(12), key_id uuid unique,
+      owner_id text references owners
+    );
+    insert into vaults values
+      (1, 'held-token', '{"a": {"b": ["deep-value", 90210]}, "c": true, "d": null}', '{one-code,two-code}', null, null, null),
+      (2, '', null, null, '', null, null);
     insert into owners (id, name, phone, birth_date, manager_id) values ('o1', 'А', '1', '1990-05-01', null), ('o2', 'Б', '2', null, 'o1');
     insert into orders values ('r1', 'o1', '3'), ('r2', 'o2', null);
     insert into lines (order_id, size) values ('r1', 1), ('r2', 2);
@@ -125,6 +132,36 @@ test('личные поля — у людей, а не у их записей; �
   )
   expect(await database.client`select phone from orders where id = 'r1'`).toEqual([{ phone: '3' }] as never)
   await journal.close()
+})
+
+test('secret columns: what stands in them, a mark only where a column is empty', async () => {
+  const before = await contents()
+  const columns = await journal.secrets(
+    ['apiToken', 'config', 'codes', 'note', 'key_id', 'owner_id']
+      .map((column) => `vaults.${column}`)
+      .concat('parts.kind'),
+  )
+  const held = Object.fromEntries(
+    columns.map(({ name, rows }) => [name, rows.flatMap(({ values }) => values).toSorted()]),
+  )
+  /* Rows with nothing to look for are left out; the key is what an answer names a row by. */
+  expect(columns[0]!.rows.map(({ keys }) => keys)).toEqual([['1']])
+  const mark = expect.stringMatching(/^[\da-f]{12}$/u)
+  expect(held).toEqual({
+    'vaults.apiToken': ['held-token'],
+    'vaults.config': ['90210', 'deep-value'],
+    'vaults.codes': ['one-code', 'two-code'],
+    /* Empty everywhere: a mark per row, as short as the column allows. */
+    'vaults.note': [mark, mark],
+    'vaults.key_id': [expect.any(String), expect.any(String)],
+    /* A foreign key holds the mark back. */
+    'vaults.owner_id': [],
+    'parts.kind': ['a', 'b'],
+  })
+  expect(new Set(held['vaults.key_id']).size).toBe(2)
+  expect(columns.at(-1)!.tables.toSorted()).toEqual(['parts', 'parts_a', 'parts_b'])
+  await journal.close()
+  expect(await contents()).toEqual(before)
 })
 
 test('чего в базе нет', async () => {
