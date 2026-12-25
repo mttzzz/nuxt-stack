@@ -60,9 +60,14 @@ const selected = ref<OrderRow[]>([])
 Нужны `@nuxt/ui` и `id` у каждой строки. Чем список ограничен страницей, а не человеком (`partnerId`, `limit`), — в `scope: () => ({ … })`: уходит в
 запрос, а в адрес и фильтры нет.
 
-- **Отказ сервера** стоит вместо строк: причина и «Повторить». Отказала следующая страница — строки целы, то же самое под ними.
-- **One failure, one message:** the [strip](errors.md#полоска-о-сбое-чтения) stays silent about both of these. A failed quiet refresh keeps the rows, and
-  the strip tells about it.
+- **The server or the network is down** (`isOutage`): the table says nothing. The first load keeps looking unanswered, a failed next page leaves
+  «Показано 200 из 12 363», and the [strip](errors.md#полоска-о-сбое-чтения) under the page header says it in one place, asks again by itself and has
+  the button. A failed quiet refresh keeps the rows, and the strip tells since when.
+- **A refusal on the merits** (403, 404, 422) stands instead of the rows, or under them for a next page: the reason and «Повторить» — none for 401,
+  403 and 404, which a repeat cannot change. The strip stays silent.
+- **Where the strip is not seen** — a modal or a panel, a page without `UDashboardNavbar`, a project without `createQueryClient` — pass
+  `ownFailure: true` to `useList`: the table says every failure itself, and the strip stays silent about this list. A failed quiet refresh is then
+  silent: the rows stay.
 - **Пусто** — слова `empty` или слот `#empty`, а из-за поиска и фильтров — «Ничего не нашлось» и кнопка, которая их снимет. Вкладку (`tabKey`) таблица
   фильтром не считает: для пустой вкладки дайте свои слова в `empty`.
 - **Новая выборка:** прежние строки ждут ответа на экране и бледнеют, только если он задержался (`list.isLate`).

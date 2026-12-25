@@ -50,9 +50,14 @@ afterAll(async () => {
 
 const numberOf = (id: number) => `З-${String(id).padStart(5, '0')}`
 const pass = (route: Route) => route.continue()
-const refuse = (route: Route) =>
-  route.fulfill({ status: 500, json: { statusCode: 500, message: 'Заказы временно недоступны' } })
+const refuse = (status: number, message?: string) => (route: Route) =>
+  route.fulfill({ status, json: { statusCode: status, ...(message && { message }) } })
+/* The server is down (the read does not retry a 500), and a refusal on the merits. */
+const outage = refuse(500, 'Заказы временно недоступны')
+const denied = refuse(422, 'Заказы временно недоступны')
 const nothing = (route: Route) => route.fulfill({ json: { data: [], nextCursor: null, totalItems: 0 } })
+/* What the table and its footer must not say during an outage. */
+const NOTHING_TO_SAY = /Здесь пока ничего нет|Заказов пока нет|Ничего не нашлось|Не удалось загрузить дальше/u
 
 describe.each(engines)('$name', ({ name: engine, launch }) => {
   let browser: Browser
@@ -79,7 +84,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     expect(noise).toEqual([])
   })
 
-  async function open(path = '/', { width = 1280, height = 800, hasTouch = false, stand = own } = {}): Promise<void> {
+  async function open(
+    path = '/',
+    { width = 1280, height = 800, hasTouch = false, stand = own, clock = false } = {},
+  ): Promise<void> {
     await context?.close()
     context = await browser.newContext({
       viewport: { width, height },
@@ -92,6 +100,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       return answer(route)
     })
     page = await context.newPage()
+    if (clock) await page.clock.install()
     page.setDefaultTimeout(15_000)
     page.on('console', (message) => {
       /* О самом отказе сервера браузер пишет сам. */
@@ -111,7 +120,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true })
   const checkbox = (name: string) => page.getByRole('checkbox', { name, exact: true })
   const says = (text: string) => page.getByText(text).waitFor()
-  const count = (text: string) => page.getByText(text).count()
+  const count = (text: string | RegExp) => page.getByText(text).count()
+  /** The strip of `/query/notice` under the page header, and what the table says instead of rows. */
+  const strip = () => page.locator('.read-notice')
+  const panel = () => table().getByRole('alert')
   const path = () => new URL(page.url()).pathname
 
   /** Дождаться значения; не дождались — сравнение покажет, что там. */
@@ -214,7 +226,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
 
     test('отказ назван словами сервера вместо «пусто», «Повторить» возвращает строки', async () => {
-      answer = refuse
+      answer = denied
       await open()
       const alert = page.getByRole('alert')
       await alert.waitFor()
@@ -229,7 +241,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     test('отказ на новую выборку: прежние строки за ответ себя не выдают', async () => {
       await open()
       await row(1).waitFor()
-      answer = refuse
+      answer = denied
       await button('Номер').click()
       await says('Не удалось загрузить')
       expect(await page.locator('tr[data-index]').count()).toBe(0)
@@ -276,8 +288,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('следующая страница отказала: строки целы, сама не повторяется, «Повторить» продолжает', async () => {
       await open()
-      answer = (route) => (route.request().url().includes('cursor=100') ? refuse(route) : pass(route))
-      await scrollUntil((footer) => footer.includes('Не удалось загрузить дальше'))
+      answer = (route) => (route.request().url().includes('cursor=100') ? denied(route) : pass(route))
+      await scrollUntil((footer) => footer.includes('Не удалось загрузить дальше. Заказы временно недоступны'))
       await scrollTo(0)
       await scrollTo(1_000_000)
       await row(100).waitFor()
@@ -287,28 +299,118 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await says('Показано 150 из 12 363')
     })
 
-    test('the table names its failures, the strip above does not repeat them; a failed quiet refresh is the strip’s', async () => {
-      const strip = () =>
-        page.getByRole('alert').filter({ hasText: /Не удалось загрузить данные|Часть данных|не обновляются/u })
+    test('an outage: the table stays as before the first answer, the strip speaks and re-reads it', async () => {
+      const again = () => strip().getByRole('button', { name: 'Повторить' }).click()
+      const busy = () => table().getAttribute('aria-busy')
+      answer = outage
+      await open('/?status=new')
+      await strip().waitFor()
+      expect([await busy(), await page.locator('tbody').innerText()]).toEqual(['true', ''])
+      expect([await panel().count(), await count(NOTHING_TO_SAY)]).toEqual([0, 0])
+      answer = pass
+      await again()
+      await says('Показано 50 из 4 121')
+      await until(() => strip().count(), 0)
+
+      answer = outage
+      await button('Номер').click()
+      await strip().waitFor()
+      expect([await page.locator('tr[data-index]').count(), await busy(), await panel().count()]).toEqual([0, 'true', 0])
+      answer = pass
+      await again()
+      await row(1).waitFor()
+      await until(() => strip().count(), 0)
+
+      answer = outage
+      await page.evaluate(() => list.refreshHead())
+      await strip().filter({ hasText: 'не обновляются' }).waitFor()
+      expect([await row(1).count(), await panel().count()]).toEqual([1, 0])
+    })
+
+    test('one voice through a 503 outage and its retries, and the rows come back without a click', async () => {
+      answer = refuse(503)
+      await open('/', { clock: true })
+      /* Every message on the screen, after each half a second of the page's time. */
+      const seen: string[] = []
+      const look = async () => {
+        await page.clock.runFor(500)
+        await page.waitForTimeout(20)
+        seen.push(String([await strip().count(), await panel().count(), await count(NOTHING_TO_SAY)]))
+      }
+      /* The read retries a 503 by itself for up to 15 s before the strip hears of it. */
+      while (seen.at(-1) !== '1,0,0' && seen.length < 80) await look()
+      const spoke = seen.length - 1
+      expect(new Set(seen.slice(0, spoke))).toEqual(new Set(['0,0,0']))
+      const before = asked.length
+      for (let step = 0; step < 100; step += 1) await look()
+      /* Those 50 s took in a retry of the strip's own, with its pauses. */
+      expect(asked.length).toBeGreaterThan(before)
+      expect(new Set(seen.slice(spoke))).toEqual(new Set(['1,0,0']))
+      answer = pass
+      while ((await row(1).count()) === 0 && seen.length < 500) await look()
+      await row(1).waitFor()
+      expect([...new Set(seen)].toSorted()).toEqual(['0,0,0', '1,0,0'])
+      await page.clock.runFor(2000)
+      await until(() => strip().count(), 0)
+    })
+
+    test('a failed next page on an outage: the footer keeps the count, the strip speaks and brings the page', async () => {
+      await open()
+      answer = (route) => (route.request().url().includes('cursor=100') ? outage(route) : pass(route))
+      await loadRows(100)
+      await until(async () => {
+        await scrollTo(1_000_000)
+        return strip().count()
+      }, 1)
+      const footer = (await page.getByRole('status').first().innerText()).replaceAll(/\s+/gu, ' ')
+      expect([footer, await panel().count()]).toEqual(['Показано 100 из 12 363', 0])
+      expect(await table().getAttribute('aria-busy')).toBeNull()
+      await scrollTo(0)
+      await scrollTo(1_000_000)
+      await row(100).waitFor()
+      expect(asked).toHaveLength(3)
+      answer = pass
+      await strip().getByRole('button', { name: 'Повторить' }).click()
+      await says('Показано 150 из 12 363')
+      await until(() => strip().count(), 0)
+    })
+
+    test.each([
+      [403, 'Нет доступа'],
+      [404, 'Не найдено'],
+    ] as const)('a %i is not cured by a repeat: the table says so without «Повторить»', async (status, words) => {
+      await open()
+      answer = (route) => (route.request().url().includes('cursor=100') ? refuse(status)(route) : pass(route))
+      await scrollUntil((footer) => footer.includes(`Не удалось загрузить дальше. ${words}`))
+      expect(await button('Повторить').count()).toBe(0)
+      answer = refuse(status)
+      await button('Номер').click()
+      await panel().waitFor()
+      expect(await panel().innerText()).toMatch(new RegExp(`^Не удалось загрузить\\s+${words}$`, 'u'))
+      expect(await button('Повторить').count()).toBe(0)
       /* The strip looks around once a second. */
-      const expectSilence = async () => {
+      await page.waitForTimeout(2500)
+      expect(await strip().count()).toBe(0)
+    })
+
+    test('with `ownFailure` the table says it all, an outage too, and the strip stays silent', async () => {
+      const silent = async () => {
         await page.waitForTimeout(2500)
         expect(await strip().count()).toBe(0)
       }
-      answer = refuse
-      await open()
-      await page.getByRole('alert').waitFor()
-      await expectSilence()
-
-      answer = (route) => (route.request().url().includes('cursor=') ? refuse(route) : pass(route))
+      answer = outage
+      await open('/?own')
+      await panel().waitFor()
+      expect(await panel().innerText()).toMatch(/^Не удалось загрузить\s+Заказы временно недоступны\s+Повторить$/u)
+      await silent()
+      answer = (route) => (route.request().url().includes('cursor=') ? outage(route) : pass(route))
       await button('Повторить').click()
       await row(1).waitFor()
       await scrollUntil((footer) => footer.includes('Не удалось загрузить дальше. Заказы временно недоступны'))
-      await expectSilence()
-
-      answer = refuse
+      await silent()
+      answer = outage
       await page.evaluate(() => list.refreshHead())
-      await strip().waitFor()
+      await silent()
     })
 
     test('показаны все — «Всего»', async () => {
@@ -634,7 +736,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         const { x, width } = (await part.boundingBox())!
         return x >= 0 && x + width <= 390
       }
-      answer = refuse
+      answer = denied
       await open('/', { width: 390, height: 700 })
       await says('Не удалось загрузить')
       expect(await inside(page.getByText('Заказы временно недоступны'))).toBe(true)

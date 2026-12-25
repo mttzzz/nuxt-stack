@@ -18,7 +18,7 @@ export interface DataTableProps<Row extends Identified> {
   columns: DataTableColumn<Row>[]
   /** Имя таблицы для программы чтения с экрана: «Заказы». */
   caption?: string
-  /** Слова списка, в котором нет ничего: «Заказов пока нет». Под поиском и фильтрами и при отказе таблица говорит сама. */
+  /** Words of a list with nothing in it: «Заказов пока нет». Under a search or filters the table has its own, and a failure never shows them. */
   empty?: string
   /** Страница строки. С Ctrl и колесом открывается в новой вкладке, а выделение текста и кнопки внутри строки её не открывают. */
   to?: (row: Row) => NonNullable<Parameters<typeof navigateTo>[0]>

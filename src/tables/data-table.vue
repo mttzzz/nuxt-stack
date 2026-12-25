@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="Row extends { id: string | number }">
-/* ТАБЛИЦА СПИСКА на `UTable`. Берёт список целиком, поэтому отказ сервера не забыть: он стоит вместо строк. Здесь же догрузка прокруткой,
-   выбор, новые строки и возврат к той, что открывали; у страницы остаются колонки, ячейки и слова пустого списка. */
+/* THE LIST TABLE on `UTable`. It takes the whole list, so a failure cannot be forgotten: a refusal on the merits stands instead of the rows,
+   and an outage goes to the strip (`/query/notice`) while the table keeps looking unanswered. Scroll loading, selection, new rows and the return
+   to the opened row are here too; the page keeps columns, cells and the words of an empty list. */
 
 import type { TableRow } from '@nuxt/ui'
 import { navigateTo, preloadRouteComponents, useAppConfig } from 'nuxt/app'
@@ -8,7 +9,7 @@ import { type Component, computed, h, ref, useTemplateRef, watch } from 'vue'
 
 import { UButton, UCheckbox, UEmpty, UIcon, UTable } from '#components'
 
-import { createFailureText } from '../errors/index.ts'
+import { createFailureText, isOutage } from '../errors/index.ts'
 import { EmptyListIcon } from '../icons.ts'
 import { type DataTableColumn, sized } from './columns.ts'
 import { useListScroll } from './list-scroll.ts'
@@ -50,14 +51,29 @@ function onScroll(): void {
   isDeep.value = (scroller()?.scrollTop ?? 0) > 400
 }
 
-/* Прежние строки бледнеют и ждут под полосой, только если ответ задержался; первой загрузке показать нечего, и полоса нужна ей сразу. */
-const isPale = computed(() => isLate.value || isReturning.value)
-const isLoading = computed(
-  () => isPale.value || (!stale.value && (status.value === 'idle' || status.value === 'pending')),
+/* An outage is the strip's to name, and calling `failureText` would silence it: only a refusal on the merits is told here. */
+const refusal = computed(() => {
+  const failure = list.failure.value
+  return failure && (list.ownFailure || !isOutage(failure)) ? failure : undefined
+})
+/* A repeat cannot change these answers: no button, and no «try again» in the words. */
+const FINAL_ANSWERS: Record<number, string> = { 401: 'Нет доступа', 403: 'Нет доступа', 404: 'Не найдено' }
+const finalAnswer = computed(() => FINAL_ANSWERS[refusal.value?.status ?? 0])
+const reason = computed(
+  () =>
+    refusal.value && failureText(refusal.value, { isWrite: false, fallback: finalAnswer.value ?? 'Попробуйте ещё раз' }),
 )
 
-/* `failureText` also marks the failure as named, and the strip (`/query/notice`) does not repeat it above the table. */
-const reason = computed(() => failureText(list.failure.value, { isWrite: false, fallback: 'Попробуйте ещё раз' }))
+/* Прежние строки бледнеют и ждут под полосой, только если ответ задержался; первой загрузке показать нечего, и полоса нужна ей сразу. */
+const isPale = computed(() => isLate.value || isReturning.value)
+/* Nothing to show and nothing to tell: the first answer is on its way, or the strip is waiting for it. */
+const isAwaited = computed(
+  () =>
+    status.value === 'idle' ||
+    status.value === 'pending' ||
+    (status.value === 'error' && !refusal.value && rows.value.length === 0),
+)
+const isLoading = computed(() => isPale.value || (!stale.value && isAwaited.value))
 
 /* Слова — про ответ, который на экране: пока едет следующий, причина прежняя. */
 const isNarrowed = computed<boolean>((shown) => {
@@ -189,16 +205,21 @@ function preload(_: Event, row: TableRow<Row> | null): void {
         #[slot]
       >
         <UEmpty
-          v-if="status === 'error'"
+          v-if="refusal"
           role="alert"
           variant="naked"
           size="sm"
           :icon="icons.warning"
           title="Не удалось загрузить"
           :description="reason"
-          :actions="[{ label: 'Повторить', color: 'neutral', variant: 'outline', onClick: () => void list.retry() }]"
+          :actions="
+            finalAnswer
+              ? []
+              : [{ label: 'Повторить', color: 'neutral', variant: 'outline', onClick: () => void list.retry() }]
+          "
         />
-        <template v-else-if="slot === 'empty' || stale">
+        <!-- A stubbed `UTable` may ask for the empty words during an outage: they speak about answers only. -->
+        <template v-else-if="stale || (slot === 'empty' && status !== 'error')">
           <UEmpty
             v-if="isNarrowed"
             variant="naked"
@@ -247,9 +268,10 @@ function preload(_: Event, row: TableRow<Row> | null): void {
           v-if="rows.length > 0"
           class="flex items-center gap-1"
         >
-          <template v-if="status === 'error'">
+          <template v-if="refusal">
             Не удалось загрузить дальше. {{ reason }}
             <UButton
+              v-if="!finalAnswer"
               size="xs"
               variant="link"
               label="Повторить"

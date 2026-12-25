@@ -21,6 +21,8 @@ export interface List<Row, Extra = unknown> extends InfiniteRows<Row, Extra>, Li
   isLate: Readonly<Ref<boolean>>
   /** Ручка и выборка одной строкой: тот же ли это список. */
   key: ComputedRef<string>
+  /** The option of the same name: what draws the list names its failures, an outage too. */
+  ownFailure: boolean
 }
 
 /* Ответ почти всегда приходит быстрее: полоса и бледные строки, мелькнув на кадр, выглядели бы дрожанием. */
@@ -34,12 +36,13 @@ export function useList<Row, Extra = unknown>({
   request,
   rowKey,
   cacheKey,
+  ownFailure = false,
   ...options
 }: ListOptions<Row, Extra>): List<Row, Extra> {
   const filters = useFilters(definitions, { route: options.route })
   const address = useListAddress({ ...options, filters })
   const query = () => ({ ...address.query.value, ...scope?.() })
-  const rows = useInfiniteRows<Row, Extra>({ url, query, request, rowKey, cacheKey })
+  const rows = useInfiniteRows<Row, Extra>({ url, query, request, rowKey, cacheKey, ownFailure })
   onMounted(rows.refresh)
 
   const isLate = shallowRef(false)
@@ -55,5 +58,6 @@ export function useList<Row, Extra = unknown>({
   })
   onScopeDispose(() => clearTimeout(timer))
 
-  return { ...rows, ...address, filters, isLate, key: computed(() => JSON.stringify([toValue(url), query()])) }
+  const key = computed(() => JSON.stringify([toValue(url), query()]))
+  return { ...rows, ...address, filters, isLate, key, ownFailure }
 }

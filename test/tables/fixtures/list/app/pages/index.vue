@@ -22,6 +22,7 @@ const list = useList<Order>({
     },
   ],
   cacheKey: () => 'me',
+  ownFailure: useRoute().query.own !== undefined,
 })
 /* Живое событие и свои правки строк зовёт тест. */
 Object.assign(window, { list })
