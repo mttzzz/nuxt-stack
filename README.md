@@ -58,6 +58,7 @@ export default defineNuxtConfig({
 | ---------------------- | --------------------------------------------------------------------------------------- | --------- |
 | `stack.deployGuard`    | вкладка переживает выкатку                                                              | `false`   |
 | `stack.server`         | свой вход Bun                                                                           | `false`   |
+| `stack.requiredEnv`    | [без чего сервер не стартует](docs/boot-check.md): по умолчанию не проверяется          | —         |
 | `stack.headers`        | [защитные заголовки](docs/defaults.md); приложению во фрейме нужен `frameAncestors`     | `false`   |
 | `stack.search`         | [виден ли сайт поисковикам](docs/defaults.md#поисковики--stacksearch): ответ обязателен | `true`    |
 | `stack.version`        | [опрос новой сборки](docs/version.md)                                                   | `false`   |
