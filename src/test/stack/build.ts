@@ -1,14 +1,16 @@
-import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { execute, isStandBuild, terminate } from './processes.ts'
+
 export const SERVER_ENTRY = '.output/server/index.mjs'
 const BUILD_MANIFEST = '.output/public/_nuxt/builds/latest.json'
 const BUILD_MARK = '.tmp/test-stack/build'
 
-/* Всё, что Nuxt и Nitro кладут в `.output`; чего в проекте нет, пропускается. `.env.test` — тоже вход: его значения запекаются. */
+/* Всё, что Nuxt и Nitro кладут в `.output`; чего в проекте нет, пропускается. `.env.test` и `env` из `test/stack.ts` — тоже вход: их
+   значения запекаются. */
 const BUILD_INPUTS = [
   '.env.test',
   'app',
@@ -23,6 +25,7 @@ const BUILD_INPUTS = [
   'public',
   'server',
   'shared',
+  'test/stack.ts',
   'tsconfig.json',
 ]
 
@@ -59,10 +62,12 @@ function hashInputs(root: string, extra: readonly string[], packageSources: stri
 }
 
 export interface TestBuild {
+  /** Отпечаток исходников. */
+  hash: string
   /** Почему `.output` не годится; `undefined` — собран стендом из этих же исходников. */
   stale: string | undefined
   /** `nuxt build` ровно с этим окружением: `runtimeConfig: { x: process.env.X }` запекает значение в `.output`. */
-  run: (env: Record<string, string>) => void
+  run: (env: Record<string, string>) => Promise<void>
 }
 
 export function testBuild(root: string, extraInputs: readonly string[], packageSources = PACKAGE_SOURCES): TestBuild {
@@ -77,14 +82,15 @@ export function testBuild(root: string, extraInputs: readonly string[], packageS
     stale = 'исходники или .output изменились'
 
   return {
+    hash,
     stale,
-    run(env) {
-      const { status } = spawnSync('bun', ['--bun', 'nuxt', 'build'], { cwd: root, env, stdio: 'inherit' })
-      if (status !== 0) {
-        /* Упавшая сборка оставляет половину `.output`: прежняя отметка выдала бы её за готовую. */
-        rmSync(markFile, { force: true })
-        throw new Error(`nuxt build упал с кодом ${status}`)
-      }
+    async run(env) {
+      /* До сборки, а не после: упавшая или прерванная оставляет половину `.output`, и прежняя отметка выдала бы её за готовую. */
+      rmSync(markFile, { force: true })
+      /* Держателя убили посреди сборки — она живёт дальше и писала бы в тот же `.output`. */
+      await terminate(root, isStandBuild)
+      const code = await execute(root, env, 'bun', ['--bun', 'nuxt', 'build'])
+      if (code !== 0) throw new Error(`nuxt build упал с кодом ${code}`)
       mkdirSync(dirname(markFile), { recursive: true })
       writeFileSync(markFile, mark())
     },

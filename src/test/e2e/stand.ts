@@ -6,10 +6,14 @@
 import type * as playwright from '@playwright/test'
 
 import { publicBaseUrl, storageConfigFromEnv } from '../../storage/credentials.ts'
+import { argvOf } from '../stack/processes.ts'
 
 export interface StandOptions {
-  /** Стенд проекта (`createTestStack`): из окружения его сервера берётся адрес хранилища, куда браузер ходит напрямую. */
-  stack?: { previewEnv: () => Record<string, string> }
+  /**
+   * Стенд проекта (`defineTestStack`): перед тестами проверяется, что он готов, а из окружения его сервера берётся адрес хранилища, куда
+   * браузер ходит напрямую.
+   */
+  stack?: { previewEnv: () => Record<string, string>; assertReady?: () => Promise<void> }
   /** Чужие хосты, куда браузеру можно: `api.example.com`, `centrifugo:8000`, `https://cdn.example.com`. */
   allow?: readonly string[]
 }
@@ -100,6 +104,16 @@ function guardBrowser(browser: playwright.Browser, rules: Rules): void {
   }
 }
 
+/* Без стенда не пройдёт ни один тест, а ждал бы каждый свой срок. Остановить прогон воркеру нечем, кроме того же Ctrl+C. Сигнал — на
+   выходе воркера: об отказе Playwright к этому времени уже доложил, а следующего воркера ещё не начал. Окну `--ui` и редактору он
+   закрыл бы сам Playwright. */
+function stopRunOnExit(): void {
+  process.once('exit', () => {
+    const runner = argvOf(process.ppid)
+    if (runner.includes('test') && !runner.some((arg) => arg.startsWith('--ui'))) process.kill(process.ppid, 'SIGINT')
+  })
+}
+
 function report(found: readonly string[]): void {
   if (found.length === 0) return
   const list = found.map((problem) => `- ${problem}`).join('\n')
@@ -122,6 +136,28 @@ export function standTest<
 
 type Added = StandFixtures & { standGuard: void }
 
+/* `object`, а не тип фикстуры: проекту её имя ни к чему, а `base.extend` с параметрами проекта в типах её не принял бы. */
+function readyStand(stack: StandOptions['stack']): object {
+  return {
+    standReady: [
+      async ({}, use: () => Promise<void>, { workerIndex, config }: playwright.WorkerInfo) => {
+        /* До тестов, а не посреди: воркеру, начатому взамен упавшего, минутная заминка соседа — не повод останавливать прогон. */
+        if (workerIndex < config.workers) {
+          try {
+            await stack?.assertReady?.()
+          } catch (error) {
+            stopRunOnExit()
+            throw error
+          }
+        }
+        await use()
+      },
+      /* Без срока: подъём стенда в срок теста не помещается. */
+      { scope: 'worker', auto: true, timeout: 0 },
+    ],
+  }
+}
+
 function standFixtures({
   stack,
   allow = [],
@@ -132,6 +168,7 @@ function standFixtures({
   playwright.PlaywrightWorkerArgs & playwright.PlaywrightWorkerOptions
 > {
   return {
+    ...readyStand(stack),
     playwright: [
       async (
         { playwright: library, launchOptions }: playwright.PlaywrightWorkerArgs & playwright.PlaywrightWorkerOptions,
