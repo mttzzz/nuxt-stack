@@ -3,9 +3,11 @@
    Вкладка зовёт четыре–шесть ручек, а Better Auth с плагинами отвечает на полсотни, и новая версия приносит ещё. Поэтому снаружи отвечает
    только названное. */
 
+import { withScope } from '@sentry/bun'
 import type { BetterAuthOptions, BetterAuthPlugin } from 'better-auth'
 import { createAuthMiddleware, getEndpoints } from 'better-auth/api'
 
+import { type Fields, isFields } from '../errors/fields.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { clientAddressOptions } from './client-address.ts'
 import { type CodeQuotaOptions, createCodeQuota } from './code-quota.ts'
@@ -18,6 +20,9 @@ const PORTAL_ID = 'nuxt-stack-portal'
 const SIGN_IN_PATHS = ['/get-session', '/sign-out', SEND_CODE_PATH, '/sign-in/email-otp']
 /* Больше чужих адресов не помним: их присылает кто угодно. */
 const MAX_UNKNOWN = 100
+/* Приложение знает один адрес портала, остальное читает из документа OAuth. Закрытую из этих трёх оно всё равно позовёт: подключение
+   оборвётся, а доступ, который человек отозвал, останется живым. */
+const CALLED_BY_APP = ['authorization_endpoint', 'token_endpoint', 'revocation_endpoint']
 
 const logger = createLogger('sign-in')
 
@@ -31,8 +36,9 @@ export interface PortalOptions {
   /** `allow` — незнакомому адресу не отказывают: регистрация открыта или список адресов — тайна. */
   unknownEmail?: 'refuse' | 'allow'
   /**
-   * Позвали закрытое; один раз на каждый адрес. Без неё о ручке Better Auth говорит `warn` (это issue в Sentry): её кто-то ждёт, и в `open` она
-   * забыта. Об адресе, которого у Better Auth нет, — строка в журнале. Ручка с параметром названа шаблоном (`/reset-password/:token`).
+   * Позвали закрытое; один раз на каждый адрес. Без неё о ручке, которую зовёт своя страница, говорит `warn` (это issue в Sentry): в `open` она
+   * забыта. Остальных — сканеры, проверки, чужие программы — называет строка в журнале. Ручка с параметром названа шаблоном
+   * (`/reset-password/:token`).
    */
   onClosed?: (path: string) => void
 }
@@ -58,6 +64,17 @@ function httpPaths(api: object): string[] {
   )
 }
 
+/* Заголовок ставит браузер, и подделать его страница не может. */
+const isFromOwnPage = ({ headers }: Request): boolean => headers.get('sec-fetch-site') === 'same-origin'
+
+/* Issue — на каждую ручку: место вызова у всех одно, и вторая потерялась бы в закрытой issue первой. */
+function reportForgotten(name: string): void {
+  withScope((scope) => {
+    scope.setFingerprint(['{{ default }}', name])
+    logger.warn(`страница зовёт закрытую ручку Better Auth: ${name}`)
+  })
+}
+
 /**
  * Плагин Better Auth для портала: снаружи отвечают вход и ручки из `open`. Внутри — предел писем с кодом, отказ незнакомому адресу и адрес
  * клиента за шлюзом. Стоит первым в `plugins`; хук `before` самого проекта идёт раньше него.
@@ -65,7 +82,8 @@ function httpPaths(api: object): string[] {
 export function portal({ open = [], codeQuota, unknownEmail = 'refuse', onClosed }: PortalOptions = {}) {
   const opened = [...SIGN_IN_PATHS, ...open]
   const quota = createCodeQuota(codeQuota)
-  const reported = new Set<string>()
+  const closed = new Set<string>()
+  const forgotten = new Set<string>()
   let endpoints: string[] | undefined
 
   return {
@@ -84,11 +102,16 @@ export function portal({ open = [], codeQuota, unknownEmail = 'refuse', onClosed
       endpoints ??= httpPaths(getEndpoints(context, context.options).api)
       const endpoint = endpoints.find((pattern) => fits(pattern, path))
       const name = endpoint ?? path
-      if (!reported.has(name) && (endpoint !== undefined || reported.size < MAX_UNKNOWN)) {
-        reported.add(name)
+      const isForgotten = !onClosed && endpoint !== undefined && isFromOwnPage(request)
+      const told = isForgotten ? forgotten : closed
+      if (!told.has(name) && (endpoint !== undefined || told.size < MAX_UNKNOWN)) {
+        told.add(name)
         if (onClosed) onClosed(name)
-        else if (endpoint === undefined) logger.info(`у Better Auth нет такого адреса: ${name}`)
-        else logger.warn(`ручка Better Auth закрыта, а её зовут: ${name}`)
+        else if (isForgotten) reportForgotten(name)
+        else
+          logger.info(
+            `${endpoint === undefined ? 'у Better Auth нет такого адреса' : 'закрытая ручка Better Auth'}: ${name}`,
+          )
       }
       return { response: new Response(null, { status: 404 }) }
     },
@@ -115,33 +138,52 @@ export interface PortalAuth {
 }
 
 /* Метаданные OAuth отдают не ручки, а плагины, и в корне домена тоже: есть ли документ по адресу, видно только из ответа. */
-async function hasDocument({ handler, $context }: PortalAuth, path: string): Promise<boolean> {
-  /* Без `baseURL` в настройках Better Auth берёт адрес из запроса. */
-  const base = (await $context).baseURL || 'http://localhost/api/auth'
+async function documentAt({ handler }: PortalAuth, base: string, path: string): Promise<Fields | undefined> {
   const answers = await Promise.all([`${base}${path}`, new URL(path, base)].map((url) => handler(new Request(url))))
-  return answers.some(({ status }) => status !== 404)
+  const found = answers.find(({ status }) => status !== 404)
+  if (found === undefined) return undefined
+  const body: unknown = await found.json().catch(() => undefined)
+  return isFields(body) ? body : {}
 }
 
 /**
- * Для теста: что отвечает снаружи у экземпляра с `portal()`, по алфавиту. Запись `open`, которая ничего не открывает, — ошибка: опечатка
- * иначе видна только на проде.
+ * Для теста: что отвечает снаружи у экземпляра с `portal()`, по алфавиту. Ошибка — запись `open`, которая ничего не открывает, и подключение
+ * приложения, которому чего-то не хватит: и то и другое иначе видно только на проде.
  */
 export async function openPaths(auth: PortalAuth): Promise<string[]> {
+  /* Вход, который не запускается, снаружи не отвечает ничего. Без `baseURL` в настройках Better Auth берёт адрес из запроса. */
+  const base = (await auth.$context).baseURL || 'http://localhost/api/auth'
   const { plugins = [], disabledPaths = [] } = auth.options
   const plugin = plugins.find(({ id }) => id === PORTAL_ID)
   if (plugin === undefined) throw new Error('[nuxt-stack] openPaths: в plugins нет portal()')
   const open: string[] = plugin.options?.open
   const endpoints = httpPaths(auth.api).filter((path) => !disabledPaths.includes(path))
+  const documents: Fields[] = []
   const found = await Promise.all(
     open.map(async (entry) => {
       const paths = endpoints.filter((path) => fits(entry, path))
       if (paths.length > 0) return paths
-      return endpoints.some((path) => fits(path, entry)) || (await hasDocument(auth, entry)) ? [entry] : []
+      if (endpoints.some((path) => fits(path, entry))) return [entry]
+      const document = await documentAt(auth, base, entry)
+      if (document === undefined) return []
+      documents.push(document)
+      return [entry]
     }),
   )
   const idle = open.filter((_, index) => found[index]?.length === 0)
   if (idle.length > 0)
     throw new Error(`[nuxt-stack] portal({ open }): таких ручек у Better Auth нет: ${idle.join(', ')}`)
+
+  const called = documents.flatMap((document) =>
+    CALLED_BY_APP.flatMap((name) => (typeof document[name] === 'string' ? pathOf(document[name], base) : [])),
+  )
+  const closed = [...new Set(called)].filter((path) => !open.some((entry) => fits(entry, path)))
+  if (closed.length > 0) {
+    throw new Error(`[nuxt-stack] portal({ open }): документ OAuth называет закрытые ручки: ${closed.join(', ')}`)
+  }
+  if (called.length === 0 && open.includes('/oauth2/token')) {
+    throw new Error('[nuxt-stack] portal({ open }): закрыт документ OAuth, без него приложение не найдёт /oauth2/token')
+  }
   const signIn = endpoints.filter((path) => SIGN_IN_PATHS.includes(path))
   return [...new Set([...signIn, ...found.flat()])].toSorted()
 }

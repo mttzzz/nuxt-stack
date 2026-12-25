@@ -224,6 +224,15 @@ export function describeFailure(error: unknown): Failure {
   }
 }
 
+/**
+ * Виноваты сервер или связь, а не сама просьба. О таком сбое чтения раньше страницы скажет полоска `/query/notice`, а своя панель нужна для
+ * отказа по делу (403, 404): `v-if="error && !isOutage(error)"`.
+ */
+export function isOutage(error: unknown): boolean {
+  const { kind, status } = describeFailure(error)
+  return status === undefined ? kind !== 'aborted' : status >= 500
+}
+
 export interface FailureDictionary {
   /** Слова по виду сбоя. Без них слова есть только у `network`, `timeout`, `unavailable` и `unauthorized`. */
   kinds?: Partial<Record<Exclude<FailureKind, 'aborted'>, string>>

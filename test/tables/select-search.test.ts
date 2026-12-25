@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, jest, test } from 'b
 
 import { computed, effectScope, type EffectScope, nextTick, ref, watch } from 'vue'
 
+import { directReads } from '../../src/errors/direct-reads.ts'
 import {
   clearListCache,
   type SelectSearchOptions,
@@ -38,6 +39,9 @@ const many = (options: Partial<SelectSearchOptions<number>> = {}) =>
 /** Что список говорит о сбое вместо вариантов. */
 const FAILED = ['Не удалось загрузить список', 'Повторить']
 const labels = ({ items }: Pick<SingleSelectSearch<number>, 'items'>) => items.value.map(({ label }) => label)
+/** Выбранное стоит сразу, а название приходит следом. */
+const named = ({ selected }: Pick<SingleSelectSearch<number>, 'selected'>) =>
+  until(() => selected.value !== undefined && selected.value.label !== 'Загрузка…')
 
 const searches = () => server.hits.map((url) => url.searchParams.get('search'))
 const askedIds = () => server.hits.flatMap((url) => url.searchParams.get('selectedIds') ?? [])
@@ -116,6 +120,33 @@ describe('выдача', () => {
     slow.release()
     await settle()
     expect(search.items.value.map((item) => item.value)).toEqual([120])
+  })
+
+  test('пока ответа на набранное нет, строки прежней выдачи не выбрать; с ответом и без поиска — выбираются', async () => {
+    const { search } = open({ searchDebounce: 0 })
+    const canSelect = () => {
+      const event = new Event('select', { cancelable: true })
+      search.items.value[0]!.onSelect?.(event)
+      return !event.defaultPrevented
+    }
+    await search.loadInitial()
+    expect(canSelect()).toBe(true)
+
+    const slow = gate()
+    server.intercept = () => slow.hold()
+    search.searchTerm.value = '120'
+    /* Паузы набора тоже хватило бы, чтобы нажать Enter. */
+    expect(canSelect()).toBe(false)
+    await until(() => server.hits.length === 2)
+    expect(canSelect()).toBe(false)
+    search.searchTerm.value = ''
+    await nextTick()
+    expect([search.items.value.length, canSelect()]).toEqual([20, true])
+
+    search.searchTerm.value = '120'
+    slow.release()
+    await until(() => search.items.value.length === 1)
+    expect(canSelect()).toBe(true)
   })
 
   test('прежний поиск отменяется сигналом и у своего транспорта', async () => {
@@ -264,7 +295,7 @@ describe('повторное открытие', () => {
     server.intercept = () => slow.hold()
     openRef.value = true
     await until(() => server.hits.length === 2)
-    expect(search.items.value).toEqual([])
+    expect(labels(search)).toEqual(['Загрузка…'])
     expect(search.isLoading.value).toBe(true)
     slow.release()
     await until(() => search.items.value.length === 20)
@@ -275,7 +306,8 @@ describe('повторное открытие', () => {
     server.intercept = () => Response.json({ message: 'нет', data: { code: 'FORBIDDEN' } }, { status: 403 })
     openRef.value = true
     await until(() => search.failure.value !== undefined)
-    expect(labels(search)).toEqual(FAILED)
+    /* Повтор отказа по праву не лечит. */
+    expect(labels(search)).toEqual(['Нет доступа к списку'])
     expect(search.isInitialized.value).toBe(false)
   })
 
@@ -303,7 +335,7 @@ describe('повторное открытие', () => {
     /* Правка записи: значение и открытие в одном такте. */
     modelValue.value = 120
     openRef.value = true
-    await until(() => search.selected.value !== undefined)
+    await named(search)
     await settle()
     expect([modelValue.value, search.selected.value]).toEqual([120, { value: 120, label: 'человек 120' }])
     expect(askedIds()).toEqual(['120'])
@@ -340,7 +372,7 @@ describe('повторное открытие', () => {
     const openRef = ref(false)
     const { search } = open({ modelValue, openRef })
     openRef.value = true
-    await until(() => search.selected.value !== undefined)
+    await named(search)
     openRef.value = false
     await nextTick()
 
@@ -371,15 +403,15 @@ describe('повторное открытие', () => {
     expect([modelValue.value, search.selected.value?.value]).toEqual([140, 140])
   })
 
-  test('модель, которую форма не меняет по выбору, возвращает выбранное к себе', async () => {
+  test('форма выбор не приняла (модель не меняется) — выбрано то, что в форме', async () => {
     const stored = ref(3)
     const modelValue = computed<number | number[] | undefined>({ get: () => stored.value, set: () => {} })
     const { search } = open({ modelValue, immediate: true })
-    await until(() => search.selected.value !== undefined)
+    await named(search)
     search.selected.value = { value: 5, label: 'человек 005' }
+    expect(search.selected.value?.value).toBe(3)
     stored.value = 4
-    await until(() => search.selected.value?.value === 4)
-    expect(search.selected.value?.label).toBe('человек 004')
+    expect(search.selected.value).toEqual({ value: 4, label: 'человек 004' })
   })
 })
 
@@ -413,12 +445,12 @@ describe('модель формы — в обе стороны', () => {
     await search.loadInitial()
 
     modelValue.value = 3
-    await until(() => search.selected.value !== undefined)
     expect(search.selected.value).toEqual({ value: 3, label: 'человек 003' })
 
     modelValue.value = 120
-    await until(() => search.selected.value?.value === 120)
-    await settle()
+    expect(search.selected.value).toEqual({ value: 120, label: 'Загрузка…' })
+    await named(search)
+    expect(search.selected.value?.label).toBe('человек 120')
     expect(modelValue.value).toBe(120)
     expect(askedIds()).toEqual(['120'])
 
@@ -430,7 +462,8 @@ describe('модель формы — в обе стороны', () => {
   test('значение в модели до первой выдачи и без `immediate` подписывается', async () => {
     const modelValue = ref<number | number[] | undefined>([2, 120])
     const { search } = many({ modelValue })
-    await until(() => search.selected.value.length === 2)
+    expect(search.selected.value.map((item) => item.label)).toEqual(['Загрузка…', 'Загрузка…'])
+    await until(() => search.selected.value[0]?.label !== 'Загрузка…')
     expect(search.selected.value.map((item) => item.label)).toEqual(['человек 002', 'человек 120'])
     expect(server.hits.length).toBe(1)
   })
@@ -453,7 +486,7 @@ describe('модель формы — в обе стороны', () => {
   test('модель вернули, пока читалась подпись другого значения: поздний ответ её не перетирает', async () => {
     const modelValue = ref<number | number[] | undefined>(3)
     const { search } = open({ modelValue, immediate: true })
-    await until(() => search.selected.value !== undefined)
+    await named(search)
     const slow = gate()
     server.intercept = () => slow.hold()
     modelValue.value = 120
@@ -461,13 +494,13 @@ describe('модель формы — в обе стороны', () => {
     modelValue.value = 3
     slow.release()
     await settle()
-    expect([modelValue.value, search.selected.value?.value]).toEqual([3, 3])
+    expect([modelValue.value, search.selected.value]).toEqual([3, { value: 3, label: 'человек 003' }])
   })
 
   test('`reset` и выбор следом: чистка модели не отменяет чтение подписи', async () => {
     const modelValue = ref<number | number[] | undefined>(3)
     const { search } = open({ modelValue, immediate: true })
-    await until(() => search.selected.value !== undefined)
+    await named(search)
     search.reset()
     await search.setSelectedByValue(130)
     expect([modelValue.value, search.selected.value?.value]).toEqual([130, 130])
@@ -484,7 +517,7 @@ describe('закрытое окно', () => {
     expect(server.hits.length).toBe(0)
 
     openRef.value = true
-    await until(() => search.selected.value !== undefined)
+    await named(search)
     expect(search.selected.value).toEqual({ value: 120, label: 'человек 120' })
     expect(model.value).toBe(120)
   })
@@ -494,16 +527,40 @@ describe('закрытое окно', () => {
     const { search } = open({ openRef: ref(false), modelValue: model, immediate: true })
     await until(() => search.isInitialized.value)
     model.value = 120
-    await until(() => search.selected.value !== undefined)
+    await named(search)
     expect(search.selected.value).toEqual({ value: 120, label: 'человек 120' })
   })
 })
 
 describe('выбранное и форма', () => {
+  test('выбор раньше, чем пришли названия: прежнее выбранное на месте', async () => {
+    const slow = gate()
+    server.intercept = (url) => (url.searchParams.has('selectedIds') ? slow.hold() : undefined)
+    const modelValue = ref<number | number[] | undefined>([2, 130])
+    const { search } = many({ modelValue, immediate: true })
+    await search.loadInitial()
+    await until(() => askedIds().length === 1)
+    /* Поле возвращает всё выбранное вместе с новым, и заглушки в нём за названия не считаются. */
+    search.selected.value = [...search.selected.value, { value: 7, label: 'человек 007' }]
+    expect(modelValue.value).toEqual([2, 130, 7])
+    slow.release()
+    await until(() => search.selected.value.every(({ label }) => label !== 'Загрузка…'))
+    expect(search.selected.value.map(({ label }) => label)).toEqual(['человек 002', 'человек 130', 'человек 007'])
+  })
+
+  test('значение строкой из адреса становится таким, как в выдаче: поле ищет вариант строгим равенством', async () => {
+    const modelValue = ref<string | number | (string | number)[] | null | undefined>('3')
+    const { search } = run(() =>
+      useSelectSearch<string | number>({ endpoint: '/api/people', initialLimit: 20, modelValue, immediate: true }),
+    )
+    await search.loadInitial()
+    expect(modelValue.value).toBe(3)
+  })
+
   test('значение дальше первой выдачи дочитывается по selectedIds, модель формы цела', async () => {
     const modelValue = ref<number | number[] | undefined>(120)
     const { search } = open({ modelValue, immediate: true })
-    await until(() => search.selected.value !== undefined)
+    await named(search)
     expect(search.selected.value).toEqual({ value: 120, label: 'человек 120' })
     expect(search.items.value[0]?.value).toBe(120)
     expect(modelValue.value).toBe(120)
@@ -597,22 +654,39 @@ describe('labelOf: слова чужого значения', () => {
     expect(askedIds()).toEqual(['130,131'])
   })
 
-  test('без сети слов нет, а со связью следующий вопрос отвечает', async () => {
-    const { search } = open({ request: () => Promise.reject(new TypeError('Failed to fetch')) })
+  test('сервер лежит: шаблон, нарисованный двадцать раз, спрашивает один; ожил — отвечает повтор полоски', async () => {
+    server.intercept = () => Response.json({ message: 'нет' }, { status: 500 })
+    const { search } = open()
     expect(search.labelOf(120)).toBeUndefined()
-    await settle()
-    expect(search.labelOf(120)).toBeUndefined()
+    await until(() => [...directReads].at(-1)?.error() !== undefined)
+    for (let draw = 0; draw < 20; draw += 1) expect(search.labelOf(120)).toBeUndefined()
+    expect(askedIds()).toEqual(['120'])
 
-    const online = open().search
-    server.intercept = () => {
-      server.intercept = undefined
-      return Response.json({}, { status: 400 })
-    }
-    online.labelOf(120)
-    await until(() => server.hits.length === 1)
-    await settle()
-    online.labelOf(120)
-    await until(() => online.labelOf(120) === 'человек 120')
+    server.intercept = undefined
+    await [...directReads].at(-1)!.retry()
+    await until(() => search.labelOf(120) === 'человек 120')
+    expect([...directReads].at(-1)!.error()).toBeUndefined()
+  })
+
+  test('отказ без сети: сеть вернулась — следующий вопрос спрашивает, не дожидаясь срока', async () => {
+    offline()
+    const { search } = open({ request: () => Promise.reject(new TypeError('Failed to fetch')) })
+    search.labelOf(120)
+    await until(() => [...directReads].at(-1)?.error() !== undefined)
+    let asked = 0
+    const again = open({
+      request: () => {
+        asked += 1
+        return Promise.reject(new TypeError('Failed to fetch'))
+      },
+    }).search
+    again.labelOf(120)
+    await until(() => [...directReads].at(-1)?.error() !== undefined)
+    again.labelOf(120)
+    expect(asked).toBe(1)
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+    again.labelOf(120)
+    expect(asked).toBe(2)
   })
 
   test('записи, которой ручка не отдаёт, — «Нет в списке», и второй раз её не спрашивают', async () => {
@@ -649,8 +723,67 @@ describe('labelOf: слова чужого значения', () => {
   })
 })
 
-describe('сбой выдачи — строкой списка', () => {
+describe('ожидание и сбой выдачи — строкой списка', () => {
   const down = () => Response.json({ message: 'нет' }, { status: 500 })
+
+  test('первая выдача ещё едет: «Загрузка…», а не «Нет данных»; после сбоя «Повторить» — снова она', async () => {
+    const { search } = open()
+    const [first, second] = [gate(), gate()]
+    server.intercept = () => first.hold()
+    void search.loadInitial()
+    await until(() => server.hits.length === 1)
+    expect(labels(search)).toEqual(['Загрузка…'])
+    server.intercept = down
+    first.release()
+    search.reset()
+    await search.loadInitial()
+    expect(labels(search)).toEqual(FAILED)
+
+    server.intercept = () => second.hold()
+    search.items.value.at(-1)!.onSelect!(new Event('select', { cancelable: true }))
+    await until(() => labels(search).at(-1) === 'Загрузка…')
+    second.release()
+    await until(() => search.items.value.length === 20)
+  })
+
+  test('`options` — только варианты: первый из них годится формой по умолчанию', async () => {
+    const { search } = open()
+    server.intercept = down
+    await search.loadInitial()
+    expect(search.items.value).toHaveLength(FAILED.length)
+    expect(search.options.value).toEqual([])
+    server.intercept = undefined
+    search.reset()
+    await search.loadInitial()
+    expect(search.options.value).toEqual(search.items.value)
+    expect(search.options.value).toHaveLength(20)
+  })
+
+  test('сменился родитель зависимого списка: варианты прежнего убраны сразу, а не после ответа', async () => {
+    const parent = ref(1)
+    const { search } = open({ queryParams: () => ({ parent: parent.value }) })
+    await search.loadInitial()
+    const slow = gate()
+    server.intercept = () => slow.hold()
+    parent.value = 2
+    await until(() => server.hits.length === 2)
+    expect(labels(search)).toEqual(['Загрузка…'])
+    expect(search.options.value).toEqual([])
+    slow.release()
+    await until(() => search.options.value.length === 20)
+  })
+
+  test('подпись выбранного не дочиталась -> её спрашивает следующая удачная выдача', async () => {
+    const form = ref<number>()
+    const { search } = open({ modelValue: form })
+    server.intercept = down
+    form.value = 120
+    await until(() => labels(search).includes('Не загружено'))
+    server.intercept = undefined
+    await search.loadInitial()
+    await until(() => labels(search).includes('человек 120'))
+    expect(form.value).toBe(120)
+  })
 
   test('список ещё не приходил: выбранное на месте, следом слова о сбое; «Повторить» читает заново', async () => {
     const form = ref<number>()
@@ -662,7 +795,7 @@ describe('сбой выдачи — строкой списка', () => {
 
     server.intercept = undefined
     const event = new Event('select', { cancelable: true })
-    Reflect.apply(Reflect.get(search.items.value.at(-1)!, 'onSelect'), undefined, [event])
+    search.items.value.at(-1)!.onSelect!(event)
     await until(() => search.items.value.length === 20)
     expect(event.defaultPrevented, 'иначе список закрылся бы, а строка стала бы выбором').toBe(true)
     expect(form.value).toBe(7)
@@ -687,6 +820,76 @@ describe('сбой выдачи — строкой списка', () => {
     search.searchTerm.value = ''
     await nextTick()
     expect(search.items.value).toHaveLength(20)
+  })
+
+  test('сервер ожил, «Повторить» — «Не загружено» сменилось названием, и в выдаче и вне её', async () => {
+    const modelValue = ref<number | number[] | undefined>([3, 120])
+    server.intercept = down
+    const { search } = many({ modelValue, immediate: true })
+    await until(() => search.selected.value.every(({ label }) => label === 'Не загружено'))
+    server.intercept = undefined
+    await search.retry()
+    await until(() => search.selected.value.every(({ label }) => label !== 'Не загружено' && label !== 'Загрузка…'))
+    expect(search.selected.value.map(({ label }) => label)).toEqual(['человек 003', 'человек 120'])
+    expect(search.labelOf(120)).toBe('человек 120')
+    expect(modelValue.value).toEqual([3, 120])
+  })
+
+  test('выдача цела, а название не прочиталось -> об этом знает полоска, и её повтор спрашивает только его', async () => {
+    const modelValue = ref<number | number[] | undefined>(120)
+    server.intercept = (url) => (url.searchParams.has('selectedIds') ? down() : undefined)
+    const { search } = open({ modelValue, immediate: true })
+    await named(search)
+    expect(search.selected.value?.label).toBe('Не загружено')
+    const reading = [...directReads].at(-1)!
+    expect(reading.error()).toBeDefined()
+    server.intercept = undefined
+    const before = server.hits.length
+    await reading.retry()
+    expect(server.hits.length).toBe(before + 1)
+    expect(search.selected.value?.label).toBe('человек 120')
+    expect(reading.error()).toBeUndefined()
+  })
+
+  test('найденное поиском не выдаёт себя за весь список: поиск стёрли, а выдача снова упала', async () => {
+    const { search } = open({ searchDebounce: 0 })
+    server.intercept = (url) => (url.searchParams.has('search') ? undefined : down())
+    await search.loadInitial()
+    search.searchTerm.value = '120'
+    await until(() => labels(search)[0] === 'человек 120')
+    search.searchTerm.value = ''
+    await until(() => labels(search)[0] === FAILED[0])
+    expect(labels(search)).toEqual(FAILED)
+  })
+
+  test('упал поиск, нажали «Повторить» -> «Загрузка…», а не те же слова о сбое', async () => {
+    const { search } = open({ searchDebounce: 0 })
+    await search.loadInitial()
+    server.intercept = down
+    search.searchTerm.value = '12'
+    await until(() => search.failure.value !== undefined)
+    const slow = gate()
+    server.intercept = () => slow.hold()
+    void search.retry()
+    await until(() => search.isLoading.value)
+    expect(labels(search)).toEqual(['Не удалось загрузить список', 'Загрузка…'])
+    slow.release()
+    await until(() => labels(search)[0] === 'человек 012')
+  })
+
+  test('ответ после «Повторить» пришёл мигом -> полсекунды на том же месте строка, которую не выбрать', async () => {
+    server.intercept = down
+    const { search } = open()
+    await search.loadInitial()
+    server.intercept = undefined
+    search.items.value.at(-1)!.onSelect!(new Event('select', { cancelable: true }))
+    await until(() => search.isInitialized.value)
+    expect(search.options.value).toHaveLength(20)
+    expect(search.items.value.map(({ type, label }) => [type, label])).toEqual([
+      ['label', 'Не удалось загрузить список'],
+      ['label', 'Загрузка…'],
+    ])
+    await until(() => search.items.value.length === 20)
   })
 
   test('страница говорит о сбое сама -> список молчит', async () => {

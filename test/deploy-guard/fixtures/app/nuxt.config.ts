@@ -30,7 +30,7 @@ export default defineNuxtConfig({
     },
   ],
   ssr: false,
-  /* Как ставит пакет (src/defaults/setup.ts). */
+  /* Меню само ничего не качает: сценариям нужна страница, чей чанк ещё не грузили. */
   experimental: { defaults: { nuxtLink: { prefetchOn: { interaction: true, visibility: false } } } },
   buildDir: `.nuxt/${build}`,
   compatibilityDate: '2026-12-01',

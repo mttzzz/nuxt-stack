@@ -6,6 +6,8 @@ import { type App, until } from './app.ts'
 declare global {
   /** Отдаёт событие guard тесту; ставит `openTab`. */
   var reportToTest: (type: string, detail: unknown) => void
+  /** «Повторить» из последнего `app:page-unreachable`; ставит `openTab`. */
+  var openAgain: () => void
 }
 
 export interface Tab {
@@ -18,6 +20,8 @@ export interface Tab {
   timeouts: LoadTimeoutDetail[]
   /** `vite:preloadError` за всю жизнь вкладки: было ли приложение смонтировано, когда страница узнала о сбое чанка. */
   failures: { vueMounted: boolean }[]
+  /** `app:page-unreachable` за всю жизнь вкладки. */
+  unreachable: unknown[]
   /** Обрывать запросы файла до `restore()`. */
   drop: (file: string) => Promise<void>
   restore: () => Promise<void>
@@ -39,10 +43,12 @@ export async function openTab(browser: Browser, app: App, { hasTouch = false } =
   const reports: Tab['reports'] = []
   const timeouts: LoadTimeoutDetail[] = []
   const failures: Tab['failures'] = []
+  const unreachable: unknown[] = []
   const events: Record<string, unknown[]> = {
     'app:chunk-reload-blocked': reports,
     'app:load-timeout': timeouts,
     'vite:preloadError': failures,
+    'app:page-unreachable': unreachable,
   }
 
   page.on('request', (request) => {
@@ -64,6 +70,11 @@ export async function openTab(browser: Browser, app: App, { hasTouch = false } =
         }
       })
     }
+    addEventListener('app:page-unreachable', (event) => {
+      if (!(event instanceof CustomEvent)) return
+      globalThis.openAgain = event.detail.retry
+      reportToTest('app:page-unreachable', null)
+    })
     addEventListener('vite:preloadError', () => {
       reportToTest('vite:preloadError', { vueMounted: document.querySelector('[data-v-app]') !== null })
     })
@@ -94,6 +105,7 @@ export async function openTab(browser: Browser, app: App, { hasTouch = false } =
     reports,
     timeouts,
     failures,
+    unreachable,
     hold,
     async drop(file) {
       await page.route(`**/_nuxt/${file}`, (route) => route.abort('connectionreset'))
