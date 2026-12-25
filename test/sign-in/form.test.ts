@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { Browser, BrowserContext, BrowserContextOptions, Locator, Page } from 'playwright-core'
@@ -32,6 +33,15 @@ afterAll(async () => {
   await server.exited
   await removeFixture(dir)
 })
+
+/* Имя файла сборки с этим текстом. */
+async function chunkWith(text: string): Promise<string> {
+  const assets = join(dir, '.output/public/_nuxt')
+  for (const name of await readdir(assets)) {
+    if (name.endsWith('.js') && (await Bun.file(join(assets, name)).text()).includes(text)) return name
+  }
+  throw new Error(`в сборке нет файла с текстом «${text}»`)
+}
 
 interface Answer {
   status?: number
@@ -106,6 +116,17 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(new URL(page.url()).search).toBe('?tab=open')
     expect(calls).toEqual([{ send: { email: EMAIL } }, { verify: { email: EMAIL, code: '012340' } }])
     expect(problems).toEqual([])
+  })
+
+  test('пока человек ищет письмо, едет код страницы, на которую он вернётся', async () => {
+    const { page } = await open('/auth/signin?redirect=/orders?tab=open')
+    const chunk = await chunkWith('Заказы')
+    const isLoaded = (file: string): boolean =>
+      performance.getEntriesByType('resource').some((entry) => entry.name.endsWith(file))
+    expect(await page.evaluate(isLoaded, chunk)).toBe(false)
+    await toCode(page)
+    await page.waitForFunction(isLoaded, chunk)
+    expect(await cells(page).count()).toBe(6)
   })
 
   test.each(['user@example', 'user@example.com,', 'user@example..com', '<user@example.com>'])(

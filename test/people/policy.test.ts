@@ -136,7 +136,9 @@ describe('закреплённый владелец', () => {
 test('поле, которое забыли прочитать, — ошибка, а не «можно»', () => {
   const { id, role, email } = admin
   expect(() => ladder.can(as(chief), { id, role }, 'ban')).toThrow('email')
+  // @ts-expect-error -- роль у цели обязательна
   expect(() => ladder.can(as(chief), { id, email }, 'ban')).toThrow('role')
+  // @ts-expect-error -- и у того, кого заводят
   expect(() => ladder.can(as(chief), { email }, 'create')).toThrow('role')
   /* Владельца нет — и почта правилу не нужна. */
   expect(definePeoplePolicy({ outranks: byRank(['user', 'admin', 'chief']) }).can(as(chief), { id, role }, 'ban')).toBe(

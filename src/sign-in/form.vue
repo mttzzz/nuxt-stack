@@ -3,12 +3,13 @@
    проекта; логотип, фон и слова — пропсы и слоты. Свои стили — обычный CSS: Tailwind проекта классов пакета не читает, а значок из
    пакета не попал бы в набор иконок сборки. */
 
-import { navigateTo, useNuxtApp, useRoute } from 'nuxt/app'
+import { navigateTo, preloadRouteComponents, useNuxtApp, useRoute } from 'nuxt/app'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import { UAlert, UButton, UFormField, UInput, UPinInput, USeparator } from '#components'
 
 import { useSignInReturn } from '../access/client/index.ts'
+import { pageAfterSignIn } from '../access/client/sign-in.ts'
 import { ADDRESS } from './address.ts'
 import { type AuthAnswer, type AuthFailure, type AuthFetchOptions, type SignInStep, useOtpSignIn } from './index.ts'
 
@@ -93,7 +94,13 @@ const {
     return depart()
   },
 })
-depart = leave === undefined ? useSignInReturn({ route: useRoute(), navigate: navigateTo, busy }) : () => leave()
+const route = useRoute()
+depart = leave === undefined ? useSignInReturn({ route, navigate: navigateTo, busy }) : () => leave()
+/* Письма человек ждёт дольше, чем едет код страницы, на которую он вернётся: после последней цифры она откроется сразу. */
+watch(step, (at) => {
+  const next = leave === undefined && at === 'code' ? pageAfterSignIn(route.query) : undefined
+  if (next !== undefined) void preloadRouteComponents(next)
+})
 
 /* Форма бывает и в готовом HTML, и пока едет приложение, в ней уже печатают, а менеджер паролей — подставляет. Читаем поле раньше, чем Vue
    запишет в него своё. Только при первом открытии: при переходе на экране ещё прежняя страница. */
