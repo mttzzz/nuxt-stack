@@ -23,7 +23,7 @@ export const SECRETS: readonly TextRule[] = [
     /(auth_date(?:=|%(?:25)*3D)\d+[^\s"\\]*?(?:&|%(?:25)*26)hash(?:=|%(?:25)*3D))[\da-f]{64}/gi,
     '$1[Filtered]',
   ],
-  /* Пароль в адресе: `postgresql://user:пароль@host`. */
+  /* A password inside an address: between `user:` and `@host`. */
   // oxlint-disable-next-line prefer-named-capture-group -- именованных групп в ES5 нет
   [/(:\/\/[^\s:/?#@"\\]*:)[^\s/?#@"\\]+@/g, '$1[Filtered]@'],
 ]

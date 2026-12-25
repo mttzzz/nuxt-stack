@@ -143,7 +143,8 @@ export default defineNuxtPlugin((nuxtApp) => {
 - `meta` действует у места: у `useQuery` со своей пометкой, а не у всех, кто читает тот же ключ. Счётчик в меню молчит, а вкладка, которая эти
   данные и показывает, — нет.
 - Слова «ничего не найдено» под полоской с ней спорят: показывайте их, только когда ответ пришёл. Rows given to a `UTable` as
-  `undefined` do not keep it silent: it takes them for an empty list and writes «Нет данных».
+  `undefined` do not keep it silent: it takes them for an empty list and writes «Нет данных». So does a slot `#empty` that renders nothing, and
+  `USelectMenu` and `UInputMenu` do the same: put an element there (`<div v-else />`).
 - Каркас без `UDashboardNavbar` ставит полоску сам, под своей шапкой: `import ReadNotice from '@mttzzz/nuxt-stack/query/notice'`. Ставьте её вне
   ветки «данные есть»: рядом с заготовками загрузки она говорит о сервере, который молчит. Забыть полоску не даст гард `readNotice`, а места он
   не видит.
