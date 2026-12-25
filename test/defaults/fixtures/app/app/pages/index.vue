@@ -1,3 +1,3 @@
 <template>
-  <div>defaults</div>
+  <div>главная</div>
 </template>

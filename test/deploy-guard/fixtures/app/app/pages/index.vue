@@ -20,8 +20,20 @@ const link = ref(false)
     <NuxtLink
       v-if="link"
       to="/about"
+      prefetch-on="visibility"
     >
       about link
     </NuxtLink>
+    <!-- Меню портала: код страниц едет, когда на ссылку навели. -->
+    <nav>
+      <NuxtLink
+        v-for="name in ['about', 'styled', 'settings']"
+        :key="name"
+        :to="`/${name}`"
+      >
+        menu {{ name }}
+      </NuxtLink>
+    </nav>
+    <input data-testid="draft" />
   </div>
 </template>

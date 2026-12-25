@@ -68,6 +68,8 @@ export const logOf = ({ root }: FakeProject): string => readFileSync(join(root, 
 
 function follow(project: FakeProject, name: string, running: Running): Run {
   const mark = join(project.root, `.tmp/running-${name}`)
+  /* Файл появляется раньше, чем в нём сборка. */
+  const buildOf = (): string => (existsSync(mark) ? readFileSync(mark, 'utf8') : '')
   let isOver = false
   void (async () => {
     await running.exited
@@ -76,9 +78,10 @@ function follow(project: FakeProject, name: string, running: Running): Run {
   return {
     ...running,
     async started() {
-      await until(`прогон «${name}» начался`, () => existsSync(mark) || isOver, 60_000)
-      if (!existsSync(mark)) throw new Error(`прогон «${name}» вышел, не начавшись:\n${running.output()}`)
-      return readFileSync(mark, 'utf8')
+      await until(`прогон «${name}» начался`, () => buildOf() !== '' || isOver, 60_000)
+      const build = buildOf()
+      if (build === '') throw new Error(`прогон «${name}» вышел, не начавшись:\n${running.output()}`)
+      return build
     },
     finish() {
       project.write(`.tmp/finish-${name}`, '')

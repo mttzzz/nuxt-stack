@@ -178,16 +178,13 @@ describe('повторы', () => {
 })
 
 describe('head', () => {
-  it('размер, тип и дата', async () => {
-    const { storage } = fakeS3([
-      ok('1234', { 'content-type': 'image/jpeg', 'last-modified': 'Wed, 25 Nov 2026 10:00:00 GMT' }),
-    ])
+  it('размер, тип, сжатие и дата', async () => {
+    const headers = { 'content-type': 'image/jpeg', 'last-modified': 'Wed, 25 Nov 2026 10:00:00 GMT' }
+    const { storage } = fakeS3([ok('1234', headers), ok('1234', { ...headers, 'content-encoding': 'br' })])
+    const stored = { size: 4, contentType: 'image/jpeg', lastModified: new Date('2026-11-25T10:00:00Z') }
 
-    expect(await storage.head('a')).toEqual({
-      size: 4,
-      contentType: 'image/jpeg',
-      lastModified: new Date('2026-11-25T10:00:00Z'),
-    })
+    expect(await storage.head('a')).toEqual({ ...stored, contentEncoding: null })
+    expect(await storage.head('a')).toEqual({ ...stored, contentEncoding: 'br' })
   })
 
   it('404 — объекта нет, 403 — сбой: «нет» и «не сумели узнать» не смешиваются', async () => {

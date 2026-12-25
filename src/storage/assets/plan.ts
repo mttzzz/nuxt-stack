@@ -39,7 +39,7 @@ export function planAssetUpload(path: string): PlannedAsset {
 }
 
 /** Публикуется то, что браузер просит с `cdnURL`. Карты — никогда: в публичном бакете они раскрыли бы исходники, если сборка их
- *  не удалила. Заранее сжатые копии там мусор: сжимает сам CDN. */
+ *  не удалила. Сжатые копии — не под своим именем: их никто не просит, `.br` едет под именем самого файла. */
 export function isPublishableAsset(path: string): boolean {
   return ASSETS_PREFIXES.some((prefix) => path.startsWith(prefix)) && !/\.(?:map|br|gz|zst)$/iu.test(path)
 }
