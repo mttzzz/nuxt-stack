@@ -3,8 +3,9 @@ import { addRouteMiddleware, defineNuxtPlugin, useRouter, useRuntimeConfig } fro
 import layouts from '#build/layouts'
 import { namedMiddleware } from '#build/middleware'
 
-import { CHUNK_RELOAD_BLOCKED_EVENT } from '../events.ts'
+import { CHUNK_RELOAD_BLOCKED_EVENT, PAGE_UNREACHABLE_EVENT } from '../events.ts'
 import { createChunkGuard } from './chunk-guard.ts'
+import { firstScreen } from './first-screen.client.ts'
 import { loadState } from './load-state.ts'
 
 /* Сбои чанков после монтирования; до него их ведёт inline-скрипт (inline/dead-load.ts). Ошибку guard не гасит: импорт падает
@@ -64,7 +65,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     })
   }
   /* Прокси, а не обёртка: функцией бывает и сам компонент страницы, и он обязан остаться собой. */
-  function watchLoads(holder: Record<string, unknown>, keys = Object.keys(holder)): void {
+  function watchLoads(holder: Record<string, unknown>, keys = Object.keys(holder), isPage = false): void {
     for (const key of keys) {
       const load = holder[key]
       if (typeof load !== 'function') continue
@@ -73,18 +74,23 @@ export default defineNuxtPlugin((nuxtApp) => {
         get(target, name): unknown {
           return name === 'toString' ? () => String(target) : Reflect.get(target, name)
         },
-        apply(target, self, args) {
-          const result: unknown = Reflect.apply(target, self, args)
-          if (result instanceof Promise) {
-            pageLoads += 1
-            result.then(loaded, loaded)
+        apply(target, self, args): unknown {
+          function run(): unknown {
+            const result: unknown = Reflect.apply(target, self, args)
+            if (result instanceof Promise) {
+              pageLoads += 1
+              result.then(loaded, loaded)
+            }
+            return result
           }
-          return result
+          /* Вне перехода код страницы просит только предзагрузка. */
+          const isPrefetch = isPage && state!.phase === 'mounted' && !isNavigating
+          return (isPrefetch && firstScreen()?.then(run)) || run()
         },
       })
     }
   }
-  for (const { components } of router.getRoutes()) watchLoads(components ?? {})
+  for (const { components } of router.getRoutes()) watchLoads(components ?? {}, undefined, true)
   for (const layout of Object.values<Record<string, unknown>>(layouts)) watchLoads(layout, ['__asyncLoader'])
   watchLoads(namedMiddleware)
 
@@ -98,10 +104,18 @@ export default defineNuxtPlugin((nuxtApp) => {
       void guard.chunkFailed(error, { isAwaited: pageLoads === 0 || isNavigating })
     }
   })
-  router.onError((error, to) => {
-    if (to === latest) isNavigating = false
-    if (state.phase === 'mounted' && (to === latest || !started.has(to))) {
-      guard.navigationFailed(error, router.resolve(to.fullPath).href)
+  /* О новой неудаче скажет `onError`. */
+  const openAgain = (path: string): void => void router.push(path).catch(() => {})
+  /* Пока guard решает, переход ещё идёт: вердикт о самом чанке, придя раньше, тоже должен открыть его страницу. */
+  async function stopNavigation(error: unknown, path: string): Promise<void> {
+    const asked = latest
+    const isWanted = (): boolean => latest === asked
+    if (state!.phase === 'mounted' && (await guard.navigationFailed(error, router.resolve(path).href, isWanted))) {
+      window.dispatchEvent(new CustomEvent(PAGE_UNREACHABLE_EVENT, { detail: { retry: () => openAgain(path) } }))
     }
+    if (isWanted()) isNavigating = false
+  }
+  router.onError((error, to) => {
+    if (to === latest || !started.has(to)) void stopNavigation(error, to.fullPath)
   })
 })

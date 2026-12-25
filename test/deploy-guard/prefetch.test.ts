@@ -7,8 +7,8 @@ import { engines } from '../errors/helpers/browsers.ts'
 import { type App, assetWith, buildFixture, openApp, startUpstream, until, type Upstream } from './helpers/app.ts'
 import { openTab, type Tab } from './helpers/tab.ts'
 
-/* Код страницы едет, когда на ссылку навели мышь. Не доехал — человек этого не просил и заметить не должен: вкладка со всем набранным цела,
-   а страницу открывает щелчок. */
+/* Код страницы едет заранее, здесь — когда на ссылку навели мышь. Не доехал — человек этого не просил и заметить не должен: вкладка со всем
+   набранным цела, а страницу открывает щелчок. */
 
 setDefaultTimeout(60_000)
 
@@ -49,8 +49,11 @@ describe.each(engines)('$name', ({ launch }) => {
     }
     tab.page.on('response', (response) => seen(response.url(), response.request().resourceType(), response.status()))
     tab.page.on('requestfailed', (request) => seen(request.url(), request.resourceType(), 0))
+    await tab.page.clock.install()
     await tab.open('/')
     await tab.page.getByTestId('draft').fill('набранное')
+    /* Предзагрузка ждёт первого экрана. */
+    await tab.page.clock.fastForward(3000)
     return { app, tab, probes }
   }
 

@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 
+import { getCurrentScope } from '@sentry/bun'
 import type { BetterAuthPlugin } from 'better-auth'
 import { createAuthEndpoint, createAuthMiddleware } from 'better-auth/api'
 import { admin, customSession, jwt, organization } from 'better-auth/plugins'
@@ -154,20 +155,29 @@ describe('onClosed', () => {
     expect(closed).toEqual(['/reset-password/:token'])
   })
 
-  test('без неё о ручке говорит warn, то есть issue, а о выдуманном адресе — строка журнала', async () => {
+  test('без неё о ручке, которую зовёт своя страница, — warn, своя issue на каждую; о прочих — строка журнала', async () => {
     const lines: string[] = []
     const spies = (['info', 'warn'] as const).map((level) =>
       spyOn(console, level).mockImplementation((...args: unknown[]) => {
-        lines.push(`${level}: ${args.join(' ')}`)
+        const { fingerprint } = getCurrentScope().getScopeData()
+        lines.push([level, ...args, ...fingerprint].join(' '))
       }),
     )
     const { call } = startServer([portal(), novelty])
+    const fromPage = { headers: { 'sec-fetch-site': 'same-origin' } }
+    /* Сканер спросил раньше — забытую ручку это не прячет. */
     await call('/brand-new')
-    await call('/made-up')
+    await call('/brand-new', { headers: { 'sec-fetch-site': 'cross-site' } })
+    await call('/brand-new', fromPage)
+    await call('/brand-new', fromPage)
+    await call('/things/7', fromPage)
+    await call('/made-up', fromPage)
     for (const spy of spies) spy.mockRestore()
     expect(lines).toEqual([
-      'warn: [sign-in] ручка Better Auth закрыта, а её зовут: /brand-new',
-      'info: [sign-in] у Better Auth нет такого адреса: /made-up',
+      'info [sign-in] закрытая ручка Better Auth: /brand-new',
+      'warn [sign-in] страница зовёт закрытую ручку Better Auth: /brand-new {{ default }} /brand-new',
+      'warn [sign-in] страница зовёт закрытую ручку Better Auth: /things/:id {{ default }} /things/:id',
+      'info [sign-in] у Better Auth нет такого адреса: /made-up',
     ])
   })
 
@@ -217,16 +227,16 @@ describe('запрос кода', () => {
       hooks: {
         before: createAuthMiddleware(async (ctx) => {
           if (ctx.path !== '/email-otp/send-verification-otp') return undefined
-          const email = String(ctx.body.email).trim().toLowerCase()
           if (ctx.headers?.get('x-moved') === '1') throw ctx.error('BAD_REQUEST', { code: 'EMAIL_CHANGED' })
-          return { context: { body: { ...ctx.body, email } } }
+          ctx.body.email = String(ctx.body.email).replace('+work@', '@')
+          return undefined
         }),
       },
     })
     for (let attempt = 0; attempt < 3; attempt += 1) {
       expect((await askCode('anna@example.com', { 'x-moved': '1' })).status).toBe(400)
     }
-    expect((await askCode('  Anna@Example.com ')).status).toBe(200)
+    expect((await askCode('anna+work@example.com')).status).toBe(200)
     expect(letters.map(({ email }) => email)).toEqual(['anna@example.com'])
     expect((await askCode('anna@example.com')).status).toBe(429)
   })
@@ -322,6 +332,10 @@ describe('openPaths', () => {
       disabledPaths: [...CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH],
     })
     await expect(openPaths(auth)).rejects.toThrow(REVOKE_OTHER_SESSIONS_PATH)
+  })
+
+  test('вход, который не запускается, списка не отдаёт', async () => {
+    await expect(openPaths(startServer([admin(), portal()]).auth)).rejects.toThrow('portal() — первым')
   })
 
   test('без плагина проверять нечего — тоже ошибка', async () => {
