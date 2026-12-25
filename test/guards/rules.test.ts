@@ -2233,6 +2233,13 @@ it.each<[string, Changes, Record<string, string>?]>([
     },
   ],
   [
+    'an endpoint for tests is called by a test',
+    {
+      'server/api/test/reset.post.ts': EMPTY_ROUTE,
+      'test/helpers/db.ts': "export const reset = () => fetch(`${host}/api/test/reset`, { method: 'POST' })\n",
+    },
+  ],
+  [
     'a whole directory is called from outside',
     { 'server/api/hooks/bank.post.ts': EMPTY_ROUTE, 'server/api/hooks/mail.post.ts': EMPTY_ROUTE },
     { 'server/api/hooks/': 'the bank and the mail service' },

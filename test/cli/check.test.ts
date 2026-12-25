@@ -361,13 +361,13 @@ test.describe('оплата', () => {
 describe('чего нет на диске, то не проверено', () => {
   const scripts = { 'fmt:check': 'bun ok.ts' }
 
-  it('файл, который ведёт git, пропал — названо, и код не ноль', async () => {
+  it('файл, который ведёт git, пропал — названо, и код — свой, не красного', async () => {
     const project = createProject({ scripts, files: { ...OK, 'docs/a.md': '', 'docs/b.md': '', 'AGENTS.md': '' } })
     for (const file of ['docs/a.md', 'AGENTS.md']) project.remove(file)
     const { code, last } = await run(project, ['check'])
     expect(last).toStartWith('ПРОВЕРЕНО НЕ ВСЁ, здесь нет: AGENTS.md, docs/a.md — проверок 1, ')
     expect(project.result()).toMatchObject({ outcome: 'incomplete', missing: ['AGENTS.md', 'docs/a.md'] })
-    expect(code).toBe(1)
+    expect(code).toBe(3)
 
     /* Удалил сам — git это знает. */
     project.git('rm', '-q', '--cached', 'docs/a.md', 'AGENTS.md')
@@ -381,7 +381,7 @@ describe('чего нет на диске, то не проверено', () => 
     expect(last).toStartWith('ПРОВЕРЕНО НЕ ВСЁ, здесь нет: документы и другое, что дорожка не возит на эту машину — ')
     expect(last).toEndWith('коммит aaaaaaa')
     expect(project.result()).toMatchObject({ outcome: 'incomplete', commit: source })
-    expect(code).toBe(1)
+    expect(code).toBe(3)
   })
 
   it('красное важнее неполного', async () => {

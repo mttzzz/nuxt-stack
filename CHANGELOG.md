@@ -27,7 +27,7 @@ Everything below is optional.
   are green. Add `"check": "nuxt-stack check"`, name your own checks in `"nuxt-stack": { "check": ["test:docs"] }`, delete home-made "run everything"
   scripts.
   - Code 0 only when everything was checked. The last line and `.tmp/check/result.json` name the commit, what is not committed, the code, seconds and number
-    of tests of every step, and skipped tests by name. What this copy of the project does not have is named too, and the code is not zero. The fields are a
+    of tests of every step, and skipped tests by name. What this copy of the project does not have is named too, and the code is 3. The fields are a
     contract, see [docs/checks.md](docs/checks.md).
   - Ctrl+C stops everything it has started, exit code 130; only a stand build that has begun is finished, and the next run gets it ready.
   - `lefthook.yml` may keep one step instead of five to seven: `LANE_PLACE=<machine with the full checkout> sh scripts/hook-run.sh bun run check`.

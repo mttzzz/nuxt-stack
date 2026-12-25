@@ -44,6 +44,40 @@ describe('поломки', () => {
   })
 })
 
+test('one cause for the same cell of every row, whatever words of the data its id holds; another cell is another cause', async () => {
+  const kinds = async (rows: string) => {
+    const page = await browser.newPage(PHONE)
+    await page.setContent(`<body><table><tbody>${rows}</tbody></table>`)
+    await prepare(page)
+    const found = await call(page, 'measure', 'open')
+    await page.close()
+    return new Set(found.flatMap(({ rule, kind }) => (rule === 'сырой id' ? [kind] : [])))
+  }
+  const cell = (id: string) => `<td data-testid="${id}">3f2504e0-4f89-41d3-9a0c-0305e82c3301</td>`
+  const row = (...ids: string[]) => `<tr>${ids.map(cell).join('')}</tr>`
+
+  expect(
+    await kinds(row('note-edit-refusal', 'note-delete-refusal') + row('note-edit-call', 'note-delete-call')),
+  ).toEqual(new Set(['td[note-edit-*]', 'td[note-delete-*]']))
+  expect(await kinds(row('note-edit') + row('note-edit'))).toEqual(new Set(['td[note-edit]']))
+  /* Only one row has it, and it says nothing of the data. */
+  expect(await kinds(row('note-edit', 'note-late') + row('note-edit'))).toEqual(
+    new Set(['td[note-edit]', 'td[note-late]']),
+  )
+})
+
+test('a dark background under a photo is not a foreign theme, without the photo it is', async () => {
+  const page = await browser.newPage(DESK)
+  const tile = (inside: string) => `<div style="width:600px;height:400px;background:#111;margin:20px">${inside}</div>`
+  await page.setContent(
+    `<html class="light"><body>${tile('')}${tile('<canvas style="width:600px;height:390px"></canvas>')}`,
+  )
+  await prepare(page)
+  const found = await call(page, 'measure', 'open')
+  await page.close()
+  expect(found.filter(({ rule }) => rule === 'чужая тема')).toHaveLength(1)
+})
+
 describe('правильные страницы', () => {
   test.each(
     Object.keys(CORRECT).flatMap((path) => [[path, 'телефон', PHONE] as const, [path, 'компьютер', DESK] as const]),

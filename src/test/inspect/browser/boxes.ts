@@ -194,6 +194,8 @@ export function keepingScroll<T>(work: () => T): T {
   }
 }
 
+const ROW = 'tbody tr,li,[role="row"]'
+
 /** Как назвать элемент человеку. */
 export function labelOf(element: Element): string {
   const testId = element.getAttribute('data-testid')
@@ -204,7 +206,7 @@ export function labelOf(element: Element): string {
     element.getAttribute('placeholder') ||
     ''
   const name = `${element.tagName.toLowerCase()}${testId === null ? '' : `[${testId}]`}`
-  const row = element.closest('tbody tr, li, [role="row"]') ? ' (в строке списка)' : ''
+  const row = element.closest(ROW) ? ' (в строке списка)' : ''
   return `${name}${
     text
       ? ` «${text}»`
@@ -217,10 +219,31 @@ export function labelOf(element: Element): string {
 
 const isSteady = (name: string): boolean => /^[a-z][a-z-]*$/iu.test(name)
 
+const testIdsIn = (row: Element): string[] =>
+  [row, ...row.querySelectorAll('[data-testid]')].map((element) => steady(element.getAttribute('data-testid') ?? ''))
+
+/**
+ * An id may be made of the data of its row, and in words: `template-delete-refusal`, `template-delete-reminder`. Then only the part the other
+ * rows repeat names the place: `template-delete-*`. The part has to be the only such one in the row, or two buttons would become one.
+ */
+function testIdOf(element: Element): string {
+  const id = steady(element.getAttribute('data-testid') ?? '')
+  const row = element.closest(ROW)
+  const others = [...(row?.parentElement?.children ?? [])].filter((other) => other !== row).flatMap(testIdsIn)
+  if (row === null || others.length === 0 || others.includes(id)) return id
+  const words = id.split('-')
+  while (words.pop() !== undefined && words.length > 0) {
+    const start = `${words.join('-')}-`
+    if (!others.some((other) => other.startsWith(start))) continue
+    return testIdsIn(row).filter((own) => own.startsWith(start)).length === 1 ? `${start}*` : id
+  }
+  return id
+}
+
 function markOf(element: Element): string {
   const tag = element.tagName.toLowerCase()
   const attribute = (name: string): string => element.getAttribute(name) ?? ''
-  if (attribute('data-testid')) return `${tag}[${steady(attribute('data-testid'))}]`
+  if (attribute('data-testid')) return `${tag}[${testIdOf(element)}]`
   if (isSteady(element.id) && !/^(?:v|reka)-/u.test(element.id)) return `${tag}#${element.id}`
   if (attribute('name')) return `${tag}[name=${steady(attribute('name'))}]`
   if (attribute('data-slot')) return `${tag}{${attribute('data-slot')}}`
