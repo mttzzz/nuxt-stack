@@ -1,6 +1,8 @@
 import { addRendererPlugin, addServerTemplate, createResolver } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
+import { minifyInline } from './minify.ts'
+
 /* Скрипты прямо в разметке страницы. Вставляет их сервер, а не `app.head`: тот целиком едет и в браузерную сборку. Там скрипты лежали бы
    вторым экземпляром, а номер выпуска внутри них менял бы на каждой выкатке имя входного файла и всех, кто на него ссылается: вкладка
    качала бы заново код, в котором ничего не изменилось. */
@@ -23,15 +25,17 @@ export function addInlineScript(script: InlineScript, nuxt: Nuxt): void {
   }
   const own = [script]
   added.set(nuxt, own)
-  const tagsAt = (position: InlineScript['position']): string =>
-    own
+  /* `code` читается здесь, а не при добавлении: чей-то текст известен, только когда отработали все модули. */
+  async function tagsAt(position: InlineScript['position']): Promise<string> {
+    const tags = own
       .filter((item) => item.position === position)
-      .map(({ name, code }) => `<script data-nuxt-stack="${name}">${code}</script>`)
-      .join('')
+      .map(async ({ name, code }) => `<script data-nuxt-stack="${name}">${await minifyInline(code)}</script>`)
+    return JSON.stringify((await Promise.all(tags)).join(''))
+  }
   addServerTemplate({
     filename: '#nuxt-stack/inline-scripts',
-    getContents: () =>
-      `export const head = ${JSON.stringify(tagsAt('head'))}\nexport const bodyClose = ${JSON.stringify(tagsAt('bodyClose'))}\n`,
+    getContents: async () =>
+      `export const head = ${await tagsAt('head')}\nexport const bodyClose = ${await tagsAt('bodyClose')}\n`,
   })
   addRendererPlugin(createResolver(import.meta.url).resolve('./runtime/render.ts'))
 }
