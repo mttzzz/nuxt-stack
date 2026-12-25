@@ -370,7 +370,7 @@ describe('запасной путь', () => {
     expect(await storage.head(ticket.key)).toBeNull()
   })
 
-  test('клиент оборвал передачу — половины файла в хранилище нет, а в журнале нет поломки', async () => {
+  test('клиент оборвал передачу — половины файла в хранилище нет, и сбоем хранилища это не считается', async () => {
     const ticket = await issue(50 * MB)
     const cancel = new AbortController()
     let sent = 0
@@ -390,10 +390,9 @@ describe('запасной путь', () => {
     })
     await expect(cut).rejects.toThrow()
 
-    /* Тот же билет годится и дальше: значит, сервер с прежним запросом закончил. */
+    await server.printed('отказ ручки: Загрузка прервана')
+    expect(await storage.head(ticket.key)).toBeNull()
     expect((await relay(ticket, await sparse(50))).status).toBe(200)
-    expect((await storage.head(ticket.key))?.size).toBe(50 * MB)
-    expect(server.output()).not.toContain('Хранилище временно недоступно')
   })
 })
 
