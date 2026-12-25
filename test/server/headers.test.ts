@@ -259,12 +259,16 @@ test(
 
 describe('dev-сервер', () => {
   test(
-    'заголовки те же, но без HSTS: адрес dev открывают и через туннель',
+    'заголовки те же, но без HSTS: адрес dev открывают и через туннель; the ban on search is in the markup too',
     async () => {
-      const server = await startDev(await install(), {})
+      const server = await startDev(await install(), { config: { search: false } })
       servers.push(server)
 
-      expect(await headersOf(server, '/api/data')).toEqual([200, { ...SECURE, 'strict-transport-security': null }])
+      expect(await headersOf(server, '/api/data')).toEqual([
+        200,
+        { ...SECURE, 'strict-transport-security': null, 'x-robots-tag': 'noindex, nofollow' },
+      ])
+      expect(await (await fetch(server.origin)).text()).toContain('<meta name="robots" content="noindex, nofollow">')
     },
     BUILD_TIMEOUT_MS,
   )

@@ -356,6 +356,11 @@ describe.each(engines)('$name', ({ launch }) => {
       await slot('description', 'Нет сети.').waitFor()
       expect(await link().isVisible()).toBe(true)
 
+      /* Still offline: the notice must stay. Nuxt UI drops a toast 200 ms after its button closed it. */
+      await page.getByRole('button', { name: 'Повторить' }).click()
+      await page.waitForTimeout(800)
+      expect(await slot('title', 'Страница не открылась').count()).toBe(1)
+
       await page.context().setOffline(false)
       await page.getByRole('button', { name: 'Повторить' }).click()
       await target().waitFor()
