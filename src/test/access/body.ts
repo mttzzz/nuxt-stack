@@ -104,9 +104,9 @@ export function leavesOf(value: unknown, path: Path = []): Leaf[] {
 export function refusalOf({ status, text, json }: Answer, hide: (words: string) => string = (words) => words): string {
   const words = issuesOf(json).map(({ path = [], message = '' }) => `${path.join('.')}: ${message}`)
   const message = isFields(json) && typeof json.message === 'string' ? json.message : text
-  return `${status} «${hide(words.join('; ') || message)
+  return `${status} "${hide(words.join('; ') || message)
     .replaceAll(/\s+/gu, ' ')
-    .slice(0, 120)}»`
+    .slice(0, 120)}"`
 }
 
 /** The schema found nothing invalid in the body, even if the endpoint refused. */
@@ -168,7 +168,10 @@ export async function knownFilters(
   const known: Leaf[] = []
   for (const filter of others) {
     const filtered = await answerTo([filter])
-    if (filtered.status < 400 && contentOf(filtered) !== content) known.push(filter)
+    if (filtered.status >= 400 || contentOf(filtered) === content) continue
+    /* An answer that drifts by itself (an export stamped with the time) proves no filter: asked bare again, it has to be what it was. */
+    if (contentOf(await answerTo([])) !== content) return []
+    known.push(filter)
   }
   return known
 }
