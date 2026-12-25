@@ -1,10 +1,14 @@
 import { watch } from 'vue'
 
+import { isRead } from '../../request-kind.ts'
 import { sessionProblem, type UnavailableKind, unavailableKind } from '../session-problem.ts'
 import { currentAccess, isReadFailure, isSignedIn, whenAnswered } from './store.ts'
 
 export interface SessionHandlers {
-  /** Сервис временно недоступен. Сессия, скорее всего, жива: вкладку не уводим, действие можно повторить. */
+  /**
+   * Сервис временно недоступен, и действие человека не прошло. Сессия, скорее всего, жива: вкладку не уводим, действие можно повторить. О
+   * чтениях не приходит: о них говорит сам экран, а читают вкладки и без человека.
+   */
   unavailable: (kind: UnavailableKind) => void
   /**
    * Человек был вошедшим, а сессии больше нет — по любой причине: отозвана, истекла, пользователя удалили, вышли в соседней вкладке. Выход в
@@ -60,11 +64,11 @@ export function watchSession({ unavailable, ended }: SessionHandlers): void {
     if (isReadFailure(await whenAnswered(session, { fresh: true }))) unavailable('session')
   }
 
-  async function inspect(response: Response): Promise<void> {
+  async function inspect(response: Response, wasRead: boolean): Promise<void> {
     const body = await jsonOf(response)
     const kind = unavailableKind(response.status, body)
     if (kind !== undefined) {
-      unavailable(kind)
+      if (!wasRead) unavailable(kind)
     } else if (sessionProblem(response.status, body) === 'ended' && isSignedIn(session.value)) {
       /* Отказ приходит пачкой, а каждое новое чтение отменяло бы предыдущее. Гостю перечитывать нечего: для него 401 — не новость. */
       checking ??= check().finally(() => {
@@ -76,7 +80,9 @@ export function watchSession({ unavailable, ended }: SessionHandlers): void {
 
   async function watched(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const response = await original(input, init)
-    if ((response.status === 401 || response.status === 503) && isOurApi(input, response)) await inspect(response)
+    if ((response.status === 401 || response.status === 503) && isOurApi(input, response)) {
+      await inspect(response, isRead(input, init))
+    }
     return response
   }
   globalThis.fetch = Object.assign(watched, original)

@@ -19,7 +19,7 @@ export interface ReadTrouble {
   reads: readonly DirectRead[]
   /** С какого времени данные на экране не обновлялись; нет — они не пришли вовсе. */
   staleSince?: number
-  /** Другое чтение этой страницы удалось. */
+  /** Другое чтение этой страницы удалось; неважное (`ownFailure`: меню, счётчик) не в счёт. */
   isPartial: boolean
 }
 
@@ -54,7 +54,8 @@ export function readTrouble(client: QueryClient, before?: ReadTrouble): ReadTrou
   })
   if (queries.length + reads.length === 0) return undefined
   const isPartial =
-    shown.some(({ state }) => state.data !== undefined) || [...directReads].some((read) => read.hasData())
+    shown.some((query) => isExpected(query) && query.state.data !== undefined) ||
+    [...directReads].some((read) => read.hasData())
   /* Не пришло продолжение бесконечного списка: показанное свежее, не хватает следующей страницы. */
   const isMissing =
     reads.length > 0 ||

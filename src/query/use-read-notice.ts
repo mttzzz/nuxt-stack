@@ -82,14 +82,16 @@ export function useReadNotice() {
   }
 
   async function read(): Promise<void> {
-    if (trouble === undefined) return
+    if (client === undefined) return
+    /* Чтения падают вразнобой, а осмотр был до секунды назад: упавшее после него осталось бы неспрошенным. */
+    trouble = readTrouble(client, trouble)
     readAt = Date.now()
     await Promise.allSettled([
       /* `fetchMeta` помнит, что просили: у бесконечного списка — следующую страницу. */
-      ...trouble.queries.map((query) =>
+      ...(trouble?.queries ?? []).map((query) =>
         query.fetch(undefined, query.state.fetchMeta === null ? {} : { meta: query.state.fetchMeta }),
       ),
-      ...trouble.reads.map((one) => one.retry()),
+      ...(trouble?.reads ?? []).map((one) => one.retry()),
     ])
     look()
   }

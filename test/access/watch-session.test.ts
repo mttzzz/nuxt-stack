@@ -67,13 +67,25 @@ describe('503', () => {
     ['чужой JSON', () => Response.json({ error: 'overloaded' }, { status: 503 })],
   ])('шлюза (%s) — unavailable("gateway")', async (_name, answer) => {
     await start(signedIn(), answer)
-    expect((await fetch('/api/orders')).status).toBe(503)
+    expect((await fetch('/api/orders', { method: 'POST' })).status).toBe(503)
     expect(unavailable.mock.calls).toEqual([['gateway']])
+  })
+
+  /* Полоска перечитывает сама: уведомление всплывало бы на каждой её попытке. */
+  test.each([
+    ['приложения', UNAVAILABLE],
+    ['шлюза', () => new Response('no healthy upstream', { status: 503 })],
+  ])('%s на чтение — молчим: о нём говорит экран', async (_name, answer) => {
+    await start(signedIn(), answer)
+    await fetch('/api/orders')
+    await fetch('/api/orders', { method: 'head' })
+    await fetch(new Request('https://app.example.com/api/orders'))
+    expect(unavailable).not.toHaveBeenCalled()
   })
 
   test('нашего приложения о другом — дело вызвавшего кода', async () => {
     await start(signedIn(), () => refusal(503, 'QUEUE_DOWN'))
-    await fetch('/api/orders')
+    await fetch('/api/orders', { method: 'POST' })
     expect(unavailable).not.toHaveBeenCalled()
   })
 })
@@ -91,7 +103,7 @@ test.each<[string, RequestInfo | URL, boolean]>([
   ['чужой origin, Request', new Request('https://api.example.com/api/orders'), false],
 ])('чей ответ: %s', async (_name, input, ours) => {
   await start(signedIn(), UNAVAILABLE)
-  await fetch(input)
+  await fetch(input, { method: 'POST' })
   expect(unavailable).toHaveBeenCalledTimes(ours ? 1 : 0)
 })
 
@@ -99,7 +111,7 @@ test('ответ пришёл с другого адреса, после пер�
   await start(signedIn(), () =>
     Object.defineProperty(new Response('SlowDown', { status: 503 }), 'url', { value: 'https://cdn.example.com/a.pdf' }),
   )
-  await fetch('/api/files/1')
+  await fetch('/api/files/1', { method: 'POST' })
   expect(unavailable).not.toHaveBeenCalled()
 })
 

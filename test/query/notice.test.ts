@@ -120,6 +120,12 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(await words()).toEqual(['Часть данных не загрузилась', ...MISSING.slice(1)])
   })
 
+  test('удалось только неважное чтение (меню) -> для человека не загрузилось ничего', async () => {
+    await open('/?menu&quiet', say(500))
+    await strip().waitFor()
+    expect(await words()).toEqual(MISSING)
+  })
+
   test('повтор тоже упал -> полоска не мигает: ждёт ответа и остаётся', async () => {
     await open('/', say(500))
     await strip().waitFor()
@@ -194,6 +200,28 @@ describe.each(engines)('$name', ({ launch }) => {
       await pass(10 * 60_000)
       expect(reads).toBe(1)
     })
+  })
+
+  test('второе чтение упало после осмотра -> «Повторить» спрашивает и его', async () => {
+    const { promise: isLet, resolve: letGo } = Promise.withResolvers<undefined>()
+    await open('/pair', async (route) => {
+      if (route.request().url().includes('second')) await isLet
+      await say(500)(route)
+    })
+    await strip().waitFor()
+    /* Часы стоят: следующего осмотра не будет. */
+    await page.clock.pauseAt(new Date(Date.now() + 2000))
+    const refused = page.waitForResponse('**/api/orders?second')
+    letGo(undefined)
+    await refused
+    await page.waitForTimeout(300)
+
+    answer = say(200)
+    await page.getByRole('button', { name: 'Повторить' }).click()
+
+    await page.getByText('чтений: 2').waitFor()
+    await strip().waitFor({ state: 'detached' })
+    expect(asked.toSorted()).toEqual(['?first', '?first', '?second', '?second'])
   })
 
   test('чтение повторяет кто-то другой -> полоска до ответа не пропадает', async () => {
