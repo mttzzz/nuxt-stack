@@ -107,6 +107,8 @@ describe.each(engines)('$name', ({ launch }) => {
       },
       () => edges(target),
     )
+  /* Два поворота подряд движок под нагрузкой сводит к одному размеру: страница поворота не увидит. */
+  const turned = () => page.waitForFunction(() => sessionStorage.getItem('nuxt-stack:screen-turned') !== null)
   const field = (name: string) => page.getByLabel(name, { exact: true })
   const header = () => page.getByTestId('header')
   const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
@@ -237,6 +239,7 @@ describe.each(engines)('$name', ({ launch }) => {
     await keyboard(null)
 
     await page.setViewportSize({ width: 874, height: 402 })
+    await turned()
     await page.setViewportSize({ width: 402, height: 812 })
     await field('сообщение').click()
     /* Телефон называет закрытой одну полоску над клавишами. */
@@ -252,7 +255,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await open('/bare', { viewport: { width: 402, height: 812 }, userAgent }, true)
       await field('почта').waitFor()
       await page.setViewportSize({ width: 874, height: 402 })
-      await page.waitForFunction(() => sessionStorage.getItem('nuxt-stack:screen-turned') !== null)
+      await turned()
     })
 
     test('страница без каркаса прокручивается к полю и потом возвращается', async () => {
