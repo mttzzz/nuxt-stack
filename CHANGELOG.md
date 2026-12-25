@@ -96,6 +96,7 @@ Everything below is optional.
     get there: your middleware no longer runs for a guest on a closed page;
   - a test that waits for the app to take a guest away from a closed page will see a 302;
   - a visible e-mail field no longer means that the app has started: wait for the button «Получить код» to become enabled, or for what your test is about;
+  - a test of the address after a retried load proves something only once the app has started: before that the address is clean for a moment by itself;
   - a test that breaks a chunk of the sign-in page: the page now names more files in `modulepreload` than the app imports at the start, so check that the chunk you
     break really is needed, or the test is green for no reason;
   - a test that forbids `console.error` and blocks chunks: let through `Hydration completed but contains mismatches.` and `[NUXT_E1005]`.
