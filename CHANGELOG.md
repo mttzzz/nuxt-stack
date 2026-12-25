@@ -6,6 +6,21 @@
   5.3 and more. The dark theme and the shades a project has set itself (`--ui-success`, `--ui-warning`, `--ui-error`) stay.
 - **New guard `browserTooltips`:** `title` on an HTML tag, `UButton`, `UIcon` and the like shows the browser's own tooltip. Put `UTooltip` around the element, and
   `aria-label` on a button without words; until then write the number down as `known`.
+- **The phone width at the end of an e2e test no longer makes things up.** With an anchored popup open, a keyboard the test drew or the sides
+  of a turned phone emulated, the address is loaded anew on a phone instead of resizing the page (a test that answers requests itself is not
+  measured there then). The phone width now runs the touch rules too: with a known-findings file, tests may fail on new findings such as a
+  button seen only under a mouse.
+- **Pictures of findings.** Each new cause with an element has a crop around it in `.tmp/inspect/pictures/`, path in the JSON (`picture`) and
+  in the console.
+- **One sign-in per role.** `signIn` in `test/pages.ts` is called once for each role, and the role's windows share the cookies and
+  `localStorage` it left. A session kept only in `sessionStorage` or added by an init script is not carried over.
+- **Big tables are measured fast.** Rows with `data-testid` no longer make the cost grow with their square (the covered-button check of a
+  1000-row table went from 2.6 s to 24 ms), so tables stop falling out of the end-of-test time limit. The limit is 5 s now, and every page that did not fit it is listed.
+- **Fewer false findings:** words under a notice are not "glued" to it; a pinned column does not "cover" what scrolls aside; a saturated
+  warning block is not a foreign theme; a forwarding page names where a signed-in user lands; `inspect --only` with `axe-core` no longer
+  stops on a long page of cards.
+- **More cards found:** behind a data row under a group header, a button that opens the card without a menu, a drag handle drawn without a
+  button.
 
 ## 3.9.0
 
