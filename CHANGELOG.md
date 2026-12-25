@@ -81,10 +81,17 @@ Everything below is optional.
     of the HTML and the `noScripts` rule.
   - The check is `/test/open-pages`: `formPage(url)` and `documentPage(url, { text, scripts, status })`, one line of a test per address.
 
+  - A page is drawn for `?redirect=`, for what counters append (`utm_*`, `gclid`, `yclid` and the like) and for the signed query of an OAuth connection, the last one for
+    its own request and at most four at once. Any other parameter gets the empty page, as without `openPages`.
+  - `nuxt-stack check:live` opens every `'form'` address and fails when the form is not in its HTML.
+
   Before you turn it on:
   - `app.vue`, the layout, the middleware and the plugins without `.client` run on the server too for these pages, where there is no `window`, `document` or
     `localStorage`;
-  - give the sign-in page a `<title>`;
+  - give the sign-in page a `<title>`, and the app `app.head.htmlAttrs.lang`;
+  - what `app.vue`, the middleware and the plugins subscribe to on the server is never released there: no `onUnmounted`, no `onScopeDispose`. Subscribe in `onMounted` or
+    under `import.meta.client`; `useSession()` of Better Auth is safe;
+  - raise a notice of a global middleware in `onNuxtReady`, or it is a hydration mismatch;
   - mark a page that your middleware opens by a condition (`signInRedirect(to, { required })`) with `definePageMeta({ access: 'public' })`, or a guest will not
     get there: your middleware no longer runs for a guest on a closed page;
   - a test that waits for the app to take a guest away from a closed page will see a 302;
@@ -183,7 +190,7 @@ Everything below is optional.
 - **The strip speaks about a table as soon as about any other read:** three seconds after a refusal, ten seconds of silence. `useInfiniteRows` used to tell it only when
   its own retries were over, 8–16 seconds later. A read of your own given to `watchDirectRead` may do the same with `asking`, see [docs/errors.md](docs/errors.md).
 - **The code of a notice comes within three seconds even to a busy tab.** Nuxt UI loads it when the tab is idle, and until then a click without a network looks
-  dead: neither «Страница не открылась» nor the page's own words. The first screen does not get heavier.
+  dead: neither «Страница не открылась» nor the page's own words. The first screen does not get heavier. If the network was lost even earlier, the next click brings the words.
 - **Notices do not take clicks beside themselves.** A strip of 16 px above them did. Remove your own `pointer-events-none` of `toaster.slots.viewport`.
 - **A new version of the package does not rename browser files by itself.** With `linker = "isolated"` the number of scoped styles was counted from a path that
   holds the package version, and every update made everyone download the sign-in page and the entry file again. The first build on this version still renames.

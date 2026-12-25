@@ -16,20 +16,28 @@ export default defineNuxtConfig({
 ```
 
 `ssr: false` остаётся: рисуются только адреса из списка. Рисует их работающий сервер, а не сборка: окружения ей не нужно, адрес CDN и публичные настройки — те, с которыми
-сервер запущен.
+сервер запущен. The setting adds about 1.5 KB (brotli) of hydration code to every page of the app.
+
+Before you turn it on, set the language of the page, `app.head.htmlAttrs.lang`: `formPage` and `documentPage` fail a page without `<html lang>`.
 
 ## `'form'` — форма в HTML, приложение запускается поверх
 
-Для страницы входа. Гость видит форму сразу и может печатать, пока едет код: `SignInForm` из `/sign-in/form` сохраняет набранное и подставленное менеджером паролей.
-Адрес — точный, без `*`.
+For the sign-in page. A guest sees the form at once and can just type, without a click: the drawn field has `autofocus`, and `SignInForm` from `/sign-in/form` keeps what was
+typed or filled in by a password manager before the app started. The address is exact, without `*`.
 
-- **Страница одна на всех гостей.** Рисуется, когда пришёл первый, и живёт, пока жив процесс. От гостя в ней ничего нет: ни cookie, ни заголовков, ни имени сервера.
-  С `?redirect=` отдаётся она же, с любым другим параметром (`?sig=…` подключения, `?reason=…`) рисуется заново.
+- **One page for all guests.** It is drawn when the first one comes and lives as long as the process, and holds nothing of anyone: no cookie, no header, no host name. It
+  goes out for the address itself, with `?redirect=`, and with what counters add to a link (`utm_*`, `fbclid`, `gclid`, `yclid`, `ysclid`, `msclkid`).
+- **A signed OAuth connection (`?sig=…`) is drawn for its request**, so that the page can say who is asking: at most four at once, the rest get the shell.
+- **Any other parameter gets the shell**, as without `openPages`: the package does not guess whether your page reads it, and never shows a page drawn without it. So does a
+  load tried again after a failure (`?sdg-retry=`).
 - **Не нарисовалась — приходит прежняя оболочка, и форму рисует приложение.** Так при ошибке, при странице без поля ввода и если первая отрисовка дольше секунды. Ошибка —
   одной записью `[open-pages]` в Sentry, следующая попытка через минуту. В dev ошибка видна как обычно.
 - У кого есть cookie сессии, тот тоже получает оболочку: вошедшего приложение сразу уводит, куда он шёл.
-- **`app.vue`, middleware и плагины без `.client` на этой странице исполняются и на сервере.** `window`, `document` и `localStorage` там нет: их место — `onMounted` или
-  `import.meta.client`.
+- **`app.vue`, middleware and plugins without `.client` run on the server for this page, and nothing there is ever released.** There is no `window`, `document` or
+  `localStorage`, and Vue's server renderer runs neither `onUnmounted` nor `onScopeDispose`: subscribe to whatever outlives a request (a bus, a store, a timer of a
+  module) in `onMounted` or under `import.meta.client`. `useSession()` of Better Auth subscribes to nothing there. A `'document'` page runs all this on every request.
+- **A notice that a global middleware raises before the app has started is a hydration mismatch**: the drawn HTML does not have it. Raise it in `onNuxtReady`.
+- **A hydrated app has no `data-v-app`**: a test or a tool waits for something of the page itself.
 - Тему HTML не знает: класс на `<html>` ставит скрипт `@nuxtjs/color-mode` до первого кадра. Логотип для тёмной темы выбирайте классами `dark:`, а не `useColorMode()`.
 
 ### Гость на закрытой странице
@@ -41,6 +49,7 @@ export default defineNuxtConfig({
 - Открытые страницы — `definePageMeta({ access: 'public' })` и `stack.access.publicPages`. **Страница, которую открывает условие в вашем middleware
   (`signInRedirect(to, { required })`), для сервера закрыта: поставьте ей `access: 'public'`.** Само значение — строкой, а не выражением.
 - Ручки, файлы, вебхуки и адреса без страницы не затронуты.
+- The fragment of `/users#section` never reaches the server and is lost on the way through sign-in.
 
 ## `'document'` — готовый HTML без единого скрипта
 
@@ -73,5 +82,8 @@ test('карточка', () => documentPage(`${stack.host}/cards/1`, { text: 'К
 test('карточки нет', () => documentPage(`${stack.host}/cards/0`, { text: 'Карточка не найдена', status: 404 }))
 ```
 
-`formPage`: поле ввода, `<title>` и язык страницы пришли в HTML. `documentPage`: код, `<title>`, текст, ровно названные скрипты (значения `data-stack-keep` по порядку) и ни одного
-файла приложения.
+`formPage`: the input, the `<title>` and the language of the page came in the HTML. `documentPage`: the status, the `<title>`, the text, exactly the named scripts (values of
+`data-stack-keep`, in order), no script of the app, `<html lang>`, no manifest, and on a page with styles of its own no styles or fonts of the app.
+
+[`check:live`](release.md#жив-ли-сайт--checklive) runs `formPage` on every `'form'` address of the deployed site: a form the server fails to draw is seen nowhere else,
+guests get the shell and wait for the app.

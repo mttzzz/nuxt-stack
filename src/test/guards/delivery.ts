@@ -456,7 +456,7 @@ export const serviceAccountTokenGuard = defineGuard('Токен ServiceAccount',
   },
 }))
 
-/** Helm читает числа values как float64 и печатает большие и очень малые в научной записи: `67108864` придёт в под как `6.7108864e+07`. */
+/** Helm reads the numbers of values as float64 and prints large and very small ones in scientific notation: `67108864` reaches the pod as `6.7108864e+07`. */
 export const envNumbersGuard = defineGuard('Числа в env', (project) => ({
   'доходят до пода тем же текстом'() {
     return project.files(VALUES).flatMap((file) =>
