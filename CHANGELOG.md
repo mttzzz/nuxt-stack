@@ -1,5 +1,109 @@
 # Изменения
 
+## 3.9.0
+
+Роботу: нельзя — `typecheck` меняет строку в `package.json`, новые гарды просят записать число нынешних мест.
+
+### What to do in a project
+
+1. `package.json`: `"typecheck": "nuxt-stack prepare && bun run typecheck:ts && bun run typecheck:vue"` instead of `"bun --bun nuxt prepare && …"`. Until
+   then the guard `checkScripts` is red and `nuxt-stack check` refuses in words.
+2. Run the tests. A new guard that has found something names the number of places: write it down as `known` or fix them.
+3. Replace `timeout` of `$fetch` with `signal`: ofetch drops the `timeout` as soon as the headers have arrived, and a body that hangs is never cut off.
+
+   ```ts
+   $fetch(url, { timeout: 5_000 }) // before
+   $fetch(url, { signal: AbortSignal.timeout(5_000) }) // after; in the browser — timeoutSignal(5_000) from /errors
+   ```
+
+4. Migrations written by hand need a schema snapshot once, [the recipe](docs/defaults.md#подключить-не-исправляя-всё-сразу); or `migrations: { skip: 'reason' }`.
+
+Everything below is optional.
+
+### One command instead of your own scripts
+
+- **`nuxt-stack check` runs all checks of the project at once** and shows every error, not the first one. It takes what `package.json` has of `fmt:check`,
+  `lint`, `typecheck`, `lint:vue`, `test:unit`, `test:component`; `--full` goes on with `test:integration` and `test:e2e` on one stand when the fast ones
+  are green. Add `"check": "nuxt-stack check"`, name your own checks in `"nuxt-stack": { "check": ["test:docs"] }`, delete home-made "run everything"
+  scripts.
+  - Code 0 only when everything was checked. The last line and `.tmp/check/result.json` name the commit, what is not committed, the code, seconds and number
+    of tests of every step, and skipped tests by name. What this copy of the project does not have is named too, and the code is not zero. The fields are a
+    contract, see [docs/checks.md](docs/checks.md).
+  - Ctrl+C stops everything it has started, exit code 130; only a stand build that has begun is finished, and the next run gets it ready.
+  - `lefthook.yml` may keep one step instead of five to seven: `LANE_PLACE=<machine with the full checkout> sh scripts/hook-run.sh bun run check`.
+  - A forgotten `.only` is an error under this command, in `bun test` and in Playwright.
+- **`nuxt-stack prepare` is `nuxt prepare` only when `.nuxt` would change:** config, modules, dependencies, file names, auto-imported code,
+  `definePageMeta`. An edit of a template, a component's body or a handler no longer waits for it. Fits `postinstall` too.
+- **`nuxt-stack compare <site>` tells whether the build gives a visitor anything different from the live site:** status codes, headers, page text and browser
+  files. Code 0 the same, 1 differs, 2 could not compare, 3 no build of the current sources; for a robot, `.tmp/compare/result.json`. What to build before it:
+  [docs/release.md](docs/release.md).
+- **`nuxt-stack check:live <site>` tells whether the site is alive after a rollout,** without signing in, letters or writes: readiness, the right build,
+  compression and caching, 404 for an unknown chunk, closed endpoints, the sign-in form, the Sentry tunnel, security headers, search engines.
+- **`nuxt-stack inspect` walks through the portal on the stand** in phone and desktop sizes, two themes and widths from 320 to 1920, clicks, types, submits
+  forms and spoils the server's answers. It names what used to be found by eye: the server refused and the screen says "no data", `12.50` became 1250, a list
+  does not fit. Describe the portal in `test/pages.ts` (`definePages` from `/test/inspect`) and add `axe-core` to `devDependencies`:
+  [docs/inspect.md](docs/inspect.md). The first inventory is long: go page by page (`--only /orders`), record what is accepted with `--update`.
+- **`standTest` measures the page every passed e2e test stopped on:** text cut off or lying on other text, a button covered or beyond the edge, `undefined` on
+  the screen. Findings are a line at the end of the run and `.tmp/inspect/e2e.json`; tests do not go red from them. To make a new finding fail a test,
+  add `test/known-findings.json` with `{}` and run `playwright test --update-snapshots`.
+
+### What nobody notices by itself
+
+- **New: `/checks`, a nightly question to the database.** The project names the rows that must not exist: a name, words for a person, a drizzle query,
+  exceptions with a reason. `runChecks({ db, checks })` from the schedule only reads and sends to Sentry only what is new: three old rows are silent, the
+  fourth comes as its own issue. Add `checksSchema()` from `/checks/migrate` to the migrator, `server/checks.ts` and a tick of the schedule; start the list on
+  a copy of the data with `nuxt-stack data-checks`. [docs/data-checks.md](docs/data-checks.md).
+- **New: `/flows`, the pulse of exchanges with outside services.** The job passed and the work is not done: an empty answer, an error in the body of a 200, no
+  token. The queue is green and Sentry is silent. Now the code names the outcome itself, `done(n)`, `refused('…')`, `skipped('…')`, and work without an
+  outcome does not compile. The counters live in `nuxt_stack_flows.flows`, an alert rule reads them; the table comes from the migrator's step `flowsSchema`
+  in `/flows/migrate`. [docs/flows.md](docs/flows.md).
+- **New: `stack.requiredEnv`, what the server does not start without.** `requiredEnv: ['POSTGRES_URL', 'BETTER_AUTH_SECRET']`: a missing or empty variable ends
+  the process before the application's code, the journal and Sentry name all of them at once, and the rollout stops. It also demands `NODE_ENV=production`.
+  Dev, builds, lanes and the test stand are not affected. Replace your own plugin of this kind; keep checks of the format.
+- **Server Sentry in a pod works without `NODE_ENV=production` too.** A variable forgotten in the image switched error reports off silently. Under Kubernetes it
+  is on, except `NODE_ENV=test`, `NUXT_TEST_MODE=1` and a lane. A pod that must not report sets `SENTRY_DISABLED=1`.
+- **New: `/test/bad-service`, a service that behaves badly.** `badServiceRules('warehouse client', { call, healthy, none, withinMs })` gives your client a real
+  server that is silent, drips and tears its answer, is down, sends a page or nothing instead of data, asks to come later and renames fields. A client goes
+  red when it does not answer in time, passes a failure off as "not found" or as a healthy answer, repeats a write blindly or comes before `Retry-After`.
+  [docs/tests.md](docs/tests.md#плохая-служба--testbad-service).
+
+### Guards and types
+
+- **Nine new guards in `stackGuards`** for mistakes that used to reach people:
+  - `controlNames`: an icon button, a field, a window or a picture link without a name, a caption hidden on a phone together with the name;
+  - `keyboardClicks`: a click that the keyboard cannot make;
+  - `formWords`: a form where the browser refuses before the schema, in its own language;
+  - `rejectedFiles`: a wrong file that disappears silently;
+  - `errorPage`: an error page with Nuxt's English text, or none of your own;
+  - `pageWeight`: a chart, a calendar, a table or an editor of a closed window that the page waits for;
+  - `apiRoutes`: a call to an endpoint that does not exist, or with a wrong method;
+  - `fetchDeadline`: a request from the server without a deadline, and `timeout` of `$fetch`;
+  - `migrations`: a drizzle schema changed without a migration.
+
+  Nothing has to be fixed on the day of the update: `stackGuards({ controlNames: { known: 40 } })` holds today's number, and it can only go down. A lawful
+  place goes to `except` with a reason. [Details](docs/defaults.md#подключить-не-исправляя-всё-сразу).
+
+- **A deleted or misspelt component in a template is a type error.** `<UButon>` used to draw an empty place. The same for directives. Declare a component that a
+  plugin registers in `GlobalComponents`.
+
+### Files, lists, chunks
+
+- **People's files: `/uploads`.** A file goes from the browser straight to the storage, and the write takes the key of a ticket, not an address: nobody can name
+  a file of someone else, an abandoned one is removed by itself, a repeated write does not add a second file. On the server a write is one call of
+  `uploads.write`; in the browser `uploadFiles` uploads, shows the percentage and does not resend what has arrived; when the storage cannot be reached, the
+  file goes through the server as a stream. `uploads.audit` names records without a file and files without a record. [docs/uploads.md](docs/uploads.md). To move:
+  - add the migrator's step `uploadsSchema()`; it installs the operation keys itself;
+  - an endpoint that takes the **address** of a file from the browser goes to `uploads.issue` and `uploads.write`: files are later deleted by that address,
+    and one person could delete another's file;
+  - put `uploads.collect` into the schedule, once an hour, and `uploads.release` into the transaction that deletes a record;
+  - remove your XHR with progress, `useOperation` of such writes and `isSaving` for uploads. Your own table of tickets goes one release later, when it is empty.
+- **While `uploadFiles` is running, «Обновить» and the move to a new version wait,** as they wait for a write through `$fetch`.
+- **A request that is too large gets words.** The server refused a body over 128 MB with an empty 413; now it is «Слишком большой запрос: сервер принимает до 128 МБ»
+  with the code `BODY_TOO_LARGE`. An endpoint that reads the body as a stream gets its own limit from `stack.server.bodyLimitsMb: { '/api/uploads': 500 }`.
+- **Filters: Enter takes the found row even when the mouse lies on the list.** The list shrank from under the pointer, the highlight was gone, and Enter did nothing.
+- **A new version of the package does not rename browser files by itself.** With `linker = "isolated"` the number of scoped styles was counted from a path that
+  holds the package version, and every update made everyone download the sign-in page and the entry file again. The first build on this version still renames.
+
 ## 3.8.0
 
 Роботу: нельзя — нужны `stack.search`, прелоад тестов и строка в `lefthook.yml`.

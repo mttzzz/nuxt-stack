@@ -10,7 +10,7 @@
 ## Установка
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v3.8.0
+bun add github:mttzzz/nuxt-stack#v3.9.0
 ```
 
 Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
@@ -18,30 +18,29 @@ bun add github:mttzzz/nuxt-stack#v3.8.0
 Обязательные соседи: `@sentry/bun`, `@sentry/core`, `@sentry/vite-plugin`, `srvx` и `@sentry/vue`, если Sentry ловит и ошибки браузера.
 Остальные — только для того, что вы подключаете:
 
-| Подпуть                    | Нужны ещё                                   |
-| -------------------------- | ------------------------------------------- |
-| `/jobs`, `/jobs/migrate`   | `pg-boss`, `zod`                            |
-| `/migrate`, `/postgres`    | `postgres`, `drizzle-orm`                   |
-| `/redis`                   | `ioredis`                                   |
-| `/mail`                    | `nodemailer`                                |
-| `/better-auth`             | `better-auth`, `drizzle-orm`                |
-| `/sign-in/form`            | `@nuxt/ui`                                  |
-| `/forms/dispute`           | `@nuxt/ui`                                  |
-| `/tables/filter-bar`       | `@nuxt/ui`, `@internationalized/date`       |
-| `/tables/sortable-header`  | `@nuxt/ui`                                  |
-| `/test/stack`              | `postgres`                                  |
-| `stack.server.websocket`   | `crossws`                                   |
-| `/live`                    | `crossws`                                   |
-| `/live/redis`              | `crossws`, `ioredis`                        |
-| `/lists`                   | `drizzle-orm`, `zod`                        |
-| `/sessions`, `/operations` | `drizzle-orm`                               |
-| `/checks`                  | `drizzle-orm`                               |
-| `/uploads`                 | `drizzle-orm`                               |
-| `/query`                   | `@tanstack/vue-query`                       |
-| `/query/notice`            | `@tanstack/vue-query`, `@nuxt/ui`           |
-| `/test/component`          | `unimport`, `@happy-dom/global-registrator` |
-| `/test/e2e`                | `@playwright/test`, кроме бюджета           |
-| `/test/inspect`            | `@playwright/test`, `axe-core` (контраст)   |
+| Подпуть                         | Нужны ещё                                   |
+| ------------------------------- | ------------------------------------------- |
+| `/jobs`, `/jobs/migrate`        | `pg-boss`, `zod`                            |
+| `/migrate`, `/postgres`         | `postgres`, `drizzle-orm`                   |
+| `/redis`                        | `ioredis`                                   |
+| `/mail`                         | `nodemailer`                                |
+| `/better-auth`                  | `better-auth`, `drizzle-orm`                |
+| `/sign-in/form`                 | `@nuxt/ui`                                  |
+| `/forms/dispute`                | `@nuxt/ui`                                  |
+| `/tables/filter-bar`            | `@nuxt/ui`, `@internationalized/date`       |
+| `/tables/sortable-header`       | `@nuxt/ui`                                  |
+| `/test/stack`                   | `postgres`                                  |
+| `stack.server.websocket`        | `crossws`                                   |
+| `/live`                         | `crossws`                                   |
+| `/live/redis`                   | `crossws`, `ioredis`                        |
+| `/lists`                        | `drizzle-orm`, `zod`                        |
+| `/sessions`, `/operations`      | `drizzle-orm`                               |
+| `/checks`, `/flows`, `/uploads` | `drizzle-orm`                               |
+| `/query`                        | `@tanstack/vue-query`                       |
+| `/query/notice`                 | `@tanstack/vue-query`, `@nuxt/ui`           |
+| `/test/component`               | `unimport`, `@happy-dom/global-registrator` |
+| `/test/e2e`                     | `@playwright/test`, кроме бюджета           |
+| `/test/inspect`                 | `@playwright/test`, `axe-core` (контраст)   |
 
 ## Настройка
 
@@ -93,27 +92,29 @@ export default defineNuxtConfig({
 
 ## Части с отдельным описанием
 
-| Подпуть                                          | Что в нём                                                                                      |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `/errors`, `/errors/server`, `/query`            | [разбор сбоя запроса, отказы сервера, клиент vue-query, полоска о сбое чтения](docs/errors.md) |
-| `/forms`, `/forms/dispute`                       | [форма правки, которая не возвращает старое, и чужой вариант под полем](docs/forms.md)         |
-| `/version`                                       | [новая версия во вкладке](docs/version.md)                                                     |
-| `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)                                |
-| `/better-auth`                                   | [ручки Better Auth, открытые снаружи](docs/sign-in.md#что-отвечает-снаружи--portal)            |
-| `/people`, `/test/people`                        | [кто из людей кого может менять: правило и его тесты](docs/people.md)                          |
-| `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)                                      |
-| `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)                              |
-| `/tables`, `/tables/filter-bar`                  | [строки, адрес и фильтры на экране, панель фильтров](docs/tables.md)                           |
-| `/money`, `/money/byn.css`                       | [сумма в белорусских рублях и её знак](docs/money.md)                                          |
-| `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                            |
-| `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                                 |
-| `/checks`                                        | [ночная сверка: каких строк в базе быть не должно](docs/data-checks.md)                        |
-| `/uploads`, `/uploads/client`, `/uploads/rules`  | [файлы людей прямо в хранилище](docs/uploads.md)                                               |
-| `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                        |
-| `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов, вес первого экрана](docs/tests.md)                                |
-| `/test/inspect`, `nuxt-stack inspect`            | [робот осматривает страницы: в конце каждого e2e и обходом портала](docs/inspect.md)           |
-| `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                          |
-| —                                                | [интерфейс: чем из Nuxt UI заменить своё](docs/interface.md)                                   |
+| Подпуть                                          | Что в нём                                                                                                     |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `/errors`, `/errors/server`, `/query`            | [разбор сбоя запроса, отказы сервера, клиент vue-query, полоска о сбое чтения](docs/errors.md)                |
+| `/forms`, `/forms/dispute`                       | [форма правки, которая не возвращает старое, и чужой вариант под полем](docs/forms.md)                        |
+| `/version`                                       | [новая версия во вкладке](docs/version.md)                                                                    |
+| `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)                                               |
+| `/better-auth`                                   | [ручки Better Auth, открытые снаружи](docs/sign-in.md#что-отвечает-снаружи--portal)                           |
+| `/people`, `/test/people`                        | [кто из людей кого может менять: правило и его тесты](docs/people.md)                                         |
+| `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)                                                     |
+| `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)                                             |
+| `/tables`, `/tables/filter-bar`                  | [строки, адрес и фильтры на экране, панель фильтров](docs/tables.md)                                          |
+| `/money`, `/money/byn.css`                       | [сумма в белорусских рублях и её знак](docs/money.md)                                                         |
+| `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                                           |
+| `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                                                |
+| `/checks`                                        | [ночная сверка: каких строк в базе быть не должно](docs/data-checks.md)                                       |
+| `/flows`                                         | [пульс обменов с чужими службами](docs/flows.md)                                                              |
+| `/uploads`, `/uploads/client`, `/uploads/rules`  | [файлы людей прямо в хранилище](docs/uploads.md)                                                              |
+| `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                                       |
+| `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов, вес первого экрана](docs/tests.md)                                               |
+| `/test/bad-service`                              | [клиент против службы, которая молчит, рвёт ответ и шлёт не то](docs/tests.md#плохая-служба--testbad-service) |
+| `/test/inspect`, `nuxt-stack inspect`            | [робот осматривает страницы: в конце каждого e2e и обходом портала](docs/inspect.md)                          |
+| `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                                         |
+| —                                                | [интерфейс: чем из Nuxt UI заменить своё](docs/interface.md)                                                  |
 
 ## Sentry
 
