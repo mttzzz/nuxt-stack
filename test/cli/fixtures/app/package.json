@@ -1,0 +1,11 @@
+{
+  "name": "my-app",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "vue": "*"
+  }
+}
