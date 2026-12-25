@@ -15,6 +15,7 @@ import { describeFailure } from '../errors/index.ts'
 import { badRequestAppError, conflictAppError, createAppError, validationAppError } from '../errors/server.ts'
 import { KEY_HEADER } from '../operations/headers.ts'
 import { createOperations, type OperationEvent, type OperationsDatabase } from '../operations/index.ts'
+import { createLogger } from '../sentry/runtime/logger.ts'
 import { type Storage, StorageError } from '../storage/index.ts'
 import { settlePooled } from '../storage/pooled.ts'
 import { formatOf, readStart } from './content.ts'
@@ -23,7 +24,13 @@ import { tickets } from './schema.ts'
 
 export type { UploadTicket } from './rules.ts'
 
+const logger = createLogger('uploads')
+
 const COLLECT_PARALLEL = 8
+/* Postgres takes at most 65,535 parameters in a statement, and a row of `release` carries eight. */
+const ROWS_PER_STATEMENT = 5_000
+/* The type goes into a signed header and into a column of the project; no real one is longer. */
+const CARRIED_TYPE = /^[\u0020-\u007E]{1,100}$/u
 /* Расширение попадает в адрес, а имя прислал браузер. */
 const EXTENSION = /\.[\p{L}\p{N}]{1,16}$/u
 
@@ -51,6 +58,8 @@ export interface UploadPurpose {
   rule: FileRule
   /** Каталог цели: `(dealId) => `deals/${dealId}``. */
   folder: (target: string) => string
+  /** Folders where the files of a target lay before: `release` accepts them too, nothing is written there. */
+  formerFolders?: (target: string) => readonly string[]
   /** Своё хранилище: доступ к файлу закрепляет подпись. */
   storage?: Storage
   /** Что уходит вместе с файлом: превью, запись в кеше. Зовёт уборка, и повтор обязан быть безвреден. */
@@ -94,10 +103,11 @@ const unavailable = (cause: unknown) =>
 /* Тело просьбы о билете как есть: его никто не проверял. */
 function factsOf(file: unknown): FileFacts {
   const { name, size, type } = isFields(file) ? file : {}
-  if (typeof name !== 'string' || typeof type !== 'string' || typeof size !== 'number' || !Number.isSafeInteger(size)) {
+  if (typeof name !== 'string' || typeof type !== 'string' || !Number.isSafeInteger(size) || Number(size) < 0) {
     throw badRequestAppError('Не названы имя, размер или тип файла')
   }
-  return { name, size, type: fileTypeOf({ name, type }) }
+  const known = fileTypeOf({ name, type })
+  return { name, size: Number(size), type: CARRIED_TYPE.test(known) ? known : 'application/octet-stream' }
 }
 
 /**
@@ -120,7 +130,6 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     Object.entries<UploadPurpose>(purposes).map(([name, purpose]) => [name, { storage, ...purpose }]),
   )
 
-  /* В таблице встречаются и цели соседней сборки: такую строку уборка оставляет той. */
   function purposeOf(name: string) {
     const purpose = known.get(name)
     if (purpose === undefined) throw new Error(`[nuxt-stack] у загрузок нет цели «${name}»`)
@@ -233,24 +242,40 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     }
   }
 
-  /** Файлы удалённой записи, в её транзакции: их сотрёт ближайшая уборка, а откат ничего не теряет. `files` — ключи или публичные адреса из
-   *  базы; что лежит вне каталога цели, остаётся. */
+  /** The files of a deleted record, in its transaction: the next clean-up erases them, and a rollback loses nothing. `files` are keys or
+   *  public addresses from the database. One outside the folders of the target stays in the storage — a record cannot delete a foreign file —
+   *  and is named in the log. */
   async function release(
     tx: Pick<UploadsDatabase, 'insert'>,
     purpose: Purpose,
     { target, files }: { target: string; files: readonly (string | null | undefined)[] },
   ): Promise<void> {
-    const { folder, storage: own } = placeOf(purpose, target)
-    const keys = files.flatMap((file) => {
-      if (!file) return []
-      return own.keyUnder(folder, file) ?? own.keyUnder(folder, own.publicUrl(file)) ?? []
-    })
-    if (keys.length === 0) return
+    const { folder, formerFolders, storage: own } = placeOf(purpose, target)
+    const folders = [folder, ...(formerFolders?.(target) ?? [])]
+    const keys = new Set<string>()
+    const left: string[] = []
+    for (const file of files) {
+      if (!file) continue
+      const [key] = folders.flatMap((dir) => own.keyUnder(dir, file) ?? own.keyUnder(dir, own.publicUrl(file)) ?? [])
+      if (key === undefined) left.push(file)
+      else keys.add(key)
+    }
+    if (left.length > 0) {
+      logger.warn('release: files outside the folders of the target stay in the storage', {
+        purpose,
+        target,
+        files: left,
+      })
+    }
     const expiresAt = COLLECTED_BEFORE
-    await tx
-      .insert(tickets)
-      .values(keys.map((key) => ({ key, purpose, target, userId: '', name: '', type: '', size: 0, expiresAt })))
-      .onConflictDoUpdate({ target: tickets.key, set: { expiresAt } })
+    const rows = [...keys].map((key) => ({ key, purpose, target, userId: '', name: '', type: '', size: 0, expiresAt }))
+    for (let start = 0; start < rows.length; start += ROWS_PER_STATEMENT) {
+      // oxlint-disable-next-line no-await-in-loop -- a transaction has one connection
+      await tx
+        .insert(tickets)
+        .values(rows.slice(start, start + ROWS_PER_STATEMENT))
+        .onConflictDoUpdate({ target: tickets.key, set: { expiresAt } })
+    }
   }
 
   /** Уборка, раз в час: файлы, которые не записали за сутки, и файлы удалённых записей. */
@@ -259,13 +284,19 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
       .select({ key: tickets.key, purpose: tickets.purpose })
       .from(tickets)
       .where(lt(tickets.expiresAt, COLLECTED_BEFORE))
-    await settlePooled('уборка загрузок', expired, COLLECT_PARALLEL, async ({ key, purpose }) => {
+    /* A purpose renamed, removed or added by another build: its storage and `onDelete` are unknown here, so its files wait. */
+    const unknown = new Set(expired.map(({ purpose }) => purpose).filter((purpose) => !known.has(purpose)))
+    if (unknown.size > 0) {
+      logger.warn('collect: files of purposes this build does not know stay in the storage', { purposes: [...unknown] })
+    }
+    const mine = expired.filter(({ purpose }) => known.has(purpose))
+    await settlePooled('уборка загрузок', mine, COLLECT_PARALLEL, async ({ key, purpose }) => {
       const { onDelete, storage: own } = purposeOf(purpose)
       await onDelete?.(key)
       await own.delete(key)
       await db.delete(tickets).where(eq(tickets.key, key))
     })
-    return { deleted: expired.length }
+    return { deleted: mine.length }
   }
 
   /**

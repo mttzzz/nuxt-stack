@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import { join } from 'node:path'
 
 import { sql } from 'drizzle-orm'
@@ -119,6 +119,17 @@ const age = (hours: number, keys: string[]) => database.client`
   where key in ${database.client(keys)}`
 const isStored = async (key: string) => (await storage.head(key)) !== null
 
+/** What the package logger warned about while `work` ran. */
+async function warningsOf(work: () => Promise<unknown>): Promise<string> {
+  const warn = spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    await work()
+    return JSON.stringify(warn.mock.calls)
+  } finally {
+    warn.mockRestore()
+  }
+}
+
 /** Отказ ручки: статус, код, слова. */
 async function refusalOf(work: Promise<unknown>) {
   try {
@@ -167,12 +178,23 @@ describe('билет', () => {
     ],
     ['размер строкой', { name: 'a.pdf', type: 'application/pdf', size: '1' }, 'Не названы имя, размер или тип файла'],
     ['не объект', 'a.pdf', 'Не названы имя, размер или тип файла'],
+    ['a negative size', { name: 'a.pdf', type: 'application/pdf', size: -1 }, 'Не названы имя, размер или тип файла'],
   ])('%s — отказ словами, билета нет', async (_name, file, message) => {
     const refusal = await refusalOf(uploads.issue(eventOf('anna'), 'contract', { target: '1', file }))
 
     expect(refusal.message).toBe(message)
     expect(refusal.status).toBeWithin(400, 500)
     expect(await waiting()).toEqual([])
+  })
+
+  test('a type that neither a signed header nor a column can carry becomes plain bytes', async () => {
+    const types = ['text/\r\nx-a: 1', 'application/p\u0000df', 'тип/файла', `application/${'x'.repeat(300)}`]
+
+    const tickets = await Promise.all(
+      types.map((type) => uploads.issue(eventOf('anna'), 'note', { target: '7', file: { name: 'a', type, size: 1 } })),
+    )
+
+    expect(tickets.map(({ headers }) => headers['Content-Type'])).toEqual(types.map(() => 'application/octet-stream'))
   })
 
   test('подпись держит размер и тип: другой файл хранилище не примет, и записать нечего', async () => {
@@ -456,6 +478,67 @@ describe('удаление и уборка', () => {
     expect(await waiting()).toEqual([])
   })
 
+  test('one file named twice in a release, by key and by address, is released once', async () => {
+    const key = await put(SAMPLES.pdf)
+    await save({ keys: [key] })
+
+    const warned = await warningsOf(() =>
+      database.db.transaction((tx) =>
+        uploads.release(tx, 'contract', { target: '1', files: [key, storage.publicUrl(key), key] }),
+      ),
+    )
+
+    expect(await waiting()).toEqual([key])
+    expect(warned).toBe('[]')
+  })
+
+  test('release takes files of the former folders of its target and never of a neighbouring one', async () => {
+    const former = open(database.db, storage, { formerFolders: (deal) => [`${root}/deals/${deal}`] })
+    const [mine, theirs] = [`${root}/deals/1/scan.pdf`, `${root}/deals/12/scan.pdf`]
+    await Promise.all([mine, theirs].map((key) => storage.put({ key, body: SAMPLES.pdf.body })))
+
+    const warned = await warningsOf(() =>
+      former.release(database.db, 'contract', { target: '1', files: [storage.publicUrl(mine), theirs] }),
+    )
+
+    expect(await waiting()).toEqual([mine])
+    expect(warned).toContain(theirs)
+    expect(warned).not.toContain(mine)
+    expect(await former.collect()).toEqual({ deleted: 1 })
+    expect(await Promise.all([mine, theirs].map(isStored))).toEqual([false, true])
+  })
+
+  test('a file outside the folders of the purpose stays in the storage and is named in the log', async () => {
+    const outside = `${root}/deals/1/scan.pdf`
+
+    const warned = await warningsOf(() =>
+      uploads.release(database.db, 'contract', { target: '1', files: [outside, null, ''] }),
+    )
+
+    expect(await waiting()).toEqual([])
+    expect(warned).toContain(outside)
+  })
+
+  test('a release of more files than one statement can carry goes through', async () => {
+    const files = Array.from({ length: 9_000 }, (_, index) => `${root}/deals/1/files/${index}.pdf`)
+
+    await database.db.transaction((tx) => uploads.release(tx, 'contract', { target: '1', files }))
+
+    expect(await waiting()).toHaveLength(9_000)
+  })
+
+  test('a ticket of a purpose this build does not know neither fails the clean-up nor goes unnoticed', async () => {
+    const [good, foreign] = await putMany<[string, string]>(2)
+    await age(26, [good, foreign])
+    await database.client`update nuxt_stack_uploads.tickets set purpose = 'former' where key = ${foreign}`
+
+    const warned = await warningsOf(async () => expect(await uploads.collect()).toEqual({ deleted: 1 }))
+
+    expect(await Promise.all([good, foreign].map(isStored))).toEqual([false, true])
+    expect(await waiting()).toEqual([foreign])
+    expect(warned).toContain('former')
+  })
+
   test('уборка берёт просроченное больше часа назад; живой билет и записанный файл остаются', async () => {
     const [alive, justExpired, old, saved] = await putMany<[string, string, string, string]>(4)
     await save({ keys: [saved] })
@@ -502,7 +585,7 @@ describe('удаление и уборка', () => {
       },
     })
 
-    await expect(collect()).rejects.toThrow('уборка загрузок: не удалось 2 из 3')
+    await expect(collect()).rejects.toThrow('уборка загрузок: не удалось 1 из 2')
 
     expect(Object.fromEntries(seen)).toEqual({ [good]: true, [stuck]: true })
     expect(await Promise.all([good, stuck, foreign].map(isStored))).toEqual([false, true, true])
