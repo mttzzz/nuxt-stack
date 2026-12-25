@@ -72,6 +72,11 @@ describe('файл известных находок', () => {
     expect(reasons({ 'за краем | /orders | main > button': entry('решено') })).toEqual([undefined, 'решено'])
     expect(reasons({ 'за краем | * | main > button': entry('решено') })).toEqual(['решено', 'решено'])
     expect(reasons({ 'за краем | * | main > button': entry(' ') })).toEqual([undefined, undefined])
+    expect(reasons({ 'за краем | /clients | main > button': { reason: 'вписано руками' } })).toEqual([
+      'вписано руками',
+      undefined,
+    ])
+    expect(reasons({ 'за краем | * | main > button': {} })).toEqual([undefined, undefined])
   })
 
   test('ушедшую запись называет только полный прогон, и только свою', () => {
@@ -112,10 +117,12 @@ describe('файл известных находок', () => {
     expect(newOf(causesOf(found, readKnown(root)))).toHaveLength(1)
   })
 
-  test('файла нет — это не пустой файл', async () => {
+  test('нет файла, пустой и битый — три разных случая', async () => {
     expect(readKnown(root)).toBeUndefined()
     await Bun.write(join(root, KNOWN_FILE), '{}')
     expect(readKnown(root)).toEqual({})
+    await Bun.write(join(root, KNOWN_FILE), '{ "после слияния": }')
+    expect(() => readKnown(root)).toThrow('test/known-findings.json: это не JSON')
   })
 })
 

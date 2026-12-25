@@ -1,4 +1,5 @@
 /* ОБХОД ПОРТАЛА: адреса, самопроверка, каждая страница, роли. Кончается сам: срок есть и у шага, и у всего обхода. */
+import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -35,6 +36,8 @@ export interface PagesOptions<Who = string> {
   seed?: () => Promise<unknown>
   /** Адреса страниц, на которые не ведёт ни одна ссылка: `{ '/orders/[id]': '/orders/42' }`. Функция зовётся после `seed`. */
   params?: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>)
+  /** Страницы, осматривать которые незачем: развилка, которая сразу уводит на другую. */
+  ignore?: readonly string[]
   /** Единственная тема портала. Без неё телефон осматривается в светлой, компьютер в тёмной. */
   theme?: 'light' | 'dark'
 }
@@ -53,15 +56,20 @@ export interface InspectOptions {
 
 export async function walk<Who>(
   browser: Browser,
-  { stack, signIn, roles = {}, params = {}, theme }: PagesOptions<Who>,
+  { stack, signIn, roles = {}, params = {}, ignore = [], theme }: PagesOptions<Who>,
   { isQuick = false, only, isUpdate = false, steps = STEPS, log = () => {} }: InspectOptions = {},
 ): Promise<Report> {
   const { origin } = new URL(stack.host)
   const { foreign } = standRules(standHosts(stack, [stack.host]), [])
   const [[, main] = [], ...others] = Object.entries(roles)
   const isWhole = only === undefined && !isQuick
+  const chosen = steps.filter((step) => !isQuick || step.isQuick)
   const seen: Seen[] = []
   const troubles: string[] = []
+  const tried = new Set<string>()
+  const file = join(REPORTS, 'pages.json')
+  /* Обход, который не начался, не должен оставить вместо отчёта прежний. */
+  rmSync(file, { force: true })
 
   const windowOf = (kind: WindowKind, who: Who | undefined): Promise<InspectWindow> =>
     openWindow(browser, {
@@ -123,7 +131,8 @@ export async function walk<Who>(
   const scouts = await Promise.all(Array.from({ length: isWhole ? POOL : 1 }, () => windowOf('компьютер', main)))
   const { addresses, missing } = await within(
     limits.walkMs(0),
-    findAddresses(scouts, { params: typeof params === 'function' ? params() : params, only }),
+    findAddresses(scouts, { params: typeof params === 'function' ? params() : params, ignore, only }),
+    'поиск адресов',
   )
   await Promise.all(scouts.map(closeQuietly))
   troubles.push(...missing.map((page) => `${page}: на страницу не ведёт ни одна ссылка — назовите её адрес в params`))
@@ -132,15 +141,17 @@ export async function walk<Who>(
   const byLinks = addresses.toSorted((a, b) => Number(a.page.includes('[')) - Number(b.page.includes('[')))
   const checked = await within(
     limits.walkMs(0),
-    checkRules(byLinks, async (path) => (await openEither(path, (asGuest) => open('телефон', asGuest)))?.window),
+    checkRules(byLinks, async (path) => (await openEither(path, (asGuest) => open('телефон', asGuest))).window),
+    'самопроверка',
   )
   log(`Самопроверка: на ${checked.join(' и ')} увидели каждую вставленную поломку`)
 
   const known = readKnown() ?? {}
   let done = 0
   const report = (isComplete: boolean): Report => {
-    const result = reportOf(seen, known, { by: 'inspect', isComplete, pages: done, failures: troubles })
-    writeJson(join(REPORTS, 'pages.json'), result)
+    const untried = chosen.map(({ name }) => name).filter((name) => !tried.has(name))
+    const result = reportOf(seen, known, { by: 'inspect', isComplete, pages: done, failures: troubles, untried })
+    writeJson(file, result)
     return result
   }
 
@@ -153,10 +164,10 @@ export async function walk<Who>(
       for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
         const { page } = next
         const began = Date.now()
-        const chosen = steps.filter((step) => !isQuick || step.isQuick)
         const visited = await visit(next, { open, steps: chosen, pressed, deadline })
         seen.push(...visited.seen)
         troubles.push(...visited.failures)
+        for (const name of visited.tried) tried.add(name)
         if (visited.isForGuest) forGuest.add(page)
         done += 1
         /* Прерванный обход оставляет то, что успел. */
@@ -175,11 +186,13 @@ export async function walk<Who>(
       ['раз на портал', () => inspectOnce(session)],
       ...others.map(([role, who]): [string, () => Promise<void>] => [`роль ${role}`, () => openAs(role, who, inner)]),
     ]
-    for (const [name, work] of last) {
-      await within(Math.max(deadline - Date.now(), 60_000), work()).catch((error: unknown) =>
-        troubles.push(`${name}: ${reasonOf(error)}`),
-      )
-    }
+    await Promise.all(
+      last.map(([name, work]) =>
+        within(Math.max(deadline - Date.now(), 60_000), work()).catch((error: unknown) =>
+          troubles.push(`${name}: ${reasonOf(error)}`),
+        ),
+      ),
+    )
   }
   const isComplete = isWhole && troubles.length === 0
   if (isUpdate) updateKnown(seen, known, { by: 'inspect', isComplete })

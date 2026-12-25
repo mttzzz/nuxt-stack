@@ -84,8 +84,8 @@ export async function years(window: InspectWindow, inside = ''): Promise<Finding
   return found
 }
 
-/** Набранное не должно молча пропасть. Числа и коды проверяются отдельно, маски — по тем знакам, что поле обещало взять. */
-export async function texts(window: InspectWindow): Promise<Finding[]> {
+/* Набранное не должно молча пропасть. Числа и коды проверяются отдельно, маски — по тем знакам, что поле обещало взять. */
+async function texts(window: InspectWindow): Promise<Finding[]> {
   const found: Finding[] = []
   const typed = 'QQ98аб12.5'
   for (let index = 0; index < MAX_FIELDS; index += 1) {
@@ -111,6 +111,12 @@ export async function texts(window: InspectWindow): Promise<Finding[]> {
   return found
 }
 
+/** Каждое поле страницы. */
+export async function input(window: InspectWindow): Promise<Finding[] | undefined> {
+  if ((await window.call('names', `${NUMBERS},${TEXTS},${YEARS}`)).length === 0) return undefined
+  return [...(await numbers(window)), ...(await texts(window)), ...(await years(window))]
+}
+
 const SEARCH = 'input:is([type="search"],[placeholder*="оиск"],[placeholder*="айти"],[placeholder*="скать"])'
 const ROWS = 'tbody tr:has(td + td)'
 const LONG_QUERY = 'очень длинный запрос, который не помещается в поле поиска'
@@ -118,9 +124,9 @@ const LONG_QUERY = 'очень длинный запрос, который не 
 const NONSENSE = 'щъ7ы'
 
 /** Крестик не лежит на длинном запросе, чепуха ничего не находит, набранное не стирается, «Назад» возвращает и поле, и список. */
-export async function search(window: InspectWindow): Promise<Finding[]> {
+export async function search(window: InspectWindow): Promise<Finding[] | undefined> {
   const field = await window.call('spot', SEARCH, 0)
-  if (!field) return []
+  if (!field) return undefined
   const found: Finding[] = []
   const countRows = async (): Promise<number> => (await window.call('names', ROWS)).length
   const [rows, start] = [await countRows(), window.path()]

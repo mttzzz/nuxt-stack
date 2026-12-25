@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Finding } from '../browser/api.ts'
 import type { InspectWindow } from '../window.ts'
-import { ofPage, ofRequest } from './finding.ts'
+import { ofPage, ofRequest, readsOf } from './finding.ts'
 
 /* Запрос дважды за открытие. Сессию перечитывает и соседнее окно под тем же входом: она не в счёт. */
 function askedTwice({ asked }: InspectWindow): Finding[] {
@@ -24,8 +24,9 @@ export async function look(window: InspectWindow): Promise<Finding[]> {
   return [...(await window.call('measure', 'open')), ...(await window.axe()), ...noise]
 }
 
-/** Та же страница с другими данными или лёжа: цвета и запросы у неё те же. */
-export const lookStretched = (window: InspectWindow): Promise<Finding[]> => window.call('measure', 'open')
+/** Та же страница с другими данными: цвета и запросы у неё те же. */
+export const lookStretched = async (window: InspectWindow): Promise<Finding[] | undefined> =>
+  readsOf(window).length === 0 ? undefined : window.call('measure', 'open')
 
 const [NARROWEST, WIDEST, WIDTH_STEP] = [320, 1920, 40]
 
@@ -54,14 +55,21 @@ export async function widths(window: InspectWindow): Promise<Finding[]> {
   )
 }
 
-/** Дата без времени одна и та же в любом поясе: `home` и `away` — одна страница в двух. */
-export async function dates(home: InspectWindow, away: InspectWindow, path: string): Promise<Finding[]> {
+/** Дата без времени одна и та же в любом поясе: `goAway` открывает окно в другом. */
+export async function dates(
+  home: InspectWindow,
+  path: string,
+  goAway: () => Promise<InspectWindow>,
+): Promise<Finding[] | undefined> {
   const datesOf = async (window: InspectWindow): Promise<string[]> => {
     const lines = await window.call('lines')
     return lines.filter((line) => /\d\d\.\d\d\.\d{4}/u.test(line) && !/\d\d:\d\d/u.test(line))
   }
+  const here = await datesOf(home)
+  if (here.length === 0) return undefined
+  const away = await goAway()
   await away.open(path)
-  const [here, there] = [await datesOf(home), await datesOf(away)]
+  const there = await datesOf(away)
   const shapeOf = (line: string): string => line.replaceAll(/\d\d\.\d\d\.\d{4}/gu, '#')
   for (const line of here) {
     if (there.includes(line)) continue

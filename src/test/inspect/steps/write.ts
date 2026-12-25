@@ -98,13 +98,11 @@ function wordsVerdict(rule: string, button: Spot, said: string, request: string)
 export async function form(
   window: InspectWindow,
   { inside = '', where = '' }: { inside?: string; where?: string } = {},
-): Promise<Finding[]> {
+): Promise<Finding[] | undefined> {
   const anyButton = `${inside} button`
-  /* Поле, которое сохраняет себя само, до сервера не дойдёт тоже. */
-  window.faults = { writes: 'refuse' }
   const typed = await fill(window, inside)
   const button = await window.call('spot', anyButton, await window.call('submit', anyButton, SEND))
-  if (!button) return []
+  if (!button) return undefined
   const isDialog = inside !== ''
   const [usual, from, path] = [new Set(await window.call('lines')), window.asked.length, window.path()]
   window.faults = { writes: 'slow' }
@@ -146,11 +144,10 @@ export async function form(
 }
 
 /** Та же форма без сети: сказать об этом, не крутиться и не отправить самой, когда сеть вернётся. */
-export async function formOffline(window: InspectWindow): Promise<Finding[]> {
-  window.faults = { writes: 'refuse' }
+export async function formOffline(window: InspectWindow): Promise<Finding[] | undefined> {
   await fill(window, '')
   const button = await window.call('spot', 'button', await window.call('submit', 'button', SEND))
-  if (!button) return []
+  if (!button) return undefined
   const [usual, from] = [new Set(await window.call('lines')), window.asked.length]
   const context = window.page.context()
   window.faults = { writes: 'drop' }
@@ -187,11 +184,15 @@ async function inspectDialog(window: InspectWindow, name: string, usual: Readonl
   const own = found
     .filter(({ rule, kind }) => !usual.has(`${rule} | ${kind}`))
     .map((finding) => ({ ...finding, where: `${name} → ${finding.where}` }))
-  return [...own, ...(await form(window, { inside: DIALOG, where: name }))]
+  return [...own, ...((await form(window, { inside: DIALOG, where: name })) ?? [])]
 }
 
 /** Нажимает каждую кнопку. `pressed` — нажатые раньше: кнопки меню и шапки жмут один раз на весь портал. */
-export async function buttons(window: InspectWindow, path: string, pressed: Set<string>): Promise<Finding[]> {
+export async function buttons(
+  window: InspectWindow,
+  path: string,
+  pressed: Set<string>,
+): Promise<Finding[] | undefined> {
   const found: Finding[] = []
   const usual = new Set((await window.call('measure', 'open')).map(({ rule, kind }) => `${rule} | ${kind}`))
   const countDialogs = async (): Promise<number> => (await window.call('names', DIALOG)).length
@@ -206,7 +207,6 @@ export async function buttons(window: InspectWindow, path: string, pressed: Set<
     tried += 1
     window.faults = {}
     if (isTouched) await window.open(path)
-    window.faults = { writes: 'refuse' }
     const index = (await window.call('names', BUTTONS)).findIndex((other) => other.name === name)
     const button = index === -1 ? undefined : await window.call('spot', BUTTONS, index)
     if (!button) continue
@@ -230,5 +230,5 @@ export async function buttons(window: InspectWindow, path: string, pressed: Set<
       found.push(...(await inspectDialog(window, name, usual)))
     }
   }
-  return found
+  return tried === 0 ? undefined : found
 }

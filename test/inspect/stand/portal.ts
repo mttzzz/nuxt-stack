@@ -9,6 +9,16 @@ export const PORTAL: Record<string, StandPage> = {
     html: `<main><h1>Заказы</h1><table><tbody><tr id="row" tabindex="0" style="cursor:pointer"><td>№ 42</td><td>Стол</td></tr></tbody></table></main>`,
     script: () => kit.$('row').addEventListener('click', () => (location.href = '/orders/42')),
   },
+  /* Последняя кнопка строки — не меню, а удаление без вопроса. */
+  '/clients': {
+    html: '<main><h1>Клиенты</h1><table><tbody><tr><td>Анна Ковалёва</td><td><button id="remove">Удалить</button></td></tr></tbody></table></main>',
+    script: () => kit.on('remove', 'click', () => kit.save().catch(() => {})),
+  },
+  /* Развилка: своей страницы нет. */
+  '/fork': {
+    html: '<main><h1>Сейчас откроем</h1></main>',
+    script: () => location.replace('/ok-lists'),
+  },
   '/orders/42': { html: '<main><h1>Заказ</h1><p>Итого: NaN BYN</p></main>' },
   '/salary': {
     html: '<main><h1>Премии отдела</h1><ul id="list">Загрузка…</ul></main>',
@@ -36,6 +46,18 @@ export const PORTAL: Record<string, StandPage> = {
       const { ok } = await fetch('/api/auth/get-session')
       if (!ok) kit.show('said', 'Сервис временно недоступен')
     },
+  },
+  /* Содержимое — в ряду и в столбце флекса, посередине: так верстают вход. Вставленная поломка сжалась бы в них до нуля. */
+  '/ok-row': {
+    html: `<main style="display:flex;align-items:center;justify-content:center;min-height:90vh">
+      <div style="flex:none;width:280px;padding:16px;border:1px solid #999"><h1>Вход в помощника</h1><p>Откройте портал из чата.</p></div>
+    </main>`,
+  },
+  '/ok-column': {
+    html: `<main style="position:relative;display:flex;flex-direction:column;align-items:center;min-height:90vh;overflow-x:clip">
+      <div style="position:fixed;inset:0;background:#fafafa" aria-hidden="true"></div>
+      <div style="position:relative;z-index:1;padding-top:18vh"><h1>Вход в портал</h1><p>Введите почту, пришлём код.</p></div>
+    </main>`,
   },
   /* Общий стиль проекта не даёт увидеть свою же поломку: самопроверка обязана это заметить. */
   '/blinding': {

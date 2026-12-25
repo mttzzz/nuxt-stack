@@ -17,7 +17,7 @@ let origin: string
 beforeAll(async () => {
   dir = await installFixture({
     fixture: join(import.meta.dir, 'fixtures/portal'),
-    project: ['@iconify-json', '@internationalized', '@nuxt', '@playwright', 'tailwindcss'],
+    project: ['@iconify-json', '@internationalized', '@nuxt', '@playwright', '@tanstack', 'tailwindcss'],
   })
   await buildFixture(dir, {})
   server = spawnServer(dir, { SENTRY_DISABLED: '1' })
@@ -37,18 +37,21 @@ async function inspect(...args: string[]) {
   return { code, output, report, keys: report.causes.map(({ key }) => key) }
 }
 
-/* Пять поломок, названных в страницах фикстуры, и две, с которыми приходит само уведомление Nuxt UI. */
+/* Поломки, названные в страницах фикстуры, и две, с которыми приходит само уведомление Nuxt UI. */
 const PLANTED = [
   /* `/orders`: кнопки шапки не оставили места заголовку. */
   'за краем | /orders | div{root} > div{right} > button{base}',
   'заголовок пропал | /orders | div{root} > div{left} > h1{title}',
   /* `/orders/[id]`: забытое поле. */
   'мусор в тексте | /orders/[id] | div{root} > div{body} > p',
+  /* `/orders`: полоске о сбое чтения велели молчать, а слов о нём нет. */
+  'обновление упало: молчит | * | /api/orders',
   /* `/settings`: окно, которое молчит. */
   'отказ записи: молчит | /settings | div{content} > div{footer} > button{base}',
   'подпись усечена | /orders | div{root} > div{left} > h1{title}',
   'пустота вокруг уведомления ловит нажатия | * | div(region) > ol{viewport}',
   'сбой: выдан за пустоту | /orders | страница',
+  'сбой: молчит | /orders | страница',
   'страница роли открыта, а запрос отказан | * | # GET /api/settings',
   'уведомление закрыло кнопку | * | div(region) > ol{viewport}',
 ]
@@ -58,9 +61,15 @@ describe('nuxt-stack inspect', () => {
     const { code, output, report, keys } = await inspect()
     expect(report.failures).toEqual([])
     expect(keys).toEqual(PLANTED)
-    expect(report).toMatchObject({ isComplete: true, pages: 5, stale: [] })
+    expect(report).toMatchObject({
+      isComplete: true,
+      pages: 5,
+      stale: [],
+      untried: ['поиск', 'вкладки', 'часовой пояс'],
+    })
     expect(code).toBe(1)
-    expect(output).toContain('Страниц 5, находок 9, новых 9 — .tmp/inspect/pages.json')
+    expect(output).toContain('Страниц 5, находок 11, новых 11 — .tmp/inspect/pages.json')
+    expect(output).toContain('Проверять было нечего: поиск, вкладки, часовой пояс')
     expect(report.causes[2]).toEqual({
       key: PLANTED[2]!,
       text: 'мусор в тексте: p «Склад: undefined» — undefined',

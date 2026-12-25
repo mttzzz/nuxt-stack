@@ -172,6 +172,11 @@ const READS: Record<string, Acted> = {
     html: page('Склады', '<p>Минск</p>'),
     script: () => console.error('не хватает перевода'),
   },
+  '/grey-text': {
+    step: 'телефон',
+    rule: 'контраст',
+    html: page('Склады', '<p style="color:#999">Минск, проспект Победителей</p>'),
+  },
   '/crash': {
     step: 'телефон',
     rule: 'вместо страницы — экран ошибки',
@@ -603,6 +608,33 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
       kit.live('orders', '/api/orders')
     },
   },
+  /* Один список ждёт сеть, которая правда пропадала, другой — возврата на вкладку, и слушает его на окне: так делает клиент запросов. */
+  '/ok-heal': {
+    html: page('Дежурные', '<ul id="list">Загрузка…</ul><h2>В отпуске</h2><ul id="orders">Загрузка…</ul>'),
+    script: () => {
+      const keep = (id: string, url: string) => {
+        let isRead = false
+        const load = async () => {
+          if (isRead) return
+          try {
+            kit.show(id, kit.items(await kit.read(url)))
+            isRead = true
+          } catch {
+            kit.show(id, '<li role="alert">Не удалось загрузить</li>')
+          }
+        }
+        void load()
+        return load
+      }
+      const [reread, look] = [keep('list', '/api/duty'), keep('orders', '/api/vacations')]
+      let wasLost = false
+      addEventListener('offline', () => (wasLost = true))
+      addEventListener('online', () => {
+        if (wasLost) void reread()
+      })
+      addEventListener('visibilitychange', () => void look())
+    },
+  },
   '/ok-create': {
     html: page('Создать склад', `<p>Заполните название и адрес склада.</p>${FORM}`),
     script: () => {
@@ -763,6 +795,23 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
         kit.$('days').setAttribute('aria-invalid', String(isWrong))
         kit.show('said', isWrong ? 'Введите целое число дней' : '')
       })
+    },
+  },
+  /* Поле, которое сохраняет себя само: набрать в нём можно, а записи дойти до сервера нельзя. */
+  '/ok-autosave': {
+    html: page(
+      'Настройки склада',
+      `<div role="tablist"><button role="tab" aria-selected="true">Адрес</button><button id="stock" role="tab" aria-selected="false">Остатки</button></div>
+      <div id="panel">Минск</div><p id="said" role="alert"></p>`,
+    ),
+    script: () => {
+      kit.on('stock', 'click', () => kit.show('panel', '<label>Порог <input inputmode="decimal" value="7"></label>'))
+      kit.on('panel', 'change', () =>
+        kit.save().then(
+          () => kit.show('said', ''),
+          () => kit.show('said', 'Не удалось сохранить, попробуйте ещё раз'),
+        ),
+      )
     },
   },
   '/ok-popover': {

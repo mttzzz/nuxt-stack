@@ -20,12 +20,15 @@ const OPENS = /откры|редакт|просмотр|правк|измен|п
 
 /** Куда ведут ссылки страницы, строка её таблицы и меню этой строки. */
 async function linksFrom(window: InspectWindow, path: string): Promise<[route: string, path: string][]> {
+  window.faults = {}
   await window.open(path)
   const links = await window.call('links')
   const start = window.path()
   const hasMoved = (): boolean => window.path() !== start
   const here = async (): Promise<[string, string]> => [await window.call('route'), window.path()]
 
+  /* Кнопка в строке бывает и удалением без вопроса. */
+  window.faults = { writes: 'refuse' }
   const row = window.page.locator('tbody tr').first()
   if ((await row.count()) === 0) return links
   await row
@@ -50,12 +53,16 @@ async function linksFrom(window: InspectWindow, path: string): Promise<[route: s
 const bare = (path: string): string => path.split(/[?#]/u)[0]!
 
 /**
- * Адреса всех страниц, а с `only` — одной: её имени или готового адреса. `missing` — страницы, на которые не ведёт ни одна ссылка.
+ * Адреса всех страниц, кроме `ignore`, а с `only` — одной: её имени или готового адреса. `missing` — те, на которые не ведёт ни одна ссылка.
  * `scouts` — окна, которыми смотрят страницы: чем их больше, тем быстрее.
  */
 export async function findAddresses(
   scouts: readonly InspectWindow[],
-  { params, only }: { params: Readonly<Record<string, string>>; only?: string | undefined },
+  {
+    params,
+    ignore,
+    only,
+  }: { params: Readonly<Record<string, string>>; ignore: readonly string[]; only?: string | undefined },
 ): Promise<{ addresses: Address[]; missing: string[] }> {
   const [first] = scouts as [InspectWindow]
   await first.open('/')
@@ -67,7 +74,7 @@ export async function findAddresses(
     if (path !== undefined) found.set(route, path)
   }
 
-  let wanted = routes
+  let wanted = routes.filter((route) => !ignore.includes(pageOf(route)))
   if (only !== undefined) {
     const route = routes.find((one) => pageOf(one) === only) ?? (await first.call('resolve', only))
     if (route === undefined) throw new Error(`нет страницы ${only}; есть: ${routes.map(pageOf).join(', ')}`)

@@ -45,6 +45,8 @@ export interface Report {
   causes: Cause[]
   /** Записи файла известных находок, которых полный прогон не встретил. */
   stale: string[]
+  /** Шаги обхода, которым не нашлось дела ни на одной странице: на портале нет, скажем, вкладок — или осмотр их не узнал. */
+  untried?: string[]
 }
 
 /** Запись файла известных находок; имя записи — `key` причины, `*` в нём — любая страница. */
@@ -56,7 +58,8 @@ export interface KnownEntry {
   reason: string
 }
 
-export type Known = Record<string, KnownEntry>
+/** Файл правят и руками: в записи может быть одна причина. */
+export type Known = Record<string, Partial<KnownEntry>>
 
 export const KNOWN_FILE = 'test/known-findings.json'
 export const REPORTS = '.tmp/inspect'
@@ -79,7 +82,7 @@ export function causesOf(seen: readonly Seen[], known: Known = {}): Cause[] {
       )
       const { rule, where, what, look } = first
       const reason = entryKeys(first)
-        .map((entry) => known[entry]?.reason.trim())
+        .map((entry) => known[entry]?.reason?.trim())
         .find(Boolean)
       return {
         key,
@@ -100,8 +103,12 @@ export const newOf = (causes: readonly Cause[]): Cause[] => causes.filter(({ rea
 export function readKnown(root = process.cwd()): Known | undefined {
   const file = join(root, KNOWN_FILE)
   if (!existsSync(file)) return undefined
-  const known: Known = JSON.parse(readFileSync(file, 'utf8'))
-  return known
+  try {
+    const known: Known = JSON.parse(readFileSync(file, 'utf8'))
+    return known
+  } catch (cause) {
+    throw new Error(`${KNOWN_FILE}: это не JSON`, { cause })
+  }
 }
 
 /* Записи, которых полный прогон не встретил. */
@@ -113,7 +120,7 @@ function staleKeys(seen: readonly Seen[], known: Known, by: Source): string[] {
 export function reportOf(
   seen: readonly Seen[],
   known: Known,
-  { by, ...run }: Pick<Report, 'isComplete' | 'pages' | 'failures'> & { by: Source },
+  { by, ...run }: Omit<Report, 'causes' | 'stale'> & { by: Source },
 ): Report {
   return { ...run, causes: causesOf(seen, known), stale: run.isComplete ? staleKeys(seen, known, by) : [] }
 }

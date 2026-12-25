@@ -2,7 +2,7 @@
    оболочке могло ослепнуть, а его молчание похоже на чистый портал. Стили — в разметке: общие стили портала поломку не починят. */
 
 import type { PageApi } from './api.ts'
-import { isShown } from './boxes.ts'
+import { isShown, styleOf } from './boxes.ts'
 
 const BUTTON = 'min-width:120px;height:40px;padding:4px 10px;border:1px solid #666'
 
@@ -42,13 +42,27 @@ const PLANTS: Record<string, string> = {
   'кнопка без имени': `<button style="${BUTTON}"><svg width="20" height="20"></svg></button>`,
 }
 
-/* Тело страницы, которое видно: на телефоне первым в разметке идёт скрытое меню. */
+/* Во флексе и сетке, где всё посередине, вставленное сжалось бы до нуля, а фон страницы лёг бы поверх. */
+const WRAPPER = 'position:relative;z-index:1;flex:none;width:100%;grid-column:1/-1'
+
+const widthOf = (element: Element): number => element.getBoundingClientRect().width
+const isRow = (element: Element): boolean => {
+  const { display, flexDirection } = styleOf(element)
+  return display.includes('flex') && flexDirection.startsWith('row') && element.children.length > 0
+}
+
+/* Тело страницы, которое видно: на телефоне первым в разметке идёт скрытое меню. В ряду флекса вставленное встало бы сбоку от содержимого,
+   поэтому оттуда — в самое широкое, что в нём есть. */
 function host(): Element {
   const bodies = [...document.querySelectorAll('[data-slot="body"],main,[id^="dashboard-panel"]')].filter((element) => {
     const { width, height } = element.getBoundingClientRect()
     return isShown(element) && width > 200 && height > 100
   })
-  return bodies.at(-1) ?? document.body
+  let place = bodies.at(-1) ?? document.body
+  while (isRow(place)) {
+    place = [...place.children].reduce((widest, child) => (widthOf(child) > widthOf(widest) ? child : widest))
+  }
+  return place
 }
 
 /* Контраст и имена считает axe, а он есть не у каждого проекта. Тему видно по классу `html`. */
@@ -64,6 +78,7 @@ export const plants: PageApi['plants'] = () => Object.keys(PLANTS).filter((rule)
 export const plant: PageApi['plant'] = (rule) => {
   const planted = document.createElement('div')
   planted.dataset.testid = 'planted'
+  planted.style.cssText = WRAPPER
   planted.innerHTML = PLANTS[rule]!
   const isDark = document.documentElement.classList.contains('dark')
   const foreign = planted.querySelector<HTMLElement>('[data-foreign]')

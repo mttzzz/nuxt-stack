@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util'
 import { applyEnvTestFallback } from '../test/env.ts'
 import { KNOWN_FILE, newOf, type Report, REPORTS } from '../test/inspect/findings.ts'
 import { axeCode } from '../test/inspect/page.ts'
+import { limits, within } from '../test/inspect/wait.ts'
 import { type PagesOptions, walk } from '../test/inspect/walk.ts'
 
 const PAGES = 'test/pages.ts'
@@ -16,7 +17,7 @@ async function loadPages(): Promise<PagesOptions<unknown>> {
   return pages
 }
 
-function print({ pages, causes, failures, stale }: Report, isUpdate: boolean): void {
+function print({ pages, causes, failures, stale, untried = [] }: Report, isUpdate: boolean): void {
   const fresh = newOf(causes)
   const lines = [`\nСтраниц ${pages}, находок ${causes.length}, новых ${fresh.length} — ${REPORTS}/pages.json`]
   for (const { text, weight, pages: where, look } of fresh) {
@@ -24,6 +25,8 @@ function print({ pages, causes, failures, stale }: Report, isUpdate: boolean): v
     lines.push(`- ${text} (мест ${weight}: ${places})`, `  ${look}`)
   }
   lines.push(...failures.map((failure) => `! не осмотрено — ${failure}`))
+  if (untried.length > 0)
+    lines.push(`Проверять было нечего: ${untried.join(', ')}. Есть на портале — значит, осмотр этого не узнал`)
   if (stale.length > 0)
     lines.push(`Больше не встречаются, уберите из ${KNOWN_FILE}:`, ...stale.map((key) => `- ${key}`))
   if (isUpdate) lines.push(`Записано в ${KNOWN_FILE}: впишите причины новым записям`)
@@ -41,7 +44,7 @@ export async function main(args: string[]): Promise<void> {
   applyEnvTestFallback()
   const pages = await loadPages()
   await pages.stack.assertReady()
-  await pages.seed?.()
+  if (pages.seed !== undefined) await within(limits.walkMs(0), pages.seed(), 'seed')
   if ((await axeCode()) === undefined) console.log('Контраст и имена не проверяются: их считает axe-core, а его нет')
   const { chromium } = await import('@playwright/test')
   const browser = await chromium.launch()

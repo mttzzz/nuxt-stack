@@ -77,7 +77,7 @@ export interface PageApi {
   names: (selector: string) => { name: string; isShell: boolean }[]
   /** Листает до видимого элемента с этим номером. */
   spot: (selector: string, index: number) => Spot | undefined
-  /** Вкладку снова открыли, сеть вернулась. */
+  /** На вкладку вернулись. */
   comeBack: () => void
 
   /** Кнопка, которой отправляют форму: её номер среди `buttons`. */

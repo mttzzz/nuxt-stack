@@ -6,6 +6,7 @@ import type { Browser, BrowserContext, BrowserContextOptions, Page, Route } from
 import type { Finding, PageApi } from './browser/api.ts'
 import { axeCode, browserCode, call } from './page.ts'
 import { stretch, type Stretch } from './stretch.ts'
+import { quietly } from './wait.ts'
 
 export const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
 export const DESK = { viewport: { width: 1280, height: 800 } }
@@ -19,7 +20,7 @@ const TICK_MS = 100
 /** `refuse` — ответ 500, `drop` — обрыв, `hang` — молчание. */
 export type Fault = 'refuse' | 'drop' | 'hang'
 
-/** Что сервер отвечает вместо себя. */
+/** Что сервер отвечает вместо себя. С первого нажатия записям отказано и без `writes`: данные стенда целы, что ни нажми. */
 export interface Faults {
   /** Чтения, кроме сессии; `path` — только это. */
   reads?: { how: Fault; path?: string }
@@ -142,8 +143,9 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     }
     if (data === undefined) return route.continue()
     const response = await route.fetch()
-    if (!response.headers()['content-type']?.includes('json')) return route.fulfill({ response })
-    await route.fulfill({ response, json: stretch(await response.json(), data) })
+    /* Не JSON или пусто — как есть. */
+    const body: unknown = await response.json().catch(() => undefined)
+    await route.fulfill(body === undefined ? { response } : { response, json: stretch(body, data) })
   }
 
   async function ready(): Promise<void> {
@@ -180,30 +182,36 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
       if (!(await page.evaluate('Boolean(globalThis.axe)'))) await page.evaluate(code)
       return call(page, 'axe', inside)
     },
-    click: ({ x, y }) => page.mouse.click(x, y),
-    press: (key) => page.keyboard.press(key),
-    type: (text) => page.keyboard.type(text),
+    click({ x, y }) {
+      window.faults.writes ??= 'refuse'
+      return page.mouse.click(x, y)
+    },
+    press(key) {
+      window.faults.writes ??= 'refuse'
+      return page.keyboard.press(key)
+    },
+    type(text) {
+      window.faults.writes ??= 'refuse'
+      return page.keyboard.type(text)
+    },
     skip: (ms) => page.clock.fastForward(ms),
     path: () => {
       const { pathname, search } = new URL(page.url())
       return `${pathname}${search}`
     },
-    /* Закрытие ждёт обработчики запросов, а на молчащий ответа не будет никогда. */
-    async close() {
-      await context.unrouteAll({ behavior: 'ignoreErrors' })
-      await context.close()
-    },
+    close: () => context.close(),
   }
-  await context.route(foreign, async (route) => {
+  await context.route(foreign, (route) => {
     const { origin: from, pathname } = new URL(route.request().url())
     complain('чужой адрес', `${from}${pathname}`)
-    await route.abort()
+    quietly(route.abort())
   })
-  /* Окно закрыли, пока ответ был в пути, — не беда. */
-  await context.route(new RegExp(`^${RegExp.escape(origin)}/api/`, 'u'), (route) =>
-    answer(route, window.faults).catch(() => {}),
-  )
+  await context.route(new RegExp(`^${RegExp.escape(origin)}/api/`, 'u'), (route) => {
+    quietly(answer(route, window.faults))
+  })
   /* Отчёты об ошибках со стенда никуда не идут, а ждать их незачем. */
-  await context.route('**/api/sentry-tunnel', (route) => route.fulfill({ status: 204 }))
+  await context.route('**/api/sentry-tunnel', (route) => {
+    quietly(route.fulfill({ status: 204 }))
+  })
   return window
 }

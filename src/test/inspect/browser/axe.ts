@@ -3,7 +3,7 @@
 import type axe from 'axe-core'
 
 import type { Finding } from './api.ts'
-import { findingOn, labelOf } from './boxes.ts'
+import { findingOn, isForeign, labelOf } from './boxes.ts'
 
 declare global {
   interface Window {
@@ -59,8 +59,9 @@ export async function axeFindings(inside?: string): Promise<Finding[]> {
     }),
   )
   return violations.flatMap(({ id, nodes }) =>
-    nodes.map(({ target, any: checks }) => {
+    nodes.flatMap(({ target, any: checks }) => {
       const element = document.querySelector(String(target.at(-1))) ?? document.body
+      if (isForeign(element)) return []
       const contrast: Contrast | undefined = id === 'color-contrast' ? checks[0]?.data : undefined
       if (contrast === undefined) return findingOn(RULES[id] ?? 'контраст', element, '')
       /* Причина низкого контраста — пара цветов: сто строк серого по белому — одно решение. */

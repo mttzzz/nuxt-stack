@@ -129,6 +129,13 @@ describe('с файлом известных находок', () => {
     expect(output).toContain(`Больше не встречаются, уберите из test/known-findings.json:\n- ${gone}`)
   })
 
+  test('--update-snapshots сам файла не заводит: им обновляют и снимки', async () => {
+    const { output, report } = await playwright('pages', '--update-snapshots')
+    expect(report?.causes).toHaveLength(3)
+    expect(await knownFile().exists()).toBe(false)
+    expect(output).toContain('пока нет test/known-findings.json')
+  })
+
   test('--update-snapshots пишет новое с пустой причиной, убирает ушедшее и не трогает написанное человеком', async () => {
     await rm(join(dir, 'e2e/failed.e2e.ts'), { force: true })
     await Bun.write(
@@ -156,7 +163,7 @@ describe('замер не роняет тест сам', () => {
     const { tests, report } = await playwright('harmless')
     expect(tests.filter(([, status]) => status !== 'passed')).toEqual([])
     expect(tests).toHaveLength(8)
-    expect(report?.failures).toEqual(['/ok-shell: не ответила за 2 с'])
+    expect(report?.failures).toEqual(['/ok-shell: не кончилось за 2 с'])
     expect(report?.causes).toEqual([])
   })
 

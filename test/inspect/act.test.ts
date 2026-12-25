@@ -58,15 +58,15 @@ describe.concurrent('поломки', () => {
   })
 })
 
-/* Нажато и отправлено всё, что нашлось, а данные стенда целы. */
-test('ни одна запись не дошла до сервера', () => {
-  expect(stand.writes).toEqual([])
-})
-
 describe.concurrent('правильные страницы', () => {
   test.each([...Object.keys(ACTED_CORRECT), ...Object.keys(CORRECT)])('%s', async (path) => {
     const { seen, failures } = await inspect(path)
     expect(failures).toEqual([])
     expect(seen.map(({ step, rule, where, what }) => [step, rule, where, what])).toEqual([])
   })
+})
+
+/* Нажато, набрано и отправлено всё, что нашлось, а данные стенда целы. */
+test('ни одна запись не дошла до сервера', () => {
+  expect(stand.writes).toEqual([])
 })

@@ -1,48 +1,25 @@
 <script setup lang="ts">
-definePageMeta({ layout: false })
-const state = reactive({ email: '' })
-const problem = ref('')
-const isBusy = ref(false)
+import type { AuthAnswer, AuthFetchOptions } from '@mttzzz/nuxt-stack/sign-in'
+import SignInForm from '@mttzzz/nuxt-stack/sign-in/form'
 
-async function signIn() {
-  if (isBusy.value) return
-  isBusy.value = true
-  problem.value = ''
-  try {
-    await $fetch('/api/auth/sign-in', { method: 'POST', body: state })
-    location.assign('/')
-  } catch {
-    problem.value = 'Не удалось войти, попробуйте ещё раз'
-  }
-  isBusy.value = false
+definePageMeta({ layout: false })
+
+/* Отвечает как клиент Better Auth. */
+async function call(step: string, body: object, { onError }: AuthFetchOptions): Promise<AuthAnswer> {
+  const response = await fetch(`/api/auth/${step}`, { method: 'POST', body: JSON.stringify(body) })
+  const answer = await response.json()
+  if (response.ok) return { data: answer, error: null }
+  onError({ response })
+  return { data: null, error: { status: response.status, ...answer } }
 }
+const send = (email: string, options: AuthFetchOptions) => call('send-code', { email }, options)
+const verify = (email: string, code: string, options: AuthFetchOptions) => call('sign-in', { email, code }, options)
 </script>
 
 <template>
-  <main class="mx-auto max-w-sm p-6">
-    <h1 class="text-xl font-semibold">Вход</h1>
-    <UForm
-      :state
-      class="mt-4 space-y-4"
-      novalidate
-      @submit="signIn"
-    >
-      <UFormField
-        label="Почта"
-        name="email"
-      >
-        <UInput
-          v-model="state.email"
-          type="email"
-          class="w-full"
-        />
-      </UFormField>
-      <UButton
-        type="submit"
-        label="Войти"
-        :loading="isBusy"
-      />
-      <p role="alert">{{ problem }}</p>
-    </UForm>
-  </main>
+  <SignInForm
+    title="my-app.example"
+    :send
+    :verify
+  />
 </template>

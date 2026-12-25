@@ -15,11 +15,15 @@ export function styleOf(element: Element): CSSStyleDeclaration {
   return style
 }
 
-const IGNORED = '[inert],[aria-hidden="true"],.sr-only,[data-inspect-ignore]'
+const FOREIGN = '[data-inspect-ignore]'
+const HIDDEN = `[inert],[aria-hidden="true"],.sr-only,${FOREIGN}`
+
+/** Проект просил сюда не смотреть. */
+export const isForeign = (element: Element): boolean => element.closest(FOREIGN) !== null
 
 export function isShown(element: Element): boolean {
   const { width, height } = element.getBoundingClientRect()
-  return width > 1 && height > 1 && styleOf(element).visibility !== 'hidden' && !element.closest(IGNORED)
+  return width > 1 && height > 1 && styleOf(element).visibility !== 'hidden' && !element.closest(HIDDEN)
 }
 
 export function opacityOf(element: Element): number {

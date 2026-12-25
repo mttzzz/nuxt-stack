@@ -34,7 +34,8 @@ async function underKeyboard(window: InspectWindow, field: Spot): Promise<Findin
 }
 
 /** Каждое поле страницы: виден ли текст, пока его набирают. */
-export async function keyboard(window: InspectWindow): Promise<Finding[]> {
+export async function keyboard(window: InspectWindow): Promise<Finding[] | undefined> {
+  if ((await window.call('names', FIELDS)).length === 0) return undefined
   const found: Finding[] = []
   for (let index = 0; index < MAX_FIELDS; index += 1) {
     const field = await window.call('spot', FIELDS, index)
@@ -48,13 +49,17 @@ export async function keyboard(window: InspectWindow): Promise<Finding[]> {
 const TRIGGERS = '[aria-haspopup]:not([aria-haspopup="false"]),[role="combobox"]'
 
 /** Открывает каждый список, меню и окно с кнопки: поместились ли, есть ли имя, закрывает ли Escape. */
-export async function popups(window: InspectWindow, { hasKeyboard }: { hasKeyboard: boolean }): Promise<Finding[]> {
+export async function popups(
+  window: InspectWindow,
+  { hasKeyboard }: { hasKeyboard: boolean },
+): Promise<Finding[] | undefined> {
   const found: Finding[] = []
   const idOf = ({ rule, kind }: Finding): string => `${rule} | ${kind}`
   const usual = new Set((await window.call('measure', 'layout')).map(idOf))
   const tried = new Set<string>()
   const start = window.path()
   const { length: total } = await window.call('names', TRIGGERS)
+  if (total === 0) return undefined
 
   for (let index = 0; index < total && tried.size < MAX_POPUPS; index += 1) {
     const trigger = await window.call('spot', TRIGGERS, index)
@@ -102,10 +107,11 @@ export async function popups(window: InspectWindow, { hasKeyboard }: { hasKeyboa
 }
 
 /** Каждая вкладка — ещё одна страница. */
-export async function tabs(window: InspectWindow): Promise<Finding[]> {
-  const found: Finding[] = []
+export async function tabs(window: InspectWindow): Promise<Finding[] | undefined> {
   const all = '[role="tab"]'
   const closed = await window.call('names', `${all}:not([aria-selected="true"])`)
+  if (closed.length === 0) return undefined
+  const found: Finding[] = []
   for (const { name } of closed.slice(0, MAX_TABS)) {
     const index = (await window.call('names', all)).findIndex((tab) => tab.name === name)
     const tab = index === -1 ? undefined : await window.call('spot', all, index)

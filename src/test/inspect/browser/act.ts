@@ -118,9 +118,9 @@ export const push: PageApi['push'] = async (path) => {
   await nuxtApp()?.$router?.push(path)
 }
 
+/* Настоящее событие всплывает: клиент запросов слушает его на окне. */
 export const comeBack: PageApi['comeBack'] = () => {
-  dispatchEvent(new Event('online'))
-  document.dispatchEvent(new Event('visibilitychange'))
+  document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
   dispatchEvent(new Event('focus'))
 }
 

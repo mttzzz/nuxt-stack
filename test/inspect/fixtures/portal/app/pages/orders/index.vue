@@ -1,6 +1,12 @@
 <script setup lang="ts">
-/* Поломки: сбой чтения выдан за пустоту, а на телефоне от заголовка ничего не осталось. */
-const { data, status } = useRead<{ id: number; client: string; sum: string }[]>('/api/orders')
+import { useQuery } from '@tanstack/vue-query'
+
+/* Поломки: сбой чтения выдан за пустоту — полоску заглушили, а слов о нём нет; на телефоне от заголовка ничего не осталось. */
+const { data, isPending } = useQuery({
+  queryKey: ['orders'],
+  queryFn: () => $fetch<{ id: number; client: string; sum: string }[]>('/api/orders'),
+  meta: { ownFailure: true },
+})
 const columns = [
   { accessorKey: 'id', header: 'Номер' },
   { accessorKey: 'client', header: 'Клиент' },
@@ -30,7 +36,7 @@ const columns = [
       <UTable
         :data="data ?? []"
         :columns
-        :loading="status === 'pending'"
+        :loading="isPending"
         empty="Нет данных"
       >
         <template #client-cell="{ row }">

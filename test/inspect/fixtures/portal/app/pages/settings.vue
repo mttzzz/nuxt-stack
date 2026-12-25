@@ -1,6 +1,13 @@
 <script setup lang="ts">
+import { createFailureText } from '@mttzzz/nuxt-stack/errors'
+import { useQuery } from '@tanstack/vue-query'
+
 /* Поломки: окно молчит об отказе записи, а менеджеру страница открыта, хотя настройки ему не отдают. */
-const { data, error } = useRead<{ city: string }>('/api/settings')
+const failureText = createFailureText()
+const { data, error } = useQuery({
+  queryKey: ['settings'],
+  queryFn: () => $fetch<{ city: string }>('/api/settings'),
+})
 const isOpen = ref(false)
 const name = ref('')
 const isBusy = ref(false)
@@ -18,12 +25,12 @@ async function create() {
     <template #header><UDashboardNavbar title="Настройки" /></template>
     <template #body>
       <p
-        v-if="error"
+        v-if="error && !data"
         role="alert"
       >
-        Не удалось загрузить настройки
+        {{ failureText(error, { fallback: 'Не удалось загрузить настройки' }) }}
       </p>
-      <p v-else>Город: {{ data?.city }}</p>
+      <p v-else-if="data">Город: {{ data.city }}</p>
       <UModal
         v-model:open="isOpen"
         title="Новый склад"

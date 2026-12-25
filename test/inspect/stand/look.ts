@@ -199,6 +199,19 @@ export const CORRECT: Record<string, string> = {
     <p>Ключ партнёра:</p><code>3f2504e0-4f89-41d3-9a0c-0305e82c3301</code>
     <p>Заказ ORD-2026-000123, договор 001ИЕ-25к</p><p>check@example.com</p>
   </main>`,
+  /* Вынутое из потока обычные предки не режут, как бы малы они ни были. */
+  '/ok-fixed': `<main>
+    <h1>Переписка</h1><p>Здравствуйте, когда доставка?</p>
+    <div style="width:60px;height:20px;overflow:hidden"><button style="position:fixed;right:16px;bottom:16px">Ответить клиенту</button></div>
+    <div style="position:relative;height:60px"><div style="width:40px;overflow:hidden">
+      <span style="position:absolute;left:0;top:20px;white-space:nowrap">Ответим в течение дня</span>
+    </div></div>
+  </main>`,
+  /* Чужой виджет: каким бы он ни был, осмотр просили на него не смотреть. */
+  '/ok-ignored': `<main>
+    <h1>Доставка</h1><p>Склад на проспекте</p>
+    <div data-inspect-ignore><p style="color:#eee">undefined</p><a href="/cals">Карта</a><div style="cursor:pointer">+</div></div>
+  </main>`,
   /* Подпись в две строки на любой ширине — замысел. */
   '/ok-caption': '<main><h1>Быстрые действия</h1><button style="width:110px;height:60px">Новый заказ</button></main>',
   '/ok-table': `<main>

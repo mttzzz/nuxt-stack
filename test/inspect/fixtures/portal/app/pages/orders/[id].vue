@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { CalendarDate } from '@internationalized/date'
+import { useQuery } from '@tanstack/vue-query'
 
-/* Поломка: забытое поле показано как `undefined`. Форма и сбой чтения сделаны верно. */
+/* Поломка: забытое поле показано как `undefined`. Форма сделана верно, а о сбое чтения говорит полоска пакета. */
 const { id } = useRoute('orders-id').params
-const { data, error } = useRead<{ client: string; store: string }>(`/api/orders/${id}`)
+const { data } = useQuery({
+  queryKey: ['orders', id],
+  queryFn: () => $fetch<{ client: string; store: string }>(`/api/orders/${id}`),
+})
 const state = reactive({ client: '', sum: 1250.5, store: 'Минск' })
 /* Пока год недобран, набранное живёт только в поле. */
 const saved = ref(new CalendarDate(2026, 12, 14))
@@ -34,13 +38,7 @@ async function save() {
   <UDashboardPanel>
     <template #header><UDashboardNavbar title="Заказ" /></template>
     <template #body>
-      <p
-        v-if="error"
-        role="alert"
-      >
-        Не удалось загрузить заказ
-      </p>
-      <template v-else-if="data">
+      <template v-if="data">
         <p>Склад: {{ data.store }}</p>
         <UForm
           :state

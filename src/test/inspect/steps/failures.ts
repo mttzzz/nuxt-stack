@@ -3,9 +3,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Finding } from '../browser/api.ts'
 import { steady } from '../keys.ts'
-import { until } from '../wait.ts'
+import { quietly, until } from '../wait.ts'
 import type { Fault, InspectWindow } from '../window.ts'
-import { ofPage, ofRequest } from './finding.ts'
+import { ofPage, ofRequest, readsOf } from './finding.ts'
 
 /** Слова о сбое. */
 export const SAYS =
@@ -23,16 +23,10 @@ const MODES: readonly [how: Fault, name: string][] = [
 /** Столько запросов падает по одному: дальше у страницы всё то же. */
 const MAX_READS = 8
 const MINUTE = { ticks: 16, tickMs: 4_000 }
+/** Клиент запросов пакета спрашивает десять раз: пять попыток, а через полминуты ещё пять. */
+const FEW_READS = 12
 /** За столько страница отвечает на ход часов: перерисовалась или отправила запрос. */
 const REACT_MS = 40
-
-const readsOf = (asked: readonly string[]): string[] => [
-  ...new Set(
-    asked
-      .filter((request) => request.startsWith('GET /api/') && !request.startsWith('GET /api/auth/'))
-      .map((request) => request.slice('GET '.length).split('?')[0]!),
-  ),
-]
 
 interface Minute {
   /** Все новые слова, даже мелькнувшие. */
@@ -51,7 +45,7 @@ async function minute(window: InspectWindow, usual: ReadonlySet<string>): Promis
     return lines
   }
   /* Пока страница не спросила данных, сказать ей не о чем. */
-  await until(() => readsOf(window.asked).length > 0, 8_000)
+  await until(() => readsOf(window).length > 0, 8_000)
   const isHanging = window.faults.reads?.how === 'hang'
   for (let tick = 0; tick < MINUTE.ticks; tick += 1) {
     await window.skip(MINUTE.tickMs)
@@ -62,6 +56,14 @@ async function minute(window: InspectWindow, usual: ReadonlySet<string>): Promis
   }
   const lines = await read()
   return { flashed: [...said].join(' '), now: lines.filter((line) => !usual.has(line)).join(' '), lines }
+}
+
+/* Сеть пропала и вернулась, и на вкладку вернулись. Возврату без пропажи клиенты запросов не верят, поэтому события — от самого браузера. */
+async function comeBack(window: InspectWindow): Promise<void> {
+  const context = window.page.context()
+  await context.setOffline(true)
+  await context.setOffline(false)
+  await window.call('comeBack')
 }
 
 const lostOf = (usual: ReadonlySet<string>, { lines }: Minute): string[] =>
@@ -94,10 +96,10 @@ async function verdictOn(
 }
 
 /** Все чтения страницы падают тремя способами, потом по одному; потом связь возвращается, а потом падает обновление. */
-export async function failures(window: InspectWindow, path: string): Promise<Finding[]> {
+export async function failures(window: InspectWindow, path: string): Promise<Finding[] | undefined> {
+  const reads = readsOf(window)
+  if (reads.length === 0) return undefined
   const found: Finding[] = []
-  const reads = readsOf(window.asked)
-  if (reads.length === 0) return found
   const usual = new Set(await window.call('lines'))
 
   for (const [how, where] of MODES) {
@@ -105,7 +107,7 @@ export async function failures(window: InspectWindow, path: string): Promise<Fin
     await window.open(path, { isReady: false })
     found.push(...(await verdictOn(window, { rule: 'сбой', where, usual })))
     for (const [request, { length }] of Map.groupBy(window.asked, (one) => one)) {
-      if (!request.startsWith('GET /api/') || length < 10) continue
+      if (!request.startsWith('GET /api/') || length <= FEW_READS) continue
       found.push(ofRequest('сбой: долбит сервер', request, `${length} раз за минуту`))
     }
   }
@@ -115,14 +117,15 @@ export async function failures(window: InspectWindow, path: string): Promise<Fin
     window.faults = { reads: { how: 'refuse', path: read } }
     await window.open(path, { isReady: false })
     const verdict = await verdictOn(window, { rule: 'сбой одного запроса', where: read, usual })
-    found.push(...verdict.map((finding) => ({ ...finding, kind: steady(read) })))
+    /* Неважный счётчик в шапке молчит на каждой странице: причина — запрос. */
+    found.push(...verdict.map((finding) => ({ ...finding, kind: steady(read), isShared: true })))
   }
 
   window.faults = { reads: { how: 'drop' } }
   await window.open(path, { isReady: false })
   await minute(window, usual)
   window.faults = {}
-  await window.call('comeBack')
+  await comeBack(window)
   const missing = lostOf(usual, await minute(window, usual))
   if (missing.length > usual.size * 0.3) {
     found.push(ofPage('связь вернулась, а страница нет', '', `нет строк: ${quoted(missing)}`))
@@ -135,11 +138,11 @@ export async function failures(window: InspectWindow, path: string): Promise<Fin
   const shown = new Set(await window.call('lines'))
   const asked = window.asked.length
   window.faults = { reads: { how: 'refuse' } }
-  await window.call('comeBack')
+  await comeBack(window)
   const { flashed } = await minute(window, shown)
-  const again = readsOf(window.asked.slice(asked))
+  const again = readsOf({ asked: window.asked.slice(asked) })
   if (again.length > 0 && !SAYS.test(flashed)) {
-    found.push(ofPage('обновление упало: молчит', '', again.join(', ').slice(0, 110)))
+    found.push(ofRequest('обновление упало: молчит', again.toSorted().join(', ')))
   }
   return found
 }
@@ -162,18 +165,18 @@ const NEW_BUILD = 'ffffffff-0000-4000-8000-000000000000'
 const VERSION_WORDS = 'верси|обнов'
 
 /** Вышла новая версия: уведомление не закрывает кнопки и поля, а пустота вокруг него не ловит нажатий. */
-export async function version(window: InspectWindow): Promise<Finding[]> {
+export async function version(window: InspectWindow): Promise<Finding[] | undefined> {
   const usual = new Set(await window.call('lines'))
   const idOf = ({ rule, kind, where }: Finding): string => `${rule} | ${kind} | ${where}`
   const covered = new Set((await window.call('measure', 'layout')).map(idOf))
   const headers = { 'x-app-build-id': NEW_BUILD }
-  await window.page.route('**/builds/latest.json*', (route) =>
-    route.fulfill({ headers, json: { id: NEW_BUILD, timestamp: Date.now() } }),
-  )
+  await window.page.route('**/builds/latest.json*', (route) => {
+    quietly(route.fulfill({ headers, json: { id: NEW_BUILD, timestamp: Date.now() } }))
+  })
   /* Поды спрашивают пробами самой страницы. */
-  await window.page.route('**', (route) =>
-    route.request().method() === 'HEAD' ? route.fulfill({ status: 200, headers }) : route.fallback(),
-  )
+  await window.page.route('**', (route) => {
+    quietly(route.request().method() === 'HEAD' ? route.fulfill({ status: 200, headers }) : route.fallback())
+  })
   const isTold = async (): Promise<boolean> => {
     const fresh = (await window.call('lines')).filter((line) => !usual.has(line))
     return new RegExp(VERSION_WORDS, 'iu').test(fresh.join(' '))
@@ -183,7 +186,7 @@ export async function version(window: InspectWindow): Promise<Finding[]> {
     await delay(REACT_MS)
     await until(window.isQuiet, 1_000)
   }
-  if (!(await isTold())) return []
+  if (!(await isTold())) return undefined
   await window.call('finishAnimations')
   const found = (await window.call('measure', 'layout'))
     .filter((finding) => ['накрыто', 'закреплённое закрыло'].includes(finding.rule) && !covered.has(idOf(finding)))

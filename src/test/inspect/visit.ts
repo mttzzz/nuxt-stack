@@ -4,7 +4,7 @@ import type { Finding } from './browser/api.ts'
 import type { Seen } from './findings.ts'
 import { failures, idle, version } from './steps/failures.ts'
 import { ofPage } from './steps/finding.ts'
-import { numbers, search, texts, years } from './steps/input.ts'
+import { input, search } from './steps/input.ts'
 import { dates, look, lookStretched, widths } from './steps/look.ts'
 import { keyboard, popups, tabs } from './steps/open.ts'
 import { buttons, form, formOffline } from './steps/write.ts'
@@ -37,8 +37,8 @@ export interface Step {
   isQuick?: true
   data?: Stretch
   size?: { width: number; height: number }
-  /** Страница уже открыта и стоит. */
-  run: (window: InspectWindow, tools: StepTools) => Promise<Finding[]>
+  /** Страница уже открыта и стоит. `undefined` — делать на ней нечего: нет, скажем, вкладок. */
+  run: (window: InspectWindow, tools: StepTools) => Promise<Finding[] | undefined>
 }
 
 export const STEPS: readonly Step[] = [
@@ -57,27 +57,20 @@ export const STEPS: readonly Step[] = [
     isQuick: true,
     size: { width: 844, height: 390 },
     run: async (window) => [
-      ...(await lookStretched(window)),
-      ...(await keyboard(window)),
-      ...(await popups(window, { hasKeyboard: true })),
+      ...(await window.call('measure', 'open')),
+      ...((await keyboard(window)) ?? []),
+      ...((await popups(window, { hasKeyboard: true })) ?? []),
     ],
   },
   { name: 'списки', window: 'телефон', run: (window) => popups(window, { hasKeyboard: false }) },
   { name: 'вкладки', window: 'телефон', run: tabs },
-  {
-    name: 'ввод',
-    window: 'телефон',
-    async run(window) {
-      window.faults = { writes: 'refuse' }
-      return [...(await numbers(window)), ...(await texts(window)), ...(await years(window))]
-    },
-  },
+  { name: 'ввод', window: 'телефон', run: input },
   { name: 'много данных', window: 'телефон', data: 'много', run: lookStretched },
   { name: 'нет данных', window: 'телефон', data: 'пусто', run: lookStretched },
   {
     name: 'часовой пояс',
     window: 'телефон',
-    run: async (window, tools) => dates(window, await tools.window('телефон в Нью-Йорке'), tools.path),
+    run: (window, tools) => dates(window, tools.path, () => tools.window('телефон в Нью-Йорке')),
   },
   { name: 'простой', window: 'телефон с часами', run: idle },
   { name: 'сбои чтения', window: 'телефон с часами', run: (window, { path }) => failures(window, path) },
@@ -103,6 +96,8 @@ export interface Visit {
   seen: Seen[]
   /** Шаги, которые не удались. */
   failures: string[]
+  /** Шаги, которым на странице нашлось дело. */
+  tried: string[]
   /** Страница только для гостя: вошедшего она уводит. */
   isForGuest: boolean
 }
@@ -115,23 +110,24 @@ export const reasonOf = (error: unknown): string =>
 
 const isAt = (window: InspectWindow, path: string): boolean => window.path().split('?')[0] === path.split('?')[0]
 
-/** Открывает страницу окном гостя, если вошедшего она уводит; увела и гостя — `undefined`. */
-export async function openEither(
-  path: string,
-  open: (asGuest: boolean) => Promise<InspectWindow>,
-): Promise<{ window: InspectWindow; isForGuest: boolean } | undefined> {
+type Opened = { window: InspectWindow; isForGuest: boolean } | { window: undefined; ledTo: string }
+
+/** Открывает страницу окном гостя, если вошедшего она уводит; увела и гостя — отдаёт, куда. */
+export async function openEither(path: string, open: (asGuest: boolean) => Promise<InspectWindow>): Promise<Opened> {
+  let ledTo = ''
   for (const isForGuest of [false, true]) {
     const window = await open(isForGuest)
     await window.open(path)
     if (isAt(window, path)) return { window, isForGuest }
+    ledTo = window.path()
     await closeQuietly(window)
   }
-  return undefined
+  return { window: undefined, ledTo }
 }
 
 export async function visit({ page, path }: Address, options: VisitOptions): Promise<Visit> {
   const { steps, pressed, deadline } = options
-  const result: Visit = { seen: [], failures: [], isForGuest: false }
+  const result: Visit = { seen: [], failures: [], tried: [], isForGuest: false }
   const windows = new Map<WindowKind, InspectWindow>()
   const take = async (kind: WindowKind): Promise<InspectWindow> => {
     const window = windows.get(kind) ?? (await options.open(kind, result.isForGuest))
@@ -146,22 +142,25 @@ export async function visit({ page, path }: Address, options: VisitOptions): Pro
     const command = `nuxt-stack inspect --only '${page}'`
     result.seen.push(...found.map((finding) => ({ ...finding, page, step, look: command })))
   }
+  const ledAway = (to: string): Finding => ofPage('увело со страницы', '', `${path} → ${to}`)
 
   async function run(step: Step): Promise<Finding[]> {
     const window = await take(step.window)
     await window.page.setViewportSize(step.size ?? WINDOWS[step.window].device.viewport)
     window.faults = step.data === undefined ? {} : { data: step.data }
     await window.open(path)
-    if (!isAt(window, path)) return [ofPage('увело со страницы', '', `${path} → ${window.path()}`)]
+    if (!isAt(window, path)) return [ledAway(window.path())]
     const crashed = async (): Promise<Finding[]> => {
       const what = await window.call('crash')
       return what === undefined ? [] : [ofPage('вместо страницы — экран ошибки', '', what)]
     }
     const found = await crashed()
     if (found.length > 0) return found
-    found.push(...(await step.run(window, { path, pressed, window: take })))
+    const own = await step.run(window, { path, pressed, window: take })
+    if (own === undefined) return found
+    result.tried.push(step.name)
     /* Упала под руками. О сбое чтения судят по словам на экране, а не по тому, кто их сказал. */
-    return window.faults.reads === undefined ? [...found, ...(await crashed())] : found
+    return window.faults.reads === undefined ? [...own, ...(await crashed())] : own
   }
 
   try {
@@ -169,8 +168,8 @@ export async function visit({ page, path }: Address, options: VisitOptions): Pro
       limits.stepMs,
       openEither(path, (asGuest) => options.open('телефон', asGuest)),
     )
-    if (opened === undefined) {
-      note('открытие', [ofPage('увело со страницы', '', `${path} не открылась ни вошедшему, ни гостю`)])
+    if (opened.window === undefined) {
+      note('открытие', [ledAway(opened.ledTo)])
       return result
     }
     result.isForGuest = opened.isForGuest

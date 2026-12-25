@@ -177,8 +177,9 @@ function summarize(code: number): void {
     failures: records.flatMap(({ failures }) => failures),
   })
   writeJson(join(REPORTS, 'e2e.json'), report)
-  if (process.argv.some((arg) => /^(?:-u|--update-snapshots)\b/u.test(arg))) {
-    updateKnown(seen, known ?? {}, { by: 'e2e', isComplete })
+  /* Без файла этим переключателем обновляют снимки, а не находки. */
+  if (known !== undefined && process.argv.some((arg) => /^(?:-u|--update-snapshots)\b/u.test(arg))) {
+    updateKnown(seen, known, { by: 'e2e', isComplete })
   }
 
   const fresh = newOf(report.causes).length
@@ -186,7 +187,9 @@ function summarize(code: number): void {
     `Осмотр страниц в конце тестов: страниц ${report.pages}, находок ${report.causes.length}, новых ${fresh} — ${REPORTS}/e2e.json`,
   ]
   if (known === undefined && fresh > 0) {
-    lines.push(`Тесты на них не падают, пока нет ${KNOWN_FILE}: его заводит прогон с --update-snapshots`)
+    lines.push(
+      `Тесты на них не падают, пока нет ${KNOWN_FILE}: заведите его с «{}» и впишите их через --update-snapshots`,
+    )
   }
   if (report.failures.length > 0) lines.push(`Не осмотрено: ${report.failures.length}, первая — ${report.failures[0]}`)
   if (report.stale.length > 0) {
