@@ -124,6 +124,8 @@ export default defineNuxtPlugin((nuxtApp) => {
   неважное (счётчик в меню) — `meta: { ownFailure: true }` у запроса, `ownFailure: true` у селекта.
 - Полоска верит вызову `failureText`, а не тому, видны ли слова. Считайте их только там, где покажете: `error && !data`. `computed`, который
   зовёт её при любой ошибке, а рисует ниже экрана или нигде, заглушит полоску, и человек не увидит ничего.
+- A read the page waits for must not carry `ownFailure`, even an unimportant one: «Повторить» re-reads only what the strip counts, and the page would
+  stay on its placeholders. If the page waits for it only at first, make the mark reactive: `meta: { ownFailure: isShown }`.
 - Панель ошибки, которую рисуете только без данных, `ownFailure` не помечайте: пусть берёт слова из `failureText`. С пометкой полоска промолчит и
   тогда, когда данные на экране есть, но устарели, а об этом не скажет никто.
 - Своя панель сменит полоску, когда кончатся повторы: два вида одного сбоя. Чтобы о сервере и связи говорила только полоска, показывайте панель
