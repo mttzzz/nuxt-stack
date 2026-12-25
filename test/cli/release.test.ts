@@ -192,6 +192,11 @@ export default defineTestStack({ port: ${String(stand.port)}, dbBase: 'site', mi
       FIXTURE_ORIGIN: live.url,
     })
     utimesSync(source, atime, mtime)
+    /* The mark the stand leaves in its own build. */
+    const mark = join(project, '.output/.test-stack')
+    writeFileSync(mark, '')
+    const stand = await run()
+    rmSync(mark)
     const empty = await runCommand(tmpdir(), ['compare', live.url])
 
     expect(outdated).toEqual({
@@ -201,6 +206,7 @@ export default defineTestStack({ port: ${String(stand.port)}, dbBase: 'site', mi
     expect(verdict).toBe('unbuilt')
     /* Названный каталог — чей угодно: исходники проекта ему не мерка. */
     expect(named.code).toBe(0)
+    expect(stand).toEqual({ code: 3, output: expect.stringMatching(/сборка тестового стенда.*bun run build/u) })
     expect(empty).toEqual({ code: 3, output: expect.stringMatching(/сервера нет.*bun run build/u) })
   })
 

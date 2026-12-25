@@ -5,7 +5,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync }
 import { dirname, join, relative, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-import { isOutdated } from '../test/stack/build.ts'
+import { isOutdated, isStandOutput } from '../test/stack/build.ts'
 import type { TestStack } from '../test/stack/index.ts'
 import { timing } from './site.ts'
 
@@ -70,6 +70,7 @@ export async function startOutput(root: string, named: string | undefined, log: 
   if (!existsSync(join(cwd, 'server/index.mjs'))) throw new NotBuiltError(`${output}: собранного сервера нет`)
   /* Прежняя сборка сошлась бы с боевым сайтом и выдала себя за новую. Названный каталог — чей угодно, исходники проекта ему не мерка. */
   if (named === undefined && isOutdated(root)) throw new NotBuiltError(`${output}: исходники новее сборки`)
+  if (named === undefined && isStandOutput(root)) throw new NotBuiltError(`${output}: это сборка тестового стенда`)
   const env = await environment(root)
   mkdirSync(dirname(log), { recursive: true })
   const sink = openSync(log, 'w')
