@@ -27,6 +27,7 @@ bun add github:mttzzz/nuxt-stack#v3.8.0
 | `/better-auth`             | `better-auth`, `drizzle-orm`                |
 | `/sign-in/form`            | `@nuxt/ui`                                  |
 | `/forms/dispute`           | `@nuxt/ui`                                  |
+| `/tables/data-table`       | `@nuxt/ui`                                  |
 | `/tables/filter-bar`       | `@nuxt/ui`, `@internationalized/date`       |
 | `/tables/sortable-header`  | `@nuxt/ui`                                  |
 | `/test/stack`              | `postgres`                                  |
@@ -99,7 +100,7 @@ export default defineNuxtConfig({
 | `/people`, `/test/people`                        | [кто из людей кого может менять: правило и его тесты](docs/people.md)                          |
 | `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)                                      |
 | `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)                              |
-| `/tables`, `/tables/filter-bar`                  | [строки, адрес и фильтры на экране, панель фильтров](docs/tables.md)                           |
+| `/tables`, `/tables/data-table`                  | [таблица списка, панель фильтров; строки, адрес и фильтры порознь](docs/tables.md)             |
 | `/money`, `/money/byn.css`                       | [сумма в белорусских рублях и её знак](docs/money.md)                                          |
 | `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                            |
 | `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                                 |

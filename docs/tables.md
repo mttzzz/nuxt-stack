@@ -1,37 +1,96 @@
 # Таблицы и фильтры на экране
 
-Три функции порознь — строки, выборка в адресе, фильтры — и помощники: прокрутка списка, поиск в селекте формы, пресеты дат. К ним — панель
-фильтров и заголовок с сортировкой на Nuxt UI; саму таблицу рисует проект. Сессию, сокет и vue-query пакет не импортирует.
+Список страницы — это `useList` (строки, выборка в адресе и фильтры одним объектом) и `DataTable`, который его рисует. Всё это есть и порознь:
+`useInfiniteRows`, `useListAddress`, `useFilters`, `useListScroll` — для ленты, галереи и доски. К ним — панель фильтров и заголовок с сортировкой на
+Nuxt UI, поиск в селекте формы, пресеты дат. Сессию, сокет и vue-query пакет не импортирует.
 
-```ts
-import {
-  useFilters,
-  useInfiniteRows,
-  useListAddress,
-  useListScroll,
-  type FilterDefinition,
-} from '@mttzzz/nuxt-stack/tables'
+## Таблица списка
 
-const definitions: FilterDefinition[] = [
+```vue
+<script setup lang="ts">
+import { type FilterDefinition, useList } from '@mttzzz/nuxt-stack/tables'
+import DataTable, { type DataTableColumn } from '@mttzzz/nuxt-stack/tables/data-table'
+import FilterBar from '@mttzzz/nuxt-stack/tables/filter-bar'
+import { createSortableHeader } from '@mttzzz/nuxt-stack/tables/sortable-header'
+
+const filters: FilterDefinition[] = [
   { key: 'status', label: 'Статус', type: 'select', options: statusOptions, defaultValue: ['open'] },
   { key: 'ownerId', label: 'Менеджер', type: 'select', asyncOptions: { endpoint: '/api/selects/users' } },
   { key: 'date', label: 'Дата', type: 'date-range' },
 ]
-
-const route = useRoute() // из Nuxt
-const router = useRouter()
-const filters = useFilters(definitions, { route })
-const address = useListAddress({ route, router, filters, defaultSort: { by: 'createdAt', order: 'desc' } })
-const rows = useInfiniteRows<OrderRow>({
+const list = useList<OrderRow>({
+  route: useRoute(), // из Nuxt
+  router: useRouter(),
   url: '/api/orders', // ручка defineListHandler
+  defaultSort: { by: 'createdAt', order: 'desc' },
+  filters,
+  cacheKey: () => session.user?.id,
+})
+onOrderChanged(() => void list.refreshHead()) // событие проекта
+
+const columns: DataTableColumn<OrderRow>[] = [
+  { accessorKey: 'createdAt', header: createSortableHeader(list, 'createdAt', 'Дата'), meta: { width: '140px' } },
+  { id: 'client', header: 'Клиент', meta: { weight: 2, minWidth: '180px' } },
+  { accessorKey: 'amount', header: createSortableHeader(list, 'amount', 'Сумма') },
+]
+const selected = ref<OrderRow[]>([])
+</script>
+
+<template>
+  <UInput
+    v-model.lazy="list.search.value"
+    :loading="list.isLate.value"
+    aria-label="Поиск"
+  />
+  <FilterBar :filters="list.filters" />
+  <DataTable
+    v-model:selected="selected"
+    :list="list"
+    :columns="columns"
+    :to="({ id }) => `/orders/${id}`"
+    caption="Заказы"
+    empty="Заказов пока нет"
+  >
+    <template #client-cell="{ row }">{{ row.original.client }}</template>
+    <template #selected="{ rows }">на {{ sum(rows) }}</template>
+  </DataTable>
+</template>
+```
+
+Нужны `@nuxt/ui` и `id` у каждой строки. Чем список ограничен страницей, а не человеком (`partnerId`, `limit`), — в `scope: () => ({ … })`: уходит в
+запрос, а в адрес и фильтры нет.
+
+- **Отказ сервера** стоит вместо строк: причина и «Повторить». Отказала следующая страница — строки целы, то же самое под ними.
+- **Пусто** — слова `empty` или слот `#empty`, а из-за поиска и фильтров — «Ничего не нашлось» и кнопка, которая их снимет. Вкладку (`tabKey`) таблица
+  фильтром не считает: для пустой вкладки дайте свои слова в `empty`.
+- **Новая выборка:** прежние строки ждут ответа на экране и бледнеют, только если он задержался (`list.isLate`).
+- **Высота — от страницы:** таблица занимает остаток колонки (`flex flex-col min-h-0`) и листается сама; без него — не выше экрана.
+- **Ширина колонки** — в `meta`. Дате, числу, кнопкам — своя: `width: '140px'`, такая ячейка не переносится. Тексту — доля остатка: `weight`, не уже
+  `minWidth`; он переносится. От содержимого ширины не зависят, и при догрузке колонки стоят. Не поместились — таблица листается вбок. На телефоне
+  лишние колонки уберите из `columns` сами.
+- **Строка** ведёт на страницу (`to`; с Ctrl и колесом — в новой вкладке) или открывает панель (`@open`). Ссылки, кнопки и поля внутри неё — сами по
+  себе: `@click.stop` им не нужен. Выделение текста строку не открывает.
+- **Выбор** (`v-model:selected`) — сами строки, и те, что ушли с экрана после поиска или сортировки: сумму считайте по ним в слоте `#selected`. Удалённую
+  строку уберите из выбора сами. Нет ни `to`, ни `@open` — строку отмечает и щелчок по ней.
+- **«Назад» и «Вперёд»** возвращают к той же строке, даже если она глубже первой страницы; ссылка из меню и F5 открывают список с начала.
+- **Вид** — тема `ui.table` проекта и `meta.class` колонки. Цвет строки — `meta` таблицы, раскрытая строка — `v-model:expanded` и слот `#expanded`, как у
+  `UTable`.
+- **Другому списку в той же таблице** дайте другой `key`: сам `list` таблица берёт один раз.
+- **В странице только строки у экрана**: поиск браузера (Ctrl+F) остальных не найдёт.
+
+## Части порознь
+
+Лента или галерея вместо таблицы:
+
+```ts
+const rows = useInfiniteRows<Photo>({
+  url: '/api/photos',
   query: () => address.query.value,
   cacheKey: () => session.user?.id,
 })
-const table = useTemplateRef<{ $el: HTMLElement }>('table')
-useListScroll(() => table.value?.$el, rows)
-onMounted(() => rows.refresh())
-
-onOrderChanged(() => void rows.refreshHead()) // событие проекта
+const gallery = useTemplateRef<HTMLElement>('gallery')
+useListScroll(() => gallery.value, rows)
+onMounted(rows.refresh)
 ```
 
 **Строки** (`useInfiniteRows`): `rows`, `totalItems`, `extra`, `status`, `failure` (`Failure` из `/errors`), `stale`, `hasMore`, `isEmpty`;
@@ -39,7 +98,7 @@ onOrderChanged(() => void rows.refreshHead()) // событие проекта
 `applyPendingHead()`, `suspendInvalidation(ms, { drop? })`, `nearTop`. Читает `$fetch` с повторами `retryRead`; свой транспорт —
 `request(url, { query, signal })`. Выход и смена аккаунта — `clearListCache()`.
 
-Плашка «N новых»: человек вернулся к верху — строки встают сами, `pendingHeadCount` сразу 0. Если плашка гаснет с анимацией, показывайте по
+Своя плашка «N новых»: человек вернулся к верху — строки встают сами, `pendingHeadCount` сразу 0. Если плашка гаснет с анимацией, показывайте по
 нему только её саму, а в тексте держите последнее ненулевое число: иначе она уходит со словами «0 новых».
 
 **Адрес** (`useListAddress`): `sortBy`, `sortOrder`, `search`, `tab` (`tabKey`), `toggleSort(by)`, `setSort`, `query`. **Фильтры**
@@ -78,8 +137,6 @@ import FilterBar from '@mttzzz/nuxt-stack/tables/filter-bar'
   каждой паузе набора: `router.push` — только когда фильтр появился или снят, дальше `replace`.
 - **Для тестов:** `mega-filter-add`, `mega-filter-option-<ключ>`, `mega-filter-value-<ключ>-<значение>` (`data-testid`), класс чипа
   `mega-filter-token`: первая кнопка в нём открывает редактор, вторая — «Удалить фильтр <название>».
-- **`ui.experimental.componentDetection`** в проекте: Tailwind не видит, что панель берёт из Nuxt UI, — назовите это сами:
-  `componentDetection: ['Button', 'Calendar', 'FieldGroup', 'Input', 'InputNumber', 'Listbox', 'Popover', 'Switch', 'Tooltip']`.
 
 ## Заголовок с сортировкой
 
@@ -152,7 +209,7 @@ dateRangeWhere(orders.createdAt, { ...bounds, kind: { moment: tz } })
 ## Ловушки
 
 - **`useRoute` — из Nuxt**, а не из `vue-router`: тот на уходе со страницы уже показывает чужой маршрут.
-- **Первую загрузку зовёт страница** (`onMounted(rows.refresh)`): композабл сам ничего не читает. Смену `url` и `query` он ловит сам.
+- **Первую загрузку `useInfiniteRows` зовёт страница** (`onMounted(rows.refresh)`): сам он ничего не читает. Смену `url` и `query` он ловит сам.
 - **Эхо своей правки**: после `updateRow` событие 0,7 с ждёт и читает голову один раз. Уверены, что оно только ваше, —
   `suspendInvalidation(700, { drop: true })` его выбросит; чужая правка в этом окне останется незамеченной до следующего события.
 - **Срок запроса — 20 с** на всё: повторы и тело. Идёт только время на экране: в скрытой вкладке повтор ждёт возврата, и срок вместе с ним.
