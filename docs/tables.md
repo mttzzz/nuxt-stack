@@ -1,4 +1,4 @@
-# Таблицы и фильтры на экране
+# Tables and filters on screen
 
 A page's list is `useList` (rows, the selection in the address and filters as one object) and `DataTable`, which draws it. All of it also exists
 apart: `useInfiniteRows`, `useListAddress`, `useFilters`, `useListScroll` — for a feed, a gallery or a board. With them go the filter bar and the
@@ -68,7 +68,7 @@ It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page r
 `scope: () => ({ … })`: into the request, not into the address or filters.
 
 - **The server or the network is down** (`isOutage`): the table says nothing. The first load keeps looking unanswered, a failed next page leaves
-  «Показано 200 из 12 363», and the [strip](errors.md#полоска-о-сбое-чтения) under the page header says it in one place, asks again by itself and has
+  «Показано 200 из 12 363», and the [strip](errors.md#strip-about-a-failed-read) under the page header says it in one place, asks again by itself and has
   the button. A failed quiet refresh keeps the rows, and the strip tells since when.
 - **A refusal on the merits** (403, 404, 422) stands instead of the rows, or under them for a next page: the reason and «Повторить» — none for 401,
   403 and 404, which a repeat cannot change. The strip stays silent. A page that draws a `useList` list itself shows `list.refusal`: exactly the failures
@@ -143,22 +143,22 @@ useListScroll(() => gallery.value, rows)
 onMounted(rows.refresh)
 ```
 
-**Строки** (`useInfiniteRows`): `rows`, `totalItems`, `extra`, `status`, `failure` (`Failure` из `/errors`), `stale`, `hasMore`, `isEmpty`;
-`refresh()`, `loadMore()`, `retry()`, `updateRow`, `removeRow`, `addRow`; живое обновление — `refreshHead()`, `pendingHeadCount`,
-`applyPendingHead()`, `suspendInvalidation(ms, { drop? })`, `nearTop`; `onRemoved(listener)` tells which rows left the list. Читает `$fetch` с
-повторами `retryRead`; свой транспорт — `request(url, { query, signal })`. Выход и смена аккаунта — `clearListCache()`.
+**Rows** (`useInfiniteRows`): `rows`, `totalItems`, `extra`, `status`, `failure` (`Failure` from `/errors`), `stale`, `hasMore`, `isEmpty`;
+`refresh()`, `loadMore()`, `retry()`, `updateRow`, `removeRow`, `addRow`; live updates — `refreshHead()`, `pendingHeadCount`,
+`applyPendingHead()`, `suspendInvalidation(ms, { drop? })`, `nearTop`; `onRemoved(listener)` tells which rows left the list. It reads with `$fetch`
+with `retryRead` retries; for your own transport — `request(url, { query, signal })`. Sign-out and account switch — `clearListCache()`.
 
-A pill of your own for «N новых»: when the person returns to the top, the rows come in by themselves and `pendingHeadCount` is 0 at once. If the
+A pill of your own for «N новых»: when the person returns to the top, the rows come in by themselves and `pendingHeadCount` is 0 immediately. If the
 pill fades out with an animation, let the count hide the pill only and keep the last non-zero number in its text: otherwise it leaves saying
 «0 новых».
 
-**Адрес** (`useListAddress`): `sortBy`, `sortOrder`, `search`, `tab` (`tabKey`), `toggleSort(by)`, `setSort`, `query`. **Фильтры**
-(`useFilters`): `activeFilters`, `activeTokens` (с подписями), `availableFilters`, `apiFilters`, `addressFilters`, `addFilter`,
-`updateFilter`, `toggleFilterValue`, `removeFilter`, `resetFilters`, `togglePersist`, `apply(query)`. Списку со страницами и номерами
-хватает фильтров: `filters.apiFilters` — параметры запроса, `filters.addressFilters` — то, что писать в адрес, `parseFilters` /
-`serializeFilters` / `filterLabel` / `foreignQuery` — то же функциями.
+**Address** (`useListAddress`): `sortBy`, `sortOrder`, `search`, `tab` (`tabKey`), `toggleSort(by)`, `setSort`, `query`. **Filters**
+(`useFilters`): `activeFilters`, `activeTokens` (with labels), `availableFilters`, `apiFilters`, `addressFilters`, `addFilter`,
+`updateFilter`, `toggleFilterValue`, `removeFilter`, `resetFilters`, `togglePersist`, `apply(query)`. A list with numbered pages needs only
+the filters: `filters.apiFilters` is the request parameters, `filters.addressFilters` is what to write into the address, `parseFilters` /
+`serializeFilters` / `filterLabel` / `foreignQuery` are the same thing in the form of functions.
 
-## Панель фильтров
+## Filter bar
 
 ```vue
 <script setup lang="ts">
@@ -170,26 +170,26 @@ import FilterBar from '@mttzzz/nuxt-stack/tables/filter-bar'
 </template>
 ```
 
-Кнопка «Добавить фильтр» со списком по `category` и переключателем «Запоминать фильтры», «Сбросить все фильтры» и чипы выбранного в одну строку
-со стрелками, когда они не влезают. Редактор — по `type` определения: значки, названия и варианты берутся из него, настраивать нечего. Нужны
-`@nuxt/ui` и `@internationalized/date`; цвета и скругления — темы проекта.
+The «Добавить фильтр» button with a list by `category` and the «Запоминать фильтры» switch, «Сбросить все фильтры» and the chips of what is chosen in one line
+with arrows when they do not fit. The editor follows the definition's `type`: icons, names and options are taken from it, there is nothing to configure. It needs
+`@nuxt/ui` and `@internationalized/date`; colours and rounding come from the project's theme.
 
-- **`presetAs`** — что кладёт в фильтр кнопка готового периода. По умолчанию токен: в запросе `datePreset=today`, дни считает сервер (пресеты
-  дат ниже). Сервер, который токенов не знает, молча отдал бы всё, поэтому ему — `presetAs="days"`: едут первый и последний день в часовой
-  зоне браузера. Токена не должно быть и в `defaultValue`.
-- **`:can-add="false"`** — без кнопки «Добавить фильтр» и переключателя «Запоминать фильтры»: фильтры добавляет своё окно, а чипы под ним их
-  меняют и снимают.
-- В `UDashboardToolbar` панели нужно `:ui="{ left: 'min-w-0 flex-1' }"`: без него она распирает строку, чипы не прокручиваются, а соседние
-  кнопки уходят за край телефона.
-- **Подпись на чипе — по-русски:** `01.12.2026`, `1 000 BYN`. Число без `numberLabel` стоит как есть: это бывает номер. С `numberLabel: 'BYN'` и
-  подключённым [`/money/byn.css`](money.md) вместо букв стоит знак рубля.
-- **Адрес пишете сами** (без `useListAddress`): `addressFilters` меняется и после `apply(query)`. Прежде чем писать, сравните его с
-  `serializeFilters(definitions, parseFilters(definitions, route.query))`, иначе «Назад» потеряет номер страницы. Поле текста отдаёт значение на
-  каждой паузе набора: `router.push` — только когда фильтр появился или снят, дальше `replace`.
-- **Для тестов:** `mega-filter-add`, `mega-filter-option-<ключ>`, `mega-filter-value-<ключ>-<значение>` (`data-testid`), класс чипа
-  `mega-filter-token`: первая кнопка в нём открывает редактор, вторая — «Удалить фильтр <название>».
+- **`presetAs`** — what a ready-made period button puts into the filter. By default a token: the request has `datePreset=today`, the server works out the dates (date
+  presets below). A server that does not know tokens would silently return everything, so for it use `presetAs="days"`: the first and last day in the browser's
+  time zone are sent. There must be no token in `defaultValue` either.
+- **`:can-add="false"`** — without the «Добавить фильтр» button and the «Запоминать фильтры» switch: your own window adds the filters, and the chips under it
+  change and remove them.
+- In a panel's `UDashboardToolbar`, `:ui="{ left: 'min-w-0 flex-1' }"` is needed: without it the bar stretches the line, the chips do not scroll, and the neighbouring
+  buttons go off the edge of a phone.
+- **The chip label is in Russian:** `01.12.2026`, `1 000 BYN`. A number without `numberLabel` stands as is: it may be an identifying number. With `numberLabel: 'BYN'` and
+  [`/money/byn.css`](money.md) included, the ruble sign stands instead of the letters.
+- **You write the address yourself** (without `useListAddress`): `addressFilters` changes after `apply(query)` too. Before writing, compare it with
+  `serializeFilters(definitions, parseFilters(definitions, route.query))`, otherwise «Назад» will lose the page number. A text field gives its value on
+  every pause in typing: `router.push` only when a filter has appeared or been removed, `replace` after that.
+- **For tests:** `mega-filter-add`, `mega-filter-option-<key>`, `mega-filter-value-<key>-<value>` (`data-testid`), the chip class
+  `mega-filter-token`: the first button in it opens the editor, the second is «Удалить фильтр <name>».
 
-## Заголовок с сортировкой
+## Sortable header
 
 ```ts
 import { createSortableHeader } from '@mttzzz/nuxt-stack/tables/sortable-header'
@@ -200,35 +200,22 @@ const columns = [
 ]
 ```
 
-Щелчок — `toggleSort` у `useListAddress`; отсортированная колонка выделена. У значка вместо слова назовите колонку четвёртым аргументом: его
-читает программа чтения с экрана. Модуль берёт `UButton` из `#components`: тесту проекта, который его импортирует, он нужен так же, как своему
-компоненту.
+A click calls `toggleSort` of `useListAddress`; the sorted column is highlighted. With an icon instead of a word, name the column in the fourth argument: a screen reader reads it. The module takes `UButton` from `#components`: a project test that imports it needs `UButton` just as its own component does.
 
-## Селект формы
+## Form select
 
-`useSelectSearch({ endpoint, modelValue, openRef, multiple })` по ручке `defineSelectHandler`: `items`, `searchTerm`,
-`selected`, `loadInitial()`, `setSelectedByValue()`; `labelOf(value)` — название значения, не выбирая его; `retry()` — спросить снова то, что не
-прочиталось; `hasMore` — пришло ровно `initialLimit` (по умолчанию 100), остальное найдёт только поиск: скажите об этом под списком.
+`useSelectSearch({ endpoint, modelValue, openRef, multiple })` over a `defineSelectHandler` endpoint: `items`, `searchTerm`, `selected`, `loadInitial()`, `setSelectedByValue()`; `labelOf(value)` is the name of a value, without selecting it; `retry()` asks again for whatever failed to read; `hasMore` means exactly `initialLimit` (100 by default) arrived, and only search will find the rest: say so under the list.
 
-- **`modelValue` — в обе стороны.** Выбор пишется в форму, а значение, появившееся в форме (запись пришла позже списка), выбирается: из
-  прочитанной выдачи, а нет там — по `selectedIds`. `''` и `null` — не выбрано. Выбранное стоит сразу, а подпись, пока названия нет, говорит
-  почему: «Загрузка…», «Не загружено» или «Нет в списке».
-- **Повторное открытие** (`openRef`) сбрасывает поиск и перечитывает выдачу, а пока она едет, на экране прежняя: `isLoading` — только когда
-  показать нечего. Значение в форме открытие не стирает — форму сбрасывает форма; без `modelValue` выбор сбрасывается. Прочитанное
-  забывается по `clearListCache()`.
-- **Ожидание и сбой** называет сам список: в `items` вместо вариантов — «Загрузка…», «Не удалось загрузить список» и «Повторить» или «Нет доступа
-  к списку», без них Nuxt UI написал бы «Нет данных». О сбое говорит и [полоска](errors.md#полоска-о-сбое-чтения), но под открытым окном её не
-  видно. Говорите о `failure` сами — `ownFailure: true`, промолчат оба.
-- **Пока едет ответ на набранное, Enter ничего не выбирает:** на экране прежняя выдача, и он взял бы из неё первую строку, то есть чужую запись.
-  Щелчок по строке, которую человек видит, работает и тогда.
-- **Ищете среди вариантов или берёте первый — `options`,** там только они. **Собираете из `items` свои** — сохраняйте строку целиком
-  (`{ ...item, disabled }`): без `type` и `onSelect` строка о сбое станет обычным вариантом, а Enter снова выберет чужое.
-- The `#item` slot also gets the «Повторить» row: tell it by its `icon`. The status rows themselves are headings (`type: 'label'`), and while they are
-  in the list your own `#empty` is hidden.
-- **`ignore-filter` обязателен:** ищет ручка. Без него Nuxt UI при наборе спрячет и слова о сбое, а сам напишет «Совпадений не найдено».
-- **`isInitialized`** — в `items` есть ответ выдачи: на повторном открытии не гаснет, при отказе не поднимается.
+- **`modelValue` works both ways.** A choice is written to the form, and a value that appears in the form (the record arrived after the list) gets selected: from the results already read, and if it is not there, by `selectedIds`. `''` and `null` mean nothing is selected. The selected value is shown immediately, and while there is no name, the label says why: «Загрузка…», «Не загружено» or «Нет в списке».
+- **Reopening** (`openRef`) resets the search and rereads the results, and while they are on the way, the previous ones stay on screen: `isLoading` only when there is nothing to show. Opening does not erase the value in the form, the form is reset by the form; without `modelValue` the selection is reset. What was read is forgotten on `clearListCache()`.
+- **Waiting and failure** are named by the list itself: in `items`, instead of options, there are «Загрузка…», «Не удалось загрузить список» and «Повторить», or «Нет доступа к списку»; without them Nuxt UI would write «Нет данных». The [bar](errors.md#strip-about-a-failed-read) reports the failure too, but under an open window it is not visible. If you report `failure` yourself, set `ownFailure: true`, and both will stay silent.
+- **While the response to the typed text is on its way, Enter selects nothing:** the previous results are on screen, and Enter would take the first row from them, that is, the wrong record. A click on a row the person sees works even then.
+- **Searching among the options or taking the first one: use `options`,** it holds only them. **If you build your own from `items`,** keep the whole row (`{ ...item, disabled }`): without `type` and `onSelect` the failure row becomes an ordinary option, and Enter again selects the wrong record.
+- The `#item` slot also gets the «Повторить» row: tell it by its `icon`. The status rows themselves are headings (`type: 'label'`), and while they are in the list your own `#empty` is hidden.
+- **`ignore-filter` is required:** the endpoint does the search. Without it Nuxt UI will hide the failure words too while the person types, and will write «Совпадений не найдено» itself.
+- **`isInitialized`**: `items` holds the response of the list request: it does not turn back to false on reopening and is not raised on a failure.
 
-Селект, который всегда на экране, — это `immediate`, `modelValue` и `openRef`, привязанный к `v-model:open`:
+A select that is always on screen is `immediate`, `modelValue` and `openRef` bound to `v-model:open`:
 
 ```ts
 const open = ref(false)
@@ -251,48 +238,35 @@ const owner = useSelectSearch({
 />
 ```
 
-Без `modelValue` открытие сбросит выбор, без `openRef` список не перечитается никогда. Без `immediate` селект считается стоящим в окне `openRef`:
-пока оно закрыто, запросов нет.
+Without `modelValue` opening resets the selection; without `openRef` the list is never reread. Without `immediate` the select is considered to stand in the `openRef` window: while it is closed, there are no requests.
 
-## Пресеты дат
+## Date presets
 
-`/tables/date-presets`, без Vue и `drizzle-orm`: в адресе едет `datePreset=today`, дни считает сервер.
+`/tables/date-presets`, without Vue and `drizzle-orm`: the address carries `datePreset=today`, the server computes the days.
 
 ```ts
 const bounds = datePreset ? presetBounds(datePreset, tz) : { from: dateFrom, to: dateTo }
 dateRangeWhere(orders.createdAt, { ...bounds, kind: { moment: tz } })
 ```
 
-## Ловушки
+## Pitfalls
 
-- **`useRoute` — из Nuxt**, а не из `vue-router`: тот на уходе со страницы уже показывает чужой маршрут.
-- **The page calls the first load of `useInfiniteRows`** (`onMounted(rows.refresh)`): it reads nothing by itself. It catches changes of `url` and
-  `query` on its own.
-- **Эхо своей правки**: после `updateRow` событие 0,7 с ждёт и читает голову один раз. Уверены, что оно только ваше, —
-  `suspendInvalidation(700, { drop: true })` его выбросит; чужая правка в этом окне останется незамеченной до следующего события.
-- **Срок запроса — 20 с** на всё: повторы и тело. Идёт только время на экране: в скрытой вкладке повтор ждёт возврата, и срок вместе с ним.
-  Запрос первой страницы один: следующий ждёт его конца, но после смены выборки не дольше 3 с, а паузу повтора прежней выборки не ждёт (у своего `request` повторы и паузы свои).
-- **После сбоя догрузка молчит** до `retry()`. Тихое обновление в глубине списка строки правит, а сбой следующей страницы не снимает.
-- **Тихое обновление у верха начинает список заново** с первой страницы: ниже неё строки догрузятся с её курсора. В глубине новые ждут в
-  `pendingHeadCount`.
-- **Скрытая вкладка**: `refreshHead()` только запоминает событие, одно обновление — при возврате на вкладку. Своя проверка видимости не нужна.
-- **Своя правка строк** (`updateRow`, `removeRow`, `addRow`) сильнее летящего запроса: ответ первой страницы, отправленной до неё,
-  отбрасывается и читается заново. После `updateRow` `refreshHead()` ждёт 700 мс: событие в этом окне не теряется, а выполняется в его конце.
-- **`cacheKey` — это кто смотрит**: пользователь и, если данные зависят, аккаунт. `undefined` — кеша нет. Ключ снимается при отправке, и
-  ответ, к приходу которого он стал другим, в кеш не идёт.
-- **`stale`** — на экране ответ прежней выборки, пусть и пустой, а новый в пути: пустое состояние до ответа не убирайте.
-- **Запоминается только выбор человека**: ссылка и «Назад» меняют фильтры на экране, но не память.
-- **Два списка на одной странице.** `sortBy`, `sortOrder` и `search` в адресе без имени списка: `useListAddress` берите одному, второй
-  держит сортировку и поиск у себя и отдаёт их в `query` строк. Фильтрам второго дайте своё имя и пустой адрес, иначе память у двоих
-  общая: `useFilters(definitions, { route: { name: 'order-lines', path: route.path, query: {} } })`. Если в адрес пишут оба, чужой `sortBy`
-  (не из `sortKeys`) своей сортировки не меняет.
-- **Ссылка на ту же таблицу без фильтров** (пункт меню) открывает её как с нуля: запомненное, а без памяти — `defaultValue`.
-- **Снятый фильтр с `defaultValue` остаётся снятым**: когда сняты все, в адресе пустой ключ (`status=`), в памяти — `null`. В запрос пустой
-  ключ не идёт (`apiFilters`); пишете адрес сами — берите `addressFilters`.
-- **Неназванное значение чипа** — «Загрузка...», «Нет в списке» или «Выбрано: 2», но не id. Статические `options`, которые ещё не приехали,
-  передавайте пустым массивом.
-- **Filter memory is kept by route name** (`mega-filter-state:<route.name>`), one for all of `/users/:id`. `memoryKey` in `useList` or `useFilters`
-  names it otherwise: a project that kept it by path passes `route.path`.
-- Несколько значений едут в адрес и запрос через запятую: значение с запятой не поддерживается.
-- **Пресет на колонке без времени** — `presetDays(token, zone)` и `kind: 'date'`: моменты `presetBounds` там — ошибка, они сдвинули бы день.
-- **`toggleSort`** на третьем щелчке возвращает порядок, с которым список открывается.
+- **`useRoute` — from Nuxt**, not from `vue-router`: the latter already shows the other route while you are leaving the page.
+- **The page calls the first load of `useInfiniteRows`** (`onMounted(rows.refresh)`): it reads nothing by itself. It catches changes of `url` and `query` on its own.
+- **Echo of your own edit**: after `updateRow` an event waits 0.7 s and reads the head once. If you are sure it is only yours, `suspendInvalidation(700, { drop: true })` discards it; someone else's edit in this window will stay unnoticed until the next event.
+- **Request deadline — 20 s** for everything: retries and body. Only time on screen counts: in a hidden tab a retry waits for the return, and the deadline waits with it. There is only one first-page request at a time: the next one waits for it to end, but after the selection changes no longer than 3 s, and it does not wait out the retry pause of the previous selection (a custom `request` has its own retries and pauses).
+- **After a failure, loading more stays silent** until `retry()`. A silent refresh deep in the list updates rows but does not clear the next-page failure.
+- **A silent refresh near the top starts the list over** from the first page: rows below it will be loaded from its cursor. Deep in the list, new ones wait in `pendingHeadCount`.
+- **Hidden tab**: `refreshHead()` only remembers the event; one refresh happens on return to the tab. You need no visibility check of your own.
+- **Your own edit of rows** (`updateRow`, `removeRow`, `addRow`) is stronger than a request in flight: the response for a first page sent before the edit is discarded and read again. After `updateRow`, `refreshHead()` waits 700 ms: an event in this window is not lost but runs at its end.
+- **`cacheKey` is who is viewing**: the user and, if the data depends on it, the account. `undefined` means no cache. The key is taken when the request is sent, and a response by whose arrival the key has changed does not go into the cache.
+- **`stale`**: the response of the previous selection is on screen, even if empty, and the new one is on the way: do not remove the empty state before the response.
+- **Only a person's choice is remembered**: a link and «Назад» change the filters on screen, but not the memory.
+- **Two lists on one page.** `sortBy`, `sortOrder` and `search` are in the address without a list name: use `useListAddress` for one of them only; the second keeps its sorting and search itself and passes them into the rows' `query`. Give the second list's filters their own name and an empty address, otherwise the two share memory: `useFilters(definitions, { route: { name: 'order-lines', path: route.path, query: {} } })`. If both write to the address, a foreign `sortBy` (not from `sortKeys`) does not change a list's own sorting.
+- **A link to the same table without filters** (a menu item) opens it as from scratch: what was remembered, and without memory, `defaultValue`.
+- **A removed filter with `defaultValue` stays removed**: when all are removed, the address has an empty key (`status=`), the memory has `null`. An empty key does not go into the request (`apiFilters`); if you write the address yourself, use `addressFilters`.
+- **Unnamed chip value** is «Загрузка...», «Нет в списке» or «Выбрано: 2», but not the id. Pass static `options` that have not arrived yet as an empty array.
+- **Filter memory is kept by route name** (`mega-filter-state:<route.name>`), one for all of `/users/:id`. `memoryKey` in `useList` or `useFilters` names it otherwise: a project that kept it by path passes `route.path`.
+- Multiple values travel in the address and the request comma-separated: a value containing a comma is not supported.
+- **A preset on a column without time** is `presetDays(token, zone)` and `kind: 'date'`: `presetBounds` moments are an error there, they would shift the day.
+- **`toggleSort`** on the third click restores the order the list opens with.

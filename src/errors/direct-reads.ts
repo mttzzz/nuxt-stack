@@ -1,10 +1,10 @@
 /* READS THAT BYPASS VUE-QUERY (selects, table rows, the project's own store): a failure the page is silent about is reported by the
-   same `/query/notice` bar. */
+   same `/query/notice` strip. */
 
 import { getCurrentScope, onScopeDispose, shallowReactive } from 'vue'
 
 export interface DirectRead {
-  /** The read error while it is on screen. Keep it until an answer, not until a new attempt: otherwise the bar flickers. */
+  /** The read error while it is on screen. Keep it until an answer, not until a new attempt: otherwise the strip flickers. */
   error: () => unknown
   hasData: () => boolean
   /** There is data on screen, but it is old: when it arrived. `undefined`: there is none, or part is missing. */
@@ -24,7 +24,7 @@ export interface Asking {
 
 export const directReads: Set<DirectRead> = shallowReactive(new Set())
 
-/** Hands the read to the bar. Lasts until the scope ends: when the component is gone, its failure is gone too. */
+/** Hands the read to the strip. Lasts until the scope ends: when the component is gone, its failure is gone too. */
 export function watchDirectRead(read: DirectRead): void {
   if (import.meta.server || getCurrentScope() === undefined) return
   directReads.add(read)

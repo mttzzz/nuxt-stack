@@ -4,7 +4,7 @@ import { getCurrentInstance, inject, onBeforeUnmount, onMounted, ref, watch } fr
 import { directReads } from '../errors/direct-reads.ts'
 import { isHung, isWaiting, type ReadTrouble, readTrouble } from './trouble.ts'
 
-/* The page gets time to report the failure itself, and the bar time to notice that a read has recovered. The
+/* The page gets time to report the failure itself, and the strip time to notice that a read has recovered. The
    clock runs only while there is a failed or unanswered read. */
 const LOOK_MS = 1000
 
@@ -44,12 +44,12 @@ function ask(query: Query, isCut: boolean): Promise<unknown> {
   const { fetchMeta: meta, fetchStatus } = query.state
   /* vue-query will not send an in-flight request a second time: neither one gone silent nor one waiting out the
      pause between retries. We do not wait for the cancel to finish: until the new send neither a request nor a
-     failure would be visible, and an earlier click still awaiting a response would dismiss the bar. */
+     failure would be visible, and an earlier click still awaiting a response would dismiss the strip. */
   if (isCut && fetchStatus !== 'idle') void query.cancel({ revert: true })
   return query.fetch(undefined, meta === null ? {} : { meta })
 }
 
-/** What the `notice.vue` bar should say and what its button does. */
+/** What the `notice.vue` strip should say and what its button does. */
 export function useReadNotice() {
   const client = inject<QueryClient | undefined>(VUE_QUERY_CLIENT, undefined)
   const instance = getCurrentInstance()

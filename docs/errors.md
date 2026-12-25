@@ -1,9 +1,9 @@
-# Ошибки запросов и клиент vue-query
+# Request errors and the vue-query client
 
-## Ошибки запросов — `/errors`, `/errors/server`
+## Request errors — `/errors`, `/errors/server`
 
-Разбор сбоя запроса и отказы сервера с одним договором: `createAppError` метит ответ `data.code`, и браузер верит, что текст написан для
-человека. Пакет ничего не показывает сам — отдаёт вид сбоя и текст.
+Parsing of request failures and server refusals under one contract: `createAppError` marks the response with `data.code`, and the browser trusts that the text is written for
+a person. The package shows nothing itself — it returns the kind of failure and the text.
 
 ```ts
 // server/api/users.post.ts
@@ -26,48 +26,48 @@ export const failureText = createFailureText({
   codes: { ROUTE_NOT_FOUND: 'Приложение обновилось, перезагрузите страницу' },
 })
 
-const text = failureText(error, { fallback: 'Не удалось сохранить' }) // undefined — отмена, показывать нечего
+const text = failureText(error, { fallback: 'Не удалось сохранить' }) // undefined — cancelled, nothing to show
 ```
 
-`describeFailure(error)` — `{ kind, status?, code?, details?, data?, text?, isOutcomeUnknown, offline, cause }`. Порядок слов: `codes` → текст
-нашего сервера (с меткой `data.code` или по-русски, иначе первая русская подсказка проверки) или своего `throw new Error('…')` по-русски →
-текст вида → `fallback`. JSON-список zod из `message` (`schema.parse` в `readValidatedBody`, `message: error.message`) человеку не
-показывается: из него берётся та же подсказка.
+`describeFailure(error)` — `{ kind, status?, code?, details?, data?, text?, isOutcomeUnknown, offline, cause }`. Order of precedence for the wording: `codes` → the text
+of our server (with the `data.code` mark or in Russian, otherwise the first Russian validation hint) or of your own `throw new Error('…')` in Russian →
+the text of the kind → `fallback`. A zod JSON list from `message` (`schema.parse` in `readValidatedBody`, `message: error.message`) is not shown
+to a person: the same hint is taken from it.
 
-| `kind`         | Когда                                      | Слова без словаря проекта                           |
-| -------------- | ------------------------------------------ | --------------------------------------------------- |
-| `aborted`      | отменили сами: сигнал запроса погашен      | нет (`undefined`)                                   |
-| `network`      | ответа нет или он не доехал целиком        | «Нет связи, попробуйте ещё раз»                     |
-| `timeout`      | вышел срок                                 | «Сервер не отвечает, попробуйте ещё раз»            |
-| `unavailable`  | 502, 503, 504                              | «Сервис недоступен, попробуйте через минуту»        |
-| `unauthorized` | 401                                        | «Сессия кончилась, войдите заново»                  |
-| `forbidden`    | 403                                        | `fallback`                                          |
-| `rejected`     | прочие 4xx                                 | `fallback`                                          |
-| `server`       | прочие 5xx                                 | `fallback`                                          |
-| `bug`          | ошибка своего кода — отправьте её в Sentry | `message` простого `Error` по-русски или `fallback` |
+| `kind`         | When                                                  | Wording without a project dictionary                       |
+| -------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
+| `aborted`      | cancelled by ourselves: the request signal is aborted | none (`undefined`)                                         |
+| `network`      | no response, or it did not arrive whole               | «Нет связи, попробуйте ещё раз»                            |
+| `timeout`      | the deadline passed                                   | «Сервер не отвечает, попробуйте ещё раз»                   |
+| `unavailable`  | 502, 503, 504                                         | «Сервис недоступен, попробуйте через минуту»               |
+| `unauthorized` | 401                                                   | «Сессия кончилась, войдите заново»                         |
+| `forbidden`    | 403                                                   | `fallback`                                                 |
+| `rejected`     | other 4xx                                             | `fallback`                                                 |
+| `server`       | other 5xx                                             | `fallback`                                                 |
+| `bug`          | an error in your own code — send it to Sentry         | the `message` of a plain `Error` in Russian, or `fallback` |
 
-- `isOutcomeUnknown` — запись могла выполниться: POST без ответа или с чужим 502–504. Тогда вместо текста вида — «Неизвестно, выполнилось ли
-  действие». Метод берётся из `FetchError`; у голого обрыва тела и у POST, который только читает, скажите сами: `{ isWrite: true | false }`.
-- Своему клиенту API бросайте свой `Error` с полями `Failure` (`Object.assign(this, describeFailure(error))`): он принимается как есть.
-- Коды проекта: `declare module '@mttzzz/nuxt-stack/errors' { interface Register { errorCode: 'STALE_RECORD' } }`.
-- Семейство: `badRequestAppError`, `unauthorizedAppError`, `forbiddenAppError`, `notFoundAppError`, `conflictAppError`,
-  `validationAppError` (422), `internalAppError(logger, error, message, options)` — 500 с `causeId`.
-- **Метка обещает текст для человека.** Английский служебный текст в `createAppError` с `code` человек увидит.
-- **`$fetch` не ставит `timeout`, если передан `signal`** — в запросах vue-query срок задают так:
+- `isOutcomeUnknown` — the write may have been executed: a POST with no response or with someone else's 502–504. Then, instead of the text of the kind, «Неизвестно, выполнилось ли
+  действие». The method is taken from `FetchError`; for a bare error from a response body cut off midway (not wrapped in `FetchError`) and for a POST that only reads, specify it yourself: `{ isWrite: true | false }`.
+- From your own API client, throw your own `Error` with the `Failure` fields (`Object.assign(this, describeFailure(error))`): it is accepted as is.
+- Project codes: `declare module '@mttzzz/nuxt-stack/errors' { interface Register { errorCode: 'STALE_RECORD' } }`.
+- The family: `badRequestAppError`, `unauthorizedAppError`, `forbiddenAppError`, `notFoundAppError`, `conflictAppError`,
+  `validationAppError` (422), `internalAppError(logger, error, message, options)` — a 500 with `causeId`.
+- **The mark promises text for a person.** A person will see English internal text put into `createAppError` with `code`.
+- **`$fetch` does not set `timeout` if `signal` is passed** — in vue-query requests the deadline is set like this:
   `$fetch(url, { signal: timeoutSignal(10_000, signal) })`.
-- **Браузер сам переотправляет POST** при обрыве соединения, `retry: 0` этого не касается. Запись, которую нельзя выполнить дважды, защищает
-  только сервер: уникальный индекс или ключ.
-- Отмену узнаём по погашенному сигналу в `FetchError` и по `CancelledError` vue-query. Голый `AbortError` — `network`: так выглядит и своя
-  отмена посреди ответа, и тело, оборванное в Firefox. Свою проверяйте сами (`signal.aborted`) до `failureText`; так же — `navigator.share` и
-  диалог файла.
-- Слова берутся только у простого `Error` (`name === 'Error'`): в `TypeError` и `DOMException` Safari кладёт слова системы на её языке.
-  Служебный текст не для человека пишите по-английски.
-- Safari: срок по `signal`, вышедший **посреди тела** ответа, приходит голым `AbortError` и выглядит обрывом, а не `timeout`. Обрезанное
-  тело он может отдать без ошибки: проверяйте форму и бросайте `MalformedResponseError`, он считается обрывом.
-- `useFetch().error` — обёртка Nuxt: обрыв в ней выглядит ответом 500. Разбирайте ошибку `$fetch`.
-- Скачивание с `responseType: 'blob'`: тело отказа приходит `Blob`, и текста сервера не видно.
+- **The browser resends a POST on its own** when the connection breaks, and `retry: 0` does not affect this. A write that must not be executed twice is protected
+  only by the server: a unique index or a key.
+- Cancellation is recognized by the aborted signal in `FetchError` and by vue-query's `CancelledError`. A bare `AbortError` is `network`: that is how both your own
+  cancellation in the middle of a response and a body cut off in Firefox look. Check your own yourself (`signal.aborted`) before `failureText`; the same for `navigator.share` and
+  a file dialog.
+- Wording is taken only from a plain `Error` (`name === 'Error'`): into `TypeError` and `DOMException` Safari puts the system's words in the system's language.
+  Write internal text not meant for a person in English.
+- Safari: a `signal` deadline that expires **in the middle of the body** of a response arrives as a bare `AbortError` and looks like a connection break, not a `timeout`. It may return
+  a truncated body without an error: check the shape and throw `MalformedResponseError`, which counts as a break.
+- `useFetch().error` is a Nuxt wrapper: a break in it looks like a 500 response. Parse the `$fetch` error.
+- A download with `responseType: 'blob'`: the body of a refusal arrives as a `Blob`, and the server's text is not visible.
 
-## Клиент запросов — `/query` (нужен `@tanstack/vue-query`)
+## Request client — `/query` (requires `@tanstack/vue-query`)
 
 ```ts
 import { createQueryClient } from '@mttzzz/nuxt-stack/query'
@@ -90,91 +90,91 @@ export default defineNuxtPlugin((nuxtApp) => {
 })
 ```
 
-- `staleTime` и `refetchOnReturn` обязательны: общего верного значения нет. `refetchOnReturn` — `true` (устаревшее), `false` или порог в мс;
-  помеченное `invalidateQueries` перечитывается всегда.
-- Повторяются только чтения: обрыв, срок и 502–504, до четырёх раз с паузами 1–2–4–8 с и разбросом; `retries: 0` — решает кнопка. Записи не
-  повторяются. Своему запросу свой потолок: `retry: (count, error) => count < 2 && shouldRetry(count, error)`.
-- Без сети чтение и запись отказывают сразу: запись не копится и не уходит потом сама, а упавшее чтение перечитывается, когда сеть вернулась.
-  Состояния `isPaused` без сети больше не бывает — смотрите `describeFailure(error).offline`. Это ответ на вопрос «есть ли сеть сейчас», а не
-  «была ли она в момент сбоя»: разбирайте ошибку один раз, в `computed` от неё, иначе шаблон, перерисованный после возврата сети, получит другой.
-- `onReadFailure` — только сбои без ответа (ответ с кодом уже видел сервер), раз в 10 минут на запрос, без наблюдателей и без сети молчит.
-  Получает строки, а не `Error`.
-- Свой клиент API — `statusOf(error)`: код ответа, `0` — ответа нет, `undefined` — не сбой вызова.
-- `defaultOptions` — всё остальное от vue-query; `retry`, `networkMode`, `staleTime`, `refetchOnWindowFocus` и `refetchOnReconnect` задаёт
-  пакет. `refetchOnReconnect: false` не ставьте и в отдельном запросе: упавший без сети так и останется с ошибкой.
-- `readAfterWrite(queryClient, queryKey)` — перечитать после записи: чтение, начатое до неё, не победит.
-- `invalidateQueries` посреди первой загрузки не теряется: ответ, собранный до правки, показан, и чтение идёт ещё раз. Сам vue-query присоединил бы
-  правку к идущему чтению и счёл его ответ свежим. `refetchQueries` и `refetch` такого не обещают: о чужой правке говорите пометкой.
-- `retryRead(() => $fetch(url), { signal, retries })` — тот же повтор для чтений мимо vue-query; ждёт видимую вкладку и сеть.
-  `onUnauthorized` о таких чтениях не знает.
+- `staleTime` and `refetchOnReturn` are required: there is no value that is right for everyone. `refetchOnReturn` is `true` (stale ones), `false` or a threshold in ms;
+  whatever `invalidateQueries` has marked is always re-read.
+- Only reads are retried: a break, a deadline and 502–504, up to four times with pauses of 1–2–4–8 s and jitter; with `retries: 0` the button decides. Writes are not
+  retried. A query's own limit: `retry: (count, error) => count < 2 && shouldRetry(count, error)`.
+- Without a network, reads and writes fail immediately: a write is not queued and does not go out later on its own, and a failed read is re-read when the network is back.
+  The `isPaused` state without a network no longer occurs — look at `describeFailure(error).offline`. It answers the question "is there a network now", not
+  "was there one at the moment of the failure": parse the error once, in a `computed` derived from it, otherwise a template re-rendered after the network returns will get a different answer.
+- `onReadFailure` — only failures without a response (a response with a code has already been seen by the server), once per 10 minutes per query, silent with no observers and without a network.
+  It receives strings, not an `Error`.
+- Your own API client — `statusOf(error)`: the response code, `0` — no response, `undefined` — not a call failure.
+- `defaultOptions` — everything else from vue-query; `retry`, `networkMode`, `staleTime`, `refetchOnWindowFocus` and `refetchOnReconnect` are set by the
+  package. Do not set `refetchOnReconnect: false` in an individual query either: one that failed without a network will stay with the error.
+- `readAfterWrite(queryClient, queryKey)` — re-read after a write: a read started before it will not win.
+- `invalidateQueries` in the middle of the first load is not lost: the response collected before the change is shown, and the read runs once more. vue-query on its own would have attached
+  the change to the read in flight and considered its response fresh. `refetchQueries` and `refetch` make no such promise: signal someone else's change by marking the query stale (`invalidateQueries`).
+- `retryRead(() => $fetch(url), { signal, retries })` — the same retry for reads outside vue-query; it waits for a visible tab and for the network.
+  `onUnauthorized` knows nothing about such reads.
 
-## Полоска о сбое чтения
+## Strip about a failed read
 
-Сервер упал, а страница пишет «Заказы не найдены»: `error` запроса никто не прочёл. Поэтому под каждой `UDashboardNavbar` модуль сам ставит
-полоску «Не удалось загрузить данные» с кнопкой «Повторить». Другое чтение удалось — «Часть данных не загрузилась». Данные на экране есть, но
-перестали обновляться — «Данные не обновляются с 12:40». Страницы править не нужно.
+The server is down, but the page says «Заказы не найдены»: nobody read the query's `error`. So under every `UDashboardNavbar` the module itself puts
+a strip «Не удалось загрузить данные» with a «Повторить» button. If another read succeeded — «Часть данных не загрузилась». If there is data on screen but
+it has stopped updating — «Данные не обновляются с 12:40». Pages need no changes.
 
-- Говорит о запросах на экране, сделанных клиентом из `createQueryClient`, и о выдаче `useSelectSearch`, и только когда виноваты сервер или
-  связь: 5xx, срок, обрыв, ошибка в коде чтения. Отказ по делу (403, 404) повтором не лечится: слова для него — у страницы.
-- **Конца повторов не ждёт.** Первый отказ уже был, а данных нет — скажет через три секунды. Отказа нет, но сервер молчит десять секунд — «Сервер
-  отвечает дольше обычного»: сама такой запрос не прерывает, а «Повторить» отправит его заново.
-- **После отказа спрашивает сама:** через полминуты, потом всё реже, до раза в пять минут. Прошлый её запрос замолчал — прервёт его и отправит
-  новый.
-- Страница, которая показала ошибку через `failureText`, второй раз о ней не услышит. Говорите своими словами мимо `failureText` или чтение
-  неважное (счётчик в меню) — `meta: { ownFailure: true }` у запроса, `ownFailure: true` у селекта.
-- Полоска верит вызову `failureText`, а не тому, видны ли слова. Считайте их только там, где покажете: `error && !data`. `computed`, который
-  зовёт её при любой ошибке, а рисует ниже экрана или нигде, заглушит полоску, и человек не увидит ничего.
+- It speaks about the queries on screen made by the client from `createQueryClient`, and about the results of `useSelectSearch`, and only when the server or the
+  connection is to blame: 5xx, a timeout, a dropped connection, an error in the read code. A refusal on the merits (403, 404) is not cured by retrying: the wording for it belongs to the page.
+- **Does not wait for the retries to end.** If the first failure has already happened and there is no data, it says so after three seconds. If there is no failure but the server is silent for ten seconds — «Сервер
+  отвечает дольше обычного»: it does not abort such a request by itself, and «Повторить» sends it again.
+- **After a refusal it asks on its own:** after half a minute, then less and less often, down to once every five minutes. If its previous request has gone silent, it aborts it and sends
+  a new one.
+- A page that showed the error through `failureText` will not hear about it a second time. If you report it in your own words bypassing `failureText`, or the read is
+  unimportant (a counter in the menu) — `meta: { ownFailure: true }` on the query, `ownFailure: true` on the select.
+- The strip trusts the call to `failureText`, not whether the words are visible. Compute them only where you will show them: `error && !data`. A `computed` that
+  calls it on any error but renders below the screen or nowhere will silence the strip, and the person will see nothing.
 - A read the page waits for must not carry `ownFailure`, even an unimportant one: «Повторить» re-reads only what the strip counts, and the page would
   stay on its placeholders. If the page waits for it only at first, make the mark reactive: `meta: { ownFailure: isShown }`.
-- Панель ошибки, которую рисуете только без данных, `ownFailure` не помечайте: пусть берёт слова из `failureText`. С пометкой полоска промолчит и
-  тогда, когда данные на экране есть, но устарели, а об этом не скажет никто.
-- Своя панель сменит полоску, когда кончатся повторы: два вида одного сбоя. Чтобы о сервере и связи говорила только полоска, показывайте панель
-  об отказе по делу: `v-if="error && !isOutage(error)"`, `isOutage` — из `/errors`. Там, где полоски не видно, — в открытом окне и на странице
-  без шапки, — панель оставьте на все ошибки.
-- **Заготовку показывайте, пока нет данных, а не пока идёт запрос:** `v-else-if="!data"`, а не `isPending`. Чтение упало — запроса уже нет, и
-  следующая ветка скажет под полоской «Заказов нет». Раньше это место закрывала панель ошибки, поэтому тесты молчат: проверьте страницу с
-  ответом 500.
+- Do not mark with `ownFailure` an error panel that you render only when there is no data: let it take its words from `failureText`. With the mark the strip would also stay silent
+  when there is data on screen but it is stale, and nobody would say so.
+- Your own panel will replace the strip when the retries run out: two looks for one failure. So that only the strip speaks about the server and the connection, show the panel
+  for a refusal on the merits: `v-if="error && !isOutage(error)"`, `isOutage` is from `/errors`. Where the strip is not visible — in an open modal and on a page
+  without a header — keep the panel for all errors.
+- **Show the placeholder while there is no data, not while the request is in flight:** `v-else-if="!data"`, not `isPending`. If the read failed, there is no request any more, and
+  the next branch will say «Заказов нет» under the strip. Previously an error panel covered this spot, so the tests are silent: check the page with
+  a 500 response.
 - The `#empty` slot of a `UTable` must always render an element. When only `v-if` branches are left there and none fits an outage, Nuxt UI writes its own «Нет
   данных» under the strip: end the branches with `<div v-else />`.
 - `placeholderData: keepPreviousData` brings the previous numbers back with every retry after a failure, now under the new period: the status is `pending`
   again and `failureReason` is cleared. Drop the placeholder until an answer comes: `failureReason !== null || errorUpdatedAt > dataUpdatedAt`.
-- Неважное чтение, которое есть на каждой странице (меню, профиль, счётчик), пометьте `ownFailure`, даже если оно не падает: иначе полоска
-  скажет «Часть данных не загрузилась», когда на странице не загрузилось ничего.
-- `meta` действует у места: у `useQuery` со своей пометкой, а не у всех, кто читает тот же ключ. Счётчик в меню молчит, а вкладка, которая эти
-  данные и показывает, — нет.
-- Слова «ничего не найдено» под полоской с ней спорят: показывайте их, только когда ответ пришёл. Rows given to a `UTable` as
+- Mark with `ownFailure` an unimportant read that is on every page (menu, profile, counter), even if it does not fail: otherwise the strip
+  will say «Часть данных не загрузилась» when nothing on the page has loaded.
+- `meta` applies where it is set: to the `useQuery` with its own mark, not to everyone who reads the same key. The counter in the menu stays silent, while the tab that
+  actually shows this data does not.
+- The words "nothing found" under the strip contradict it: show them only when a response has arrived. Rows given to a `UTable` as
   `undefined` do not keep it silent: it takes them for an empty list and writes «Нет данных». So does a slot `#empty` that renders nothing, and
   `USelectMenu` and `UInputMenu` do the same: put an element there (`<div v-else />`).
-- Каркас без `UDashboardNavbar` ставит полоску сам, под своей шапкой: `import ReadNotice from '@mttzzz/nuxt-stack/query/notice'`. Ставьте её вне
-  ветки «данные есть»: рядом с заготовками загрузки она говорит о сервере, который молчит. Забыть полоску не даст гард `readNotice`, а места он
-  не видит.
-- Экран ждёт свежих данных, хотя прежние в кеше (`refetchOnMount: 'always'` и заготовка до `isFetchedAfterMount`), — полоска скажет о долгом
-  ответе и ему.
-- Шапок на странице несколько — полоска одна, в первой видимой.
-- Таблица `useInfiniteRows`: полоска говорит о первой загрузке, о следующей странице и об упавшем тихом обновлении (`refreshHead` по событию). Свою
-  панель под таблицей покажите только об отказе по делу: `list.failure.value && !isOutage(list.failure.value)`. Записей полоска не касается: там
-  `onWriteFailure`.
+- A layout without `UDashboardNavbar` places the strip itself, under its own header: `import ReadNotice from '@mttzzz/nuxt-stack/query/notice'`. Place it outside
+  the "there is data" branch: next to the loading placeholders it speaks about a server that is silent. The `readNotice` guard will not let you forget the strip, but it does not
+  see the placement.
+- If a screen waits for fresh data although the previous data is in the cache (`refetchOnMount: 'always'` and a placeholder until `isFetchedAfterMount`), the strip will report a slow
+  response to it too.
+- With several headers on a page there is one strip, in the first visible one.
+- A `useInfiniteRows` table: the strip speaks about the first load, about the next page and about a failed silent update (`refreshHead` on an event). Show your own
+  panel under the table only for a refusal on the merits: `list.failure.value && !isOutage(list.failure.value)`. The strip does not concern writes: that is what
+  `onWriteFailure` is for.
 - [`DataTable`](tables.md#the-list-table) leaves an outage to the strip and names a refusal on the merits itself. In a modal, on a page without the
   strip or in a project without `createQueryClient`, pass `ownFailure: true` to `useList`.
-- Чтение своего хранилища, мимо vue-query и `/tables`, отдайте ей сами, внутри `setup` или своей области эффектов:
+- Hand a read of your own store, outside vue-query and `/tables`, to the strip yourself, inside `setup` or your own effect scope:
 
   ```ts
   import { watchDirectRead } from '@mttzzz/nuxt-stack/query'
 
   watchDirectRead({
-    error: () => failed.value, // держите до ответа, а не до новой попытки: иначе полоска мигает
+    error: () => failed.value, // hold it until a response, not until a new attempt: otherwise the strip blinks
     hasData: () => items.value.length > 0,
     retry: () => load(),
   })
   ```
 
-  Данные на экране есть, но перестали обновляться — ещё `staleSince: () => loadedAt.value`. If the read retries by itself or may be answered slowly, add
+  If there is data on screen but it has stopped updating, also pass `staleSince: () => loadedAt.value`. If the read retries by itself or may be answered slowly, add
   `asking: () => ({ since, error })` while it is under way: without it the strip learns of the failure only when the read has given up. `retry` gets `true`
   when a person asks or the network is back: cut the attempt that hangs then.
 
-## `$fetch` без повторов
+## `$fetch` without retries
 
-ofetch сам повторяет GET при обрыве и 408, 409, 425, 429, 500, 502–504: поверх повторов клиента это двойные запросы. Модуль ставит `retry: 0`
-`$fetch` приложения — в браузере и на рендере. `retry` в вызове главнее; `import { $fetch } from 'ofetch'` не меняется. Оставить повторы —
-`stack.keepFetchRetry: true`. Если в новой версии Nuxt `$fetch` создаётся иначе, сборка упадёт, а не промолчит. Чтения с `retry: false` в
-настройках vue-query повторял только `$fetch`: теперь их не повторяет никто.
+ofetch itself retries a GET on a dropped connection and on 408, 409, 425, 429, 500, 502–504: on top of the client's retries this means duplicate requests. The module sets `retry: 0`
+on the app's `$fetch`, both in the browser and during render. `retry` in a call takes precedence; `import { $fetch } from 'ofetch'` does not change. To keep the retries, use
+`stack.keepFetchRetry: true`. If a new Nuxt version creates `$fetch` differently, the build will fail rather than stay silent. Reads with `retry: false` in the
+vue-query settings were retried only by `$fetch`: now nothing retries them.

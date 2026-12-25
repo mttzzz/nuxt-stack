@@ -412,7 +412,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
         isLong ? { ...page, data: page.data.slice(0, pageSize), nextCursor: page.nextCursor ?? '' } : page,
       )
     } catch (error) {
-      /* The rows stay, but the event is already counted and will not come a second time: the bar will make up for it. */
+      /* The rows stay, but the event is already counted and will not come a second time: the strip will make up for it. */
       /* Asked again meanwhile: that answer decides. */
       if (mine !== epoch || shown.value === undefined || wantsHead !== undefined) return
       unanswered.value = { error, staleSince: loadedAt }

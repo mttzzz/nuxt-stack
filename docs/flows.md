@@ -1,11 +1,11 @@
-# Пульс обменов с чужими службами
+# Pulse of exchanges with external services
 
-`/flows` замечает, что задача прошла, а дело не сделано: служба ответила пустым списком, положила ошибку в тело ответа с кодом 200, токен кончился, и
-код вышел раньше. Исключения нет, поэтому очередь зелёная, а Sentry молчит. Здесь исход каждого обмена называет сам код, счётчики копятся в таблице
-`nuxt_stack_flows.flows` базы проекта, а тревогу поднимает правило мониторинга, которое её читает. Нужен `drizzle-orm`; таблицу ставит мигратор.
+`/flows` notices that a job has run but the work was not done: the service returned an empty list, put an error into the body of a response with code 200, the token expired, and
+the code exited early. There is no exception, so the queue is green and Sentry is silent. Here the code itself names the outcome of every exchange, the counters accumulate in the
+`nuxt_stack_flows.flows` table of the project's database, and the alert is raised by a monitoring rule that reads it. `drizzle-orm` is required; the migrator creates the table.
 
 ```ts
-// server/flows.ts — список читают и приложение, и мигратор
+// server/flows.ts — the list is read by both the application and the migrator
 import type { FlowList } from '@mttzzz/nuxt-stack/flows'
 
 export const flowList = {
@@ -22,7 +22,7 @@ import { migrate } from '@mttzzz/nuxt-stack/migrate'
 
 import { flowList } from '../server/flows.ts'
 
-await migrate({ steps: [flowsSchema({ flows: flowList, appRole: 'my_app' })] }) // appRole — только если поды ходят не под ролью мигратора
+await migrate({ steps: [flowsSchema({ flows: flowList, appRole: 'my_app' })] }) // appRole — only if the pods do not connect under the migrator's role
 ```
 
 ```ts
@@ -35,7 +35,7 @@ import { db } from './db'
 export const flows = createFlows({ db, flows: flowList })
 ```
 
-Дальше — там, где идёт обмен:
+Then, where the exchange happens:
 
 ```ts
 import { done, skipped } from '@mttzzz/nuxt-stack/flows'
@@ -46,48 +46,48 @@ const rows = await flows.run('bank.statement', async () => {
   if (!token) return skipped('нет токена')
   const rows = await readStatement(token)
   await save(rows)
-  return done(rows.length, rows) // `rows` вернёт `run`
+  return done(rows.length, rows) // `run` will return `rows`
 })
 
-await flows.record('shop.orders', done(orders.length)) // обмен уже прошёл: вебхук, чужая задача
+await flows.record('shop.orders', done(orders.length)) // the exchange has already happened: a webhook, someone else's job
 ```
 
-| Работа вернула                | Записано                | Что это значит                                               |
-| ----------------------------- | ----------------------- | ------------------------------------------------------------ |
-| `done(n)`                     | `done` + 1, `items` + n | обмен прошёл, `n` — how much NEW came or left                |
-| `done(0)`                     | `empty` + 1             | прошёл, нового нет: это тоже успех                           |
-| `refused('…')` или исключение | `refused` + 1, причина  | служба отказала, или её ответ не годится                     |
-| `skipped('…')`                | `skipped` + 1, причина  | до службы не дошло. Не успех: иначе забытый токен не заметят |
-| `AbortError`                  | ничего                  | попытку остановила выкатка, скажет следующая                 |
+| The work returned           | Recorded                | What it means                                                                          |
+| --------------------------- | ----------------------- | -------------------------------------------------------------------------------------- |
+| `done(n)`                   | `done` + 1, `items` + n | the exchange went through, `n` — how much NEW came or left                             |
+| `done(0)`                   | `empty` + 1             | went through, nothing new: this is a success too                                       |
+| `refused('…')` or exception | `refused` + 1, reason   | the service refused, or its response is unusable                                       |
+| `skipped('…')`              | `skipped` + 1, reason   | it never got to the service. Not a success: otherwise a forgotten token goes unnoticed |
+| `AbortError`                | nothing                 | a rollout stopped the attempt, the next one will tell                                  |
 
-- Работа, которая не назвала исход, не соберётся. Код 200 — ещё не `done`: ошибка лежит в теле — верните `refused`. `done(undefined)` и `done(NaN)`
-  считаются отказом: так выглядит поле, которое служба переименовала.
-- Исключение доходит до вызвавшего тем же объектом, и задача падает и повторяется как прежде.
-- Срок запроса задавайте через `AbortSignal.timeout`: его `TimeoutError` — отказ. Свой `abort()` по таймеру от выкатки не отличить. Так же pg-boss
-  обрывает задачу, которая не уложилась в `expireInSeconds`: в пульс она не попадёт, её покажет только алерт упавших задач. Срок запроса держите
-  короче.
-- Пульс работе не мешает. База молчит — `run` ждёт записи не дольше секунды, а она дойдёт потом; не записалось — строка в журнале раз в сутки на
-  причину. Забытый шаг мигратора — ещё и событие Sentry, в нём назван `flowsSchema`.
-- Список один на базу. Выкатка добавляет новые потоки и удаляет те, которых в нём нет, вместе со счётчиками; переименованный — это снятый и новый.
+- Work that does not name an outcome will not compile. Code 200 is not yet `done`: if the error is in the body, return `refused`. `done(undefined)` and `done(NaN)`
+  count as a refusal: this is what a field renamed by the service looks like.
+- The exception reaches the caller as the same object, and the job fails and is retried as before.
+- Set the request deadline with `AbortSignal.timeout`: its `TimeoutError` is a refusal. Your own `abort()` on a timer cannot be told apart from a rollout. In the same way pg-boss
+  cuts off a job that did not finish within `expireInSeconds`: it will not get into the pulse, only the failed jobs alert will show it. Keep the request deadline
+  shorter.
+- The pulse does not get in the way of the work. If the database is silent, `run` waits for the write no longer than a second, and the write arrives later; if it was not written, there is a log line once a day per
+  reason. A forgotten migrator step also produces a Sentry event, which names `flowsSchema`.
+- There is one list per database. A rollout adds new streams and deletes those not in the list, along with their counters; a renamed stream is a removed one and a new one.
 
-## Какой вид выбрать
+## Which kind to choose
 
-| Вид        | Что для правила тишина                                                                                | Кому подходит                                   |
-| ---------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `schedule` | три ритма (`everySeconds`) подряд без успеха, в том числе когда задачу перестали запускать            | обмен по расписанию: выписка, курсы, сверка     |
-| `people`   | `items` намного меньше обычного для этих часов, а другие потоки `people` проекта в норме: не выходной | обмен начинают люди: заказы, звонки, вебхуки    |
-| `rare`     | ничего; как и у остальных, видна доля отказов                                                         | обмен от случая к случаю: страна по адресу, чат |
+| Kind       | What counts as silence for the rule                                                                               | Who it suits                                           |
+| ---------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `schedule` | three intervals (`everySeconds`) in a row without success, including when the job is no longer being started      | a scheduled exchange: statement, rates, reconciliation |
+| `people`   | `items` far below the usual for these hours, while the project's other `people` streams are normal: not a day off | people start the exchange: orders, calls, webhooks     |
+| `rare`     | nothing; the share of refusals is visible, as for the others                                                      | an occasional exchange: country by address, chat       |
 
-`people` — потоку, который приносит хотя бы 5 штук в неделю; на меньшем ставьте `rare`. От объёма зависит, как скоро тревога: от сотни в день — часы, от
-тридцати — пара дней, меньше — почти неделя. Соседи считаются в одной базе: единственный поток `people` сравнить не с чем, и о нём скажут дней через
-пять. Порогов в коде проекта нет, они в самом правиле.
+`people` is for a stream that brings at least 5 items a week; for less, use `rare`. The volume determines how soon the alert comes: from a hundred a day — hours, from
+thirty — a couple of days, less — almost a week. Neighbors are counted within one database: a single `people` stream has nothing to be compared with, and it will be reported after about
+five days. The project's code has no thresholds, they are in the rule itself.
 
-`schedule` в `done(n)` называет, сколько пришло, а не 1 за прогон: по этому числу видно, что список, который всегда был полным, стал пустым.
+In `done(n)`, `schedule` states how many items came, not 1 per run: this number shows that a list which was always full has become empty.
 
-## Рецепты
+## Recipes
 
-**Одна задача кормит несколько потоков.** Сам обмен — поток `schedule`: в нём видны отказ и тишина. То, что он приносит, — свои потоки: видно и то,
-что возвраты идут, а заказы пропали.
+**One job feeds several streams.** The exchange itself is a `schedule` stream: refusal and silence are visible in it. What it brings are streams of their own: you can also see
+that refunds keep coming while orders have disappeared.
 
 ```ts
 const report = await flows.run('shop.report', async () => {
@@ -98,8 +98,8 @@ await flows.record('shop.orders', done(report.orders.length))
 await flows.record('shop.refunds', done(report.refunds.length))
 ```
 
-**Ждём ответа:** письмо отдали — доставлено ли, счёт выставили — оплачен ли. Своего вида у этого нет: задача по расписанию считает неотвеченное в
-таблице проекта.
+**Waiting for a response:** an email was handed off — was it delivered; an invoice was issued — was it paid. There is no separate kind for this: a scheduled job counts the unanswered ones in
+the project's table.
 
 ```ts
 await flows.run('mail.delivery', async () => {
@@ -108,10 +108,10 @@ await flows.run('mail.delivery', async () => {
 })
 ```
 
-**Плановая пауза** — в `everySeconds`. Обмен стоит ночью 12 часов — три ритма должны быть длиннее: `5 * 3600`, как бы часто он ни шёл днём. Долго
-ждать тревогу не хотите — не останавливайте задачу: ночное `done(0)` тоже успех.
+**Planned pause** goes into `everySeconds`. If the exchange stands idle for 12 hours at night, three intervals must be longer than that: `5 * 3600`, however often it runs during the day. If you do not want
+to wait long for the alert, do not stop the job: a nightly `done(0)` is a success too.
 
-**Несколько счетов за прогон.** Отказ одного — это отказ или нет, решает код:
+**Several accounts per run.** Whether a refusal of one is a refusal or not is decided by the code:
 
 ```ts
 await flows.run('bank.statement', async () => {
@@ -122,27 +122,27 @@ await flows.run('bank.statement', async () => {
 })
 ```
 
-Счета известны заранее — заведите каждому свой поток: будет видно, который замолчал.
+If the accounts are known in advance, give each its own stream: you will see which one went silent.
 
-**Другой язык** пишет в ту же таблицу одним запросом. Поток объявляют в том же списке: строку ставит мигратор. Не пишите внутри своей транзакции:
-до её конца строка заперта, и остальные писатели ждут.
+**Another language** writes to the same table with a single query. The stream is declared in the same list: the migrator creates the row. Do not write inside your own transaction:
+the row stays locked until the transaction ends, and the other writers wait.
 
 ```sql
 update nuxt_stack_flows.flows set done = done + 1, items = items + 12, last_success_at = now() where name = 'shop.orders';
 update nuxt_stack_flows.flows set empty = empty + 1, last_success_at = now() where name = 'shop.orders';
 update nuxt_stack_flows.flows set refused = refused + 1, last_failure_at = now(), last_reason = 'магазин ответил 403' where name = 'shop.orders';
--- не ходил — то же, что отказ, но в `skipped`
+-- did not go to the service — same as a refusal, but into `skipped`
 ```
 
-## Причина
+## Reason
 
-Последняя причина лежит в `last_reason` и базы проекта не покидает: правило читает только счётчики и время. Из исключения остаётся первая строка
-корня `cause` до первой `{` или тега, не длиннее 200 знаков, без секретов, которые пакет вырезает из журнала, а от адреса — только хост: тело ответа,
-SQL и ключ в пути туда не попадают. Со своим текстом — то же самое, но имя, телефон, почту, номер счёта и секрет без говорящего имени пакет не
-узнает: не пишите их. «Банк ответил 403», а не «403 для Анны Ивановой».
+The latest reason is kept in `last_reason` and does not leave the project's database: the rule reads only counters and times. What remains of an exception is the first line
+of the root `cause` up to the first `{` or tag, no longer than 200 characters, without the secrets that the package cuts out of the log, and only the host of an address: the response body,
+SQL and a key in the path do not get there. The same applies to your own text, but the package will not recognize a name, a phone number, an email address, an account number or a secret without a telltale name:
+do not write them. «Банк ответил 403», not «403 для Анны Ивановой».
 
-## Чего здесь нет
+## What is not here
 
-- Очереди: упавшую, застрявшую и невзятую задачу видят алерты pg-boss.
-- Событий: исключение приходит в Sentry как раньше, а `refused` и `skipped` — нет. Нужно событие — `logger.error` рядом.
-- Истории: счётчики только растут, по часам их раскладывает мониторинг.
+- Queues: failed, stuck and not-picked-up jobs are seen by the pg-boss alerts.
+- Events: an exception reaches Sentry as before, but `refused` and `skipped` do not. If you need an event, add `logger.error` next to it.
+- History: the counters only grow, monitoring breaks them down by hour.

@@ -1,7 +1,7 @@
-# Формы правки
+# Edit forms
 
-Форма, которая отправляет запись целиком, возвращает старое поверх нового: коллега сменил статус, пока она была открыта; окно открыли снова
-раньше, чем перечиталась таблица. `useEditForm` из `/forms` отправляет только изменённое и сливает новые данные с набранным.
+A form that sends the whole record puts old values back on top of new ones: a coworker changed the status while it was open; the window was reopened
+before the table was re-read. `useEditForm` from `/forms` sends only what was changed and merges new data with what was typed.
 
 ```vue
 <script setup lang="ts">
@@ -37,48 +37,48 @@ const { mutate: save, isPending } = useMutation({
 </template>
 ```
 
-- **`record`** — запись из кеша запроса или строка из свежего списка по `id`, а не снимок по щелчку: снимок не обновляется. Сменился `id` —
-  форма заполняется заново. Запись пропала — форма остаётся как есть: коллега убрал её из выборки. Окно, которое и создаёт, и правит,
-  решает это при открытии, а не по наличию записи: иначе «Сохранить» заведёт дубль.
-- **`id`** — ключ записи, если он не `id`: `id: (row) => row.projectId`. У единственной записи, например настроек, — `id: () => 'settings'`.
-- **`fields`** — поля формы по записи; без записи — пустая форма, так же и у окна «создать». Дата, список и вложенный объект сравниваются по
-  содержимому. Случайный ключ строки (`key: crypto.randomUUID()`) сюда не кладите: список выглядел бы изменённым при каждом чтении.
-  Читайте в `fields` только запись: сменится другой источник, а запись останется той же — форма этого не увидит.
-- **`refresh`** — перечитать запись. Обязательна, если ручка сверяет `updatedAt`: см. ниже.
-- **`open: Ref<boolean>`** — для окна: каждое открытие заполняет форму заново.
-- **`save(send)`** — `send` получает изменённое и `updatedAt`. **Верните из него ответ ручки**, запись или её часть с `updatedAt`: без него
-  следующее сохранение уйдёт с прежней датой. Набранное, пока запрос летел, остаётся; второе сохранение ждёт первого, а двойной щелчок —
-  один запрос.
-- **`changes()`** — то же изменённое, без отправки; пустой объект — сохранять нечего. Очищенное до `undefined` поле уходит как `null`. Ручка,
-  которая сверяет `updatedAt`, примет и запись целиком, `{ ...form.state, updatedAt }`: нетронутые поля в `state` уже свежие. Так проще, когда
-  сервер проверяет поля вместе.
-- Окно «создать» шлёт `form.state`, а не `changes`: заполненное по умолчанию — не правка, и ручка его не получила бы.
-- `UEditor` с `placeholder` дописывает пустой абзац уже при открытии, если текст кончается не абзацем: списком, таблицей, картинкой. Поле
-  выглядело бы изменённым без человека, и форма слала бы его поверх чужого. После сохранения из редактора текст устойчив, поэтому проверяйте
-  записи, которые пришли импортом или через API: `isChanged` после открытия — `false`.
-- **Связанные поля — одним полем-объектом:** `{ amount, currencyId }`, флаги, исключающие друг друга. Порознь сумма коллеги влилась бы молча, а
-  спор шёл бы только о валюте, и «оставить моё» дало бы его число в моей валюте.
-- Список сравнивается целиком: двое добавили по строке — это спор, а не слияние. Набору галочек, где важна каждая, нужна своя ручка «добавить» и
-  «убрать».
-- `setSelected` из `useSelectSearch` пишет и в модель. Подпись из свежей записи ставьте, только если значение совпало с тем, что в `form.state`:
-  иначе выбор человека вернётся к прежнему.
-- **`isChanged`** — есть ли что сохранять. Кнопка с `:disabled="!form.isChanged.value"` не даст нажать «Сохранить» без правок; привыкли, что
-  она просто закрывает окно, — не ставьте.
-- Поле, которое считается из других (срок по датам), — `computed`, а не `watch`: запись из `watch` в `state` форма примет за набранное.
-- Компонент формы, который копирует начальное состояние к себе, новых данных не увидит, а его копия, перелитая в `form.state` при отправке,
-  вернёт поля коллеги к прежним. Давайте полям сам `form.state`.
+- **`record`**: the record from the query cache or the row from a fresh list by `id`, not a snapshot taken on click: a snapshot does not update. If the `id` changes,
+  the form is filled anew. If the record disappears, the form stays as it is: a coworker's change took it out of the query results. A window that both creates and edits
+  decides which at opening time, not by whether a record is present: otherwise «Сохранить» would create a duplicate.
+- **`id`**: the record key, if it is not `id`: `id: (row) => row.projectId`. For a single record, such as settings, use `id: () => 'settings'`.
+- **`fields`**: the form fields built from the record; without a record, an empty form, and the same for a «создать» window. A date, a list and a nested object are compared by
+  content. Do not put a random row key (`key: crypto.randomUUID()`) here: the list would look changed on every read.
+  Read only the record in `fields`: if another source changes while the record stays the same, the form will not see it.
+- **`refresh`**: re-read the record. Required if the endpoint checks `updatedAt`: see below.
+- **`open: Ref<boolean>`**: for a window: each opening fills the form anew.
+- **`save(send)`**: `send` receives the changes and `updatedAt`. **Return the endpoint's response from it**, the record or a part of it with `updatedAt`: without it
+  the next save will go out with the previous date. What was typed while the request was in flight is preserved; a second save waits for the first, and a double click is
+  one request.
+- **`changes()`**: the same changes, without sending; an empty object means there is nothing to save. A field cleared to `undefined` is sent as `null`. An endpoint
+  that checks `updatedAt` will also accept the whole record, `{ ...form.state, updatedAt }`: untouched fields in `state` are already fresh. This is simpler when
+  the server validates fields together.
+- A «создать» window sends `form.state`, not `changes`: a value filled in by default is not an edit, and the endpoint would not receive it.
+- `UEditor` with a `placeholder` appends an empty paragraph already on opening if the text does not end with a paragraph but with a list, table or image. The field
+  would look changed with no person involved, and the form would send it over someone else's edit. After a save from the editor the text is stable, so check
+  records that arrived through import or the API: `isChanged` after opening must be `false`.
+- **Linked fields as one object field:** `{ amount, currencyId }`, mutually exclusive flags. Separately, a coworker's amount would merge in silently, the
+  dispute would be only about the currency, and «оставить моё» would give their number in my currency.
+- A list is compared as a whole: two people each adding a row is a dispute, not a merge. A set of checkboxes where each one matters needs its own «добавить» and
+  «убрать» endpoint.
+- `setSelected` from `useSelectSearch` also writes to the model. Set the label from a fresh record only if the value matches the one in `form.state`:
+  otherwise the person's choice will revert to the previous one.
+- **`isChanged`**: whether there is anything to save. A button with `:disabled="!form.isChanged.value"` will not let the person press «Сохранить» without edits; if people are used to
+  it simply closing the window, do not add this.
+- A field calculated from others (a term from dates) is a `computed`, not a `watch`: the form will take a write from a `watch` into `state` as typed input.
+- A form component that copies the initial state into itself will not see new data, and its copy, poured back into `form.state` on submit,
+  will revert the coworker's fields to their previous values. Give the fields `form.state` itself.
 
-### Запись изменил коллега
+### A colleague changed the record
 
-Сервер сверяет запись целиком и отказывает на любую чужую правку, а человеку важна только та, что в его поле. Поэтому на 409 `STALE_RECORD`
-форма зовёт `refresh` и решает сама:
+The server checks the record as a whole and rejects on any edit by someone else, but the person cares only about an edit in their own field. So on a 409 `STALE_RECORD`
+the form calls `refresh` and decides itself:
 
-- коллега изменил другое поле — правка уходит повторно, человек ничего не замечает;
-- запись прошла с первого раза, а ответ потерялся — это успех, второй раз она не пишется;
-- изменил то же поле — отказ. Набранное остаётся, и следующее «Сохранить» — уже решение человека. О споре, который форма видит без сервера,
-  она говорит тем же `STALE_RECORD`, не отправляя запрос. Текст у неё свой: запись уже свежая, обновлять нечего.
+- the coworker changed another field: the edit is sent again, the person notices nothing;
+- the write went through the first time and the response was lost: this is success, it is not written a second time;
+- they changed the same field: rejection. What was typed stays, and the next «Сохранить» is the person's decision. A dispute that the form sees without the server
+  is reported with the same `STALE_RECORD`, without sending a request. It has its own text: the record is already fresh, there is nothing to refresh.
 
-**Новый вариант показывайте под полем** — строкой `EditDispute` (нужен `@nuxt/ui`). Пока спора нет, она пуста:
+**Show the new value under the field** with an `EditDispute` line (requires `@nuxt/ui`). While there is no dispute, it is empty:
 
 ```vue
 <script setup lang="ts">
@@ -108,28 +108,28 @@ import EditDispute from '@mttzzz/nuxt-stack/forms/dispute'
 </template>
 ```
 
-- «Взять» подставляет чужое значение в само поле, «Вернуть мой» возвращает набранное. Уходит то, что в поле.
-- Взяли все чужие варианты — отправлять нечего. Форма, которая без правок не зовёт `save`, пусть зовёт `reset()`: иначе строка «Вернуть мой»
-  останется под полем. Кнопку, выключенную без правок, при споре открывайте:
+- «Взять» puts the other person's value into the field itself, «Вернуть мой» brings back what was typed. What is in the field is what gets sent.
+- If all of the other person's values were taken, there is nothing to send. A form that does not call `save` without edits should call `reset()`: otherwise the «Вернуть мой» line
+  will remain under the field. Enable a button that is disabled without edits when there is a dispute:
   `:disabled="!form.isChanged.value && Object.keys(form.disputes.value).length === 0"`.
-- `text` — чужое значение словами. `true` — как есть; `id`, дате, числу с единицей и списку нужна функция, иначе человек увидит «42». Без `text` —
-  кнопка «Показать новый», и новое видно в самом поле: так — для длинного текста с разметкой и сложных полей. Селекту на `useSelectSearch` —
-  `:text="managers.labelOf"`: имя, которого нет в первой выдаче, он дочитает сам.
-- Ставьте под каждым полем формы. Спорное поле без строки — и отказ зовёт открыть форму заново, а не смотреть под поле. Переключателю и списку
-  из двух значений строка не нужна: если от прежнего ушли оба, значение у них одно.
-- Данные приходят по сокету — строка появится до «Сохранить». К первому спорному полю отказ прокручивает сам.
-- Свой вид — на `form.disputes`, `form.take(name)` и `form.restore(name)`.
+- `text` is the other person's value in words. `true` shows it as is; an `id`, a date, a number with a unit and a list need a function, otherwise the person will see «42». Without `text` there is
+  a «Показать новый» button, and the new value is seen in the field itself: use this for long text with markup and for complex fields. For a select on `useSelectSearch`, use
+  `:text="managers.labelOf"`: it will fetch by itself a name that is not in the first results.
+- Put it under every field of the form. If a disputed field has no line, the rejection tells the person to open the form again rather than look under the field. A switch and a list
+  of two values do not need a line: if both sides moved away from the previous value, they have the same value.
+- If data arrives over a socket, the line appears before «Сохранить». On rejection the form scrolls to the first disputed field by itself.
+- For your own look, build on `form.disputes`, `form.take(name)` and `form.restore(name)`.
 
-Без `refresh` форма ждёт, что запись перечитает проект; если этого никто не сделает, отказы будут повторяться. То же, если `refresh` запись не
-вернул: у списка с догрузкой перечитывается первая страница, а строка бывает на третьей. Там перечитывайте саму запись.
+Without `refresh` the form expects the project to re-read the record; if nobody does, the rejections will repeat. The same if `refresh` did not
+return the record: a list with incremental loading re-reads the first page, while the row may be on the third. There, re-read the record itself.
 
-Форме без строк `EditDispute` дайте тосту с отказом секунд десять: текст длинный. Со строками хватит обычного срока, а долгий тост закрыл бы
-строку, к которой зовёт.
+For a form without `EditDispute` lines, give the rejection toast about ten seconds: the text is long. With lines, the usual duration is enough, and a long toast would cover
+the line it points to.
 
-Ту же запись часто правит и соседняя ручка: загрузили фото — у записи новый `updatedAt`. Пусть она его возвращает, а проект кладёт в кеш (в
-сессию — `updateSessionUser`): иначе сохранение формы обойдётся лишним отказом сервера и чтением.
+A neighboring endpoint often edits the same record too: a photo was uploaded, and the record has a new `updatedAt`. Have it return that value, and have the project put it into the cache (into the
+session: `updateSessionUser`): otherwise the form's save will cost an extra server rejection and a read.
 
-## Сервер
+## Server
 
 ```ts
 import { assertNotStale } from '@mttzzz/nuxt-stack/errors/server'
@@ -139,20 +139,19 @@ const current = await db.query.users.findFirst({ where: { id }, columns: { updat
 assertNotStale(current?.updatedAt, updatedAt)
 ```
 
-- **`.partial()` в zod не снимает `.default()`.** `schema.partial().parse({ name })` вернёт и умолчания остальных полей, и правка одного поля
-  сбросит их. В схеме правки — `.optional()`, а умолчание держит колонка базы.
-- **Поле, которого нет в схеме ручки, zod молча выбросит**, а форма ответит «сохранено». Схема у ручки и формы — одна; тест — таблицей «каждое
-  поле формы сохраняется».
-- Ручка пишет в две таблицы — сверяйте версию обеих записей: `updatedAt` одной не заметит правку второй, сделанную на другой странице.
-- Без `updatedAt` в теле сверки нет: та же ручка годится переключателю в таблице.
-- Сверка и запись — два запроса, между ними успевает третий. Где это важно, повторите условие в `UPDATE … WHERE updated_at = …`, а на ноль строк
-  бросьте `staleRecordError()`.
-- Взаимоисключающие флаги отправляйте вместе: изменённый один без другого оставит запись с обоими.
+- **`.partial()` in zod does not remove `.default()`.** `schema.partial().parse({ name })` will also return the defaults of the other fields, and editing one field
+  will reset them. In the edit schema use `.optional()`, and let the database column hold the default.
+- **A field missing from the endpoint's schema is silently dropped by zod**, and the form will answer «сохранено». The endpoint and the form share one schema; the test is a table-driven "every
+  form field is saved".
+- If an endpoint writes to two tables, check the version of both records: the `updatedAt` of one will not notice an edit of the second made on another page.
+- Without `updatedAt` in the body there is no check: the same endpoint works for a switch in a table.
+- The check and the write are two queries, and a third can slip in between them. Where this matters, repeat the condition in `UPDATE … WHERE updated_at = …`, and on zero rows
+  throw `staleRecordError()`.
+- Send mutually exclusive flags together: one changed without the other will leave the record with both.
 
-## Свой профиль
+## Own profile
 
-Профиль форма берёт из сессии, а та перечитывается не сразу. `updateSessionUser(authClient, saved)` из `/access/client` кладёт ответ ручки в
-стор Better Auth и просит перечитать остальное:
+The form takes the profile from the session, and the session is not reread immediately. `updateSessionUser(authClient, saved)` from `/access/client` puts the endpoint's response into the Better Auth store and asks to reread the rest:
 
 ```ts
 const form = useEditForm({ record: () => session.value.data?.user, fields: (user) => ({ name: user?.name ?? '' }) })
@@ -163,10 +162,8 @@ await form.save(async (changes, updatedAt) => {
 })
 ```
 
-Ответ приходит из JSON, поэтому даты в сторе станут строками, даже если по типу там `Date`: приводите их сами до `updateSessionUser` или при
-показе.
+The response arrives from JSON, so dates in the store become strings, even if the type says `Date`: convert them yourself before `updateSessionUser` or when displaying them.
 
-## Проверить в проекте
+## Check in the project
 
-Чтение придержать, пока форма закрывается и открывается снова: «сохранил → ушёл → вернулся → сохранил» и «два сохранения подряд». Отпускайте
-его только после того, как на экране видна загрузка: иначе тест зелёный и на сломанной форме.
+Hold the read while the form is closed and opened again: "saved → left → came back → saved" and "two saves in a row". Release it only after the loading state is visible on screen: otherwise the test is green even on a broken form.

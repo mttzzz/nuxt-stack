@@ -43,13 +43,13 @@ export interface ReadTrouble {
 }
 
 /* There has already been a failure, but the query is still retrying on its own: during a rollout the second
-   response arrives a second later, and the bar would just flash. */
+   response arrives a second later, and the strip would just flash. */
 const REFUSED_MS = 3000
 /* Silent, without having failed: the gateway would wait minutes for it, while the person is looking at an empty screen. */
 const SLOW_MS = 10_000
 
 /* The page has already reported this read's failure itself. A new attempt erases the failure along with the page's words, and when the
-   attempts run out the words come back: in between, the bar would keep swapping them for its own, round and round. */
+   attempts run out the words come back: in between, the strip would keep swapping them for its own, round and round. */
 const ownWords = new WeakSet<Query>()
 
 /* `meta` is read from the call site, not the key: the same read can be both a menu counter and the tab that
@@ -114,7 +114,7 @@ export function readTrouble(client: QueryClient, before?: ReadTrouble): ReadTrou
     if (state.status === 'success') ownWords.delete(query)
     if (state.status === 'error' && isSaid(state.error)) ownWords.add(query)
     /* What was said is remembered until a response: a new attempt clears the query's error and starts waiting
-       anew, and the bar would blink on every one. */
+       anew, and the strip would blink on every one. */
     const isStillAsked = before !== undefined && state.fetchStatus !== 'idle' && state.dataUpdatedAt <= before.seenAt
     if (isStillAsked && before.queries.includes(query)) return true
     if (!isUnanswered(query)) return state.status === 'error' && isExpected(query) && isSilent(state.error)

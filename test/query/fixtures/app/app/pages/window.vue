@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* A select field in a modal: the overlay covers the common bar beneath it. `?payee` — selected in advance. */
+/* A select field in a modal: the overlay covers the common strip beneath it. `?payee` — selected in advance. */
 import { useSelectSearch } from '@mttzzz/nuxt-stack/tables'
 
 const isOpen = ref(false)

@@ -1,9 +1,9 @@
-# Вход по коду
+# Sign-in by code
 
-Страница входа, письмо с кодом, предел таких писем на адрес и ручки Better Auth, открытые снаружи. От проекта — название или логотип, цвета темы и
-вызовы его клиента.
+The sign-in page, the email with the code, the limit on such emails per address, and the Better Auth endpoints open to the outside. The project supplies its name or logo, the theme colors and
+the calls of its client.
 
-## Страница — `/sign-in/form`
+## The page — `/sign-in/form`
 
 ```vue
 <!-- app/pages/auth/signin.vue -->
@@ -28,39 +28,38 @@ const verify = (email: string, otp: string, options: AuthFetchOptions) =>
 </template>
 ```
 
-Нужны Nuxt UI, `emailOTPClient()` и `provideAccess` (им форма узнаёт о входе в соседней вкладке). Ни `@source` для Tailwind, ни иконок добавлять не
-надо. Цвета, шрифт, скругления и светлая тема — из темы проекта.
+Nuxt UI, `emailOTPClient()` and `provideAccess` are required (through the latter the form learns of a sign-in in a neighboring tab). There is no need to add either a `@source` for Tailwind or icons. Colors, font, corner rounding and the light theme come from the project's theme.
 
-| Проп        | Что это                                                                                   |
-| ----------- | ----------------------------------------------------------------------------------------- |
-| `title`     | название крупной надписью с переливом; `gradient` — свои цвета её краёв                   |
-| `notice`    | плашка над формой `{ text, color?, icon? }`: сессия закончилась, приложение просит доступ |
-| `hint`      | строка над полем адреса                                                                   |
-| `sentText`  | куда ушёл код: `(email) => …`                                                             |
-| `codeHint`  | «Нет письма? Проверьте папку «Спам»»; пустая строка убирает                               |
-| `describe`  | свои слова отказа, как у `useOtpSignIn`                                                   |
-| `devLogins` | адреса для входа без кода в dev: кнопки ведут на `/api/dev-login?email=…`                 |
-| `leave`     | уйти со страницы по-своему. Без него — возврат по `?redirect=`, как у `useSignInReturn`   |
+| Prop        | What it is                                                                                           |
+| ----------- | ---------------------------------------------------------------------------------------------------- |
+| `title`     | the name in large shimmering lettering; `gradient` sets your own colors for its edges                |
+| `notice`    | a badge above the form `{ text, color?, icon? }`: the session has ended, an app is asking for access |
+| `hint`      | a line above the address field                                                                       |
+| `sentText`  | where the code went: `(email) => …`                                                                  |
+| `codeHint`  | «Нет письма? Проверьте папку «Спам»»; an empty string removes it                                     |
+| `describe`  | your own refusal wording, as in `useOtpSignIn`                                                       |
+| `devLogins` | addresses for sign-in without a code in dev: the buttons lead to `/api/dev-login?email=…`            |
+| `leave`     | leave the page your own way. Without it, return by `?redirect=`, as in `useSignInReturn`             |
 
-**`devLogins` — только `import.meta.dev ? ['dev@example.com'] : []`**: кнопок в прод-сборке нет, а сам список без этого условия едет в неё вместе с адресами.
+**`devLogins`: only `import.meta.dev ? ['dev@example.com'] : []`**: there are no buttons in the prod build, but without this condition the list itself goes into it, addresses included.
 
-Слоты: `logo` вместо названия, `backdrop` вместо подсветки, `footer` внизу страницы.
+Slots: `logo` instead of the name, `backdrop` instead of the background glow, `footer` at the bottom of the page.
 
-- Шестая цифра отправляет код сама. После неверного кода ячейки пусты, курсор в первой; после обрыва код на месте.
-- Причина отказа стоит под полем с `role="alert"`. Тосту о ней больше не нужно.
-- **Код из Почты macOS предлагает сразу:** курсор встаёт в ячейки внутри нажатия «Получить код», поставленный позже скриптом она не считает.
-  Письмо задержалось или подсказку закрыли — её вернёт щелчок в любое пустое место.
-- Адрес последнего вошедшего подставлен (`localStorage`, `nuxt-stack:last-email`) и выделен: другой человек печатает поверх. На общем компьютере
-  он виден следующему. Менеджеру паролей поле названо логином (`autocomplete="username"`).
-- **Вкладку выгрузили, пока человек в почте** (так делают телефоны) — форма открывается сразу на вводе кода: десять минут после отправки она
-  помнит адрес (`localStorage`, `nuxt-stack:sent-code`). Вход и «Другой email» его забывают. Тест, который запросил код и открыл страницу
-  заново, увидит ячейки.
-- Пока человек ищет письмо, форма берёт код страницы, на которую он вернётся: после последней цифры она открывается сразу.
-- Ячейки на странице есть уже во время запроса кода, только прозрачные. Тест, которому важен шаг, ждёт слова «Код отправлен».
-- Гость ждёт JavaScript, чтобы увидеть форму. Чтобы она приходила готовым HTML — [`stack.openPages`](open-pages.md).
-- Страница сама занимает экран и прокручивается. Макет с `overflow: hidden` обрежет её на низком экране, поэтому `layout: false`.
+- The sixth digit submits the code by itself. After a wrong code the cells are empty, with the cursor in the first one; after a dropped connection the code stays in place.
+- The reason for a refusal is shown under the field with `role="alert"`. A toast about it is no longer needed.
+- **macOS Mail offers the code right away:** the cursor moves into the cells within the press of «Получить код»; a cursor placed later by a script does not count for it.
+  If the email was delayed or the suggestion was closed, a click on any empty spot brings it back.
+- The address of the last person who signed in is filled in (`localStorage`, `nuxt-stack:last-email`) and selected: another person types over it. On a shared computer
+  it is visible to the next person. The field is named to the password manager as the login (`autocomplete="username"`).
+- **The tab was unloaded while the person was in their mail** (phones do this) — the form opens straight at code entry: for ten minutes after sending it
+  remembers the address (`localStorage`, `nuxt-stack:sent-code`). Sign-in and «Другой email» forget it. A test that requested a code and opened the page
+  again will see the cells.
+- While the person is looking for the email, the form fetches the code of the page they will return to: after the last digit it opens immediately.
+- The cells are on the page already while the code is being requested, only transparent. A test that cares about the step waits for the words «Код отправлен».
+- A guest waits for JavaScript to see the form. To have it arrive as ready HTML, use [`stack.openPages`](open-pages.md).
+- The page takes up the screen itself and scrolls. A layout with `overflow: hidden` would clip it on a short screen, hence `layout: false`.
 
-## Письмо — `/mail/code-letter`
+## The email — `/mail/code-letter`
 
 ```ts
 import { codeLetter } from '@mttzzz/nuxt-stack/mail/code-letter'
@@ -71,15 +70,15 @@ const { subject, html, text } = codeLetter({ code: otp, brand })
 await mailer.send({ from, to: email, subject, html, text })
 ```
 
-- `colors` — основной и второй: им точки названия и первая половина кода. Карточка тёмная, оба должны на ней читаться; её цвет — `brand.card`.
-- `expiresInSeconds` — тот же, что `expiresIn` у `emailOTP`; по умолчанию 300. Письмо о сроке не знает само.
-- Код для другого — `title`, `subject`, `unasked`: `title: 'Код для смены адреса'`.
-- `previewCode: false` убирает код из строки предпросмотра: иначе он виден в уведомлении на заблокированном экране.
+- `colors` are the primary and the secondary: the secondary one colors the dots of the name and the first half of the code. The card is dark, and both must be readable on it; its color is `brand.card`.
+- `expiresInSeconds` is the same as `expiresIn` of `emailOTP`; 300 by default. The email does not know the lifetime by itself.
+- For a code with another purpose: `title`, `subject`, `unasked`: `title: 'Код для смены адреса'`.
+- `previewCode: false` removes the code from the preview line: otherwise it is visible in the notification on a locked screen.
 
-## Что отвечает снаружи — `portal()`
+## What responds to the outside — `portal()`
 
-Вкладка зовёт у Better Auth четыре–шесть ручек, а отвечает он с плагинами на полсотни: отдаёт токены чужих сессий, меняет людей мимо ваших правил.
-Новая версия приносит ещё. С плагином `portal()` снаружи отвечает только названное:
+A tab calls four to six Better Auth endpoints, while Better Auth with plugins responds on about fifty: it serves tokens of other people's sessions and modifies user records, bypassing your rules.
+A new version brings more. With the `portal()` plugin, only what is named responds to the outside:
 
 ```ts
 // server/utils/auth.ts
@@ -89,7 +88,7 @@ import { admin, createAccessControl, customSession, emailOTP } from 'better-auth
 const ac = createAccessControl({ user: ['impersonate', 'impersonate-admins'] })
 
 export const auth = betterAuth({
-  // logger, baseURL, database, cookie, session — ваши
+  // logger, baseURL, database, cookie, session — yours
   plugins: [
     portal({ open: ['/admin/impersonate-user', '/admin/stop-impersonating'] }),
     admin({
@@ -107,26 +106,26 @@ export const auth = betterAuth({
 })
 ```
 
-- Вход открыт и так: `/get-session`, `/sign-out`, `/email-otp/send-verification-otp`, `/sign-in/email-otp`. Остальное, что зовёт вкладка, назовите в
-  `open`; `:имя` в записи — любой один кусок пути.
-- Прочее — 404 без тела, и ручка нового плагина или новой версии сама не откроется. Серверным вызовам `auth.api.*` это не мешает.
+- Sign-in is open as it is: `/get-session`, `/sign-out`, `/email-otp/send-verification-otp`, `/sign-in/email-otp`. Name everything else the tab calls in
+  `open`; `:name` in an entry is any single path segment.
+- Everything else is a 404 without a body, and an endpoint of a new plugin or a new version will not open by itself. This does not hinder server-side `auth.api.*` calls.
 - **Answers over HTTP carry no session token.** `/get-session`, the sign-in and impersonation answer without `session.token` and `token`: the
   cookie is `HttpOnly` so that a script of the page cannot read that value. The client's types still promise the field, in the tab it is
   `undefined`. `auth.api.*` keeps it. A list of sessions named in `open` comes without tokens too: end sessions by `id`
   ([docs/sessions.md](sessions.md)).
-- **Свои роли назовите плагину `admin`:** сам он знает только `user` и `admin`, и супер-админу во входе «как» отказал бы. Входить под теми, кто в
-  `adminRoles`, даёт `impersonate-admins`. Тоньше — [правило людей](people.md#вход-как).
-- Внутри — [предел писем на адрес](#предел-писем-на-адрес) (`codeQuota`), [отказ незнакомому](#незнакомый-адрес) (`unknownEmail`) и адрес клиента за
-  шлюзом. `disabledPaths`, `clientAddressOptions`, `createCodeQuota` и `refuseUnknownEmail` из конфига уберите. Своя `advanced.ipAddress` главнее.
-- **Стоит первым в `plugins`**: плагин до него ответил бы сам. Не на месте — Better Auth не запустится.
-- Хук `hooks.before` проекта идёт раньше, и его отказ предел не тратит. Адрес поправляйте на месте, `ctx.body.email = …`: о подменённом через
-  `return { context }` не узнают ни предел, ни отказ незнакомому.
-- `logger` остаётся строкой конфига: журнал Better Auth создаёт раньше плагинов.
-- Закрытую ручку зовёт ваша же страница — `warn`, своя issue на каждую: в `open` её забыли. Сканеры, проверки и чужие программы — строка в
-  журнале. Своё вместо этого — `onClosed: (path) => …`.
+- **Name your own roles to the `admin` plugin:** by itself it knows only `user` and `admin`, and would refuse a super-admin in sign-in "as". `impersonate-admins` allows signing in as those who are in
+  `adminRoles`. For finer control, see the [people rule](people.md#signing-in-as-another-person).
+- Inside are the [limit on emails per address](#email-limit-per-address) (`codeQuota`), the [refusal to a stranger](#unknown-address) (`unknownEmail`) and the client address behind
+  a gateway. Remove `disabledPaths`, `clientAddressOptions`, `createCodeQuota` and `refuseUnknownEmail` from the config. Your own `advanced.ipAddress` takes precedence.
+- **Goes first in `plugins`**: a plugin placed before it would respond by itself. If it is out of place, Better Auth will not start.
+- The project's `hooks.before` hook runs earlier, and its refusal does not use up the limit. Correct the address in place, `ctx.body.email = …`: neither the limit nor the refusal to a stranger will learn of one substituted via
+  `return { context }`.
+- `logger` remains a line of the config: Better Auth creates its log before the plugins.
+- A closed endpoint called by your own page is a `warn`, with its own issue for each: it was forgotten in `open`. Scanners, checks and other people's programs get a line in
+  the log. To do something of your own instead: `onClosed: (path) => …`.
 
-Опечатка в `open` видна только на проде, поэтому список держит тест. `openPaths` падает на записи, которая ничего не открывает, и на подключении
-приложения, которому чего-то не хватит:
+A typo in `open` is visible only in prod, so a test guards the list. `openPaths` fails on an entry that opens nothing, and when the connection
+of an app would be missing something:
 
 ```ts
 import { openPaths } from '@mttzzz/nuxt-stack/better-auth'
@@ -143,45 +142,45 @@ test('снаружи отвечает только это', async () => {
 })
 ```
 
-### К порталу подключается внешнее приложение
+### An external app connects to the portal
 
-У провайдера OAuth (`mcp()`, `oauthProvider()`) адреса зовёт не вкладка, и по коду страниц их не найти. Закрытый рвёт подключение:
+With an OAuth provider (`mcp()`, `oauthProvider()`), the addresses are not called by a tab, and you cannot find them from the code of the pages. A closed one breaks the connection:
 
-| В `open`                                           | Кто зовёт                                                          |
-| -------------------------------------------------- | ------------------------------------------------------------------ |
-| `/.well-known/oauth-protected-resource/mcp`        | приложение: кто выдаёт доступ; хвост — путь вашего ресурса         |
-| `/.well-known/oauth-authorization-server/api/auth` | приложение: адреса входа и токена; хвост — путь Better Auth        |
-| `/oauth2/authorize`                                | браузер человека, которого привело приложение                      |
-| `/oauth2/consent`                                  | ваша страница согласия                                             |
-| `/oauth2/token`                                    | приложение: токен и его продление                                  |
-| `/oauth2/revoke`                                   | приложение: человек его отключил; закрыта — доступ останется живым |
-| `/jwks`                                            | тот, кто проверяет подпись по HTTP                                 |
-| `/error`                                           | браузер: отказ, который приложению не вернуть; нужен не всем, ниже |
+| In `open`                                          | Who calls                                                                                   |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `/.well-known/oauth-protected-resource/mcp`        | the app: who grants access; the tail is the path of your resource                           |
+| `/.well-known/oauth-authorization-server/api/auth` | the app: the sign-in and token addresses; the tail is the Better Auth path                  |
+| `/oauth2/authorize`                                | the browser of the person the app brought                                                   |
+| `/oauth2/consent`                                  | your consent page                                                                           |
+| `/oauth2/token`                                    | the app: the token and its renewal                                                          |
+| `/oauth2/revoke`                                   | the app: the person disconnected it; if closed, the access stays alive                      |
+| `/jwks`                                            | whoever verifies the signature over HTTP                                                    |
+| `/error`                                           | the browser: a refusal that cannot be returned to the app; not everyone needs it, see below |
 
-- **`/jwks` чаще всего зовёт сам портал**: задан `jwksUrl` у `requireMcpAuth` — без этой ручки не пройдёт ни один запрос к ресурсу. Не задан —
-  ключи берутся в процессе, и ручку можно не открывать.
-- **`/error`** не открываете — задайте `onAPIError: { errorURL }`. Иначе человек, которого привело неизвестное приложение, увидит пустую страницу.
-- Документы `/.well-known/…` отдают плагины, а не ручки: пишите адрес целиком, без `:имя`.
-- `/oauth2/register` — только если приложения регистрируются сами. `/token` плагина `jwt` меняет сессию вкладки на JWT, подписанный тем же ключом:
-  не открывайте.
-- Перед переходом сверьте список с журналом шлюза: что под `/api/auth` и `/.well-known` зовут на самом деле.
+- **`/jwks` is most often called by the portal itself**: if `jwksUrl` is set for `requireMcpAuth`, no request to the resource will pass without this endpoint. If it is not set,
+  the keys are taken in-process, and the endpoint does not have to be opened.
+- **`/error`**: if you do not open it, set `onAPIError: { errorURL }`. Otherwise a person brought by an unknown app will see an empty page.
+- The `/.well-known/…` documents are served by plugins, not endpoints: write the address in full, without `:name`.
+- `/oauth2/register` — only if apps register themselves. The `/token` of the `jwt` plugin exchanges the tab's session for a JWT signed with the same key:
+  do not open it.
+- Before switching over, check the list against the gateway log: what is actually called under `/api/auth` and `/.well-known`.
 
-## Предел писем на адрес
+## Email limit per address
 
-Лимитер Better Auth считает запросы с одного IP: с многих IP чужой ящик можно залить письмами от вашего домена. `portal()` держит предел сам — 10
-писем в час и 30 в сутки; свой — `portal({ codeQuota: { perHour, perDay } })`.
+The Better Auth limiter counts requests from one IP: from many IPs someone else's mailbox can be flooded with emails from your domain. `portal()` enforces the limit itself: 10
+emails per hour and 30 per day; your own: `portal({ codeQuota: { perHour, perDay } })`.
 
-- Сверх предела — 429 `CODE_QUOTA_EXCEEDED` с `Retry-After`: форма покажет причину и сколько ждать.
-- Счётчик — в памяти пода: подов несколько — предел у каждого свой, после выкатки — заново. Общий — в Redis,
-  `codeQuota: { redis: { client: () => redis, prefix: 'my-app' } }`, или в базе, `codeQuota: { db }`: тогда мигратору нужен шаг
-  `codeQuotaSchema()` из `/better-auth/migrate`. **Поды ходят не под ролью мигратора — обязательно `{ appRole: 'my_app' }`**: без прав на таблицу предела нет,
-  письма уходят все, а говорит об этом только `warn` в журнале.
-- Хранилище не отвечает — письмо уходит без предела. Забыли шаг мигратора — тоже, но с `warn` в журнале и Sentry.
-- Обратная сторона: кто знает адрес, может выбрать его предел и на час закрыть ему новые коды. Уже вошедших это не касается, а отправленный код
-  действует.
-- В самом `sendVerificationOTP` пределу не место: исключение оттуда Better Auth только пишет в лог и отвечает 200.
+- Over the limit: 429 `CODE_QUOTA_EXCEEDED` with `Retry-After`: the form shows the reason and how long to wait.
+- The counter is in the pod's memory: with several pods each has its own limit, and after a rollout it starts over. A shared one is in Redis,
+  `codeQuota: { redis: { client: () => redis, prefix: 'my-app' } }`, or in the database, `codeQuota: { db }`: then the migrator needs the
+  `codeQuotaSchema()` step from `/better-auth/migrate`. **If the pods do not connect under the migrator's role, `{ appRole: 'my_app' }` is mandatory**: without rights on the table there is no limit,
+  all emails are sent, and only a `warn` in the log says so.
+- If the storage does not respond, the email is sent without a limit. If you forgot the migrator step, the same happens, but with a `warn` in the log and Sentry.
+- The downside: whoever knows an address can use up its limit and block new codes to it for an hour. This does not affect those already signed in, and a code already sent
+  stays valid.
+- The limit does not belong in `sendVerificationOTP` itself: Better Auth only logs an exception thrown from there and responds 200.
 
-Без `portal()` — в своём хуке, с теми же настройками:
+Without `portal()`: in your own hook, with the same settings:
 
 ```ts
 import { createCodeQuota, refuseUnknownEmail } from '@mttzzz/nuxt-stack/better-auth'
@@ -193,29 +192,29 @@ betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       await codeQuota(ctx)
       await refuseUnknownEmail(ctx)
-      // остальное — ваше
+      // the rest is yours
     }),
   },
 })
 ```
 
-## Незнакомый адрес
+## Unknown address
 
-С `disableSignUp: true` Better Auth адресу не из базы письма не шлёт, но отвечает успехом. Форма обещает код, и человек с опечаткой в адресе ищет
-его в «Спаме». `portal()` (а без него `refuseUnknownEmail`) отвечает 403 `EMAIL_NOT_ALLOWED` со словами, и форма показывает их под полем.
+With `disableSignUp: true` Better Auth sends no email to an address that is not in the database, but responds with success. The form promises a code, and a person with a typo in the address looks for
+it in the Spam folder. `portal()` (and without it `refuseUnknownEmail`) responds 403 `EMAIL_NOT_ALLOWED` with a message, and the form shows it under the field.
 
-- Заблокированному (`banned` плагина `admin`, срок учтён) — 403 `BANNED_USER` сразу, а не после того, как он ввёл код.
-- **Отказ говорит, есть ли адрес в портале.** Где это тайна (админка), — `unknownEmail: 'allow'`, а в `codeHint` предупредите: «Письмо придёт, если этот
-  адрес есть в списке». То же, когда регистрация открыта.
-- Список доступа не в таблице людей — нужна своя проверка в `hooks.before`: `throw ctx.error('FORBIDDEN', { code: 'EMAIL_NOT_ALLOWED', message: '…' })`.
-- В журнале остаётся строка с доменом адреса: опечатка чаще всего в нём.
-- `logger.level` у `betterAuth` не задавайте: с ним Better Auth печатает каждый отказ ещё и сам, ошибкой, и опечатка приходит в Sentry. Умолчание —
-  тот же `warn`. Держит гард `authLog`.
+- A blocked user (`banned` of the `admin` plugin, the ban's expiry is taken into account) gets 403 `BANNED_USER` immediately, not after entering the code.
+- **The refusal reveals whether the address exists in the portal.** Where that is a secret (an admin panel), use `unknownEmail: 'allow'`, and warn in `codeHint`: «Письмо придёт, если этот
+  адрес есть в списке». The same when sign-up is open.
+- If the access list is not in the people table, you need your own check in `hooks.before`: `throw ctx.error('FORBIDDEN', { code: 'EMAIL_NOT_ALLOWED', message: '…' })`.
+- A line with the address's domain stays in the log: the typo is most often in it.
+- Do not set `logger.level` in `betterAuth`: with it Better Auth also prints every refusal itself, as an error, and a typo ends up in Sentry. The default is
+  the same `warn`. The `authLog` guard enforces this.
 
-## Своя форма — `/sign-in`
+## Your own form — `/sign-in`
 
-Отказ Better Auth без исключений и состояние формы из двух шагов: адрес и код. Пакет ничего не показывает и в Better Auth сам не ходит:
-`send` и `verify` — вызовы вашего клиента, `error` — готовый русский текст.
+A Better Auth refusal without exceptions, and the state of a two-step form: address and code. The package shows nothing and does not call Better Auth itself:
+`send` and `verify` are calls of your client, `error` is a ready-made Russian text.
 
 ```vue
 <!-- app/pages/auth/signin.vue -->
@@ -225,7 +224,7 @@ import { useOtpSignIn } from '@mttzzz/nuxt-stack/sign-in'
 
 definePageMeta({ access: 'public' })
 
-/* Переходу нужен `busy` формы, а форме — переход: он назначается следом. */
+/* The navigation needs the form's `busy`, and the form needs the navigation: it is assigned right after. */
 let openTarget: () => Promise<void>
 const { step, email, code, digits, busy, cooldown, error, isCodeRejected, submitEmail, submitCode, resend, back } =
   useOtpSignIn({
@@ -235,7 +234,7 @@ const { step, email, code, digits, busy, cooldown, error, isCodeRejected, submit
   })
 openTarget = useSignInReturn({ route: useRoute(), navigate: navigateTo, busy })
 
-/* Отвергнутый код стёрт — курсор в первую ячейку, но не раньше, чем форма кончит отправку: до того `UForm` держит ячейки выключенными. */
+/* The rejected code is erased: put the cursor in the first cell, but not before the form finishes submitting: until then `UForm` keeps the cells disabled. */
 const form = useTemplateRef('form')
 const pin = useTemplateRef('pin')
 watch(
@@ -319,30 +318,30 @@ watch(
 </template>
 ```
 
-Клиенту нужен `emailOTPClient()`. `UAuthForm` не подойдёт: значения он держит у себя, и `email` с `code` к нему не подключить.
+The client needs `emailOTPClient()`. `UAuthForm` will not do: it keeps the values itself, and `email` and `code` cannot be connected to it.
 
-- Ячейки — `type="number"` с `v-model="digits"`. Без `type` телефон открывает буквы, а пробел из вставленного «012 340» занимает ячейку, и с
-  `@complete` уходит неверный код. `digits` — тот же код числами, ведущий ноль цел; `code` — строками, для своих ячеек.
-- Адрес здесь проверяет браузер (`type="email"`, `required`). Даёте `UForm` свою схему — добавьте ей `novalidate`: иначе негодный адрес остановит
-  подсказка браузера на его языке, и до слов схемы не дойдёт.
-- **`options` передавайте клиенту вторым аргументом**: из ответа берётся срок паузы (`X-Retry-After`, `Retry-After`), в ответе клиента
-  заголовков нет.
-- Подсказку с кодом из Почты macOS и Safari показывают полю, в которое вошёл сам человек. С `autofocus` после ответа сервера, как здесь, ей нужен
-  щелчок мимо и обратно; `/sign-in/form` обходится без него.
-- `onSignedIn` зовётся после ответа. Не уводите из `onSuccess`: сессию Better Auth перечитывает только вслед за ним.
-- После удачного кода `busy` остаётся `true`, пока браузер уходит. На шаге OAuth (`?sig=…`) `openTarget()` не делает ничего: дальше ведёт
-  ответ сервера.
-- Код стирается и `isCodeRejected` загорается, только когда сервер его отверг (4xx, кроме 429). После обрыва, срока и 5xx код на месте, и
-  «Войти» отправит его снова.
-- `isEmailRejected` — то же про адрес: 4xx, кроме 429. Красьте поле по нему, а не по `error`: обрыв и лимит адреса не касаются.
-- Адрес приводится к строчным при вводе и переживает «назад». На шаге кода `email` — тот, на который код ушёл (поле могли поправить, пока он
-  отправлялся), и он не меняется.
-- `cooldown` — секунды до повторной отправки на этот адрес, своя у каждого: по умолчанию 60, `cooldownSeconds: 0` выключает, вместе с
-  серверной. Пока она идёт, `submitEmail` с тем же адресом открывает ввод кода без нового запроса. Серверная пауза бывает и в сутки — подпись
-  под такой срок делайте сами.
-- Свои слова — `describe: (failure, step) => …`; `step` — что не получилось: `'email'` (запрос кода, и повторный) или `'code'`; `undefined` —
-  слова пакета. `failure.code`, `failure.status`, `failure.data` — тело отказа.
-- Для остальных вызовов клиента — `authCall`: `const { data, failure } = await authCall(() => authClient.signOut())`. Он не бросает: любой
-  бросок клиента — `failure.kind === 'network'`, `{ error }` — `failure` с `status`, `code` и телом.
-- Советуем `emailOTP({ resendStrategy: 'reuse' })`: повторный запрос шлёт тот же код, и первое письмо не перестаёт работать. Счётчик попыток не
-  обнуляется; при `storeOTP: 'hashed'` настройка не действует.
+- The cells are `type="number"` with `v-model="digits"`. Without `type` a phone opens the letter keyboard, and a space from a pasted «012 340» takes up a cell, and with
+  `@complete` a wrong code is sent. `digits` is the same code as numbers, the leading zero is intact; `code` is as strings, for your own cells.
+- Here the browser checks the address (`type="email"`, `required`). If you give `UForm` your own schema, add `novalidate` to it: otherwise an invalid address is stopped by
+  the browser's tooltip in the browser's language, and the schema's messages are never reached.
+- **Pass `options` to the client as the second argument**: the pause duration is taken from the response (`X-Retry-After`, `Retry-After`), and the client's result
+  has no headers.
+- macOS and Safari show the suggestion with the code from Mail to a field the person has entered themselves. With `autofocus` after the server response, as here, it needs a
+  click outside and back; `/sign-in/form` does without it.
+- `onSignedIn` is called after the response. Do not redirect the user from inside `onSuccess`: Better Auth re-reads the session only after it.
+- After a successful code `busy` stays `true` while the browser is leaving. At the OAuth step (`?sig=…`) `openTarget()` does nothing: the server response
+  leads further.
+- The code is erased and `isCodeRejected` lights up only when the server has rejected it (4xx, except 429). After a dropped connection, a timeout and a 5xx the code stays, and
+  «Войти» sends it again.
+- `isEmailRejected` is the same for the address: 4xx, except 429. Color the field by it, not by `error`: a dropped connection and the limit do not concern the address.
+- The address is converted to lowercase on input and survives going "back". At the code step `email` is the one the code was sent to (the field could have been edited while it
+  was being sent), and it does not change.
+- `cooldown` is the seconds until a resend to this address, each address has its own: 60 by default, `cooldownSeconds: 0` turns it off, together with
+  the server one. While it is running, `submitEmail` with the same address opens code entry without a new request. The server pause can also be a day long: make the
+  label for such a duration yourself.
+- Your own wording: `describe: (failure, step) => …`; `step` is what failed: `'email'` (the code request, including a repeated one) or `'code'`; `undefined` means
+  the package's wording. `failure.code`, `failure.status`, `failure.data` is the refusal body.
+- For other client calls there is `authCall`: `const { data, failure } = await authCall(() => authClient.signOut())`. It does not throw: anything
+  the client throws is `failure.kind === 'network'`, `{ error }` is a `failure` with `status`, `code` and the body.
+- We recommend `emailOTP({ resendStrategy: 'reuse' })`: a repeated request sends the same code, and the first email does not stop working. The attempt counter is not
+  reset; with `storeOTP: 'hashed'` the setting has no effect.

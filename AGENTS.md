@@ -13,7 +13,7 @@ or clients, no addresses, IPs or buckets, no numbers of their issues and PRs, no
 - **Sources ship without a build.** The consuming project compiles them with its own settings, so relative imports carry the `.ts` extension, only erasable syntax is allowed
   (no `enum` or `namespace`), and the code must pass `strict` and `noUncheckedIndexedAccess`.
 - **A subpath imports only its own neighbors.** A project without `pg-boss` does not install `pg-boss`: importing another subpath's optional dependency will break its build.
-  The «Нужны ещё» table in `README.md` is a promise.
+  The "Also needed" table in `README.md` is a promise.
 - **Modules for `bun test`** (all except those the module itself registers) pull in no Nuxt or Nitro virtual modules:
   projects' unit tests import them.
 - **The bus name and the lock key are part of the data.** The `name` of `createJobs` is the key of rows in `pgboss.schedule`: change it and the old schedules run as a second
@@ -29,7 +29,7 @@ or clients, no addresses, IPs or buckets, no numbers of their issues and PRs, no
 
 ## Testing
 
-- Checks are as in «Разработка» in `README.md`; tests take Postgres, Redis, S3 and Chromium from the environment.
+- Checks are as in "Development" in `README.md`; tests take Postgres, Redis, S3 and Chromium from the environment.
 - A single part: `bun test ./test/<part> --isolate --timeout 120000`.
 - **A safeguard is proven by breaking it:** remove it from the code and the test goes red. A check that the breakage does not fail holds nothing.
 - The real thing over a fake: building the fixture and running its server, Postgres, a browser. Fakes are only for third-party APIs and for failures.
@@ -57,6 +57,6 @@ A project skips versions the same way. Small fixes are gathered into one release
 6. `scripts/lagging.sh <checkouts>` names the laggards; keep watching until none remain. It builds the project list from their `package.json`,
    use it for the mailing too: a hand-written list lost new ones.
 
-Follow «Разработка» in `README.md`. The tag is set on a commit with green CI and is never moved: projects pin it in `bun.lock`. A change after which
+Follow "Development" in `README.md`. The tag is set on a commit with green CI and is never moved: projects pin it in `bun.lock`. A change after which
 a project has to change something on its side is a major, with `CHANGELOG.md` saying what exactly. The exception is a new guard rule: the project goes red in tests, not in
 production, so a minor and a line on what to do are enough.

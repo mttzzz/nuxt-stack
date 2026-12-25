@@ -1,8 +1,8 @@
-# Тестовый набор
+# Test kit
 
-## Юниты без сети — `/test/unit`
+## Unit tests without network — `/test/unit`
 
-Прелоад `bun test`: наружу юниты не ходят, а настоящая база — только файлу, который её попросил.
+A `bun test` preload: unit tests do not reach the outside, and the real database is open only to a file that asked for it.
 
 ```ts
 // test/setup/unit-preload.ts
@@ -15,26 +15,26 @@ unitPreload()
 // test/unit/orders-db.test.ts
 import { allowDatabase } from '@mttzzz/nuxt-stack/test/unit'
 
-const url = allowDatabase() // адрес из POSTGRES_URL окружения
+const url = allowDatabase() // address from the environment's POSTGRES_URL
 ```
 
-`bun test ./test/unit --preload ./test/setup/unit-preload.ts`. Прелоад читает `.env.test` запасными значениями, ставит `BUN_UNIT_TEST=1`,
-подменяет `POSTGRES_URL` адресом, по которому никто не отвечает, и пускает `fetch`, `WebSocket`, `Bun.connect`, `Bun.SQL`, `node:net`,
-`node:tls` и `node:http` только на loopback. Клиент по умолчанию `Bun.sql` и `new Bun.SQL()` без адреса ведут в никуда.
+`bun test ./test/unit --preload ./test/setup/unit-preload.ts`. The preload reads `.env.test` as fallback values, sets `BUN_UNIT_TEST=1`,
+replaces `POSTGRES_URL` with an address where nobody answers, and lets `fetch`, `WebSocket`, `Bun.connect`, `Bun.SQL`, `node:net`,
+`node:tls` and `node:http` reach loopback only. The default client `Bun.sql` and `new Bun.SQL()` without an address lead nowhere.
 
-- Отказ называет адрес, тест и файл и роняет тест, даже если код проглотил ошибку. Свой `fetch` тест подменяет как раньше.
-- Прелоад — в скрипте юнитов, а не в `[test]` у `bunfig.toml`: оттуда он запретил бы сеть и интеграционным тестам.
-- `allowDatabase()` — разрешение на один файл. Нет `POSTGRES_URL` — ошибка, а не пропуск; база не `…_dev`, `…_test` или `…_w<N>` — тоже. Не
-  оборачивайте вызов в `try` и `skipIf`: файл без базы прошёл бы зелёным.
-- База за пулером, а тест ходит под ролью, которую завёл сам: `allowDatabase({ direct: 'postgres.example.com:5432' })` открывает этому файлу и
-  прямой адрес той же базы. Функция по-прежнему отдаёт адрес из `POSTGRES_URL`, хост в нём замените сами.
-- Это база окружения (в дорожке — dev-база): тест, который меняет схему или чистит таблицы, заводит рядом свою `…_w<N>`.
-- Не перехватываются клиенты Bun на своём коде (`Bun.fetch`, `Bun.redis`, `Bun.S3Client`), DNS, дочерние процессы и воркеры.
+- A refusal names the address, the test and the file, and fails the test even if the code swallowed the error. A test replaces its own `fetch` as before.
+- The preload goes in the unit test script, not in `[test]` of `bunfig.toml`: from there it would forbid the network to integration tests too.
+- `allowDatabase()` is a permission for one file. No `POSTGRES_URL` is an error, not a skip; a database that is not `…_dev`, `…_test` or `…_w<N>` is an error too. Do not
+  wrap the call in `try` or `skipIf`: a file without a database would pass green.
+- If the database is behind a pooler and the test connects under a role it created itself, `allowDatabase({ direct: 'postgres.example.com:5432' })` also opens to this file the
+  direct address of the same database. The function still returns the address from `POSTGRES_URL`; replace the host in it yourself.
+- This is the environment's database (in a lane, the dev database): a test that changes the schema or clears tables creates its own `…_w<N>` next to it.
+- Not intercepted: Bun's clients running on their own code (`Bun.fetch`, `Bun.redis`, `Bun.S3Client`), DNS, child processes and workers.
 
-## Плохая служба — `/test/bad-service`
+## A bad service — `/test/bad-service`
 
-Чужая служба молчит, рвёт ответ или шлёт страницу вместо данных, клиент делает из этого `null`, и человек читает «такого нет». Набор для
-`bun test` ставит на loopback настоящий сервер, который так себя и ведёт, и сравнивает слова: что клиент вернул или бросил, то и увидит человек.
+A third-party service stays silent, cuts off the response or sends a page instead of data, the client turns this into `null`, and a person reads «такого нет». This suite for
+`bun test` puts up a real server on loopback that behaves exactly like that, and compares the words: what the client returned or threw is what the person will see.
 
 ```ts
 // test/unit/warehouse.test.ts
@@ -45,38 +45,38 @@ import { findItem } from '../../server/utils/warehouse'
 badServiceRules('клиент склада', {
   call: (baseUrl) => findItem(7, { baseUrl, timeoutMs: 1000 }),
   healthy: () => Response.json({ id: 7, name: 'Стол' }),
-  none: () => new Response(null, { status: 404 }), // честное «такого нет»
-  withinMs: 3000, // срок клиента вместе с повторами и запас
+  none: () => new Response(null, { status: 404 }), // an honest «такого нет»
+  withinMs: 3000, // the client's deadline including retries, plus a margin
 })
 ```
 
-Служба молчит, цедит ответ по байту, обрывает его на середине, шлёт пустой ответ или страницу HTML с кодом 200, не успевает ответить шлюзу (504),
-лежит (503), просит зайти через минуту (429 и `Retry-After: 60`) и по очереди переименовывает каждое поле здорового ответа. Каждый раз клиент обязан:
+The service stays silent, trickles the response byte by byte, cuts it off halfway, sends an empty response or an HTML page with status 200, fails to answer the gateway in time (504),
+is down (503), asks to come back in a minute (429 and `Retry-After: 60`), and renames each field of the healthy response in turn. Every time the client must:
 
-- сказать хоть что-то не позже `withinMs`;
-- сказать не то, что на «такого нет», и не то, что на здоровый ответ: ни прежними словами, ни значением с дырой;
-- после 429 не вернуться раньше, чем просили: a client that cannot wait that long says so at once instead of cutting the pause to its own limit;
-- с `changes: true` не посылать второй раз запрос, который мог быть исполнен. Повторить можно после 4xx и 503: с ними служба его не приняла.
+- say at least something no later than `withinMs`;
+- say something other than what it says for «такого нет», and other than what it says for a healthy response: neither the same words nor a value with a hole in it;
+- after a 429, not come back sooner than asked: a client that cannot wait that long says so at once instead of cutting the pause to its own limit;
+- with `changes: true`, not send a second time a request that may have been executed. Retrying is allowed after 4xx and 503: with those the service did not accept it.
 
-Покраснело — в ошибке то, что увидел бы человек: «служба молчит, а клиент отвечает как на «такого нет»: null».
+When it goes red, the error contains what the person would see: «служба молчит, а клиент отвечает как на «такого нет»: null».
 
-- **Срок дайте клиенту настройкой.** Набор ждёт его по-настоящему, дважды: пока служба молчит и пока цедит. Клиентов много — соберите их в
+- **Give the client the deadline as a setting.** The suite waits it out for real, twice: while the service is silent and while it trickles. If there are many clients, gather them in
   `describe.concurrent`.
-- `timeout` у `ofetch` 1.x кончается на заголовках, и ответ, который цедят, не оборвёт. Срок на всё даёт `signal: AbortSignal.timeout(1000)`.
-- В `healthy` — только поля, без которых клиенту нельзя: переименуют и необязательное. Клиент смотрит лишь на код — `healthy: () => new Response()`.
-- `changes: true` — заказ, платёж, письмо. Служба узнаёт повтор сама, по ключу операции, — не ставьте.
-- Странности своей службы — в `own`: `{ 'прислала пустой список': () => Response.json([]) }`, если пустым он не бывает.
-- На любой запрос служба отвечает одинаково. Клиента в несколько шагов (токен, потом заказ) проверяйте по одному шагу, а готовый токен дайте сами.
-- Клиент помнит прошлые ответы, сбои или паузу после 429 — создавайте его внутри `call`. Там же уберите из ответа время и номера запросов: он
-  сравнивается целиком.
-- О сбое клиент вправе сказать и значением: `{ ok: false, reason }`. Дыру внутри готового текста («Товар undefined») набор не увидит — дайте ему
-  функцию, которая отдаёт поля.
-- Повтор из очереди задач сюда не попадает: набор видит один вызов.
+- `timeout` in `ofetch` 1.x ends at the headers and will not cut off a response that is being trickled. A deadline for the whole thing comes from `signal: AbortSignal.timeout(1000)`.
+- Put into `healthy` only the fields the client cannot do without: optional ones get renamed too. If the client looks only at the status, use `healthy: () => new Response()`.
+- `changes: true` is for an order, a payment, an email. If the service recognizes a repeat itself, by an operation key, do not set it.
+- Quirks of your own service go in `own`: `{ 'прислала пустой список': () => Response.json([]) }`, if it is never empty.
+- The service answers every request the same way. Test a multi-step client (token, then order) one step at a time, and supply a ready token yourself.
+- If the client remembers past responses, failures or the pause after a 429, create it inside `call`. There too, remove times and request numbers from the response: it
+  is compared as a whole.
+- A client may also report a failure with a value: `{ ok: false, reason }`. The suite will not see a hole inside ready-made text («Товар undefined»): give it
+  a function that returns the fields.
+- A retry from the job queue does not come into this: the suite sees one call.
 
-## Компонентные тесты — `/test/component`
+## Component tests — `/test/component`
 
-Прелоад `bun test`: happy-dom и `.vue`, собранные как в Nuxt — авто-импорты и компоненты проекта берутся из `.nuxt`. Нужны свои
-`unimport`, `@happy-dom/global-registrator` и `nuxt prepare` до тестов.
+A `bun test` preload: happy-dom and `.vue` files compiled as in Nuxt — the project's auto-imports and components come from `.nuxt`. You need your own
+`unimport`, `@happy-dom/global-registrator`, and `nuxt prepare` before the tests.
 
 ```ts
 // test/setup/component-preload.ts
@@ -102,27 +102,27 @@ import { mockNuxtRuntime } from '@mttzzz/nuxt-stack/test/component'
 mockNuxtRuntime({ useRoute: () => ({ query: {} }), useToast: () => ({ add: () => {} }) })
 ```
 
-- **`vue`, `pinia`, testing-library в прелоаде — только `await import()` после вызова.** Статический `import` загрузил бы Vue раньше DOM.
-- `$fetch` из `mockNuxtRuntime` и из файла `stubs` становится и `globalThis.$fetch`, как в приложении: им ходят `/tables` и `/operations/client`.
-- Рантайм Nuxt (`useRoute`, `$fetch`, `useState`, `useToast` Nuxt UI …) падает с подсказкой, пока его не подменили `mockNuxtRuntime`.
-  `definePageMeta` и `useSeoMeta` ничего не делают, `defineNuxtPlugin` и `defineNuxtRouteMiddleware` отдают переданное. Свои заглушки с
-  состоянием — файлом: `componentPreload({ stubs: 'test/setup/stubs.ts' })`, каждый его экспорт главнее авто-импорта.
-- **Заглушка на `globalThis` не действует там, где имя подставлено импортом.** `Object.assign(globalThis, { reloadNuxtApp })` переносите в
-  `mockNuxtRuntime`, имя библиотеки (VueUse) — в `mock.module` самой библиотеки.
-- Таймеры Nuxt (`setInterval`, `requestIdleCallback`, `cancelIdleCallback`) остаются функциями браузера: поддельные таймеры теста
-  подменяют их как обычно. Адрес страницы — `http://localhost/`, свой задаёт `happyDOM.setURL`.
-- Обычные `.ts` под `app/` получают библиотеки, заглушки и только `shared/utils`, чтобы тест не тянул клиент входа. Ещё каталоги —
-  `tsDirs: ['shared/utils', 'app/utils']`. `.vue` видит всё, что видит в сборке.
-- Компоненты проекта подключаются сами; компоненты из `node_modules` (`UButton`) тест даёт сам — `global.components` или `global.stubs`.
-  Зарегистрированный тестом компонент главнее и своего. `import { UIcon } from '#components'` работает так же.
-- Дочерние компоненты проекта импортируются статически, как в сборке: тест грузит всю цепочку, даже заменённую в `global.stubs`. Если в ней
-  модуль библиотеки с `#imports` или `#build` (`@nuxt/ui/components/prose`), замените его `mock.module` до импорта страницы.
-- Добавили композабл или компонент, а тест его не видит — `nuxt prepare` ещё не было.
+- **`vue`, `pinia`, testing-library in the preload — only `await import()` after the call.** A static `import` would load Vue before the DOM.
+- `$fetch` from `mockNuxtRuntime` and from the `stubs` file also becomes `globalThis.$fetch`, as in the app: `/tables` and `/operations/client` make their calls with it.
+- The Nuxt runtime (`useRoute`, `$fetch`, `useState`, Nuxt UI's `useToast` …) throws with a hint until it is replaced via `mockNuxtRuntime`.
+  `definePageMeta` and `useSeoMeta` do nothing, `defineNuxtPlugin` and `defineNuxtRouteMiddleware` return what they were given. Your own stubs with
+  state go in a file: `componentPreload({ stubs: 'test/setup/stubs.ts' })`, each of its exports takes precedence over the auto-import.
+- **A stub on `globalThis` has no effect where the name is supplied by an import.** Move `Object.assign(globalThis, { reloadNuxtApp })` into
+  `mockNuxtRuntime`, and a library's name (VueUse) into `mock.module` of the library itself.
+- Nuxt's timers (`setInterval`, `requestIdleCallback`, `cancelIdleCallback`) remain browser functions: a test's fake timers
+  replace them as usual. The page address is `http://localhost/`; `happyDOM.setURL` sets your own.
+- Plain `.ts` files under `app/` get the libraries, the stubs and only `shared/utils`, so that a test does not pull in the login client. For more directories:
+  `tsDirs: ['shared/utils', 'app/utils']`. `.vue` files see everything they see in the build.
+- The project's components are wired in automatically; components from `node_modules` (`UButton`) the test supplies itself — `global.components` or `global.stubs`.
+  A component registered by the test takes precedence, over your own one too. `import { UIcon } from '#components'` works the same way.
+- The project's child components are imported statically, as in the build: the test loads the whole chain, even the part replaced in `global.stubs`. If the chain contains
+  a library module with `#imports` or `#build` (`@nuxt/ui/components/prose`), replace it with `mock.module` before importing the page.
+- You added a composable or a component and the test does not see it: `nuxt prepare` has not run yet.
 
-## Стенд
+## Stand
 
-Сервер прод-сборки и его база, на которых идут интеграционные и браузерные тесты. Описание — `test/stack.ts`, оно в
-[README](../README.md#тестовый-стенд); поднимает стенд сам прогон.
+A production-build server and its database, on which the integration and browser tests run. The description is `test/stack.ts`, covered in the
+[README](../README.md#test-stand); the run starts the stand itself.
 
 ```ts
 // test/setup/integration-preload.ts
@@ -136,41 +136,41 @@ await stack.assertReady()
 beforeAll(truncateAll)
 ```
 
-- **На верхнем уровне прелоада, а не в `beforeAll`:** у хука свой срок, и сборка в него не помещается. В `globalSetup` Playwright — первой
-  строкой. До `assertReady()` базы может ещё не быть: её создаёт стенд.
-- Стенда нет — прогон поднимает его и пишет об этом строку в stderr. Гаснет он через 12 секунд после последнего прогона, чем бы тот ни кончился:
-  Ctrl+C и `kill -9` ничего после себя не оставляют. Начатую сборку стенд сперва доделает: следующему прогону она достанется готовой.
-- Два прогона разом делят одну сборку, один сервер и **одну базу**. Уживаются те, что трогают только свои данные: например, e2e, где каждый тест
-  заводит себе пользователя, и integration, который чужих строк не касается. Прогон, который чистит таблицы, как в примере выше, сотрёт данные
-  соседу — его запускайте отдельно.
-- Исходники изменились после сборки — новый прогон поднимает стенд заново, а если на прежней сборке ещё идёт другой, ждёт его конца. Правка
-  посреди тестов их не касается. `--watch` и `--ui` — один прогон, пока открыты: за новой сборкой перезапустите их.
-- Исходники изменились во время сборки — стенд собирает заново, до трёх раз, и тесты идут на том коде, который лежит на диске; прогон говорит об
-  этом строкой в stderr. Изменилось само описание стенда — прогон откажет и попросит запустить его ещё раз: прежнее он уже прочёл. Сборка,
-  которая сама переписывает файлы в `app`, `server` и других своих входах, так стенд не поднимет: пусть пишет в `.nuxt`.
-- Изменился каталог `drizzle` или файл из `migrate` — стенд перезапускается с накатом, без сборки. Миграции лежат где-то ещё — назовите каталог в
-  `buildInputs`: заметит и его, но ценой сборки.
-- Сборка, миграции или сервер упали — `assertReady()` отказывает с кодом и концом журнала, один раз на прогон: дальше — строка со ссылкой на
-  `.tmp/test-stack/server.log`, где журнал весь.
-- Postgres и Redis дорожки прогон спрашивает до сборки и ждёт 15 секунд. Соседей из `readiness` ждёт до трёх минут: служба бывает готова только
-  после подъёма стенда. Кого нет, называет сразу, строкой в stderr, и ещё раз — в ошибке, если не дождался.
-- Стенд получает окружение, с которым запустили прогон, а не то, что переписал прелоад. Ключи из `envWhitelist` ищите в нём.
-- С `bun test --parallel=2` и больше строка о подъёме появится, только когда кончится первый файл: вывод воркеров Bun придерживает.
-- Нужен Linux: свои процессы стенд узнаёт по `/proc`.
+- **At the top level of the preload, not in `beforeAll`:** a hook has its own time limit, and the build does not fit into it. In Playwright's `globalSetup`, as the first
+  line. Before `assertReady()` the database may not exist yet: the stand creates it.
+- If there is no stand, the run starts it and writes a line about this to stderr. It shuts down 12 seconds after the last run, however that run ended:
+  Ctrl+C and `kill -9` leave nothing behind. A build already started is finished by the stand first: the next run gets it ready-made.
+- Two runs in parallel share one build, one server and **one database**. Those that touch only their own data get along: for example, e2e, where each test
+  creates its own user, and integration that does not touch rows belonging to others. A run that clears tables, as in the example above, will wipe
+  its neighbor's data — run it separately.
+- If the sources changed after the build, a new run starts the stand anew, and if another run is still going on the previous build, waits for it to end. An edit
+  in the middle of tests does not affect them. `--watch` and `--ui` count as one run while they are open: to get a new build, restart them.
+- If the sources changed during the build, the stand builds again, up to three times, and the tests run on the code that is on disk; the run says
+  so with a line in stderr. If the stand description itself changed, the run refuses and asks you to start it once more: it has already read the previous one. A build
+  that itself rewrites files in `app`, `server` and its other inputs will therefore not bring up the stand: let it write to `.nuxt`.
+- If the `drizzle` directory or a file from `migrate` changed, the stand restarts with migrations applied, without a build. If migrations are kept somewhere else, name the directory in
+  `buildInputs`: the stand will notice it too, but at the cost of a build.
+- If the build, the migrations or the server failed, `assertReady()` refuses with the exit code and the end of the log, once per run: after that, a line pointing to
+  `.tmp/test-stack/server.log`, which has the whole log.
+- The run probes the lane's Postgres and Redis before the build and waits 15 seconds. It waits up to three minutes for the neighbors from `readiness`: a service may become ready only
+  after the stand is up. Whatever is missing is named immediately, with a line in stderr, and once more in the error if the wait ran out.
+- The stand gets the environment the run was started with, not what the preload rewrote. Look for the `envWhitelist` keys in that.
+- With `bun test --parallel=2` or more, the line about starting up appears only when the first file finishes: Bun holds back the workers' output.
+- Linux is required: the stand identifies its own processes via `/proc`.
 
-Руками, `bun run test:server`, — когда стенд нужен и между прогонами: отлаживаете тест, смотрите страницы в браузере. Прогоны берут его как есть
-и не гасят. Изменились исходники или миграции — прогон откажет: остановите стенд (Ctrl+C или `bun run test:down`), и следующий поднимет новый
-сам. Соседей такой стенд не ждёт: чего нет, прогон называет сразу. `test:down` гасит стенд чекаута, кто бы его ни поднял.
+Manually, `bun run test:server`, for when the stand is needed between runs too: you are debugging a test or looking at pages in a browser. Runs use it as is
+and do not shut it down. If the sources or migrations changed, a run refuses: stop the stand (Ctrl+C or `bun run test:down`), and the next run will start a new one
+itself. Such a stand does not wait for neighbors: the run names what is missing immediately. `test:down` shuts down the checkout's stand, whoever started it.
 
-## E2E внутри стенда — `/test/e2e`
+## E2E inside the test stand — `/test/e2e`
 
-`test` Playwright, в котором браузер не ходит наружу. Тест падает на чужой запрос (он оборван), чужой сокет, непойманную ошибку страницы и
-`console.error`. В конце каждого теста стенд [меряет открытую страницу](inspect.md#в-конце-каждого-e2e): обрезано, накрыто, за краем.
+A `test` for Playwright in which the browser does not go outside. A test fails on a foreign request (it is aborted), a foreign socket, an uncaught page error and
+`console.error`. At the end of each test the stand [measures the open page](inspect.md#at-the-end-of-every-e2e): clipped, covered, past the edge.
 
 ```ts
 import { standTest } from '@mttzzz/nuxt-stack/test/e2e'
 // test/e2e/fixtures.ts
-import { test as base } from '@playwright/test' // или '@nuxt/test-utils/playwright'
+import { test as base } from '@playwright/test' // or '@nuxt/test-utils/playwright'
 
 import stack from '../stack'
 
@@ -179,31 +179,31 @@ export const test = standTest(base, { stack, allow: ['api.example.com', 'centrif
 
 ```ts
 test('обрыв показывает ошибку', async ({ page, expectedErrors }) => {
-  expectedErrors.push('не удалось загрузить') // строка или RegExp, только этот тест
+  expectedErrors.push('не удалось загрузить') // a string or a RegExp, this test only
 })
 ```
 
-- Запускать `bun --bun playwright test`: под Node исходники пакета не загрузятся.
-- Со `stack` стенд проверяется до первого теста и без `globalSetup`. Сосед так и не поднялся — у каждого воркера падает по тесту с его именем, и
-  прогон останавливается с кодом 130, а не ждёт срока каждого теста. `globalSetup` со своим `assertReady()` нужен, когда до тестов вы готовите
-  базу.
-- `globalTeardown` с `killBrowsers` из `/test/stack` гасит браузеры, которые остались без своего прогона. Соседний прогон при этом цел.
-- Своё — loopback, `baseURL`, хранилище стенда, `allow` и имена, которые `--host-resolver-rules` проекта направил на loopback. Ваши
-  `launchOptions.args` складываются с запретом разрешать чужие имена.
-- Чужой ответ, нужный тесту, подменяйте `page.route` или `page.routeWebSocket` — они главнее. В своём `route` на всё зовите `fallback()`, а не
-  `continue()`: `continue` отправит и чужой запрос.
-- Отказ своего сервера тест не роняет: о 4xx, 5xx и неоткрывшемся сокете (401 на upgrade отозванной сессии) браузер пишет в консоль сам.
-  Прочие его сообщения (CSP, тип модуля) и те же слова из `console.error` страницы — роняют.
-- Браузер по `connectOptions` и `launchPersistentContext` не охраняются.
+- Run with `bun --bun playwright test`: under Node the package sources will not load.
+- With `stack` the stand is checked before the first test, even without `globalSetup`. If a neighbor still has not come up, one test fails in each worker, with the neighbor's name in the error, and
+  the run stops with code 130 instead of waiting out the deadline of every test. `globalSetup` with its own `assertReady()` is needed when you prepare
+  the database before the tests.
+- `globalTeardown` with `killBrowsers` from `/test/stack` shuts down the browsers left without their run. A neighboring run stays intact.
+- What counts as your own: loopback, `baseURL`, the stand's storage, `allow` and the names that the project's `--host-resolver-rules` pointed at loopback. Your
+  `launchOptions.args` are combined with the ban on resolving foreign names.
+- Substitute a foreign response that a test needs with `page.route` or `page.routeWebSocket` — they take precedence. In your own `route` for everything call `fallback()`, not
+  `continue()`: `continue` would send the foreign request too.
+- A refusal from your own server does not fail a test: the browser itself writes to the console about 4xx, 5xx and a socket that did not open (401 on upgrade of a revoked session).
+  Its other messages (CSP, module type) and the same words from the page's `console.error` do fail it.
+- Browsers obtained through `connectOptions` and `launchPersistentContext` are not guarded.
 - A test that goes offline right after the page has opened and waits for a notice is a race: Nuxt UI takes the code of notices when the tab is idle. Wait for
   `page.waitForLoadState('networkidle')` first.
-- Better Auth отдаёт с одного адреса три кода в минуту, и четвёртый тест входа получает 429. Дайте каждому свой адрес клиента — фикстурой
+- Better Auth serves three codes per minute to one address, and the fourth sign-in test gets 429. Give each test its own client address — with the fixture
   `extraHTTPHeaders: async ({}, use) => use({ 'x-forwarded-for': свойАдрес() })`.
 
-## Первый экран — `firstScreenTest`
+## First screen — `firstScreenTest`
 
-Сколько пришло по сети, пока экран не готов, и сколько раз подряд страница ждала ответа. Считает сам браузер, поэтому видны и значки, которые
-код просит сам, и шрифты, и лишний запрос перед страницей, и файлы, отданные без сжатия.
+How much arrived over the network before the screen was ready, and how many times in a row the page waited for a response. The browser itself counts, so it also sees the icons that
+the code requests on its own, the fonts, an extra request before the page, and files served without compression.
 
 ```ts
 // test/e2e/first-screen.spec.ts
@@ -215,7 +215,7 @@ firstScreenTest(test, './test/first-screen.json', [
   { path: '/auth/signin', ready: 'input' },
   {
     path: '/orders',
-    ready: 'tbody tr td + td', // не скелет: строка с данными
+    ready: 'tbody tr td + td', // not a skeleton: a row with data
     prepare: async ({ signIn }) => {
       await seedOrders()
       await signIn('manager@example.com')
@@ -228,37 +228,37 @@ firstScreenTest(test, './test/first-screen.json', [
 { "/orders": { "js": 379, "css": 25.6, "font": 0, "steps": 5 } }
 ```
 
-- Красный, когда `js`, `css` или `font` отличаются от принятых больше чем на 4 КБ **в любую сторону** или другим стало число ожиданий подряд
-  (`steps`, первое — сам HTML). Стало легче — тоже примите: иначе потерянная предзагрузка выглядит успехом, а запас съедает следующая правка.
-  Тест называет самые тяжёлые файлы и что пришло на каждом ожидании.
-- Принимает числа `env ACCEPT_FIRST_SCREEN=1 bun --bun playwright test test/e2e/first-screen.spec.ts`; команду целиком называет упавший тест.
-  Первые числа — ею же: страницу, которой в файле нет, тест не пропускает.
-- `prepare` получает фикстуры вашего `test`, поэтому первый аргумент — деструктуризация. Войдите в `page` или `context` теста: замер идёт в том
-  же `context`, в новой вкладке, с выключенным кешем, а прежние закрывает. Адрес, который известен только после подготовки, верните строкой:
-  `path: '/orders/[id]'` останется ключом в файле.
-- КБ — тело ответа, каким его отдал сервер: на стенде это размер файла `.br`. Данные и картинки в вес не идут, а ждёт их страница так же.
-- Отложенное не в счёт: `prefetch` и всё, что ждёт простоя (`requestIdleCallback`, `onNuxtReady`), в том числе код страниц по видимым ссылкам, —
-  простоя при замере нет. Так Nuxt Icon грузит набор значков страницам, на которых значков нет, поэтому меряйте и страницу, где они есть. Экран,
-  который без простоя не появится, замер не дождётся. Отчёты (`keepalive`, `sendBeacon`) не уходят вовсе. Не в счёт и то, что просит воркер.
-- Ожидания считаются волнами, а не по часам: всё, о чём страница попросила, уходит разом, следующая волна — когда ответы пришли и страница
-  затихла. Занятая машина числа не меняет, повторять замер незачем. Исключение — запрос, который страница сама откладывает таймером на
-  0,1–0,3 с: он попадёт то в эту волну, то в следующую.
-- Запрос на чужой адрес со своим заголовком — два ожидания: сперва браузер спрашивает разрешения (`OPTIONS`).
-- Ответ `fetch`, который не кончается, замер не дождётся и назовёт в ошибке: оборвите его в `prepare` через `context.route`. Потоку событий и
-  звуку с видео это не нужно.
-- Только Chromium: вес и порядок запросов даёт протокол DevTools (`Network`, `Fetch`), у WebKit и Firefox его нет, и в них тест пропускается.
+- Red when `js`, `css` or `font` differ from the accepted values by more than 4 KB **in either direction**, or the number of consecutive waits changed
+  (`steps`, the first is the HTML itself). If it got lighter, accept that too: otherwise a lost preload looks like a success, and the next change eats up the margin.
+  The test names the heaviest files and what arrived on each wait.
+- The numbers are accepted by `env ACCEPT_FIRST_SCREEN=1 bun --bun playwright test test/e2e/first-screen.spec.ts`; the failed test names the whole command.
+  The first numbers are accepted by it too: the test does not let through a page that is not in the file.
+- `prepare` receives the fixtures of your `test`, so the first argument is a destructuring. Sign in in the test's `page` or `context`: the measurement runs in the same
+  `context`, in a new tab, with the cache off, and it closes the previous ones. Return an address that is known only after preparation as a string:
+  `path: '/orders/[id]'` remains the key in the file.
+- KB means the response body as the server served it: on the stand this is the size of the `.br` file. Data and images do not count toward the weight, but the page waits for them all the same.
+- Deferred work does not count: `prefetch` and everything that waits for idle time (`requestIdleCallback`, `onNuxtReady`), including the code of pages behind visible links —
+  there is no idle time during the measurement. This is how Nuxt Icon loads the icon set for pages that have no icons, so also measure a page that has them. The measurement
+  will never see a screen that does not appear without idle time. Reports (`keepalive`, `sendBeacon`) are not sent at all. What a worker requests does not count either.
+- Waits are counted in waves, not by the clock: everything the page has asked for is sent together, the next wave starts when the responses have arrived and the page
+  has gone quiet. A busy machine does not change the number, there is no need to repeat the measurement. The exception is a request that the page itself delays with a timer of
+  0.1–0.3 s: it lands sometimes in this wave, sometimes in the next.
+- A request to a foreign address with a custom header is two waits: first the browser asks for permission (`OPTIONS`).
+- The measurement will not see the end of a `fetch` response that never finishes, and will name it in the error: abort it in `prepare` via `context.route`. An event stream and
+  audio or video do not need this.
+- Chromium only: the weight and order of requests come from the DevTools protocol (`Network`, `Fetch`), WebKit and Firefox do not have it, and in them the test is skipped.
 
-`measureFirstScreen(page, адрес, ready)` — тот же замер отдельно, годится и живому адресу. После выкатки, из чекаута пакета:
+`measureFirstScreen(page, address, ready)` is the same measurement on its own, and it also works on a live address. After a rollout, from the package checkout:
 
 ```sh
 bun scripts/first-screen.ts https://my-app.example.com/auth/signin input
 ```
 
-Гостем, без отчётов в Sentry; напечатает вес, ожидания и сколько `js` и `css` пришло лишнего против brotli 11. На стенде лишнего 0 %, а на
-живом адресе 20 % значат, что готовые `.br` до браузера не доходят: сжимает сам шлюз или CDN.
+As a guest, without reports to Sentry; it prints the weight, the waits and how much excess `js` and `css` arrived compared with brotli 11. On the stand the excess is 0 %, and on a
+live address 20 % means that the prebuilt `.br` files do not reach the browser: the gateway or the CDN compresses on its own.
 
-`criticalPathBudget` — прежний бюджет: entry, `modulepreload`, блокирующие скрипты и стили по ссылкам из HTML. В новом коде берите
-`firstScreenTest`: того, что страница просит сама, прежний не видит. Он уйдёт в следующем мажоре.
+`criticalPathBudget` is the old budget: entry, `modulepreload`, blocking scripts and styles by the links in the HTML. In new code use
+`firstScreenTest`: the old one does not see what the page requests on its own. It will be removed in the next major.
 
 ```ts
 import { criticalPathBudget } from '@mttzzz/nuxt-stack/test/e2e'
@@ -266,5 +266,5 @@ import { criticalPathBudget } from '@mttzzz/nuxt-stack/test/e2e'
 await criticalPathBudget({ host: stack.host, path: '/auth/signin', budgets: { js: 250_000, css: 30_000 } })
 ```
 
-- Playwright ему не нужен. Байты — как отдал сервер: entry обязан прийти в `br` (`compressPublicAssets`), файл в двух местах считается один раз.
-- Чужой блокирующий ресурс — ошибка; намеренный называют в `allow: ['https://telegram.org']`, и в сумму он не входит.
+- It does not need Playwright. Bytes are as the server served them: the entry must arrive in `br` (`compressPublicAssets`), a file in two places is counted once.
+- A foreign blocking resource is an error; an intentional one is named in `allow: ['https://telegram.org']`, and it is not included in the total.

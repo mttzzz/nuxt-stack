@@ -224,7 +224,7 @@ export function useFilters(definitions: readonly FilterDefinition[], options: Fi
         if (names[id] === undefined) absent.add(nameKey(key, id))
       }
     } catch (error) {
-      /* The chip will be labelled with the number selected; re-read when the network returns or the failure bar asks. */
+      /* The chip will be labelled with the number selected; re-read when the network returns or the failure strip asks. */
       labelFailure.value = error
       for (const id of keys) failed.add(id)
     } finally {

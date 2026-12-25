@@ -1,4 +1,4 @@
-# Изменения
+# Changes
 
 ## 3.10.0
 
@@ -49,7 +49,7 @@
    $fetch(url, { signal: AbortSignal.timeout(5_000) }) // after; in the browser — timeoutSignal(5_000) from /errors
    ```
 
-4. Migrations written by hand need a schema snapshot once, [the recipe](docs/defaults.md#подключить-не-исправляя-всё-сразу); or `migrations: { skip: 'reason' }`.
+4. Migrations written by hand need a schema snapshot once, [the recipe](docs/defaults.md#adopt-without-fixing-everything-at-once); or `migrations: { skip: 'reason' }`.
 
 Everything below is optional.
 
@@ -100,7 +100,7 @@ Everything below is optional.
 - **New: `/test/bad-service`, a service that behaves badly.** `badServiceRules('warehouse client', { call, healthy, none, withinMs })` gives your client a real
   server that is silent, drips and tears its answer, is down, sends a page or nothing instead of data, asks to come later and renames fields. A client goes
   red when it does not answer in time, passes a failure off as "not found" or as a healthy answer, repeats a write blindly or comes before `Retry-After`.
-  [docs/tests.md](docs/tests.md#плохая-служба--testbad-service).
+  [docs/tests.md](docs/tests.md#a-bad-service--testbad-service).
 
 ### Pages before the code
 
@@ -154,7 +154,7 @@ Everything below is optional.
   - `migrations`: a drizzle schema changed without a migration.
 
   Nothing has to be fixed on the day of the update: `stackGuards({ controlNames: { known: 40 } })` holds today's number, and it can only go down. A lawful
-  place goes to `except` with a reason. [Details](docs/defaults.md#подключить-не-исправляя-всё-сразу).
+  place goes to `except` with a reason. [Details](docs/defaults.md#adopt-without-fixing-everything-at-once).
 
 - **A deleted or misspelt component in a template is a type error.** `<UButon>` used to draw an empty place. The same for directives. Declare a component that a
   plugin registers in `GlobalComponents`.
@@ -257,856 +257,801 @@ Not released on its own: everything here came out with 3.9.0. Moving from 3.7, d
 
 Роботу: нельзя — нужны `stack.search`, прелоад тестов и строка в `lefthook.yml`.
 
-- **Полоска о сбое чтения не ждёт, пока кончатся повторы.** Сервер лежал при открытии страницы — человек 10–12 секунд смотрел на пустой каркас. Теперь
-  она встаёт через три секунды после начала чтения, если отказ уже был, и через десять, если сервер молчит: «Сервер отвечает дольше обычного».
-  Обновление показанных данных получает отказы — «Данные не обновляются с 12:40» тоже через несколько секунд, а не через двенадцать. После отказа
-  замолчал и новый запрос — полоска прервёт его сама; раньше данные не возвращались, пока не обновят вкладку.
-- **Таблица не остаётся старой молча.** Тихое обновление `useInfiniteRows` по событию упало — строки оставались прежними до следующего события, даже
-  после переподключения сокета. Теперь полоска говорит «Данные не обновляются с 12:40» и перечитывает сама.
-- **О сбое загрузки таблицы и её следующей страницы тоже говорит полоска,** если сама таблица его не назвала через `failureText`. Панель под
-  таблицей оставьте для отказа по делу: `v-if="list.failure.value && !isOutage(list.failure.value)"`. Снимать её можно только с этой версии:
-  раньше полоска о таких сбоях не знала.
-- **Новое: `watchDirectRead` из `/query`** — отдать полоске чтение своего хранилища, мимо vue-query и `/tables`. Без него уберёте свою панель, и о
-  сбое не скажет никто. [docs/errors.md](docs/errors.md#полоска-о-сбое-чтения).
-- **Одно действие — одно уведомление.** На 503 приходили два: общее от `unavailable` и своё от `onWriteFailure`, и слова спорили, а пачка записей
-  давала их по одному на каждую. Теперь `unavailable` ждёт 0,3 секунды и молчит, если проект назвал отказ через `failureText`. Глушите свои
-  ошибки, пока видно общее уведомление, — уберите: оно теперь приходит последним.
-- **Новое: `isOutage(error)` из `/errors`** — виноваты сервер или связь, а не сама просьба. О таком сбое чтения говорит полоска, и своя панель
-  ошибки нужна только для отказа по делу: `v-if="error && !isOutage(error)"`. Без этого панель сменяет полоску, когда кончаются повторы.
-  Убрали панель — проверьте заготовку: `v-else-if="!data"`, а не `isPending`. Иначе после отказа страница скажет под полоской «Заказов нет».
-- **Вкладка открывается, если соединение умерло, а сервер жив.** `waitForSession` ждала пропавший ответ две минуты и показывала экран 503. Теперь
-  через 30 секунд молчания она спрашивает заново.
-- **Страница раньше узнаёт, кто вошёл.** Запрос `/api/auth/get-session` уходит вместе с HTML, а не после загрузки кода, и его ответ достаётся
-  первому чтению клиента Better Auth. При 120 мс до сервера сессия и данные за ней приходят раньше: при первом открытии на 120–150 мс, при
-  повторном на 60–80 мс. Работает у всех, у кого включён `stack.access`; в проекте менять нечего, на сервер по-прежнему приходит один запрос.
-  На страницах с `access: 'public'`, кроме страницы входа, раннего запроса нет. Свой такой запрос, если завели, уберите. Ручки Better Auth не на
-  `/api/auth` или клиент шлёт свои заголовки — выключите: `access: { earlySession: false }`. Тест, который роняет `get-session` при открытии
-  страницы и считает запросы, увидит на один больше: первый отказ достаётся раннему запросу, и приложение сразу спрашивает само.
-- **Страница открывается раньше: SDK Sentry грузится после первого экрана.** Он ехал в первом файле каждой страницы и занимал в нём 31 КБ сжатого кода
-  и 113 КБ разбора. Теперь это отдельный файл: его берут, когда вкладка освободится, но не позже двух секунд после старта, а при первой ошибке —
-  сразу. На телефоне с медленной сетью кнопка появляется примерно на 0,2 секунды раньше. Случившееся до SDK не теряется: ошибки, строки консоли и
-  вызовы `/logger/client` уходят со своим временем, стеком и метками, а если страницу закрыли раньше или файл SDK не дошёл — уходят без него. Что
-  изменится и что сделать у себя:
+- **The read failure strip does not wait for the retries to run out.** The server was down when a page was opened, and a person looked at an empty skeleton for 10–12 seconds. Now
+  the strip appears three seconds after the read starts if there has already been a failure, and after ten if the server is silent: «Сервер отвечает дольше обычного».
+  When a refresh of data already shown gets failures, «Данные не обновляются с 12:40» also appears after a few seconds, not twelve. If after a failure
+  the new request goes silent too, the strip aborts it itself; before, the data did not come back until the tab was reloaded.
+- **A table does not silently stay stale.** When a quiet event-driven refresh of `useInfiniteRows` failed, the rows stayed as they were until the next event, even
+  after the socket reconnected. Now the strip says «Данные не обновляются с 12:40» and re-reads by itself.
+- **The strip also reports a failure to load a table and its next page,** if the table did not name it itself through `failureText`. Keep the panel under
+  the table for a refusal on the merits: `v-if="list.failure.value && !isOutage(list.failure.value)"`. It can be removed only starting with this version:
+  before, the strip did not know about such failures.
+- **New: `watchDirectRead` from `/query`** — hands the strip a read of your own store, one that bypasses vue-query and `/tables`. Without it, if you remove your panel, nobody
+  will report the failure. [docs/errors.md](docs/errors.md#strip-about-a-failed-read).
+- **One action — one notification.** On a 503 there used to be two: the general one from `unavailable` and your own from `onWriteFailure`, and their wording contradicted each other, while a batch of writes
+  produced them one per write. Now `unavailable` waits 0.3 seconds and stays silent if the project named the failure through `failureText`. If you suppress your own
+  errors while the general notification is visible, remove that: it now arrives last.
+- **New: `isOutage(error)` from `/errors`** — the server or the connection is at fault, not the request itself. The strip reports such a read failure, and your own error
+  panel is needed only for a refusal on the merits: `v-if="error && !isOutage(error)"`. Without this the panel replaces the strip when the retries run out.
+  If you removed the panel, check the placeholder: `v-else-if="!data"`, not `isPending`. Otherwise after a failure the page will say «Заказов нет» under the strip.
+- **The tab opens if the connection has died but the server is alive.** `waitForSession` waited two minutes for the lost response and showed the 503 screen. Now
+  it asks again after 30 seconds of silence.
+- **The page learns sooner who is signed in.** The `/api/auth/get-session` request leaves together with the HTML, not after the code loads, and its response goes to
+  the first read of the Better Auth client. At 120 ms to the server, the session and the data that depends on it arrive earlier: by 120–150 ms on the first opening, by
+  60–80 ms on a repeat one. It works for everyone who has `stack.access` enabled; nothing to change in the project, the server still receives one request.
+  Pages with `access: 'public'`, except the sign-in page, make no early request. If you set up such a request of your own, remove it. If the Better Auth endpoints are not at
+  `/api/auth` or the client sends its own headers, turn it off: `access: { earlySession: false }`. A test that fails `get-session` while the
+  page is opening and counts requests will see one more: the first failure goes to the early request, and the app immediately sends its own request.
+- **The page opens sooner: the Sentry SDK loads after the first screen.** It travelled in the first file of every page and took up 31 KB of compressed code in it
+  and 113 KB of parsing. Now it is a separate file: it is fetched when the tab becomes idle, but no later than two seconds after start, and on the first error
+  immediately. On a phone with a slow network a button appears about 0.2 seconds earlier. What happened before the SDK is not lost: errors, console lines and
+  calls to `/logger/client` are sent with their own time, stack and tags, and if the page was closed earlier or the SDK file did not arrive, they are sent without it. What
+  changes and what to do on your side:
   - without the SDK each different error leaves once per page: copies thrown from the same place are not sent. Up to 30 wait for the SDK. A page that is being closed sends 64 KB of them, the browser allows
     no more in the background;
-  - `@sentry/vue` в коде страниц не импортируйте: SDK вернётся в первый файл. Из `vite.optimizeDeps.include` его уберите: в dev он больше не грузится;
-  - в крошках события нет кликов, запросов и переходов первых секунд: их записывает сам SDK;
-  - у события, ушедшего без SDK, нет аргументов логгера и крошек; узнать его можно по `sdk.name: nuxt-stack.early-beacon`;
-  - ошибка из обработчика, поставленного через `addEventListener`, приходит как непойманная ошибка окна, без имени обработчика;
-  - тест, который ждёт событие в `/api/sentry-tunnel`, ждёт его до пары секунд дольше: сначала грузится SDK.
-- **События Sentry из браузера не пропадают, когда их много подряд.** SDK не читает ответ туннеля, а Chromium считает такой запрос незаконченным и после
-  64 КБ отправленного — это около десятка событий — отклонял следующие, пока память страницы не почистится. Теперь ответ дочитывается. В проекте
-  менять нечего.
-- **Новое: `portal()` из `/better-auth` — снаружи отвечает только названное.** Вкладка зовёт у Better Auth четыре–шесть ручек, а отвечает он с
-  плагинами на полсотни, и новая версия приносит ещё. С плагином `portal({ open: [...] })` открыты вход и то, что назвал портал, остальное — 404 без
-  тела; `auth.api.*` на сервере работает как прежде. Предел писем, отказ незнакомому адресу и адрес клиента за шлюзом уже внутри: `disabledPaths`,
-  `clientAddressOptions`, `createCodeQuota` и `refuseUnknownEmail` из конфига уберите. Чтение сессии больше не упирается в общий предел Better Auth:
-  сто запросов подряд с одного адреса — это весь офис, и сосед видел бы белый экран. Перед переходом:
-  - незнакомому адресу `portal()` отказывает словами. Где до сих пор отвечали успехом (список адресов — тайна, регистрация открыта), —
+  - do not import `@sentry/vue` in page code: the SDK would return to the first file. Remove it from `vite.optimizeDeps.include`: it no longer loads in dev;
+  - event breadcrumbs lack the clicks, requests and navigations of the first seconds: the SDK records those itself;
+  - an event sent without the SDK has no logger arguments and no breadcrumbs; it can be recognised by `sdk.name: nuxt-stack.early-beacon`;
+  - an error from a handler set through `addEventListener` arrives as an uncaught window error, without the handler name;
+  - a test that waits for an event at `/api/sentry-tunnel` waits for it up to a couple of seconds longer: the SDK loads first.
+- **Sentry events from the browser are not lost when many come in a row.** The SDK does not read the tunnel response, and Chromium considers such a request unfinished and after
+  64 KB sent — about a dozen events — rejected the following ones until the page memory was cleaned up. Now the response is read to the end. Nothing
+  to change in the project.
+- **New: `portal()` from `/better-auth` — only what is named responds to the outside.** A tab calls four to six Better Auth endpoints, while with
+  plugins Better Auth responds on about fifty, and a new version brings more. With the `portal({ open: [...] })` plugin, sign-in and what the portal named are open, everything else is a 404 without
+  a body; `auth.api.*` on the server works as before. The email limit, the refusal to an unknown address and the client address behind the gateway are already inside: remove `disabledPaths`,
+  `clientAddressOptions`, `createCodeQuota` and `refuseUnknownEmail` from the config. Reading the session no longer runs into the general Better Auth limit:
+  a hundred requests in a row from one address is the whole office, and a colleague would see a white screen. Before switching:
+  - `portal()` refuses an unknown address in words. Where success has been the answer until now (the list of addresses is secret, registration is open), set
     `unknownEmail: 'allow'`;
-  - к порталу подключаются приложения по OAuth — назовите и их адреса: `/jwks` нужен самому порталу, если у `requireMcpAuth` задан `jwksUrl`, а вместо
-    `/error` можно задать `onAPIError.errorURL`;
-  - список держит тест: `openPaths(auth)` отвечает, что открыто, а запись с опечаткой и подключение, которому чего-то не хватит, — ошибка. О
-    закрытой ручке, которую зовёт ваша же страница, скажет Sentry; чужие запросы — строка в журнале.
+  - if applications connect to the portal over OAuth, name their addresses too: `/jwks` is needed by the portal itself if `requireMcpAuth` has `jwksUrl` set, and instead of
+    `/error` you can set `onAPIError.errorURL`;
+  - a test checks the list: `openPaths(auth)` answers what is open, and an entry with a typo or a connection that is missing something is an error. A
+    closed endpoint that your own page calls is reported by Sentry; requests from others are a line in the log.
 
-  Прежний путь, `disabledPaths` с `CLOSED_AUTH_PATHS`, работает как раньше. [docs/sign-in.md](docs/sign-in.md#что-отвечает-снаружи--portal).
+  The former way, `disabledPaths` with `CLOSED_AUTH_PATHS`, works as before. [docs/sign-in.md](docs/sign-in.md#what-responds-to-the-outside--portal).
 
-- **Новое: `/people` — кто из людей кого может менять, одно правило на сервер и кнопки.** `definePeoplePolicy({ outranks, owner })`: лестница ролей
-  (`byRank`) или права из базы (`byPermissions`). Старшего и закреплённого владельца не трогает никто, себя не блокируют, не понижают и не удаляют — и
-  из входа «как» тоже, прав сверх своих не выдать. Почту владельца не меняет и он сам: по ней портал его узнаёт. `assert` в ручке отвечает 403 со
-  словами, `can` — кнопке, `refusal` — те же слова экрану, `isOwner` — владелец ли это. Смена почты — отдельное действие: код входа уйдёт на новый
-  адрес, а телефон, должность и прочие поля карточки — это `rename`, его проверяйте при любой правке. Форма, которая шлёт карточку целиком,
-  сохраняется: прежние роль и почта — не правка. Вход «как» бывает строже правки — `mayImpersonate`. Свои такие проверки замените.
+- **New: `/people` — who among people can change whom, one rule for the server and the buttons.** `definePeoplePolicy({ outranks, owner })`: a ladder of roles
+  (`byRank`) or permissions from the database (`byPermissions`). Nobody touches a senior or the pinned owner, people do not block, demote or delete themselves — also not
+  from an "as user" sign-in, and nobody can grant permissions beyond their own. Even the owner does not change the owner's email: the portal recognises the owner by it. `assert` in an endpoint answers 403 with
+  words, `can` is for a button, `refusal` gives the same words to the screen, `isOwner` says whether this is the owner. Changing the email is a separate action: the sign-in code would go to the new
+  address, while phone, position and other card fields are `rename`; check it on any edit. A form that sends the whole card
+  gets saved: the previous role and email are not an edit. Signing in "as" can be stricter than editing — `mayImpersonate`. Replace your own checks of this kind.
   [docs/people.md](docs/people.md).
-- **Новое: `/test/people` — те же правила на живом сервере портала.** `peopleRules({...})` под `bun test`: проект даёт роли, людей и свои запросы, а
-  правила проверяют отказы, что база осталась прежней и что блокировка, понижение и удаление кончают входы, открытые человеком под чужим именем.
-  Покраснело «из него под третьим не войти» — ручка Better Auth пускает под чужим именем ещё раз и теряет, кто вошёл: поставьте правило в
-  `hooks.before`, как в [docs/people.md](docs/people.md#вход-как). `act.edit` (поле без своего действия, например телефон) и `saveCard` (имя и роль
-  одним запросом) передайте обязательно, если такие запросы у портала есть: без них дыры в ручке правки остаются зелёными.
-- **`defineListHandler`: `scope` и `fetch` получают и `session`.** Список людей с ответами «что с ним можно» строится без `runList`:
+- **New: `/test/people` — the same rules on a live portal server.** `peopleRules({...})` under `bun test`: the project provides roles, people and its own requests, and
+  the rules check the refusals, that the database stayed as it was, and that blocking, demotion and deletion end the sign-ins the person opened under someone else's name.
+  If «из него под третьим не войти» went red, the Better Auth endpoint allows signing in under another name once more and loses track of who signed in: put the rule in
+  `hooks.before`, as in [docs/people.md](docs/people.md#signing-in-as-another-person). Be sure to pass `act.edit` (a field without an action of its own, e.g. phone) and `saveCard` (name and role
+  in one request) if the portal has such requests: without them holes in the edit endpoint stay green.
+- **`defineListHandler`: `scope` and `fetch` also get `session`.** A list of people with answers to "what can be done with this one" is built without `runList`:
   `peoplePolicy.can(ctx, row, 'ban')`.
-- **Новое: `stack.search` — виден ли сайт поисковикам.** `false` ставит `X-Robots-Tag: noindex` на каждый ответ и отдаёт свой `robots.txt`, список путей
-  открывает только эти страницы, `true` ничего не меняет. `Disallow: /` поиск не закрывает: адрес страницы по чужой ссылке попадает в выдачу и с ним.
-  Ответьте в `nuxt.config.ts`, этого требует новый гард `search`; с закрытым поиском удалите `public/robots.txt` и метатеги `robots`.
-  [docs/defaults.md](docs/defaults.md#поисковики--stacksearch).
-- **`UTable`: слова пустой таблицы стоят по центру экрана, а не таблицы.** На телефоне широкая таблица уводила «Ничего не найдено» и «Повторить» за
-  край. Содержимое `#empty` и `#loading` должно быть блоком (`<div>`, `UEmpty`): голый текст темой не сдвинуть. Свои классы ради этого уберите.
-- **`useSelectSearch`: щелчок по видимой строке выбирает её сразу,** даже пока едет ответ на набранное. В 3.7.1 до ответа отменялся и он, а нужен
-  был только Enter: тот берёт подсвеченную строку вслепую.
-- **`useSelectSearch`: ожидание и сбой называет сам список.** В окне формы полоску закрывает затемнение, а в списке стояло «Нет данных». Теперь в
-  `items` вместо вариантов — «Загрузка…», «Не удалось загрузить список» и «Повторить», а без права — «Нет доступа к списку». Проверьте у себя:
-  - ищете среди вариантов или берёте первый — берите `options`: в `items` бывают эти строки;
-  - собираете из `items` свои — сохраняйте строку целиком: `{ ...item, disabled }`;
+- **New: `stack.search` — whether the site is visible to search engines.** `false` puts `X-Robots-Tag: noindex` on every response and serves its own `robots.txt`, a list of paths
+  opens only those pages, `true` changes nothing. `Disallow: /` does not close search: a page address from someone else's link gets into the results even with it.
+  Answer in `nuxt.config.ts`, the new `search` guard requires this; with search closed, delete `public/robots.txt` and the `robots` meta tags.
+  [docs/defaults.md](docs/defaults.md#search-engines--stacksearch).
+- **`UTable`: the empty table text is centred on the screen, not on the table.** On a phone a wide table pushed «Ничего не найдено» and «Повторить» past
+  the edge. The content of `#empty` and `#loading` must be a block (`<div>`, `UEmpty`): the theme cannot move bare text. Remove your own classes added for this.
+- **`useSelectSearch`: clicking a visible row selects it immediately,** even while the response to the typed text is still on the way. In 3.7.1 the click too was cancelled until the response, although
+  only Enter needed that: Enter takes the highlighted row blindly.
+- **`useSelectSearch`: the list itself reports waiting and failure.** In a form window the dimming covers the strip, and the list said «Нет данных». Now
+  `items` contains, instead of options, «Загрузка…», «Не удалось загрузить список» and «Повторить», and without the right — «Нет доступа к списку». Check on your side:
+  - if you search among the options or take the first one, use `options`: `items` may contain these rows;
+  - if you build your own items from `items`, keep the whole row: `{ ...item, disabled }`;
   - the `#item` slot also gets the «Повторить» row: tell it by its `icon`.
 
   No right to the list — the labels the page gave itself through `setSelected` stay.
 
-- **`useSelectSearch`: выбранное не теряется, пока едут названия.** Оно стоит сразу, с подписью «Загрузка…». С `multiple` выбор, сделанный до
-  прихода названий, стирал прежний, а после удачного повтора в поле оставалось «Не загружено». Не прочиталось название — говорит полоска, и её
-  «Повторить» спрашивает его снова.
-- **Фильтры: чип подписывается, как только ожил сервер.** Раньше сбой его подписи молчал, а перечитывался, только когда моргнёт сеть.
-  Непрочитанное в редакторе названо «Не загружено», а не «Нет в списке».
-- **Фильтры: набрали название и сразу Enter — чужое больше не выбирается.** До ответа на набранное Enter брал первую строку прежнего списка, как в
-  селектах до 3.7.1.
-- **Серверный Sentry — только в поде Kubernetes и не в дорожке с тестами.** Прод-сборка, запущенная ради проверки, слала свои падения в прод-проект. Теперь там он
-  выключен и пишет об этом строку в журнал. Сервер живёт не в кластере — задайте `SENTRY_DISABLED=0`.
-- **Гард выкатки знает ключ `podSecurity`:** ему нужен чарт не ниже 1.15.0.
-- **Гард `checkScripts`: шаг `fmt:check` в `lefthook.yml` закреплён за машиной с полным чекаутом:** `LANE_PLACE=<машина>` в начале или в `env`,
-  или `--on <машина>`. В копию на другой машине
-  `AGENTS.md` и `docs/` не ездят, и проверка там зелёная при любом их формате.
-- **Тестовый стенд прогон поднимает сам.** `stack.assertReady()` больше не отказывает, когда сервера нет, а собирает проект, накатывает миграции
-  и ждёт готовности. Живёт стенд, пока идёт хоть один прогон, и ещё 12 секунд; начатую сборку доделает и без прогона, следующему она достанется
-  готовой. Изменились исходники — следующий прогон соберёт заново, изменились миграции — перезапустит стенд с накатом. Упало — в ошибке код и
-  конец журнала `.tmp/test-stack/server.log`, один раз на прогон. Подробно — [docs/tests.md](docs/tests.md#стенд). Что сделать у себя:
-  - `await stack.assertReady()` — на верхний уровень прелоада, из `beforeAll` уберите: у хука свой срок, и сборка в него не помещается;
-  - поставьте его раньше всего, что трогает базу, и в прелоаде, и в `globalSetup`: на новой дорожке базу создаёт стенд;
-  - «поднимите стенд заранее» в комментариях, скриптах и инструкциях устарело. `test:server` нужен, только чтобы стенд стоял и между прогонами.
-    Такой стенд прогоны не гасят, а после правки исходников или миграций отказываются на нём идти: остановите его, и прогон поднимет новый сам;
-  - из скриптов, где тесты идут один за другим, `test:down` уберите: он погасит стенд и соседнему прогону;
-  - миграции не в `drizzle/` назовите в `buildInputs`: иначе стенд, который ещё стоит, новой не заметит;
-  - прогон, который чистит таблицы, рядом с другим не запускайте: база у них одна.
-- **Тесты идут на том коде, который лежит на диске.** Исходник сломали и вернули, пока шла сборка, — сломанный попадал в стенд, а тот считался
-  собранным из исправного. Теперь стенд собирает заново, до трёх раз. Сборка, которая сама переписывает файлы в `app`, `server` и других своих
-  входах, стенд больше не поднимет: пусть пишет в `.nuxt`.
-- **Служба дорожки спит — прогон называет её в первые секунды.** Postgres и Redis он спрашивает до сборки, соседей из `readiness` — пока она идёт.
-  Без Redis сервер считает себя готовым, и раньше об этом узнавали по тестам, упавшим от срока.
-- **Браузерные тесты без готового стенда падают сразу, а не по минуте на каждом.** `standTest(base, { stack })` проверяет стенд до первого теста и
-  без `globalSetup`. Сосед по дорожке так и не поднялся — у каждого воркера упадёт по тесту с его именем, и прогон остановится с кодом 130.
-- `killBrowsers` гасит только браузеры, оставшиеся без своего прогона. Раньше конец одного e2e закрывал браузер соседнему.
-- Порт стенда занят чужим процессом — ошибка называет его номер и команду ещё до сборки, а не советует `test:down`.
-- Стенд пересобирается и после правки `test/stack.ts`: `env` из него запекается в сборку, а раньше правка проходила незамеченной. `test:down` гасит
-  и начатую сборку.
-- `BUN_RUNTIME_TRANSPILER_CACHE_PATH` из окружения доходит до стенда. Образ `oven/bun` и дорожка выключают этим ключом кэш транспилятора, а сервер
-  стенда ключа не видел и на каждом старте писал на диск мегабайты.
-- **Меню больше не мешает первому экрану.** Nuxt берёт код страниц по всем видимым ссылкам, едва меню показалось, и он ехал вперемешку с данными
-  самой страницы. Теперь это начинается через три секунды после первого экрана, а щелчок ничего не ждёт. В проекте менять нечего; тест, который
-  ждёт предзагрузку показавшейся ссылки, увидит её на три секунды позже.
-- **Щелчок без связи больше не роняет вкладку.** Код страницы не доехал — вкладка открывала её целиком, не спросив, отвечает ли сервер, и без сети
-  от портала оставался белый экран. Теперь вкладка и всё набранное остаются на месте, а на Nuxt UI всплывает «Страница не открылась» с кнопкой
-  «Повторить». Без Nuxt UI скажите сами: событие окна `app:page-unreachable`.
-- **Не доехала предзагрузка — вкладка больше не перезагружается.** После выкатки прежнего кода на сервере уже нет, и вкладка обновлялась на месте
-  вместе со всем набранным. Теперь страницу новой сборки открывает щелчок. Тест, который ждал такой перезагрузки, переведите на щелчок.
-- **Safari: страница, которую обновили на полпути, не остаётся под «Загружаем страницу…».** Сбой загрузок прошлой страницы приходил в окно новой, и
-  та принимала его за свой.
-- **Вход: страница открывается сразу после последней цифры кода.** Форма берёт её код, пока человек ищет письмо.
-- **После выкатки вкладка докачивает только изменившееся.** Имена экспорта в чанках браузера полные: правка трёх страниц приложения переименовала
-  4 файла из 134, а раньше 107. Цена — первое открытие тяжелее на 0,5–3 %, страница входа — на 1–4 КБ brotli: покраснел бюджет веса — поднимите его
-  на эту долю. К вам приходят в основном по одному разу — верните короткие имена, [docs/defaults.md](docs/defaults.md).
-- **Чанки с CDN легче примерно на 15 %.** `publish-assets` и `publish()` кладут в бакет копию `.br` из сборки под именем самого файла, с
-  `Content-Encoding: br`, а не оставляют CDN сжимать его на лету. С `compressPublicAssets: false` копий нет, и файлы едут как раньше: у проекта с CDN эту
-  строку уберите. Свой скрипт, который берёт чанк из бакета, должен понимать `br` (`curl` — с `--compressed`). `storage.put` и `storage.touch`
-  принимают `contentEncoding`, `storage.head` его возвращает. **С такого бакета не откатывайтесь прежним образом:** 3.7 продлевает жизнь чанка, теряя
-  его `Content-Encoding`, и через две недели стили и код перестают читаться. Откат — новой выкаткой прежнего кода: она зальёт чанки заново.
-- **HTML каждой страницы легче на 6 КБ, в brotli — на 0,8 КБ:** скрипты, которые пакет вставляет в разметку, минифицируются при сборке.
-- **Новое: `firstScreenTest` из `/test/e2e` — сколько весит первый экран и сколько раз подряд он ждёт ответа.** Считает браузер, поэтому видно то,
-  чего не видел `criticalPathBudget`: код, который страница просит сама, значки, шрифты, лишний запрос перед страницей и файлы, отданные без
-  сжатия. Красный, если вес кода, стилей или шрифтов ушёл от принятого больше чем на 4 КБ — в любую сторону — или стало другим число ожиданий.
-  Что сделать: завести `test/e2e/first-screen.spec.ts` со страницей входа и одной-двумя за ним, принять числа командой из упавшего теста и
-  закоммитить `test/first-screen.json`. Прежний бюджет работает как раньше и уйдёт в следующем мажоре.
-  [docs/tests.md](docs/tests.md#первый-экран--firstscreentest).
-- **Новое: `measureFirstScreen(page, адрес, селектор)` — тот же замер отдельно, в том числе на живом адресе.** `bun scripts/first-screen.ts
-  <адрес> <селектор>` из чекаута пакета покажет, сколько лишнего пришло против brotli 11: потерю сжатия на шлюзе или CDN стенд не видит.
+- **`useSelectSearch`: the selection is not lost while the names are on the way.** It is shown immediately, labelled «Загрузка…». With `multiple`, a choice made before
+  the names arrived erased the previous one, and after a successful retry the field still said «Не загружено». If a name could not be read, the strip says so, and its
+  «Повторить» asks for it again.
+- **Filters: a chip gets its label as soon as the server comes back.** Before, a failure of its label was silent, and it was re-read only when the network blinked.
+  In the editor, something that was not read is named «Не загружено», not «Нет в списке».
+- **Filters: type a name and press Enter right away — the wrong one is no longer selected.** Before the response to the typed text, Enter took the first row of the previous list, as in
+  selects before 3.7.1.
+- **Server-side Sentry — only in a Kubernetes pod and not in a lane with tests.** A production build started for a check sent its crashes to the production project. Now Sentry is
+  off there and writes a line about it to the log. If the server does not live in a cluster, set `SENTRY_DISABLED=0`.
+- **The rollout guard knows the `podSecurity` key:** it needs a chart no lower than 1.15.0.
+- **The `checkScripts` guard: the `fmt:check` step in `lefthook.yml` is pinned to a machine with a full checkout:** `LANE_PLACE=<machine>` at the start or in `env`,
+  or `--on <machine>`. `AGENTS.md` and `docs/` do not travel
+  to a copy on another machine, and the check there is green however they are formatted.
+- **The run brings up the test stand itself.** `stack.assertReady()` no longer refuses when there is no server; it builds the project, applies the migrations
+  and waits for readiness. The stand lives as long as at least one run is going, and 12 seconds more; a build that has started is finished even without a run, and the next run receives it
+  already built. If the sources changed, the next run builds anew; if the migrations changed, it restarts the stand and applies them. If it failed, the error has the code and
+  the end of the `.tmp/test-stack/server.log` log, once per run. Details — [docs/tests.md](docs/tests.md#stand). What to do on your side:
+  - put `await stack.assertReady()` at the top level of the preload and remove it from `beforeAll`: the hook has its own time limit, and the build does not fit into it;
+  - put it before everything that touches the database, both in the preload and in `globalSetup`: in a new lane the stand creates the database;
+  - «поднимите стенд заранее» ("bring up the stand in advance") in comments, scripts and instructions is outdated. `test:server` is needed only to keep the stand up between runs as well.
+    Runs do not stop such a stand, and after an edit of sources or migrations they refuse to run on it: stop it, and the run brings up a new one itself;
+  - remove `test:down` from scripts where tests go one after another: it stops the stand for a neighbouring run too;
+  - name migrations that are not in `drizzle/` in `buildInputs`: otherwise a stand that is still up will not notice a new migration;
+  - do not start a run that clears tables alongside another one: they share one database.
+- **Tests run on the code that is on disk.** If a source file was broken and restored while a build was going, the broken one got into the stand, and the stand was considered
+  built from the good one. Now the stand builds anew, up to three times. A build that itself rewrites files in `app`, `server` and its other own
+  inputs will no longer bring up the stand: let it write to `.nuxt`.
+- **A lane service is asleep — the run names it in the first seconds.** It queries Postgres and Redis before the build, the neighbour services from `readiness` while the build is going.
+  Without Redis the server considers itself ready, and before, this was learned from tests that failed on timeout.
+- **Browser tests without a ready test stand fail immediately, not after a minute on each.** `standTest(base, { stack })` checks the stand before the first test even
+  without `globalSetup`. If a neighbour service in the lane never came up, each worker fails one test that names that service, and the run stops with code 130.
+- `killBrowsers` stops only the browsers left without their run. Before, the end of one e2e run closed the browser of a neighbouring one.
+- The stand port is taken by a foreign process — the error names the PID and command of that process before the build, instead of advising `test:down`.
+- The stand is also rebuilt after an edit of `test/stack.ts`: `env` from it is baked into the build, and before, an edit went unnoticed. `test:down` also stops
+  a build that has started.
+- `BUN_RUNTIME_TRANSPILER_CACHE_PATH` from the environment reaches the stand. The `oven/bun` image and the lane turn off the transpiler cache with this key, but the stand
+  server did not see the key and wrote megabytes to disk on every start.
+- **The menu no longer gets in the way of the first screen.** Nuxt fetches the code of pages for all visible links as soon as the menu appears, and it travelled mixed with the data
+  of the page itself. Now this starts three seconds after the first screen, and a click waits for nothing. Nothing to change in the project; a test that
+  waits for the preload of a link that has appeared will see it three seconds later.
+- **A click without a connection no longer crashes the tab.** When the page code did not arrive, the tab opened the page with a full load without asking whether the server responds, and without a network
+  a white screen was left of the portal. Now the tab and everything typed stay in place, and on Nuxt UI «Страница не открылась» pops up with a
+  «Повторить» button. Without Nuxt UI, say it yourself: the window event `app:page-unreachable`.
+- **A preload did not arrive: the tab no longer reloads.** After a rollout the previous code is no longer on the server, and the tab refreshed in place
+  together with everything typed. Now a click opens the page of the new build. Move a test that waited for such a reload to a click.
+- **Safari: a page refreshed halfway no longer stays under «Загружаем страницу…».** The failure of the previous page's loads arrived in the window of the new one, and
+  the new one took it for its own.
+- **Sign-in: the page opens immediately after the last digit of the code.** The form fetches that page's code while the person is looking for the email.
+- **After a rollout the tab downloads only what changed.** Export names in browser chunks are full: an edit to three of the application's pages renamed
+  4 files out of 134, where it used to be 107. The price is a first open heavier by 0.5–3 %, and the sign-in page by 1–4 KB brotli: if the weight budget turned red, raise it
+  by that share. If people mostly visit you once each, bring the short names back, [docs/defaults.md](docs/defaults.md).
+- **Chunks from the CDN are about 15 % lighter.** `publish-assets` and `publish()` put the `.br` copy from the build into the bucket under the name of the file itself, with
+  `Content-Encoding: br`, instead of leaving the CDN to compress it on the fly. With `compressPublicAssets: false` there are no copies, and files are served as before: in a project with a CDN, remove that
+  line. Your own script that takes a chunk from the bucket must understand `br` (`curl` — with `--compressed`). `storage.put` and `storage.touch`
+  accept `contentEncoding`, `storage.head` returns it. **Do not roll back from such a bucket to a previous image:** 3.7 extends the life of a chunk while losing
+  its `Content-Encoding`, and in two weeks the styles and code stop being readable. Roll back with a new rollout of the previous code: it uploads the chunks again.
+- **The HTML of every page is 6 KB lighter, 0.8 KB in brotli:** the scripts the package inserts into the markup are minified at build time.
+- **New: `firstScreenTest` from `/test/e2e`: how much the first screen weighs and how many times in a row it waits for a response.** The browser does the counting, so it shows what
+  `criticalPathBudget` did not see: code the page requests itself, icons, fonts, an extra request before the page, and files served without
+  compression. It is red if the weight of code, styles or fonts moved from the accepted value by more than 4 KB — in either direction — or the number of waits changed.
+  What to do: create `test/e2e/first-screen.spec.ts` with the sign-in page and one or two behind it, accept the numbers with the command from the failed test and
+  commit `test/first-screen.json`. The previous budget works as before and will be removed in the next major.
+  [docs/tests.md](docs/tests.md#first-screen--firstscreentest).
+- **New: `measureFirstScreen(page, адрес, селектор)`: the same measurement on its own, including on a live address.** `bun scripts/first-screen.ts
+  <address> <selector>` from a checkout of the package shows how much extra arrived compared with brotli 11: the test stand does not see compression lost at the gateway or CDN.
 
 ## 3.7.1
 
-- **`useSelectSearch`: набрали название и сразу нажали Enter — чужая запись больше не выбирается.** Пока ехал ответ на набранное, в списке стояла
-  прежняя выдача с подсветкой на первой строке, и Enter брал её: искали одного, в форме оказывался другой. Теперь до ответа ни Enter, ни щелчок
-  ничего не выбирают, список остаётся открытым, а с ответом подсвечена его первая строка. Вид списка прежний, в проекте менять нечего. Собираете из
-  `items` свои варианты — сохраняйте `onSelect`: `{ ...item, disabled }`.
+- **`useSelectSearch`: typing a name and immediately pressing Enter no longer picks the wrong record.** While the response to the typed text was on its way, the list held
+  the previous results with the first row highlighted, and Enter took it: the person searched for one and another ended up in the form. Now until the response neither Enter nor a click
+  selects anything, the list stays open, and with the response its first row is highlighted. The list looks the same, nothing needs changing in the project. If you build
+  your own options from `items`, preserve `onSelect`: `{ ...item, disabled }`.
 
 ## 3.7.0
 
-- **Сбой сервера больше не выглядит как «ничего не найдено».** Чтение через `createQueryClient` или `useSelectSearch` упало, а страница об этом
-  молчит — под `UDashboardNavbar` встаёт полоска «Не удалось загрузить данные» с кнопкой «Повторить». Другие чтения удались — «Часть данных не
-  загрузилась», данные есть, но не обновляются — «Данные не обновляются с 12:40». Ставит её сам модуль. О сбое, который страница показала через
-  `failureText`, полоска молчит; своими словами мимо него — `meta: { ownFailure: true }` у запроса и `ownFailure: true` у селекта, иначе скажут
-  дважды. Неважное чтение, которое есть на каждой странице (меню, счётчик), пометьте так же. Каркасу без `UDashboardNavbar` полоска нужна своя, это
-  держит новый гард `readNotice`. [docs/errors.md](docs/errors.md#полоска-о-сбое-чтения).
-- **`watchSession`: `unavailable` приходит только о действиях человека,** не о чтениях. О них говорит полоска, а она перечитывает сама, и
-  уведомление «Сервис недоступен» всплывало бы на каждой её попытке. Тест, который ждал его на `GET`, переведите на запись.
-- **Свои классы в `app.config.ts` больше не отменяют заводские молча.** Проект задал списку цвет в `select.slots.content` — и терял ширину, которую
-  поставил пакет. Теперь заводские классы лежат в темах самого Nuxt UI, и он складывает их со своими, а в споре главнее свой. Заводское,
-  повторённое у себя, уберите. Убирали заводское тем, что не повторяли его, — напишите обратный класс: свой `dashboardGroup.base` без нижнего
-  отступа теперь требует `pb-0`.
-- **`USelectMenu` и `UInputMenu` с `virtualize`: длинные названия больше не налезают на следующую строку.** Перенос, заводской с 3.6.0, там
-  выключен: высоту строк такой список назначает, а не меряет. Свою правку ради этого уберите.
-- **`createRedisClient`: команда не висит, когда Redis замолчал совсем.** Молчат и новые соединения — ioredis откладывал команду для повтора и не
-  отвечал никогда. Теперь через 8 секунд она отвечает отказом. Командам, которые ждут дольше (`BLPOP`), вместе с `socketTimeout` задайте
-  `commandTimeout`.
-- **`useSelectSearch` не спрашивает подписи для закрытого окна.** Значение сменилось, пока `openRef` ложен, — запроса нет, подпись прочтёт
-  открытие. Селекту, который стоит на экране и с закрытым списком, нужен `immediate`.
-- **`/sessions`: под входом «как» чужие устройства только видны.** `revoke` и `revokeOthers` отвечают 403, свою такую проверку уберите. Для
-  ручек имени и фото — `assertOwnVisit(event.context.session)`. Кнопки под чужим входом погасите сами.
-- **`CLOSED_AUTH_PATHS` закрывает и ручки плагина `admin`,** кроме входа «как» и выхода из него: ими администратор блокирует, повышает и
-  удаляет людей мимо ваших правил. Закрыта и `/revoke-sessions`: из входа «как» она гасила человеку все устройства. То же делает
-  `/revoke-other-sessions`, поэтому добавьте `REVOKE_OTHER_SESSIONS_PATH`, если ещё не добавили. `auth.api.*` на сервере работает как прежде.
-  Зовёте такую ручку из браузера — замените своей.
-- **Новый гард `authLog`:** `logger.level` у `betterAuth`. С ним каждый отказ входа печатается ещё и ошибкой, и опечатка в адресе приходит в
-  Sentry. Строку уберите: умолчание — тот же `warn`.
+- **A server failure no longer looks like «ничего не найдено».** If a read through `createQueryClient` or `useSelectSearch` failed and the page says
+  nothing about it — a strip «Не удалось загрузить данные» with a «Повторить» button appears under `UDashboardNavbar`. If other reads succeeded — «Часть данных не
+  загрузилась»; if the data is there but not updating — «Данные не обновляются с 12:40». The module mounts it itself. The strip is silent about a failure the page showed through
+  `failureText`; for your own wording that bypasses it — `meta: { ownFailure: true }` on the query and `ownFailure: true` on the select, otherwise it will be said
+  twice. Mark an unimportant read that is on every page (menu, counter) the same way. A shell without `UDashboardNavbar` needs its own strip, and the
+  new guard `readNotice` enforces this. [docs/errors.md](docs/errors.md#strip-about-a-failed-read).
+- **`watchSession`: `unavailable` arrives only for the person's own actions,** not for reads. The strip reports those, and it rereads by itself, so
+  the «Сервис недоступен» notification would pop up on every one of its attempts. Move a test that expected it on a `GET` to a write.
+- **Your own classes in `app.config.ts` no longer silently override the factory ones.** A project set a color for the list in `select.slots.content` — and lost the width that
+  the package had set. Now the factory classes are in the themes of Nuxt UI itself, and it merges them with yours, and in a conflict yours wins. Remove factory values
+  you repeated in your own config. If you removed a factory class by not repeating it, write the opposite class: your own `dashboardGroup.base` without a bottom
+  padding now requires `pb-0`.
+- **`USelectMenu` and `UInputMenu` with `virtualize`: long names no longer overlap the next row.** Wrapping, factory since 3.6.0, is
+  turned off there: such a list assigns row height rather than measuring it. Remove your own fix made for this.
+- **`createRedisClient`: a command no longer hangs when Redis goes completely silent.** New connections are silent too — ioredis put the command aside for a retry and never
+  answered. Now after 8 seconds it answers with a failure. For commands that wait longer (`BLPOP`), set `commandTimeout` together with
+  `socketTimeout`.
+- **`useSelectSearch` does not request labels for a closed window.** If the value changed while `openRef` is false, there is no request; opening will read
+  the label. A select that is on screen even with its list closed needs `immediate`.
+- **`/sessions`: under sign-in «как», other devices are view-only.** `revoke` and `revokeOthers` answer 403; remove your own such check. For
+  the name and photo endpoints — `assertOwnVisit(event.context.session)`. Disable the buttons under someone else's sign-in yourself.
+- **`CLOSED_AUTH_PATHS` also closes the `admin` plugin endpoints,** except sign-in «как» and exit from it: with them an administrator blocks, promotes and
+  deletes people bypassing your rules. `/revoke-sessions` is closed too: from a sign-in «как» it signed the person out of all devices. `/revoke-other-sessions`
+  does the same, so add `REVOKE_OTHER_SESSIONS_PATH` if you have not yet. `auth.api.*` on the server works as before.
+  If you call such an endpoint from the browser, replace it with your own.
+- **New guard `authLog`:** `logger.level` of `betterAuth`. With it every sign-in refusal is also printed as an error, and a typo in an address reaches
+  Sentry. Remove the line: the default is the same `warn`.
 
 ## 3.6.0
 
-- **Выкатка больше не заставляет вкладку качать код, в котором ничего не изменилось.** Номер выпуска стоял внутри входного файла и общего чанка
-  и на каждой выкатке менял имена почти всех файлов. Теперь он только в разметке страницы. Встроенные скрипты защиты и раннего отчёта тоже
-  вставляет сервер: раньше они лежали ещё и во входном файле. Ищете их в разметке — атрибут теперь `data-nuxt-stack`, а не `data-hid`.
-- **Кнопка «Обновить» больше не обрывает сохранение.** Записи через `$fetch` и `fetch` пакет считает сам: пока хоть одна в пути, `reload()` из
-  `notify` отвечает `false`, и страница обновится сама, когда та кончится. Не удалась — страница остаётся, а `notify` зовётся снова. Править у
-  себя ничего не нужно. Загрузку через `XMLHttpRequest` и паузу между шагами операции назовите в новом `isSaving`; проверку записей в
-  `canReload` уберите. Подробно — [docs/version.md](docs/version.md).
-- **Вход: незнакомому адресу говорят правду.** С `disableSignUp` Better Auth такому письма не шлёт, а отвечает успехом, и форма обещала код,
-  которого не будет. `refuseUnknownEmail(ctx)` из `/better-auth` в хуке `before`, следом за `codeQuota`, отвечает «Этой почты нет в портале…»;
-  заблокированному — тоже сразу, без письма. Свою такую проверку замените ею. Где список адресов — тайна, не ставьте.
-  [docs/sign-in.md](docs/sign-in.md#незнакомый-адрес).
-- **Вход: шаг кода переживает выгрузку вкладки.** Телефон закрывает вкладку, пока человек в почте, и форма снова просила адрес. Теперь десять
-  минут после отправки она открывается сразу на вводе кода. Тест, который запросил код и открыл страницу входа заново, увидит ячейки, а не
-  адрес: нажмите «Другой email». В `useOtpSignIn` — `onSent` и `resume`.
-- **`createQueryClient`: правка, пришедшая во время первой загрузки, больше не теряется.** vue-query присоединял её к идущему чтению и считал
-  старый ответ свежим: экран держал его до следующей правки. Теперь после такого ответа он читает ещё раз. Своё лечение этого места уберите,
-  иначе чтений выйдет три.
-- **Nuxt UI, вид. Покажите владельцу:**
-  - списки `USelect`, `USelectMenu` и `UInputMenu` растут по самому длинному названию, но не шире экрана, а что не поместилось — переносится.
-    Свой `content` в теме заменяет заводской целиком: уберите из него ширину;
-  - полоса прокрутки тонкая, цвета приглушённого текста, у всего, что прокручивается. Свои `scrollbar-*` и `::-webkit-scrollbar` уберите.
-- `UStepper` не сообщает диктору «Step 2 of 5» по-английски. Своё `stepper.slots.root` ради этого уберите.
-- **`/storage`: `keyUnder(каталог, адрес)`.** `keyOf` говорит только «файл из нашего бакета». Адрес, который прислал браузер, сверяйте с
-  каталогом записи: потом по нему удаляют, и чужой адрес стёр бы чужой файл.
-- Код трассировки и отладочной печати Sentry больше не едет в браузер: первый файл страницы легче на 2,3 КБ. Свой `define` ради этого уберите.
-- Крестик окна во весь экран и панели справа отступает от выреза лежащего телефона вместе с содержимым.
-- **`CLOSED_AUTH_PATHS` закрывает и `/update-user`.** Эта ручка Better Auth пишет `name` и `image` мимо проверок проекта. Правите профиль через
-  `authClient.updateUser` — заведите свою ручку. Прежнюю картинку удаляйте, только если она лежит в каталоге этого человека: `image` из базы мог
-  прислать браузер.
+- **A rollout no longer makes the tab download code in which nothing changed.** The release number was inside the entry file and a shared chunk,
+  and on every rollout changed the names of almost all files. Now it is only in the page markup. The inline scripts for protection and early reporting are also
+  inserted by the server: before, they were in the entry file as well. If you look for them in the markup, the attribute is now `data-nuxt-stack`, not `data-hid`.
+- **The «Обновить» button no longer cuts off a save.** The package counts writes through `$fetch` and `fetch` itself: while at least one is in flight, `reload()` from
+  `notify` answers `false`, and the page reloads by itself when that write finishes. If it failed, the page stays and `notify` is called again. You do not need to change
+  anything of your own. Declare an upload through `XMLHttpRequest` and a pause between the steps of an operation in the new `isSaving`; remove the check for writes in
+  `canReload`. Details — [docs/version.md](docs/version.md).
+- **Sign-in: an unknown address is told the truth.** With `disableSignUp` Better Auth sends such an address no email but answers with success, and the form promised a code
+  that would not come. `refuseUnknownEmail(ctx)` from `/better-auth` in the `before` hook, right after `codeQuota`, answers «Этой почты нет в портале…»;
+  a blocked user is also answered immediately, without an email. Replace your own such check with it. Where the list of addresses is secret, do not install it.
+  [docs/sign-in.md](docs/sign-in.md#unknown-address).
+- **Sign-in: the code step survives the tab being unloaded.** The phone closes the tab while the person is in their mail, and the form asked for the address again. Now for ten
+  minutes after sending it opens immediately at code entry. A test that requested a code and opened the sign-in page again will see the code cells, not the
+  address: press «Другой email». In `useOtpSignIn` — `onSent` and `resume`.
+- **`createQueryClient`: an edit that arrives during the first load is no longer lost.** vue-query attached it to the read in progress and considered
+  the old response fresh: the screen held it until the next edit. Now after such a response it reads once more. Remove your own remedy for this,
+  otherwise there will be three reads.
+- **Nuxt UI, appearance. Show the owner:**
+  - the lists of `USelect`, `USelectMenu` and `UInputMenu` grow to fit the longest name, but not wider than the screen, and what did not fit wraps.
+    Your own `content` in the theme replaces the factory one entirely: remove the width from it;
+  - the scrollbar is thin, in the muted text color, on everything that scrolls. Remove your own `scrollbar-*` and `::-webkit-scrollbar`.
+- `UStepper` does not announce "Step 2 of 5" in English to the screen reader. Remove your own `stepper.slots.root` made for this.
+- **`/storage`: `keyUnder(каталог, адрес)`.** `keyOf` says only "a file from our bucket". Check an address sent by the browser against the record's
+  directory: it is later used for deletion, and someone else's address would erase someone else's file.
+- Sentry tracing and debug-printing code no longer goes to the browser: the first file of the page is 2.3 KB lighter. Remove your own `define` made for this.
+- The close button of a full-screen window and of the right-side panel keeps clear of the notch of a phone held sideways, together with the content.
+- **`CLOSED_AUTH_PATHS` also closes `/update-user`.** This Better Auth endpoint writes `name` and `image` bypassing the project's checks. If you edit the profile through
+  `authClient.updateUser`, create your own endpoint. Delete the previous picture only if it is in this person's directory: `image` in the database could have been
+  sent by the browser.
 
 ## 3.5.1
 
-- Уведомление Nuxt UI стоит над экранной клавиатурой и тогда, когда телефон не сдвинул страницу до низа. Раньше оно оставалось под клавишами,
-  например на iPad с открытым окном.
-- Длинное окно на телефоне кончается над полоской внизу экрана, а не заходит на неё. Лёжа с клавиатурой ему достаётся почти вся видимая часть.
-- Страница без каркаса (вход) на повёрнутом iPhone прокручивается к полю: раньше оно оставалось под клавишами.
-- Шторка снизу (`UDrawer`) стоит над клавиатурой. Отступ от полоски внизу экрана держите сами: `--safe-bottom`.
-- Лёжа во вкладке iPhone, где над клавишами видно меньше 100 px, каркас больше не сжимается: поле пряталось под шапкой.
-- Полоса, по которой iOS красит строку состояния, лежит под окнами: на чёрном просмотре фото её было видно серой чертой.
+- The Nuxt UI toast sits above the on-screen keyboard even when the phone has not scrolled the page to the bottom. Before, it stayed under the keys,
+  for example on an iPad with a window open.
+- A long window on a phone ends above the bar at the bottom of the screen instead of overlapping it. In landscape with the keyboard it gets almost the whole visible area.
+- A page without the app shell (sign-in) on a rotated iPhone scrolls to the field: before, it stayed under the keys.
+- The bottom drawer (`UDrawer`) sits above the keyboard. Keep the offset from the bar at the bottom of the screen yourself: `--safe-bottom`.
+- In landscape in an iPhone tab, where less than 100 px is visible above the keys, the app shell no longer shrinks: the field hid under the header.
+- The strip by which iOS colors the status bar lies under windows: on the black photo viewer it was visible as a gray line.
 
 ## 3.5.0
 
-- **Новое: телефон и планшет.** Проекту на Nuxt UI экранная клавиатура больше не закрывает поле и не уводит шапку за край; каркас, окна, боковые
-  панели и уведомления отступают от выреза и полоски внизу, а строка состояния у значка на экране «Домой» меняет цвет вместе с темой.
-  Подробно — [docs/interface.md](docs/interface.md#телефон-и-планшет). Проверьте у себя:
-  - `h-screen`, `100dvh` и `min-h-svh` в каркасе и окнах замените на `var(--view-h)`, `env(safe-area-inset-*)` — на `--safe-*`;
-  - нужен манифест со `start_url`, иначе значок открывает страницу, с которой его добавили;
-  - отступы уже держите сами — `stack: { mobile: false }`.
+- **New: phone and tablet.** In a project on Nuxt UI the on-screen keyboard no longer covers the field or pushes the header off the edge; the app shell, windows, side
+  panels and toasts keep clear of the notch and the bar at the bottom, and the status bar of the Home Screen icon changes color with the theme.
+  Details: [docs/interface.md](docs/interface.md#phone-and-tablet). Check in your project:
+  - replace `h-screen`, `100dvh` and `min-h-svh` in the app shell and windows with `var(--view-h)`, `env(safe-area-inset-*)` with `--safe-*`;
+  - a manifest with `start_url` is needed, otherwise the icon opens the page it was added from;
+  - if you already keep the offsets yourself: `stack: { mobile: false }`.
 
 ## 3.4.0
 
-- **Страница входа легче, если макет в проекте один:** заводское `experimental.layoutChunk: false`. Она больше не качает меню и каркас ради
-  общих с макетом файлов: до первого показа на 13–28 % меньше JS. Файлов больше, а общий вес с фоновой предзагрузкой выше на
-  1–10 %. Уберите свой `layoutChunk` и свой `manualChunks`: второй молча отключает настройку. Есть бюджет критического пути — опустите его. Порядок
-  стилей макета и страницы может смениться: важно, если они спорят без `scoped`.
-- `/tables/filter-bar`: панель, которую проект убирает через `v-if` вместе с последним чипом, больше не бросает «Cannot read properties of
-  null». Обход с `v-show` можно снять.
+- **The sign-in page is lighter if the project has a single layout:** the default is `experimental.layoutChunk: false`. The page no longer downloads the menu and app shell for the sake of
+  files shared with the layout: 13–28% less JS before first display. There are more files, and the total weight with background preloading is
+  1–10% higher. Remove your own `layoutChunk` and your own `manualChunks`: the latter silently disables the setting. If you have a critical path budget, lower it. The order of
+  layout and page styles may change: this matters if they conflict without `scoped`.
+- `/tables/filter-bar`: a panel that the project removes with `v-if` together with the last chip no longer throws «Cannot read properties of
+  null». The `v-show` workaround can be removed.
 
 ## 3.3.0
 
-- **`useInfiniteRows`: новые строки встают, когда человек вернулся наверх прокруткой.** Плашка «N новых» оставалась висеть до щелчка по ней или до
-  следующего события.
-- **Гард `playwright`: одна версия браузера у всех.** `@playwright/test`, `playwright` и `playwright-core` — ровно той версии, что у пакета (сейчас
-  1.66.1), в корне и в своих пакетах. Вышла новая — её первым берёт пакет, проект — вслед за ним, вместе с версией.
+- **`useInfiniteRows`: new rows are inserted when the person has scrolled back to the top.** The «N новых» badge stayed up until it was clicked or until
+  the next event.
+- **Guard `playwright`: one browser version for everyone.** `@playwright/test`, `playwright` and `playwright-core` are exactly the version the package has (now
+  1.66.1), in the root and in your own packages. When a new one is released, the package takes it first, the project follows it, together with the version.
 
 ## 3.2.1
 
-- `/tables/filter-bar`: редактор числа и текста грузится, когда такой фильтр открыли. Странице, где все фильтры — списки, поле чисел не едет.
+- `/tables/filter-bar`: the number and text editor is loaded when such a filter is opened. A page where all filters are lists does not download the number field.
 
 ## 3.2.0
 
-- **Новое: `/tables/filter-bar` — `FilterBar`**, панель фильтров над таблицей на Nuxt UI: `<FilterBar :filters="filters" />` по `useFilters`.
-  Замените ею свой мегафильтр. `data-testid` `mega-filter-add`, `mega-filter-option-<ключ>`, `mega-filter-value-<ключ>-<значение>` и класс
-  `mega-filter-token` на чипе — прежние. Сервер не знает токенов периода — поставьте `presetAs="days"`. Нужен `@internationalized/date`.
-  Подпись периода и суммы на чипе теперь по-русски: `01.12.2026`, `1 000`. Подробно — [docs/tables.md](docs/tables.md#панель-фильтров).
-- **Новое: `/tables/sortable-header` — `createSortableHeader`**, заголовок `UTable` с сортировкой из `useListAddress`. Замените свой
-  `useSortableHeader`; у значка вместо слова добавьте четвёртым аргументом название колонки. Заголовок — `UButton`: тесты, которые ищут значок
-  по тегу, поправьте.
-- **Новое: `/money` — `formatByn` и знак белорусского рубля.** `css: ['@mttzzz/nuxt-stack/money/byn.css']` в `nuxt.config.ts` и класс `byn` на
-  элементе с суммой: вместо «BYN» виден знак, а копируется по-прежнему «BYN». Подробно — [docs/money.md](docs/money.md).
-- `/forms/dispute`: строка «Новый вариант» — `UAlert` вместо своей вёрстки: без полоски слева, значение не жирное. Тест, который искал слова в
-  `.dispute`, поправьте. Заглушке `UAlert` в компонентных
-  тестах нужны `actions`: кнопки теперь там.
-- `useSelectSearch`: `hasMore` — пришло ровно `initialLimit`, остальное найдёт только поиск. Скажите об этом под своим списком.
-- Home, End, PageUp и PageDown в `UInputNumber` двигают каретку, а не ставят `min`, `max` и ±10. Свой перехват этих клавиш уберите.
+- **New: `/tables/filter-bar`: `FilterBar`**, a filter panel above the table on Nuxt UI: `<FilterBar :filters="filters" />` over `useFilters`.
+  Replace your own mega filter with it. `data-testid` `mega-filter-add`, `mega-filter-option-<key>`, `mega-filter-value-<key>-<value>` and the class
+  `mega-filter-token` on the chip are the same as before. If the server does not know period tokens, set `presetAs="days"`. `@internationalized/date` is needed.
+  The period and amount label on the chip is now in Russian format: `01.12.2026`, `1 000`. Details: [docs/tables.md](docs/tables.md#filter-bar).
+- **New: `/tables/sortable-header`: `createSortableHeader`**, a `UTable` header with sorting from `useListAddress`. Replace your own
+  `useSortableHeader`; for an icon instead of a word, add the column name as the fourth argument. The header is a `UButton`: fix tests that look for the icon
+  by tag.
+- **New: `/money`: `formatByn` and the Belarusian ruble sign.** `css: ['@mttzzz/nuxt-stack/money/byn.css']` in `nuxt.config.ts` and the class `byn` on
+  the element with the amount: the sign is shown instead of «BYN», while «BYN» is still what gets copied. Details: [docs/money.md](docs/money.md).
+- `/forms/dispute`: the «Новый вариант» line is a `UAlert` instead of its own markup: no stripe on the left, the value is not bold. Fix a test that looked for words in
+  `.dispute`. A `UAlert` stub in component
+  tests needs `actions`: the buttons are there now.
+- `useSelectSearch`: `hasMore` means exactly `initialLimit` came back, only search will find the rest. Say so under your list.
+- Home, End, PageUp and PageDown in `UInputNumber` move the caret instead of setting `min`, `max` and ±10. Remove your own interception of these keys.
 
 ## 3.1.0
 
-- **`/sign-in/form`: код из письма предлагается сразу.** macOS показывала подсказку «Заполнить код из Почты» только после щелчка мимо ячеек и
-  обратно: курсор, поставленный скриптом после ответа сервера, она не считает. Теперь он встаёт внутри нажатия «Получить код», а щелчок в пустое
-  место страницы зовёт подсказку снова.
-- **`/sign-in/form`: адрес запоминается.** После входа он подставлен и выделен в следующий раз, поле названо логином для менеджеров паролей.
-- Тесту входа: ячейки кода появляются на странице вместе с запросом, до ответа сервера, но прозрачные. Ждите слов «Код отправлен»:
-  фокус в ячейке теперь раньше ответа. Снимок страницы входа в одном браузере дважды покажет подставленный адрес.
-  В форме кода есть второй `input[type="email"]`, спрятанный логин для менеджера паролей: поле адреса ищите по подписи.
+- **`/sign-in/form`: the code from the email is offered immediately.** macOS showed the «Заполнить код из Почты» suggestion only after a click outside the cells and
+  back: it does not count a cursor placed by a script after the server's response. Now the cursor is placed within the press of «Получить код», and a click on an empty
+  spot of the page calls up the suggestion again.
+- **`/sign-in/form`: the address is remembered.** After sign-in it is filled in and selected next time, and the field is named as a login for password managers.
+- For the sign-in test: the code cells appear on the page together with the request, before the server's response, but transparent. Wait for the words «Код отправлен»:
+  focus is now in the cell before the response. A screenshot of the sign-in page taken twice in one browser will show the filled-in address.
+  The code form has a second `input[type="email"]`, a hidden login for the password manager: find the address field by its label.
 
 ## 3.0.1
 
-- **`UInputNumber` больше не съедает точку.** В локали с запятой (`ru`) поле молча отбивало точку, а следующие цифры дописывало: из `12.50`
-  выходило 1250, вставленное `1234.56` пропадало. Теперь точка становится запятой, при вставке годятся и `1 234.56`, и `1,234.56`. Вставленное
-  `1.500` не угадывается — это и полторы тысячи, и полтора: поле остаётся пустым. Родное `<input type="number">` принимало обе записи, поэтому
-  менять его на `UInputNumber` можно только с этой версии.
+- **`UInputNumber` no longer swallows the decimal point.** In a locale with a comma (`ru`) the field silently rejected the point and appended the following digits: `12.50`
+  became 1250, a pasted `1234.56` disappeared. Now the point becomes a comma, and when pasting both `1 234.56` and `1,234.56` are accepted. A pasted
+  `1.500` is not guessed: it is both one and a half thousand and one and a half, so the field stays empty. The native `<input type="number">` accepted both notations, so
+  it can be replaced with `UInputNumber` only starting from this version.
 
 ## 3.0.0
 
-- **Удалено: `/sentry/alerts` — `defineSentryAlertHandler`.** Приёма алертов Sentry в пакете больше нет. Удалите у себя
-  `server/api/sentry-alert-webhook.post.ts` (с ней сборка упадёт), её тесты и строку в списке ручек, открытых гостю, `sentryWebhookSecret` в
-  `runtimeConfig` и `NUXT_SENTRY_WEBHOOK_SECRET` в `.env.test` и дорожке. Секрет в проде — последним, после выкатки. Токен бота и чат снимайте,
-  только если проект ничего больше не шлёт через `/telegram`. Отправка ошибок в Sentry и туннель от ручки не зависели.
-- **Подсказки `UTooltip` — узкой колонкой.** Готовая пишется одной строкой без предела ширины, и длинный текст тянулся через весь экран. Теперь
-  не шире 256 пикселей, с переносом строк; короткие выглядят как раньше. Настраивать нечего. Свои `content` и `text` в `ui.tooltip.slots`
-  (`app.config.ts`) заменяют заводские целиком: снимите их или повторите в `content` `h-auto min-h-6 max-w-64`. После обновления замените
-  `title` на `UTooltip`.
-- **Колесо мыши не меняет число** в поле с фокусом — ни в `UInputNumber`, ни в `<input type="number">`. Страница листается, фокус остаётся,
-  событий `blur` и `change` нет. Снимите `UTheme` с `disableWheelChange` вокруг `UApp` и свой плагин `number-wheel.client.ts`; тесты на колесо
-  оставьте.
-- [Интерфейс — компоненты Nuxt UI](docs/interface.md): чем заменить своё, ловушки, согласованные исключения.
+- **Removed: `/sentry/alerts`: `defineSentryAlertHandler`.** The package no longer receives Sentry alerts. In your project delete
+  `server/api/sentry-alert-webhook.post.ts` (the build fails with it), its tests and its line in the list of endpoints open to guests, `sentryWebhookSecret` in
+  `runtimeConfig` and `NUXT_SENTRY_WEBHOOK_SECRET` in `.env.test` and the lane. The secret in production goes last, after the rollout. Remove the bot token and chat
+  only if the project sends nothing else through `/telegram`. Sending errors to Sentry and the tunnel did not depend on the endpoint.
+- **`UTooltip` tooltips are a narrow column.** The stock one is written as a single line with no width limit, and long text stretched across the whole screen. Now it is
+  no wider than 256 pixels, with line wrapping; short ones look as before. There is nothing to configure. Your own `content` and `text` in `ui.tooltip.slots`
+  (`app.config.ts`) replace the default ones entirely: remove them or repeat `h-auto min-h-6 max-w-64` in `content`. After upgrading, replace
+  `title` with `UTooltip`.
+- **The mouse wheel does not change a number** in a focused field, neither in `UInputNumber` nor in `<input type="number">`. The page scrolls, focus stays,
+  there are no `blur` or `change` events. Remove the `UTheme` with `disableWheelChange` around `UApp` and your own `number-wheel.client.ts` plugin; keep the tests for the wheel.
+- [Интерфейс — компоненты Nuxt UI](docs/interface.md): what to replace your own with, pitfalls, agreed exceptions.
 
 ## 2.6.0
 
-- **Новое: `/forms/dispute` — `EditDispute`**, строка под полем формы правки. Поле изменили и человек, и кто-то другой — под ним видно новое
-  значение, «Взять» подставляет его, «Вернуть мой» возвращает набранное. Раньше отказ лишь говорил, что поле изменили. Поставьте строку под
-  каждым полем форм на `useEditForm`; чужому `id` дайте слова через `text`. Подробно — [docs/forms.md](docs/forms.md).
-- `useSelectSearch`: `labelOf(value)` — название значения, не выбирая его; чего нет в выдаче, дочитывает. Для `text` у `EditDispute`.
-- `useEditForm`: `disputes`, `take`, `restore` — то же для своего вида. Коллега вернул прежнее значение уже после отказа — «Сохранить» проходит
-  сразу.
-- **Гард `imgproxy`, если он читает бакет по `https://`:** в проде нужны `IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES: 'true'` и
-  `IMGPROXY_MAX_REDIRECTS: '0'`, а не `'false'`. Изнутри кластера адрес DigitalOcean Spaces частный, и с запретом imgproxy отвечал 404 на каждое
-  фото. Чужое он по-прежнему не прочитает: источник — один бакет, редиректы выключены. У `s3://` правило прежнее.
+- **New: `/forms/dispute`: `EditDispute`**, a line under an edit form field. If both the person and someone else changed the field, the new
+  value is visible under it, «Взять» puts it in, «Вернуть мой» brings back what was typed. Before, the rejection only said that the field had been changed. Put the line under
+  every field of forms on `useEditForm`; for someone else's `id` provide words through `text`. Details: [docs/forms.md](docs/forms.md).
+- `useSelectSearch`: `labelOf(value)` is the label of a value without selecting it; what is not in the results it fetches additionally. For `text` of `EditDispute`.
+- `useEditForm`: `disputes`, `take`, `restore`: the same for your own presentation. If a colleague restored the previous value after the rejection, «Сохранить» goes through
+  immediately.
+- **Guard `imgproxy`, if it reads the bucket over `https://`:** production needs `IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES: 'true'` and
+  `IMGPROXY_MAX_REDIRECTS: '0'`, not `'false'`. From inside the cluster the DigitalOcean Spaces address is private, and with the ban imgproxy returned 404 for every
+  photo. It still will not read anything foreign: the source is one bucket, redirects are off. For `s3://` the rule is unchanged.
 
 ## 2.5.0
 
-- **Новое: `/forms` — `useEditForm`**: форма правки отправляет только изменённое, сливает новые данные с набранным, а о чужой правке того же поля
-  человек узнаёт до того, как её затрёт. Замените ею свои решения и формы, которые шлют запись целиком. Подробно — [docs/forms.md](docs/forms.md).
-- **Новое: `assertNotStale` и `staleRecordError`** в `/errors/server` — 409 `STALE_RECORD`. Свои копии удалите.
-- **Новое: `updateSessionUser`** в `/access/client` — своя правка профиля видна сразу, до ответа `/get-session`.
-- Журнал и события Sentry: `token=…`, `password=…` скрыты и в своём тексте, вне адреса.
-- Необработанный отказ промиса — одна запись в журнале вместо трёх: две лишние печатал Sentry SDK. Проекту со своим входом сервера нужен
-  `captureProcessErrors`, иначе такая ошибка видна только в Sentry.
+- **New: `/forms`: `useEditForm`**: an edit form sends only what was changed, merges fresh data with what has been typed, and the person learns of someone else's edit to the same field before overwriting it. Replace your own solutions, and forms that send the whole record, with it. Details: [docs/forms.md](docs/forms.md).
+- **New: `assertNotStale` and `staleRecordError`** in `/errors/server`: 409 `STALE_RECORD`. Delete your own copies.
+- **New: `updateSessionUser`** in `/access/client`: your own profile edit is visible immediately, before `/get-session` responds.
+- Log and Sentry events: `token=…`, `password=…` are hidden in your own text too, outside a URL.
+- An unhandled promise rejection is one log record instead of three: the Sentry SDK printed the two extra ones. A project with its own server entry needs `captureProcessErrors`, otherwise such an error is visible only in Sentry.
 
 ## 2.4.0
 
-- **Новое: `stack.sentry.client: false`** — ошибки только сервера, для сайта без JavaScript: без скрипта в `<head>`, туннеля и `@sentry/vue`. Как
-  настроить такой сайт — в [README](README.md#сайт-без-javascript).
-- `@sentry/vue` — необязательный сосед. С браузерным Sentry он по-прежнему нужен, и без него сборка падает с объяснением.
-- Гард `checkScripts` ждёт `@mttzzz/vue-typecheck` `v0.3.1`: на Windows прежний не находил ни одного `.vue` и был зелёным. Поднимите версию.
+- **New: `stack.sentry.client: false`**: server errors only, for a site without JavaScript: no script in `<head>`, no tunnel and no `@sentry/vue`. How to set up such a site: see [README](README.md#site-without-javascript).
+- `@sentry/vue` is an optional peer dependency. With browser Sentry it is still required, and without it the build fails with an explanation.
+- The `checkScripts` guard expects `@mttzzz/vue-typecheck` `v0.3.1`: on Windows the previous one found no `.vue` files at all and was green. Raise the version.
 
-- Журнал и события Sentry: ключ, токен и подпись в параметрах адреса скрыты и в своём тексте (`GET https://…?api_key=… failed`), а не только в
-  ошибках `$fetch`.
-- `stack.deployGuard` за CDN: вкладка, которая до CDN не дотянулась и работает со своего адреса, переживает и следующие выкатки. Раньше каждая
-  давала ей 404 и перезагрузку, а набранное терялось. Прежний чанк сервер берёт с CDN сам, настраивать нечего; поду со своей `networkPolicy`
-  нужен доступ к CDN.
-- Необработанная ошибка процесса (`[unhandledRejection] …`) — тоже одна строка без секретов: раньше её печатали мимо чистки. Проекту со своим
-  входом сервера — `captureProcessErrors` из `/server/process-errors`.
-- `publish-assets`: нет связи с хранилищем (сбой DNS у раннера) — заливка ждёт её до 5 минут, а не роняет выкатку через секунду.
-- `test:down`: `test:server` завершается кодом 0, даже если сервер погашен раньше него.
+- Log and Sentry events: a key, token and signature in URL parameters are hidden in your own text too (`GET https://…?api_key=… failed`), not only in `$fetch` errors.
+- `stack.deployGuard` behind a CDN: a tab that could not reach the CDN and runs from its own address survives subsequent rollouts too. Previously each one gave it a 404 and a reload, and what had been typed was lost. The server gets the previous chunk from the CDN itself, nothing to configure; a pod with its own `networkPolicy` needs access to the CDN.
+- An unhandled process error (`[unhandledRejection] …`) is also one line without secrets: previously it was printed bypassing the scrubbing. A project with its own server entry: `captureProcessErrors` from `/server/process-errors`.
+- `publish-assets`: no connection to the storage (a DNS failure on the runner): the upload waits for it up to 5 minutes instead of failing the rollout after a second.
+- `test:down`: `test:server` exits with code 0 even if the server was stopped before it.
 
 ## 2.3.0
 
-Новые правила гардов; на проде меняются журнал и события Sentry.
+New guard rules; on production the log and Sentry events change.
 
-- **Секрет прячется и по имени поля**, в журнале и в событиях Sentry: `token`, `password`, `secret`, `authorization`, `cookie`, `apiKey`, `otp` и
-  составные (`accessToken`, `x-api-key`, `SMTP_PASS`), в том числе внутри JSON-строки, и пароль в адресе `postgresql://user:пароль@host`. Раньше они
-  были видны. Пустая строка видна и сейчас: «токен не задан».
-- **Строка базы в отказе Postgres** скрыта: в `detail` он пишет её целиком (`Failing row contains (…)`), а у таблицы сессий там действующий токен. Имена
-  столбцов, таблицы и ограничения видны: `Key (email)=([Filtered]) already exists`.
-- **Журнал прода: любая `console.*` — одной строкой и без секретов**, а не только логгер. h3 и Better Auth печатают непойманную ошибку сами, в
-  десятки строк и целиком. Работает там, где включён `stack.sentry`. Тест собранного сервера, который ищет такую печать по строкам, поправьте.
-- **Гард `checkScripts`: `lint:vue`** — `vue-typecheck lint -p .nuxt/tsconfig.app.json`, в pre-push после `typecheck`. `bun lint` в `.vue` правил с типами
-  не выполняет и об этом молчит: забытый `await` в компоненте не видел никто. Поднимите `@mttzzz/vue-typecheck` до `v0.3.0`, добавьте команду и разберите
-  находки: это код страниц, правки идут через полный прогон.
-- Гарды `dockerfiles`, `migrationJob`, `bunVersion` понимают проект без `Dockerfile.host` (`build_mode: docker`): проверяют `Dockerfile` и `.dockerignore`.
-- `deployWorkflows: { manual: 'почему' }` — приложение выкатывают только руками. Гард следит, что `push` не вернулся.
-- `oxlint.json`: послабления для тестов действуют и в `*.test.tsx`. Комментарии в нём и в `oxlint.program.json` — на английском. Копии обновите.
+- **A secret is also hidden by field name**, in the log and in Sentry events: `token`, `password`, `secret`, `authorization`, `cookie`, `apiKey`, `otp` and compound ones (`accessToken`, `x-api-key`, `SMTP_PASS`), including inside a JSON string, and the password in an address `postgresql://user:пароль@host`. Previously they were visible. An empty string is still visible: it tells you "the token is not set".
+- **A database row in a Postgres rejection** is hidden: in `detail` it writes the whole row (`Failing row contains (…)`), and in the sessions table that includes a live token. Column, table and constraint names are visible: `Key (email)=([Filtered]) already exists`.
+- **Production log: any `console.*` is one line and without secrets**, not only the logger. h3 and Better Auth print an uncaught error themselves, in dozens of lines and in full. Works where `stack.sentry` is enabled. Fix a test of the built server that searches such output line by line.
+- **Guard `checkScripts`: `lint:vue`**: `vue-typecheck lint -p .nuxt/tsconfig.app.json`, in pre-push after `typecheck`. `bun lint` does not run type-aware rules in `.vue` and says nothing about it: nobody saw a forgotten `await` in a component. Raise `@mttzzz/vue-typecheck` to `v0.3.0`, add the command and go through the findings: this is page code, changes go through a full run.
+- The `dockerfiles`, `migrationJob`, `bunVersion` guards understand a project without `Dockerfile.host` (`build_mode: docker`): they check `Dockerfile` and `.dockerignore`.
+- `deployWorkflows: { manual: 'почему' }`: the application is rolled out only by hand. The guard makes sure `push` has not come back.
+- `oxlint.json`: the relaxations for tests apply in `*.test.tsx` too. Comments in it and in `oxlint.program.json` are in English. Update your copies.
 
 ## 2.2.0
 
-Новые правила гардов: проверки у всех проектов одинаковые. После обновления они покраснеют почти у каждого проекта; на прод не влияют.
+New guard rules: the checks are the same for all projects. After the update they will turn red in almost every project; production is not affected.
 
-- **Гард `checkScripts`: линт, формат и типы — одними командами** и все перед пушем. Скопируйте `scripts` из [docs/checks.md](docs/checks.md), поднимите
-  `@mttzzz/vue-typecheck` до `v0.2.1`, уберите другие линтеры и форматтеры.
-- **Гард `lintConfig`: основа — общий `oxlint.json`, и линт видит весь код**, тесты и скрипты тоже. Уберите их из `ignorePatterns`; чужое и сгенерированное
-  назовите с причиной: `lintConfig: { ignored }`. Начните с `no-floating-promises`, руками, через `await`: свой помощник без него зелёный при любой поломке.
-- **`lint:fix` — без `--fix-suggestions`**: тот прятал забытый `await` под `void` и менял исходный объект вместо копии (`Object.assign` в `map`). Просмотрите `void …` в тестах, их могла поставить автоправка. Порядок
-  перевода — в [docs/checks.md](docs/checks.md).
-- **Гард `lintConfig`: общие правила не ослаблены.** Снятое или пониженное правило верните или назовите с причиной: `lintConfig: { weakened }`.
-- `oxlint.program.json` — добавка к `oxlint.json` для программ командной строки и служб без Nuxt: разрешает `no-console` и `no-await-in-loop`.
-- `oxlint.json` больше не держит `oxc/no-map-spread`: правило советовало менять исходный объект. Прежние `Object.assign(item, …)` в `map` просмотрите там,
-  где объект ещё кому-то нужен: в кеше запросов, в общей константе, в образце теста.
-- `oxlint.json` снимает для тестов и скриптов правила, которые в них норма. Комментарии `oxlint-disable`, ставшие лишними, линт назовёт сам.
-- Серверный логгер пишет в проде одну запись одной строкой: `[jobs] упало { queue: "mail", attempt: 2 }`, стек ошибки — через `\n`, без кадра
-  исходника. Раньше сборщик логов резал запись на строки, и по сообщению не находились её поля. Запрос к журналу или правило алерта, которые ищут поле
-  отдельной строкой, поправьте.
-- `createCodeQuota({ db })` — предел писем с общим счётчиком в Postgres, для нескольких подов без Redis. Таблицу ставит шаг мигратора `codeQuotaSchema()` из
-  `/better-auth/migrate`. Со счётчиком в памяти предел у каждого пода свой.
-- `/access/server` отдаёт `refuseUnstorable(event, handler)` — для своей обёртки поверх `protect`: нулевой байт, дошедший до Postgres, — 400, а не 500.
+- **Guard `checkScripts`: lint, format and types with the same commands** and all of them before push. Copy `scripts` from [docs/checks.md](docs/checks.md), raise `@mttzzz/vue-typecheck` to `v0.2.1`, remove other linters and formatters.
+- **Guard `lintConfig`: the base is the shared `oxlint.json`, and the linter sees all the code**, tests and scripts too. Remove them from `ignorePatterns`; name third-party and generated code with a reason: `lintConfig: { ignored }`. Start with `no-floating-promises`, by hand, with `await`: your own helper without it is green no matter what breaks.
+- **`lint:fix` without `--fix-suggestions`**: that flag hid a forgotten `await` under `void` and mutated the source object instead of a copy (`Object.assign` in `map`). Look through `void …` in tests, the autofix may have put them there. The migration order is in [docs/checks.md](docs/checks.md).
+- **Guard `lintConfig`: the shared rules are not weakened.** Restore a removed or downgraded rule, or name it with a reason: `lintConfig: { weakened }`.
+- `oxlint.program.json` is an addition to `oxlint.json` for command-line programs and services without Nuxt: it allows `no-console` and `no-await-in-loop`.
+- `oxlint.json` no longer enforces `oxc/no-map-spread`: the rule advised mutating the source object. Look through existing `Object.assign(item, …)` in `map` where someone else still needs the object: in the query cache, in a shared constant, in a test fixture.
+- `oxlint.json` turns off, for tests and scripts, the rules whose violations are normal there. The lint itself will name the `oxlint-disable` comments that have become unnecessary.
+- The server logger writes one record as one line in production: `[jobs] упало { queue: "mail", attempt: 2 }`, the error stack joined with `\n`, without the source code frame. Previously the log collector cut a record into lines, and its fields could not be found by the message. Fix a log query or alert rule that looks for a field as a separate line.
+- `createCodeQuota({ db })`: a limit on emails with a shared counter in Postgres, for several pods without Redis. The table is created by the migrator step `codeQuotaSchema()` from `/better-auth/migrate`. With an in-memory counter each pod has its own limit.
+- `/access/server` exports `refuseUnstorable(event, handler)`, for your own wrapper on top of `protect`: a null byte that reached Postgres gives 400, not 500.
 
 ## 2.1.1
 
-- `/sign-in/form`: ячейки кода и поле адреса краснеют, только когда сервер отверг сам код или адрес. Обрыв, лимит и сбой сервера — отдельной строкой под
-  полем: введённое ещё годно. Для своей формы — `isEmailRejected` в `useOtpSignIn`.
-- `/sign-in/form` проверяет адрес тем же правилом, что Better Auth: о запятой в конце или двух точках говорит сразу, без запроса.
-- `/sign-in/form`: отказ по пределу говорит, сколько ждать, и на шаге адреса, а не только у кнопки повтора.
-- `/sign-in/form`: у названия больше не срезает хвосты букв, если они у шрифта длинные.
-- `/access/server`: нулевой байт, дошедший до Postgres из тела, адреса или имени файла, — 400 «Недопустимый символ в запросе» вместо 500 и события в
-  Sentry. Действует под `defineProtectedEventHandler` и `defineAuthenticatedEventHandler`.
+- `/sign-in/form`: the code cells and the address field turn red only when the server rejected the code or the address itself. A dropped connection, a rate limit and a server failure are shown on a separate line under the field: what was entered is still valid. For your own form: `isEmailRejected` in `useOtpSignIn`.
+- `/sign-in/form` checks the address by the same rule as Better Auth: it reports a trailing comma or two dots immediately, without a request.
+- `/sign-in/form`: a refusal due to the limit says how long to wait at the address step too, not only next to the resend button.
+- `/sign-in/form`: the title no longer has its letter descenders cut off when the font has long ones.
+- `/access/server`: a null byte that reached Postgres from the body, the URL or a file name gives 400 «Недопустимый символ в запросе» instead of 500 and a Sentry event. Applies under `defineProtectedEventHandler` and `defineAuthenticatedEventHandler`.
 
 ## 2.1.0
 
-- **Новое: `/sign-in/form` — страница входа целиком** на Nuxt UI: адрес, код, отказы под полем, повтор, возврат, светлая тема. От проекта — название или
-  логотип, фон и вызовы клиента. Замените ею `signin.vue` вместе со своими стилями, проверкой адреса и подписью паузы. Что изменится для людей:
-  код уходит сам на шестой цифре, под ним — «Проверьте папку «Спам»» (`codeHint`), причина отказа стоит под полем, а не в тосте. Макету страницы — `layout: false`;
-  плагин сессии, который узнаёт страницу входа по макету, переведите на `access: 'public'`.
-- **Новое: `/mail/code-letter` — письмо с кодом**: тема, HTML и текст, без зависимостей. Замените им свой шаблон; если других писем нет, `nuxt-email-renderer`
-  больше не нужен.
-- **Новое: `createCodeQuota` в `/better-auth`** — предел писем с кодом на адрес, 10 в час и 30 в сутки. Лимитер Better Auth адресата не знает. Подключите в
-  `hooks.before`.
-- `/sign-in`: адрес, который не принял Better Auth (`INVALID_EMAIL`: запятая в конце, две точки), назван ошибкой в адресе, а не «Не удалось отправить код».
-- `/test/component`: `mockNuxtRuntime` и файл `stubs` подменяют и `nuxt/app` — его берут библиотеки; `ref` на компонент из `#components` ведёт на
-  зарегистрированный тестом.
-- Подробно — [docs/sign-in.md](docs/sign-in.md).
+- **New: `/sign-in/form`: the whole sign-in page** on Nuxt UI: address, code, refusals under the field, resend, return, light theme. From the project: the name or logo, the background and the client calls. Replace `signin.vue`, along with your own styles, address check and pause caption, with it. What changes for people: the code is submitted by itself on the sixth digit, below it is «Проверьте папку «Спам»» (`codeHint`), the reason for a refusal is under the field, not in a toast. For the page layout: `layout: false`; switch a session plugin that recognizes the sign-in page by its layout to `access: 'public'`.
+- **New: `/mail/code-letter`: the email with the code**: subject, HTML and text, without dependencies. Replace your own template with it; if there are no other emails, `nuxt-email-renderer` is no longer needed.
+- **New: `createCodeQuota` in `/better-auth`**: a limit on code emails per address, 10 per hour and 30 per day. The Better Auth limiter does not know the recipient. Hook it into `hooks.before`.
+- `/sign-in`: an address that Better Auth did not accept (`INVALID_EMAIL`: a trailing comma, two dots) is reported as an error in the address, not as «Не удалось отправить код».
+- `/test/component`: `mockNuxtRuntime` and the `stubs` file replace `nuxt/app` too, which libraries use; a `ref` to a component from `#components` leads to the one registered by the test.
+- Details: [docs/sign-in.md](docs/sign-in.md).
 
 ## 2.0.3
 
-- `/operations`: когда ручка передала `body`, длина настоящего тела в базу не пишется: в нём бывает секрет.
-- `/tables`: смена поиска, сортировки или фильтра с конца списка больше не просит сразу и вторую страницу.
-- `/sessions` работает и без плагина `admin` Better Auth: колонка `impersonatedBy` необязательна.
-- `/sign-in`: `useOtpSignIn` отдаёт `digits` — код числами. **Поставьте `UPinInput` `type="number"` и `v-model="digits"`**: без этого телефон открывает
-  буквенную клавиатуру, а вставленный «012 340» теряет последнюю цифру.
-- Sentry: отметка сеанса для Release Health уходит раз на загрузку страницы, а не на каждую смену адреса вместе с поиском и фильтрами. Запросов в
-  туннель станет заметно меньше; число сеансов в Release Health упадёт, это не потеря людей.
+- `/operations`: when the endpoint passed `body`, the length of the real body is not written to the database: it can contain a secret.
+- `/tables`: changing the search, sort or filter from the end of the list no longer immediately requests the second page too.
+- `/sessions` also works without the Better Auth `admin` plugin: the `impersonatedBy` column is optional.
+- `/sign-in`: `useOtpSignIn` returns `digits`, the code as numbers. **Give `UPinInput` `type="number"` and `v-model="digits"`**: without this the phone opens
+  a letter keyboard, and a pasted «012 340» loses the last digit.
+- Sentry: the session mark for Release Health is sent once per page load, not on every change of the address, including search and filter changes. There will be noticeably
+  fewer requests to the tunnel; the number of sessions in Release Health will drop, this is not a loss of people.
 
 ## 2.0.2
 
-- **`/access/server`: вышедшего из «войти как» и вошедшего заново больше не выбрасывает на форму входа.** Запоздавший запрос с прежней cookie получал
-  401 вместе с её удалением, и оно стирало новую. Теперь 401 обёрток не несёт `Set-Cookie`; мёртвую cookie убирает `/get-session`. Продление
-  живой сессии уходит как раньше. Тест, который ждёт удаления cookie в 401 своей ручки, поправьте.
-- Пакет объявил `sideEffects`: импорт одной функции больше не тянет в сборку всю часть. `clearListCache` на старте приложения раньше вносил в
-  entry строки, фильтры и поиск селекта.
-- `/tables`: после смены фильтра зависший запрос прежней выборки держит новую не дольше 3 секунд, раньше — до 20.
-- `/tables`: `suspendInvalidation(ms, { drop: true })` выбрасывает эхо своей правки, а не откладывает его.
-- `/tables`: пустой переключатель (`?status=` в адресе или `''` со страницы) — это «все», в запрос он не уходит.
+- **`/access/server`: someone who left «войти как» and signed in again is no longer thrown back to the sign-in form.** A late request with the old cookie got
+  a 401 along with its deletion, and that erased the new one. Now the wrappers' 401 carries no `Set-Cookie`; a dead cookie is removed by `/get-session`. Renewal
+  of a live session is sent as before. Fix any test that expects the cookie deletion in the 401 of its own endpoint.
+- The package has declared `sideEffects`: importing one function no longer pulls the whole part into the build. `clearListCache` at application startup used to bring
+  the rows, the filters and the select's search into the entry.
+- `/tables`: after a filter change, a hung request of the previous selection holds up the new one for no more than 3 seconds; before, up to 20.
+- `/tables`: `suspendInvalidation(ms, { drop: true })` discards the echo of your own edit instead of deferring it.
+- `/tables`: an empty toggle (`?status=` in the address or `''` from the page) means "all", it is not sent in the request.
 
 ## 2.0.1
 
-- `/operations/client`: вкладка забывает ключ через 10 минут после последней попытки. Раньше такое же действие час спустя (снова «ок» в чат)
-  получало ответ прежнего, если тот до вкладки не дошёл: человек видел «готово», а действие не выполнялось.
-- `/operations`: `runOnce`, `runOnceInTransaction`, `replayOperation` и `operationKey` принимают и событие `nuxt/server`, и собранное руками в тесте.
-- **`/sessions`: `revoke(user, current, id)`** — вторым аргументом теперь `event.context.session`. `revoke` и `revokeOthers` из уже завершённой сессии
-  отвечают 401: с `session.cookieCache` она ещё до 5 минут проходила обёртку ручки и могла завершить живые сессии человека.
-  В [docs/sessions.md](docs/sessions.md) бан кончает сессии из хука `user.update.after` (после `banUser` список уже пуст), а `endImpersonated` зовут
-  по правам новой роли, а не по факту её смены.
-- `/sessions/device`: версия iOS у Edge — полная; встроенные браузеры Instagram, Facebook и Google названы по имени, без версии.
-- `/version`: ошибка, которую показал блоком `<NuxtErrorBoundary>`, больше не перезагружает вкладку: набранное рядом терялось.
-- `/query`: страница, открытая уже без сети, перечитывает упавшее, когда сеть вернулась.
-- `/errors`: `describeFailure` не теряет `details` и слова отказа, брошенного в том же процессе (`createAppError`, `createError`).
-- `/lists`: `runSelect({ query, user }, options)` — селект для ручки со своей обёрткой, как `runList`; `dayBounds({ from, to }, zone)` — дни фильтра
-  моментами `[from, to)` для сервиса, который фильтрует сам.
-- `/tables`: у списков с `strategy: 'offset'` строка на стыке страниц больше не пропадает, когда список обновился, пока ехала следующая страница.
-- `/live/redis`: короткий обрыв Redis больше не заводит событие в Sentry. О долгом сообщает клиент Redis.
-- Текст 404 на неизвестный `/api/**` понятен и чужой системе, ошибившейся адресом. Код `ROUTE_NOT_FOUND` прежний.
-- `/test/unit`: `allowDatabase({ direct: 'хост:порт' })` открывает файлу и прямой адрес базы мимо пулера — для ролей, которые заводит сам тест.
-- `/test/component`: `$fetch` из файла `stubs` получают и `/tables` с `/operations/client`, как из `mockNuxtRuntime`.
+- `/operations/client`: the tab forgets the key 10 minutes after the last attempt. Before, the same action an hour later (sending «ок» to the chat again)
+  got the response of the previous one if that response had not reached the tab: the person saw «готово», but the action was not performed.
+- `/operations`: `runOnce`, `runOnceInTransaction`, `replayOperation` and `operationKey` accept both a `nuxt/server` event and one assembled by hand in a test.
+- **`/sessions`: `revoke(user, current, id)`**: the second argument is now `event.context.session`. `revoke` and `revokeOthers` from an already ended session
+  answer 401: with `session.cookieCache` it still passed the endpoint wrapper for up to 5 minutes and could end the person's live sessions.
+  In [docs/sessions.md](docs/sessions.md) a ban ends sessions from the `user.update.after` hook (after `banUser` the list is already empty), and `endImpersonated` is called
+  according to the permissions of the new role, not on the mere fact that the role changed.
+- `/sessions/device`: the iOS version for Edge is full; the in-app browsers of Instagram, Facebook and Google are named, without a version.
+- `/version`: an error shown by a `<NuxtErrorBoundary>` block no longer reloads the tab: what had been typed next to it was lost.
+- `/query`: a page opened already without network rereads what failed once the network is back.
+- `/errors`: `describeFailure` does not lose `details` and the words of a refusal thrown in the same process (`createAppError`, `createError`).
+- `/lists`: `runSelect({ query, user }, options)` is a select for an endpoint with its own wrapper, like `runList`; `dayBounds({ from, to }, zone)` gives the filter days
+  as instants `[from, to)` for a service that filters on its own.
+- `/tables`: in lists with `strategy: 'offset'`, a row at the boundary between pages no longer disappears when the list was refreshed while the next page was on its way.
+- `/live/redis`: a short Redis disconnect no longer creates an event in Sentry. A long one is reported by the Redis client.
+- The 404 text for an unknown `/api/**` is also understandable to an external system that got the address wrong. The code `ROUTE_NOT_FOUND` is the same.
+- `/test/unit`: `allowDatabase({ direct: 'хост:порт' })` also opens to the test file the direct database address, bypassing the pooler, for roles that the test creates itself.
+- `/test/component`: `/tables` and `/operations/client` also get `$fetch` from the `stubs` file, as from `mockNuxtRuntime`.
 
 ## 2.0.0
 
-Одиннадцать новых частей вместо копий в проектах. Новый подпуть, который не импортировали, ничего не меняет.
+Eleven new parts instead of copies in the projects. A new subpath that has not been imported changes nothing.
 
-**Меняется само, без единой строки в проекте:**
+**Changes on its own, without a single line in the project:**
 
-- приложение во фрейме перестаёт открываться, пока не задан `stack.headers.frameAncestors`: защитные заголовки включены сразу;
-- `$fetch` приложения больше не повторяет запросы;
-- неизвестный `/api/**` отвечает 404 вместо 200 с HTML;
-- сборку опрашивает пакет, а не Nuxt;
-- статика сжимается, а новые гарды могут покраснеть;
-- у сессии запроса появился `id`: тип `SessionRead` его требует, добавьте `session.id` подделкам в своих тестах;
-- команда Redis без ответа 5 секунд рвёт соединение (`createRedisClient`): `BLPOP` и `XREAD BLOCK` нужен свой `socketTimeout`;
-- выключение ждёт работу, оставленную через `event.waitUntil`.
+- an app in a frame stops opening until `stack.headers.frameAncestors` is set: the security headers are enabled immediately;
+- the app's `$fetch` no longer retries requests;
+- an unknown `/api/**` answers 404 instead of 200 with HTML;
+- the package polls the build, not Nuxt;
+- static assets are compressed, and the new guards may turn red;
+- the request session got an `id`: the `SessionRead` type requires it, add `session.id` to the fakes in your tests;
+- a Redis command with no response for 5 seconds drops the connection (`createRedisClient`): `BLPOP` and `XREAD BLOCK` need their own `socketTimeout`;
+- shutdown waits for work left through `event.waitUntil`.
 
-### Заводские настройки, заголовки, линтер и новые гарды
+### Factory settings, headers, linter and new guards
 
-- **Новое: заводские настройки.** Модуль сам ставит пресет `bun`, выключает автоимпорт сервера, добавляет `modules/**` в `nitro.ignore` и `bun`
-  в `builtinModules`, сжимает статику и сканирует иконки в `.ts`.
-  - Что поменять: убрать из `nuxt.config.ts` то, что повторяет эти значения.
-  - Кто статику не сжимал, теперь сжимает; не нужно — `nitro.compressPublicAssets: false`.
-- **Новое: защитные заголовки, включены сразу** (`stack.headers`).
-  - **Приложению во фрейме задайте `headers.frameAncestors`, иначе оно перестанет открываться.**
-  - Свой middleware, плагин или `routeRules` с этими заголовками больше не нужны; пока они есть, они главнее. **Убираете
-    строже пакетных — перенесите строгость в том же коммите:** было `DENY` или `'none'` — задайте `frameAncestors: ["'none'"]`, а HSTS с
-    `includeSubDomains; preload` оставьте своим заголовком: пакет ставит его без них.
-  - Своя `Content-Security-Policy` без `frame-ancestors` получит вторую, только с ним: браузер исполняет обе.
-- **Новое: общий конфиг линтера** `oxlint.json` для `extends`.
-- **Новое: гарды** `mutationFrames`, `iconNames`, `emailCase`, `devSignIn`, `laneReset`, `manifestReload`, `formatConfig`.
-  - `mutationFrames` включается настройкой; остальные работают сразу и могут покраснеть: чинить или `{ skip: 'причина' }`.
-  - `laneReset`: эталонные блоки добавляйте в свой `lanes/db-reset.sql`, а не заменяйте им файл — ваши блоки пропали бы.
-  - `laneContract` ищет токены ботов не только в `.env.test`, но и в `runtimeConfig` и коде `server/`: погасите найденный в `[env]`
-    дорожки или назовите в `laneContract.telegram` с причиной.
-  - `emailCase`: замена уникального индекса по `email` на `lower(email)` сломает `on conflict (email)`; прежний индекс с
-    `check email = lower(email)` проходит. Не засчитывает частичный (`.where`) и составной индекс: уникальность среди неудалённых — это `{ skip: 'причина' }`.
-- `lintConfig` понимает `extends`; с ним требует в самом конфиге `env`, `ignorePatterns` и `reportUnusedDisableDirectives`.
-- `serverImports` не требует `nitro.imports.autoImport: false` у проекта с этим модулем.
+- **New: factory settings.** The module itself sets the `bun` preset, turns off server auto-import, adds `modules/**` to `nitro.ignore` and `bun`
+  to `builtinModules`, compresses static assets and scans for icons in `.ts`.
+  - What to change: remove from `nuxt.config.ts` whatever repeats these values.
+  - Those who did not compress static assets now do; if that is not wanted, set `nitro.compressPublicAssets: false`.
+- **New: security headers, enabled immediately** (`stack.headers`).
+  - **Set `headers.frameAncestors` for an app in a frame, otherwise it will stop opening.**
+  - Your own middleware, plugin or `routeRules` with these headers are no longer needed; while they exist, they take precedence. **If what you remove
+    is stricter than the package's, carry the strictness over in the same commit:** if you had `DENY` or `'none'`, set `frameAncestors: ["'none'"]`, and keep HSTS with
+    `includeSubDomains; preload` as your own header: the package sets it without them.
+  - Your own `Content-Security-Policy` without `frame-ancestors` will get a second one, with only that: the browser enforces both.
+- **New: shared linter config** `oxlint.json` for `extends`.
+- **New: guards** `mutationFrames`, `iconNames`, `emailCase`, `devSignIn`, `laneReset`, `manifestReload`, `formatConfig`.
+  - `mutationFrames` is enabled by a setting; the rest work immediately and may turn red: fix it or use `{ skip: 'причина' }`.
+  - `laneReset`: add the reference blocks to your own `lanes/db-reset.sql` rather than replacing the file with them: your blocks would be lost.
+  - `laneContract` looks for bot tokens not only in `.env.test` but also in `runtimeConfig` and the `server/` code: in the lane's `[env]`, blank out any token it finds
+    or name it in `laneContract.telegram` with a reason.
+  - `emailCase`: replacing the unique index on `email` with one on `lower(email)` will break `on conflict (email)`; the old index with
+    `check email = lower(email)` passes. It does not count a partial (`.where`) or composite index: uniqueness among non-deleted rows is `{ skip: 'причина' }`.
+- `lintConfig` understands `extends`; with it, it requires `env`, `ignorePatterns` and `reportUnusedDisableDirectives` in the config itself.
+- `serverImports` does not require `nitro.imports.autoImport: false` from a project with this module.
 
-Подробно — [docs/defaults.md](docs/defaults.md).
+Details: [docs/defaults.md](docs/defaults.md).
 
-### Ошибки запросов и клиент vue-query
+### Request errors and the vue-query client
 
-- **Изменение поведения: `$fetch` приложения больше не повторяет запросы** (было: GET — один раз при обрыве, 408, 409, 425, 429, 500, 502–504).
-  Чтения мимо vue-query, которые полагались на этот повтор (таблицы, ленты, справочники), оберните в `retryRead`; свои `retry: false` в `queryFn`
-  можно убрать. Ищите и чтения с `retry: false` в настройках vue-query (`useQuery`, фабрики запросов): повторял их только `$fetch`, теперь не
-  повторит никто. `useFetch` и `useAsyncData` страницы, которую рисует сервер, тоже остались без повтора, и повторить за неё некому:
-  верните `retry: 1` в вызов. Оставить как было — `stack.keepFetchRetry: true`.
-- Новое: `/errors` — `describeFailure`, `createFailureText`, `MalformedResponseError`, `timeoutSignal`, `NETWORK_ERROR_MESSAGES`. Замените ими
-  свои разборы ошибки `$fetch` (`getFetchErrorMessage`, `classifyFetchError`, `getAppError` в браузере). Что изменится на экране:
-  - технические строки (`[GET] "/api/…": 503`, `Failed to fetch`, `Validation failed`) не показываются, `fallback` снова достижим;
-  - английский текст сервера без метки `data.code` не показывается; свои такие тексты переведите;
-  - POST без ответа говорит «неизвестно, выполнилось ли действие», а не «ошибка»;
-  - статус 500 на обрыве не выдумывается: у сбоя без ответа `status` нет;
-  - слова своего `throw new Error('…')` по-русски показываются (вид остаётся `bug`, в Sentry такая ошибка идёт, как шла): `catch` с
-    `error.message` замените на `failureText`, а служебные тексты не для человека («плагин ещё не выполнился») напишите по-английски;
-  - отмена (`aborted`, без слов) — только по погашенному сигналу запроса. Голый `AbortError` считается обрывом: свою отмену посреди ответа,
-    `navigator.share` и диалог файла проверяйте сами (`signal.aborted`, `error.name`) до `failureText`.
-- Новое: `/errors/server` — `createAppError` и семейство с прежними подписями, `conflictFromUnique`. Меняется только импорт. Отличия от копий:
-  - ошибка — `HTTPError` из h3 (была из `createError`): `statusCode`, `message`, `data` на местах, тело то же. В голом `bun test` обёртки
-    `nitro/h3` отдают текст и код, а не `unhandled`;
-  - `cause` — ровно переданная ошибка или `undefined`; `statusText`, заголовки и `unhandled` причины в ответ не берутся;
-  - `internalAppError` кладёт исходную ошибку в `cause`: в Sentry она видна связанной;
-  - `createAppError` не выдумывает `code`; подпись `unauthorizedAppError` — сообщение необязательно.
-- Новое: `/query` (нужен `@tanstack/vue-query`) — `createQueryClient`, `shouldRetry`, `retryRead`, `readAfterWrite`. Замените свой
-  `query-client.ts`. Что изменится:
-  - запись без сети отказывает сразу, а не ждёт и уходит сама;
-  - чтение без сети тоже отказывает сразу, без `isPaused`: панели «нет сети» переведите на `describeFailure(error).offline`; когда сеть
-    вернулась, упавшее перечитывается само (`refetchOnReconnect`), свежие данные не трогаются;
-  - свой `refetchOnReconnect` уберите: из `defaultOptions` пакет его не принимает, а `false` в отдельном `useQuery` оставит упавшее без сети
-    чтение с ошибкой навсегда;
-  - `staleTime` и `refetchOnReturn` надо задать;
-  - пауза повторов получает разброс 50–100 %, а срок запроса повторяется, как и обрыв.
-- Вес в brotli без `vue-query`: `/errors` — около 1,4 КБ, `/query` вместе с ним — около 1,9 КБ.
+- **Behavior change: the app's `$fetch` no longer retries requests** (before: GET once on a dropped connection, 408, 409, 425, 429, 500, 502–504).
+  Wrap reads outside vue-query that relied on this retry (tables, feeds, reference lists) in `retryRead`; your own `retry: false` in `queryFn`
+  can be removed. Also look for reads with `retry: false` in the vue-query settings (`useQuery`, query factories): only `$fetch` retried them, now
+  nobody will. `useFetch` and `useAsyncData` of a server-rendered page were also left without a retry, and there is nobody to retry for them:
+  put `retry: 1` back into the call. To leave things as they were: `stack.keepFetchRetry: true`.
+- New: `/errors`: `describeFailure`, `createFailureText`, `MalformedResponseError`, `timeoutSignal`, `NETWORK_ERROR_MESSAGES`. Replace with them
+  your own parsing of `$fetch` errors (`getFetchErrorMessage`, `classifyFetchError`, `getAppError` in the browser). What will change on screen:
+  - technical strings (`[GET] "/api/…": 503`, `Failed to fetch`, `Validation failed`) are not shown, `fallback` is reachable again;
+  - English server text without a `data.code` mark is not shown; translate your own texts of this kind;
+  - a POST without a response says «неизвестно, выполнилось ли действие», not «ошибка»;
+  - status 500 is not made up on a dropped connection: a failure without a response has no `status`;
+  - the words of your own `throw new Error('…')` in Russian are shown (the kind remains `bug`, such an error goes to Sentry as before): replace any `catch` that uses
+    `error.message` with `failureText`, and write internal texts not meant for a person («плагин ещё не выполнился») in English;
+  - cancellation (`aborted`, without words) is only by the request's aborted signal. A bare `AbortError` is treated as a dropped connection: check your own cancellation mid-response,
+    `navigator.share` and the file dialog yourself (`signal.aborted`, `error.name`) before `failureText`.
+- New: `/errors/server`: `createAppError` and its family with the previous signatures, `conflictFromUnique`. Only the import changes. Differences from the copies:
+  - the error is `HTTPError` from h3 (it was from `createError`): `statusCode`, `message`, `data` are in place, the body is the same. In a bare `bun test` the
+    `nitro/h3` wrappers return the text and code, not `unhandled`;
+  - `cause` is exactly the error passed in, or `undefined`; `statusText`, headers and `unhandled` of the cause are not taken into the response;
+  - `internalAppError` puts the original error into `cause`: in Sentry it is visible as linked;
+  - `createAppError` does not make up a `code`; in the signature of `unauthorizedAppError` the message is optional.
+- New: `/query` (requires `@tanstack/vue-query`): `createQueryClient`, `shouldRetry`, `retryRead`, `readAfterWrite`. Replace your own
+  `query-client.ts` with it. What will change:
+  - a write without network fails immediately instead of waiting and going out on its own;
+  - a read without network also fails immediately, without `isPaused`: switch the «нет сети» panels to `describeFailure(error).offline`; when the network
+    is back, what failed is reread on its own (`refetchOnReconnect`), fresh data is not touched;
+  - remove your own `refetchOnReconnect`: the package does not accept it from `defaultOptions`, and `false` in an individual `useQuery` will leave a read that failed
+    without network in error forever;
+  - `staleTime` and `refetchOnReturn` must be set;
+  - the pause between retries gets a 50–100 % spread, and a request timeout is retried, just like a dropped connection.
+- Size in brotli without `vue-query`: `/errors` about 1.4 KB, `/query` together with it about 1.9 KB.
 
-Подробно — [docs/errors.md](docs/errors.md).
+Details: [docs/errors.md](docs/errors.md).
 
-### Новая версия во вкладке и неизвестный `/api/**`
+### New version in the tab and unknown `/api/**`
 
-- `/version`: `useNewVersion({ notify, canReload? })` и `whenBuildChecked()`. Свой опрос сборки вместо опроса Nuxt: тот умирал на первом сбое
-  сети. Тост и перезагрузка — только когда все поды уже отдают новую сборку; после ошибки перезагружает лишь сломанная отрисовка, а не отказ
-  запроса, и подов она проверяет сразу. В entry — около 2,8 КБ brotli вместе с разбором отказа из `/errors`.
-- Полная загрузка на переходе после выкатки идёт, когда прежняя страница уже снята: страница с несохранённым больше не спрашивает дважды, а
-  новая не запрашивает данные в старом документе.
-- Неизвестный `/api/**` и чужой метод живого пути — JSON 404 `ROUTE_NOT_FOUND` вместо 200 с HTML. `guestAccess` эту ручку не обходит.
+- `/version`: `useNewVersion({ notify, canReload? })` and `whenBuildChecked()`. Its own build polling instead of Nuxt's: Nuxt's died on the first
+  network failure. The toast and the reload happen only when all pods already serve the new build; after an error, only broken rendering triggers a page reload, not a
+  failed request, and it checks the pods immediately. About 2.8 KB brotli in the entry, together with the failure parsing from `/errors`.
+- The full load on a navigation after a rollout happens when the previous page is already unmounted: a page with unsaved changes no longer asks twice, and
+  the new page does not request data in the old document.
+- An unknown `/api/**` and a wrong method on an existing path return a JSON 404 `ROUTE_NOT_FOUND` instead of a 200 with HTML. `guestAccess` does not bypass this endpoint.
 
-Что поменять в проекте:
+What to change in the project:
 
-- Свой опрос сборки, пробы подов, слушатели `app:manifest:update` с тостом или окном и их тесты — замените на `useNewVersion` и удалите. Хук
-  по-прежнему зовётся, когда поды сошлись на новой сборке.
-- `experimental.checkOutdatedBuildInterval`: интервал пакет больше не читает, строку с ним (и `false` для dev) уберите. `false` для прода
-  оставьте, пока не дали `canReload`: без неё переход полной загрузкой включится.
-- Свой `server/api/[...].ts` (или `[...path].ts`), который только отвечает 404, удалите: код ответа пакета — `ROUTE_NOT_FOUND`, поправьте тесты и клиент, которые
-  ждали свой.
-- Тесты, которые ждали 200 или HTML от неизвестного `/api/**`, теперь получают 404.
+- Your own build polling, pod probes, `app:manifest:update` listeners with a toast or modal, and their tests: replace with `useNewVersion` and delete. The hook
+  is still called when the pods have converged on the new build.
+- `experimental.checkOutdatedBuildInterval`: the package no longer reads the interval, remove the line with it (and the `false` for dev). Keep the `false` for prod
+  until you have passed `canReload`: without it the full-load navigation will turn on.
+- Delete your own `server/api/[...].ts` (or `[...path].ts`) that only responds with 404: the package's response code is `ROUTE_NOT_FOUND`, fix the tests and the client that
+  expected yours.
+- Tests that expected 200 or HTML from an unknown `/api/**` now get 404.
 
-Подробно — [docs/version.md](docs/version.md).
+Details: [docs/version.md](docs/version.md).
 
-### Вход по коду
+### Sign-in by code
 
-- `/sign-in` — новое: `authCall` (вызов Better Auth, который не бросает и не выдаёт отказ за успех) и `useOtpSignIn` (форма входа по коду).
-  Заменяют свои копии: обрыв сети на шаге кода больше не оставляет кнопку крутиться, английские тексты и тост с `Failed to fetch` уходят.
-  Вид формы остаётся ваш.
-- `/access/client`: `definePageMeta({ access: 'public' })` — открытая страница; `signInRedirect(to)` читает это сам. `required` работает
-  по-прежнему и главнее. Замените условие по макету или по адресу: пометьте открытые страницы (и страницу входа, если по признаку решает ещё
-  и ваш плагин сессии) и уберите второй аргумент.
-- `stack.access.publicPages` — открытые адреса страниц, добавленных модулями.
-- Гард `publicPages`: список открытых страниц с причинами. Пока ни одна страница не помечена и настройки нет, он зелёный; перешли на
-  `access: 'public'` — назовите их в `stackGuards`.
-- **Возврат после входа на `/api/…`** (`/access/client`): вкладка идёт на главную, а когда та показана, браузер открывает адрес. Раньше на
-  ответе-файле она оставалась на странице входа, и обновление качало файл снова. Свой обход (`external: true` для `/api/`) уберите.
-- Страница с `access: 'public'` и `ability` разом — ошибка.
+- `/sign-in` is new: `authCall` (a Better Auth call that does not throw and does not pass a failure off as success) and `useOtpSignIn` (the sign-in-by-code form).
+  They replace your own copies: a network drop at the code step no longer leaves the button spinning, and the English texts and the toast with `Failed to fetch` go away.
+  The look of the form remains yours.
+- `/access/client`: `definePageMeta({ access: 'public' })` is a public page; `signInRedirect(to)` reads this itself. `required` works
+  as before and takes precedence. Replace your condition that is based on the layout or the address: mark the public pages (and the sign-in page, if your session
+  plugin also decides by this flag) and remove the second argument.
+- `stack.access.publicPages`: public addresses of pages added by modules.
+- The `publicPages` guard: a list of public pages with reasons. While no page is marked and there is no setting, it is green; once you have moved to
+  `access: 'public'`, name them in `stackGuards`.
+- **Return to `/api/…` after sign-in** (`/access/client`): the tab goes to the home page, and when it is shown, the browser opens the address. Previously, on
+  a file response it stayed on the sign-in page, and a refresh downloaded the file again. Remove your own workaround (`external: true` for `/api/`).
+- A page with both `access: 'public'` and `ability` is an error.
 
-Подробно — [docs/sign-in.md](docs/sign-in.md).
+Details: [docs/sign-in.md](docs/sign-in.md).
 
-### Сессии и устройства
+### Sessions and devices
 
-- **Новое: `/sessions`** — `createSessions`: список без токенов, отзыв по `id` (чужой — 404), «выйти на других устройствах», конец всех сессий при бане и
-  удалении вместе с входами «как», открытыми этим человеком, потолок устройств и один `onEnded` для сокетов.
-- **Новое: `/sessions/device`** — `describeDevice(userAgent, platformVersion?)`.
-- **Новое: `CLOSED_AUTH_PATHS` и `REVOKE_OTHER_SESSIONS_PATH`** в `/better-auth`: `/list-sessions`, `/admin/list-user-sessions` и отзыв по токену отдают
-  404 через `disabledPaths`.
-- Что поменять проекту:
-  - свои ручки списка и отзыва заменить на `createSessions`; страница отзывает по `id` и узнаёт свою сессию по `current`, а не по токену;
-  - отзыв по токену в своём коде (`auth.api.revokeSession`) и кадры, называющие токен, перевести на `id` из `onEnded`;
-  - `disabledPaths: CLOSED_AUTH_PATHS`, а `REVOKE_OTHER_SESSIONS_PATH` — выпуском позже перехода на `revokeOthers`;
-  - после бана и удаления звать `endUser`, после записи роли без права на вход «как» — `endImpersonated`;
-  - в `onEnded` закрывать сокеты `session:<id>` из списка и канал `user:<userId>` (после `banUser` и удаления список пуст), а для выхода и ручек
-    Better Auth — тем же из хука `databaseHooks.session.delete.after`; код 4000, не 4401: иначе ответ, удаляющий cookie, может стереть только
-    что поставленную; подов несколько — `close` моста (`createLiveBridge` из `/live/redis` или свой): `live.close` действует только на своём;
-  - с `session.cookieCache` — проверять строку сессии в базе в `authorize` сокета, иначе отозванная сессия получает сокет без срока;
-  - свой разбор User-Agent (и `bowser`) заменить на `describeDevice`: вместо «Неизвестный браузер» — `null`, вместо `deviceType` — `kind`, значка нет,
-    версия браузера без хвоста нулей, а Windows и macOS без подсказки — без номера версии;
-  - свой middleware с `Accept-CH` удалить.
+- **New: `/sessions`** — `createSessions`: a list without tokens, revocation by `id` (someone else's is 404), "sign out on other devices", the end of all sessions on ban and
+  deletion together with the "sign in as" (impersonation) sessions opened by this person, a device limit and a single `onEnded` for sockets.
+- **New: `/sessions/device`** — `describeDevice(userAgent, platformVersion?)`.
+- **New: `CLOSED_AUTH_PATHS` and `REVOKE_OTHER_SESSIONS_PATH`** in `/better-auth`: `/list-sessions`, `/admin/list-user-sessions` and revocation by token return
+  404 via `disabledPaths`.
+- What the project should change:
+  - replace your own list and revocation endpoints with `createSessions`; the page revokes by `id` and recognizes its own session by `current`, not by token;
+  - move revocation by token in your own code (`auth.api.revokeSession`) and frames that name the token to the `id` from `onEnded`;
+  - `disabledPaths: CLOSED_AUTH_PATHS`, and `REVOKE_OTHER_SESSIONS_PATH` one release after the move to `revokeOthers`;
+  - after a ban or deletion call `endUser`, after writing a role without the right to "sign in as" another user (impersonation), call `endImpersonated`;
+  - in `onEnded` close the `session:<id>` sockets from the list and the `user:<userId>` channel (after `banUser` and deletion the list is empty), and for sign-out and Better Auth
+    endpoints do the same from the `databaseHooks.session.delete.after` hook; code 4000, not 4401: otherwise a response that deletes the cookie can erase the one just
+    set; with several pods, use the bridge's `close` (`createLiveBridge` from `/live/redis` or your own): `live.close` acts only on its own pod;
+  - with `session.cookieCache`, check the session row in the database in the socket's `authorize`, otherwise a revoked session gets a socket with no expiry;
+  - replace your own User-Agent parsing (and `bowser`) with `describeDevice`: `null` instead of «Неизвестный браузер», `kind` instead of `deviceType`, there is no icon,
+    the browser version has no trailing zeros, and Windows and macOS without a client hint have no version number;
+  - delete your own middleware with `Accept-CH`.
 
-Подробно — [docs/sessions.md](docs/sessions.md).
+Details: [docs/sessions.md](docs/sessions.md).
 
-### Списки на сервере
+### Server-side lists
 
-- Новое: `/lists` (нужны `drizzle-orm` и `zod`) — `defineListHandler`, `runList`, `parseListQuery`, `encodeCursor`, `decodeCursor`,
+- New: `/lists` (requires `drizzle-orm` and `zod`) — `defineListHandler`, `runList`, `parseListQuery`, `encodeCursor`, `decodeCursor`,
   `defineSelectHandler`, `searchWhere`, `containsPattern`, `enumArray`, `idArray`, `boolArray`, `intFilter`, `dateRange`, `dateRangeWhere`.
-  Замените им свои хелперы бесконечной выдачи, курсор, разбор фильтров, поиск и фабрику селектов вместе с тестами. Что меняется в вызовах:
+  Replace your own infinite-list helpers, cursor, filter parsing, search and select factory with them, together with their tests. What changes in the calls:
   - `idColumn` → `id`, `sortable` → `sort`, `filterSchema` → `filters`, `defaultLimit` → `limit`; `scope: { viewAllPermission, where }` →
     `scope: (ctx) => SQL | 'all' | undefined`;
-  - `extractCursor` убран: спредьте `ctx.columns` в select; `keysetFilter` и `scopeFilter` → `ctx.where(…)`, счётчик — `ctx.countWhere(…)`;
-    `skip` теперь всегда число;
-  - `nullsLast` убран: пустые значения — по `column.notNull`, и всегда в конце; колонке из другой таблицы нужен `nullable`; колонкам времени —
+  - `extractCursor` is removed: spread `ctx.columns` into the select; `keysetFilter` and `scopeFilter` → `ctx.where(…)`, the counter is `ctx.countWhere(…)`;
+    `skip` is now always a number;
+  - `nullsLast` is removed: empty values are determined by `column.notNull`, and always go at the end; a column from another table needs `nullable`; time columns need
     `precision: 3`;
-  - **пересоздайте индексы с `nulls first` / `nulls last` на колонках `NOT NULL`**: запрос их больше не использует. Колонке с `NULL`, по которой
-    сортируют по убыванию, нужен `desc nulls last` (прежнее умолчание было `nulls first`). Поиском по `nulls` нашлись не
-    все: `.desc()` в схеме drizzle сам создаёт `DESC NULLS LAST`;
-  - фильтры дат: вместо `applyDateRange` / `buildDateRangeWhere` — `dateRangeWhere` с обязательным `kind` на каждой колонке. Только
-    `YYYY-MM-DD` (время в `dateFrom` — 400); границы пресетов на колонке времени передавайте `Date`, на колонке без времени — днями
-    (`presetDays`): `Date` там — ошибка. **Где день считался по UTC, а стал по зоне, выборки и суммы изменятся**;
-  - страницы с номерами (`mode: 'page'`) открываются до смещения 10 000, дальше — 400 `TOO_DEEP`: большим спискам задайте `maxDepth` у
-    сортировки, кнопку «в конец» стройте по `lastPage` из ответа;
-  - `numeric` и `bigint` в `mode: 'number'` можно сортировать курсором (значение берётся текстом); id `bigint` за 2^53 — только `mode: 'bigint'`
-    или `'string'`;
-  - `allEnumValues` не нужен (`enumArray` берёт массив), `boolString` → `boolArray`, `intRange` → `intFilter`;
-  - селекты: `findItems` / `mapItem` / `findSelectedItems` → `table`, `id`, `search`, `scope`, `toItem` (или `load` / `byIds`); `selectedId`
-    больше не читается — шлите `selectedIds`; выбранное по id теперь проходит права; размер по умолчанию 20 — где было 100 или 200, задайте
-    `limit`; мусор в `limit` — размер по умолчанию и число вне 1–200 — ближайшая граница, а не 400 (тесты, ждущие 400, поправьте); прочие
-    параметры адреса — через `filters`;
-  - отказы: 400 `INVALID_QUERY` и `TOO_DEEP`; негодный курсор и смещение — первая страница, а не 400.
-- Формат курсора прежний. Вкладка, открытая во время выкатки, на списке с пустыми значениями может пропустить строки до перезагрузки списка:
-  они переехали в конец.
+  - **recreate the indexes with `nulls first` / `nulls last` on `NOT NULL` columns**: the query no longer uses them. A column with `NULL` that is
+    sorted in descending order needs `desc nulls last` (the previous default was `nulls first`). Searching for `nulls` does not find
+    all of them: `.desc()` in the drizzle schema creates `DESC NULLS LAST` on its own;
+  - date filters: instead of `applyDateRange` / `buildDateRangeWhere` use `dateRangeWhere` with a mandatory `kind` on each column. Only
+    `YYYY-MM-DD` (a time in `dateFrom` is 400); pass preset bounds on a time column as `Date`, on a column without time as days
+    (`presetDays`): a `Date` there is an error. **Where a day was counted in UTC and is now counted by time zone, selections and sums will change**;
+  - numbered pages (`mode: 'page'`) open up to offset 10 000, beyond that 400 `TOO_DEEP`: for large lists set `maxDepth` on
+    the sort, build the «в конец» button from `lastPage` in the response;
+  - `numeric` and `bigint` in `mode: 'number'` can be sorted by cursor (the value is taken as text); `bigint` ids above 2^53 only with `mode: 'bigint'`
+    or `'string'`;
+  - `allEnumValues` is not needed (`enumArray` takes an array), `boolString` → `boolArray`, `intRange` → `intFilter`;
+  - selects: `findItems` / `mapItem` / `findSelectedItems` → `table`, `id`, `search`, `scope`, `toItem` (or `load` / `byIds`); `selectedId`
+    is no longer read, send `selectedIds`; what is selected by id now goes through permissions; the default size is now 20; wherever you had 100 or 200, set
+    `limit`; garbage in `limit` gives the default size and a number outside 1–200 gives the nearest bound, not 400 (fix tests that expect 400); other
+    address parameters go through `filters`;
+  - failures: 400 `INVALID_QUERY` and `TOO_DEEP`; an invalid cursor or offset gives the first page, not 400.
+- The cursor format is unchanged. A tab open during the rollout may, on a list with empty values, skip rows until the list is reloaded:
+  they have moved to the end.
 
-Подробно — [docs/lists.md](docs/lists.md).
+Details: [docs/lists.md](docs/lists.md).
 
-### Таблицы и фильтры на экране
+### Tables and filters on screen
 
-- Новое: `/tables` — `useInfiniteRows`, `clearListCache`, `useListAddress`, `useFilters`, `parseFilter(s)`, `serializeFilter(s)`,
+- New: `/tables` — `useInfiniteRows`, `clearListCache`, `useListAddress`, `useFilters`, `parseFilter(s)`, `serializeFilter(s)`,
   `filterLabel`, `filterKeys`, `foreignQuery`, `useListScroll`, `useSelectSearch`; `/tables/date-presets` — `DATE_PRESET_VALUES`,
-  `DATE_PRESET_LABELS`, `isDatePreset`, `presetDays`, `presetBounds`. Вес в brotli (без Vue): весь подпуть — 7,4 КБ, только строки — 3,2 КБ,
-  только фильтры — 4,3 КБ, пресеты — 1 КБ. В entry приложения ничего из него не попадает, пока не импортирован.
-- Что заменить в проекте (вместе с тестами): `useInfiniteTable`, `useInfiniteTableQuery`, `useInfiniteTableRows`, `merge-head-page`,
-  `infinite-table-cache`, `useMegaFilter`, `utils/mega-filter/*`, реестр типов (кроме компонентов редакторов), `mega-filter-helpers`,
-  `date-presets`, `useAsyncSelectSearch`. Что меняется в вызовах и поведении:
-  - `useInfiniteTable({ endpoint, filters, … })` → `useFilters` + `useListAddress` + `useInfiniteRows`; `invalidateOn` и сокет — в проекте:
-    на событие `rows.refreshHead()` (в окне тишины после своей правки оно не выбрасывается, а ждёт его конца; в скрытой вкладке только
-    запоминается и читается один раз при возврате — свою проверку видимости уберите);
-  - `error` → `failure` (`Failure`, текст — `createFailureText`), «Повторить» → `retry()`; `loadMore()` после сбоя молчит;
-  - `forceQuery` → добавьте в `query` строк; `tz` — туда же; `sortWhitelist` → `sortKeys`, `tabs.key` → `tabKey`;
-  - `updateSort` → `setSort` / `toggleSort`; `selectedRow`, `openDrawer`, `closeDrawer`, `loading`, `dimmed` — в виде проекта
-    (из `status` и `stale`);
-  - `useAsyncSelectSearch` → `useSelectSearch` с теми же опциями; `valueKey`, `labelKey` нет; `setSelectedByValue` дочитывает значения вне
-    выдачи и не теряет их;
-  - `modelValue` селекта — в обе стороны: значение, пришедшее в форму позже списка, выбирается само; `''` и `null` — не выбрано;
-  - **открытие (`openRef`) значение формы больше не стирает.** Окно, которое само свои поля не сбрасывает, откроется с выбором прошлого раза и
-    активной кнопкой: проверьте каждое окно с `openRef` и `modelValue` и очищайте поля в нём;
-  - `isInitialized` селекта на повторном открытии не гаснет, при отказе не поднимается: наблюдатель за ним, ставящий значение, замените на
+  `DATE_PRESET_LABELS`, `isDatePreset`, `presetDays`, `presetBounds`. Weight in brotli (without Vue): the whole subpath is 7.4 KB, rows only 3.2 KB,
+  filters only 4.3 KB, presets 1 KB. None of it gets into the application's entry until imported.
+- What to replace in the project (together with the tests): `useInfiniteTable`, `useInfiniteTableQuery`, `useInfiniteTableRows`, `merge-head-page`,
+  `infinite-table-cache`, `useMegaFilter`, `utils/mega-filter/*`, the type registry (except editor components), `mega-filter-helpers`,
+  `date-presets`, `useAsyncSelectSearch`. What changes in the calls and behavior:
+  - `useInfiniteTable({ endpoint, filters, … })` → `useFilters` + `useListAddress` + `useInfiniteRows`; `invalidateOn` and the socket stay in the project:
+    on an event call `rows.refreshHead()` (during the quiet window after your own edit it is not discarded but waits for the window to end; in a hidden tab it is only
+    remembered and read once on return, so remove your own visibility check);
+  - `error` → `failure` (`Failure`, the text comes from `createFailureText`), «Повторить» → `retry()`; `loadMore()` stays silent after a failure;
+  - `forceQuery` → add to the rows' `query`; `tz` goes there too; `sortWhitelist` → `sortKeys`, `tabs.key` → `tabKey`;
+  - `updateSort` → `setSort` / `toggleSort`; `selectedRow`, `openDrawer`, `closeDrawer`, `loading`, `dimmed` belong in the project's view
+    (from `status` and `stale`);
+  - `useAsyncSelectSearch` → `useSelectSearch` with the same options; there are no `valueKey`, `labelKey`; `setSelectedByValue` fetches values outside
+    the results and does not lose them;
+  - a select's `modelValue` works in both directions: a value that arrives in the form later than the list gets selected by itself; `''` and `null` mean nothing is selected;
+  - **opening (`openRef`) no longer erases the form value.** A modal that does not reset its own fields will open with last time's selection and
+    an active button: check every modal with `openRef` and `modelValue` and clear the fields in it;
+  - a select's `isInitialized` does not turn off on reopening and does not turn on upon failure: replace a watcher on it that sets a value with
     `modelValue`;
-  - **селекты больше не обновляются по кадрам сокета**: выдача не лежит в кеше vue-query. Передайте `openRef` — каждое открытие читает
-    заново — и уберите ключи селектов из обработчиков кадров;
-  - запоминаются только фильтры, выбранные человеком: переход по ссылке память не перезаписывает;
-  - ручка списка не на `/lists` без `nextCursor` в ответе — это одна страница;
-  - типов фильтров `combobox` нет; свои типы через реестр не регистрируются — редактор выбирается по `definition.type`;
-  - **запомненные фильтры один раз обнулятся** там, где ключ был по `route.path`;
-  - «Назад» и ссылка на ту же таблицу подменяют фильтры, поиск и сортировку;
-  - снятый фильтр с `defaultValue` не возвращается: в адресе появляется пустой ключ (`status=`). Пишете адрес сами — берите
-    `filters.addressFilters`, а `apiFilters` оставьте запросу.
+  - **selects no longer update on socket frames**: the results are not kept in the vue-query cache. Pass `openRef`, so that each opening reads
+    afresh, and remove the select keys from the frame handlers;
+  - only filters chosen by the person are remembered: following a link does not overwrite the memory;
+  - a list endpoint that is not on `/lists` and has no `nextCursor` in the response is a single page;
+  - there are no `combobox` filter types; your own types are not registered through a registry, the editor is chosen by `definition.type`;
+  - **remembered filters will reset once** where the key was based on `route.path`;
+  - «Назад» and a link to the same table replace the filters, search and sorting;
+  - a removed filter with a `defaultValue` does not come back: an empty key appears in the address (`status=`). If you write the address yourself, use
+    `filters.addressFilters`, and leave `apiFilters` for the request.
 
-Подробно — [docs/tables.md](docs/tables.md).
+Details: [docs/tables.md](docs/tables.md).
 
-### Живое соединение
+### Live connection
 
-- Новое: `/live` — `defineLiveSocket`, и `/live/client` — `useLiveSocket` (877 байт в brotli без Vue). Замените ими свою ручку сокета, реестр
-  соединений, лимиты и клиента на `useWebSocket` из VueUse. Что изменится:
-  - отказ сессии и права — HTTP-ответом до открытия, а не кодом закрытия после него; свои коды «сессию не прочитали» не нужны;
-  - отозванную сессию сервер закрывает сам (`close(channel, { code: 4000, where })`), а не просит вкладку кадром: токенам в кадрах места нет;
-  - после 4401 и 4403 клиент зовёт `onRefused` и раз в 30–60 с пробует снова: отказ держит `authorize`, а не код закрытия;
-  - `send` и `close` действуют только на своём поде. Подов несколько и своего моста нет — `createLiveBridge` из `/live/redis` (нужен
-    `ioredis`): после любого разрыва с Redis он закрывает сокеты пода, и экран перечитывается. Мост с версиями кадров остаётся вашим, и
-    команда закрытия идёт через него же;
-  - новый метод `closeAll(code)` — закрыть все сокеты процесса;
-  - в `query` у `useLiveSocket` передавайте id сессии: новая сессия подключается сразу, а не после паузы отказа;
-  - с cookie-кешем Better Auth `authorize` проверяет строку сессии в базе;
-  - `pong` отвечает пакет: свой ответ в `message` уберите, дослать что-то вслед — в `onMessage`;
-  - кадры клиента сверх 10 разом и одного в секунду не доходят;
-  - `Origin` другого хоста получает 403;
-  - чтение сессии берётся из `defineSessionPlugin`, заблокированному — 403.
-- `/access/server`: в `event.context.session` появился `id` — им называют канал сокета и отзывают сессию. Подделкам сессии в своих тестах добавьте его.
+- New: `/live` — `defineLiveSocket`, and `/live/client` — `useLiveSocket` (877 bytes in brotli without Vue). Replace your own socket endpoint, connection registry, limits, and the client on VueUse's `useWebSocket` with them. What changes:
+  - session and permission refusal is an HTTP response before opening, not a close code after it; your own "could not read the session" codes are not needed;
+  - the server closes a revoked session itself (`close(channel, { code: 4000, where })`) instead of asking the tab to do it with a frame: tokens have no place in frames;
+  - after 4401 and 4403 the client calls `onRefused` and tries again every 30–60 s: the refusal is enforced by `authorize`, not by the close code;
+  - `send` and `close` act only on their own pod. If there are several pods and you have no bridge of your own, use `createLiveBridge` from `/live/redis` (needs `ioredis`): after any break with Redis it closes the pod's sockets, and the screen is reread. A bridge with frame versions remains yours, and the close command goes through it too;
+  - new method `closeAll(code)` — close all sockets of the process;
+  - pass the session id in `query` of `useLiveSocket`: a new session connects immediately, not after the refusal pause;
+  - with the Better Auth cookie cache, `authorize` checks the session row in the database;
+  - the package answers with `pong`: remove your own reply in `message`; to send something after it, use `onMessage`;
+  - client frames beyond 10 in one go and one per second do not get through;
+  - an `Origin` of another host gets 403;
+  - session reading is taken from `defineSessionPlugin`, a blocked user gets 403.
+- `/access/server`: `event.context.session` now has `id` — it is used to name the socket channel and to revoke the session. Add it to the session fakes in your tests.
 
-Подробно — [docs/live.md](docs/live.md).
+Details — [docs/live.md](docs/live.md).
 
-### Ключ операции
+### Operation key
 
-- Новое: `/operations`, `/operations/client`, `/operations/migrate` — ключ операции: повтор записи получает ответ первой попытки, а не выполняет
-  работу дважды, в том числе после сбоя `reply` и оборванного COMMIT. Нужен `drizzle-orm`.
-- Чтобы включить: шаг `operationsSchema()` в мигратор (при отдельной роли подов — `{ appRole }`), `createOperations({ db })`, в ручках записи —
-  `runOnce` или `runOnceInTransaction` после проверки входа, а проверки баланса и остатка — внутрь `run`; в браузере — `const { run } = useOperation()` и `run('/api/orders', { body })`.
-- Свой `useIdempotencyKey` на `crypto.randomUUID` замените `useOperation()`: `randomUUID` нет на `http`.
-- Ключ отпускают только удача и отказ, который сервер пометил его исходом: 503 сессии, 401, 429 и обрыв его оставляют, а закрытая и открытая
-  заново форма шлёт прежний. Свой клиент API обязан отдавать ответ в ошибке (`error.response`), иначе после отказа то же действие повторит отказ.
-- Действие для вкладки — метод, адрес с `query` и тело: различающее действия не кладите в заголовки. Буфер, поток, `Blob`, кусок файла и прочее,
-  что по содержимому не сравнить, — одно действие только с тем же объектом.
+- New: `/operations`, `/operations/client`, `/operations/migrate` — the operation key: a repeat of a write gets the response of the first attempt instead of doing the work twice, including after a `reply` failure and a broken-off COMMIT. Needs `drizzle-orm`.
+- To enable: an `operationsSchema()` step in the migrator (with a separate role for pods — `{ appRole }`), `createOperations({ db })`, in write endpoints — `runOnce` or `runOnceInTransaction` after the input check, with balance and stock checks moved inside `run`; in the browser — `const { run } = useOperation()` and `run('/api/orders', { body })`.
+- Replace your own `useIdempotencyKey` on `crypto.randomUUID` with `useOperation()`: `randomUUID` is not available on `http`.
+- The key is released only by success and by a refusal that the server marked as its outcome: a session 503, 401, 429 and a dropped connection keep it, and a form closed and opened again sends the previous one. Your own API client must return the response in the error (`error.response`), otherwise after a refusal the same action will repeat the refusal.
+- An action for the tab is the method, the address with `query`, and the body: do not put what distinguishes actions into headers. A buffer, a stream, a `Blob`, a file slice and anything else that cannot be compared by content is one action only with the very same object.
 
-Подробно — [docs/operations.md](docs/operations.md).
+Details — [docs/operations.md](docs/operations.md).
 
-### Telegram и алерты Sentry
+### Telegram and Sentry alerts
 
-- Новое: `/telegram` — `createTelegram` и `callBotApi`. Свои отправители `sendMessage` замените им. Что изменится: у отправки есть общий срок,
-  отказ виден в журнале и в ответе `send`, длинный текст не теряется, а обрезается.
-- Новое: `/sentry/alerts` — `defineSentryAlertHandler`. Замените им `server/api/sentry-alert-webhook.post.ts` и его тесты. Отличия от копий:
-  - без секрета — 503 без события (где был `throw` с 500, было событие, которое алертом возвращалось в ту же ручку);
-  - подпись и предел 1 МиБ проверяются до чтения тела; подпись сравнивается за постоянное время;
-  - закрытие, архив и назначение issue больше не приходят алертом: из вида `issue` отправляются только `created` и `unresolved`;
-  - ответ — `{ ok: true }` (где был `{ success: true }`), Sentry получает его раньше Telegram;
-  - ссылка берётся из `web_url` или `permalink`; если их нет, вместо ссылки, собранной по адресу организации, в сообщении короткий номер issue.
+- New: `/telegram` — `createTelegram` and `callBotApi`. Replace your own `sendMessage` senders with it. What changes: sending has an overall deadline, a failure is visible in the log and in the `send` response, long text is not lost but truncated.
+- New: `/sentry/alerts` — `defineSentryAlertHandler`. Replace `server/api/sentry-alert-webhook.post.ts` and its tests with it. Differences from the copies:
+  - without the secret — 503 without an event (where there was a `throw` with 500, there was an event that came back as an alert to the same endpoint);
+  - the signature and the 1 MiB limit are checked before the body is read; the signature is compared in constant time;
+  - closing, archiving and assigning an issue no longer arrive as an alert: of the `issue` kind only `created` and `unresolved` are sent;
+  - the response is `{ ok: true }` (where it was `{ success: true }`), Sentry gets it before Telegram does;
+  - the link is taken from `web_url` or `permalink`; if neither is there, the message has the short issue number instead of a link built from the organization address.
 
-Подробно — [docs/telegram.md](docs/telegram.md).
+Details — [docs/telegram.md](docs/telegram.md).
 
-### Тестовый набор
+### Test kit
 
-- `/test/unit`: прелоад юнитов — без сети и с базой только по `allowDatabase()`. **Замените свой юнит-прелоад на `unitPreload()`**, оставив в
-  нём только своё окружение. Подключайте его в скрипте юнитов, а не в `bunfig.toml`: оттуда он закрыл бы сеть и интеграционным. Проверьте:
-  - файлы с настоящей базой зовут `allowDatabase()` и берут адрес из его ответа: `POSTGRES_URL` прелоад подменяет. Пропуск «нет базы»
-    (`describe.skipIf`) уберите — без базы такой файл теперь падает;
-  - имя базы кончается на `_dev`, `_test` или `_w<N>`;
-  - тест, ходивший в Redis или хранилище дорожки по сети, упадёт: дайте ему двойник или унесите в интеграционные;
-  - `Bun.SQL` тоже закрыт: чужой адрес — отказ, `Bun.sql` и клиент без адреса ведут в никуда.
-- `/test/component`: прелоад компонентных тестов, заглушки рантайма Nuxt и `mockNuxtRuntime`. **Удалите свой разбор импортов.** Вместо списка
-  каталогов авто-импорты берутся из `.nuxt` (`nuxt prepare` обязателен), дочерние компоненты проекта теперь рендерятся по-настоящему, вместо
-  своей пары «заглушка + mock» хватает `mockNuxtRuntime`; свою заглушку с состоянием передайте в `stubs`. `cleanup` testing-library и Pinia
-  остаются в вашем прелоаде.
-  - Заглушки через `globalThis` (`Object.assign(globalThis, { reloadNuxtApp, useState })`) не действуют там, где имя подставлено импортом. Рантайм
-    Nuxt переносите в `mockNuxtRuntime`, имя библиотеки (`useWebSocket`, `useIntervalFn`) — в `mock.module` самой библиотеки.
-    `defineNuxtPlugin` и `defineNuxtRouteMiddleware` заглушать не нужно. `$fetch` из `mockNuxtRuntime` получают и `/tables` с
-    `/operations/client`.
-  - Дочерние компоненты импортируются как в сборке, даже заменённые в `global.stubs`. Есть в цепочке `@nuxt/ui/components/prose` или другой модуль
-    библиотеки с `#imports` — замените его `mock.module` до импорта страницы.
-- `/test/e2e`: `standTest` — браузер не выходит за пределы стенда и тест падает на ошибки страницы; `criticalPathBudget` — замер критического
-  пути. **Замените свои копии.** Тесты с `console.error`, которые вызваны намеренно, называют их в `expectedErrors`, чужие адреса — в `allow`.
-  Отказ своего сервера ресурсу или сокету называть не нужно. Синхронные `<script src>` теперь входят в бюджет JS: потолок, возможно,
-  придётся поднять.
+- `/test/unit`: unit test preload — no network, and a database only through `allowDatabase()`. **Replace your unit preload with `unitPreload()`**, leaving only your own environment in it. Attach it in the unit test script, not in `bunfig.toml`: from there it would close the network for integration tests too. Check:
+  - files with a real database call `allowDatabase()` and take the address from its response: the preload replaces `POSTGRES_URL`. Remove the "no database" skip (`describe.skipIf`) — without a database such a file now fails;
+  - the database name ends in `_dev`, `_test` or `_w<N>`;
+  - a test that reached Redis or the lane's storage over the network will fail: give it a test double or move it to integration tests;
+  - `Bun.SQL` is closed too: a foreign address is refused, `Bun.sql` and a client without an address lead nowhere.
+- `/test/component`: component test preload, Nuxt runtime stubs and `mockNuxtRuntime`. **Delete your own import parsing.** Instead of a list of directories, auto-imports are taken from `.nuxt` (`nuxt prepare` is mandatory), the project's child components are now rendered for real, and `mockNuxtRuntime` is enough instead of your own "stub + mock" pair; pass your own stateful stub in `stubs`. testing-library `cleanup` and Pinia stay in your preload.
+  - Stubs through `globalThis` (`Object.assign(globalThis, { reloadNuxtApp, useState })`) have no effect where the name is supplied by an import. Move the Nuxt runtime into `mockNuxtRuntime`, and a library name (`useWebSocket`, `useIntervalFn`) into `mock.module` of the library itself. `defineNuxtPlugin` and `defineNuxtRouteMiddleware` do not need stubbing. `/tables` and `/operations/client` also get `$fetch` from `mockNuxtRuntime`.
+  - Child components are imported as in the build, even those replaced in `global.stubs`. If the chain contains `@nuxt/ui/components/prose` or another library module with `#imports`, replace it with `mock.module` before importing the page.
+- `/test/e2e`: `standTest` — the browser does not go beyond the test stand and the test fails on page errors; `criticalPathBudget` — measurement of the critical path. **Replace your copies.** Tests with `console.error` calls that are triggered on purpose name them in `expectedErrors`, foreign addresses in `allow`. A refusal by your own server to a resource or a socket does not need to be named. Synchronous `<script src>` now counts toward the JS budget: the ceiling may have to be raised.
 
-Подробно — [docs/tests.md](docs/tests.md).
+Details — [docs/tests.md](docs/tests.md).
 
-### Сервер и Redis
+### Server and Redis
 
-- `/server/shutdown`: выключение ждёт и работу, оставленную через `event.waitUntil`, в пределах того же `requestsTimeoutMs`. Раньше под выходил
-  сразу после последнего ответа, и начатая отправка терялась.
-- `/server/requests`: `waitForBackgroundWork` и учёт запросов — проекту со своим входом сервера.
-- `/redis`: у клиентов `createRedisClient` появился `socketTimeout` 5 секунд. Раньше узел, умерший без закрытия соединения, держал команды до
-  TCP-таймаута. Простаивающих подписчиков срок не касается; командам, которые ждут дольше
-  (`BLPOP`, `XREAD BLOCK`), задайте свой `socketTimeout`.
+- `/server/shutdown`: shutdown also waits for work left via `event.waitUntil`, within the same `requestsTimeoutMs`. Previously the pod exited immediately after the last response, and a send already started was lost.
+- `/server/requests`: `waitForBackgroundWork` and request accounting — for a project with its own server entry.
+- `/redis`: `createRedisClient` clients now have a `socketTimeout` of 5 seconds. Previously a node that died without closing the connection held commands until the TCP timeout. The timeout does not affect idle subscribers; for commands that wait longer (`BLPOP`, `XREAD BLOCK`), set your own `socketTimeout`.
 
 ## 1.4.1
 
-- `stack.deployGuard`: после выкатки открытая вкладка перезагружается только при переходе на другую страницу. Раньше хватало буквы в поиске,
-  фильтра или панели, если они пишут себя в адрес: терялись набранный текст, фокус и открытая форма.
+- `stack.deployGuard`: after a rollout an open tab is reloaded only on navigation to another page. Previously a letter in the search box, a filter or a panel was enough if they write themselves into the address: typed text, focus and an open form were lost.
 
 ## 1.4.0
 
-- `/access/client`: вход с возвратом туда, куда человек шёл. `signInRedirect(to, { required })` — для глобального middleware,
-  `useSignInReturn({ route, navigate, busy })` — для страницы входа, `returnPath(value)` — проверенный адрес из `?redirect=`. Страница входа —
-  `/auth/signin`. Обновление само ничего не меняет: замените функциями свои копии.
-  - Вошедшего страница входа ведёт по `?redirect=`, а не на главную; вошёл в соседней вкладке — форма замечает это сама.
-  - Чужой адрес в `?redirect=` (`//хост`, `/\хост`, то же с пробелом внутри) и сама страница входа — это главная: круга нет.
-  - Шаг подключения по OAuth (`?sig=…`) проверять у себя больше не нужно: с него не уводят.
-  - Все страницы, открытые без входа, назовите в условии `required`, в том числе не на макете входа: иначе гость уйдёт с них на вход.
-  - Страница с `required: false` ответа о сессии не ждёт. Если она на него рассчитывала, пусть дождётся сама — `waitForSession`.
+- `/access/client`: sign-in with a return to where the person was going. `signInRedirect(to, { required })` — for the global middleware, `useSignInReturn({ route, navigate, busy })` — for the sign-in page, `returnPath(value)` — a checked address from `?redirect=`. The sign-in page is `/auth/signin`. The update changes nothing by itself: replace your copies with these functions.
+  - The sign-in page leads a signed-in user to `?redirect=`, not to the home page; if they signed in in a neighboring tab, the form notices it itself.
+  - A foreign address in `?redirect=` (`//host`, `/\host`, the same with a space inside) and the sign-in page itself mean the home page: there is no loop.
+  - You no longer need to check the OAuth connection step (`?sig=…`) yourself: users are not led away from it.
+  - Name all pages open without sign-in in the `required` condition, including those not on the sign-in layout: otherwise a guest will be taken from them to sign-in.
+  - A page with `required: false` does not wait for the session response. If it relied on it, let it wait itself — `waitForSession`.
 
 ## 1.3.1
 
-- `/jobs`: выполненная задача больше не идёт второй раз из-за перезапуска пулера. Если соединений не было дольше секунды, итог не
-  записывался, и pg-boss объявлял удавшуюся задачу проваленной. Теперь запись итога повторяется до минуты.
-- `/jobs`: о проваленной задаче — одно событие и тогда, когда базы не было в момент неудачи: раньше к «попытки исчерпаны» прибавлялось
-  «задача потеряна». Событие шлёт теперь очередь `<имя шины>.lost`, в пределах 15 секунд. Отпечатки прежние, новых issue не будет. Поле
-  `issues` у задачи с негодным телом стало текстом в `reason`, а в `pgboss.job.output` вместо `reason` лежат `event` и `error`.
-  **Показываете причину провала из `output` — читайте `error`, а `reason` оставьте для прежних задач.** Поправьте и тест, который ждёт
-  `{ reason }` или событие сразу после последней попытки.
-- `/jobs`: причина отказа с нулевым знаком или эмодзи на границе обрезки больше не мешает записать итог.
-- Sentry: тело ответа внешнего API не уходит в событие и тогда, когда его передали в `new HTTPError({ cause, data })`.
-- `/postgres`: `isTransientPgError` узнаёт гибель узла и сбой DNS — `EHOSTUNREACH`, `ENETUNREACH`, `ETIMEDOUT`, `ENOTFOUND`, `EAI_AGAIN`.
-- `/storage`: `publicUrl` кодирует в ключе `#`, `?`, `%` и `\`: адрес обрывался на них и вёл на другой файл. Адреса остальных ключей прежние.
-  Тесты, которые собирают враждебный адрес (`%2F..%2F`) через `publicUrl`, теперь проверяют безобидный: собирайте его строкой.
-- `/storage/assets`: `sweep` не удаляет чанк, который обновили посреди прохода.
-- Тестовый стенд пересобирает проект и после правки самого пакета в `node_modules`, и после правки `layers/`.
-- Гард `oldChunks` не требует определённого адреса: хватает правила на порт 443 для любой частной сети, для всего интернета без исключённых
-  частных сетей или без адресата.
+- `/jobs`: a completed job no longer runs a second time because of a pooler restart. If there were no connections for longer than a second, the result was not
+  written, and pg-boss declared the successful job failed. Writing the result is now retried for up to a minute.
+- `/jobs`: a failed job produces one event even when the database was down at the moment of failure: previously «задача потеряна» was added to
+  «попытки исчерпаны». The event is now sent by the queue `<bus name>.lost`, within 15 seconds. Fingerprints are unchanged, there will be no new issues. The
+  `issues` field of a job with an invalid body became text in `reason`, and `pgboss.job.output` holds `event` and `error` instead of `reason`.
+  **If you show the failure reason from `output`, read `error`, and keep `reason` for old jobs.** Also fix any test that expects
+  `{ reason }` or the event immediately after the last attempt.
+- `/jobs`: a failure reason with a null character or an emoji at the truncation boundary no longer prevents writing the result.
+- Sentry: the response body of an external API does not go into the event even when it was passed in `new HTTPError({ cause, data })`.
+- `/postgres`: `isTransientPgError` recognizes node death and DNS failure: `EHOSTUNREACH`, `ENETUNREACH`, `ETIMEDOUT`, `ENOTFOUND`, `EAI_AGAIN`.
+- `/storage`: `publicUrl` encodes `#`, `?`, `%` and `\` in the key: the URL was cut off at them and led to a different file. URLs of other keys are unchanged.
+  Tests that build a hostile URL (`%2F..%2F`) through `publicUrl` now check a harmless one: build it as a string.
+- `/storage/assets`: `sweep` does not delete a chunk that was updated in the middle of a pass.
+- The test stand rebuilds the project both after an edit to the package itself in `node_modules` and after an edit to `layers/`.
+- The `oldChunks` guard does not require a specific address: a rule for port 443 is enough if it is for any private network, for the whole internet without
+  excluded private networks, or has no destination.
 
 ## 1.3.0
 
-- `stack.deployGuard`: экран загрузки. **Проект без своего `app/spa-loading-template.html` теперь показывает его вместо пустой страницы**, пока
-  приложение не смонтировано: сразу фон, через 0,6 с точки, через 8 с «Загрузка идёт дольше обычного. Подождите или обновите страницу.».
-  Цвета и шрифт — из `stack.deployGuard.theme`, без него — нейтральные. Оставить страницу пустой — `spaLoadingTemplate: false` в
-  `nuxt.config.ts`. Свой шаблон, в том числе из слоя, пакет не трогает: чтобы перейти на общий экран, удалите файл. Оставляете свой — добавьте
-  в него `<canvas aria-hidden="true" style="position:absolute;top:0;left:0;pointer-events:none"></canvas>`: без него Safari держит страницу
-  пустой, пока едут веб-шрифты или само приложение. Без `position:absolute` холст занял бы 300×150 и сдвинул экран.
-- `app:load-timeout` (в Sentry — «Приложение не загрузилось за 45 с») больше не приходит, пока `waitForSession` ждёт сессию. Раньше при сбое
-  базы такой отчёт слала каждая вкладка, открытая в это время. О странице, которая зависла после ответа о сессии, отчёт приходит, как и
-  прежде; срок ей считается с конца ожидания.
-- `/access/client`: `waitForSession` ждёт не дольше двух минут, даже если сервер принял запрос и молчит: потом экран 503, а страница, открытая
-  всем, просто открывается. Раньше срок проверялся только по ответу, и без него вкладка ждала бы вечно.
-- `/test/sentry`: `reachesSentry(error, errorReportFilter)` — дойдёт ли ошибка ручки до Sentry с фильтром проекта. Раньше юниту приходилось
-  брать внутренний файл пакета.
-- Сверен с Nitro 3.0.261221-rc: вход пресета `bun` в нём тот же, поэтому поднять Nitro можно и на 1.2.0.
+- `stack.deployGuard`: a loading screen. **A project without its own `app/spa-loading-template.html` now shows it instead of a blank page** until
+  the app is mounted: the background immediately, dots after 0.6 s, «Загрузка идёт дольше обычного. Подождите или обновите страницу.» after 8 s.
+  Colors and font come from `stack.deployGuard.theme`, without it they are neutral. To leave the page blank, set `spaLoadingTemplate: false` in
+  `nuxt.config.ts`. The package does not touch your own template, including one from a layer: to switch to the shared screen, delete the file. If you keep yours, add
+  `<canvas aria-hidden="true" style="position:absolute;top:0;left:0;pointer-events:none"></canvas>` to it: without it Safari keeps the page
+  blank while web fonts or the app itself are loading. Without `position:absolute` the canvas would take up 300×150 and shift the screen.
+- `app:load-timeout` (in Sentry: «Приложение не загрузилось за 45 с») no longer arrives while `waitForSession` is waiting for the session. Previously, during a database
+  failure, every tab open at that time sent such a report. For a page that hung after the session response, the report arrives as
+  before; its deadline is counted from the end of the wait.
+- `/access/client`: `waitForSession` waits no longer than two minutes, even if the server accepted the request and is silent: then comes the 503 screen, while a page open
+  to everyone simply opens. Previously the deadline was checked only upon a response, and without one the tab would wait forever.
+- `/test/sentry`: `reachesSentry(error, errorReportFilter)` tells whether an endpoint error will reach Sentry with the project's filter. Previously a unit test had to
+  use an internal file of the package.
+- Checked against Nitro 3.0.261221-rc: the `bun` preset entry in it is the same, so Nitro can be upgraded even on 1.2.0.
 
 ## 1.2.0
 
-- `/jobs`: потерянная задача больше не исчезает молча. Обработчик не уложился в `expireInSeconds`, под убит, остановка не дождалась —
-  теперь это событие «задача потеряна». Копии проваленных задач собирает новая очередь `<имя шины>.lost`, читает её сам пакет. Задачи,
-  поставленные до обновления, в неё не попадают, а после отката на прежнюю версию непрочитанные копии доживают свой срок хранения; ни
-  то ни другое не мешает.
-- `/jobs`: у каждой очереди свой issue в Sentry. Раньше сбои всех очередей собирались в один, и пока он открыт, о второй сломанной
-  очереди никто не узнавал. Прежний общий issue новых событий не получит, его можно закрыть.
-- `/jobs`: `createJobs({ consumes })` — для процесса, который задачи только отправляет. Раньше такой под не становился Ready. Настройки
-  очередей он не трогает, заводит только недостающие.
-- `/jobs`: `heartbeatSeconds` у очереди, 180 с в `SCHEDULE_TICK` и `ASSETS_ROTATION`: тик убитого пода больше не держит очередь до конца
-  бюджета. Срок с запасом: обрыв сети до двух минут живой тик переживает, и второй рядом с ним не начинается. Очередь из
-  `SCHEDULE_TICK` с `expireInSeconds` не больше 180 теперь отвергает `defineQueues`: добавьте ей `heartbeatSeconds: undefined`.
-- `/jobs`: у запросов шины появился срок, 60 с. Раньше сеть, умершая без FIN и RST, останавливала опрос, расписания и запись итогов
-  минут на шестнадцать без единой ошибки; теперь соединения открываются заново. Выключение и на такой сети укладывается в свой срок.
-- `/jobs`: `send` будит воркер этой очереди в своём процессе, и задача не ждёт следующего опроса.
-- `/jobs`: задача, поставленная после SIGTERM, больше не теряется. `jobs.stop` теперь закрывает только приём, а `send` работает, пока не
-  позовут `jobs.close`: обработчики и запросы, которых ждёт выключение, ещё ставят задачи, а раньше получали «шина задач остановлена».
-  Добавьте в `defineGracefulShutdown` первым шагом `close`:
-  `{ name: 'соединения шины', close: jobs.close, timeoutMs: 5_000 }`. На эти 5 секунд вырастет `budgetMs`, и гард выключения может попросить
-  поднять `terminationGracePeriodSeconds`. Без шага ничего не теряется и не виснет: соединения закроет выход процесса.
-- `/postgres`: `isTransientPgError` больше не принимает за обрыв слова пользователя — в тексте запроса и в ответе сервера, который
-  их цитирует.
-- `/better-auth`: отказ в выключенном способе входа, негодный возврат от провайдера и переход с чужого сайта — info, а не error. Раньше любой
-  сканер, обошедший ручки Better Auth, заводил в Sentry по issue на каждую.
-- `/test/access`: запись `/**` в `guestAccess` открывает только ловушку `[...path].ts`, если такая есть в сборке, — раньше ещё и всех её
-  соседей. Ручке рядом с ловушкой, которая гостю отвечает не 401, теперь нужна своя запись. И саму ловушку обход проверяет всегда: раньше на
-  её адрес отвечала `[id].ts` из той же папки, и незакрытая ловушка сходила за закрытую.
-- `/access`: `unavailableKind(status, body)` — чей это 503, приложения или шлюза; для XMLHttpRequest и своих повторов. Тип
-  `UnavailableKind` — тоже здесь, а не в `/access/client`.
-- `/storage/assets`: `mark` в каталоге без чанков падает, как и `publish`. Раньше отвечал «обновлено 0», и через месяц `sweep` удалил бы
-  чанки живой сборки.
-- `/postgres` отдаёт `createTransientGate`, `/logger` — `createLogThrottle`.
-- Гард `serverModules` держит слои: платформа (`shared/` и `server/` вне модулей) не импортирует ни модули, ни то, что стоит над ними, а
-  модули — тех, кто их собирает. Раньше цикл через `server/utils` не видел никто. После обновления назовите файлы, которые берут модули не из
-  маршрута, плагина, middleware или задачи Nitro: `above: { 'server/utils/auth.ts': 'причина' }`. Гард краснеет и после этого — импорт
-  и правда ведёт вверх: опустите общее в `server/utils` или `shared`, а до тех пор назовите файл в `except`.
-- Гард `oldChunks`: у пода со своей `networkPolicy` должен быть путь к Spaces внутри сети DigitalOcean, по частному адресу. Без него чанк
-  прошлой сборки отвечал 502 через пять секунд, и видно это было только на проде.
-- `stack.deployGuard.theme.font` — шрифт приложения на экранах «Страница не загрузилась» и «Браузер устарел».
-- Гарды больше не падают на `import` из `package.json`.
-- Гард `serverModules`: входы из `entries` теперь такие же узкие, как `index.ts`, — только `export { … } from './…'`. И за собой они не
-  тянут, кроме прежнего, `@better-auth/*`, `@nuxt/*`, `nitropack` и виртуальные модули `#…`.
-- Sentry и журнал: токен бота Telegram, строка запуска Mini App (`tgWebAppData`), подпись `initData` и Telegram Login и query запросов наружу
-  больше не попадают ни в события, ни в строки серверного `createLogger`. Фрагмент адреса страницы браузер не отправляет вовсе.
+- `/jobs`: a lost job no longer disappears silently. The handler did not finish within `expireInSeconds`, the pod was killed, the shutdown did not wait for it:
+  each of these is now a «задача потеряна» event. Copies of failed jobs are collected by a new queue `<bus name>.lost`, read by the package itself. Jobs
+  enqueued before the update do not get into it, and after a rollback to the previous version the unread copies live out their retention period; neither
+  causes any harm.
+- `/jobs`: each queue has its own issue in Sentry. Previously failures of all queues were grouped into one, and while it was open, nobody learned about a second broken
+  queue. The former shared issue will receive no new events, it can be closed.
+- `/jobs`: `createJobs({ consumes })` for a process that only sends jobs. Previously such a pod did not become Ready. It does not touch
+  queue settings, it only creates the missing queues.
+- `/jobs`: `heartbeatSeconds` on a queue, 180 s in `SCHEDULE_TICK` and `ASSETS_ROTATION`: the tick of a killed pod no longer holds the queue until the end
+  of its budget. The timeout has a margin: a live tick survives a network outage of up to two minutes, and a second one does not start alongside it. A queue made from
+  `SCHEDULE_TICK` with `expireInSeconds` of 180 or less is now rejected by `defineQueues`: add `heartbeatSeconds: undefined` to it.
+- `/jobs`: bus queries now have a timeout, 60 s. Previously a network that died without FIN and RST stopped polling, schedules and writing of results
+  for about sixteen minutes without a single error; now connections are reopened. Shutdown stays within its deadline even on such a network.
+- `/jobs`: `send` wakes the worker of that queue in its own process, and the job does not wait for the next poll.
+- `/jobs`: a job enqueued after SIGTERM is no longer lost. `jobs.stop` now closes only intake, while `send` works until
+  `jobs.close` is called: handlers and requests that the shutdown waits for still enqueue jobs, and previously got «шина задач остановлена».
+  Add a `close` step to `defineGracefulShutdown` as the first step:
+  `{ name: 'соединения шины', close: jobs.close, timeoutMs: 5_000 }`. `budgetMs` will grow by these 5 seconds, and the shutdown guard may ask you
+  to raise `terminationGracePeriodSeconds`. Without the step nothing is lost or hangs: process exit will close the connections.
+- `/postgres`: `isTransientPgError` no longer mistakes the user's words for a disconnect, whether in the query text or in a server response that
+  quotes them.
+- `/better-auth`: a refusal of a disabled sign-in method, an invalid return from the provider and a navigation from another site are info, not error. Previously any
+  scanner that walked through the Better Auth endpoints created an issue in Sentry for each one.
+- `/test/access`: a `/**` entry in `guestAccess` opens only the catch-all `[...path].ts`, if the build has one; previously it also opened all its
+  neighbors. An endpoint next to a catch-all that answers a guest with something other than 401 now needs its own entry. And the crawl always checks the catch-all itself: previously
+  `[id].ts` from the same folder answered at its address, and an unprotected catch-all passed as protected.
+- `/access`: `unavailableKind(status, body)` tells whose 503 it is, the app's or the gateway's; for XMLHttpRequest and your own retries. The type
+  `UnavailableKind` is here too, not in `/access/client`.
+- `/storage/assets`: `mark` in a directory without chunks fails, as `publish` does. Previously it answered «обновлено 0», and a month later `sweep` would have deleted
+  the chunks of a live build.
+- `/postgres` exports `createTransientGate`, `/logger` exports `createLogThrottle`.
+- The `serverModules` guard enforces layers: the platform (`shared/` and `server/` outside modules) imports neither modules nor what stands above them, and
+  modules do not import those who assemble them. Previously nobody saw a cycle through `server/utils`. After the update, name the files that use modules and are not a
+  route, plugin, middleware or Nitro task: `above: { 'server/utils/auth.ts': 'причина' }`. If the guard is still red after that, the import
+  really does lead upward: move the shared code down to `server/utils` or `shared`, and until then name the file in `except`.
+- The `oldChunks` guard: a pod with its own `networkPolicy` must have a path to Spaces inside the DigitalOcean network, via a private address. Without it a chunk
+  of the previous build returned 502 after five seconds, and this was visible only on production.
+- `stack.deployGuard.theme.font`: the app font on the «Страница не загрузилась» and «Браузер устарел» screens.
+- Guards no longer fail on an `import` from `package.json`.
+- The `serverModules` guard: entries from `entries` are now as narrow as `index.ts`, only `export { … } from './…'`. And they do not
+  pull in `@better-auth/*`, `@nuxt/*`, `nitropack` or virtual modules `#…`, in addition to what was already forbidden.
+- Sentry and the log: the Telegram bot token, the Mini App launch string (`tgWebAppData`), the `initData` and Telegram Login signatures and the query of outgoing requests
+  no longer get into events or into lines of the server `createLogger`. The browser does not send the page URL fragment at all.
 
 ## 1.1.0
 
-- Права и сессия: `/access`, `/access/server`, `/access/client`, `/test/access` и настройка `stack.access`. Заменяют `nuxt-authorization`.
-- `/better-auth`: `rethrowSessionReadFailure` — сбой базы в `customSession` отвечает 503, а не пустым 500.
-- Sentry: в браузере намеренный 4xx из `createError` и отказы API о сессии больше не уходят сами, только через логгер; на сервере — 503
-  `SESSION_UNAVAILABLE`. Туннель узнаёт пользователя из сессии сам.
-- `ignoreNetworkErrors` глушит и обрыв сети через `$fetch` («<no response> Failed to fetch»). Истёкший срок и отмена остаются событиями.
-- `stack.deployGuard.oldChunksFrom` — для проектов без CDN: файлы прошлых сборок, которых нет в образе, сервер отдаёт из публичного бакета,
-  куда выкатка публикует чанки. Вкладка, открытая до выкатки, работает дальше без перезагрузки.
-- Гард `oldChunks`: у проекта есть либо CDN, либо `oldChunksFrom` с публикацией в тот же бакет. Проект без того и другого после обновления
-  покраснеет: задайте `oldChunksFrom` или `oldChunks: { skip: 'причина' }`.
-- `laneContract: { telegram: { NUXT_TELEGRAM_TOKEN: 'причина' } }` — токен бота оставлен дорожке намеренно.
+- Permissions and session: `/access`, `/access/server`, `/access/client`, `/test/access` and the `stack.access` setting. They replace `nuxt-authorization`.
+- `/better-auth`: `rethrowSessionReadFailure` — a database failure in `customSession` returns 503, not an empty 500.
+- Sentry: in the browser, a deliberate 4xx from `createError` and API refusals about the session are no longer sent on their own, only through the logger; on the server, the same applies to 503
+  `SESSION_UNAVAILABLE`. The tunnel learns the user from the session itself.
+- `ignoreNetworkErrors` also silences a network failure through `$fetch` («<no response> Failed to fetch»). An expired deadline and a cancellation remain events.
+- `stack.deployGuard.oldChunksFrom` — for projects without a CDN: files of past builds that are not in the image are served by the server from a public bucket
+  to which the rollout publishes chunks. A tab opened before the rollout keeps working without a reload.
+- The `oldChunks` guard: a project has either a CDN or `oldChunksFrom` with publishing to the same bucket. A project with neither will turn red after the update:
+  set `oldChunksFrom` or `oldChunks: { skip: 'причина' }`.
+- `laneContract: { telegram: { NUXT_TELEGRAM_TOKEN: 'причина' } }` — the bot token is left to the lane on purpose.
 
 ## 1.0.0
 
-Первый выпуск. Заменяет `@mttzzz/nuxt-sentry`, `@mttzzz/nuxt-stale-deploy-guard`, `@mttzzz/nuxt-mailer` и `@mttzzz/nuxt-claude-infra`.
+First release. Replaces `@mttzzz/nuxt-sentry`, `@mttzzz/nuxt-stale-deploy-guard`, `@mttzzz/nuxt-mailer` and `@mttzzz/nuxt-claude-infra`.

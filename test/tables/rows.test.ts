@@ -516,7 +516,7 @@ describe('один запрос первой страницы', () => {
 
 const broken = () => Response.json({ statusCode: 500, message: 'Сломалось' }, { status: 500 })
 
-/* The event is already accounted for and will not come again: without the bar the rows would stay as before, and nobody would say so. */
+/* The event is already accounted for and will not come again: without the strip the rows would stay as before, and nobody would say so. */
 test('тихое обновление упало — о нём узнаёт общая полоска; её повтор догоняет, удача снимает', async () => {
   const { list } = open()
   await list.refresh()
@@ -538,7 +538,7 @@ test('тихое обновление упало — о нём узнаёт об
   expect(ids(list)[0]).toBe(7)
   expect(read.error()).toBeUndefined()
 
-  /* There are no rows on screen, so nothing can go stale: the bar would name the time of data that never existed. */
+  /* There are no rows on screen, so nothing can go stale: the strip would name the time of data that never existed. */
   server.intercept = broken
   await list.refresh()
   expect(list.failure.value?.status).toBe(500)

@@ -1,17 +1,17 @@
-# Права: каждая роль на каждой ручке
+# Permissions: every role on every endpoint
 
-`guestAccess` держит закрытым всё, что закрыто от гостя ([README](../README.md#тесты)). `accessTable` делает то же для вошедших: каждая роль
-зовёт каждую ручку сборки со своей записью и с чужой, а что запрос сделал, говорит база. Находит:
+`guestAccess` keeps closed everything that is closed to a guest ([README](../README.md#tests)). `accessTable` does the same for signed-in users: every role
+calls every endpoint of the build with its own record and with someone else's, and the database tells what the request did. It finds:
 
-- чужую запись прочитали, изменили или удалили — и там, где ручка ответила отказом, но записать успела;
-- чужой id или адрес чужого файла приняли в теле или в параметрах;
-- телефон или день рождения человека пришёл роли, которой он не положен;
+- someone else's record was read, changed or deleted — also where the endpoint answered with a refusal but had already written;
+- someone else's id or the address of someone else's file was accepted in the body or in the parameters;
+- a person's phone or birthday reached a role that is not entitled to it;
 - a key, a token or a password hash from the database came in an answer ([secrets](#secrets));
-- кнопка есть, а её ручка откажет — и наоборот.
+- there is a button but its endpoint refuses — and the reverse.
 
-Нужен `stack.access`: список ручек пишет он.
+`stack.access` is required: it writes the list of endpoints.
 
-## Тест
+## Test
 
 ```ts
 // test/integration/rights.test.ts
@@ -20,7 +20,7 @@ import { expect, it } from 'bun:test'
 import { accessTable } from '@mttzzz/nuxt-stack/test/access'
 
 it('права ролей', async () => {
-  const own = await createWorld() // помощники проекта: филиал, его люди, клиент
+  const own = await createWorld() // project helpers: a branch, its people, a client
   const other = await createWorld()
 
   const table = await accessTable({
@@ -34,7 +34,7 @@ it('права ролей', async () => {
     records: {
       client: { own: own.client.id, foreign: other.client.id },
       user: { own: own.master.id, foreign: other.master.id, 'администратор филиала': own.branchAdmin.id },
-      status: 'new', // хозяина нет
+      status: 'new', // no owner
     },
     files: { own: fileUrl(own.client.id), foreign: fileUrl(other.client.id) },
     personal: { phone: ['manager', 'admin'], birthDate: ['admin'] },
@@ -55,7 +55,7 @@ Rights are not as declared:
 The table: .tmp/access-table.txt
 ```
 
-Остальное — таблица в `__snapshots__`, по строке на ручку. Права сменились — строка видна в диффе, и новую таблицу записывают осознанно:
+The rest is the table in `__snapshots__`, one line per endpoint. When rights change, the line shows in the diff, and the new table is recorded deliberately:
 `bun test … --update-snapshots`.
 
 ```
@@ -81,14 +81,14 @@ POST /api/sync — not checked: ходит в чужую службу
 - **not described** — the field looks like an id or a file, but there is no record for it, or the schema did not take your own one. A foreign
   one would then be refused for its form, and that says nothing about rights.
 
-## Записи и роли
+## Records and roles
 
-- **Вид записи узнаётся по имени.** `client` — это `:id` после `/clients/` и `/my-clients/`, `clientId`, `toClientId`, `clientIds`. Длинное имя
-  точнее: `projectStatus` не путается со `status`.
-- **Одна своя, остальные чужие.** `foreign` — из другого мира, свой ярлык — для тех, кто рядом, но старше: администратор филиала, владелец.
-- **`reads` и `writes`** — ярлыки, которые роли положены: видеть или видеть и менять. `foreign` там стоит у того, кому открыто всё.
-- На старшего в теле сослаться можно: отдать ему своего клиента — не находка. На `foreign` — нельзя.
-- **Адрес чужого файла не вправе принять никто,** и администратор тоже: удалят запись — сотрут чужой файл.
+- **A record's kind is recognised by its name.** `client` is `:id` after `/clients/` and `/my-clients/`, `clientId`, `toClientId`, `clientIds`. A long name
+  is more precise: `projectStatus` is not confused with `status`.
+- **One your own, the rest other people's.** `foreign` is from another world, a separate label of their own is for those who are nearby but senior: the branch administrator, the owner.
+- **`reads` and `writes`** are the labels a role is entitled to: to see, or to see and change. `foreign` stands there for whoever has everything open.
+- A senior may be referenced in the body: handing them your own client is not a finding. A `foreign` one may not.
+- **Nobody may accept the address of another's file,** the administrator included: deleting the record would erase someone else's file.
 - **Personal fields** get values of the table's own for the time of the walk, different for every person, and are looked for in the answers
   whatever a field is called there. The table knows them in the tables where a person is the primary key. A copy elsewhere is named with the
   column that makes its row a person's — of the same table holding the person's id, or of the people's table holding the row's key:
@@ -103,8 +103,8 @@ POST /api/sync — not checked: ходит в чужую службу
   },
   ```
 
-- `buttons: { canBan: 'POST /api/users/:id/ban' }` — признак, который приходит вместе с записью ([docs/people.md](people.md#ручка-и-кнопка)),
-  и его ручка. Признаки `can…`, которых тут нет, перечислит сама таблица.
+- `buttons: { canBan: 'POST /api/users/:id/ban' }` — a flag that comes along with the record ([docs/people.md](people.md#endpoint-and-button)),
+  and its endpoint. The `can…` flags that are not listed here the table will list itself.
 - A button that is one field of a wider route: `canSetStatus: { route: 'PATCH /api/clients/:id', body: { statusId: 'new' } }`. The table sends
   the route's requests once more with that field and compares the button with those. A record that already holds what the body sets
   is left out: setting it again changes nothing, whoever asks.
@@ -121,17 +121,17 @@ POST /api/sync — not checked: ходит в чужую службу
 - **The library's select** is also asked with `selectedIds` of a foreign record. The kind is the one the route names, or the one whose own
   record it answers with; `not described: selectedIds` — none of the described kinds.
 
-## Тела
+## Bodies
 
-Тело подбирается по отказам схемы: чего не хватает, ручка говорит сама. Необязательные поля с id и файлами находятся так же, а у ручки без
-схемы — по тому, что дошло до базы. Что не подобралось, впишите в `bodies`:
+The body is put together from the schema's refusals: the endpoint itself says what is missing. Optional fields with ids and files are found the same way, and for an endpoint without
+a schema — by what reached the database. What could not be put together, write into `bodies`:
 
 ```ts
 bodies: {
-  'POST /api/invoices': { unp: '191234567' }, // остальное дополнится само
+  'POST /api/invoices': { unp: '191234567' }, // the rest is filled in automatically
   'POST /api/profile/photo': form, // FormData
-  'GET /api/reports/sales': { month: '2026-01' }, // у чтения — параметры
-  'POST /api/auth/update-user': { name: 'Новое имя' }, // ручка под ловушкой `[...all].ts`: их сборка не видит
+  'GET /api/reports/sales': { month: '2026-01' }, // for a read — parameters
+  'POST /api/auth/update-user': { name: 'Новое имя' }, // an endpoint under the `[...all].ts` catch-all: the build does not see them
 },
 ```
 
@@ -192,7 +192,7 @@ What proves nothing is said out loud:
 
 A secret mostly gets into an answer with a whole row: name `columns` in every relation of `db.query` and the fields in every `.returning()`.
 
-## Насколько верить
+## How far to trust it
 
 | In the table            | How it is known                                                                                   |
 | ----------------------- | ------------------------------------------------------------------------------------------------- |
@@ -202,27 +202,27 @@ A secret mostly gets into an answer with a whole row: name `columns` in every re
 | a refusal               | 401, 403, 404; in a field of the body — any 4xx: with your own record in it the body went through |
 | `role?…`, not checked   | nothing is known                                                                                  |
 
-Чего таблица не видит:
+What the table does not see:
 
-- **Память сервера:** база возвращается, а то, что сервер о ней запомнил, — нет. Если после выдачи прав он тут же перечитывает их в кеш, такую
-  ручку — в `skip`. Очереди `/jobs` учтены: возвращаются только сами задачи.
-- **`GET`, который пишет:** чтения идут разом, и чью строку записал какой из них, не понять.
-- **Работу после ответа** (`waitUntil`, задача из очереди): строку в очереди видно, а что сделает задача — нет.
+- **Server memory:** the database is restored, but what the server remembered about it is not. If after granting rights it immediately re-reads
+  them into a cache, put such an endpoint in `skip`. The `/jobs` queues are accounted for: only the jobs themselves are restored.
+- **A `GET` that writes:** reads run in parallel, and there is no telling which of them wrote whose row.
+- **Work after the response** (`waitUntil`, a job from the queue): the row in the queue is visible, but what the job will do is not.
 - **Storage, Redis, other services:** only the database is restored. An object a `DELETE` erased from the storage stays erased, so give the
   table records whose files no other test needs. What is outside is stubbed on the stand anyway; the rest goes to `skip`.
-- **Право на отдельное поле** — роль, скидку: необязательные поля уходят, только если похожи на id или файл. Впишите их в `bodies`.
+- **Permission for a single field** — a role, a discount: optional fields are omitted unless they look like an id or a file. Add them to `bodies`.
 - **Unknown read parameters:** checked are those named like a column of the database that change the answer, and `selectedIds` of the
   library's select. Only text and JSON answers are compared: an export or a picture may carry the moment it was made, so name its
   parameters in `bodies`.
-- **Поля в `FormData`,** вебсокеты, потоки.
-- **Личное поле в другом виде:** телефон, который сервер отформатировал.
+- **Fields in `FormData`,** websockets, streams.
+- **A personal field in another form:** a phone number that the server has formatted.
 - **An id shorter than four characters** in answers and in database rows: they are full of such numbers. In an address or a described field it is
   checked like any other, but the finding reads "let in: 200" instead of naming the table.
-- **Свою запись в чужом состоянии:** одна запись вида — одно состояние.
+- **Your own record in another state:** one record of a kind means one state.
 
-## Стенд
+## Stand
 
-- Запросы настоящие, поэтому нужна тестовая база (`…_dev`, `…_test`, `…_w<N>`) и вход в неё суперпользователем, как на стенде и в CI.
-- После каждой записи база возвращается к прежнему — вместе с тем, что в ту же минуту записал другой тест. Файлу с таблицей нужен свой черёд:
-  `--parallel=1`, как у интеграционных тестов.
-- Ручка с пределом запросов ответит 429, и в таблице будет `роль?429`.
+- The requests are real, so a test database is needed (`…_dev`, `…_test`, `…_w<N>`) and a superuser login to it, as in the test environment and in CI.
+- After every write the database is restored to what it was — along with whatever another test wrote during that same time. The file with the table
+  needs its own turn: `--parallel=1`, as for integration tests.
+- An endpoint with a request limit will answer 429, and the table will show `роль?429`.

@@ -1,24 +1,24 @@
 # @mttzzz/nuxt-stack
 
-Общий стек проектов на Nuxt 4, Nitro 3 и Bun: ошибки в Sentry, вкладки, которые переживают выкатку, сервер и его выключение, права и
-сессия, вход по коду, ошибки запросов, списки и таблицы, живое соединение, повтор записи без дублей, задачи pg-boss, миграции, хранилище S3,
-почта, Telegram, тестовый стенд и гарды.
+The shared stack of projects on Nuxt 4, Nitro 3 and Bun: errors in Sentry, tabs that survive a rollout, the server and its shutdown, permissions and
+session, sign-in by code, request errors, lists and tables, live connection, retrying a write without duplicates, pg-boss jobs, migrations, S3 storage,
+mail, Telegram, test stand and guards.
 
-Пакет — для SPA (`ssr: false`), которое работает в Kubernetes на Bun, ходит в Postgres через PgBouncer в режиме `transaction` и
-выкатывается Helm-чартом. Каждая часть появилась из настоящего сбоя; причина записана рядом с кодом.
+The package is for an SPA (`ssr: false`) that runs in Kubernetes on Bun, connects to Postgres through PgBouncer in `transaction` mode and
+is rolled out with a Helm chart. Each part came out of a real failure; the reason is written next to the code.
 
-## Установка
+## Installation
 
 ```sh
 bun add github:mttzzz/nuxt-stack#v3.10.0
 ```
 
-Пакет — исходники на TypeScript, без сборки: их компилирует сам проект. Нужны Bun ≥ 1.5, Nuxt ≥ 4.7.1 и `nitro` 3 в `dependencies`.
+The package is TypeScript sources without a build: the project itself compiles them. It needs Bun ≥ 1.5, Nuxt ≥ 4.7.1 and `nitro` 3 in `dependencies`.
 
-Обязательные соседи: `@sentry/bun`, `@sentry/core`, `@sentry/vite-plugin`, `srvx` и `@sentry/vue`, если Sentry ловит и ошибки браузера.
-Остальные — только для того, что вы подключаете:
+Required companions: `@sentry/bun`, `@sentry/core`, `@sentry/vite-plugin`, `srvx`, and `@sentry/vue` if Sentry also catches browser errors.
+The rest are only for what you connect:
 
-| Подпуть                         | Нужны ещё                                   |
+| Subpath                         | Also needed                                 |
 | ------------------------------- | ------------------------------------------- |
 | `/jobs`, `/jobs/migrate`        | `pg-boss`, `zod`                            |
 | `/migrate`, `/postgres`         | `postgres`, `drizzle-orm`                   |
@@ -40,10 +40,10 @@ bun add github:mttzzz/nuxt-stack#v3.10.0
 | `/query`                        | `@tanstack/vue-query`                       |
 | `/query/notice`                 | `@tanstack/vue-query`, `@nuxt/ui`           |
 | `/test/component`               | `unimport`, `@happy-dom/global-registrator` |
-| `/test/e2e`                     | `@playwright/test`, кроме бюджета           |
-| `/test/inspect`                 | `@playwright/test`, `axe-core` (контраст)   |
+| `/test/e2e`                     | `@playwright/test`, except for the budget   |
+| `/test/inspect`                 | `@playwright/test`, `axe-core` (contrast)   |
 
-## Настройка
+## Configuration
 
 ```ts
 export default defineNuxtConfig({
@@ -54,28 +54,28 @@ export default defineNuxtConfig({
 })
 ```
 
-`stack.sentry` обязателен: настройки или явное `false`. Права в браузере (`stack.access`) включают сами, остальное работает сразу:
+`stack.sentry` is required: settings or an explicit `false`. Permissions in the browser (`stack.access`) you turn on yourself, the rest works right away:
 
-| Настройка              | Что включено                                                                            | Выключить |
-| ---------------------- | --------------------------------------------------------------------------------------- | --------- |
-| `stack.deployGuard`    | вкладка переживает выкатку                                                              | `false`   |
-| `stack.server`         | свой вход Bun                                                                           | `false`   |
-| `stack.requiredEnv`    | [без чего сервер не стартует](docs/boot-check.md): по умолчанию не проверяется          | —         |
-| `stack.headers`        | [защитные заголовки](docs/defaults.md); приложению во фрейме нужен `frameAncestors`     | `false`   |
-| `stack.search`         | [виден ли сайт поисковикам](docs/defaults.md#поисковики--stacksearch): ответ обязателен | `true`    |
-| `stack.version`        | [опрос новой сборки](docs/version.md)                                                   | `false`   |
-| `stack.unknownApi`     | [404 на неизвестный `/api/**`](docs/version.md)                                         | `false`   |
-| `stack.mobile`         | [каркас и окна Nuxt UI над клавиатурой телефона](docs/interface.md#телефон-и-планшет)   | `false`   |
-| `stack.keepFetchRetry` | [`$fetch` без повторов](docs/errors.md)                                                 | `true`    |
+| Setting                | What is turned on                                                                                          | Turn off |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------- | -------- |
+| `stack.deployGuard`    | the tab survives a rollout                                                                                 | `false`  |
+| `stack.server`         | own Bun entry                                                                                              | `false`  |
+| `stack.requiredEnv`    | [what the server will not start without](docs/boot-check.md): not checked by default                       | —        |
+| `stack.headers`        | [security headers](docs/defaults.md); an app inside a frame needs `frameAncestors`                         | `false`  |
+| `stack.search`         | [whether search engines see the site](docs/defaults.md#search-engines--stacksearch): an answer is required | `true`   |
+| `stack.version`        | [polling for a new build](docs/version.md)                                                                 | `false`  |
+| `stack.unknownApi`     | [404 for an unknown `/api/**`](docs/version.md)                                                            | `false`  |
+| `stack.mobile`         | [Nuxt UI shell and modals above the phone keyboard](docs/interface.md#phone-and-tablet)                    | `false`  |
+| `stack.keepFetchRetry` | [`$fetch` without retries](docs/errors.md)                                                                 | `true`   |
 
-Заводские значения `nuxt.config.ts` (пресет `bun`, автоимпорт сервера, сжатие, иконки) — в [docs/defaults.md](docs/defaults.md); заданное
-проектом главнее. Все поля описаны в `src/sentry/types.ts`, `src/deploy-guard/types.ts`, `src/server/types.ts`
-и `src/access/types.ts`.
+The factory defaults of `nuxt.config.ts` (the `bun` preset, server auto-import, compression, icons) are in [docs/defaults.md](docs/defaults.md); what the
+project sets takes precedence. All fields are described in `src/sentry/types.ts`, `src/deploy-guard/types.ts`, `src/server/types.ts`
+and `src/access/types.ts`.
 
-## Сайт без JavaScript
+## Site without JavaScript
 
-Пакет годится и странице, которую рисует сервер: свой вход Bun, выключение, заголовки, Sentry на сервере, 404 на неизвестный `/api/**`. Частям,
-которые работают во вкладке, там делать нечего:
+The package also suits a page rendered by the server: own Bun entry, shutdown, headers, Sentry on the server, 404 for an unknown `/api/**`. The parts
+that work in the tab have nothing to do there:
 
 ```ts
 export default defineNuxtConfig({
@@ -89,118 +89,118 @@ export default defineNuxtConfig({
 })
 ```
 
-С `client: false` нет ни скрипта Sentry в `<head>`, ни `/api/sentry-tunnel`, и `@sentry/vue` не нужен.
+With `client: false` there is neither the Sentry script in `<head>` nor `/api/sentry-tunnel`, and `@sentry/vue` is not needed.
 
-## Части с отдельным описанием
+## Parts with their own description
 
-| Подпуть                                          | Что в нём                                                                                                     |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `/errors`, `/errors/server`, `/query`            | [разбор сбоя запроса, отказы сервера, клиент vue-query, полоска о сбое чтения](docs/errors.md)                |
-| `/forms`, `/forms/dispute`                       | [форма правки, которая не возвращает старое, и чужой вариант под полем](docs/forms.md)                        |
-| `/version`                                       | [новая версия во вкладке](docs/version.md)                                                                    |
-| `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [вход по коду: страница, письмо, предел писем](docs/sign-in.md)                                               |
-| `stack.openPages`, `/test/open-pages`            | [вход и страницы по ссылке приходят готовым HTML](docs/open-pages.md)                                         |
-| `/better-auth`                                   | [ручки Better Auth, открытые снаружи](docs/sign-in.md#что-отвечает-снаружи--portal)                           |
-| `/people`, `/test/people`                        | [кто из людей кого может менять: правило и его тесты](docs/people.md)                                         |
-| `/test/access`                                   | [таблица прав: каждая роль на каждой ручке, своя запись и чужая](docs/access.md)                              |
-| `/sessions`                                      | [список устройств, отзыв, конец сессий](docs/sessions.md)                                                     |
-| `/lists`                                         | [бесконечные списки, фильтры и селекты на сервере](docs/lists.md)                                             |
-| `/tables`, `/tables/data-table`                  | [таблица списка, панель фильтров; строки, адрес и фильтры порознь](docs/tables.md)                            |
-| `/money`, `/money/byn.css`                       | [сумма в белорусских рублях и её знак](docs/money.md)                                                         |
-| `/live`, `/live/redis`                           | [живое соединение, мост между подами](docs/live.md)                                                           |
-| `/operations`                                    | [повтор записи без дублей](docs/operations.md)                                                                |
-| `/checks`                                        | [ночная сверка: каких строк в базе быть не должно](docs/data-checks.md)                                       |
-| `/flows`                                         | [пульс обменов с чужими службами](docs/flows.md)                                                              |
-| `/uploads`, `/uploads/client`, `/uploads/rules`  | [файлы людей прямо в хранилище](docs/uploads.md)                                                              |
-| `/telegram`                                      | [отправка в Telegram](docs/telegram.md)                                                                       |
-| `/test/unit`, `/test/component`, `/test/e2e`     | [прелоады и фикстуры тестов, вес первого экрана](docs/tests.md)                                               |
-| `/test/bad-service`                              | [клиент против службы, которая молчит, рвёт ответ и шлёт не то](docs/tests.md#плохая-служба--testbad-service) |
-| `/test/inspect`, `nuxt-stack inspect`            | [робот осматривает страницы: в конце каждого e2e и обходом портала](docs/inspect.md)                          |
-| `oxlint.json`, `oxlint.program.json`             | [линт, формат и типы у всех проектов](docs/checks.md)                                                         |
-| —                                                | [интерфейс: чем из Nuxt UI заменить своё](docs/interface.md)                                                  |
+| Subpath                                          | What is in it                                                                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/errors`, `/errors/server`, `/query`            | [handling a request failure, server refusals, vue-query client, strip about a read failure](docs/errors.md)                                 |
+| `/forms`, `/forms/dispute`                       | [edit form that does not bring back the old value, and someone else's version under the field](docs/forms.md)                               |
+| `/version`                                       | [new version in the tab](docs/version.md)                                                                                                   |
+| `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [sign-in by code: page, email, email limit](docs/sign-in.md)                                                                                |
+| `stack.openPages`, `/test/open-pages`            | [sign-in and link-access pages arrive as ready HTML](docs/open-pages.md)                                                                    |
+| `/better-auth`                                   | [Better Auth endpoints open to the outside](docs/sign-in.md#what-responds-to-the-outside--portal)                                           |
+| `/people`, `/test/people`                        | [who among people can change whom: the rule and its tests](docs/people.md)                                                                  |
+| `/test/access`                                   | [permissions table: every role on every endpoint, own record and someone else's](docs/access.md)                                            |
+| `/sessions`                                      | [device list, revocation, end of sessions](docs/sessions.md)                                                                                |
+| `/lists`                                         | [infinite lists, filters and selects on the server](docs/lists.md)                                                                          |
+| `/tables`, `/tables/data-table`                  | [list table, filter panel; rows, address and filters separately](docs/tables.md)                                                            |
+| `/money`, `/money/byn.css`                       | [amount in Belarusian rubles and the ruble currency symbol](docs/money.md)                                                                  |
+| `/live`, `/live/redis`                           | [live connection, bridge between pods](docs/live.md)                                                                                        |
+| `/operations`                                    | [retrying a write without duplicates](docs/operations.md)                                                                                   |
+| `/checks`                                        | [nightly reconciliation: which rows must not be in the database](docs/data-checks.md)                                                       |
+| `/flows`                                         | [heartbeat of exchanges with external services](docs/flows.md)                                                                              |
+| `/uploads`, `/uploads/client`, `/uploads/rules`  | [people's files straight to storage](docs/uploads.md)                                                                                       |
+| `/telegram`                                      | [sending to Telegram](docs/telegram.md)                                                                                                     |
+| `/test/unit`, `/test/component`, `/test/e2e`     | [test preloads and fixtures, first screen weight](docs/tests.md)                                                                            |
+| `/test/bad-service`                              | [client against a service that stays silent, cuts off the response and sends the wrong thing](docs/tests.md#a-bad-service--testbad-service) |
+| `/test/inspect`, `nuxt-stack inspect`            | [a robot inspects pages: at the end of every e2e and by crawling the portal](docs/inspect.md)                                               |
+| `oxlint.json`, `oxlint.program.json`             | [lint, format and types for all projects](docs/checks.md)                                                                                   |
+| —                                                | [interface: what in Nuxt UI to replace your own with](docs/interface.md)                                                                    |
 
 ## Sentry
 
-Только ошибки: ни трассировки, ни replay, ни Crons. В dev и на `localhost` SDK не работает, логгеры пишут в консоль.
+Errors only: no tracing, no replay, no Crons. In dev and on `localhost` the SDK does not work, the loggers write to the console.
 
-- Сервер: SDK поднимается раньше кода приложения. 5xx обработчиков уходят с исходной ошибкой, намеренные 4xx (`createError`) — нет.
-  Необработанная ошибка внешнего API со статусом 4xx — это поломка, и она уходит. Свой фильтр — `errorReportFilter`. В юните
-  его проверяет `reachesSentry(error, errorReportFilter)` из `/test/sentry` — вместе с правилами самого пакета.
-- Браузер: события идут через `/api/sentry-tunnel`, пользователя и IP вписывает сервер — из сессии, которую читает `/access`, а без него из
-  `event.context.user`. Намеренный 4xx из `createError` и отказы API о сессии сами не уходят, только через логгер; 403 от API и 503 шлюза —
-  события. Страницы, чьё окружение не починить, — `client.disabledRoutes`. Шум браузера и фреймворка глушит встроенный список, сетевые
-  сбои — `ignoreNetworkErrors`.
-- SDK браузера — отдельный файл. Страница берёт его после первого экрана: когда вкладка освободится, но не позже двух секунд после старта, а при
-  первой ошибке — сразу. Ошибки, строки консоли и вызовы логгера, случившиеся раньше, уходят через него со своим временем, стеком и метками.
-  Закрыли страницу до этого или файл не дошёл — уходят без него, но без аргументов и крошек. Кликов, запросов и переходов первых секунд в
-  крошках нет: их записывает сам SDK.
-- `@sentry/vue` и `@sentry/core` в коде страниц не импортируйте: SDK вернётся в первый файл, а это 30 КБ сжатого кода до первого кадра. Об
-  ошибке сообщает логгер.
-- Приложение, которое не поднялось, сообщает о себе само — скриптом из `<head>`, без SDK.
-- В проде запись в журнале — одна строка, перевод строки в ней — `\n`: поля и стек находятся по тексту сообщения. Так пишут и логгер, и любая
-  `console.*`, в том числе чужая. В dev — как печатает консоль.
-- Секреты вырезаны из событий и из журнала прода, кто бы их ни писал: токен бота Telegram (`bot<число>:…`), строка запуска Mini App
-  (`tgWebAppData`), подпись `initData` и Telegram Login, query запросов наружу в ошибках `fetch` и `$fetch`, ключи в любом адресе, пароль в адресе
-  (`postgresql://user:пароль@…`), значения полей `token`, `password`, `secret`, `authorization`, `cookie`, `apiKey`, `otp` и составных
-  (`accessToken`), строка базы в отказе Postgres (`Failing row contains (…)`, `Key (email)=(…)`). Фрагмент адреса браузер не отправляет вовсе.
-- Секрет под другим именем не узнать: не пишите его в журнал.
+- Server: the SDK starts before the application code. 5xx errors from handlers are sent with the original error, deliberate 4xx (`createError`) are not.
+  An unhandled error from an external API with a 4xx status is a breakage, and it is sent. Your own filter is `errorReportFilter`. In a unit test
+  it is checked by `reachesSentry(error, errorReportFilter)` from `/test/sentry`, together with the rules of the package itself.
+- Browser: events go through `/api/sentry-tunnel`; the server fills in the user and IP from the session that `/access` reads, and without `/access` from
+  `event.context.user`. A deliberate 4xx from `createError` and API refusals about the session are not sent by themselves, only through the logger; a 403 from the API and a 503 from the gateway are
+  events. Pages whose environment cannot be fixed go to `client.disabledRoutes`. Browser and framework noise is silenced by a built-in list, network
+  failures by `ignoreNetworkErrors`.
+- The browser SDK is a separate file. The page loads it after the first screen: when the tab becomes idle, but no later than two seconds after start, and on
+  the first error immediately. Errors, console lines and logger calls that happened earlier are sent through it with their own time, stack and tags.
+  If the page was closed before that or the file did not arrive, they are sent without it, but without arguments and breadcrumbs. Clicks, requests and navigations of the first seconds are not in the
+  breadcrumbs: the SDK itself records them.
+- Do not import `@sentry/vue` and `@sentry/core` in page code: the SDK would return to the first file, and that is 30 KB of compressed code before the first frame. The logger
+  is what reports errors.
+- An app that failed to start reports itself on its own, with a script from `<head>`, without the SDK.
+- In production a log entry is one line, a line break inside it is `\n`: fields and stack are found by the message text. Both the logger and any
+  `console.*`, including third-party ones, write this way. In dev it is as the console prints.
+- Secrets are cut out of events and of the production log, whoever writes them: the Telegram bot token (`bot<число>:…`), the Mini App launch string
+  (`tgWebAppData`), the `initData` and Telegram Login signature, the query of outgoing requests in `fetch` and `$fetch` errors, keys in any URL, a password in a URL
+  (`postgresql://user:пароль@…`), the values of the fields `token`, `password`, `secret`, `authorization`, `cookie`, `apiKey`, `otp` and compound ones
+  (`accessToken`), the database row in a Postgres refusal (`Failing row contains (…)`, `Key (email)=(…)`). The browser does not send the URL fragment at all.
+- A secret under a different name cannot be recognized: do not write it to the log.
 
 ```ts
-import { createLogger } from '@mttzzz/nuxt-stack/logger' // в браузере — '@mttzzz/nuxt-stack/logger/client'
+import { createLogger } from '@mttzzz/nuxt-stack/logger' // in the browser: '@mttzzz/nuxt-stack/logger/client'
 
 const logger = createLogger('orders')
-logger.info('заказ принят', { id }) // строка и крошка для следующих событий
-logger.error('заказ не сохранён', error) // строка и issue
+logger.info('заказ принят', { id }) // a line and a breadcrumb for subsequent events
+logger.error('заказ не сохранён', error) // a line and an issue
 ```
 
-`createLogThrottle(мс)` оттуда же пропускает одинаковую запись раз в окно и считает проглоченные.
+`createLogThrottle(мс)` from the same place lets an identical entry through once per window and counts the swallowed ones.
 
-`defineSentryTask` (`/sentry/task`) — задача Nitro, чей сбой становится issue: сам планировщик о нём молчит.
+`defineSentryTask` (`/sentry/task`) is a Nitro task whose failure becomes an issue: the scheduler itself says nothing about it.
 
-| Переменная                    | Что делает                                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------------------------- |
-| `SENTRY_RELEASE`              | имя релиза; при сборке                                                                      |
-| `SENTRY_AUTH_TOKEN`           | загрузка карт исходников; при сборке, без неё карт нет                                      |
-| `SENTRY_DEFERRED_UPLOAD_FILE` | карты грузит отдельный процесс, сборка его не ждёт; рядом появятся `.log`, `.pid` и `.exit` |
-| `SENTRY_DISABLED`             | `1` — серверный Sentry выключен, туннель отвечает 204; `0` — включён где угодно             |
+| Variable                      | What it does                                                                                                      |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `SENTRY_RELEASE`              | release name; at build time                                                                                       |
+| `SENTRY_AUTH_TOKEN`           | uploading source maps; at build time, without it there are no maps                                                |
+| `SENTRY_DEFERRED_UPLOAD_FILE` | a separate process uploads the maps, the build does not wait for it; `.log`, `.pid` and `.exit` appear next to it |
+| `SENTRY_DISABLED`             | `1`: server Sentry is off, the tunnel responds 204; `0`: on anywhere                                              |
 
-**Серверный Sentry работает только в поде Kubernetes** и не там, где [идут тесты](docs/boot-check.md): прод-сборка, запущенная ради проверки, слала бы свои
-падения в прод-проект. О том, что он выключен, говорит строка в журнале. Сервер живёт не в кластере — задайте `SENTRY_DISABLED=0`, но не ради проверки:
-события пойдут в настоящий проект.
+**Server-side Sentry works only in a Kubernetes pod** and not where [tests are running](docs/boot-check.md): a production build started for a check would send its
+crashes to the production project. A line in the log says that it is off. If the server lives outside the cluster, set `SENTRY_DISABLED=0`, but not for the sake of a check:
+events will go to the real project.
 
-## Вкладка переживает выкатку
+## The tab survives a rollout
 
-Чанк пропал после выкатки или не дошёл с CDN:
+A chunk went missing after a rollout or did not arrive from the CDN:
 
-- до старта приложения — один автоповтор, при нём ассеты идут со своего адреса, а не с CDN; не помогло — экран с кнопкой;
-- в работающем приложении — вкладка перезагружается, только если чанка действительно больше нет, и не чаще трёх раз за пять минут;
-- щёлкнули, а код страницы не доехал — вкладка открывает её целиком. Сети нет или сервер не отвечает — вкладка и всё набранное остаются на месте,
-  а на Nuxt UI всплывает «Страница не открылась» с кнопкой «Повторить». Без Nuxt UI скажите сами: событие окна `app:page-unreachable`, повтор —
+- before the app starts: one automatic retry, during which assets come from the app's own address, not from the CDN; if that did not help, a screen with a button;
+- in a running app: the tab reloads only if the chunk really no longer exists, and no more than three times in five minutes;
+- the user clicked and the page code did not arrive: the tab opens the page with a full load. If there is no network or the server does not respond, the tab and everything typed stay in place,
+  and on Nuxt UI «Страница не открылась» pops up with a «Повторить» button. Without Nuxt UI, tell the user yourself: the window event `app:page-unreachable`, retry with
   `event.detail.retry()`;
-- не доехал код страницы, который браузер брал заранее, — вкладка и всё набранное в ней целы, а страницу новой сборки откроет щелчок;
-- браузер без import maps (iOS ниже 16.4) видит объяснение вместо пустой страницы;
-- приложение не поднялось за 45 секунд — отчёт в Sentry; ожидание сессии (`waitForSession`) в этот срок не входит.
+- page code that the browser was fetching in advance did not arrive: the tab and everything typed in it are intact, and a click will open the page of the new build;
+- a browser without import maps (iOS below 16.4) sees an explanation instead of a blank page;
+- the app did not come up within 45 seconds: a report to Sentry; waiting for the session (`waitForSession`) does not count toward this limit.
 
-Пока приложение не смонтировано, вместо пустой страницы — экран загрузки: сразу фон, через 0,6 с точки, через 8 с текст «Загрузка идёт дольше
-обычного» со ссылкой на обновление. Виден он, как только пришёл CSS приложения. Свой экран главнее: `app/spa-loading-template.html` в проекте
-или в слое либо `spaLoadingTemplate` в `nuxt.config.ts`; `spaLoadingTemplate: false` оставит страницу пустой. При строгом `style-src` в CSP
-экрану нужен `'unsafe-inline'` или свой шаблон: без стилей текст о долгой загрузке виден сразу.
+Until the app is mounted, a loading screen is shown instead of a blank page: the background immediately, dots after 0.6 s, after 8 s the text «Загрузка идёт дольше
+обычного» with a reload link. It is visible as soon as the app's CSS has arrived. Your own screen takes precedence: `app/spa-loading-template.html` in the project
+or in a layer, or `spaLoadingTemplate` in `nuxt.config.ts`; `spaLoadingTemplate: false` leaves the page blank. With a strict `style-src` in CSP
+the screen needs `'unsafe-inline'` or your own template: without styles the text about slow loading is visible immediately.
 
-В свой шаблон добавьте `<canvas aria-hidden="true" style="position:absolute;top:0;left:0;pointer-events:none"></canvas>`: без него Safari не
-покажет экран, пока не загрузятся все веб-шрифты из CSS или само приложение. Без `position:absolute` холст занял бы 300×150 и сдвинул экран.
-Стили шаблона ставьте раньше разметки.
+Add `<canvas aria-hidden="true" style="position:absolute;top:0;left:0;pointer-events:none"></canvas>` to your own template: without it Safari will not
+show the screen until all web fonts from the CSS or the app itself have loaded. Without `position:absolute` the canvas would take up 300×150 and shift the screen.
+Put the template's styles before the markup.
 
-Чанков прошлых сборок в новом образе нет. С CDN (`app.cdnURL`) вкладка берёт их оттуда, а если до CDN не дотянулась — у сервера, и за прежним
-чанком на CDN идёт он. Без CDN их отдаёт сам сервер из бакета, куда выкатка публикует чанки: `stack.deployGuard.oldChunksFrom: 'https://my-app.fra1.digitaloceanspaces.com'`. Адрес публичный, ключи хранилища поду не нужны; на
-тестовом стенде его меняет `NUXT_DEPLOY_GUARD_OLD_CHUNKS_FROM`. Маршруты, правила кеша и `immutable` для `/_nuxt/` и `/_fonts/` пакет ставит
-сам.
+The new image has no chunks of previous builds. With a CDN (`app.cdnURL`) the tab gets them from there, and if it could not reach the CDN, from the server, and it is the server that
+goes to the CDN for the old chunk. Without a CDN the server itself serves them from the bucket to which the rollout publishes chunks: `stack.deployGuard.oldChunksFrom: 'https://my-app.fra1.digitaloceanspaces.com'`. The address is public, the pod does not need storage keys; on a
+test stand `NUXT_DEPLOY_GUARD_OLD_CHUNKS_FROM` changes it. The package sets the routes, cache rules and `immutable` for `/_nuxt/` and `/_fonts/`
+itself.
 
-Поду со своей `networkPolicy` откройте порт 443 адреса, по которому бакет отвечает изнутри сети DigitalOcean: он частный, и правило «наружу»,
-из которого исключены частные сети, туда не пускает. Узнать его можно из пода: `Bun.dns.lookup('my-app.fra1.digitaloceanspaces.com')`.
+For a pod with its own `networkPolicy`, open port 443 of the address at which the bucket answers from inside the DigitalOcean network: it is private, and an "outbound" rule
+that excludes private networks does not let traffic there. You can find it out from the pod: `Bun.dns.lookup('my-app.fra1.digitaloceanspaces.com')`.
 
-Сервер ставит `Cache-Control` ответам, у которых его нет, и `x-app-build-id` — всем. Цвета и шрифт экранов — `stack.deployGuard.theme`.
+The server sets `Cache-Control` on responses that lack it, and `x-app-build-id` on all of them. The colors and font of the screens are `stack.deployGuard.theme`.
 
-## Сервер
+## Server
 
 ```ts
 // server/plugins/graceful-shutdown.ts
@@ -218,13 +218,13 @@ export const { plugin, budgetMs } = defineGracefulShutdown({
 export default plugin
 ```
 
-По SIGTERM проба готовности сразу отвечает 503, запросы и задачи доигрывают, затем по порядку закрываются клиенты и пулы. Шина закрывается
-в две фазы, `stop` и `close`: пока запросы и задачи доигрывают, они ставят новые задачи (см. «Задачи»). `budgetMs` — худший случай; он обязан
-поместиться в `terminationGracePeriodSeconds`, и это сверяет гард. Без плагина процесс дождётся только запросов. Хуки `close` Nitro в проде не
-зовутся: закрытие пула должно быть шагом.
+On SIGTERM the readiness probe immediately answers 503, requests and jobs run to completion, then clients and pools are closed in order. The bus is closed
+in two phases, `stop` and `close`: while requests and jobs are finishing, they enqueue new jobs (see «Jobs»). `budgetMs` is the worst case; it must
+fit into `terminationGracePeriodSeconds`, and a guard checks this. Without the plugin the process will wait only for requests. Nitro's `close` hooks are not
+called in prod: closing a pool must be a step.
 
-Работу после ответа (`event.waitUntil`) выключение ждёт вместе с запросами. Middleware проекта пишите на `defineMiddleware` из `nitro`: на
-`nuxt/server` он подменяет запрос, и `waitUntil` в ручке за ним бросает.
+Shutdown waits for work after the response (`event.waitUntil`) together with requests. Write the project's middleware with `defineMiddleware` from `nitro`: the one from
+`nuxt/server` replaces the request, and `waitUntil` in the endpoint behind it throws.
 
 ```ts
 // server/api/health/ready.get.ts
@@ -233,43 +233,43 @@ import { defineReadiness } from '@mttzzz/nuxt-stack/server/readiness'
 export default defineReadiness({ db: () => db.execute(sql`select 1`), jobs: jobs.startupBarrier })
 ```
 
-Готовность — разовый барьер старта. Моргание общей базы не должно выкидывать из балансировки все поды сразу.
+Readiness is a one-time startup barrier. A blip of the shared database must not throw all pods out of load balancing at once.
 
-Веб-сокеты включает `stack.server.websocket: { path, maxFrameBytes, backpressureLimitBytes }`. Файл `server/server.ts` и свой `nitro.entry`
-с пакетом несовместимы: сборка скажет об этом.
+WebSockets are enabled by `stack.server.websocket: { path, maxFrameBytes, backpressureLimitBytes }`. A `server/server.ts` file and your own `nitro.entry`
+are incompatible with the package: the build will say so.
 
-Тело запроса больше 128 МБ сервер отклоняет словами. Ручке, которая читает его потоком, предел задаёт `stack.server.bodyLimitsMb: { '/api/uploads': 500 }`.
+The server rejects a request body larger than 128 MB with an explanatory message. For an endpoint that reads it as a stream, the limit is set by `stack.server.bodyLimitsMb: { '/api/uploads': 500 }`.
 
-## Права и сессия
+## Permissions and session
 
-Способность — синхронная функция от пользователя и текст отказа. Сессию читает обёртка ручки, а не хук `request`: ошибку хука Nitro глотает и
-пускает запрос дальше без пользователя.
+An ability is a synchronous function of the user plus a refusal text. The session is read by the endpoint wrapper, not by the `request` hook: Nitro swallows a hook's error and
+lets the request through without a user.
 
-| Подпуть          | Что в нём                                                                                                                   |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `/access`        | способности и права; общее для сервера и браузера                                                                           |
-| `/access/server` | чтение сессии и обёртки ручек                                                                                               |
-| `/access/client` | `can`, вход с возвратом, ожидание сессии и наблюдение за ней                                                                |
-| `stack.access`   | `<Can>`, `<Cannot>`, гейт страниц и запрос сессии вместе с HTML; `true` или `{ deniedRedirect, publicPages, earlySession }` |
-| `/test/access`   | вход для юнита ручки, обход API гостем и [таблица прав](docs/access.md)                                                     |
+| Subpath          | What is in it                                                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `/access`        | abilities and permissions; shared by server and browser                                                                                  |
+| `/access/server` | session reading and endpoint wrappers                                                                                                    |
+| `/access/client` | `can`, sign-in with return, waiting for the session and watching it                                                                      |
+| `stack.access`   | `<Can>`, `<Cannot>`, page gate and the session request together with the HTML; `true` or `{ deniedRedirect, publicPages, earlySession }` |
+| `/test/access`   | sign-in for an endpoint unit test, a guest crawl of the API and the [permission table](docs/access.md)                                   |
 
 ```ts
-// shared/utils/abilities/users.ts — имя экспорта и есть ключ
+// shared/utils/abilities/users.ts — the export name is the key
 import { anyPermission, defineAbility, permission } from '@mttzzz/nuxt-stack/access'
 
-export const viewUsers = permission('viewUsers') // право: его выдают ролям
-export const viewPeople = anyPermission('viewUsers', 'editUsers') // любое из; само правом не является
+export const viewUsers = permission('viewUsers') // a permission: it is granted to roles
+export const viewPeople = anyPermission('viewUsers', 'editUsers') // any of; not a permission itself
 export const editPartner = defineAbility(
   (user, partnerId: string) => user.partnerIds.includes(partnerId),
   'Вы не админ этого партнёра',
 )
 
-// shared/utils/abilities.ts — единственный список модулей
+// shared/utils/abilities.ts — the only list of modules
 import * as users from './abilities/users'
 
 export const abilities = { users }
 
-// shared/types/access.d.ts — отсюда типы ключей, страниц и event.context.user
+// shared/types/access.d.ts — the types of keys, pages and event.context.user come from here
 import type { abilities } from '../utils/abilities'
 import type { SessionUser } from './session'
 
@@ -281,14 +281,14 @@ declare module '@mttzzz/nuxt-stack/access' {
 }
 ```
 
-`permissionCatalog(abilities)` — права с доменами для матрицы ролей и проверки ключей из базы; право, чей ключ не совпал с именем экспорта, —
-ошибка. Домены идут в порядке списка, а права внутри домена — по алфавиту: порядка экспортов в файле JavaScript не сохраняет. Нужен свой —
-отсортируйте, например, по списку подписей. `allows(ability, user, …args)` — проверка без события.
+`permissionCatalog(abilities)` gives the permissions with their domains, for the role matrix and for checking keys from the database; a permission whose key does not match the export name is
+an error. Domains go in list order, and permissions within a domain alphabetically: JavaScript does not preserve the order of exports in a file. If you need your own order,
+sort, for example, by the list of labels. `allows(ability, user, …args)` is a check without an event.
 
-Роли и базу типизирует `PermissionKey` — только права. **А в типе пользователя `permissions` — это `AbilityKey[]`**: права выводятся из
-способностей, способности — из пользователя, и с `PermissionKey[]` типы замкнулись бы в круг.
+Roles and the database are typed with `PermissionKey`, which covers permissions only. **But in the user type `permissions` is `AbilityKey[]`**: permissions are derived from
+abilities, abilities from the user, and with `PermissionKey[]` the types would close into a circle.
 
-### Сервер
+### Server
 
 ```ts
 // server/plugins/session.ts
@@ -304,31 +304,31 @@ import { authorize, defineProtectedEventHandler } from '@mttzzz/nuxt-stack/acces
 
 export default defineProtectedEventHandler(viewUsers, async (event) => {
   const partner = await findPartner(getRouterParam(event, 'id', { decode: true }))
-  authorize(event, editPartner, partner.id) // второй шаг: право зависит от загруженного
+  authorize(event, editPartner, partner.id) // second step: the permission depends on what was loaded
   return updatePartner(partner, await readBody(event), event.context.user)
 })
 ```
 
-| Кто пришёл                                 | Ответ                     | `data.code`           |
-| ------------------------------------------ | ------------------------- | --------------------- |
-| вошёл, права нет                           | 403 с текстом способности | `FORBIDDEN`           |
-| гость; сессия истекла; пользователь удалён | 401                       | `UNAUTHORIZED`        |
-| заблокирован                               | 403                       | `ACCOUNT_BANNED`      |
-| сессию не прочитать                        | 503 и `Retry-After`       | `SESSION_UNAVAILABLE` |
-| прислал нулевой байт, и он дошёл до базы   | 400                       | `BAD_REQUEST`         |
+| Who came                                      | Response                    | `data.code`           |
+| --------------------------------------------- | --------------------------- | --------------------- |
+| signed in, no permission                      | 403 with the ability's text | `FORBIDDEN`           |
+| guest; session expired; user deleted          | 401                         | `UNAUTHORIZED`        |
+| blocked                                       | 403                         | `ACCOUNT_BANNED`      |
+| the session cannot be read                    | 503 and `Retry-After`       | `SESSION_UNAVAILABLE` |
+| sent a null byte, and it reached the database | 400                         | `BAD_REQUEST`         |
 
-- `defineAuthenticatedEventHandler` пускает любого, кто вошёл: доступ решает сам ресурс. Для своей обёртки есть `protect(event, ability)` и
-  `authenticate(event)`, для сокета — `readSession(headers)`: его `unavailable` — не «вы не вошли», закрывают кодом 1013.
-- Своей обёртке поверх `protect` нужен и `refuseUnstorable(event, handler)`: без него нулевой байт в запросе — 500, а не 400.
-- **Ручка без обёртки не проверяет ни вход, ни блокировку.** Готовому `event.context.user` обёртки не верят.
-- Тело запроса в памяти не копится и читается один раз: второе чтение — ошибка.
-- `isBanned` смотрит на то, что вернул `read`: с `cookieCache` Better Auth блокировка вступала бы в силу с опозданием.
-- Пользователя в `customSession` читают с `.catch(rethrowSessionReadFailure)` из `/better-auth`: иначе сбой базы уходит из
-  `/api/auth/get-session` пустым 500.
-- Не прочитали сессию — одна строка в минуту с числом пропущенных: warn, если дело в базе, и error, если в коде. Свой журнал —
+- `defineAuthenticatedEventHandler` lets in anyone who is signed in: the resource itself decides access. For your own wrapper there are `protect(event, ability)` and
+  `authenticate(event)`, for a socket `readSession(headers)`: its `unavailable` does not mean "you are not signed in", close with code 1013.
+- Your own wrapper on top of `protect` also needs `refuseUnstorable(event, handler)`: without it a null byte in a request gives 500, not 400.
+- **An endpoint without the wrapper checks neither the sign-in nor a ban.** The wrappers do not trust a ready-made `event.context.user`.
+- The request body is not buffered in memory and is read once: a second read is an error.
+- `isBanned` looks at what `read` returned: with Better Auth's `cookieCache` a block would take effect with a delay.
+- The user in `customSession` is read with `.catch(rethrowSessionReadFailure)` from `/better-auth`: otherwise a database failure leaves
+  `/api/auth/get-session` as an empty 500.
+- When the session could not be read, one line per minute is logged with the number of skipped ones: warn if the cause is in the database, and error if it is in the code. For your own log, use
   `onReadFailure`.
 
-### Браузер
+### Browser
 
 ```ts
 // app/plugins/session.client.ts
@@ -339,9 +339,9 @@ export default defineNuxtPlugin({
   setup() {
     provideAccess({ session: useSession(), abilities })
     watchSession({
-      unavailable: (kind) => notifyUnavailable(kind), // 503 на действие человека; о чтениях говорит сам экран
+      unavailable: (kind) => notifyUnavailable(kind), // 503 on a person's action; the screen itself reports reads
       ended: () => {
-        if (!isSigningOut()) endSession() // был вошедшим, а сессии больше нет; свой выход проект отличает сам
+        if (!isSigningOut()) endSession() // was signed in, and the session is gone; the project recognizes its own sign-out itself
       },
     })
   },
@@ -368,16 +368,16 @@ const openTarget = useSignInReturn({ route: useRoute(), navigate: navigateTo, bu
 
 async function submit() {
   busy.value = true
-  /* Обрыв сети — исключение, а не `error`: без catch форма осталась бы занятой навсегда. */
+  /* A network drop is an exception, not `error`: without catch the form would stay busy forever. */
   const { error } = await signIn.emailOtp({ email, otp }).catch((cause: unknown) => ({ error: cause }))
   if (error) busy.value = false
-  else await openTarget() // после ответа, а не из onSuccess
+  else await openTarget() // after the response, not from onSuccess
 }
 ```
 
 ```vue
 <script setup lang="ts">
-definePageMeta({ ability: 'viewUsers' }) // с аргументами из адреса — { name: 'editPartner', params: ['id'] }
+definePageMeta({ ability: 'viewUsers' }) // with arguments from the address — { name: 'editPartner', params: ['id'] }
 </script>
 
 <template>
@@ -386,56 +386,56 @@ definePageMeta({ ability: 'viewUsers' }) // с аргументами из ад�
 </template>
 ```
 
-- Права в браузере — удобство, а не защита: данные закрывает сервер.
-- `can` принимает и имя способности: меню хранит ключи строками. Способность, которая упала, — «нельзя» и issue; на сервере — 500.
-- Гейт страниц стоит после middleware проекта. Нет права — страница ошибки 403, а с `deniedRedirect` — переход туда; закрыта и она — страница
-  ошибки. На сервере гейта нет: сессию знает только браузер.
-- `waitForSession({ required: true })` не принимает сбой чтения и молчание сервера за «не вошёл»: после отказа перечитывает раз в 5 секунд, без
-  ответа — через 30 секунд и дальше вдвое реже, а через две минуты показывает экран 503. Всё это время виден экран загрузки, и отчёта о том, что приложение не поднялось, нет.
-- **Запрос «кто вошёл» уходит вместе с HTML,** не дожидаясь кода страницы, и его ответ достаётся первому чтению клиента Better Auth: данные
-  приходят раньше на один поход к серверу. В проекте для этого ничего писать не нужно. Уходит он там, где страница сессию ждёт: на закрытых и
-  на странице входа, которая уводит вошедшего; на страницах с `access: 'public'` его нет. Не удался — приложение спросит само, как без него.
-  Ручки Better Auth не на `/api/auth` или клиент шлёт свои заголовки — ранний ответ никто не возьмёт, выключите:
+- Permissions in the browser are a convenience, not protection: the server guards the data.
+- `can` also accepts an ability name: a menu stores keys as strings. An ability that throws means "not allowed" and an issue; on the server it is a 500.
+- The page gate runs after the project's middleware. No permission gives a 403 error page, and with `deniedRedirect` a redirect there; if that is closed too, the error
+  page. There is no gate on the server: only the browser knows the session.
+- `waitForSession({ required: true })` does not take a failed read or a silent server for "not signed in": after a failure it rereads every 5 seconds, with no
+  response it rereads after 30 seconds and then half as often, and after two minutes it shows a 503 screen. All this time the loading screen is visible, and there is no report that the application failed to start.
+- **The "who is signed in" request goes out with the HTML,** without waiting for the page code, and its response goes to the first read of the Better Auth client: data
+  arrives one server round trip earlier. The project does not need to write anything for this. It is sent where the page waits for the session: on closed pages and
+  on the sign-in page, which takes a signed-in user away; pages with `access: 'public'` do not have it. If it fails, the application asks itself, as it would without it.
+  If the Better Auth endpoints are not on `/api/auth` or the client sends its own headers, nobody will take the early response; turn it off:
   `access: { earlySession: false }`.
-- Страница входа — `/auth/signin`. Гость попадает на неё с `?redirect=`, и после входа — туда, куда шёл, в том числе когда вошёл в соседней
-  вкладке. Чужой адрес и сама страница входа в `?redirect=` — это главная. С подписанным запросом OAuth (`?sig=…`) страницу входа не
-  покидают: дальше ведёт ответ Better Auth. Проверенный адрес отдельно — `returnPath(route.query.redirect)`.
-- Без входа открыты только страница входа и страницы с `definePageMeta({ access: 'public' })` — всё остальное, и адрес, которого нет, закрыто.
-  Своим условиям (конец сессии, макет) признак виден в `route.meta.access`. Открытая страница сессии не ждёт; нужен ей ответ — пусть
-  дождётся сама: `waitForSession({ required: false })`. `signInRedirect(to, { required })` главнее `access`.
-- Страницу, которую добавил модуль и где `definePageMeta` поставить негде, открывает настройка:
-  `access: { publicPages: ['/docs'] }` (это и `/docs/:pathMatch(.*)*`). Адрес без страницы — ошибка сборки.
-- `access: 'public'` вместе с `ability` — ошибка 500 на этой странице.
-- Возврат на `/api/…`: вкладка идёт на главную, а когда та показана, адрес открывает сам браузер — ответ-файл вкладку не меняет, и иначе
-  она осталась бы на странице входа, а обновление качало бы файл снова. Ответ-страница или JSON всё равно окажется на экране.
-- `openTarget()` зовите после ответа на вход, а не из `onSuccess`: Better Auth просит стор перечитать сессию только после него, и переход
-  изнутри вернул бы человека на страницу входа.
-- `ended` приходит, когда вошедший перестал им быть, откуда бы вкладка об этом ни узнала: 401 нашего API, выход в соседней вкладке, возврат
-  после сна, удалённый пользователь. **Выход в этой вкладке — тоже потеря**, его отличает флаг проекта. Гостю `ended` не приходит, а сбой
-  чтения сессии — не потеря.
-- `watchSession` видит `fetch` и `$fetch`. Для XMLHttpRequest и своих повторов есть `sessionProblem(status, body)` и
-  `unavailableKind(status, body)`: чей это 503 — приложения, которое не прочитало сессию, или шлюза. `body` — разобранный JSON ответа.
+- The sign-in page is `/auth/signin`. A guest lands on it with `?redirect=`, and after sign-in goes where they were heading, including when they signed in in a neighboring
+  tab. A foreign address or the sign-in page itself in `?redirect=` means the home page. With a signed OAuth request (`?sig=…`) the sign-in page is not
+  left: the Better Auth response leads onward. The checked address on its own is `returnPath(route.query.redirect)`.
+- Without sign-in only the sign-in page and pages with `definePageMeta({ access: 'public' })` are open — everything else, including an address that does not exist, is closed.
+  Your own conditions (end of session, layout) can see the flag in `route.meta.access`. An open page does not wait for the session; if it needs the answer, let it
+  wait itself: `waitForSession({ required: false })`. `signInRedirect(to, { required })` takes precedence over `access`.
+- A page added by a module, where there is nowhere to put `definePageMeta`, is opened by a setting:
+  `access: { publicPages: ['/docs'] }` (this also covers `/docs/:pathMatch(.*)*`). An address without a page is a build error.
+- `access: 'public'` together with `ability` is a 500 error on that page.
+- Return to `/api/…`: the tab goes to the home page, and once that is shown, the browser itself opens the address — a file response does not change the tab, and otherwise
+  it would stay on the sign-in page, and a refresh would download the file again. A page or JSON response will still end up on screen.
+- Call `openTarget()` after the sign-in response, not from `onSuccess`: Better Auth asks the store to reread the session only after it, and a navigation
+  from inside would return the person to the sign-in page.
+- `ended` arrives when a signed-in user stops being one, however the tab learns of it: a 401 from our API, a sign-out in a neighboring tab, return
+  from sleep, a deleted user. **A sign-out in this tab is also a loss**, told apart by the project's flag. `ended` does not arrive for a guest, and a failed
+  session read is not a loss.
+- `watchSession` sees `fetch` and `$fetch`. For XMLHttpRequest and your own retries there are `sessionProblem(status, body)` and
+  `unavailableKind(status, body)`: whose 503 it is — the application's, which failed to read the session, or the gateway's. `body` is the parsed JSON of the response.
 
-### Тесты
+### Tests
 
 ```ts
 import { guestAccess, withSession } from '@mttzzz/nuxt-stack/test/access'
 
-await handler(withSession(event, { user })) // или 'guest', 'banned', 'unavailable'
+await handler(withSession(event, { user })) // or 'guest', 'banned', 'unavailable'
 
 await guestAccess({
   host: stack.host,
-  open: { 'GET /api/health/ready': [200, 'проба'], '* /api/internal/**': [404, 'внутренний слушатель'] },
+  open: { 'GET /api/health/ready': [200, 'probe'], '* /api/internal/**': [404, 'internal listener'] },
 })
 ```
 
-`guestAccess` зовёт гостем каждый маршрут сборки под `/api/**` и требует 401 `UNAUTHORIZED`. Маршруты он берёт из
-`.output/server-routes.json`, который пишет `stack.access`. Всё открытое перечисляют в `open`: статус и причина; лишняя запись — тоже ошибка.
-Запись `/api/files/**` открывает всё под префиксом, а если в сборке есть сама ловушка `[...key].ts` — только её.
+`guestAccess` calls every build route under `/api/**` as a guest and requires 401 `UNAUTHORIZED`. It takes the routes from
+`.output/server-routes.json`, which `stack.access` writes. Everything open is listed in `open`: status and reason; an extra entry is also an error.
+An entry `/api/files/**` opens everything under the prefix, but if the build has the catch-all `[...key].ts` itself, only that.
 
-`accessTable` делает то же каждой ролью, со своей записью и с чужой, а что запрос изменил, спрашивает у базы — [docs/access.md](docs/access.md).
+`accessTable` does the same with every role, with its own record and with another's, and asks the database what the request changed — [docs/access.md](docs/access.md).
 
-## Postgres, Redis, сеть, почта, Better Auth
+## Postgres, Redis, network, mail, Better Auth
 
 ```ts
 import { createBetterAuthLogHandler, portal } from '@mttzzz/nuxt-stack/better-auth'
@@ -445,19 +445,19 @@ import { createPostgresClient, devSingleton } from '@mttzzz/nuxt-stack/postgres'
 import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
 ```
 
-- `createPostgresClient` готов к PgBouncer: без подготовленных запросов и со сроком каждого запроса. Там же разбор ошибок:
+- `createPostgresClient` is ready for PgBouncer: no prepared statements and a deadline on every query. Error classification is there too:
   `isUniqueViolation`, `isForeignKeyViolation`, `isDatabaseQueryFailure`, `isTransientPgError`, `rootCauseMessage`. `createTransientGate`
-  говорит, молчать ли об обрыве: первую минуту — да, плановое переключение пулера или мастера проходит само.
-- `createRedisClient(role, options)` пишет обрыв одной строкой и поднимает тревогу, если связи нет минуту. Узел, который замолчал, не
-  закрыв соединение, замечает за 5 секунд; через 8 команда отвечает отказом, даже если молчат и новые соединения. Командам, которые ждут
-  дольше (`BLPOP`, `XREAD BLOCK`), задайте свои `socketTimeout` и `commandTimeout`. `closeRedisClients` закрывает всех.
-- `retryOnFreshConnection` повторяет запрос ровно раз, когда сервер закрыл keep-alive соединение, не ответив. Получил ли он запрос, при этом
-  не видно, поэтому запрос обязан переживать повтор.
-- `createMailer(() => gatewayTransport(…))` или `smtpTransport(…)`: настройки читает первая отправка.
-- `portal({ open })` — плагин Better Auth: снаружи отвечают только вход и названные ручки, а адрес клиента берётся из той части
-  `X-Forwarded-For`, которую пишет шлюз, а не клиент ([docs/sign-in.md](docs/sign-in.md#что-отвечает-снаружи--portal)).
+  says whether to stay silent about a drop: for the first minute, yes; a planned switchover of the pooler or master passes on its own.
+- `createRedisClient(role, options)` logs a drop as one line and raises an alarm if there is no connection for a minute. It notices within 5 seconds a node that went silent without
+  closing the connection; within 8 a command fails, even if new connections are silent too. For commands that wait
+  longer (`BLPOP`, `XREAD BLOCK`), set your own `socketTimeout` and `commandTimeout`. `closeRedisClients` closes them all.
+- `retryOnFreshConnection` retries a request exactly once when the server closed a keep-alive connection without responding. Whether it received the request cannot be
+  seen, so the request must tolerate a repeat.
+- `createMailer(() => gatewayTransport(…))` or `smtpTransport(…)`: the first send reads the settings.
+- `portal({ open })` is a Better Auth plugin: from outside only sign-in and the named endpoints respond, and the client address is taken from the part of
+  `X-Forwarded-For` that the gateway writes, not the client ([docs/sign-in.md](docs/sign-in.md#what-responds-to-the-outside--portal)).
 
-## Задачи
+## Jobs
 
 ```ts
 import { ASSETS_ROTATION, createJobs, defineQueues, defineSchedules, SCHEDULE_TICK } from '@mttzzz/nuxt-stack/jobs'
@@ -496,50 +496,50 @@ export default jobs.plugin(() => {
 })
 ```
 
-Задачи берёт прод; dev — с `NUXT_WORKERS=1`, сервер тестов — никогда. Расписания ведёт только релиз с `NUXT_JOBS_SCHEDULE=1`. **Имя шины не
-меняют:** строки прежнего имени останутся в базе, и каждый тик пойдёт дважды.
+Production takes jobs; dev does with `NUXT_WORKERS=1`, the test server never. Only a release with `NUXT_JOBS_SCHEDULE=1` runs schedules. **Never change the
+bus name:** rows of the former name will stay in the database, and every tick will run twice.
 
-Второе развёртывание того же образа, которое задачи только отправляет, передаёт в `createJobs` ещё `consumes: () => false`: потребителей,
-надзора и расписаний в нём нет, настройки очередей оно не меняет, и готовность его шину не ждёт.
+A second deployment of the same image that only sends jobs also passes `consumes: () => false` to `createJobs`: it has no consumers,
+supervision or schedules, it does not change queue settings, and its readiness does not wait for the bus.
 
-**О каждой проваленной задаче — одно событие**, в пределах 15 секунд. Копии проваленных задач собирает служебная очередь `<имя шины>.lost`, а
-пакет её читает и сообщает по записанному итогу: попытки исчерпаны, тело не по схеме или «задача потеряна» — обработчик не уложился в
-`expireInSeconds`, под убит, остановка не дождалась. Тик, чей под ушёл, событием не считается: следующий придёт по расписанию.
-Обработчик, который сообщает о последней неудаче сам (`lastAttemptLevel: 'info'`), должен молчать, если сработал `job.signal`: об этой
-задаче скажет пакет. Issue в Sentry у каждой очереди свой: сбой одной не прячет сбой другой.
+**One event per failed job**, within 15 seconds. Copies of failed jobs are collected by the service queue `<bus name>.lost`, and
+the package reads it and reports by the recorded outcome: attempts exhausted, body does not match the schema, or «задача потеряна» — the handler did not finish within
+`expireInSeconds`, the pod was killed, the shutdown did not wait long enough. A tick whose pod went away does not count as an event: the next one comes on schedule.
+A handler that reports the last failure itself (`lastAttemptLevel: 'info'`) must stay silent if `job.signal` has fired: the package will report
+this job. Each queue has its own issue in Sentry: a failure of one does not hide a failure of another.
 
-Итог выполненной задачи переживает перезапуск пулера: пока соединений нет, запись повторяется до минуты. Не записался и тогда — задача пойдёт
-второй раз, поэтому обработчик обязан быть идемпотентен.
+The outcome of a completed job survives a pooler restart: while there are no connections, the write is retried for up to a minute. If it is not written even then, the job will run a
+second time, so the handler must be idempotent.
 
-Сеть до пулера умирает и молча: ответа на таком соединении ядро ждёт около 16 минут. Поэтому у запроса шины срок 60 секунд, а у
-обслуживания таблиц — 10 минут: не ответивший в срок рвёт все её соединения, и следующий открывает новые.
+The network to the pooler also dies silently: the kernel waits about 16 minutes for a response on such a connection. So a bus query has a deadline of 60 seconds, and
+table maintenance has 10 minutes: one that does not respond in time tears down all of the bus's connections, and the next one opens new ones.
 
-**Выключение — в две фазы.** `jobs.stop` закрывает приём: потребители, надзор и расписания нового не берут, начатые задачи доигрывают.
-Отправка работает дальше, потому что задачи ставят и эти обработчики, и запросы, которых ждёт выключение, — даже если шину в процессе ещё не
-поднимали. `jobs.close` дожидается начатых отправок, новым отказывает и закрывает соединения. Обе фазы укладываются в отведённое и на мёртвой
-сети; задачи, чей итог не успел записаться, снимет надзор. Скрипту хватит одного `jobs.close`: без `stop` он сначала делает и его.
+**Shutdown is in two phases.** `jobs.stop` closes intake: consumers, supervision and schedules take nothing new, started jobs finish.
+Sending keeps working, because jobs are put by those handlers as well as by requests that the shutdown waits for — even if the bus had not yet been
+started in the process. `jobs.close` waits for started sends, refuses new ones and closes connections. Both phases fit into the allotted time even on a dead
+network; a job whose outcome did not get written will be timed out (marked failed) by supervision. `jobs.close` alone is enough for a script: without `stop` it does that first too.
 
-`heartbeatSeconds` — срок отметки «жив», которую обновляет воркер: задачу убитого пода снимут по нему, а не в конце `expireInSeconds`. В
-`SCHEDULE_TICK` и `ASSETS_ROTATION` это 180 с: обрыв сети до двух минут живой тик переживает, и второй рядом с ним не начинается. Очереди
-с бюджетом в три минуты и меньше нужен `heartbeatSeconds: undefined`, а своё число не ставьте меньше полутора минут.
+`heartbeatSeconds` is the deadline of the "alive" mark that the worker refreshes: a killed pod's job is timed out (marked failed) by it, not at the end of `expireInSeconds`. In
+`SCHEDULE_TICK` and `ASSETS_ROTATION` it is 180 s: a live tick survives a network drop of up to two minutes, and a second one does not start beside it. A queue
+with a budget of three minutes or less needs `heartbeatSeconds: undefined`, and do not set your own number below a minute and a half.
 
-## Миграции
+## Migrations
 
 ```ts
-// scripts/migrate-prod.ts — собирается `bun build --target=bun` в один файл и идёт отдельным Job до обновления подов
+// scripts/migrate-prod.ts — built by `bun build --target=bun` into a single file and run as a separate Job before the pods are updated
 import { pgBossSchema } from '@mttzzz/nuxt-stack/jobs/migrate'
 import { migrate } from '@mttzzz/nuxt-stack/migrate'
 
 await migrate({ steps: [pgBossSchema({ name: 'my-app' })] })
 ```
 
-Под одним локом: миграции drizzle, затем шаги. Схему pg-boss шаг ставит с нуля или обновляет до версии установленного пакета. База с более
-новой схемой — образ откатили — не трогается.
+Under one lock: drizzle migrations, then the steps. The step installs the pg-boss schema from scratch or upgrades it to the version of the installed package. A database with a
+newer schema (the image was rolled back) is left untouched.
 
-**Мажор схемы pg-boss поднимают в две выкатки:** сперва версия, которая умеет работать на более новой схеме, потом та, что её меняет. Иначе
-откат образа не поднимется.
+**A major pg-boss schema version is raised in two rollouts:** first the version that can work on the newer schema, then the one that changes it. Otherwise
+a rolled-back image will not start.
 
-## Хранилище
+## Storage
 
 ```ts
 import { createStorage } from '@mttzzz/nuxt-stack/storage'
@@ -549,19 +549,19 @@ export const storage = createStorage(() => useRuntimeConfig(), { acl: 'public-re
 export const assets = createAssetRotation(storage) // publish, mark, sweep
 ```
 
-Адрес и ключи — `NUXT_DO_SPACES_{BUCKET,URL,KEY,SECRET}`, для S3 с адресацией путём — ещё `NUXT_DO_SPACES_FORCE_PATH_STYLE=true`. Файлы
-пользователей грузит браузер по `presignUpload`: размер, тип и ACL закреплены подписью, а под тела не принимает. Адрес, который браузер
-присылает потом, сверяйте с каталогом записи: `storage.keyUnder('avatars/7', url)`. `keyOf` отвечает лишь «файл из нашего бакета».
+The address and keys are `NUXT_DO_SPACES_{BUCKET,URL,KEY,SECRET}`; for S3 with path-style addressing also `NUXT_DO_SPACES_FORCE_PATH_STYLE=true`. User
+files are uploaded by the browser via `presignUpload`: size, type and ACL are fixed by the signature, and the pod does not accept file bodies. Check the address that the browser
+sends afterwards against the record's directory: `storage.keyUnder('avatars/7', url)`. `keyOf` only answers "the file is from our bucket".
 
-Чанки прошлых сборок остаются в бакете: вкладка со старым HTML находит там свои файлы. Живым чанк делает заливка при выкатке и
-еженедельная `mark`, а `sweep` удаляет то, чего 30 дней никто не трогал.
+Chunks of past builds stay in the bucket: a tab with old HTML finds its files there. A chunk is kept alive by the upload during rollout and by the
+weekly `mark`, and `sweep` deletes what nobody has touched for 30 days.
 
-Чанк уезжает в бакет сжатым: вместо файла — его копия `.br` из сборки, под тем же именем и типом, с `Content-Encoding: br`. CDN отдаёт её как
-есть, а не сжимает на лету слабее. Несжатой копии нет: страницам Nuxt нужны import maps, а каждый браузер с ними принимает brotli по https.
-Файлы без `.br` — картинки, шрифты, всё мельче 1 КБ и сборка с `compressPublicAssets: false` — едут как были. Своему скрипту, который берёт
-чанк из бакета или с CDN, нужен клиент, понимающий `br` (`fetch` умеет, `curl` — с `--compressed`).
+A chunk goes to the bucket compressed: instead of the file, its `.br` copy from the build, under the same name and type, with `Content-Encoding: br`. The CDN serves it
+as is rather than compressing it more weakly on the fly. There is no uncompressed copy: Nuxt pages need import maps, and every browser that has them accepts brotli over https.
+Files without `.br` (images, fonts, everything smaller than 1 KB, and a build with `compressPublicAssets: false`) are uploaded as they are. Your own script that fetches
+a chunk from the bucket or from the CDN needs a client that understands `br` (`fetch` does, `curl` with `--compressed`).
 
-## Тестовый стенд
+## Test stand
 
 ```ts
 // test/stack.ts
@@ -571,24 +571,24 @@ export default defineTestStack({ port: 3401, dbBase: 'my_app_test', migrate: ['b
 ```
 
 ```ts
-// прелоад `bun test`; у Playwright то же — в `globalSetup`
+// `bun test` preload; for Playwright the same goes in `globalSetup`
 import stack from '../stack'
 
 await stack.assertReady()
 ```
 
-Стенд поднимает сам прогон: собирает прод-сборку, накатывает миграции, запускает сервер и ждёт, пока тот ответит. Живёт стенд, пока идёт хоть
-один прогон, и ещё 12 секунд, поэтому два прогона разом и `bun test a && bun test b` обходятся одним. Исходники изменились — следующий прогон
-соберёт заново, миграции — накатит. Сборка, мигратор и сервер видят только `.env.test`: настоящих секретов в них нет. Журнал —
+The run brings up the stand itself: it builds the production build, applies migrations, starts the server and waits until it responds. The stand lives as long as at least
+one run is going, plus another 12 seconds, so two runs in parallel and `bun test a && bun test b` make do with one. If the sources have changed, the next run
+rebuilds; if the migrations have, it applies them. The build, the migrator and the server see only `.env.test`: there are no real secrets in them. The log is
 `.tmp/test-stack/server.log`.
 
 ```json
 { "test:server": "nuxt-stack test:server", "test:down": "nuxt-stack test:down" }
 ```
 
-`test:server` держит стенд и между прогонами, пока вы его не погасите: Ctrl+C или `test:down`. Подробно — [docs/tests.md](docs/tests.md#стенд).
+`test:server` keeps the stand up between runs too, until you stop it: Ctrl+C or `test:down`. Details: [docs/tests.md](docs/tests.md#stand).
 
-## Гарды
+## Guards
 
 ```ts
 // test/unit/infra/stack-guards.test.ts
@@ -607,17 +607,17 @@ stackGuards({
 })
 ```
 
-Гард — тест, который читает файлы проекта и краснеет там, где поломка иначе видна только в проде: разные версии Bun в образах, срок
-выключения больше грейса пода, вторая копия Vue, фильтр drizzle, который молча пропускает условие. Полный список — `STANDARD_GUARDS` в
-`src/test/guards/index.ts`; каждый можно позвать и отдельно. Выключают гард только причиной: `{ skip: '…' }`. Нашёл десятки мест —
-[чинить все сразу не нужно](docs/defaults.md#подключить-не-исправляя-всё-сразу).
+A guard is a test that reads the project files and goes red where the breakage would otherwise show only in production: different Bun versions in images, a shutdown
+deadline longer than the pod's grace period, a second copy of Vue, a drizzle filter that silently drops a condition. The full list is `STANDARD_GUARDS` in
+`src/test/guards/index.ts`; each can also be called separately. A guard is turned off only with a reason: `{ skip: '…' }`. If it found dozens of places,
+[there is no need to fix them all at once](docs/defaults.md#adopt-without-fixing-everything-at-once).
 
-`serverModules` держит слои сервера: платформа (`shared/` и `server/` вне модулей), над ней модули, над ними — те, кто их собирает. Импорт, и
-типовой тоже, ведёт только вниз: иначе модули замыкаются в цикл через `server/utils`. Маршруты, плагины, middleware и задачи Nitro стоят над
-модулями по месту. Любой другой файл, который берёт модуль, называют в `above`, и снизу его больше никто не импортирует. С
-`routeShape.glue` это не пересекается: там маршруты, у которых своя логика.
+`serverModules` enforces the server layers: the platform (`shared/` and `server/` outside modules), modules above it, and above them those that assemble them. An import, a
+type import too, leads only downward: otherwise modules close into a cycle through `server/utils`. Routes, plugins, middleware and Nitro tasks stand above
+the modules by their location. Any other file that uses a module is named in `above`, and nothing from below imports it any more. This does not
+overlap with `routeShape.glue`: that one holds routes that have their own logic.
 
-Гард `publicPages` держит список открытых страниц с причинами, как `guestAccess` у ручек:
+The `publicPages` guard holds the list of open pages with reasons, like `guestAccess` for endpoints:
 
 ```ts
 stackGuards({
@@ -629,35 +629,35 @@ stackGuards({
 })
 ```
 
-Ключ — файл страницы или адрес из `stack.access.publicPages`. Краснеет на открытой странице без причины, на лишней записи и на `access:
-'public'` вместе с `ability`. Страницы, открытые своим `required`, гард не видит.
+The key is a page file or an address from `stack.access.publicPages`. It goes red on an open page without a reason, on a superfluous entry, and on `access:
+'public'` together with `ability`. Pages opened by their own `required` are not seen by the guard.
 
-`bun test --changed` таких тестов не видит, потому что они читают файлы, а не импортируют их. В pre-push они идут отдельной командой; за этим
-следит гард `prePush`.
+`bun test --changed` does not see such tests, because they read files rather than import them. In pre-push they run as a separate command; the
+`prePush` guard enforces this.
 
-## Команды
+## Commands
 
-| Команда                                            | Что делает                                                                                              |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `nuxt-stack check [--full]`                        | [все проверки проекта разом](docs/checks.md) и итог, которому можно верить                              |
-| `nuxt-stack prepare`                               | `nuxt prepare`, но только когда `.nuxt` от него изменится                                               |
-| `nuxt-stack test:server`, `test:down`              | держать тестовый стенд между прогонами; погасить любой                                                  |
-| `nuxt-stack inspect`                               | [осмотреть каждую страницу портала на стенде](docs/inspect.md#обход-портала--nuxt-stack-inspect)        |
-| `nuxt-stack publish-assets`                        | залить чанки сборки в бакет; рабочий каталог — `.output`                                                |
-| `nuxt-stack split-output <.output> <куда> [слоёв]` | разложить сборку по слоям образа                                                                        |
-| `nuxt-stack data-checks [server/checks.ts]`        | задать [вопросы к данным](docs/data-checks.md) базе из `POSTGRES_URL`; только чтение                    |
-| `nuxt-stack compare <адрес сайта>`                 | [даст ли сборка посетителю другое](docs/release.md), чем боевой сайт: код 0 — то же самое               |
-| `nuxt-stack check:live <адрес сайта>`              | [жив ли сайт после выкатки](docs/release.md#жив-ли-сайт--checklive): без входа, писем и записей         |
-| `nuxt-stack deps-freshness`                        | какие версии вне `package.json` отстали: Bun, шаблон выкатки, imgproxy и свои из `scripts/deps-pins.ts` |
+| Command                                            | What it does                                                                                                                           |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `nuxt-stack check [--full]`                        | [all project checks in one go](docs/checks.md) and a verdict that can be trusted                                                       |
+| `nuxt-stack prepare`                               | `nuxt prepare`, but only when `.nuxt` would change from it                                                                             |
+| `nuxt-stack test:server`, `test:down`              | keep the test stand up between runs; stop any                                                                                          |
+| `nuxt-stack inspect`                               | [inspect every portal page on the stand](docs/inspect.md#portal-crawl--nuxt-stack-inspect)                                             |
+| `nuxt-stack publish-assets`                        | upload the build chunks to the bucket; working directory is `.output`                                                                  |
+| `nuxt-stack split-output <.output> <куда> [слоёв]` | split the build into image layers                                                                                                      |
+| `nuxt-stack data-checks [server/checks.ts]`        | ask [questions about the data](docs/data-checks.md) of the database from `POSTGRES_URL`; read-only                                     |
+| `nuxt-stack compare <адрес сайта>`                 | [whether the build will give a visitor something different](docs/release.md) than the production site: exit code 0 means the same      |
+| `nuxt-stack check:live <адрес сайта>`              | [whether the site is alive after rollout](docs/release.md#is-the-site-alive--checklive): without sign-in, emails or writes             |
+| `nuxt-stack deps-freshness`                        | which versions outside `package.json` have fallen behind: Bun, the rollout template, imgproxy and your own from `scripts/deps-pins.ts` |
 
-## Разработка
+## Development
 
 ```sh
 bun install
 bun run fmt:check && bun run lint && bun run typecheck && bun run test
 ```
 
-Тестам нужны настоящие Postgres, Redis, S3, полный Chromium и WebKit — как их поставить, видно в `.github/workflows/ci.yml`.
+The tests need real Postgres, Redis, S3, full Chromium and WebKit; how to install them can be seen in `.github/workflows/ci.yml`.
 
-Выпуск: поднять `version` в `package.json`, записать изменения в `CHANGELOG.md`, дождаться зелёного CI на `main` и поставить тег `vX.Y.Z`. Мажор —
-если проекту нужно что-то менять у себя. Проекты закрепляют тег и обновляются каждый своим коммитом.
+Release: raise `version` in `package.json`, record the changes in `CHANGELOG.md`, wait for green CI on `main` and put the tag `vX.Y.Z`. Major
+if a project needs to change something on its side. Projects pin a tag and each updates with its own commit.

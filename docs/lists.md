@@ -1,7 +1,7 @@
-# Списки на сервере
+# Server-side lists
 
-`/lists` — курсорная и постраничная выдача, фильтры из адреса и варианты для селектов поверх `drizzle-orm` (Postgres) и `zod`. Ручки стоят на
-обёртках `/access/server`: вход и право проверяются там же.
+`/lists` is cursor and page-by-page output, filters from the address and options for selects on top of `drizzle-orm` (Postgres) and `zod`. The endpoints are built on
+the `/access/server` wrappers: sign-in and permission are checked there as well.
 
 ```ts
 // server/api/orders.get.ts
@@ -11,13 +11,13 @@ export default defineListHandler(viewOrders, {
   id: orders.id,
   sort: {
     createdAt: { column: orders.createdAt },
-    customer: { column: customers.name, nullable: true }, // колонка из LEFT JOIN
+    customer: { column: customers.name, nullable: true }, // column from a LEFT JOIN
   },
   defaultSort: { sortBy: 'createdAt', sortOrder: 'desc' },
   filters: z.object({
     status: enumArray(orders.status.enumValues).optional(),
     customerId: idArray(customers.id).optional(),
-    ...dateRange('created').shape, // createdFrom и createdTo
+    ...dateRange('created').shape, // createdFrom and createdTo
   }),
   scope: ({ user }) => (allows(viewAllOrders, user) ? 'all' : eq(orders.ownerId, user.id)),
   async fetch(ctx) {
@@ -49,60 +49,60 @@ export default defineSelectHandler({
   table: customers,
   id: customers.id,
   search: [customers.name, customers.email],
-  scope: ({ user }) => eq(customers.ownerId, user.id), // или 'all'
+  scope: ({ user }) => eq(customers.ownerId, user.id), // or 'all'
   offered: () => eq(customers.archived, false),
   toItem: (row) => ({ value: row.id, label: row.name }),
 })
 ```
 
-Ответ списка — `{ data, nextCursor, totalItems?, extra? }`, запрос — `?cursor=&limit=&sortBy=&sortOrder=&search=` и ключи фильтров. Размер
-страницы по умолчанию 50 (`limit` настройки), больше 200 — 400. `totalItems` и `extra` — только на первой странице; `countable: false` — не
-считать вовсе. До выборки нужны свои проверки (404 по `:id`, подготовка смотрящего) — `runList({ query, user }, options)` внутри своей
-ручки. Страницу строит другой сервис — `parseListQuery(query, options)`, `encodeCursor`, `decodeCursor`: формат курсора
+The list response is `{ data, nextCursor, totalItems?, extra? }`, the request is `?cursor=&limit=&sortBy=&sortOrder=&search=` and the filter keys. The default
+page size is 50 (the `limit` setting), more than 200 is a 400. `totalItems` and `extra` come only on the first page; `countable: false` means do not
+count at all. If you need your own checks before the query (404 by `:id`, preparing the viewer), use `runList({ query, user }, options)` inside your own
+endpoint. If another service builds the page, use `parseListQuery(query, options)`, `encodeCursor`, `decodeCursor`: the cursor format is
 `base64url(JSON({ k, o, s, t, v: 1 }))`.
 
 - **Name the columns of the answer.** `...getColumns(users)` in a `select`, a relation without `columns` (`with: { manager: true }`) and a bare `.returning()` hand out
   the whole row, and the next private column of the table goes to everybody who reads the list.
-- **Колонки курсора добавляет `fetch`** — `...ctx.columns` в select. Забыли — ошибка на первой же странице. В ответ они не попадают.
-- **Строки переделываются или добираются вторым запросом** — отдайте `{ keys, rows }`: `keys = await db.select(ctx.columns)…` с порядком и
-  `limit(ctx.take)`, `rows` — как угодно. Курсор и обрезку пакет делает по `keys`, а строки расставляет по полю с тем же именем, что у id в
-  таблице (`id`). Строк на ключ может быть несколько.
-- **Кто спрашивает — `ctx.user` и `ctx.session`**, и в `scope` тоже: «что с этой строкой можно» решайте в `fetch`, например
-  `peoplePolicy.can(ctx, row, 'ban')` ([docs/people.md](people.md#ручка-и-кнопка)). У `runList` сессии в `ctx` нет: там под рукой `event.context`.
-- `ctx.where(…)` — права, место курсора и ваши условия; `ctx.countWhere(…)` — то же без курсора. Условие, не переданное через них, прав не
-  учитывает.
-- **`scope`, вернувший `undefined`, — отказ 403**, а не «видно всё».
-- **Пустые значения берутся из `column.notNull`.** У `NOT NULL` пакет сравнивает `(колонка, id) < (…)` и не пишет `nulls …`: годится обычный
-  индекс `(колонка, id)`. У колонки с `NULL` они всегда в конце: для убывания нужен индекс `desc nulls last`, а дальние страницы читают индекс с
-  начала — большие списки сортируйте по `NOT NULL`.
-- Колонка из другой таблицы обязана сказать `nullable`: за `LEFT JOIN` её `notNull` врёт.
-- **Колонке времени нужен `precision: 3`**, иначе ошибка при объявлении: курсор хранит миллисекунды, и строки с микросекундами терялись бы.
-- `numeric` и `bigint`, которые drizzle отдаёт числом (`mode: 'number'`, свой тип), пакет берёт в курсор текстом базы: дальние цифры не
-  теряются. id `bigint` в режиме `number` за 2^53 — ошибка на первой же странице с продолжением: нужен `mode: 'bigint'` или `'string'`.
-- Сортировка по подзапросу или агрегату — `{ strategy: 'offset' }` (глубже `maxDepth`, по умолчанию 10 000, — 400). Без `column` порядок
-  строит `fetch`: `.orderBy(мой_порядок, ...ctx.orderBy)`, в `ctx.orderBy` тогда только добивка по id.
-- Страницы с номерами — `mode: 'page'`: запрос `?page=`, ответ `{ data, page, limit, lastPage, totalItems, extra? }`, `totalItems` обязателен.
-  Это тоже смещение, и предел глубины действует: по умолчанию 10 000 (при 50 строках открываются страницы по 201-ю), дальше — 400 `TOO_DEEP`.
-  Нужно глубже — `maxDepth` у сортировки: `{ column: orders.createdAt, maxDepth: 100_000 }`. `lastPage` — последняя открываемая страница:
-  кнопку «в конец» стройте по ней.
-- Кривой запрос (повторённый ключ, `limit=abc`, дата не `YYYY-MM-DD`, число за `int4`) — 400 `INVALID_QUERY`. Чужой, битый или старый курсор —
-  первая страница.
-- Фильтры: `enumArray`, `idArray(column?)`, `boolArray`, `intFilter({ min?, max? })`, `dateRange(prefix?)`. Id числовой колонки или `uuid` берите
-  с колонкой: `idArray()` без неё пропустит `abc`, и Postgres ответит 500. `?status=` — это `[]`, а `inArray` с пустым списком не находит
-  ничего: проверяйте длину.
-- `dateRangeWhere(column, { from, to, kind })`: `kind` обязателен. `'date'` — дата без времени; `{ moment: 'Europe/Berlin' }` — дни зоны
-  компании; `{ moment: (ctx) => зона }` с третьим аргументом `ctx` — зона человека. Негодная зона — UTC. День `to` входит целиком. `Date`
-  вместо строки — готовые границы моментов `[from, to)`, только для колонки времени с `kind: { moment }`. У колонки `date` и с
-  `kind: 'date'` это ошибка: момент чужой зоны стал бы соседним днём. Там передавайте дни `YYYY-MM-DD` (у пресета — `presetDays`).
-- `dateRangeWhere` применяет и один конец. Календарь Nuxt UI после первого щелчка отдаёт `{ start, end: undefined }`: если на экране такой
-  фильтр ещё не показан, не шлите его, пока нет обоих концов.
-- `searchWhere(text, columns)` и `containsPattern(text)`: `%`, `_` и `\` — обычные буквы.
-- Селект: `?search=&limit=&selectedIds=`, ответ `{ value, label }[]`. `scope` действует на список и на выбранное по id, `offered` — только на
-  список: уволенный в старой записи виден, но не предлагается. Только `selectedIds` — только выбранное, с `search` — выбранное впереди
-  найденного. `value` — это id. `limit` от 1 до 200, по умолчанию 20; порядок — по первой колонке `search` или `orderBy`. Свои параметры адреса —
-  `filters` (схема zod), они в `ctx.filters`; в `ctx.event` — маршрут. Без `ability` список открыт любому вошедшему.
-- Своя обёртка ручки — `runSelect({ query, user }, options)`: те же настройки без `ability`, в `ctx` — `user` и `filters`, `event` нет. Вход и
-  право проверяете до вызова.
-- Фильтрует другой сервис — `dayBounds({ from, to }, zone)` отдаёт дни моментами `[from, to)`: `{ from?: Date, to?: Date }`, по тем же правилам.
-- Не таблица (`DISTINCT`, чужой сервис) — `defineSelectHandler({ load({ search, limit, ctx }), byIds(ids, ctx), toItem })`: права в обоих
-  проверяете сами, `ids` — строки из адреса.
+- **`fetch` adds the cursor columns** — `...ctx.columns` in the select. Forget it and you get an error on the very first page. They do not get into the response.
+- **Rows are reworked or completed by a second query** — return `{ keys, rows }`: `keys = await db.select(ctx.columns)…` with the order and
+  `limit(ctx.take)`, `rows` however you like. The package does the cursor and the trimming by `keys`, and puts the rows into the order of `keys`, matching them by the field with the same name as the id has in
+  the table (`id`). There may be several rows per key.
+- **Who is asking: `ctx.user` and `ctx.session`**, in `scope` too: decide "what may be done with this row" in `fetch`, for example
+  `peoplePolicy.can(ctx, row, 'ban')` ([docs/people.md](people.md#endpoint-and-button)). In `runList` there is no session in `ctx`: `event.context` is at hand there.
+- `ctx.where(…)` is the permissions, the cursor position and your conditions; `ctx.countWhere(…)` is the same without the cursor. A condition not passed through them does not
+  take the permissions into account.
+- **A `scope` that returns `undefined` means a 403 refusal**, not "everything is visible".
+- **Empty values are determined from `column.notNull`.** For `NOT NULL` the package compares `(колонка, id) < (…)` and does not write `nulls …`: an ordinary
+  `(колонка, id)` index will do. In a column with `NULL` the empty values are always at the end: descending order needs a `desc nulls last` index, and distant pages read the index from
+  the beginning — sort large lists by `NOT NULL`.
+- A column from another table must state `nullable`: behind a `LEFT JOIN` its `notNull` lies.
+- **A time column needs `precision: 3`**, otherwise there is an error at declaration: the cursor stores milliseconds, and rows with microseconds would be lost.
+- `numeric` and `bigint` that drizzle returns as a number (`mode: 'number'`, a custom type) are taken into the cursor by the package as the database's text: the far digits are not
+  lost. A `bigint` id in `number` mode beyond 2^53 is an error on the very first page that has a continuation: `mode: 'bigint'` or `'string'` is needed.
+- Sorting by a subquery or an aggregate is `{ strategy: 'offset' }` (deeper than `maxDepth`, 10 000 by default, is a 400). Without `column` the order
+  is built by `fetch`: `.orderBy(мой_порядок, ...ctx.orderBy)`, and `ctx.orderBy` then holds only the tie-breaker by id.
+- Numbered pages are `mode: 'page'`: the request is `?page=`, the response `{ data, page, limit, lastPage, totalItems, extra? }`, `totalItems` is required.
+  This is an offset too, and the depth limit applies: 10 000 by default (with 50 rows, pages up to the 201st open), further is a 400 `TOO_DEEP`.
+  If you need deeper, set `maxDepth` on the sort: `{ column: orders.createdAt, maxDepth: 100_000 }`. `lastPage` is the last page that can be opened:
+  build the "to the end" button on it.
+- A malformed request (a repeated key, `limit=abc`, a date not in `YYYY-MM-DD`, a number beyond `int4`) is a 400 `INVALID_QUERY`. Someone else's, broken or old cursor gives
+  the first page.
+- Filters: `enumArray`, `idArray(column?)`, `boolArray`, `intFilter({ min?, max? })`, `dateRange(prefix?)`. Take the id of a numeric or `uuid` column
+  with the column: `idArray()` without it lets `abc` through, and Postgres answers with a 500. `?status=` is `[]`, and `inArray` with an empty list finds
+  nothing: check the length.
+- `dateRangeWhere(column, { from, to, kind })`: `kind` is required. `'date'` is a date without time; `{ moment: 'Europe/Berlin' }` is the days of the company's
+  zone; `{ moment: (ctx) => zone }` with a third argument `ctx` is the person's zone. An invalid zone means UTC. The `to` day is included in full. A `Date`
+  instead of a string means ready-made moment bounds `[from, to)`, only for a time column with `kind: { moment }`. On a `date` column and with
+  `kind: 'date'` it is an error: a moment from another zone would become the neighboring day. There, pass `YYYY-MM-DD` days (for a preset, `presetDays`).
+- `dateRangeWhere` applies a single end too. After the first click the Nuxt UI calendar returns `{ start, end: undefined }`: if such a
+  filter is not yet shown on the screen, do not send it until both ends are there.
+- `searchWhere(text, columns)` and `containsPattern(text)`: `%`, `_` and `\` are ordinary characters.
+- Select: `?search=&limit=&selectedIds=`, the response is `{ value, label }[]`. `scope` applies to the list and to what is selected by id, `offered` only to the
+  list: a dismissed employee is visible in an old record but is not offered. `selectedIds` alone gives only the selected; with `search`, the selected come ahead of
+  the found. `value` is the id. `limit` is from 1 to 200, 20 by default; the order is by the first `search` column or `orderBy`. Your own address parameters are
+  `filters` (a zod schema), they are in `ctx.filters`; the route is in `ctx.event`. Without `ability` the list is open to anyone signed in.
+- If you have your own endpoint wrapper, use `runSelect({ query, user }, options)`: the same settings without `ability`, `ctx` has `user` and `filters`, no `event`. You check sign-in and
+  permission before the call.
+- If another service does the filtering, `dayBounds({ from, to }, zone)` returns the days as moments `[from, to)`: `{ from?: Date, to?: Date }`, by the same rules.
+- Not a table (`DISTINCT`, someone else's service) — `defineSelectHandler({ load({ search, limit, ctx }), byIds(ids, ctx), toItem })`: you check the permissions in both
+  yourself, `ids` are the strings from the address.
