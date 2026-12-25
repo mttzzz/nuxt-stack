@@ -159,7 +159,7 @@ describe('nuxt-stack test:server', () => {
     await stranger.stop(true)
 
     expect(code).toBe(1)
-    expect(output).toContain('занят прежним сервером: сначала bun run test:down')
+    expect(output).toContain(`Порт ${project.port} занят чужим процессом: pid ${process.pid}, `)
   })
 
   it('сервер упал на старте — команда кончается его кодом, а не ждёт готовности', async () => {

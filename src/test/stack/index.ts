@@ -1,35 +1,40 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { readEnvTest } from '../env.ts'
 import { stackAddress, type StackAddress } from './address.ts'
-import { SERVER_ENTRY, testBuild } from './build.ts'
+import { hashInputs, SERVER_ENTRY, testBuild } from './build.ts'
 import { ensureDatabase } from './database.ts'
 import { checkHealth, type Health, READINESS_PATH } from './health.ts'
 import {
+  argvOf,
   environOf,
   execute,
   identify,
   isBrowser,
   isPreview,
-  isStandBuild,
   isTestServer,
+  listenerOf,
   processesOf,
+  standBuildOf,
   terminate,
 } from './processes.ts'
 import {
+  acceptedRunOf,
   acceptedStand,
   currentRun,
   exclusively,
   hasWaited,
-  heldStandOf,
+  heldPortOf,
   liveRuns,
   register,
   setWaited,
+  SOURCES_CHANGED,
+  STACK_FILE,
   STAND_LOG,
   standFailure,
   startHolder,
@@ -38,6 +43,9 @@ import {
 } from './runs.ts'
 
 export type { StackAddress } from './address.ts'
+
+/* Какие миграции накатаны на базу стоящего стенда. В `.output`, как и отметка сборки: в `.tmp` запись могли бы принести с другой машины. */
+const MIGRATED = '.output/.test-stack-migrations'
 
 /** Проверка перед прогоном: чего не хватает тестам (строка) или ничего. Получает окружение preview-сервера. */
 export type ReadinessCheck = (env: Record<string, string>) => Promise<string | undefined>
@@ -72,7 +80,7 @@ export interface TestStack extends StackAddress {
   ensureDb: (name: string) => Promise<string>
   /**
    * Для прелоада (верхний уровень, `await`) и Playwright `globalSetup`: стенд стоит, собран из нынешних исходников, и соседи по дорожке живы.
-   * Нет стенда — поднимает его, и живёт тот, пока живы прогоны. Решает один раз на прогон: правка посреди него сервер не меняет.
+   * Нет стенда — поднимает его, и живёт тот, пока живы прогоны. Решает один раз на прогон: правка посреди тестов сервер не меняет.
    */
   assertReady: () => Promise<void>
   /** `nuxt-stack test:server`: собирает, мигрирует и держит сервер, пока его не погасят. */
@@ -155,29 +163,69 @@ function early(check: ReadinessCheck): ReadinessCheck {
   }
 }
 
-/** Браузеры Playwright, оставшиеся после прогона: упавший прогон их не гасит, а держат они полгигабайта. Для `globalTeardown`. */
+/**
+ * Браузеры Playwright, оставшиеся после прогона: упавший прогон их не гасит, а держат они полгигабайта. Для `globalTeardown`. Браузеров
+ * соседнего прогона, пока он жив, не трогает.
+ */
 export async function killBrowsers(): Promise<void> {
-  await terminate(process.cwd(), isBrowser)
+  const root = process.cwd()
+  const own = acceptedRunOf(root, process.pid)
+  await terminate(root, (argv, pid) => isBrowser(argv) && [own, undefined].includes(acceptedRunOf(root, pid)))
 }
 
 /** Стенд тестов: один preview-сервер прод-сборки и одна БД на все наборы. Изоляция — по данным, а не по воркерам. */
 export function defineTestStack(options: TestStackOptions): TestStack {
   const root = process.cwd()
+  const port = String(options.port)
   const address = stackAddress(options.port, options.dbBase)
   const { healthPath = READINESS_PATH, envWhitelist = [], buildInputs = [], readiness = [] } = options
 
+  /** Этот процесс держит стенд для прогонов, а не для человека. */
+  const isHolder = heldPortOf(process.argv) !== undefined
   let stopping = false
+  /** Исходники, из которых стенд собирали на глазах у прогона; последние — те, которых он ждёт. */
+  const seen: string[] = []
+  const describedAt = (): number | undefined => statSync(join(root, STACK_FILE), { throwIfNoEntry: false })?.mtimeMs
+  const description = describedAt()
+  /** Описание стенда изменилось, а этот процесс прочёл прежнее: на новом стенде тесты пошли бы с ним. */
+  function refuseOutdated(): void {
+    if (describedAt() === description) return
+    throw new Error(`${STACK_FILE} изменился, а прогон прочёл прежний: запустите его ещё раз`)
+  }
 
   /** Сервер этого стенда: сервер той же сборки человек мог запустить и сам, на другом порту. */
-  const isServer = (argv: readonly string[], pid: number): boolean =>
-    isPreview(argv) && environOf(pid).PORT === String(options.port)
+  const isServer = (argv: readonly string[], pid: number): boolean => isPreview(argv) && environOf(pid).PORT === port
 
   const health = (): Promise<Health> => checkHealth(root, address.host, healthPath)
-  /** Стенд, который сейчас держат или поднимают для прогонов. */
-  const heldStand = (): string | undefined =>
-    processesOf(root)
-      .map(({ argv }) => heldStandOf(argv))
-      .find((stand) => stand !== undefined)
+
+  function findIn(look: (argv: readonly string[], pid: number) => string | undefined): string | undefined {
+    return processesOf(root)
+      .map(({ argv, pid }) => look(argv, pid))
+      .find((found) => found !== undefined)
+  }
+  /** Порт стенда, который держат или поднимают для прогонов. */
+  const heldPort = (): string | undefined => findIn(heldPortOf)
+  /** Исходники, из которых стенд собирают прямо сейчас. */
+  const sourcesInBuild = (): string | undefined => findIn(standBuildOf)
+  const dropHeldStand = (): Promise<void> =>
+    terminate(root, (argv, pid) => heldPortOf(argv) !== undefined || isServer(argv, pid))
+
+  /* `drizzle` — каталог мигратора пакета, пока ему не назвали другой; файл из команды — сам мигратор. */
+  const migrationsHash = (): string => hashInputs(root, ['drizzle', ...options.migrate])
+  const isMigrated = (): boolean =>
+    existsSync(join(root, MIGRATED)) && readFileSync(join(root, MIGRATED), 'utf8') === migrationsHash()
+
+  /** Порт занят не стендом: поднять его негде, и `test:down` не поможет. */
+  function refuseStranger(): void {
+    if (processesOf(root).some(({ argv, pid }) => isServer(argv, pid))) return
+    const pid = listenerOf(options.port)
+    const command = pid === undefined ? '' : argvOf(pid).join(' ').trim()
+    /* Командной строки уже нет, а порт ещё занят — у процесса, который завершается, в том числе у прежнего сервера стенда. */
+    if (command === '') return
+    throw new Error(
+      `Порт ${port} занят чужим процессом: pid ${pid}, ${command}. Остановите его или дайте стенду другой порт`,
+    )
+  }
 
   const previewEnv = (): Record<string, string> => ({
     ...pickEnv(SYSTEM_KEYS),
@@ -235,29 +283,40 @@ export function defineTestStack(options: TestStackOptions): TestStack {
     }
   }
 
-  async function raise(): Promise<void> {
-    const env = previewEnv()
+  async function ensureBuild(): Promise<void> {
     const build = testBuild(root, buildInputs)
     if (build.stale === undefined) {
       log('сборка актуальна')
-    } else {
-      /* Живой сервер прошлой сборки продолжил бы отдавать свой HTML, а его чанки с диска ушли бы. */
-      if ((await health()).state !== 'absent') {
-        throw new Error(`${build.stale}, а порт ${options.port} занят прежним сервером: сначала bun run test:down`)
-      }
-      log(`собираю: ${build.stale}`)
-      /* Как у выкатки. С `test` Nuxt собрал бы другое: один и тот же `buildId` у всех сборок, без защиты импортов и без правил
-         маршрутов в браузере. */
-      await build.run({ ...env, NODE_ENV: 'production' })
+      return
     }
+    /* Живой сервер прошлой сборки продолжил бы отдавать свой HTML, а его чанки с диска ушли бы. */
+    if ((await health()).state !== 'absent') {
+      throw new Error(`${build.stale}, а порт ${port} занят прежним сервером: сначала bun run test:down`)
+    }
+    log(`собираю: ${build.stale}`)
+    /* Как у выкатки. С `test` Nuxt собрал бы другое: один и тот же `buildId` у всех сборок, без защиты импортов и без правил
+       маршрутов в браузере. */
+    const { code, changed } = await build.run({ ...previewEnv(), NODE_ENV: 'production' })
+    if (changed.length > 0) {
+      const rest = changed.length > 5 ? ` и ещё ${changed.length - 5}` : ''
+      log(`во время сборки изменились: ${changed.slice(0, 5).join(', ')}${rest}`)
+      if (isHolder) process.exit(SOURCES_CHANGED)
+    }
+    if (code !== 0) throw new Error(`nuxt build упал с кодом ${code}`)
+  }
 
+  async function ensureServer(): Promise<void> {
+    /* На стоящем сервере может идти прогон, и повторный накат ему помешал бы. */
+    if ((await health()).state === 'ready' && isMigrated()) return
     log(`БД ${address.dbName}`)
     await ensureDb(address.dbName)
     /* Без кэша: база живёт с дорожкой, а файл кэша — с чекаутом, и переживший её кэш отдал бы пустую базу. На накатанной БД
        мигратор ничего не делает. */
+    const migrations = migrationsHash()
     const [command, ...args] = options.migrate
-    const code = await execute(root, env, command, args)
+    const code = await execute(root, previewEnv(), command, args)
     if (code !== 0) throw new Error(`${options.migrate.join(' ')} упал с кодом ${code}`)
+    writeFileSync(join(root, MIGRATED), migrations)
 
     if ((await health()).state === 'absent') startPreview((await options.prepare?.(address)) ?? {})
     await waitUntilReady()
@@ -276,10 +335,17 @@ export function defineTestStack(options: TestStackOptions): TestStack {
   async function raisedByHolder(): Promise<boolean> {
     let deadline = Infinity
     for (;;) {
-      const isHeld = heldStand() !== undefined
       const answer = await health()
       if (answer.state === 'ready') return true
-      if (!isHeld) return false
+      const sources = sourcesInBuild()
+      if (sources !== undefined && sources !== seen.at(-1)) {
+        refuseOutdated()
+        if (seen.length > 0) {
+          console.error(`• исходники изменились — стенд собирают заново, тесты пойдут на нынешних (${STAND_LOG})`)
+        }
+        seen.push(sources)
+      }
+      if (heldPort() !== port) return false
       /* Сборка и миграции идут, сколько идут; срок — серверу, который уже отвечает. */
       if (answer.state === 'waiting') deadline = Math.min(deadline, Date.now() + timing.startMs)
       if (answer.state === 'broken' || Date.now() > deadline) throw new Error(answer.problem)
@@ -289,8 +355,8 @@ export function defineTestStack(options: TestStackOptions): TestStack {
 
   /** Postgres и Redis стенда. Вне дорожки адрес Redis запасной: у проекта его может не быть вовсе. */
   function services(): ReadinessCheck[] {
-    const { hostname, port } = new URL(address.postgresUrl)
-    const postgres = tcpService('Postgres', hostname, Number(port))
+    const url = new URL(address.postgresUrl)
+    const postgres = tcpService('Postgres', url.hostname, Number(url.port))
     if (!process.env.HOSTSTACK_REDIS_HOST) return [postgres]
     return [postgres, tcpService('Redis', address.redis.host, address.redis.port)]
   }
@@ -318,32 +384,47 @@ export function defineTestStack(options: TestStackOptions): TestStack {
 
   /** На стенде идёт прогон. Тому, у которого сервера уже нет, мешать нечему. */
   const isInUse = async (): Promise<boolean> =>
-    liveRuns(root).length > 0 && (heldStand() !== undefined || (await health()).state === 'ready')
+    liveRuns(root).length > 0 && (heldPort() !== undefined || (await health()).state === 'ready')
 
   /** Под замком: принимает стенд, поднимает его или называет, почему он не годится, пока на нём идёт другой прогон. */
   async function acceptStand(run: string): Promise<string | undefined> {
+    refuseStranger()
+    refuseOutdated()
+    /* Раньше своего отпечатка: собирают не то, что лежит сейчас, — значит, исходники изменились после начала той сборки. */
+    const inBuild = sourcesInBuild()
     const build = testBuild(root, buildInputs)
-    const stand = `${options.port}:${build.hash}`
-    const held = heldStand()
+    const held = heldPort()
     const answer = await health()
 
-    /* Держатель собирает эти же исходники или уже собрал. */
-    if (held === stand && answer.state !== 'broken') {
-      if (answer.state === 'absent') console.error(`• стенд уже поднимают — жду (${STAND_LOG})`)
-      if (!(await raisedByHolder())) return acceptStand(run)
+    if (held === port && (answer.state === 'absent' || answer.state === 'waiting')) {
+      const isCurrent = inBuild === undefined ? build.stale === undefined : inBuild === build.hash
+      /* Стенд прежних исходников, которого никто не ждёт, доделывать незачем. А если ждут, держатель сам соберёт из нынешних. */
+      if (isCurrent || (answer.state === 'absent' && liveRuns(root).length > 0)) {
+        if (answer.state === 'absent') console.error(`• стенд уже поднимают — жду (${STAND_LOG})`)
+        if (isCurrent) seen.push(build.hash)
+        else if (inBuild !== undefined) await terminate(root, (argv, pid) => standBuildOf(argv, pid) === inBuild)
+        if ((await raisedByHolder()) || seen.at(-1) !== testBuild(root, buildInputs).hash) return acceptStand(run)
+        /* Из этих же исходников стенд не поднялся и во второй раз не поднимется: у прогона будет та же ошибка. */
+        register(root, run, 'held')
+        return undefined
+      }
+    }
+
+    /* Почему стоящий стенд уже не тот. */
+    const change = build.stale ?? (isMigrated() ? undefined : 'миграции изменились')
+    if (held === port && answer.state === 'ready' && change === undefined) {
       register(root, run, 'held')
       return undefined
     }
 
     const others = processesOf(root)
-    const isManual = others.some(({ argv }) => isTestServer(argv) && heldStandOf(argv) === undefined)
+    const isManual = others.some(({ argv }) => isTestServer(argv) && heldPortOf(argv) === undefined)
     const isOurs = held !== undefined || others.some(({ argv, pid }) => isServer(argv, pid))
     if (answer.state !== 'absent' && (isManual || !isOurs)) {
       if (answer.state !== 'ready') throw new Error(answer.problem)
-      if (build.stale !== undefined) {
+      if (change !== undefined) {
         throw new Error(
-          'Исходники или .output изменились, а стенд поднят руками. Остановите его — Ctrl+C или bun run test:down, — ' +
-            'и прогон поднимет новый сам',
+          `Стенд поднят руками, а ${change}. Остановите его — Ctrl+C или bun run test:down, — и прогон поднимет новый сам`,
         )
       }
       register(root, run, 'manual')
@@ -355,7 +436,7 @@ export function defineTestStack(options: TestStackOptions): TestStack {
       const reason =
         held === undefined && answer.state !== 'broken'
           ? 'процесс, державший стенд, погиб'
-          : 'исходники или .output изменились'
+          : (change ?? 'исходники или .output изменились')
       if (await isInUse()) return reason
       action = `${reason} — поднимаю стенд заново`
     }
@@ -363,9 +444,11 @@ export function defineTestStack(options: TestStackOptions): TestStack {
     await untilReady(run, services(), timing.servicesMs)
     console.error(`• ${action} (${STAND_LOG})`)
     /* И на свободном порту: сервер погибшего держателя мог ещё не начать слушать. */
-    await terminate(root, (argv, pid) => heldStandOf(argv) !== undefined || isServer(argv, pid))
-    await startHolder(root, run, stand)
+    await dropHeldStand()
+    seen.push(build.hash)
+    /* Раньше держателя: без прогонов он сборку не начинает. */
     register(root, run, 'held')
+    await startHolder(root, run, port)
     /* Сборка идёт минуты, а кого из соседей нет, видно уже сейчас. */
     const missing = await problemsOf(readiness.map(early))
     if (missing.length > 0) console.error(`• пока не готовы: ${missing.join('; ')}`)
@@ -393,7 +476,7 @@ export function defineTestStack(options: TestStackOptions): TestStack {
 
       const isHeld = acceptedStand(root, run) === 'held'
       if (isHeld) {
-        if (!(await raisedByHolder())) throw standFailure(root)
+        if (!(await raisedByHolder())) throw standFailure(root, run)
       } else {
         const answer = await health()
         if (answer.state !== 'ready') throw new Error(answer.problem)
@@ -403,18 +486,26 @@ export function defineTestStack(options: TestStackOptions): TestStack {
 
     async serve() {
       if (!existsSync(join(root, '.env.test'))) throw new Error('Нет .env.test: значения для тестов берутся из него')
-      if (heldStandOf(process.argv) === undefined) {
+      if (isHolder) {
+        process.on('SIGTERM', () => void stopHeld('получен SIGTERM'))
+        /* Начатую сборку держатель доделает и без прогонов: брошенная не пригодилась бы никому, а готовую возьмёт следующий. Но новой без
+           них не начнёт. */
+        if (liveRuns(root).length === 0) await stopHeld('прогонов не осталось')
+        await ensureBuild()
+        void stopAfterRuns(root, () => stopHeld('прогонов не осталось'))
+        await ensureServer()
+      } else {
         await exclusively(root, async () => {
+          refuseStranger()
           await raisedByHolder()
-          await raise()
+          /* Прогоны кончились, а их стенд ещё стоит: через секунды он погас бы сам. */
+          if (heldPort() !== undefined && liveRuns(root).length === 0) await dropHeldStand()
+          await ensureBuild()
+          await ensureServer()
           /* Сервер держат для прогонов: без своей записи этот процесс остался бы без него вслед за последним прогоном. */
           const self = identify(process.pid)
-          if (self !== undefined && heldStand() !== undefined) register(root, self, 'manual')
+          if (self !== undefined && heldPort() !== undefined) register(root, self, 'manual')
         })
-      } else {
-        process.on('SIGTERM', () => void stopHeld('получен SIGTERM'))
-        void stopAfterRuns(root, () => stopHeld('прогонов не осталось'))
-        await raise()
       }
       console.log(`preview ready on :${options.port}`)
       /* Когда сервер уже стоял, держать процесс больше нечем, а вечный `await` верхнего уровня Bun прерывает кодом 13. */
@@ -424,7 +515,8 @@ export function defineTestStack(options: TestStackOptions): TestStack {
     async down() {
       await terminate(
         root,
-        (argv, pid) => isTestServer(argv) || isPreview(argv) || isBrowser(argv) || isStandBuild(argv, pid),
+        (argv, pid) =>
+          isTestServer(argv) || isPreview(argv) || isBrowser(argv) || standBuildOf(argv, pid) !== undefined,
       )
       console.log('[test:down] сервер тестов и браузеры сняты')
     },

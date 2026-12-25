@@ -55,6 +55,10 @@ export async function isUp({ port }: FakeProject): Promise<boolean> {
   }
 }
 
+/** Исходник, из которого собран стоящий сервер. */
+export const servedSource = async ({ port }: FakeProject): Promise<string> =>
+  (await fetch(`http://127.0.0.1:${port}/source`)).text()
+
 const commandsOf = ({ root }: FakeProject): string[] => processesOf(root).map(({ argv }) => argv.join(' '))
 
 /** Ни сервера, ни сборки, ни держателя: от проекта не осталось ни одного процесса. */
