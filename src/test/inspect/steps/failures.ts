@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Finding } from '../browser/api.ts'
 import { steady } from '../keys.ts'
-import { quietly, until } from '../wait.ts'
+import { until } from '../wait.ts'
 import type { Fault, InspectWindow } from '../window.ts'
 import { ofPage, ofRequest, readsOf } from './finding.ts'
 
@@ -170,13 +170,13 @@ export async function version(window: InspectWindow): Promise<Finding[] | undefi
   const idOf = ({ rule, kind, where }: Finding): string => `${rule} | ${kind} | ${where}`
   const covered = new Set((await window.call('measure', 'layout')).map(idOf))
   const headers = { 'x-app-build-id': NEW_BUILD }
-  await window.page.route('**/builds/latest.json*', (route) => {
-    quietly(route.fulfill({ headers, json: { id: NEW_BUILD, timestamp: Date.now() } }))
-  })
+  await window.page.route('**/builds/latest.json*', (route) =>
+    route.fulfill({ headers, json: { id: NEW_BUILD, timestamp: Date.now() } }),
+  )
   /* Поды спрашивают пробами самой страницы. */
-  await window.page.route('**', (route) => {
-    quietly(route.request().method() === 'HEAD' ? route.fulfill({ status: 200, headers }) : route.fallback())
-  })
+  await window.page.route('**', (route) =>
+    route.request().method() === 'HEAD' ? route.fulfill({ status: 200, headers }) : route.fallback(),
+  )
   const isTold = async (): Promise<boolean> => {
     const fresh = (await window.call('lines')).filter((line) => !usual.has(line))
     return new RegExp(VERSION_WORDS, 'iu').test(fresh.join(' '))

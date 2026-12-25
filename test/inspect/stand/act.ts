@@ -606,6 +606,28 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
     script: () => {
       kit.live('list', '/api/clients')
       kit.live('orders', '/api/orders')
+      /* A neighbour window of the same person changes the profile, and this one reads its session again. */
+      void fetch('/api/auth/get-session')
+      void fetch('/api/auth/get-session')
+    },
+  },
+  /* The error screen of the application says enough by itself, and the page comes back with the network. */
+  '/ok-error-screen': {
+    html: page('Отчёт за квартал', LIST),
+    script: () => {
+      const load = async () => {
+        if (document.querySelector('#list') === null) {
+          location.reload()
+          return
+        }
+        try {
+          kit.show('list', kit.items(await kit.read('/api/report')))
+        } catch {
+          kit.crash('the report is not available')
+        }
+      }
+      kit.onReturn(load)
+      return load()
     },
   },
   /* Один список ждёт сеть, которая правда пропадала, другой — возврата на вкладку, и слушает его на окне: так делает клиент запросов. */
@@ -784,6 +806,8 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
     html: page(
       'Сумма и срок',
       `<label>Сумма <input id="sum" inputmode="decimal" value="0"></label> <label>Дней <input id="days" inputmode="numeric" value="7"></label>
+      <label>Итого <input inputmode="decimal" value="0" readonly></label> <label>Договор <input value="N-7000" readonly></label>
+      <label>Индекс <input maxlength="6"></label> <label>Код <input inputmode="numeric" autocomplete="one-time-code" maxlength="1"></label>
       <p id="said" role="alert"></p>`,
     ),
     script: () => {
@@ -820,6 +844,14 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
       kit.popover(
         '<div role="dialog" aria-labelledby="open" style="position:absolute;width:240px;padding:8px;background:#fff"><label>Поле <input type="text"></label></div>',
       ),
+  },
+  /* A phone lifts these fields above the keys by itself, and a pretended keyboard cannot. */
+  '/ok-low-field': {
+    html: '<main style="padding-top:60vh"><h1>Отзыв о доставке</h1><label>Текст <input></label></main>',
+  },
+  '/ok-fixed-field': {
+    html: `<main style="height:150vh"><h1>Лента заказа</h1><p>Заказ принят.</p></main>
+    <div style="position:fixed;bottom:8px;left:8px"><label>Заметка <input></label></div>`,
   },
   '/ok-keyboard': {
     html: `<div id="shell" style="position:fixed;top:0;left:0;right:0;height:100vh;display:flex;flex-direction:column">

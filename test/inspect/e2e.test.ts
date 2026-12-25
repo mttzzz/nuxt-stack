@@ -167,6 +167,18 @@ describe('замер не роняет тест сам', () => {
     expect(report?.causes).toEqual([])
   })
 
+  test('a run that opened no page says nothing', async () => {
+    const { code, output, report } = await playwright('blank')
+    expect(code).toBe(0)
+    expect(report).toBeUndefined()
+    expect(output).not.toContain('Осмотр страниц')
+  })
+
+  test('what a killed run left under the same process number is not counted', async () => {
+    const { report } = await playwright('after-killed')
+    expect(report).toMatchObject({ pages: 1, failures: [], causes: [] })
+  })
+
   test('страница упавшего теста не меряется, а сказанное ею в последний миг слышно', async () => {
     await Bun.write(join(dir, 'e2e/failed.e2e.ts'), Bun.file(join(import.meta.dir, 'fixtures/e2e/e2e/failed.e2e.ts')))
     const { tests, report } = await playwright('failed')

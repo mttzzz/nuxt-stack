@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
 
 import { type Browser, type BrowserContext, chromium } from '@playwright/test'
 
@@ -12,6 +11,7 @@ import { ofPage } from '../../src/test/inspect/steps/finding.ts'
 import { STEPS } from '../../src/test/inspect/visit.ts'
 import { limits, until } from '../../src/test/inspect/wait.ts'
 import { type InspectOptions, type PagesOptions, walk } from '../../src/test/inspect/walk.ts'
+import type { InspectWindow } from '../../src/test/inspect/window.ts'
 import { startStand } from './stand/server.ts'
 
 /* Обход целого портала на стенде без Nuxt: адреса, самопроверка, роли, то, что смотрят раз. Шаги страниц проверяет `act.test.ts`. */
@@ -114,28 +114,84 @@ describe('адреса', () => {
   })
 })
 
-describe('сроки', () => {
-  const { stepMs, walkMs } = { ...limits }
-  afterEach(() => void Object.assign(limits, { stepMs, walkMs }))
+describe('deadlines', () => {
+  const usual = { ...limits }
+  afterEach(() => void Object.assign(limits, usual))
 
-  test('шаг, который не кончается, назван и не держит остальные', async () => {
-    limits.stepMs = 3_000
+  test('a step that never ends is named, and the next one gets a fresh window', async () => {
+    const stuck = new Set<InspectWindow>()
     const { report, keys } = await inspect(
-      ['/orders', '/ok-lists'],
+      ['/ok-lists'],
       {},
       {
         steps: [
-          { name: 'вечный', window: 'телефон', run: () => new Promise(() => {}) },
-          { name: 'следующий', window: 'телефон', run: async () => [ofPage('дошли', '')] },
+          {
+            name: 'first',
+            window: 'телефон',
+            /* Not from the start: a busy machine takes its time to open the page. */
+            async run() {
+              limits.stepMs = 5_000
+              return []
+            },
+          },
+          {
+            name: 'endless',
+            window: 'телефон',
+            run(window) {
+              limits.stepMs = usual.stepMs
+              stuck.add(window)
+              return new Promise(() => {})
+            },
+          },
+          {
+            name: 'next',
+            window: 'телефон',
+            run: async (window) => [ofPage(stuck.has(window) ? 'the stuck window' : 'a fresh window', '')],
+          },
         ],
       },
     )
-    expect(report.failures.toSorted()).toEqual([
-      '/ok-lists, вечный: не кончилось за 3 с',
-      '/orders, вечный: не кончилось за 3 с',
-    ])
-    expect(keys).toEqual(expect.arrayContaining(['дошли | /ok-lists | страница', 'дошли | /orders | страница']))
+    expect(report.failures).toEqual(['/ok-lists, endless: не кончилось за 5 с'])
+    expect(keys).toContain('a fresh window | /ok-lists | страница')
     expect(report.isComplete).toBe(false)
+  })
+
+  test('a sign-in that never ends does not hold the walk', async () => {
+    limits.walkMs = () => 50
+    const endless = inspect(['/ok-lists'], { signIn: () => new Promise(() => {}) })
+    await expect(endless).rejects.toThrow('поиск адресов: не кончилось за 0.05 с')
+  })
+
+  test('a role that cannot sign in is named', async () => {
+    limits.restMs = 3_000
+    limits.walkMs = (pages) => (pages === 0 ? usual.walkMs(0) : 0)
+    const { report } = await inspect(['/ok-lists'], {
+      roles: { админ: 'admin', менеджер: 'manager' },
+      signIn: (context, role) => (role === 'manager' ? new Promise(() => {}) : signIn(context, role)),
+    })
+    expect(report.failures).toContain('роль менеджер: не кончилось за 3 с')
+    expect(report.isComplete).toBe(false)
+  })
+
+  test('a window that does not close holds nobody', async () => {
+    limits.closeMs = 50
+    const { report } = await inspect(
+      ['/ok-lists'],
+      {},
+      {
+        steps: [
+          {
+            name: 'телефон',
+            window: 'телефон',
+            async run(window) {
+              window.close = () => new Promise(() => {})
+              return []
+            },
+          },
+        ],
+      },
+    )
+    expect(report).toMatchObject({ pages: 1, failures: [] })
   })
 
   test('посев, который не кончается, обхода не держит', async () => {
@@ -151,7 +207,7 @@ describe('сроки', () => {
   })
 
   test('вышел срок обхода — страницы, до которых не дошли, названы', async () => {
-    limits.walkMs = (pages) => (pages === 0 ? walkMs(0) : -1)
+    limits.walkMs = (pages) => (pages === 0 ? usual.walkMs(0) : -1)
     const { report } = await inspect(
       ['/orders', '/ok-lists'],
       {},
@@ -166,7 +222,7 @@ describe('сроки', () => {
   })
 })
 
-test('окно закрыто, а ответ ещё в пути — обход не падает', async () => {
+test('a window closed before the answer came does not fail the walk', async () => {
   const { report } = await inspect(
     ['/ok-lists'],
     {},
@@ -175,18 +231,17 @@ test('окно закрыто, а ответ ещё в пути — обход �
         {
           name: 'телефон',
           window: 'телефон',
-          /* Отказ придёт через полторы секунды, когда окна уже нет. */
+          /* The answer that is stretched is fetched here, not by the page. */
           async run(window) {
-            window.faults = { writes: 'slow' }
-            await window.page.evaluate(() => void fetch('/api/save', { method: 'POST' }))
-            await until(() => window.asked.some((request) => request.startsWith('POST')), 5_000)
+            window.faults = { data: 'длинно' }
+            await window.page.evaluate(() => void fetch('/api/never'))
+            expect(await until(() => window.asked.includes('GET /api/never'), 5_000)).toBe(true)
             return []
           },
         },
       ],
     },
   )
-  await delay(2_000)
   expect(report.failures).toEqual([])
 })
 
@@ -203,9 +258,10 @@ describe('самопроверка', () => {
   })
 
   test.each([
-    ['в оболочке вне потока и без неё', '/ok-shell', '/ok-clip'],
-    ['в ряду и в столбце флекса', '/ok-row', '/ok-column'],
-  ])('в чистых страницах, %s, видит каждую поломку', async (_, first, second) => {
+    ['inside a shell out of the flow and without one', '/ok-shell', '/ok-clip'],
+    ['in a row and in a column of flex', '/ok-row', '/ok-column'],
+    ['without a theme', '/ok-themeless', '/ok-lists'],
+  ])('every plant is seen on clean pages: %s', async (_, first, second) => {
     const { log } = await inspect([first, second])
     expect(log[0]).toBe(`Самопроверка: на ${first} и ${second} увидели каждую вставленную поломку`)
   })
@@ -248,5 +304,11 @@ describe('раз на портал', () => {
         weight: 1,
       }),
     )
+  })
+
+  test('a page that turns the role away may refuse its request', async () => {
+    const { report, keys } = await inspect(['/payroll', '/ok-lists'], { roles: { админ: 'admin', менеджер: 'manager' } })
+    expect(report.failures).toEqual([])
+    expect(keys).not.toContainEqual(expect.stringContaining('страница роли открыта'))
   })
 })

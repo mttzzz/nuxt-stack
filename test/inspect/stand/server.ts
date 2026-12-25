@@ -61,12 +61,13 @@ export function startStand(routes: readonly string[] = Object.keys(PAGES)) {
   const server = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
-    fetch(request) {
+    async fetch(request) {
       const url = new URL(request.url)
       const { pathname } = url
       if (!['GET', 'HEAD'].includes(request.method)) writes.push(`${request.method} ${pathname}`)
       if (pathname === '/_nuxt/builds/latest.json') return Response.json({ id: 'own' })
       if (pathname === '/photos/lazy.gif') return new Response(GIF, { headers: { 'content-type': 'image/gif' } })
+      if (pathname === '/api/never') await new Promise(() => {})
       if (pathname.startsWith('/api/')) return answer(pathname, url, request.headers.get('cookie') ?? '')
       const page = PAGES[pathname]
       if (page === undefined) return new Response('Page not found', { status: 404 })

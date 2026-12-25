@@ -12,8 +12,6 @@ import type { Stretch } from './stretch.ts'
 import { limits, within } from './wait.ts'
 import { DESK, type InspectWindow, PHONE, type WindowOptions } from './window.ts'
 
-const CLOSE_MS = 8_000
-
 export const WINDOWS = {
   телефон: { device: PHONE },
   'телефон с клавиатурой': { device: PHONE, hasKeyboard: true },
@@ -102,8 +100,9 @@ export interface Visit {
   isInner: boolean
 }
 
-/** Окно, которое не закрывается само, закроет конец браузера. */
-export const closeQuietly = (window: InspectWindow): Promise<void> => within(CLOSE_MS, window.close()).catch(() => {})
+/** A window that does not close holds nobody. */
+export const closeQuietly = (window: InspectWindow): Promise<void> =>
+  within(limits.closeMs, window.close()).catch(() => {})
 
 export const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message.split('\n')[0]! : String(error)

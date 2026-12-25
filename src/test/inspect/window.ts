@@ -6,7 +6,6 @@ import type { Browser, BrowserContext, BrowserContextOptions, Page, Route } from
 import type { Finding, PageApi } from './browser/api.ts'
 import { axeCode, browserCode, call } from './page.ts'
 import { stretch, type Stretch } from './stretch.ts'
-import { quietly } from './wait.ts'
 
 export const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
 export const DESK = { viewport: { width: 1280, height: 800 } }
@@ -114,11 +113,9 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     complain('сервер отказал', `${response.status()} ${response.request().method()} ${pathname}`)
   })
 
-  /* Ждём и ответы API, и код страницы; поток событий не кончается никогда. */
+  /* Both the answers of the API and the code of the page. */
   const waiting = new Set<unknown>()
-  page.on('request', (request) => {
-    if (request.resourceType() !== 'eventsource') waiting.add(request)
-  })
+  page.on('request', (request) => void waiting.add(request))
   page.on('requestfinished', (request) => void waiting.delete(request))
   page.on('requestfailed', (request) => void waiting.delete(request))
 
@@ -142,7 +139,9 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
       return
     }
     if (data === undefined) return route.continue()
-    const response = await route.fetch()
+    /* The server hung up, or the window was closed before the answer came. */
+    const response = await route.fetch().catch(() => undefined)
+    if (response === undefined) return route.abort()
     /* Не JSON или пусто — как есть. */
     const body: unknown = await response.json().catch(() => undefined)
     await route.fulfill(body === undefined ? { response } : { response, json: stretch(body, data) })
@@ -201,17 +200,13 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     },
     close: () => context.close(),
   }
-  await context.route(foreign, (route) => {
+  await context.route(foreign, async (route) => {
     const { origin: from, pathname } = new URL(route.request().url())
     complain('чужой адрес', `${from}${pathname}`)
-    quietly(route.abort())
+    await route.abort()
   })
-  await context.route(new RegExp(`^${RegExp.escape(origin)}/api/`, 'u'), (route) => {
-    quietly(answer(route, window.faults))
-  })
+  await context.route(new RegExp(`^${RegExp.escape(origin)}/api/`, 'u'), (route) => answer(route, window.faults))
   /* Отчёты об ошибках со стенда никуда не идут, а ждать их незачем. */
-  await context.route('**/api/sentry-tunnel', (route) => {
-    quietly(route.fulfill({ status: 204 }))
-  })
+  await context.route('**/api/sentry-tunnel', (route) => route.fulfill({ status: 204 }))
   return window
 }

@@ -47,6 +47,22 @@ export const PORTAL: Record<string, StandPage> = {
       if (!ok) kit.show('said', 'Сервис временно недоступен')
     },
   },
+  /* Turns a manager away, and refuses the request on the way out. */
+  '/payroll': {
+    html: '<main><h1>Начисления отдела</h1><ul id="list">Загрузка…</ul></main>',
+    script: async () => {
+      try {
+        kit.show('list', kit.items(await kit.get('/api/salary')))
+      } catch {
+        location.href = '/ok-lists'
+      }
+    },
+  },
+  /* No light and dark here, so no theme can be foreign, and the self-check must not wait for one. */
+  '/ok-themeless': {
+    html: '<main><h1>Сайт завода</h1><p>Адрес и телефон отдела продаж.</p></main>',
+    script: () => document.documentElement.removeAttribute('class'),
+  },
   /* Содержимое — в ряду и в столбце флекса, посередине: так верстают вход. Вставленная поломка сжалась бы в них до нуля. */
   '/ok-row': {
     html: `<main style="display:flex;align-items:center;justify-content:center;min-height:90vh">

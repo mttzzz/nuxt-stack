@@ -6,6 +6,10 @@ export const limits = {
   stepMs: 180_000,
   /** Весь обход: страница занимает около минуты окна, запас — на занятую машину. Адресам и самопроверке — столько же, сколько пустому. */
   walkMs: (pages: number): number => 600_000 + pages * 60_000,
+  /** A window that does not close by itself goes away with the browser. */
+  closeMs: 8_000,
+  /** What comes after the pages gets at least this much, even when they have used up the whole walk. */
+  restMs: 60_000,
 }
 
 /** Срок на чужую работу: не успела — ошибка, `name` в ней — чья. Сама работа при этом не отменяется. */
@@ -19,11 +23,6 @@ export async function within<T>(ms: number, work: Promise<T>, name?: string): Pr
   } finally {
     timer.abort()
   }
-}
-
-/** Ответ, который застал окно уже закрытым, падает: обходу падать из-за него незачем. */
-export function quietly(answer: Promise<unknown>): void {
-  answer.catch(() => {})
 }
 
 /** Ждёт состояния, а не времени; не дождался — `false`. */

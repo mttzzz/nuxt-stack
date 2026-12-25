@@ -127,14 +127,17 @@ export async function walk<Who>(
     await closeQuietly(window)
   }
 
+  /* Signing in belongs to the project and may never end, so opening the windows is under the deadline too. */
+  async function scout(): Promise<{ addresses: Address[]; missing: string[] }> {
+    const scouts = await Promise.all(Array.from({ length: isWhole ? POOL : 1 }, () => windowOf('компьютер', main)))
+    const named = typeof params === 'function' ? params() : params
+    const found = await findAddresses(scouts, { params: named, ignore, only })
+    await Promise.all(scouts.map(closeQuietly))
+    return found
+  }
+
   const started = Date.now()
-  const scouts = await Promise.all(Array.from({ length: isWhole ? POOL : 1 }, () => windowOf('компьютер', main)))
-  const { addresses, missing } = await within(
-    limits.walkMs(0),
-    findAddresses(scouts, { params: typeof params === 'function' ? params() : params, ignore, only }),
-    'поиск адресов',
-  )
-  await Promise.all(scouts.map(closeQuietly))
+  const { addresses, missing } = await within(limits.walkMs(0), scout(), 'поиск адресов')
   troubles.push(...missing.map((page) => `${page}: на страницу не ведёт ни одна ссылка — назовите её адрес в params`))
   if (addresses.length === 0) throw new Error(troubles.join('\n'))
 
@@ -188,7 +191,7 @@ export async function walk<Who>(
     ]
     await Promise.all(
       last.map(([name, work]) =>
-        within(Math.max(deadline - Date.now(), 60_000), work()).catch((error: unknown) =>
+        within(Math.max(deadline - Date.now(), limits.restMs), work()).catch((error: unknown) =>
           troubles.push(`${name}: ${reasonOf(error)}`),
         ),
       ),

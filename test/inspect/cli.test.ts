@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { rm, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { Known, Report } from '../../src/test/inspect/findings.ts'
@@ -97,5 +97,16 @@ describe('nuxt-stack inspect', () => {
     const { code, output } = await run(dir, ['bun', CLI, 'inspect', '--only', '/ordres'], { STAND_URL: origin })
     expect(code).toBe(1)
     expect(output).toContain('nuxt-stack inspect: нет страницы /ordres; есть: ')
+  })
+
+  /* The last one: it takes the package away from the project. */
+  test('without axe-core the walk works, and says what it does not check', async () => {
+    await unlink(join(dir, 'node_modules/.bun/nuxt-stack/node_modules/axe-core'))
+    const { code, output, report, keys } = await inspect('--quick', '--only', '/orders/[id]')
+    expect(output).toContain('Контраст и имена не проверяются: их считает axe-core, а его нет')
+    expect(output).toContain('Самопроверка: на /orders/41 увидели каждую вставленную поломку')
+    expect(report.failures).toEqual([])
+    expect(keys).toEqual([PLANTED[2]!])
+    expect(code).toBe(1)
   })
 })

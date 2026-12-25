@@ -58,6 +58,15 @@ describe.concurrent('поломки', () => {
   })
 })
 
+/* The browser writes about the same refusal to the console. */
+test('a refused request is named once', async () => {
+  const { seen } = await inspect(
+    '/refused',
+    STEPS.filter(({ name }) => name === 'телефон'),
+  )
+  expect(seen.map(({ rule }) => rule)).toEqual(['сервер отказал'])
+})
+
 describe.concurrent('правильные страницы', () => {
   test.each([...Object.keys(ACTED_CORRECT), ...Object.keys(CORRECT)])('%s', async (path) => {
     const { seen, failures } = await inspect(path)
