@@ -25,11 +25,13 @@ interface Issue {
   expected?: string
   /** Все годные значения. */
   values?: readonly unknown[]
+  message?: string
 }
 
 /* Что подставлять, пока схема не согласится. Строки — от простой к редким видам: почта, адрес, день, момент, uuid, телефон, код страны. */
 const SAMPLES: readonly unknown[] = [
   'Проба',
+  'sample',
   'access-table@example.com',
   'https://example.com/access-table.pdf',
   '2030-01-02',
@@ -45,6 +47,7 @@ const SAMPLES: readonly unknown[] = [
   [null],
   {},
 ]
+export const isSample = (value: unknown): boolean => SAMPLES.includes(value)
 /* Больше десятка проб на поле и несколько уровней вложенности: схема, которой и этого мало, ждёт тела из `bodies`. */
 const MAX_ROUNDS = 60
 
@@ -79,8 +82,11 @@ export function withValue(body: unknown, [key, ...rest]: Path, value: unknown): 
 export const tokenOf = (value: string): RegExp =>
   new RegExp(String.raw`(?<![\p{L}\d])${RegExp.escape(value)}(?![\p{L}\d])`, 'u')
 
-/** Имя поля; у элемента списка — имя списка. */
-export const fieldOf = (path: Path): string => path.findLast((part) => typeof part === 'string') ?? ''
+/** Имя поля; у элемента списка — имя списка, у `id` внутри `client` — `clientId`. */
+export function fieldOf(path: Path): string {
+  const [last = '', parent] = path.filter((part) => typeof part === 'string').toReversed()
+  return last === 'id' && parent !== undefined ? `${parent}Id` : last
+}
 
 export function leavesOf(value: unknown, path: Path = []): Leaf[] {
   if (!isFields(value) || Object.keys(value).length === 0) return [{ path, value }]
@@ -89,25 +95,22 @@ export function leavesOf(value: unknown, path: Path = []): Leaf[] {
   )
 }
 
-/* Каким бывает поле с id или адресом: по тому, что в нём ожидалось. У союза и перечисления ожидаемого типа нет. */
-const EMPTY = new Map<string | undefined, unknown>([
-  [undefined, ''],
-  ['string', ''],
-  ['number', 0],
-  ['int', 0],
-  ['array', []],
-])
+/** Отказ одной строкой: словами схемы, если она их сказала. */
+export function refusalOf({ status, text, json }: Answer): string {
+  const words = issuesOf(json).map(({ path = [], message = '' }) => `${path.join('.')}: ${message}`)
+  const message = isFields(json) && typeof json.message === 'string' ? json.message : text
+  return `${status} «${(words.join('; ') || message).replaceAll(/\s+/gu, ' ').slice(0, 120)}»`
+}
 
-/** Поля, которых в теле нет, а схема их знает: негодное значение она назовёт, а незнакомое поле молча выбросит. `value` — какого оно вида. */
-export async function optionalFields(send: Send, body: unknown, names: readonly string[]): Promise<Leaf[]> {
-  if (!isFields(body) || Array.isArray(body)) return []
+/** Схема не нашла в теле ничего негодного, даже если ручка отказала. */
+export const isWellFormed = ({ json }: Answer): boolean => issuesOf(json).length === 0
+
+/** Поля, которых в теле нет, а схема их знает: негодное значение она назовёт, а незнакомое поле молча выбросит. */
+export async function knownFields(send: Send, body: Fields, names: readonly string[]): Promise<string[]> {
   const absent = names.filter((name) => !Object.hasOwn(body, name))
   const { json } = await send({ ...Object.fromEntries(absent.map((name) => [name, {}])), ...body })
-  const issues = new Map(issuesOf(json).map((issue) => [issue.path?.[0], issue]))
-  return absent.flatMap((name) => {
-    const issue = issues.get(name)
-    return issue && EMPTY.has(issue.expected) ? [{ path: [name], value: EMPTY.get(issue.expected) }] : []
-  })
+  const named = new Set(issuesOf(json).map(({ path }) => path?.[0]))
+  return absent.filter((name) => named.has(name))
 }
 
 /** Поля, о которых схема промолчала, а ручка их пишет: у ручки без схемы узнать о них можно только из базы. `send` отдаёт и записанное. */
@@ -123,7 +126,7 @@ export async function writtenFields(
   const isIn = (text: string, { value }: Leaf): boolean => tokenOf(String(value)).test(text)
   const isDropped = answer.status < 400 && !others.some((field) => isIn(written, field))
   /* Схема, которая отказывает лишнему, о своих полях уже сказала. */
-  if (isDropped || issuesOf(answer.json).length > 0) return []
+  if (isDropped || !isWellFormed(answer)) return []
   /* Одно запретное поле закрыло бы остальные. */
   const found: Leaf[] = []
   for (const field of others) {
@@ -175,10 +178,14 @@ export async function findBody(
     const issues = answer.status < 400 || round === MAX_ROUNDS ? [] : issuesOf(answer.json)
     const next = new Map<string, Leaf>()
     for (const { path: at = [], code, expected = '', values = [] } of issues) {
+      /* Отказ называет вид значения не всегда: бывает, что в нём только поле и слова. */
+      const isBrief = code === undefined && expected === ''
       /* «Передайте хотя бы одно поле» — отказ обо всём теле. */
-      const path = at.length === 0 && code === 'custom' ? (await optionalFields(send, body, names))[0]?.path : at
-      if (path === undefined) continue
-      const kind = KINDS.get(expected) ?? (expected || (code === 'invalid_union' ? '' : kindOf(valueAt(body, path))))
+      const isAboutAll = at.length === 0 && (isBrief || code === 'custom')
+      const path = isAboutAll && isFields(body) ? (await knownFields(send, body, names)).slice(0, 1) : at
+      if (isAboutAll && path.length === 0) continue
+      const isAnyKind = isBrief || code === 'invalid_union'
+      const kind = KINDS.get(expected) ?? (expected || (isAnyKind ? '' : kindOf(valueAt(body, path))))
       const value = [...valuesFor(fieldOf(path)), ...values, ...SAMPLES].find(
         (candidate) =>
           (kindOf(candidate) === kind || !SAMPLE_KINDS.has(kind)) &&

@@ -5,6 +5,7 @@ import {
   getRouterParams,
   H3,
   type H3Event,
+  HTTPError,
   readBody,
   readValidatedBody,
 } from 'nitro/h3'
@@ -22,6 +23,7 @@ import {
   forbiddenAppError,
   notFoundAppError,
 } from '../../../src/errors/server.ts'
+import { createJobs, defineQueues, type Jobs } from '../../../src/jobs/index.ts'
 
 /* МАЛЕНЬКИЙ ПОРТАЛ мастерской: H3, Postgres, обёртки пакета. Мастер ведёт своих клиентов, управляющий — людей своего филиала, администратор —
    всё, кроме владельца, а эксперт со стороны смотрит клиентов, к которым его позвали. `flaws` — что в портале забыли. */
@@ -65,6 +67,10 @@ export type Flaw =
   /** Следа в базе нет: ссылка на загрузку в чужой каталог и удаление файла по адресу. */
   | 'upload-to-any-client'
   | 'cancel-any-upload'
+  /** Следить за филиалом зовёт кого угодно: id — в списке, которого может и не быть. */
+  | 'watch-any-user'
+  /** Справочник правит любой, кто вошёл. */
+  | 'statuses-for-all'
   /** Завершает не свои сессии, а все. */
   | 'end-all-sessions'
 
@@ -72,7 +78,7 @@ const BUCKET = 'https://files.example.com'
 export const fileOf = (clientId: string, name = 'plan.pdf'): string => `${BUCKET}/clients/${clientId}/${name}`
 
 const TABLES = `
-drop table if exists branches, users, sessions, clients, invitations, files, statuses, notifications, rooms cascade;
+drop table if exists branches, users, sessions, clients, invitations, files, statuses, notifications, rooms, watchers cascade;
 create table branches (id text primary key, name text not null, pdf_file text, room_id int);
 create table rooms (id int primary key, name text not null);
 create table users (
@@ -91,6 +97,7 @@ create table files (
   name text not null, url text not null
 );
 create table statuses (id text primary key, label text not null);
+create table watchers (branch_id text not null references branches, user_id text not null references users);
 create table notifications (id bigint generated always as identity primary key, user_id text not null references users, message text not null);
 `
 
@@ -130,6 +137,34 @@ const clientFields = {
 }
 const newId = (): string => crypto.randomUUID()
 
+const FILES_QUEUE = 'files.remove'
+/** Шина, которая только отправляет: очереди она заводит при первой отправке и помнит, что завела. */
+export const openPortalJobs = (url: string): Jobs<typeof FILES_QUEUE, never> =>
+  createJobs({
+    name: 'portal',
+    queues: defineQueues({
+      [FILES_QUEUE]: {
+        expireInSeconds: 60,
+        retentionSeconds: 3_600,
+        deleteAfterSeconds: 3_600,
+        retryLimit: 2,
+        retryDelay: 0,
+        retryBackoff: false,
+        pollingIntervalSeconds: 60,
+      },
+    }),
+    url: () => url,
+    consumes: () => false,
+  })
+
+/** Отказ схемы без подробностей: только поле и слова для человека. */
+async function readInput<T>(event: H3Event, schema: z.ZodType<T>): Promise<T> {
+  const { data, error } = schema.safeParse(await readBody(event))
+  if (error === undefined) return data
+  const issues = error.issues.map(({ path, message }) => ({ path, message }))
+  throw new HTTPError({ status: 400, message: 'Запрос заполнен неверно', data: { issues } })
+}
+
 interface Person {
   id: string
   name: string
@@ -146,7 +181,11 @@ interface Client {
   is_closed: boolean
 }
 
-export function createPortal(sql: postgres.Sql, flaws: readonly Flaw[] = []): H3 {
+export function createPortal(
+  sql: postgres.Sql,
+  jobs: Pick<ReturnType<typeof openPortalJobs>, 'send'>,
+  flaws: readonly Flaw[] = [],
+): H3 {
   const has = (flaw: Flaw): boolean => flaws.includes(flaw)
 
   defineSessionPlugin({
@@ -220,6 +259,10 @@ export function createPortal(sql: postgres.Sql, flaws: readonly Flaw[] = []): H3
         await work?.()
       })
       .get('/api/health', () => ({ status: 'ok' }))
+      /* Open to everyone, but the stand has no such photo: this 404 is not about rights. */
+      .get('/api/avatars', () => {
+        throw notFoundAppError('Фото не найдено')
+      })
 
       .get(
         '/api/clients',
@@ -304,6 +347,7 @@ export function createPortal(sql: postgres.Sql, flaws: readonly Flaw[] = []): H3
         forRoles(['master', 'admin'], async (event, user) => {
           const { id } = await clientFor(user, param(event), has('delete-any-client'))
           await sql`delete from clients where id = ${id}`
+          await jobs.send(FILES_QUEUE, { directory: `clients/${id}` })
           return { id }
         }),
       )
@@ -408,8 +452,10 @@ export function createPortal(sql: postgres.Sql, flaws: readonly Flaw[] = []): H3
         '/api/users/:id',
         forRoles(['manager', 'admin'], async (event, user) => {
           const { id } = await personFor(user, param(event), canManage)
-          const { name } = await readValidatedBody(event, z.strictObject({ name: z.string().min(1) }))
-          await sql`update users set name = ${name}, updated_at = now() where id = ${id}`
+          /* Only the company's own domain: no value the table knows fits, so it has nothing to say about this field. */
+          const body = z.strictObject({ name: z.string().min(1), email: z.email().endsWith('@my-app.example').optional() })
+          const { name, email = null } = await readValidatedBody(event, body)
+          await sql`update users set name = ${name}, email = coalesce(${email}, email), updated_at = now() where id = ${id}`
           return { id }
         }),
       )
@@ -509,6 +555,38 @@ export function createPortal(sql: postgres.Sql, flaws: readonly Flaw[] = []): H3
         }),
       )
 
+      .patch(
+        '/api/branches/:id/watchers',
+        forRoles(['manager', 'admin'], async (event, user) => {
+          const id = branchFor(event, user)
+          const body = z.object({
+            note: z.string(),
+            minutes: z.number(),
+            userIds: z.array(z.string()).optional(),
+            client: z.object({ id: z.string(), reason: z.string() }).optional(),
+            /* Takes an empty list only: a foreign address is refused for its form, not for whose it is. */
+            files: z.array(z.string()).max(0).optional(),
+          })
+          const { userIds = [], client } = await readInput(event, body)
+          if (client) await clientFor(user, client.id, has('watch-any-user'))
+          for (const userId of userIds) {
+            const [person] = await sql<Person[]>`select * from users where id = ${userId}`
+            if (person?.branch_id !== id && !isBoss(user) && !has('watch-any-user'))
+              throw badRequestAppError('Следить может только человек филиала')
+            await sql`insert into watchers values (${id}, ${userId})`
+          }
+          return { isDone: true }
+        }),
+      )
+      /* Каким бывает код, схема словами скажет, а подобрать его по отказам нельзя. */
+      .post(
+        '/api/statuses',
+        forRoles(has('statuses-for-all') ? undefined : ['admin'], async (event) => {
+          const code = z.string().regex(/^[А-Я]{3}-\d$/u, 'Код вида АБВ-1')
+          await readValidatedBody(event, z.object({ code, userId: z.string() }))
+          return { isDone: true }
+        }),
+      )
       .patch(
         '/api/statuses/:id',
         forRoles(['admin'], async (event) => {

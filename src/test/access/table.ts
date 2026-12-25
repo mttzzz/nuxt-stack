@@ -52,7 +52,7 @@ function textOf({ results, missed, flags }: Walk, visitors: readonly string[], b
 
   const lines = new Map([...missed].map(([key, reason]) => [key, `не проверена: ${reason}`]))
   const endpoints = Map.groupBy(results, ({ endpoint }) => endpoint)
-  for (const [{ shots, undescribed, ...route }, answers] of endpoints) {
+  for (const [{ shots, undescribed, refusal, ...route }, answers] of endpoints) {
     const rolesOf = (shot: Shot): string => {
       const own = answers.filter((answer) => answer.shot === shot && answer.isOpen !== false)
       /* Кому-то есть что показать — значит, остальным, кому ответили пустым, закрыто. */
@@ -84,15 +84,18 @@ function textOf({ results, missed, flags }: Walk, visitors: readonly string[], b
           ([roles, group]) => `${group.map(({ title }) => title).join(', ')}: ${roles}`,
         ),
         ...(undescribed.length > 0 ? [`не описано: ${undescribed.join(', ')}`] : []),
+        ...(refusal === undefined ? [] : [`годный запрос не подобран: ${refusal}`]),
       ].join('; '),
     )
   }
 
-  const undescribed = [...endpoints.keys()].reduce((count, endpoint) => count + endpoint.undescribed.length, 0)
+  const asked = [...endpoints.keys()]
+  const undescribed = asked.reduce((count, endpoint) => count + endpoint.undescribed.length, 0)
+  const refused = asked.filter(({ refusal }) => refusal !== undefined).length
   const unknown = [...new Set(flags.map(({ name }) => name))].filter((name) => !buttons.includes(name)).toSorted()
   const byRoute = (key: string): string => key.split(' ').toReversed().join(' ')
   return [
-    `Ручек ${lines.size}, не проверено ${missed.size}, полей не описано ${undescribed}`,
+    `Ручек ${lines.size}, не проверено ${missed.size}, без годного запроса ${refused}, полей не описано ${undescribed}`,
     ...(unknown.length > 0 ? [`Кнопки без ручки: ${unknown.join(', ')}`] : []),
     '',
     ...[...lines].toSorted(([a], [b]) => (byRoute(a) < byRoute(b) ? -1 : 1)).map(([key, line]) => `${key} — ${line}`),

@@ -5,15 +5,17 @@ import {
   type Answer,
   contentOf,
   findBody,
+  isWellFormed,
+  knownFields,
   knownFilters,
   type Leaf,
   leavesOf,
-  optionalFields,
+  refusalOf,
   withValue,
   writtenFields,
 } from './body.ts'
 import type { Change, Journal } from './journal.ts'
-import { type AccessRecords, createRecords, type Foreign, foreignOf, nowhere, type Records, word } from './records.ts'
+import { type AccessRecords, createRecords, type Foreign, foreignOf, isDistinct, nowhere, type Records, word } from './records.ts'
 import { type ApiRoute, CATCH_ALL, closest, keyOf, PATH_PARAMETER, routeEntries } from './routes.ts'
 import type { AccessTableOptions } from './table.ts'
 
@@ -41,6 +43,8 @@ export interface Endpoint extends ApiRoute {
   shots: readonly [own: Shot, ...rest: Shot[]]
   /** Поля, похожие на id или файл, но не описанные. */
   undescribed: readonly string[]
+  /** Чем ответила на лучший из запросов, если годного к ней не нашлось: кого она пускает, видно всё равно. */
+  refusal?: string
 }
 
 interface Problem {
@@ -161,24 +165,33 @@ function addressShots({ route }: ApiRoute, params: readonly Parameter[], body: u
   return { own: shotOf([]), rest: params.length > 1 ? [...single, shotOf(whole)] : single }
 }
 
-/** Все запросы к ручке, когда её тело известно; `optional` — поля, без которых она обходится. */
+/** Поле и тело, в котором ручка приняла его со своим значением. */
+interface Place extends Leaf {
+  body: unknown
+}
+
+interface Places {
+  places: readonly Place[]
+  /** Поля, для которых своего значения не нашлось. */
+  unclear: readonly string[]
+}
+
+/** Все запросы к ручке. */
 function endpointOf(
   route: ApiRoute,
   params: readonly Parameter[],
   body: unknown,
-  optional: readonly Leaf[],
+  { places, unclear }: Places,
   records: Records,
 ): Endpoint {
   const { own, rest } = addressShots(route, params, body)
-  const undescribed = new Set<string>()
-  const fields = [...(body instanceof FormData ? [] : leavesOf(body)), ...optional].flatMap((leaf): Shot[] => {
-    const field = leaf.path.filter((part) => typeof part === 'string').join('.')
-    const found = records.foreignOf(leaf)
+  const undescribed = new Set(unclear)
+  const fields = places.flatMap((place): Shot[] => {
+    const field = place.path.filter((part) => typeof part === 'string').join('.')
+    const found = records.foreignOf(place)
     if (found === undefined) undescribed.add(field)
-    const put = (id: string): unknown => {
-      const value = typeof leaf.value === 'number' ? Number(id) : id
-      return withValue(body, leaf.path, Array.isArray(leaf.value) ? [value] : value)
-    }
+    const put = (id: string): unknown =>
+      withValue(place.body, place.path, typeof place.value === 'number' ? Number(id) : id)
     /* Кого роль видит, скажет сам ответ: в параметрах чтения старшие ничего не добавят. */
     const labelled = found?.records.filter(({ label }) => !isReading(route) || label === 'foreign') ?? []
     return labelled.map((foreign) => ({
@@ -204,11 +217,14 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
   if (missing.length > 0) {
     throw new Error(`В базе нет ${missing.join(', ')}: отказ на запись, которой нет, ничего бы не доказал`)
   }
-  const names = [...new Set([...(await journal.names()), ...FILE_FIELDS])]
-  /* Чужое под каждым именем, под которым его можно прислать. */
+  /* Под какими именами чужое можно прислать: столбец, вид записи и их списки. */
+  const columns = await journal.names()
+  const kinds = Object.keys(options.records).flatMap((kind) => [kind, `${kind}s`, `${kind}Id`, `${kind}Ids`])
+  const lists = columns.filter((name) => name.endsWith('Id')).map((name) => `${name}s`)
+  const names = [...new Set([...columns, ...lists, ...kinds, ...FILE_FIELDS])]
   const foreignFields = names.flatMap((name) => {
     const { isFile, records: [foreign] = [] } = records.foreignOf({ path: [name], value: '' }) ?? {}
-    return foreign === undefined ? [] : [{ path: [name], value: foreign.value, isFile }]
+    return foreign === undefined ? [] : [{ path: [name] as [string], value: foreign.value, isFile }]
   })
   const filters = foreignFields.flatMap(({ path, value, isFile }) => (isFile ? [] : [{ path, value: nowhere(value) }]))
   const planted = await journal.plant(
@@ -262,14 +278,27 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
   }
 
   /** Поля, без которых ручка обходится, но которые знает. */
-  async function optionalOf(role: string, route: ApiRoute, target: Target, answer: Answer): Promise<Leaf[]> {
-    const { address, body } = target
-    if (!isFields(body) || Array.isArray(body) || body instanceof FormData) return []
+  async function optionalOf(role: string, route: ApiRoute, { address, body }: Target, answer: Answer): Promise<Places> {
+    if (!isFields(body) || Array.isArray(body) || body instanceof FormData) return { places: [], unclear: [] }
     const ask = async (candidate: unknown): Promise<Answer> =>
       (await send(role, route, { address, body: candidate })).answer
-    if (isReading(route)) return knownFilters(ask, body, answer, filters)
-    const named = await optionalFields(ask, body, names)
-    const silent = foreignFields.filter(({ path: [name] }) => !named.some(({ path }) => path[0] === name))
+    const inBody = (leaf: Leaf): Place => ({ ...leaf, body })
+    if (isReading(route)) return { places: (await knownFilters(ask, body, answer, filters)).map(inBody), unclear: [] }
+
+    const places: Place[] = []
+    const unclear: string[] = []
+    const known = await knownFields(ask, body, names)
+    for (const name of known) {
+      const about = records.foreignOf({ path: [name], value: '' })
+      if (about?.records.length === 0) continue
+      /* Сначала своё, которое схема примет: иначе её отказ виду значения сошёл бы за отказ чужому. */
+      const found = await findBody(ask, records.ownOf, [], { ...body, [name]: {} })
+      const leaves = leavesOf(Reflect.get(found.body as Fields, name), [name])
+      if (isWellFormed(found.answer)) places.push(...leaves.map((leaf) => ({ ...leaf, body: found.body })))
+      else unclear.push(name)
+    }
+
+    const silent = foreignFields.filter(({ path: [name], value }) => !known.includes(name) && isDistinct(value))
     const written = await writtenFields(
       async (candidate) => {
         const outcome = await send(role, route, { address, body: candidate })
@@ -278,10 +307,10 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
       body,
       silent,
     )
-    return [...named, ...written]
+    return { places: [...places, ...written.map(inBody)], unclear }
   }
 
-  /** Готовит запросы к ручке: ищет тело, с которым к своей записи пустят хоть кого-то. Строка — почему не вышло. */
+  /** Готовит запросы к ручке: ищет тело, с которым к своей записи пустят хоть кого-то. Строка — почему её и звать незачем. */
   async function prepare(route: ApiRoute): Promise<Endpoint | string> {
     const params = [...route.route.matchAll(PATH_PARAMETER)].map(({ index, groups }) => {
       const [path, name] = [route.route.slice(0, index), groups?.name ?? '']
@@ -302,14 +331,14 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
       const { status } = found.answer
       if (status === 0) return `не ответила за ${TIMEOUT_MS / 1000} с`
       if (status < 400) {
-        const optional = await optionalOf(role, route, { address, body }, found.answer)
-        return endpointOf(route, params, body, optional, records)
+        const { places, unclear } = await optionalOf(role, route, { address, body }, found.answer)
+        const own = body instanceof FormData ? [] : leavesOf(body).map((leaf) => ({ ...leaf, body }))
+        return endpointOf(route, params, body, { places: [...own, ...places], unclear }, records)
       }
       if (refusal === undefined || !REFUSED.has(status)) refusal = found.answer
     }
-    const { status, text, json } = refusal!
-    const message = isFields(json) && typeof json.message === 'string' ? json.message : text
-    return `к своей не пустила никого: ${status} «${message.slice(0, 80)}»`
+    /* Отказ одинаков для своего и чужого значения, поэтому о полях он ничего не скажет. */
+    return { ...endpointOf(route, params, body, { places: [], unclear: [] }, records), refusal: refusalOf(refusal!) }
   }
 
   const flags: Flag[] = []
@@ -337,9 +366,11 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
     })
     const trace = touched.find(({ label }) => isForeign(label))
 
+    /* Nobody has got in here, so a 404 may as well be about a file the stand does not have. */
+    const isVague = status === 404 && endpoint.refusal !== undefined
     /* Со своим значением в том же поле это тело проходило: отказали именно чужому. */
     const isRefused = REFUSED.has(status) || (shot.field !== undefined && status >= 400 && status < 500)
-    let isOpen: boolean | undefined = isRefused ? false : undefined
+    let isOpen: boolean | undefined = isRefused && !isVague ? false : undefined
     if (trace) isOpen = true
     else if (isAnswered) {
       const isCertain = foreign.length === 0 || shot.isFile

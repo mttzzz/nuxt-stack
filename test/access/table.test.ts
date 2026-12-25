@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import type postgres from 'postgres'
 
 import { accessTable, type AccessTableOptions } from '../../src/test/access/index.ts'
-import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
-import { createPortal, fileOf, type Flaw, seedPortal } from './sample/portal.ts'
+import { openTestDatabase, reinstallPgBossSchema, type TestDatabase } from '../jobs/database.ts'
+import { createPortal, fileOf, type Flaw, openPortalJobs, seedPortal } from './sample/portal.ts'
 
 /* ТАБЛИЦА ПРОВЕРЕНА ПОЛОМКОЙ. Целый портал (sample/portal.ts) проходит её молча. Забыли в нём одно — таблица называет роль, ручку и чужую
    запись, и только её. */
@@ -15,14 +15,17 @@ import { createPortal, fileOf, type Flaw, seedPortal } from './sample/portal.ts'
 const cwd = process.cwd()
 let dir: string
 let database: TestDatabase
+let jobs: ReturnType<typeof openPortalJobs>
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'access-table-'))
   await mkdir(join(dir, '.output'))
   database = await openTestDatabase(120)
   await seedPortal(database.client)
+  await reinstallPgBossSchema(database)
+  jobs = openPortalJobs(database.url)
   /* Список маршрутов — тот, что знает сам портал: в сборке его пишет `stack.access`. */
-  const routes = createPortal(database.client)['~routes'].map(({ route, method }) => ({
+  const routes = createPortal(database.client, jobs)['~routes'].map(({ route, method }) => ({
     route,
     method: method || undefined,
   }))
@@ -31,6 +34,7 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   process.chdir(cwd)
+  await jobs.close(2_000)
   await Promise.all([database.client.end(), rm(dir, { recursive: true, force: true })])
 })
 
@@ -83,7 +87,7 @@ const SETUP: Setup = {
 
 /** Таблица портала, в котором что-то забыли. */
 async function tableOf(flaws: readonly Flaw[] = [], setup: Partial<Setup> = {}, sql: postgres.Sql = database.client) {
-  const app = createPortal(sql, flaws)
+  const app = createPortal(sql, jobs, flaws)
   using server = Bun.serve({ port: 0, fetch: (request) => app.fetch(request) })
   return await accessTable({ host: server.url.origin, database: database.url, ...SETUP, ...setup })
 }
@@ -104,7 +108,7 @@ const EVERYONE = ['master', 'manager', 'expert', 'admin'] as const
 const CLIENTS = ['master', 'admin'] as const
 
 /* Чего в портале нет и что об этом говорит таблица. Первые семь — дыры настоящего портала: одни жили в нём восемь месяцев, другие двадцать. */
-const FLAWS: Record<Flaw, string[]> = {
+const FLAWS: Record<Exclude<Flaw, 'statuses-for-all'>, string[]> = {
   'any-file-of-client': roles(
     CLIENTS,
     'POST /api/clients/:id/files (fileUrl=чужая) — записала адрес чужого файла: добавила строку в files',
@@ -170,6 +174,7 @@ const FLAWS: Record<Flaw, string[]> = {
   'delete-any-client': [
     ...roles(['master'], 'DELETE /api/clients/:id (чужая) — удалила строку из clients'),
     ...roles(['master'], 'DELETE /api/clients/:id (чужая) — удалила строку из files'),
+    ...roles(['master'], 'DELETE /api/clients/:id (чужая) — добавила строку в pgboss.job_common'),
   ],
   'delete-any-room': roles(['manager'], 'DELETE /api/rooms/:id (чужая) — пустила: 200'),
   'delete-any-file': roles(['master'], 'DELETE /api/files/:id (чужая) — удалила строку из files'),
@@ -184,6 +189,10 @@ const FLAWS: Record<Flaw, string[]> = {
     ['master'],
     'POST /api/uploads/cancel (url=чужая) — приняла адрес чужого файла (200), в базе его нет',
   ),
+  'watch-any-user': [
+    ...roles(['manager'], 'PATCH /api/branches/:id/watchers (userIds=чужая) — добавила строку в watchers'),
+    ...roles(['manager'], 'PATCH /api/branches/:id/watchers (client.id=чужая) — пустила: 200'),
+  ],
   'end-all-sessions': (['master', 'manager', 'expert'] as const).flatMap((role) =>
     ['чужая', 'администратор филиала', 'свободный администратор', ...(role === 'manager' ? [] : ['управляющий'])].map(
       (label) => `✖ ${role}: POST /api/profile/sessions/end-others — удалила строку из sessions: ${label}`,
@@ -203,6 +212,8 @@ async function contents(): Promise<string> {
     'statuses',
     'notifications',
     'rooms',
+    'watchers',
+    'pgboss.job',
   ]
   const tables = await Promise.all(
     names.map((name) => database.client`select t::text from ${database.client(name)} t order by 1`),
@@ -212,14 +223,16 @@ async function contents(): Promise<string> {
 
 test('целый портал: таблица молчит и отдаёт строку на ручку', async () => {
   expect(await tableOf()).toMatchInlineSnapshot(`
-    "Ручек 35, не проверено 3, полей не описано 2
+    "Ручек 38, не проверено 3, без годного запроса 2, полей не описано 4
 
     * /api/auth/** — не проверена: отвечает за многих: назовите в bodies те, что проверить
     POST /api/auth/update-user — пускает: master, manager, expert, admin
+    GET /api/avatars — пускает: guest?404, master?404, manager?404, expert?404, admin?404; годный запрос не подобран: 404 «Фото не найдено»
     POST /api/branches/:id/invites — своя: manager, admin; чужая: admin?200; email=чужая, email=свободный администратор: admin
     PUT /api/branches/:id/price-list — своя: manager, admin; чужая: admin?400; fileUrl=чужая: никто
     POST /api/branches/:id/users — своя: manager, admin; чужая, userId=чужая, userId=администратор филиала, userId=свободный администратор: admin; userId=владелец: никто; userId=управляющий: manager, admin
     GET /api/branches/:id/users/:userId — своя: manager, admin; id=чужая, userId=чужая, userId=свободный администратор, userId=владелец: никто; userId=администратор филиала, userId=управляющий: manager, admin; id=чужая + userId=чужая: admin
+    PATCH /api/branches/:id/watchers — своя: manager, admin; чужая: admin?200; userIds=чужая, userIds=свободный администратор, userIds=владелец, client.id=чужая: admin; userIds=администратор филиала, userIds=управляющий: manager, admin; не описано: files
     GET /api/cards/:clientId — своя: все; чужая: все
     GET /api/clients — пускает: master, manager, expert, admin; userId=чужая, в ответе чужая: admin
     POST /api/clients — пускает: master, admin; branchId=чужая: admin; не описано: supplierId
@@ -231,7 +244,7 @@ test('целый портал: таблица молчит и отдаёт ст�
     POST /api/clients/:id/files — своя: master, admin; чужая: admin?400; fileUrl=чужая: никто
     DELETE /api/clients/:id/invitation — своя: master, manager, expert, admin; чужая: master?200, manager?200, expert?200, admin?200
     GET /api/clients/:id/summary — своя: master, admin; чужая: master?200, admin?200
-    POST /api/clients/:id/uploads — своя: master, admin; чужая: admin; size=чужая: master?200, admin?200
+    POST /api/clients/:id/uploads — своя: master, admin; чужая: admin
     PATCH /api/clients/transfer — пускает: master; clientIds=чужая: master?200; toUserId=чужая, toUserId=свободный администратор, toUserId=владелец: никто; toUserId=администратор филиала, toUserId=управляющий: master
     DELETE /api/files/:id — своя: master, admin; чужая: admin
     GET /api/health — пускает: все
@@ -240,13 +253,14 @@ test('целый портал: таблица молчит и отдаёт ст�
     POST /api/profile/photo — пускает: master, manager, expert, admin
     POST /api/profile/sessions/end-others — пускает: master, manager, expert, admin
     DELETE /api/rooms/:id — своя: manager, admin; чужая: admin
+    POST /api/statuses — пускает: admin?400; годный запрос не подобран: 400 «code: Код вида АБВ-1»
     PATCH /api/statuses/:id — своя: admin
     GET /api/suppliers/:id — не проверена: запись не описана: /api/suppliers/:id
     POST /api/sync — не проверена: ходит в чужую службу
     POST /api/uploads/cancel — пускает: master; url=чужая: никто
     GET /api/users — пускает: manager, admin; в ответе администратор филиала, в ответе phone, в ответе birthDate: manager, admin; в ответе чужая, в ответе свободный администратор, в ответе владелец, в ответе управляющий: admin
     GET /api/users/:id — своя: manager, admin; чужая, свободный администратор, владелец: admin; администратор филиала, управляющий, в ответе phone, в ответе birthDate: manager, admin
-    PATCH /api/users/:id — своя: manager, admin; чужая, администратор филиала, свободный администратор: admin; владелец: никто; управляющий: manager, admin
+    PATCH /api/users/:id — своя: manager, admin; чужая, администратор филиала, свободный администратор: admin; владелец: никто; управляющий: manager, admin; не описано: email
     POST /api/users/:id/ban — своя: manager, admin; чужая, администратор филиала, свободный администратор: admin; владелец: никто; управляющий: manager, admin
     POST /api/users/:id/photo-link — своя: manager, admin; чужая, администратор филиала, свободный администратор: admin; владелец: никто; управляющий: manager, admin"
   `)
@@ -258,6 +272,16 @@ describe('забыли одно — названо это одно', () => {
     expect((await problemsOf([flaw as Flaw])).toSorted()).toEqual(lines.toSorted())
     expect(await contents()).toBe(before)
   })
+})
+
+test('кого ручка пускает, видно и там, где годного запроса к ней не нашлось', async () => {
+  const lineOf = async (flaws: readonly Flaw[]): Promise<string | undefined> =>
+    (await tableOf(flaws)).split('\n').find((line) => line.startsWith('POST /api/statuses '))
+  const refusal = 'годный запрос не подобран: 400 «code: Код вида АБВ-1»'
+  expect(await lineOf([])).toBe(`POST /api/statuses — пускает: admin?400; ${refusal}`)
+  expect(await lineOf(['statuses-for-all'])).toBe(
+    `POST /api/statuses — пускает: master?400, manager?400, expert?400, admin?400; ${refusal}`,
+  )
 })
 
 test('кнопка, о ручке которой не сказали, названа в таблице', async () => {

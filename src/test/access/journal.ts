@@ -41,14 +41,18 @@ const REMOVE = 'drop schema if exists nuxt_stack_access cascade'
 /* Строка хранится текстом: так она вернётся байт в байт, а `jsonb` потерял бы NULL рядом с json-ным null. Время в тексте зависит от пояса
    соединения, а пишет и возвращает не одно и то же: у обоих он свой. Возврат идёт с ролью `replica`: при ней молчат внешние ключи и триггеры
    проекта, и порядок строк не важен. Имя триггера — с нуля, чтобы он был первым по алфавиту: строка ложится в журнал раньше всего, что каскад
-   и чужие триггеры сделают следом. */
+   и чужие триггеры сделают следом.
+
+   Из таблиц pg-boss здесь только сами задачи. Очереди сервер заводит при первой отправке и второй раз не станет: верни их назад — и он не
+   отправит больше ничего, пока его не перезапустят. */
 const INSTALL = `
 ${REMOVE};
 create schema nuxt_stack_access;
 create view nuxt_stack_access.tables as
   select c.oid::regclass as relation from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where c.relkind in ('r', 'p') and not c.relispartition and c.relpersistence <> 't'
-    and n.nspname !~ '^pg_' and n.nspname not in ('information_schema', 'nuxt_stack_access');
+    and n.nspname !~ '^pg_' and n.nspname not in ('information_schema', 'nuxt_stack_access')
+    and (n.nspname <> 'pgboss' or c.relname = 'job');
 create table nuxt_stack_access.changes (
   id bigint generated always as identity primary key, relation regclass not null, before text, after text, old jsonb, new jsonb
 );

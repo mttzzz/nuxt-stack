@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { defineHandler, H3, readValidatedBody } from 'nitro/h3'
 import { z } from 'zod'
 
-import { type Answer, findBody, knownFilters, optionalFields } from '../../src/test/access/body.ts'
+import { type Answer, fieldOf, findBody, knownFields, knownFilters, refusalOf } from '../../src/test/access/body.ts'
 
 /* Тело подбирается по отказам настоящей схемы, в том виде, в каком их отдаёт сервер. */
 
@@ -22,8 +22,9 @@ function serverOf(schema: z.ZodType): (body: unknown) => Promise<Answer> {
     return { status: response.status, text, json: JSON.parse(text) }
   }
 }
+const valuesFor = (field: string): unknown[] => (field.startsWith('client') ? ['c-1', ['c-1'], 7, [7]] : [])
 const learn = (schema: z.ZodType, names: readonly string[] = [], start: unknown = {}) =>
-  findBody(serverOf(schema), (field) => (field.startsWith('client') ? ['c-1', 7, ['c-1'], [7]] : []), names, start)
+  findBody(serverOf(schema), valuesFor, names, start)
 
 const line = z.object({ title: z.string().min(1), amount: z.int().positive() })
 
@@ -72,6 +73,38 @@ describe('годное тело находится само', () => {
     expect((await learn(schema, ['strange', 'title', 'note'])).body).toEqual({ title: 'Проба' })
   })
 
+  test('в отказе только поле и слова: какого вида значение, видно по тому, что подошло', async () => {
+    const schema = z.object({
+      size: z.number(),
+      isOn: z.boolean(),
+      clientIds: z.array(z.string()),
+      order: z.object({}),
+    })
+    const send = (body: unknown): Promise<Answer> => {
+      const { error } = schema.safeParse(body)
+      const issues = error?.issues.map(({ path, message }) => ({ path, message }))
+      return Promise.resolve({ status: error ? 400 : 200, text: '', json: { data: { issues } } })
+    }
+    const { body, answer } = await findBody(send, valuesFor, [], {})
+    expect(answer.status).toBe(200)
+    expect(body).toEqual({ size: 1, isOn: true, clientIds: ['c-1'], order: {} })
+  })
+
+  test('a brief refusal of the whole body, "pass at least one field": takes the first field the schema knows', async () => {
+    const schema = z
+      .object({ title: z.string(), note: z.string() })
+      .partial()
+      .refine((data) => Object.keys(data).length > 0, 'Nothing to change')
+    const send = (body: unknown): Promise<Answer> => {
+      const issues = schema.safeParse(body).error?.issues.map(({ path, message }) => ({ path, message }))
+      return Promise.resolve({ status: issues ? 400 : 200, text: '', json: { data: { issues } } })
+    }
+    expect(await findBody(send, valuesFor, ['strange', 'title', 'note'], {})).toMatchObject({
+      body: { title: 'Проба' },
+      answer: { status: 200 },
+    })
+  })
+
   test('свой конверт отказа: `issues` глубже, чем у readValidatedBody', async () => {
     const send = (body: unknown): Promise<Answer> => {
       const { error } = z.object({ name: z.string() }).safeParse(body)
@@ -90,25 +123,39 @@ test('не подобралось — отдаёт последний отказ
 })
 
 describe('поля, которых в теле нет, а схема их знает', () => {
-  const NAMES = ['name', 'clientId', 'clientIds', 'price', 'renameFiles', 'strange']
   const fields = {
     name: z.string(),
     clientId: z.string().nullable().optional(),
     clientIds: z.array(z.string()).optional(),
-    price: z.number().optional(),
-    renameFiles: z.boolean().optional(),
   }
 
   test.each<[string, z.ZodType]>([
     ['обычная схема', z.object(fields)],
     ['строгая', z.strictObject(fields)],
   ])('%s', async (_name, schema) => {
-    expect(await optionalFields(serverOf(schema), { name: 'Проба' }, NAMES)).toEqual([
-      { path: ['clientId'], value: '' },
-      { path: ['clientIds'], value: [] },
-      { path: ['price'], value: 0 },
-    ])
+    const names = ['name', 'clientId', 'clientIds', 'strange']
+    expect(await knownFields(serverOf(schema), { name: 'Проба' }, names)).toEqual(['clientId', 'clientIds'])
   })
+})
+
+test('отказ — одной строкой и словами схемы, а без неё — тем, что ответила ручка', async () => {
+  const { answer } = await learn(z.object({ order: z.object({ code: z.string().regex(/^[А-Я]$/u, 'Одна буква') }) }))
+  expect(refusalOf(answer)).toBe('400 «order.code: Одна буква»')
+  const json = { error: true, status: 500 }
+  expect(refusalOf({ status: 500, text: JSON.stringify(json, null, 2), json })).toBe(
+    '500 «{ "error": true, "status": 500 }»',
+  )
+  expect(refusalOf({ status: 409, text: '{}', json: { message: 'Уже закрыт' } })).toBe('409 «Уже закрыт»')
+})
+
+test('id внутри объекта и списка называет то, в чём он лежит', () => {
+  expect([['clientId'], ['clientIds', 0], ['client', 'id'], ['clients', 0, 'id'], ['id']].map(fieldOf)).toEqual([
+    'clientId',
+    'clientIds',
+    'clientId',
+    'clientsId',
+    'id',
+  ])
 })
 
 describe('параметры чтения, которые ручка знает', () => {

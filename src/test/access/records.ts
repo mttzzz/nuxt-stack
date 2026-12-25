@@ -1,6 +1,6 @@
 /* ЗАПИСИ, КОТОРЫМИ ПРОВЕРЯЮТ ПРАВА: где в адресе и в теле стоит запись, чем её подменить и как узнать чужую в ответе и в базе. Вид записи
    узнают по имени: `client` — это `clientId`, `toClientId`, `clientIds` и `:id` после `/clients/` и `/my-clients/`. */
-import { fieldOf, type Leaf, tokenOf } from './body.ts'
+import { fieldOf, isSample, type Leaf, tokenOf } from './body.ts'
 
 /** Одна запись своя, остальные чужие. Ярлык чужой — слово, которым её назовёт таблица; `foreign` — «чужая». */
 export interface AccessRecords {
@@ -19,8 +19,8 @@ export interface Mark extends Foreign {
 
 export const word = (label: string): string => (label === 'foreign' ? 'чужая' : label)
 
-/* Короче — это число, каких в любом ответе много. */
-const MIN_LENGTH = 4
+/** Whether a value can be recognised by itself: shorter ones are numbers that any answer and any row is full of. */
+export const isDistinct = (id: string): boolean => id.length >= 4
 
 const split = (name: string): string[] =>
   name
@@ -75,8 +75,16 @@ export function createRecords(described: Readonly<Record<string, string | Access
 
   const marks = new Map<string, Mark>()
   for (const { label, value } of [...all, files].flatMap(foreignOf)) {
-    if (value.length < MIN_LENGTH || marks.has(value)) continue
+    if (!isDistinct(value) || marks.has(value)) continue
     marks.set(value, { label, value, token: tokenOf(value) })
+  }
+
+  /** Чем заполнить поле, чтобы ручка приняла свою запись. */
+  function ownOf(field: string): readonly unknown[] {
+    const { own } = (isFile(field) ? files : find(field)) ?? {}
+    if (own === undefined) return []
+    const number = Number(own)
+    return [own, [own], ...(Number.isNaN(number) ? [] : [number, [number]])]
   }
 
   return {
@@ -86,19 +94,24 @@ export function createRecords(described: Readonly<Record<string, string | Access
     ids: all.flatMap((records) => Object.values(records).filter((id) => id !== undefined)),
     /** Записи параметра адреса: `path` — маршрут до него. */
     ofParameter: (path: string, name: string): AccessRecords | undefined => find(name) ?? find(path),
-    /** Чем заполнить поле, чтобы ручка приняла свою запись. */
-    ownOf(field: string): readonly unknown[] {
-      const { own } = (isFile(field) ? files : find(field)) ?? {}
-      return own === undefined ? [] : [own, Number(own), [own], [Number(own)]]
-    },
-    /** Чем подменить поле; `undefined` — похоже на id или файл, но не описано. */
+    ownOf,
+    /** What to put into the field instead of `value`; `undefined` — it looks like an id or a file, but there is nothing to compare with. */
     foreignOf({ path, value }: Leaf): { isFile: boolean; records: Foreign[] } | undefined {
       const field = fieldOf(path)
-      if (isFile(field)) return files.own === undefined ? undefined : { isFile: true, records: foreignOf(files) }
+      if (typeof value === 'boolean') return { isFile: false, records: [] }
+      const isAddress = isFile(field)
       /* Своя запись узнаётся и под чужим именем: `{ target: 'c-1' }`. */
-      const records = all.find(({ own }) => own !== undefined && own === String(value)) ?? find(field)
-      return records === undefined && isId(field) ? undefined : { isFile: false, records: foreignOf(records ?? {}) }
+      const known = all.find(({ own = '' }) => isDistinct(own) && own === String(value)) ?? find(field)
+      const foreign = foreignOf((isAddress ? files : known) ?? {})
+      if (isAddress ? files.own === undefined || foreign.length === 0 : known === undefined && isId(field)) return undefined
+      /* The schema took a sample or an empty list, but not our own record: it would refuse a foreign one for its form, and that must not
+         pass for a refusal of rights. */
+      const own = ownOf(field)
+      const isComparable =
+        own.includes(value) || (typeof value !== 'object' && (own.length === 0 || !isSample(value)))
+      return foreign.length === 0 || isComparable ? { isFile: isAddress, records: foreign } : undefined
     },
   }
 }
+
 export type Records = ReturnType<typeof createRecords>

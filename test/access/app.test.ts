@@ -324,7 +324,8 @@ describe('сервер', () => {
       })
       expect(table.split('\n')).toEqual(
         expect.arrayContaining([
-          'GET /api/partners/:id — своя: partner; никому: чужая',
+          'GET /api/partners/:id — своя: partner; чужая: никто',
+          expect.stringMatching(/^GET \/api\/broken — пускает: .+\?500; годный запрос не подобран: 500 «.+»$/u),
           'GET /api/reports — пускает: partner',
           'POST /api/auth/update-user — пускает: partner, newcomer',
         ]),

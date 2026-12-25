@@ -46,6 +46,8 @@ describe('вид записи узнаётся по имени', () => {
     ['amoCRMLeadId', 0, LEAD],
     ['statusId', 'st-common', []],
     ['name', 'Проба', []],
+    /* Галка, хотя и названа по файлам. */
+    ['renameFiles', true, []],
     /* Имя чужое, а значение — своей записи. */
     ['target', 'c-own', CLIENT],
   ])('поле %s', (field, value, expected) => {
@@ -64,6 +66,33 @@ describe('вид записи узнаётся по имени', () => {
     expect(createRecords({}).foreignOf({ path: ['fileUrl'], value: '' })).toBeUndefined()
     /* Не id, хотя на него и кончается. */
     expect(records.foreignOf({ path: ['paid'], value: '' })).toEqual({ isFile: false, records: [] })
+  })
+})
+
+describe('a refusal of the form must not pass for a refusal of rights', () => {
+  const rooms = createRecords({ room: { own: '1', foreign: '2' }, client: { own: 'c-own', foreign: 'c-foreign' }, status: 'st-new' })
+  const at = (field: string, value: unknown) => rooms.foreignOf({ path: [field], value })
+
+  test.each<[string, string, unknown]>([
+    ['a sample was taken instead of our record', 'clientId', 'Проба'],
+    ['only an empty list was taken', 'clientIds', []],
+    ['only an empty object was taken', 'client', {}],
+  ])('%s: nothing to compare with', (_name, field, value) => {
+    expect(at(field, value)).toBeUndefined()
+  })
+  test('the project put a value of its own: that is what the endpoint takes', () => {
+    expect(at('clientId', 'c-another')?.records).toEqual(CLIENT)
+  })
+  test('a short number is our room only under its own name', () => {
+    expect(at('roomId', 1)?.records).toEqual([{ label: 'foreign', value: '2' }])
+    expect(at('minutes', 1)?.records).toEqual([])
+  })
+  test('a kind without an owner has nothing foreign, whatever was taken', () => {
+    expect(at('status', 'Проба')?.records).toEqual([])
+  })
+  test('files without a foreign one are not described', () => {
+    const files = createRecords({}, { own: 'https://files.example.com/own.pdf' })
+    expect(files.foreignOf({ path: ['fileUrl'], value: 'https://files.example.com/own.pdf' })).toBeUndefined()
   })
 })
 
