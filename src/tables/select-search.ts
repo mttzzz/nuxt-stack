@@ -19,8 +19,9 @@ import {
 } from 'vue'
 
 import { watchDirectRead } from '../errors/direct-reads.ts'
+import { isFields } from '../errors/fields.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
-import { RetryIcon } from '../icons.ts'
+import { NoAccessIcon, RetryIcon, WaitIcon } from '../icons.ts'
 import { cacheGeneration } from './cache.ts'
 import type { SelectOption } from './filters.ts'
 import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
@@ -29,9 +30,11 @@ export interface SelectMenuItem<V extends string | number = string | number> {
   label: string
   value: V
   /* Ниже — у служебных строк («Загрузка…», «Не удалось загрузить список», «Повторить»), а `onSelect` ещё у вариантов, пока едет ответ на
-     набранное: выбор он отменяет. Читают их `USelectMenu` и `UInputMenu`. */
+     набранное: Enter он отменяет. Читают их `USelectMenu` и `UInputMenu`. */
   type?: 'label'
   icon?: Component
+  ui?: { itemLeadingIcon: string }
+  disabled?: boolean
   onSelect?: (event: Event) => void
 }
 
@@ -111,15 +114,38 @@ interface AnySelectSearch extends Omit<SelectSearch<Value>, 'labelOf'> {
   setSelectedByValue(value: Value | Value[] | null | undefined): Promise<void>
 }
 
+/** Щёлкнули мышью или пальцем: Enter в списке Nuxt UI — тоже щелчок, но программный. */
+function isByHand(event: Event): boolean {
+  const detail: unknown = Reflect.get(event, 'detail')
+  return isFields(detail) && detail.originalEvent instanceof Event && detail.originalEvent.isTrusted
+}
+
 const isOptions = (body: unknown): body is SelectOption[] => Array.isArray(body)
 
 const LOADING = 'Загрузка…'
 const UNREAD = 'Не загружено'
 const ABSENT = 'Нет в списке'
-/* Строки, которые не выбрать: значения у них свои, пустое нашёл бы поиск варианта по незаполненному полю. */
-const loadingRow: SelectMenuItem = { type: 'label', value: 'nuxt-stack:loading', label: LOADING }
-const refusalRow = (label: string): SelectMenuItem => ({ type: 'label', value: 'nuxt-stack:failure', label })
-const unreadRow = refusalRow('Не удалось загрузить список')
+/* Строки, которые не выбрать: значения у них свои, пустое нашёл бы поиск варианта по незаполненному полю. Хотя бы одна — пункт, пусть и
+   недоступный: список из одних заголовков Nuxt UI считает пустым и пишет над ним «Нет данных». */
+const loadingRow: SelectMenuItem = {
+  value: 'nuxt-stack:loading',
+  label: LOADING,
+  icon: WaitIcon,
+  /* Класс есть в теме самого списка: так крутится его значок загрузки. */
+  ui: { itemLeadingIcon: 'animate-spin' },
+  disabled: true,
+}
+const forbiddenRow: SelectMenuItem = {
+  value: 'nuxt-stack:failure',
+  label: 'Нет доступа к списку',
+  icon: NoAccessIcon,
+  disabled: true,
+}
+const unreadRow: SelectMenuItem = {
+  type: 'label',
+  value: 'nuxt-stack:failure',
+  label: 'Не удалось загрузить список',
+}
 
 /* Второй щелчок по «Повторить» и второй Enter приходят, когда ответ уже есть: на месте строки стоял бы чужой вариант. */
 const HOLD_MS = 500
@@ -436,10 +462,12 @@ export function useSelectSearch(settings: SelectSearchOptions<Value>): AnySelect
       void retry()
     },
   }
-  /* Ответа на набранное ещё нет: нажатый сразу Enter и щелчок выбрали бы строку прежней выдачи — чужую запись. */
+  /* Ответа на набранное ещё нет, на экране прежняя выдача. Enter взял бы подсвеченную в ней строку вслепую, а щелчком человек берёт ту, что
+     видит. */
   const notYet = (item: SelectMenuItem): SelectMenuItem => ({
     ...item,
     onSelect(event) {
+      if (isByHand(event)) return
       event.preventDefault()
       focusInput(event)
     },
@@ -455,7 +483,7 @@ export function useSelectSearch(settings: SelectSearchOptions<Value>): AnySelect
     if (failure.value === undefined || ownFailure) return rows
     const { kind } = failure.value
     const isForbidden = kind === 'forbidden' || kind === 'unauthorized'
-    const words = isForbidden ? [refusalRow('Нет доступа к списку')] : [unreadRow, retryRow]
+    const words = isForbidden ? [forbiddenRow] : [unreadRow, retryRow]
     return [...rows, ...words]
   })
 

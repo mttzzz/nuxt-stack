@@ -10,7 +10,7 @@ import { isUnwanted } from './unwanted.ts'
    полей здесь некому. */
 
 export interface SessionOutcome {
-  status: 'ok' | 'crashed'
+  status: 'ok' | 'unhandled'
   errors: number
 }
 
