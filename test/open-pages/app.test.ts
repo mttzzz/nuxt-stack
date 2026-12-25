@@ -372,6 +372,34 @@ describe.each(engines)('$name', ({ name, launch }) => {
     app.release()
   })
 
+  test('the code does not come: the form says so and offers to refresh, and falls silent once the app has started', async () => {
+    const { page, holdApp, open: go, started: live } = await tab()
+    const app = await holdApp()
+    await go(SIGN_IN)
+    const late = page.getByText('Загрузка идёт дольше обычного')
+    const button = submit(page)
+    await late.waitFor({ state: 'attached' })
+    expect(await late.isVisible()).toBe(false)
+    const { y } = (await button.boundingBox())!
+
+    /* Eight seconds are the affair of CSS: the page clock of the test does not move them. */
+    const delays = await late.evaluate((line) =>
+      line.getAnimations().map((animation) => {
+        const { delay } = animation.effect!.getTiming()
+        animation.finish()
+        return delay
+      }),
+    )
+    expect(delays).toEqual([8000])
+    expect(await late.isVisible()).toBe(true)
+    expect(await page.getByRole('link', { name: 'обновите страницу' }).getAttribute('href')).toBe('')
+
+    app.release()
+    await live()
+    await late.waitFor({ state: 'detached' })
+    expect((await button.boundingBox())!.y).toBe(y)
+  })
+
   test('набранное до запуска остаётся: курсор на месте, прошлый адрес не подставлен, код уходит набранному', async () => {
     const email = person('typed')
     const storage = { 'nuxt-stack:last-email': 'other@example.com' }

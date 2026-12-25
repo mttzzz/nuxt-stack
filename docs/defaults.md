@@ -185,7 +185,8 @@ stackGuards({
 - `controlNames`: имя — `aria-label`, `title` или слова внутри, полю — подпись `UFormField` или `label`. Подсказка `UTooltip` именем не становится, и
   на телефоне её нет.
 - `pageWeight` называет место правки, а не страницу: `<LazyUCalendar>` в одном поле даты снимает вес со всех, кто его зовёт. График под `Lazy…`
-  сдвигает то, что ниже, — дайте блоку постоянную высоту.
+  сдвигает то, что ниже, — дайте блоку постоянную высоту. With `v-if="data"` the browser asks for its code only after the answer has come: start both together,
+  `void import('…/chart.vue')` next to the read.
 - `apiRoutes` не видит ручек, заведённых модулем или в `nuxt.config.ts`, и адресов, собранных не с `/api/`.
 - `idleRoutes` looks for addresses in `app`, `shared`, `layers`, `server`, `services`, `packages`, `scripts` and the settings of delivery. Tests do not count:
   they outlive the page too. A client that hides `/api` in its base address (`openapi-fetch`) is invisible, so name its directory in `except`.
@@ -202,5 +203,10 @@ stackGuards({
   ```sh
   rm -f drizzle/*/snapshot.json                 # читает их только drizzle-kit
   bun run db:generate --name baseline           # снимок всей схемы
+  psql "$EMPTY_DATABASE_URL" -f drizzle/*_baseline/migration.sql
+  diff <(pg_dump -sOx "$PROD_COPY_URL") <(pg_dump -sOx "$EMPTY_DATABASE_URL")
   echo '-- снимок схемы, таблицы уже есть' > drizzle/*_baseline/migration.sql
   ```
+
+  Do not skip the two lines in the middle: a baseline over a schema that has drifted from the real tables hides the difference for good. Names of constraints
+  may differ; a column or an index that differs needs a migration of its own.

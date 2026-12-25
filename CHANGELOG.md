@@ -73,7 +73,8 @@ Everything below is optional.
   `stack: { openPages: { '/auth/signin': 'form', '/cards/**': 'document' } }`; `ssr: false` stays, other addresses answer as before.
   [docs/open-pages.md](docs/open-pages.md).
   - `'form'`: the form is seen at once and the app starts on top of it. What was typed before the start or filled in by a password manager stays. The running
-    server draws the page, one for all guests; if it could not, the former empty page comes and the app draws the form.
+    server draws the page, one for all guests; if it could not, the former empty page comes and the app draws the form. The code has not come in eight seconds —
+    the form says so and offers to refresh the page.
   - The server itself sends a guest from a closed page to sign-in, without loading the app. It needs `stack.access` and `/auth/signin` in the list. An address
     with `?error=` is left to the app: that is a refusal of Better Auth that your code puts into words.
   - `'document'`: a page without a single script, and so is its error page. Mark your own scripts and styles with `data-stack-keep`, and delete your own clean-up
@@ -86,7 +87,11 @@ Everything below is optional.
   - give the sign-in page a `<title>`;
   - mark a page that your middleware opens by a condition (`signInRedirect(to, { required })`) with `definePageMeta({ access: 'public' })`, or a guest will not
     get there: your middleware no longer runs for a guest on a closed page;
-  - a test that waits for the app to take a guest away from a closed page will see a 302.
+  - a test that waits for the app to take a guest away from a closed page will see a 302;
+  - a visible e-mail field no longer means that the app has started: wait for the button «Получить код» to become enabled, or for what your test is about;
+  - a test that breaks a chunk of the sign-in page: the page now names more files in `modulepreload` than the app imports at the start, so check that the chunk you
+    break really is needed, or the test is green for no reason;
+  - a test that forbids `console.error` and blocks chunks: let through `Hydration completed but contains mismatches.` and `[NUXT_E1005]`.
 
 - Pages with the `noScripts` rule carry no scripts of the package: the loading guard reported to Sentry from there about an app that is not meant to start.
 
