@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { parse } from 'acorn'
 
+import { buildEarlySessionScript } from '../../src/access/early-session.ts'
 import { buildDeadLoadScript } from '../../src/deploy-guard/inline/dead-load.ts'
 import { buildImportmapCheckScript } from '../../src/deploy-guard/inline/importmap-check.ts'
 import { buildLoadWatchdogScript } from '../../src/deploy-guard/inline/load-watchdog.ts'
@@ -42,6 +43,7 @@ describe.each([
   ['сторож загрузки', buildLoadWatchdogScript(45_000)],
   ['«Браузер устарел»', buildImportmapCheckScript(theme)],
   ['ранний отчёт Sentry', buildEarlyBeaconScript(beacon)],
+  ['запрос «кто вошёл»', buildEarlySessionScript({ baseURL: '/"</script><!--/', skip: '^/"</script><!--/$' })],
 ])('%s', (_name, script) => {
   describe.each([
     ['как написан', () => script],
