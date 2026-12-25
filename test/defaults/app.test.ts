@@ -85,6 +85,9 @@ async function outcome({ dir, server }: Built) {
   const chunks = await readdir(assets)
   const icon: { clientBundle: { scan?: unknown } } = await Bun.file(join(dir, 'icon-options.json')).json()
   const hidden = await fetch(`${server.origin}/api/hidden`)
+  const types: { vueCompilerOptions: Record<string, unknown> } = await Bun.file(
+    join(dir, '.nuxt', 'tsconfig.app.json'),
+  ).json()
   return {
     preset,
     compressed: ['.br', '.gz'].filter((extension) => chunks.some((file) => file.endsWith(extension))),
@@ -92,6 +95,8 @@ async function outcome({ dir, server }: Built) {
     hidden: hidden.status,
     scan: icon.clientBundle.scan,
     inline: await inlineScripts(server),
+    unknownComponents: types.vueCompilerOptions.checkUnknownComponents,
+    unknownDirectives: types.vueCompilerOptions.checkUnknownDirectives,
     ...(await scriptsOutcome(dir)),
   }
 }
@@ -121,6 +126,8 @@ describe('проект без своих настроек', () => {
       hidden: 200,
       scan: FACTORY_ICON_SCAN,
       inline: GUARD_SCRIPTS,
+      unknownComponents: true,
+      unknownDirectives: true,
       layoutChunk: false,
       fullExportNames: true,
       prefetchOn: '{interaction:!0,visibility:!1}',
@@ -161,6 +168,7 @@ describe('проект со своими настройками', () => {
               nitro: { imports: { autoImport: true }, compressPublicAssets: false, ignore: ['api/hidden.get.ts'] },
               icon: { clientBundle: { scan } },
               experimental: { layoutChunk: true, defaults: { nuxtLink: { prefetchOn: { visibility: true } } } },
+              typescript: { tsConfig: { vueCompilerOptions: { checkUnknownComponents: false } } },
               vite: { build: { rolldownOptions: { output: { minifyInternalExports: true } } } },
             },
           },
@@ -176,6 +184,8 @@ describe('проект со своими настройками', () => {
         hidden: 404,
         scan,
         inline: GUARD_SCRIPTS,
+        unknownComponents: false,
+        unknownDirectives: true,
         layoutChunk: true,
         fullExportNames: false,
         prefetchOn: '{visibility:!0}',
