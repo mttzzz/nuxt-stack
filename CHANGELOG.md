@@ -130,18 +130,25 @@ Everything below is optional.
 
 - **New: `accessTable` in `/test/access`, the table of rights.** Every role calls every endpoint of the build with its own record and with a foreign one, in the
   address, in the fields of the body and in the query, and the database tells what the request has done; after every write it is put back. It finds a foreign
-  record that was read, changed or deleted, the address of a foreign file in a body, a personal field in an answer and a button whose endpoint refuses. The
-  rest is a table, a line per endpoint: keep it as a snapshot, and a change of rights shows in the diff. [docs/access.md](docs/access.md).
+  record that was read, changed or deleted, the address of a foreign file in a body, a personal field or a secret in an answer and a button whose endpoint
+  refuses. The rest is a table, a line per endpoint: keep it as a snapshot, and a change of rights shows in the diff. [docs/access.md](docs/access.md).
   - The project writes one test: a person signed in under each role, an own and a foreign record of each kind, the address of an own and a foreign file. Bodies
-    are found by themselves; what was not found or not described is listed.
-  - The file with the table runs alone (`--parallel=1`): it would also undo what another test writes beside it.
+    are found by themselves; what was not found or not described is listed. `params` names the records of the path for one endpoint that needs another state.
+  - What is meant to be open goes to `allowed`, and a permit says to whom and to what: `{ 'GET /api/cards/:id': { roles: ['master'], reason: '…' } }` —
+    `labels` for others than `foreign`, a field after a space in the key. A permit, or a role or label in it, that covers nothing is reported.
+  - With findings the table is written to `.tmp/access-table.txt`, and the error names it. The table and the findings are in English.
+  - The file with the table runs alone (`--parallel=1`): it would also undo what another test writes beside it. Only the database is put back: an object a
+    `DELETE` erased from the storage stays erased.
   - Hand-written "this role gets 403 from this endpoint" tests are redundant wherever the table gives a clear verdict. Keep them for `role?…` cells and for
     endpoints it lists as not checked or without a valid request.
+  - `personal`: `{ email: { roles: ['admin'], also: { 'crm.users.email': 'users.crm_user_id' } } }` — where else a person's value of a field lives.
   - `secrets: ['users.password_hash', 'sip_accounts.password']`: the values of these columns are looked for in every answer of every role, whatever the answer
-    calls them, `jsonb` insides included. A finding names the column, never the value. A column that proves nothing is an error or is listed above the table.
-    A whole row leaves through a relation without `columns`, `...getColumns(table)` and a bare `.returning()`: name the columns everywhere.
-  - Library selects are asked with `selectedIds` of a foreign record too. `buttons` takes one field of an endpoint, `{ route, body }`; `self` lists what nobody
-    may do to oneself; `links` names the fields with a plain link, which are not stored files.
+    calls them, `jsonb` insides included, and are never sent in a request. A finding names the column, never the value. A column that proves nothing is an
+    error or is listed above the table. A whole row leaves through a relation without `columns`, `...getColumns(table)` and a bare `.returning()`: name the
+    columns everywhere.
+  - Library selects are asked with `selectedIds` of a foreign record too. `buttons` takes one field of an endpoint, `{ route, body }`, and leaves out a record that already
+    holds the value; `self` lists what nobody may do to oneself; `links` names the fields with a plain link, which are not stored files. A field ending in `Key` is a stored file only after a word that
+    says so (`fileKey`, `storageKey`): `apiKey` is not one.
 - **`portal()`: answers over HTTP carry no session token.** The cookie is `HttpOnly` so that a script of the page cannot read that value, and `/get-session`, the
   sign-in and impersonation handed it out. `auth.api.*` keeps it; the client's types still promise the field, in the tab it is `undefined`.
 - **`definePeoplePolicy`: from inside an «enter as» visit both cards are view-only,** of the person visited and of the visitor. The name, the e-mail and the photo
@@ -212,6 +219,8 @@ Everything below is optional.
   holds the package version, and every update made everyone download the sign-in page and the entry file again. The first build on this version still renames.
 
 ## 3.8.0
+
+Not released on its own: everything here came out with 3.9.0. Moving from 3.7, do both lists.
 
 Роботу: нельзя — нужны `stack.search`, прелоад тестов и строка в `lefthook.yml`.
 
