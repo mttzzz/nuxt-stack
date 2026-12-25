@@ -598,6 +598,19 @@ export const ACTED: Record<string, Acted> = { ...READS, ...WRITES, ...INPUTS, ..
 
 /** Правильные страницы: на них обязаны молчать все шаги. */
 export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknown }> = {
+  /* The list of a Nuxt UI select: what is taken out of the flow is neither the list nor its parent, but the box around both. */
+  '/ok-select-list': {
+    html: page(
+      'Новый договор склада',
+      `${opener('Календарные дни')}<p><button style="width:260px">Открыть карту</button></p>`,
+    ),
+    script: () =>
+      kit.popover(`<div style="position:absolute;z-index:50;width:280px"><div><div>
+        <div role="listbox" aria-label="Тип дней" style="position:relative;background:#fff;border:1px solid #999;height:110px">
+          <div role="option" aria-selected="true">Календарные дни</div><div role="option" aria-selected="false">Рабочие дни</div>
+        </div>
+      </div></div></div>`),
+  },
   '/ok-lists': {
     html: page(
       'Список клиентов',

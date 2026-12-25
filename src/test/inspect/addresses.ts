@@ -31,12 +31,13 @@ async function linksFrom(window: InspectWindow, path: string): Promise<[route: s
   window.faults = { writes: 'refuse' }
   const row = window.page.locator('tbody tr').first()
   if ((await row.count()) === 0) return links
-  await row
-    .locator('td')
-    .first()
-    .click({ timeout: 1_500 })
-    .catch(() => {})
-  if (await until(hasMoved, 500)) return [...links, await here()]
+  /* The first cell may hold an expander, a checkbox or a menu: a click there never opens the card. */
+  const plain = row.locator('td:not(:has(button,a,input,[role="checkbox"]))').first()
+  for (const cell of [row.locator('td').first(), plain]) {
+    if ((await cell.count()) === 0) continue
+    await cell.click({ timeout: 1_500 }).catch(() => {})
+    if (await until(hasMoved, 500)) return [...links, await here()]
+  }
   const menu = row.getByRole('button').last()
   if ((await menu.count()) === 0) return links
   await menu.click({ timeout: 1_500 }).catch(() => {})

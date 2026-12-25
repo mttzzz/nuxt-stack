@@ -71,8 +71,14 @@ export function clipperOf(element: Element): Element | undefined {
 
 /** До элемента можно долистать вбок. */
 export function scrollsSideways(element: Element): boolean {
+  const own = element.getBoundingClientRect()
   for (const holder of holdersOf(element)) {
-    if (isScroller(styleOf(holder).overflowX) && holder.scrollWidth > holder.clientWidth) return true
+    const { overflowX } = styleOf(holder)
+    if (isScroller(overflowX) && holder.scrollWidth > holder.clientWidth) return true
+    if (!isCutter(overflowX)) continue
+    /* What a card has cut off, a scroller around the card cannot bring back. */
+    const { left, right } = holder.getBoundingClientRect()
+    if (own.left < left - 1 || own.right > right + 1) return false
   }
   return false
 }
@@ -230,6 +236,8 @@ export const TOASTS = 'ol[data-slot="viewport"]'
 
 /** Место в разметке без текста, чисел и id: по нему находку узнают завтра и в другой строке таблицы. */
 export function placeOf(element: Element): Pick<Finding, 'kind' | 'isShared'> {
+  /* `<meta>` is one for the whole portal, not one per page and theme. */
+  if (!document.body.contains(element)) return { kind: markOf(element), isShared: true }
   const marks: string[] = []
   let isShared = element.closest(`${MENU},${TOASTS}`) !== null
   for (
