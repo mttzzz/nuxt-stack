@@ -1,0 +1,151 @@
+/* «ЧТО НОВОГО» AND «СКАЗАТЬ, ЧТО НЕУДОБНО»: what the server, the tab and the command in the pod say to each other. No imports: the file goes
+   everywhere. */
+
+/** A news entry in the card beside the menu. */
+export interface NewsCard {
+  /** `2026.12.26-9`: the day and the number within it, the order of the feed. */
+  version: string
+  /** `YYYY-MM-DD`. */
+  date: string
+  title: string
+  /** One line: `line` of the file, or the first item of its list, without markup. */
+  line: string
+  /** The page where it works, and the words of the link to it. */
+  to?: string
+  try?: string
+}
+
+export interface NewsEntry extends NewsCard {
+  /** The whole text, rendered at build time. */
+  html: string
+}
+
+/** A file of news as the build put it on the server. */
+export interface NewsFile extends NewsEntry {
+  /** Names of audiences; empty means everybody. */
+  for: string[]
+  /** Messages this entry fulfils. */
+  answers: number[]
+}
+
+export interface NewsPage {
+  data: NewsEntry[]
+  /** `before` of the next page. */
+  next: string | null
+  total: number
+}
+
+/**
+ * `open`: nobody has answered what the person wrote last; `taken`: in work; `answered`; `done`: a news entry says it works.
+ * Words of the person after that make it `open` again.
+ */
+export type VoiceState = 'open' | 'taken' | 'answered' | 'done'
+
+/** What attaches itself to a message, a line per item. The person can take any of them away. */
+export interface VoiceAttachment {
+  icon?: string
+  label: string
+  value: string
+}
+
+export interface VoiceFile {
+  name: string
+  type: string
+  size: number
+  /** An address of the portal: the author and those who answer may open it. */
+  url: string
+}
+
+export interface VoiceReply {
+  id: number
+  /** `team` signs with the name of the portal, whoever has written it. */
+  from: 'person' | 'team'
+  text: string
+  /** ISO. */
+  at: string
+  /** The news entry that fulfilled the message. */
+  news?: Pick<NewsCard, 'version' | 'date' | 'title'>
+  /** The author has not opened it yet. Only on replies of the team. */
+  isUnread?: boolean
+}
+
+export interface VoiceMessage {
+  id: number
+  text: string
+  /** The page the message is about, in the words of the menu. */
+  page: string
+  state: VoiceState
+  /** ISO. */
+  at: string
+  files: VoiceFile[]
+  replies: VoiceReply[]
+}
+
+/** A message as those who answer see it. */
+export interface InboxMessage extends VoiceMessage {
+  author: VoicePerson
+  /** The address that was on the screen, inside the portal. */
+  path: string
+  context: VoiceAttachment[]
+}
+
+export interface VoicePerson {
+  id: string
+  /** `null`: the person is no longer in the portal. */
+  name: string | null
+  email?: string
+  /** Beside the name: a company, a salon. */
+  note?: string
+}
+
+export interface InboxPage {
+  data: InboxMessage[]
+  /** `before` of the next page. */
+  next: number | null
+  counts: Record<VoiceState | 'all', number>
+}
+
+/** All the menu needs, one small answer: a project puts it into its first read (`seedVoice`), or the menu asks for it after the first screen. */
+export interface VoiceSummary {
+  /** The newest entries this person may see, the newest first, at most twenty. */
+  news: NewsCard[]
+  /** How many there are in the feed. */
+  total: number
+  /** The newest version the person has seen. */
+  seen: string | null
+  /** Unread replies of the team. */
+  unread: number
+  /** Messages waiting for an answer; only for those who answer. */
+  waiting?: number
+  /** Whether files can be attached. */
+  hasFiles: boolean
+  announcement?: VoiceAnnouncement
+}
+
+/** An entry shown once in a window. */
+export interface VoiceAnnouncement extends NewsEntry {
+  id: number
+}
+
+export interface SendBody {
+  text: string
+  page: string
+  path: string
+  context: VoiceAttachment[]
+  /** Keys of uploaded files. */
+  files: string[]
+}
+
+/* Shared limits: the field in the tab counts by the same numbers the server checks. */
+export const TEXT_MAX = 4000
+export const FILES_MAX = 5
+export const CONTEXT_MAX = 12
+
+const VERSION = /^(?<day>\d{4}\.\d{2}\.\d{2})-(?<number>\d+)$/u
+
+/** The order of versions: `2026.12.26-10` is newer than `2026.12.26-9`. */
+export function compareVersions(one: string, other: string): number {
+  const [a, b] = [VERSION.exec(one)?.groups, VERSION.exec(other)?.groups]
+  if (!a || !b) return one < other ? -1 : one > other ? 1 : 0
+  return a.day === b.day ? Number(a.number) - Number(b.number) : a.day! < b.day! ? -1 : 1
+}
