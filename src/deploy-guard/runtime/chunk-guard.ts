@@ -23,6 +23,8 @@ export interface ChunkGuardOptions {
   /** The document was opened by an auto-retry. */
   retried: boolean
   isLeaving: () => boolean
+  /** Something in the tab would be lost with a reload: then it stays as it is. */
+  isHeld?: () => boolean
   /** Reload the tab to `target`; without it, to the current page. */
   reload: (target?: string) => void
   report: (detail: ChunkReloadBlockedEventDetail) => void
@@ -115,6 +117,7 @@ export function createChunkGuard(options: ChunkGuardOptions): ChunkGuard {
 
   /** `false`: the tab stays as it is. */
   function reload(error: unknown, probes: string[], target?: string): boolean {
+    if (options.isHeld?.()) return false
     if (options.retried && Date.now() - startedAt < COOLDOWN_MS) {
       report({ reason: 'cooldown', error, buildId })
       return false

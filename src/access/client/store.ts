@@ -38,6 +38,9 @@ export function provideAccess({ session, abilities }: { session: SessionRef; abi
   access = { session, abilities: abilitiesByName(abilities) }
 }
 
+/** The same, or nothing in a project without access rights. */
+export const providedAccess = (): Access | undefined => access
+
 export function currentAccess(): Access {
   if (access === undefined) {
     throw fatalError(500, '[nuxt-stack] права не подключены: нужен provideAccess({ session, abilities }) в плагине')

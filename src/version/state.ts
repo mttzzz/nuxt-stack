@@ -26,6 +26,10 @@ export const state: {
   status?: () => Promise<BuildStatus>
 } = {}
 
+/** What a reload would lose though nothing is being written: files chosen and not sent, a recording that runs. While something holds, the
+ *  package does not reload the tab on its own; a person's reload gets the browser's own question from whoever holds. */
+export const holds = new Set<symbol>()
+
 /** Writes of the tab: how many are in flight, when the last one ended and how many failed. */
 export const writes = { inFlight: 0, endedAt: 0, failed: 0 }
 

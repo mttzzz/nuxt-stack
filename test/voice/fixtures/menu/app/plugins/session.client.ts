@@ -16,6 +16,7 @@ export default defineNuxtPlugin(() => {
       store.value = { ...store.value, data: null }
     },
   })
+  Object.assign(globalThis, { signOut: () => void store.value.refetch() })
   provideAccess({ session: store, abilities: {} })
   watchSession({
     unavailable: (kind) => notes.push(`unavailable: ${kind}`),

@@ -13,6 +13,8 @@ export const PAGE_UNREACHABLE_EVENT = 'app:page-unreachable'
 export interface PageUnreachableDetail {
   /** Open the same page once more. */
   retry: () => void
+  /** A new build is out, and the tab was not reloaded onto it: it holds something unsent. */
+  isHeld?: boolean
 }
 
 /** The chunk is in place or the server did not respond: we leave the working tab alone. */

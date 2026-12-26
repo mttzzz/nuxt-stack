@@ -298,7 +298,7 @@ describe.each(engines)('$name', ({ launch }) => {
       state.inbox[0] = {
         ...message,
         state: 'answered',
-        replies: [{ id: 900, from: 'team', text: 'Уже ответил коллега', at: message.at }],
+        replies: [{ id: 900, from: 'team', text: 'Уже ответил коллега', files: [], at: message.at }],
       }
       await item(8).getByRole('button', { name: 'Отправить' }).click()
       await item(8).getByText('Уже ответил коллега').waitFor()

@@ -6,7 +6,7 @@ import { emitManifestUpdate, navigationReload } from '#nuxt-stack/version/config
 import { loadState } from '../../deploy-guard/runtime/load-state.ts'
 import { describeFailure } from '../../errors/index.ts'
 import { isRead } from '../../request-kind.ts'
-import { announce, countWrite, state, writes } from '../state.ts'
+import { announce, countWrite, holds, state, writes } from '../state.ts'
 import { BUILD_HEADER, createBuildWatch } from '../watch.ts'
 import { holdPage } from './hold-page.ts'
 
@@ -75,7 +75,7 @@ const isSaving = (): boolean => writes.inFlight > 0 || state.options?.isSaving?.
 function mayLeave(): boolean {
   const { canReload, isSaving: hasOwn } = state.options ?? {}
   if (!navigationReload && canReload === undefined && hasOwn === undefined) return false
-  if (isSaving() || canReload?.('navigation') === false) return false
+  if (isSaving() || holds.size > 0 || canReload?.('navigation') === false) return false
   return Date.now() - Number(read(RELOADED_AT_KEY)) >= RELOAD_GAP_MS
 }
 
@@ -106,8 +106,9 @@ export default defineNuxtPlugin((nuxtApp) => {
       if (isSaving() || Date.now() - writes.endedAt < SAVED_GAP_MS) return
       clearInterval(waiting)
       waiting = undefined
-      /* The write failed: the typed input and the failure message are still on screen, the user decides again. */
-      if (writes.failed === failed) accept(build)
+      /* The write failed: the typed input and the failure message are still on screen, the user decides again. So too with something
+         unsent in the tab. */
+      if (writes.failed === failed && holds.size === 0) accept(build)
       else offer(build)
     }, SAVED_GAP_MS)
   }
@@ -147,7 +148,8 @@ export default defineNuxtPlugin((nuxtApp) => {
     await (mayReload ? watch.recheck() : watch.poll())
     const build = watch.newBuild()
     if (!mayReload || build === undefined || loadState()?.leaving === true) return
-    if (isSaving() || state.options?.canReload?.('error') === false || read(ERROR_KEY) === build) return
+    if (isSaving() || holds.size > 0 || state.options?.canReload?.('error') === false || read(ERROR_KEY) === build)
+      return
     /* Without storage, "once per build" cannot be enforced: `notify` remains. */
     if (write(ERROR_KEY, build)) reload()
   }

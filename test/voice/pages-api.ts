@@ -126,7 +126,7 @@ function answer(route: Route, state: VoiceStand): Promise<void> {
       next = {
         ...message,
         state: 'answered',
-        replies: [...message.replies, { id: (replyId += 1), from: 'team', text, at: now }],
+        replies: [...message.replies, { id: (replyId += 1), from: 'team', text, files: [], at: now }],
       }
     }
     if (verb === 'done') {
@@ -141,6 +141,7 @@ function answer(route: Route, state: VoiceStand): Promise<void> {
             id: (replyId += 1),
             from: 'team',
             text: 'Сделали.',
+            files: [],
             at: now,
             news: { version, date: entry.date, title: entry.title },
           },

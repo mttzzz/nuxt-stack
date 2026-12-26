@@ -1,0 +1,195 @@
+<script setup lang="ts">
+/* THE FILES OF A SENT MESSAGE OR REPLY: recordings with what a machine read in them, pictures in a row that open large, other files as rows.
+   The author and those who answer see the same. */
+
+import { computed, type Directive, shallowReactive, shallowRef } from 'vue'
+
+import { UButton, UIcon, ULink } from '#components'
+
+import { AudioIcon, FileIcon, ImageIcon, VideoIcon } from '../icons.ts'
+import { fileCount, sizeWords } from './amounts.ts'
+import Player from './player.vue'
+import { isAwaited } from './transcripts.ts'
+import type { VoiceFile } from './types.ts'
+import Viewer from './viewer.vue'
+
+const { files, at } = defineProps<{
+  files: readonly VoiceFile[]
+  /** When the message or the reply that carries them was sent. */
+  at: string
+}>()
+
+/* Pictures in a row before «+N», and rows before «Ещё N файлов». */
+const CELLS = 6
+const ROWS = 2
+
+/* Kinds every browser draws. Another one that does not load (HEIC in Chrome) is a row; one of these that does not load has met a bad
+   connection and keeps its place in the row of pictures, so nothing moves. */
+const DRAWN = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp'])
+const broken = shallowReactive(new Set<string>())
+const isPicture = ({ id, type }: VoiceFile): boolean =>
+  type.startsWith('image/') && type !== 'image/svg+xml' && (DRAWN.has(type) || !broken.has(id))
+const recordings = computed(() => files.filter(({ recording }) => recording !== undefined))
+const pictures = computed(() => files.filter((file) => !file.recording && isPicture(file)))
+const rows = computed(() => files.filter((file) => !file.recording && !isPicture(file)))
+
+const cells = computed(() => (pictures.value.length > CELLS ? pictures.value.slice(0, CELLS - 1) : pictures.value))
+const isUnfolded = shallowRef(false)
+const listed = computed(() => (isUnfolded.value || rows.value.length <= ROWS ? rows.value : rows.value.slice(0, 1)))
+const shown = shallowRef<number>()
+
+const kindOf = ({ type }: VoiceFile) =>
+  type.startsWith('image/')
+    ? ImageIcon
+    : type.startsWith('video/')
+      ? VideoIcon
+      : type.startsWith('audio/')
+        ? AudioIcon
+        : FileIcon
+
+/* The transcripts that do not fit in three lines. A ref of an element is set before the element is in the page, a directive is told
+   when it is. */
+const long = shallowReactive(new Set<string>())
+const whole = shallowReactive(new Set<string>())
+const vMeasured: Directive<HTMLElement, string> = {
+  mounted: (element, { value }) => {
+    if (element.scrollHeight > element.clientHeight + 1) long.add(value)
+  },
+}
+</script>
+
+<template>
+  <div
+    v-if="files.length"
+    class="flex min-w-0 flex-col gap-2"
+  >
+    <div
+      v-for="file in recordings"
+      :key="file.id"
+      class="flex flex-col gap-1"
+    >
+      <Player
+        :src="file.url"
+        :type="file.type"
+        :seconds="file.recording!.seconds"
+        :peaks="file.recording!.peaks"
+      />
+      <template v-if="file.recording!.transcript">
+        <p
+          v-measured="file.id"
+          class="text-sm wrap-anywhere whitespace-pre-line text-toned"
+          :class="!whole.has(file.id) && 'line-clamp-3'"
+        >
+          «{{ file.recording!.transcript }}»
+        </p>
+        <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+          <UButton
+            v-if="long.has(file.id)"
+            :label="whole.has(file.id) ? 'Свернуть' : 'Весь текст'"
+            :aria-expanded="whole.has(file.id)"
+            variant="link"
+            size="xs"
+            class="p-0 not-dark:text-primary-700"
+            @click="whole.has(file.id) ? whole.delete(file.id) : whole.add(file.id)"
+          />
+          <span class="ms-auto text-[11px] text-muted">расшифровано автоматически</span>
+        </div>
+      </template>
+      <p
+        v-else-if="file.recording!.transcript === ''"
+        class="text-xs text-muted"
+      >
+        Речи не слышно
+      </p>
+      <p
+        v-else-if="isAwaited(file, at)"
+        class="text-xs text-muted"
+      >
+        Расшифровываем…
+      </p>
+    </div>
+
+    <ul
+      v-if="pictures.length"
+      class="grid grid-cols-6 gap-1.5"
+      aria-label="Картинки"
+    >
+      <li
+        v-for="(file, index) in cells"
+        :key="file.id"
+      >
+        <button
+          type="button"
+          class="block aspect-square w-full overflow-hidden rounded-md bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+          :aria-label="`Открыть «${file.name}»`"
+          @click="shown = index"
+        >
+          <UIcon
+            v-if="broken.has(file.id)"
+            :name="ImageIcon"
+            class="size-5 text-muted"
+          />
+          <img
+            v-else
+            :src="file.url"
+            alt=""
+            class="size-full object-cover"
+            loading="lazy"
+            decoding="async"
+            @error="broken.add(file.id)"
+          />
+        </button>
+      </li>
+      <li v-if="pictures.length > cells.length">
+        <button
+          type="button"
+          class="aspect-square w-full rounded-md bg-elevated text-sm font-semibold text-default focus-visible:outline-2 focus-visible:outline-primary"
+          :aria-label="`Ещё картинки: ${pictures.length - cells.length}`"
+          @click="shown = cells.length"
+        >
+          +{{ pictures.length - cells.length }}
+        </button>
+      </li>
+    </ul>
+
+    <ul
+      v-if="rows.length"
+      class="flex flex-col gap-1"
+      aria-label="Файлы"
+    >
+      <li
+        v-for="file in listed"
+        :key="file.id"
+        class="flex min-w-0 items-start gap-2 text-sm"
+      >
+        <UIcon
+          :name="kindOf(file)"
+          class="mt-0.5 size-4 shrink-0 text-muted"
+        />
+        <ULink
+          :to="file.url"
+          external
+          target="_blank"
+          raw
+          class="min-w-0 flex-1 rounded-sm wrap-anywhere text-default hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          {{ file.name }}
+        </ULink>
+        <span class="shrink-0 text-xs leading-5 text-muted tabular-nums">{{ sizeWords(file.size) }}</span>
+      </li>
+    </ul>
+    <UButton
+      v-if="listed.length < rows.length"
+      :label="`Ещё ${fileCount(rows.length - listed.length)}`"
+      variant="link"
+      size="xs"
+      class="self-start p-0 not-dark:text-primary-700"
+      @click="isUnfolded = true"
+    />
+
+    <Viewer
+      v-model:at="shown"
+      :pictures="pictures"
+    />
+  </div>
+</template>

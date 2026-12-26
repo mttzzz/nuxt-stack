@@ -1,13 +1,11 @@
 <script setup lang="ts">
-/* «СКАЗАТЬ, ЧТО НЕУДОБНО»: one field, what attaches itself, and the person's own messages with their correspondence. The page stays in sight
-   beside it. The menu takes it from the network only when it is first wanted. */
+/* «СКАЗАТЬ, ЧТО НЕУДОБНО»: one field for words, files and a voice, what attaches itself, and the person's own messages with their
+   correspondence. The page stays in sight beside it. The menu takes it from the network only when it is first wanted. */
 
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useAppConfig, useRoute, useRuntimeConfig } from 'nuxt/app'
 import {
-  type Component,
   computed,
-  markRaw,
   type MaybeRefOrGetter,
   nextTick,
   onBeforeUnmount,
@@ -18,30 +16,23 @@ import {
   watch,
 } from 'vue'
 
-import { UButton, UFormField, UIcon, USelect, USlideover, UTextarea } from '#components'
+import { UButton, UFormField, USelect, USlideover } from '#components'
 
 import { createFailureText } from '../errors/index.ts'
 import { rememberSaid } from '../errors/said.ts'
-import { FileIcon, ImageIcon, PaperclipIcon, ScreenIcon, SendIcon, TagIcon } from '../icons.ts'
 import { useOperation } from '../operations/client.ts'
 import { OWN_VISIT } from '../people/visit.ts'
 import { readAfterWrite } from '../query/index.ts'
-import { uploadFiles } from '../uploads/client.ts'
-import type { UploadTicket } from '../uploads/rules.ts'
-import { useVoiceSummary, voiceKeys, type VoicePage, voicePageOf } from './client.ts'
+import { request, useVoiceSummary, voiceKeys, type VoicePage, voicePageOf } from './client.ts'
+import Composer from './composer.vue'
 import { momentWords } from './dates.ts'
-import { draftOf } from './draft.ts'
+import { addFiles, deliver, draftOf, isFileDrag, pastedFiles, replyOf } from './draft.ts'
 import MessageCard from './message.vue'
+import { canRecord } from './recorder.ts'
+import { recording } from './recording-state.ts'
 import { useSlow } from './slow.ts'
-import {
-  CONTEXT_MAX,
-  FILES_MAX,
-  TEXT_MAX,
-  type SendBody,
-  type VoiceAttachment,
-  type VoiceMessage,
-  type VoiceSummary,
-} from './types.ts'
+import { useTranscripts } from './transcripts.ts'
+import { CONTEXT_MAX, type VoiceAttachment, type VoiceMessage, type VoiceSummary } from './types.ts'
 
 const {
   pages,
@@ -71,16 +62,17 @@ const config = useRuntimeConfig()
 const client = useQueryClient()
 const { run } = useOperation()
 const { icons } = useAppConfig().ui
-const failureText = createFailureText({
-  unknownOutcome: 'Связь оборвалась. Попробуйте ещё раз: сообщение не уйдёт дважды',
-})
-/* A finger has no `Ctrl+V`, and a focus it did not ask for raises its keyboard. */
-const isTouch = matchMedia('(pointer: coarse)').matches
-const field = useTemplateRef<{ textareaRef?: HTMLTextAreaElement | null }>('field')
+const failureText = createFailureText()
 
 const summary = useVoiceSummary()
 const isVisit = computed(() => summary.data.value?.isVisit === true)
-const hasFiles = computed(() => summary.data.value?.hasFiles === true && !isVisit.value)
+const canAttach = computed(() => summary.data.value?.hasFiles === true && !isVisit.value)
+const isRecordable = canRecord()
+const words = computed(() =>
+  canAttach.value && isRecordable
+    ? 'Читает команда портала. Пишите как есть или скажите голосом.'
+    : 'Читает команда портала. Можно одной строкой.',
+)
 /* Not a `computed`: taking a draft restores and keeps it. */
 const draft = shallowRef(draftOf(summary.data.value?.person))
 watch(
@@ -92,11 +84,23 @@ watch(
 
 const messages = useQuery({
   queryKey: voiceKeys.messages,
-  queryFn: ({ signal }) => $fetch<VoiceMessage[]>('/api/voice/messages', { signal }),
+  queryFn: ({ signal }) => request<VoiceMessage[]>('/api/voice/messages', { signal }),
   /* Answers are signalled only by a live channel: without one they are read at every opening. */
   refetchOnMount: 'always',
   meta: { ownFailure: true },
 })
+/* Each message has its letter before it is drawn. */
+watch(
+  [() => messages.data.value, draft],
+  ([list]) => {
+    for (const { id } of list ?? []) replyOf(draft.value, id)
+  },
+  { immediate: true },
+)
+useTranscripts(
+  () => (isOpen.value ? (messages.data.value ?? []) : []),
+  async () => client.setQueryData(voiceKeys.messages, await request<VoiceMessage[]>('/api/voice/messages')),
+)
 
 /* What the panel could not read: words and one button, whichever of the two reads it was. */
 const isSlow = useSlow(() => messages.isPending.value || summary.isPending.value)
@@ -140,10 +144,7 @@ function address(): string {
 }
 
 /* «ПРИЛОЖИТСЯ САМО»: what is on the screen at the opening of the panel. */
-interface Line extends VoiceAttachment {
-  drawn?: Component
-}
-const collected = shallowRef<readonly Line[]>([])
+const collected = shallowRef<readonly VoiceAttachment[]>([])
 const shown = computed(() => collected.value.filter(({ label }) => !draft.value.removed.includes(label)))
 
 /* Others name Chrome and Safari too: they come first. */
@@ -166,31 +167,41 @@ function collect(): void {
   const theme = document.documentElement.classList.contains('dark') ? 'тёмная' : 'светлая'
   collected.value = [
     ...(toValue(attach) ?? []).slice(0, CONTEXT_MAX - 2),
-    { label: 'Экран', value: `${window.innerWidth}×${window.innerHeight}, ${theme} тема`, drawn: ScreenIcon },
-    { label: 'Версия', value: `${build}, ${browser}`, drawn: TagIcon },
+    { label: 'Экран', value: `${window.innerWidth}×${window.innerHeight}, ${theme} тема` },
+    { label: 'Версия', value: `${build}, ${browser}` },
   ]
 }
 
 /* SENDING. */
+const main = useTemplateRef<InstanceType<typeof Composer>>('main')
 const isSent = shallowRef(false)
 watch(
-  () => draft.value.text,
+  () => draft.value.letter.text,
   (text) => {
-    draft.value.error = undefined
     if (text !== '') isSent.value = false
   },
 )
 
+/* The message as it is listed now: a written one comes first, a written reply stands in place of its message. */
+function put(message: VoiceMessage): void {
+  client.setQueryData<VoiceMessage[]>(voiceKeys.messages, (list) => {
+    if (!list) return undefined
+    return list.some(({ id }) => id === message.id)
+      ? list.map((one) => (one.id === message.id ? message : one))
+      : [message, ...list]
+  })
+  void readAfterWrite(client, voiceKeys.messages)
+}
+
 async function send(): Promise<void> {
   const now = draft.value
-  const text = now.text.trim()
-  if (text === '' || now.isSending || isVisit.value) return
-  const files = [...now.files]
+  const { letter } = now
+  const text = letter.text.trim()
   const mark = JSON.stringify([
     text,
     about.value,
     shown.value.map(({ label }) => label),
-    files.map(({ name, size }) => [name, size]),
+    letter.files.map(({ file }) => [file.name, file.size]),
   ])
   if (now.attempt?.mark !== mark) {
     const body = {
@@ -202,105 +213,57 @@ async function send(): Promise<void> {
     now.attempt = { mark, body }
   }
   const { body } = now.attempt
-  now.isSending = true
-  now.error = undefined
-  now.percent = 0
   isSent.value = false
-  try {
-    const message = await uploadFiles(files, {
-      ticket: (file) => $fetch<UploadTicket>('/api/voice/files', { method: 'POST', body: file }),
-      save: (keys) => run<VoiceMessage>('/api/voice/messages', { body: { ...body, files: keys } }),
-      onProgress: (percent) => {
-        now.percent = percent
-      },
-    })
-    client.setQueryData<VoiceMessage[]>(voiceKeys.messages, (list) =>
-      list ? [message, ...list.filter(({ id }) => id !== message.id)] : undefined,
-    )
-    void readAfterWrite(client, voiceKeys.messages)
-    Object.assign(now, { text: '', files: [], removed: [], about: undefined, attempt: undefined })
-    isSent.value = true
-  } catch (error) {
-    now.error = markRaw(error as object)
-  } finally {
-    now.isSending = false
-    await nextTick()
-    /* The button that was pressed went dead meanwhile and lost the focus. */
-    if (!isTouch && !document.activeElement?.matches('input, textarea')) field.value?.textareaRef?.focus()
-  }
-}
-const sendFailure = computed(
-  () => draft.value.error && failureText(draft.value.error, { fallback: 'Не отправилось, попробуйте ещё раз' }),
-)
-
-/* FILES: the button, a drop, a screenshot from the clipboard. */
-const picker = useTemplateRef<HTMLInputElement>('picker')
-const pasteKeys = /Mac|iPhone|iPad/u.test(navigator.userAgent) ? '⌘V' : 'Ctrl+V'
-const fileWords = isTouch ? 'Файл' : `Файл или ${pasteKeys}`
-
-function add(files: Iterable<File>): void {
-  const now = draft.value
-  if (now.isSending) return
-  const list = [...files]
-  const room = FILES_MAX - now.files.length
-  now.files = [...now.files, ...list.slice(0, room)]
-  now.error = list.length > room ? new Error(`Не больше ${FILES_MAX} файлов в одном сообщении`) : undefined
-}
-
-function picked(): void {
-  const input = picker.value!
-  add(input.files ?? [])
-  /* The same file chosen again is a change too. */
-  input.value = ''
-}
-
-function onPaste(event: ClipboardEvent): void {
-  const data = event.clipboardData
-  /* Copied text comes with a picture of itself from some programs: the words are what was meant. */
-  if (!hasFiles.value || !data || data.types.includes('text/plain') || data.files.length === 0) return
-  event.preventDefault()
-  add(
-    Array.from(data.files, (file) =>
-      file.name === 'image.png' ? new File([file], 'Снимок экрана.png', { type: file.type }) : file,
-    ),
+  const message = await deliver(letter, (files) =>
+    run<VoiceMessage>('/api/voice/messages', { body: { ...body, files } }),
   )
-}
-const hasDraggedFiles = (event: DragEvent): boolean =>
-  hasFiles.value && event.dataTransfer?.types.includes('Files') === true
-function onDragover(event: DragEvent): void {
-  if (hasDraggedFiles(event)) event.preventDefault()
-}
-function onDrop(event: DragEvent): void {
-  if (!hasDraggedFiles(event)) return
-  event.preventDefault()
-  add(event.dataTransfer!.files)
+  if (message === undefined) return
+  put(message)
+  Object.assign(now, { removed: [], about: undefined, attempt: undefined })
+  isSent.value = true
+  await nextTick()
+  /* The button that was pressed went dead and lost the focus. A phone would raise its keyboard. */
+  if (!matchMedia('(pointer: coarse)').matches && !document.activeElement?.matches('input, textarea')) {
+    main.value?.focus()
+  }
 }
 
 /* «ДОПИСАТЬ…» */
 const unfolded = shallowReactive(new Set<number>())
-async function reply({ id }: VoiceMessage): Promise<void> {
-  const now = draft.value
-  const text = (now.replies.get(id) ?? '').trim()
-  if (text === '' || now.replying.has(id)) return
-  now.replying.add(id)
-  now.replyErrors.delete(id)
-  try {
-    const saved = await run<VoiceMessage>(`/api/voice/messages/${id}/replies`, { body: { text } })
-    now.replies.delete(id)
-    client.setQueryData<VoiceMessage[]>(voiceKeys.messages, (list) =>
-      list?.map((message) => (message.id === id ? saved : message)),
-    )
-    void readAfterWrite(client, voiceKeys.messages)
-  } catch (error) {
-    now.replyErrors.set(id, error)
-  } finally {
-    now.replying.delete(id)
-  }
+/* A finished message offers it by a link; whatever is already written or being said stays in sight. */
+function isFolded({ id, state }: VoiceMessage): boolean {
+  if (state !== 'done' || unfolded.has(id)) return false
+  const letter = draft.value.replies.get(id)
+  return !letter?.text && !letter?.files.length && recording.value?.letter !== letter
 }
-const replyFailure = (id: number): string | undefined =>
-  draft.value.replyErrors.has(id)
-    ? failureText(draft.value.replyErrors.get(id), { fallback: 'Не отправилось, попробуйте ещё раз' })
-    : undefined
+async function reply({ id }: VoiceMessage): Promise<void> {
+  const letter = replyOf(draft.value, id)
+  const text = letter.text.trim()
+  const message = await deliver(letter, (files) =>
+    run<VoiceMessage>(`/api/voice/messages/${id}/replies`, { body: { text, files } }),
+  )
+  if (message !== undefined) put(message)
+}
+
+/* FILES dropped or pasted anywhere on the panel but a «Дописать…» go to the new message. */
+function add(files: Iterable<File>): void {
+  const { letter } = draft.value
+  if (!letter.isSending) addFiles(letter, files)
+}
+function onPaste(event: ClipboardEvent): void {
+  const files = canAttach.value ? pastedFiles(event) : []
+  if (files.length === 0) return
+  event.preventDefault()
+  add(files)
+}
+function onDragover(event: DragEvent): void {
+  if (canAttach.value && isFileDrag(event)) event.preventDefault()
+}
+function onDrop(event: DragEvent): void {
+  if (!canAttach.value || !isFileDrag(event)) return
+  event.preventDefault()
+  add(event.dataTransfer!.files)
+}
 
 /* READ: only the replies that have been on the screen. */
 const area = useTemplateRef<HTMLElement>('area')
@@ -316,7 +279,7 @@ async function markRead(replies: number[]): Promise<void> {
   for (const id of replies) marked.add(id)
   countUnread(-replies.length)
   try {
-    await $fetch('/api/voice/messages/read', { method: 'POST', body: { replies } })
+    await request('/api/voice/messages/read', { method: 'POST', body: { replies } })
   } catch (error) {
     /* Nobody asked for this write: nothing speaks of it, the next look at them tries again. */
     rememberSaid(error)
@@ -340,16 +303,21 @@ function watchUnread(): void {
 watch([() => messages.data.value, area, isVisit], watchUnread, { flush: 'post' })
 onBeforeUnmount(() => observer?.disconnect())
 
-/* AT AN OPENING: a letter leads to its message, an unread answer is brought into sight, otherwise the field waits. */
+/* AT AN OPENING: a recording that runs or a letter leads to its message, an unread answer is brought into sight, otherwise the field
+   waits. */
 let isLooking = false
+/* The message whose «Дописать…» is being said. */
+const saying = (): number | undefined =>
+  [...draft.value.replies].find(([, letter]) => letter === recording.value?.letter)?.[0]
 
 async function look(): Promise<void> {
   if (!isLooking || !area.value || messages.data.value === undefined) return
   await nextTick()
+  const id = saying() ?? target
   const found =
-    target === undefined
+    id === undefined
       ? area.value?.querySelector('[data-voice-unread]')?.closest('[data-voice-message]')
-      : area.value?.querySelector(`[data-voice-message="${target}"]`)
+      : area.value?.querySelector(`[data-voice-message="${id}"]`)
   if (found) found.scrollIntoView({ block: 'start' })
   /* What is in the cache may be older than what led here. */
   if (found || !messages.isFetching.value) isLooking = false
@@ -363,10 +331,10 @@ watch(
     collect()
     const now = draft.value
     /* Nothing written yet: the choices made about it are forgotten too. */
-    if (now.text === '' && now.files.length === 0) Object.assign(now, { about: undefined, removed: [] })
-    now.error = undefined
+    if (now.letter.text === '' && now.letter.files.length === 0) Object.assign(now, { about: undefined, removed: [] })
+    now.letter.error = undefined
     isSent.value = false
-    isLooking = target !== undefined || (summary.data.value?.unread ?? 0) > 0
+    isLooking = saying() !== undefined || target !== undefined || (summary.data.value?.unread ?? 0) > 0
     /* A first mounting reads them itself. */
     if (messages.data.value !== undefined) void messages.refetch({ cancelRefetch: false })
     void look()
@@ -377,9 +345,10 @@ watch(
 const events = {
   onOpenAutoFocus(event: Event) {
     event.preventDefault()
-    const textarea = field.value?.textareaRef
+    const content = event.target as HTMLElement
+    const textarea = content.querySelector<HTMLTextAreaElement>('textarea')
     if (!isLooking && textarea && !textarea.disabled) textarea.focus()
-    else (event.target as HTMLElement).focus()
+    else content.focus()
   },
   onCloseAutoFocus(event: Event) {
     if (!opener?.isConnected) return
@@ -396,7 +365,7 @@ const events = {
   <USlideover
     v-model:open="isOpen"
     title="Сказать, что неудобно"
-    description="Читает команда портала. Можно одной строкой."
+    :description="words"
     :close="{ 'aria-label': 'Закрыть' }"
     :content="events"
     :ui="{ content: 'max-w-md' }"
@@ -409,7 +378,7 @@ const events = {
         <form
           class="flex flex-col gap-3"
           novalidate
-          @submit.prevent="send"
+          @submit.prevent
         >
           <p
             v-if="isVisit"
@@ -418,63 +387,23 @@ const events = {
           >
             {{ OWN_VISIT }}
           </p>
-          <UTextarea
-            ref="field"
-            v-model="draft.text"
-            :rows="3"
-            autoresize
-            :maxlength="TEXT_MAX"
-            :readonly="draft.isSending"
+          <Composer
+            ref="main"
+            :letter="draft.letter"
+            :person="summary.data.value?.person"
+            :can-attach="canAttach"
             :disabled="isVisit"
+            label="Что неудобно"
             placeholder="Что мешает или чего не хватает?"
-            aria-label="Что неудобно"
-            class="w-full"
-            @keydown.ctrl.enter.prevent="send"
-            @keydown.meta.enter.prevent="send"
+            @send="send"
           />
-          <div
-            v-if="hasFiles"
-            class="flex flex-wrap items-center gap-2"
+          <p
+            v-if="isSent"
+            role="status"
+            class="text-sm text-toned"
           >
-            <span
-              v-for="(file, index) in draft.files"
-              :key="index"
-              class="flex max-w-full items-center gap-1.5 rounded-md bg-elevated py-0.5 ps-2 pe-0.5 text-xs text-default"
-            >
-              <UIcon
-                :name="file.type.startsWith('image/') ? ImageIcon : FileIcon"
-                class="size-3.5 shrink-0"
-              />
-              <span class="min-w-0 wrap-anywhere">{{ file.name }}</span>
-              <UButton
-                :icon="icons.close"
-                :aria-label="`Убрать «${file.name}»`"
-                :disabled="draft.isSending"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                square
-                @click="draft.files = draft.files.filter((_, at) => at !== index)"
-              />
-            </span>
-            <UButton
-              :icon="PaperclipIcon"
-              :label="fileWords"
-              :disabled="draft.isSending"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              class="text-muted"
-              @click="picker?.click()"
-            />
-            <input
-              ref="picker"
-              type="file"
-              multiple
-              class="hidden"
-              @change="picked"
-            />
-          </div>
+            Отправлено. Ответ появится здесь же.
+          </p>
           <UFormField label="О какой странице">
             <USelect
               v-model="about"
@@ -489,7 +418,7 @@ const events = {
           >
             <p class="border-b border-default px-3 py-1.5 text-xs font-medium text-muted">Приложится само</p>
             <ul
-              class="divide-y divide-default text-sm"
+              class="py-1 text-sm"
               aria-label="Приложится само"
             >
               <li
@@ -497,59 +426,21 @@ const events = {
                 :key="line.label"
                 class="flex items-center gap-2 py-0.5 ps-3 pe-1"
               >
-                <UIcon
-                  v-if="line.drawn ?? line.icon"
-                  :name="line.drawn ?? line.icon!"
-                  class="size-4 shrink-0 text-muted"
-                />
-                <span
-                  v-else
-                  class="size-4 shrink-0"
-                />
-                <span class="w-16 shrink-0 text-muted">{{ line.label }}</span>
+                <span class="w-20 shrink-0 text-muted">{{ line.label }}</span>
                 <span class="min-w-0 flex-1 wrap-anywhere text-highlighted">{{ line.value }}</span>
                 <UButton
                   :icon="icons.close"
                   :aria-label="`Не прикладывать: ${line.label}`"
-                  :disabled="draft.isSending"
+                  :disabled="draft.letter.isSending"
                   color="neutral"
                   variant="ghost"
                   size="xs"
+                  class="text-muted"
                   square
                   @click="draft.removed = [...draft.removed, line.label]"
                 />
               </li>
             </ul>
-          </div>
-          <p
-            v-if="sendFailure"
-            role="alert"
-            class="text-sm text-error"
-          >
-            {{ sendFailure }}
-          </p>
-          <p
-            v-if="isSent"
-            role="status"
-            class="text-sm text-toned"
-          >
-            Отправлено. Ответ появится здесь же.
-          </p>
-          <div class="flex items-center justify-end gap-3">
-            <span
-              v-if="draft.isSending && draft.files.length"
-              class="text-xs text-muted tabular-nums"
-              role="status"
-            >
-              Загружаю файлы: {{ draft.percent }}%
-            </span>
-            <UButton
-              type="submit"
-              label="Отправить"
-              :icon="SendIcon"
-              :loading="draft.isSending"
-              :disabled="draft.text.trim() === '' || isVisit"
-            />
           </div>
         </form>
 
@@ -569,7 +460,7 @@ const events = {
         </div>
 
         <section
-          v-if="messages.data.value?.length"
+          v-if="messages.data.value"
           aria-labelledby="voice-mine"
         >
           <h3
@@ -578,7 +469,13 @@ const events = {
           >
             Мои сообщения · {{ messages.data.value.length }}
           </h3>
-          <ul class="flex flex-col gap-2">
+          <p
+            v-if="messages.data.value.length === 0"
+            class="text-sm text-muted"
+          >
+            Пока ни одного. Напишите первое: ответ придёт сюда.
+          </p>
+          <ul class="flex flex-col gap-3">
             <li
               v-for="message in messages.data.value"
               :key="message.id"
@@ -589,9 +486,9 @@ const events = {
                 :team="summary.data.value?.team"
                 :feed="feed"
               />
-              <template v-if="!isVisit">
+              <template v-if="!isVisit && draft.replies.get(message.id)">
                 <UButton
-                  v-if="message.state === 'done' && !unfolded.has(message.id) && !draft.replies.get(message.id)"
+                  v-if="isFolded(message)"
                   label="Дописать…"
                   color="neutral"
                   variant="link"
@@ -599,41 +496,17 @@ const events = {
                   class="self-start text-muted"
                   @click="unfolded.add(message.id)"
                 />
-                <form
+                <Composer
                   v-else
-                  class="flex items-end gap-2"
-                  @submit.prevent="reply(message)"
-                >
-                  <UTextarea
-                    :model-value="draft.replies.get(message.id) ?? ''"
-                    :rows="1"
-                    autoresize
-                    :autofocus="unfolded.has(message.id)"
-                    :maxlength="TEXT_MAX"
-                    :readonly="draft.replying.has(message.id)"
-                    placeholder="Дописать…"
-                    :aria-label="`Дописать к сообщению ${momentWords(message.at)}`"
-                    class="min-w-0 flex-1"
-                    @update:model-value="draft.replies.set(message.id, String($event))"
-                    @keydown.ctrl.enter.prevent="reply(message)"
-                    @keydown.meta.enter.prevent="reply(message)"
-                  />
-                  <UButton
-                    v-if="draft.replies.get(message.id)?.trim()"
-                    type="submit"
-                    :icon="SendIcon"
-                    :loading="draft.replying.has(message.id)"
-                    aria-label="Отправить дописанное"
-                    square
-                  />
-                </form>
-                <p
-                  v-if="replyFailure(message.id)"
-                  role="alert"
-                  class="text-sm text-error"
-                >
-                  {{ replyFailure(message.id) }}
-                </p>
+                  compact
+                  :letter="draft.replies.get(message.id)!"
+                  :person="summary.data.value?.person"
+                  :can-attach="canAttach"
+                  :autofocus="unfolded.has(message.id)"
+                  :label="`Дописать к сообщению ${momentWords(message.at)}`"
+                  placeholder="Дописать…"
+                  @send="reply(message)"
+                />
               </template>
             </li>
           </ul>

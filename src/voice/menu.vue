@@ -29,6 +29,8 @@ import { UButton, UPopover, UTooltip } from '#components'
 
 import { SayIcon, SparklesIcon } from '../icons.ts'
 import { isNewsUnseen, reachableNews, useVoiceSeen, useVoiceSummary, type VoicePage, voicePageOf } from './client.ts'
+import { clockWords } from './clock.ts'
+import { recording } from './recording-state.ts'
 import type { VoiceAttachment } from './types.ts'
 
 const {
@@ -119,6 +121,13 @@ function measure({ currentTarget }: Event): void {
   isCut.value = words !== null && words.scrollWidth > words.clientWidth
 }
 
+/* A recording goes on with the panel shut: the line says so and opens the panel. */
+const said = computed(() => (recording.value ? clockWords(recording.value.seconds) : undefined))
+const sayName = computed(() => {
+  if (said.value !== undefined) return 'Сказать, что неудобно: идёт запись'
+  return hasAnswer.value ? 'Сказать, что неудобно: есть ответ' : 'Сказать, что неудобно'
+})
+
 const isPanelOpen = shallowRef(false)
 const target = shallowRef<number>()
 const sayButton = useTemplateRef<{ $el: HTMLElement }>('say')
@@ -181,10 +190,12 @@ onMounted(() => {
         :content="{ side: 'right' }"
         :disabled="!collapsed || isCardOpen"
       >
-        <!-- Quiet at rest; muted words are too pale on the ground of a hover. -->
+        <!-- The size of the menu's own links, whatever a project gives its buttons. Quiet at rest; muted words are too pale on the ground of
+             a hover. -->
         <UButton
           :loading="card.isLoading"
           :icon="SparklesIcon"
+          size="md"
           class="relative text-muted hover:text-default aria-expanded:bg-elevated aria-expanded:text-default"
           :class="collapsed ? 'justify-center' : 'justify-start'"
           :square="collapsed"
@@ -237,18 +248,19 @@ onMounted(() => {
       @update:open="(open: boolean) => open || (isPanelOpen = false)"
     >
       <UTooltip
-        text="Сказать, что неудобно"
+        :text="said === undefined ? 'Сказать, что неудобно' : `Идёт запись ${said}`"
         :content="{ side: 'right' }"
         :disabled="!(collapsed || isCut) || isPanelOpen"
       >
         <UButton
           ref="say"
-          :icon="SayIcon"
+          :icon="collapsed && said !== undefined ? undefined : SayIcon"
+          size="md"
           class="relative text-muted hover:text-default"
           :class="collapsed ? 'justify-center' : 'justify-start'"
           :square="collapsed"
           :loading="panel.isLoading"
-          :aria-label="hasAnswer ? 'Сказать, что неудобно: есть ответ' : 'Сказать, что неудобно'"
+          :aria-label="sayName"
           color="neutral"
           variant="ghost"
           block
@@ -264,8 +276,18 @@ onMounted(() => {
           >
             Сказать, что неудобно
           </span>
+          <!-- Where there is no room for the icon, the red dot stands over the time. -->
           <span
-            v-if="hasAnswer"
+            v-if="said !== undefined"
+            class="flex shrink-0 items-center text-default tabular-nums"
+            :class="collapsed ? 'flex-col gap-0.5 text-[10px] leading-none' : 'ms-auto gap-1.5 text-xs'"
+            data-voice-recording
+          >
+            <span class="size-2 rounded-full bg-error" />
+            {{ said }}
+          </span>
+          <span
+            v-else-if="hasAnswer"
             class="size-1.5 shrink-0 rounded-full bg-primary"
             :class="collapsed ? 'absolute top-1 right-1' : 'ms-auto'"
             data-voice-dot

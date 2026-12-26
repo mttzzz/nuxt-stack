@@ -3,6 +3,7 @@ import { addRouteMiddleware, defineNuxtPlugin, useRouter, useRuntimeConfig } fro
 import layouts from '#build/layouts'
 import { namedMiddleware } from '#build/middleware'
 
+import { holds } from '../../version/state.ts'
 import { CHUNK_RELOAD_BLOCKED_EVENT, PAGE_UNREACHABLE_EVENT } from '../events.ts'
 import { createChunkGuard } from './chunk-guard.ts'
 import { firstScreen } from './first-screen.client.ts'
@@ -38,11 +39,18 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (to === latest) isNavigating = false
   })
 
+  /* The guard asks only when it is about to reload. */
+  let wasHeld = false
   const guard = createChunkGuard({
     buildId: app.buildId,
     entryUrl: document.querySelector<HTMLScriptElement>(`script[type="module"][src*="${app.buildAssetsDir}"]`)?.src,
     retried: state.retried,
     isLeaving: () => state.leaving,
+    isHeld() {
+      const isHeld = holds.size > 0
+      wasHeld ||= isHeld
+      return isHeld
+    },
     /* The verdict arrived in the middle of a navigation: then go to its page, so the click is not lost. */
     reload(target = isNavigating && latest ? router.resolve(latest.fullPath).href : undefined) {
       state.leaving = true
@@ -115,8 +123,10 @@ export default defineNuxtPlugin((nuxtApp) => {
   async function stopNavigation(error: unknown, path: string): Promise<void> {
     const asked = latest
     const isWanted = (): boolean => latest === asked
+    wasHeld = false
     if (state!.phase === 'mounted' && (await guard.navigationFailed(error, router.resolve(path).href, isWanted))) {
-      window.dispatchEvent(new CustomEvent(PAGE_UNREACHABLE_EVENT, { detail: { retry: () => openAgain(path) } }))
+      const detail = { retry: () => openAgain(path), isHeld: wasHeld }
+      window.dispatchEvent(new CustomEvent(PAGE_UNREACHABLE_EVENT, { detail }))
     }
     if (isWanted()) isNavigating = false
   }

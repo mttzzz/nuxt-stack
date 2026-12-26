@@ -22,9 +22,9 @@ export function seedVoice(client: QueryClient, summary: VoiceSummary): void {
 }
 
 /* Nuxt puts its `$fetch` into `globalThis`; the package has neither its auto-import nor its type. */
-type Fetch = <T>(url: string, options: { method?: string; body?: unknown; signal?: AbortSignal }) => Promise<T>
+type Fetch = <T>(url: string, options?: { method?: string; body?: unknown; signal?: AbortSignal }) => Promise<T>
 /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the caller names the answer, as with `$fetch<T>` */
-const request: Fetch = (url, options) => (Reflect.get(globalThis, '$fetch') as Fetch)(url, options)
+export const request: Fetch = (url, options) => (Reflect.get(globalThis, '$fetch') as Fetch)(url, options)
 
 /* A summary just seeded or just read is not asked for again when the menu is drawn anew: a phone draws it at every opening. */
 const SUMMARY_STALE_MS = 60_000
