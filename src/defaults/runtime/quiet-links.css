@@ -5,4 +5,11 @@
   :where(a[data-nuxt-stack-quiet]) {
     cursor: pointer;
   }
+
+  a[data-nuxt-stack-quiet='back'],
+  a[data-nuxt-stack-quiet='back'] *,
+  a[data-nuxt-stack-quiet='back']::before,
+  a[data-nuxt-stack-quiet='back']::after {
+    transition: none !important;
+  }
 }

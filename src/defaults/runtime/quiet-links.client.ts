@@ -12,17 +12,42 @@ interface Quiet {
   added: string[]
 }
 
+const MARK = 'data-nuxt-stack-quiet'
+
+/* A link that gets its address back becomes a visited one again, and the browser fades its colour in from black: `quiet-links.css` allows no
+   transition while the mark says `back`. */
+function giveBack({ link, href, added }: Quiet): void {
+  /* Vue has set a new address meanwhile: that one is right. */
+  if (!link.hasAttribute('href')) {
+    link.setAttribute(MARK, 'back')
+    link.setAttribute('href', href)
+    /* Reading a style makes the browser apply it now, before the mark goes. */
+    void getComputedStyle(link).color
+  }
+  /* After the address, as they were put before it went: the link is never out of the keyboard's reach, or it would lose the focus. */
+  for (const name of added) link.removeAttribute(name)
+}
+
 export default defineNuxtPlugin(() => {
   let quiet: Quiet | undefined
+  /* The mouse has gone, the look of the hover is still fading: the address would cut that short. */
+  const fading = new Set<Quiet>()
+
+  async function leave(): Promise<void> {
+    if (quiet === undefined) return
+    const left = quiet
+    quiet = undefined
+    fading.add(left)
+    const fades = left.link.getAnimations({ subtree: true }).filter((animation) => animation instanceof CSSTransition)
+    await Promise.allSettled(fades.map(({ finished }) => finished))
+    if (fading.delete(left)) giveBack(left)
+  }
 
   function restore(): void {
-    if (quiet === undefined) return
-    const { link, href, added } = quiet
+    if (quiet !== undefined) giveBack(quiet)
     quiet = undefined
-    /* Vue has set a new address meanwhile: that one is right. */
-    if (!link.hasAttribute('href')) link.setAttribute('href', href)
-    /* After the address, as they were put before it went: the link is never out of the keyboard's reach, or it would lose the focus. */
-    for (const name of added) link.removeAttribute(name)
+    for (const left of fading) giveBack(left)
+    fading.clear()
   }
 
   function onMove({ target, pointerType, buttons }: PointerEvent): void {
@@ -30,9 +55,19 @@ export default defineNuxtPlugin(() => {
     if (pointerType !== 'mouse' || buttons !== 0 || !(target instanceof Element)) return
     const link = target.closest('a')
     if (link !== null && link === quiet?.link && !link.hasAttribute('href')) return
-    restore()
-    if (!(link instanceof HTMLAnchorElement) || !link.hasAttribute('href') || link.origin !== location.origin) return
-    const missing = { role: 'link', tabindex: '0', 'data-nuxt-stack-quiet': '' }
+    void leave()
+    if (!(link instanceof HTMLAnchorElement)) return
+    const back = [...fading].find((left) => left.link === link)
+    if (back !== undefined) {
+      fading.delete(back)
+      if (!link.hasAttribute('href')) {
+        quiet = back
+        return
+      }
+      giveBack(back)
+    }
+    if (!link.hasAttribute('href') || link.origin !== location.origin) return
+    const missing = { role: 'link', tabindex: '0', [MARK]: '' }
     const added = Object.entries(missing).filter(([name]) => !link.hasAttribute(name))
     quiet = { link, href: link.getAttribute('href')!, added: added.map(([name]) => name) }
     for (const [name, value] of added) link.setAttribute(name, value)
@@ -47,5 +82,11 @@ export default defineNuxtPlugin(() => {
   document.addEventListener('pointerdown', restore, options)
   document.addEventListener('keydown', restore, options)
   /* Out of the window: there is no next element to say so. */
-  document.addEventListener('pointerout', ({ relatedTarget }) => relatedTarget ?? restore(), options)
+  document.addEventListener(
+    'pointerout',
+    ({ relatedTarget }) => {
+      if (relatedTarget === null) void leave()
+    },
+    options,
+  )
 })

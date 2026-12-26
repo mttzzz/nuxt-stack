@@ -1,5 +1,13 @@
 # Changes
 
+## 3.16.3
+
+Роботу: можно
+
+- **A link one has visited no longer blinks black** as the mouse leaves it or presses it. Since 3.16.0 a link inside the portal gives its
+  address up under the mouse; on getting it back the browser faded the colour of a visited link in from black, about 0.1 s, most visible in
+  the dark theme. The address now comes back once the look of the hover has faded, and with no transition of its own.
+
 ## 3.16.2
 
 Роботу: можно
