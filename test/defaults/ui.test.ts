@@ -502,6 +502,35 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       for (const id of ['pill', 'link']) expect(await scrolls(id, '[role=tablist]'), id).toBe(true)
     })
 
+    test.each([
+      ['the active tab is in view again', false],
+      ['a list the person has moved stays', true],
+    ])('a web font comes late and the labels grow: %s', async (_, isMoved) => {
+      page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+      const { promise: isLate, resolve: arrive } = Promise.withResolvers<undefined>()
+      await page.route('**/late.woff2', async (route) => {
+        await isLate
+        await route.abort()
+      })
+      await page.addInitScript(() => {
+        const font = new FontFace('late', 'url(/late.woff2)')
+        document.fonts.add(font)
+        void font.load().catch(() => undefined)
+      })
+      /* The font holds the `load` event. */
+      await page.goto(`${origin}/phone`, { waitUntil: 'commit' })
+      await page.getByTestId('link').waitFor()
+      await until(async () => (await activeIn('link', '[role=tablist]')).shown, true)
+      const list = page.getByTestId('link').locator('[role=tablist]')
+      if (isMoved) await list.evaluate((row) => void (row.scrollLeft = 40))
+      await page.addStyleTag({ content: '[role=tab] { letter-spacing: 2px }' })
+      arrive(undefined)
+      await page.evaluate(() => document.fonts.ready)
+      await page.waitForTimeout(100)
+      if (isMoved) expect(await list.evaluate((row) => row.scrollLeft)).toBe(40)
+      else expect((await activeIn('link', '[role=tablist]')).shown).toBe(true)
+    })
+
     test('a stepper that does not fit scrolls, the active step in view, titles in whole words', async () => {
       await openPhone()
       await until(() => activeIn('steps', '[data-slot=header]'), { shown: true, ring: true, vertical: false })
