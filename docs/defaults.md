@@ -50,8 +50,14 @@ What a project does not need to write in `nuxt.config.ts`: the module sets it it
   wraps.
 - **Green, yellow and red of a state** (`success`, `warning`, `error`) are darker on a light page: shades 800, 800 and 700 instead of 500, which could not be read.
   Your own `--ui-warning` and the like, written outside `@layer`, win.
-- **Scrollbar** is thin, in the color of muted text, on everything that scrolls. The rule is in the `base` layer: the utility
-  `[scrollbar-width:none]` will hide it.
+- **Scrollbars** are thin, in the color of muted text, on everything that scrolls, and take no room. Where the system draws them over the
+  content (macOS with a trackpad, iOS, Android) they are its own. Where it draws classic ones (Windows, a Mac with a mouse), Chromium and
+  Safari get theirs hidden and one thumb per axis over the container under the pointer or being scrolled, gone a second later. It is dragged
+  with the mouse; a press beside it reaches the content there. Firefox keeps the thin native ones.
+  - One place: `[scrollbar-width:none]` hides its bar, `[scrollbar-width:thin]` keeps the native one, which takes room. A textarea gets the
+    thumb even with `none`. A box of your own with `resize` needs `thin`: its corner is as large as the native bar.
+  - A native `<dialog>` and a popover keep the thin native bars: they lie above the thumbs.
+  - The whole project: `stack: { scrollbar: false }` leaves the thin native bars.
 - **Phone:** the Nuxt UI shell, modals and notifications do not go under the keyboard or the notch, [details](interface.md#phone-and-tablet).
 - **Mouse wheel** does not change the number in a focused field, `UInputNumber` and `<input type="number">`: the page scrolls.
 - **Home, End, PageUp and PageDown in `UInputNumber`** move the caret instead of setting `min`, `max` and ±10.

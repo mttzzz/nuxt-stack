@@ -46,6 +46,8 @@ export interface ModuleOptions {
   version?: false
   /** The Nuxt UI shell and windows do not go under the keyboard or the phone's notch. `false` — the project maintains the insets itself. */
   mobile?: false
+  /** Where the browser draws classic scrollbars, thumbs over the content replace them and take no room. `false` — the thin native bars. */
+  scrollbar?: false
   /** An unknown `/api/**` — JSON 404 `ROUTE_NOT_FOUND` instead of the app page. `false` — turn off. */
   unknownApi?: false
   /** Public pages rendered by the server: `'document'` — ready HTML without a single script, `'form'` — a form in the HTML, with the app
@@ -72,7 +74,7 @@ export default defineNuxtModule<ModuleOptions>({
       throw new Error('[nuxt-stack] не задан `stack.sentry`: настройки Sentry или false')
     }
     setupDefaults(nuxt)
-    setupInterface(nuxt)
+    setupInterface(nuxt, options.scrollbar !== false)
     setupReadNotice(nuxt)
     if (options.mobile !== false) setupMobile(nuxt)
     if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)
