@@ -1,12 +1,5 @@
 # Changes
 
-## 3.17.0
-
-Роботу: можно
-
-- **`nuxt-stack check:live` asks for the pictures of the pages** (`pictures`): one that answers 403, or with a page instead of a picture, makes the check red. Tests see no such
-  failure: a stand has no CDN.
-
 ## 3.16.0
 
 Роботу: можно
@@ -20,6 +13,8 @@ Nothing has to change in a project.
 - **The browser no longer writes the address of a link over the corner of the portal.** A link of the portal has no `href` while the mouse rests on it, and an ordinary one at a
   press or a key. Links to other sites keep the bubble. [docs/defaults.md](docs/defaults.md#factory-settings). A browser test that reads `href` of a link after `hover()` or
   `click()` will not find it: read it before, or find the link by its role.
+- **`nuxt-stack check:live` asks for the pictures of the pages** (`pictures`): one that answers 403, or with a page instead of a picture, makes the check red. Tests see no such
+  failure: a stand has no CDN.
 
 ## 3.15.0
 

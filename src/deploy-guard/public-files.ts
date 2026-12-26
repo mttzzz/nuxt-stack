@@ -17,9 +17,10 @@ export function keepPublicFilesAtHome(): void {
         order: 'pre',
         filter: { id: PUBLIC_FILE },
         handler(id) {
-          const path = decodeURIComponent(PUBLIC_FILE.exec(id)?.groups?.path ?? '').replace(/^\//u, '')
-          if (ASSETS_PREFIXES.some((prefix) => path.startsWith(prefix))) return undefined
-          return `import { baseURL } from '#internal/nuxt/paths'\nexport default baseURL().replace(/\\/?$/, '/') + ${JSON.stringify(path)}`
+          const path = decodeURIComponent(PUBLIC_FILE.exec(id)?.groups?.path ?? '')
+          if (ASSETS_PREFIXES.some((prefix) => path.startsWith(`/${prefix}`))) return undefined
+          /* The path stays whole in the script: `nuxt-stack compare` finds the files of a site by it. */
+          return `import { baseURL } from '#internal/nuxt/paths'\nexport default baseURL().replace(/\\/$/, '') + ${JSON.stringify(path)}`
         },
       },
     },
