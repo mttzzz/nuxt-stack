@@ -158,15 +158,29 @@ number: `-10` is newer than `-9`. Bodies are markdown and may carry HTML: they a
 
 A message is `open` (nobody has answered what the person wrote last), `taken`, `answered` or `done`. Words of the author after that make
 it `open` again. Sending, a reply of the author and an answer go under an operation key; more than `limit` messages and replies of a person
-within an hour is a 429 with words and `retry-after`. A text is at most 4000 characters, a message carries at most 5 files of 25 MB each
-and 12 attached lines; `path` must be a path inside the portal.
-
-Files go through `/uploads` under the purpose `nuxt-stack/voice`, into the folder `nuxt-stack/voice/<person>` of the storage, and are
-read by their author and those who answer through a link that lives five minutes; pictures and PDF open, the rest is downloaded. The
-clean-up of these files is the tick's, the project's own `uploads.collect` passes them by.
+within an hour is a 429 with words and `retry-after`. A text is at most 4000 characters, a message carries at most 12 attached lines; `path` must be a path inside the portal.
 
 In an «enter as» visit reading works and nothing is written: marks answer `ok` without a change, sending, taking, answering and
 announcing are refused.
+
+### Files and voice messages
+
+A message or a reply of a person carries text, files or both: at most 30 files of 200 MB each and 500 MB together. A voice message is a
+file with what the tab knows of it (`recording: { seconds, peaks }`): at most 10 minutes, at most 64 peaks of 0-100, sound of
+`audio/webm`, `audio/mp4`, `audio/ogg` or `audio/mpeg`. The server checks all of it, whatever the page sends.
+
+Files go through `/uploads` under the purpose `nuxt-stack/voice`, into the folder `nuxt-stack/voice/<person>` of the storage; a browser
+that cannot reach the storage sends them through `PUT /api/voice/relay` (the module raises `stack.server.bodyLimitsMb` for that path
+only). What one person has uploaded and not sent within a day is at most 2000 MB and 150 files: past that a ticket is a 429 with words.
+
+`GET /api/voice/files/<id>` leads the author and those who answer to a signed address that lives five minutes; a foreign file and none
+are the same 404. Pictures, video, sound and PDF open from the storage's address, everything else (SVG and HTML among it) is only
+downloaded. The storage answers `Range`, so a player seeks; the redirect is `no-store`.
+
+A transcript of a recording comes later, from a machine outside, through the command. The author and those who answer see it; the
+inbox search looks into transcripts and file names.
+
+The clean-up of these files is the tick's, the project's own `uploads.collect` passes them by.
 
 ## Announcements
 
@@ -196,11 +210,12 @@ Then the files nobody keeps are erased.
 At every change, after the commit, plain text on stdout; never the text, the name or the address of a person:
 
 ```
-people-voice {"key":"my-app/17","project":"my-app","id":17,"page":"/claims","what":"message","state":"open"}
+people-voice {"key":"my-app/17","project":"my-app","id":17,"page":"/claims","what":"message","state":"open","voice":1}
 ```
 
-`project` is `stack.sentry.project` (without Sentry, the name in `package.json`), `page` the path without its query, `what` is `message` or
-`reply`, `state` is `open`, `taken` or `closed` (answered or done). Errors of the database reach Sentry and the log as their SQLSTATE only:
+`project` is `stack.sentry.project` (without Sentry, the name in `package.json`), `page` the path without its query, `what` is `message`,
+`reply` or `transcript`, `state` is `open`, `taken` or `closed` (answered or done), `voice` is the number of recordings of the whole message,
+replies included, with neither a transcript nor a failure. Errors of the database reach Sentry and the log as their SQLSTATE only:
 the text of a failed query carries its values.
 
 ## The command in the pod
@@ -214,20 +229,51 @@ bun server/voice.mjs take 17
 echo 'текст ответа' | bun server/voice.mjs answer 17
 ```
 
-It only writes rows: the log line, `changed` and `tell` are the server's, within a minute.
+It only writes rows: the log line, `changed` and `tell` are the server's, within a minute, one line for what came in it.
+
+Files and transcripts, for a program:
+
+```sh
+bun server/voice.mjs files 17 --json                      # JSON only: every file of the message and its replies
+echo 'что сказано' | bun server/voice.mjs transcript 17 <file id>   # a second call replaces it; empty text: no speech
+bun server/voice.mjs transcript 17 <file id> --failed      # cannot be read: nothing more is waited for
+```
+
+```json
+{
+  "files": [
+    {
+      "id": "…",
+      "kind": "voice",
+      "name": "…",
+      "mime": "audio/webm",
+      "bytes": 123,
+      "seconds": 41,
+      "url": "https://…",
+      "transcript": null
+    }
+  ]
+}
+```
+
+`kind` is `voice` or `file`; `seconds` and `transcript` are only of a voice message, `"failed": true` only of an unreadable one. `url` is
+signed for 15 minutes. `--failed` changes nothing on a recording that has a text; a text after `--failed` replaces the mark. The command
+signs addresses with the storage of the environment (`NUXT_DO_SPACES_*`): a pod without them gets the names of the missing variables.
+`show` prints file names and transcripts inside the frame of a person's words.
 
 ## Tables
 
 Schema `nuxt_stack_voice`; no foreign keys into the project's tables, a person is `text`.
 
-| Table                | Columns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `messages`           | `id integer` identity (by default), `person text`, `text text`, `page text` (the words of the menu, default `''`), `path text` (default `'/'`), `context jsonb` (`[{ icon?, label, value }]`), `files jsonb` (`[{ key, name, type, size }]`), `state text` (`open`, `taken`, `answered`, `done`), `created_at`, `taken_at`, `done_at timestamptz`, `done_version text`, `printed_at timestamptz` (when the log line was last due, default now), `signal boolean` (written past the server, default false) |
-| `replies`            | `id integer` identity, `message_id integer` (deleted with its message), `author text` (null: the command), `is_team boolean`, `text text`, `news_version text`, `created_at`, `read_at` (the author saw it), `told_at timestamptz`, `tell_tries integer`                                                                                                                                                                                                                                                  |
-| `seen`               | `person text` primary key, `version text` (`YYYY.MM.DD-N` only)                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `announcements`      | `id integer` identity, `version text`, `started_at`, `expires_at`, `ended_at timestamptz` (at most one row with null), `end_reason text` (`withdrawn`, `replaced`), `started_by text`                                                                                                                                                                                                                                                                                                                     |
-| `announcement_views` | `announcement_id integer`, `person text`, `seen_at timestamptz`; primary key of the first two                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `fulfilled`          | `message_id integer`, `version text`; primary key of both: an entry that has fulfilled a message                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Table                | Columns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `messages`           | `id integer` identity (by default), `person text`, `text text`, `page text` (the words of the menu, default `''`), `path text` (default `'/'`), `context jsonb` (`[{ icon?, label, value }]`), `state text` (`open`, `taken`, `answered`, `done`), `created_at`, `taken_at`, `done_at timestamptz`, `done_version text`, `printed_at timestamptz` (when the log line was last due, default now), `signal boolean` (written past the server, default false), `transcript_signal boolean` (the same of a transcript) |
+| `replies`            | `id integer` identity, `message_id integer` (deleted with its message), `author text` (null: the command), `is_team boolean`, `text text`, `news_version text`, `created_at`, `read_at` (the author saw it), `told_at timestamptz`, `tell_tries integer`                                                                                                                                                                                                                                                           |
+| `files`              | `id text` primary key (default `gen_random_uuid()::text`), `message_id integer` (deleted with its message), `reply_id integer` (null: a file of the message; deleted with its reply), `position integer` (default 0), `key text` unique (in the storage), `name text`, `type text`, `size bigint`, `seconds integer` (null: not a recording), `peaks jsonb` (`number[]`), `transcript text` (null: not read yet, `''`: no speech), `failed boolean` (default false)                                                |
+| `seen`               | `person text` primary key, `version text` (`YYYY.MM.DD-N` only)                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `announcements`      | `id integer` identity, `version text`, `started_at`, `expires_at`, `ended_at timestamptz` (at most one row with null), `end_reason text` (`withdrawn`, `replaced`), `started_by text`                                                                                                                                                                                                                                                                                                                              |
+| `announcement_views` | `announcement_id integer`, `person text`, `seen_at timestamptz`; primary key of the first two                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `fulfilled`          | `message_id integer`, `version text`; primary key of both: an entry that has fulfilled a message                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 ### Moving old rows in
 
@@ -235,8 +281,8 @@ Old messages and replies go in with `insert … select` in a migration after `vo
 the identity on afterwards. Mark old replies of the team read and told, or everyone gets letters about them.
 
 ```sql
-insert into nuxt_stack_voice.messages (id, person, text, page, path, context, files, state, created_at)
-select id, user_id::text, text, coalesce(page, ''), coalesce(path, '/'), '[]', '[]', case when closed then 'done' else 'open' end, created_at
+insert into nuxt_stack_voice.messages (id, person, text, page, path, context, state, created_at)
+select id, user_id::text, text, coalesce(page, ''), coalesce(path, '/'), '[]', case when closed then 'done' else 'open' end, created_at
 from old_feedback;
 select setval(pg_get_serial_sequence('nuxt_stack_voice.messages', 'id'), max(id)) from nuxt_stack_voice.messages;
 
@@ -244,10 +290,17 @@ insert into nuxt_stack_voice.replies (message_id, author, is_team, text, created
 select id, answered_by::text, true, answer, answered_at, now(), now()
 from old_feedback where answer is not null;
 
+insert into nuxt_stack_voice.files (message_id, key, name, type, size)
+select id, attachment_key, attachment_name, attachment_type, attachment_size
+from old_feedback
+where attachment_key is not null;
+
 insert into nuxt_stack_voice.seen (person, version)
 select user_id::text, last_seen_version from old_news_views
 where last_seen_version ~ '^\d{4}\.\d{2}\.\d{2}-\d{1,6}$';
 ```
 
-A moved open message prints its first log line an hour after the move. Files of moved messages are read by their `key` in the given
-`storage`; `forget` erases only those under `nuxt-stack/voice/<person>/`.
+A moved open message prints its first log line an hour after the move. `key` of a file is the key of the object in the storage of
+`defineVoice`, not its address. Deleting a row of `files`, however it goes (with its message, `voice.forget`, a `delete` of your own), hands the
+object to the next clean-up if it lies under `nuxt-stack/voice/`; an object elsewhere is never erased, so copy the old ones there if they
+are to go with their messages.
