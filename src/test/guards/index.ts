@@ -56,6 +56,7 @@ import {
   serverImportsGuard,
 } from './server-code.ts'
 import { floatingExpectsGuard, prePushGuard } from './test-code.ts'
+import { themeSwitchGuard } from './theme-switch.ts'
 
 export * from './api-routes.ts'
 export * from './auth-log.ts'
@@ -84,6 +85,7 @@ export * from './read-notice.ts'
 export * from './reload.ts'
 export * from './server-code.ts'
 export * from './test-code.ts'
+export * from './theme-switch.ts'
 
 /** The set that `stackGuards` runs. */
 export const STANDARD_GUARDS = {
@@ -144,6 +146,7 @@ export const STANDARD_GUARDS = {
   serviceAccountToken: serviceAccountTokenGuard,
   sharpMusl: sharpMuslGuard,
   shutdownBudget: shutdownBudgetGuard,
+  themeSwitch: themeSwitchGuard,
   vueSingletons: vueSingletonsGuard,
 }
 

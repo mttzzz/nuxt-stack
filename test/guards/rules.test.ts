@@ -105,6 +105,40 @@ const unused = (name: Name): Red => ({
 })
 
 const RED: Readonly<Record<Name, readonly Red[]>> = {
+  themeSwitch: [
+    ...(
+      [
+        ['<UColorModeButton />', '<UColorModeButton>'],
+        ['<u-color-mode-switch />', '<UColorModeSwitch>'],
+        ['<LazyUColorModeSelect />', '<UColorModeSelect>'],
+        ['<UDashboardSearch />', '<UDashboardSearch> offers the theme'],
+        ['<UContentSearch :color-mode="true" />', '<UContentSearch> offers the theme'],
+        ['<UButton @click="$colorMode.preference = \'dark\'" />', 'sets the theme'],
+        ['<USelect v-model="colorMode.preference" :items="modes" />', 'sets the theme'],
+        ['<UButton :on-click="() => (colorMode.preference = \'light\')" />', 'sets the theme'],
+      ] as const
+    ).map(([markup, says]) => ({
+      rule: 'the theme is switched in one place',
+      changes: screen(markup),
+      says: `${SCREEN}:2: ${says}`,
+    })),
+    {
+      rule: 'the theme is switched in one place',
+      changes: {
+        'app/composables/theme.ts': "export const toDark = () => {\n  useColorMode().preference = 'dark'\n}\n",
+      },
+      says: 'app/composables/theme.ts:2: sets the theme',
+    },
+    {
+      rule: 'the theme is switched in one place',
+      changes: {
+        [SCREEN]:
+          "<script setup lang=\"ts\">\nconst mode = useColorMode()\nmode.preference = mode.value === 'dark' ? 'light' : 'dark'\n</script>\n\n<template><p /></template>\n",
+      },
+      says: `${SCREEN}:3: sets the theme`,
+    },
+    unused('themeSwitch'),
+  ],
   apiRoutes: [
     ...(
       [
@@ -2323,6 +2357,44 @@ it.each<[string, Changes, Record<string, string>?]>([
   ],
 ])('idleRoutes is silent: %s', async (_, changes, except = {}) => {
   const rules = rulesOf('idleRoutes', broken.change(changes), { idleRoutes: { except } })
+  for (const check of Object.values(rules)) expect(await check()).toEqual([])
+})
+
+it.each<[string, Changes]>([
+  [
+    'the picture of each theme, and reading it',
+    screen(
+      '<div><UColorModeImage light="/a.svg" dark="/b.svg" /><p v-if="$colorMode.value === \'dark\'">{{ colorMode.preference }}</p></div>',
+    ),
+  ],
+  [
+    'comparing the preference, a comment and a string',
+    {
+      'app/composables/theme.ts':
+        "// colorMode.preference = 'dark'\nexport const isDark = () => useColorMode().preference === 'dark' || 'colorMode.preference = 1'\n",
+    },
+  ],
+  ['a search palette without the theme', screen('<UDashboardSearch :color-mode="false" />')],
+  [
+    "another object's preference",
+    {
+      [SCREEN]:
+        '<script setup lang="ts">\nconst form = reactive({ preference: \'\' })\nform.preference = \'mail\'\n</script>\n\n<template><USelect v-model="form.preference" /></template>\n',
+    },
+  ],
+  [
+    'a project without Nuxt UI',
+    { ...screen('<UColorModeButton />'), ...edit('package.json', '"@nuxt/ui": "^4.0.0",', '') },
+  ],
+])('themeSwitch is silent: %s', async (_, changes) => {
+  for (const check of Object.values(rulesOf('themeSwitch', broken.change(changes)))) expect(await check()).toEqual([])
+})
+
+it('themeSwitch: a place with a reason is left alone', async () => {
+  const root = broken.change(screen('<UColorModeButton />'))
+  const rules = rulesOf('themeSwitch', root, {
+    themeSwitch: { except: { [SCREEN]: 'the theme comes from the host app' } },
+  })
   for (const check of Object.values(rules)) expect(await check()).toEqual([])
 })
 
