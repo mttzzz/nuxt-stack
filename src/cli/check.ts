@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 import type { TestStack } from '../test/stack/index.ts'
-import { onlyFiles, type TestRunner, testRunnerOf } from './check-retry.ts'
+import { onlyFiles, type ScriptCommand, suiteCommands } from './check-retry.ts'
 import { type CheckSteps, checkSteps, expandScripts } from './check-steps.ts'
 
 const LOGS = '.tmp/check'
@@ -42,9 +42,11 @@ interface StepResult extends Partial<TestCounts> {
   flaky?: string[]
 }
 
-/** Suite summaries as `bun test` prints them. The «Ran …» line tells them apart from similar text printed by the tests themselves. */
+/** Suite summaries as `bun test` prints them, one of each command. The «Ran …» line tells them apart from similar text printed by the tests themselves. */
+const summariesOf = (output: string): string[] | null => output.match(/(?:^ *\d+ .+\n)+^Ran \d+ tests? across /gmu)
+
 function countTests(output: string): Partial<TestCounts> {
-  const summaries = output.match(/(?:^ *\d+ .+\n)+^Ran \d+ tests? across /gmu)
+  const summaries = summariesOf(output)
   if (summaries === null) return {}
   const total = (kind: string): number =>
     Array.from(summaries.join('\n').matchAll(new RegExp(`^ *(?<count>\\d+) ${kind}$`, 'gmu'))).reduce(
@@ -140,6 +142,12 @@ async function run(step: string, command: readonly string[] = [step]): Promise<S
 
 const fileOf = (name: string): string => name.split(' › ', 1)[0]!
 
+/** `sh` gets the text as an argument of its own: nothing in it is for `bun run` to read. */
+const runCommands = (step: string, commands: readonly string[]): Promise<StepResult> =>
+  run(step, ['sh', '-c', commands.join(' && ')])
+
+const quoted = (argument: string): string => `'${argument.replaceAll("'", String.raw`'\''`)}'`
+
 /** Every failure of the step is a test with a name, and there are few of them. A crash, an error outside the tests and
  *  a suite cut short are not: what they left unchecked nobody knows. */
 function isRetryable({ step, failed = 0, fails = [] }: StepResult): boolean {
@@ -147,15 +155,10 @@ function isRetryable({ step, failed = 0, fails = [] }: StepResult): boolean {
   return isNamed && failed <= MAX_RETRIED && !/^ *\d+ (?:errors?|not run)$/mu.test(readFileSync(logOf(step), 'utf8'))
 }
 
-/** The files of the failed tests once more, alone. Whole files: a test may need what the one before it did. */
-async function retry(first: StepResult, runner: TestRunner): Promise<StepResult> {
-  const { step, passed = 0, failed = 0, skipped = 0, skips = [], fails = [] } = first
+/** The green second try in place of the red first one. */
+function mended(first: StepResult, again: StepResult): StepResult {
+  const { passed = 0, failed = 0, skipped = 0, skips = [], fails = [], flaky = [] } = first
   const files = new Set(fails.map(fileOf))
-  const again = await run(`${step}:retry`, [step, ...onlyFiles(runner, files)])
-  const isMended = again.code === 0 && (again.passed ?? 0) >= failed
-  if (!isMended) return first
-  const flaky = [...new Set(fails)]
-  console.log(flaky.map((name) => `    прошёл со второго раза: ${name}`).join('\n'))
   /* After a failed test the rest of its file may have been left out, and the second time it ran. */
   const left = [
     ...skips.filter((name) => !files.has(fileOf(name))),
@@ -163,7 +166,7 @@ async function retry(first: StepResult, runner: TestRunner): Promise<StepResult>
   ]
   const made = skips.length - left.length
   return {
-    step,
+    step: first.step,
     code: 0,
     seconds: first.seconds + again.seconds,
     passed: passed + failed + made,
@@ -171,16 +174,49 @@ async function retry(first: StepResult, runner: TestRunner): Promise<StepResult>
     skipped: skipped - made,
     skips: left,
     fails: [],
-    flaky,
+    flaky: [...new Set([...flaky, ...fails])],
+  }
+}
+
+/** The files of the failed tests once more, alone, then the commands the failure kept from running. Whole files: a test may need what
+ *  the one before it did. */
+async function retry(first: StepResult, commands: readonly ScriptCommand[]): Promise<StepResult> {
+  const { step, failed = 0, fails = [] } = first
+  /* Every command of tests that has run left a summary, and the last of them failed. */
+  const ran = summariesOf(readFileSync(logOf(step), 'utf8'))?.length ?? 0
+  const at = commands.indexOf(commands.filter(({ runner }) => runner !== undefined)[ran - 1]!)
+  const { text, runner } = commands[at] ?? {}
+  if (text === undefined || runner === undefined) return first
+  const files = onlyFiles(runner, new Set(fails.map(fileOf)))
+  const again = await runCommands(`${step}:retry`, [[text, ...files.map(quoted)].join(' ')])
+  if (again.code !== 0 || (again.passed ?? 0) < failed) {
+    if ((again.passed ?? 0) + (again.failed ?? 0) === 0)
+      console.log('    второй раз эти тесты не нашлись: их файлы набор не берёт')
+    return first
+  }
+  const result = mended(first, again)
+  console.log(fails.map((name) => `    прошёл со второго раза: ${name}`).join('\n'))
+  const rest = commands.slice(at + 1).map((command) => command.text)
+  if (rest.length === 0) return result
+  const last = await runCommands(`${step}:rest`, rest)
+  return {
+    ...result,
+    code: last.code,
+    seconds: result.seconds + last.seconds,
+    passed: (result.passed ?? 0) + (last.passed ?? 0),
+    failed: last.failed ?? 0,
+    skipped: (result.skipped ?? 0) + (last.skipped ?? 0),
+    skips: [...(result.skips ?? []), ...(last.skips ?? [])],
+    fails: last.fails ?? [],
   }
 }
 
 /** One test that depends on luck must not hide behind another trouble: with anything else red there is nothing to save. */
-async function retryRed(steps: StepResult[], runners: Plan['runners']): Promise<void> {
+async function retryRed(steps: StepResult[], suites: Plan['suites']): Promise<void> {
   const red = steps.filter(({ code }) => code !== 0)
-  if (!red.every((result) => runners.has(result.step) && isRetryable(result))) return
+  if (!red.every((result) => suites.has(result.step) && isRetryable(result))) return
   /* oxlint-disable-next-line no-await-in-loop -- alone means alone */
-  for (const first of red) steps[steps.indexOf(first)] = await retry(first, runners.get(first.step)!)
+  for (const first of red) steps[steps.indexOf(first)] = await retry(first, suites.get(first.step)!)
 }
 
 /** This command holds the test stand, not the suite: with the suite it would stop, and the next one would start it again. */
@@ -216,7 +252,7 @@ function missingFiles(): string[] {
 interface Plan extends CheckSteps {
   needsNuxt: boolean
   /** Steps whose red tests get a second try. */
-  runners: ReadonlyMap<string, TestRunner>
+  suites: ReadonlyMap<string, readonly ScriptCommand[]>
 }
 
 function readPlan(isFull: boolean, isRetrying: boolean): Plan {
@@ -235,16 +271,16 @@ function readPlan(isFull: boolean, isRetrying: boolean): Plan {
       `package.json: в ${preparing.join(', ')} замените «bun --bun nuxt prepare» на «nuxt-stack prepare»: проверки идут разом, и .nuxt исчезал бы из-под соседних`,
     )
   }
-  const runners = new Map<string, TestRunner>()
+  const suites = new Map<string, ScriptCommand[]>()
   for (const step of isRetrying ? [...fast, ...heavy] : []) {
-    const runner = testRunnerOf(step, expandScripts(`bun run ${step}`, scripts, own))
-    if (runner !== undefined) runners.set(step, runner)
+    const commands = suiteCommands(step, scripts[step]!, (command) => expandScripts(command, scripts, own))
+    if (commands !== undefined) suites.set(step, commands)
   }
-  return { fast, heavy: isFull ? heavy : [], needsNuxt: calling(/\bnuxt-stack prepare\b/u).length > 0, runners }
+  return { fast, heavy: isFull ? heavy : [], needsNuxt: calling(/\bnuxt-stack prepare\b/u).length > 0, suites }
 }
 
 async function execute(
-  { fast, heavy, needsNuxt, runners }: Plan,
+  { fast, heavy, needsNuxt, suites }: Plan,
   loadStack: () => Promise<TestStack>,
 ): Promise<StepResult[]> {
   const steps: StepResult[] = []
@@ -264,13 +300,13 @@ async function execute(
     }
     for (const step of fast) started.set(step, runFast(step))
     steps.push(...(await Promise.all(started.values())))
-    await retryRed(steps, runners)
+    await retryRed(steps, suites)
   }
   if (isGreen() && heavy.length > 0 && existsSync('test/stack.ts')) steps.push(await raiseStand(loadStack))
   if (!isGreen()) return steps
   /* oxlint-disable-next-line no-await-in-loop -- the suites share one database */
   for (const step of heavy) steps.push(await run(step))
-  await retryRed(steps, runners)
+  await retryRed(steps, suites)
   return steps
 }
 

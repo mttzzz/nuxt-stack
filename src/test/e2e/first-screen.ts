@@ -203,6 +203,8 @@ export async function measureFirstScreen(page: playwright.Page, address: string,
     cdp.send('Fetch.enable'),
   ])
   await page.addInitScript(dropLater)
+  /* A socket opens and stays silent: what a neighbouring test has just written would come through it, and the page would ask for more. */
+  await page.routeWebSocket(/./u, () => {})
 
   const deadline = performance.now() + READY_TIMEOUT_MS
   await page.goto(address, { waitUntil: 'commit' })

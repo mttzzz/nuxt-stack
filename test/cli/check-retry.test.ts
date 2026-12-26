@@ -141,6 +141,39 @@ describe('--retry', () => {
     expect(code).toBe(1)
   })
 
+  it('a script of several commands goes on from the failed one, and those it kept from running are counted', async () => {
+    const project = createProject({
+      scripts: {
+        'test:unit': 'bun run first && bun run second && bun test ./test/unit/c.test.ts',
+        first: 'bun test ./test/unit/a.test.ts',
+        second: 'bun test ./test/unit/b',
+      },
+      files: {
+        'test/unit/a.test.ts': bunTest('a', GREEN),
+        'test/unit/b/it[1].test.ts': bunTest('b1', `${GREEN}${LUCKY}`),
+        'test/unit/b/other.test.ts': bunTest('b2', GREEN),
+        'test/unit/c.test.ts': bunTest('c', `${GREEN}it.skip('later', () => {})\n`),
+      },
+    })
+    const { code } = await run(project, ['check', '--retry'])
+
+    expect(ranOf(project)).toEqual(['a', 'b1', 'b1', 'b2', 'c'])
+    expect(project.result()).toMatchObject({
+      outcome: 'green',
+      steps: [
+        {
+          passed: 5,
+          failed: 0,
+          skipped: 1,
+          skips: ['test/unit/c.test.ts › later'],
+          fails: [],
+          flaky: [expect.stringContaining('it[1]')],
+        },
+      ],
+    })
+    expect(code).toBe(0)
+  })
+
   it('a fast suite mended the second time lets the heavy ones start', async () => {
     const project = createProject({
       scripts: { ...UNIT, 'test:integration': 'bun test ./test/integration' },
@@ -222,6 +255,36 @@ describe('--retry, Playwright', () => {
     expect(project.result().steps[1]).toMatchObject({ failed: 0, flaky: ['e2e/a.spec.ts › is lucky'] })
     expect(project.read('.tmp/tests').trim().split('\n').toSorted()).toEqual(['lucky', 'lucky', 'other'])
     expect(code).toBe(0)
+  })
+
+  it('two runs of Playwright in one script: only the failed one is repeated', async () => {
+    const project = portal('', {
+      'e2e/a.spec.ts': spec('a', `test('many @serial', () => { ${note('serial')} })\n${LUCKY_SPEC}`),
+      'e2e/b.spec.ts': spec('b', `test('other', () => { ${note('other')} })\n`),
+    })
+    project.write(
+      'package.json',
+      project
+        .read('package.json')
+        .replace(
+          '&& bun --bun playwright test',
+          "&& bun --bun playwright test --grep-invert '@serial' && bun --bun playwright test --grep @serial",
+        ),
+    )
+    const { code } = await run(project, ['check', '--full', '--retry'])
+
+    expect(project.result().steps[1]).toMatchObject({ passed: 3, failed: 0, flaky: ['e2e/a.spec.ts › is lucky'] })
+    expect(project.read('.tmp/tests').trim().split('\n').toSorted()).toEqual(['lucky', 'lucky', 'other', 'serial'])
+    expect(code).toBe(0)
+  })
+
+  it('the second try finds no tests: said in words, and the step stays red', async () => {
+    const project = portal("testIgnore: require('node:fs').existsSync('.tmp/lucky') ? '**' : []", {
+      'e2e/a.spec.ts': spec('a', LUCKY_SPEC),
+    })
+    const { code, output } = await run(project, ['check', '--full', '--retry'])
+    expect(output).toContain('второй раз эти тесты не нашлись')
+    expect(code).toBe(1)
   })
 
   it.each<[name: string, config: string, files: Record<string, string>]>([

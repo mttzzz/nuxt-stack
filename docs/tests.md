@@ -239,7 +239,8 @@ firstScreenTest(test, './test/first-screen.json', [
 - KB means the response body as the server served it: on the stand this is the size of the `.br` file. Data and images do not count toward the weight, but the page waits for them all the same.
 - Deferred work does not count: `prefetch` and everything that waits for idle time (`requestIdleCallback`, `onNuxtReady`), including the code of pages behind visible links —
   there is no idle time during the measurement. This is how Nuxt Icon loads the icon set for pages that have no icons, so also measure a page that has them. The measurement
-  will never see a screen that does not appear without idle time. Reports (`keepalive`, `sendBeacon`) are not sent at all. What a worker requests does not count either.
+  will never see a screen that does not appear without idle time. Reports (`keepalive`, `sendBeacon`) are not sent at all, and a socket
+  opens but says nothing: a frame about the record of a neighbouring test would make the page read again. What a worker requests does not count either.
 - Waits are counted in waves, not by the clock: everything the page has asked for is sent together, the next wave starts when the responses have arrived and the page
   has gone quiet. A busy machine does not change the number, there is no need to repeat the measurement. The exception is a request that the page itself delays with a timer of
   0.1–0.3 s: it lands sometimes in this wave, sometimes in the next.

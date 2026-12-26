@@ -1,5 +1,15 @@
 # Changes
 
+## 3.16.2
+
+Роботу: можно
+
+- **`nuxt-stack check --retry` handles a script of several commands** (`playwright test --grep-invert @serial && playwright test --grep @serial`): it repeats the red tests of the one that failed
+  and then runs those after it, which had not started at all. It used to hand the files to the last command only.
+- **When the second try finds no tests, it says so** instead of looking like a new failure.
+- **`firstScreenTest`: sockets open and stay silent.** A frame about a record of a neighbouring test made the page read again, and the number of waits changed from run to run. A socket silenced
+  in `prepare` for this can go.
+
 ## 3.16.1
 
 Роботу: можно

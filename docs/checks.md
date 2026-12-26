@@ -40,6 +40,7 @@ one for both suites.
 - **`--retry` is for a program that rolls versions out:** up to three failed tests of a suite (`test:unit`, `test:component`, `test:integration`, `test:e2e`) get a second try, their files whole
   and alone, after the other steps. Green the second time — the step is green, and the tests are named under `flaky`: they are to be mended, not forgotten. No second try when anything else is
   red, when the failure is not a named test (a crash, an error outside the tests) or when the suite stopped early. The log of the second try is `.tmp/check/<step>-retry.log`, the first one stays.
+  In a script of several commands (`… && …`) the second try begins with the one that failed, and those after it run for the first time.
   In your own hook leave the flag out: a test that depends on luck must be seen.
 - **A forgotten `.only` is an error:** tests run with `CI=1`, and Playwright with `forbidOnly`.
 - **«ПРОВЕРЕНО НЕ ВСЁ»** — this copy lacks files that git tracks: the lane does not carry documents to another machine, and the format of what is not there is always

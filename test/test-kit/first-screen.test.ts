@@ -64,6 +64,12 @@ const site: Record<string, string> = {
     new Audio('/api/endless')
     await fetch('/api/data')
     ${show}`,
+  '/live': `
+    const live = new WebSocket(location.origin.replace('http', 'ws') + '/api/live')
+    live.onmessage = () => fetch('/api/news')
+    await new Promise((done) => { live.onopen = done })
+    await fetch('/api/data')
+    ${show}`,
   '/observed': `
     fetch('/api/data')
     new IntersectionObserver((_, observer) => {
@@ -82,8 +88,11 @@ const siteServer = Bun.serve({
   port: 0,
   hostname: '127.0.0.1',
   idleTimeout: 0,
-  async fetch(request) {
+  /* Something has just happened in the portal. */
+  websocket: { open: (socket) => void socket.send('news'), message() {} },
+  async fetch(request, server) {
     const { pathname } = new URL(request.url)
+    if (pathname === '/api/live') return server.upgrade(request) ? undefined : new Response(null, { status: 400 })
     if (pathname === '/moved') return Response.redirect(new URL('/landed', request.url).href, 302)
     if (pathname === '/api/endless') {
       const isEvents = request.headers.get('accept') === 'text/event-stream'
@@ -363,6 +372,11 @@ describe('что считается ожиданием', () => {
     ['prefetch — нет, пока файл не понадобился экрану', '/menu', ['1 /menu', '2 /api/data', '3 /menu.js']],
     ['разрешение у чужого адреса (OPTIONS) — ещё одно', '/cross', ['1 /cross', '2 /api/data', '3 /api/data']],
     ['воркер и то, что просит он, — нет', '/worker', ['1 /worker', '2 /api/data']],
+    [
+      'a socket opens and says nothing: news of a neighbouring test are not the first screen',
+      '/live',
+      ['1 /live', '2 /api/data'],
+    ],
     [
       'поток событий и звук — да, но конца их не ждём',
       '/stream',

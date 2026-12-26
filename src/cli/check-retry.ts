@@ -1,13 +1,35 @@
-/* THE SECOND TRY of `nuxt-stack check --retry`: how to name the files of the failed tests to a script of the project. The
-   script is not parsed: arguments are only added to its end. */
+/* THE SECOND TRY of `nuxt-stack check --retry`: how to name the files of the failed tests to a script of the project. A script is a chain
+   of commands: arguments are added to the one that failed, and those after it, which have not run at all, follow as they are. */
 export type TestRunner = 'bun' | 'playwright'
 
-/** Undefined for a step that is not a test suite, and for one that mixes the two: the added arguments fit one of them. */
-export function testRunnerOf(step: string, command: string): TestRunner | undefined {
+/** A part of a script between two `&&`. */
+export interface ScriptCommand {
+  text: string
+  /** Undefined for a command that runs no tests. */
+  runner: TestRunner | undefined
+}
+
+/**
+ * The commands of a test suite. Undefined for a step that is not one, and for a script the second try cannot take apart.
+ * `expand` puts the text of a script in place of `bun run <name>`.
+ */
+export function suiteCommands(
+  step: string,
+  script: string,
+  expand: (command: string) => string,
+): ScriptCommand[] | undefined {
   if (!/^test:(?:unit|component|integration|e2e)$/u.test(step)) return undefined
-  const isBun = /\bbun (?:--bun )?test(?![\w:-])/u.test(command)
-  const isPlaywright = /\bplaywright test\b/u.test(command)
-  return isBun === isPlaywright ? undefined : isBun ? 'bun' : 'playwright'
+  const commands: ScriptCommand[] = []
+  for (const part of script.split('&&')) {
+    const text = part.trim()
+    /* Quotes that do not close: this `&&` stood inside them. What is left outside must be one plain command. */
+    if (/['"`;|&]/u.test(text.replaceAll(/'[^']*'|"[^"]*"/gu, ''))) return undefined
+    const runs = expand(text).match(/\bbun (?:--bun )?test(?![\w:-])|\bplaywright test\b/gu) ?? []
+    if (runs.length > 1) return undefined
+    const [run] = runs
+    commands.push({ text, runner: run === undefined ? undefined : run.startsWith('bun') ? 'bun' : 'playwright' })
+  }
+  return commands.some(({ runner }) => runner !== undefined) ? commands : undefined
 }
 
 /** Arguments that leave only these files of a suite; a suite with none of them fails. */
