@@ -19,7 +19,7 @@ Nothing changes until a project turns `stack.voice` on.
   - **A log line at every change** (`people-voice {…}`, never a word of the person), repeated every hour while nobody has answered, with the number of recordings not read yet, and `bun server/voice.mjs list | show | take | answer` in the pod.
   - `openVoice(message?)` opens the panel from the project's own button or search; `voice.move(from, to, tx?)` and `voice.forget(person, tx?)` for two logins of one person and a person deleted.
   - Optional: `/voice/announcement`, an entry shown once in a window, with its page for an administrator.
-  - The first screen grows by about 2.5 kB; the card, the panel and the pages come when they are opened.
+  - The first screen grows by about 3 kB; the card, the panel and the pages come when they are opened.
 - **`nuxt-stack check` keeps the weight of the first screens** in `.tmp/check/result.json`, field `firstScreen`, of a green run too: what a version adds is seen before it crosses the limit.
 - **Nothing unsent is lost to a reload of the package's own**: while something in the tab holds (files not sent, a recording that runs), neither a new version nor a lost chunk reloads it, and a page
   that cannot open says why.
