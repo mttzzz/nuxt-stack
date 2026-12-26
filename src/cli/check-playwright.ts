@@ -5,6 +5,13 @@ import { relative } from 'node:path'
 
 import type { Suite, TestCase } from '@playwright/test/reporter'
 
+/* The file Playwright can be asked to run. A test may be written elsewhere, by a helper of a package that a file of the project calls. */
+function fileOf(test: TestCase): string {
+  let suite: Suite | undefined = test.parent
+  while (suite !== undefined && suite.type !== 'file') suite = suite.parent
+  return relative('', (suite?.location ?? test.location).file)
+}
+
 const nameOf = (test: TestCase): string => test.titlePath().slice(3).join(' > ')
 
 export default class CheckReporter {
@@ -34,17 +41,17 @@ export default class CheckReporter {
   onEnd(): void {
     const skipped = this.#tests.filter((test) => test.outcome() === 'skipped')
     const failed = this.#tests.filter((test) => test.outcome() === 'unexpected')
-    for (const test of failed) console.log(`${relative('', test.location.file)}:\n(fail) ${nameOf(test)}`)
+    for (const test of failed) console.log(`${fileOf(test)}:\n(fail) ${nameOf(test)}`)
     for (const test of skipped) {
       const reason = test.annotations.find(({ type }) => type === 'skip' || type === 'fixme')?.description
       const words = reason === undefined ? '' : `: ${reason}`
-      console.log(`${relative('', test.location.file)}:\n(skip) ${nameOf(test)}${words}`)
+      console.log(`${fileOf(test)}:\n(skip) ${nameOf(test)}${words}`)
     }
     /* Playwright stopped before them (`maxFailures`, a failed setup project). The rest of a serial file is not counted:
        it goes with its own failed test. */
-    const broken = new Set(failed.map(({ location }) => location.file))
-    const left = skipped.filter((test) => test.expectedStatus !== 'skipped' && !broken.has(test.location.file)).length
-    const files = new Set(this.#tests.map(({ location }) => location.file)).size
+    const broken = new Set(failed.map(fileOf))
+    const left = skipped.filter((test) => test.expectedStatus !== 'skipped' && !broken.has(fileOf(test))).length
+    const files = new Set(this.#tests.map(fileOf)).size
     console.log(` ${this.#tests.length - skipped.length - failed.length} pass\n ${skipped.length} skip`)
     console.log(` ${failed.length} fail`)
     if (this.#errors > 0) console.log(` ${this.#errors} errors`)

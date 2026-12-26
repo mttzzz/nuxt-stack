@@ -108,15 +108,18 @@ const THEME: Theme = {
   inputMenu: comboboxTheme,
   table: { slots: { empty: inView, loading: inView } },
   /* With the package's `/sidebar/top` collapsed inside, the header is a column: taller than its fixed height, and without the side padding,
-     which leaves less than a button of 4rem. Other headers stay as they are. */
+     which leaves less than a button of 4rem. Other headers stay as they are. Collapsed, the padding of the body and the footer is Nuxt UI's own,
+     whatever the project gave the open sidebar: with more of it, often on a wide screen only, the mark of the open page is narrower than its
+     icon. `!`: a padding by the width of the window comes later in the styles. */
   dashboardSidebar: {
     slots: {
       header: 'has-data-[nuxt-stack-sidebar-top=collapsed]:h-auto has-data-[nuxt-stack-sidebar-top=collapsed]:px-0',
-      footer: 'in-data-[collapsed=true]:justify-center',
+      body: 'in-data-[collapsed=true]:px-4!',
+      footer: 'in-data-[collapsed=true]:px-4! in-data-[collapsed=true]:justify-center',
     },
   },
   /* Collapsed, everything stands in the middle of the sidebar. Nuxt UI puts the icons at the left edge of their boxes, which is the middle
-     only with its own padding: in a project that gave the sidebar less they stood off the line of the buttons above and below. */
+     only in a box as narrow as the sidebar leaves with its own padding. */
   dashboardSearchButton: { variants: { collapsed: { true: { base: 'justify-center' } } } },
   /* A collapsed menu is icons only, and Nuxt UI hides the words from a screen reader too. `block`: next to `sr-only` its `hidden` would stay.
      The list of a group is as high as the window lets it. */

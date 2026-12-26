@@ -1,5 +1,14 @@
 # Changes
 
+## 3.16.1
+
+Роботу: можно
+
+- **A collapsed sidebar keeps 1rem of padding at any width of the window.** With more of it, usually on a wide screen only, the mark of the open page was narrower than its icon. Now
+  the line `in-data-[collapsed=true]:px-4` in `ui.dashboardSidebar.slots` can really go: 3.16.0 said so too early.
+- **No logo in a collapsed sidebar:** draw it with `v-if="!collapsed"`. The documents used to leave it to the project.
+- **`nuxt-stack check --retry`** runs a failed test again when a helper has written it (`firstScreenTest`): it asked Playwright for the file of the helper and got "No tests found".
+
 ## 3.16.0
 
 Роботу: можно

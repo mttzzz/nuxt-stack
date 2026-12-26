@@ -211,6 +211,19 @@ describe('--retry, Playwright', () => {
     expect(code).toBe(0)
   })
 
+  it('a test written by a helper: the file that called it runs again', async () => {
+    const project = portal('', {
+      'kit/lucky.ts': spec('kit', `export const luckyTest = () => {\n${LUCKY_SPEC}}\n`),
+      'e2e/a.spec.ts': "import { luckyTest } from '../kit/lucky.ts'\nluckyTest()\n",
+      'e2e/b.spec.ts': spec('b', `test('other', () => { ${note('other')} })\n`),
+    })
+    const { code } = await run(project, ['check', '--full', '--retry'])
+
+    expect(project.result().steps[1]).toMatchObject({ failed: 0, flaky: ['e2e/a.spec.ts › is lucky'] })
+    expect(project.read('.tmp/tests').trim().split('\n').toSorted()).toEqual(['lucky', 'lucky', 'other'])
+    expect(code).toBe(0)
+  })
+
   it.each<[name: string, config: string, files: Record<string, string>]>([
     ['the run stopped before other files', 'maxFailures: 1', {}],
     [

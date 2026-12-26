@@ -165,10 +165,11 @@ describe.each(engines)('$name', ({ launch }) => {
   test.each([
     ['the padding of Nuxt UI', ''],
     ['less padding of the project', '&padding=p-2'],
+    ['more padding of the project on a wide screen', '&padding=px-2+sm:px-6'],
   ])(
-    'collapsed, %s: every icon from the header to the footer stands on one line, the middle',
+    'collapsed, %s: every icon from the header to the footer stands on one line, the middle, with room for the mark of the open page',
     async (_name, padding) => {
-      await open(`/sidebar?menus${padding}`)
+      await open(`/sidebar?menus${padding}`, { viewport: { width: 1920, height: 800 } })
       await collapsed()
       await page.mouse.move(700, 700)
       const middle = () =>
@@ -188,6 +189,11 @@ describe.each(engines)('$name', ({ launch }) => {
         })
       /* Two buttons of the header, the search, three entries of either menu, and the footer. */
       await until(middle, { count: 10, off: [] })
+      const widths = await sidebar()
+        .locator('[data-slot=body] [data-slot=link]')
+        .evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().width)))
+      expect(widths).toEqual(widths.map(() => 31))
+      expect(widths).toHaveLength(6)
     },
   )
 

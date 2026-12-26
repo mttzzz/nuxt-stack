@@ -68,8 +68,8 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 </template>
 ```
 
-- **The logo** goes into the slot. Whether it stays in a collapsed sidebar is your choice: what stays goes under the theme and is cut to 4rem. Open, it has
-  about 90 pixels at Nuxt UI's default width on a 1280 pixel window: draw it small, or give the sidebar a larger `default-size`.
+- **The logo** goes into the slot, and only while the sidebar is open: `v-if="!collapsed"`, as above. The slot is drawn collapsed too, for a button people need there (a search);
+  it goes under the theme and is cut to 4rem. Open, the logo has about 90 pixels at Nuxt UI's default width on a 1280 pixel window: draw it small, or give the sidebar a larger `default-size`.
 - **Collapsed**, the button that opens the sidebar keeps its height and the theme goes under it. No `ui.header` of your own is needed: remove the one that
   made a column.
 - **The menu** is `/sidebar/menu`: a vertical `UNavigationMenu` with its props, listeners and slots. Collapsed, an icon has a tooltip with its words, a
@@ -85,7 +85,7 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
   - **What was opened by hand stays open** through a collapse and an expand, and a menu that was collapsed when the page opened shows your `defaultOpen`
     groups: remove a `:key` of your own. Nothing is kept over a reload.
 - **Everything of a collapsed sidebar stands on one line, its middle:** the two buttons of the header, `UDashboardSearchButton`, the menu and the footer, whatever
-  padding you gave it. What you draw in the body yourself needs a middle of its own (`mx-auto`), a wide button of the footer `justify-center`.
+  padding you gave the open one: collapsed it is 1rem at any width of the window. What you draw in the body yourself needs a middle of its own (`mx-auto`), a wide button of the footer `justify-center`.
 - **Its height** is `--ui-header-height`, 4rem. If your pages have a lower bar, set it on the sidebar: `class="[--ui-header-height:3rem]"`.
 - **On a phone** the logo and the theme stand in the menu, beside its own toggle.
 - The sidebar has to be `collapsible`: in one that is not, the collapse button does nothing.
