@@ -8,6 +8,9 @@
   the deferred upload by the last line only, `//# debugId=…`, which the plugin takes off.
 - **`nuxt-stack check --retry`: up to three failed tests of a suite get a second try**, alone, and are named under `flaky` if it helped. For the version robot: one test that depends
   on luck no longer stops a rollout. Without the flag nothing changes. [docs/checks.md](docs/checks.md#all-checks-in-one-go-nuxt-stack-check).
+- **Component tests take several times less memory** (`/test/component`): Nuxt's auto-imports are found by the parser of Vue's own compiler, not by `unimport` with the native `oxc-parser`. In
+  `bun test --isolate` that addon kept the globals of every test file alive: 150 files took 6.5 GB in one worker, and the system killed workers without a word about the tests they
+  held. `unimport` can leave your `devDependencies` when you like.
 - `.tmp/check/result.json` names the failed tests too: `fails`, beside `skips`. `problem` of `compare` is one line, the end of the server's log goes to the screen only.
 
 ## 3.14.1

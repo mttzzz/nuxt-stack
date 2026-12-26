@@ -76,7 +76,7 @@ When it goes red, the error contains what the person would see: «служба �
 ## Component tests — `/test/component`
 
 A `bun test` preload: happy-dom and `.vue` files compiled as in Nuxt — the project's auto-imports and components come from `.nuxt`. You need your own
-`unimport`, `@happy-dom/global-registrator`, and `nuxt prepare` before the tests.
+`@happy-dom/global-registrator`, and `nuxt prepare` before the tests.
 
 ```ts
 // test/setup/component-preload.ts

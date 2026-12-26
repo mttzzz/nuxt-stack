@@ -145,7 +145,6 @@
     "srvx": "^1.0.11",
     "tailwindcss": "^4.0.0",
     "typescript": "^7.1.2",
-    "unimport": "^7.2.2",
     "vue": "^3.5.48",
     "zod": "^4.6.7"
   },
@@ -171,7 +170,6 @@
     "pg-boss": "^12.43.0",
     "postgres": "^4.3.0",
     "srvx": "^1.0.11",
-    "unimport": "^7.0.0",
     "vue": "^3.5.0",
     "zod": "^4.6.0"
   },
@@ -219,9 +217,6 @@
       "optional": true
     },
     "postgres": {
-      "optional": true
-    },
-    "unimport": {
       "optional": true
     },
     "zod": {

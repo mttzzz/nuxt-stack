@@ -12,7 +12,7 @@ setDefaultTimeout(120_000)
 let dir: string
 
 beforeAll(async () => {
-  dir = await installProject('component', ['unimport', '@happy-dom/global-registrator'])
+  dir = await installProject('component', ['@happy-dom/global-registrator'])
   /* Project packages that are not in the repository. */
   await cp(join(dir, 'vendor'), join(dir, 'node_modules'), { recursive: true })
   const prepared = await run(dir, ['bun', '--bun', 'node_modules/nuxt/bin/nuxt.mjs', 'prepare'], {
@@ -52,6 +52,13 @@ describe('компоненты собираются так же, как в Nuxt'
     expect(result).toMatchObject({ code: 0, passed: 22, failed: 0 })
   })
 
+  /* Bun keeps the globals of a test file alive for as long as a native addon it has loaded: with 150 files it is gigabytes. */
+  test('a file with components loads no native addon', async () => {
+    const result = await components(['native'])
+    expect(result.output).not.toContain('(fail)')
+    expect(result).toMatchObject({ code: 0, passed: 1 })
+  })
+
   test('таймеры из app/compat Nuxt — настоящие глобалы', async () => {
     const result = await components(['timers'])
     expect(result.output).not.toContain('(fail)')
@@ -84,7 +91,8 @@ describe('неготовый прелоад называет причину', ()
     expect(result).toMatchObject({ code: 1, passed: 0 })
   })
 
-  test.each(['unimport', '@happy-dom/global-registrator'])('у проекта нет %s', async (name) => {
+  test('у проекта нет happy-dom', async () => {
+    const name = '@happy-dom/global-registrator'
     const result = await without(name)
     expect(result.output).toContain(`нужен пакет «${name}» в самом проекте`)
     expect(result).toMatchObject({ code: 1, passed: 0 })

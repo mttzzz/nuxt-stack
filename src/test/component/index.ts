@@ -3,9 +3,9 @@ import { realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import type * as happyDom from '@happy-dom/global-registrator'
-import type * as unimport from 'unimport'
 import type * as vue from 'vue'
 
+import { injectAutoImports } from './auto-imports.ts'
 import { importProjectComponents, libraryComponent, linkComponents } from './components.ts'
 import { type AutoImport, isNuxtRuntime, isProjectFile, readComponents, readImports } from './nuxt.ts'
 import { type Compiler, compileSfc } from './sfc.ts'
@@ -110,7 +110,6 @@ export async function componentPreload({
   const projectRoot = realpathSync(root)
   const projectVue = await registerDom(projectRoot)
   const compiler: Compiler = await fromProject(projectRoot, 'vue/compiler-sfc', 'vue')
-  const { createUnimport } = await fromProject<typeof unimport>(projectRoot, 'unimport')
 
   const stubsPath = stubs === undefined ? undefined : resolve(projectRoot, stubs)
   const stubsModule: Record<string, unknown> = stubsPath === undefined ? {} : await import(stubsPath)
@@ -132,17 +131,16 @@ export async function componentPreload({
   runtime = { pristine, active: {} }
 
   const components = readComponents(projectRoot)
-  const vueImports = createUnimport({ imports, addons: { vueTemplate: true }, parser: 'oxc', injectAtEnd: true })
+  const byName = (list: readonly AutoImport[]) => new Map(list.map((item) => [item.as, item]))
+  const vueImports = byName(imports)
   /* A plain `.ts` sees no project directories beyond the named ones: otherwise the injected sign-in client would ride into every test. */
   const visible = tsDirs.map((directory) => `${join(projectRoot, directory)}/`)
-  const tsImports = createUnimport({
-    imports: imports.filter(
+  const tsImports = byName(
+    imports.filter(
       ({ from }) =>
         from === stubsPath || !isProjectFile(from) || visible.some((directory) => from.startsWith(directory)),
     ),
-    parser: 'oxc',
-    injectAtEnd: true,
-  })
+  )
 
   const appDirectory = `${join(projectRoot, 'app')}/`
   Bun.plugin({
@@ -166,9 +164,7 @@ export async function componentPreload({
         const code = compileSfc(compiler, path, await Bun.file(path).text())
         /* Nuxt itself does not inject auto-imports into third-party components either. */
         if (path.includes('/node_modules/')) return { contents: code, loader: 'ts' }
-        /* With a name ending in `.vue`, unimport would silently inject nothing from the script. */
-        const injected = await vueImports.injectImports(code, `${path}.ts`)
-        const linked = linkComponents(injected.code, components.project)
+        const linked = linkComponents(injectAutoImports(compiler, code, vueImports), components.project)
         return { contents: importProjectComponents(compiler, linked, components.project), loader: 'ts' }
       })
       /* All of the project's `.ts`, not only `app/`: test files name `#components` too. */
@@ -176,7 +172,7 @@ export async function componentPreload({
         { filter: new RegExp(`^${RegExp.escape(projectRoot)}/(?!.*node_modules/).+\\.ts$`, 'u') },
         async ({ path }) => {
           let code = await Bun.file(path).text()
-          if (path.startsWith(appDirectory)) ({ code } = await tsImports.injectImports(code, path))
+          if (path.startsWith(appDirectory)) code = injectAutoImports(compiler, code, tsImports)
           return { contents: importProjectComponents(compiler, code, components.project), loader: 'ts' }
         },
       )

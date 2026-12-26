@@ -11,7 +11,7 @@ setDefaultTimeout(120_000)
 let dir: string
 
 beforeAll(async () => {
-  dir = await installProject('component', ['unimport', '@happy-dom/global-registrator'])
+  dir = await installProject('component', ['@happy-dom/global-registrator'])
   await cp(join(dir, 'vendor'), join(dir, 'node_modules'), { recursive: true })
   await Promise.all(
     ['Checkbox', 'Empty', 'Table'].map((name) =>

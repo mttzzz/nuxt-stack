@@ -18,31 +18,31 @@ The package is TypeScript sources without a build: the project itself compiles t
 Required companions: `@sentry/bun`, `@sentry/core`, `@sentry/vite-plugin`, `srvx`, and `@sentry/vue` if Sentry also catches browser errors.
 The rest are only for what you connect:
 
-| Subpath                                                  | Also needed                                 |
-| -------------------------------------------------------- | ------------------------------------------- |
-| `/jobs`, `/jobs/migrate`                                 | `pg-boss`, `zod`                            |
-| `/migrate`, `/postgres`                                  | `postgres`, `drizzle-orm`                   |
-| `/redis`                                                 | `ioredis`                                   |
-| `/mail`                                                  | `nodemailer`                                |
-| `/better-auth`                                           | `better-auth`, `drizzle-orm`                |
-| `/sign-in/form`                                          | `@nuxt/ui`                                  |
-| `/forms/dispute`                                         | `@nuxt/ui`                                  |
-| `/tables/data-table`                                     | `@nuxt/ui`                                  |
-| `/tables/filter-bar`                                     | `@nuxt/ui`, `@internationalized/date`       |
-| `/tables/sortable-header`                                | `@nuxt/ui`                                  |
-| `/sidebar/menu`, `/sidebar/top`, `/sidebar/theme-button` | `@nuxt/ui`                                  |
-| `/test/stack`                                            | `postgres`                                  |
-| `stack.server.websocket`                                 | `crossws`                                   |
-| `/live`                                                  | `crossws`                                   |
-| `/live/redis`                                            | `crossws`, `ioredis`                        |
-| `/lists`                                                 | `drizzle-orm`, `zod`                        |
-| `/sessions`, `/operations`                               | `drizzle-orm`                               |
-| `/checks`, `/flows`, `/uploads`                          | `drizzle-orm`                               |
-| `/query`                                                 | `@tanstack/vue-query`                       |
-| `/query/notice`                                          | `@tanstack/vue-query`, `@nuxt/ui`           |
-| `/test/component`                                        | `unimport`, `@happy-dom/global-registrator` |
-| `/test/e2e`                                              | `@playwright/test`, except for the budget   |
-| `/test/inspect`                                          | `@playwright/test`, `axe-core` (contrast)   |
+| Subpath                                                  | Also needed                               |
+| -------------------------------------------------------- | ----------------------------------------- |
+| `/jobs`, `/jobs/migrate`                                 | `pg-boss`, `zod`                          |
+| `/migrate`, `/postgres`                                  | `postgres`, `drizzle-orm`                 |
+| `/redis`                                                 | `ioredis`                                 |
+| `/mail`                                                  | `nodemailer`                              |
+| `/better-auth`                                           | `better-auth`, `drizzle-orm`              |
+| `/sign-in/form`                                          | `@nuxt/ui`                                |
+| `/forms/dispute`                                         | `@nuxt/ui`                                |
+| `/tables/data-table`                                     | `@nuxt/ui`                                |
+| `/tables/filter-bar`                                     | `@nuxt/ui`, `@internationalized/date`     |
+| `/tables/sortable-header`                                | `@nuxt/ui`                                |
+| `/sidebar/menu`, `/sidebar/top`, `/sidebar/theme-button` | `@nuxt/ui`                                |
+| `/test/stack`                                            | `postgres`                                |
+| `stack.server.websocket`                                 | `crossws`                                 |
+| `/live`                                                  | `crossws`                                 |
+| `/live/redis`                                            | `crossws`, `ioredis`                      |
+| `/lists`                                                 | `drizzle-orm`, `zod`                      |
+| `/sessions`, `/operations`                               | `drizzle-orm`                             |
+| `/checks`, `/flows`, `/uploads`                          | `drizzle-orm`                             |
+| `/query`                                                 | `@tanstack/vue-query`                     |
+| `/query/notice`                                          | `@tanstack/vue-query`, `@nuxt/ui`         |
+| `/test/component`                                        | `@happy-dom/global-registrator`           |
+| `/test/e2e`                                              | `@playwright/test`, except for the budget |
+| `/test/inspect`                                          | `@playwright/test`, `axe-core` (contrast) |
 
 ## Configuration
 
