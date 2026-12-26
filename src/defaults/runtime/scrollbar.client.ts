@@ -186,8 +186,8 @@ function startThumbs(root: HTMLElement): void {
     pointed = null
   }
 
-  /* The bar under the pointer: in its strip, shown, and not covered, that is the event went to the content of its own box. A sideways bar is
-     only its thumb: its strip is the lower part of tabs and steps, and a press there beside the thumb is theirs. */
+  /* The bar under the pointer: shown, and not covered, that is the event went to the content of its own box. A bar is only its thumb: the rest
+     of the strip is content now, the edge of a row or the lower part of a tab, and a press there is theirs. */
   function barAt({ clientX, clientY, target }: PointerEvent): Thumb | undefined {
     const now = performance.now()
     return thumbs.find(({ isY, box, place, until }) => {
@@ -195,7 +195,7 @@ function startThumbs(root: HTMLElement): void {
       const across = place.edge - (isY ? clientX : clientY)
       const along = isY ? clientY : clientX
       if (across <= 0 || across > STRIP || along < place.from || along >= place.to) return false
-      return isY || (along >= place.at && along < place.at + place.length)
+      return along >= place.at && along < place.at + place.length
     })
   }
 
@@ -240,17 +240,8 @@ function startThumbs(root: HTMLElement): void {
       event.preventDefault()
       event.stopImmediatePropagation()
       isPressed = true
-      const { isY } = thumb
-      const box = thumb.box!
-      const { at, length } = thumb.place!
-      const along = isY ? event.clientY : event.clientX
-      if (along >= at && along < at + length) {
-        held = { thumb, grab: along - at }
-        box.setPointerCapture(event.pointerId)
-      } else {
-        const page = 0.9 * (isY ? box.clientHeight : box.clientWidth)
-        box.scrollBy({ [isY ? 'top' : 'left']: along < at ? -page : page })
-      }
+      held = { thumb, grab: (thumb.isY ? event.clientY : event.clientX) - thumb.place!.at }
+      thumb.box!.setPointerCapture(event.pointerId)
     },
     { capture: true },
   )

@@ -245,7 +245,7 @@ describe('classic scrollbars', () => {
     expect(await page.evaluate(() => scrollY)).toBe(0)
   })
 
-  test('the thumb drags, a press on the track pages, and the content under them gets neither', async () => {
+  test('the thumb drags and the content under it hears nothing; a press beside it goes to the content', async () => {
     await open()
     const box = await rectOf('box')
     const cursor = () => page.getByTestId('inner').evaluate((element) => getComputedStyle(element).cursor)
@@ -258,20 +258,18 @@ describe('classic scrollbars', () => {
     const dragged = await scrolledTo('box')
     expect(dragged).toBeCloseTo(208, -1)
 
-    await page.mouse.click(box.right - 5, box.bottom - 10)
-    const paged = await scrolledTo('box')
-    expect(paged - dragged).toBeCloseTo(142, -1)
-    await frames()
-    await page.mouse.click(box.right - 5, box.y + 8)
-    expect(await scrolledTo('box')).toBeCloseTo(dragged, -1)
-    expect(await page.getByTestId('clicks').innerText()).toBe('0')
+    await page.mouse.click(box.right - 5, box.y + 70)
+    expect(await page.getByTestId('clicks').innerText(), 'a press on the thumb').toBe('0')
     expect(await page.evaluate(() => String(getSelection()))).toBe('')
 
     /* A click from the keyboard after a press on the bar is the content's. */
     await page.getByTestId('inner').locator('button').first().press('Enter')
     expect(await page.getByTestId('clicks').innerText()).toBe('1')
-    await page.mouse.click(box.x + 60, box.y + 60)
-    expect(await page.getByTestId('clicks').innerText()).toBe('2')
+    await reach(box, box.height - 6)
+    const before = await scrolledTo('box')
+    await page.mouse.click(box.right - 5, box.bottom - 6)
+    expect(await page.getByTestId('clicks').innerText(), 'a press at the very edge, below the thumb').toBe('2')
+    expect(await scrolledTo('box')).toBe(before)
     expect(await cursor()).toBe('auto')
   })
 
@@ -328,7 +326,7 @@ describe('classic scrollbars', () => {
     await page.mouse.up()
   })
 
-  test('in a dialog the thumb drags and pages, and the dialog stays with its focus', async () => {
+  test('in a dialog the thumb drags, and the dialog stays with its focus', async () => {
     await open()
     const body = await openDialog()
     const state = () =>
@@ -340,10 +338,7 @@ describe('classic scrollbars', () => {
     await page.mouse.move(body.x + 40, body.y + 120)
     await frames()
     await dragBy(0, 60, { x: body.right - 5, y: body.y + 10 })
-    const { scrolled } = await state()
-    expect(scrolled).toBeGreaterThan(50)
-    await page.mouse.click(body.right - 5, body.bottom - 10)
-    expect((await state()).scrolled).toBeGreaterThan(scrolled + 200)
+    expect((await state()).scrolled).toBeGreaterThan(50)
     expect((await state()).focus).toBe(focus)
     await page.waitForTimeout(300)
     expect(await page.locator('[role=dialog][data-state=open]').count()).toBe(1)
@@ -364,8 +359,8 @@ describe('classic scrollbars', () => {
       await dragBy(0, 40, { x: box.right - 5, y: box.y + 12 })
       const dragged = await scrolled()
       expect(dragged).toBeGreaterThan(50)
-      await page.mouse.click(box.right - 5, box.bottom - 10)
-      expect(await scrolled()).toBeGreaterThan(dragged)
+      await page.mouse.click(box.right - 5, box.y + 52)
+      expect(await scrolled()).toBe(dragged)
       await page.waitForTimeout(300)
       expect(await content.count()).toBe(1)
       expect(await page.getByTestId('picked').innerText()).toBe('- -')

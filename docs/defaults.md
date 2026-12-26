@@ -53,8 +53,7 @@ What a project does not need to write in `nuxt.config.ts`: the module sets it it
 - **Scrollbars** are thin, in the color of muted text, on everything that scrolls, and take no room. Where the system draws them over the
   content (macOS with a trackpad, iOS, Android) they are its own. Where it draws classic ones (Windows, a Mac with a mouse), Chromium and
   Safari get theirs hidden and one thumb per axis over the container under the pointer or being scrolled, gone a second later. It is dragged
-  with the mouse; a press on the strip above or below it turns a page, while beside a sideways thumb a press reaches what is there: the lower
-  part of a tab. Firefox keeps the thin native ones.
+  with the mouse; a press beside it reaches the content there. Firefox keeps the thin native ones.
   - One place: `[scrollbar-width:none]` hides its bar, `[scrollbar-width:thin]` keeps the native one, which takes room. A textarea gets the
     thumb even with `none`. A box of your own with `resize` needs `thin`: its corner is as large as the native bar.
   - A native `<dialog>` and a popover keep the thin native bars: they lie above the thumbs.
