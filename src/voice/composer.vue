@@ -259,7 +259,6 @@ defineExpose({ focus })
             :icon="MicIcon"
             label="Голосом"
             :disabled="letter.isSending || disabled || isFull || recording !== undefined"
-            :title="recording ? 'Идёт другая запись' : undefined"
             :loading="isAsking"
             color="neutral"
             variant="ghost"

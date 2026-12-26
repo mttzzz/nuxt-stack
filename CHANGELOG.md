@@ -10,13 +10,19 @@ Nothing changes until a project turns `stack.voice` on.
   `stack.voice: { news: 'changelog' }`, `server/voice.ts` with `defineVoice`, the migrator step `voiceSchema`, `<VoiceMenu />` in the sidebar's footer.
   - **News are files in git**, checked and rendered at build time. The line shows a dot while there is something unread, the card beside it the newest entries with a link to the page where it
     works, `/voice/feed` is the whole feed. An entry can be for some people only.
-  - **A message is one field.** The page, the screen, the theme, the build and what the project names attach themselves, each with a cross; files by a button, a drop or Ctrl+V. The answers come
+  - **A message is one field.** The page, the screen, the theme, the build and what the project names attach themselves, each with a cross. The answers come
     to the same panel, with a dot; an answer unread for two minutes goes to the project's `tell` in one transaction, for a letter or Telegram.
+  - **Many files and the person's voice**, once `defineVoice` has a `storage`: up to 30 files of any kind (200 MB each, 500 MB together) by a button, a drop or Ctrl+V, pictures as small copies; a recording
+    up to ten minutes that goes on while the panel is shut and pages change. A machine outside may read recordings: `bun server/voice.mjs files <id> --json` and `transcript <id> <file>`; the words
+    then stand under the recording for both sides.
   - **`/voice/inbox` is for those who answer.** An entry with `answers: 17` closes message 17 once it is live and tells its author.
-  - **A log line at every change** (`people-voice {…}`, never a word of the person), repeated every hour while nobody has answered, and `bun server/voice.mjs list | show | take | answer` in the pod.
+  - **A log line at every change** (`people-voice {…}`, never a word of the person), repeated every hour while nobody has answered, with the number of recordings not read yet, and `bun server/voice.mjs list | show | take | answer` in the pod.
   - Optional: `/voice/announcement`, an entry shown once in a window, with its page for an administrator.
   - The first screen grows by about 2.5 kB; the card, the panel and the pages come when they are opened.
 - **`nuxt-stack check` keeps the weight of the first screens** in `.tmp/check/result.json`, field `firstScreen`, of a green run too: what a version adds is seen before it crosses the limit.
+- **Nothing unsent is lost to a reload of the package's own**: while something in the tab holds (files not sent, a recording that runs), neither a new version nor a lost chunk reloads it, and a page
+  that cannot open says why.
+- `/uploads`: a purpose may limit what one person uploads in a day and never writes, `unwritten: { files, maxMb }`.
 - `/uploads`: files of the package's own parts (purposes `nuxt-stack/…`) are cleaned by those parts, `collect` passes them by.
 
 ## 3.16.3

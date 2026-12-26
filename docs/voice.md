@@ -84,6 +84,15 @@ const attach = () => (period.value ? [{ icon: 'i-lucide-calendar', label: 'Пе�
   `voiceKeys.summary`, which reads again everything of voice that is on screen.
 - Peers: `vue`, `nuxt`, `@nuxt/ui`, `@tanstack/vue-query` (the portal installs `VueQueryPlugin` itself).
 
+### Files and voice in the panel
+
+- A message and «Дописать…» take up to 30 files of any kind (200 MB each, 500 MB together) when the server has a `storage`; without it there are no buttons of files or voice.
+  Files come by «Файлы», by a drop onto the panel and by a paste. Pictures are shown as small copies decoded one at a time; what the browser cannot draw (HEIC in Chrome) is a row.
+- «Голосом» records up to ten minutes (`webm/opus`, else `mp4`). The recording belongs to the draft, not to the panel: the panel may be closed and pages changed meanwhile, the line of the menu shows a red dot and the time and opens the panel.
+  Without `MediaRecorder` or on a page that is not secure there is no button and no word about voice in the head of the panel. A sign-out ends the recording and lets the microphone go.
+- A sent recording has a player; while its words are not read yet (`transcript: null`) and the message is younger than ten minutes, the list asks again every ten seconds.
+- The words of a draft survive a reload, files and recordings cannot: while they wait, leaving the page asks in the browser's words, and the package's own reload into a new version or after a lost chunk does not happen (`/version`, `deploy-guard`); a page that cannot open says why.
+
 ## The pages and the window
 
 The package brings the content; the portal keeps the route, the header, the title and the permission. All of them need the vue-query client of

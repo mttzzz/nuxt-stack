@@ -654,6 +654,18 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
     html: '<main></main>',
     script: () => kit.cardList({ isKept: true }),
   },
+  /* The mark «read» of `/voice` goes by itself with what the person does, and its failure is nobody's news. */
+  '/ok-background-write': {
+    html: page(
+      'Сообщения',
+      '<input id="text" aria-label="Сообщение"><button id="send">Отправить</button><p id="place"></p>',
+    ),
+    script: () =>
+      kit.on('send', 'click', () => {
+        kit.show('place', 'Ответ команды: сделаем на неделе')
+        void fetch('/api/voice/messages/read', { method: 'POST', body: '{}' }).catch(() => {})
+      }),
+  },
   /* The year and the calendar button are one field, as in Nuxt UI: it is left when the focus leaves both, not on Tab to the button. */
   '/ok-year-group': {
     html: page(

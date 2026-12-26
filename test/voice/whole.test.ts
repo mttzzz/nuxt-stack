@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaul
 import { cp } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { Browser, BrowserContext, Page } from 'playwright-core'
+import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 
 import { engines } from '../errors/helpers/browsers.ts'
 import { until } from '../jobs/until.ts'
@@ -179,7 +179,7 @@ describe.each(engines)('$name', ({ launch }) => {
     await panel
       .locator('input[type=file]')
       .setInputFiles({ name: 'снимок.png', mimeType: 'image/png', buffer: picture })
-    await panel.getByText('снимок.png').waitFor()
+    await panel.getByText('1 файл').waitFor()
     await panel.getByRole('button', { name: 'Отправить' }).click()
     await panel.getByText('Отправлено', { exact: true }).first().waitFor()
     const [sent] = await database.client`select * from nuxt_stack_voice.messages`
@@ -189,16 +189,17 @@ describe.each(engines)('$name', ({ launch }) => {
       page: 'Транзакции',
       path: '/transactions?month=12',
     })
-    expect(sent!.files).toHaveLength(1)
+    const [picked] = await database.client`select id from nuxt_stack_voice.files where message_id = 1`
+    const address = `${server.origin}/api/voice/files/${String(picked!.id)}`
     expect(sent!.context).toContainEqual(expect.objectContaining({ label: 'Период', value: 'Декабрь 2026' }))
 
     const boss = await open('boss', '/inbox')
     await boss.getByText('Не хватает отбора по модели').waitFor()
     await boss.getByText('Анна Кравец').waitFor()
-    const file = await boss.context().request.get(`${server.origin}/api/voice/files/1/0`)
+    const file = await boss.context().request.get(address)
     expect(file.headers()['content-type']).toBe('image/png')
     const stranger = await open('boris')
-    expect((await stranger.context().request.get(`${server.origin}/api/voice/files/1/0`)).status()).toBe(404)
+    expect((await stranger.context().request.get(address)).status()).toBe(404)
     await boss.getByRole('button', { name: 'Ответить' }).click()
     await boss.getByPlaceholder(/./u).last().fill('Сделаем на этой неделе')
     await boss.keyboard.press('Control+Enter')
@@ -256,5 +257,93 @@ describe.each(engines)('$name', ({ launch }) => {
     await anna.reload()
     await anna.waitForTimeout(2500)
     expect(await window.count()).toBe(0)
+  })
+})
+
+/* The microphone of this Chromium is a beep a second; the other engine has none. */
+describe('a voice message', () => {
+  let browser: Browser
+  beforeAll(async () => {
+    browser = await chromium.launch({
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    })
+    await database.reset()
+    server = await start(POD)
+  })
+  afterAll(async () => {
+    await browser.close()
+    await stop(server)
+  })
+
+  /** The command as the pod has it: one file, the environment of the server. */
+  async function command(input: string, ...args: string[]): Promise<string> {
+    const child = Bun.spawn(['bun', '.output/server/voice.mjs', ...args], {
+      cwd: dir,
+      env: { ...process.env, POSTGRES_URL: database.url, ...storageEnv },
+      stdin: new Blob([input]),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    const [output, errors, code] = await Promise.all([
+      Bun.readableStreamToText(child.stdout),
+      Bun.readableStreamToText(child.stderr),
+      child.exited,
+    ])
+    expect([code, errors]).toEqual([0, ''])
+    return output
+  }
+
+  test('said while walking through the portal, read by a machine, heard and read by both sides', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ru-RU' })
+    await context.addCookies([{ name: 'user', value: 'anna', url: server.origin }])
+    const page = await context.newPage()
+    page.setDefaultTimeout(15_000)
+    await page.goto(`${server.origin}/transactions`)
+    const line = page.locator('[data-voice-line=say]')
+    const panel = page.getByRole('dialog', { name: 'Сказать, что неудобно' })
+    await line.click()
+    await panel.getByRole('button', { name: 'Голосом' }).click()
+    await panel.getByRole('button', { name: 'Готово' }).waitFor()
+    /* The panel is shut and another page is opened: the recording goes on. */
+    await page.keyboard.press('Escape')
+    await page.getByRole('link', { name: 'Чаты' }).click()
+    await line.getByText('0:03').waitFor()
+    await line.click()
+    await panel.getByRole('button', { name: 'Готово' }).click()
+    await panel.getByRole('button', { name: /^Слушать запись/u }).waitFor()
+    await panel.locator('input[type=file]').setInputFiles(
+      Array.from({ length: 12 }, (_, at) => ({
+        name: `строка ${String(at + 1)}.csv`,
+        mimeType: 'text/csv',
+        buffer: Buffer.from(`${String(at)};накладная`),
+      })),
+    )
+    await panel.getByText(/^Запись и 12 файлов/u).waitFor()
+    await panel.getByRole('button', { name: 'Отправить' }).click()
+    await panel.getByText('Расшифровываем…').waitFor()
+
+    const { files } = JSON.parse(await command('', 'files', '1', '--json')) as {
+      files: { id: string; kind: string; mime: string; bytes: number; seconds: number; url: string; transcript: null }[]
+    }
+    expect(files.map(({ kind }) => kind)).toEqual(['voice', ...Array.from({ length: 12 }, () => 'file')])
+    const [voice] = files
+    expect(voice!.mime).toBe('audio/webm;codecs=opus')
+    expect(voice!.seconds).toBeWithin(3, 9)
+    const sound = new Uint8Array(await (await fetch(voice!.url)).arrayBuffer())
+    expect(sound).toHaveLength(voice!.bytes)
+    /* EBML: what a machine recognises as webm. */
+    expect(sound.subarray(0, 4)).toEqual(Uint8Array.of(0x1a, 0x45, 0xdf, 0xa3))
+
+    await command('Не видно, какие накладные подписаны.\n', 'transcript', '1', voice!.id)
+    /* Nobody reloads anything: the panel asks by itself. */
+    await panel.getByText('Не видно, какие накладные подписаны.').waitFor({ timeout: 30_000 })
+    await panel.getByText('расшифровано автоматически').waitFor()
+
+    await panel.getByRole('button', { name: /^Слушать запись/u }).click()
+    await reach(
+      () => page.evaluate(() => Array.from(document.querySelectorAll('audio'), (audio) => audio.currentTime)),
+      (times) => times.some((time) => time > 0.5),
+    )
+    await context.close()
   })
 })

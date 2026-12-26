@@ -83,8 +83,11 @@ async function listen(window: InspectWindow, usual: ReadonlySet<string>, ms: num
   return [...said].join(' ')
 }
 
+/* Marks «read» and «seen» of the package's own `/voice`: they go by themselves, and their failure is silent on purpose. */
+const MARKS = /^POST \/api\/voice\/(?:seen|messages\/read|announcements\/\d+\/shown)$/u
+
 const writesOf = (window: InspectWindow, from: number): string[] =>
-  window.asked.slice(from).filter((request) => !/^(?:GET|HEAD|OPTIONS) /u.test(request))
+  window.asked.slice(from).filter((request) => !/^(?:GET|HEAD|OPTIONS) /u.test(request) && !MARKS.test(request))
 
 /** A write refusal with no words, or with words meant for a developer. */
 function wordsVerdict(rule: string, button: Spot, said: string, request: string): Finding[] {

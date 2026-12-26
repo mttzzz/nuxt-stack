@@ -61,7 +61,5 @@ test.each(['/transactions', '/transactions?voice=2'])('inspect finds nothing on 
     },
   )
   expect(failures).toEqual([])
-  /* Marking replies as read is a write nobody asked for: it fails in silence by design, and its moment may fall into a press. */
-  const found = seen.filter(({ what }) => !what.startsWith('POST /api/voice/messages/read;'))
-  expect(found.map(({ step, rule, where, what }) => [step, rule, where, what])).toEqual([])
+  expect(seen.map(({ step, rule, where, what }) => [step, rule, where, what])).toEqual([])
 })
