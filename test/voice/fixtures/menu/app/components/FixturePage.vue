@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { openVoice } from '@mttzzz/nuxt-stack/voice/client'
+
 const route = useRoute()
 const TITLES: Record<string, string> = {
   '/': 'Главная',
@@ -24,6 +26,13 @@ const ROWS = [
       <UDashboardNavbar :title="title" />
     </template>
     <template #body>
+      <!-- `?own`: a portal with a button of its own, to a message when it names one. -->
+      <UButton
+        v-if="route.query.own !== undefined"
+        label="Своя кнопка"
+        class="self-start"
+        @click="openVoice(Number(route.query.own) || undefined)"
+      />
       <ul class="divide-y divide-default text-sm text-muted">
         <li
           v-for="[when, what, sum] in ROWS"

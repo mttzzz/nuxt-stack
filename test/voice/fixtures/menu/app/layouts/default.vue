@@ -9,6 +9,8 @@ const route = useRoute()
 /* `?announce`: a portal that announces. Not in the first screen: its weight is not the menu's. */
 const Announcement = defineAsyncComponent(() => import('@mttzzz/nuxt-stack/voice/announcement'))
 const isAnnouncing = 'announce' in route.query
+/* `?after`: a layout that draws the page before its sidebar. */
+const isAfter = 'after' in route.query
 /* What the portal has on the screen besides the page itself. */
 const attach = () =>
   route.path === '/transactions' ? [{ icon: 'i-lucide-calendar', label: 'Период', value: 'Декабрь 2026' }] : []
@@ -16,6 +18,7 @@ const attach = () =>
 
 <template>
   <UDashboardGroup>
+    <slot v-if="isAfter" />
     <UDashboardSidebar
       collapsible
       :default-size="20"
@@ -45,7 +48,7 @@ const attach = () =>
         />
       </template>
     </UDashboardSidebar>
-    <slot />
+    <slot v-if="!isAfter" />
     <Announcement
       v-if="isAnnouncing"
       :pages="PAGES"

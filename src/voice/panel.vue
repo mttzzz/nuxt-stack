@@ -5,6 +5,7 @@
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useAppConfig, useRoute, useRuntimeConfig } from 'nuxt/app'
 import {
+  type Component,
   computed,
   type MaybeRefOrGetter,
   nextTick,
@@ -16,10 +17,11 @@ import {
   watch,
 } from 'vue'
 
-import { UButton, UFormField, USelect, USlideover } from '#components'
+import { UButton, UFormField, UIcon, USelect, USlideover } from '#components'
 
 import { createFailureText } from '../errors/index.ts'
 import { rememberSaid } from '../errors/said.ts'
+import { ScreenIcon, TagIcon } from '../icons.ts'
 import { useOperation } from '../operations/client.ts'
 import { OWN_VISIT } from '../people/visit.ts'
 import { readAfterWrite } from '../query/index.ts'
@@ -145,9 +147,24 @@ function address(): string {
   return seen.length > 500 ? seen.split(/[?#]/u, 1)[0]!.slice(0, 500) : seen
 }
 
-/* «ПРИЛОЖИТСЯ САМО»: what is on the screen at the opening of the panel. */
-const collected = shallowRef<readonly VoiceAttachment[]>([])
-const shown = computed(() => collected.value.filter(({ label }) => !draft.value.removed.includes(label)))
+/* «ПРИЛОЖИТСЯ САМО»: what is on the screen at the opening of the panel. The portal's lines describe the page on the screen: with another page
+   chosen, or «Весь портал», they do not go. A screen that is no page of the menu and has none before it is «Весь портал» itself. */
+type Line = VoiceAttachment & { drawn?: Component }
+const collected = shallowRef<{ page: readonly Line[]; own: readonly Line[] }>({ page: [], own: [] })
+const isAboutScreen = computed(() => about.value === (here.value?.to ?? (back.value ? undefined : WHOLE)))
+const shown = computed(() =>
+  [...(isAboutScreen.value ? collected.value.page : []), ...collected.value.own].filter(
+    ({ label }) => !draft.value.removed.includes(label),
+  ),
+)
+
+/* A redirect of the portal changes the screen under an open panel: what attaches itself is taken from the screen that stays. */
+watch(
+  () => route.path,
+  () => {
+    if (isOpen.value) collect()
+  },
+)
 
 /* Others name Chrome and Safari too: they come first. */
 const BROWSERS = [
@@ -163,15 +180,18 @@ function collect(): void {
   const { userAgent } = navigator
   const [pattern, name] = BROWSERS.find(([known]) => known.test(userAgent)) ?? []
   const browser = pattern ? `${name} ${pattern.exec(userAgent)!.groups!.major}` : 'браузер не назван'
-  const release = config.public.sentry?.release ?? config.app.buildId
+  /* A release set to nothing is no release. */
+  const release = config.public.sentry?.release || config.app.buildId
   /* A commit or a UUID whole is noise: its start names the build. */
   const build = /^[\da-f-]{16,}$/iu.test(release) ? release.slice(0, 8) : release
   const theme = document.documentElement.classList.contains('dark') ? 'тёмная' : 'светлая'
-  collected.value = [
-    ...(toValue(attach) ?? []).slice(0, CONTEXT_MAX - 2),
-    { label: 'Экран', value: `${window.innerWidth}×${window.innerHeight}, ${theme} тема` },
-    { label: 'Версия', value: `${build}, ${browser}` },
-  ]
+  collected.value = {
+    page: (toValue(attach) ?? []).slice(0, CONTEXT_MAX - 2),
+    own: [
+      { label: 'Экран', value: `${window.innerWidth}×${window.innerHeight}, ${theme} тема`, drawn: ScreenIcon },
+      { label: 'Версия', value: [build, browser].filter(Boolean).join(', '), drawn: TagIcon },
+    ],
+  }
 }
 
 /* SENDING. */
@@ -434,6 +454,15 @@ const events = {
                 :key="line.label"
                 class="flex items-center gap-2 py-0.5 ps-3 pe-1"
               >
+                <UIcon
+                  v-if="line.drawn ?? line.icon"
+                  :name="line.drawn ?? line.icon!"
+                  class="size-4 shrink-0 text-muted"
+                />
+                <span
+                  v-else
+                  class="size-4 shrink-0"
+                />
                 <span class="w-20 shrink-0 text-muted">{{ line.label }}</span>
                 <span class="min-w-0 flex-1 wrap-anywhere text-highlighted">{{ line.value }}</span>
                 <UButton
