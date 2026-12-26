@@ -92,7 +92,7 @@ afterAll(async () => {
 const start = (extra: Record<string, string> = {}): Promise<RunningServer> =>
   startServer(dir, { POSTGRES_URL: database.url, ...storageEnv, ...extra })
 /* A pod of the cluster, where the tick goes; without this the server is a test stand. */
-const POD = { KUBERNETES_SERVICE_HOST: '10.0.0.1' }
+const POD = { SENTRY_DISABLED: '0' }
 
 /** Reads until the value is the wanted one. */
 const reach = <T>(read: () => Promise<T>, isWanted: (value: T) => boolean): Promise<T> =>

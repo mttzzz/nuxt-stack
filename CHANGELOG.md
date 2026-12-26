@@ -1,5 +1,23 @@
 # Changes
 
+## 3.17.0
+
+Роботу: можно
+
+Nothing changes until a project turns `stack.voice` on.
+
+- **New: `/voice`, «Что нового» and «Сказать, что неудобно»**, two lines at the bottom of the sidebar and what stands behind them. [docs/voice.md](docs/voice.md) has the four steps:
+  `stack.voice: { news: 'changelog' }`, `server/voice.ts` with `defineVoice`, the migrator step `voiceSchema`, `<VoiceMenu />` in the sidebar's footer.
+  - **News are files in git**, checked and rendered at build time. The line shows a dot while there is something unread, the card beside it the newest entries with a link to the page where it
+    works, `/voice/feed` is the whole feed. An entry can be for some people only.
+  - **A message is one field.** The page, the screen, the theme, the build and what the project names attach themselves, each with a cross; files by a button, a drop or Ctrl+V. The answers come
+    to the same panel, with a dot; an answer unread for two minutes goes to the project's `tell` in one transaction, for a letter or Telegram.
+  - **`/voice/inbox` is for those who answer.** An entry with `answers: 17` closes message 17 once it is live and tells its author.
+  - **A log line at every change** (`people-voice {…}`, never a word of the person), repeated every hour while nobody has answered, and `bun server/voice.mjs list | show | take | answer` in the pod.
+  - Optional: `/voice/announcement`, an entry shown once in a window, with its page for an administrator.
+  - The first screen grows by about 2.5 kB; the card, the panel and the pages come when they are opened.
+- `/uploads`: files of the package's own parts (purposes `nuxt-stack/…`) are cleaned by those parts, `collect` passes them by.
+
 ## 3.16.3
 
 Роботу: можно
