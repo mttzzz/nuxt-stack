@@ -232,6 +232,45 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(await collapse().getAttribute('aria-label')).toBe('Развернуть меню')
   })
 
+  const width = async (): Promise<number> => Math.round((await rect(sidebar())).width / 12.8)
+
+  test('a new width of the project reaches those who have been here, and the menu stays collapsed', async () => {
+    await open()
+    expect(await width()).toBe(15)
+    await page.goto(`${origin}/sidebar?size=18`)
+    await until(width, 18)
+    await collapsed()
+    await page.goto(`${origin}/sidebar?size=20`)
+    await until(async () => (await rect(sidebar())).width, 64)
+    await collapse().click()
+    await until(width, 20)
+  })
+
+  test('a width the person has pulled out stays, until the project gives another', async () => {
+    await open('/sidebar?resizable=1')
+    const handle = await rect(page.locator('[data-slot=handle]').first())
+    await page.mouse.move(handle.x + handle.width / 2, 300)
+    await page.mouse.down()
+    await page.mouse.move(handle.x + 38, 300, { steps: 4 })
+    await page.mouse.up()
+    await until(width, 18)
+    await page.reload()
+    await until(width, 18)
+    await page.goto(`${origin}/sidebar?resizable=1&size=16`)
+    await until(width, 16)
+  })
+
+  test.each(['null', '""', '{}', '[]', 'text', '{"size":900}', '{"size":900,"collapsed":true}'])(
+    'what is kept is damaged, %s: the menu has the width of the project',
+    async (text) => {
+      await open()
+      const key = (await kept())[0]![0]
+      await page.evaluate(([name, value]) => localStorage.setItem(name, value), [key, text] as const)
+      await page.reload()
+      await until(async () => (await rect(sidebar())).width, text.includes('true') ? 64 : 192)
+    },
+  )
+
   test('a group that asks for the cookie keeps it', async () => {
     await open('/sidebar?storage=cookie')
     await collapsed()

@@ -175,6 +175,7 @@ export function setupInterface(nuxt: Nuxt, hasThumbs: boolean): void {
   if (!hasNuxtModule('@nuxt/ui', nuxt)) return
   addPlugin({ src: runtime.resolve('./runtime/reveal-active.client.ts'), mode: 'client' })
   addPlugin({ src: runtime.resolve('./runtime/collapsed-menu.client.ts'), mode: 'client' })
+  addPlugin({ src: runtime.resolve('./runtime/dashboard-width.client.ts'), mode: 'client' })
   if (hasThumbs) addPlugin({ src: runtime.resolve('./runtime/scrollbar.client.ts'), mode: 'client' })
   nuxt.options.css.unshift(
     runtime.resolve('./runtime/scrollbar.css'),

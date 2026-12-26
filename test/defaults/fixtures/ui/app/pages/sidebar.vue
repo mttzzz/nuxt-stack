@@ -20,7 +20,10 @@ const ITEMS = [
 <template>
   <UDashboardGroup :storage="route.query.storage === 'cookie' ? 'cookie' : undefined">
     <UDashboardSidebar
+      id="ours"
       collapsible
+      :resizable="route.query.resizable !== undefined"
+      :default-size="route.query.size ? Number(route.query.size) : undefined"
       data-testid="ours"
     >
       <template #header="{ collapsed }">

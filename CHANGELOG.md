@@ -1,5 +1,12 @@
 # Changes
 
+## 3.14.0
+
+Роботу: можно.
+
+- **A new `default-size` of a sidebar reaches those who have been there.** Since 3.13.0 the width stood in `localStorage` for good beside the collapsed state,
+  `resizable` or not, and the kept one won. Now it stands only while the project gives the same width. Damaged numbers are gone with it.
+
 ## 3.13.0
 
 Роботу: нельзя — тема и сворачивание меню переезжают наверх боковой панели.

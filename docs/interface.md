@@ -81,7 +81,7 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 - **Without a sidebar**, put `<ThemeButton />` of `@mttzzz/nuxt-stack/sidebar/theme-button` into your header.
 - Until the first click your `colorMode` default stands, `system` included.
 - **Give the sidebar an `id`:** it is the key in the storage. Without one the key is its place in the tree, and an edit of the layout forgets a collapsed menu.
-  The width is kept beside it even when the sidebar is not `resizable`: a new `default-size` reaches those who have been here only with a new `id`.
+  A width somebody pulled out is kept beside it until you give another `default-size`: the new one reaches everybody.
 - **Collapsed stays collapsed** after the browser is closed: the package keeps what a `UDashboardGroup` remembers in `localStorage`, not in a session
   cookie. A dashboard rendered on the server wants `storage="cookie"`.
 
