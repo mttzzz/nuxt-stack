@@ -10,6 +10,7 @@ import type { Nuxt } from 'nuxt/schema'
 
 import { readNews } from './news.ts'
 import { ROUTES } from './route-table.ts'
+import { FILE_MAX_MB } from './types.ts'
 
 export interface VoiceModuleOptions {
   /** The folder of news files, from the project's root: `changelog`. */
@@ -17,6 +18,11 @@ export interface VoiceModuleOptions {
 }
 
 const pathOf = (file: string): string => fileURLToPath(new URL(file, import.meta.url))
+
+/** The way of a file through the server takes it as a stream, as large as a file of a message may be. For `stack.server.bodyLimitsMb`. */
+export const relayLimit = (baseURL: string): Record<string, number> => ({
+  [`${baseURL.replace(/\/$/u, '')}/api/voice/relay`]: FILE_MAX_MB,
+})
 
 /* A project without Sentry still names itself in the log line. */
 function nameOf(root: string): string {

@@ -1,22 +1,17 @@
 /* A schema of its own, like that of operation keys: the project's drizzle-kit does not see it, the migrator step `./migrate.ts` installs it. No
    foreign keys into the project's tables: a person is text, names come from `people`. */
 
-import { boolean, integer, jsonb, pgSchema, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { bigint, boolean, integer, jsonb, pgSchema, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
 import type { VoiceAttachment } from './types.ts'
 
 export const SCHEMA_NAME = 'nuxt_stack_voice'
+/* The purpose of the files among the tickets of `/uploads`, and their folder in the storage. */
+export const PURPOSE = 'nuxt-stack/voice'
 
 const voice = pgSchema(SCHEMA_NAME)
 const instant = (name: string) => timestamp(name, { withTimezone: true })
-
-/** A file of a message: what `/uploads` accepted. */
-export interface StoredFile {
-  key: string
-  name: string
-  type: string
-  size: number
-}
 
 export const messages = voice.table('messages', {
   id: integer('id').primaryKey().generatedByDefaultAsIdentity(),
@@ -27,7 +22,6 @@ export const messages = voice.table('messages', {
   /** The address that was on the screen, inside the portal. */
   path: text('path').notNull().default('/'),
   context: jsonb('context').$type<VoiceAttachment[]>().notNull().default([]),
-  files: jsonb('files').$type<StoredFile[]>().notNull().default([]),
   state: text('state', { enum: ['open', 'taken', 'answered', 'done'] })
     .notNull()
     .default('open'),
@@ -40,6 +34,8 @@ export const messages = voice.table('messages', {
   printedAt: instant('printed_at').notNull().defaultNow(),
   /** Changed past the server, by the command in the pod: the tick prints the line and signals the tabs. */
   signal: boolean('signal').notNull().default(false),
+  /** The same of a transcript the command has written: its line says so. */
+  transcriptSignal: boolean('transcript_signal').notNull().default(false),
 })
 
 export const replies = voice.table('replies', {
@@ -56,6 +52,28 @@ export const replies = voice.table('replies', {
   /** `tell` has handed it over. */
   toldAt: instant('told_at'),
   tellTries: integer('tell_tries').notNull().default(0),
+})
+
+/** A file of a message or of a reply of its author. Deleting a row releases its object to the clean-up (`./migrate.ts`). */
+export const files = voice.table('files', {
+  /** Stands in addresses and in a command line, and says nothing about the order. */
+  id: text('id')
+    .primaryKey()
+    .default(sql`gen_random_uuid()::text`),
+  messageId: integer('message_id').notNull(),
+  replyId: integer('reply_id'),
+  position: integer('position').notNull().default(0),
+  key: text('key').notNull(),
+  name: text('name').notNull(),
+  type: text('type').notNull(),
+  size: bigint('size', { mode: 'number' }).notNull(),
+  /** Only of a voice recording, and so are the fields below. */
+  seconds: integer('seconds'),
+  peaks: jsonb('peaks').$type<number[]>(),
+  /** `null` until a machine has read it; `''`: no speech in it. */
+  transcript: text('transcript'),
+  /** The machine could not read it: nothing more is waited for. */
+  failed: boolean('failed').notNull().default(false),
 })
 
 export const seen = voice.table('seen', {

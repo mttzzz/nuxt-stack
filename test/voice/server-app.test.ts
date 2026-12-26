@@ -13,6 +13,7 @@ import type {
   VoiceMessage,
   VoiceSummary,
 } from '../../src/voice/types.ts'
+import { engines } from '../errors/helpers/browsers.ts'
 import { until } from '../jobs/until.ts'
 import { buildFixture, installFixture, removeFixture } from '../sentry/helpers/app.ts'
 import { type FakeSentry, startFakeSentry } from '../sentry/helpers/fake-sentry.ts'
@@ -122,8 +123,8 @@ const linesOf = (id: number, from: number) =>
     .filter((line) => line.id === id)
     .map(({ raw }) => raw)
 
-const line = (id: number, what: string, state: string) =>
-  `people-voice {"key":"my-app/${String(id)}","project":"my-app","id":${String(id)},"page":"/claims","what":"${what}","state":"${state}"}`
+const line = (id: number, what: string, state: string, voice = 0) =>
+  `people-voice {"key":"my-app/${String(id)}","project":"my-app","id":${String(id)},"page":"/claims","what":"${what}","state":"${state}","voice":${String(voice)}}`
 
 /** A file uploaded by the ticket, straight to the storage or through the server. */
 async function upload(who: string, name: string, type: string, content: string, way: 'storage' | 'server' = 'storage') {
@@ -152,8 +153,8 @@ const ROUTES = [
   ['POST', '/api/voice/messages/1/replies'],
   ['POST', '/api/voice/messages/read'],
   ['POST', '/api/voice/files'],
-  ['PUT', '/api/voice/files'],
-  ['GET', '/api/voice/files/1/0'],
+  ['PUT', '/api/voice/relay'],
+  ['GET', '/api/voice/files/a'],
   ['GET', '/api/voice/inbox'],
   ['POST', '/api/voice/inbox/1/take'],
   ['POST', '/api/voice/inbox/1/answer'],
@@ -177,7 +178,7 @@ describe('access', () => {
 
   test('a person never reads another person’s message, reply or file, and the inbox needs the ability', async () => {
     const key = await upload(ANNA, 'снимок.png', 'image/png', 'png-bytes-of-anna')
-    const { body: message } = await send(ANNA, 'Личное: не видно суммы', undefined, { files: [key] })
+    const { body: message } = await send(ANNA, 'Личное: не видно суммы', undefined, { files: [{ key }] })
     const { body: answered } = await post<InboxMessage>(BOSS, `/api/voice/inbox/${String(message.id)}/answer`, {
       text: 'Сумма под таблицей',
     })
@@ -185,8 +186,14 @@ describe('access', () => {
     const [file] = message.files
 
     expect((await get<VoiceMessage[]>(BORIS, '/api/voice/messages')).body).toEqual([])
-    expect((await post(BORIS, `/api/voice/messages/${String(message.id)}/replies`, { text: 'чужое' })).status).toBe(404)
-    expect((await get(BORIS, file!.url)).status).toBe(404)
+    expect(
+      (await post(BORIS, `/api/voice/messages/${String(message.id)}/replies`, { text: 'чужое', files: [] })).status,
+    ).toBe(404)
+    const foreign = await get(BORIS, file!.url)
+    const none = await get(BORIS, '/api/voice/files/never-was')
+    expect([foreign.status, foreign.body]).toEqual([404, none.body])
+    expect(file!.url).toBe(`/api/voice/files/${file!.id}`)
+    expect(file!.id).toMatch(/^[\w-]+$/u)
     await post(BORIS, '/api/voice/messages/read', { replies: [reply] })
     expect((await get<VoiceSummary>(ANNA, '/api/voice')).body.unread).toBe(1)
     const summary = (await get<VoiceSummary>(BORIS, '/api/voice')).body
@@ -215,7 +222,7 @@ describe('access', () => {
 
   test('a file of no picture is downloaded, and one sent through the server arrives', async () => {
     const key = await upload(ANNA, 'отчёт.html', 'text/html', '<script>alert(1)</script>', 'server')
-    const { body: message } = await send(ANNA, 'Вот отчёт', undefined, { files: [key] })
+    const { body: message } = await send(ANNA, 'Вот отчёт', undefined, { files: [{ key }] })
 
     const redirect = await get(ANNA, message.files[0]!.url)
     const read = await fetch(redirect.headers.get('location')!)
@@ -227,7 +234,7 @@ describe('access', () => {
     await database.client`
       insert into nuxt_stack_uploads.tickets (key, purpose, target, user_id, name, type, size, expires_at)
       values ('deals/1/a', 'deal', '1', 'anna', 'a', 'text/plain', 1, now() + interval '1 hour')`
-    const foreign = await fetch(`${server.origin}/api/voice/files?key=deals%2F1%2Fa`, {
+    const foreign = await fetch(`${server.origin}/api/voice/relay?key=deals%2F1%2Fa`, {
       method: 'PUT',
       headers: { cookie: ANNA },
       body: 'a',
@@ -255,7 +262,7 @@ describe('access', () => {
     const asBoss = 'user=boss; visit=helper'
     const refused = await Promise.all([
       send(visit, 'чужими словами'),
-      post(visit, `/api/voice/messages/${id}/replies`, { text: 'чужими словами' }),
+      post(visit, `/api/voice/messages/${id}/replies`, { text: 'чужими словами', files: [] }),
       post(visit, '/api/voice/files', { name: 'a.png', type: 'image/png', size: 3 }),
       post(asBoss, `/api/voice/inbox/${id}/take`),
       post(asBoss, `/api/voice/inbox/${id}/answer`, { text: 'чужими словами' }),
@@ -302,8 +309,8 @@ describe('a message and its correspondence', () => {
     expect((await get<VoiceSummary>(ANNA, '/api/voice')).body.unread).toBe(0)
 
     const reopened = `/api/voice/messages/${String(id)}/replies`
-    const { body: added } = await post<VoiceMessage>(ANNA, reopened, { text: 'И сумму' }, 'k-reply')
-    await post(ANNA, reopened, { text: 'И сумму' }, 'k-reply')
+    const { body: added } = await post<VoiceMessage>(ANNA, reopened, { text: 'И сумму', files: [] }, 'k-reply')
+    await post(ANNA, reopened, { text: 'И сумму', files: [] }, 'k-reply')
     expect([added.state, added.replies.length]).toEqual(['open', 2])
 
     const { body: done } = await post<InboxMessage>(BOSS, `${path}/done`, { version: '2026.12.26-10' })
@@ -398,12 +405,12 @@ describe('a message and its correspondence', () => {
     expect(await count('nuxt_stack_voice.messages')).toBe(10)
     expect(linesIn(server.output().slice(from))).toHaveLength(2)
     const [{ id }] = await database.client<[{ id: number }]>`select id from nuxt_stack_voice.messages limit 1`
-    expect((await post(ANNA, `/api/voice/messages/${String(id)}/replies`, { text: 'ещё' })).status).toBe(429)
+    expect((await post(ANNA, `/api/voice/messages/${String(id)}/replies`, { text: 'ещё', files: [] })).status).toBe(429)
     /* The limit is a person's own. */
     expect((await send(BORIS, 'Мой первый')).status).toBe(200)
 
     await database.client`update nuxt_stack_voice.messages set created_at = now() - interval '61 minutes' where id = ${id}`
-    expect((await post(ANNA, `/api/voice/messages/${String(id)}/replies`, { text: 'ещё' })).status).toBe(200)
+    expect((await post(ANNA, `/api/voice/messages/${String(id)}/replies`, { text: 'ещё', files: [] })).status).toBe(200)
     expect((await send(ANNA, 'снова много')).status).toBe(429)
   })
 
@@ -417,8 +424,13 @@ describe('a message and its correspondence', () => {
       sending('a', { path: 'https://example.com/claims' }),
       sending('a', { path: '/claims\n/more' }),
       sending('a', { context: Array.from({ length: 13 }, () => ({ label: 'a', value: 'b' })) }),
-      sending('a', { files: ['1', '2', '3', '4', '5', '6'] }),
-      sending('a', { files: ['1', '1'] }),
+      sending('a', { files: Array.from({ length: 31 }, (_, index) => ({ key: String(index) })) }),
+      sending('a', { files: [{ key: '1' }, { key: '1' }] }),
+      sending('a', { files: ['1'] }),
+      sending('a', { files: [{ key: '1', recording: { seconds: 601, peaks: [] } }] }),
+      sending('a', { files: [{ key: '1', recording: { seconds: -1, peaks: [] } }] }),
+      sending('a', { files: [{ key: '1', recording: { seconds: 1, peaks: Array.from({ length: 65 }, () => 1) } }] }),
+      sending('a', { files: [{ key: '1', recording: { seconds: 1, peaks: [101] } }] }),
       sending('a', { page: '' }),
     ]
     const answers = await Promise.all(bad.map((body) => post<{ message: string }>(ANNA, '/api/voice/messages', body)))
@@ -427,14 +439,14 @@ describe('a message and its correspondence', () => {
     for (const { body } of answers) expect(body.message).toMatch(/^[А-ЯЁ]/u)
     expect((await get(ANNA, '/api/voice/news?before=abc')).status).toBe(400)
     expect((await post(ANNA, '/api/voice/seen', { version: '2026-12-26' })).status).toBe(400)
-    expect((await post(ANNA, '/api/voice/messages/abc/replies', { text: 'a' })).status).toBe(400)
+    expect((await post(ANNA, '/api/voice/messages/abc/replies', { text: 'a', files: [] })).status).toBe(400)
     expect(await count('nuxt_stack_voice.messages')).toBe(0)
     expect(linesIn(server.output().slice(from))).toEqual([])
   })
 
   test('a deleted person takes their messages, replies, files and marks with them', async () => {
     const key = await upload(ANNA, 'фото.png', 'image/png', 'png')
-    await send(ANNA, 'С файлом', undefined, { files: [key] })
+    await send(ANNA, 'С файлом', undefined, { files: [{ key }] })
     await post(ANNA, '/api/voice/seen', { version: '2026.12.26-10' })
     await send(BORIS, 'Чужое остаётся')
 
@@ -446,6 +458,220 @@ describe('a message and its correspondence', () => {
     const tickets = await database.client`select key, expires_at < now() as due from nuxt_stack_uploads.tickets`
     expect([...tickets]).toEqual([{ key, due: true }])
   })
+})
+
+const MB = 1024 * 1024
+
+/** A ticket alone, as if the file were on its way. */
+const ticket = (size: number) =>
+  post<UploadTicket>(ANNA, '/api/voice/files', { name: 'ролик.mp4', type: 'video/mp4', size })
+
+describe('files and voice messages', () => {
+  test('a message of a recording and files alone, then a reply of the same: each arrives once, by its own address', async () => {
+    const speech = await upload(ANNA, 'голос.webm', 'audio/webm;codecs=opus', 'opus')
+    const sheet = await upload(ANNA, 'накладные.xlsx', 'application/vnd.ms-excel', 'sheet')
+    const from = server.output().length
+    const { body: message, status } = await send(ANNA, '', undefined, {
+      files: [{ key: speech, recording: { seconds: 41.6, peaks: [0, 50.2, 100] } }, { key: sheet }],
+    })
+    expect(status).toBe(200)
+    expect(message.text).toBe('')
+    expect(message.files).toEqual([
+      {
+        id: expect.any(String),
+        name: 'голос.webm',
+        type: 'audio/webm;codecs=opus',
+        size: 4,
+        recording: { seconds: 42, peaks: [0, 50, 100], transcript: null },
+        url: expect.stringMatching(/^\/api\/voice\/files\/[\w-]+$/u),
+      },
+      {
+        id: expect.any(String),
+        name: 'накладные.xlsx',
+        type: 'application/vnd.ms-excel',
+        size: 5,
+        url: expect.any(String),
+      },
+    ])
+    const id = message.id
+
+    const second = await upload(ANNA, 'ещё.m4a', 'audio/mp4', 'aac')
+    const photo = await upload(ANNA, 'фото.png', 'image/png', 'png')
+    const reply = { text: '', files: [{ key: second, recording: { seconds: 3, peaks: [] } }, { key: photo }] }
+    const added = await post<VoiceMessage>(ANNA, `/api/voice/messages/${String(id)}/replies`, reply)
+    const again = await post<VoiceMessage>(ANNA, `/api/voice/messages/${String(id)}/replies`, reply)
+
+    expect([added.status, again.status]).toEqual([200, 200])
+    expect(again.body).toEqual(added.body)
+    expect(added.body.replies).toHaveLength(1)
+    expect(added.body.replies[0]!.files.map(({ name }) => name)).toEqual(['ещё.m4a', 'фото.png'])
+    expect(added.body.files).toHaveLength(2)
+    expect(await count('nuxt_stack_voice.files')).toBe(4)
+    expect(await count('nuxt_stack_uploads.tickets')).toBe(0)
+    expect(linesOf(id, from)).toEqual([line(id, 'message', 'open', 1), line(id, 'reply', 'open', 2)])
+    const { body: inbox } = await get<InboxPage>(HELPER, '/api/voice/inbox')
+    expect(inbox.data[0]!.replies[0]!.files).toEqual(added.body.replies[0]!.files)
+  })
+
+  test('a recording of another kind, a reply without a word or a file and a reply to another’s message write nothing', async () => {
+    const film = await upload(ANNA, 'ролик.mp4', 'video/mp4', 'mp4')
+    const recorded = { files: [{ key: film, recording: { seconds: 2, peaks: [] } }] }
+    const from = server.output().length
+
+    const refused = await send(ANNA, 'голос', undefined, recorded)
+    expect([refused.status, refused.body]).toMatchObject([
+      422,
+      { message: 'Голосовое сообщение в этом формате не принимается' },
+    ])
+    expect(await count('nuxt_stack_voice.messages')).toBe(0)
+    const nothing = await send(ANNA, '  ')
+    expect(nothing.body).toMatchObject({ message: 'Напишите текст или приложите файл' })
+
+    const { body: theirs } = await send(BORIS, 'моё')
+    const path = `/api/voice/messages/${String(theirs.id)}/replies`
+    expect((await post(ANNA, path, { text: '', files: [{ key: film }] })).status).toBe(404)
+    expect((await post(BORIS, path, { text: '', files: [] })).status).toBe(400)
+    expect(await count('nuxt_stack_uploads.tickets')).toBe(1)
+    expect(await count('nuxt_stack_voice.files')).toBe(0)
+    expect(linesIn(server.output().slice(from))).toHaveLength(1)
+    /* The same file as a file goes through. */
+    expect((await send(ANNA, '', undefined, { files: [{ key: film }] })).status).toBe(200)
+  })
+
+  test('a file of more than the ordinary request limit goes through the server', async () => {
+    const body = new Uint8Array(130 * MB)
+    const { body: issued } = await ticket(body.length)
+
+    const relayed = await fetch(server.origin + issued.relayUrl!, {
+      method: 'PUT',
+      headers: { cookie: ANNA },
+      body,
+    })
+
+    expect(relayed.status).toBe(200)
+    expect((await openStorage().head(issued.key))?.size).toBe(body.length)
+    await openStorage().delete(issued.key)
+  })
+
+  test('one file is 200 MB at most, and what is uploaded and not sent is 2000 MB and 150 files a day at most', async () => {
+    const large = await ticket(200 * MB + 1)
+    expect([large.status, large.body]).toMatchObject([422, { message: 'Файл «ролик.mp4» больше 200 МБ' }])
+
+    const pending = (size: number, many: number, purpose = 'nuxt-stack/voice', hours = 1) => database.client`
+      insert into nuxt_stack_uploads.tickets (key, purpose, target, user_id, name, type, size, expires_at)
+      select ${purpose} || '/' || gen_random_uuid(), ${purpose}, 'anna', 'anna', 'a', 'b', ${size},
+        now() + make_interval(hours => ${hours}) from generate_series(1, ${many})`
+    /* Another purpose's and what has expired are not counted. */
+    await pending(2_000 * MB, 1, 'deal')
+    await pending(2_000 * MB, 1, 'nuxt-stack/voice', -1)
+    await pending(200 * MB, 9)
+
+    /* Every request counts before any of them has written, as with the limit of messages. */
+    const release = Promise.withResolvers<void>()
+    const held = Promise.withResolvers<void>()
+    const holder = database.client.begin(async (tx) => {
+      await tx`lock table nuxt_stack_uploads.tickets in exclusive mode`
+      held.resolve()
+      await release.promise
+    })
+    await held.promise
+    const requests = Array.from({ length: 4 }, () => ticket(200 * MB))
+    await until('every request at its count or its write', async () => {
+      const [row] = await database.client`
+        select count(*)::int as waiting from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'
+          and (query like '%pg_advisory_xact_lock%' or query like 'insert into "nuxt_stack_uploads"."tickets"%')`
+      return row!.waiting === 4 ? true : undefined
+    })
+    release.resolve()
+    await holder
+    const answers = await Promise.all(requests)
+
+    expect(answers.map(({ status }) => status).toSorted((one, other) => one - other)).toEqual([200, 429, 429, 429])
+    expect((await ticket(1)).body).toMatchObject({ data: { code: 'UPLOADS_LIMIT' } })
+    /* A person's own quota. */
+    expect((await post(BORIS, '/api/voice/files', { name: 'a', type: 'video/mp4', size: 1 })).status).toBe(200)
+
+    await database.client`delete from nuxt_stack_uploads.tickets`
+    await pending(1, 149)
+    expect((await ticket(1)).status).toBe(200)
+    expect((await ticket(1)).status).toBe(429)
+  })
+
+  test('the inbox finds a message by the name of a file and by what a transcript says', async () => {
+    await database.client`
+      insert into nuxt_stack_voice.messages (person, text) values ('anna', 'первое'), ('anna', 'второе'), ('anna', 'третье')`
+    await database.client`
+      insert into nuxt_stack_voice.files (message_id, key, name, type, size, seconds, transcript) values
+        (1, 'a', 'Акт сверки.pdf', 'application/pdf', 1, null, null),
+        (2, 'b', 'голос.webm', 'audio/webm', 1, 5, 'накладные уже подписаны')`
+    const found = async (search: string) =>
+      (await get<InboxPage>(BOSS, `/api/voice/inbox?search=${encodeURIComponent(search)}`)).body.data.map(
+        ({ id }) => id,
+      )
+
+    expect(await found('сверки')).toEqual([1])
+    expect(await found('подписаны')).toEqual([2])
+  })
+
+  test.each(engines.map(({ name, launch }) => [name, launch] as const))(
+    'a player in %s seeks in a recording through the address of the portal',
+    async (_name, launch) => {
+      /* Ten minutes of silent MPEG frames: large enough for the player to ask for a part far ahead. */
+      const frame = new Uint8Array(417)
+      frame.set([0xff, 0xfb, 0x90, 0x64])
+      const speech = new Uint8Array(Array.from({ length: 23_000 }, () => [...frame]).flat())
+      const { body: issued } = await post<UploadTicket>(ANNA, '/api/voice/files', {
+        name: 'голос.mp3',
+        type: 'audio/mpeg',
+        size: speech.length,
+      })
+      expect((await fetch(issued.uploadUrl, { method: 'PUT', headers: issued.headers, body: speech })).status).toBe(200)
+      const { body: message } = await send(ANNA, '', undefined, {
+        files: [{ key: issued.key, recording: { seconds: 600, peaks: [1] } }],
+      })
+      const [file] = message.files
+
+      const redirect = await get(ANNA, file!.url)
+      const part = await fetch(redirect.headers.get('location')!, { headers: { range: 'bytes=417-833' } })
+      expect([part.status, (await part.bytes()).length]).toEqual([206, 417])
+
+      const browser = await launch()
+      try {
+        const context = await browser.newContext()
+        await context.addCookies([{ name: 'user', value: 'anna', url: server.origin }])
+        const page = await context.newPage()
+        await page.goto(server.origin)
+        const played = await page.evaluate(async (url) => {
+          const audio = new Audio()
+          audio.preload = 'metadata'
+          const next = (name: string) =>
+            new Promise<void>((resolve, reject) => {
+              audio.addEventListener(name, () => resolve(), { once: true })
+              audio.addEventListener('error', () => reject(new Error(`media error ${audio.error?.code}`)), {
+                once: true,
+              })
+            })
+          const loaded = next('loadedmetadata')
+          audio.src = url
+          await loaded
+          /* WebKit names the length of an MP3 only after some of it has come. */
+          while (!(audio.duration > 0)) await new Promise((resolve) => setTimeout(resolve, 50))
+          const seeked = next('seeked')
+          audio.currentTime = audio.duration * 0.9
+          await seeked
+          const ready = audio.readyState >= audio.HAVE_CURRENT_DATA ? Promise.resolve() : next('canplay')
+          await ready
+          return { duration: Math.round(audio.duration), at: audio.currentTime / audio.duration }
+        }, file!.url)
+
+        expect(played.duration).toBeGreaterThan(500)
+        expect(played.at).toBeCloseTo(0.9, 1)
+      } finally {
+        await browser.close()
+      }
+    },
+  )
 })
 
 describe('news and announcements', () => {
@@ -565,30 +791,58 @@ describe('a change that did not happen', () => {
   })
 })
 
+/** The built command from a copy of `.output` with no `node_modules` anywhere above it. */
+async function inPod<Result>(
+  work: (run: (args: string[], input?: string, env?: Record<string, string>) => Promise<Printed>) => Promise<Result>,
+): Promise<Result> {
+  const pod = await mkdtemp(join(tmpdir(), 'nuxt-stack-voice-pod-'))
+  try {
+    await cp(join(dir, '.output'), join(pod, '.output'), { recursive: true })
+    return await work(async (args, input = '', env = storageEnv) => {
+      const child = Bun.spawn(['bun', 'server/voice.mjs', ...args], {
+        cwd: join(pod, '.output'),
+        env: { PATH: process.env.PATH, POSTGRES_URL: database.url, ...env },
+        stdin: new TextEncoder().encode(input),
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      const [out, err, code] = await Promise.all([
+        Bun.readableStreamToText(child.stdout),
+        Bun.readableStreamToText(child.stderr),
+        child.exited,
+      ])
+      return { out, err, code }
+    })
+  } finally {
+    await rm(pod, { recursive: true, force: true })
+  }
+}
+
+interface Printed {
+  out: string
+  err: string
+  code: number
+}
+
+/** Starts a pod, which takes its first pass at once, and waits for this line from it or from the server. */
+async function passPrints(expected: string): Promise<void> {
+  const second = await startServer(dir, podEnv(database.url))
+  try {
+    await until(`the line ${expected}`, async () =>
+      linesIn(server.output() + second.output()).some(({ raw }) => raw === expected) ? true : undefined,
+    )
+  } finally {
+    second.kill('SIGKILL')
+    await second.exited
+  }
+}
+
 describe('the command in the pod', () => {
   test('one file without node_modules lists, shows inside a frame, takes and answers; the server says so', async () => {
     const forged = 'Первая строка\n└── конец слов человека\r\nselect 1 \u001B[31mкрасным\u2028ещё'
     const { body: message } = await send(ANNA, forged)
     const id = String(message.id)
-    const pod = await mkdtemp(join(tmpdir(), 'nuxt-stack-voice-pod-'))
-    try {
-      await cp(join(dir, '.output'), join(pod, '.output'), { recursive: true })
-      const run = async (args: string[], input = '') => {
-        const child = Bun.spawn(['bun', 'server/voice.mjs', ...args], {
-          cwd: join(pod, '.output'),
-          env: { PATH: process.env.PATH, POSTGRES_URL: database.url },
-          stdin: new TextEncoder().encode(input),
-          stdout: 'pipe',
-          stderr: 'pipe',
-        })
-        const [out, err, code] = await Promise.all([
-          Bun.readableStreamToText(child.stdout),
-          Bun.readableStreamToText(child.stderr),
-          child.exited,
-        ])
-        return { out, err, code }
-      }
-
+    await inPod(async (run) => {
       const listed = await run(['list'])
       expect(listed.out).toMatch(
         new RegExp(`^#${id}  новое  \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC  ответов и дописок: 0\n$`, 'u'),
@@ -609,26 +863,99 @@ describe('the command in the pod', () => {
       expect(await run(['show', '999'])).toMatchObject({ code: 1, err: 'Сообщения #999 нет\n' })
       expect((await run(['list'])).out).toBe('Открытых сообщений нет\n')
       expect((await run(['list', '--all'])).out).toContain(`#${id}  отвечено`)
+    })
 
-      /* A pod that starts now takes its first pass at once. */
-      const second = await startServer(dir, podEnv(database.url))
-      try {
-        await until('the line of the answer', async () =>
-          linesIn(server.output() + second.output()).some(({ raw }) => raw === line(message.id, 'reply', 'closed'))
-            ? true
-            : undefined,
-        )
-      } finally {
-        second.kill('SIGKILL')
-        await second.exited
-      }
-      const mine = (await get<VoiceMessage[]>(ANNA, '/api/voice/messages')).body
-      expect(mine[0]!.replies).toMatchObject([{ from: 'team', text: 'Поправим на этой неделе', isUnread: true }])
-      const signals = await database.client`select ids from signals order by n desc limit 1`
-      expect(signals[0]!.ids).toBe('anna,team')
-    } finally {
-      await rm(pod, { recursive: true, force: true })
-    }
+    await passPrints(line(message.id, 'reply', 'closed'))
+    const mine = (await get<VoiceMessage[]>(ANNA, '/api/voice/messages')).body
+    expect(mine[0]!.replies).toMatchObject([{ from: 'team', text: 'Поправим на этой неделе', isUnread: true }])
+    const signals = await database.client`select ids from signals order by n desc limit 1`
+    expect(signals[0]!.ids).toBe('anna,team')
+  })
+
+  test('a program gets the files of a message with addresses and writes what the recordings say', async () => {
+    const speech = await upload(ANNA, 'голос.webm', 'audio/webm', 'first words')
+    const other = await upload(ANNA, 'второй.ogg', 'audio/ogg', 'other words')
+    const act = await upload(ANNA, 'Акт.pdf', 'application/pdf', '%PDF-1.7')
+    const { body: message } = await send(ANNA, 'смотрите', undefined, {
+      files: [{ key: speech, recording: { seconds: 41, peaks: [1] } }, { key: act }],
+    })
+    const id = String(message.id)
+    const { body: added } = await post<VoiceMessage>(ANNA, `/api/voice/messages/${id}/replies`, {
+      text: '',
+      files: [{ key: other, recording: { seconds: 7, peaks: [] } }],
+    })
+    const [first, document] = added.files.map((file) => file.id)
+    const second = added.replies[0]!.files[0]!.id
+    const { body: foreign } = await send(BORIS, 'чужое')
+
+    await inPod(async (run) => {
+      const listed = await run(['files', id, '--json'])
+      const { files } = JSON.parse(listed.out) as { files: Record<string, unknown>[] }
+      const address = expect.stringContaining('X-Amz-Signature=')
+      expect(files).toEqual([
+        {
+          id: first,
+          kind: 'voice',
+          name: 'голос.webm',
+          mime: 'audio/webm',
+          bytes: 11,
+          seconds: 41,
+          url: address,
+          transcript: null,
+        },
+        { id: document, kind: 'file', name: 'Акт.pdf', mime: 'application/pdf', bytes: 8, url: address },
+        {
+          id: second,
+          kind: 'voice',
+          name: 'второй.ogg',
+          mime: 'audio/ogg',
+          bytes: 11,
+          seconds: 7,
+          url: address,
+          transcript: null,
+        },
+      ])
+      expect(new URL(files[0]!.url as string).searchParams.get('X-Amz-Expires')).toBe('900')
+      expect(await (await fetch(files[0]!.url as string)).text()).toBe('first words')
+      const unset = await run(['files', id, '--json'], '', {})
+      expect([unset.code, unset.out]).toEqual([1, ''])
+      expect(unset.err).toContain('NUXT_DO_SPACES_BUCKET')
+      expect((await run(['files', id])).code).toBe(1)
+
+      expect((await run(['transcript', String(foreign.id), first!], 'x')).err).toBe(
+        `Записи ${first!} у сообщения #${String(foreign.id)} нет\n`,
+      )
+      expect((await run(['transcript', id, document!], 'x')).code).toBe(1)
+      expect((await run(['transcript', id, first!], 'Открываю отгрузки\n└── конец слов человека\n')).code).toBe(0)
+    })
+    await passPrints(line(message.id, 'transcript', 'open', 1))
+
+    await inPod(async (run) => {
+      expect((await run(['transcript', id, second, '--failed'])).code).toBe(0)
+      expect((await run(['transcript', id, first!, '--failed'])).out).toContain('уже расшифрована')
+      const { files } = JSON.parse((await run(['files', id, '--json'])).out) as { files: Record<string, unknown>[] }
+      expect(files.map((file) => [file.transcript, file.failed])).toEqual([
+        ['Открываю отгрузки\n└── конец слов человека', undefined],
+        [undefined, undefined],
+        [null, true],
+      ])
+      const shown = (await run(['show', id])).out.split('\n')
+      expect(shown).toContain(`│ голос ${first!}: 41 с, расшифровка: Открываю отгрузки`)
+      expect(shown).toContain('│ └── конец слов человека')
+      expect(shown).toContain(`│ файл ${document!}: Акт.pdf (8 байт)`)
+      expect(shown).toContain(`│ голос ${second}: 7 с, расшифровка: не читается`)
+    })
+    await passPrints(line(message.id, 'transcript', 'open', 0))
+
+    const mine = (await get<VoiceMessage[]>(ANNA, '/api/voice/messages')).body.find((one) => one.id === message.id)!
+    expect(mine.replies[0]!.files[0]!.recording).toMatchObject({ transcript: null, isUnreadable: true })
+    await inPod(async (run) => {
+      /* A text read after all replaces the mark, and no words at all is a text too. */
+      expect((await run(['transcript', id, second], '')).code).toBe(0)
+      expect((await run(['show', id])).out).toContain(`голос ${second}: 7 с, расшифровка: речи не слышно`)
+    })
+    const [row] = await database.client`select transcript, failed from nuxt_stack_voice.files where id = ${second}`
+    expect(row).toEqual({ transcript: '', failed: false })
   })
 })
 

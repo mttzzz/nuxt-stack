@@ -10,14 +10,16 @@ import { fileRule } from '../uploads/rules.ts'
 import { pendingAnnouncement } from './announcements.ts'
 import { cardOf, newsFor, personOf, quiet, type VoiceDatabase, type VoiceOptions } from './core.ts'
 import type { RouteName } from './route-table.ts'
-import { createRoutes, PURPOSE } from './routes.ts'
-import { announcements, announcementViews, fulfilled, messages, replies, seen } from './schema.ts'
+import { createRoutes } from './routes.ts'
+import { announcements, announcementViews, fulfilled, messages, PURPOSE, replies, seen } from './schema.ts'
 import { everyMinute, tick } from './tick.ts'
-import type { VoiceSummary } from './types.ts'
+import { FILE_MAX_MB, type VoiceSummary } from './types.ts'
 
 export type { TransactionOf, VoiceDatabase, VoiceNotice, VoiceOptions, VoicePersonRecord } from './core.ts'
 
-const FILE_RULE = fileRule({ maxMb: 25 })
+const FILE_RULE = fileRule({ maxMb: FILE_MAX_MB })
+/* What one person may upload in a day and not send: several messages of the largest kind, sent again after failures. */
+const UNSENT = { files: 150, maxMb: 2_000 }
 const CARDS = 20
 
 export interface Voice {
@@ -44,8 +46,10 @@ export function defineVoice<Db extends VoiceDatabase>(options: VoiceOptions<Db>)
     createUploads({
       db,
       storage,
-      relayUrl: '/api/voice/files',
-      purposes: { [PURPOSE]: { rule: FILE_RULE, folder: (person: string) => `${PURPOSE}/${person}` } },
+      relayUrl: '/api/voice/relay',
+      purposes: {
+        [PURPOSE]: { rule: FILE_RULE, folder: (person: string) => `${PURPOSE}/${person}`, unwritten: UNSENT },
+      },
     })
 
   async function summary(user: SessionUser, session: { impersonatedBy: string | null }): Promise<VoiceSummary> {
@@ -81,10 +85,8 @@ export function defineVoice<Db extends VoiceDatabase>(options: VoiceOptions<Db>)
   async function forget(personId: string): Promise<void> {
     await quiet(() =>
       db.transaction(async (tx) => {
-        const gone = await tx
-          .delete(messages)
-          .where(eq(messages.person, personId))
-          .returning({ id: messages.id, files: messages.files })
+        /* The files go with their messages, and their objects to the next clean-up: `./migrate.ts`. */
+        const gone = await tx.delete(messages).where(eq(messages.person, personId)).returning({ id: messages.id })
         if (gone.length > 0) {
           await tx.delete(fulfilled).where(
             inArray(
@@ -93,9 +95,6 @@ export function defineVoice<Db extends VoiceDatabase>(options: VoiceOptions<Db>)
             ),
           )
         }
-        const files = gone.flatMap((message) => message.files.map(({ key }) => key))
-        /* The next clean-up erases the objects: a rollback here loses nothing. */
-        if (uploads && files.length > 0) await uploads.release(tx, PURPOSE, { target: personId, files })
         await tx.delete(seen).where(eq(seen.person, personId))
         await tx.delete(announcementViews).where(eq(announcementViews.person, personId))
         /* What the person wrote to others as the team stays, without their name. */

@@ -11,14 +11,13 @@ import {
   entryOf,
   kindOf,
   logger,
-  printLine,
   quiet,
   signal,
   type VoiceDatabase,
   type VoiceNotice,
   type VoiceOptions,
 } from './core.ts'
-import { addNewsReply, claimEntry, setFulfilled } from './messages.ts'
+import { addNewsReply, announce, claimEntry, setFulfilled } from './messages.ts'
 import { fulfilled, messages, replies } from './schema.ts'
 
 const EVERY_MS = 60_000
@@ -148,7 +147,8 @@ async function doneStep({ db, changed }: VoiceOptions): Promise<void> {
     })
     if (change === 'unknown') logger.warn('новости: в answers номер, которого нет', { message: id, version })
     else if (change) {
-      printLine({ id, path: change.path, what: 'reply', state: change.state })
+      // oxlint-disable-next-line no-await-in-loop
+      await announce(db, [{ id, path: change.path, what: 'reply', state: change.state }])
       // oxlint-disable-next-line no-await-in-loop
       await signal(changed, [change.person, 'team'])
     }
@@ -176,21 +176,29 @@ async function remindStep({ db }: VoiceOptions): Promise<void> {
       ),
     )
   const followed = new Set(written.map(({ id }) => id))
-  for (const { id, path } of due) printLine({ id, path, what: followed.has(id) ? 'reply' : 'message', state: 'open' })
+  await announce(
+    db,
+    due.map(({ id, path }) => ({ id, path, what: followed.has(id) ? 'reply' : 'message', state: 'open' })),
+  )
 }
 
 /* What the command in the pod wrote: its own output is not the pod's log, and it has no live signal. */
 async function signalStep({ db, changed }: VoiceOptions): Promise<void> {
-  const rows = await db
+  const row = { id: messages.id, path: messages.path, state: messages.state, person: messages.person }
+  const acted = await db.update(messages).set({ signal: false }).where(eq(messages.signal, true)).returning(row)
+  const heard = await db
     .update(messages)
-    .set({ signal: false })
-    .where(eq(messages.signal, true))
-    .returning({ id: messages.id, path: messages.path, state: messages.state, person: messages.person })
-  if (rows.length === 0) return
-  for (const { id, path, state } of rows) {
-    printLine({ id, path, what: state === 'taken' ? 'message' : 'reply', state })
-  }
-  await signal(changed, [...new Set(rows.map(({ person }) => person)), 'team'])
+    .set({ transcriptSignal: false })
+    .where(eq(messages.transcriptSignal, true))
+    .returning(row)
+  if (acted.length === 0 && heard.length === 0) return
+  await announce(db, [
+    ...acted.map(
+      ({ id, path, state }) => ({ id, path, state, what: state === 'taken' ? 'message' : 'reply' }) as const,
+    ),
+    ...heard.map(({ id, path, state }) => ({ id, path, state, what: 'transcript' }) as const),
+  ])
+  await signal(changed, [...new Set([...acted, ...heard].map(({ person }) => person)), 'team'])
 }
 
 /** One pass: each step on its own, a failure of one stops no other. `collect` removes the files nobody keeps. */

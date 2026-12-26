@@ -36,8 +36,8 @@ export async function openVoiceDatabase(number: number): Promise<VoiceTestDataba
 
   async function reset(): Promise<void> {
     await client`
-      truncate nuxt_stack_voice.messages, nuxt_stack_voice.replies, nuxt_stack_voice.seen, nuxt_stack_voice.announcements,
-        nuxt_stack_voice.announcement_views, nuxt_stack_voice.fulfilled, nuxt_stack_uploads.tickets,
+      truncate nuxt_stack_voice.messages, nuxt_stack_voice.replies, nuxt_stack_voice.files, nuxt_stack_voice.seen,
+        nuxt_stack_voice.announcements, nuxt_stack_voice.announcement_views, nuxt_stack_voice.fulfilled, nuxt_stack_uploads.tickets,
         nuxt_stack_operations.operations, people, asked, tells, signals restart identity`
     await client`insert into people ${client(PEOPLE)}`
   }
@@ -59,7 +59,9 @@ export async function openVoiceDatabase(number: number): Promise<VoiceTestDataba
 }
 
 /** The lines of the log that the project's session reads, parsed. */
-export const linesIn = (output: string): { id: number; what: string; state: string; page: string; raw: string }[] =>
+export const linesIn = (
+  output: string,
+): { id: number; what: string; state: string; page: string; voice: number; raw: string }[] =>
   output
     .split('\n')
     .filter((line) => line.startsWith('people-voice '))

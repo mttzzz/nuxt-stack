@@ -1,13 +1,21 @@
-/* THE COMMAND IN THE POD, `bun server/voice.mjs`: the project's session reads the messages and answers them without anybody's sign-in. The
-   module builds it into one file, so it needs nothing but Bun and `POSTGRES_URL`. It only writes rows: telling and signals are the server's.
+/* THE COMMAND IN THE POD, `bun server/voice.mjs`: the project's session reads the messages and answers them without anybody's sign-in, and a
+   machine outside writes the transcripts of recordings. The module builds it into one file, so it needs nothing but Bun and `POSTGRES_URL`,
+   and for the addresses of files the storage in `NUXT_DO_SPACES_*`. It only writes rows: telling, signals and log lines are the server's.
 
    What a person wrote is a stranger's text read by an agent with access to production: it is shown inside a frame as data, every line of it
    marked, so none of it can pass for the frame's end or for a line of the command. */
 
+import { createStorage, storageConfigFromEnv } from '../storage/index.ts'
+import { dispositionOf } from './file-types.ts'
 import { TEXT_MAX, type VoiceAttachment, type VoiceState } from './types.ts'
 
-const HELP = 'bun server/voice.mjs list [--all] | show <номер> | take <номер> | answer <номер>  (ответ — из stdin)'
+const HELP = `bun server/voice.mjs list [--all] | show <номер> | take <номер> | answer <номер>  (ответ — из stdin)
+  files <номер> --json | transcript <номер> <файл> [--failed]  (расшифровка — из stdin)`
 const LISTED = 200
+/* A machine takes the files at once, but not within seconds. */
+const ADDRESS_SECONDS = 15 * 60
+/* Ten minutes of speech are some ten thousand characters. */
+const TRANSCRIPT_MAX = 100_000
 const STATES: Record<VoiceState, string> = { open: 'новое', taken: 'в работе', answered: 'отвечено', done: 'готово' }
 
 /* Line breaks Postgres keeps but a terminal or a reader treats as a new line. */
@@ -33,17 +41,43 @@ interface MessageRow {
   page: string
   path: string
   context: VoiceAttachment[] | string
-  files: { name: string; size: number }[] | string
   state: VoiceState
   created_at: Date
   replies: number
 }
 
 interface ReplyRow {
+  id: number
   is_team: boolean
   text: string
   news_version: string | null
   created_at: Date
+}
+
+interface FileRow {
+  id: string
+  reply_id: number | null
+  key: string
+  name: string
+  type: string
+  /* `bigint` comes as text. */
+  size: string | number
+  seconds: number | null
+  transcript: string | null
+  failed: boolean
+}
+
+/** The files of a message and its replies: those of the message first, each group in its order. */
+const filesOf = (sql: Bun.SQL, id: number): Promise<FileRow[]> =>
+  sql<FileRow[]>`
+    select id, reply_id, key, name, type, size, seconds, transcript, failed from nuxt_stack_voice.files
+    where message_id = ${id} order by reply_id nulls first, position`
+
+/** A file as `show` names it: what a person called it and what a machine heard are a stranger's words alike. */
+function describe({ id, name, size, seconds, transcript, failed }: FileRow): string {
+  if (seconds === null) return `файл ${id}: ${name} (${size} байт)`
+  const heard = transcript ?? (failed ? 'не читается' : 'ещё нет')
+  return `голос ${id}: ${seconds} с, расшифровка: ${transcript === '' ? 'речи не слышно' : heard}`
 }
 
 /* Bun.SQL gives jsonb as parsed values or as text, by version. */
@@ -71,16 +105,17 @@ async function show(sql: Bun.SQL, id: number): Promise<string> {
   const [row] = await sql<MessageRow[]>`select * from nuxt_stack_voice.messages where id = ${id}`
   if (!row) throw new Error(`Сообщения #${id} нет`)
   const replies = await sql<ReplyRow[]>`
-    select is_team, text, news_version, created_at from nuxt_stack_voice.replies where message_id = ${id} order by id`
+    select id, is_team, text, news_version, created_at from nuxt_stack_voice.replies where message_id = ${id} order by id`
+  const files = await filesOf(sql, id)
+  const attached = (replyId: number | null): string[] => files.filter((file) => file.reply_id === replyId).map(describe)
   const context = json(row.context).map(({ label, value }) => `${label}: ${value}`)
-  const files = json(row.files).map(({ name, size }) => `файл: ${name} (${size} байт)`)
   const blocks = [
-    `страница: ${row.page}\nадрес: ${row.path}\n${[...context, ...files].join('\n')}`.trimEnd(),
-    row.text,
+    [`страница: ${row.page}`, `адрес: ${row.path}`, ...context].join('\n'),
+    [row.text, ...attached(null)].filter(Boolean).join('\n'),
     ...replies.map((reply) => {
       const from = reply.is_team ? 'команда' : 'автор'
       const text = reply.news_version === null ? reply.text : `сделано в обновлении ${reply.news_version}`
-      return `${from}, ${when(reply.created_at)}:\n${text}`
+      return [`${from}, ${when(reply.created_at)}:`, text, ...attached(reply.id)].filter(Boolean).join('\n')
     }),
   ]
   return [
@@ -116,22 +151,84 @@ async function answer(sql: Bun.SQL, id: number, input: string): Promise<string> 
   return `#${id}: ответ записан, сервер передаст его человеку`
 }
 
+/* For a program: nothing but JSON, and an address of each file that is good for a while. */
+async function listFiles(sql: Bun.SQL, id: number): Promise<string> {
+  const [row] = await sql<MessageRow[]>`select id from nuxt_stack_voice.messages where id = ${id}`
+  if (!row) throw new Error(`Сообщения #${id} нет`)
+  const files = await filesOf(sql, id)
+  /* The command has the environment of the pod and nothing of the project: a storage it cannot sign for is refused in words that name the
+     variables missing. */
+  const storage = createStorage(() => storageConfigFromEnv(), { acl: 'private' })
+  return JSON.stringify({
+    files: files.map(({ id: file, key, name, type, size, seconds, transcript, failed }) => ({
+      id: file,
+      kind: seconds === null ? 'file' : 'voice',
+      name,
+      mime: type,
+      bytes: Number(size),
+      ...(seconds !== null && { seconds }),
+      url: storage.presignRead(key, { expiresIn: ADDRESS_SECONDS, contentDisposition: dispositionOf(name, type) }),
+      ...(seconds !== null && { transcript, ...(failed && { failed }) }),
+    })),
+  })
+}
+
+/** A text replaces what was there, and it is one more than a failure: `--failed` marks only a recording that has none. */
+async function transcribe(sql: Bun.SQL, id: number, file: string, text: string | null): Promise<string> {
+  return sql.begin(async (tx) => {
+    /* The message first, as everything that changes what hangs on it takes it: a deletion and this never deadlock. */
+    await tx`select 1 from nuxt_stack_voice.messages where id = ${id} for update`
+    const [found] = await tx<FileRow[]>`
+      select transcript, failed from nuxt_stack_voice.files where id = ${file} and message_id = ${id} and seconds is not null`
+    if (!found) throw new Error(`Записи ${clean(file)} у сообщения #${id} нет`)
+    if (text === null && found.transcript !== null) return `#${id} ${file}: уже расшифрована, отметка не нужна`
+    if (text === null && found.failed) return `#${id} ${file}: уже отмечена нечитаемой`
+    await tx`update nuxt_stack_voice.files set transcript = ${text}, failed = ${text === null} where id = ${file}`
+    await tx`update nuxt_stack_voice.messages set transcript_signal = true, printed_at = now() where id = ${id}`
+    return `#${id} ${file}: ${text === null ? 'отмечена нечитаемой' : 'расшифровка записана'}`
+  })
+}
+
 /** Runs one command and returns what to print; an error carries words for the one who typed it. */
+type Run = (sql: Bun.SQL, id: number, input: () => Promise<string>) => Promise<string>
+
+/** What the arguments ask for; `undefined`: they are not a command. */
+function commandOf(name: string | undefined, argument: string | undefined, rest: string[]): Run | undefined {
+  if (name === 'list') {
+    if (rest.length > 0 || (argument !== undefined && argument !== '--all')) return undefined
+    return (sql) => list(sql, argument === '--all')
+  }
+  if (!/^\d{1,9}$/u.test(argument ?? '')) return undefined
+  if (name === 'transcript') {
+    const [file, flag, ...more] = rest
+    if (file === undefined || (flag !== undefined && flag !== '--failed') || more.length > 0) return undefined
+    return async (sql, id, input) => {
+      if (flag === '--failed') return transcribe(sql, id, file, null)
+      /* No words is an answer too: there is no speech in the recording. */
+      const text = clean(await input()).trim()
+      if (text.length > TRANSCRIPT_MAX) throw new Error(`Расшифровка длиннее ${TRANSCRIPT_MAX} знаков`)
+      return transcribe(sql, id, file, text)
+    }
+  }
+  if (name === 'files') return rest.length === 1 && rest[0] === '--json' ? listFiles : undefined
+  if (rest.length > 0) return undefined
+  if (name === 'show') return show
+  if (name === 'take') return take
+  if (name === 'answer') return async (sql, id, input) => answer(sql, id, await input())
+  return undefined
+}
+
 export async function voiceCommand(
   [name, argument, ...rest]: readonly string[],
   { url, input }: { url: string | undefined; input: () => Promise<string> },
 ): Promise<string> {
   const id = /^\d{1,9}$/u.test(argument ?? '') ? Number(argument) : undefined
-  const isList = name === 'list' && rest.length === 0 && (argument === undefined || argument === '--all')
-  const isOne = (name === 'show' || name === 'take' || name === 'answer') && id !== undefined && rest.length === 0
-  if (!isList && !isOne) throw new Error(HELP)
+  const run = commandOf(name, argument, rest)
+  if (!run) throw new Error(HELP)
   if (!url) throw new Error('Не задан POSTGRES_URL')
   const sql = new Bun.SQL(url, { max: 1, prepare: false })
   try {
-    if (isList) return await list(sql, argument === '--all')
-    if (name === 'show') return await show(sql, id!)
-    if (name === 'take') return await take(sql, id!)
-    return await answer(sql, id!, await input())
+    return await run(sql, id!, input)
   } finally {
     await sql.close()
   }
