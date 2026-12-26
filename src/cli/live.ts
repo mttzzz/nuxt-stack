@@ -193,6 +193,36 @@ async function checkDrawnForms(origin: string, addresses: readonly string[]): Pr
   return ['ok', addresses.join(', ')]
 }
 
+/* `<img>` and the icons of the tab. */
+const PICTURE = /<(?:img\b[^>]*?\ssrc|link\b(?=[^>]*\brel="[^"]*icon")[^>]*?\shref)="(?<address>[^"]+)"/gu
+
+/* The addresses of a build start at the CDN, where a file of the site itself may be missing: on a stand without a CDN nobody sees it.
+   Somebody else's picture is not ours to judge: a foreign server may refuse a program. */
+async function checkPictures({ origin, home }: Context, others: readonly string[]): Promise<Verdict> {
+  const pages = [home, ...(await Promise.all(others.map((path) => ask(origin + path))))].map(({ body }) =>
+    body.toString(),
+  )
+  const cdn = URL.parse(/\bcdnURL:"(?<url>[^"]+)"/u.exec(pages[0] ?? '')?.groups?.url ?? '')?.origin
+  const pictures = new Set(
+    pages.flatMap((page) =>
+      [...page.matchAll(PICTURE)].flatMap(({ groups }) => {
+        const url = URL.parse(groups?.address?.replaceAll('&amp;', '&') ?? '', origin)
+        return url !== null && [origin, cdn].includes(url.origin) ? [url.href] : []
+      }),
+    ),
+  )
+  if (pictures.size === 0) return ['skipped', 'none in the HTML of the pages']
+  const answers = await Promise.all(
+    [...pictures].map(async (url) => {
+      const { status, headers } = await ask(url)
+      const type = headers.get('content-type') ?? 'no type'
+      return status === 200 && type.startsWith('image/') ? [] : [`${url}: ${String(status)}, ${type}`]
+    }),
+  )
+  const broken = answers.flat()
+  return broken.length > 0 ? ['failed', broken.join('; ')] : ['ok', `${String(pictures.size)} arrive`]
+}
+
 function checkHeaders({ home: { headers }, stack }: Context): Verdict {
   if (stack.headers === false) return ['skipped', 'выключены: stack.headers: false']
   const policy = headers.get('content-security-policy') ?? ''
@@ -313,6 +343,7 @@ export async function checkLive(root: string, args: readonly string[]): Promise<
     'закрытое у Better Auth': checkClosedAuth(context),
     'форма входа': checkSignIn(context),
     ...(drawn.length > 0 && { 'drawn form': checkDrawnForms(origin, drawn) }),
+    pictures: checkPictures(context, [...drawn, ...(Array.isArray(context.stack.search) ? context.stack.search : [])]),
     'туннель Sentry': checkTunnel(context),
     'защитные заголовки': checkHeaders(context),
     поисковики: checkSearch(context),

@@ -677,6 +677,7 @@ describe('check:live', () => {
       'закрытая ручка',
       'закрытое у Better Auth',
       'форма входа',
+      'pictures',
       'туннель Sentry',
       'защитные заголовки',
       'поисковики',
@@ -690,9 +691,9 @@ describe('check:live', () => {
 
     expect({ code, output }).toEqual({
       code: 0,
-      output: expect.stringMatching(/проверок 12, сломано 0, пропущено 0, за [\d.]+ с/u),
+      output: expect.stringMatching(/проверок 13, сломано 0, пропущено 0, за [\d.]+ с/u),
     })
-    expect(output.match(/^✓ .+: .+$/gmu)).toHaveLength(12)
+    expect(output.match(/^✓ .+: .+$/gmu)).toHaveLength(13)
     expect(found).toMatchObject({ verdict: 'passed', live: { address: live.url, release: COMMIT, stack: '3.0.1' } })
     expect(wrong(found)).toEqual({})
   })
@@ -708,11 +709,13 @@ describe('check:live', () => {
       'GET /',
       'GET /',
       'GET /about',
+      'GET /about',
       'GET /api/auth/admin/get-user',
       'GET /api/auth/admin/list-users',
       'GET /api/auth/list-sessions',
       'GET /api/health/ready',
       'GET /api/orders',
+      'GET /logo.svg',
       `POST /api/auth/email-otp/send-verification-otp ${JSON.stringify('{"email":"check","type":"sign-in"}')}`,
       envelope,
     ])
@@ -895,6 +898,29 @@ describe('check:live', () => {
         if (path === '/about') headers.set('x-app-build-id', 'other-build')
       },
       { сборка: expect.stringMatching(/^отвечают сразу 2: .*other-build/u) },
+    ],
+    [
+      'a picture of a drawn page is not there, as on a CDN nobody put it on',
+      (path, answer) => {
+        if (path === '/logo.svg') answer.status = 403
+      },
+      { pictures: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/logo\.svg: 403, image\/svg\+xml$/u) },
+    ],
+    [
+      'a page instead of a picture',
+      (path, { headers }) => {
+        if (path === '/logo.svg') headers.set('content-type', 'text/html')
+      },
+      { pictures: expect.stringMatching(/logo\.svg: 200, text\/html$/u) },
+    ],
+    [
+      "somebody else's picture is not asked for, a broken icon of the tab is",
+      (path, answer) => {
+        if (path !== '/about') return
+        const extra = '<img src="https://pictures.example.com/a.png"><link rel="apple-touch-icon" href="/none.png">'
+        rewrite(answer, (text) => text.replace('</main>', `${extra}</main>`))
+      },
+      { pictures: expect.stringMatching(/^[^;]*\/none\.png: \d+, text\/html[^;]*(?:; ?charset=utf-8)?$/u) },
     ],
     [
       'предел запросов кода — не поломка',

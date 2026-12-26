@@ -1,5 +1,12 @@
 # Changes
 
+## 3.17.0
+
+Роботу: можно
+
+- **`nuxt-stack check:live` asks for the pictures of the pages** (`pictures`): one that answers 403, or with a page instead of a picture, makes the check red. Tests see no such
+  failure: a stand has no CDN.
+
 ## 3.16.0
 
 Роботу: можно

@@ -8,6 +8,10 @@ definePageMeta({ access: 'public' })
     <OrderPrice />
     <a href="/price.pdf">Прайс</a>
     <a href="/api/orders.csv">Выгрузка</a>
+    <img
+      src="/logo.svg"
+      alt=""
+    />
   </main>
 </template>
 

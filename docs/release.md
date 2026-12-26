@@ -60,20 +60,21 @@ new ones.
 
 One line per check. The command takes what to expect from the project's `nuxt.config.ts` and `package.json`.
 
-| Check                 | What it must be                                                                                                                                                                    |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| readiness             | `/api/health/ready` answers `ready`; if there is no such probe, `/api/health` answers 200                                                                                          |
-| home page             | 200                                                                                                                                                                                |
-| entry file, chunk     | arrive compressed and with a one-year cache, from the same place the browser takes them                                                                                            |
-| unknown chunk         | 404 without cache                                                                                                                                                                  |
-| closed endpoint       | `--closed /api/orders` answers a guest 401                                                                                                                                         |
-| closed in Better Auth | other people's sessions and the list of people — 404                                                                                                                               |
-| sign-in form          | the code endpoint lets in from its own address and answers as the project is configured: `--unknown-email refuse` — 403, `allow` — 400; sign-in by password — `--sign-in password` |
-| drawn form            | every `'form'` address of `stack.openPages` answers a guest with the form in its HTML; no such address — no line                                                                   |
-| Sentry tunnel         | Sentry accepts a report with the project key                                                                                                                                       |
-| security headers      | in place, `frame-ancestors` from `stack.headers`                                                                                                                                   |
-| search engines        | `X-Robots-Tag` according to `stack.search`                                                                                                                                         |
-| build                 | a single one and the one named: `--build` is the start of the commit (`SENTRY_RELEASE`) or of the build number (`x-app-build-id`), at least 7 characters                           |
+| Check                 | What it must be                                                                                                                                                                                 |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| readiness             | `/api/health/ready` answers `ready`; if there is no such probe, `/api/health` answers 200                                                                                                       |
+| home page             | 200                                                                                                                                                                                             |
+| entry file, chunk     | arrive compressed and with a one-year cache, from the same place the browser takes them                                                                                                         |
+| unknown chunk         | 404 without cache                                                                                                                                                                               |
+| closed endpoint       | `--closed /api/orders` answers a guest 401                                                                                                                                                      |
+| closed in Better Auth | other people's sessions and the list of people — 404                                                                                                                                            |
+| sign-in form          | the code endpoint lets in from its own address and answers as the project is configured: `--unknown-email refuse` — 403, `allow` — 400; sign-in by password — `--sign-in password`              |
+| drawn form            | every `'form'` address of `stack.openPages` answers a guest with the form in its HTML; no such address — no line                                                                                |
+| pictures              | `<img>` and the icons of the tab in the home page, the `'form'` pages and the paths of `stack.search` arrive as pictures, from the site or from its CDN; those of other sites are not asked for |
+| Sentry tunnel         | Sentry accepts a report with the project key                                                                                                                                                    |
+| security headers      | in place, `frame-ancestors` from `stack.headers`                                                                                                                                                |
+| search engines        | `X-Robots-Tag` according to `stack.search`                                                                                                                                                      |
+| build                 | a single one and the one named: `--build` is the start of the commit (`SENTRY_RELEASE`) or of the build number (`x-app-build-id`), at least 7 characters                                        |
 
 Code `0` (`passed`) — nothing is broken, `1` (`failed`) — something is, `2` (`unknown`) — the site did not answer or the command was called wrongly. A skipped check (`–`)
 does not fail the site: the line says what was missing.
