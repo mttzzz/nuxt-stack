@@ -1,0 +1,14 @@
+{
+  "name": "nuxt-stack-voice-pages-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@iconify-json/lucide": "*",
+    "@mttzzz/nuxt-stack": "*",
+    "@nuxt/ui": "*",
+    "@tanstack/vue-query": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "tailwindcss": "*"
+  }
+}
