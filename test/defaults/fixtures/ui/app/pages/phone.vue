@@ -35,6 +35,25 @@ const steps = [
             <UButton icon="i-lucide-user-plus">Добавить пользователя</UButton>
           </template>
         </UDashboardNavbar>
+        <!-- What cannot be taken back. -->
+        <UDashboardNavbar
+          title="Заказ"
+          data-testid="important"
+        >
+          <template #right>
+            <UButton
+              icon="i-lucide-trash-2"
+              label="Удалить"
+              color="error"
+              variant="soft"
+            />
+            <UButton
+              icon="i-lucide-check"
+              label="Записать"
+              type="submit"
+            />
+          </template>
+        </UDashboardNavbar>
         <!-- As a page wrapper writes it: the title in its own span and a count beside it. -->
         <UDashboardNavbar data-testid="wrapper">
           <template #title>

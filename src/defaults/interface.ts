@@ -29,9 +29,11 @@ const inView = ['sticky', 'left-1/2', 'ml-0', '-mr-[100%]', 'w-[min(100%,calc(10
   .map((name) => `[&>:not(span)]:${name}`)
   .join(' ')
 
-/* A phone header is one row: a button with an icon shows only the icon, its words stay for a screen reader (`data-worded` keeps them on the screen),
-   and the title takes the freed room. A badge is not a button and keeps its words. */
-const BUTTON = '&_:is(a,button)[data-slot=base]:not([data-worded]):has(>[data-slot=leadingIcon]'
+/* A phone header is one row: a button with an icon shows only the icon, its words stay for a screen reader, and the title takes the freed room.
+   What cannot be taken back keeps its words: a button of the `error` colour, a submit, and the one marked `data-worded`. A badge is not a button
+   and keeps its words too. */
+const BUTTON =
+  '&_:is(a,button)[data-slot=base]:not([data-worded],[type=submit],[class*=-error]):has(>[data-slot=leadingIcon]'
 const iconOnly = [
   `max-sm:[${BUTTON})]:px-1.5`,
   `max-sm:[${BUTTON})>[data-slot=label]]:sr-only`,
