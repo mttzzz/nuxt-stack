@@ -1,5 +1,6 @@
 import { type MaybeRefOrGetter, toValue, watch } from 'vue'
 
+import { OWN_PATH } from '../own-path.ts'
 import { SIGN_IN_PAGE, SIGN_IN_PATH } from '../sign-in-page.ts'
 import type { PageAccess } from '../types.ts'
 import { openAfterPage } from './file-return.ts'
@@ -7,9 +8,6 @@ import { currentAccess, isSignedIn } from './store.ts'
 import { waitForSession } from './wait-for-session.ts'
 
 /* SIGN-IN AND RETURN TO WHERE THE PERSON WAS GOING. The return address travels in `?redirect=` of the sign-in page. */
-
-/* The browser reads `//host`, `/\\host` and the same with a whitespace character between them as a foreign address. */
-const OWN_PATH = /^\/(?![/\\\s])/u
 
 type Query = Readonly<Record<string, unknown>>
 
