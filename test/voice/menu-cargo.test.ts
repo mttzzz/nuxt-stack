@@ -396,7 +396,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await button('Убрать «акт.pdf»').click()
     await closed()
     await sidebar().getByRole('link', { name: 'Документы' }).click()
-    await until(mark, undefined)
+    /* In the middle of the reload there is no page to ask. */
+    await until(() => mark().catch(() => 'reloading'), undefined)
     expect(new URL(page.url()).pathname).toBe('/documents')
   })
 
@@ -416,7 +417,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.evaluate(() => Object.assign(window, { marked: 1 }))
     await sidebar().locator('[data-voice-line=news]').click()
     await page.getByRole('link', { name: /Все обновления/u }).click()
-    await page.getByText('Отправьте или уберите неотправленное').waitFor()
+    /* A screen reader has its own copy of a notice. */
+    await page.getByText('Отправьте или уберите неотправленное').first().waitFor()
     expect(await page.evaluate(() => (window as unknown as { marked?: number }).marked)).toBe(1)
   })
 
@@ -485,6 +487,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
     const play = panel().getByRole('button', { name: 'Слушать запись 0:42' })
     await play.first().click()
     await until(playing, [true, false])
+    /* The button of the first one is another now; until then a press would pause it. */
+    await panel().getByRole('button', { name: 'Пауза' }).waitFor()
     await play.first().click()
     await until(playing, [false, true])
     const box = await sliders.first().boundingBox()
