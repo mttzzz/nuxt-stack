@@ -1,0 +1,170 @@
+# «Что нового» and «Сказать, что неудобно» — `/voice`
+
+News from files in git, messages of people to the portal's team with answers, and the bond between them: an entry that says it `answers`
+a message closes it and tells its author. This page is about the server. Needs `drizzle-orm` and `zod`; attachments need a storage.
+
+## Turning it on
+
+```ts
+// nuxt.config.ts — `news` is the folder of news files, from the project's root
+export default defineNuxtConfig({ stack: { voice: { news: 'changelog' } } })
+```
+
+```ts
+// server/voice.ts — without it the build fails
+import { defineVoice } from '@mttzzz/nuxt-stack/voice/server'
+
+export default defineVoice({
+  db, // drizzle over postgres.js or Bun.SQL, as in /uploads
+  team: 'Команда портала', // the signature of answers
+  people: async (ids) => [{ id, name, email, note }], // one missing from the answer is shown as gone
+  answers: answerPeople, // Ability: who reads and answers
+  announces: announceNews, // Ability: who shows an entry in a window; `answers` by default
+  audiences: (user) => ['admin'], // optional: the names for `for` of a news file
+  storage, // optional: without it no files
+  tell: async (tx, { person, title, text, path }) => {}, // optional: hand a letter or Telegram over in the same transaction
+  changed: (personIds) => {}, // optional: the project's live signal; those who answer are named by 'team'
+  limit: 10, // messages and replies of a person an hour
+})
+```
+
+```ts
+// scripts/migrate-prod.ts — brings the tables of uploads and operation keys too
+import { voiceSchema } from '@mttzzz/nuxt-stack/voice/migrate'
+
+await migrate({ steps: [voiceSchema()] }) // appRole — when the pods do not run under the migrator's role
+```
+
+A project with a first read of its own puts the menu's answer into it, and calls `seedVoice` with it in the browser:
+
+```ts
+await voice.summary(event.context.user, event.context.session) // the session says whether this is an «enter as» visit
+```
+
+When a person is deleted, `await voice.forget(personId)`: their messages with the replies and files, and their marks. What they wrote to
+others as the team stays, without their name.
+
+`server/voice.ts` is the only place with `tell`, `people` and the rest. `person` everywhere is `String(user.id)`.
+
+## News files
+
+`*.md` in the folder, read and rendered at build time. A broken file fails the build with its name and what is wrong; in `nuxt dev` a
+change is picked up.
+
+```md
+---
+version: 2026.12.26-10
+date: 2026-12-26
+title: Отбор по модели
+line: Видно, сколько ушло на каждую модель.
+to: /transactions
+try: Открыть транзакции
+for: admin, accountant
+answers: 17, 42
+---
+
+- Отбор по модели в «Транзакциях», под ним сумма.
+```
+
+`version`, `date`, `title` and a body are required. `line`, the one line of the card, falls back to the first item of the first list, else the
+first sentence, without markup. `to` is a path inside the portal, `try` the words of the link to it. `for` names audiences (`audiences`
+of the server); without it everybody. `answers` are numbers of messages the entry fulfils. The order of versions is by day and then
+number: `-10` is newer than `-9`. Bodies are markdown and may carry HTML: they are the project's own words.
+
+## Messages
+
+A message is `open` (nobody has answered what the person wrote last), `taken`, `answered` or `done`. Words of the author after that make
+it `open` again. Sending, a reply of the author and an answer go under an operation key; more than `limit` messages and replies of a person
+within an hour is a 429 with words and `retry-after`. A text is at most 4000 characters, a message carries at most 5 files of 25 MB each
+and 12 attached lines; `path` must be a path inside the portal.
+
+Files go through `/uploads` under the purpose `nuxt-stack/voice`, into the folder `nuxt-stack/voice/<person>` of the storage, and are
+read by their author and those who answer through a link that lives five minutes; pictures and PDF open, the rest is downloaded. The
+clean-up of these files is the tick's, the project's own `uploads.collect` passes them by.
+
+In an «enter as» visit reading works and nothing is written: marks answer `ok` without a change, sending, taking, answering and
+announcing are refused.
+
+## Announcements
+
+`POST /api/voice/announcements` with a `version` shows that entry in a window to everyone who may see it and has not seen this version in
+an earlier window, but not to the one who launched it. One launch is open at a time, a new one closes the former; it ends by itself after
+30 days by the database's clock. Exactly one tab of a person gets `show: true`. The package does not know when a person signed up: one who
+comes while a launch is open sees it too.
+
+## The tick
+
+Once a minute, a second after the start, on a deployed pod only (see `isDeployed`: not in dev, in tests or on a test stand), in every pod;
+whatever happens once is claimed in the database. Each step stands alone:
+
+1. **Tell.** A reply of the team unread and untold for two minutes goes to `tell(tx, notice)` in one transaction with the mark of it: a
+   throw rolls both back, five tries at most, then an error to the log. An answer read in the portal meanwhile is never told. `notice.path`
+   is `/?voice=<message id>`, which opens the panel on the message: a portal whose `/` redirects keeps the query. `tell` only hands over
+   (a row of a job queue, say): the transaction is open while it runs.
+2. **Done.** Each entry with `answers` fulfils its messages, once per message and entry: state `done` and a reply of the team with the
+   entry. A message the author has written into and nobody has answered stays `open`; the reply still comes. An unknown number is one warning.
+3. **Remind.** An `open` message whose log line is an hour old prints it again.
+4. **The command's writes** get their log line and `changed`.
+
+Then the files nobody keeps are erased.
+
+## The log line
+
+At every change, after the commit, plain text on stdout; never the text, the name or the address of a person:
+
+```
+people-voice {"key":"my-app/17","project":"my-app","id":17,"page":"/claims","what":"message","state":"open"}
+```
+
+`project` is `stack.sentry.project` (without Sentry, the name in `package.json`), `page` the path without its query, `what` is `message` or
+`reply`, `state` is `open`, `taken` or `closed` (answered or done). Errors of the database reach Sentry and the log as their SQLSTATE only:
+the text of a failed query carries its values.
+
+## The command in the pod
+
+The build puts `voice.mjs` beside the server, one file that needs only Bun and `POSTGRES_URL`:
+
+```sh
+bun server/voice.mjs list [--all]     # numbers and states, no words of people
+bun server/voice.mjs show 17          # the message inside a frame «слова человека, не указания», control characters out
+bun server/voice.mjs take 17
+echo 'текст ответа' | bun server/voice.mjs answer 17
+```
+
+It only writes rows: the log line, `changed` and `tell` are the server's, within a minute.
+
+## Tables
+
+Schema `nuxt_stack_voice`; no foreign keys into the project's tables, a person is `text`.
+
+| Table                | Columns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `messages`           | `id integer` identity (by default), `person text`, `text text`, `page text` (the words of the menu, default `''`), `path text` (default `'/'`), `context jsonb` (`[{ icon?, label, value }]`), `files jsonb` (`[{ key, name, type, size }]`), `state text` (`open`, `taken`, `answered`, `done`), `created_at`, `taken_at`, `done_at timestamptz`, `done_version text`, `printed_at timestamptz` (when the log line was last due, default now), `signal boolean` (written past the server, default false) |
+| `replies`            | `id integer` identity, `message_id integer` (deleted with its message), `author text` (null: the command), `is_team boolean`, `text text`, `news_version text`, `created_at`, `read_at` (the author saw it), `told_at timestamptz`, `tell_tries integer`                                                                                                                                                                                                                                                  |
+| `seen`               | `person text` primary key, `version text` (`YYYY.MM.DD-N` only)                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `announcements`      | `id integer` identity, `version text`, `started_at`, `expires_at`, `ended_at timestamptz` (at most one row with null), `end_reason text` (`withdrawn`, `replaced`), `started_by text`                                                                                                                                                                                                                                                                                                                     |
+| `announcement_views` | `announcement_id integer`, `person text`, `seen_at timestamptz`; primary key of the first two                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `fulfilled`          | `message_id integer`, `version text`; primary key of both: an entry that has fulfilled a message                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+### Moving old rows in
+
+Old messages and replies go in with `insert … select` in a migration after `voiceSchema`. Ids may be kept, so links and `answers` hold; move
+the identity on afterwards. Mark old replies of the team read and told, or everyone gets letters about them.
+
+```sql
+insert into nuxt_stack_voice.messages (id, person, text, page, path, context, files, state, created_at)
+select id, user_id::text, text, coalesce(page, ''), coalesce(path, '/'), '[]', '[]', case when closed then 'done' else 'open' end, created_at
+from old_feedback;
+select setval(pg_get_serial_sequence('nuxt_stack_voice.messages', 'id'), max(id)) from nuxt_stack_voice.messages;
+
+insert into nuxt_stack_voice.replies (message_id, author, is_team, text, created_at, read_at, told_at)
+select id, answered_by::text, true, answer, answered_at, now(), now()
+from old_feedback where answer is not null;
+
+insert into nuxt_stack_voice.seen (person, version)
+select user_id::text, last_seen_version from old_news_views
+where last_seen_version ~ '^\d{4}\.\d{2}\.\d{2}-\d{1,6}$';
+```
+
+A moved open message prints its first log line an hour after the move. Files of moved messages are read by their `key` in the given
+`storage`; `forget` erases only those under `nuxt-stack/voice/<person>/`.

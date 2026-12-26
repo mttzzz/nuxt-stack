@@ -120,11 +120,33 @@ export interface VoiceSummary {
   /** Whether files can be attached. */
   hasFiles: boolean
   announcement?: VoiceAnnouncement
+  /** The name the team's replies are signed with: `team` of the server. */
+  team?: string
+  /** The id of the signed-in person: the tab keeps drafts per person. */
+  person?: string
+  /** An «enter as» visit: the tab says why nothing can be sent and marks nothing. */
+  isVisit?: boolean
 }
 
 /** An entry shown once in a window. */
 export interface VoiceAnnouncement extends NewsEntry {
   id: number
+}
+
+/** One launch of an announcement, for those who launch them. */
+export interface VoiceLaunch {
+  id: number
+  version: string
+  /** `null`: this build has no file of that version, nobody is shown anything. */
+  entry: Pick<NewsCard, 'version' | 'date' | 'title'> | null
+  /** ISO. */
+  startedAt: string
+  expiresAt: string
+  /** ISO; `null` while nobody has closed it. */
+  endedAt: string | null
+  status: 'active' | 'withdrawn' | 'replaced' | 'expired'
+  /** How many people have seen it. */
+  shown: number
 }
 
 export interface SendBody {

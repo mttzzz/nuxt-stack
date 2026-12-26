@@ -17,11 +17,13 @@ import { setupHeaders, setupSearch, setupServer } from './server/setup.ts'
 import type { HeadersOptions, ServerOptions } from './server/types.ts'
 import { setupVersion } from './version/setup.ts'
 import { setupUnknownApi } from './version/unknown-api.ts'
+import { setupVoice, type VoiceModuleOptions } from './voice/setup.ts'
 
 export type { AccessOptions } from './access/types.ts'
 export type { DeployGuardOptions } from './deploy-guard/types.ts'
 export type { SentryOptions } from './sentry/types.ts'
 export type { HeadersOptions, ServerOptions } from './server/types.ts'
+export type { VoiceModuleOptions } from './voice/setup.ts'
 
 export interface ModuleOptions {
   /** Server and browser errors to Sentry. `false` means a project without Sentry. */
@@ -55,6 +57,8 @@ export interface ModuleOptions {
   openPages?: OpenPages
   /** Keep `$fetch` retries, as in ofetch. Without this option the module sets `retry: 0`. */
   keepFetchRetry?: boolean
+  /** «Что нового» from news files and «Сказать, что неудобно»: needs `server/voice.ts` with `defineVoice`. See `docs/voice.md`. */
+  voice?: VoiceModuleOptions | false
 }
 
 export default defineNuxtModule<ModuleOptions>({
@@ -91,6 +95,7 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.openPages !== undefined) setupOpenPages(options.openPages, Boolean(options.access), nuxt)
     setupSignInReturn()
     if (options.access) setupAccess(options.access === true ? {} : options.access, nuxt)
+    if (options.voice) setupVoice(options.voice, options.sentry ? options.sentry.project : undefined, nuxt)
   },
 })
 
