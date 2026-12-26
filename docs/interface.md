@@ -29,17 +29,19 @@ A custom element also means keyboard, focus, screen reader, dark theme and phone
 | a card made of a `div` with your own class                | `UCard`, the look goes in the theme; clickable as a whole — `UPageCard`                                          |
 | a metric tile                                             | `UPageCard`                                                                                                      |
 | notice box, empty list, person with an avatar, error page | `UAlert`, `UEmpty`, `UUser`, `UError`                                                                            |
-| a header and page menu made of `div`s and links           | `UDashboardGroup`, `UDashboardSidebar`, `UDashboardNavbar`, `UNavigationMenu`                                    |
+| a header and page menu made of `div`s and links           | `UDashboardGroup`, `UDashboardSidebar`, `UDashboardNavbar`, `UNavigationMenu`; a sidebar's — `/sidebar/menu`     |
 | a theme switch, `UColorModeButton` and the like           | [`/sidebar/top`, `/sidebar/theme-button`](#the-top-of-the-sidebar-and-the-theme); guard `themeSwitch`            |
 | a sign-in page                                            | [`/sign-in/form`](sign-in.md)                                                                                    |
 
 ## The top of the sidebar and the theme
 
-The theme is chosen in one place, and the top of a sidebar is the same in every project: the logo, the theme, the collapse button.
+The theme is chosen in one place, the top of a sidebar is the same in every project (the logo, the theme, the collapse button), and its menu works
+collapsed too.
 
 ```vue
 <!-- app/layouts/default.vue -->
 <script setup lang="ts">
+import SidebarMenu from '@mttzzz/nuxt-stack/sidebar/menu'
 import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 </script>
 
@@ -55,7 +57,12 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
           <AppLogo v-if="!collapsed" />
         </SidebarTop>
       </template>
-      <!-- … -->
+      <template #default="{ collapsed }">
+        <SidebarMenu
+          :items="menu"
+          :collapsed="collapsed"
+        />
+      </template>
     </UDashboardSidebar>
   </UDashboardGroup>
 </template>
@@ -65,16 +72,19 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
   about 90 pixels at Nuxt UI's default width on a 1280 pixel window: draw it small, or give the sidebar a larger `default-size`.
 - **Collapsed**, the button that opens the sidebar keeps its height and the theme goes under it. No `ui.header` of your own is needed: remove the one that
   made a column.
-- **The menu** needs `:collapsed="collapsed"` and nothing more. Collapsed, an icon has a tooltip with its words, a screen reader hears them, and a group
-  with `children` opens by a press. Drop `popover` of your own: bare, it opens on hover, which a finger and the keyboard do not have.
-  - **It shows one level.** A child with `children` of its own is a button there that does nothing: look through your menu. Give such groups the slot
-    `#item-content="{ item, close }"` with a vertical `UNavigationMenu` inside, `items` an array of arrays that begin with `{ label, type: 'label' }`: a group
-    inside a group becomes a section. Call `close` when a page is chosen.
-  - A collapsed item loses its `badge`: `chip: true` on the item puts a dot on the icon.
-  - A menu that was collapsed when the page opened expands with every group folded, `defaultOpen` or not: `:key="String(collapsed)"` on it cures that.
-  - A collapsed group is not marked when a page inside it is open: give the group `active`.
-  - The icons stand under the two buttons of the header with Nuxt UI's own padding. With yours in `ui.dashboardSidebar.slots.body` add
-    `in-data-[collapsed=true]:px-4` there and in `footer`.
+- **The menu** is `/sidebar/menu`: a vertical `UNavigationMenu` with its props, listeners and slots. Collapsed, an icon has a tooltip with its words, a
+  screen reader hears them, and a group with `children` opens by a press: do not pass `popover` of your own, bare it opens on hover, which a finger and
+  the keyboard do not have.
+  - **Every level of a group is in its list**, in the order of your items: a group inside it is a section under its name, a deeper one under its path
+    (`Консалтинг › Шаблоны`), and one with a page of its own begins with the link to it. A page chosen closes the list. Your `#item-content` is used
+    instead.
+  - **The group of the open page is marked** without `active`: a page at the address of an entry or under it, for an `exact` entry at its address only.
+  - **A `badge` becomes a dot** on the icon, and a group has one for a badge inside it; a screen reader still hears the number. A zero has no dot,
+    `chip: false` takes it off.
+  - **What was opened by hand stays open** through a collapse and an expand, and a menu that was collapsed when the page opened shows your `defaultOpen`
+    groups: remove a `:key` of your own. Nothing is kept over a reload.
+- The icons stand under the two buttons of the header with Nuxt UI's own padding. With yours in `ui.dashboardSidebar.slots.body` add
+  `in-data-[collapsed=true]:px-4` there and in `footer`.
 - **Its height** is `--ui-header-height`, 4rem. If your pages have a lower bar, set it on the sidebar: `class="[--ui-header-height:3rem]"`.
 - **On a phone** the logo and the theme stand in the menu, beside its own toggle.
 - The sidebar has to be `collapsible`: in one that is not, the collapse button does nothing.
