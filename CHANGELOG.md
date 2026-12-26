@@ -1,5 +1,20 @@
 # Changes
 
+## 3.12.0
+
+Роботу: нельзя — меняется вид прокрутки на Windows, посмотрите свои страницы с прокруткой.
+
+- **Scrollbars take no room on Windows, and nothing shifts when a list starts to overflow.** Where the system draws classic bars (Windows, a
+  Mac with a mouse; Chrome, Edge, Safari) the native ones are hidden, and a thin thumb floats over the list under the pointer or being
+  scrolled, as on a Mac: it appears, gets wider under the mouse, can be dragged, and it fades a second later.
+  A press beside the thumb goes to the content.
+  Content is about 10 px wider where a bar used to stand. Trackpad Macs, iPhones and Android see no change.
+- Nothing to do in a project. `[scrollbar-width:none]` hides a bar as before (on a textarea the thumb stays); `[scrollbar-width:thin]` on a
+  place keeps its native bar; `stack: { scrollbar: false }` keeps the native bars everywhere. A box of your own with `resize` (not a
+  textarea) needs `[scrollbar-width:thin]`. Your own `::-webkit-scrollbar` rules still have no effect. Native `<dialog>` and popovers keep
+  the native thin bar.
+- **Safari: the active tab at the edge stays in view when a web font arrives late** and the labels grow. A list the person has moved is left alone.
+
 ## 3.11.1
 
 Роботу: можно, кроме тех, у кого `UStepper` — шаги сдвигаются на несколько пикселей.
