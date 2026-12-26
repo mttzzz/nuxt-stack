@@ -10,6 +10,7 @@ import { buildImportmapCheckScript } from './inline/importmap-check.ts'
 import { buildLoadWatchdogScript } from './inline/load-watchdog.ts'
 import { buildLoadingScreen } from './inline/loading-screen.ts'
 import { assertBucketAddress, CHUNK_PATHS, setupOldChunks } from './old-chunks.ts'
+import { keepPublicFilesAtHome } from './public-files.ts'
 import type { DeployGuardOptions } from './types.ts'
 
 const DEFAULT_LOAD_TIMEOUT_MS = 45_000
@@ -54,6 +55,7 @@ export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void 
     return
   }
   setupOldChunks(nuxt)
+  keepPublicFilesAtHome()
 
   /* Reloading a failed navigation is our job: Nuxt 4.7.1 cancels a navigation the user has already started
      (nuxt/nuxt#37510), and knows no second route that bypasses the CDN. `manual` keeps the `app:chunkError`

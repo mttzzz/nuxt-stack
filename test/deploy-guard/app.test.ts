@@ -142,6 +142,14 @@ describe('заголовки сервера', () => {
   })
 })
 
+test('a picture of `public/` comes from the site itself: the rollout does not put it on the CDN', async () => {
+  const { app, tab } = await openHome(behindCdn)
+  const logo = tab.page.getByTestId('logo')
+
+  expect(await logo.evaluate((image: HTMLImageElement) => image.src)).toBe(`${app.url}/logo.svg`)
+  await until(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth === 8), 'the picture is not drawn')
+})
+
 describe('страница ещё не загрузилась', () => {
   test('дорога до CDN закрыта → один повтор, дальше всё со своего origin, адрес чист', async () => {
     const { app, tab } = await visit(behindCdn)

@@ -162,6 +162,35 @@ describe.each(engines)('$name', ({ launch }) => {
     await until(isDark, true)
   })
 
+  test.each([
+    ['the padding of Nuxt UI', ''],
+    ['less padding of the project', '&padding=p-2'],
+  ])(
+    'collapsed, %s: every icon from the header to the footer stands on one line, the middle',
+    async (_name, padding) => {
+      await open(`/sidebar?menus${padding}`)
+      await collapsed()
+      await page.mouse.move(700, 700)
+      const middle = () =>
+        sidebar().evaluate((element) => {
+          const { left } = element.getBoundingClientRect()
+          const centre = (part: Element): number => {
+            const box = part.getBoundingClientRect()
+            return box.left + box.width / 2 - left
+          }
+          const icons = [...element.querySelectorAll('svg, .iconify')].filter(
+            (icon) => icon.getBoundingClientRect().width > 0 && icon.closest('.sr-only') === null,
+          )
+          return {
+            count: icons.length,
+            off: icons.map(centre).filter((x) => Math.abs(x - element.clientWidth / 2) > 0.6),
+          }
+        })
+      /* Two buttons of the header, the search, three entries of either menu, and the footer. */
+      await until(middle, { count: 10, off: [] })
+    },
+  )
+
   test('collapsed: the button that opens the sidebar keeps its height, the theme goes under it, nothing is wider than 4rem', async () => {
     await open()
     const before = await rect(collapse())

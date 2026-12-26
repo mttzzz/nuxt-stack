@@ -1,5 +1,19 @@
 # Changes
 
+## 3.16.0
+
+Роботу: можно
+
+Nothing has to change in a project.
+
+- **A picture from `public/` is no longer broken in a project with a CDN.** `<img src="/logo.svg">` in a template was compiled into an address on `app.cdnURL`, where the rollout puts
+  only the build, and the bucket answered 403. Now it comes from the site itself. In CSS `url(/logo.svg)` still leads to the CDN: keep such pictures in `app/assets/`.
+- **A collapsed sidebar stands on one line.** With a padding of the project's own the icons of the menu and of the search stood to the left of the buttons above and below.
+  Your `in-data-[collapsed=true]:px-4` in `ui.dashboardSidebar.slots` can go.
+- **The browser no longer writes the address of a link over the corner of the portal.** A link of the portal has no `href` while the mouse rests on it, and an ordinary one at a
+  press or a key. Links to other sites keep the bubble. [docs/defaults.md](docs/defaults.md#factory-settings). A browser test that reads `href` of a link after `hover()` or
+  `click()` will not find it: read it before, or find the link by its role.
+
 ## 3.15.0
 
 Роботу: можно

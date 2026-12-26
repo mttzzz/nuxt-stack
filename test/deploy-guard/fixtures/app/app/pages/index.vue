@@ -35,5 +35,10 @@ const link = ref(false)
       </NuxtLink>
     </nav>
     <input data-testid="draft" />
+    <img
+      data-testid="logo"
+      src="/logo.svg"
+      alt=""
+    />
   </div>
 </template>

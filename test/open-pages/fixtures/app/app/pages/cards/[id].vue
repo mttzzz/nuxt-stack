@@ -17,6 +17,10 @@ useHead({
 
 <template>
   <main class="card">
+    <img
+      src="/logo.svg"
+      alt=""
+    />
     <h1>{{ data!.name }}</h1>
   </main>
 </template>

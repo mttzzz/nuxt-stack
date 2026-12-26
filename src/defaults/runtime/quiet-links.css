@@ -1,0 +1,8 @@
+@layer theme, base, components, utilities;
+
+/* A link without its address for a moment (`quiet-links.client.ts`) keeps the hand of the cursor. */
+@layer base {
+  :where(a[data-nuxt-stack-quiet]) {
+    cursor: pointer;
+  }
+}

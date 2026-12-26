@@ -112,8 +112,12 @@ const THEME: Theme = {
   dashboardSidebar: {
     slots: {
       header: 'has-data-[nuxt-stack-sidebar-top=collapsed]:h-auto has-data-[nuxt-stack-sidebar-top=collapsed]:px-0',
+      footer: 'in-data-[collapsed=true]:justify-center',
     },
   },
+  /* Collapsed, everything stands in the middle of the sidebar. Nuxt UI puts the icons at the left edge of their boxes, which is the middle
+     only with its own padding: in a project that gave the sidebar less they stood off the line of the buttons above and below. */
+  dashboardSearchButton: { variants: { collapsed: { true: { base: 'justify-center' } } } },
   /* A collapsed menu is icons only, and Nuxt UI hides the words from a screen reader too. `block`: next to `sr-only` its `hidden` would stay.
      The list of a group is as high as the window lets it. */
   navigationMenu: {
@@ -122,6 +126,7 @@ const THEME: Theme = {
         orientation: 'vertical',
         collapsed: true,
         class: {
+          link: 'justify-center',
           linkLabel: 'block sr-only',
           content: 'max-h-(--reka-popover-content-available-height) overflow-y-auto',
         },
@@ -175,12 +180,14 @@ export function setupInterface(nuxt: Nuxt, hasThumbs: boolean): void {
   if (!hasNuxtModule('@nuxt/ui', nuxt)) return
   addPlugin({ src: runtime.resolve('./runtime/reveal-active.client.ts'), mode: 'client' })
   addPlugin({ src: runtime.resolve('./runtime/collapsed-menu.client.ts'), mode: 'client' })
+  addPlugin({ src: runtime.resolve('./runtime/quiet-links.client.ts'), mode: 'client' })
   addPlugin({ src: runtime.resolve('./runtime/dashboard-width.client.ts'), mode: 'client' })
   if (hasThumbs) addPlugin({ src: runtime.resolve('./runtime/scrollbar.client.ts'), mode: 'client' })
   nuxt.options.css.unshift(
     runtime.resolve('./runtime/scrollbar.css'),
     runtime.resolve('./runtime/status-colors.css'),
     runtime.resolve('./runtime/reveal-active.css'),
+    runtime.resolve('./runtime/quiet-links.css'),
   )
   addTheme(THEME, nuxt)
   setupPackageClasses(nuxt)

@@ -61,6 +61,9 @@ What a project does not need to write in `nuxt.config.ts`: the module sets it it
 - **A dashboard remembers** a collapsed sidebar and the width of a panel after the browser is closed: `UDashboardGroup` keeps them in `localStorage`
   instead of a session cookie. Your `storage` prop or `ui.dashboardGroup.defaultVariants.storage` wins.
 - **A collapsed `UNavigationMenu`** has tooltips, names for a screen reader and groups that open by a press, [details](interface.md#the-top-of-the-sidebar-and-the-theme).
+- **No address bubble over the portal:** the browser writes the address of the link under the mouse over the lower corner, where the menu is. While the mouse rests on a link
+  of the portal itself, the link has no `href`; a press and any key bring it back first, so a new tab, the context menu, dragging and Enter are as always. A link to another
+  site keeps its bubble. In a browser test read `href` before the mouse comes, or find the link by its role and name.
 - **Phone:** the Nuxt UI shell, modals and notifications do not go under the keyboard or the notch, [details](interface.md#phone-and-tablet).
 - **Mouse wheel** does not change the number in a focused field, `UInputNumber` and `<input type="number">`: the page scrolls.
 - **Home, End, PageUp and PageDown in `UInputNumber`** move the caret instead of setting `min`, `max` and ±10.

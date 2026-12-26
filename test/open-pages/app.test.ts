@@ -141,6 +141,8 @@ describe('вход готовым HTML', () => {
     }
     expect(await hosts('')).toEqual(new Set(['https://cdn.example.com']))
     expect(await hosts('?sdg-retry=entry')).toEqual(new Set(['']))
+    /* A file of `public/` is not on the CDN. */
+    expect((await visit(`${portal.url}/cards/7`)).html).toContain(' src="/logo.svg"')
   })
 
   test.each<[name: string, path: string, init?: RequestInit]>([
@@ -593,7 +595,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.waitForFunction(() => document.title === 'свой скрипт')
     await page.waitForLoadState('load')
     expect(await page.evaluate('window.isForeign')).toBeUndefined()
-    expect(requests.filter((path) => !path.endsWith('.css') && !path.startsWith('data:'))).toEqual([])
+    expect(requests.filter((path) => !path.endsWith('.css') && !path.startsWith('data:'))).toEqual(['/logo.svg'])
   })
 
   test('ссылка из приложения открывает карточку полной загрузкой и заранее её не качает', async () => {

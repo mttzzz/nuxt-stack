@@ -84,8 +84,8 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
     open menu too.
   - **What was opened by hand stays open** through a collapse and an expand, and a menu that was collapsed when the page opened shows your `defaultOpen`
     groups: remove a `:key` of your own. Nothing is kept over a reload.
-- The icons stand under the two buttons of the header with Nuxt UI's own padding. With yours in `ui.dashboardSidebar.slots.body` add
-  `in-data-[collapsed=true]:px-4` there and in `footer`.
+- **Everything of a collapsed sidebar stands on one line, its middle:** the two buttons of the header, `UDashboardSearchButton`, the menu and the footer, whatever
+  padding you gave it. What you draw in the body yourself needs a middle of its own (`mx-auto`), a wide button of the footer `justify-center`.
 - **Its height** is `--ui-header-height`, 4rem. If your pages have a lower bar, set it on the sidebar: `class="[--ui-header-height:3rem]"`.
 - **On a phone** the logo and the theme stand in the menu, beside its own toggle.
 - The sidebar has to be `collapsible`: in one that is not, the collapse button does nothing.

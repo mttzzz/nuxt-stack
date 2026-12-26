@@ -10,7 +10,7 @@ is rolled out with a Helm chart. Each part came out of a real failure; the reaso
 ## Installation
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v3.15.0
+bun add github:mttzzz/nuxt-stack#v3.16.0
 ```
 
 The package is TypeScript sources without a build: the project itself compiles them. It needs Bun ≥ 1.5, Nuxt ≥ 4.7.1 and `nitro` 3 in `dependencies`.
@@ -196,6 +196,9 @@ The new image has no chunks of previous builds. With a CDN (`app.cdnURL`) the ta
 goes to the CDN for the old chunk. Without a CDN the server itself serves them from the bucket to which the rollout publishes chunks: `stack.deployGuard.oldChunksFrom: 'https://my-app.fra1.digitaloceanspaces.com'`. The address is public, the pod does not need storage keys; on a
 test stand `NUXT_DEPLOY_GUARD_OLD_CHUNKS_FROM` changes it. The package sets the routes, cache rules and `immutable` for `/_nuxt/` and `/_fonts/`
 itself.
+
+A file of `public/` named in a template (`<img src="/logo.svg">`) comes from the site itself, `app.cdnURL` or not: the rollout publishes only the build. In CSS `url(/logo.svg)` still
+leads to the CDN, so keep the pictures of your styles in `app/assets/`.
 
 For a pod with its own `networkPolicy`, open port 443 of the address at which the bucket answers from inside the DigitalOcean network: it is private, and an "outbound" rule
 that excludes private networks does not let traffic there. You can find it out from the pod: `Bun.dns.lookup('my-app.fra1.digitaloceanspaces.com')`.

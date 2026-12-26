@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SidebarMenu from '@mttzzz/nuxt-stack/sidebar/menu'
 import ThemeButton from '@mttzzz/nuxt-stack/sidebar/theme-button'
 import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 
@@ -24,6 +25,11 @@ const ITEMS = [
       collapsible
       :resizable="route.query.resizable !== undefined"
       :default-size="route.query.size ? Number(route.query.size) : undefined"
+      :ui="
+        route.query.padding === undefined
+          ? {}
+          : { body: String(route.query.padding), footer: String(route.query.padding) }
+      "
       data-testid="ours"
     >
       <template #header="{ collapsed }">
@@ -46,10 +52,26 @@ const ITEMS = [
         </SidebarTop>
       </template>
       <template #default="{ collapsed }">
+        <UDashboardSearchButton :collapsed="collapsed" />
         <UNavigationMenu
           :items="ITEMS"
           orientation="vertical"
           :collapsed="collapsed"
+        />
+        <SidebarMenu
+          v-if="route.query.menus !== undefined"
+          :items="ITEMS.map((item) => ({ ...item, badge: 7 }))"
+          :collapsed="collapsed"
+        />
+      </template>
+      <template
+        v-if="route.query.menus !== undefined"
+        #footer
+      >
+        <UButton
+          icon="i-lucide-check"
+          aria-label="Внизу"
+          square
         />
       </template>
     </UDashboardSidebar>
