@@ -2,8 +2,16 @@
 
 ## 3.14.0
 
-Роботу: можно.
+Роботу: можно
 
+Nothing has to change in a project; the menu component is there when you want it.
+
+- **A menu that works in a collapsed sidebar: `@mttzzz/nuxt-stack/sidebar/menu`.** A vertical `UNavigationMenu` with the same props, listeners
+  and slots. Collapsed, a group lists every level (a group inside it is a section), the group of the open page is marked, a `badge` is a dot on
+  the icon, and the list closes with the page chosen. What was opened by hand stays open through a collapse, and a menu that started collapsed
+  shows its `defaultOpen` groups.
+- **What a project does:** replace `UNavigationMenu` in the sidebar's default slot with `SidebarMenu` and remove your own section list for
+  `#item-content`, the `chip` and `active` mapping and the `:key`. A menu kept unfolded over a reload stays your own code.
 - **A new `default-size` of a sidebar reaches those who have been there.** Since 3.13.0 the width stood in `localStorage` for good beside the collapsed state,
   `resizable` or not, and the kept one won. Now it stands only while the project gives the same width. Damaged numbers are gone with it.
 
