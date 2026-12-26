@@ -43,6 +43,7 @@ Projects are always on the latest version, so a release is finished when all of 
 serious must be found before it:
 
 A ready version is never held for the calendar or for the previous one: if the next is ready too, only the next is tagged, and its section says that it carries the skipped one.
+The first line under its heading tells the version robot whether it may install it («Роботу: можно», «Роботу: нельзя — причина»); a test asks for it.
 A project skips versions the same way. Small fixes are gathered into one release, and a part that is not ready moves to the next one instead of holding this one.
 
 1. Before the tag: `bun scripts/consumers.ts <commit> $(scripts/lagging.sh <checkouts> --dirs)` — types, linter and unit tests of each project. Then the project

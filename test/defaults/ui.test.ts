@@ -503,6 +503,11 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     test('a stepper that does not fit scrolls, the active step in view, titles in whole words', async () => {
       await openPhone()
       await until(() => activeIn('steps', '[data-slot=header]'), { shown: true, ring: true, vertical: false })
+      const next = await page
+        .getByTestId('steps')
+        .locator('[data-slot=item][data-state=active] + [data-slot=item]')
+        .evaluate((step) => step.parentElement!.getBoundingClientRect().right - step.getBoundingClientRect().left)
+      expect(next, 'the next step is in sight').toBeGreaterThan(40)
       expect(await cut('steps')).toEqual([])
       expect(await scrolls('steps', '[data-slot=header]')).toBe(true)
     })
@@ -538,6 +543,18 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       }
       expect(await cut('steps')).toEqual([])
       expect(await scrolls('steps', '[data-slot=header]')).toBe(true)
+      const gaps = await page
+        .getByTestId('steps')
+        .locator('[data-slot=title]')
+        .evaluateAll((titles) => {
+          const words = titles.map((title) => {
+            const range = document.createRange()
+            range.selectNodeContents(title)
+            return range.getBoundingClientRect()
+          })
+          return words.slice(1).map((box, index) => box.left - words[index]!.right)
+        })
+      expect(Math.min(...gaps), 'titles of neighbours do not touch').toBeGreaterThanOrEqual(7)
     })
 
     test('a warning keeps dark words and a yellow icon on a light page, yellow ones on a dark page', async () => {

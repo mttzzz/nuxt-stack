@@ -109,11 +109,12 @@ const THEME: Theme = {
   stepper: {
     /* The hidden screen reader line "Step 2 of 5" is hardcoded in English in reka-ui; the screen reader reads the steps themselves anyway. */
     slots: { root: '[&>[role=status]]:hidden' },
-    /* A horizontal stepper that does not fit scrolls sideways, its titles whole words; the top padding keeps the focus ring whole. */
+    /* A horizontal stepper that does not fit scrolls sideways, its titles whole words and apart; the top padding keeps the focus ring
+       whole. The scroll padding shows the neighbours of the active step: the next one is pressed most. */
     compoundVariants: [
       {
         orientation: 'horizontal',
-        class: { header: '-mt-1 overflow-x-auto pt-1', item: `max-lg:px-1 ${ACTIVE}` },
+        class: { header: '-mt-1 overflow-x-auto scroll-px-20 pt-1', item: `px-1 ${ACTIVE}` },
       },
     ],
   },

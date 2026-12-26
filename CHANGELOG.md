@@ -1,6 +1,17 @@
 # Changes
 
+## 3.11.1
+
+Роботу: можно, кроме тех, у кого `UStepper` — шаги сдвигаются на несколько пикселей.
+
+- **Titles of neighbouring steps no longer touch on a computer** when a long `UStepper` scrolls: the gap was there on a phone only.
+- **The step after the active one is in sight** when the page opens, not past the edge: it is pressed most. Your own centring of the active step can go.
+- A header button that keeps its words needs them as `label`: with words in the slot its icon stays. And the yellow icon of a warning alert, new in 3.11.0,
+  shows on a computer too.
+
 ## 3.11.0
+
+Роботу: нельзя — на телефоне меняется шапка, важные кнопки в ней надо пометить `data-worded`.
 
 People will see a different phone screen; on a computer only tabs and steps that did not fit change, and the icon of a warning alert.
 
@@ -32,6 +43,8 @@ People will see a different phone screen; on a computer only tabs and steps that
 - **The documents and comments of the package are in English.**
 
 ## 3.10.0
+
+Роботу: нельзя — новые гарды просят записать число нынешних мест, меняются цвета состояний.
 
 - **Words about a state can be read on a light page:** green, yellow and red of text, badges and alerts are shade 800 or 700 instead of 500, contrast from 1.8–3.3 to
   5.3 and more. The dark theme and the shades a project has set itself (`--ui-success`, `--ui-warning`, `--ui-error`) stay.
