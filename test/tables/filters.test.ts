@@ -145,7 +145,7 @@ describe('подписи', () => {
       'Нет',
       'Любое',
     ])
-    expect(filterLabel(code, 'x'.repeat(30))).toBe(`${'x'.repeat(24)}…`)
+    expect(filterLabel(code, 'x'.repeat(30)), 'the chip cuts it, and its tooltip has it whole').toBe('x'.repeat(30))
     expect(filterLabel(days, '3')).toBe('3')
     /* A number without a unit may be an identifying number: digit grouping would distort it. */
     expect(filterLabel(days, '43009001')).toBe('43009001')

@@ -250,7 +250,6 @@ export function filterLabel(
   }
   if (definition.type === 'boolean') return value === 'true' ? 'Да' : value === 'false' ? 'Нет' : 'Любое'
   if (!value) return 'Выбрать...'
-  if (definition.type === 'text') return value.length > 24 ? `${value.slice(0, 24)}…` : value
   /* A number without a unit may be an identifying number: digit grouping would distort it. */
   return unit ? `${numberLabel(value)}${unit}` : value
 }

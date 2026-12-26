@@ -737,6 +737,23 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  test('a value cut in its chip is whole in a tooltip; one that fits has none', async () => {
+    const long = 'позвонить за час, въезд со двора, пропуск на охране'
+    const tooltip = () => page.getByRole('tooltip')
+    await open(`/?note=${encodeURIComponent(long)}`)
+    await main('Комментарий').hover()
+    await until(() => tooltip().allInnerTexts(), [long])
+    /* Over an open editor it would only be in the way. */
+    await main('Комментарий').click()
+    await dialog().waitFor()
+    await until(() => tooltip().count(), 0)
+
+    await page.goto(`${origin}/?note=x`)
+    await main('Комментарий').hover()
+    await page.waitForTimeout(1_000)
+    expect(await tooltip().count()).toBe(0)
+  })
+
   describe('строка чипов', () => {
     const left = () => page.getByRole('button', { name: 'Прокрутить фильтры влево' })
     const right = () => page.getByRole('button', { name: 'Прокрутить фильтры вправо' })

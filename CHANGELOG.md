@@ -6,6 +6,9 @@
 
 - **The page inspection at the end of a test follows a page that goes elsewhere** (the end of a sign-in): it is measured where it has come, not left out with "Cannot read properties of
   undefined", and a finding is named after the page it was seen on. With `test/known-findings.json` such a page may show a finding for the first time: mend it or write it down.
+- **Fewer false findings.** «подпись усечена»: a caption under a `UTooltip` with its full text is clean, `title` is not asked for. «значок на тексте»: a counter or a button on a line the
+  padding of the field keeps free is no finding, until the text is so long that it scrolls under it.
+- **The chip of a filter shows a long value in a tooltip** when it does not fit. `valueLabel` of a text filter is whole now: it used to be cut at 24 characters before the chip got it.
 
 ## 3.16.1
 

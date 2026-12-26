@@ -131,6 +131,17 @@ export const DEFECTS: Record<string, Defect> = {
       </div>
     </main>`,
   },
+  /* The line kept free for the button is free only while the text fits. */
+  '/button-over-long-text': {
+    rule: 'значок на тексте',
+    html: `<main>
+      <h1>Заметка к заказу</h1>
+      <div style="position:relative;width:240px">
+        <textarea aria-label="Заметка" style="display:block;width:100%;height:90px;box-sizing:border-box;padding:8px 8px 34px">Позвонить за час до доставки, въезд со двора, пропуск на охране, спросить Анну или Олега, подъёмник занят до полудня</textarea>
+        <span style="position:absolute;right:6px;bottom:4px"><button aria-label="Отправить" style="width:24px;height:24px;min-height:24px;padding:0">›</button></span>
+      </div>
+    </main>`,
+  },
   '/sticky-header': {
     rule: 'закреплённое закрыло',
     html: `<main><h1>Права ролей</h1><div style="height:45vh;overflow:auto"><table>
@@ -263,6 +274,16 @@ export const CORRECT: Record<string, string> = {
     <script>document.getElementById('box').scrollTop = 40</script></main>`,
   /* A two-line caption at any width is intentional. */
   '/ok-caption': '<main><h1>Быстрые действия</h1><button style="width:110px;height:60px">Новый заказ</button></main>',
+  /* Shortened, and the whole of it is in a tooltip of Nuxt UI. */
+  '/ok-tooltip-caption': `<main><h1>Заказы</h1><button data-state="closed" data-grace-area-trigger style="width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Отправить заказ на склад</button></main>`,
+  /* A line of the field is kept free for the button. */
+  '/ok-button-under-text': `<main>
+      <h1>Заметка к заказу</h1>
+      <div style="position:relative;width:240px">
+        <textarea aria-label="Заметка" style="display:block;width:100%;height:90px;box-sizing:border-box;padding:8px 8px 34px">Позвонить</textarea>
+        <span style="position:absolute;right:6px;bottom:4px"><button aria-label="Отправить" style="width:24px;height:24px;min-height:24px;padding:0">›</button></span>
+      </div>
+    </main>`,
   /* An icon button whose caption is left to a screen reader on a phone. */
   '/ok-reader-caption': `<main><h1>Заказ</h1><button style="position:relative;width:60px;height:60px;padding:0"><svg width="20" height="20"><rect width="20" height="20"/></svg><span
     style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;text-overflow:ellipsis">Войти как пользователь</span></button></main>`,

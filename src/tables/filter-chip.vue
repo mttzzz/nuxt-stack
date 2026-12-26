@@ -4,7 +4,7 @@
 import { useAppConfig } from 'nuxt/app'
 import { computed, defineAsyncComponent, onMounted, ref, useTemplateRef, watch } from 'vue'
 
-import { UButton, UFieldGroup, UIcon, UListbox, UPopover } from '#components'
+import { UButton, UFieldGroup, UIcon, UListbox, UPopover, UTooltip } from '#components'
 
 import FilterOptions from './filter-options.vue'
 import type { PresetAs } from './preset-value.ts'
@@ -62,6 +62,15 @@ const yesNo = [
   { label: 'Любое', value: '' },
 ].map((item) => ({ ...item, onSelect: () => choose(item.value) }))
 
+/* A long value is cut in the chip, and the tooltip has it whole. One that fits needs none: this is known at the opening, once the text has
+   its font and width. */
+const valueText = useTemplateRef<HTMLElement>('valueText')
+const isTold = ref(false)
+function tell(isAsked: boolean): void {
+  const { scrollWidth = 0, clientWidth = 0 } = valueText.value ?? {}
+  isTold.value = isAsked && scrollWidth > clientWidth
+}
+
 const element = useTemplateRef<HTMLElement>('element')
 onMounted(() => {
   if (!autoOpen) return
@@ -81,28 +90,37 @@ onMounted(() => {
   >
     <UFieldGroup size="xs">
       <UPopover v-model:open="isOpen">
-        <UButton
-          class="main"
-          color="neutral"
-          variant="subtle"
-          data-chip-main
+        <UTooltip
+          :text="token.valueLabel"
+          :open="isTold"
+          :disabled="isOpen"
+          ignore-non-keyboard-focus
+          @update:open="tell"
         >
-          <span class="text">
-            <span class="name">
-              <UIcon
-                v-if="token.icon"
-                :name="token.icon"
-                class="name-icon"
-              />
-              {{ token.label }}
+          <UButton
+            class="main"
+            color="neutral"
+            variant="subtle"
+            data-chip-main
+          >
+            <span class="text">
+              <span class="name">
+                <UIcon
+                  v-if="token.icon"
+                  :name="token.icon"
+                  class="name-icon"
+                />
+                {{ token.label }}
+              </span>
+              <span
+                ref="valueText"
+                class="value"
+                :class="{ byn: isByn }"
+                >{{ token.valueLabel }}</span
+              >
             </span>
-            <span
-              class="value"
-              :class="{ byn: isByn }"
-              >{{ token.valueLabel }}</span
-            >
-          </span>
-        </UButton>
+          </UButton>
+        </UTooltip>
 
         <template #content>
           <FilterOptions

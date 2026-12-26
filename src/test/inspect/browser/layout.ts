@@ -270,7 +270,8 @@ const captionTruncated: Rule = ({ texts }, add) => {
     })
     /* A list row or a card made of several texts is not a caption. */
     if (!cut?.textContent?.trim() || texts.filter(({ element }) => caption.contains(element)).length > 2) continue
-    if (cut.closest('[title]')) continue
+    /* The whole of it is a hover away: the second is the trigger of a `UTooltip`. */
+    if (cut.closest('[title],[data-grace-area-trigger]')) continue
     add('подпись усечена', caption, `видно ${cut.clientWidth} из ${cut.scrollWidth} px`)
   }
 }
@@ -321,12 +322,14 @@ const iconOverFieldText: Rule = ({ controls }, add) => {
     )
       continue
     const { left, right, top, bottom } = field.getBoundingClientRect()
-    const { paddingLeft, paddingRight } = styleOf(field)
+    const { paddingLeft, paddingRight, paddingTop, paddingBottom } = styleOf(field)
+    /* A text that does not fit scrolls over the padding too: a line left free for a counter is free only until then. */
+    const isLong = field.scrollHeight > field.clientHeight + 1
     const inside = {
       left: left + Number.parseFloat(paddingLeft),
       right: right - Number.parseFloat(paddingRight),
-      top,
-      bottom,
+      top: isLong ? top : top + Number.parseFloat(paddingTop),
+      bottom: isLong ? bottom : bottom - Number.parseFloat(paddingBottom),
     }
     if (widthOf(inside) < 20) continue
     for (const neighbour of field.parentElement!.children) {
@@ -336,7 +339,7 @@ const iconOverFieldText: Rule = ({ controls }, add) => {
         (element) => isShown(element) && element.getBoundingClientRect().width < 60,
       )
       const box = icon?.getBoundingClientRect()
-      if (!box || overlapOf(box, inside) <= 3 || box.bottom <= top || box.top >= bottom) continue
+      if (!box || overlapOf(box, inside) <= 3 || box.bottom <= inside.top + 3 || box.top >= inside.bottom - 3) continue
       add('значок на тексте', field, `заходит на ${px(overlapOf(box, inside))} px`)
       break
     }
