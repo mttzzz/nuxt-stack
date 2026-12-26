@@ -8,4 +8,70 @@
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--ui-text-muted) 55%, transparent) transparent;
   }
+
+  /* Classic bars take room: there `scrollbar.client.ts` marks `html` and draws thumbs of its own. The native bars go by the pseudo-element,
+     so that a computed `scrollbar-width: none` still means a place that hides its bar on purpose. Zero specificity: a class of the project
+     in this layer wins. A native `dialog` or popover lies above the thumbs and keeps its thin bar. */
+  :where(
+    :root[data-nuxt-stack-scrollbar],
+    :root[data-nuxt-stack-scrollbar] :not(dialog, dialog *, [popover], [popover] *)
+  ) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  /* `!important`: a `::-webkit-scrollbar` rule of the project has no effect next to `thin`, and must not come back to life. */
+  :where(
+    :root[data-nuxt-stack-scrollbar],
+    :root[data-nuxt-stack-scrollbar] :not(dialog, dialog *, [popover], [popover] *)
+  )::-webkit-scrollbar {
+    display: none !important;
+  }
+
+  /* Chromium makes a textarea's resize corner as large as its scrollbar, so the pseudo-element would leave none to grab. */
+  :where(:root[data-nuxt-stack-scrollbar] textarea:not(dialog *, [popover] *)) {
+    scrollbar-width: none;
+  }
+
+  /* Over a bar the content under it must not show its I-beam or hand. */
+  :root[data-nuxt-stack-scrollbar-over] * {
+    cursor: default !important;
+  }
+
+  .nuxt-stack-thumb {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 2147483647;
+    border-radius: 9999px;
+    pointer-events: none;
+    background: rgb(128 128 128 / 55%);
+    background: color-mix(in srgb, var(--ui-text-muted) 55%, transparent);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .nuxt-stack-thumb[data-shown] {
+    opacity: 1;
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nuxt-stack-thumb {
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .nuxt-stack-thumb {
+      background: CanvasText;
+      forced-color-adjust: none;
+    }
+  }
+
+  @media print {
+    .nuxt-stack-thumb {
+      display: none;
+    }
+  }
 }

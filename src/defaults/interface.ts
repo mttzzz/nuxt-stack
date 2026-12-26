@@ -127,11 +127,12 @@ const THEME: Theme = {
  * The default look of Nuxt UI, and number fields: the mouse wheel does not change them, a point works in place of a comma. Whatever the
  * project set in its `app.config.ts` and styles takes precedence.
  */
-export function setupInterface(nuxt: Nuxt): void {
+export function setupInterface(nuxt: Nuxt, hasThumbs: boolean): void {
   const runtime = createResolver(import.meta.url)
   addPlugin({ src: runtime.resolve('./runtime/number-field.client.ts'), mode: 'client' })
   if (!hasNuxtModule('@nuxt/ui', nuxt)) return
   addPlugin({ src: runtime.resolve('./runtime/reveal-active.client.ts'), mode: 'client' })
+  if (hasThumbs) addPlugin({ src: runtime.resolve('./runtime/scrollbar.client.ts'), mode: 'client' })
   nuxt.options.css.unshift(
     runtime.resolve('./runtime/scrollbar.css'),
     runtime.resolve('./runtime/status-colors.css'),

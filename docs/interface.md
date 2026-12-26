@@ -189,7 +189,8 @@ keyboard does not cover the field, the header does not slide past the edge, noth
 What is not on the list is not an exception: custom work only after the project owner agrees.
 
 - **Emails:** mail clients understand only simple markup.
-- **Thin scrollbar:** Nuxt UI has no such look, the [package](defaults.md) draws it. You do not need your own.
+- **Scrollbars:** thin, and over the content where the system's own would take room. Nuxt UI has no such look, the [package](defaults.md)
+  draws it. You do not need your own.
 - **Viewing and editing an image:** zooming and panning the frame, a mask canvas, placing stress marks by clicking a letter, an image with a placeholder and
   a failure icon, a tile with a video frame.
 - **Audio player** with a waveform; also, as a separate item, a drawn character. The buttons, speed and seeking controls around them must come from Nuxt UI.
