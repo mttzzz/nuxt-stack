@@ -160,6 +160,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const loadRows = (wanted: number) =>
     scrollUntil((footer) => Number(/Показано (?<rows>\d+) из/u.exec(footer)?.groups?.rows) >= wanted)
 
+  /** Scroll to the end until this row stands there, for the same reason. */
+  const endWith = (id: number) =>
+    until(async () => {
+      await scrollTo(1_000_000)
+      return row(id).count()
+    }, 1)
+
   /** Which row by number, where it stands and whether it has focus; nothing when it is not on the screen. */
   const placeOf = async (id: number) => {
     const [place] = await row(id).evaluateAll((found) =>
@@ -301,8 +308,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       answer = (route) => (route.request().url().includes('cursor=100') ? denied(route) : pass(route))
       await scrollUntil((footer) => footer.includes('Не удалось загрузить дальше. Заказы временно недоступны'))
       await scrollTo(0)
-      await scrollTo(1_000_000)
-      await row(100).waitFor()
+      await endWith(100)
       expect(asked).toHaveLength(3)
       answer = pass
       await button('Повторить').click()
@@ -380,8 +386,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect([footer, await panel().count()]).toEqual(['Показано 100 из 12 363', 0])
       expect(await table().getAttribute('aria-busy')).toBeNull()
       await scrollTo(0)
-      await scrollTo(1_000_000)
-      await row(100).waitFor()
+      await endWith(100)
       expect(asked).toHaveLength(3)
       answer = pass
       await strip().getByRole('button', { name: 'Повторить' }).click()
