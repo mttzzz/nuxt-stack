@@ -14,7 +14,7 @@ import { cargoWords } from './amounts.ts'
 import { clockWords } from './clock.ts'
 import DraftFiles from './draft-files.vue'
 import { addFiles, isFileDrag, type Letter, pastedFiles } from './draft.ts'
-import { canRecord, discardRecording, finishRecording, isAsking, levels, startRecording } from './recorder.ts'
+import { asking, canRecord, discardRecording, finishRecording, levels, startRecording } from './recorder.ts'
 import { recording } from './recording-state.ts'
 import { FILES_MAX, RECORDING_MAX_SECONDS, TEXT_MAX } from './types.ts'
 
@@ -169,8 +169,8 @@ defineExpose({ focus })
               v-if="isRecordable"
               :icon="MicIcon"
               aria-label="Сказать голосом"
-              :disabled="letter.isSending || disabled || isFull || recording !== undefined"
-              :loading="isAsking"
+              :disabled="letter.isSending || disabled || isFull || recording !== undefined || asking !== undefined"
+              :loading="asking === letter"
               color="neutral"
               variant="ghost"
               square
@@ -258,8 +258,8 @@ defineExpose({ focus })
             v-if="isRecordable"
             :icon="MicIcon"
             label="Голосом"
-            :disabled="letter.isSending || disabled || isFull || recording !== undefined"
-            :loading="isAsking"
+            :disabled="letter.isSending || disabled || isFull || recording !== undefined || asking !== undefined"
+            :loading="asking === letter"
             color="neutral"
             variant="ghost"
             size="sm"

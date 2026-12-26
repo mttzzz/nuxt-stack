@@ -794,6 +794,42 @@ describe.each(engines)('$name', ({ name, launch }) => {
     },
   )
 
+  test('on a finger’s screen the panel opens without the keyboard; held sideways, the field and its buttons stand above it', async () => {
+    /* An iPhone held sideways: its keyboard leaves 163 px of the screen. */
+    await open('/transactions', { viewport: { width: 874, height: 402 }, hasTouch: true, isMobile: true })
+    await page.locator('[data-slot=toggle]:visible').first().click()
+    await page.getByRole('dialog').first().locator('[data-voice-line=say]').click()
+    await field().waitFor()
+    await still()
+    expect(await page.evaluate(() => document.activeElement?.matches('input, textarea'))).toBe(false)
+    const bottom = async (locator: Locator): Promise<number> => {
+      const box = (await locator.boundingBox())!
+      return box.y + box.height
+    }
+    expect(await bottom(field())).toBeLessThanOrEqual(163)
+    expect(await bottom(button('Отправить'))).toBeLessThanOrEqual(163)
+    if (records) {
+      await button('Голосом').click()
+      await button('Готово').waitFor()
+      expect(await bottom(button('Готово'))).toBeLessThanOrEqual(163)
+    }
+  })
+
+  if (records) {
+    test('while the browser asks for the microphone, only the pressed button waits', async () => {
+      await open('/transactions', {
+        init: () => {
+          navigator.mediaDevices.getUserMedia = () => new Promise(() => {})
+        },
+      })
+      await openPanel()
+      await button('Голосом').click()
+      const spinning = panel().locator('button:has(.animate-spin)')
+      await until(() => spinning.allInnerTexts(), ['Голосом'])
+      expect(await button('Сказать голосом', replyOf(1)).isDisabled()).toBe(true)
+    })
+  }
+
   test.each([390, 320])('at %i px nothing runs off the side: files, the recording, a sent message', async (width) => {
     await open('/transactions', { viewport: { width, height: 700 }, hasTouch: true, isMobile: true })
     await page.locator('[data-slot=toggle]:visible').first().click()

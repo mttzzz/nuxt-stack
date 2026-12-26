@@ -19,8 +19,8 @@ export const canRecord = (): boolean =>
 
 /** Loudness of the running recording, ten a second, 0-100: the live wave. */
 export const levels = shallowRef<number[]>([])
-/** The browser is asking the person for the microphone. */
-export const isAsking = shallowRef(false)
+/** The letter whose recording waits for the browser to ask the person for the microphone. */
+export const asking = shallowRef<Letter>()
 
 const TICK_MS = 100
 const TYPES = ['audio/webm;codecs=opus', 'audio/mp4']
@@ -103,14 +103,14 @@ function nameOf(type: string): string {
 }
 
 export async function startRecording(letter: Letter, client: QueryClient, person: string | undefined): Promise<void> {
-  if (end || isAsking.value) return
+  if (end || asking.value) return
   letter.notice = undefined
   let isGone = false
   const forget = watchSignOut(client, person, () => {
     isGone = true
     end?.(true)
   })
-  isAsking.value = true
+  asking.value = letter
   let stream: MediaStream
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -119,7 +119,7 @@ export async function startRecording(letter: Letter, client: QueryClient, person
     letter.notice = (error instanceof Error ? REFUSALS[error.name] : undefined) ?? FAILED
     return
   } finally {
-    isAsking.value = false
+    asking.value = undefined
   }
   const tracks = stream.getTracks()
   const release = (): void => {

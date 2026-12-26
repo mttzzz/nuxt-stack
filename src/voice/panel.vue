@@ -63,6 +63,8 @@ const client = useQueryClient()
 const { run } = useOperation()
 const { icons } = useAppConfig().ui
 const failureText = createFailureText()
+/* A finger's screen: a focus the person did not ask for raises the keyboard over the panel. */
+const isTouch = matchMedia('(pointer: coarse)').matches
 
 const summary = useVoiceSummary()
 const isVisit = computed(() => summary.data.value?.isVisit === true)
@@ -222,10 +224,8 @@ async function send(): Promise<void> {
   Object.assign(now, { removed: [], about: undefined, attempt: undefined })
   isSent.value = true
   await nextTick()
-  /* The button that was pressed went dead and lost the focus. A phone would raise its keyboard. */
-  if (!matchMedia('(pointer: coarse)').matches && !document.activeElement?.matches('input, textarea')) {
-    main.value?.focus()
-  }
+  /* The button that was pressed went dead and lost the focus. */
+  if (!isTouch && !document.activeElement?.matches('input, textarea')) main.value?.focus()
 }
 
 /* «ДОПИСАТЬ…» */
@@ -342,12 +342,20 @@ watch(
   { immediate: true },
 )
 
+/* On a phone held sideways the head gives its room to the field: the keyboard leaves a strip of the screen. */
+const slideover = {
+  content: 'max-w-md',
+  header: '[@media(max-height:32rem)]:min-h-0 [@media(max-height:32rem)]:py-2',
+  description: '[@media(max-height:32rem)]:sr-only',
+  body: '[@media(max-height:32rem)]:py-2',
+}
+
 const events = {
   onOpenAutoFocus(event: Event) {
     event.preventDefault()
     const content = event.target as HTMLElement
     const textarea = content.querySelector<HTMLTextAreaElement>('textarea')
-    if (!isLooking && textarea && !textarea.disabled) textarea.focus()
+    if (!isTouch && !isLooking && textarea && !textarea.disabled) textarea.focus()
     else content.focus()
   },
   onCloseAutoFocus(event: Event) {
@@ -368,7 +376,7 @@ const events = {
     :description="words"
     :close="{ 'aria-label': 'Закрыть' }"
     :content="events"
-    :ui="{ content: 'max-w-md' }"
+    :ui="slideover"
   >
     <template #body>
       <div
