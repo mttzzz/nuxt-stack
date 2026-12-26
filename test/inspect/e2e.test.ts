@@ -208,6 +208,12 @@ describe('замер не роняет тест сам', () => {
     expect(report).toMatchObject({ failures: ['/: страница не успела открыться, осматривать нечего'], causes: [] })
   })
 
+  test('a page that leaves while it is measured is measured where it has come', async () => {
+    const { code, report } = await playwright('leaving')
+    expect(code).toBe(0)
+    expect(report).toMatchObject({ pages: 3, failures: [], causes: [{ key: TRUNCATED }] })
+  })
+
   test('what a killed run left under the same process number is not counted', async () => {
     const { report } = await playwright('after-killed')
     expect(report).toMatchObject({ pages: 1, failures: [], causes: [] })

@@ -31,11 +31,29 @@ export async function axeCode(): Promise<string | undefined> {
   }
 }
 
-/** Puts the inspection code onto the open page; it is gone after navigation and has to be put there again. */
+const GONE = 'the inspection code is not on the page'
+
+/** The work with a page that may go elsewhere in the middle of it: then the new one is asked. */
+async function persist<Result>(page: playwright.Page, work: () => Promise<Result>, attemptsLeft = 2): Promise<Result> {
+  try {
+    return await work()
+  } catch (error) {
+    const isGone = String(error).includes(GONE)
+    if (attemptsLeft === 0 || !(isGone || /Execution context was destroyed/u.test(String(error)))) throw error
+    await page.waitForLoadState('domcontentloaded')
+    if (isGone) await prepare(page)
+    return persist(page, work, attemptsLeft - 1)
+  }
+}
+
+/** Puts the inspection code onto the open page; it is gone after navigation, and `call` puts it there again. */
 export async function prepare(page: playwright.Page): Promise<void> {
-  const isOpen = await page.evaluate(() => Boolean(globalThis.document.body))
-  if (!isOpen) throw new Error('страница не успела открыться, осматривать нечего')
-  await page.evaluate(await browserCode())
+  const code = await browserCode()
+  await persist(page, async () => {
+    const isOpen = await page.evaluate(() => Boolean(globalThis.document.body))
+    if (!isOpen) throw new Error('страница не успела открыться, осматривать нечего')
+    await page.evaluate(code)
+  })
 }
 
 /** Calls a function from `PageApi` on the page. */
@@ -44,20 +62,16 @@ export async function call<Name extends keyof PageApi>(
   name: Name,
   ...args: Parameters<PageApi[Name]>
 ): Promise<Awaited<ReturnType<PageApi[Name]>>> {
-  const ask = (): Promise<unknown> =>
+  const answer: Promise<unknown> = persist(page, () =>
     page.evaluate(
-      ([method, parameters]: [string, unknown[]]) => {
+      ([method, parameters, gone]: [string, unknown[], string]) => {
         const { nuxtStackInspect: api }: { nuxtStackInspect?: Record<string, (...values: unknown[]) => unknown> } =
           globalThis as object
-        return api![method]!(...parameters)
+        if (api === undefined) throw new Error(gone)
+        return api[method]!(...parameters)
       },
-      [name, args] as [string, unknown[]],
-    )
-  const answer = ask().catch(async (error: unknown) => {
-    /* A click navigated away from the page in the middle of the question: the new page will answer. */
-    if (!/Execution context was destroyed/u.test(String(error))) throw error
-    await page.waitForLoadState('domcontentloaded')
-    return ask()
-  })
+      [name, args, GONE] as [string, unknown[], string],
+    ),
+  )
   return answer as Promise<Awaited<ReturnType<PageApi[Name]>>>
 }

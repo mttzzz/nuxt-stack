@@ -1,5 +1,12 @@
 # Changes
 
+## 3.16.2
+
+Роботу: можно
+
+- **The page inspection at the end of a test follows a page that goes elsewhere** (the end of a sign-in): it is measured where it has come, not left out with "Cannot read properties of
+  undefined", and a finding is named after the page it was seen on. With `test/known-findings.json` such a page may show a finding for the first time: mend it or write it down.
+
 ## 3.16.1
 
 Роботу: можно

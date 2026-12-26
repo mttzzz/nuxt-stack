@@ -94,10 +94,16 @@ async function steadyFindings(page: playwright.Page): Promise<Finding[]> {
 }
 
 /** Records what is on the page now. */
-async function keep(page: playwright.Page, look: string, step: string): Promise<Seen[]> {
+async function keep(page: playwright.Page, look: string, step: string, attemptsLeft = 2): Promise<Seen[]> {
   const into = record
-  const route = pageOf(await call(page, 'route'))
+  const routeOf = async (): Promise<string> => pageOf(await call(page, 'route'))
+  const route = await routeOf()
   const found = (await steadyFindings(page)).map((finding) => ({ ...finding, page: route, step, look }))
+  /* It has gone elsewhere meanwhile, and whose findings these are nobody knows. */
+  if ((await routeOf()) !== route) {
+    if (attemptsLeft === 0) throw new Error('страница уходит с адреса на адрес, осмотреть её не вышло')
+    return keep(page, look, step, attemptsLeft - 1)
+  }
   into.seen.push(...found)
   return found
 }
