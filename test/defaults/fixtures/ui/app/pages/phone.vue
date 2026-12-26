@@ -33,6 +33,12 @@ const steps = [
               label="Создать"
             />
             <UButton icon="i-lucide-user-plus">Добавить пользователя</UButton>
+            <UButton
+              icon="i-lucide-search"
+              size="lg"
+              class="rounded-full"
+              aria-label="Поиск"
+            />
           </template>
         </UDashboardNavbar>
         <!-- What cannot be taken back. -->

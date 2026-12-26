@@ -35,7 +35,8 @@ const inView = ['sticky', 'left-1/2', 'ml-0', '-mr-[100%]', 'w-[min(100%,calc(10
 const WORDED = '[data-worded],[type=submit],[class*=-error]'
 const BUTTON = `&_:is(a,button)[data-slot=base]:not(${WORDED}):has(>[data-slot=leadingIcon]`
 const iconOnly = [
-  `max-sm:[${BUTTON})]:px-1.5`,
+  /* A square button has no words and one padding for all sides (`p-*`): narrowed, a round one would become an oval. */
+  `max-sm:[${BUTTON}):not([class*='_p-'])]:px-1.5`,
   `max-sm:[${BUTTON})>[data-slot=label]]:sr-only`,
   /* Words written into the slot are bare text, which no selector reaches: a zero font hides them, and screen readers still read them. */
   `max-sm:[${BUTTON})]:text-[0px]`,

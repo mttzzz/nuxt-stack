@@ -6,6 +6,7 @@
 
 - **Titles of neighbouring steps no longer touch on a computer** when a long `UStepper` scrolls: the gap was there on a phone only.
 - **The step after the active one is in sight** when the page opens, not past the edge: it is pressed most. Your own centring of the active step can go.
+- **A round icon button in the phone header is round again,** not an oval.
 - A header button that keeps its words needs them as `label`: with words in the slot its icon stays. And the yellow icon of a warning alert, new in 3.11.0,
   shows on a computer too.
 

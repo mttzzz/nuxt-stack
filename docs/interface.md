@@ -140,7 +140,8 @@ The factory theme does this for every project on Nuxt UI; a project's `app.confi
   `data-worded` on it. So does a button whose words are the chosen value (a period, a warehouse). Such a button gives up its icon there
   if its words are its `label`; with words in the slot the icon stays.
 - **The title** is `text-sm` there. A plain title, or a text `<span>` of a page wrapper, takes up to three lines; a title built from the project's
-  own markup (`<div><span>…</span><UBadge /></div>`) stays as the project made it, so keep your own `max-sm:whitespace-normal` on it. `hyphens-auto`
+  own markup (`<div><span>…</span><UBadge /></div>`, a name inside a button, an `<h1>` beside an arrow) stays as the project made it, so keep your own
+  `max-sm:whitespace-normal max-sm:line-clamp-3` on the text, or it is cut in the middle of a letter. `hyphens-auto`
   helps long words there (it needs `lang` on the page). `ui.dashboardNavbar.slots.title: 'max-sm:line-clamp-2'` sets another number of lines.
 - **Horizontal `UTabs` and `UStepper` that do not fit scroll sideways** at any width of the window, a laptop beside an open side menu included: labels
   whole, and the active one in view when the page opens, Safari included.

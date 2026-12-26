@@ -422,6 +422,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await openPhone()
       for (const name of ['Создать', 'Добавить пользователя'])
         expect(await widthOf('plain', name), name).toBeLessThanOrEqual(36)
+      const round = (await header().getByRole('button', { name: 'Поиск' }).boundingBox())!
+      expect(round.width, 'a button without words keeps its shape').toBe(round.height)
       expect(await widthOf('wrapper', 'Отмена'), 'no icon, so the words are all it has').toBeGreaterThan(50)
       expect(await widthOf('wrapper', 'Сохранить'), '`data-worded` keeps the words').toBeGreaterThan(80)
       for (const name of ['Удалить', 'Записать'])
