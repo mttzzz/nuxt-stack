@@ -136,7 +136,8 @@ empty state) must come from Nuxt UI.
 The factory theme does this for every project on Nuxt UI; a project's `app.config.ts` and `:ui` win.
 
 - **`UDashboardNavbar` stays one row below `sm`.** A button in `#right` with a leading icon shows only the icon; its words stay for a screen reader.
-  `data-worded` on the button keeps them on the screen — for a button whose words are the chosen value (a period, a warehouse).
+  Deleting, saving and sending keep their words: a button of the `error` colour and a `type="submit"` do so by themselves, any other needs
+  `data-worded` on it. So does a button whose words are the chosen value (a period, a warehouse).
 - **The title** is `text-sm` there. A plain title, or a text `<span>` of a page wrapper, takes up to three lines; a title built from the project's
   own markup stays as the project made it. `ui.dashboardNavbar.slots.title: 'max-sm:line-clamp-2'` sets another number of lines.
 - **Below `lg`, horizontal `UTabs` and `UStepper` that do not fit scroll sideways**, labels whole, and the active one is in view when the page opens,

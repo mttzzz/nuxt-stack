@@ -424,6 +424,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         expect(await widthOf('plain', name), name).toBeLessThanOrEqual(36)
       expect(await widthOf('wrapper', 'Отмена'), 'no icon, so the words are all it has').toBeGreaterThan(50)
       expect(await widthOf('wrapper', 'Сохранить'), '`data-worded` keeps the words').toBeGreaterThan(80)
+      for (const name of ['Удалить', 'Записать'])
+        expect(await widthOf('important', name), `${name}: an action that cannot be taken back`).toBeGreaterThan(70)
       const badge = (await page.getByTestId('wrapper').getByText('Активен').boundingBox())!
       expect(badge.width, 'a badge is not a button').toBeGreaterThan(30)
       const title = (await header().locator('[data-slot=title]').boundingBox())!

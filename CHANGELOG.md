@@ -1,5 +1,21 @@
 # Changes
 
+## 3.11.0
+
+People will see a different phone screen, nothing changes on a computer.
+
+- **The phone header stays one row.** Below `sm` a button with a leading icon in `UDashboardNavbar`'s `#right` shows only the icon, its words stay for a screen
+  reader, and the title takes the room. Deleting, saving and sending keep their words: a button of the `error` colour and a `type="submit"` by themselves, any
+  other one you mark with `data-worded`. **Look through your headers for such buttons** («Отправить», «Оформить», a save that is not a submit), and for those whose
+  words are the chosen value (a period). The title is `text-sm`; a plain title or a wrapper's `<span>` takes up to three lines. Your own rules for this can go.
+- **Tabs and steps that do not fit scroll sideways below `lg`**, labels whole, the active one in view when the page opens, Safari included. Your own
+  `overflow-x-auto`/`shrink-0` on tabs and your own `scrollIntoView` of the active tab can go. An override of yours for these needs `max-lg:` too.
+- **Soft and subtle warning alerts keep a yellow icon**; the words stay the dark amber. An alert whose colour you set yourself keeps it.
+- **`nuxt-stack check` names skipped tests when an agent runs it too:** Bun prints less to an agent, and the names were lost.
+- **`nuxt-stack inspect`:** table heads kept for a screen reader are no longer "text on the next cell".
+- **A notice that lost its code to a break in the network no longer swallows the next one.**
+- **The documents and comments of the package are in English.**
+
 ## 3.10.0
 
 - **Words about a state can be read on a light page:** green, yellow and red of text, badges and alerts are shade 800 or 700 instead of 500, contrast from 1.8–3.3 to
