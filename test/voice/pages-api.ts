@@ -74,7 +74,7 @@ function summaryOf(state: VoiceStand): VoiceSummary {
   const [newest] = state.news
   return {
     news: state.news.slice(0, NEWS_PAGE),
-    total: state.news.length,
+    totals: [...Map.groupBy(state.news, ({ to }) => to ?? null)].map(([to, { length }]) => ({ to, count: length })),
     seen: newest && state.news[1] ? state.news[1].version : null,
     unread: 0,
     waiting: state.inbox.filter((message) => message.state === 'open').length,

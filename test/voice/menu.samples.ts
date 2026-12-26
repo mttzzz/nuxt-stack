@@ -45,7 +45,14 @@ export const NEWS: NewsCard[] = [
 
 export const summaryOf = (own: Partial<VoiceSummary> = {}): VoiceSummary => ({
   news: NEWS,
-  total: 285,
+  totals: [
+    { to: '/orders', count: 100 },
+    { to: '/documents', count: 80 },
+    { to: '/', count: 5 },
+    { to: null, count: 100 },
+    /* No page of the menu: not counted. */
+    { to: '/warehouse', count: 40 },
+  ],
   seen: '2026.12.24-3',
   unread: 1,
   hasFiles: true,

@@ -2,9 +2,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 
 import type axeCore from 'axe-core'
 import type { Browser, BrowserContext, BrowserContextOptions, Locator, Page } from 'playwright-core'
+import type { App } from 'vue'
 
 import { OWN_VISIT } from '../../src/people/visit.ts'
-import type { VoiceMessage, VoiceSummary } from '../../src/voice/types.ts'
+import type { SendBody, VoiceMessage, VoiceSummary } from '../../src/voice/types.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { MESSAGES, NEWS, summaryOf } from './menu.samples.ts'
 import { type Api, apiOf, type Fault, type MenuFixture, serveApi, startMenuFixture } from './menu.stand.ts'
@@ -42,6 +43,8 @@ interface Open extends BrowserContextOptions {
   api?: Api
   /** The summary the portal brings with its first read. */
   seed?: VoiceSummary
+  /** The page's HTML as the server would have it with other settings. */
+  rewrite?: (html: string) => string
 }
 
 describe.each(engines)('$name', ({ name, launch }) => {
@@ -57,7 +60,10 @@ describe.each(engines)('$name', ({ name, launch }) => {
   afterAll(() => browser.close())
   afterEach(() => context.close())
 
-  async function open(path = '/transactions', { api: own = apiOf(), seed, ...options }: Open = {}): Promise<void> {
+  async function open(
+    path = '/transactions',
+    { api: own = apiOf(), seed, rewrite, ...options }: Open = {},
+  ): Promise<void> {
     api = own
     scripts = []
     context = await browser.newContext({
@@ -67,6 +73,12 @@ describe.each(engines)('$name', ({ name, launch }) => {
       ...options,
     })
     await serveApi(context, api, fixture.origin)
+    if (rewrite) {
+      await context.route(`${fixture.origin}${path}`, async (route) => {
+        const response = await route.fetch()
+        await route.fulfill({ response, body: rewrite(await response.text()) })
+      })
+    }
     if (seed) {
       await context.addInitScript((value) => localStorage.setItem('fixture:seed', value), JSON.stringify(seed))
     }
@@ -490,6 +502,102 @@ describe.each(engines)('$name', ({ name, launch }) => {
       const { top, bottom } = await box(own)
       return top >= 0 && bottom <= 800
     }, true)
+  })
+
+  test.each(['mounted', 'mounted&after', 'kept', 'late', 'middleware'])(
+    'a letter to a home page that redirects (%s): the panel opens and stays until a link leads away',
+    async (redirect) => {
+      await open(`/?voice=2&redirect=${redirect}`, { api: quiet() })
+      await page.waitForURL((url) => url.pathname === '/transactions')
+      await panel().locator('[data-voice-message="2"]').waitFor()
+      /* What attaches itself is of the screen that stays. */
+      await panel().getByRole('list', { name: 'Приложится само' }).getByText('Декабрь 2026').waitFor()
+      await page.waitForTimeout(500)
+      expect(await panel().count()).toBe(1)
+      expect(new URL(page.url()).searchParams.get('voice')).toBeNull()
+      await panel()
+        .getByRole('link', { name: /Транзакции: отбор по оплате/u })
+        .click()
+      await page.waitForURL('**/updates#v2026-12-26-1')
+      await panel().waitFor({ state: 'detached' })
+    },
+  )
+
+  test('openVoice from the portal’s own button: on a message, the focus back to the button, Back closes; without the menu nothing', async () => {
+    const messages = [long(6), long(5), long(4), long(3), long(2), long(1)]
+    await open('/transactions', { api: apiOf({ summary: summaryOf({ unread: 0 }), messages }) })
+    await page.evaluate(() => {
+      const app = (document.querySelector('#__nuxt') as unknown as { __vue_app__: App }).__vue_app__
+      return (app.config.globalProperties.$router as { push: (to: string) => Promise<unknown> }).push('/orders?own=1')
+    })
+    const own = page.getByRole('button', { name: 'Своя кнопка' })
+    await own.click()
+    const message = panel().locator('[data-voice-message="1"]')
+    await message.waitFor()
+    await still()
+    await until(async () => {
+      const { top, bottom } = await box(message)
+      return top >= 0 && bottom <= 800
+    }, true)
+    await closed()
+    await until(() => own.evaluate((element) => element === document.activeElement), true)
+    await own.click()
+    await panel().waitFor()
+    await page.goBack()
+    await panel().waitFor({ state: 'detached' })
+    await context.close()
+    await open('/transactions?own=&plain', { api: quiet() })
+    await page.getByRole('button', { name: 'Своя кнопка' }).click()
+    await page.waitForTimeout(500)
+    expect(await page.getByRole('dialog').count()).toBe(0)
+  })
+
+  test('each attached line has its icon; the portal’s lines go only with the page on the screen', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    const attached = panel().getByRole('list', { name: 'Приложится само' }).getByRole('listitem')
+    const labels = async (): Promise<string[]> =>
+      (await attached.allInnerTexts()).map((text) => text.trim().split(/\s+/u)[0]!)
+    await until(labels, ['Период', 'Экран', 'Версия'])
+    expect(
+      await attached.evaluateAll((items) =>
+        items.map((item) => item.querySelector(':scope > :is(svg, .iconify)') !== null),
+      ),
+    ).toEqual([true, true, true])
+    const about = panel().getByRole('combobox', { name: 'О какой странице' })
+    const choose = async (option: string): Promise<void> => {
+      await about.click()
+      await page.getByRole('option', { name: option }).click()
+    }
+    await choose('Заявки')
+    await until(labels, ['Экран', 'Версия'])
+    await choose('Транзакции')
+    await until(labels, ['Период', 'Экран', 'Версия'])
+    await choose('Весь портал')
+    await until(labels, ['Экран', 'Версия'])
+    await field().fill('Неудобно везде')
+    await field().press('Control+Enter')
+    await until(() => writes(MESSAGE).length, 1)
+    expect((writes(MESSAGE)[0]!.body as SendBody).context.map(({ label }) => label)).toEqual(['Экран', 'Версия'])
+  })
+
+  test.each([
+    ['the release set to nothing: the build', false, /^Версия [\w-]+, (?:Chrome|Safari) \d+$/u],
+    ['neither a release nor a build: the browser', true, /^Версия (?:Chrome|Safari) \d+$/u],
+  ])('the version line, %s', async (_case, isBuildless, expected) => {
+    await open('/transactions', {
+      api: quiet(),
+      rewrite: (html) => {
+        const empty = html.replace('public:{', 'public:{sentry:{release:""},')
+        return isBuildless ? empty.replace(/buildId:"[^"]*"/u, 'buildId:""') : empty
+      },
+    })
+    await openPanel()
+    const version = panel()
+      .getByRole('list', { name: 'Приложится само' })
+      .getByRole('listitem')
+      .filter({ hasText: 'Версия' })
+    expect((await version.innerText()).replaceAll(/\s+/gu, ' ').trim()).toMatch(expected)
   })
 
   test('an «enter as» visit: words why nothing is sent, the dots shown, nothing marked', async () => {

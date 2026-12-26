@@ -68,6 +68,28 @@ export const reachableNews = <Entry extends Pick<NewsCard, 'to'>>(
   pages: readonly VoicePage[],
 ): Entry[] => news.filter(({ to }) => to === undefined || voicePageOf(to, pages) !== undefined)
 
+/** How many entries of the feed this person can open, by the same rule. */
+export const reachableTotal = (totals: VoiceSummary['totals'], pages: readonly VoicePage[]): number =>
+  totals.reduce((sum, { to, count }) => (to === null || voicePageOf(to, pages) ? sum + count : sum), 0)
+
+/* The menus on the page, the first of them answers `openVoice`: a phone draws a second one in its drawer. */
+const menus = new Set<(message?: number) => void>()
+
+/** Opens «Сказать, что неудобно» from the project's own button or search, on a message when given. Without the menu on the page it does
+ *  nothing. */
+export function openVoice(message?: number): void {
+  const [first] = menus
+  first?.(message)
+}
+
+/** For a menu: it answers `openVoice` while it is on the page. Returns what takes it away. */
+export function answerOpenVoice(open: (message?: number) => void): () => void {
+  menus.add(open)
+  return () => {
+    menus.delete(open)
+  }
+}
+
 export const isNewsUnseen = ({ version }: Pick<NewsCard, 'version'>, seen: string | null): boolean =>
   seen === null || compareVersions(version, seen) > 0
 

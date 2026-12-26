@@ -18,6 +18,7 @@ import {
   computed,
   markRaw,
   type MaybeRefOrGetter,
+  onBeforeMount,
   onBeforeUnmount,
   onMounted,
   shallowRef,
@@ -28,10 +29,20 @@ import {
 import { UButton, UPopover, UTooltip } from '#components'
 
 import { SayIcon, SparklesIcon } from '../icons.ts'
-import { isNewsUnseen, reachableNews, useVoiceSeen, useVoiceSummary, type VoicePage, voicePageOf } from './client.ts'
+import {
+  answerOpenVoice,
+  isNewsUnseen,
+  openVoice,
+  reachableNews,
+  reachableTotal,
+  useVoiceSeen,
+  useVoiceSummary,
+  type VoicePage,
+  voicePageOf,
+} from './client.ts'
 import { clockWords } from './clock.ts'
 import { recording } from './recording-state.ts'
-import type { VoiceAttachment } from './types.ts'
+import { CARDS, type VoiceAttachment } from './types.ts'
 
 const {
   collapsed = false,
@@ -51,10 +62,11 @@ const summary = useVoiceSummary()
 const markSeen = useVoiceSeen()
 
 const news = computed(() => reachableNews(summary.data.value?.news ?? [], pages))
+const total = computed(() => reachableTotal(summary.data.value?.totals ?? [], pages))
 const seen = computed(() => summary.data.value?.seen ?? null)
 const unseen = computed(() => news.value.filter((entry) => isNewsUnseen(entry, seen.value)).length)
-/* Three at least, up to five while there is something unread. */
-const entries = computed(() => news.value.slice(0, Math.min(Math.max(unseen.value, 3), 5)))
+/* Three at least, up to `CARDS` while there is something unread. */
+const entries = computed(() => news.value.slice(0, Math.min(Math.max(unseen.value, 3), CARDS)))
 const hasAnswer = computed(() => (summary.data.value?.unread ?? 0) > 0)
 
 /* A part that is not in the first screen: asked for when wanted, again if that failed. */
@@ -131,11 +143,30 @@ const sayName = computed(() => {
 const isPanelOpen = shallowRef(false)
 const target = shallowRef<number>()
 const sayButton = useTemplateRef<{ $el: HTMLElement }>('say')
+/* Where the focus goes back to; after `openVoice`, to what had it before. */
+const opener = shallowRef<HTMLElement>()
+/* Opened by `openVoice` (a letter's link too): the panel stays through the portal's own redirects. The person leaves by a link or through the
+   history. */
+let isBrought = false
 function openPanel(message?: number): void {
   choosePlace()
   target.value = message
   isPanelOpen.value = true
   void panel.want()
+}
+function openFromLine(): void {
+  isBrought = false
+  opener.value = sayButton.value?.$el
+  openPanel()
+}
+function bring(message?: number): void {
+  isBrought = true
+  opener.value = undefined
+  openPanel(message)
+}
+function leave(event: Event): void {
+  if (event.type === 'popstate' || (event.target instanceof Element && event.target.closest('a[href]')))
+    isBrought = false
 }
 
 watch(
@@ -154,24 +185,36 @@ watch(
   () => route.path,
   () => {
     closeCard()
-    isPanelOpen.value = false
+    if (!isBrought) isPanelOpen.value = false
   },
 )
 
-/* `?voice=<id>`: the way of a letter or a Telegram notice to a message. The parameter goes, the panel opens. */
-onMounted(() => {
+/* `?voice=<id>`: the way of a letter or a Telegram notice to a message. The panel opens, the parameter goes. Before the mount: a redirect the
+   page starts once it is drawn then comes after this replace and cancels it, not the other way round. */
+let stopAnswering: (() => void) | undefined
+onBeforeMount(() => {
+  stopAnswering = answerOpenVoice(bring)
+  window.addEventListener('click', leave, true)
+  window.addEventListener('popstate', leave)
   watch(
-    () => route.query['voice'],
-    async (voice) => {
+    () => route.fullPath,
+    async () => {
+      const voice = route.query['voice']
       if (typeof voice !== 'string' || taken === route.fullPath) return
       taken = route.fullPath
       const { voice: _, ...query } = route.query
-      await router.replace({ path: route.path, query, hash: route.hash })
+      const replaced = router.replace({ path: route.path, query, hash: route.hash })
+      openVoice(Number(voice) || undefined)
+      await replaced
       taken = ''
-      openPanel(Number(voice) || undefined)
     },
     { immediate: true },
   )
+})
+onBeforeUnmount(() => {
+  stopAnswering?.()
+  window.removeEventListener('click', leave, true)
+  window.removeEventListener('popstate', leave)
 })
 </script>
 
@@ -232,7 +275,7 @@ onMounted(() => {
           v-else
           :entries="entries"
           :seen="seen"
-          :total="summary.data.value?.total ?? 0"
+          :total="total"
           :feed="feed"
           :is-loading="summary.isPending.value"
           :is-failed="summary.data.value === undefined && summary.isError.value"
@@ -265,7 +308,7 @@ onMounted(() => {
           variant="ghost"
           block
           data-voice-line="say"
-          @click="openPanel()"
+          @click="openFromLine()"
           @pointerenter="measure"
           @focus="measure"
         >
@@ -312,7 +355,7 @@ onMounted(() => {
       :feed="feed"
       :before="trail.before"
       :visited="visited"
-      :opener="sayButton?.$el"
+      :opener="opener"
       :target="target"
     />
   </div>
