@@ -297,9 +297,9 @@ Everything below is optional.
 
 ## 3.8.0
 
-Not released on its own: everything here came out with 3.9.0. Moving from 3.7, do both lists.
-
 Роботу: нельзя — нужны `stack.search`, прелоад тестов и строка в `lefthook.yml`.
+
+Not released on its own: everything here came out with 3.9.0. Moving from 3.7, do both lists.
 
 - **The read failure strip does not wait for the retries to run out.** The server was down when a page was opened, and a person looked at an empty skeleton for 10–12 seconds. Now
   the strip appears three seconds after the read starts if there has already been a failure, and after ten if the server is silent: «Сервер отвечает дольше обычного».
