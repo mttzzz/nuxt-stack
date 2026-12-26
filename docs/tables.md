@@ -77,7 +77,8 @@ It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page r
   `ownFailure: true` to `useList`: the table says every failure itself, and the strip stays silent about this list. A failed quiet refresh is then
   silent: the rows stay.
 - **Empty** — the `empty` words or the `#empty` slot. When a search or filters left nothing — «Ничего не нашлось» and a button that clears them, or your
-  own `#nothing-found="{ reset }"`. The tab (`tabKey`) does not count as a filter: give an empty tab its words in `empty`.
+  own `#nothing-found="{ reset }"`. A filter left at its `defaultValue` is the page's own, so those words say it too: «Открытых заказов нет».
+  The tab (`tabKey`) does not count as a filter: give an empty tab its words in `empty`.
 - **The address names only what the person chose** (`useList` and `useListAddress`): the default sort is not written, an address without `sortBy`
   means it, and choosing it again removes it.
 - **A quiet refresh** (`refreshHead`: a project's event, the strip) reads the loaded rows anew, in portions of up to 200 by the cursor, so no row on
@@ -88,10 +89,14 @@ It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page r
 - **A new selection:** the previous rows wait on the screen for the answer and fade only when it is late (`list.isLate`). `list.isLoading` is what the
   table waits on — a late answer or the first one, an outage included: give it to the spinner of a search field beside the table.
 - **Height comes from the page:** the table takes the rest of the column (`flex flex-col min-h-0`) and scrolls by itself; without it, no taller than
-  the screen.
+  the screen. It keeps its header and a row: with less room (a phone with the keyboard up) the footer goes below the edge.
 - **A column's width** is in `meta`: its own (`width`) for a date, a number, buttons; a share of the rest (`weight`, no narrower than `minWidth`)
   for text. It does not depend on the content, so columns stay put while rows load. Text that does not fit wraps; `150px` is enough for a date with
   time, and give a number that must not break `class: { td: 'whitespace-nowrap' }`. When the columns do not fit, the table scrolls sideways.
+- **The minimums add up:** `width` and `minWidth` of all columns (`11rem` where neither is set) must come to less than the table is wide — about
+  920 px on a 1280 px laptop with a sidebar — or the last columns are past the edge with no sign of it; in development the console says so. Moving a
+  list from a table that sized columns by their content: open the old one at 390 px, read the widths the browser gave, and take them as `width` or
+  `minWidth`.
 - **Words stay whole** while they fit the column: `minWidth` is `11rem` by default, room for a word of about 17 letters. A longer word, an e-mail or a
   number is broken inside its own column and never runs under the next one; give such a column a larger `minWidth` to keep it on one line.
 - **A column for wider screens:** `meta: { from: 'sm' }` (`md`, `lg`, `xl`, `2xl`) shows it once the table is that wide — Tailwind's breakpoints,
@@ -101,8 +106,9 @@ It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page r
 - **A row** leads to a page (`to`; a new tab with Ctrl or the wheel) or opens a panel (`@open`). Links, buttons and fields inside it act on their
   own: they need no `@click.stop`. Selecting text does not open the row.
 - **The selection** (`v-model:selected`) is the rows themselves, those that left the screen after a search or a sort included: take the sum over them
-  in the `#selected` slot. A row that `removeRow` or a quiet refresh takes out of the list leaves the selection. With neither `to` nor `@open`, a
-  click on a row checks it.
+  in the `#selected` slot. A row that `removeRow` or a quiet refresh takes out of the list leaves the selection. A selected row that a search or a
+  filter hides and someone else deletes stays in it and in its sum: the list cannot know without asking the server, so check the ids where you act on
+  them. With neither `to` nor `@open`, a click on a row checks it.
 - **«Back» and «Forward»** return to the same row, even one deeper than the first page; a menu link and F5 open the list from the start.
 - **`history: 'push'`** in `useList`: a chosen sort, search, filter or tab is a history entry of its own, and «Back» undoes it; typing on in a field
   stays one entry. By default the address is replaced, and «Back» leaves the page.

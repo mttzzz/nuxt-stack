@@ -9,11 +9,14 @@ import type { InfiniteRows } from './rows.ts'
 const END_DISTANCE = 200
 const TOP_DISTANCE = 100
 
-export type ScrolledList = Pick<InfiniteRows<unknown>, 'rows' | 'status' | 'nearTop' | 'scrollTopSeq' | 'loadMore'>
+export type ScrolledList = Pick<
+  InfiniteRows<unknown>,
+  'rows' | 'status' | 'hasMore' | 'nearTop' | 'scrollTopSeq' | 'loadMore'
+>
 
 /**
  * `container` is the list's scrollable element; reactive: if it appears later, it gets picked up. The end is checked on scroll
- * and also after the rows or the container size change: the list may be shorter than the screen, leaving nothing to scroll.
+ * and also after the rows, the container size or `hasMore` change: the list may be shorter than the screen, leaving nothing to scroll.
  */
 export function useListScroll(
   container: () => HTMLElement | null | undefined,
@@ -64,8 +67,9 @@ export function useListScroll(
   )
   if (getCurrentScope()) onScopeDispose(detach)
 
+  /* `hasMore` too: a quiet refresh can keep the count and push the last row out past a new one. */
   watch(
-    [() => list.scrollTopSeq.value, () => list.rows.value.length, () => list.status.value],
+    [() => list.scrollTopSeq.value, () => list.rows.value.length, () => list.status.value, () => list.hasMore.value],
     ([seq], [shownSeq]) => {
       /* After the rows are replaced, not before the response; no smooth scrolling: the old rows are
          already gone. And before asking about the end: at the old scroll position a short new selection

@@ -219,8 +219,18 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(() => /search|status/u.test(new URL(page.url()).search), false)
     })
 
-    test('a filter set from the start is cleared too; without it, the slot of the page', async () => {
+    test('a filter set from the start is not what the person narrowed by: the words of the page, no reset', async () => {
       await open('/panel?of=Никто')
+      await button('Создать заказ').waitFor()
+      expect(await button('Сбросить поиск и фильтры').count()).toBe(0)
+      /* The same values in another order are still the page's own. */
+      await open('/panel?of=Никто&two&status=work,new')
+      await button('Создать заказ').waitFor()
+      /* A search narrows by itself. */
+      await open('/panel?of=Никто&search=такого-нет')
+      await button('Сбросить поиск и фильтры').waitFor()
+      /* Another choice is the person's, and the reset clears it with the default. */
+      await open('/panel?of=Никто&status=work')
       await button('Сбросить поиск и фильтры').click()
       await button('Создать заказ').waitFor()
     })
@@ -878,6 +888,45 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         }, cell)
       expect(await height(2)).toBe(await height(0))
       expect((await widths()).at(-1)).toBe(110)
+      /* A chart in the expanded row must not break its labels letter by letter: only the columns' cells cut long words. */
+      const wrap = (selector: string) =>
+        page
+          .locator(selector)
+          .first()
+          .evaluate((cell) => getComputedStyle(cell).overflowWrap)
+      expect(await wrap('tr[data-index] > td')).toBe('anywhere')
+      expect(await wrap('tr:not([data-index]) > td:has-text("Сумма 0.5")')).toBe('normal')
+    })
+
+    test('a phone with the keyboard up: the column headers stay clear of the footer', async () => {
+      await open('/', { width: 390, height: 844, hasTouch: true })
+      await row(1).waitFor()
+      /* Room for the header of the table and a little more: what a keyboard leaves of a short phone. */
+      const top = (await region().boundingBox())!.y
+      await page.setViewportSize({ width: 390, height: Math.round(top) + 47 })
+      await until(
+        () =>
+          button('Номер').evaluate((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect()
+            return element.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+          }),
+        true,
+      )
+    })
+
+    test('columns wider than the table are named once on a laptop in development, not on a phone or in production', async () => {
+      await open('/?wide', { width: 390 })
+      await row(1).waitFor()
+      await page.waitForTimeout(300)
+      expect(noise).toEqual([])
+      await open('/?wide')
+      await row(1).waitFor()
+      await page.waitForTimeout(300)
+      await page.setViewportSize({ width: 1200, height: 800 })
+      await page.waitForTimeout(300)
+      /* Chromium looks at the build with Vue's warnings, WebKit at the production one. */
+      expect(noise).toEqual(engine === 'chromium' ? [expect.stringContaining('past the edge')] : [])
+      noise.length = 0
     })
   })
 

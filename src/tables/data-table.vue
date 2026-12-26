@@ -9,6 +9,7 @@ import {
   type Component,
   computed,
   h,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   onScopeDispose,
@@ -23,6 +24,7 @@ import { UButton, UCheckbox, UEmpty, UIcon, UTable } from '#components'
 import { createFailureText } from '../errors/index.ts'
 import { EmptyListIcon } from '../icons.ts'
 import { type DataTableColumn, fitting, sized } from './columns.ts'
+import { type FilterDefinition, type FilterValue, serializeFilter } from './filters.ts'
 import { useListScroll } from './list-scroll.ts'
 import type { List } from './list.ts'
 import { usePlace } from './place.ts'
@@ -75,10 +77,18 @@ const reason = computed(
 const isPale = computed(() => isLate.value || isReturning.value)
 const isLoading = computed(() => isReturning.value || list.isLoading.value)
 
+/* A filter the page set itself is not one the person narrowed the list by; nor is the order of the ticked values. */
+const paramsOf = (definition: FilterDefinition, value: FilterValue | undefined): string =>
+  // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` is missing in iOS Safari the package still runs on
+  JSON.stringify(serializeFilter(definition, Array.isArray(value) ? [...value].sort() : value))
+function isChosen(definition: FilterDefinition): boolean {
+  const now = paramsOf(definition, list.filters.activeFilters[definition.key])
+  return now !== '{}' && now !== paramsOf(definition, definition.defaultValue)
+}
 /* The words are about the answer on the screen: while the next one is on its way, the reason stays the previous one. */
 const isNarrowed = computed<boolean>((shown) => {
   if (stale.value && shown !== undefined) return shown
-  return list.search.value !== '' || Object.keys(list.filters.apiFilters.value).length > 0
+  return list.search.value !== '' || list.filters.definitions.some(isChosen)
 })
 /* Not `resetFilters`: it would bring back the default filter, under which nothing was found. */
 const OWN_SLOTS = ['empty', 'nothing-found', 'selected']
@@ -110,6 +120,17 @@ const selectColumn: DataTableColumn<Row> = {
 }
 const isSelectable = computed(() => selected.value !== undefined)
 
+/* Columns wider than the table go past its edge, and on a laptop nothing shows there is more to scroll to: said once, in development. */
+let isTold = false
+function tellOverflow(element: HTMLElement): void {
+  if (isTold || !matchMedia('(min-width: 64rem)').matches || element.scrollWidth <= element.clientWidth) return
+  isTold = true
+  // oxlint-disable-next-line no-console -- for the developer, in development only: nothing else shows the columns past the edge
+  console.warn(
+    `[nuxt-stack] DataTable${caption ? ` «${caption}»` : ''}: columns take ${String(element.scrollWidth)} px of ${String(element.clientWidth)}, the last ones are past the edge — lower their width or minWidth, or leave some out with from (docs/tables.md)`,
+  )
+}
+
 /* The table's width in rem, for `from`. Until it is measured — never, in a component test without layout — every column is shown. The
    observer reports before the first paint, so a column that does not fit never flashes. */
 const width = ref(Number.POSITIVE_INFINITY)
@@ -120,6 +141,8 @@ onMounted(() => {
   const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
   resizes = new ResizeObserver(() => {
     width.value = element.clientWidth / rem
+    /* Columns that do not fit `from` leave on the next render: measured after it. */
+    if (process.env.NODE_ENV !== 'production') void nextTick(() => tellOverflow(element))
   })
   resizes.observe(element)
 })
@@ -221,12 +244,13 @@ function preload(_: Event, row: TableRow<Row> | null): void {
       ref="table"
       v-bind="{ ...$attrs, class: undefined }"
       v-model:row-selection="rowSelection"
-      class="@container max-h-dvh min-h-0 flex-1 [overflow-anchor:none] [scrollbar-gutter:stable]"
+      class="@container max-h-dvh min-h-24 flex-1 [overflow-anchor:none] [scrollbar-gutter:stable]"
       :ui="{
         base: 'w-full table-fixed',
         tbody: ['transition-opacity', isPale && 'opacity-50'],
         tr: isClickable && 'data-[selectable=true]:cursor-pointer',
-        td: 'whitespace-normal wrap-anywhere',
+        /* Long words are cut in the columns' cells only: inherited by the expanded row, it would break a chart's labels letter by letter. */
+        td: 'whitespace-normal [tr[data-index]>&]:wrap-anywhere',
       }"
       tabindex="0"
       role="region"
