@@ -20,6 +20,8 @@
 
 Роботу: нельзя — меняется вид прокрутки на Windows, посмотрите свои страницы с прокруткой.
 
+Not released on its own: it came out with 3.13.0. Moving from 3.11, read both sections.
+
 - **Scrollbars take no room on Windows, and nothing shifts when a list starts to overflow.** Where the system draws classic bars (Windows, a
   Mac with a mouse; Chrome, Edge, Safari) the native ones are hidden, and a thin thumb floats over the list under the pointer or being
   scrolled, as on a Mac: it appears, gets wider under the mouse, can be dragged, and it fades a second later.
