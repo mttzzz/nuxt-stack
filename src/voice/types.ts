@@ -124,10 +124,11 @@ export interface InboxPage {
 
 /** All the menu needs, one small answer: a project puts it into its first read (`seedVoice`), or the menu asks for it after the first screen. */
 export interface VoiceSummary {
-  /** The newest entries this person may see, the newest first, at most twenty. */
+  /** The newest first: of every page the entries lead to, the newest `CARDS` this person may see, and as many that lead nowhere. The server
+   *  does not know the menu; whatever pages it has, the newest `CARDS` of the reachable entries are among these. */
   news: NewsCard[]
-  /** How many there are in the feed. */
-  total: number
+  /** How many entries this person may see, by the page they lead to; `null`: nowhere. */
+  totals: { to: string | null; count: number }[]
   /** The newest version the person has seen. */
   seen: string | null
   /** Unread replies of the team. */
@@ -186,6 +187,9 @@ export interface SentFile {
 }
 
 /* Shared limits: the field in the tab counts by the same numbers the server checks. */
+/** At most so many entries stand in the card of the menu. */
+export const CARDS = 5
+
 export const TEXT_MAX = 4000
 export const FILES_MAX = 30
 export const FILE_MAX_MB = 200
