@@ -349,11 +349,23 @@ describe('compare: каждое отличие названо, и лишних �
         rewrite(answer, (text) => text.replaceAll(entry, '/_nuxt/former.js'))
       }
     }
+    const files = [
+      { kind: 'file-new', text: 'новый файл', paths: [entry] },
+      { kind: 'file-gone', text: 'файла больше нет', paths: ['/_nuxt/former.js'] },
+    ]
+    /* The pages that name it are not reported: every change behind the sign-in renames the entry. */
     const found = await changes()
+    expect(found).toHaveLength(2)
+    expect(found).toEqual(expect.arrayContaining(files))
 
-    expect(new Set(found.map(({ kind }) => kind))).toEqual(new Set(['page', 'file-new', 'file-gone']))
-    expect(found).toContainEqual({ kind: 'file-new', text: 'новый файл', paths: [entry] })
-    expect(found).toContainEqual({ kind: 'file-gone', text: 'файла больше нет', paths: ['/_nuxt/former.js'] })
+    /* A page that has lost the tag itself is. */
+    next.spoil = (path, answer) => {
+      if (path === '/about')
+        rewrite(answer, (text) => text.replace(/<script type="module" src="[^"]+"[^>]*><\/script>/u, ''))
+    }
+    const lost = await changes()
+    expect(lost).toHaveLength(3)
+    expect(lost).toContainEqual({ kind: 'page', text: expect.stringContaining('/_nuxt/<файл>.js'), paths: ['/about'] })
   })
 
   test('под прежним именем другое содержимое — своя строка: такой файл браузер не переспросит', async () => {

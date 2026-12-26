@@ -1,5 +1,12 @@
 # Changes
 
+## 3.13.0
+
+Роботу: нельзя — тема и сворачивание меню переезжают наверх боковой панели.
+
+- **`nuxt-stack compare`: a page that only names a build file by its new name is no longer `page` changed.** The file itself is still in the list, and a tag that
+  is gone or stands in another order is still a difference.
+
 ## 3.12.0
 
 Роботу: нельзя — меняется вид прокрутки на Windows, посмотрите свои страницы с прокруткой.

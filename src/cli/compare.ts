@@ -7,7 +7,7 @@
    GET only and only for what is open to a guest. */
 
 import { existsSync, readFileSync, rmSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { extname, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 import { loadNuxtConfig } from '@nuxt/kit'
@@ -173,6 +173,13 @@ const linksIn = (text: string, path: string): string[] =>
     url?.host === 'site' && !url.pathname.startsWith('/api/') ? [url.pathname] : [],
   )
 
+/** The page without the names of build files the other side does not have. Each is reported once as a file, while an edit behind the
+ * sign-in renames the entry and with it would change every page. What both sides name stays: its order may matter. */
+const withoutNewNames = (html: string, links: readonly string[], others: readonly string[]): string =>
+  links
+    .filter((link) => link.startsWith('/_nuxt/') && !others.includes(link))
+    .reduce((text, link) => text.replaceAll(link, `/_nuxt/<файл>${extname(link)}`), html)
+
 /** The place where the texts diverge: the identical beginning and end are cut off. */
 function difference(was: string, now: string): string {
   const shortest = Math.min(was.length, now.length)
@@ -270,7 +277,9 @@ async function compareSides(
       const isSame = was.answer.body.equals(now.answer.body)
       const before = was.isText ? plain(was.answer.body.toString(), live) : ''
       const after = now.isText && !isSame ? plain(now.answer.body.toString(), next) : before
-      for (const link of new Set([...linksIn(before, path), ...(isSame ? [] : linksIn(after, path))])) {
+      const links = linksIn(before, path)
+      const nextLinks = isSame ? links : linksIn(after, path)
+      for (const link of new Set([...links, ...nextLinks])) {
         if (!seen.has(link)) found.push(link)
         seen.add(link)
       }
@@ -295,7 +304,10 @@ async function compareSides(
         )
       } else if (!was.isText || !now.isText) add(path, 'file-changed', 'другое содержимое')
       else if (was.isFile) add(path, 'file-changed', `другое содержимое: ${difference(before, after)}`)
-      else for (const change of pageChanges(before, after)) add(path, ...change)
+      else {
+        const [text, nextText] = [withoutNewNames(before, links, nextLinks), withoutNewNames(after, nextLinks, links)]
+        if (text !== nextText) for (const change of pageChanges(text, nextText)) add(path, ...change)
+      }
     }
     if (found.length > 0) await walk(found)
   }
