@@ -770,6 +770,28 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await isLoaded('Что мешает или чего не хватает?')).toBe(true)
   })
 
+  test('openVoice from the drawer of a phone: the panel is over the drawer', async () => {
+    await open('/transactions?own=', {
+      api: quiet(),
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    })
+    /* A panel opened once keeps its place in the page: a drawer opened later lies over it. */
+    await page.getByRole('button', { name: 'Своя кнопка' }).click()
+    await panel().waitFor()
+    await closed()
+    await page.locator('[data-slot=toggle]:visible').first().click()
+    await page.getByRole('dialog').first().getByRole('button', { name: 'Кнопка в меню' }).click()
+    await panel().waitFor()
+    await still()
+    const top = () =>
+      page.evaluate(
+        () => document.elementFromPoint(195, 300)?.closest('[role=dialog]')?.querySelector('textarea') != null,
+      )
+    await until(top, true)
+  })
+
   test('on a phone: in the menu that opens, the card above the line, the panel over the page', async () => {
     await open('/transactions', {
       api: apiOf(),

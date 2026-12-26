@@ -72,21 +72,27 @@ export const reachableNews = <Entry extends Pick<NewsCard, 'to'>>(
 export const reachableTotal = (totals: VoiceSummary['totals'], pages: readonly VoicePage[]): number =>
   totals.reduce((sum, { to, count }) => (to === null || voicePageOf(to, pages) ? sum + count : sum), 0)
 
-/* The menus on the page, the first of them answers `openVoice`: a phone draws a second one in its drawer. */
-const menus = new Set<(message?: number) => void>()
+interface OpenMenu {
+  open: (message?: number) => void
+  isShown: () => boolean
+}
+/* The menus on the page: a phone draws a second one in its drawer. The one in sight answers `openVoice`: the panel of the other would lie
+   behind the drawer. */
+const menus = new Set<OpenMenu>()
 
 /** Opens «Сказать, что неудобно» from the project's own button or search, on a message when given. Without the menu on the page it does
  *  nothing. */
 export function openVoice(message?: number): void {
-  const [first] = menus
-  first?.(message)
+  const all = [...menus]
+  const menu = all.find(({ isShown }) => isShown()) ?? all[0]
+  menu?.open(message)
 }
 
 /** For a menu: it answers `openVoice` while it is on the page. Returns what takes it away. */
-export function answerOpenVoice(open: (message?: number) => void): () => void {
-  menus.add(open)
+export function answerOpenVoice(menu: OpenMenu): () => void {
+  menus.add(menu)
   return () => {
-    menus.delete(open)
+    menus.delete(menu)
   }
 }
 

@@ -1,5 +1,11 @@
 # Changes
 
+## 3.17.1
+
+Роботу: можно
+
+- `openVoice()` from a button inside the phone's drawer opens the panel over the drawer. Once the panel had been open before, it lay behind it.
+
 ## 3.17.0
 
 Роботу: можно

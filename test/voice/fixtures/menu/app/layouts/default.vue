@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import SidebarMenu from '@mttzzz/nuxt-stack/sidebar/menu'
 import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
+import { openVoice } from '@mttzzz/nuxt-stack/voice/client'
 import VoiceMenu from '@mttzzz/nuxt-stack/voice/menu'
 
 import { PAGES } from '~/menu'
@@ -44,6 +45,11 @@ const attach = () =>
         <SidebarMenu
           :items="PAGES"
           :collapsed="collapsed"
+        />
+        <UButton
+          v-if="'own' in route.query"
+          label="Кнопка в меню"
+          @click="openVoice()"
         />
       </template>
       <template #footer="{ collapsed }">

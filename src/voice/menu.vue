@@ -195,7 +195,10 @@ watch(
    page starts once it is drawn then comes after this replace and cancels it, not the other way round. */
 let stopAnswering: (() => void) | undefined
 onBeforeMount(() => {
-  stopAnswering = answerOpenVoice(bring)
+  stopAnswering = answerOpenVoice({
+    open: bring,
+    isShown: () => (sayButton.value?.$el.getClientRects().length ?? 0) > 0,
+  })
   window.addEventListener('click', leave, true)
   window.addEventListener('popstate', leave)
   watch(
