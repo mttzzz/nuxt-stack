@@ -575,6 +575,46 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.getByRole('tooltip', { name: 'Сказать, что неудобно' }).waitFor()
   })
 
+  /* What a portal with `watchSession` has said to the person. */
+  const notes = () => page.evaluate(() => (window as unknown as { notes: string[] }).notes)
+
+  test('a write nobody asked for fails in silence: the news seen, a reply read, an announcement claimed', async () => {
+    const announcement = { ...NEWS[0]!, id: 3, html: '<p>Отбор по статусу.</p>' }
+    const background = [SEEN, READ, '/api/voice/announcements/3/shown']
+    const api = apiOf({ summary: summaryOf({ announcement }) })
+    api.fault = (method, path) => (method === 'POST' && background.includes(path) ? 'gateway' : undefined)
+    await open('/transactions?watch&announce', { api })
+    const after: Record<string, string[]> = {}
+    const settle = async (path: string): Promise<void> => {
+      await until(() => writes(path).length > 0, true)
+      /* The watcher waits 300 ms for the words of the failed action before it speaks. */
+      await page.waitForTimeout(700)
+      after[path] = await notes()
+    }
+    await settle(background[2]!)
+    await openCard()
+    await page.keyboard.press('Escape')
+    await settle(SEEN)
+    await openPanel()
+    await settle(READ)
+    expect(after).toEqual({ [background[2]!]: [], [SEEN]: [], [READ]: [] })
+    /* Tried again at the next opening: the mark was taken back. */
+    await closed()
+    await openCard()
+    await page.keyboard.press('Escape')
+    await until(() => writes(SEEN).length, 2)
+  })
+
+  test('a session that is gone still leads where it did, whichever write met it', async () => {
+    const api = quiet()
+    api.fault = (method, path) => (method === 'POST' && path === SEEN ? 'unauthorized' : undefined)
+    await open('/transactions?watch', { api })
+    await dot('news').waitFor()
+    await openCard()
+    await page.keyboard.press('Escape')
+    await until(notes, ['ended'])
+  })
+
   test('a live signal of the portal brings the dot', async () => {
     await open('/transactions', { api: quiet() })
     await until(() => api.reads.includes('/api/voice'), true)

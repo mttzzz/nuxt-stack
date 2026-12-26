@@ -3,6 +3,7 @@
 
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/vue-query'
 
+import { rememberSaid } from '../errors/said.ts'
 import { compareVersions, type NewsCard, type VoiceSummary } from './types.ts'
 
 export type { VoiceAttachment, VoiceSummary } from './types.ts'
@@ -81,7 +82,8 @@ export const newsAddress = (feed: string, version: string): { path: string; hash
 
 /**
  * Marks the news seen up to `version`: the dot goes at once, a failed request brings it back without a word. Not a mutation: the project's
- * client would report its failure. An older version and an «enter as» visit send nothing.
+ * client would report its failure. An older version and an «enter as» visit send nothing. Nobody asked for this write, so a `watchSession`
+ * of the project must not speak of its failure either: it is taken as said.
  */
 export function useVoiceSeen(): (version: string) => Promise<void> {
   const client = useQueryClient()
@@ -94,7 +96,8 @@ export function useVoiceSeen(): (version: string) => Promise<void> {
     client.setQueryData<VoiceSummary>(key, (now) => now && { ...now, seen: version })
     try {
       await request('/api/voice/seen', { method: 'POST', body: { version } })
-    } catch {
+    } catch (error) {
+      rememberSaid(error)
       client.setQueryData<VoiceSummary>(key, (now) =>
         now?.seen === version ? { ...now, seen: summary?.seen ?? null } : now,
       )

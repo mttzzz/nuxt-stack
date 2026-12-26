@@ -21,6 +21,7 @@ import {
 import { UButton, UFormField, UIcon, USelect, USlideover, UTextarea } from '#components'
 
 import { createFailureText } from '../errors/index.ts'
+import { rememberSaid } from '../errors/said.ts'
 import { FileIcon, ImageIcon, PaperclipIcon, ScreenIcon, SendIcon, TagIcon } from '../icons.ts'
 import { useOperation } from '../operations/client.ts'
 import { OWN_VISIT } from '../people/visit.ts'
@@ -316,8 +317,9 @@ async function markRead(replies: number[]): Promise<void> {
   countUnread(-replies.length)
   try {
     await $fetch('/api/voice/messages/read', { method: 'POST', body: { replies } })
-  } catch {
-    /* The next look at them tries again. */
+  } catch (error) {
+    /* Nobody asked for this write: nothing speaks of it, the next look at them tries again. */
+    rememberSaid(error)
     for (const id of replies) marked.delete(id)
     countUnread(replies.length)
   }

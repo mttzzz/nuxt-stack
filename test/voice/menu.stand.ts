@@ -44,11 +44,18 @@ export interface Api {
   messages: VoiceMessage[]
   reads: string[]
   writes: Write[]
-  /** Instead of the answer: a 500 or a dropped connection, at once or when the promise says; a promise of nothing only delays the answer. */
+  /** Instead of the answer: a refusal or a dropped connection, at once or when the promise says; a promise of nothing only delays the answer. */
   fault: ((method: string, path: string) => Fault | Promise<Fault | void> | undefined) | undefined
 }
 
-export type Fault = 'refuse' | 'drop'
+/** `refuse`: a 500 of the server; `gateway`: a 503 that never reached it; `unauthorized`: the session is gone. */
+export type Fault = 'refuse' | 'drop' | 'gateway' | 'unauthorized'
+
+const REFUSALS = {
+  refuse: { status: 500, json: { error: true, status: 500, message: 'Internal Server Error' } },
+  gateway: { status: 503, contentType: 'text/html', body: '<html><body>503 Service Unavailable</body></html>' },
+  unauthorized: { status: 401, json: { status: 401, message: 'Войдите', data: { code: 'UNAUTHORIZED' } } },
+}
 
 export const apiOf = (own: Partial<Pick<Api, 'summary' | 'messages'>> = {}): Api => ({
   summary: own.summary ?? summaryOf(),
@@ -67,6 +74,7 @@ export function answerOf(api: Api, method: string, path: string, body: unknown, 
     return { ok: true }
   }
   if (path === '/api/voice/messages/read') return { ok: true }
+  if (path.endsWith('/shown')) return { show: true }
   if (path === '/api/voice/files') {
     const number = api.writes.filter((write) => write.path === path).length
     return { key: `voice/${number}`, uploadUrl: `${origin}/storage/${number}`, headers: {} }
@@ -99,9 +107,7 @@ export async function serveApi(context: BrowserContext, api: Api, origin: string
     else api.writes.push({ method, path: pathname, body, key: request.headers()['idempotency-key'] })
     const fault = await api.fault?.(method, pathname)
     if (fault === 'drop') return route.abort('connectionreset')
-    if (fault === 'refuse') {
-      return route.fulfill({ status: 500, json: { error: true, status: 500, message: 'Internal Server Error' } })
-    }
+    if (fault) return route.fulfill(REFUSALS[fault])
     return route.fulfill({ json: answerOf(api, method, pathname, body, origin) })
   })
   await context.route(/\/storage\/\d+$/u, (route) => route.fulfill({ status: 200, body: '' }))
