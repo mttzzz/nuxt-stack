@@ -14,7 +14,16 @@ import { provideBuild } from '../../src/voice/core.ts'
 import { dispositionOf } from '../../src/voice/file-types.ts'
 import { voiceSchema } from '../../src/voice/migrate.ts'
 import { attachedOf } from '../../src/voice/routes.ts'
-import { defineVoice, type VoiceOptions } from '../../src/voice/server.ts'
+import {
+  defineVoice,
+  type InboxMessage,
+  type InboxPage,
+  type NewsPage,
+  type VoiceMessage,
+  type VoiceOptions,
+  type VoiceReply,
+  type VoiceSummary,
+} from '../../src/voice/server.ts'
 import type { NewsFile } from '../../src/voice/types.ts'
 import { until } from '../jobs/until.ts'
 import { openStorage } from '../uploads/kit.ts'
@@ -478,6 +487,178 @@ describe('transcripts', () => {
     await pod().tick()
 
     expect(linesIn(output).map(({ voice }) => voice)).toEqual([2])
+  })
+})
+
+describe('the first read', () => {
+  const visit = { impersonatedBy: null }
+  const anna = { id: 'anna', permissions: [] }
+
+  /** Entries newest first: each is `to` and, for one of an audience, its name. */
+  const newsOf = (entries: [to: string | undefined, audience?: string][]): NewsFile[] =>
+    entries.map(([to, audience], index) => ({
+      ...entry(`2026.12.26-${String(entries.length - index)}`, []),
+      ...(to !== undefined && { to }),
+      for: audience === undefined ? [] : [audience],
+    }))
+
+  test('of every page the newest five, so entries of one page push out nothing of another’s', async () => {
+    provideBuild({
+      project: 'my-app',
+      news: newsOf([
+        ...Array.from({ length: 30 }, (): [string] => ['/claims']),
+        ['/deals'],
+        ...Array.from({ length: 7 }, (): [undefined] => [undefined]),
+        ['/claims'],
+      ]),
+    })
+
+    const summary: VoiceSummary = await pod().summary(anna, visit)
+
+    expect(summary.news.map(({ version, to }) => [version, to])).toEqual([
+      ...[39, 38, 37, 36, 35].map((number) => [`2026.12.26-${String(number)}`, '/claims']),
+      ['2026.12.26-9', '/deals'],
+      ...[8, 7, 6, 5, 4].map((number) => [`2026.12.26-${String(number)}`, undefined]),
+    ])
+    expect(summary.totals).toEqual([
+      { to: '/claims', count: 31 },
+      { to: '/deals', count: 1 },
+      { to: null, count: 7 },
+    ])
+  })
+
+  test('audiences asked of the database are waited for, once for the request', async () => {
+    provideBuild({
+      project: 'my-app',
+      news: newsOf([
+        ['/claims', 'admin'],
+        ['/deals', 'sales'],
+      ]),
+    })
+    await database.client`
+      insert into nuxt_stack_voice.announcements (version, expires_at, started_by)
+      values ('2026.12.26-2', now() + interval '1 day', 'boss')`
+    let asked = 0
+    const voice = pod({
+      audiences: async () => {
+        asked += 1
+        const [row] = await database.client`select 'admin' as name`
+        return [row!.name as string]
+      },
+    })
+
+    const summary = await voice.summary(anna, visit)
+
+    expect(summary.totals).toEqual([{ to: '/claims', count: 1 }])
+    expect(summary.announcement?.version).toBe('2026.12.26-2')
+    expect(asked).toBe(1)
+  })
+})
+
+describe('two logins made one', () => {
+  const bothWrote = async () => {
+    const own = await message({ person: 'anna' })
+    const old = await message({ person: 'anna-old' })
+    await reply(old, { isTeam: false })
+    await database.client`update nuxt_stack_voice.replies set author = 'anna-old' where message_id = ${old}`
+    const answered = await message({ person: 'boris' })
+    await reply(answered)
+    await database.client`update nuxt_stack_voice.replies set author = 'anna-old' where message_id = ${answered}`
+    await file(old, { key: 'nuxt-stack/voice/anna-old/a' })
+    await database.client`
+      insert into nuxt_stack_voice.seen (person, version) values ('anna', '2026.12.26-9'), ('anna-old', '2026.12.26-10'),
+        ('boris', '2026.12.26-1'), ('boris-old', '2026.12.25-7')`
+    await database.client`
+      insert into nuxt_stack_voice.announcements (version, expires_at, started_by, ended_at)
+      values ('2026.12.26-1', now(), 'anna-old', now()), ('2026.12.26-2', now(), 'boss', now())`
+    await database.client`
+      insert into nuxt_stack_voice.announcement_views (announcement_id, person) values (1, 'anna'), (1, 'anna-old'), (2, 'anna-old')`
+    return { own, old, answered }
+  }
+  const state = async () => ({
+    messages:
+      await database.client`select person, count(*)::int as n from nuxt_stack_voice.messages group by person order by person`,
+    authors: await database.client`select author from nuxt_stack_voice.replies order by id`,
+    seen: await database.client`select person, version from nuxt_stack_voice.seen order by person`,
+    views: await database.client`
+      select announcement_id as id, person from nuxt_stack_voice.announcement_views order by announcement_id, person`,
+    launched: await database.client`select started_by from nuxt_stack_voice.announcements order by id`,
+    files: await database.client`select key from nuxt_stack_voice.files`,
+    released: await database.client`select key from nuxt_stack_uploads.tickets`,
+  })
+  const plain = async () => Object.fromEntries(Object.entries(await state()).map(([name, rows]) => [name, [...rows]]))
+
+  test('everything of the one is the other’s, the newer news mark stays and no view is doubled', async () => {
+    await bothWrote()
+    const voice = pod()
+
+    await voice.move('anna-old', 'anna')
+    await voice.move('boris-old', 'boris')
+
+    expect(await plain()).toEqual({
+      messages: [
+        { person: 'anna', n: 2 },
+        { person: 'boris', n: 1 },
+      ],
+      authors: [{ author: 'anna' }, { author: 'anna' }],
+      seen: [
+        { person: 'anna', version: '2026.12.26-10' },
+        { person: 'boris', version: '2026.12.26-1' },
+      ],
+      views: [
+        { id: 1, person: 'anna' },
+        { id: 2, person: 'anna' },
+      ],
+      launched: [{ started_by: 'anna' }, { started_by: 'boss' }],
+      /* The object stays where it was uploaded. */
+      files: [{ key: 'nuxt-stack/voice/anna-old/a' }],
+      released: [],
+    })
+    await voice.forget('anna')
+    expect((await plain()).released).toEqual([{ key: 'nuxt-stack/voice/anna-old/a' }])
+  })
+
+  test('a person moved onto themselves loses nothing', async () => {
+    await bothWrote()
+    const before = await plain()
+
+    await pod().move('anna', 'anna')
+    await pod().move('anna-old', 'anna-old')
+
+    expect(await plain()).toEqual(before)
+  })
+
+  test('in the caller’s transaction a move and a deletion go or stay with it', async () => {
+    await bothWrote()
+    const before = await plain()
+    const db = database.pod()
+    const voice = pod({ db })
+    const refused = new Error('the caller gave up')
+
+    for (const change of [
+      (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => voice.move('anna-old', 'anna', tx),
+      (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => voice.forget('anna-old', tx),
+    ]) {
+      await expect(
+        db.transaction(async (tx) => {
+          await change(tx)
+          throw refused
+        }),
+      ).rejects.toBe(refused)
+    }
+
+    expect(await plain()).toEqual(before)
+  })
+})
+
+describe('the types of the answers', () => {
+  test('are exported for a project that changes them', () => {
+    const answer: Pick<VoiceReply, 'files'> = { files: [] }
+    const sent: Pick<VoiceMessage, 'replies'> = { replies: [] }
+    const inbox: Pick<InboxPage, 'data'> & { one?: InboxMessage } = { data: [] }
+    const news: Pick<NewsPage, 'total'> = { total: 0 }
+
+    expect([answer.files, sent.replies, inbox.data, news.total]).toEqual([[], [], [], 0])
   })
 })
 
