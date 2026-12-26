@@ -29,13 +29,15 @@ function isAt({ to, exact }: NavigationMenuItem): boolean {
 }
 /* The project's own `active` is the answer where it gave one. */
 const holdsPage = (item: NavigationMenuItem): boolean => item.active ?? (item.children?.some(holdsPage) || isAt(item))
-const hasBadge = (item: NavigationMenuItem): boolean => !!item.badge || !!item.children?.some(hasBadge)
+/* A number, `9+` included: something waits there. A word («бета») says what the entry is. */
+const hasCount = ({ badge, children }: NavigationMenuItem): boolean =>
+  /[1-9]/u.test(String((typeof badge === 'object' ? badge.label : badge) ?? '')) || !!children?.some(hasCount)
 
 /* An icon has no room for a number: a dot says there is one, and a screen reader still hears it. */
 const asIcon = (item: NavigationMenuItem): NavigationMenuItem => ({
   ...item,
   active: item.children?.length ? holdsPage(item) : item.active,
-  chip: item.chip ?? hasBadge(item),
+  chip: item.chip ?? hasCount(item),
   ...(item.badge ? { ui: { ...item.ui, linkTrailing: 'block sr-only' } } : {}),
 })
 const icons = computed(() => items.map((entry) => (Array.isArray(entry) ? entry.map(asIcon) : asIcon(entry))))
@@ -64,10 +66,12 @@ function sectionsOf(group: NavigationMenuItem, close?: () => void): NavigationMe
     }
   }
   add(group.children ?? [], sections[0]!.path)
-  return sections.map(({ path, pages }) => [
+  const [first = [], ...rest] = sections.map(({ path, pages }) => [
     { type: 'label' as const, [labelKey]: path.join(' › ') || group[labelKey] },
     ...pages,
   ])
+  /* Of nothing but groups: its name stands over the first of them, without a line between. */
+  return first.length > 1 ? [first, ...rest] : [[...first, ...(rest[0] ?? [])], ...rest.slice(1)]
 }
 
 /* Nuxt UI asks for the list of a group by `item-content`, or by the group's own `slot`. */

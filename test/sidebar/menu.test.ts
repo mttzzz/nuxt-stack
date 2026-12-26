@@ -105,6 +105,15 @@ describe.each(engines)('$name', ({ launch }) => {
     await until(async () => new URL(page.url()).pathname, '/menu/ways')
   })
 
+  test('a group of nothing but groups: its name over the first of them, no empty section; «9+» is a number too', async () => {
+    await open('/menu?nested=1')
+    await collapse()
+    expect(await link('Словари').locator('[data-slot=base]').count()).toBe(1)
+    await openGroup('Словари')
+    expect(await listed()).toEqual(['Словари', 'Цвета', 'Краски', 'Размеры', 'Обувь'])
+    expect(await popover().locator('[data-slot=separator]').count()).toBe(1)
+  })
+
   test('a page chosen closes the list, and the handler of the project is still called', async () => {
     await open()
     await collapse()
@@ -207,7 +216,7 @@ describe.each(engines)('$name', ({ launch }) => {
       )
     expect(await dots()).toEqual([0, 0, 0, 0])
     await collapse()
-    /* A group has the dot for a badge inside it; a zero is not a number to see. */
+    /* A group has the dot for a number inside it; a zero is nothing to see, and a word («бета») is no count. */
     await until(dots, [1, 0, 1, 0])
     const claims = sidebar().getByRole('link', { name: /^Заявки\s*12$/u })
     expect(await claims.count()).toBe(1)

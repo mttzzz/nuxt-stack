@@ -79,8 +79,9 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
     (`Консалтинг › Шаблоны`), and one with a page of its own begins with the link to it. A page chosen closes the list. Your `#item-content` is used
     instead.
   - **The group of the open page is marked** without `active`: a page at the address of an entry or under it, for an `exact` entry at its address only.
-  - **A `badge` becomes a dot** on the icon, and a group has one for a badge inside it; a screen reader still hears the number. A zero has no dot,
-    `chip: false` takes it off.
+  - **A `badge` with a number becomes a dot** on the icon, and a group has one for a number inside it; a screen reader still hears it. A zero and a word
+    («бета») have none, `chip: false` takes a dot off. A count that is not a `badge` needs `chip: true`, and only while collapsed: Nuxt UI draws it in the
+    open menu too.
   - **What was opened by hand stays open** through a collapse and an expand, and a menu that was collapsed when the page opened shows your `defaultOpen`
     groups: remove a `:key` of your own. Nothing is kept over a reload.
 - The icons stand under the two buttons of the header with Nuxt UI's own padding. With yours in `ui.dashboardSidebar.slots.body` add

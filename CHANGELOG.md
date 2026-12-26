@@ -1,5 +1,12 @@
 # Changes
 
+## 3.14.1
+
+Роботу: можно
+
+- **`/sidebar/menu`: a dot stands for a number only** (`12`, `9+`), not for a word such as «бета»: a `chip: false` written for that can go. A group of nothing but
+  groups no longer begins with an empty section.
+
 ## 3.14.0
 
 Роботу: можно

@@ -10,7 +10,7 @@ interface Entry {
   exact?: boolean
   active?: boolean
   defaultOpen?: boolean
-  badge?: number
+  badge?: number | string | { label: string }
   slot?: string
   onSelect?: () => void
   children?: Entry[]
@@ -51,7 +51,7 @@ const GROUPS: Entry[] = [
     label: 'Справочники',
     icon: 'i-lucide-menu',
     children: [
-      { label: 'Пути', to: '/menu/ways', children: [{ label: 'Реки', to: '/menu/rivers' }] },
+      { label: 'Пути', to: '/menu/ways', badge: { label: 'бета' }, children: [{ label: 'Реки', to: '/menu/rivers' }] },
       { label: 'Страны', to: '/menu/countries', exact: true },
       { label: 'На сайт', to: '/' },
     ],
@@ -72,8 +72,19 @@ const titled = ({ label, children, ...rest }: Entry): object => ({
   title: label,
   children: children?.map(titled),
 })
+const NESTED: Entry[] = [
+  {
+    label: 'Словари',
+    icon: 'i-lucide-menu',
+    children: [
+      { label: 'Цвета', children: [{ label: 'Краски', to: '/menu/paints', badge: '9+' }] },
+      { label: 'Размеры', children: [{ label: 'Обувь', to: '/menu/shoes' }] },
+    ],
+  },
+]
 const items = computed(() => {
   if (route.query.plain) return PLAIN
+  if (route.query.nested) return NESTED
   return route.query.key ? GROUPS.map(titled) : GROUPS
 })
 </script>
