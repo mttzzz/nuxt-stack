@@ -1,7 +1,7 @@
 # «Что нового» and «Сказать, что неудобно» — `/voice`
 
 News from files in git, messages of people to the portal's team with answers, and the bond between them: an entry that says it `answers`
-a message closes it and tells its author. This page is about the server. Needs `drizzle-orm` and `zod`; attachments need a storage.
+a message closes it and tells its author. The server needs `drizzle-orm` and `zod`, attachments a storage, the tab `@nuxt/ui` and `@tanstack/vue-query`.
 
 ## Turning it on
 
@@ -45,6 +45,89 @@ When a person is deleted, `await voice.forget(personId)`: their messages with th
 others as the team stays, without their name.
 
 `server/voice.ts` is the only place with `tell`, `people` and the rest. `person` everywhere is `String(user.id)`.
+
+## The lines at the bottom of the sidebar
+
+```vue
+<script setup lang="ts">
+import VoiceMenu from '@mttzzz/nuxt-stack/voice/menu'
+
+const PAGES = [
+  { label: 'Заявки', to: '/orders' },
+  { label: 'Транзакции', to: '/transactions' },
+]
+/* What is on the screen now: asked when the panel opens. */
+const attach = () => (period.value ? [{ icon: 'i-lucide-calendar', label: 'Период', value: period.value }] : [])
+</script>
+
+<template>
+  <UDashboardSidebar collapsible>
+    <template #footer="{ collapsed }">
+      <VoiceMenu
+        :collapsed="collapsed"
+        :pages="PAGES"
+        :attach="attach"
+      />
+    </template>
+  </UDashboardSidebar>
+</template>
+```
+
+- `pages`: the pages of the menu, `{ label, to }`. «О какой странице» offers the one on the screen, the one before, the rest and «Весь портал»; a news entry whose `to` is not on one of them
+  is neither shown nor counted.
+- `attach`: a function, a ref or a list of `{ icon?, label, value }`; up to ten lines go with a message besides the screen, the theme, the build and the browser. Each has a cross.
+- `feed`: the address of the page with the whole feed, `/updates` by default. An entry is at `<feed>#v<version with dashes>`.
+- The footer of the sidebar is a row: with something else in it (a user menu), give the footer a column (`:ui="{ footer: 'flex-col items-stretch' }"`).
+- In a sidebar narrower than about 240 px the second line is cut and says itself whole in a tooltip.
+- `?voice=<id>` on any page with the menu opens the panel on that message and leaves the address.
+- A portal that reads the summary with its first data puts it in before the menu is drawn: `seedVoice(queryClient, summary)` from `/voice/client`; a portal with a live channel invalidates
+  `voiceKeys.summary`, which reads again everything of voice that is on screen.
+- Peers: `vue`, `nuxt`, `@nuxt/ui`, `@tanstack/vue-query` (the portal installs `VueQueryPlugin` itself).
+
+## The pages and the window
+
+The package brings the content; the portal keeps the route, the header, the title and the permission. All of them need the vue-query client of
+`/query` (`createQueryClient`): a failed read is named by its strip, a refusal is said in place.
+
+```vue
+<!-- app/pages/updates.vue -->
+<script setup lang="ts">
+import VoiceFeed from '@mttzzz/nuxt-stack/voice/feed'
+</script>
+
+<template>
+  <VoiceFeed :pages="pages" />
+</template>
+```
+
+```vue
+<!-- app/pages/inbox.vue: «Сообщения людей», for those who answer -->
+<script setup lang="ts">
+import VoiceInbox from '@mttzzz/nuxt-stack/voice/inbox'
+
+definePageMeta({ ability: 'voice.answer' })
+</script>
+
+<template>
+  <VoiceInbox />
+</template>
+```
+
+`pages` is the same list the menu takes (`{ label, to }[]`): an entry whose `to` is not among them is shown to nobody. The feed is at `/updates`
+unless the parts are told another address (`<VoiceInbox feed="/news" />`). An entry has the address `/updates#v2026-12-26-9`.
+
+Announcements are optional. To have them, put the window into the layout of signed-in people and give the administrator a page:
+
+```vue
+<!-- app/layouts/default.vue -->
+<VoiceAnnouncement :pages="pages" />
+
+<!-- app/pages/announcements.vue, behind the `announces` ability -->
+<VoiceAnnouncements />
+```
+
+(`@mttzzz/nuxt-stack/voice/announcement`, `@mttzzz/nuxt-stack/voice/announcements`.) Only the decision is in the first screen; the window comes a
+second later, on a visible tab with no dialog open, and the server lets exactly one tab of a person show it.
 
 ## News files
 

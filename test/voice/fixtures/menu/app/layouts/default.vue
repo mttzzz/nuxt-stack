@@ -1,0 +1,47 @@
+<script setup lang="ts">
+import SidebarMenu from '@mttzzz/nuxt-stack/sidebar/menu'
+import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
+import VoiceMenu from '@mttzzz/nuxt-stack/voice/menu'
+
+import { PAGES } from '~/menu'
+
+const route = useRoute()
+/* What the portal has on the screen besides the page itself. */
+const attach = () =>
+  route.path === '/transactions' ? [{ icon: 'i-lucide-calendar', label: 'Период', value: 'Декабрь 2026' }] : []
+</script>
+
+<template>
+  <UDashboardGroup>
+    <UDashboardSidebar
+      collapsible
+      :default-size="20"
+      data-testid="sidebar"
+    >
+      <template #header="{ collapsed }">
+        <SidebarTop :collapsed="collapsed">
+          <strong
+            v-if="!collapsed"
+            class="truncate text-highlighted"
+          >
+            my-app
+          </strong>
+        </SidebarTop>
+      </template>
+      <template #default="{ collapsed }">
+        <SidebarMenu
+          :items="PAGES"
+          :collapsed="collapsed"
+        />
+      </template>
+      <template #footer="{ collapsed }">
+        <VoiceMenu
+          :collapsed="collapsed"
+          :pages="PAGES"
+          :attach="attach"
+        />
+      </template>
+    </UDashboardSidebar>
+    <slot />
+  </UDashboardGroup>
+</template>

@@ -83,6 +83,7 @@ const stamp = computed(() => momentWords(message.at))
           variant="soft"
           size="xs"
           class="max-w-full"
+          :ui="{ label: 'text-clip whitespace-normal wrap-anywhere text-start' }"
           :icon="file.type.startsWith('image/') ? ImageIcon : FileIcon"
           :label="file.name"
         />

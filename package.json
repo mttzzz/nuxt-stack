@@ -68,6 +68,7 @@
     "./voice/inbox": "./src/voice/inbox.vue",
     "./voice/announcement": "./src/voice/announcement.vue",
     "./voice/announcements": "./src/voice/announcements.vue",
+    "./voice/menu": "./src/voice/menu.vue",
     "./logger": "./src/sentry/runtime/logger.ts",
     "./logger/client": "./src/sentry/runtime/client-logger.ts",
     "./sentry/task": "./src/sentry/runtime/define-sentry-task.ts",

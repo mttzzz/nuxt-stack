@@ -5,6 +5,8 @@ import { type QueryClient, useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { compareVersions, type NewsCard, type VoiceSummary } from './types.ts'
 
+export type { VoiceAttachment, VoiceSummary } from './types.ts'
+
 /** The summary is the root: invalidating it (a live signal of the project) reads again everything of voice that is on screen. */
 export const voiceKeys = {
   summary: ['nuxt-stack', 'voice'],
@@ -20,6 +22,7 @@ export function seedVoice(client: QueryClient, summary: VoiceSummary): void {
 
 /* Nuxt puts its `$fetch` into `globalThis`; the package has neither its auto-import nor its type. */
 type Fetch = <T>(url: string, options: { method?: string; body?: unknown; signal?: AbortSignal }) => Promise<T>
+/* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the caller names the answer, as with `$fetch<T>` */
 const request: Fetch = (url, options) => (Reflect.get(globalThis, '$fetch') as Fetch)(url, options)
 
 /* A summary just seeded or just read is not asked for again when the menu is drawn anew: a phone draws it at every opening. */

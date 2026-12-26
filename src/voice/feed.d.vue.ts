@@ -7,7 +7,7 @@ import type { VoicePage } from './client.ts'
 declare const VoiceFeed: new () => {
   $props: {
     /** The pages of the portal's menu: an entry whose `to` is not among them is not shown. */
-    pages: VoicePage[]
+    pages: readonly VoicePage[]
   } & VNodeProps &
     AllowedComponentProps &
     ComponentCustomProps
