@@ -69,6 +69,29 @@ export const rejectedFilesGuard = definePlacesGuard('Чужие файлы', 'о
     .map((tag) => `${place(tag)}: <UFileUpload accept> без @reject — брошенный чужой файл пропадёт молча`),
 )
 
+/* `search` taken from a list out of its object: `const { search } = useList(…)`, `const search = list.search`. */
+const TAKEN_SEARCH =
+  /\{[^{}]*(?<![\w$])search(?![\w$]|\s*:)[^{}]*\}\s*=\s*(?:use\w*List\w*|\w*[Ll]ist)\b|(?<![\w$])search\s*=\s*\w*[Ll]ist\.search\b/u
+
+/* `<UInput v-model.lazy>` keeps the model old while the person types, and each re-render of the field, the answer's spinner included, writes
+   it back over the typed text. A native `<input>` keeps the text. */
+function isLazyListSearch(project: Checkout, { name, file, props, lazyModels }: Tag): boolean {
+  if (!/^[A-Z]/u.test(name)) return false
+  const isSpelled = /\blazy\s*:\s*true\b/u.test(props.get('model-modifiers') ?? '')
+  return [...lazyModels, ...(isSpelled ? [props.get('v-model') ?? ''] : [])].some(
+    (code) => code.endsWith('.search.value') || (code === 'search' && TAKEN_SEARCH.test(project.source(file).code)),
+  )
+}
+
+export const listSearchGuard = definePlacesGuard('List search', 'typed text is not erased', (project) =>
+  screenTags(project)
+    .filter((tag) => isLazyListSearch(project, tag))
+    .map(
+      (tag) =>
+        `${place(tag)}: <${tag.name}> v-model.lazy on a list's search erases what is typed when the field re-renders — keep the text in a ref and write it to the list on @change (docs/tables.md)`,
+    ),
+)
+
 const ERROR_PAGE = 'app/error.vue'
 
 /** Nuxt's 404 text and the `message` of crashed code are in English and explain nothing to a person. */

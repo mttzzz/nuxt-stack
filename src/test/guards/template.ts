@@ -22,6 +22,8 @@ export interface Tag {
   children: (Tag | string)[]
   /** Attributes and props in kebab-case. Bound ones hold the expression: `:open="false"` is `false`. */
   props: ReadonlyMap<string, string>
+  /** Expressions bound by a `v-model` with `.lazy`. */
+  lazyModels: readonly string[]
   /** Event → handler and its modifiers. */
   events: ReadonlyMap<string, { code: string; modifiers: readonly string[] }>
   /** The parent's slot that `<template #name>` is put into. */
@@ -47,6 +49,7 @@ function read(file: string, nodes: Nodes, parent: Tag | undefined, all: Tag[]): 
     const events: Map<string, { code: string; modifiers: readonly string[] }> = new Map()
     let slot: string | undefined
     let hasSpread = false
+    const lazyModels: string[] = []
     for (const prop of node.props) {
       if (!('modifiers' in prop)) {
         props.set(kebab(prop.name), prop.value?.content ?? '')
@@ -56,8 +59,10 @@ function read(file: string, nodes: Nodes, parent: Tag | undefined, all: Tag[]): 
       const code = prop.exp?.loc.source ?? ''
       if (prop.name === 'bind' && argument === '') hasSpread = true
       else if (prop.name === 'bind') props.set(kebab(argument), code || argument)
-      else if (prop.name === 'model') props.set(`v-model${argument && `:${argument}`}`, code)
-      else if (prop.name === 'on') events.set(argument, { code, modifiers: prop.modifiers.map((it) => it.content) })
+      else if (prop.name === 'model') {
+        props.set(`v-model${argument && `:${argument}`}`, code)
+        if (prop.modifiers.some((it) => it.content === 'lazy')) lazyModels.push(code)
+      } else if (prop.name === 'on') events.set(argument, { code, modifiers: prop.modifiers.map((it) => it.content) })
       else if (prop.name === 'slot') slot = argument || 'default'
       else props.set(`v-${prop.name}`, code)
     }
@@ -72,6 +77,7 @@ function read(file: string, nodes: Nodes, parent: Tag | undefined, all: Tag[]): 
       parent,
       children: [],
       props,
+      lazyModels,
       events,
       slot,
       hasSpread,
