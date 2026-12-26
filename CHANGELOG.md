@@ -4,6 +4,15 @@
 
 Роботу: нельзя — тема и сворачивание меню переезжают наверх боковой панели.
 
+- **One switch of the theme and one top of the sidebar.** `@mttzzz/nuxt-stack/sidebar/top` draws the logo, a light/dark button and the
+  collapse button in `UDashboardSidebar`'s header; collapsed, the button that opens the sidebar stays at its height and the theme goes under
+  it; a phone's menu has the logo and the theme. Without a sidebar there is `/sidebar/theme-button`. People see «Тёмная тема»/«Светлая тема»
+  and «Свернуть меню»/«Развернуть меню».
+- **A collapsed sidebar stays collapsed after the browser is closed**: `UDashboardGroup` keeps it in `localStorage`, not in a session cookie
+  (panel widths too). Once, a sidebar collapsed before the update opens again. A server-rendered dashboard wants `storage="cookie"`.
+- **New guard `themeSwitch`.** It points at another theme switch (`UColorModeButton|Select|Switch`, a `UDashboardSearch`/`UContentSearch`
+  without `:color-mode="false"`, an assignment to `preference`). Replace it with the package's, drop your header's column `ui.header`, and put
+  a theme that follows a host app into `except`.
 - **`nuxt-stack compare`: a page that only names a build file by its new name is no longer `page` changed.** The file itself is still in the list, and a tag that
   is gone or stands in another order is still a difference.
 
