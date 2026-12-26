@@ -137,7 +137,8 @@ The factory theme does this for every project on Nuxt UI; a project's `app.confi
 
 - **`UDashboardNavbar` stays one row below `sm`.** A button in `#right` with a leading icon shows only the icon; its words stay for a screen reader.
   Deleting, saving and sending keep their words: a button of the `error` colour and a `type="submit"` do so by themselves, any other needs
-  `data-worded` on it. So does a button whose words are the chosen value (a period, a warehouse). Such a button gives up its icon there.
+  `data-worded` on it. So does a button whose words are the chosen value (a period, a warehouse). Such a button gives up its icon there
+  if its words are its `label`; with words in the slot the icon stays.
 - **The title** is `text-sm` there. A plain title, or a text `<span>` of a page wrapper, takes up to three lines; a title built from the project's
   own markup (`<div><span>…</span><UBadge /></div>`) stays as the project made it, so keep your own `max-sm:whitespace-normal` on it. `hyphens-auto`
   helps long words there (it needs `lang` on the page). `ui.dashboardNavbar.slots.title: 'max-sm:line-clamp-2'` sets another number of lines.

@@ -2,12 +2,12 @@
 
 ## 3.11.0
 
-People will see a different phone screen; on a computer only tabs and steps that did not fit change.
+People will see a different phone screen; on a computer only tabs and steps that did not fit change, and the icon of a warning alert.
 
 - **The phone header stays one row.** Below `sm` a button with a leading icon in `UDashboardNavbar`'s `#right` shows only the icon, its words stay for a screen
   reader, and the title takes the room. Deleting, saving and sending keep their words and give up the icon: a button of the `error` colour and a
   `type="submit"` by themselves, any other one you mark with `data-worded`. **Look through your headers for such buttons** («Отправить», «Оформить», a save
-  that is not a submit), and for those whose words are the chosen value (a period).
+  that is not a submit), and for those whose words are the chosen value (a period). Give the words as `label`: with words in the slot the icon stays.
 - **The header title is `text-sm` on a phone;** a plain title or a wrapper's `<span>` takes up to three lines, and your own rules for that can go. A title of your
   own markup (`<div><span>…</span><UBadge /></div>`) is left alone: keep `max-sm:whitespace-normal` on it, or it is cut off.
 - **Tabs and steps that do not fit scroll sideways**, labels whole, the active one in view when the page opens, Safari included, at any width: beside an open
