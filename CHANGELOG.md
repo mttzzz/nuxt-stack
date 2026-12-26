@@ -1,15 +1,5 @@
 # Changes
 
-## 3.16.2
-
-Роботу: можно
-
-- **`nuxt-stack check --retry` handles a script of several commands** (`playwright test --grep-invert @serial && playwright test --grep @serial`): it repeats the red tests of the one that failed
-  and then runs those after it, which had not started at all. It used to hand the files to the last command only.
-- **When the second try finds no tests, it says so** instead of looking like a new failure.
-- **`firstScreenTest`: sockets open and stay silent.** A frame about a record of a neighbouring test made the page read again, and the number of waits changed from run to run. A socket silenced
-  in `prepare` for this can go.
-
 ## 3.16.1
 
 Роботу: можно
@@ -17,7 +7,12 @@
 - **A collapsed sidebar keeps 1rem of padding at any width of the window.** With more of it, usually on a wide screen only, the mark of the open page was narrower than its icon. Now
   the line `in-data-[collapsed=true]:px-4` in `ui.dashboardSidebar.slots` can really go: 3.16.0 said so too early.
 - **No logo in a collapsed sidebar:** draw it with `v-if="!collapsed"`. The documents used to leave it to the project.
-- **`nuxt-stack check --retry`** runs a failed test again when a helper has written it (`firstScreenTest`): it asked Playwright for the file of the helper and got "No tests found".
+- **`nuxt-stack check --retry` runs a failed test again when a helper has written it** (`firstScreenTest`): it asked Playwright for the file of the helper and got "No tests found".
+- **`nuxt-stack check --retry` handles a script of several commands** (`playwright test --grep-invert @serial && playwright test --grep @serial`): it repeats the red tests of the one that failed
+  and then runs those after it, which had not started at all. It used to hand the files to the last command only.
+- **When the second try finds no tests, it says so** instead of looking like a new failure.
+- **`firstScreenTest`: sockets open and stay silent.** A frame about a record of a neighbouring test made the page read again, and the number of waits changed from run to run. A socket silenced
+  in `prepare` for this can go.
 
 ## 3.16.0
 

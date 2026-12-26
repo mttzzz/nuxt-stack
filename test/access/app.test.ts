@@ -803,6 +803,8 @@ describe('возврат на файл, а на главную не попали
     ['гард роутера проекта бросил', 'homeThrow'],
   ])('%s', async (_name, mark) => {
     const { page, seen } = await leaveBroken(mark)
+    /* The navigation of the sign-in itself has met it: later the mark would stop the one of the test. */
+    await page.waitForFunction((name) => localStorage.getItem(name) === null, mark)
     await settle()
     await goTo(page, '/')
     expect(seen).toEqual({ requests: 0, downloads: 0 })
