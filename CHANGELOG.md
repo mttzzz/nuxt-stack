@@ -1,12 +1,5 @@
 # Changes
 
-## 3.14.1
-
-Роботу: можно
-
-- **Safari: the active tab at the edge stays in view whenever its label grows,** not only while the first web fonts are on their way: one opening in eight
-  missed a font that was asked for later.
-
 ## 3.14.0
 
 Роботу: можно
@@ -21,6 +14,8 @@ Nothing has to change in a project; the menu component is there when you want it
   `#item-content`, the `chip` and `active` mapping and the `:key`. A menu kept unfolded over a reload stays your own code.
 - **A new `default-size` of a sidebar reaches those who have been there.** Since 3.13.0 the width stood in `localStorage` for good beside the collapsed state,
   `resizable` or not, and the kept one won. Now it stands only while the project gives the same width. Damaged numbers are gone with it.
+- **Safari: the active tab at the edge stays in view whenever its label grows,** not only while the first web fonts are on their way: one opening in eight
+  missed a font that was asked for later.
 
 ## 3.13.0
 

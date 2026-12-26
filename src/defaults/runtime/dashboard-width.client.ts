@@ -27,7 +27,9 @@ const STORAGE = {
 }
 
 export default defineNuxtPlugin(() => {
-  const { ui }: { ui?: { dashboardGroup?: { defaultVariants?: { storageOptions?: object } } } } = useAppConfig()
+  /* Through `object`: each project has an `AppConfig` type of its own. */
+  const config: object = useAppConfig()
+  const { ui }: { ui?: { dashboardGroup?: { defaultVariants?: { storageOptions?: object } } } } = config
   const props = ui?.dashboardGroup?.defaultVariants
   if (props !== undefined) props.storageOptions ??= STORAGE
 })
