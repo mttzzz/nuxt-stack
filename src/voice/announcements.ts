@@ -8,20 +8,17 @@ import type { SessionUser } from '../access/index.ts'
 import { badRequestAppError, conflictAppError, conflictFromUnique, notFoundAppError } from '../errors/server.ts'
 import { entryOf, fullOf, newsFor, personOf, type VoiceDatabase, type VoiceOptions } from './core.ts'
 import { announcements, announcementViews } from './schema.ts'
-import type { VoiceAnnouncement, VoiceLaunch } from './types.ts'
+import type { NewsFile, VoiceAnnouncement, VoiceLaunch } from './types.ts'
 
 /* Hours, not days: Postgres adds days by the calendar of the session's time zone. */
 const HOURS = 30 * 24
 const LAUNCHES = 50
 
-/** The entry the person is still to see: an open launch of a version they have not seen in any launch, not their own one, and an entry they
- *  may see. */
-export async function pendingAnnouncement(
+/** The launch the person is still to see: open, of a version they have not seen in any launch, and not their own one. */
+export async function openLaunch(
   db: VoiceDatabase,
-  user: SessionUser,
-  audiences: VoiceOptions['audiences'],
-): Promise<VoiceAnnouncement | undefined> {
-  const person = personOf(user)
+  person: string,
+): Promise<{ id: number; version: string } | undefined> {
   const earlier = alias(announcements, 'earlier')
   const [open] = await db
     .select({ id: announcements.id, version: announcements.version })
@@ -40,8 +37,15 @@ export async function pendingAnnouncement(
         ),
       ),
     )
-  if (open === undefined) return undefined
-  const entry = newsFor(user, audiences).find(({ version }) => version === open.version)
+  return open
+}
+
+/** The window of a launch, when its entry is among those the person may see. */
+export function windowOf(
+  entries: readonly NewsFile[],
+  open: { id: number; version: string } | undefined,
+): VoiceAnnouncement | undefined {
+  const entry = open && entries.find(({ version }) => version === open.version)
   return entry && { ...fullOf(entry), id: open.id }
 }
 
@@ -52,11 +56,12 @@ export async function claimShowing(
   audiences: VoiceOptions['audiences'],
   id: number,
 ): Promise<boolean> {
-  const pending = await pendingAnnouncement(db, user, audiences)
-  if (pending?.id !== id) return false
+  const person = personOf(user)
+  const open = await openLaunch(db, person)
+  if (open?.id !== id || !windowOf(await newsFor(user, audiences), open)) return false
   const counted = await db
     .insert(announcementViews)
-    .values({ announcementId: id, person: personOf(user) })
+    .values({ announcementId: id, person })
     .onConflictDoNothing()
     .returning({ id: announcementViews.announcementId })
   return counted.length > 0

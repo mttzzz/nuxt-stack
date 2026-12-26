@@ -1,7 +1,7 @@
 /* THE ENDPOINTS of `/api/voice/**`; the module registers one route per handler. Each checks the sign-in or the ability itself, and in an
    «enter as» visit writes nothing: those would be words and marks of a person who did not make them. */
 
-import { eq, sql } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { type EventHandler, getRouterParam, readBody, redirect } from 'nitro/h3'
 import { z } from 'zod'
 
@@ -45,8 +45,9 @@ import {
   ownMessages,
   takeMessage,
 } from './messages.ts'
+import { markSeen } from './persons.ts'
 import type { RouteName } from './route-table.ts'
-import { files, messages, PURPOSE, seen } from './schema.ts'
+import { files, messages, PURPOSE } from './schema.ts'
 import {
   compareVersions,
   CONTEXT_MAX,
@@ -153,21 +154,6 @@ function assertOwn(event: ProtectedEvent): void {
   if (isVisit(event)) throw forbiddenAppError(OWN_VISIT)
 }
 
-/** Never goes back to an older version: by the day and then the number, not as text. True when the mark has moved. */
-async function markSeen(db: VoiceDatabase, person: string, seenVersion: string): Promise<boolean> {
-  const moved = await db
-    .insert(seen)
-    .values({ person, version: seenVersion })
-    .onConflictDoUpdate({
-      target: seen.person,
-      set: { version: sql`excluded.version` },
-      setWhere: sql`(split_part(excluded.version, '-', 1), split_part(excluded.version, '-', 2)::int)
-        > (split_part(${seen.version}, '-', 1), split_part(${seen.version}, '-', 2)::int)`,
-    })
-    .returning({ person: seen.person })
-  return moved.length > 0
-}
-
 export interface RouteContext<Db extends VoiceDatabase> {
   options: VoiceOptions<Db>
   uploads: ReturnType<typeof createUploads<Db, typeof PURPOSE>> | undefined
@@ -187,6 +173,8 @@ export function createRoutes<Db extends VoiceDatabase>({
 }: RouteContext<Db>): Record<RouteName, EventHandler> {
   const { db, people, answers, announces = answers, audiences, storage, changed, limit = 10 } = options
   const { runOnceInTransaction } = createOperations({ db })
+  /* A storage without a bucket, as of a build or a test stand, is no storage at all. */
+  const takingFiles = () => (storage?.isConfigured() ? uploads : undefined)
 
   /* Words alone are written under the key of the request. With files the tickets are the key, so a repeat writes nothing twice. */
   async function written(
@@ -198,9 +186,10 @@ export function createRoutes<Db extends VoiceDatabase>({
     if (body.files.length === 0) {
       return runOnceInTransaction(event, { userId: person, body, run: (tx) => save(tx, []), reply: (saved) => saved })
     }
-    if (!uploads) throw badRequestAppError(NO_FILES)
+    const taking = takingFiles()
+    if (!taking) throw badRequestAppError(NO_FILES)
     const keys = body.files.map(({ key }) => key)
-    return uploads.write(event, PURPOSE, { target: person, body: { ...body, keys }, save })
+    return taking.write(event, PURPOSE, { target: person, body: { ...body, keys }, save })
   }
 
   const send = signedIn(async (event) => {
@@ -268,7 +257,7 @@ export function createRoutes<Db extends VoiceDatabase>({
 
     news: signedIn(async (event): Promise<NewsPage> => {
       const before = parsed(version.optional(), event.url.searchParams.get('before') ?? undefined)
-      const entries = newsFor(event.context.user, audiences)
+      const entries = await newsFor(event.context.user, audiences)
       const rest = before ? entries.filter((entry) => compareVersions(entry.version, before) < 0) : entries
       const page = rest.slice(0, NEWS_PAGE)
       return {
@@ -302,16 +291,18 @@ export function createRoutes<Db extends VoiceDatabase>({
     }),
 
     ticket: signedIn(async (event) => {
-      if (!uploads) throw notFoundAppError(NO_FILES)
+      const taking = takingFiles()
+      if (!taking) throw notFoundAppError(NO_FILES)
       assertOwn(event)
-      return uploads.issue(event, PURPOSE, { target: personOf(event.context.user), file: await readBody(event) })
+      return taking.issue(event, PURPOSE, { target: personOf(event.context.user), file: await readBody(event) })
     }),
 
     /* The way through the server for a browser that cannot reach the storage. */
     relay: signedIn(async (event) => {
-      if (!uploads) throw notFoundAppError(NO_FILES)
+      const taking = takingFiles()
+      if (!taking) throw notFoundAppError(NO_FILES)
       assertOwn(event)
-      return uploads.relay(event)
+      return taking.relay(event)
     }),
 
     file: signedIn(async (event) => {
@@ -322,7 +313,7 @@ export function createRoutes<Db extends VoiceDatabase>({
         .where(eq(files.id, getRouterParam(event, 'id')!))
       const { user } = event.context
       /* The same answer for a foreign file as for none. */
-      if (!file || !storage || (file.person !== personOf(user) && !allows(answers, user))) {
+      if (!file || !storage?.isConfigured() || (file.person !== personOf(user) && !allows(answers, user))) {
         throw notFoundAppError('Файл не найден')
       }
       /* Nobody keeps the way: the address it leads to is good for minutes, and a player asks again as it seeks. */

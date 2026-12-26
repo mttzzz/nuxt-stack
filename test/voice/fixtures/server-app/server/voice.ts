@@ -16,9 +16,13 @@ export default defineVoice({
   },
   answers: defineAbility((user) => user.permissions.includes('answer'), 'Отвечает команда'),
   announces: defineAbility((user) => user.permissions.includes('announce'), 'Объявляет администратор'),
-  audiences: (user) => (user.permissions.includes('admin') ? ['admin'] : []),
-  /* As in a portal whose other files are public. */
-  storage: createStorage(() => storageConfigFromEnv(), { acl: 'public-read' }),
+  /* A portal may have to ask its database. */
+  async audiences(user) {
+    await db.execute(sql`select 1`)
+    return user.permissions.includes('admin') ? ['admin'] : []
+  },
+  /* As in a portal whose other files are public; `NO_STORAGE`: a portal that has none. */
+  storage: process.env.NO_STORAGE ? undefined : createStorage(() => storageConfigFromEnv(), { acl: 'public-read' }),
   async tell(tx, { person, title, text, path }) {
     await tx.execute(sql`insert into tells (person, title, text, path) values (${person}, ${title}, ${text}, ${path})`)
     /* Holds the claim open, so that another pod's tick meets it. */

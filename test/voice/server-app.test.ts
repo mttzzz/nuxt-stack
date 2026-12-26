@@ -711,16 +711,68 @@ describe('files and voice messages', () => {
   )
 })
 
+describe('a portal without a storage for files', () => {
+  test.each([
+    ['none given', { NO_STORAGE: '1' }],
+    ['one with no bucket', { NUXT_DO_SPACES_BUCKET: '' }],
+    ['one of a build or a test stand', { NUXT_DO_SPACES_BUCKET: 'dummy' }],
+  ])('%s: every way of a file is refused in words, and the menu says there are none', async (_name, env) => {
+    const own = await startServer(dir, { ...podEnv(database.url), ...env })
+    const ask = async (method: string, path: string, body?: unknown) => {
+      const response = await fetch(own.origin + path, {
+        method,
+        headers: { cookie: ANNA, ...(body !== undefined && { 'content-type': 'application/json' }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        redirect: 'manual',
+      })
+      const answer = (await response.json()) as { message?: string; hasFiles?: boolean }
+      return [response.status, answer.message ?? answer.hasFiles]
+    }
+    try {
+      await database.client`insert into nuxt_stack_voice.messages (person, text) values ('anna', 'a')`
+      await database.client`
+        insert into nuxt_stack_voice.files (id, message_id, key, name, type, size)
+        values ('kept', 1, 'nuxt-stack/voice/anna/a', 'a.png', 'image/png', 1)`
+      const refused = 'Файлы здесь не принимают'
+      const file = { name: 'a.png', type: 'image/png', size: 3 }
+
+      expect(await ask('POST', '/api/voice/files', file)).toEqual([404, refused])
+      expect(await ask('PUT', '/api/voice/relay?key=a', file)).toEqual([404, refused])
+      expect(await ask('POST', '/api/voice/messages', sending('с файлом', { files: [{ key: 'a' }] }))).toEqual([
+        400,
+        refused,
+      ])
+      expect(await ask('POST', '/api/voice/messages/1/replies', { text: '', files: [{ key: 'a' }] })).toEqual([
+        400,
+        refused,
+      ])
+      expect(await ask('GET', '/api/voice/files/kept')).toEqual([404, 'Файл не найден'])
+      expect(await ask('GET', '/api/voice')).toEqual([200, false])
+      expect(await count('nuxt_stack_voice.messages')).toBe(1)
+      expect(await count('nuxt_stack_uploads.tickets')).toBe(0)
+      /* Nothing of this is a failure of the server. */
+      expect(own.output()).not.toContain('хранилище не настроено')
+    } finally {
+      own.kill('SIGKILL')
+      await own.exited
+    }
+  })
+})
+
 describe('news and announcements', () => {
   test('cards, pages of the feed, audiences and what was seen', async () => {
     const summary = (await get<VoiceSummary>(ANNA, '/api/voice')).body
-    expect(summary.total).toBe(29)
-    expect(summary.news).toHaveLength(20)
-    expect(summary.news.slice(0, 4).map(({ version }) => version)).toEqual([
+    expect(summary.totals).toEqual([
+      { to: null, count: 28 },
+      { to: '/claims?tab=all', count: 1 },
+    ])
+    expect(summary.news.map(({ version }) => version)).toEqual([
       '2026.12.26-10',
       '2026.12.26-9',
       '2026.12.25-1',
       '2026.12.24-1',
+      '2026.01.01-25',
+      '2026.01.01-24',
     ])
     expect(summary.news[1]!.line).toBe('Одна строка, написанная вручную.')
     expect(summary.news[2]!.line).toBe('Сделали отбор по модели.')
@@ -734,7 +786,7 @@ describe('news and announcements', () => {
     })
     expect((await get<VoiceSummary>(ANNA, '/api/bootstrap')).body).toEqual(summary)
     const boss = (await get<VoiceSummary>(BOSS, '/api/voice')).body
-    expect([boss.total, boss.news.map(({ version }) => version)[2]]).toEqual([30, '2026.12.26-2'])
+    expect([boss.totals[0], boss.news[2]!.version]).toEqual([{ to: null, count: 29 }, '2026.12.26-2'])
 
     const page = (await get<NewsPage>(ANNA, '/api/voice/news')).body
     expect([page.data.length, page.total, page.next]).toEqual([20, 29, page.data.at(-1)!.version])

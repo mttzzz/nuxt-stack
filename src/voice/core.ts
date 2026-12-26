@@ -7,7 +7,7 @@ import { isUnstorableText } from '../postgres/sql-state.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import type { Storage } from '../storage/index.ts'
 import type { UploadsDatabase } from '../uploads/index.ts'
-import type { NewsCard, NewsEntry, NewsFile, VoiceState } from './types.ts'
+import { CARDS, type NewsCard, type NewsEntry, type NewsFile, type VoiceState, type VoiceSummary } from './types.ts'
 
 export const logger = createLogger('voice')
 
@@ -44,8 +44,8 @@ export interface VoiceOptions<Db extends VoiceDatabase = VoiceDatabase> {
   answers: Ability
   /** Who shows an entry to everyone in a window; `answers` by default. */
   announces?: Ability
-  /** The names of audiences a person belongs to, for `for` of a news file. */
-  audiences?: (user: SessionUser) => readonly string[]
+  /** The names of audiences a person belongs to, for `for` of a news file. Asked once a request. */
+  audiences?: (user: SessionUser) => readonly string[] | Promise<readonly string[]>
   /** Without it, no files. */
   storage?: Storage
   /** Hands a letter or a Telegram message over in the same transaction: a throw leaves the answer untold, and it is tried again. */
@@ -76,9 +76,9 @@ export const personOf = ({ id }: { id: string | number }): string => String(id)
 /** The kind of a failure for the log: its text may quote what people wrote or where it was sent. */
 export const kindOf = (error: unknown): string => (error instanceof Error ? error.name : typeof error)
 
-/** The entries this person may see. */
-export function newsFor(user: SessionUser, audiences: VoiceOptions['audiences']): readonly NewsFile[] {
-  const names = new Set(audiences?.(user))
+/** The entries this person may see, the newest first. */
+export async function newsFor(user: SessionUser, audiences: VoiceOptions['audiences']): Promise<readonly NewsFile[]> {
+  const names = new Set(await audiences?.(user))
   return build.news.filter((entry) => entry.for.length === 0 || entry.for.some((name) => names.has(name)))
 }
 
@@ -92,6 +92,20 @@ export const cardOf = ({ version, date, title, line, to, try: words }: NewsFile)
 })
 
 export const fullOf = (file: NewsFile): NewsEntry => ({ ...cardOf(file), html: file.html })
+
+/** What the card of the menu may need, whatever pages the menu has: of every page the entries lead to the newest `CARDS`, as many that lead
+ *  nowhere, and how many there are of each. `entries` are the newest first, and so is the answer. */
+export function summaryNews(entries: readonly NewsFile[]): Pick<VoiceSummary, 'news' | 'totals'> {
+  const counts = new Map<string | null, number>()
+  const news: NewsCard[] = []
+  for (const entry of entries) {
+    const to = entry.to ?? null
+    const count = (counts.get(to) ?? 0) + 1
+    counts.set(to, count)
+    if (count <= CARDS) news.push(cardOf(entry))
+  }
+  return { news, totals: Array.from(counts, ([to, count]) => ({ to, count })) }
+}
 
 /** A change the project's session hears of from the pod's log. */
 export interface Change {
