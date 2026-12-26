@@ -9,8 +9,11 @@ import { defineAbility } from '../../src/access/index.ts'
 import { createLogger } from '../../src/sentry/runtime/logger.ts'
 import { createUploads } from '../../src/uploads/index.ts'
 import { fileRule } from '../../src/uploads/rules.ts'
+import { voiceCommand } from '../../src/voice/command.ts'
 import { provideBuild } from '../../src/voice/core.ts'
+import { dispositionOf } from '../../src/voice/file-types.ts'
 import { voiceSchema } from '../../src/voice/migrate.ts'
+import { attachedOf } from '../../src/voice/routes.ts'
 import { defineVoice, type VoiceOptions } from '../../src/voice/server.ts'
 import type { NewsFile } from '../../src/voice/types.ts'
 import { until } from '../jobs/until.ts'
@@ -114,6 +117,21 @@ async function meeting(table: 'messages' | 'announcements', passes: (() => Promi
   })
   release.resolve()
   await Promise.all([holder, ...running])
+}
+
+/** A file of a message, as `/uploads` would have left it. */
+async function file(messageId: number, values: Record<string, unknown> = {}): Promise<string> {
+  const row = {
+    message_id: messageId,
+    key: `nuxt-stack/voice/anna/${crypto.randomUUID()}`,
+    name: 'запись.webm',
+    type: 'audio/webm',
+    size: 8,
+    ...values,
+  }
+  const [added] = await database.client<Array<{ id: string }>>`
+    insert into nuxt_stack_voice.files ${database.client(row)} returning id`
+  return added!.id
 }
 
 const tells = () => database.client`select person, title, text, path from tells order by n`
@@ -260,7 +278,7 @@ describe('reminders and the command', () => {
 
     expect(lines().toSorted()).toEqual([`${waiting} message open`, `${followed} reply open`])
     expect(linesIn(output).map(({ raw }) => raw)).toContain(
-      `people-voice {"key":"my-app/${waiting}","project":"my-app","id":${waiting},"page":"/claims","what":"message","state":"open"}`,
+      `people-voice {"key":"my-app/${waiting}","project":"my-app","id":${waiting},"page":"/claims","what":"message","state":"open","voice":0}`,
     )
   })
 
@@ -299,10 +317,7 @@ describe('files', () => {
     const key = 'nuxt-stack/voice/forgotten/scan.pdf'
     await storage.put({ key, body: new TextEncoder().encode('%PDF-1.7'), contentType: 'application/pdf' })
     const voice = pod({ storage })
-    await message({
-      person: 'forgotten',
-      files: database.client.json([{ key, name: 'снимок.pdf', type: 'application/pdf', size: 8 }]),
-    })
+    await file(await message({ person: 'forgotten' }), { key, name: 'снимок.pdf', type: 'application/pdf' })
     const warned = spyOn(createLogger('uploads'), 'warn')
     await database.client`
       insert into nuxt_stack_uploads.tickets (key, purpose, target, user_id, name, type, size, expires_at)
@@ -312,8 +327,9 @@ describe('files', () => {
     await voice.tick()
 
     expect(await storage.head(key)).toBeNull()
-    const [left] = await database.client`select count(*)::int as messages from nuxt_stack_voice.messages`
-    expect(left).toEqual({ messages: 0 })
+    const [left] = await database.client`
+      select (select count(*) from nuxt_stack_voice.messages) + (select count(*) from nuxt_stack_voice.files) as rows`
+    expect(Number(left!.rows)).toBe(0)
     expect(warned).not.toHaveBeenCalled()
 
     await database.client`
@@ -329,6 +345,157 @@ describe('files', () => {
     const rows = await database.client`select key from nuxt_stack_uploads.tickets order by key`
     expect(rows.map((row) => row.key)).toEqual(['voice-test/mine'])
     warned.mockRestore()
+  })
+
+  test('a row deleted by any road releases its object, and only an object of the package’s own folder', async () => {
+    const id = await message()
+    await file(id, { key: 'nuxt-stack/voice/anna/own' })
+    await file(id, { key: 'deals/1/someone-else' })
+    await file(id, { key: 'nuxt-stack/voice/anna/reply', reply_id: await reply(id, { isTeam: false }) })
+
+    await database.client`delete from nuxt_stack_voice.messages where id = ${id}`
+
+    const released = await database.client`
+      select key, purpose, expires_at < now() as due from nuxt_stack_uploads.tickets order by key`
+    expect([...released]).toEqual([
+      { key: 'nuxt-stack/voice/anna/own', purpose: 'nuxt-stack/voice', due: true },
+      { key: 'nuxt-stack/voice/anna/reply', purpose: 'nuxt-stack/voice', due: true },
+    ])
+  })
+
+  test('the files of one message together are 500 MB at most, and a recording is sound a browser makes', () => {
+    const uploaded = (type: string, mb: number) => ({ key: 'k', name: 'n', type, size: mb * 1024 * 1024 })
+    const recording = { seconds: 1, peaks: [] }
+    const taken = (type: string) => () => attachedOf([{ key: 'k', recording }], [uploaded(type, 1)])
+
+    expect(attachedOf([{ key: 'a' }, { key: 'b' }], [uploaded('a/b', 200), uploaded('a/b', 300)])).toHaveLength(2)
+    expect(() => attachedOf([{ key: 'a' }, { key: 'b' }], [uploaded('a/b', 200), uploaded('a/b', 301)])).toThrow(
+      'Файлы вместе больше 500 МБ',
+    )
+    for (const type of [
+      'audio/webm',
+      'audio/webm;codecs=opus',
+      'audio/mp4; codecs="mp4a.40.2"',
+      'audio/ogg; codecs=opus',
+      'audio/mpeg',
+    ]) {
+      expect(taken(type)).not.toThrow()
+    }
+    for (const type of ['video/webm', 'audio/wav', 'text/html', 'audio/webm, text/html', 'audio/webm;x=",text/html"']) {
+      expect(taken(type)).toThrow('в этом формате не принимается')
+    }
+  })
+
+  test('only a file that runs nothing of its own opens in the browser', () => {
+    const opens = (type: string) => dispositionOf('a', type).startsWith('inline;')
+
+    expect(['image/png', 'video/mp4', 'audio/webm;codecs=opus', 'application/pdf'].filter(opens)).toHaveLength(4)
+    const downloads = [
+      'image/svg+xml',
+      'text/html',
+      'application/xhtml+xml',
+      'video/x+xml',
+      'text/xml',
+      'application/octet-stream',
+      'image/png, text/html',
+      'image/png;x=1, text/html',
+      'audio/webm;codecs=opus, text/html',
+    ]
+    expect(downloads.filter(opens)).toEqual([])
+    expect(dispositionOf("o'brien (1).png", 'image/png')).toBe("inline; filename*=UTF-8''o%27brien%20%281%29.png")
+  })
+})
+
+describe('transcripts', () => {
+  const command = (...args: string[]) => voiceCommand(args, { url: database.url, input: async () => 'слышно хорошо\n' })
+
+  test('one written while the message is being answered keeps both, and two pods say it once', async () => {
+    const id = await message()
+    const recording = await file(id, { seconds: 5, peaks: database.client.json([1, 2]) })
+    const locked = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const answering = database.client.begin(async (tx) => {
+      await tx`select 1 from nuxt_stack_voice.messages where id = ${id} for update`
+      await tx`insert into nuxt_stack_voice.replies (message_id, author, is_team, text) values (${id}, 'boss', true, 'да')`
+      await tx`update nuxt_stack_voice.messages set state = 'answered' where id = ${id}`
+      locked.resolve()
+      await release.promise
+    })
+    await locked.promise
+    const transcribed = command('transcript', String(id), recording)
+    await until('the command at the answered row', async () => {
+      const [row] = await database.client`
+        select count(*)::int as waiting from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'`
+      return row!.waiting === 1 ? true : undefined
+    })
+    release.resolve()
+    await Promise.all([answering, transcribed])
+
+    await meeting('messages', [() => pod().tick(), () => pod().tick()])
+
+    const [row] = await database.client`
+      select m.state, f.transcript, m.transcript_signal from nuxt_stack_voice.messages m
+      join nuxt_stack_voice.files f on f.message_id = m.id`
+    expect(row).toEqual({ state: 'answered', transcript: 'слышно хорошо', transcript_signal: false })
+    expect(linesIn(output).map(({ what, state, voice }) => [what, state, voice])).toEqual([['transcript', 'closed', 0]])
+    expect(changes).toEqual([['anna', 'team']])
+  })
+
+  test('one that meets a deletion of its message waits for it and finds no recording, with no deadlock', async () => {
+    const id = await message()
+    const recording = await file(id, { seconds: 5 })
+    const locked = Promise.withResolvers<void>()
+    const blocked = Promise.withResolvers<void>()
+    const deleting = database.client.begin(async (tx) => {
+      await tx`select 1 from nuxt_stack_voice.messages where id = ${id} for update`
+      locked.resolve()
+      await blocked.promise
+      await tx`delete from nuxt_stack_voice.messages where id = ${id}`
+    })
+    await locked.promise
+    const transcribed = command('transcript', String(id), recording).catch((error: unknown) => (error as Error).message)
+    await until('the command at the row', async () => {
+      const [row] = await database.client`
+        select count(*)::int as waiting from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'`
+      return row!.waiting === 1 ? true : undefined
+    })
+    blocked.resolve()
+
+    await deleting
+    expect(await transcribed).toBe(`Записи ${recording} у сообщения #${String(id)} нет`)
+  })
+
+  test('the reminder counts the recordings nobody has read, replies included', async () => {
+    const id = await message({ printed_at: new Date(Date.now() - 61 * 60_000) })
+    await file(id, { seconds: 1 })
+    await file(id, { seconds: 1, transcript: '' })
+    await file(id, { seconds: 1, failed: true })
+    await file(id, { seconds: 1, reply_id: await reply(id, { isTeam: false }) })
+    await file(id)
+
+    await pod().tick()
+
+    expect(linesIn(output).map(({ voice }) => voice)).toEqual([2])
+  })
+})
+
+describe('moving old rows in', () => {
+  test('a project’s own insert … select gives a file its id', async () => {
+    const id = await message()
+    await database.client`drop table if exists old_files`
+    await database.client`create table old_files (message integer, key text, name text, type text, size bigint)`
+    await database.client`insert into old_files values (${id}, 'old/a.png', 'a.png', 'image/png', 3)`
+
+    await database.client`
+      insert into nuxt_stack_voice.files (message_id, key, name, type, size)
+      select message, key, name, type, size from old_files`
+
+    const [moved] = await database.client`select id, position, seconds, failed from nuxt_stack_voice.files`
+    expect(moved).toMatchObject({ position: 0, seconds: null, failed: false })
+    expect(moved!.id).toMatch(/^[\w-]{36}$/u)
+    await database.client`drop table old_files`
   })
 })
 
@@ -357,6 +524,9 @@ describe('migrator step', () => {
       await client`insert into nuxt_stack_voice.announcements (version, expires_at) values ('2026.12.26-1', now())`
       await client`insert into nuxt_stack_voice.announcement_views (announcement_id, person) values (1, 'anna')`
       await client`insert into nuxt_stack_voice.fulfilled values (1, '2026.12.26-1')`
+      await client`
+        insert into nuxt_stack_voice.files (message_id, key, name, type, size)
+        values (1, 'nuxt-stack/voice/anna/a', 'a', 'b', 1)`
       const summary = await voice.summary({ id: 'anna', permissions: [] }, { impersonatedBy: null })
       expect(summary).toMatchObject({ unread: 1, waiting: 1, seen: '2026.12.26-1' })
 
@@ -364,8 +534,11 @@ describe('migrator step', () => {
 
       const [left] = await client`
         select (select count(*) from nuxt_stack_voice.replies) + (select count(*) from nuxt_stack_voice.seen)
-          + (select count(*) from nuxt_stack_voice.announcement_views) + (select count(*) from nuxt_stack_voice.fulfilled) as rows`
+          + (select count(*) from nuxt_stack_voice.announcement_views) + (select count(*) from nuxt_stack_voice.fulfilled)
+          + (select count(*) from nuxt_stack_voice.files) as rows`
       expect(Number(left!.rows)).toBe(0)
+      const released = await client`select key from nuxt_stack_uploads.tickets`
+      expect([...released]).toEqual([{ key: 'nuxt-stack/voice/anna/a' }])
     } finally {
       await client.end({ timeout: 5 })
     }

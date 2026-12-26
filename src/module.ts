@@ -17,7 +17,7 @@ import { setupHeaders, setupSearch, setupServer } from './server/setup.ts'
 import type { HeadersOptions, ServerOptions } from './server/types.ts'
 import { setupVersion } from './version/setup.ts'
 import { setupUnknownApi } from './version/unknown-api.ts'
-import { setupVoice, type VoiceModuleOptions } from './voice/setup.ts'
+import { relayLimit, setupVoice, type VoiceModuleOptions } from './voice/setup.ts'
 
 export type { AccessOptions } from './access/types.ts'
 export type { DeployGuardOptions } from './deploy-guard/types.ts'
@@ -91,7 +91,11 @@ export default defineNuxtModule<ModuleOptions>({
     if (!options.keepFetchRetry) setupFetch(nuxt)
     if (options.version !== false) setupVersion(nuxt)
     if (options.unknownApi !== false) setupUnknownApi(nuxt)
-    if (options.server !== false) setupServer(options.server ?? {}, nuxt)
+    if (options.server !== false) {
+      const server = options.server ?? {}
+      const relay = options.voice ? relayLimit(nuxt.options.app.baseURL) : {}
+      setupServer({ ...server, bodyLimitsMb: { ...relay, ...server.bodyLimitsMb } }, nuxt)
+    }
     if (options.openPages !== undefined) setupOpenPages(options.openPages, Boolean(options.access), nuxt)
     setupSignInReturn()
     if (options.access) setupAccess(options.access === true ? {} : options.access, nuxt)

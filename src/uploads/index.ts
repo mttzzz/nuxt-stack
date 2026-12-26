@@ -7,7 +7,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 
 import { and, type AnyRelations, eq, gt, inArray, lt, sql } from 'drizzle-orm'
-import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
+import type { PgAsyncDatabase, PgInsertValue, PgQueryResultHKT } from 'drizzle-orm/pg-core'
 
 import { defineAuthenticatedEventHandler } from '../access/server/index.ts'
 import { isFields } from '../errors/fields.ts'
@@ -36,6 +36,7 @@ const ROWS_PER_STATEMENT = 5_000
 const CARRIED_TYPE = /^[\u0020-\u007E]{1,100}$/u
 /* The extension goes into the address, and the browser sent the name. */
 const EXTENSION = /\.[\p{L}\p{N}]{1,16}$/u
+const MEGABYTE = 1024 * 1024
 
 const hoursAgo = (hours: number) => sql`now() - make_interval(hours => ${hours})`
 
@@ -65,6 +66,8 @@ export interface UploadPurpose {
   formerFolders?: (target: string) => readonly string[]
   /** A storage of its own: the signature pins the access to a file. */
   storage?: Storage
+  /** How much one person may have uploaded and not written within the day a ticket lives; without it, any amount. */
+  unwritten?: { files: number; maxMb: number }
   /** What goes away with a file: previews, a cache entry. The clean-up calls it, so a repeat must be harmless. */
   onDelete?: (key: string) => Promise<unknown>
 }
@@ -146,13 +149,41 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     return { ...purpose, folder: purpose.folder(target) }
   }
 
+  /* The tickets of a person that no write has spent are what they have uploaded and left. */
+  async function insertWithin(
+    row: PgInsertValue<typeof tickets> & { purpose: string; userId: string; size: number },
+    { files, maxMb }: NonNullable<UploadPurpose['unwritten']>,
+  ): Promise<void> {
+    await db.transaction(async (tx) => {
+      /* Requests of one person count one after another. */
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`uploads:${row.purpose}:${row.userId}`}, 0))`,
+      )
+      const [held] = await tx
+        .select({
+          files: sql<number>`count(*)::int`,
+          bytes: sql<number>`coalesce(sum(${tickets.size}), 0)::float8`,
+        })
+        .from(tickets)
+        .where(and(eq(tickets.userId, row.userId), eq(tickets.purpose, row.purpose), gt(tickets.expiresAt, sql`now()`)))
+      if (held!.files >= files || held!.bytes + row.size > maxMb * MEGABYTE) {
+        throw createAppError({
+          statusCode: 429,
+          code: 'UPLOADS_LIMIT',
+          message: 'За сутки загружено слишком много файлов, которые так и не отправлены: попробуйте завтра',
+        })
+      }
+      await tx.insert(tickets).values(row)
+    })
+  }
+
   /** A ticket for one file: `file` is a request body with `name`, `size` and `type`. The endpoint has checked the right to the target itself. */
   async function issue(
     { context }: Pick<UploadEvent, 'context'>,
     purpose: Purpose,
     { target, file }: { target: string; file: unknown },
   ): Promise<UploadTicket> {
-    const { folder, rule, storage: own } = placeOf(purpose, target)
+    const { folder, rule, storage: own, unwritten } = placeOf(purpose, target)
     const { name, size, type } = factsOf(file)
     const problem = rule.check({ name, size, type })
     if (problem !== undefined) throw validationAppError(problem)
@@ -163,7 +194,9 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     /* Signing needs no network and goes first: wrong storage settings leave no row behind. */
     const ticket = own.presignUpload({ key, contentType: type, size })
     const expiresAt = sql`now() + interval '24 hours'`
-    await db.insert(tickets).values({ key, purpose, target, userId: context.user.id, name, type, size, expiresAt })
+    const row = { key, purpose, target, userId: context.user.id, name, type, size, expiresAt }
+    if (unwritten === undefined) await db.insert(tickets).values(row)
+    else await insertWithin(row, unwritten)
     return relayUrl === undefined ? ticket : { ...ticket, relayUrl: `${relayUrl}?key=${encodeURIComponent(key)}` }
   }
 

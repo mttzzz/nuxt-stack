@@ -1,11 +1,29 @@
 /* The messages and their correspondence: how they are written and how they go over the wire. */
 
-import { and, type AnyColumn, asc, desc, eq, gt, inArray, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
+import { and, type AnyColumn, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
 
 import { createAppError, notFoundAppError } from '../errors/server.ts'
-import { entryOf, personOf, type TransactionOf, type VoiceDatabase, type VoiceOptions } from './core.ts'
-import { fulfilled, messages, replies, type StoredFile } from './schema.ts'
-import type { InboxMessage, InboxPage, SendBody, VoiceMessage, VoicePerson, VoiceReply, VoiceState } from './types.ts'
+import {
+  type Change,
+  entryOf,
+  personOf,
+  printLine,
+  type TransactionOf,
+  type VoiceDatabase,
+  type VoiceOptions,
+} from './core.ts'
+import { files, fulfilled, messages, replies } from './schema.ts'
+import type {
+  InboxMessage,
+  InboxPage,
+  SendBody,
+  VoiceFile,
+  VoiceMessage,
+  VoicePerson,
+  VoiceRecording,
+  VoiceReply,
+  VoiceState,
+} from './types.ts'
 
 const OWN_MESSAGES = 100
 const INBOX_PAGE = 30
@@ -14,48 +32,64 @@ const HOUR_AGO = sql`now() - interval '1 hour'`
 
 type MessageRow = typeof messages.$inferSelect
 type ReplyRow = typeof replies.$inferSelect
+type FileRow = typeof files.$inferSelect
 type Tx = TransactionOf<VoiceDatabase>
 
-function toReply(row: ReplyRow): VoiceReply {
+/** An uploaded file that goes with a message or a reply. */
+export interface AttachedFile {
+  key: string
+  name: string
+  type: string
+  size: number
+  recording?: VoiceRecording | undefined
+}
+
+function toFile({ id, name, type, size, seconds, peaks, transcript, failed }: FileRow): VoiceFile {
+  return {
+    id,
+    name,
+    type,
+    size,
+    ...(seconds !== null && {
+      recording: { seconds, peaks: peaks ?? [], transcript, ...(failed && { isUnreadable: true }) },
+    }),
+    url: `/api/voice/files/${id}`,
+  }
+}
+
+function toReply(row: ReplyRow, attached: readonly FileRow[]): VoiceReply {
   const entry = row.newsVersion === null ? undefined : entryOf(row.newsVersion)
   return {
     id: row.id,
     from: row.isTeam ? 'team' : 'person',
     /* The entry may have left the build since: the reply still says something. */
     text: row.newsVersion !== null && entry === undefined && row.text === '' ? 'Сделано в обновлении' : row.text,
+    files: attached.map(toFile),
     at: row.createdAt.toISOString(),
     ...(entry && { news: { version: entry.version, date: entry.date, title: entry.title } }),
     ...(row.isTeam && { isUnread: row.readAt === null }),
   }
 }
 
-/** The rows with their replies, in one more query for the whole page. */
+/** The rows with their replies and files, in two more queries for the whole page. */
 async function toMessages(db: VoiceDatabase, rows: MessageRow[]): Promise<VoiceMessage[]> {
   if (rows.length === 0) return []
-  const all = await db
-    .select()
-    .from(replies)
-    .where(
-      inArray(
-        replies.messageId,
-        rows.map((row) => row.id),
-      ),
-    )
-    .orderBy(asc(replies.id))
+  const ids = rows.map((row) => row.id)
+  const [all, attached] = await Promise.all([
+    db.select().from(replies).where(inArray(replies.messageId, ids)).orderBy(asc(replies.id)),
+    db.select().from(files).where(inArray(files.messageId, ids)).orderBy(asc(files.position)),
+  ])
   const byMessage = Map.groupBy(all, (reply) => reply.messageId)
+  const ofReply = Map.groupBy(attached, (file) => file.replyId)
+  const ofMessage = Map.groupBy(ofReply.get(null) ?? [], (file) => file.messageId)
   return rows.map((row) => ({
     id: row.id,
     text: row.text,
     page: row.page,
     state: row.state,
     at: row.createdAt.toISOString(),
-    files: row.files.map(({ name, type, size }, index) => ({
-      name,
-      type,
-      size,
-      url: `/api/voice/files/${String(row.id)}/${String(index)}`,
-    })),
-    replies: byMessage.get(row.id)?.map(toReply) ?? [],
+    files: ofMessage.get(row.id)?.map(toFile) ?? [],
+    replies: byMessage.get(row.id)?.map((reply) => toReply(reply, ofReply.get(reply.id) ?? [])) ?? [],
   }))
 }
 
@@ -120,6 +154,8 @@ export async function inboxPage(
     found = or(
       sql`${messages.text} ilike ${pattern}`,
       sql`exists (select 1 from ${replies} where ${replies.messageId} = ${messages.id} and ${replies.text} ilike ${pattern})`,
+      sql`exists (select 1 from ${files} where ${files.messageId} = ${messages.id}
+        and (${files.name} ilike ${pattern} or ${files.transcript} ilike ${pattern}))`,
     )
   }
   const [rows, grouped] = await Promise.all([
@@ -186,16 +222,31 @@ export async function assertUnderLimit(
   })
 }
 
+async function attach(tx: Tx, messageId: number, replyId: number | null, attached: AttachedFile[]): Promise<void> {
+  if (attached.length === 0) return
+  await tx.insert(files).values(
+    attached.map(({ key, name, type, size, recording }, position) => ({
+      messageId,
+      replyId,
+      position,
+      key,
+      name,
+      type,
+      size,
+      seconds: recording?.seconds,
+      peaks: recording?.peaks,
+    })),
+  )
+}
+
 export async function addMessage(
   tx: Tx,
   person: string,
   { text, page, path, context }: SendBody,
-  files: StoredFile[],
+  attached: AttachedFile[],
 ): Promise<number> {
-  const [row] = await tx
-    .insert(messages)
-    .values({ person, text, page, path, context, files })
-    .returning({ id: messages.id })
+  const [row] = await tx.insert(messages).values({ person, text, page, path, context }).returning({ id: messages.id })
+  await attach(tx, row!.id, null, attached)
   return row!.id
 }
 
@@ -213,12 +264,22 @@ export async function lockMessage(tx: Tx, id: number, person?: string) {
 /** A follow-up of the author: the message is `open` again. */
 export async function addPersonReply(
   tx: Tx,
-  { id, person, text, limit }: { id: number; person: string; text: string; limit: number },
+  {
+    id,
+    person,
+    text,
+    attached,
+    limit,
+  }: { id: number; person: string; text: string; attached: AttachedFile[]; limit: number },
   res: { headers: Headers; errHeaders?: Headers },
 ): Promise<{ path: string }> {
   const { path } = await lockMessage(tx, id, person)
   await assertUnderLimit(tx, person, limit, res)
-  await tx.insert(replies).values({ messageId: id, author: person, isTeam: false, text })
+  const [reply] = await tx
+    .insert(replies)
+    .values({ messageId: id, author: person, isTeam: false, text })
+    .returning({ id: replies.id })
+  await attach(tx, id, reply!.id, attached)
   await tx
     .update(messages)
     .set({ state: 'open', doneAt: null, doneVersion: null, printedAt: sql`now()` })
@@ -312,4 +373,26 @@ export async function markRead(db: VoiceDatabase, person: string, ids: number[])
     )
     .returning({ id: replies.id })
   return marked.length > 0
+}
+
+/** How many recordings of each message nobody has read yet, replies included: the `voice` of its log line. */
+async function waitingOf(db: VoiceDatabase, ids: number[]): Promise<Map<number, number>> {
+  const rows = await db
+    .select({ id: files.messageId, count: sql<number>`count(*)::int` })
+    .from(files)
+    .where(
+      and(inArray(files.messageId, ids), isNotNull(files.seconds), isNull(files.transcript), eq(files.failed, false)),
+    )
+    .groupBy(files.messageId)
+  return new Map(rows.map(({ id, count }) => [id, count]))
+}
+
+/** Prints the line of each change, after its commit. */
+export async function announce(db: VoiceDatabase, changes: readonly Omit<Change, 'voice'>[]): Promise<void> {
+  if (changes.length === 0) return
+  const waiting = await waitingOf(
+    db,
+    changes.map(({ id }) => id),
+  )
+  for (const change of changes) printLine({ ...change, voice: waiting.get(change.id) ?? 0 })
 }

@@ -12,10 +12,10 @@ import {
   defineProtectedEventHandler,
   type ProtectedEvent,
 } from '../access/server/index.ts'
-import { badRequestAppError, forbiddenAppError, notFoundAppError } from '../errors/server.ts'
+import { badRequestAppError, forbiddenAppError, notFoundAppError, validationAppError } from '../errors/server.ts'
 import { createOperations } from '../operations/index.ts'
 import { OWN_VISIT } from '../people/visit.ts'
-import type { createUploads } from '../uploads/index.ts'
+import type { createUploads, Upload } from '../uploads/index.ts'
 import { claimShowing, launch, launches, withdraw } from './announcements.ts'
 import {
   entryOf,
@@ -29,11 +29,14 @@ import {
   type VoiceDatabase,
   type VoiceOptions,
 } from './core.ts'
+import { dispositionOf, isRecordingType } from './file-types.ts'
 import {
   addAnswer,
   addMessage,
   addPersonReply,
+  announce,
   assertUnderLimit,
+  type AttachedFile,
   inboxMessage,
   inboxPage,
   markDone,
@@ -43,42 +46,51 @@ import {
   takeMessage,
 } from './messages.ts'
 import type { RouteName } from './route-table.ts'
-import { messages, seen, type StoredFile } from './schema.ts'
+import { files, messages, PURPOSE, seen } from './schema.ts'
 import {
   compareVersions,
   CONTEXT_MAX,
   FILES_MAX,
+  FILES_MAX_MB,
   type NewsPage,
+  PEAKS_MAX,
+  RECORDING_MAX_SECONDS,
+  type SentFile,
   TEXT_MAX,
   type VoiceState,
   type VoiceSummary,
 } from './types.ts'
 
-/* The purpose of the files among the tickets of `/uploads` and the folder in the storage. */
-export const PURPOSE = 'nuxt-stack/voice'
-
 const NEWS_PAGE = 20
 const READ_SECONDS = 300
-/* What a browser shows without running anything of the file's own. The rest is downloaded. */
-const INLINE: ReadonlySet<string> = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-  'image/avif',
-  'application/pdf',
-])
+const MEGABYTE = 1024 * 1024
 const NO_FILES = 'Файлы здесь не принимают'
 
 const id = z.coerce.number().int().positive().max(2_147_483_647)
 const version = z.string().regex(/^\d{4}\.\d{2}\.\d{2}-\d{1,6}$/u)
-const words = z
+const text = z
   .string()
   .trim()
-  .min(1, 'Напишите текст сообщения')
   .max(TEXT_MAX, `Не длиннее ${String(TEXT_MAX)} знаков`)
+const recording = z.object({
+  /* A recorder stops a moment after the limit: whole seconds are compared. */
+  seconds: z
+    .number()
+    .min(0)
+    .transform(Math.round)
+    .pipe(z.number().max(RECORDING_MAX_SECONDS, `Запись не длиннее ${String(RECORDING_MAX_SECONDS / 60)} минут`)),
+  peaks: z.array(z.number().min(0).max(100).transform(Math.round)).max(PEAKS_MAX),
+})
+const sentFiles = z
+  .array(z.object({ key: z.string().min(1).max(500), recording: recording.optional() }))
+  .max(FILES_MAX, `Не больше ${String(FILES_MAX)} файлов`)
+  .refine((sent) => new Set(sent.map(({ key }) => key)).size === sent.length, 'Один файл приложен дважды')
+/* Words or at least one file: a voice message needs no text. */
+const saysSomething = ({ text: words, files: sent }: { text: string; files: unknown[] }): boolean =>
+  words !== '' || sent.length > 0
+const NOTHING_SAID = 'Напишите текст или приложите файл'
 const sendBody = z.object({
-  text: words,
+  text,
   page: z.string().trim().min(1).max(200),
   path: z
     .string()
@@ -96,12 +108,11 @@ const sendBody = z.object({
       }),
     )
     .max(CONTEXT_MAX, `Не больше ${String(CONTEXT_MAX)} приложенных строк`),
-  files: z
-    .array(z.string().min(1).max(500))
-    .max(FILES_MAX, `Не больше ${String(FILES_MAX)} файлов`)
-    .refine((keys) => new Set(keys).size === keys.length, 'Один файл приложен дважды'),
+  files: sentFiles,
 })
-const textBody = z.object({ text: words })
+const newMessage = sendBody.refine(saysSomething, NOTHING_SAID)
+const newReply = z.object({ text, files: sentFiles }).refine(saysSomething, NOTHING_SAID)
+const answerBody = z.object({ text: text.min(1, 'Напишите текст ответа') })
 const versionBody = z.object({ version })
 const readMarks = z.object({ replies: z.array(id).max(1_000) })
 const inboxQuery = z.object({
@@ -122,6 +133,20 @@ const bodyOf = async <Value>(event: ProtectedEvent, schema: z.ZodType<Value>): P
 const idOf = (event: ProtectedEvent): number => parsed(id, getRouterParam(event, 'id'))
 
 const isVisit = ({ context }: ProtectedEvent): boolean => typeof context.session.impersonatedBy === 'string'
+
+/** What goes with the words: the sizes together, and a recording is sound of a kind a browser makes. `uploaded` is in the order of `sent`. */
+export function attachedOf(sent: readonly SentFile[], uploaded: readonly Upload[]): AttachedFile[] {
+  if (uploaded.reduce((sum, { size }) => sum + size, 0) > FILES_MAX_MB * MEGABYTE) {
+    throw validationAppError(`Файлы вместе больше ${String(FILES_MAX_MB)} МБ`)
+  }
+  return uploaded.map((file, index) => {
+    const { recording: taken } = sent[index]!
+    if (taken && !isRecordingType(file.type)) {
+      throw validationAppError('Голосовое сообщение в этом формате не принимается')
+    }
+    return { ...file, recording: taken }
+  })
+}
 
 /* A change of the person's words or of the team's ones: nobody makes it in another's name. */
 function assertOwn(event: ProtectedEvent): void {
@@ -163,35 +188,36 @@ export function createRoutes<Db extends VoiceDatabase>({
   const { db, people, answers, announces = answers, audiences, storage, changed, limit = 10 } = options
   const { runOnceInTransaction } = createOperations({ db })
 
+  /* Words alone are written under the key of the request. With files the tickets are the key, so a repeat writes nothing twice. */
+  async function written(
+    event: ProtectedEvent,
+    person: string,
+    body: { files: SentFile[] },
+    save: (tx: TransactionOf<Db>, uploaded: Upload[]) => Promise<number>,
+  ): Promise<number> {
+    if (body.files.length === 0) {
+      return runOnceInTransaction(event, { userId: person, body, run: (tx) => save(tx, []), reply: (saved) => saved })
+    }
+    if (!uploads) throw badRequestAppError(NO_FILES)
+    const keys = body.files.map(({ key }) => key)
+    return uploads.write(event, PURPOSE, { target: person, body: { ...body, keys }, save })
+  }
+
   const send = signedIn(async (event) => {
     assertOwn(event)
-    const body = await bodyOf(event, sendBody)
+    const body = await bodyOf(event, newMessage)
     const person = personOf(event.context.user)
     let added: number | undefined
-    async function save(tx: TransactionOf<Db>, files: StoredFile[]): Promise<number> {
+    const message = await written(event, person, body, async (tx, uploaded) => {
       await assertUnderLimit(tx, person, limit, event.res)
-      added = await addMessage(tx, person, body, files)
+      added = await addMessage(tx, person, body, attachedOf(body.files, uploaded))
       return added
-    }
-    let message: number
-    if (body.files.length === 0) {
-      message = await runOnceInTransaction(event, {
-        userId: person,
-        body,
-        run: (tx) => save(tx, []),
-        reply: (saved) => saved,
-      })
-    } else {
-      if (!uploads) throw badRequestAppError(NO_FILES)
-      message = await uploads.write(event, PURPOSE, {
-        target: person,
-        body: { ...body, keys: body.files },
-        save: (tx, files) => save(tx, files),
-      })
-    }
+    })
     /* A repeat of the request gets the first answer and changes nothing. */
     if (added !== undefined) {
-      printLine({ id: added, path: body.path, what: 'message', state: 'open' })
+      /* Nothing of a new message has been read yet. */
+      const voice = body.files.filter((file) => file.recording).length
+      printLine({ id: added, path: body.path, what: 'message', state: 'open', voice })
       await signal(changed, [person, 'team'])
     }
     return ownMessage(db, message)
@@ -200,20 +226,16 @@ export function createRoutes<Db extends VoiceDatabase>({
   const reply = signedIn(async (event) => {
     assertOwn(event)
     const message = idOf(event)
-    const body = await bodyOf(event, textBody)
+    const body = await bodyOf(event, newReply)
     const person = personOf(event.context.user)
     let change: { path: string } | undefined
-    await runOnceInTransaction(event, {
-      userId: person,
-      body,
-      async run(tx) {
-        change = await addPersonReply(tx, { id: message, person, text: body.text, limit }, event.res)
-        return message
-      },
-      reply: (saved) => saved,
+    await written(event, person, body, async (tx, uploaded) => {
+      const attached = attachedOf(body.files, uploaded)
+      change = await addPersonReply(tx, { id: message, person, text: body.text, attached, limit }, event.res)
+      return message
     })
     if (change) {
-      printLine({ id: message, path: change.path, what: 'reply', state: 'open' })
+      await announce(db, [{ id: message, path: change.path, what: 'reply', state: 'open' }])
       await signal(changed, [person, 'team'])
     }
     return ownMessage(db, message)
@@ -222,7 +244,7 @@ export function createRoutes<Db extends VoiceDatabase>({
   const answer = allowed(answers, async (event) => {
     assertOwn(event)
     const message = idOf(event)
-    const body = await bodyOf(event, textBody)
+    const body = await bodyOf(event, answerBody)
     const person = personOf(event.context.user)
     let change: { path: string; state: VoiceState; person: string } | undefined
     await runOnceInTransaction(event, {
@@ -235,7 +257,7 @@ export function createRoutes<Db extends VoiceDatabase>({
       reply: (saved) => saved,
     })
     if (change) {
-      printLine({ id: message, path: change.path, what: 'reply', state: change.state })
+      await announce(db, [{ id: message, path: change.path, what: 'reply', state: change.state }])
       await signal(changed, [change.person, 'team'])
     }
     return inboxMessage(db, people, message)
@@ -293,23 +315,20 @@ export function createRoutes<Db extends VoiceDatabase>({
     }),
 
     file: signedIn(async (event) => {
-      const message = idOf(event)
-      const index = parsed(z.coerce.number().int().nonnegative(), getRouterParam(event, 'index'))
-      const [row] = await db
-        .select({ person: messages.person, files: messages.files })
-        .from(messages)
-        .where(eq(messages.id, message))
+      const [file] = await db
+        .select({ person: messages.person, key: files.key, name: files.name, type: files.type })
+        .from(files)
+        .innerJoin(messages, eq(messages.id, files.messageId))
+        .where(eq(files.id, getRouterParam(event, 'id')!))
       const { user } = event.context
-      const file = row && (row.person === personOf(user) || allows(answers, user)) ? row.files[index] : undefined
-      /* The same answer for a foreign message as for none: whose numbers exist is nobody's business. */
-      if (!file || !storage) throw notFoundAppError('Файл не найден')
-      const name = encodeURIComponent(file.name).replaceAll(
-        /['()*]/gu,
-        (char) => `%${char.codePointAt(0)!.toString(16).toUpperCase()}`,
-      )
-      const disposition = `${INLINE.has(file.type) ? 'inline' : 'attachment'}; filename*=UTF-8''${name}`
+      /* The same answer for a foreign file as for none. */
+      if (!file || !storage || (file.person !== personOf(user) && !allows(answers, user))) {
+        throw notFoundAppError('Файл не найден')
+      }
+      /* Nobody keeps the way: the address it leads to is good for minutes, and a player asks again as it seeks. */
       event.res.headers.set('cache-control', 'no-store')
-      return redirect(storage.presignRead(file.key, { expiresIn: READ_SECONDS, contentDisposition: disposition }), 302)
+      const contentDisposition = dispositionOf(file.name, file.type)
+      return redirect(storage.presignRead(file.key, { expiresIn: READ_SECONDS, contentDisposition }), 302)
     }),
 
     inbox: allowed(answers, async (event) =>
@@ -321,7 +340,7 @@ export function createRoutes<Db extends VoiceDatabase>({
       const message = idOf(event)
       const taken = await takeMessage(db, message)
       if (taken) {
-        printLine({ id: message, path: taken.path, what: 'message', state: 'taken' })
+        await announce(db, [{ id: message, path: taken.path, what: 'message', state: 'taken' }])
         await signal(changed, [taken.person, 'team'])
       }
       return inboxMessage(db, people, message)
@@ -337,7 +356,7 @@ export function createRoutes<Db extends VoiceDatabase>({
       const person = personOf(event.context.user)
       const change = await db.transaction((tx) => markDone(tx, message, person, body.version))
       if (change) {
-        printLine({ id: message, path: change.path, what: 'reply', state: 'done' })
+        await announce(db, [{ id: message, path: change.path, what: 'reply', state: 'done' }])
         await signal(changed, [change.person, 'team'])
       }
       return inboxMessage(db, people, message)

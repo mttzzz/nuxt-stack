@@ -97,12 +97,14 @@ export const fullOf = (file: NewsFile): NewsEntry => ({ ...cardOf(file), html: f
 export interface Change {
   id: number
   path: string
-  what: 'message' | 'reply'
+  what: 'message' | 'reply' | 'transcript'
   state: VoiceState
+  /** Recordings of the message and its replies that nobody has read yet. */
+  voice: number
 }
 
 /* A plain line, not a logger call: the form is read by a machine, and it never carries a word, a name or an address of a person. */
-export function printLine({ id, path, what, state }: Change): void {
+export function printLine({ id, path, what, state, voice }: Change): void {
   const { project } = build
   const line = {
     key: `${project}/${String(id)}`,
@@ -111,6 +113,7 @@ export function printLine({ id, path, what, state }: Change): void {
     page: path.replace(/[?#].*$/su, ''),
     what,
     state: state === 'open' || state === 'taken' ? state : 'closed',
+    voice,
   }
   process.stdout.write(`people-voice ${JSON.stringify(line)}\n`)
 }
