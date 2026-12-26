@@ -1,5 +1,11 @@
 # Changes
 
+## 3.17.2
+
+Роботу: можно
+
+- **`nuxt-stack compare`: a build file served from the bucket of old chunks is no difference.** When the name of a file returns to that of a former build, the live site takes it from there, with a type that names no charset. It stopped the rollout of 3.17.1.
+
 ## 3.17.1
 
 Роботу: можно
