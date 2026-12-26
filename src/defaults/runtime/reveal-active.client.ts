@@ -16,11 +16,23 @@ function reveal(list: HTMLElement, target: HTMLElement): number {
    theme starts an animation on the active one, so tabs drawn late or in a dialog are covered too. */
 export default defineNuxtPlugin(() => {
   if (CSS.supports('scroll-initial-target', 'nearest')) return
+  const shown = new WeakMap<Element, { target: HTMLElement; place: number }>()
+  /* A web font that lands later makes the labels wider, the active one among them. The events of `document.fonts` miss some of that in
+     Safari. A list the person has moved meanwhile stays where it is. */
+  const resized = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const list = target.parentElement
+      const last = list === null ? undefined : shown.get(list)
+      if (list !== null && last?.target === target && list.scrollLeft === last.place)
+        last.place = reveal(list, last.target)
+    }
+  })
   document.addEventListener('animationstart', ({ animationName, target }) => {
     if (animationName !== 'nuxt-stack-active' || !(target instanceof HTMLElement)) return
     const list = target.parentElement!
-    const place = reveal(list, target)
-    /* A web font that comes later makes the labels wider. A list the person has moved meanwhile stays where it is. */
-    void document.fonts.ready.then(() => list.scrollLeft === place && reveal(list, target))
+    const last = shown.get(list)
+    if (last !== undefined) resized.unobserve(last.target)
+    shown.set(list, { target, place: reveal(list, target) })
+    resized.observe(target)
   })
 })

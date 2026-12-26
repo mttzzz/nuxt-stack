@@ -1,5 +1,12 @@
 # Changes
 
+## 3.14.1
+
+Роботу: можно
+
+- **Safari: the active tab at the edge stays in view whenever its label grows,** not only while the first web fonts are on their way: one opening in eight
+  missed a font that was asked for later.
+
 ## 3.14.0
 
 Роботу: можно
