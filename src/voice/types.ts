@@ -120,6 +120,12 @@ export interface VoiceSummary {
   /** Whether files can be attached. */
   hasFiles: boolean
   announcement?: VoiceAnnouncement
+  /** The name the team's replies are signed with: `team` of the server. */
+  team?: string
+  /** The id of the signed-in person: the tab keeps drafts per person. */
+  person?: string
+  /** An «enter as» visit: the tab says why nothing can be sent and marks nothing. */
+  isVisit?: boolean
 }
 
 /** An entry shown once in a window. */

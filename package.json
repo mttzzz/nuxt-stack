@@ -62,6 +62,7 @@
     "./uploads/client": "./src/uploads/client.ts",
     "./uploads/rules": "./src/uploads/rules.ts",
     "./uploads/migrate": "./src/uploads/migrate.ts",
+    "./voice/client": "./src/voice/client.ts",
     "./logger": "./src/sentry/runtime/logger.ts",
     "./logger/client": "./src/sentry/runtime/client-logger.ts",
     "./sentry/task": "./src/sentry/runtime/define-sentry-task.ts",

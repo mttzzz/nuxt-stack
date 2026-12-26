@@ -40,3 +40,22 @@ export const FilterIcon = outline('M22 3H2l8 9.46V19l4 2v-8.54z')
 export const SortIcon = outline('m21 16-4 4-4-4m4 4V4M3 8l4-4 4 4M7 4v16')
 export const SortAscendingIcon = outline('m3 8 4-4 4 4M7 4v16m4-8h4m-4 4h7m-7 4h10')
 export const SortDescendingIcon = outline('m3 16 4 4 4-4m-4 4V4m4 0h10M11 8h7m-7 4h4')
+export const SparklesIcon = outline(
+  'M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96l-6.14 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0zM20 3v4m2-2h-4M4 17v2m1-1H3',
+)
+export const SayIcon = outline('M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM12 7v2m0 4h.01')
+export const PaperclipIcon = outline(
+  'm16 6-8.41 8.59a2 2 0 0 0 2.82 2.82l8.42-8.58a4 4 0 1 0-5.66-5.66l-8.38 8.55a6 6 0 1 0 8.49 8.49l8.38-8.55',
+)
+export const ImageIcon = outline(
+  'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 9a2 2 0 1 0 4 0 2 2 0 1 0-4 0m12 6-3.09-3.09a2 2 0 0 0-2.82 0L6 21',
+)
+export const FileIcon = outline('M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7zm-1 0v4a2 2 0 0 0 2 2h4')
+export const ScreenIcon = outline('M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 21h8m-4-4v4')
+export const TagIcon = outline(
+  'M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42zM7.5 7.5h.01',
+)
+export const SendIcon = outline(
+  'M14.54 21.69a.5.5 0 0 0 .93-.03l6.5-19a.5.5 0 0 0-.63-.63l-19 6.5a.5.5 0 0 0-.03.93l7.93 3.18a2 2 0 0 1 1.11 1.11zM21.85 2.15 10.91 13.09',
+)
+export const ListIcon = outline('M3 6h.01M3 12h.01M3 18h.01M8 6h13M8 12h13M8 18h13')
