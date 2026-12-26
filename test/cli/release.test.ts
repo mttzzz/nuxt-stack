@@ -385,6 +385,25 @@ describe('compare: каждое отличие названо, и лишних �
     ])
   })
 
+  test('Sentry maps uploaded inside the build or after it: the last line of a script is no difference, its code is', async () => {
+    const LAST_LINE = /\n\/\/# debugId=[\da-f-]{36}$/u
+    const ID = '948948d4-c1a6-4dd6-b4ff-42039cac8a00'
+    live.spoil = (path, answer) => {
+      if (path.endsWith('.js') && answer.status === 200) rewrite(answer, (text) => text.replace(LAST_LINE, ''))
+    }
+    next.spoil = (path, answer) => {
+      if (path.endsWith('.js') && answer.status === 200)
+        rewrite(answer, (text) => `${text.replace(LAST_LINE, '')}\n//# debugId=${ID}`)
+    }
+    expect(await changes()).toEqual([])
+
+    const script = filesOf(project).find((path) => path.endsWith('.js'))!
+    next.spoil = (path, answer) => {
+      if (path === script) rewrite(answer, (text) => `"${ID}";${text}`)
+    }
+    expect(await changes()).toEqual([{ kind: 'file-overwritten', text: expect.any(String), paths: [script] }])
+  })
+
   test('файл из public стал другим', async () => {
     live.spoil = (path, answer) => {
       if (path === '/price.pdf') answer.body = Buffer.from('%PDF-1.4 old')

@@ -1,5 +1,12 @@
 # Changes
 
+## 3.14.2
+
+Роботу: можно
+
+- **`nuxt-stack compare`: a portal that uploads its Sentry maps inside the build is no longer "overwritten" at every version.** Its scripts differ from a build with
+  the deferred upload by the last line only, `//# debugId=…`, which the plugin takes off.
+
 ## 3.14.1
 
 Роботу: можно

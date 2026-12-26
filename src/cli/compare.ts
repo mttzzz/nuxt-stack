@@ -69,6 +69,9 @@ const EXPECTED: readonly [RegExp, string][] = [
   [/(?<="nuxt-stack\.early-beacon","version":")[^"]*/gu, ''],
   [/(?<="prerenderedAt":[^<]*,)1\d{12}(?=[,\]])/gu, '0'],
   [/(?<="timestamp":)1\d{12}\b/gu, '0'],
+  /* The Sentry plugin that uploads maps inside the build takes this line off afterwards, the deferred upload leaves it.
+   * The same number stands in the code of the chunk, and there it is compared. */
+  [/\n\/\/# debugId=[\da-f-]{36}$/gu, ''],
 ]
 
 /* A file link in a page, style or script: a path from the root or from the file itself, and for Vite's
