@@ -1,0 +1,315 @@
+/* The messages and their correspondence: how they are written and how they go over the wire. */
+
+import { and, type AnyColumn, asc, desc, eq, gt, inArray, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
+
+import { createAppError, notFoundAppError } from '../errors/server.ts'
+import { entryOf, personOf, type TransactionOf, type VoiceDatabase, type VoiceOptions } from './core.ts'
+import { fulfilled, messages, replies, type StoredFile } from './schema.ts'
+import type { InboxMessage, InboxPage, SendBody, VoiceMessage, VoicePerson, VoiceReply, VoiceState } from './types.ts'
+
+const OWN_MESSAGES = 100
+const INBOX_PAGE = 30
+const NOT_FOUND = 'Сообщение не найдено'
+const HOUR_AGO = sql`now() - interval '1 hour'`
+
+type MessageRow = typeof messages.$inferSelect
+type ReplyRow = typeof replies.$inferSelect
+type Tx = TransactionOf<VoiceDatabase>
+
+function toReply(row: ReplyRow): VoiceReply {
+  const entry = row.newsVersion === null ? undefined : entryOf(row.newsVersion)
+  return {
+    id: row.id,
+    from: row.isTeam ? 'team' : 'person',
+    /* The entry may have left the build since: the reply still says something. */
+    text: row.newsVersion !== null && entry === undefined && row.text === '' ? 'Сделано в обновлении' : row.text,
+    at: row.createdAt.toISOString(),
+    ...(entry && { news: { version: entry.version, date: entry.date, title: entry.title } }),
+    ...(row.isTeam && { isUnread: row.readAt === null }),
+  }
+}
+
+/** The rows with their replies, in one more query for the whole page. */
+async function toMessages(db: VoiceDatabase, rows: MessageRow[]): Promise<VoiceMessage[]> {
+  if (rows.length === 0) return []
+  const all = await db
+    .select()
+    .from(replies)
+    .where(
+      inArray(
+        replies.messageId,
+        rows.map((row) => row.id),
+      ),
+    )
+    .orderBy(asc(replies.id))
+  const byMessage = Map.groupBy(all, (reply) => reply.messageId)
+  return rows.map((row) => ({
+    id: row.id,
+    text: row.text,
+    page: row.page,
+    state: row.state,
+    at: row.createdAt.toISOString(),
+    files: row.files.map(({ name, type, size }, index) => ({
+      name,
+      type,
+      size,
+      url: `/api/voice/files/${String(row.id)}/${String(index)}`,
+    })),
+    replies: byMessage.get(row.id)?.map(toReply) ?? [],
+  }))
+}
+
+/** The person's own messages, the newest first. */
+export async function ownMessages(db: VoiceDatabase, person: string): Promise<VoiceMessage[]> {
+  const rows = await db
+    .select()
+    .from(messages)
+    .where(eq(messages.person, person))
+    .orderBy(desc(messages.id))
+    .limit(OWN_MESSAGES)
+  return toMessages(db, rows)
+}
+
+export async function ownMessage(db: VoiceDatabase, id: number): Promise<VoiceMessage> {
+  const [message] = await toMessages(db, await db.select().from(messages).where(eq(messages.id, id)))
+  if (message === undefined) throw notFoundAppError(NOT_FOUND)
+  return message
+}
+
+/** The messages as those who answer see them: with their authors, asked for in one call. */
+async function toInbox(db: VoiceDatabase, people: VoiceOptions['people'], rows: MessageRow[]): Promise<InboxMessage[]> {
+  if (rows.length === 0) return []
+  const [shown, found] = await Promise.all([toMessages(db, rows), people([...new Set(rows.map((row) => row.person))])])
+  const byId = new Map(found.map((person) => [personOf(person), person]))
+  return shown.map((message, index) => {
+    const { person, path, context } = rows[index]!
+    const known = byId.get(person)
+    const author: VoicePerson = {
+      id: person,
+      name: known?.name ?? null,
+      ...(known?.email && { email: known.email }),
+      ...(known?.note && { note: known.note }),
+    }
+    return { ...message, author, path, context }
+  })
+}
+
+export async function inboxMessage(
+  db: VoiceDatabase,
+  people: VoiceOptions['people'],
+  id: number,
+): Promise<InboxMessage> {
+  const [message] = await toInbox(db, people, await db.select().from(messages).where(eq(messages.id, id)))
+  if (message === undefined) throw notFoundAppError(NOT_FOUND)
+  return message
+}
+
+/** A page of the inbox, the newest first. `counts` follow the search and not the state: they are the numbers of the tabs. */
+export async function inboxPage(
+  db: VoiceDatabase,
+  people: VoiceOptions['people'],
+  {
+    state,
+    search,
+    before,
+  }: { state?: VoiceState | undefined; search?: string | undefined; before?: number | undefined },
+): Promise<InboxPage> {
+  let found: SQL | undefined
+  if (search) {
+    const pattern = `%${search.replaceAll(/[\\%_]/gu, String.raw`\$&`)}%`
+    found = or(
+      sql`${messages.text} ilike ${pattern}`,
+      sql`exists (select 1 from ${replies} where ${replies.messageId} = ${messages.id} and ${replies.text} ilike ${pattern})`,
+    )
+  }
+  const [rows, grouped] = await Promise.all([
+    db
+      .select()
+      .from(messages)
+      .where(and(found, state && eq(messages.state, state), before === undefined ? undefined : lt(messages.id, before)))
+      .orderBy(desc(messages.id))
+      .limit(INBOX_PAGE + 1),
+    db
+      .select({ state: messages.state, count: sql<number>`count(*)::int` })
+      .from(messages)
+      .where(found)
+      .groupBy(messages.state),
+  ])
+  const counts: InboxPage['counts'] = { all: 0, open: 0, taken: 0, answered: 0, done: 0 }
+  for (const { state: of, count } of grouped) {
+    counts[of] = count
+    counts.all += count
+  }
+  const page = rows.slice(0, INBOX_PAGE)
+  return {
+    data: await toInbox(db, people, page),
+    next: rows.length > INBOX_PAGE ? page.at(-1)!.id : null,
+    counts,
+  }
+}
+
+/* How long until a line written at `at` leaves the hour, by the database's clock. */
+const secondsLeft = (at: AnyColumn) =>
+  sql<number>`greatest(1, ceil(extract(epoch from ${at} + interval '1 hour' - clock_timestamp())))::int`
+
+/** Refuses a person who has written `limit` messages and replies within an hour. Call it in the transaction that writes. */
+export async function assertUnderLimit(
+  tx: Tx,
+  person: string,
+  limit: number,
+  res: { headers: Headers; errHeaders?: Headers },
+): Promise<void> {
+  /* Requests of one person count one after another: each sees what the one before it has written. */
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`nuxt_stack_voice:${person}`}, 0))`)
+  const own = await tx
+    .select({ wait: secondsLeft(messages.createdAt) })
+    .from(messages)
+    .where(and(eq(messages.person, person), gt(messages.createdAt, HOUR_AGO)))
+    .orderBy(desc(messages.createdAt))
+    .limit(limit)
+  const followed = await tx
+    .select({ wait: secondsLeft(replies.createdAt) })
+    .from(replies)
+    .innerJoin(messages, eq(messages.id, replies.messageId))
+    .where(and(eq(messages.person, person), eq(replies.isTeam, false), gt(replies.createdAt, HOUR_AGO)))
+    .orderBy(desc(replies.createdAt))
+    .limit(limit)
+  /* The newest first: the longer a line has to wait to leave the hour, the newer it is. */
+  const recent = [...own, ...followed].toSorted((one, other) => other.wait - one.wait).slice(0, limit)
+  if (recent.length < limit) return
+  const { wait } = recent.at(-1)!
+  for (const headers of [res.headers, res.errHeaders]) headers?.set('retry-after', String(wait))
+  throw createAppError({
+    statusCode: 429,
+    code: 'TOO_MANY_MESSAGES',
+    message: `Не больше ${String(limit)} сообщений в час: попробуйте через ${String(Math.ceil(wait / 60))} мин.`,
+  })
+}
+
+export async function addMessage(
+  tx: Tx,
+  person: string,
+  { text, page, path, context }: SendBody,
+  files: StoredFile[],
+): Promise<number> {
+  const [row] = await tx
+    .insert(messages)
+    .values({ person, text, page, path, context, files })
+    .returning({ id: messages.id })
+  return row!.id
+}
+
+/** The message's row, locked until the transaction ends: what changes its state takes it first. */
+export async function lockMessage(tx: Tx, id: number, person?: string) {
+  const [row] = await tx
+    .select({ path: messages.path, state: messages.state })
+    .from(messages)
+    .where(and(eq(messages.id, id), person === undefined ? undefined : eq(messages.person, person)))
+    .for('update')
+  if (row === undefined) throw notFoundAppError(NOT_FOUND)
+  return row
+}
+
+/** A follow-up of the author: the message is `open` again. */
+export async function addPersonReply(
+  tx: Tx,
+  { id, person, text, limit }: { id: number; person: string; text: string; limit: number },
+  res: { headers: Headers; errHeaders?: Headers },
+): Promise<{ path: string }> {
+  const { path } = await lockMessage(tx, id, person)
+  await assertUnderLimit(tx, person, limit, res)
+  await tx.insert(replies).values({ messageId: id, author: person, isTeam: false, text })
+  await tx
+    .update(messages)
+    .set({ state: 'open', doneAt: null, doneVersion: null, printedAt: sql`now()` })
+    .where(eq(messages.id, id))
+  return { path }
+}
+
+/** An answer of the team. */
+export async function addAnswer(
+  tx: Tx,
+  id: number,
+  author: string,
+  text: string,
+): Promise<{ path: string; state: VoiceState; person: string }> {
+  const { path, state } = await lockMessage(tx, id)
+  const next = state === 'done' ? 'done' : 'answered'
+  await tx.insert(replies).values({ messageId: id, author, isTeam: true, text })
+  const [row] = await tx
+    .update(messages)
+    .set({ state: next, printedAt: sql`now()` })
+    .where(eq(messages.id, id))
+    .returning({ person: messages.person })
+  return { path, state: next, person: row!.person }
+}
+
+/** «Взять в работу»; a message already taken or done stays as it is. */
+export async function takeMessage(
+  db: VoiceDatabase,
+  id: number,
+): Promise<{ path: string; person: string } | undefined> {
+  const [row] = await db
+    .update(messages)
+    .set({ state: 'taken', takenAt: sql`now()`, printedAt: sql`now()` })
+    .where(and(eq(messages.id, id), inArray(messages.state, ['open', 'answered'])))
+    .returning({ path: messages.path, person: messages.person })
+  return row
+}
+
+/** Claims «the entry has fulfilled the message»: true for exactly one caller, ever. */
+export async function claimEntry(tx: Tx, messageId: number, version: string): Promise<boolean> {
+  const claimed = await tx
+    .insert(fulfilled)
+    .values({ messageId, version })
+    .onConflictDoNothing()
+    .returning({ messageId: fulfilled.messageId })
+  return claimed.length > 0
+}
+
+/** The team's reply that carries the entry. */
+export async function addNewsReply(tx: Tx, messageId: number, version: string, author: string | null): Promise<void> {
+  await tx.insert(replies).values({ messageId, author, isTeam: true, text: '', newsVersion: version })
+}
+
+/** The change of a message an entry has fulfilled; `state` stays where the person has written since. */
+export async function setFulfilled(tx: Tx, id: number, version: string, state: 'done' | 'open'): Promise<string> {
+  const [row] = await tx
+    .update(messages)
+    .set({ printedAt: sql`now()`, ...(state === 'done' && { state, doneAt: sql`now()`, doneVersion: version }) })
+    .where(eq(messages.id, id))
+    .returning({ person: messages.person })
+  return row!.person
+}
+
+/** «Сделано в обновлении…», by hand: done whatever the person has written; the reply comes once per entry. `undefined`: nothing changed. */
+export async function markDone(
+  tx: Tx,
+  id: number,
+  author: string,
+  version: string,
+): Promise<{ path: string; person: string } | undefined> {
+  const { path, state } = await lockMessage(tx, id)
+  const isNew = await claimEntry(tx, id, version)
+  if (!isNew && state === 'done') return undefined
+  if (isNew) await addNewsReply(tx, id, version, author)
+  return { path, person: await setFulfilled(tx, id, version, 'done') }
+}
+
+/** Marks read what the author had on the screen, and nothing of another person's. True when something was unread. */
+export async function markRead(db: VoiceDatabase, person: string, ids: number[]): Promise<boolean> {
+  if (ids.length === 0) return false
+  const marked = await db
+    .update(replies)
+    .set({ readAt: sql`now()` })
+    .where(
+      and(
+        inArray(replies.id, ids),
+        eq(replies.isTeam, true),
+        isNull(replies.readAt),
+        sql`${replies.messageId} in (select ${messages.id} from ${messages} where ${messages.person} = ${person})`,
+      ),
+    )
+    .returning({ id: replies.id })
+  return marked.length > 0
+}

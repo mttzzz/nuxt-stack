@@ -27,6 +27,9 @@ export type { UploadTicket } from './rules.ts'
 const logger = createLogger('uploads')
 
 const COLLECT_PARALLEL = 8
+/* A part of the package with files of its own (`/voice`) has uploads of its own under such a purpose and cleans after itself: neither
+   clean-up speaks about the other's files. */
+const PACKAGE_PURPOSE = 'nuxt-stack/'
 /* Postgres takes at most 65,535 parameters in a statement, and a row of `release` carries eight. */
 const ROWS_PER_STATEMENT = 5_000
 /* The type goes into a signed header and into a column of the project; no real one is longer. */
@@ -285,7 +288,12 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
       .from(tickets)
       .where(lt(tickets.expiresAt, COLLECTED_BEFORE))
     /* A purpose renamed, removed or added by another build: its storage and `onDelete` are unknown here, so its files wait. */
-    const unknown = new Set(expired.map(({ purpose }) => purpose).filter((purpose) => !known.has(purpose)))
+    const isPackageOnly = [...known.keys()].every((purpose) => purpose.startsWith(PACKAGE_PURPOSE))
+    const unknown = new Set(
+      expired
+        .map(({ purpose }) => purpose)
+        .filter((purpose) => !isPackageOnly && !known.has(purpose) && !purpose.startsWith(PACKAGE_PURPOSE)),
+    )
     if (unknown.size > 0) {
       logger.warn('collect: files of purposes this build does not know stay in the storage', { purposes: [...unknown] })
     }
@@ -346,7 +354,8 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
       .select()
       .from(tickets)
       .where(and(eq(tickets.key, key), eq(tickets.userId, event.context.user.id), gt(tickets.expiresAt, sql`now()`)))
-    if (ticket === undefined) throw lost()
+    /* A ticket of a purpose this instance does not have is another instance's: the same words as for a foreign one. */
+    if (ticket === undefined || !known.has(ticket.purpose)) throw lost()
     const { purpose, size, type } = ticket
     if (event.req.headers.get('content-length') !== String(size)) {
       throw badRequestAppError('Размер файла не тот, на который выдан билет')
