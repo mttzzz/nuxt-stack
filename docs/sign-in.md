@@ -55,7 +55,7 @@ Slots: `logo` instead of the name, `backdrop` instead of the background glow, `f
   remembers the address (`localStorage`, `nuxt-stack:sent-code`). Sign-in and «Другой email» forget it. A test that requested a code and opened the page
   again will see the cells.
 - While the person is looking for the email, the form fetches the code of the page they will return to: after the last digit it opens immediately.
-- The cells are on the page already while the code is being requested, only transparent. A test that cares about the step waits for the words «Код отправлен».
+- The cells are on the page already while the code is being requested, only transparent. A test that cares about the step must wait for the words «Код отправлен».
 - A guest waits for JavaScript to see the form. To have it arrive as ready HTML, use [`stack.openPages`](open-pages.md).
 - The page takes up the screen itself and scrolls. A layout with `overflow: hidden` would clip it on a short screen, hence `layout: false`.
 
@@ -71,7 +71,7 @@ await mailer.send({ from, to: email, subject, html, text })
 ```
 
 - `colors` are the primary and the secondary: the secondary one colors the dots of the name and the first half of the code. The card is dark, and both must be readable on it; its color is `brand.card`.
-- `expiresInSeconds` is the same as `expiresIn` of `emailOTP`; 300 by default. The email does not know the lifetime by itself.
+- `expiresInSeconds` must be set to the same value as `expiresIn` of `emailOTP`; 300 by default. The email does not know the lifetime by itself.
 - For a code with another purpose: `title`, `subject`, `unasked`: `title: 'Код для смены адреса'`.
 - `previewCode: false` removes the code from the preview line: otherwise it is visible in the notification on a locked screen.
 
@@ -117,14 +117,14 @@ export const auth = betterAuth({
   `adminRoles`. For finer control, see the [people rule](people.md#signing-in-as-another-person).
 - Inside are the [limit on emails per address](#email-limit-per-address) (`codeQuota`), the [refusal to a stranger](#unknown-address) (`unknownEmail`) and the client address behind
   a gateway. Remove `disabledPaths`, `clientAddressOptions`, `createCodeQuota` and `refuseUnknownEmail` from the config. Your own `advanced.ipAddress` takes precedence.
-- **Goes first in `plugins`**: a plugin placed before it would respond by itself. If it is out of place, Better Auth will not start.
+- **Must go first in `plugins`**: a plugin placed before it would respond by itself. If it is out of place, Better Auth will not start.
 - The project's `hooks.before` hook runs earlier, and its refusal does not use up the limit. Correct the address in place, `ctx.body.email = …`: neither the limit nor the refusal to a stranger will learn of one substituted via
   `return { context }`.
-- `logger` remains a line of the config: Better Auth creates its log before the plugins.
+- Keep `logger` as a line of the config: Better Auth creates its log before the plugins.
 - A closed endpoint called by your own page is a `warn`, with its own issue for each: it was forgotten in `open`. Scanners, checks and other people's programs get a line in
   the log. To do something of your own instead: `onClosed: (path) => …`.
 
-A typo in `open` is visible only in prod, so a test guards the list. `openPaths` fails on an entry that opens nothing, and when the connection
+A typo in `open` is visible only in prod, so guard the list with a test. `openPaths` fails on an entry that opens nothing, and when the connection
 of an app would be missing something:
 
 ```ts
@@ -171,7 +171,7 @@ The Better Auth limiter counts requests from one IP: from many IPs someone else'
 emails per hour and 30 per day; your own: `portal({ codeQuota: { perHour, perDay } })`.
 
 - Over the limit: 429 `CODE_QUOTA_EXCEEDED` with `Retry-After`: the form shows the reason and how long to wait.
-- The counter is in the pod's memory: with several pods each has its own limit, and after a rollout it starts over. A shared one is in Redis,
+- The counter is in the pod's memory: with several pods each has its own limit, and after a rollout it starts over. If you need one shared by all pods, keep it in Redis,
   `codeQuota: { redis: { client: () => redis, prefix: 'my-app' } }`, or in the database, `codeQuota: { db }`: then the migrator needs the
   `codeQuotaSchema()` step from `/better-auth/migrate`. **If the pods do not connect under the migrator's role, `{ appRole: 'my_app' }` is mandatory**: without rights on the table there is no limit,
   all emails are sent, and only a `warn` in the log says so.
@@ -320,7 +320,7 @@ watch(
 
 The client needs `emailOTPClient()`. `UAuthForm` will not do: it keeps the values itself, and `email` and `code` cannot be connected to it.
 
-- The cells are `type="number"` with `v-model="digits"`. Without `type` a phone opens the letter keyboard, and a space from a pasted «012 340» takes up a cell, and with
+- The cells must be `type="number"` with `v-model="digits"`. Without `type` a phone opens the letter keyboard, and a space from a pasted «012 340» takes up a cell, and with
   `@complete` a wrong code is sent. `digits` is the same code as numbers, the leading zero is intact; `code` is as strings, for your own cells.
 - Here the browser checks the address (`type="email"`, `required`). If you give `UForm` your own schema, add `novalidate` to it: otherwise an invalid address is stopped by
   the browser's tooltip in the browser's language, and the schema's messages are never reached.

@@ -82,7 +82,7 @@ live.close(`session:${sessionId}`, { code: 4000 })
     30 s finds it) the pod closes all its sockets with code 4000: they go through the check again, and `onReconnect` re-reads the screen. Without `onReconnect`
     what was missed stays missed.
   - `where` cannot be passed through Redis: address sockets by channel, for example `session:<id>`.
-  - `redis` is `ioredis` options, as for `createRedisClient`; the bridge's clients are closed by your `closeRedisClients` step. `topic` is unique to each
+  - `redis` is `ioredis` options, as for `createRedisClient`; the bridge's clients are closed by your `closeRedisClients` step. `topic` must be unique to each
     application, the package appends the database number itself.
   - The order of frames from different pods is not guaranteed. The bridge does not carry versions or project models: if you need them, write your own bridge.
 
@@ -102,7 +102,7 @@ live.close(`session:${sessionId}`, { code: 4000 })
   are dropped.
 - Limits: 500 connections per process and 20 per person, `limits: { pod, user }`. A slot is taken from the start of the upgrade, so a wave of reconnects
   does not reach the database.
-- **The first thing received from the server is the starting point, not news.** A bus that on the first version check marks everything "just in case"
+- **Treat the first thing received from the server as the starting point, not as news.** A bus that on the first version check marks everything "just in case"
   makes every page read the data twice: a mark in the middle of the first load causes a refetch.
 - A frame that carries the row itself (`setQueryData`) or marks a query with `refetchType: 'none'` is lost in the middle of the first load: that load's response was assembled
   before the change. Repeat the read: `invalidateQueries({ queryKey, fetchStatus: 'fetching' }, { cancelRefetch: false })`. The package repeats an ordinary mark
@@ -111,7 +111,7 @@ live.close(`session:${sessionId}`, { code: 4000 })
   the very first attempt succeeded.
 - Ping once every 30 s, the reply is awaited for 10 s (any frame counts as a reply). The pause between attempts is from 1 to 30 s with jitter, and starts growing anew only
   after a connection that lasted 30 s.
-- `path` is the same as in `stack.server.websocket`, `/api/ws` by default; with `app.baseURL`, set it with the prefix. Address parameters are
+- `path` must be the same as in `stack.server.websocket`, `/api/ws` by default; with `app.baseURL`, set it with the prefix. Address parameters are
   `query`: if they change, a new connection. The socket closes together with the component that called the composable.
 - In Playwright tests headless Chromium does not send `freeze` and `resume`: dispatch the events yourself. Back/forward cache exists only with
   `channel: 'chromium'` and without `--disable-back-forward-cache`. Playwright does not report the closing of the socket of a page that was navigated away from.

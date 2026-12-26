@@ -157,18 +157,18 @@ stackGuards({
 | `fetchDeadline`   | a request from the server has no `signal`; any `$fetch` has `timeout`: it does not cut off a hung body                 | `app/`, `shared/`, `server/`           |
 | `migrations`      | the drizzle schema changed without a migration; migration branches are not merged                                      | `drizzle.config.ts`                    |
 
-- `mutationFrames` looks at the endpoint itself, the module behind its re-export and the factory in `export default make(…)`; a frame from a service deeper down is an `except`
-  with a reason or the service's name in `call`.
+- `mutationFrames` looks at the endpoint itself, the module behind its re-export and the factory in `export default make(…)`; for a frame from a service deeper down, add an `except`
+  with a reason or put the service's name in `call`.
 - `iconNames` sees only names written as a string (`i-lucide-x`, `lucide:x`): names assembled from a variable are not checked.
-- **`laneReset`: blocks from `src/test/guards/lane-reset.sql` are added to your own, not put in their place.** If you replace the file with the reference one, your
+- **`laneReset`: add the blocks from `src/test/guards/lane-reset.sql` to your own, do not put them in place of your own.** If you replace the file with the reference one, your
   blocks are lost: rows from which jobs are queued again, and addresses with keys of external systems that arrived with the copy of prod. Copy the reference blocks as they are:
   the comparison ignores comments, whitespace and case outside strings.
 - `laneContract` looks for Telegram bot tokens (`NUXT_TELEGRAM_…TOKEN`) in `.env.test`, the `runtimeConfig` keys and the `server/` code: each one
-  is blanked with an empty string in the lane's `[env]` or named in `laneContract.telegram` with a reason.
+  must be blanked with an empty string in the lane's `[env]` or named in `laneContract.telegram` with a reason.
 - `devSignIn` recognizes a refusal by an `if` with `!import.meta.dev`, `!…testMode`, `!(import.meta.dev || …testMode)` or `NODE_ENV === 'production'`,
   and follows calls two steps deep.
 - `emailCase` counts only uniqueness of a single column over the whole table: ``.on(sql`lower(${t.email})`)`` or `.on(lower(t.email))`, without
-  `.where(…)` and neighboring columns. Uniqueness among non-deleted rows is a `skip` with a reason.
+  `.where(…)` and neighboring columns. For uniqueness among non-deleted rows, add a `skip` with a reason.
 - A reload in a notification's `onClick` is allowed: a person does the reload.
 
 ### Adopt without fixing everything at once
@@ -198,7 +198,7 @@ stackGuards({
   of the service, past the gateway, and the log knows nothing of it.
 - `fetchDeadline`: on the server `signal: AbortSignal.timeout(10_000)`, in the browser `timeoutSignal(10_000)` from `/errors`.
   **`timeout` in `$fetch` is not a deadline:** ofetch 1.5 clears it as soon as the headers arrive, and a hung body keeps waiting; next to a `signal` it does not set it
-  at all. Each request gets its own signal, not one in `$fetch.create`: there an expired deadline would cut off all the following requests too. With `retry` there is one signal for all attempts.
+  at all. Give each request its own signal, do not put one in `$fetch.create`: there an expired deadline would cut off all the following requests too. With `retry` there is one signal for all attempts.
   For a file that streams through the server, a deadline would cut off a long upload or download: give it `signal: event.req.signal`, and the request will close together with the tab.
   The guard skips options taken from a variable (`fetch(url, init)`).
 - `migrations` compares the schema with the snapshot of the last migration, without a database. A migration is created with `bun run db:generate`, and its SQL may be edited;

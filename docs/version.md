@@ -3,7 +3,7 @@
 ## New version in the tab — `/version`
 
 An open tab learns of a rollout on its own: the package's polling replaces Nuxt's polling and survives a network failure. Without a single line in the project, the next
-navigation to another page is a full load; `useNewVersion` adds a notice and decides when reloading is not allowed. The notice is yours.
+navigation to another page is a full load; `useNewVersion` adds a notice and decides when reloading is not allowed. You must implement the notice itself in your project.
 
 ```vue
 <!-- app/app.vue -->

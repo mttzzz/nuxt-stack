@@ -58,7 +58,7 @@ async function order() {
 ```
 
 `run<T>(url, options?, request?)`: the options are `method` (POST by default), `query`, `body`, `headers`, `signal`, `timeout`; the operation
-key is added to your headers. The request goes through the app's `$fetch`, and your own transport (an upload with progress, your own API client) is passed as the third
+key is added to your headers. The request goes through the app's `$fetch`, and if you need your own transport (an upload with progress, your own API client), pass it as the third
 argument `(url, options) => Promise<T>`: the header with the key is already in `options.headers`.
 
 ```ts
@@ -71,7 +71,7 @@ What a retry will see:
 - it succeeded: `reply` builds the response anew; it was refused: the same status, `code` and text (`details` and the rest are not stored);
 - `run` crashed unexpectedly: 500 `INTERNAL_ERROR` without the error text. It does not execute again: what managed to happen is unknown. After
   the response the tab takes a new key, and the next click executes the action again;
-- the pod running the first one died in the middle of `run`: 409 `OPERATION_UNKNOWN` after about 15 seconds: the person checks for themselves;
+- the pod running the first one died in the middle of `run`: 409 `OPERATION_UNKNOWN` after about 15 seconds: the person must check for themselves whether the action was done;
 - it waited longer than `waitMs` (30 seconds): 409 `OPERATION_RUNNING`, the key stays the same;
 - the same key with a different body: 409 `OPERATION_KEY_REUSED`.
 
@@ -92,7 +92,7 @@ so a retry with the same key is always safe: if it rolled back, the retry does t
 failure the tab retries with the same key. The retry waits for the first one on a unique index and holds a pool connection for that time; the wait limit
 (`lock_timeout`) is set for a single transaction, so a pooler in transaction mode does not interfere. A refusal from `run` is not remembered.
 
-**Uploads.** A finished result is returned before the file is read and before waiting in your own queue:
+**Uploads.** Return a finished result before you read the file and before you wait in your own queue:
 
 ```ts
 // server/api/files.post.ts
@@ -143,4 +143,4 @@ Pitfalls:
 - An "already exists" check in the form before sending must not stand in the way of a retry: the first attempt made the record, the response was lost, and the second
   click would not reach the server. Skip it while the outcome of the previous one is unknown (`describeFailure(error).isOutcomeUnknown`).
 - Cookies and headers of the first attempt are not stored: the key is not suitable for sign-in. Set the status code of a successful response in `reply`, not in `run`.
-- Unique indexes remain: the key is about the response, the index is about the data.
+- Unique indexes must stay in place: the key is about the response, the index is about the data.

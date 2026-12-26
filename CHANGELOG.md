@@ -306,7 +306,7 @@ Not released on its own: everything here came out with 3.9.0. Moving from 3.7, d
     `unknownEmail: 'allow'`;
   - if applications connect to the portal over OAuth, name their addresses too: `/jwks` is needed by the portal itself if `requireMcpAuth` has `jwksUrl` set, and instead of
     `/error` you can set `onAPIError.errorURL`;
-  - a test checks the list: `openPaths(auth)` answers what is open, and an entry with a typo or a connection that is missing something is an error. A
+  - cover the list with a test: `openPaths(auth)` answers what is open, and an entry with a typo or a connection that is missing something is an error. A
     closed endpoint that your own page calls is reported by Sentry; requests from others are a line in the log.
 
   The former way, `disabledPaths` with `CLOSED_AUTH_PATHS`, works as before. [docs/sign-in.md](docs/sign-in.md#what-responds-to-the-outside--portal).
@@ -351,7 +351,7 @@ Not released on its own: everything here came out with 3.9.0. Moving from 3.7, d
 - **Server-side Sentry — only in a Kubernetes pod and not in a lane with tests.** A production build started for a check sent its crashes to the production project. Now Sentry is
   off there and writes a line about it to the log. If the server does not live in a cluster, set `SENTRY_DISABLED=0`.
 - **The rollout guard knows the `podSecurity` key:** it needs a chart no lower than 1.15.0.
-- **The `checkScripts` guard: the `fmt:check` step in `lefthook.yml` is pinned to a machine with a full checkout:** `LANE_PLACE=<machine>` at the start or in `env`,
+- **The `checkScripts` guard: the `fmt:check` step in `lefthook.yml` must be pinned to a machine with a full checkout:** `LANE_PLACE=<machine>` at the start or in `env`,
   or `--on <machine>`. `AGENTS.md` and `docs/` do not travel
   to a copy on another machine, and the check there is green however they are formatted.
 - **The run brings up the test stand itself.** `stack.assertReady()` no longer refuses when there is no server; it builds the project, applies the migrations
@@ -508,8 +508,8 @@ Not released on its own: everything here came out with 3.9.0. Moving from 3.7, d
 
 - **`useInfiniteRows`: new rows are inserted when the person has scrolled back to the top.** The «N новых» badge stayed up until it was clicked or until
   the next event.
-- **Guard `playwright`: one browser version for everyone.** `@playwright/test`, `playwright` and `playwright-core` are exactly the version the package has (now
-  1.66.1), in the root and in your own packages. When a new one is released, the package takes it first, the project follows it, together with the version.
+- **Guard `playwright`: one browser version for everyone.** `@playwright/test`, `playwright` and `playwright-core` must be exactly the version the package has (now
+  1.66.1), in the root and in your own packages. When a new one is released, the package takes it first; update Playwright in the project only after that, together with the package version.
 
 ## 3.2.1
 
@@ -553,7 +553,7 @@ Not released on its own: everything here came out with 3.9.0. Moving from 3.7, d
 
 - **Removed: `/sentry/alerts`: `defineSentryAlertHandler`.** The package no longer receives Sentry alerts. In your project delete
   `server/api/sentry-alert-webhook.post.ts` (the build fails with it), its tests and its line in the list of endpoints open to guests, `sentryWebhookSecret` in
-  `runtimeConfig` and `NUXT_SENTRY_WEBHOOK_SECRET` in `.env.test` and the lane. The secret in production goes last, after the rollout. Remove the bot token and chat
+  `runtimeConfig` and `NUXT_SENTRY_WEBHOOK_SECRET` in `.env.test` and the lane. Delete the secret in production last, after the rollout. Remove the bot token and chat
   only if the project sends nothing else through `/telegram`. Sending errors to Sentry and the tunnel did not depend on the endpoint.
 - **`UTooltip` tooltips are a narrow column.** The stock one is written as a single line with no width limit, and long text stretched across the whole screen. Now it is
   no wider than 256 pixels, with line wrapping; short ones look as before. There is nothing to configure. Your own `content` and `text` in `ui.tooltip.slots`
@@ -602,19 +602,19 @@ New guard rules; on production the log and Sentry events change.
 - **A secret is also hidden by field name**, in the log and in Sentry events: `token`, `password`, `secret`, `authorization`, `cookie`, `apiKey`, `otp` and compound ones (`accessToken`, `x-api-key`, `SMTP_PASS`), including inside a JSON string, and the password in an address `postgresql://user:пароль@host`. Previously they were visible. An empty string is still visible: it tells you "the token is not set".
 - **A database row in a Postgres rejection** is hidden: in `detail` it writes the whole row (`Failing row contains (…)`), and in the sessions table that includes a live token. Column, table and constraint names are visible: `Key (email)=([Filtered]) already exists`.
 - **Production log: any `console.*` is one line and without secrets**, not only the logger. h3 and Better Auth print an uncaught error themselves, in dozens of lines and in full. Works where `stack.sentry` is enabled. Fix a test of the built server that searches such output line by line.
-- **Guard `checkScripts`: `lint:vue`**: `vue-typecheck lint -p .nuxt/tsconfig.app.json`, in pre-push after `typecheck`. `bun lint` does not run type-aware rules in `.vue` and says nothing about it: nobody saw a forgotten `await` in a component. Raise `@mttzzz/vue-typecheck` to `v0.3.0`, add the command and go through the findings: this is page code, changes go through a full run.
+- **Guard `checkScripts`: `lint:vue`**: `vue-typecheck lint -p .nuxt/tsconfig.app.json`, in pre-push after `typecheck`. `bun lint` does not run type-aware rules in `.vue` and says nothing about it: nobody saw a forgotten `await` in a component. Raise `@mttzzz/vue-typecheck` to `v0.3.0`, add the command and go through the findings: this is page code, so put your changes through a full run.
 - The `dockerfiles`, `migrationJob`, `bunVersion` guards understand a project without `Dockerfile.host` (`build_mode: docker`): they check `Dockerfile` and `.dockerignore`.
 - `deployWorkflows: { manual: 'почему' }`: the application is rolled out only by hand. The guard makes sure `push` has not come back.
 - `oxlint.json`: the relaxations for tests apply in `*.test.tsx` too. Comments in it and in `oxlint.program.json` are in English. Update your copies.
 
 ## 2.2.0
 
-New guard rules: the checks are the same for all projects. After the update they will turn red in almost every project; production is not affected.
+New guard rules: the checks must be the same in all projects. After the update they will turn red in almost every project; production is not affected.
 
 - **Guard `checkScripts`: lint, format and types with the same commands** and all of them before push. Copy `scripts` from [docs/checks.md](docs/checks.md), raise `@mttzzz/vue-typecheck` to `v0.2.1`, remove other linters and formatters.
-- **Guard `lintConfig`: the base is the shared `oxlint.json`, and the linter sees all the code**, tests and scripts too. Remove them from `ignorePatterns`; name third-party and generated code with a reason: `lintConfig: { ignored }`. Start with `no-floating-promises`, by hand, with `await`: your own helper without it is green no matter what breaks.
+- **Guard `lintConfig`: the base must be the shared `oxlint.json`, and the linter must see all the code**, tests and scripts too. Remove them from `ignorePatterns`; name third-party and generated code with a reason: `lintConfig: { ignored }`. Start with `no-floating-promises`, by hand, with `await`: your own helper without it is green no matter what breaks.
 - **`lint:fix` without `--fix-suggestions`**: that flag hid a forgotten `await` under `void` and mutated the source object instead of a copy (`Object.assign` in `map`). Look through `void …` in tests, the autofix may have put them there. The migration order is in [docs/checks.md](docs/checks.md).
-- **Guard `lintConfig`: the shared rules are not weakened.** Restore a removed or downgraded rule, or name it with a reason: `lintConfig: { weakened }`.
+- **Guard `lintConfig`: the shared rules must not be weakened.** Restore a removed or downgraded rule, or name it with a reason: `lintConfig: { weakened }`.
 - `oxlint.program.json` is an addition to `oxlint.json` for command-line programs and services without Nuxt: it allows `no-console` and `no-await-in-loop`.
 - `oxlint.json` no longer enforces `oxc/no-map-spread`: the rule advised mutating the source object. Look through existing `Object.assign(item, …)` in `map` where someone else still needs the object: in the query cache, in a shared constant, in a test fixture.
 - `oxlint.json` turns off, for tests and scripts, the rules whose violations are normal there. The lint itself will name the `oxlint-disable` comments that have become unnecessary.
@@ -667,7 +667,7 @@ New guard rules: the checks are the same for all projects. After the update they
 - `/operations`: `runOnce`, `runOnceInTransaction`, `replayOperation` and `operationKey` accept both a `nuxt/server` event and one assembled by hand in a test.
 - **`/sessions`: `revoke(user, current, id)`**: the second argument is now `event.context.session`. `revoke` and `revokeOthers` from an already ended session
   answer 401: with `session.cookieCache` it still passed the endpoint wrapper for up to 5 minutes and could end the person's live sessions.
-  In [docs/sessions.md](docs/sessions.md) a ban ends sessions from the `user.update.after` hook (after `banUser` the list is already empty), and `endImpersonated` is called
+  In [docs/sessions.md](docs/sessions.md) a ban ends sessions from the `user.update.after` hook (after `banUser` the list is already empty), and you must call `endImpersonated`
   according to the permissions of the new role, not on the mere fact that the role changed.
 - `/sessions/device`: the iOS version for Edge is full; the in-app browsers of Instagram, Facebook and Google are named, without a version.
 - `/version`: an error shown by a `<NuxtErrorBoundary>` block no longer reloads the tab: what had been typed next to it was lost.
@@ -715,7 +715,7 @@ Eleven new parts instead of copies in the projects. A new subpath that has not b
   - `laneContract` looks for bot tokens not only in `.env.test` but also in `runtimeConfig` and the `server/` code: in the lane's `[env]`, blank out any token it finds
     or name it in `laneContract.telegram` with a reason.
   - `emailCase`: replacing the unique index on `email` with one on `lower(email)` will break `on conflict (email)`; the old index with
-    `check email = lower(email)` passes. It does not count a partial (`.where`) or composite index: uniqueness among non-deleted rows is `{ skip: 'причина' }`.
+    `check email = lower(email)` passes. It does not count a partial (`.where`) or composite index: for uniqueness among non-deleted rows, set `{ skip: 'причина' }`.
 - `lintConfig` understands `extends`; with it, it requires `env`, `ignorePatterns` and `reportUnusedDisableDirectives` in the config itself.
 - `serverImports` does not require `nitro.imports.autoImport: false` from a project with this module.
 
@@ -738,7 +738,7 @@ Details: [docs/defaults.md](docs/defaults.md).
     `error.message` with `failureText`, and write internal texts not meant for a person («плагин ещё не выполнился») in English;
   - cancellation (`aborted`, without words) is only by the request's aborted signal. A bare `AbortError` is treated as a dropped connection: check your own cancellation mid-response,
     `navigator.share` and the file dialog yourself (`signal.aborted`, `error.name`) before `failureText`.
-- New: `/errors/server`: `createAppError` and its family with the previous signatures, `conflictFromUnique`. Only the import changes. Differences from the copies:
+- New: `/errors/server`: `createAppError` and its family with the previous signatures, `conflictFromUnique`. In your code, change only the import. Differences from the copies:
   - the error is `HTTPError` from h3 (it was from `createError`): `statusCode`, `message`, `data` are in place, the body is the same. In a bare `bun test` the
     `nitro/h3` wrappers return the text and code, not `unhandled`;
   - `cause` is exactly the error passed in, or `undefined`; `statusText`, headers and `unhandled` of the cause are not taken into the response;
@@ -803,7 +803,7 @@ Details: [docs/sign-in.md](docs/sign-in.md).
 - **New: `CLOSED_AUTH_PATHS` and `REVOKE_OTHER_SESSIONS_PATH`** in `/better-auth`: `/list-sessions`, `/admin/list-user-sessions` and revocation by token return
   404 via `disabledPaths`.
 - What the project should change:
-  - replace your own list and revocation endpoints with `createSessions`; the page revokes by `id` and recognizes its own session by `current`, not by token;
+  - replace your own list and revocation endpoints with `createSessions`; change the page so that it revokes by `id` and recognizes its own session by `current`, not by token;
   - move revocation by token in your own code (`auth.api.revokeSession`) and frames that name the token to the `id` from `onEnded`;
   - `disabledPaths: CLOSED_AUTH_PATHS`, and `REVOKE_OTHER_SESSIONS_PATH` one release after the move to `revokeOthers`;
   - after a ban or deletion call `endUser`, after writing a role without the right to "sign in as" another user (impersonation), call `endImpersonated`;
@@ -824,7 +824,7 @@ Details: [docs/sessions.md](docs/sessions.md).
   Replace your own infinite-list helpers, cursor, filter parsing, search and select factory with them, together with their tests. What changes in the calls:
   - `idColumn` → `id`, `sortable` → `sort`, `filterSchema` → `filters`, `defaultLimit` → `limit`; `scope: { viewAllPermission, where }` →
     `scope: (ctx) => SQL | 'all' | undefined`;
-  - `extractCursor` is removed: spread `ctx.columns` into the select; `keysetFilter` and `scopeFilter` → `ctx.where(…)`, the counter is `ctx.countWhere(…)`;
+  - `extractCursor` is removed: spread `ctx.columns` into the select; `keysetFilter` and `scopeFilter` → `ctx.where(…)`, for the counter use `ctx.countWhere(…)`;
     `skip` is now always a number;
   - `nullsLast` is removed: empty values are determined by `column.notNull`, and always go at the end; a column from another table needs `nullable`; time columns need
     `precision: 3`;
@@ -842,7 +842,7 @@ Details: [docs/sessions.md](docs/sessions.md).
   - selects: `findItems` / `mapItem` / `findSelectedItems` → `table`, `id`, `search`, `scope`, `toItem` (or `load` / `byIds`); `selectedId`
     is no longer read, send `selectedIds`; what is selected by id now goes through permissions; the default size is now 20; wherever you had 100 or 200, set
     `limit`; garbage in `limit` gives the default size and a number outside 1–200 gives the nearest bound, not 400 (fix tests that expect 400); other
-    address parameters go through `filters`;
+    address parameters must be passed through `filters`;
   - failures: 400 `INVALID_QUERY` and `TOO_DEEP`; an invalid cursor or offset gives the first page, not 400.
 - The cursor format is unchanged. A tab open during the rollout may, on a list with empty values, skip rows until the list is reloaded:
   they have moved to the end.
@@ -890,10 +890,10 @@ Details: [docs/tables.md](docs/tables.md).
   - session and permission refusal is an HTTP response before opening, not a close code after it; your own "could not read the session" codes are not needed;
   - the server closes a revoked session itself (`close(channel, { code: 4000, where })`) instead of asking the tab to do it with a frame: tokens have no place in frames;
   - after 4401 and 4403 the client calls `onRefused` and tries again every 30–60 s: the refusal is enforced by `authorize`, not by the close code;
-  - `send` and `close` act only on their own pod. If there are several pods and you have no bridge of your own, use `createLiveBridge` from `/live/redis` (needs `ioredis`): after any break with Redis it closes the pod's sockets, and the screen is reread. A bridge with frame versions remains yours, and the close command goes through it too;
+  - `send` and `close` act only on their own pod. If there are several pods and you have no bridge of your own, use `createLiveBridge` from `/live/redis` (needs `ioredis`): after any break with Redis it closes the pod's sockets, and the screen is reread. A bridge with frame versions remains yours, and you must send the close command through it too;
   - new method `closeAll(code)` — close all sockets of the process;
   - pass the session id in `query` of `useLiveSocket`: a new session connects immediately, not after the refusal pause;
-  - with the Better Auth cookie cache, `authorize` checks the session row in the database;
+  - with the Better Auth cookie cache, `authorize` must check the session row in the database;
   - the package answers with `pong`: remove your own reply in `message`; to send something after it, use `onMessage`;
   - client frames beyond 10 in one go and one per second do not get through;
   - an `Origin` of another host gets 403;
@@ -927,14 +927,14 @@ Details — [docs/telegram.md](docs/telegram.md).
 ### Test kit
 
 - `/test/unit`: unit test preload — no network, and a database only through `allowDatabase()`. **Replace your unit preload with `unitPreload()`**, leaving only your own environment in it. Attach it in the unit test script, not in `bunfig.toml`: from there it would close the network for integration tests too. Check:
-  - files with a real database call `allowDatabase()` and take the address from its response: the preload replaces `POSTGRES_URL`. Remove the "no database" skip (`describe.skipIf`) — without a database such a file now fails;
+  - files with a real database must call `allowDatabase()` and take the address from its response: the preload replaces `POSTGRES_URL`. Remove the "no database" skip (`describe.skipIf`) — without a database such a file now fails;
   - the database name ends in `_dev`, `_test` or `_w<N>`;
   - a test that reached Redis or the lane's storage over the network will fail: give it a test double or move it to integration tests;
   - `Bun.SQL` is closed too: a foreign address is refused, `Bun.sql` and a client without an address lead nowhere.
-- `/test/component`: component test preload, Nuxt runtime stubs and `mockNuxtRuntime`. **Delete your own import parsing.** Instead of a list of directories, auto-imports are taken from `.nuxt` (`nuxt prepare` is mandatory), the project's child components are now rendered for real, and `mockNuxtRuntime` is enough instead of your own "stub + mock" pair; pass your own stateful stub in `stubs`. testing-library `cleanup` and Pinia stay in your preload.
+- `/test/component`: component test preload, Nuxt runtime stubs and `mockNuxtRuntime`. **Delete your own import parsing.** Instead of a list of directories, auto-imports are taken from `.nuxt` (`nuxt prepare` is mandatory), the project's child components are now rendered for real, and `mockNuxtRuntime` is enough instead of your own "stub + mock" pair; pass your own stateful stub in `stubs`. Keep testing-library `cleanup` and Pinia in your preload.
   - Stubs through `globalThis` (`Object.assign(globalThis, { reloadNuxtApp, useState })`) have no effect where the name is supplied by an import. Move the Nuxt runtime into `mockNuxtRuntime`, and a library name (`useWebSocket`, `useIntervalFn`) into `mock.module` of the library itself. `defineNuxtPlugin` and `defineNuxtRouteMiddleware` do not need stubbing. `/tables` and `/operations/client` also get `$fetch` from `mockNuxtRuntime`.
   - Child components are imported as in the build, even those replaced in `global.stubs`. If the chain contains `@nuxt/ui/components/prose` or another library module with `#imports`, replace it with `mock.module` before importing the page.
-- `/test/e2e`: `standTest` — the browser does not go beyond the test stand and the test fails on page errors; `criticalPathBudget` — measurement of the critical path. **Replace your copies.** Tests with `console.error` calls that are triggered on purpose name them in `expectedErrors`, foreign addresses in `allow`. A refusal by your own server to a resource or a socket does not need to be named. Synchronous `<script src>` now counts toward the JS budget: the ceiling may have to be raised.
+- `/test/e2e`: `standTest` — the browser does not go beyond the test stand and the test fails on page errors; `criticalPathBudget` — measurement of the critical path. **Replace your copies.** Tests with `console.error` calls that are triggered on purpose must name them in `expectedErrors`, and foreign addresses must be listed in `allow`. A refusal by your own server to a resource or a socket does not need to be named. Synchronous `<script src>` now counts toward the JS budget: the ceiling may have to be raised.
 
 Details — [docs/tests.md](docs/tests.md).
 
@@ -1034,7 +1034,7 @@ Details — [docs/tests.md](docs/tests.md).
   of the previous build returned 502 after five seconds, and this was visible only on production.
 - `stack.deployGuard.theme.font`: the app font on the «Страница не загрузилась» and «Браузер устарел» screens.
 - Guards no longer fail on an `import` from `package.json`.
-- The `serverModules` guard: entries from `entries` are now as narrow as `index.ts`, only `export { … } from './…'`. And they do not
+- The `serverModules` guard: entries from `entries` must now be as narrow as `index.ts`: only `export { … } from './…'` is allowed. And they must not
   pull in `@better-auth/*`, `@nuxt/*`, `nitropack` or virtual modules `#…`, in addition to what was already forbidden.
 - Sentry and the log: the Telegram bot token, the Mini App launch string (`tgWebAppData`), the `initData` and Telegram Login signatures and the query of outgoing requests
   no longer get into events or into lines of the server `createLogger`. The browser does not send the page URL fragment at all.
@@ -1048,7 +1048,7 @@ Details — [docs/tests.md](docs/tests.md).
 - `ignoreNetworkErrors` also silences a network failure through `$fetch` («<no response> Failed to fetch»). An expired deadline and a cancellation remain events.
 - `stack.deployGuard.oldChunksFrom` — for projects without a CDN: files of past builds that are not in the image are served by the server from a public bucket
   to which the rollout publishes chunks. A tab opened before the rollout keeps working without a reload.
-- The `oldChunks` guard: a project has either a CDN or `oldChunksFrom` with publishing to the same bucket. A project with neither will turn red after the update:
+- The `oldChunks` guard: a project must have either a CDN or `oldChunksFrom` with publishing to the same bucket. A project with neither will turn red after the update:
   set `oldChunksFrom` or `oldChunks: { skip: 'причина' }`.
 - `laneContract: { telegram: { NUXT_TELEGRAM_TOKEN: 'причина' } }` — the bot token is left to the lane on purpose.
 

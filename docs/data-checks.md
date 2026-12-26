@@ -58,12 +58,12 @@ What a Sentry event arrives about:
 Each piece of news gets its own issue: a fourth row does not get lost in the open issue of the three old ones. If the same rows come back, the former issue reopens. The result of a run
 is stored in the job (`pgboss.job.output`) and as a line in the log: how many questions were asked, how many rows where, what has no answer.
 
-- **`id` is the row key, not an email or a name:** it goes to Sentry. The package does not read the other columns of the query, takes from a database error only the text without
+- **`id` must be the row key, not an email or a name:** it goes to Sentry. The package does not read the other columns of the query, takes from a database error only the text without
   row values, and does not accept an `id` with a space or `@`. If the key is named differently — `select key as id`; if it is made of two columns, concatenate them:
   `order_id || ':' || user_id as id`.
-- **A question about what cannot happen.** Filter out by age the rows that background work is still finishing (`created_at < now() - interval '1 hour'`), a whole legitimate case
+- **A question must be about something that can never legitimately happen.** Filter out by age the rows that background work is still finishing (`created_at < now() - interval '1 hour'`), a whole legitimate case
   with a condition in `where`, a single row in `except` with a reason.
-- The package asks in read-only mode: the database itself rejects a write inside a question. A question gets 10 seconds; a custom deadline is `deadlineMs`, less than the client's
+- The package asks in read-only mode: the database itself rejects a write inside a question. A question gets 10 seconds; to set your own deadline, use `deadlineMs`; it must be less than the client's
   query timeout (60 seconds). A broken or slow question does not hinder the others.
 - The question's name is part of the data: the past answer is stored under it. Rename it and all its rows are new again.
 - Two schedules with different lists do not interfere with each other; two servers running together will report a row once.

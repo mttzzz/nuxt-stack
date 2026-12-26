@@ -54,7 +54,7 @@ tests), the path in the JSON and in the console. One per cause, not per place; a
   (an element with `data-testid`, a menu, a request, a pair of colors), and a shared component can be recorded this way too.
 - An entry that a full run did not encounter: the run asks to remove it, and with `--update` removes it itself. A full run is all tests with no filtering and no failures, or a walk
   without `--quick` and `--only`. A run does not touch entries that are not its own (`by`).
-- An element there is no point in measuring (a map, a third-party widget) is marked `data-inspect-ignore`.
+- Mark an element there is no point in measuring (a map, a third-party widget) with `data-inspect-ignore`.
 
 ## Portal crawl — `nuxt-stack inspect`
 

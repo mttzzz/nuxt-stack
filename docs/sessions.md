@@ -110,7 +110,7 @@ betterAuth({
 - Tabs of the previous build still call `/revoke-other-sessions`, and the Better Auth client does not throw on a refusal, so the old code will show success on a 404. If the page
   moves to `revokeOthers` in this same release, name the endpoint in `open` for one release — the constant `REVOKE_OTHER_SESSIONS_PATH`. If there is «sign in as», do not
   postpone closing the endpoint: from it, this endpoint ends the person's device sessions bypassing `assertOwnVisit`.
-- Without [`portal()`](sign-in.md#what-responds-to-the-outside--portal), endpoints are closed by a list: `disabledPaths: [...CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH]`.
+- Without [`portal()`](sign-in.md#what-responds-to-the-outside--portal), you must close the endpoints yourself with a list: `disabledPaths: [...CLOSED_AUTH_PATHS, REVOKE_OTHER_SESSIONS_PATH]`.
   `CLOSED_AUTH_PATHS` holds other devices' tokens, `/update-user` and all of `/admin/*` except «sign in as» and exiting it; it will not close an endpoint of a new version.
 - The limit is enforced from a hook: `databaseHooks: { session: { create: { after: (s) => sessions.evictOldest(s.userId, 3) } } }`.
 

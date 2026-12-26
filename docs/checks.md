@@ -1,7 +1,7 @@
 # Lint, format and types
 
-All projects have the same commands and the same rules, and all code is checked: "green" in one means the same as in another. In a project on this package the `checkScripts`, `lintConfig` and `formatConfig` guards
-enforce this; the others take the same by copying.
+All projects must have the same commands and the same rules, and all code must be checked: "green" in one means the same as in another. In a project on this package the `checkScripts`, `lintConfig` and `formatConfig` guards
+enforce this; in the others, copy the same setup by hand.
 
 ## All checks in one go: `nuxt-stack check`
 
@@ -46,7 +46,7 @@ one for both suites.
 
 ### `result.json`
 
-The field names are a contract: programs rely on them, they change only with a major version.
+The field names are a contract: programs rely on them, so change them only with a major version.
 
 | Field     | What it holds                                                                                                                       |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -96,12 +96,12 @@ Types — according to the project's setup:
 - **`lint:fix` without `--fix-suggestions`**: that flag changes behaviour. It closes a forgotten `await` with the word `void`, and the check still waits for nothing; it turns a
   `{ ...item, id }` copy in `map` into `Object.assign(item, { id })`, and the original object changes.
 - Add your own to the end of the shared command, via `&&`: `… && bun run typecheck:packages`.
-- Pre-push (`lefthook.yml`) unconditionally runs `nuxt-stack check`, or `fmt:check`, `lint`, `typecheck` and `lint:vue` separately. The last one goes after
-  `typecheck`: that one rebuilds `.nuxt`. For a push that bypasses the hook, they go in the command without which nothing is rolled out.
+- Pre-push (`lefthook.yml`) must unconditionally run `nuxt-stack check`, or `fmt:check`, `lint`, `typecheck` and `lint:vue` separately. The last one must go after
+  `typecheck`: that one rebuilds `.nuxt`. For a push that bypasses the hook, put them also in the command without which nothing is rolled out.
 - **Pin the format to the machine that has all the files:** `LANE_PLACE=<machine> sh scripts/hook-run.sh bun run check` (or `bun run fmt:check`). `AGENTS.md` and `docs/` do not travel to a copy on
   another machine, and `fmt:check` itself is green there whatever their format. The same goes for any step that reads documents.
 - **`@types/bun`: 1.5.0 or higher.** With the 1.4 types `expect(…).rejects` and `.resolves` return nothing, and `await-thenable` asks you to remove a needed `await`.
-- `eslint`, `prettier`, `oxlint`, `oxfmt`, `vue-tsc` are not needed. `@mttzzz/vue-typecheck` is the same version everywhere, the guard names it: `v0.3.1`.
+- `eslint`, `prettier`, `oxlint`, `oxfmt`, `vue-tsc` are not needed. `@mttzzz/vue-typecheck` must be the same version everywhere, the guard names it: `v0.3.1`.
 
 ## Lint rules
 
@@ -125,14 +125,14 @@ linted more weakly.
 `"extends": ["./oxlint.base.json", "./oxlint.program.json"]`. It allows `no-console` and `no-await-in-loop`: printing is the program's response, and polling with a pause and steps taken one
 after another are its job. On a Nuxt server both rules catch real problems, it is not needed there.
 
-**Shared rules are not relaxed.** Making them stricter and tailored to your code is allowed: an import ban, a list of allowed names. A rule that is removed or lowered to `warn` the guard asks you to restore or
+**Do not relax the shared rules.** Making them stricter and tailored to your code is allowed: an import ban, a list of allowed names. A rule that is removed or lowered to `warn` the guard asks you to restore or
 to name with a reason: `lintConfig: { weakened: { 'no-console': 'службы в services/ печатают ответ' } }`; remove the rule itself in `overrides` for the directory that needs it, not
-for the whole project. The guard does not see relaxation through a setting (`"threshold": 400`). `typescript/no-unsafe-type-assertion` is strict for everyone: foreign JSON is parsed with a schema or
+for the whole project. The guard does not see relaxation through a setting (`"threshold": 400`). `typescript/no-unsafe-type-assertion` is strict for everyone: parse foreign JSON with a schema or
 a check, not with `as`.
 
 **`.vue` is checked by two commands.** `bun lint --type-aware` (Bun 1.5) runs only the syntactic rules there: it will not name a forgotten `await` in a component and
 does not say so. The rest are run by `lint:vue` — by the same `.oxlintrc.json`, in `<script>` blocks. It cannot be disabled with a line: `bun lint` would consider
-the comment unnecessary. Code that needs an exception is kept in `.ts`.
+the comment unnecessary. Keep code that needs an exception in `.ts`.
 
 **All code is checked, tests and scripts too.** You may exclude `node_modules`, `.nuxt`, `.output`, `dist`, `.tmp`, `.lane`, `.data`, `drizzle`, `**/*.md`;
 anything else — with a reason: `lintConfig: { ignored: { 'vendor/**': 'копия чужого кода, правят её там' } }`. In `test/`, `tests/`, `scripts/`, `*.test.ts` and `*.test.tsx` the shared
@@ -141,7 +141,7 @@ config removes only what is normal there: `no-await-in-loop`, `no-console`, `no-
 
 ## Format
 
-`.oxfmtrc.json` has no inheritance mechanism: the file stays in the project and repeats `src/test/guards/oxfmtrc.json`. Your own `ignorePatterns` and `overrides` elements and new
+`.oxfmtrc.json` has no inheritance mechanism: keep the file in the project and make it match `src/test/guards/oxfmtrc.json`. Your own `ignorePatterns` and `overrides` elements and new
 keys are allowed.
 
 ## How to migrate a project
@@ -153,5 +153,5 @@ keys are allowed.
    its argument (write `expect(x).toEqual<unknown>(y)`), `new Set(…)` ends up with an array type, a needed `as unknown` disappears. If it asks to remove `'a' as Kind`
    inside `reactive({ … })`, the type would narrow to a string: write `reactive<Form>({ … })`.
 4. Unneeded `oxlint-disable` comments: `bun <package>/scripts/drop-unused-directives.ts` from the project root, where `<package>` is a copy of this repository.
-5. The rest is fixed by editing code. A disable in a line comes with a reason.
-6. The cleanup does not change behavior. If you found a bug in the code, make a separate commit.
+5. Fix the rest by editing the code. Every inline disable must have a reason.
+6. The cleanup must not change behavior. If you found a bug in the code, make a separate commit.

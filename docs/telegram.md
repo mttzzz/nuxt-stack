@@ -11,7 +11,7 @@ export const telegram = createTelegram(() => {
 })
 ```
 
-- `send(html)` does not throw and returns `{ status: 'sent' | 'skipped' }` or `{ status: 'failed', reason }`. Interpolations go through `telegram.escape`.
+- `send(html)` does not throw and returns `{ status: 'sent' | 'skipped' }` or `{ status: 'failed', reason }`. Pass every interpolated value through `telegram.escape` yourself.
   Anything longer than 4096 characters is truncated, tags and `&amp;` stay intact. Link preview is off.
 - An empty token or chat gives `skipped` and one log line per process: this is how the lane and the test stand stay silent.
 - One deadline for the whole send, 10 seconds by default (`{ budgetMs }`). There is one retry, on a new connection, if the connection failed before the response;

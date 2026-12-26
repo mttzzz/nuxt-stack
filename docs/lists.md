@@ -63,7 +63,7 @@ endpoint. If another service builds the page, use `parseListQuery(query, options
 
 - **Name the columns of the answer.** `...getColumns(users)` in a `select`, a relation without `columns` (`with: { manager: true }`) and a bare `.returning()` hand out
   the whole row, and the next private column of the table goes to everybody who reads the list.
-- **`fetch` adds the cursor columns** — `...ctx.columns` in the select. Forget it and you get an error on the very first page. They do not get into the response.
+- **Your `fetch` must add the cursor columns** — put `...ctx.columns` in the select. Forget it and you get an error on the very first page. They do not get into the response.
 - **Rows are reworked or completed by a second query** — return `{ keys, rows }`: `keys = await db.select(ctx.columns)…` with the order and
   `limit(ctx.take)`, `rows` however you like. The package does the cursor and the trimming by `keys`, and puts the rows into the order of `keys`, matching them by the field with the same name as the id has in
   the table (`id`). There may be several rows per key.
@@ -80,7 +80,7 @@ endpoint. If another service builds the page, use `parseListQuery(query, options
 - `numeric` and `bigint` that drizzle returns as a number (`mode: 'number'`, a custom type) are taken into the cursor by the package as the database's text: the far digits are not
   lost. A `bigint` id in `number` mode beyond 2^53 is an error on the very first page that has a continuation: `mode: 'bigint'` or `'string'` is needed.
 - Sorting by a subquery or an aggregate is `{ strategy: 'offset' }` (deeper than `maxDepth`, 10 000 by default, is a 400). Without `column` the order
-  is built by `fetch`: `.orderBy(мой_порядок, ...ctx.orderBy)`, and `ctx.orderBy` then holds only the tie-breaker by id.
+  must be built in your `fetch`: `.orderBy(мой_порядок, ...ctx.orderBy)`, and `ctx.orderBy` then holds only the tie-breaker by id.
 - Numbered pages are `mode: 'page'`: the request is `?page=`, the response `{ data, page, limit, lastPage, totalItems, extra? }`, `totalItems` is required.
   This is an offset too, and the depth limit applies: 10 000 by default (with 50 rows, pages up to the 201st open), further is a 400 `TOO_DEEP`.
   If you need deeper, set `maxDepth` on the sort: `{ column: orders.createdAt, maxDepth: 100_000 }`. `lastPage` is the last page that can be opened:

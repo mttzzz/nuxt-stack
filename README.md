@@ -128,7 +128,7 @@ Errors only: no tracing, no replay, no Crons. In dev and on `localhost` the SDK 
   it is checked by `reachesSentry(error, errorReportFilter)` from `/test/sentry`, together with the rules of the package itself.
 - Browser: events go through `/api/sentry-tunnel`; the server fills in the user and IP from the session that `/access` reads, and without `/access` from
   `event.context.user`. A deliberate 4xx from `createError` and API refusals about the session are not sent by themselves, only through the logger; a 403 from the API and a 503 from the gateway are
-  events. Pages whose environment cannot be fixed go to `client.disabledRoutes`. Browser and framework noise is silenced by a built-in list, network
+  events. In `client.disabledRoutes`, list the pages whose environment cannot be fixed. Browser and framework noise is silenced by a built-in list, network
   failures by `ignoreNetworkErrors`.
 - The browser SDK is a separate file. The page loads it after the first screen: when the tab becomes idle, but no later than two seconds after start, and on
   the first error immediately. Errors, console lines and logger calls that happened earlier are sent through it with their own time, stack and tags.
@@ -285,7 +285,7 @@ declare module '@mttzzz/nuxt-stack/access' {
 an error. Domains go in list order, and permissions within a domain alphabetically: JavaScript does not preserve the order of exports in a file. If you need your own order,
 sort, for example, by the list of labels. `allows(ability, user, …args)` is a check without an event.
 
-Roles and the database are typed with `PermissionKey`, which covers permissions only. **But in the user type `permissions` is `AbilityKey[]`**: permissions are derived from
+Roles and the database are typed with `PermissionKey`, which covers permissions only. **But in the user type, `permissions` must be declared as `AbilityKey[]`**: permissions are derived from
 abilities, abilities from the user, and with `PermissionKey[]` the types would close into a circle.
 
 ### Server
@@ -323,7 +323,7 @@ export default defineProtectedEventHandler(viewUsers, async (event) => {
 - **An endpoint without the wrapper checks neither the sign-in nor a ban.** The wrappers do not trust a ready-made `event.context.user`.
 - The request body is not buffered in memory and is read once: a second read is an error.
 - `isBanned` looks at what `read` returned: with Better Auth's `cookieCache` a block would take effect with a delay.
-- The user in `customSession` is read with `.catch(rethrowSessionReadFailure)` from `/better-auth`: otherwise a database failure leaves
+- Read the user in `customSession` with `.catch(rethrowSessionReadFailure)` from `/better-auth`: otherwise a database failure leaves
   `/api/auth/get-session` as an empty 500.
 - When the session could not be read, one line per minute is logged with the number of skipped ones: warn if the cause is in the database, and error if it is in the code. For your own log, use
   `onReadFailure`.
@@ -430,7 +430,7 @@ await guestAccess({
 ```
 
 `guestAccess` calls every build route under `/api/**` as a guest and requires 401 `UNAUTHORIZED`. It takes the routes from
-`.output/server-routes.json`, which `stack.access` writes. Everything open is listed in `open`: status and reason; an extra entry is also an error.
+`.output/server-routes.json`, which `stack.access` writes. List everything open in `open`, with its status and reason; an extra entry is also an error.
 An entry `/api/files/**` opens everything under the prefix, but if the build has the catch-all `[...key].ts` itself, only that.
 
 `accessTable` does the same with every role, with its own record and with another's, and asks the database what the request changed — [docs/access.md](docs/access.md).
@@ -499,7 +499,7 @@ export default jobs.plugin(() => {
 Production takes jobs; dev does with `NUXT_WORKERS=1`, the test server never. Only a release with `NUXT_JOBS_SCHEDULE=1` runs schedules. **Never change the
 bus name:** rows of the former name will stay in the database, and every tick will run twice.
 
-A second deployment of the same image that only sends jobs also passes `consumes: () => false` to `createJobs`: it has no consumers,
+In a second deployment of the same image that only sends jobs, you must also pass `consumes: () => false` to `createJobs`: it then has no consumers,
 supervision or schedules, it does not change queue settings, and its readiness does not wait for the bus.
 
 **One event per failed job**, within 15 seconds. Copies of failed jobs are collected by the service queue `<bus name>.lost`, and
@@ -536,7 +536,7 @@ await migrate({ steps: [pgBossSchema({ name: 'my-app' })] })
 Under one lock: drizzle migrations, then the steps. The step installs the pg-boss schema from scratch or upgrades it to the version of the installed package. A database with a
 newer schema (the image was rolled back) is left untouched.
 
-**A major pg-boss schema version is raised in two rollouts:** first the version that can work on the newer schema, then the one that changes it. Otherwise
+**Raise a major pg-boss schema version in two rollouts:** first the version that can work on the newer schema, then the one that changes it. Otherwise
 a rolled-back image will not start.
 
 ## Storage
@@ -613,8 +613,8 @@ deadline longer than the pod's grace period, a second copy of Vue, a drizzle fil
 [there is no need to fix them all at once](docs/defaults.md#adopt-without-fixing-everything-at-once).
 
 `serverModules` enforces the server layers: the platform (`shared/` and `server/` outside modules), modules above it, and above them those that assemble them. An import, a
-type import too, leads only downward: otherwise modules close into a cycle through `server/utils`. Routes, plugins, middleware and Nitro tasks stand above
-the modules by their location. Any other file that uses a module is named in `above`, and nothing from below imports it any more. This does not
+type import too, must lead only downward: otherwise modules close into a cycle through `server/utils`. Routes, plugins, middleware and Nitro tasks stand above
+the modules by their location. Any other file that uses a module must be listed in `above`, and after that nothing below may import it. This does not
 overlap with `routeShape.glue`: that one holds routes that have their own logic.
 
 The `publicPages` guard holds the list of open pages with reasons, like `guestAccess` for endpoints:
@@ -643,7 +643,7 @@ The key is a page file or an address from `stack.access.publicPages`. It goes re
 | `nuxt-stack prepare`                               | `nuxt prepare`, but only when `.nuxt` would change from it                                                                             |
 | `nuxt-stack test:server`, `test:down`              | keep the test stand up between runs; stop any                                                                                          |
 | `nuxt-stack inspect`                               | [inspect every portal page on the stand](docs/inspect.md#portal-crawl--nuxt-stack-inspect)                                             |
-| `nuxt-stack publish-assets`                        | upload the build chunks to the bucket; working directory is `.output`                                                                  |
+| `nuxt-stack publish-assets`                        | upload the build chunks to the bucket; run it from `.output`                                                                           |
 | `nuxt-stack split-output <.output> <куда> [слоёв]` | split the build into image layers                                                                                                      |
 | `nuxt-stack data-checks [server/checks.ts]`        | ask [questions about the data](docs/data-checks.md) of the database from `POSTGRES_URL`; read-only                                     |
 | `nuxt-stack compare <адрес сайта>`                 | [whether the build will give a visitor something different](docs/release.md) than the production site: exit code 0 means the same      |

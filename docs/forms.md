@@ -39,7 +39,7 @@ const { mutate: save, isPending } = useMutation({
 
 - **`record`**: the record from the query cache or the row from a fresh list by `id`, not a snapshot taken on click: a snapshot does not update. If the `id` changes,
   the form is filled anew. If the record disappears, the form stays as it is: a coworker's change took it out of the query results. A window that both creates and edits
-  decides which at opening time, not by whether a record is present: otherwise «Сохранить» would create a duplicate.
+  must decide which at opening time, not by whether a record is present: otherwise «Сохранить» would create a duplicate.
 - **`id`**: the record key, if it is not `id`: `id: (row) => row.projectId`. For a single record, such as settings, use `id: () => 'settings'`.
 - **`fields`**: the form fields built from the record; without a record, an empty form, and the same for a «создать» window. A date, a list and a nested object are compared by
   content. Do not put a random row key (`key: crypto.randomUUID()`) here: the list would look changed on every read.
@@ -52,7 +52,7 @@ const { mutate: save, isPending } = useMutation({
 - **`changes()`**: the same changes, without sending; an empty object means there is nothing to save. A field cleared to `undefined` is sent as `null`. An endpoint
   that checks `updatedAt` will also accept the whole record, `{ ...form.state, updatedAt }`: untouched fields in `state` are already fresh. This is simpler when
   the server validates fields together.
-- A «создать» window sends `form.state`, not `changes`: a value filled in by default is not an edit, and the endpoint would not receive it.
+- A «создать» window must send `form.state`, not `changes`: a value filled in by default is not an edit, and the endpoint would not receive it.
 - `UEditor` with a `placeholder` appends an empty paragraph already on opening if the text does not end with a paragraph but with a list, table or image. The field
   would look changed with no person involved, and the form would send it over someone else's edit. After a save from the editor the text is stable, so check
   records that arrived through import or the API: `isChanged` after opening must be `false`.
@@ -64,7 +64,7 @@ const { mutate: save, isPending } = useMutation({
   otherwise the person's choice will revert to the previous one.
 - **`isChanged`**: whether there is anything to save. A button with `:disabled="!form.isChanged.value"` will not let the person press «Сохранить» without edits; if people are used to
   it simply closing the window, do not add this.
-- A field calculated from others (a term from dates) is a `computed`, not a `watch`: the form will take a write from a `watch` into `state` as typed input.
+- A field calculated from others (a term from dates) must be a `computed`, not a `watch`: the form will take a write from a `watch` into `state` as typed input.
 - A form component that copies the initial state into itself will not see new data, and its copy, poured back into `form.state` on submit,
   will revert the coworker's fields to their previous values. Give the fields `form.state` itself.
 
@@ -141,7 +141,7 @@ assertNotStale(current?.updatedAt, updatedAt)
 
 - **`.partial()` in zod does not remove `.default()`.** `schema.partial().parse({ name })` will also return the defaults of the other fields, and editing one field
   will reset them. In the edit schema use `.optional()`, and let the database column hold the default.
-- **A field missing from the endpoint's schema is silently dropped by zod**, and the form will answer «сохранено». The endpoint and the form share one schema; the test is a table-driven "every
+- **A field missing from the endpoint's schema is silently dropped by zod**, and the form will answer «сохранено». The endpoint and the form must share one schema; cover this with a table-driven test: "every
   form field is saved".
 - If an endpoint writes to two tables, check the version of both records: the `updatedAt` of one will not notice an edit of the second made on another page.
 - Without `updatedAt` in the body there is no check: the same endpoint works for a switch in a table.

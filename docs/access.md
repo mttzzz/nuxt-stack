@@ -55,7 +55,7 @@ Rights are not as declared:
 The table: .tmp/access-table.txt
 ```
 
-The rest is the table in `__snapshots__`, one line per endpoint. When rights change, the line shows in the diff, and the new table is recorded deliberately:
+The rest is the table in `__snapshots__`, one line per endpoint. When rights change, the line shows in the diff, and you must record the new table yourself, as a deliberate step:
 `bun test … --update-snapshots`.
 
 ```

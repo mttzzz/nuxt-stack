@@ -1,48 +1,48 @@
 # Interface — Nuxt UI components
 
-A screen is built from Nuxt UI components. A custom one is allowed only when Nuxt UI has nothing of the kind, and after the project owner agrees. Before writing your own,
+Build every screen from Nuxt UI components. A custom one is allowed only when Nuxt UI has nothing of the kind, and after the project owner agrees. Before writing your own,
 open the documentation for the version the project uses. Change the look through the theme (`app/app.config.ts`) and `:ui`, not with your own CSS on top of a component's parts.
 
 A custom element also means keyboard, focus, screen reader, dark theme and phone support, which you will have to build and maintain yourself.
 
 ## What to replace with what
 
-| Custom                                                    | Nuxt UI                                                                               |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `<button>`, a link styled as a button                     | `UButton`; a whole row or tile — `UButton variant="ghost"` or `"link"` with a slot    |
-| a switch made of buttons, `role="radiogroup"`             | `UToggleGroup`; page sections — `UTabs :content="false"`                              |
-| choice cards, `<input type="radio">`                      | `URadioGroup variant="card"` or `"table"`                                             |
-| `<input type="checkbox">`, a list with checkboxes         | `UCheckbox`, `UCheckboxGroup`; with search — `USelectMenu multiple`                   |
-| `<table>`                                                 | `UTable`; a list from the server — [`DataTable`](tables.md#the-list-table)            |
-| a bar with a percentage width, `role="progressbar"`       | `UProgress`; several parts — `UProgressGroup`                                         |
-| a field with «+» and «−», `<input type="number">`         | `UInputNumber`                                                                        |
-| `<input type="date">`, a custom calendar                  | `UInputDate`, `UCalendar`                                                             |
-| `<input type="range">`, `role="slider"`                   | `USlider`                                                                             |
-| tags in a field                                           | `UInputTags`                                                                          |
-| a hidden `<input type="file">` and a file drop area       | `UFileUpload`: for your own button — the slot with `open()`, the drop area is its own |
-| `<details>`, «Показать ещё»                               | `UCollapsible`, `UAccordion`                                                          |
-| `<dialog>`, a custom layer, `role="dialog"`               | `UModal`, `USlideover`, `UPopover`                                                    |
-| `animate-pulse` on a `div`                                | `USkeleton`                                                                           |
-| a chart made of `div`s, your own SVG or `UChart`          | Unovis (`@unovis/vue`) — an exception to the rule, see below                          |
-| a browser tooltip, `title`                                | `UTooltip`, its text as `aria-label` for a bare icon; guard `browserTooltips`         |
-| `confirm()`, `alert()`                                    | `UModal` via `useOverlay`                                                             |
-| a card made of a `div` with your own class                | `UCard`, the look goes in the theme; clickable as a whole — `UPageCard`               |
-| a metric tile                                             | `UPageCard`                                                                           |
-| notice box, empty list, person with an avatar, error page | `UAlert`, `UEmpty`, `UUser`, `UError`                                                 |
-| a header and page menu made of `div`s and links           | `UDashboardGroup`, `UDashboardSidebar`, `UDashboardNavbar`, `UNavigationMenu`         |
-| a sign-in page                                            | [`/sign-in/form`](sign-in.md)                                                         |
+| Custom                                                    | Nuxt UI                                                                                                          |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `<button>`, a link styled as a button                     | `UButton`; a whole row or tile — `UButton variant="ghost"` or `"link"` with a slot                               |
+| a switch made of buttons, `role="radiogroup"`             | `UToggleGroup`; page sections — `UTabs :content="false"`                                                         |
+| choice cards, `<input type="radio">`                      | `URadioGroup variant="card"` or `"table"`                                                                        |
+| `<input type="checkbox">`, a list with checkboxes         | `UCheckbox`, `UCheckboxGroup`; with search — `USelectMenu multiple`                                              |
+| `<table>`                                                 | `UTable`; a list from the server — [`DataTable`](tables.md#the-list-table)                                       |
+| a bar with a percentage width, `role="progressbar"`       | `UProgress`; several parts — `UProgressGroup`                                                                    |
+| a field with «+» and «−», `<input type="number">`         | `UInputNumber`                                                                                                   |
+| `<input type="date">`, a custom calendar                  | `UInputDate`, `UCalendar`                                                                                        |
+| `<input type="range">`, `role="slider"`                   | `USlider`                                                                                                        |
+| tags in a field                                           | `UInputTags`                                                                                                     |
+| a hidden `<input type="file">` and a file drop area       | `UFileUpload`: for your own button — the slot with `open()`, for the drop area, use the component's built-in one |
+| `<details>`, «Показать ещё»                               | `UCollapsible`, `UAccordion`                                                                                     |
+| `<dialog>`, a custom layer, `role="dialog"`               | `UModal`, `USlideover`, `UPopover`                                                                               |
+| `animate-pulse` on a `div`                                | `USkeleton`                                                                                                      |
+| a chart made of `div`s, your own SVG or `UChart`          | Unovis (`@unovis/vue`) — an exception to the rule, see below                                                     |
+| a browser tooltip, `title`                                | `UTooltip`, its text as `aria-label` for a bare icon; guard `browserTooltips`                                    |
+| `confirm()`, `alert()`                                    | `UModal` via `useOverlay`                                                                                        |
+| a card made of a `div` with your own class                | `UCard`, the look goes in the theme; clickable as a whole — `UPageCard`                                          |
+| a metric tile                                             | `UPageCard`                                                                                                      |
+| notice box, empty list, person with an avatar, error page | `UAlert`, `UEmpty`, `UUser`, `UError`                                                                            |
+| a header and page menu made of `div`s and links           | `UDashboardGroup`, `UDashboardSidebar`, `UDashboardNavbar`, `UNavigationMenu`                                    |
+| a sign-in page                                            | [`/sign-in/form`](sign-in.md)                                                                                    |
 
 ## Pitfalls
 
 - `UTable`: `table-fixed` does not hold widths under a grouped header, set them on the leaf columns. The background of pinned cells in the theme
   is translucent. `virtualize` is read once, on creation.
 - The package has already neutralized the mouse wheel over a number field: `disableWheelChange` and your own handlers are not needed.
-- The package makes `UTooltip` a narrow column. The text is a phrase, not a paragraph: a long explanation belongs in `UPopover`, which also opens on tap.
+- The package makes `UTooltip` a narrow column. The text must be a phrase, not a paragraph: a long explanation belongs in `UPopover`, which also opens on tap.
   On a phone the tooltip does not appear at all, so show important things on the page.
 - `UToggleGroup`: a second click on the selected item clears the selection, and `required` does not change that. Where something is always selected, use
   `:model-value` and `@update:model-value`, whose handler ignores an empty value, instead of `v-model`.
-- `UFileUpload`: a dragged file of the wrong type is discarded silently, report it in `@reject`. `accept` does not check what was chosen in the dialog, your own
-  type check stays. Without `reset` the same file cannot be chosen a second time.
+- `UFileUpload`: a dragged file of the wrong type is discarded silently, report it in `@reject`. `accept` does not check what was chosen in the dialog, so keep your own
+  type check. Without `reset` the same file cannot be chosen a second time.
 - `UDashboardGroup` takes the whole screen and does not scroll by itself: a page on a plain `div` inside it gets cut off at the bottom. Put the content in
   `UDashboardPanel`, and a card or table placed directly in its `body` needs `shrink-0`, or it gets squashed.
 - A button in the flow below a field loses the click: the press takes focus away from the field, the error text disappears, and the button moves out from under the finger. Reserve the space
@@ -98,7 +98,7 @@ A custom element also means keyboard, focus, screen reader, dark theme and phone
 - Round a sum of fractional numbers before comparing: 0.1 + 0.2 is greater than 0.3, and the form will show an excess that does not exist.
 - `UInputNumber` emits the number only on leaving the field. A total that is calculated during typing has to follow `@input`.
 - `UAlert` placed directly in a scrolling `flex` column gets squashed and loses its second line, as `UCard` does: `shrink-0` is needed.
-- In a `UPageCard` with `to`, the link itself has zero size: a test clicks the card, not the `<a>`.
+- In a `UPageCard` with `to`, the link itself has zero size: a test must click the card, not the `<a>`.
 - A calendar and `UInputNumber` inside a modal make the page heavier even while the modal is closed: make its content a separate component loaded via `Lazy…`.
 - `UStepper`: name the open step in the page heading. reka-ui writes its own «Step 2 of 5» line for the screen reader in English, the package hides it.
 - `UEditor` with `content-type="markdown"` loses tables and expands `<details>`: do not use it to show someone else's markdown.
@@ -115,7 +115,7 @@ A custom element also means keyboard, focus, screen reader, dark theme and phone
   text nearby.
 - `UCard` puts the content in its own box, and a sticky header inside stops sticking. Make a flat body with a theme variant, not with your own `div`.
 - `UError` takes its text from the error, and for a 404 it is English: pass your own words.
-- `USelectMenu` with a hundred items or more goes with `virtualize`: without it every checkbox re-renders the whole list. It assigns the row height rather than
+- `USelectMenu` with a hundred items or more must have `virtualize`: without it every checkbox re-renders the whole list. It assigns the row height rather than
   measuring it, so keep the title there to one line and show it in full in a tooltip.
 - A replacement changes the markup: move tests that look for `button` or `table` by tag to role and name.
 - `UTable` is heavy: about 30 KB gzip on a page that did not have it yet.
@@ -123,10 +123,10 @@ A custom element also means keyboard, focus, screen reader, dark theme and phone
 
 ## Charts — Unovis
 
-Unovis (`@unovis/ts`, `@unovis/vue`) draws all charts, not `UChart` and not custom markup. Everything around a chart (card, toggles, period,
-empty state) comes from Nuxt UI.
+Draw all charts with Unovis (`@unovis/ts`, `@unovis/vue`), not with `UChart` or custom markup. Everything around a chart (card, toggles, period,
+empty state) must come from Nuxt UI.
 
-- A chart is a separate component loaded through `Lazy…`. With a regular import on a page, neighboring screens get its weight too: `NuxtLink` prefetches them.
+- Make each chart a separate component and load it through `Lazy…`. With a regular import on a page, neighboring screens get its weight too: `NuxtLink` prefetches them.
 - Import piece by piece: `@unovis/vue/components/stacked-bar`, `@unovis/vue/containers/xy-container`. Importing from the package root pulls extras into the build, for example
   the maps worker file: the page does not download it, but it still goes into the image and the bucket.
 - A bar cannot be selected from the keyboard: the same choice needs a regular toggle next to the chart.
@@ -147,7 +147,7 @@ In a Nuxt UI project the package itself keeps the shell (`UDashboardGroup`), mod
 keyboard does not cover the field, the header does not slide past the edge, nothing lies under the notch or the bar at the bottom. It appends
 `viewport-fit=cover` to `viewport`; the rest of the line is yours.
 
-- **Your own elements at the screen edge** (`fixed`, a window with its own height) use the same variables: `--view-top` and `--view-h` instead of `0` and `100dvh`, `--safe-left`,
+- **Your own elements at the screen edge** (`fixed`, a window with its own height) must use the same variables: `--view-top` and `--view-h` instead of `0` and `100dvh`, `--safe-left`,
   `--safe-right`, `--safe-bottom` instead of `env(safe-area-inset-*)`. `h-screen`, `100dvh`, `min-h-svh` in the shell and in modals will end up under the keyboard.
 - **Home Screen icon** opens the page it was added from, as long as the manifest has no address. Put `public/site.webmanifest` with
   `id`, `start_url` and `scope` equal to `/`, `name`, `short_name`, `display: standalone` and icons, and a link to it in `app.head.link`.
@@ -165,7 +165,7 @@ keyboard does not cover the field, the header does not slide past the edge, noth
   is stronger than `max-width`.
 - `@container` on the shell resets the scroll of the tables inside in WebKit.
 - **A modal from the mobile menu** (search) is drawn by iOS under the menu itself: close the menu first.
-- **A list pinned to the bottom** (a conversation) also watches the height of its scroll window: the keyboard changes it. On rotation iOS sends `scroll`
+- **A list pinned to the bottom** (a conversation) must also watch the height of its scroll window: the keyboard changes it. On rotation iOS sends `scroll`
   before `ResizeObserver` fires: while the sizes differ from the ones the observer saw, do not count it as leaving the bottom.
 - **A phone in landscape is wider than 768 px**, so `max-width: 767px` gives it the desktop layout, while about 160 px remain with the keyboard up. Choose a full-screen window
   by `(max-width: 767px), (pointer: coarse) and (max-height: 500px)`.
@@ -175,7 +175,7 @@ keyboard does not cover the field, the header does not slide past the edge, noth
 - `maximum-scale=1` and `user-scalable=no` can be removed: they prevent zooming the page on Android, and the iPhone, which without them would zoom in on
   a field with small text, is stopped by the package itself.
 - Your own `compoundVariants` in the `modal`, `slideover` and `toaster` theme come before the default ones. Change position and height in `:ui` in place.
-- **The project handles the insets itself** (an app inside a messenger, its own shell): `stack: { mobile: false }`.
+- **If the project handles the insets itself** (an app inside a messenger, its own shell), set `stack: { mobile: false }`.
 - The status bar of the Home Screen app follows the theme. A known leftover: on an iPad where someone typed before the theme change, it keeps the previous color until restart.
 - Headless Chromium can show the system zones too: `Emulation.setSafeAreaInsetsOverride({ insets: { left, right, bottom } })` over CDP. Only real WebKit
   shows the keyboard.
@@ -188,7 +188,7 @@ What is not on the list is not an exception: custom work only after the project 
 - **Thin scrollbar:** Nuxt UI has no such look, the [package](defaults.md) draws it. You do not need your own.
 - **Viewing and editing an image:** zooming and panning the frame, a mask canvas, placing stress marks by clicking a letter, an image with a placeholder and
   a failure icon, a tile with a video frame.
-- **Audio player** with a waveform; also, as a separate item, a drawn character. The buttons, speed and seeking around them come from Nuxt UI.
+- **Audio player** with a waveform; also, as a separate item, a drawn character. The buttons, speed and seeking controls around them must come from Nuxt UI.
 - **Drag-and-drop reordering** of items and images.
 - **Effects for a chat with a model:** send button glow, running border on the input field, card shine, "thinking" dots.
 - **Long lists that `UScrollArea virtualize` cannot handle:** with sticky section headers and with input fields in rows.

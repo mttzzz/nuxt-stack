@@ -17,7 +17,7 @@ error: [nuxt-stack] сервер не стартует, в окружении н
 The process exits with an error, the pod does not become ready, the rollout stalls on it, and the previous pods keep working. Without the check, people would be the ones to find the gap:
 the email with the code did not go out, a page answered 500.
 
-- **`NODE_ENV=production` is always required,** it is not written into the list. Better Auth uses it to turn on secure cookies and sign-in limits, and it does not get into the image
+- **`NODE_ENV=production` is always required,** but do not write it into the list. Better Auth uses it to turn on secure cookies and sign-in limits, and it does not get into the image
   by itself: the line `ENV NODE_ENV=production` is needed in the last stage of the Dockerfile.
 - The check runs before the application code. A Nitro plugin with the same check is too late: the database module without an address throws already on import, and the log would name one
   variable instead of all of them.

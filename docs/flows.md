@@ -68,7 +68,7 @@ await flows.record('shop.orders', done(orders.length)) // the exchange has alrea
   shorter.
 - The pulse does not get in the way of the work. If the database is silent, `run` waits for the write no longer than a second, and the write arrives later; if it was not written, there is a log line once a day per
   reason. A forgotten migrator step also produces a Sentry event, which names `flowsSchema`.
-- There is one list per database. A rollout adds new streams and deletes those not in the list, along with their counters; a renamed stream is a removed one and a new one.
+- Keep exactly one list per database. A rollout adds new streams and deletes those not in the list, along with their counters; a renamed stream is a removed one and a new one.
 
 ## Which kind to choose
 
@@ -82,11 +82,11 @@ await flows.record('shop.orders', done(orders.length)) // the exchange has alrea
 thirty — a couple of days, less — almost a week. Neighbors are counted within one database: a single `people` stream has nothing to be compared with, and it will be reported after about
 five days. The project's code has no thresholds, they are in the rule itself.
 
-In `done(n)`, `schedule` states how many items came, not 1 per run: this number shows that a list which was always full has become empty.
+In `done(n)`, a `schedule` stream must report how many items came, not 1 per run: this number shows that a list which was always full has become empty.
 
 ## Recipes
 
-**One job feeds several streams.** The exchange itself is a `schedule` stream: refusal and silence are visible in it. What it brings are streams of their own: you can also see
+**One job feeds several streams.** Declare the exchange itself as a `schedule` stream: refusal and silence are visible in it. Declare what it brings as separate streams: you can also see
 that refunds keep coming while orders have disappeared.
 
 ```ts
@@ -98,7 +98,7 @@ await flows.record('shop.orders', done(report.orders.length))
 await flows.record('shop.refunds', done(report.refunds.length))
 ```
 
-**Waiting for a response:** an email was handed off — was it delivered; an invoice was issued — was it paid. There is no separate kind for this: a scheduled job counts the unanswered ones in
+**Waiting for a response:** an email was handed off — was it delivered; an invoice was issued — was it paid. There is no separate kind for this: write a scheduled job that counts the unanswered ones in
 the project's table.
 
 ```ts
@@ -124,7 +124,7 @@ await flows.run('bank.statement', async () => {
 
 If the accounts are known in advance, give each its own stream: you will see which one went silent.
 
-**Another language** writes to the same table with a single query. The stream is declared in the same list: the migrator creates the row. Do not write inside your own transaction:
+**Another language** writes to the same table with a single query. Declare the stream in the same list: the migrator creates the row. Do not write inside your own transaction:
 the row stays locked until the transaction ends, and the other writers wait.
 
 ```sql

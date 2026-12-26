@@ -1,6 +1,6 @@
 # Rollout: what will change and is the site alive
 
-Two commands with no sign-in and no writes: `compare` before a rollout, `check:live` after it. Both are called from the project root, both put the result into a file for
+Two commands with no sign-in and no writes: `compare` before a rollout, `check:live` after it. Call both from the project root; both put the result into a file for
 a robot.
 
 ```sh
@@ -12,7 +12,7 @@ nuxt-stack check:live https://my-app.example.com --build 1f2e3d4 --closed /api/o
 ## Will the build give a visitor something different — `compare`
 
 Compares what reaches a guest's browser: the response code, headers, the text of pages, and files. Pages are the home page, sign-in, an unknown address, everything from
-`sitemap.xml` and the `Allow` lines in `robots.txt`, former addresses with a `redirect` in the `routeRules` of the project (`/old/**` is asked as `/old/check`); files are everything from `.output/public` and whatever the production site links to. Your own paths are appended at the end:
+`sitemap.xml` and the `Allow` lines in `robots.txt`, former addresses with a `redirect` in the `routeRules` of the project (`/old/**` is asked as `/old/check`); files are everything from `.output/public` and whatever the production site links to. Append your own paths at the end:
 `nuxt-stack compare https://my-app.example.com /price /docs`.
 
 The command does not build: only the deployment knows what a build has to be. The first line above prepares it, with the same `nuxt build` the

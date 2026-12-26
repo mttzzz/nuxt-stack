@@ -53,10 +53,10 @@ to a person: the same hint is taken from it.
 - The family: `badRequestAppError`, `unauthorizedAppError`, `forbiddenAppError`, `notFoundAppError`, `conflictAppError`,
   `validationAppError` (422), `internalAppError(logger, error, message, options)` — a 500 with `causeId`.
 - **The mark promises text for a person.** A person will see English internal text put into `createAppError` with `code`.
-- **`$fetch` does not set `timeout` if `signal` is passed** — in vue-query requests the deadline is set like this:
+- **`$fetch` does not set `timeout` if `signal` is passed** — in vue-query requests, set the deadline like this:
   `$fetch(url, { signal: timeoutSignal(10_000, signal) })`.
 - **The browser resends a POST on its own** when the connection breaks, and `retry: 0` does not affect this. A write that must not be executed twice is protected
-  only by the server: a unique index or a key.
+  only by the server: you must add a unique index or a key there.
 - Cancellation is recognized by the aborted signal in `FetchError` and by vue-query's `CancelledError`. A bare `AbortError` is `network`: that is how both your own
   cancellation in the middle of a response and a body cut off in Firefox look. Check your own yourself (`signal.aborted`) before `failureText`; the same for `navigator.share` and
   a file dialog.
@@ -145,7 +145,7 @@ it has stopped updating — «Данные не обновляются с 12:40�
 - The words "nothing found" under the strip contradict it: show them only when a response has arrived. Rows given to a `UTable` as
   `undefined` do not keep it silent: it takes them for an empty list and writes «Нет данных». So does a slot `#empty` that renders nothing, and
   `USelectMenu` and `UInputMenu` do the same: put an element there (`<div v-else />`).
-- A layout without `UDashboardNavbar` places the strip itself, under its own header: `import ReadNotice from '@mttzzz/nuxt-stack/query/notice'`. Place it outside
+- In a layout without `UDashboardNavbar`, you must place the strip yourself, under the layout's own header: `import ReadNotice from '@mttzzz/nuxt-stack/query/notice'`. Place it outside
   the "there is data" branch: next to the loading placeholders it speaks about a server that is silent. The `readNotice` guard will not let you forget the strip, but it does not
   see the placement.
 - If a screen waits for fresh data although the previous data is in the cache (`refetchOnMount: 'always'` and a placeholder until `isFetchedAfterMount`), the strip will report a slow

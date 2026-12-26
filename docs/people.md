@@ -21,7 +21,7 @@ export const peoplePolicy = definePeoplePolicy({
 | `assert(me, person, action)`  | nothing, and if not allowed, 403 with the same words: this is for an endpoint |
 | `isOwner(person)`             | whether this is the pinned owner                                              |
 
-`me` is `event.context` in an endpoint, `ctx` in `defineListHandler`, `data` from `useSession()` in the tab. Its session always names `impersonatedBy`, even if empty: without it, someone who signed in "as" another person would ban themselves. In the tab, the session type is what `customSession` returned: return this field too.
+`me` is `event.context` in an endpoint, `ctx` in `defineListHandler`, `data` from `useSession()` in the tab. Its session must always name `impersonatedBy`, even if empty: without it, someone who signed in "as" another person would ban themselves. In the tab, the session type is what `customSession` returned: return this field too.
 
 Whether a person manages people at all is decided by the endpoint's permission. The rule decides whether this particular person may be acted on: a higher-ranked one and the pinned owner may not, by any action.
 In addition:
@@ -42,7 +42,7 @@ In addition:
 - Read from the database everything the rule looks at: `role` for `byRank`, and `email` if the settings have `owner`, even an empty one. A field missing from the record is an error with words: an empty role would make a higher-ranked person lower-ranked. The same for a person being created: `{ role, email }`; if there is no address yet, `email: ''`.
 - **From inside an «enter as» visit both cards are view-only:** the visited person's and the visitor's own (`session.impersonatedBy`). Every
   action on them is refused with the words of `assertOwnVisit` ([docs/sessions.md](sessions.md)).
-- **The portal creates the owner itself, with the right role from the start:** by the migrator or when reading the session. Nobody can be created with the owner's address through an endpoint, and afterwards nobody will change the owner's role.
+- **The portal must create the owner itself, with the right role from the start:** by the migrator or when reading the session. Nobody can be created with the owner's address through an endpoint, and afterwards nobody will change the owner's role.
 - The owner's address is compared ignoring case and spaces; an empty setting matches nobody. Someone signed in "as the owner" is not the owner.
 - If the address is set by the environment and the tab does not have it, keep the rule in `server/`: a button only needs the answer that came with the record.
 - Without a role, a person is the lowest-ranked. With a role that is not in the list, a person changes nobody and nobody changes them: add a new role to the list.
@@ -78,7 +78,7 @@ export const peoplePolicy = definePeoplePolicy({
 
 ### Endpoint and button
 
-The answer to "is it allowed" comes with the record, and the button does not repeat the rule:
+Send the answer to "is it allowed" with the record; the button must not repeat the rule:
 
 ```ts
 // server/api/people/index.get.ts — in the list's `fetch`, the one asking is `ctx` itself
@@ -139,7 +139,7 @@ betterAuth({
 ```
 
 - `String` is mandatory: Better Auth converts `userId` to a string itself, and `["…"]` in the body is the same person. A check `typeof userId === 'string'` would let such a request through.
-- **No session or no person means a refusal, not a `return`.** `getSessionFromCtx` answers `null` on a database failure too, and after the hook the plugin would read both itself and let the request through past the rule. `refusal` and `can` answer "not allowed" without a session.
+- **If there is no session or no person, the hook must refuse, not `return`.** `getSessionFromCtx` answers `null` on a database failure too, and after the hook the plugin would read both itself and let the request through past the rule. `refusal` and `can` answer "not allowed" without a session.
 - `assert` does not fit here: Better Auth returns an error of a class other than its own as an empty 500.
 - `getSessionFromCtx` reads table rows: its type does not know the plugin's fields, which is why they are named, and it has no `customSession` fields at all — add the permissions from the database yourself.
 
@@ -196,7 +196,7 @@ What is checked:
 - from inside a visit neither card changes: the visited person's and the visitor's own;
 - your own card can be saved with the role unchanged;
 - a role that does not exist cannot be assigned;
-- even an equal does not touch the pinned owner, and even the owner does not change their own email;
+- even an equal must not be able to change the pinned owner, and even the owner must not be able to change their own email;
 - nobody can sign in as a banned person, and from within a "sign in as" session (impersonation), not as anyone else either;
 - a ban, removal and demotion end the sign-ins that the person opened as someone else.
 

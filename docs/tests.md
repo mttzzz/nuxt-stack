@@ -28,7 +28,7 @@ replaces `POSTGRES_URL` with an address where nobody answers, and lets `fetch`, 
   wrap the call in `try` or `skipIf`: a file without a database would pass green.
 - If the database is behind a pooler and the test connects under a role it created itself, `allowDatabase({ direct: 'postgres.example.com:5432' })` also opens to this file the
   direct address of the same database. The function still returns the address from `POSTGRES_URL`; replace the host in it yourself.
-- This is the environment's database (in a lane, the dev database): a test that changes the schema or clears tables creates its own `…_w<N>` next to it.
+- This is the environment's database (in a lane, the dev database): a test that changes the schema or clears tables must create its own `…_w<N>` next to it.
 - Not intercepted: Bun's clients running on their own code (`Bun.fetch`, `Bun.redis`, `Bun.S3Client`), DNS, child processes and workers.
 
 ## A bad service — `/test/bad-service`
@@ -113,7 +113,7 @@ mockNuxtRuntime({ useRoute: () => ({ query: {} }), useToast: () => ({ add: () =>
   replace them as usual. The page address is `http://localhost/`; `happyDOM.setURL` sets your own.
 - Plain `.ts` files under `app/` get the libraries, the stubs and only `shared/utils`, so that a test does not pull in the login client. For more directories:
   `tsDirs: ['shared/utils', 'app/utils']`. `.vue` files see everything they see in the build.
-- The project's components are wired in automatically; components from `node_modules` (`UButton`) the test supplies itself — `global.components` or `global.stubs`.
+- The project's components are wired in automatically; components from `node_modules` (`UButton`) are not: you must supply them in the test, through `global.components` or `global.stubs`.
   A component registered by the test takes precedence, over your own one too. `import { UIcon } from '#components'` works the same way.
 - The project's child components are imported statically, as in the build: the test loads the whole chain, even the part replaced in `global.stubs`. If the chain contains
   a library module with `#imports` or `#build` (`@nuxt/ui/components/prose`), replace it with `mock.module` before importing the page.
@@ -232,8 +232,8 @@ firstScreenTest(test, './test/first-screen.json', [
   (`steps`, the first is the HTML itself). If it got lighter, accept that too: otherwise a lost preload looks like a success, and the next change eats up the margin.
   The test names the heaviest files and what arrived on each wait.
 - The numbers are accepted by `env ACCEPT_FIRST_SCREEN=1 bun --bun playwright test test/e2e/first-screen.spec.ts`; the failed test names the whole command.
-  The first numbers are accepted by it too: the test does not let through a page that is not in the file.
-- `prepare` receives the fixtures of your `test`, so the first argument is a destructuring. Sign in in the test's `page` or `context`: the measurement runs in the same
+  Accept the first numbers with the same command too: the test does not let through a page that is not in the file.
+- `prepare` receives the fixtures of your `test`, so the first argument must be a destructuring pattern. Sign in in the test's `page` or `context`: the measurement runs in the same
   `context`, in a new tab, with the cache off, and it closes the previous ones. Return an address that is known only after preparation as a string:
   `path: '/orders/[id]'` remains the key in the file.
 - KB means the response body as the server served it: on the stand this is the size of the `.br` file. Data and images do not count toward the weight, but the page waits for them all the same.
@@ -267,4 +267,4 @@ await criticalPathBudget({ host: stack.host, path: '/auth/signin', budgets: { js
 ```
 
 - It does not need Playwright. Bytes are as the server served them: the entry must arrive in `br` (`compressPublicAssets`), a file in two places is counted once.
-- A foreign blocking resource is an error; an intentional one is named in `allow: ['https://telegram.org']`, and it is not included in the total.
+- A foreign blocking resource is an error; name an intentional one in `allow: ['https://telegram.org']`, and it is not included in the total.

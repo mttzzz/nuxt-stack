@@ -215,7 +215,7 @@ A click calls `toggleSort` of `useListAddress`; the sorted column is highlighted
 - **`ignore-filter` is required:** the endpoint does the search. Without it Nuxt UI will hide the failure words too while the person types, and will write «Совпадений не найдено» itself.
 - **`isInitialized`**: `items` holds the response of the list request: it does not turn back to false on reopening and is not raised on a failure.
 
-A select that is always on screen is `immediate`, `modelValue` and `openRef` bound to `v-model:open`:
+A select that is always on screen needs `immediate`, `modelValue` and `openRef` bound to `v-model:open`:
 
 ```ts
 const open = ref(false)
@@ -262,11 +262,11 @@ dateRangeWhere(orders.createdAt, { ...bounds, kind: { moment: tz } })
 - **`cacheKey` is who is viewing**: the user and, if the data depends on it, the account. `undefined` means no cache. The key is taken when the request is sent, and a response by whose arrival the key has changed does not go into the cache.
 - **`stale`**: the response of the previous selection is on screen, even if empty, and the new one is on the way: do not remove the empty state before the response.
 - **Only a person's choice is remembered**: a link and «Назад» change the filters on screen, but not the memory.
-- **Two lists on one page.** `sortBy`, `sortOrder` and `search` are in the address without a list name: use `useListAddress` for one of them only; the second keeps its sorting and search itself and passes them into the rows' `query`. Give the second list's filters their own name and an empty address, otherwise the two share memory: `useFilters(definitions, { route: { name: 'order-lines', path: route.path, query: {} } })`. If both write to the address, a foreign `sortBy` (not from `sortKeys`) does not change a list's own sorting.
+- **Two lists on one page.** `sortBy`, `sortOrder` and `search` are in the address without a list name: use `useListAddress` for one of them only; for the second, keep the sorting and search in your own state and pass them into the rows' `query` yourself. Give the second list's filters their own name and an empty address, otherwise the two share memory: `useFilters(definitions, { route: { name: 'order-lines', path: route.path, query: {} } })`. If both write to the address, a foreign `sortBy` (not from `sortKeys`) does not change a list's own sorting.
 - **A link to the same table without filters** (a menu item) opens it as from scratch: what was remembered, and without memory, `defaultValue`.
 - **A removed filter with `defaultValue` stays removed**: when all are removed, the address has an empty key (`status=`), the memory has `null`. An empty key does not go into the request (`apiFilters`); if you write the address yourself, use `addressFilters`.
 - **Unnamed chip value** is «Загрузка...», «Нет в списке» or «Выбрано: 2», but not the id. Pass static `options` that have not arrived yet as an empty array.
 - **Filter memory is kept by route name** (`mega-filter-state:<route.name>`), one for all of `/users/:id`. `memoryKey` in `useList` or `useFilters` names it otherwise: a project that kept it by path passes `route.path`.
 - Multiple values travel in the address and the request comma-separated: a value containing a comma is not supported.
-- **A preset on a column without time** is `presetDays(token, zone)` and `kind: 'date'`: `presetBounds` moments are an error there, they would shift the day.
+- **For a preset on a column without time**, use `presetDays(token, zone)` and `kind: 'date'`: `presetBounds` moments are an error there, they would shift the day.
 - **`toggleSort`** on the third click restores the order the list opens with.
