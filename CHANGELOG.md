@@ -14,6 +14,18 @@ People will see a different phone screen; on a computer only tabs and steps that
   side menu a laptop has no more room than a tablet. Where they fit, nothing changes. Your own `overflow-x-auto`/`shrink-0` on tabs and your own `scrollIntoView`
   of the active tab can go. The line under link tabs is a shadow now; a list with a `border-*` of yours keeps yours alone.
 - **Soft and subtle warning alerts keep a yellow icon**; the words stay the dark amber. An alert whose colour you set yourself keeps it.
+- **List table: a row pushed out by a new one is asked for again.** A quiet refresh could keep the row count and leave the last row unread on a list
+  that fits the screen, with nothing to scroll (`useListScroll` now watches `hasMore` too).
+- **List table: a filter at its default is the page's own.** With only defaults set, an empty list shows your `empty` words, not «Ничего не нашлось»
+  with a button that removed your default. Say it in `empty` if the default narrows («Открытых заказов нет»).
+- **List table: long words are cut in the columns' cells only**, so a chart in an `#expanded` row no longer breaks its labels letter by letter.
+- **List table on a phone with the keyboard up** keeps its column headers: the footer goes below the edge instead of over them.
+- **List table, development:** columns wider than the table on a laptop are named once in the console — lower `width`/`minWidth` or use `from`
+  (the recipe is in `docs/tables.md`).
+- **Inspector `мелкая цель`:** a small control hidden under a sticky header is no longer a target or anyone's neighbour; drop such entries from the
+  known findings.
+- **New guard `listSearch`:** `v-model.lazy` on a list's search erases typed text when the answer comes. Where it is found, keep the text in a ref,
+  send it on `@change` (`docs/tables.md` shows it) and copy `list.search` back into the ref when it changes.
 - **`nuxt-stack check` names skipped tests when an agent runs it too:** Bun prints less to an agent, and the names were lost.
 - **`nuxt-stack inspect`:** table heads kept for a screen reader are no longer "text on the next cell".
 - **A notice that lost its code to a break in the network no longer swallows the next one.**
