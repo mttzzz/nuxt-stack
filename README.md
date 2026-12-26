@@ -18,31 +18,31 @@ The package is TypeScript sources without a build: the project itself compiles t
 Required companions: `@sentry/bun`, `@sentry/core`, `@sentry/vite-plugin`, `srvx`, and `@sentry/vue` if Sentry also catches browser errors.
 The rest are only for what you connect:
 
-| Subpath                                 | Also needed                                 |
-| --------------------------------------- | ------------------------------------------- |
-| `/jobs`, `/jobs/migrate`                | `pg-boss`, `zod`                            |
-| `/migrate`, `/postgres`                 | `postgres`, `drizzle-orm`                   |
-| `/redis`                                | `ioredis`                                   |
-| `/mail`                                 | `nodemailer`                                |
-| `/better-auth`                          | `better-auth`, `drizzle-orm`                |
-| `/sign-in/form`                         | `@nuxt/ui`                                  |
-| `/forms/dispute`                        | `@nuxt/ui`                                  |
-| `/tables/data-table`                    | `@nuxt/ui`                                  |
-| `/tables/filter-bar`                    | `@nuxt/ui`, `@internationalized/date`       |
-| `/tables/sortable-header`               | `@nuxt/ui`                                  |
-| `/sidebar/top`, `/sidebar/theme-button` | `@nuxt/ui`                                  |
-| `/test/stack`                           | `postgres`                                  |
-| `stack.server.websocket`                | `crossws`                                   |
-| `/live`                                 | `crossws`                                   |
-| `/live/redis`                           | `crossws`, `ioredis`                        |
-| `/lists`                                | `drizzle-orm`, `zod`                        |
-| `/sessions`, `/operations`              | `drizzle-orm`                               |
-| `/checks`, `/flows`, `/uploads`         | `drizzle-orm`                               |
-| `/query`                                | `@tanstack/vue-query`                       |
-| `/query/notice`                         | `@tanstack/vue-query`, `@nuxt/ui`           |
-| `/test/component`                       | `unimport`, `@happy-dom/global-registrator` |
-| `/test/e2e`                             | `@playwright/test`, except for the budget   |
-| `/test/inspect`                         | `@playwright/test`, `axe-core` (contrast)   |
+| Subpath                                                  | Also needed                                 |
+| -------------------------------------------------------- | ------------------------------------------- |
+| `/jobs`, `/jobs/migrate`                                 | `pg-boss`, `zod`                            |
+| `/migrate`, `/postgres`                                  | `postgres`, `drizzle-orm`                   |
+| `/redis`                                                 | `ioredis`                                   |
+| `/mail`                                                  | `nodemailer`                                |
+| `/better-auth`                                           | `better-auth`, `drizzle-orm`                |
+| `/sign-in/form`                                          | `@nuxt/ui`                                  |
+| `/forms/dispute`                                         | `@nuxt/ui`                                  |
+| `/tables/data-table`                                     | `@nuxt/ui`                                  |
+| `/tables/filter-bar`                                     | `@nuxt/ui`, `@internationalized/date`       |
+| `/tables/sortable-header`                                | `@nuxt/ui`                                  |
+| `/sidebar/menu`, `/sidebar/top`, `/sidebar/theme-button` | `@nuxt/ui`                                  |
+| `/test/stack`                                            | `postgres`                                  |
+| `stack.server.websocket`                                 | `crossws`                                   |
+| `/live`                                                  | `crossws`                                   |
+| `/live/redis`                                            | `crossws`, `ioredis`                        |
+| `/lists`                                                 | `drizzle-orm`, `zod`                        |
+| `/sessions`, `/operations`                               | `drizzle-orm`                               |
+| `/checks`, `/flows`, `/uploads`                          | `drizzle-orm`                               |
+| `/query`                                                 | `@tanstack/vue-query`                       |
+| `/query/notice`                                          | `@tanstack/vue-query`, `@nuxt/ui`           |
+| `/test/component`                                        | `unimport`, `@happy-dom/global-registrator` |
+| `/test/e2e`                                              | `@playwright/test`, except for the budget   |
+| `/test/inspect`                                          | `@playwright/test`, `axe-core` (contrast)   |
 
 ## Configuration
 
@@ -94,32 +94,32 @@ With `client: false` there is neither the Sentry script in `<head>` nor `/api/se
 
 ## Parts with their own description
 
-| Subpath                                          | What is in it                                                                                                                               |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/errors`, `/errors/server`, `/query`            | [handling a request failure, server refusals, vue-query client, strip about a read failure](docs/errors.md)                                 |
-| `/forms`, `/forms/dispute`                       | [edit form that does not bring back the old value, and someone else's version under the field](docs/forms.md)                               |
-| `/version`                                       | [new version in the tab](docs/version.md)                                                                                                   |
-| `/sign-in`, `/sign-in/form`, `/mail/code-letter` | [sign-in by code: page, email, email limit](docs/sign-in.md)                                                                                |
-| `stack.openPages`, `/test/open-pages`            | [sign-in and link-access pages arrive as ready HTML](docs/open-pages.md)                                                                    |
-| `/better-auth`                                   | [Better Auth endpoints open to the outside](docs/sign-in.md#what-responds-to-the-outside--portal)                                           |
-| `/people`, `/test/people`                        | [who among people can change whom: the rule and its tests](docs/people.md)                                                                  |
-| `/test/access`                                   | [permissions table: every role on every endpoint, own record and someone else's](docs/access.md)                                            |
-| `/sessions`                                      | [device list, revocation, end of sessions](docs/sessions.md)                                                                                |
-| `/lists`                                         | [infinite lists, filters and selects on the server](docs/lists.md)                                                                          |
-| `/tables`, `/tables/data-table`                  | [list table, filter panel; rows, address and filters separately](docs/tables.md)                                                            |
-| `/sidebar/top`, `/sidebar/theme-button`          | [the top of a sidebar: logo, theme, collapse; the one theme switch](docs/interface.md#the-top-of-the-sidebar-and-the-theme)                 |
-| `/money`, `/money/byn.css`                       | [amount in Belarusian rubles and the ruble currency symbol](docs/money.md)                                                                  |
-| `/live`, `/live/redis`                           | [live connection, bridge between pods](docs/live.md)                                                                                        |
-| `/operations`                                    | [retrying a write without duplicates](docs/operations.md)                                                                                   |
-| `/checks`                                        | [nightly reconciliation: which rows must not be in the database](docs/data-checks.md)                                                       |
-| `/flows`                                         | [heartbeat of exchanges with external services](docs/flows.md)                                                                              |
-| `/uploads`, `/uploads/client`, `/uploads/rules`  | [people's files straight to storage](docs/uploads.md)                                                                                       |
-| `/telegram`                                      | [sending to Telegram](docs/telegram.md)                                                                                                     |
-| `/test/unit`, `/test/component`, `/test/e2e`     | [test preloads and fixtures, first screen weight](docs/tests.md)                                                                            |
-| `/test/bad-service`                              | [client against a service that stays silent, cuts off the response and sends the wrong thing](docs/tests.md#a-bad-service--testbad-service) |
-| `/test/inspect`, `nuxt-stack inspect`            | [a robot inspects pages: at the end of every e2e and by crawling the portal](docs/inspect.md)                                               |
-| `oxlint.json`, `oxlint.program.json`             | [lint, format and types for all projects](docs/checks.md)                                                                                   |
-| —                                                | [interface: what in Nuxt UI to replace your own with](docs/interface.md)                                                                    |
+| Subpath                                                  | What is in it                                                                                                                                  |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/errors`, `/errors/server`, `/query`                    | [handling a request failure, server refusals, vue-query client, strip about a read failure](docs/errors.md)                                    |
+| `/forms`, `/forms/dispute`                               | [edit form that does not bring back the old value, and someone else's version under the field](docs/forms.md)                                  |
+| `/version`                                               | [new version in the tab](docs/version.md)                                                                                                      |
+| `/sign-in`, `/sign-in/form`, `/mail/code-letter`         | [sign-in by code: page, email, email limit](docs/sign-in.md)                                                                                   |
+| `stack.openPages`, `/test/open-pages`                    | [sign-in and link-access pages arrive as ready HTML](docs/open-pages.md)                                                                       |
+| `/better-auth`                                           | [Better Auth endpoints open to the outside](docs/sign-in.md#what-responds-to-the-outside--portal)                                              |
+| `/people`, `/test/people`                                | [who among people can change whom: the rule and its tests](docs/people.md)                                                                     |
+| `/test/access`                                           | [permissions table: every role on every endpoint, own record and someone else's](docs/access.md)                                               |
+| `/sessions`                                              | [device list, revocation, end of sessions](docs/sessions.md)                                                                                   |
+| `/lists`                                                 | [infinite lists, filters and selects on the server](docs/lists.md)                                                                             |
+| `/tables`, `/tables/data-table`                          | [list table, filter panel; rows, address and filters separately](docs/tables.md)                                                               |
+| `/sidebar/menu`, `/sidebar/top`, `/sidebar/theme-button` | [a sidebar: its menu, its top with the logo, theme and collapse; the one theme switch](docs/interface.md#the-top-of-the-sidebar-and-the-theme) |
+| `/money`, `/money/byn.css`                               | [amount in Belarusian rubles and the ruble currency symbol](docs/money.md)                                                                     |
+| `/live`, `/live/redis`                                   | [live connection, bridge between pods](docs/live.md)                                                                                           |
+| `/operations`                                            | [retrying a write without duplicates](docs/operations.md)                                                                                      |
+| `/checks`                                                | [nightly reconciliation: which rows must not be in the database](docs/data-checks.md)                                                          |
+| `/flows`                                                 | [heartbeat of exchanges with external services](docs/flows.md)                                                                                 |
+| `/uploads`, `/uploads/client`, `/uploads/rules`          | [people's files straight to storage](docs/uploads.md)                                                                                          |
+| `/telegram`                                              | [sending to Telegram](docs/telegram.md)                                                                                                        |
+| `/test/unit`, `/test/component`, `/test/e2e`             | [test preloads and fixtures, first screen weight](docs/tests.md)                                                                               |
+| `/test/bad-service`                                      | [client against a service that stays silent, cuts off the response and sends the wrong thing](docs/tests.md#a-bad-service--testbad-service)    |
+| `/test/inspect`, `nuxt-stack inspect`                    | [a robot inspects pages: at the end of every e2e and by crawling the portal](docs/inspect.md)                                                  |
+| `oxlint.json`, `oxlint.program.json`                     | [lint, format and types for all projects](docs/checks.md)                                                                                      |
+| —                                                        | [interface: what in Nuxt UI to replace your own with](docs/interface.md)                                                                       |
 
 ## Sentry
 

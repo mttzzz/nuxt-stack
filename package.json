@@ -41,6 +41,7 @@
     "./tables/date-presets": "./src/tables/date-presets.ts",
     "./tables/filter-bar": "./src/tables/filter-bar.vue",
     "./tables/sortable-header": "./src/tables/sortable-header.ts",
+    "./sidebar/menu": "./src/sidebar/menu.vue",
     "./sidebar/theme-button": "./src/sidebar/theme-button.vue",
     "./sidebar/top": "./src/sidebar/top.vue",
     "./lists": "./src/lists/index.ts",
