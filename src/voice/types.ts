@@ -133,6 +133,22 @@ export interface VoiceAnnouncement extends NewsEntry {
   id: number
 }
 
+/** One launch of an announcement, for those who launch them. */
+export interface VoiceLaunch {
+  id: number
+  version: string
+  /** `null`: this build has no file of that version, nobody is shown anything. */
+  entry: Pick<NewsCard, 'version' | 'date' | 'title'> | null
+  /** ISO. */
+  startedAt: string
+  expiresAt: string
+  /** ISO; `null` while nobody has closed it. */
+  endedAt: string | null
+  status: 'active' | 'withdrawn' | 'replaced' | 'expired'
+  /** How many people have seen it. */
+  shown: number
+}
+
 export interface SendBody {
   text: string
   page: string
