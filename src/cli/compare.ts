@@ -61,6 +61,11 @@ const FOREIGN_HEADERS = new Set([
   'x-request-id',
 ])
 
+/* A file whose name returns to that of a former build comes from the bucket of old chunks, which names no charset.
+ * The browser reads scripts and styles of a UTF-8 page as UTF-8 anyway. */
+const headerOf = (path: string, name: string, value: string): string =>
+  name === 'content-type' && path.startsWith('/_nuxt/') ? value.replace(/; ?charset=utf-8$/iu, '') : value
+
 /* What pages of two builds of the same code are bound to differ in: the release (without it the early report
  * has no such field at all), the package version, the build time. */
 const EXPECTED: readonly [RegExp, string][] = [
@@ -256,8 +261,8 @@ async function compareSides(
   function compareHeaders(path: string, was: Headers, now: Headers): void {
     for (const name of new Set([...was.keys(), ...now.keys()])) {
       if (FOREIGN_HEADERS.has(name)) continue
-      const before = plain(was.get(name) ?? 'нет', live)
-      const after = plain(now.get(name) ?? 'нет', next)
+      const before = headerOf(path, name, plain(was.get(name) ?? 'нет', live))
+      const after = headerOf(path, name, plain(now.get(name) ?? 'нет', next))
       if (before !== after) add(path, 'header', `${name}: ${before} → ${after}`)
     }
   }

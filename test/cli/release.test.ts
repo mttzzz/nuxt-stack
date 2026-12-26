@@ -404,6 +404,30 @@ describe('compare: каждое отличие названо, и лишних �
     expect(await changes()).toEqual([{ kind: 'file-overwritten', text: expect.any(String), paths: [script] }])
   })
 
+  test('a build file from the bucket of old chunks names no charset: no difference, another type is', async () => {
+    const script = filesOf(project).find((path) => path.startsWith('/_nuxt/') && path.endsWith('.js'))!
+    let type = 'text/javascript'
+    live.spoil = (path, answer) => {
+      if (path === script) answer.headers.set('content-type', type)
+    }
+    next.spoil = (path, answer) => {
+      if (path === script) answer.headers.set('content-type', 'text/javascript; charset=utf-8')
+    }
+    expect(await changes()).toEqual([])
+
+    type = 'text/plain'
+    expect(await changes()).toEqual([
+      { kind: 'header', text: expect.stringContaining('content-type: text/plain'), paths: [script] },
+    ])
+    /* A page has nobody to inherit the charset from. */
+    live.spoil = (path, answer) => {
+      if (path === '/about') answer.headers.set('content-type', 'text/html')
+    }
+    expect(await changes()).toEqual([
+      { kind: 'header', text: expect.stringContaining('content-type: text/html'), paths: ['/about'] },
+    ])
+  })
+
   test('файл из public стал другим', async () => {
     live.spoil = (path, answer) => {
       if (path === '/price.pdf') answer.body = Buffer.from('%PDF-1.4 old')
