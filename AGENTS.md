@@ -50,10 +50,13 @@ A project skips versions the same way. Small fixes are gathered into one release
    that asked for the change runs the commit through its full checks; if nobody asked for the release, choose the project that runs it yourself.
 2. If what people see changes, show a "now / after" comparison before the tag and get approval. One for all projects: part of what they see is shared.
    Approval of the previous version does not extend to this one.
-3. The final commit goes to everyone while CI is still running, and a project whose own run is green rolls out on the hash without waiting for the tag.
+3. A version that is «нельзя» for the robot: the final commit goes to everyone while CI is still running, and a project whose own run is green rolls out on the hash without waiting for the tag.
    Only a guard or a test changed after that — say so, and nobody repeats the full run.
-4. Tag — and immediately a message to everyone: what changed specifically for them and what to fix. Look at their code before writing it: `CHANGELOG.md` describes the package, not
-   them. Each rolls out as soon as its checks are green; if someone has not installed the previous version yet, they will skip over it.
+4. Tag, and then by the line for the robot:
+   - «Роботу: можно»: the robot alone raises it, everywhere. Do not hand out its hash and do not ask anyone to roll it out: a session beside the robot rolls out twice.
+     Ask only for a tag in place of a pinned commit, the robot leaves those projects alone.
+   - «Роботу: нельзя»: a message to everyone at once: what changed specifically for them and what to fix. Look at their code before writing it: `CHANGELOG.md`
+     describes the package, not them. Each rolls out as soon as its checks are green; if someone has not installed the previous version yet, they will skip over it.
 5. A production defect in one project: stop the others, release the fix immediately.
 6. `scripts/lagging.sh <checkouts>` names the laggards; keep watching until none remain. It builds the project list from their `package.json`,
    use it for the mailing too: a hand-written list lost new ones.
