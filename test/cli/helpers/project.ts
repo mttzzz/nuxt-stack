@@ -46,6 +46,8 @@ export interface CheckResult {
     failed?: number
     skipped?: number
     skips?: string[]
+    fails?: string[]
+    flaky?: string[]
   }[]
 }
 

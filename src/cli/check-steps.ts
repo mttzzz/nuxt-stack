@@ -24,9 +24,9 @@ export function expandScripts(command: string, scripts: Scripts, own: readonly s
     depth > 5
       ? text
       : text
-          .replaceAll(/\bnuxt-stack check(?![\w:-])(?<full> --full\b)?/gu, (_, full: string | undefined) => {
+          .replaceAll(/\bnuxt-stack check(?![\w:-])(?<flags>(?: --\w+)*)/gu, (_, flags: string) => {
             const { fast, heavy } = checkSteps(scripts, own)
-            const steps = full === undefined ? fast : [...fast, ...heavy]
+            const steps = flags.includes(' --full') ? [...fast, ...heavy] : fast
             return expand(steps.map((step) => `bun run ${step}`).join(' && '), depth + 1)
           })
           .replaceAll(/\bbun (?:--bun )?run (?<name>[\w:.-]+)/gu, (whole, name: string) =>

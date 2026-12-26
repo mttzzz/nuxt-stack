@@ -34,7 +34,16 @@ describe('итог', () => {
     expect(steps).toEqual([
       { step: 'fmt:check', code: 0, seconds: expect.any(Number) },
       { step: 'lint', code: 0, seconds: expect.any(Number) },
-      { step: 'test:unit', code: 0, seconds: expect.any(Number), passed: 1, failed: 0, skipped: 0, skips: [] },
+      {
+        step: 'test:unit',
+        code: 0,
+        seconds: expect.any(Number),
+        passed: 1,
+        failed: 0,
+        skipped: 0,
+        skips: [],
+        fails: [],
+      },
     ])
     expect(last).toMatch(new RegExp(`^ЗЕЛЕНО — проверок 3, тестов 1, \\d+ с, коммит ${commit.slice(0, 7)}$`, 'u'))
     expect(code).toBe(0)
@@ -353,6 +362,7 @@ test.describe('оплата', () => {
       failed: 1,
       skipped: 2,
       skips: ['e2e/pay.spec.ts › оплата > картой: нет ключа банка', 'e2e/pay.spec.ts › оплата > переводом'],
+      fails: ['e2e/pay.spec.ts › оплата > в долг'],
     })
     expect(output).toContain('1) e2e/pay.spec.ts:9:3 › оплата › в долг')
   })

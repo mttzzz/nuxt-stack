@@ -383,13 +383,17 @@ export async function main(args: readonly string[]): Promise<void> {
   /* The robot would take the previous result for the current one. */
   rmSync(DIRECTORY, { recursive: true, force: true })
   const startedAt = performance.now()
-  const result = await compare('.', args).catch((error: unknown): CompareResult => ({
-    verdict: error instanceof NotBuiltError ? 'unbuilt' : 'unknown',
-    problem: error instanceof Error ? error.message : String(error),
-    changes: [],
-    pages: 0,
-    files: 0,
-  }))
+  const result = await compare('.', args).catch((error: unknown): CompareResult => {
+    /* The end of the server's log is for a person; `problem` is one line for a program. */
+    if (error instanceof Error && typeof error.cause === 'string') console.error(error.cause)
+    return {
+      verdict: error instanceof NotBuiltError ? 'unbuilt' : 'unknown',
+      problem: error instanceof Error ? error.message : String(error),
+      changes: [],
+      pages: 0,
+      files: 0,
+    }
+  })
   writeResult(DIRECTORY, result)
 
   for (const side of [result.live, result.next]) {

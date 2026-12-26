@@ -94,7 +94,7 @@ export async function startOutput(root: string, named: string | undefined, log: 
     if (port !== undefined) return `http://127.0.0.1:${port}`
     if (server.exitCode !== null || server.signalCode !== null || Date.now() > deadline) {
       stop()
-      throw new Error(`${output}: сервер не начал отвечать, журнал — ${log}\n${text.trim().slice(-1_000)}`)
+      throw new Error(`${output}: сервер не начал отвечать, журнал — ${log}`, { cause: text.trim().slice(-1_000) })
     }
     await delay(50)
     return listening()

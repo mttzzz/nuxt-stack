@@ -1,11 +1,14 @@
 # Changes
 
-## 3.14.2
+## 3.15.0
 
 Роботу: можно
 
 - **`nuxt-stack compare`: a portal that uploads its Sentry maps inside the build is no longer "overwritten" at every version.** Its scripts differ from a build with
   the deferred upload by the last line only, `//# debugId=…`, which the plugin takes off.
+- **`nuxt-stack check --retry`: up to three failed tests of a suite get a second try**, alone, and are named under `flaky` if it helped. For the version robot: one test that depends
+  on luck no longer stops a rollout. Without the flag nothing changes. [docs/checks.md](docs/checks.md#all-checks-in-one-go-nuxt-stack-check).
+- `.tmp/check/result.json` names the failed tests too: `fails`, beside `skips`. `problem` of `compare` is one line, the end of the server's log goes to the screen only.
 
 ## 3.14.1
 

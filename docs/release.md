@@ -48,7 +48,8 @@ interface CompareResult {
 under the former name. The last is worse than a new name — the browser keeps such a file for a year, and for a returning person the old one will be applied over the
 new ones.
 
-- The server from `.output` is started by the command itself, in the environment of the stand (`test/stack.ts`), and without one in the environment of the command. It needs no real keys.
+- The server from `.output` is started by the command itself, in the environment of the stand (`test/stack.ts`), and without one in the environment of the command. It needs no real keys: a check of your
+  own that stops the server without them should let `NUXT_TEST_MODE=1` through, the command sets it.
   Pass to the command your own `NUXT_PUBLIC_*` that the rollout sets on the pod: they are in the page.
 - The code of pages behind sign-in is compared: it is in the browser files. But what changes only on the server — endpoint responses, emails, jobs — the command does not see.
   So `0` is an answer about the visitor, not permission to skip reading `CHANGELOG.md`.

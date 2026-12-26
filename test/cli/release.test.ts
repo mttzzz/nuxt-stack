@@ -531,7 +531,11 @@ describe('compare: сверить не вышло — отказ, а не «то
     const { startMs } = timing
     timing.startMs = 1_000
     try {
-      await expect(compare(project, [live.url, '--with', 'stuck'])).rejects.toThrow('stuck: сервер не начал отвечать')
+      const error: unknown = await compare(project, [live.url, '--with', 'stuck']).catch((thrown: unknown) => thrown)
+      expect(error).toMatchObject({
+        message: expect.stringMatching(/^stuck: сервер не начал отвечать, журнал — \S+server\.log$/u),
+        cause: 'жду базу',
+      })
     } finally {
       timing.startMs = startMs
     }

@@ -37,6 +37,10 @@ one for both suites.
 - **For a program: `.tmp/check/result.json`,** fields below. An interrupted check leaves no file.
 - **Skipped tests are counted and named.** For Playwright — with the reason from `test.skip(условие, 'причина')`; for `bun test` write the reason in the test name. With
   `--only-failures` Bun prints no names, only the number remains.
+- **`--retry` is for a program that rolls versions out:** up to three failed tests of a suite (`test:unit`, `test:component`, `test:integration`, `test:e2e`) get a second try, their files whole
+  and alone, after the other steps. Green the second time — the step is green, and the tests are named under `flaky`: they are to be mended, not forgotten. No second try when anything else is
+  red, when the failure is not a named test (a crash, an error outside the tests) or when the suite stopped early. The log of the second try is `.tmp/check/<step>-retry.log`, the first one stays.
+  In your own hook leave the flag out: a test that depends on luck must be seen.
 - **A forgotten `.only` is an error:** tests run with `CI=1`, and Playwright with `forbidOnly`.
 - **«ПРОВЕРЕНО НЕ ВСЁ»** — this copy lacks files that git tracks: the lane does not carry documents to another machine, and the format of what is not there is always
   correct. The code is 3, and the hook will stop the push. If you deleted a file yourself — `git rm`; if it did not arrive — the rest is already checked, repeat just
@@ -48,14 +52,14 @@ one for both suites.
 
 The field names are a contract: programs rely on them, so change them only with a major version.
 
-| Field     | What it holds                                                                                                                       |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `outcome` | `green`; `red` — a step failed; `incomplete` — no step failed, but not everything was checked                                       |
-| `commit`  | full hash of the checked commit; on another machine — of the real one, not of its snapshot                                          |
-| `dirty`   | whether there was anything uncommitted on top of it, at least at the start or at the end                                            |
-| `missing` | files that git tracks but that are not on disk; on another machine — a single line in words                                         |
-| `notRun`  | steps that were not reached: the heavy ones when the fast ones are red, all of them when `.nuxt` failed to build                    |
-| `steps`   | steps in order: `step`, `code`, `seconds`, and for tests also `passed`, `failed`, `skipped` and `skips` — names of the skipped ones |
+| Field     | What it holds                                                                                                                                                                                                                                             |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `outcome` | `green`; `red` — a step failed; `incomplete` — no step failed, but not everything was checked                                                                                                                                                             |
+| `commit`  | full hash of the checked commit; on another machine — of the real one, not of its snapshot                                                                                                                                                                |
+| `dirty`   | whether there was anything uncommitted on top of it, at least at the start or at the end                                                                                                                                                                  |
+| `missing` | files that git tracks but that are not on disk; on another machine — a single line in words                                                                                                                                                               |
+| `notRun`  | steps that were not reached: the heavy ones when the fast ones are red, all of them when `.nuxt` failed to build                                                                                                                                          |
+| `steps`   | steps in order: `step`, `code`, `seconds`, and for tests also `passed`, `failed`, `skipped`, `skips` and `fails` — names of the skipped and failed ones, `file › test`; with `--retry` also `flaky` — names of those that were green only the second time |
 
 `incomplete` with an empty `notRun` is closed by just `bun run fmt:check` where the whole checkout lies.
 

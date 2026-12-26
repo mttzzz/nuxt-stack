@@ -10,7 +10,7 @@ is rolled out with a Helm chart. Each part came out of a real failure; the reaso
 ## Installation
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v3.14.2
+bun add github:mttzzz/nuxt-stack#v3.15.0
 ```
 
 The package is TypeScript sources without a build: the project itself compiles them. It needs Bun ≥ 1.5, Nuxt ≥ 4.7.1 and `nitro` 3 in `dependencies`.
@@ -641,7 +641,7 @@ The key is a page file or an address from `stack.access.publicPages`. It goes re
 
 | Command                                            | What it does                                                                                                                           |
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `nuxt-stack check [--full]`                        | [all project checks in one go](docs/checks.md) and a verdict that can be trusted                                                       |
+| `nuxt-stack check [--full] [--retry]`              | [all project checks in one go](docs/checks.md) and a verdict that can be trusted                                                       |
 | `nuxt-stack prepare`                               | `nuxt prepare`, but only when `.nuxt` would change from it                                                                             |
 | `nuxt-stack test:server`, `test:down`              | keep the test stand up between runs; stop any                                                                                          |
 | `nuxt-stack inspect`                               | [inspect every portal page on the stand](docs/inspect.md#portal-crawl--nuxt-stack-inspect)                                             |

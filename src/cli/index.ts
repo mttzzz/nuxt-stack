@@ -16,7 +16,8 @@ async function loadStack(file = DEFAULT_STACK): Promise<TestStack> {
 /* Each command loads only its own code: `split-output` and `deps-freshness` work where the project dependencies are absent. */
 const COMMANDS: Record<string, { usage: string; run: (args: string[]) => Promise<void> }> = {
   check: {
-    usage: '[--full] — все быстрые проверки проекта разом; с --full на зелёных ещё integration и e2e',
+    usage:
+      '[--full] [--retry] — все быстрые проверки проекта разом; с --full на зелёных ещё integration и e2e; с --retry до трёх упавших тестов получают вторую попытку',
     run: async (args) => (await import('./check.ts')).main(args, loadStack),
   },
   prepare: {
