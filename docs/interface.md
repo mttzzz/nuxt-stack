@@ -46,6 +46,7 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 <template>
   <UDashboardGroup>
     <UDashboardSidebar
+      id="default"
       collapsible
       resizable
     >
@@ -74,6 +75,7 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 - The sidebar has to be `collapsible`: in one that is not, the collapse button does nothing.
 - **Without a sidebar**, put `<ThemeButton />` of `@mttzzz/nuxt-stack/sidebar/theme-button` into your header.
 - Until the first click your `colorMode` default stands, `system` included.
+- **Give the sidebar an `id`:** it is the key in the storage. Without one the key is its place in the tree, and an edit of the layout forgets a collapsed menu.
 - **Collapsed stays collapsed** after the browser is closed: the package keeps what a `UDashboardGroup` remembers in `localStorage`, not in a session
   cookie. A dashboard rendered on the server wants `storage="cookie"`.
 
