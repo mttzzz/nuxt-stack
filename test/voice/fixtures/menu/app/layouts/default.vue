@@ -11,6 +11,9 @@ const Announcement = defineAsyncComponent(() => import('@mttzzz/nuxt-stack/voice
 const isAnnouncing = 'announce' in route.query
 /* `?after`: a layout that draws the page before its sidebar. */
 const isAfter = 'after' in route.query
+/* A portal that gives its sidebar another key, or takes it away. */
+const build = ref(0)
+Object.assign(globalThis, { rebuild: () => (build.value += 1), remove: () => (build.value = -1) })
 /* What the portal has on the screen besides the page itself. */
 const attach = () =>
   route.path === '/transactions' ? [{ icon: 'i-lucide-calendar', label: 'Период', value: 'Декабрь 2026' }] : []
@@ -20,6 +23,9 @@ const attach = () =>
   <UDashboardGroup>
     <slot v-if="isAfter" />
     <UDashboardSidebar
+      v-if="build >= 0"
+      :id="`menu-${build}`"
+      :key="build"
       collapsible
       :default-size="20"
       data-testid="sidebar"

@@ -17,6 +17,7 @@ Nothing changes until a project turns `stack.voice` on.
     then stand under the recording for both sides.
   - **`/voice/inbox` is for those who answer.** An entry with `answers: 17` closes message 17 once it is live and tells its author.
   - **A log line at every change** (`people-voice {…}`, never a word of the person), repeated every hour while nobody has answered, with the number of recordings not read yet, and `bun server/voice.mjs list | show | take | answer` in the pod.
+  - `openVoice(message?)` opens the panel from the project's own button or search; `voice.move(from, to, tx?)` and `voice.forget(person, tx?)` for two logins of one person and a person deleted.
   - Optional: `/voice/announcement`, an entry shown once in a window, with its page for an administrator.
   - The first screen grows by about 2.5 kB; the card, the panel and the pages come when they are opened.
 - **`nuxt-stack check` keeps the weight of the first screens** in `.tmp/check/result.json`, field `firstScreen`, of a green run too: what a version adds is seen before it crosses the limit.

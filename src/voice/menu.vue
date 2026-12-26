@@ -6,6 +6,8 @@ const trail = shallowReactive({ here: '', before: '' })
 const visited = new Map<string, string>()
 /* The address whose `?voice=` a menu has taken: a phone has a second menu in the drawer. */
 let taken = ''
+/* The panel that was open in a menu taken away a moment ago: a portal that builds its sidebar anew has not closed it. */
+let left: { path: string; message: number | undefined; isBrought: boolean } | undefined
 </script>
 
 <script setup lang="ts">
@@ -154,10 +156,10 @@ function openPanel(message?: number): void {
   isPanelOpen.value = true
   void panel.want()
 }
-function openFromLine(): void {
+function openFromLine(message?: number): void {
   isBrought = false
   opener.value = sayButton.value?.$el
-  openPanel()
+  openPanel(message)
 }
 function bring(message?: number): void {
   isBrought = true
@@ -211,7 +213,21 @@ onBeforeMount(() => {
     { immediate: true },
   )
 })
+onMounted(() => {
+  if (left?.path !== route.path) return
+  const { message, isBrought: wasBrought } = left
+  left = undefined
+  if (wasBrought) bring(message)
+  else openFromLine(message)
+})
 onBeforeUnmount(() => {
+  if (isPanelOpen.value) {
+    left = { path: route.path, message: target.value, isBrought }
+    /* The new menu comes in the same breath, or it is another one. */
+    setTimeout(() => {
+      left = undefined
+    })
+  }
   stopAnswering?.()
   window.removeEventListener('click', leave, true)
   window.removeEventListener('popstate', leave)

@@ -86,11 +86,16 @@ const attach = () => (period.value ? [{ icon: 'i-lucide-calendar', label: 'Пе�
 
 - `pages`: the pages of the menu, `{ label, to }`. «О какой странице» offers the one on the screen, the one before, the rest and «Весь портал»; a news entry whose `to` is not on one of them
   is neither shown nor counted.
-- `attach`: a function, a ref or a list of `{ icon?, label, value }`; up to ten lines go with a message besides the screen, the theme, the build and the browser. Each has a cross.
+- `attach`: a function, a ref or a list of `{ icon?, label, value }`; up to ten lines go with a message besides the screen, the theme, the build and the browser. Each has its icon and a cross.
+  The lines describe the page on the screen: with another page or «Весь портал» chosen in «О какой странице» they are neither shown nor sent. On a screen that is no page of the menu and has none
+  before it, «Весь портал» stands for the screen.
 - `feed`: the address of the page with the whole feed, `/updates` by default. An entry is at `<feed>#v<version with dashes>`.
 - The footer of the sidebar is a row: with something else in it (a user menu), give the footer a column (`:ui="{ footer: 'flex-col items-stretch' }"`).
 - In a sidebar narrower than about 240 px the second line is cut and says itself whole in a tooltip.
-- `?voice=<id>` on any page with the menu opens the panel on that message and leaves the address.
+- `openVoice(message?)` from `/voice/client` opens the panel from a button or a search of the portal's own, on a message when given. Without the menu on the page it does nothing.
+- `?voice=<id>` on any page with the menu opens the panel on that message and leaves the address. The panel stays through the portal's own redirects; a link pressed or a step through the
+  history leaves it.
+- The card shows the newest entries whose page is in `pages`, and «Все обновления» counts the same ones.
 - A portal that reads the summary with its first data puts it in before the menu is drawn: `seedVoice(queryClient, summary)` from `/voice/client`; a portal with a live channel invalidates
   `voiceKeys.summary`, which reads again everything of voice that is on screen.
 - Peers: `vue`, `nuxt`, `@nuxt/ui`, `@tanstack/vue-query` (the portal installs `VueQueryPlugin` itself).
@@ -221,7 +226,8 @@ whatever happens once is claimed in the database. Each step stands alone:
 
 1. **Tell.** A reply of the team unread and untold for two minutes goes to `tell(tx, notice)` in one transaction with the mark of it: a
    throw rolls both back, five tries at most, then an error to the log. An answer read in the portal meanwhile is never told. `notice.path`
-   is `/?voice=<message id>`, which opens the panel on the message: a portal whose `/` redirects keeps the query. `tell` only hands over
+   is `/?voice=<message id>`, which opens the panel on the message. A redirect of `/` that runs before the
+   page is drawn (a route middleware) keeps the query; one the page makes once it is drawn need not. `tell` only hands over
    (a row of a job queue, say): the transaction is open while it runs.
 2. **Done.** Each entry with `answers` fulfils its messages, once per message and entry: state `done` and a reply of the team with the
    entry. A message the author has written into and nobody has answered stays `open`; the reply still comes. An unknown number is one warning.

@@ -552,6 +552,32 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await page.getByRole('dialog').count()).toBe(0)
   })
 
+  test('a sidebar built anew keeps the panel open; one that is gone for a while does not', async () => {
+    await open('/transactions', { api: quiet() })
+    const call = (action: 'rebuild' | 'remove') =>
+      page.evaluate((key) => {
+        ;(globalThis as unknown as Record<string, () => void>)[key]!()
+      }, action)
+    await openPanel()
+    await panel().getByRole('textbox').first().fill('Начал писать')
+    await call('rebuild')
+    await page.waitForTimeout(500)
+    expect(await panel().getByRole('textbox').first().inputValue()).toBe('Начал писать')
+    await closed()
+    await until(() => page.evaluate(() => document.activeElement?.getAttribute('data-voice-line')), 'say')
+    await call('rebuild')
+    await page.waitForTimeout(500)
+    expect(await panel().count()).toBe(0)
+
+    await openPanel()
+    await call('remove')
+    await panel().waitFor({ state: 'detached' })
+    await call('rebuild')
+    await page.locator('[data-voice-line=say]').waitFor()
+    await page.waitForTimeout(500)
+    expect(await panel().count()).toBe(0)
+  })
+
   test('each attached line has its icon; the portal’s lines go only with the page on the screen', async () => {
     await open('/transactions', { api: quiet() })
     await openPanel()
