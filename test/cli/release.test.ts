@@ -113,6 +113,13 @@ describe('compare: сборка из .output', () => {
     expect(port).toBeString()
     return fetch(`http://127.0.0.1:${port!}`, { redirect: 'manual' })
   }
+  /** A killed process takes a moment to go, and until then its port cuts the connection off instead of refusing it. */
+  async function buildIsGone(): Promise<void> {
+    const said = async (): Promise<string> => askBuild().then(({ status }) => String(status), String)
+    for (let attempt = 0; attempt < 40 && !(await said()).includes('Unable to connect'); attempt += 1)
+      await Bun.sleep(50)
+    expect(await said()).toContain('Unable to connect')
+  }
 
   test('другие версия пакета, выпуск и номер сборки — код 0: посетитель получит то же самое', async () => {
     const { code, output } = await run()
@@ -148,7 +155,7 @@ describe('compare: сборка из .output', () => {
     await run()
 
     expect(serverLog()).not.toContain('[jobs]')
-    await expect(askBuild()).rejects.toThrow('Unable to connect')
+    await buildIsGone()
   })
 
   test('команду прервали — сервер сборки уходит с ней, а прежнего итога для робота нет', async () => {
@@ -163,7 +170,7 @@ describe('compare: сборка из .output', () => {
 
     expect(code).toBe(2)
     expect(existsSync(join(project, RESULT))).toBe(false)
-    await expect(askBuild()).rejects.toThrow('Unable to connect')
+    await buildIsGone()
   })
 
   test('своего окружения у команды нет — его даёт стенд проекта, а порт стенда и ключи из `.env` остаются за ними', async () => {
