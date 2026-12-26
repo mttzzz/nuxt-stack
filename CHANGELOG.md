@@ -16,6 +16,7 @@ Nothing changes until a project turns `stack.voice` on.
   - **A log line at every change** (`people-voice {…}`, never a word of the person), repeated every hour while nobody has answered, and `bun server/voice.mjs list | show | take | answer` in the pod.
   - Optional: `/voice/announcement`, an entry shown once in a window, with its page for an administrator.
   - The first screen grows by about 2.5 kB; the card, the panel and the pages come when they are opened.
+- **`nuxt-stack check` keeps the weight of the first screens** in `.tmp/check/result.json`, field `firstScreen`, of a green run too: what a version adds is seen before it crosses the limit.
 - `/uploads`: files of the package's own parts (purposes `nuxt-stack/…`) are cleaned by those parts, `collect` passes them by.
 
 ## 3.16.3

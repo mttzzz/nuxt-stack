@@ -49,6 +49,27 @@ describe('итог', () => {
     expect(code).toBe(0)
   })
 
+  it('what the first screens weigh is in the result, of this run only, a red page too', async () => {
+    const measured = { js: 151.2, css: 27.7, font: 38, steps: 3 }
+    const record = (page: string, js: number): string =>
+      `import { recordMeasured } from '${join(import.meta.dirname, '../../src/test/e2e/measured.ts')}'\n` +
+      `recordMeasured('${page}', ${JSON.stringify({ ...measured, js })})\n`
+    const project = createProject({
+      scripts: { lint: 'bun ok.ts', 'test:e2e': 'bun orders.ts && bun signin.ts' },
+      files: {
+        ...OK,
+        'orders.ts': record('/orders/[id]', 300),
+        'signin.ts': `${record('/auth/signin', 151.2)}process.exit(1)\n`,
+      },
+    })
+    project.write('.tmp/first-screen/old.json', JSON.stringify(['/gone', measured]))
+    await run(project, ['check', '--full'])
+    expect(project.result()).toMatchObject({ outcome: 'red' })
+    expect(project.result().firstScreen).toEqual({ '/auth/signin': measured, '/orders/[id]': { ...measured, js: 300 } })
+    await run(project, ['check'])
+    expect(project.result()).not.toHaveProperty('firstScreen')
+  })
+
   it('две ошибки сразу: видны обе, с причиной и полным журналом', async () => {
     const project = createProject({
       scripts: { 'fmt:check': 'bun ok.ts', lint: 'bun lint.ts', 'test:unit': 'bun test ./test/unit' },

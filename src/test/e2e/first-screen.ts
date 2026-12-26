@@ -7,6 +7,8 @@ import { join, relative } from 'node:path'
 // @ts-ignore: only such a project lacks the module
 import type * as playwright from '@playwright/test'
 
+import { recordMeasured } from './measured.ts'
+
 export type FirstScreenKind = 'html' | 'js' | 'css' | 'font' | 'other'
 
 export interface FirstScreenFile {
@@ -298,6 +300,7 @@ export function firstScreenTest<
           const screen = await measureFirstScreen(await context.newPage(), address, ready)
           const round = (kb: number) => Math.round(kb * 10) / 10
           const got = { js: round(screen.js), css: round(screen.css), font: round(screen.font), steps: screen.steps }
+          recordMeasured(path, got)
           const all: Partial<Record<string, Accepted>> = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
           const accepted = all[path]
           if (process.env.ACCEPT_FIRST_SCREEN === '1') {

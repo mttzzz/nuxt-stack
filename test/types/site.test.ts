@@ -21,7 +21,12 @@ async function run(...args: string[]): Promise<string> {
 }
 
 beforeAll(async () => {
-  dir = await installFixture({ fixture: join(import.meta.dir, 'fixtures/site'), project: ['@types', 'typescript'] })
+  dir = await installFixture({
+    fixture: join(import.meta.dir, 'fixtures/site'),
+    project: ['@types', 'typescript'],
+    /* What a site has no use for and does not install. */
+    missing: ['@nuxt/ui', '@tanstack', 'better-auth', 'drizzle-orm', 'ioredis', 'pg-boss', 'postgres', 'zod'],
+  })
   expect(await run('--bun', 'node_modules/nuxt/bin/nuxt.mjs', 'prepare')).toBe('')
 })
 afterAll(() => removeFixture(dir))

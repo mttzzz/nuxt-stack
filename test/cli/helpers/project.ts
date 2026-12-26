@@ -49,6 +49,7 @@ export interface CheckResult {
     fails?: string[]
     flaky?: string[]
   }[]
+  firstScreen?: Record<string, { js: number; css: number; font: number; steps: number }>
 }
 
 export interface Project {

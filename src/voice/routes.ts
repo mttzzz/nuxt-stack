@@ -42,6 +42,7 @@ import {
   ownMessages,
   takeMessage,
 } from './messages.ts'
+import type { RouteName } from './route-table.ts'
 import { messages, seen, type StoredFile } from './schema.ts'
 import {
   compareVersions,
@@ -141,27 +142,6 @@ async function markSeen(db: VoiceDatabase, person: string, seenVersion: string):
     .returning({ person: seen.person })
   return moved.length > 0
 }
-
-/** The handlers by the names the module registers them under. */
-export type RouteName =
-  | 'summary'
-  | 'news'
-  | 'seen'
-  | 'messages'
-  | 'send'
-  | 'reply'
-  | 'read'
-  | 'ticket'
-  | 'relay'
-  | 'file'
-  | 'inbox'
-  | 'take'
-  | 'answer'
-  | 'done'
-  | 'launches'
-  | 'launch'
-  | 'withdraw'
-  | 'shown'
 
 export interface RouteContext<Db extends VoiceDatabase> {
   options: VoiceOptions<Db>

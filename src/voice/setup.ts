@@ -9,35 +9,12 @@ import type { Nitro } from 'nitro/types'
 import type { Nuxt } from 'nuxt/schema'
 
 import { readNews } from './news.ts'
-import type { RouteName } from './routes.ts'
+import { ROUTES } from './route-table.ts'
 
 export interface VoiceModuleOptions {
   /** The folder of news files, from the project's root: `changelog`. */
   news: string
 }
-
-type Route = [method: 'GET' | 'POST' | 'PUT', path: string, name: RouteName]
-
-const ROUTES: readonly Route[] = [
-  ['GET', '', 'summary'],
-  ['GET', '/news', 'news'],
-  ['POST', '/seen', 'seen'],
-  ['GET', '/messages', 'messages'],
-  ['POST', '/messages', 'send'],
-  ['POST', '/messages/:id/replies', 'reply'],
-  ['POST', '/messages/read', 'read'],
-  ['POST', '/files', 'ticket'],
-  ['PUT', '/files', 'relay'],
-  ['GET', '/files/:id/:index', 'file'],
-  ['GET', '/inbox', 'inbox'],
-  ['POST', '/inbox/:id/take', 'take'],
-  ['POST', '/inbox/:id/answer', 'answer'],
-  ['POST', '/inbox/:id/done', 'done'],
-  ['GET', '/announcements', 'launches'],
-  ['POST', '/announcements', 'launch'],
-  ['POST', '/announcements/:id/withdraw', 'withdraw'],
-  ['POST', '/announcements/:id/shown', 'shown'],
-]
 
 const pathOf = (file: string): string => fileURLToPath(new URL(file, import.meta.url))
 

@@ -10,7 +10,7 @@ const FIXTURES = join(import.meta.dir, '../fixtures')
 const PROJECT_DEPENDENCIES = ['nuxt', 'nitro', 'ofetch', 'vue', '@sentry/bun', '@sentry/vue']
 
 /** `fixture` is the project directory. An optional dependency (`@opentelemetry`) is present for the package only if
-    the project declared it: `project`. `missing` is which `@sentry` packages the project did not install at all. */
+    the project declared it: `project`. `missing` is what the project did not install at all: neither it nor the package sees them. */
 export async function installFixture({
   fixture = join(FIXTURES, 'app'),
   project = [] as string[],
@@ -38,8 +38,8 @@ export async function installFixture({
     ...[...PROJECT_DEPENDENCIES, ...project]
       .filter(isInstalled)
       .map((name) => symlink(join(REPO, 'node_modules', name), join(modules, name))),
-    ...[...visible, ...sentry.filter(isInstalled)]
-      .filter((name) => name !== '@opentelemetry' || project.includes(name))
+    ...[...visible, ...sentry]
+      .filter((name) => isInstalled(name) && (name !== '@opentelemetry' || project.includes(name)))
       .map((name) => symlink(join(REPO, 'node_modules', name), join(store, name))),
   ])
   return dir

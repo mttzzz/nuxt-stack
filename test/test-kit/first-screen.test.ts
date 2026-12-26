@@ -148,6 +148,7 @@ describe('первый экран собранного проекта', () => {
   let host: string
   let uncompressed: string
   let missing: PlaywrightRun
+  const left: [page: string, measured: unknown][] = []
   let isWrittenSilently: boolean
   let accepting: Omit<PlaywrightRun, 'code'>
   let broken: PlaywrightRun
@@ -204,6 +205,9 @@ describe('первый экран собранного проекта', () => {
     const accepted = Bun.file(join(dir, 'first-screen.json'))
     missing = await measured({ исправный: host })
     isWrittenSilently = await accepted.exists()
+    for (const file of await readdir(join(dir, '.tmp/first-screen'))) {
+      left.push(await Bun.file(join(dir, '.tmp/first-screen', file)).json())
+    }
     const command = /примите: (?<command>.+)$/mu.exec(missing.tests[0]?.errors ?? '')?.groups?.command ?? 'false'
     const { output } = await run(dir, ['sh', '-c', command], { STANDS: JSON.stringify({ исправный: host }) })
     accepting = await readReport(dir, output)
@@ -244,6 +248,13 @@ describe('первый экран собранного проекта', () => {
     /* The address that `prepare` returned. */
     expect(missing.tests[1]?.errors).toContain('\n  1. /orders/second\n')
     expect(isWrittenSilently).toBe(false)
+  })
+
+  test('what was measured is left for `nuxt-stack check`, the numbers of the message', () => {
+    expect(left.map(([page]) => page).toSorted()).toEqual([SIGN_IN, ORDERS].toSorted())
+    for (const { title, errors } of missing.tests) {
+      expect(errors).toContain(`пришло ${JSON.stringify(left.find(([page]) => page === title)?.[1])}`)
+    }
   })
 
   test('команда из сообщения принимает числа и говорит, какие и что было прежде', () => {

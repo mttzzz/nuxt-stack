@@ -8,6 +8,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, write
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
+import { forgetMeasured, readMeasured } from '../test/e2e/measured.ts'
 import type { TestStack } from '../test/stack/index.ts'
 import { onlyFiles, type ScriptCommand, suiteCommands } from './check-retry.ts'
 import { type CheckSteps, checkSteps, expandScripts } from './check-steps.ts'
@@ -322,6 +323,7 @@ export async function main(args: readonly string[], loadStack: () => Promise<Tes
   mkdirSync(LOGS, { recursive: true })
   /* An interrupted run leaves no result, and the previous one would pass for it. */
   rmSync(RESULT, { force: true })
+  forgetMeasured()
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, () => void interrupt())
 
   const steps = await execute(plan, loadStack)
@@ -330,7 +332,8 @@ export async function main(args: readonly string[], loadStack: () => Promise<Tes
   const red = steps.filter(({ code }) => code !== 0).map(({ step }) => step)
   const notRun = [...plan.fast, ...plan.heavy].filter((name) => steps.every(({ step }) => step !== name))
   const outcome = red.length > 0 ? 'red' : missing.length > 0 ? 'incomplete' : 'green'
-  writeFileSync(RESULT, `${JSON.stringify({ outcome, commit, dirty, missing, notRun, steps }, null, 2)}\n`)
+  const result = { outcome, commit, dirty, missing, notRun, steps, firstScreen: readMeasured() }
+  writeFileSync(RESULT, `${JSON.stringify(result, null, 2)}\n`)
 
   const tests = steps.reduce((sum, { passed = 0, failed = 0 }) => sum + passed + failed, 0)
   const skipped = steps.reduce((sum, step) => sum + (step.skipped ?? 0), 0)
