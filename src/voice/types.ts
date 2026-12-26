@@ -48,10 +48,26 @@ export interface VoiceAttachment {
   value: string
 }
 
+/** What the tab knows about a recording it has made and nobody else can tell cheaply: `webm` of a recorder does not say its length. */
+export interface VoiceRecording {
+  seconds: number
+  /** Loudness along the recording, 0-100, at most `PEAKS_MAX` of them: the wave of the player. */
+  peaks: number[]
+}
+
 export interface VoiceFile {
+  /** `[\w-]+`: it stands in addresses and in a command line. */
+  id: string
   name: string
   type: string
   size: number
+  /** Only of a voice recording. */
+  recording?: VoiceRecording & {
+    /** `null` while a machine has not read it yet; `''`: no speech in it. */
+    transcript: string | null
+    /** The machine could not read it: nothing more to wait for, the author sees no error. */
+    isUnreadable?: boolean
+  }
   /** An address of the portal: the author and those who answer may open it. */
   url: string
 }
@@ -61,6 +77,7 @@ export interface VoiceReply {
   /** `team` signs with the name of the portal, whoever has written it. */
   from: 'person' | 'team'
   text: string
+  files: VoiceFile[]
   /** ISO. */
   at: string
   /** The news entry that fulfilled the message. */
@@ -154,13 +171,28 @@ export interface SendBody {
   page: string
   path: string
   context: VoiceAttachment[]
-  /** Keys of uploaded files. */
-  files: string[]
+  files: SentFile[]
+}
+
+export interface ReplyBody {
+  text: string
+  files: SentFile[]
+}
+
+/** An uploaded file by its key; with `recording` it is a voice message. Text or at least one file is required. */
+export interface SentFile {
+  key: string
+  recording?: VoiceRecording
 }
 
 /* Shared limits: the field in the tab counts by the same numbers the server checks. */
 export const TEXT_MAX = 4000
-export const FILES_MAX = 5
+export const FILES_MAX = 30
+export const FILE_MAX_MB = 200
+/** All the files of one message or reply together. */
+export const FILES_MAX_MB = 500
+export const RECORDING_MAX_SECONDS = 600
+export const PEAKS_MAX = 64
 export const CONTEXT_MAX = 12
 
 const VERSION = /^(?<day>\d{4}\.\d{2}\.\d{2})-(?<number>\d+)$/u
