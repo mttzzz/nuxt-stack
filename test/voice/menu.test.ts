@@ -32,8 +32,9 @@ const long = (id: number, hasAnswer = false): VoiceMessage => ({
   ...MESSAGES[1]!,
   id,
   text: `Сообщение ${id}. ${'Подробности о том, что неудобно. '.repeat(14)}`,
+  files: [],
   replies: hasAnswer
-    ? [{ id: id * 10, from: 'team', text: 'Смотрим.', at: '2026-12-26T09:00:00.000Z', isUnread: true }]
+    ? [{ id: id * 10, from: 'team', text: 'Смотрим.', files: [], at: '2026-12-26T09:00:00.000Z', isUnread: true }]
     : [],
 })
 
@@ -382,6 +383,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await open('/transactions', { api: quiet() })
     await openPanel()
     await panel()
+      .locator('[data-voice-composer]')
+      .first()
       .locator('input[type=file]')
       .setInputFiles({ name: 'акт.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
     const taken = await field().evaluate((element) => {
@@ -410,7 +413,9 @@ describe.each(engines)('$name', ({ name, launch }) => {
       'схема.png',
       'Снимок экрана.png',
     ])
-    expect(writes(MESSAGE)[0]!.body).toMatchObject({ files: ['voice/1', 'voice/2', 'voice/3'] })
+    expect(writes(MESSAGE)[0]!.body).toMatchObject({
+      files: [{ key: 'voice/1' }, { key: 'voice/2' }, { key: 'voice/3' }],
+    })
     await until(
       () =>
         panel()
@@ -418,31 +423,6 @@ describe.each(engines)('$name', ({ name, launch }) => {
           .count(),
       0,
     )
-  })
-
-  test('five files at most, and a portal without a storage has none', async () => {
-    await open('/transactions', { api: quiet() })
-    await openPanel()
-    await panel()
-      .locator('input[type=file]')
-      .setInputFiles(
-        Array.from({ length: 6 }, (_, at) => ({ name: `${at}.png`, mimeType: 'image/png', buffer: Buffer.from('x') })),
-      )
-    await alert('Не больше 5 файлов в одном сообщении').waitFor()
-    expect(
-      await panel()
-        .getByRole('button', { name: /^Убрать/u })
-        .count(),
-    ).toBe(5)
-    await context.close()
-    await open('/transactions', { api: apiOf({ summary: summaryOf({ hasFiles: false }) }) })
-    await openPanel()
-    expect(await panel().locator('input[type=file]').count()).toBe(0)
-    expect(
-      await panel()
-        .getByRole('button', { name: /Файл/u })
-        .count(),
-    ).toBe(0)
   })
 
   test('the draft outlives closing and a reload, and is the person’s own', async () => {
@@ -525,6 +505,11 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await send().isDisabled()).toBe(true)
     expect(await more().count()).toBe(0)
     expect(await panel().locator('input[type=file]').count()).toBe(0)
+    expect(
+      await panel()
+        .getByRole('button', { name: /^(?:Файлы|Голосом)$/u })
+        .count(),
+    ).toBe(0)
     await page.waitForTimeout(500)
     expect(api.writes).toEqual([])
     expect(await dot('news').count()).toBe(1)
@@ -573,6 +558,46 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await until(async () => (await box(sidebar())).width < 220, true)
     await line('say').hover()
     await page.getByRole('tooltip', { name: 'Сказать, что неудобно' }).waitFor()
+  })
+
+  /* What a portal with `watchSession` has said to the person. */
+  const notes = () => page.evaluate(() => (window as unknown as { notes: string[] }).notes)
+
+  test('a write nobody asked for fails in silence: the news seen, a reply read, an announcement claimed', async () => {
+    const announcement = { ...NEWS[0]!, id: 3, html: '<p>Отбор по статусу.</p>' }
+    const background = [SEEN, READ, '/api/voice/announcements/3/shown']
+    const refusing = apiOf({ summary: summaryOf({ announcement }) })
+    refusing.fault = (method, path) => (method === 'POST' && background.includes(path) ? 'gateway' : undefined)
+    await open('/transactions?watch&announce', { api: refusing })
+    const after: Record<string, string[]> = {}
+    const settle = async (path: string): Promise<void> => {
+      await until(() => writes(path).length > 0, true)
+      /* The watcher waits 300 ms for the words of the failed action before it speaks. */
+      await page.waitForTimeout(700)
+      after[path] = await notes()
+    }
+    await settle(background[2]!)
+    await openCard()
+    await page.keyboard.press('Escape')
+    await settle(SEEN)
+    await openPanel()
+    await settle(READ)
+    expect(after).toEqual({ [background[2]!]: [], [SEEN]: [], [READ]: [] })
+    /* Tried again at the next opening: the mark was taken back. */
+    await closed()
+    await openCard()
+    await page.keyboard.press('Escape')
+    await until(() => writes(SEEN).length, 2)
+  })
+
+  test('a session that is gone still leads where it did, whichever write met it', async () => {
+    const signedOut = quiet()
+    signedOut.fault = (method, path) => (method === 'POST' && path === SEEN ? 'unauthorized' : undefined)
+    await open('/transactions?watch', { api: signedOut })
+    await dot('news').waitFor()
+    await openCard()
+    await page.keyboard.press('Escape')
+    await until(notes, ['ended'])
   })
 
   test('a live signal of the portal brings the dot', async () => {

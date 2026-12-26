@@ -44,11 +44,18 @@ export interface Api {
   messages: VoiceMessage[]
   reads: string[]
   writes: Write[]
-  /** Instead of the answer: a 500 or a dropped connection, at once or when the promise says; a promise of nothing only delays the answer. */
+  /** Instead of the answer: a refusal or a dropped connection, at once or when the promise says; a promise of nothing only delays the answer. */
   fault: ((method: string, path: string) => Fault | Promise<Fault | void> | undefined) | undefined
 }
 
-export type Fault = 'refuse' | 'drop'
+/** `refuse`: a 500 of the server; `gateway`: a 503 that never reached it; `unauthorized`: the session is gone. */
+export type Fault = 'refuse' | 'drop' | 'gateway' | 'unauthorized'
+
+const REFUSALS = {
+  refuse: { status: 500, json: { error: true, status: 500, message: 'Internal Server Error' } },
+  gateway: { status: 503, contentType: 'text/html', body: '<html><body>503 Service Unavailable</body></html>' },
+  unauthorized: { status: 401, json: { status: 401, message: 'Войдите', data: { code: 'UNAUTHORIZED' } } },
+}
 
 export const apiOf = (own: Partial<Pick<Api, 'summary' | 'messages'>> = {}): Api => ({
   summary: own.summary ?? summaryOf(),
@@ -67,6 +74,7 @@ export function answerOf(api: Api, method: string, path: string, body: unknown, 
     return { ok: true }
   }
   if (path === '/api/voice/messages/read') return { ok: true }
+  if (path.endsWith('/shown')) return { show: true }
   if (path === '/api/voice/files') {
     const number = api.writes.filter((write) => write.path === path).length
     return { key: `voice/${number}`, uploadUrl: `${origin}/storage/${number}`, headers: {} }
@@ -82,10 +90,66 @@ export function answerOf(api: Api, method: string, path: string, body: unknown, 
   const answered: VoiceMessage = {
     ...message,
     state: 'open',
-    replies: [...message.replies, { id: 900, from: 'person', text: String(sent.text), at: '2026-12-26T12:30:00.000Z' }],
+    replies: [
+      ...message.replies,
+      { id: 900, from: 'person', text: String(sent.text), files: [], at: '2026-12-26T12:30:00.000Z' },
+    ],
   }
   api.messages = api.messages.map((one) => (one.id === id ? answered : one))
   return answered
+}
+
+/* A pixel stands for any picture, a tone for any recording. */
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkaPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+/** A wave file of a tone: what every browser plays and can seek in. */
+export function wave(seconds: number): Buffer {
+  const rate = 8000
+  const samples = rate * seconds
+  const out = Buffer.alloc(44 + samples)
+  out.write('RIFF', 0)
+  out.writeUInt32LE(36 + samples, 4)
+  out.write('WAVEfmt ', 8)
+  out.writeUInt32LE(16, 16)
+  out.writeUInt16LE(1, 20)
+  out.writeUInt16LE(1, 22)
+  out.writeUInt32LE(rate, 24)
+  out.writeUInt32LE(rate, 28)
+  out.writeUInt16LE(1, 32)
+  out.writeUInt16LE(8, 34)
+  out.write('data', 36)
+  out.writeUInt32LE(samples, 40)
+  for (let at = 0; at < samples; at += 1) out[44 + at] = 128 + Math.round(40 * Math.sin(at / 6))
+  return out
+}
+
+/** The bytes of a file of a message, as the storage behind the portal would give them. */
+export function mediaOf(api: Api, path: string): { contentType: string; body: Buffer } {
+  const file = api.messages
+    .flatMap(({ files, replies }) => [...files, ...replies.flatMap((reply) => reply.files)])
+    .find(({ url }) => url === path)
+  if (file?.recording) return { contentType: 'audio/wav', body: wave(file.recording.seconds) }
+  if (file?.type.startsWith('image/')) return { contentType: 'image/png', body: PIXEL }
+  return { contentType: 'text/plain', body: Buffer.from('file') }
+}
+
+/* A player seeks only in what is served by ranges, as a storage serves it. */
+function ranged(
+  { contentType, body }: { contentType: string; body: Buffer },
+  range: string | undefined,
+): { status?: number; contentType: string; body: Buffer; headers: Record<string, string> } {
+  const { from, to } = /^bytes=(?<from>\d+)-(?<to>\d*)$/u.exec(range ?? '')?.groups ?? {}
+  if (from === undefined) return { contentType, body, headers: { 'accept-ranges': 'bytes' } }
+  const end = to ? Number(to) : body.length - 1
+  return {
+    status: 206,
+    contentType,
+    body: body.subarray(Number(from), end + 1),
+    headers: { 'accept-ranges': 'bytes', 'content-range': `bytes ${from}-${end}/${body.length}` },
+  }
 }
 
 /** `api` is read at every request: a test changes it as it goes. */
@@ -99,8 +163,9 @@ export async function serveApi(context: BrowserContext, api: Api, origin: string
     else api.writes.push({ method, path: pathname, body, key: request.headers()['idempotency-key'] })
     const fault = await api.fault?.(method, pathname)
     if (fault === 'drop') return route.abort('connectionreset')
-    if (fault === 'refuse') {
-      return route.fulfill({ status: 500, json: { error: true, status: 500, message: 'Internal Server Error' } })
+    if (fault) return route.fulfill(REFUSALS[fault])
+    if (method === 'GET' && pathname.startsWith('/api/voice/files/')) {
+      return route.fulfill(ranged(mediaOf(api, pathname), request.headers().range))
     }
     return route.fulfill({ json: answerOf(api, method, pathname, body, origin) })
   })

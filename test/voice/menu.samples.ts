@@ -1,5 +1,5 @@
 /* The answers of `/api/voice` for the menu part, typed by what goes over the wire. */
-import type { NewsCard, SendBody, VoiceMessage, VoiceSummary } from '../../src/voice/types.ts'
+import type { NewsCard, SendBody, VoiceFile, VoiceMessage, VoiceSummary } from '../../src/voice/types.ts'
 
 export const NEWS: NewsCard[] = [
   {
@@ -54,6 +54,37 @@ export const summaryOf = (own: Partial<VoiceSummary> = {}): VoiceSummary => ({
   ...own,
 })
 
+const file = (id: string, name: string, type: string, size: number): VoiceFile => ({
+  id,
+  name,
+  type,
+  size,
+  url: `/api/voice/files/${id}`,
+})
+
+export const TRANSCRIPT =
+  'Вот смотрите, открываю отгрузки, тут двадцать строк, и чтобы понять, какая подписана, надо зайти в каждую накладную по отдельности, а это долго и неудобно, хочется видеть отметку прямо в строке.'
+
+/* A recording of 42 seconds as a sent message has it. The stand serves it as a wave file. */
+export const RECORDING: VoiceFile = {
+  ...file('v1', 'Запись 26.12 22-41.webm', 'audio/wav', 336_000),
+  recording: {
+    seconds: 42,
+    peaks: Array.from({ length: 64 }, (_, at) => 20 + ((at * 37) % 71)),
+    transcript: TRANSCRIPT,
+  },
+}
+
+/* Many files: a recording, thirteen pictures and four other files. */
+export const CARGO: VoiceFile[] = [
+  RECORDING,
+  ...Array.from({ length: 13 }, (_, at) => file(`p${at}`, `Снимок ${at + 1}.png`, 'image/png', 410_000)),
+  file('d1', 'Накладные за декабрь.xlsx', 'application/vnd.ms-excel', 1_250_000),
+  file('d2', 'Акт сверки.pdf', 'application/pdf', 348_000),
+  file('d3', 'Как я ищу отгрузку.mp4', 'video/mp4', 50_300_000),
+  file('d4', 'Письмо клиента.eml', 'message/rfc822', 18_400),
+]
+
 export const MESSAGES: VoiceMessage[] = [
   {
     id: 2,
@@ -61,11 +92,12 @@ export const MESSAGES: VoiceMessage[] = [
     page: 'Транзакции',
     state: 'done',
     at: '2026-12-23T18:40:00.000Z',
-    files: [{ name: 'Снимок экрана.png', type: 'image/png', size: 48_000, url: '/api/voice/files/2/0' }],
+    files: [{ id: 'f2', name: 'Снимок экрана.png', type: 'image/png', size: 48_000, url: '/api/voice/files/f2' }],
     replies: [
       {
         id: 7,
         from: 'team',
+        files: [],
         text: 'Сделали. В «Транзакциях» появился отбор по способу оплаты, а под ним сумма.',
         at: '2026-12-26T09:05:00.000Z',
         news: { version: '2026.12.26-1', date: '2026-12-26', title: 'Транзакции: отбор по оплате' },
@@ -79,7 +111,7 @@ export const MESSAGES: VoiceMessage[] = [
     page: 'Заявки',
     state: 'taken',
     at: '2026-12-19T07:12:00.000Z',
-    files: [],
+    files: CARGO,
     replies: [],
   },
 ]

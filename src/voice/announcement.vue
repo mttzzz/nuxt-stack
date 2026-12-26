@@ -5,6 +5,7 @@
 
 import { type Component, onMounted, onScopeDispose, shallowRef, watch } from 'vue'
 
+import { rememberSaid } from '../errors/said.ts'
 import { reachableNews, useVoiceSummary, type VoicePage } from './client.ts'
 import { claimShown } from './data.ts'
 import type { VoiceAnnouncement } from './types.ts'
@@ -68,8 +69,9 @@ onMounted(() => {
       if (!announcement || data.isVisit || taken.has(announcement.id) || !reachableNews([announcement], pages).length)
         return
       taken.add(announcement.id)
-      /* A failed load or question: the next opening of the portal asks again. */
-      present(announcement).catch(() => undefined)
+      /* A failed load or question: nobody asked, so nothing speaks of it (`watchSession` included), the next opening of the portal asks
+         again. */
+      present(announcement).catch(rememberSaid)
     },
     { immediate: true },
   )

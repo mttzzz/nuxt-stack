@@ -5,11 +5,12 @@
 import { useAppConfig } from 'nuxt/app'
 import { computed } from 'vue'
 
-import { UBadge, UButton, UIcon, ULink } from '#components'
+import { UBadge, UIcon, ULink } from '#components'
 
-import { FileIcon, ImageIcon, SparklesIcon } from '../icons.ts'
+import { SparklesIcon } from '../icons.ts'
 import { newsAddress } from './client.ts'
 import { dayWords, momentWords } from './dates.ts'
+import SentFiles from './sent-files.vue'
 import type { VoiceMessage, VoiceState } from './types.ts'
 
 const {
@@ -64,31 +65,17 @@ const stamp = computed(() => momentWords(message.at))
         size="sm"
       />
     </div>
-    <p class="mt-1.5 text-sm wrap-anywhere whitespace-pre-line text-highlighted">{{ message.text }}</p>
-    <ul
-      v-if="message.files.length"
-      class="mt-2 flex flex-wrap gap-1.5"
-      aria-label="Файлы"
+    <p
+      v-if="message.text"
+      class="mt-1.5 text-sm wrap-anywhere whitespace-pre-line text-highlighted"
     >
-      <li
-        v-for="file in message.files"
-        :key="file.url"
-        class="max-w-full min-w-0"
-      >
-        <UButton
-          :to="file.url"
-          external
-          target="_blank"
-          color="neutral"
-          variant="soft"
-          size="xs"
-          class="max-w-full"
-          :ui="{ label: 'text-clip whitespace-normal wrap-anywhere text-start' }"
-          :icon="file.type.startsWith('image/') ? ImageIcon : FileIcon"
-          :label="file.name"
-        />
-      </li>
-    </ul>
+      {{ message.text }}
+    </p>
+    <SentFiles
+      :files="message.files"
+      :at="message.at"
+      class="mt-2"
+    />
     <ul
       v-if="message.replies.length"
       class="mt-2 flex flex-col gap-2"
@@ -116,6 +103,11 @@ const stamp = computed(() => momentWords(message.at))
         >
           {{ reply.text }}
         </p>
+        <SentFiles
+          :files="reply.files"
+          :at="reply.at"
+          class="mt-1.5"
+        />
         <ULink
           v-if="reply.news"
           :to="newsAddress(feed, reply.news.version)"

@@ -86,7 +86,7 @@ export function inboxMessages(): InboxMessage[] {
       path: '/transactions?period=2026-12',
       state: 'open',
       at: at('2026-12-26', '21:40'),
-      files: [{ name: 'Снимок экрана.png', type: 'image/png', size: 182_000, url: '/api/voice/files/8/0' }],
+      files: [{ id: 'f8', name: 'Снимок экрана.png', type: 'image/png', size: 182_000, url: '/api/voice/files/f8' }],
       replies: [],
       author: { id: 'u1', name: 'Анна Иванова', email: 'anna@example.com', note: 'ООО «Ромашка»' },
       context: [
@@ -122,6 +122,7 @@ export function inboxMessages(): InboxMessage[] {
         {
           id: 61,
           from: 'team',
+          files: [],
           text: 'Напишите в конце запроса «коротко и без канцелярита» — ассистент так и сделает.',
           at: at('2026-12-18', '16:30'),
         },
@@ -144,6 +145,7 @@ export function inboxMessages(): InboxMessage[] {
         {
           id: 40 + index,
           from: 'team',
+          files: [],
           text: 'Сделали.',
           at: at('2026-12-12', '12:00'),
           news: { version: '2026.12.22-3', date: '2026-12-22', title: 'Транзакции: отбор по модели' },

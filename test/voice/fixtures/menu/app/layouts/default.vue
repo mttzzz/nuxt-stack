@@ -6,6 +6,9 @@ import VoiceMenu from '@mttzzz/nuxt-stack/voice/menu'
 import { PAGES } from '~/menu'
 
 const route = useRoute()
+/* `?announce`: a portal that announces. Not in the first screen: its weight is not the menu's. */
+const Announcement = defineAsyncComponent(() => import('@mttzzz/nuxt-stack/voice/announcement'))
+const isAnnouncing = 'announce' in route.query
 /* What the portal has on the screen besides the page itself. */
 const attach = () =>
   route.path === '/transactions' ? [{ icon: 'i-lucide-calendar', label: 'Период', value: 'Декабрь 2026' }] : []
@@ -43,5 +46,9 @@ const attach = () =>
       </template>
     </UDashboardSidebar>
     <slot />
+    <Announcement
+      v-if="isAnnouncing"
+      :pages="PAGES"
+    />
   </UDashboardGroup>
 </template>

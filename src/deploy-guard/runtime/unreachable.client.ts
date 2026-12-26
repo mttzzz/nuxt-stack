@@ -13,7 +13,8 @@ declare global {
 
 const TOAST_ID = 'nuxt-stack:page-unreachable'
 
-/* A click did not open the page because there is no connection: the tab is intact, but without a message it looks like a broken link. */
+/* A click did not open the page because there is no connection, or because the tab holds something unsent and was not reloaded: it is intact,
+   but without a message it looks like a broken link. */
 export default defineNuxtPlugin((nuxtApp) => {
   const toast = useToast()
   let isShown = false
@@ -36,7 +37,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (!isDrawable) void loadNotice()
   })
 
-  window.addEventListener(PAGE_UNREACHABLE_EVENT, ({ detail: { retry } }) => {
+  window.addEventListener(PAGE_UNREACHABLE_EVENT, ({ detail: { retry, isHeld } }) => {
     isShown = true
     if (isDead) {
       toast.remove(id)
@@ -48,7 +49,11 @@ export default defineNuxtPlugin((nuxtApp) => {
       color: 'error',
       icon: NoAnswerIcon,
       title: 'Страница не открылась',
-      description: navigator.onLine ? 'Сервер не отвечает.' : 'Нет сети.',
+      description: isHeld
+        ? 'Вышла новая версия. Отправьте или уберите неотправленное, и страница откроется.'
+        : navigator.onLine
+          ? 'Сервер не отвечает.'
+          : 'Нет сети.',
       /* A button closes its toast by default, and the words about the next failure would be dropped with it: success closes it below. */
       actions: [{ label: 'Повторить', color: 'neutral', variant: 'outline', closeOnClick: false, onClick: retry }],
       duration: 0,
