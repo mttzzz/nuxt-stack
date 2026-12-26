@@ -1,0 +1,260 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { cp } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import type { Browser, BrowserContext, Page } from 'playwright-core'
+
+import { engines } from '../errors/helpers/browsers.ts'
+import { until } from '../jobs/until.ts'
+import { buildFixture, installFixture, removeFixture } from '../sentry/helpers/app.ts'
+import { type RunningServer, startServer } from '../server/helpers/fixture.ts'
+import { openStorage, storageEnv } from '../uploads/kit.ts'
+import { openVoiceDatabase, type VoiceTestDatabase } from './server-kit.ts'
+
+/* The menu, the pages and the server as one portal: a browser per person, real Postgres and S3, nothing answered by the test. */
+
+setDefaultTimeout(120_000)
+
+let database: VoiceTestDatabase
+let dir: string
+let server: RunningServer
+
+const LAYOUT = `<script setup lang="ts">
+import VoiceAnnouncement from '@mttzzz/nuxt-stack/voice/announcement'
+import VoiceMenu from '@mttzzz/nuxt-stack/voice/menu'
+
+const attach = computed(() => [{ label: 'Период', value: 'Декабрь 2026' }])
+</script>
+
+<template>
+  <UDashboardGroup>
+    <UDashboardSidebar id="default" collapsible :default-size="22">
+      <template #default="{ collapsed }">
+        <UNavigationMenu :items="MENU" :collapsed="collapsed" orientation="vertical" />
+      </template>
+      <template #footer="{ collapsed }"><VoiceMenu :collapsed="collapsed" :pages="MENU" :attach="attach" /></template>
+    </UDashboardSidebar>
+    <UDashboardPanel>
+      <template #header><UDashboardNavbar :title="String($route.meta.title ?? '')" /></template>
+      <template #body><slot /></template>
+    </UDashboardPanel>
+    <VoiceAnnouncement :pages="MENU" />
+  </UDashboardGroup>
+</template>
+`
+
+const news = (version: string, title: string, extra = ''): string =>
+  `---\nversion: ${version}\ndate: ${version.slice(0, 10).replaceAll('.', '-')}\ntitle: ${title}\n${extra}---\n\n- ${title}: первый пункт.\n`
+
+beforeAll(async () => {
+  database = await openVoiceDatabase(134)
+  dir = await installFixture({
+    fixture: join(import.meta.dir, 'fixtures/pages'),
+    project: ['@iconify-json', '@nuxt', '@tanstack', 'drizzle-orm', 'postgres', 'tailwindcss', 'zod'],
+  })
+  await cp(join(import.meta.dir, 'fixtures/server-app/server'), join(dir, 'server'), { recursive: true })
+  await Bun.write(join(dir, 'app/layouts/default.vue'), LAYOUT)
+  const config = join(dir, 'nuxt.config.ts')
+  const text = await Bun.file(config).text()
+  await Bun.write(
+    config,
+    text.replace('stack: { sentry: false }', "stack: { sentry: false, voice: { news: 'changelog' } }"),
+  )
+  await Promise.all([
+    Bun.write(
+      join(dir, 'changelog/2026.12.24-1.md'),
+      news('2026.12.24-1', 'Транзакции за месяц', 'to: /transactions\ntry: Открыть транзакции\n'),
+    ),
+    Bun.write(
+      join(dir, 'changelog/2026.12.25-1.md'),
+      news('2026.12.25-1', 'Раздел, которого нет в меню', 'to: /secret\n'),
+    ),
+    Bun.write(
+      join(dir, 'changelog/2026.12.26-2.md'),
+      news('2026.12.26-2', 'Только для администратора', 'for: admin\n'),
+    ),
+    /* The first message of every test is number 1. */
+    Bun.write(
+      join(dir, 'changelog/2026.12.26-9.md'),
+      news('2026.12.26-9', 'Отбор по модели', 'to: /transactions\ntry: Попробовать отбор\nanswers: 1\n'),
+    ),
+  ])
+  await buildFixture(dir, {})
+}, 600_000)
+
+afterAll(async () => {
+  const storage = openStorage()
+  const { objects } = await storage.list({ prefix: 'nuxt-stack/voice/anna/' })
+  await storage.deleteMany(objects.map(({ key }) => key))
+  await Promise.all([database?.close(), dir && removeFixture(dir)])
+})
+
+const start = (extra: Record<string, string> = {}): Promise<RunningServer> =>
+  startServer(dir, { POSTGRES_URL: database.url, ...storageEnv, ...extra })
+/* A pod of the cluster, where the tick goes; without this the server is a test stand. */
+const POD = { KUBERNETES_SERVICE_HOST: '10.0.0.1' }
+
+/** Reads until the value is the wanted one. */
+const reach = <T>(read: () => Promise<T>, isWanted: (value: T) => boolean): Promise<T> =>
+  until(isWanted.toString(), async () => {
+    const value = await read()
+    return isWanted(value) ? value : undefined
+  })
+
+async function stop(running: RunningServer): Promise<void> {
+  running.kill('SIGKILL')
+  await running.exited
+}
+
+describe.each(engines)('$name', ({ launch }) => {
+  let browser: Browser
+  const contexts: BrowserContext[] = []
+  const noise: string[] = []
+  beforeAll(async () => {
+    browser = await launch()
+  })
+  afterAll(() => browser.close())
+  beforeEach(async () => {
+    await database.reset()
+    server = await start()
+  })
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((context) => context.close()))
+    await stop(server)
+    expect(noise.splice(0)).toEqual([])
+  })
+
+  async function open(who: string, path = '/'): Promise<Page> {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ru-RU' })
+    contexts.push(context)
+    await context.addCookies([{ name: 'user', value: who, url: server.origin }])
+    const page = await context.newPage()
+    page.setDefaultTimeout(15_000)
+    page.on('pageerror', (error) => noise.push(`${who}: ${error.message}`))
+    await page.goto(server.origin + path)
+    await page.getByRole('button', { name: /^Что нового/u }).waitFor()
+    return page
+  }
+  const newsLine = (page: Page) => page.getByRole('button', { name: /^Что нового/u })
+  const sayLine = (page: Page) => page.getByRole('button', { name: /^Сказать, что неудобно/u })
+  const nameOf = (page: Page, line: 'news' | 'say') =>
+    page.locator(`[data-voice-line=${line}]`).getAttribute('aria-label')
+
+  test('the news: a dot until the card was closed, on another device too, and only what the person can open', async () => {
+    const page = await open('anna', '/transactions')
+    expect(
+      await reach(
+        () => nameOf(page, 'news'),
+        (name) => name?.includes('непрочитанное') === true,
+      ),
+    ).toContain('есть')
+    await newsLine(page).click()
+    await page.getByText('Отбор по модели', { exact: true }).waitFor()
+    expect(await page.getByText('Раздел, которого нет в меню').count()).toBe(0)
+    expect(await page.getByText('Только для администратора').count()).toBe(0)
+    await page.keyboard.press('Escape')
+    await reach(
+      () => database.client`select version from nuxt_stack_voice.seen where person = 'anna'`,
+      (rows) => rows[0]?.version === '2026.12.26-9',
+    )
+    expect(await nameOf(page, 'news')).toBe('Что нового')
+
+    const other = await open('anna')
+    await other.waitForLoadState('networkidle')
+    expect(await nameOf(other, 'news')).toBe('Что нового')
+    const boss = await open('boss')
+    await newsLine(boss).click()
+    await boss.getByText('Только для администратора', { exact: true }).waitFor()
+  })
+
+  test('a message with a picture, the answer, and the news that fulfils it', async () => {
+    const anna = await open('anna', '/transactions?month=12')
+    await sayLine(anna).click()
+    const panel = anna.getByRole('dialog', { name: 'Сказать, что неудобно' })
+    await panel.getByRole('textbox').first().fill('Не хватает отбора по модели')
+    const picture = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    )
+    await panel
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'снимок.png', mimeType: 'image/png', buffer: picture })
+    await panel.getByText('снимок.png').waitFor()
+    await panel.getByRole('button', { name: 'Отправить' }).click()
+    await panel.getByText('Отправлено', { exact: true }).first().waitFor()
+    const [sent] = await database.client`select * from nuxt_stack_voice.messages`
+    expect(sent).toMatchObject({
+      person: 'anna',
+      text: 'Не хватает отбора по модели',
+      page: 'Транзакции',
+      path: '/transactions?month=12',
+    })
+    expect(sent!.files).toHaveLength(1)
+    expect(sent!.context).toContainEqual(expect.objectContaining({ label: 'Период', value: 'Декабрь 2026' }))
+
+    const boss = await open('boss', '/inbox')
+    await boss.getByText('Не хватает отбора по модели').waitFor()
+    await boss.getByText('Анна Кравец').waitFor()
+    const file = await boss.context().request.get(`${server.origin}/api/voice/files/1/0`)
+    expect(file.headers()['content-type']).toBe('image/png')
+    const stranger = await open('boris')
+    expect((await stranger.context().request.get(`${server.origin}/api/voice/files/1/0`)).status()).toBe(404)
+    await boss.getByRole('button', { name: 'Ответить' }).click()
+    await boss.getByPlaceholder(/./u).last().fill('Сделаем на этой неделе')
+    await boss.keyboard.press('Control+Enter')
+    await reach(
+      () => database.client`select state from nuxt_stack_voice.messages`,
+      ([row]) => row?.state === 'answered',
+    )
+
+    await anna.reload()
+    await reach(
+      () => nameOf(anna, 'say'),
+      (name) => name?.includes('есть ответ') === true,
+    )
+    await sayLine(anna).click()
+    await panel.getByText('Сделаем на этой неделе').waitFor()
+    await panel.getByText('Команда портала').first().waitFor()
+    await reach(
+      () => database.client`select read_at from nuxt_stack_voice.replies`,
+      ([row]) => row?.read_at !== null,
+    )
+    await anna.keyboard.press('Escape')
+    await reach(
+      () => nameOf(anna, 'say'),
+      (name) => name === 'Сказать, что неудобно',
+    )
+
+    /* The version with the entry goes live: a deployed pod fulfils the message by itself. */
+    const pod = await start(POD)
+    try {
+      await reach(
+        () => database.client`select state from nuxt_stack_voice.messages`,
+        ([row]) => row?.state === 'done',
+      )
+    } finally {
+      await stop(pod)
+    }
+    await anna.goto(`${server.origin}/?voice=1`)
+    await panel.getByText('Готово', { exact: true }).waitFor()
+    expect(new URL(anna.url()).search).toBe('')
+    await panel.getByRole('link', { name: /Отбор по модели/u }).click()
+    await anna.waitForURL(/\/updates#v2026-12-26-9$/u)
+    await anna.getByRole('heading', { name: 'Отбор по модели' }).waitFor()
+  })
+
+  test('an entry launched as an announcement opens once, for the others', async () => {
+    const boss = await open('boss', '/announcements')
+    const launched = await boss
+      .context()
+      .request.post(`${server.origin}/api/voice/announcements`, { data: { version: '2026.12.24-1' } })
+    expect(launched.ok()).toBe(true)
+    const anna = await open('anna')
+    const window = anna.getByRole('dialog', { name: 'Транзакции за месяц' })
+    await window.waitFor()
+    await window.getByRole('button', { name: 'Понятно' }).click()
+    await anna.reload()
+    await anna.waitForTimeout(2500)
+    expect(await window.count()).toBe(0)
+  })
+})
