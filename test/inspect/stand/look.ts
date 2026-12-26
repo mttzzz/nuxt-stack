@@ -249,6 +249,18 @@ export const CORRECT: Record<string, string> = {
     <h1>Доставка</h1><p>Склад на проспекте</p>
     <div data-inspect-ignore><p style="color:#eee">undefined</p><a href="/cals">Карта</a><div style="cursor:pointer">+</div></div>
   </main>`,
+  /* A small button in a header that stays put, over a small button of a row scrolled beneath it: what is hidden cannot be pressed by mistake. */
+  '/ok-under-header': `<main><h1>Заказы</h1>
+    <div id="box" style="height:200px;width:200px;overflow:auto">
+      <div style="position:sticky;top:0;height:48px;display:flex;align-items:center;background:#fff">
+        <button aria-label="Выбрать все" style="width:16px;height:16px;min-width:0;min-height:0;padding:0">✓</button>
+      </div>
+      <div style="height:48px;display:flex;align-items:center">
+        <button aria-label="Выбрать строку" style="width:16px;height:16px;min-width:0;min-height:0;padding:0">1</button>
+      </div>
+      <div style="height:400px"></div>
+    </div>
+    <script>document.getElementById('box').scrollTop = 40</script></main>`,
   /* A two-line caption at any width is intentional. */
   '/ok-caption': '<main><h1>Быстрые действия</h1><button style="width:110px;height:60px">Новый заказ</button></main>',
   /* An icon button whose caption is left to a screen reader on a phone. */

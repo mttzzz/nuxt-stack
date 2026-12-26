@@ -54,6 +54,12 @@ const mouseOnly: Rule = (_, add) => {
   }
 }
 
+/* Not under something else: what a sticky header hides cannot be pressed instead of it. Off the screen nothing is known. */
+function isExposed(control: Element, box: DOMRect): boolean {
+  const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+  return top === null || control.contains(top) || top.closest('label')?.control === control
+}
+
 /* WCAG 2.5.8: smaller than 24×24 is allowed if the neighboring target is far away. */
 const tinyTarget: Rule = ({ touch, controls }, add) => {
   if (!touch) return
@@ -61,12 +67,14 @@ const tinyTarget: Rule = ({ touch, controls }, add) => {
   for (const { control, box } of boxes) {
     if (Math.min(box.width, box.height) >= 24 || styleOf(control).display === 'inline') continue
     if (control.matches('input') && control.closest('label')) continue
+    if (!isExposed(control, box)) continue
     const [x, y] = [box.left + box.width / 2, box.top + box.height / 2]
     const isCrowded = boxes.some(
       ({ control: other, box: next }) =>
         !other.contains(control) &&
         !control.contains(other) &&
-        Math.hypot(Math.max(next.left - x, 0, x - next.right), Math.max(next.top - y, 0, y - next.bottom)) < 12,
+        Math.hypot(Math.max(next.left - x, 0, x - next.right), Math.max(next.top - y, 0, y - next.bottom)) < 12 &&
+        isExposed(other, next),
     )
     if (isCrowded)
       add('мелкая цель', control, `${Math.round(box.width)}×${Math.round(box.height)} px вплотную к соседней`)
