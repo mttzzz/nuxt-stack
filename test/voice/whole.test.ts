@@ -6,7 +6,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from 'playwrig
 
 import { engines } from '../errors/helpers/browsers.ts'
 import { until } from '../jobs/until.ts'
-import { buildFixture, installFixture, removeFixture } from '../sentry/helpers/app.ts'
+import { buildFixture, installFixture, removeFixture, stylesOf } from '../sentry/helpers/app.ts'
 import { type RunningServer, startServer } from '../server/helpers/fixture.ts'
 import { openStorage, storageEnv } from '../uploads/kit.ts'
 import { openVoiceDatabase, type VoiceTestDatabase } from './server-kit.ts'
@@ -54,12 +54,6 @@ beforeAll(async () => {
   })
   await cp(join(import.meta.dir, 'fixtures/server-app/server'), join(dir, 'server'), { recursive: true })
   await Bun.write(join(dir, 'app/layouts/default.vue'), LAYOUT)
-  const config = join(dir, 'nuxt.config.ts')
-  const text = await Bun.file(config).text()
-  await Bun.write(
-    config,
-    text.replace('stack: { sentry: false }', "stack: { sentry: false, voice: { news: 'changelog' } }"),
-  )
   await Promise.all([
     Bun.write(
       join(dir, 'changelog/2026.12.24-1.md'),
@@ -105,6 +99,10 @@ async function stop(running: RunningServer): Promise<void> {
   running.kill('SIGKILL')
   await running.exited
 }
+
+test('the styles of the part come with it', async () => {
+  expect(await stylesOf(dir)).toContain(String.raw`max-height\:32rem`)
+})
 
 describe.each(engines)('$name', ({ launch }) => {
   let browser: Browser

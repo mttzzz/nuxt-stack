@@ -13,8 +13,8 @@ const SOURCES = createResolver(import.meta.url).resolve('..')
 
 /** Everything the package uses from Nuxt UI: `Button`, `Table`.
  * Which of the package's screens a project needs cannot be told exactly from someone else's code. */
-async function usedComponents(): Promise<string[]> {
-  const files = await resolveFiles(SOURCES, '**/*.{vue,ts}')
+async function usedComponents(without: string[]): Promise<string[]> {
+  const files = await resolveFiles(SOURCES, ['**/*.{vue,ts}', ...without.map((part) => `!${part}/**`)])
   const texts = await Promise.all(files.map((file) => readFile(file, 'utf8')))
   const imports = texts
     .join('\n')
@@ -23,7 +23,8 @@ async function usedComponents(): Promise<string[]> {
   return [...new Set(names)]
 }
 
-export function setupPackageClasses(nuxt: Nuxt): void {
+/** `without`: folders of the parts the project has not switched on, whose classes would weigh on its every page. */
+export function setupPackageClasses(nuxt: Nuxt, without: string[]): void {
   nuxt.hook('modules:done', async () => {
     const template = nuxt.options.build.templates.find(({ filename }) => filename === 'ui.css')
     const { getContents } = template ?? {}
@@ -33,12 +34,16 @@ export function setupPackageClasses(nuxt: Nuxt): void {
       )
     }
     /* Only `.vue`: in words from `.ts` Tailwind would find hundreds of extra classes. */
-    template.getContents = async (data) =>
-      `@source ${JSON.stringify(`${SOURCES}/**/*.vue`)};\n${await getContents(data)}`
+    const sources = [
+      `@source ${JSON.stringify(`${SOURCES}/**/*.vue`)};`,
+      ...without.map((part) => `@source not ${JSON.stringify(`${SOURCES}/${part}/**`)};`),
+    ]
+    template.getContents = async (data) => `${sources.join('\n')}\n${await getContents(data)}`
 
     const options: unknown = Reflect.get(nuxt.options, 'ui')
     const experimental = isFields(options) && isFields(options.experimental) ? options.experimental : {}
     const named: unknown = experimental.componentDetection
-    if (named) experimental.componentDetection = [...(Array.isArray(named) ? named : []), ...(await usedComponents())]
+    if (named)
+      experimental.componentDetection = [...(Array.isArray(named) ? named : []), ...(await usedComponents(without))]
   })
 }

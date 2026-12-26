@@ -4,6 +4,7 @@
 
 Роботу: можно
 
+- **The classes of `/voice` come only with `stack.voice`.** 3.17.0 put them into the stylesheet of every project, 0.6-1.4 KB on each first screen.
 - `openVoice()` from a button inside the phone's drawer opens the panel over the drawer. Once the panel had been open before, it lay behind it.
 
 ## 3.17.0

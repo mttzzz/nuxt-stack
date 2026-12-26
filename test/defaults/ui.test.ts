@@ -6,7 +6,14 @@ import { type Browser, chromium, type Page } from 'playwright-core'
 
 import { measureFirstScreen } from '../../src/test/e2e/first-screen.ts'
 import { engines } from '../errors/helpers/browsers.ts'
-import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
+import {
+  buildFixture,
+  installFixture,
+  listeningUrl,
+  removeFixture,
+  spawnServer,
+  stylesOf,
+} from '../sentry/helpers/app.ts'
 
 /* The stock look of Nuxt UI in a production build of a project that configured nothing for it. */
 setDefaultTimeout(120_000)
@@ -38,6 +45,13 @@ afterAll(async () => {
   server.kill()
   await server.exited
   await removeFixture(dir)
+})
+
+/* With the part on they are there: `test/voice/whole.test.ts`. */
+test('the classes of a part that is not switched on do not weigh on the project', async () => {
+  const styles = await stylesOf(dir)
+  expect(styles).toContain('nuxt-stack-')
+  expect(styles).not.toContain(String.raw`max-height\:32rem`)
 })
 
 describe.each(engines)('$name', ({ name: engine, launch }) => {

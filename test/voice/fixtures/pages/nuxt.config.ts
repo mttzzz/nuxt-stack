@@ -8,5 +8,5 @@ export default defineNuxtConfig({
   ui: { fonts: false, experimental: { componentDetection: true } },
   colorMode: { preference: 'system', fallback: 'light' },
   nitro: { preset: 'bun' },
-  stack: { sentry: false },
+  stack: { sentry: false, voice: { news: 'changelog' } },
 })

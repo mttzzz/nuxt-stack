@@ -24,7 +24,7 @@ let windowFiles: string[]
 beforeAll(async () => {
   dir = await installFixture({
     fixture: join(import.meta.dir, 'fixtures/pages'),
-    project: ['@iconify-json', '@nuxt', 'tailwindcss', '@tanstack'],
+    project: ['@iconify-json', '@nuxt', '@tanstack', 'drizzle-orm', 'postgres', 'tailwindcss', 'zod'],
   })
   await buildFixture(dir, {})
   const assets = join(dir, '.output/public/_nuxt')
@@ -33,7 +33,7 @@ beforeAll(async () => {
   windowFiles = names.filter((_, index) =>
     /Что нового ·|\\u0427\\u0442\\u043e \\u043d\\u043e\\u0432\\u043e\\u0433\\u043e \\xb7/u.test(texts[index]!),
   )
-  server = spawnServer(dir, {})
+  server = spawnServer(dir, { NUXT_TEST_MODE: '1' })
   origin = await listeningUrl(server)
 })
 

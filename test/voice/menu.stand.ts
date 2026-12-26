@@ -16,10 +16,10 @@ export interface MenuFixture {
 export async function startMenuFixture(): Promise<MenuFixture> {
   const dir = await installFixture({
     fixture: join(import.meta.dir, 'fixtures/menu'),
-    project: ['@iconify-json', '@nuxt', '@tanstack', 'tailwindcss'],
+    project: ['@iconify-json', '@nuxt', '@tanstack', 'drizzle-orm', 'postgres', 'tailwindcss', 'zod'],
   })
   await buildFixture(dir, {})
-  const server = spawnServer(dir, {})
+  const server = spawnServer(dir, { NUXT_TEST_MODE: '1' })
   const origin = await listeningUrl(server)
   return {
     origin,

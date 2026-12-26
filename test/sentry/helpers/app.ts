@@ -96,3 +96,10 @@ export async function listeningUrl(server: Pick<ReturnType<typeof spawnServer>, 
   }
   throw new Error(`сервер вышел, не начав слушать:\n${output}`)
 }
+
+/** All the stylesheets of a built fixture. */
+export async function stylesOf(dir: string): Promise<string> {
+  const assets = join(dir, '.output/public/_nuxt')
+  const files = (await readdir(assets)).filter((name) => name.endsWith('.css'))
+  return (await Promise.all(files.map((name) => Bun.file(join(assets, name)).text()))).join('\n')
+}

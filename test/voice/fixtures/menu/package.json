@@ -7,8 +7,11 @@
     "@mttzzz/nuxt-stack": "*",
     "@nuxt/ui": "*",
     "@tanstack/vue-query": "*",
+    "drizzle-orm": "*",
     "nitro": "*",
     "nuxt": "*",
-    "tailwindcss": "*"
+    "postgres": "*",
+    "tailwindcss": "*",
+    "zod": "*"
   }
 }

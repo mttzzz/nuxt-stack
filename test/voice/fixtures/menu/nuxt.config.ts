@@ -8,5 +8,5 @@ export default defineNuxtConfig({
   app: { head: { htmlAttrs: { lang: 'ru' }, title: 'my-app' } },
   ui: { fonts: false, experimental: { componentDetection: true } },
   nitro: { preset: 'bun' },
-  stack: { sentry: false, search: false },
+  stack: { sentry: false, search: false, voice: { news: 'changelog' } },
 })

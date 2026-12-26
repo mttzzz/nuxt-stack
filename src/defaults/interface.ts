@@ -177,7 +177,7 @@ function addProps(nuxt: Nuxt): void {
  * The default look of Nuxt UI, and number fields: the mouse wheel does not change them, a point works in place of a comma. Whatever the
  * project set in its `app.config.ts` and styles takes precedence.
  */
-export function setupInterface(nuxt: Nuxt, hasThumbs: boolean): void {
+export function setupInterface(nuxt: Nuxt, { hasThumbs, hasVoice }: { hasThumbs: boolean; hasVoice: boolean }): void {
   const runtime = createResolver(import.meta.url)
   addPlugin({ src: runtime.resolve('./runtime/number-field.client.ts'), mode: 'client' })
   if (!hasNuxtModule('@nuxt/ui', nuxt)) return
@@ -193,6 +193,6 @@ export function setupInterface(nuxt: Nuxt, hasThumbs: boolean): void {
     runtime.resolve('./runtime/quiet-links.css'),
   )
   addTheme(THEME, nuxt)
-  setupPackageClasses(nuxt)
+  setupPackageClasses(nuxt, hasVoice ? [] : ['voice'])
   addProps(nuxt)
 }
