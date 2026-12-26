@@ -17,7 +17,8 @@ export default defineVoice({
   answers: defineAbility((user) => user.permissions.includes('answer'), 'Отвечает команда'),
   announces: defineAbility((user) => user.permissions.includes('announce'), 'Объявляет администратор'),
   audiences: (user) => (user.permissions.includes('admin') ? ['admin'] : []),
-  storage: createStorage(() => storageConfigFromEnv(), { acl: 'private' }),
+  /* As in a portal whose other files are public. */
+  storage: createStorage(() => storageConfigFromEnv(), { acl: 'public-read' }),
   async tell(tx, { person, title, text, path }) {
     await tx.execute(sql`insert into tells (person, title, text, path) values (${person}, ${title}, ${text}, ${path})`)
     /* Holds the claim open, so that another pod's tick meets it. */

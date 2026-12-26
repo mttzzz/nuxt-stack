@@ -48,7 +48,12 @@ export function defineVoice<Db extends VoiceDatabase>(options: VoiceOptions<Db>)
       storage,
       relayUrl: '/api/voice/relay',
       purposes: {
-        [PURPOSE]: { rule: FILE_RULE, folder: (person: string) => `${PURPOSE}/${person}`, unwritten: UNSENT },
+        [PURPOSE]: {
+          rule: FILE_RULE,
+          folder: (person: string) => `${PURPOSE}/${person}`,
+          unwritten: UNSENT,
+          isPrivate: true,
+        },
       },
     })
 

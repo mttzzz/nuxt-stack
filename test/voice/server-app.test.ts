@@ -220,6 +220,43 @@ describe('access', () => {
     }
   })
 
+  /* The lane's storage opens everything to everybody: what the real one obeys is the right asked for, and the signature pins it. */
+  test('files are written private, though the storage of the portal is public', async () => {
+    const asked: (string | null)[] = []
+    const bucket = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      async fetch(request) {
+        await request.arrayBuffer()
+        asked.push(request.headers.get('x-amz-acl'))
+        return new Response()
+      },
+    })
+    const own = await startServer(dir, {
+      ...podEnv(database.url),
+      NUXT_DO_SPACES_URL: `127.0.0.1:${String(bucket.port)}`,
+    })
+    try {
+      const response = await fetch(`${own.origin}/api/voice/files`, {
+        method: 'POST',
+        headers: { cookie: ANNA, 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'запись.webm', size: 4, type: 'audio/webm' }),
+      })
+      const ticket = (await response.json()) as UploadTicket
+      expect(ticket.headers['x-amz-acl']).toBe('private')
+      expect(new URL(ticket.uploadUrl).searchParams.get('X-Amz-SignedHeaders')).toContain('x-amz-acl')
+      const relayed = await fetch(own.origin + ticket.relayUrl!, {
+        method: 'PUT',
+        headers: { cookie: ANNA },
+        body: 'said',
+      })
+      expect([relayed.status, asked]).toEqual([200, ['private']])
+    } finally {
+      own.kill('SIGKILL')
+      await Promise.all([own.exited, bucket.stop(true)])
+    }
+  })
+
   test('a file of no picture is downloaded, and one sent through the server arrives', async () => {
     const key = await upload(ANNA, 'отчёт.html', 'text/html', '<script>alert(1)</script>', 'server')
     const { body: message } = await send(ANNA, 'Вот отчёт', undefined, { files: [{ key }] })

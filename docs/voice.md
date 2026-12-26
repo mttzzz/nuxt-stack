@@ -186,6 +186,9 @@ only). What one person has uploaded and not sent within a day is at most 2000 MB
 are the same 404. Pictures, video, sound and PDF open from the storage's address, everything else (SVG and HTML among it) is only
 downloaded. The storage answers `Range`, so a player seeks; the redirect is `no-store`.
 
+The files are written `private` whatever `acl` the given storage has: a portal may pass the bucket of its public pictures. They are kept as long as
+their message; uploaded and not sent, a day.
+
 A transcript of a recording comes later, from a machine outside, through the command. The author and those who answer see it; the
 inbox search looks into transcripts and file names.
 

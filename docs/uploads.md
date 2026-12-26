@@ -122,6 +122,8 @@ contract: { rule: FILE_RULES.contract, folder: (dealId) => `deals/${dealId}/file
 
 Name them as narrowly as the old layout allows: a former folder opens everything under it to the records of that target.
 
+A purpose with `isPrivate: true` writes files only a signed address opens, though its storage has `acl: 'public-read'`.
+
 A purpose with `unwritten: { files: 150, maxMb: 2_000 }` limits what one person uploads in a day and never writes: past that a ticket is a 429
 `UPLOADS_LIMIT` with words.
 

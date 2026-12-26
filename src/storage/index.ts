@@ -68,7 +68,13 @@ export interface Storage {
   list: (options: { prefix: string; after?: string }) => Promise<StoragePage>
   /** A URL for direct upload by the browser, bypassing the server. Size, type and ACL are locked by the signature: the storage rejects a
    *  different file. The lifetime (15 minutes by default) is until the upload starts, not until it ends. */
-  presignUpload: (object: { key: string; contentType: string; size: number; expiresIn?: number }) => UploadTicket
+  presignUpload: (object: {
+    key: string
+    contentType: string
+    size: number
+    acl?: StorageAcl
+    expiresIn?: number
+  }) => UploadTicket
   /** A read URL, for 15 minutes by default. `contentDisposition` is a forced response header: the public URL
    *  does not force a download. */
   presignRead: (key: string, options?: { expiresIn?: number; contentDisposition?: string }) => string
@@ -132,9 +138,9 @@ export function createStorage(config: () => StorageConfig, { acl, unavailable }:
     delete: remove,
     deleteMany: (keys) => settlePooled('удаление объектов', keys, DELETE_CONCURRENCY, remove),
     list: (options) => request((target) => target.list(options)),
-    presignUpload({ key, contentType, size, expiresIn = PRESIGN_SECONDS }) {
-      const uploadUrl = bucket().presignPut({ key, contentType, size, acl, expiresIn })
-      return { key, uploadUrl, headers: { 'Content-Type': contentType, 'x-amz-acl': acl } }
+    presignUpload({ key, contentType, size, acl: objectAcl = acl, expiresIn = PRESIGN_SECONDS }) {
+      const uploadUrl = bucket().presignPut({ key, contentType, size, acl: objectAcl, expiresIn })
+      return { key, uploadUrl, headers: { 'Content-Type': contentType, 'x-amz-acl': objectAcl } }
     },
     presignRead: (key, { expiresIn = PRESIGN_SECONDS, contentDisposition } = {}) =>
       bucket().presignGet(key, { expiresIn, contentDisposition }),

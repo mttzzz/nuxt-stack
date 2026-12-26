@@ -22,7 +22,7 @@ Nothing changes until a project turns `stack.voice` on.
 - **`nuxt-stack check` keeps the weight of the first screens** in `.tmp/check/result.json`, field `firstScreen`, of a green run too: what a version adds is seen before it crosses the limit.
 - **Nothing unsent is lost to a reload of the package's own**: while something in the tab holds (files not sent, a recording that runs), neither a new version nor a lost chunk reloads it, and a page
   that cannot open says why.
-- `/uploads`: a purpose may limit what one person uploads in a day and never writes, `unwritten: { files, maxMb }`.
+- `/uploads`: a purpose may limit what one person uploads in a day and never writes, `unwritten: { files, maxMb }`, and write private files into a public storage, `isPrivate`.
 - `/uploads`: files of the package's own parts (purposes `nuxt-stack/…`) are cleaned by those parts, `collect` passes them by.
 
 ## 3.16.3

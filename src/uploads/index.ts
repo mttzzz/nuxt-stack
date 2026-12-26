@@ -37,6 +37,7 @@ const CARRIED_TYPE = /^[\u0020-\u007E]{1,100}$/u
 /* The extension goes into the address, and the browser sent the name. */
 const EXTENSION = /\.[\p{L}\p{N}]{1,16}$/u
 const MEGABYTE = 1024 * 1024
+const PRIVATE = { acl: 'private' } as const
 
 const hoursAgo = (hours: number) => sql`now() - make_interval(hours => ${hours})`
 
@@ -66,6 +67,8 @@ export interface UploadPurpose {
   formerFolders?: (target: string) => readonly string[]
   /** A storage of its own: the signature pins the access to a file. */
   storage?: Storage
+  /** Only a signed address opens the files, though the storage writes public ones. */
+  isPrivate?: boolean
   /** How much one person may have uploaded and not written within the day a ticket lives; without it, any amount. */
   unwritten?: { files: number; maxMb: number }
   /** What goes away with a file: previews, a cache entry. The clean-up calls it, so a repeat must be harmless. */
@@ -183,7 +186,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     purpose: Purpose,
     { target, file }: { target: string; file: unknown },
   ): Promise<UploadTicket> {
-    const { folder, rule, storage: own, unwritten } = placeOf(purpose, target)
+    const { folder, rule, storage: own, isPrivate, unwritten } = placeOf(purpose, target)
     const { name, size, type } = factsOf(file)
     const problem = rule.check({ name, size, type })
     if (problem !== undefined) throw validationAppError(problem)
@@ -192,7 +195,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     const extension = type === mimeOf('HEIC') ? '' : (EXTENSION.exec(name)?.[0] ?? '')
     const key = `${folder}/${randomUUID()}${extension}`
     /* Signing needs no network and goes first: wrong storage settings leave no row behind. */
-    const ticket = own.presignUpload({ key, contentType: type, size })
+    const ticket = own.presignUpload({ key, contentType: type, size, ...(isPrivate && PRIVATE) })
     const expiresAt = sql`now() + interval '24 hours'`
     const row = { key, purpose, target, userId: context.user.id, name, type, size, expiresAt }
     if (unwritten === undefined) await db.insert(tickets).values(row)
@@ -393,7 +396,8 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     if (event.req.headers.get('content-length') !== String(size)) {
       throw badRequestAppError('Размер файла не тот, на который выдан билет')
     }
-    const { headers, uploadUrl } = purposeOf(purpose).storage.presignUpload({ key, contentType: type, size })
+    const { storage: own, isPrivate } = purposeOf(purpose)
+    const { headers, uploadUrl } = own.presignUpload({ key, contentType: type, size, ...(isPrivate && PRIVATE) })
     try {
       const response = await fetch(uploadUrl, {
         method: 'PUT',
