@@ -114,6 +114,10 @@ const THEME: Theme = {
       header: 'has-data-[nuxt-stack-sidebar-top=collapsed]:h-auto has-data-[nuxt-stack-sidebar-top=collapsed]:px-0',
     },
   },
+  /* A collapsed menu is icons only, and Nuxt UI hides the words from a screen reader too. `block`: next to `sr-only` its `hidden` would stay. */
+  navigationMenu: {
+    compoundVariants: [{ orientation: 'vertical', collapsed: true, class: { linkLabel: 'block sr-only' } }],
+  },
   stepper: {
     /* The hidden screen reader line "Step 2 of 5" is hardcoded in English in reka-ui; the screen reader reads the steps themselves anyway. */
     slots: { root: '[&>[role=status]]:hidden' },
@@ -130,15 +134,25 @@ const THEME: Theme = {
   toaster: { slots: { viewport: 'pointer-events-none' } },
 }
 
-/* Nuxt UI keeps a collapsed sidebar and the width of a panel in a session cookie: a closed browser loses them. Its components read the
-   storage from `appConfig`, where a project's `app.config.ts` is merged on top key by key, and the `storage` prop of a group wins over
-   both. */
-function rememberDashboard(nuxt: Nuxt): void {
+/* Props of Nuxt UI components. They are read from `appConfig`, where a project's `app.config.ts` is merged on top key by key, and a prop
+   given in the template wins over both. */
+const PROPS = {
+  /* A collapsed sidebar and the width of a panel are kept in a session cookie otherwise: a closed browser loses them. */
+  dashboardGroup: { storage: 'local' },
+  /* For a collapsed menu: an icon says its words, and a group opens by a press. Its own `popover` opens on hover, which a finger and the
+     keyboard do not have. */
+  navigationMenu: { tooltip: true, popover: { mode: 'click' } },
+}
+
+function addProps(nuxt: Nuxt): void {
   /* `ui` is declared by Nuxt UI: in a project without it the two types would have nothing in common, which is an error. */
   const own: object = nuxt.options.appConfig
-  const appConfig: { ui?: { dashboardGroup?: { defaultVariants?: object } } } = own
-  const group = ((appConfig.ui ??= {}).dashboardGroup ??= {})
-  group.defaultVariants = { storage: 'local', ...group.defaultVariants }
+  const appConfig: { ui?: Record<string, { defaultVariants?: object } | undefined> } = own
+  const ui = (appConfig.ui ??= {})
+  for (const [component, props] of Object.entries(PROPS)) {
+    const theme = (ui[component] ??= {})
+    theme.defaultVariants = { ...props, ...theme.defaultVariants }
+  }
 }
 
 /**
@@ -158,5 +172,5 @@ export function setupInterface(nuxt: Nuxt, hasThumbs: boolean): void {
   )
   addTheme(THEME, nuxt)
   setupPackageClasses(nuxt)
-  rememberDashboard(nuxt)
+  addProps(nuxt)
 }

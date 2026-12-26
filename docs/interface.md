@@ -64,6 +64,12 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
   about 90 pixels at Nuxt UI's default width on a 1280 pixel window: draw it small, or give the sidebar a larger `default-size`.
 - **Collapsed**, the button that opens the sidebar keeps its height and the theme goes under it. No `ui.header` of your own is needed: remove the one that
   made a column.
+- **The menu** needs `:collapsed="collapsed"` and nothing more. Collapsed, an icon has a tooltip with its words, a screen reader hears them, and a group
+  with `children` opens by a press. Drop `popover` of your own: bare, it opens on hover, which a finger and the keyboard do not have.
+  - A collapsed group is not marked when a page inside it is open: give the group `active`.
+  - The icons stand under the two buttons of the header with Nuxt UI's own padding. With yours in `ui.dashboardSidebar.slots.body` add
+    `in-data-[collapsed=true]:px-4` there and in `footer`.
+- **Its height** is `--ui-header-height`, 4rem. If your pages have a lower bar, set it on the sidebar: `class="[--ui-header-height:3rem]"`.
 - **On a phone** the logo and the theme stand in the menu, beside its own toggle.
 - The sidebar has to be `collapsible`: in one that is not, the collapse button does nothing.
 - **Without a sidebar**, put `<ThemeButton />` of `@mttzzz/nuxt-stack/sidebar/theme-button` into your header.

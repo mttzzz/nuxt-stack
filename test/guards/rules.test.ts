@@ -974,6 +974,11 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: screen(markup),
       says: `${SCREEN}:2: @click на <`,
     })),
+    ...['popover', ':popover="true"'].map((prop) => ({
+      rule: 'нажать можно и с клавиатуры',
+      changes: screen(`<UNavigationMenu ${prop} />`),
+      says: `${SCREEN}:2: a collapsed <UNavigationMenu popover> opens on hover only`,
+    })),
     unused('keyboardClicks'),
   ],
   laneBuckets: [

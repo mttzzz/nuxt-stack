@@ -106,6 +106,29 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(await offered()).toEqual(['Тёмная тема', MOON])
   })
 
+  test('a collapsed menu: every icon has a name and a tooltip, a group opens by a press and from the keyboard', async () => {
+    await open()
+    await collapsed()
+    const link = sidebar().getByRole('link', { name: 'Заявки' })
+    expect((await rect(link)).width).toBeLessThanOrEqual(32)
+    await link.hover()
+    await page.getByRole('tooltip', { name: 'Заявки' }).waitFor()
+
+    const group = sidebar().getByRole('button', { name: 'Справочники' })
+    const inside = page.getByRole('link', { name: 'Страны' })
+    await group.click()
+    await inside.waitFor()
+    await page.keyboard.press('Escape')
+    await inside.waitFor({ state: 'detached' })
+    await group.focus()
+    await page.keyboard.press('Enter')
+    await inside.waitFor()
+    /* The popover takes the focus, and the link in it is reached. */
+    await until(() => inside.evaluate((element) => element === document.activeElement), true)
+    await page.keyboard.press('Enter')
+    await page.waitForURL('**/sidebar?page=countries')
+  })
+
   test('a header without a sidebar takes the button too', async () => {
     await open()
     await themeIn(page.locator('[data-slot=right]')).click()

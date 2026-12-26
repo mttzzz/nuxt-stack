@@ -5,7 +5,8 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 const route = useRoute()
 const ITEMS = [
   { label: 'Главная', icon: 'i-lucide-x' },
-  { label: 'Заявки', icon: 'i-lucide-check' },
+  { label: 'Заявки', icon: 'i-lucide-check', to: '/sidebar' },
+  { label: 'Справочники', icon: 'i-lucide-menu', children: [{ label: 'Страны', to: '/sidebar?page=countries' }] },
 ]
 </script>
 

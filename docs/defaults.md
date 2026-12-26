@@ -60,6 +60,7 @@ What a project does not need to write in `nuxt.config.ts`: the module sets it it
   - The whole project: `stack: { scrollbar: false }` leaves the thin native bars.
 - **A dashboard remembers** a collapsed sidebar and the width of a panel after the browser is closed: `UDashboardGroup` keeps them in `localStorage`
   instead of a session cookie. Your `storage` prop or `ui.dashboardGroup.defaultVariants.storage` wins.
+- **A collapsed `UNavigationMenu`** has tooltips, names for a screen reader and groups that open by a press, [details](interface.md#the-top-of-the-sidebar-and-the-theme).
 - **Phone:** the Nuxt UI shell, modals and notifications do not go under the keyboard or the notch, [details](interface.md#phone-and-tablet).
 - **Mouse wheel** does not change the number in a focused field, `UInputNumber` and `<input type="number">`: the page scrolls.
 - **Home, End, PageUp and PageDown in `UInputNumber`** move the caret instead of setting `min`, `max` and ±10.
@@ -156,7 +157,7 @@ stackGuards({
 | `browserTooltips` | `title` on an HTML tag, `UButton`, `UIcon` and the like shows the browser's own tooltip: `UTooltip` instead            | templates in `app/`                    |
 | `themeSwitch`     | another switch of the theme: `UColorModeButton`, a search palette with it, an assignment to `preference`               | `app/`, `layers/`                      |
 | `controlNames`    | an icon button, an image link, a field or a dialog has no name; on a phone the name is hidden along with the label     | templates in `app/`                    |
-| `keyboardClicks`  | `@click` on `div`, `UBadge`, `UIcon`: cannot be pressed from the keyboard                                              | templates in `app/`                    |
+| `keyboardClicks`  | `@click` on `div`, `UBadge`, `UIcon`, a menu that opens on hover: cannot be pressed from the keyboard                  | templates in `app/`                    |
 | `formWords`       | a `UForm` with a schema and without `novalidate`, while the browser validates a field inside                           | templates in `app/`                    |
 | `rejectedFiles`   | a `UFileUpload` with `accept` has no `@reject`: a dropped file of the wrong type vanishes silently                     | templates in `app/`                    |
 | `listSearch`      | `v-model.lazy` on a list's search (`list.search.value`): the field re-renders when the answer comes and erases typing  | templates in `app/`                    |

@@ -18,11 +18,22 @@ function isMouseOnly(tag: Tag): boolean {
   return !ancestors(tag).some(isReachable) && !descendants(tag).some(isReachable)
 }
 
-/** `div`, `UBadge` and `UIcon` do not get focus: the click action is left to the mouse and finger only. */
+/* A bare `popover` of a collapsed menu opens on hover. `{ mode: 'hover' }` spelled out is the project's own choice. */
+const isHoverMenu = ({ name, props }: Tag): boolean =>
+  name === 'UNavigationMenu' && props.has('popover') && ['', 'true'].includes(props.get('popover') ?? '')
+
+/** `div`, `UBadge` and `UIcon` do not get focus: the click action is left to the mouse and finger only. A menu opened by hover is left to
+ * the mouse alone. */
 export const keyboardClicksGuard = definePlacesGuard('Щелчки', 'нажать можно и с клавиатуры', (project) =>
-  screenTags(project)
-    .filter(isMouseOnly)
-    .map((tag) => `${place(tag)}: @click на <${tag.name}> с клавиатуры не нажать — UButton или UButton вокруг`),
+  screenTags(project).flatMap((tag) => {
+    if (isMouseOnly(tag))
+      return [`${place(tag)}: @click на <${tag.name}> с клавиатуры не нажать — UButton или UButton вокруг`]
+    return isHoverMenu(tag)
+      ? [
+          `${place(tag)}: a collapsed <${tag.name} popover> opens on hover only — drop the prop, the package opens it by a press`,
+        ]
+      : []
+  }),
 )
 
 const NATIVE = /^(?:input|select|textarea|U(?:Input|InputMenu|InputNumber|Select|SelectMenu|Textarea))$/u
