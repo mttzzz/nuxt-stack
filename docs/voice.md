@@ -20,7 +20,7 @@ export default defineVoice({
   people: async (ids) => [{ id, name, email, note }], // one missing from the answer is shown as gone
   answers: answerPeople, // Ability: who reads and answers
   announces: announceNews, // Ability: who shows an entry in a window; `answers` by default
-  audiences: (user) => ['admin'], // optional: the names for `for` of a news file
+  audiences: async (user) => ['admin'], // optional: the names for `for` of a news file; may ask the database, called once a request
   storage, // optional: without it no files
   tell: async (tx, { person, title, text, path }) => {}, // optional: hand a letter or Telegram over in the same transaction
   changed: (personIds) => {}, // optional: the project's live signal; those who answer are named by 'team'
@@ -43,6 +43,17 @@ await voice.summary(event.context.user, event.context.session) // the session sa
 
 When a person is deleted, `await voice.forget(personId)`: their messages with the replies and files, and their marks. What they wrote to
 others as the team stays, without their name.
+
+`voice.forget(personId, tx)` works in the transaction of the caller, and so does `voice.move(fromPerson, toPerson, tx)`, for two logins of one person: `toPerson`
+gets the messages of `fromPerson`, what they wrote (answers to others too), the launches they made, the news they have seen (the newer mark
+stays) and the windows they have been shown (none twice). Files stay where they were uploaded and still go with their message. Uploads not
+sent yet go by themselves within a day.
+
+A storage that is not configured (`isConfigured()` false: no bucket, or `dummy`, as in a build or on a test stand) counts as none: the menu
+offers no files, and a ticket or a message naming files is refused with «Файлы здесь не принимают».
+
+`/voice/server` exports the types of what the routes answer (`VoiceSummary`, `VoiceMessage`, `VoiceReply`, `VoiceFile`, `InboxMessage`,
+`InboxPage`, `NewsPage`, `VoiceLaunch` and those they are made of), for a portal that changes an answer in its own code or tests.
 
 `server/voice.ts` is the only place with `tell`, `people` and the rest. `person` everywhere is `String(user.id)`.
 
