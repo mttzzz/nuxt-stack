@@ -137,11 +137,12 @@ The factory theme does this for every project on Nuxt UI; a project's `app.confi
 
 - **`UDashboardNavbar` stays one row below `sm`.** A button in `#right` with a leading icon shows only the icon; its words stay for a screen reader.
   Deleting, saving and sending keep their words: a button of the `error` colour and a `type="submit"` do so by themselves, any other needs
-  `data-worded` on it. So does a button whose words are the chosen value (a period, a warehouse).
+  `data-worded` on it. So does a button whose words are the chosen value (a period, a warehouse). Such a button gives up its icon there.
 - **The title** is `text-sm` there. A plain title, or a text `<span>` of a page wrapper, takes up to three lines; a title built from the project's
-  own markup stays as the project made it. `ui.dashboardNavbar.slots.title: 'max-sm:line-clamp-2'` sets another number of lines.
-- **Below `lg`, horizontal `UTabs` and `UStepper` that do not fit scroll sideways**, labels whole, and the active one is in view when the page opens,
-  Safari included. A project's override of these needs the `max-lg:` prefix too.
+  own markup (`<div><span>…</span><UBadge /></div>`) stays as the project made it, so keep your own `max-sm:whitespace-normal` on it. `hyphens-auto`
+  helps long words there (it needs `lang` on the page). `ui.dashboardNavbar.slots.title: 'max-sm:line-clamp-2'` sets another number of lines.
+- **Horizontal `UTabs` and `UStepper` that do not fit scroll sideways** at any width of the window, a laptop beside an open side menu included: labels
+  whole, and the active one in view when the page opens, Safari included.
 - **Soft and subtle warning alerts** keep a yellow icon on a light page; their words are the dark amber of the status colours.
 
 In a Nuxt UI project the package itself keeps the shell (`UDashboardGroup`), modals, side panels and toasts within the visible part of the screen: the on-screen

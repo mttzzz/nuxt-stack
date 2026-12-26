@@ -30,22 +30,24 @@ const inView = ['sticky', 'left-1/2', 'ml-0', '-mr-[100%]', 'w-[min(100%,calc(10
   .join(' ')
 
 /* A phone header is one row: a button with an icon shows only the icon, its words stay for a screen reader, and the title takes the freed room.
-   What cannot be taken back keeps its words: a button of the `error` colour, a submit, and the one marked `data-worded`. A badge is not a button
-   and keeps its words too. */
-const BUTTON =
-  '&_:is(a,button)[data-slot=base]:not([data-worded],[type=submit],[class*=-error]):has(>[data-slot=leadingIcon]'
+   What cannot be taken back keeps its words and gives up the icon instead: a button of the `error` colour, a submit, and the one marked
+   `data-worded`. A badge is not a button and keeps its words too. */
+const WORDED = '[data-worded],[type=submit],[class*=-error]'
+const BUTTON = `&_:is(a,button)[data-slot=base]:not(${WORDED}):has(>[data-slot=leadingIcon]`
 const iconOnly = [
   `max-sm:[${BUTTON})]:px-1.5`,
   `max-sm:[${BUTTON})>[data-slot=label]]:sr-only`,
   /* Words written into the slot are bare text, which no selector reaches: a zero font hides them, and screen readers still read them. */
   `max-sm:[${BUTTON})]:text-[0px]`,
   `max-sm:[${BUTTON}:last-child)]:gap-0`,
+  /* Not the spinner: it stands in the same place. */
+  `max-sm:[&_:is(${WORDED}):has(>[data-slot=label])>[data-slot=leadingIcon]:not(.animate-spin)]:hidden`,
 ].join(' ')
 
 /* The active tab or step is in view when the page opens: by `scroll-initial-target` where the browser knows it, elsewhere by the plugin that
    listens for this animation. */
 const ACTIVE =
-  'max-lg:data-[state=active]:[scroll-initial-target:nearest] max-lg:data-[state=active]:[animation:nuxt-stack-active_1ms]'
+  'data-[state=active]:[scroll-initial-target:nearest] data-[state=active]:[animation:nuxt-stack-active_1ms]'
 
 const THEME: Theme = {
   dashboardNavbar: {
@@ -59,26 +61,27 @@ const THEME: Theme = {
       right: iconOnly,
     },
   },
-  /* Below the desktop layout, tabs that do not fit scroll sideways: squeezed, their labels shrank to nothing. */
+  /* Tabs that do not fit scroll sideways: squeezed, their labels shrank to nothing. At any width of the window: a side menu leaves a laptop's
+     page as narrow as a tablet. */
   tabs: {
     compoundVariants: [
       {
         orientation: 'horizontal',
         class: {
-          root: 'max-lg:min-w-0',
-          list: 'max-lg:overflow-x-auto max-lg:scroll-px-1',
-          trigger: `max-lg:shrink-0 ${ACTIVE}`,
+          root: 'min-w-0',
+          list: 'overflow-x-auto scroll-px-1',
+          trigger: `shrink-0 ${ACTIVE}`,
         },
       },
-      /* A scrolling box cuts off the underline of link tabs: the line becomes an inner shadow, the layout stays. The focus ring is drawn
-         inside, as a project may take the list's padding away. */
+      /* A scrolling box cuts off the underline of link tabs: the line becomes an inner shadow, the layout stays; a project that
+         set or took away the line itself gets none. The focus ring is drawn inside, as a project may take the list's padding away. */
       {
         orientation: 'horizontal',
         variant: 'link',
         class: {
-          list: 'max-lg:border-b-0 max-lg:mb-0 max-lg:shadow-[inset_0_-1px_0_var(--ui-border)]',
-          indicator: 'max-lg:bottom-0',
-          trigger: 'max-lg:focus-visible:-outline-offset-3',
+          list: 'mb-0 border-b-[0px] not-[.border-0,.border-b-0,.border-b,.border-none]:shadow-[inset_0_-1px_0_var(--ui-border)]',
+          indicator: 'bottom-0',
+          trigger: 'focus-visible:-outline-offset-3',
         },
       },
     ],
@@ -110,7 +113,7 @@ const THEME: Theme = {
     compoundVariants: [
       {
         orientation: 'horizontal',
-        class: { header: 'max-lg:-mt-1 max-lg:overflow-x-auto max-lg:pt-1', item: `max-lg:px-1 ${ACTIVE}` },
+        class: { header: '-mt-1 overflow-x-auto pt-1', item: `max-lg:px-1 ${ACTIVE}` },
       },
     ],
   },

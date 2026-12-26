@@ -425,7 +425,11 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await widthOf('wrapper', 'Отмена'), 'no icon, so the words are all it has').toBeGreaterThan(50)
       expect(await widthOf('wrapper', 'Сохранить'), '`data-worded` keeps the words').toBeGreaterThan(80)
       for (const name of ['Удалить', 'Записать'])
-        expect(await widthOf('important', name), `${name}: an action that cannot be taken back`).toBeGreaterThan(70)
+        expect(await widthOf('important', name), `${name}: an action that cannot be taken back`).toBeGreaterThan(60)
+      expect(
+        await page.getByTestId('important').locator('[data-slot=right] [data-slot=leadingIcon]:visible').count(),
+        'the words take the room of the icon',
+      ).toBe(0)
       const badge = (await page.getByTestId('wrapper').getByText('Активен').boundingBox())!
       expect(badge.width, 'a badge is not a button').toBeGreaterThan(30)
       const title = (await header().locator('[data-slot=title]').boundingBox())!
@@ -476,6 +480,18 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
           }
         })
       expect(underline).toEqual({ line: true, gap: 0 })
+      for (const id of ['border-0', 'border-b-0', 'border-none']) {
+        const line = await page
+          .getByTestId(id)
+          .locator('[role=tablist]')
+          .evaluate((list) => [getComputedStyle(list).boxShadow, getComputedStyle(list).borderBottomWidth])
+        expect(line, `${id}: the project took the line away`).toEqual(['none', '0px'])
+      }
+      const own = page.getByTestId('border-b').locator('[role=tablist]')
+      expect(
+        await own.evaluate((list) => [getComputedStyle(list).boxShadow, getComputedStyle(list).borderBottomWidth]),
+        'a line of the project is not doubled',
+      ).toEqual(['none', '1px'])
       /* From the keyboard, the link tab draws its ring inside itself: a project may leave no padding around the list. */
       const link = page.getByTestId('link')
       await link.getByRole('tab', { selected: true }).focus()
@@ -503,16 +519,25 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         .getByTestId('link')
         .locator('[role=tablist]')
         .evaluate((row) => {
-          const { borderBottomWidth, boxShadow, overflowX } = getComputedStyle(row)
-          return { borderBottomWidth, boxShadow, overflowX }
+          const tabs = [...row.querySelectorAll('[role=tab]')].map((tab) => tab.getBoundingClientRect().width)
+          return { scrolls: row.scrollWidth > row.clientWidth, height: row.getBoundingClientRect().height, tabs }
         })
-      expect(list).toEqual({ borderBottomWidth: '1px', boxShadow: 'none', overflowX: 'visible' })
-      expect(
-        await page
-          .getByTestId('steps')
-          .locator('[data-slot=header]')
-          .evaluate((row) => getComputedStyle(row).overflowX),
-      ).toBe('visible')
+      expect(list.scrolls).toBe(false)
+      expect(list.tabs.every((width) => width > 80)).toBe(true)
+      expect(await scrolls('steps', '[data-slot=header]')).toBe(false)
+    })
+
+    test('a wide window with little room, as beside an open side menu: tabs and steps scroll there too', async () => {
+      await openPhone(1024)
+      await page.addStyleTag({
+        content: '[data-testid=pill], [data-testid=link], [data-testid=steps] { width: 300px }',
+      })
+      for (const id of ['pill', 'link']) {
+        expect(await cut(id), id).toEqual([])
+        expect(await scrolls(id, '[role=tablist]'), id).toBe(true)
+      }
+      expect(await cut('steps')).toEqual([])
+      expect(await scrolls('steps', '[data-slot=header]')).toBe(true)
     })
 
     test('a warning keeps dark words and a yellow icon on a light page, yellow ones on a dark page', async () => {

@@ -55,6 +55,8 @@ const PLANTED = [
   'сбой одного запроса: выдан за пустоту | * | /api/orders',
   'сбой: выдан за пустоту | /orders | страница',
   'сбой: молчит | /orders | страница',
+  /* The phone title wraps: with next to no room left it is a word a line. */
+  'слова столбиком | /orders | div{root} > div{left} > h1{title}',
   'страница роли открыта, а запрос отказан | * | # GET /api/settings',
   'уведомление закрыло кнопку | * | div(region) > ol{viewport}',
 ]

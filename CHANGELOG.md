@@ -2,14 +2,17 @@
 
 ## 3.11.0
 
-People will see a different phone screen, nothing changes on a computer.
+People will see a different phone screen; on a computer only tabs and steps that did not fit change.
 
 - **The phone header stays one row.** Below `sm` a button with a leading icon in `UDashboardNavbar`'s `#right` shows only the icon, its words stay for a screen
-  reader, and the title takes the room. Deleting, saving and sending keep their words: a button of the `error` colour and a `type="submit"` by themselves, any
-  other one you mark with `data-worded`. **Look through your headers for such buttons** («Отправить», «Оформить», a save that is not a submit), and for those whose
-  words are the chosen value (a period). The title is `text-sm`; a plain title or a wrapper's `<span>` takes up to three lines. Your own rules for this can go.
-- **Tabs and steps that do not fit scroll sideways below `lg`**, labels whole, the active one in view when the page opens, Safari included. Your own
-  `overflow-x-auto`/`shrink-0` on tabs and your own `scrollIntoView` of the active tab can go. An override of yours for these needs `max-lg:` too.
+  reader, and the title takes the room. Deleting, saving and sending keep their words and give up the icon: a button of the `error` colour and a
+  `type="submit"` by themselves, any other one you mark with `data-worded`. **Look through your headers for such buttons** («Отправить», «Оформить», a save
+  that is not a submit), and for those whose words are the chosen value (a period).
+- **The header title is `text-sm` on a phone;** a plain title or a wrapper's `<span>` takes up to three lines, and your own rules for that can go. A title of your
+  own markup (`<div><span>…</span><UBadge /></div>`) is left alone: keep `max-sm:whitespace-normal` on it, or it is cut off.
+- **Tabs and steps that do not fit scroll sideways**, labels whole, the active one in view when the page opens, Safari included, at any width: beside an open
+  side menu a laptop has no more room than a tablet. Where they fit, nothing changes. Your own `overflow-x-auto`/`shrink-0` on tabs and your own `scrollIntoView`
+  of the active tab can go. The line under link tabs is a shadow now; a list with a `border-*` of yours keeps yours alone.
 - **Soft and subtle warning alerts keep a yellow icon**; the words stay the dark amber. An alert whose colour you set yourself keeps it.
 - **`nuxt-stack check` names skipped tests when an agent runs it too:** Bun prints less to an agent, and the names were lost.
 - **`nuxt-stack inspect`:** table heads kept for a screen reader are no longer "text on the next cell".

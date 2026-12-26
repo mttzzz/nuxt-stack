@@ -103,6 +103,16 @@ const steps = [
           :content="false"
           data-testid="link"
         />
+        <!-- The project took the line under the tabs away: a toolbar around them has its own. -->
+        <UTabs
+          v-for="none in ['border-0', 'border-b-0', 'border-none', 'border-b']"
+          :key="none"
+          :items="tabs"
+          variant="link"
+          :content="false"
+          :ui="{ list: none }"
+          :data-testid="none"
+        />
         <UStepper
           :items="steps"
           :default-value="4"
