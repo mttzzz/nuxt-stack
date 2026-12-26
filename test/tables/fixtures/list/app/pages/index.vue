@@ -28,6 +28,8 @@ const list = useList<Order>({
   failureText: query.words === undefined ? undefined : () => 'Слишком часто. Подождите минуту.',
 })
 const isTall = query.tall !== undefined
+/* A column that cannot fit any screen. */
+const clientWidth = query.wide === undefined ? '180px' : '80rem'
 /* The test calls the live event and its own row edits. */
 Object.assign(window, { list })
 
@@ -36,7 +38,7 @@ const columns: DataTableColumn<Order>[] = [
   {
     accessorKey: 'client',
     header: createSortableHeader(list, 'client', 'Клиент'),
-    meta: { weight: 3, minWidth: '180px' },
+    meta: { weight: 3, minWidth: clientWidth },
   },
   { id: 'status', header: 'Статус', meta: { minWidth: '110px' } },
   {

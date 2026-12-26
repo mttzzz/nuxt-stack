@@ -295,6 +295,30 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     },
     unused('controlNames'),
   ],
+  listSearch: [
+    ...[
+      '<UInput v-model.lazy="list.search.value" />',
+      '<u-input v-model.trim.lazy="table.search.value" />',
+      '<UInput v-model="list.search.value" :model-modifiers="{ lazy: true }" />',
+      '<SearchField v-model:search.lazy="props.list.search.value" />',
+    ].map((markup) => ({
+      rule: 'typed text is not erased',
+      changes: screen(markup),
+      says: `${SCREEN}:2: <`,
+    })),
+    ...[
+      'const { search } = useList<Order>({ route, router })',
+      'const { rows, search } = useAppList()',
+      'const search = list.search',
+    ].map((code) => ({
+      rule: 'typed text is not erased',
+      changes: {
+        [SCREEN]: `<script setup lang="ts">\n${code}\n</script>\n\n<template>\n  <UInput v-model.lazy="search" />\n</template>\n`,
+      },
+      says: `${SCREEN}:6: <UInput>`,
+    })),
+    unused('listSearch'),
+  ],
   declaredImports: [
     {
       rule: 'ни один пакет не объявлен дважды',
@@ -2047,6 +2071,28 @@ it.each<[string, Name, string, Changes]>([
     'prePush',
     'тесты, которых не видит --changed, идут отдельной командой',
     oneStep('bun run check', { 'test:unit': 'bun test ./test/unit --changed=main' }),
+  ],
+  [
+    'a lazy model of anything but a list search, and a native field that keeps what is typed',
+    'listSearch',
+    'typed text is not erased',
+    {
+      [SCREEN]: `<script setup lang="ts">
+const form = reactive({ search: '' })
+const search = ref('')
+const { search: query } = useList()
+</script>
+
+<template>
+  <UInput v-model.lazy="form.search" />
+  <UInput v-model.lazy="search" />
+  <UInput v-model.lazy="list.searchTerm.value" />
+  <UInput v-model="list.search.value" />
+  <input v-model.lazy="list.search.value" />
+  <UInput :model-value="list.search.value" :model-modifiers="modifiers" />
+</template>
+`,
+    },
   ],
   ['проект без дорожки', 'laneReset', 'сброс гасит задачи и расписания pg-boss', removed('lanes/lane.toml')],
   ['проект без таблиц входа', 'emailCase', 'у таблицы входа почта уникальна без учёта регистра', removed(USERS)],

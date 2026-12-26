@@ -21,7 +21,13 @@ import type { Guard } from './guard.ts'
 import { iconNamesGuard } from './icons.ts'
 import { bunVersionGuard, dockerfilesGuard } from './images.ts'
 import { imgproxyGuard } from './imgproxy.ts'
-import { errorPageGuard, formWordsGuard, keyboardClicksGuard, rejectedFilesGuard } from './interface.ts'
+import {
+  errorPageGuard,
+  formWordsGuard,
+  keyboardClicksGuard,
+  listSearchGuard,
+  rejectedFilesGuard,
+} from './interface.ts'
 import { laneBucketsGuard, laneContractGuard, laneResetGuard } from './lane.ts'
 import { formatConfigGuard, lintConfigGuard } from './lint-config.ts'
 import { migrationsGuard } from './migrations.ts'
@@ -111,6 +117,7 @@ export const STANDARD_GUARDS = {
   laneContract: laneContractGuard,
   laneReset: laneResetGuard,
   lintConfig: lintConfigGuard,
+  listSearch: listSearchGuard,
   lockedCommits: lockedCommitsGuard,
   manifestReload: manifestReloadGuard,
   migrationJob: migrationJobGuard,

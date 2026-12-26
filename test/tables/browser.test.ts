@@ -160,6 +160,17 @@ for (const engine of engines) {
     }
 
     describe('конец списка', () => {
+      test('a quiet refresh that pushes the last row out asks for it, with nothing left to scroll', async () => {
+        const page = await open()
+        await resize(page, '5000px')
+        await page.waitForFunction(() => kit.rows.rows.value.length === 200)
+        await loaded(page)
+        added = [{ id: 1001, title: 'новая', status: 'open' }]
+        await page.evaluate(() => kit.rows.refreshHead())
+        await page.waitForFunction(() => kit.rows.rows.value.length === 201)
+        await page.close()
+      })
+
       test('короткий список догружается сам, дальше — по прокрутке и когда окно выросло', async () => {
         const page = await open()
         expect(await rowCount(page), 'две страницы не заполняли окно с запасом').toBe(30)

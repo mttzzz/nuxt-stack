@@ -150,6 +150,7 @@ stackGuards({
 | `keyboardClicks`  | `@click` on `div`, `UBadge`, `UIcon`: cannot be pressed from the keyboard                                              | templates in `app/`                    |
 | `formWords`       | a `UForm` with a schema and without `novalidate`, while the browser validates a field inside                           | templates in `app/`                    |
 | `rejectedFiles`   | a `UFileUpload` with `accept` has no `@reject`: a dropped file of the wrong type vanishes silently                     | templates in `app/`                    |
+| `listSearch`      | `v-model.lazy` on a list's search (`list.search.value`): the field re-renders when the answer comes and erases typing  | templates in `app/`                    |
 | `errorPage`       | there is no `app/error.vue`, or it shows the English text of the error itself                                          | `app/error.vue`                        |
 | `pageWeight`      | a chart or a calendar, a table and the editor of a closed dialog ship together with the page                           | pages, layouts                         |
 | `apiRoutes`       | an `/api/…` address in browser code leads to no endpoint, or the endpoint has a different method                       | `app/`, `shared/`, `server/api`        |
@@ -173,7 +174,7 @@ stackGuards({
 
 ### Adopt without fixing everything at once
 
-The guards that point at places — `browserTooltips`, `controlNames`, `keyboardClicks`, `formWords`, `rejectedFiles`, `pageWeight`, `apiRoutes`, `idleRoutes`, `fetchDeadline` — take the number
+The guards that point at places — `browserTooltips`, `controlNames`, `keyboardClicks`, `formWords`, `rejectedFiles`, `listSearch`, `pageWeight`, `apiRoutes`, `idleRoutes`, `fetchDeadline` — take the number
 of known places:
 
 ```ts

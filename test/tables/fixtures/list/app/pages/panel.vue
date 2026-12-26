@@ -16,8 +16,11 @@ const list = useList<Order>({
       key: 'status',
       label: 'Статус',
       type: 'select',
-      options: [{ value: 'new', label: 'Новый' }],
-      defaultValue: ['new'],
+      options: [
+        { value: 'new', label: 'Новый' },
+        { value: 'work', label: 'В работе' },
+      ],
+      defaultValue: route.query.two === undefined ? ['new'] : ['new', 'work'],
     },
   ],
   scope: () => ({ limit: 20, client: route.query.of ?? 'Ромашка' }),
