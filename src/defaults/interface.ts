@@ -134,7 +134,9 @@ const THEME: Theme = {
    storage from `appConfig`, where a project's `app.config.ts` is merged on top key by key, and the `storage` prop of a group wins over
    both. */
 function rememberDashboard(nuxt: Nuxt): void {
-  const appConfig: { ui?: { dashboardGroup?: { defaultVariants?: object } } } = nuxt.options.appConfig
+  /* `ui` is declared by Nuxt UI: in a project without it the two types would have nothing in common, which is an error. */
+  const own: object = nuxt.options.appConfig
+  const appConfig: { ui?: { dashboardGroup?: { defaultVariants?: object } } } = own
   const group = ((appConfig.ui ??= {}).dashboardGroup ??= {})
   group.defaultVariants = { storage: 'local', ...group.defaultVariants }
 }
