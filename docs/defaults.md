@@ -58,6 +58,8 @@ What a project does not need to write in `nuxt.config.ts`: the module sets it it
     thumb even with `none`. A box of your own with `resize` needs `thin`: its corner is as large as the native bar.
   - A native `<dialog>` and a popover keep the thin native bars: they lie above the thumbs.
   - The whole project: `stack: { scrollbar: false }` leaves the thin native bars.
+- **A dashboard remembers** a collapsed sidebar and the width of a panel after the browser is closed: `UDashboardGroup` keeps them in `localStorage`
+  instead of a session cookie. Your `storage` prop or `ui.dashboardGroup.defaultVariants.storage` wins.
 - **Phone:** the Nuxt UI shell, modals and notifications do not go under the keyboard or the notch, [details](interface.md#phone-and-tablet).
 - **Mouse wheel** does not change the number in a focused field, `UInputNumber` and `<input type="number">`: the page scrolls.
 - **Home, End, PageUp and PageDown in `UInputNumber`** move the caret instead of setting `min`, `max` and ±10.
@@ -152,6 +154,7 @@ stackGuards({
 | `playwright`      | Playwright is not the same version as the package's: Chromium depends on it                                            | `package.json`, own packages           |
 | `formatConfig`    | the format has diverged from the shared one                                                                            | `.oxfmtrc.json`                        |
 | `browserTooltips` | `title` on an HTML tag, `UButton`, `UIcon` and the like shows the browser's own tooltip: `UTooltip` instead            | templates in `app/`                    |
+| `themeSwitch`     | another switch of the theme: `UColorModeButton`, a search palette with it, an assignment to `preference`               | `app/`, `layers/`                      |
 | `controlNames`    | an icon button, an image link, a field or a dialog has no name; on a phone the name is hidden along with the label     | templates in `app/`                    |
 | `keyboardClicks`  | `@click` on `div`, `UBadge`, `UIcon`: cannot be pressed from the keyboard                                              | templates in `app/`                    |
 | `formWords`       | a `UForm` with a schema and without `novalidate`, while the browser validates a field inside                           | templates in `app/`                    |
@@ -177,10 +180,14 @@ stackGuards({
 - `emailCase` counts only uniqueness of a single column over the whole table: ``.on(sql`lower(${t.email})`)`` or `.on(lower(t.email))`, without
   `.where(…)` and neighboring columns. For uniqueness among non-deleted rows, add a `skip` with a reason.
 - A reload in a notification's `onClick` is allowed: a person does the reload.
+- `themeSwitch` points at `UColorModeButton`, `UColorModeSelect`, `UColorModeSwitch`, at `UDashboardSearch` and `UContentSearch` without
+  `:color-mode="false"`, and at an assignment to `preference` of `colorMode`, `$colorMode`, `useColorMode()` or a name taken from it. The theme is
+  switched by [`/sidebar/top` or `/sidebar/theme-button`](interface.md#the-top-of-the-sidebar-and-the-theme); `UColorModeImage` and reading the theme are
+  fine. A project without `@nuxt/ui` is skipped. A theme that follows a host app belongs in `except`.
 
 ### Adopt without fixing everything at once
 
-The guards that point at places — `browserTooltips`, `controlNames`, `keyboardClicks`, `formWords`, `rejectedFiles`, `listSearch`, `pageWeight`, `apiRoutes`, `idleRoutes`, `fetchDeadline` — take the number
+The guards that point at places — `browserTooltips`, `themeSwitch`, `controlNames`, `keyboardClicks`, `formWords`, `rejectedFiles`, `listSearch`, `pageWeight`, `apiRoutes`, `idleRoutes`, `fetchDeadline` — take the number
 of known places:
 
 ```ts

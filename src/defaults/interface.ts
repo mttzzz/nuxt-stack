@@ -107,6 +107,13 @@ const THEME: Theme = {
   selectMenu: comboboxTheme,
   inputMenu: comboboxTheme,
   table: { slots: { empty: inView, loading: inView } },
+  /* With the package's `/sidebar/top` collapsed inside, the header is a column: taller than its fixed height, and without the side padding,
+     which leaves less than a button of 4rem. Other headers stay as they are. */
+  dashboardSidebar: {
+    slots: {
+      header: 'has-data-[nuxt-stack-sidebar-top=collapsed]:h-auto has-data-[nuxt-stack-sidebar-top=collapsed]:px-0',
+    },
+  },
   stepper: {
     /* The hidden screen reader line "Step 2 of 5" is hardcoded in English in reka-ui; the screen reader reads the steps themselves anyway. */
     slots: { root: '[&>[role=status]]:hidden' },
@@ -121,6 +128,15 @@ const THEME: Theme = {
   },
   /* The area of the notices is 16 px taller than they are and would take the clicks there; the notices themselves have their own `pointer-events-auto`. */
   toaster: { slots: { viewport: 'pointer-events-none' } },
+}
+
+/* Nuxt UI keeps a collapsed sidebar and the width of a panel in a session cookie: a closed browser loses them. Its components read the
+   storage from `appConfig`, where a project's `app.config.ts` is merged on top key by key, and the `storage` prop of a group wins over
+   both. */
+function rememberDashboard(nuxt: Nuxt): void {
+  const appConfig: { ui?: { dashboardGroup?: { defaultVariants?: object } } } = nuxt.options.appConfig
+  const group = ((appConfig.ui ??= {}).dashboardGroup ??= {})
+  group.defaultVariants = { storage: 'local', ...group.defaultVariants }
 }
 
 /**
@@ -140,4 +156,5 @@ export function setupInterface(nuxt: Nuxt, hasThumbs: boolean): void {
   )
   addTheme(THEME, nuxt)
   setupPackageClasses(nuxt)
+  rememberDashboard(nuxt)
 }

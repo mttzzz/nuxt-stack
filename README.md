@@ -18,30 +18,31 @@ The package is TypeScript sources without a build: the project itself compiles t
 Required companions: `@sentry/bun`, `@sentry/core`, `@sentry/vite-plugin`, `srvx`, and `@sentry/vue` if Sentry also catches browser errors.
 The rest are only for what you connect:
 
-| Subpath                         | Also needed                                 |
-| ------------------------------- | ------------------------------------------- |
-| `/jobs`, `/jobs/migrate`        | `pg-boss`, `zod`                            |
-| `/migrate`, `/postgres`         | `postgres`, `drizzle-orm`                   |
-| `/redis`                        | `ioredis`                                   |
-| `/mail`                         | `nodemailer`                                |
-| `/better-auth`                  | `better-auth`, `drizzle-orm`                |
-| `/sign-in/form`                 | `@nuxt/ui`                                  |
-| `/forms/dispute`                | `@nuxt/ui`                                  |
-| `/tables/data-table`            | `@nuxt/ui`                                  |
-| `/tables/filter-bar`            | `@nuxt/ui`, `@internationalized/date`       |
-| `/tables/sortable-header`       | `@nuxt/ui`                                  |
-| `/test/stack`                   | `postgres`                                  |
-| `stack.server.websocket`        | `crossws`                                   |
-| `/live`                         | `crossws`                                   |
-| `/live/redis`                   | `crossws`, `ioredis`                        |
-| `/lists`                        | `drizzle-orm`, `zod`                        |
-| `/sessions`, `/operations`      | `drizzle-orm`                               |
-| `/checks`, `/flows`, `/uploads` | `drizzle-orm`                               |
-| `/query`                        | `@tanstack/vue-query`                       |
-| `/query/notice`                 | `@tanstack/vue-query`, `@nuxt/ui`           |
-| `/test/component`               | `unimport`, `@happy-dom/global-registrator` |
-| `/test/e2e`                     | `@playwright/test`, except for the budget   |
-| `/test/inspect`                 | `@playwright/test`, `axe-core` (contrast)   |
+| Subpath                                 | Also needed                                 |
+| --------------------------------------- | ------------------------------------------- |
+| `/jobs`, `/jobs/migrate`                | `pg-boss`, `zod`                            |
+| `/migrate`, `/postgres`                 | `postgres`, `drizzle-orm`                   |
+| `/redis`                                | `ioredis`                                   |
+| `/mail`                                 | `nodemailer`                                |
+| `/better-auth`                          | `better-auth`, `drizzle-orm`                |
+| `/sign-in/form`                         | `@nuxt/ui`                                  |
+| `/forms/dispute`                        | `@nuxt/ui`                                  |
+| `/tables/data-table`                    | `@nuxt/ui`                                  |
+| `/tables/filter-bar`                    | `@nuxt/ui`, `@internationalized/date`       |
+| `/tables/sortable-header`               | `@nuxt/ui`                                  |
+| `/sidebar/top`, `/sidebar/theme-button` | `@nuxt/ui`                                  |
+| `/test/stack`                           | `postgres`                                  |
+| `stack.server.websocket`                | `crossws`                                   |
+| `/live`                                 | `crossws`                                   |
+| `/live/redis`                           | `crossws`, `ioredis`                        |
+| `/lists`                                | `drizzle-orm`, `zod`                        |
+| `/sessions`, `/operations`              | `drizzle-orm`                               |
+| `/checks`, `/flows`, `/uploads`         | `drizzle-orm`                               |
+| `/query`                                | `@tanstack/vue-query`                       |
+| `/query/notice`                         | `@tanstack/vue-query`, `@nuxt/ui`           |
+| `/test/component`                       | `unimport`, `@happy-dom/global-registrator` |
+| `/test/e2e`                             | `@playwright/test`, except for the budget   |
+| `/test/inspect`                         | `@playwright/test`, `axe-core` (contrast)   |
 
 ## Configuration
 
@@ -106,6 +107,7 @@ With `client: false` there is neither the Sentry script in `<head>` nor `/api/se
 | `/sessions`                                      | [device list, revocation, end of sessions](docs/sessions.md)                                                                                |
 | `/lists`                                         | [infinite lists, filters and selects on the server](docs/lists.md)                                                                          |
 | `/tables`, `/tables/data-table`                  | [list table, filter panel; rows, address and filters separately](docs/tables.md)                                                            |
+| `/sidebar/top`, `/sidebar/theme-button`          | [the top of a sidebar: logo, theme, collapse; the one theme switch](docs/interface.md#the-top-of-the-sidebar-and-the-theme)                 |
 | `/money`, `/money/byn.css`                       | [amount in Belarusian rubles and the ruble currency symbol](docs/money.md)                                                                  |
 | `/live`, `/live/redis`                           | [live connection, bridge between pods](docs/live.md)                                                                                        |
 | `/operations`                                    | [retrying a write without duplicates](docs/operations.md)                                                                                   |

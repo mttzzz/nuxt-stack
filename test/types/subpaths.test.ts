@@ -27,6 +27,8 @@ const BROWSER = [
   './tables/date-presets',
   './tables/filter-bar',
   './tables/sortable-header',
+  './sidebar/theme-button',
+  './sidebar/top',
   './people',
   './sessions/device',
   './live/client',

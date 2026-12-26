@@ -1,0 +1,232 @@
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { join } from 'node:path'
+
+import type { Browser, BrowserContext, BrowserContextOptions, Locator, Page } from 'playwright-core'
+
+import { engines } from '../errors/helpers/browsers.ts'
+import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
+
+/* The top of a sidebar and the theme switch in a production build of a project that configured nothing for them. */
+setDefaultTimeout(120_000)
+
+let dir: string
+let server: ReturnType<typeof spawnServer>
+let origin: string
+
+beforeAll(async () => {
+  dir = await installFixture({
+    fixture: join(import.meta.dir, '../defaults/fixtures/ui'),
+    project: ['@iconify-json', '@nuxt', 'tailwindcss'],
+  })
+  await buildFixture(dir, {})
+  server = spawnServer(dir, {})
+  origin = await listeningUrl(server)
+})
+
+afterAll(async () => {
+  server.kill()
+  await server.exited
+  await removeFixture(dir)
+})
+
+const MOON = 'M12 3a6'
+const SUN = 'M8 12a4'
+
+describe.each(engines)('$name', ({ launch }) => {
+  let browser: Browser
+  let context: BrowserContext
+  let page: Page
+  beforeAll(async () => {
+    browser = await launch()
+  })
+  afterAll(() => browser.close())
+  afterEach(() => context.close())
+
+  async function open(path = '/sidebar', options: BrowserContextOptions = {}): Promise<void> {
+    context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light', ...options })
+    page = await context.newPage()
+    await page.goto(`${origin}${path}`)
+    await page.locator('[data-slot=root]').first().waitFor({ state: 'attached' })
+  }
+
+  const sidebar = (): Locator => page.getByTestId('ours')
+  const themeIn = (place: Locator): Locator => place.getByRole('button', { name: /тема$/u })
+  const collapse = (): Locator => sidebar().getByRole('button', { name: /^(?:Свернуть|Развернуть) меню$/u })
+  const rect = (place: Locator): Promise<DOMRect> =>
+    place.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect)
+  const isDark = (): Promise<boolean> => page.evaluate(() => document.documentElement.classList.contains('dark'))
+  /* What the theme button says, and the start of the drawing on it. */
+  const offered = async (): Promise<[string | null, string]> => {
+    const button = themeIn(sidebar())
+    const outline = (await button.locator('svg path').getAttribute('d')) ?? ''
+    return [await button.getAttribute('aria-label'), outline.slice(0, 7)]
+  }
+
+  async function until(read: () => Promise<unknown>, expected: unknown): Promise<void> {
+    for (let attempt = 0; attempt < 80 && !Bun.deepEquals(await read(), expected); attempt += 1)
+      await page.waitForTimeout(50)
+    expect(await read()).toEqual(expected)
+  }
+
+  async function collapsed(): Promise<void> {
+    await collapse().click()
+    await until(async () => (await rect(sidebar())).width, 64)
+  }
+
+  /* Whether anything in the box sticks out of it sideways. */
+  const overflows = (place: Locator): Promise<boolean> =>
+    place.evaluate((element) => element.scrollWidth > element.clientWidth)
+
+  test('a click switches the theme, the words and the drawing say what it brings, and it survives a reload', async () => {
+    await open()
+    expect(await offered()).toEqual(['Тёмная тема', MOON])
+    await themeIn(sidebar()).hover()
+    await page.getByRole('tooltip', { name: 'Тёмная тема' }).waitFor()
+
+    await themeIn(sidebar()).click()
+    await until(isDark, true)
+    expect(await offered()).toEqual(['Светлая тема', SUN])
+    await page.reload()
+    await until(isDark, true)
+    expect(await offered()).toEqual(['Светлая тема', SUN])
+
+    await themeIn(sidebar()).click()
+    await until(isDark, false)
+    await page.reload()
+    await until(offered, ['Тёмная тема', MOON])
+    expect(await isDark()).toBe(false)
+  })
+
+  test('until the first click the default of the project stands, the system one included', async () => {
+    await open('/sidebar', { colorScheme: 'dark' })
+    await until(offered, ['Светлая тема', SUN])
+    expect(await isDark()).toBe(true)
+    await page.emulateMedia({ colorScheme: 'light' })
+    await until(isDark, false)
+    expect(await offered()).toEqual(['Тёмная тема', MOON])
+  })
+
+  test('a header without a sidebar takes the button too', async () => {
+    await open()
+    await themeIn(page.locator('[data-slot=right]')).click()
+    await until(isDark, true)
+  })
+
+  test('collapsed: the button that opens the sidebar keeps its height, the theme goes under it, nothing is wider than 4rem', async () => {
+    await open()
+    const before = await rect(collapse())
+    expect(await collapse().getAttribute('aria-label')).toBe('Свернуть меню')
+    const row = await Promise.all([rect(sidebar().getByTestId('logo')), rect(themeIn(sidebar())), rect(collapse())])
+    expect(row[0].left).toBeLessThan(row[1].left)
+    expect(row[1].right).toBeLessThanOrEqual(row[2].left)
+    expect(row[1].y).toBe(row[2].y)
+
+    await collapsed()
+    const after = await rect(collapse())
+    expect(after.y).toBe(before.y)
+    expect(await collapse().getAttribute('aria-label')).toBe('Развернуть меню')
+    expect(await sidebar().getByTestId('logo').count()).toBe(0)
+    const theme = await rect(themeIn(sidebar()))
+    expect(theme.top).toBeGreaterThanOrEqual(after.bottom)
+    expect(theme.top - after.bottom).toBeLessThanOrEqual(8)
+
+    /* Inside the header, and inside its padding: with the usual one there is less room than a button takes. */
+    const header = await sidebar()
+      .locator('[data-slot=header]')
+      .evaluate((element) => {
+        const { left, right, bottom } = element.getBoundingClientRect()
+        const { paddingLeft, paddingRight } = getComputedStyle(element)
+        return {
+          left: left + Number.parseFloat(paddingLeft),
+          right: right - Number.parseFloat(paddingRight),
+          bottom,
+        }
+      })
+    for (const button of [after, theme]) {
+      expect(button.left).toBeGreaterThanOrEqual(header.left)
+      expect(button.right).toBeLessThanOrEqual(header.right)
+    }
+    expect(theme.bottom).toBeLessThanOrEqual(header.bottom)
+    expect(await overflows(sidebar())).toBe(false)
+    expect((await rect(sidebar().locator('[data-slot=body]'))).top).toBeGreaterThanOrEqual(theme.bottom)
+
+    await collapse().hover()
+    await page.getByRole('tooltip', { name: 'Развернуть меню' }).waitFor()
+    expect(await page.locator('[data-slot=content][data-side=right]').innerText()).toContain('Развернуть меню')
+
+    await collapse().click()
+    await until(async () => (await rect(collapse())).x > 64, true)
+    expect((await rect(collapse())).y).toBe(before.y)
+    expect(await sidebar().getByTestId('logo').count()).toBe(1)
+  })
+
+  test('a logo left in a collapsed sidebar does not stick out of it', async () => {
+    await open('/sidebar?logo=wide')
+    await collapsed()
+    expect(await sidebar().getByTestId('logo').count()).toBe(1)
+    expect(await overflows(sidebar())).toBe(false)
+  })
+
+  const kept = () => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('dashboard')))
+
+  test('collapsed is remembered after the browser is closed', async () => {
+    await open()
+    await collapsed()
+    await until(async () => (await kept()).map(([, value]) => JSON.parse(value).collapsed), [true])
+    expect((await context.cookies()).map(({ name }) => name).filter((name) => name.startsWith('dashboard'))).toEqual([])
+    await context.clearCookies()
+    await page.reload()
+    await until(async () => (await rect(sidebar())).width, 64)
+    expect(await collapse().getAttribute('aria-label')).toBe('Развернуть меню')
+  })
+
+  test('a group that asks for the cookie keeps it', async () => {
+    await open('/sidebar?storage=cookie')
+    await collapsed()
+    await until(async () => (await context.cookies()).filter(({ name }) => name.startsWith('dashboard')).length, 1)
+    expect(await kept()).toEqual([])
+  })
+
+  test('a sidebar that cannot collapse stores nothing', async () => {
+    await open('/shell')
+    await page.getByText('низ меню').waitFor()
+    expect(await kept()).toEqual([])
+    expect((await context.cookies()).filter(({ name }) => name.startsWith('dashboard'))).toEqual([])
+  })
+
+  test('on a phone the menu has the logo and the theme beside its toggle, and no collapse button', async () => {
+    await open('/sidebar', { viewport: { width: 390, height: 844 } })
+    await page.getByRole('button', { name: 'Open sidebar' }).click()
+    const menu = page.getByRole('dialog')
+    await menu.getByTestId('logo').waitFor()
+    await menu.evaluate((element) => Promise.all(element.getAnimations().map(({ finished }) => finished)))
+    const [toggle, logo, theme] = await Promise.all([
+      rect(menu.getByRole('button', { name: 'Close sidebar' })),
+      rect(menu.getByTestId('logo')),
+      rect(themeIn(menu)),
+    ])
+    expect(toggle.right).toBeLessThanOrEqual(logo.left)
+    expect(logo.right).toBeLessThanOrEqual(theme.left)
+    expect(theme.y).toBe(toggle.y)
+    expect(await menu.getByRole('button', { name: /меню$/u }).count()).toBe(0)
+    await themeIn(menu).click()
+    await until(isDark, true)
+    expect(await menu.getByTestId('logo').isVisible()).toBe(true)
+  })
+
+  test('a neighbour sidebar without the component stays as Nuxt UI draws it', async () => {
+    await open('/sidebar?neighbour=1')
+    const header = () =>
+      page
+        .getByTestId('neighbour')
+        .locator('[data-slot=header]')
+        .evaluate((element) => {
+          const { height, paddingLeft, flexDirection } = getComputedStyle(element)
+          return [height, paddingLeft, flexDirection]
+        })
+    expect(await header()).toEqual(['64px', '16px', 'row'])
+    await collapsed()
+    await until(async () => (await rect(page.getByTestId('neighbour'))).width, 64)
+    expect(await header()).toEqual(['64px', '16px', 'row'])
+  })
+})

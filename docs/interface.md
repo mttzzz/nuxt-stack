@@ -30,7 +30,46 @@ A custom element also means keyboard, focus, screen reader, dark theme and phone
 | a metric tile                                             | `UPageCard`                                                                                                      |
 | notice box, empty list, person with an avatar, error page | `UAlert`, `UEmpty`, `UUser`, `UError`                                                                            |
 | a header and page menu made of `div`s and links           | `UDashboardGroup`, `UDashboardSidebar`, `UDashboardNavbar`, `UNavigationMenu`                                    |
+| a theme switch, `UColorModeButton` and the like           | [`/sidebar/top`, `/sidebar/theme-button`](#the-top-of-the-sidebar-and-the-theme); guard `themeSwitch`            |
 | a sign-in page                                            | [`/sign-in/form`](sign-in.md)                                                                                    |
+
+## The top of the sidebar and the theme
+
+The theme is chosen in one place, and the top of a sidebar is the same in every project: the logo, the theme, the collapse button.
+
+```vue
+<!-- app/layouts/default.vue -->
+<script setup lang="ts">
+import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
+</script>
+
+<template>
+  <UDashboardGroup>
+    <UDashboardSidebar
+      collapsible
+      resizable
+    >
+      <template #header="{ collapsed }">
+        <SidebarTop :collapsed="collapsed">
+          <AppLogo v-if="!collapsed" />
+        </SidebarTop>
+      </template>
+      <!-- … -->
+    </UDashboardSidebar>
+  </UDashboardGroup>
+</template>
+```
+
+- **The logo** goes into the slot. Whether it stays in a collapsed sidebar is your choice: what stays goes under the theme and is cut to 4rem. Open, it has
+  about 90 pixels at Nuxt UI's default width on a 1280 pixel window: draw it small, or give the sidebar a larger `default-size`.
+- **Collapsed**, the button that opens the sidebar keeps its height and the theme goes under it. No `ui.header` of your own is needed: remove the one that
+  made a column.
+- **On a phone** the logo and the theme stand in the menu, beside its own toggle.
+- The sidebar has to be `collapsible`: in one that is not, the collapse button does nothing.
+- **Without a sidebar**, put `<ThemeButton />` of `@mttzzz/nuxt-stack/sidebar/theme-button` into your header.
+- Until the first click your `colorMode` default stands, `system` included.
+- **Collapsed stays collapsed** after the browser is closed: the package keeps what a `UDashboardGroup` remembers in `localStorage`, not in a session
+  cookie. A dashboard rendered on the server wants `storage="cookie"`.
 
 ## Pitfalls
 

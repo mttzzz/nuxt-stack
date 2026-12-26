@@ -1,6 +1,6 @@
-/* The package's icons that Nuxt UI does not have (those come from `appConfig.ui.icons`) are drawn here:
-   the build's icon set scan does not read `node_modules`, and by name they would arrive from the network
-   after the first frame or not render at all. Outlines are from lucide. */
+/* The package's icons that Nuxt UI does not have (those come from `appConfig.ui.icons`), or that must not depend on what a project put
+   there, are drawn here: the build's icon set scan does not read `node_modules`, and by name they would arrive from the network after the
+   first frame or not render at all. Outlines are from lucide. */
 
 import { type FunctionalComponent, h } from 'vue'
 
@@ -25,6 +25,10 @@ const outline =
     )
 
 export const AddFilterIcon = outline('M2 5h20M6 12h12m-9 7h6')
+export const MoonIcon = outline('M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z')
+export const SunIcon = outline(
+  'M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41',
+)
 export const NoAnswerIcon = outline(
   'M12 20h.01M8.5 16.429a5 5 0 0 1 7 0M5 12.859a10 10 0 0 1 5.17-2.69M19 12.859a10 10 0 0 0-2.007-1.523M2 8.82a15 15 0 0 1 4.177-2.643M22 8.82a15 15 0 0 0-11.288-3.764M2 2l20 20',
 )
