@@ -37,6 +37,8 @@ const BROWSER = [
   './operations/client',
   './uploads/client',
   './uploads/rules',
+  './voice/client',
+  './voice/menu',
   './logger/client',
 ]
 /* Both in the browser and on the server. */

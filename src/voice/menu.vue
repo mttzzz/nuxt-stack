@@ -1,0 +1,297 @@
+<script lang="ts">
+import { shallowReactive } from 'vue'
+
+/* What «О какой странице» offers. Of the module, not of a menu: a phone draws the menu anew at every opening. */
+const trail = shallowReactive({ here: '', before: '' })
+const visited = new Map<string, string>()
+/* The address whose `?voice=` a menu has taken: a phone has a second menu in the drawer. */
+let taken = ''
+</script>
+
+<script setup lang="ts">
+/* THE TWO LINES OF VOICE at the bottom of a sidebar: «Что нового» and «Сказать, что неудобно», with their dots. Only they are in the first
+   screen: the card and the panel come from the network when they are first wanted. */
+
+import { useRoute, useRouter } from 'nuxt/app'
+import {
+  type Component,
+  computed,
+  markRaw,
+  type MaybeRefOrGetter,
+  onBeforeUnmount,
+  onMounted,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
+
+import { UButton, UPopover, UTooltip } from '#components'
+
+import { SayIcon, SparklesIcon } from '../icons.ts'
+import { isNewsUnseen, reachableNews, useVoiceSeen, useVoiceSummary, type VoicePage, voicePageOf } from './client.ts'
+import type { VoiceAttachment } from './types.ts'
+
+const {
+  collapsed = false,
+  pages,
+  attach = undefined,
+  feed = '/updates',
+} = defineProps<{
+  collapsed?: boolean
+  pages: readonly VoicePage[]
+  attach?: MaybeRefOrGetter<readonly VoiceAttachment[]> | undefined
+  feed?: string
+}>()
+
+const route = useRoute()
+const router = useRouter()
+const summary = useVoiceSummary()
+const markSeen = useVoiceSeen()
+
+const news = computed(() => reachableNews(summary.data.value?.news ?? [], pages))
+const seen = computed(() => summary.data.value?.seen ?? null)
+const unseen = computed(() => news.value.filter((entry) => isNewsUnseen(entry, seen.value)).length)
+/* Three at least, up to five while there is something unread. */
+const entries = computed(() => news.value.slice(0, Math.min(Math.max(unseen.value, 3), 5)))
+const hasAnswer = computed(() => (summary.data.value?.unread ?? 0) > 0)
+
+/* A part that is not in the first screen: asked for when wanted, again if that failed. */
+function part(load: () => Promise<{ default: Component }>) {
+  let asked: Promise<void> | undefined
+  const own = shallowReactive({
+    component: undefined as Component | undefined,
+    isLoading: false,
+    isFailed: false,
+    want(): Promise<void> {
+      asked ??= (async () => {
+        own.isLoading = true
+        own.isFailed = false
+        try {
+          own.component = markRaw((await load()).default)
+        } catch {
+          own.isFailed = true
+          asked = undefined
+        } finally {
+          own.isLoading = false
+        }
+      })()
+      return asked
+    },
+  })
+  return own
+}
+const card = part(() => import('./news-card.vue'))
+const panel = part(() => import('./panel.vue'))
+
+/* Beside the menu on a wide screen, above it on a narrow one, where the menu takes most of the width. */
+const place = shallowRef<{ side: 'top' | 'right'; align: 'start' | 'end'; sideOffset: number }>()
+function choosePlace(): void {
+  place.value = matchMedia('(max-width: 1023px)').matches
+    ? { side: 'top', align: 'start', sideOffset: 8 }
+    : { side: 'right', align: 'end', sideOffset: 20 }
+}
+
+const isCardOpen = shallowRef(false)
+/* Closing marks what the card has shown; a card that never drew it marks nothing. */
+function closeCard(): void {
+  if (!isCardOpen.value) return
+  isCardOpen.value = false
+  const [newest] = news.value
+  if (card.component !== undefined && newest !== undefined) void markSeen(newest.version)
+}
+/* The card opens with what it says: grown after opening, it would run off the screen before it is moved. */
+async function setCard(open: boolean): Promise<void> {
+  if (!open) {
+    closeCard()
+    return
+  }
+  choosePlace()
+  const at = route.path
+  await card.want()
+  if (route.path === at) isCardOpen.value = true
+}
+onBeforeUnmount(closeCard)
+
+/* A narrow sidebar cuts the words of the second line: then a tooltip has them whole. */
+const isCut = shallowRef(false)
+function measure({ currentTarget }: Event): void {
+  const words = currentTarget instanceof Element ? currentTarget.querySelector('[data-voice-words]') : null
+  isCut.value = words !== null && words.scrollWidth > words.clientWidth
+}
+
+const isPanelOpen = shallowRef(false)
+const target = shallowRef<number>()
+const sayButton = useTemplateRef<{ $el: HTMLElement }>('say')
+function openPanel(message?: number): void {
+  choosePlace()
+  target.value = message
+  isPanelOpen.value = true
+  void panel.want()
+}
+
+watch(
+  () => route.fullPath,
+  (address) => {
+    if (address === trail.here) return
+    const page = voicePageOf(address, pages)
+    if (page) visited.set(page.to, address)
+    if (trail.here && voicePageOf(trail.here, pages) !== page) trail.before = trail.here
+    trail.here = address
+  },
+  { immediate: true },
+)
+/* A link of the panel or of the card leads away. */
+watch(
+  () => route.path,
+  () => {
+    closeCard()
+    isPanelOpen.value = false
+  },
+)
+
+/* `?voice=<id>`: the way of a letter or a Telegram notice to a message. The parameter goes, the panel opens. */
+onMounted(() => {
+  watch(
+    () => route.query['voice'],
+    async (voice) => {
+      if (typeof voice !== 'string' || taken === route.fullPath) return
+      taken = route.fullPath
+      const { voice: _, ...query } = route.query
+      await router.replace({ path: route.path, query, hash: route.hash })
+      taken = ''
+      openPanel(Number(voice) || undefined)
+    },
+    { immediate: true },
+  )
+})
+</script>
+
+<template>
+  <div
+    class="flex w-full min-w-0 flex-col gap-0.5 border-t border-default pt-2"
+    data-nuxt-stack-voice
+  >
+    <UPopover
+      :open="isCardOpen"
+      :content="place"
+      @update:open="setCard"
+    >
+      <UTooltip
+        text="Что нового"
+        :content="{ side: 'right' }"
+        :disabled="!collapsed || isCardOpen"
+      >
+        <!-- Quiet at rest; muted words are too pale on the ground of a hover. -->
+        <UButton
+          :loading="card.isLoading"
+          :icon="SparklesIcon"
+          class="relative text-muted hover:text-default aria-expanded:bg-elevated aria-expanded:text-default"
+          :class="collapsed ? 'justify-center' : 'justify-start'"
+          :square="collapsed"
+          :aria-label="unseen ? 'Что нового: есть непрочитанное' : 'Что нового'"
+          color="neutral"
+          variant="ghost"
+          block
+          data-voice-line="news"
+        >
+          <span
+            v-if="!collapsed"
+            class="truncate"
+          >
+            Что нового
+          </span>
+          <span
+            v-if="unseen"
+            class="size-1.5 shrink-0 rounded-full bg-primary"
+            :class="collapsed ? 'absolute top-1 right-1' : 'ms-auto'"
+            data-voice-dot
+          />
+        </UButton>
+      </UTooltip>
+      <template #content>
+        <p
+          v-if="card.isFailed"
+          class="w-64 p-3 text-sm text-error"
+          role="alert"
+        >
+          Не открылось: нет связи. Обновите страницу, когда она вернётся.
+        </p>
+        <component
+          :is="card.component"
+          v-else
+          :entries="entries"
+          :seen="seen"
+          :total="summary.data.value?.total ?? 0"
+          :feed="feed"
+          :is-loading="summary.isPending.value"
+          :is-failed="summary.data.value === undefined && summary.isError.value"
+          @pick="closeCard"
+          @retry="summary.refetch()"
+        />
+      </template>
+    </UPopover>
+    <!-- Only words when the panel did not come from the network. -->
+    <UPopover
+      :open="isPanelOpen && panel.isFailed"
+      :content="place"
+      @update:open="(open: boolean) => open || (isPanelOpen = false)"
+    >
+      <UTooltip
+        text="Сказать, что неудобно"
+        :content="{ side: 'right' }"
+        :disabled="!(collapsed || isCut) || isPanelOpen"
+      >
+        <UButton
+          ref="say"
+          :icon="SayIcon"
+          class="relative text-muted hover:text-default"
+          :class="collapsed ? 'justify-center' : 'justify-start'"
+          :square="collapsed"
+          :loading="panel.isLoading"
+          :aria-label="hasAnswer ? 'Сказать, что неудобно: есть ответ' : 'Сказать, что неудобно'"
+          color="neutral"
+          variant="ghost"
+          block
+          data-voice-line="say"
+          @click="openPanel()"
+          @pointerenter="measure"
+          @focus="measure"
+        >
+          <span
+            v-if="!collapsed"
+            class="truncate"
+            data-voice-words
+          >
+            Сказать, что неудобно
+          </span>
+          <span
+            v-if="hasAnswer"
+            class="size-1.5 shrink-0 rounded-full bg-primary"
+            :class="collapsed ? 'absolute top-1 right-1' : 'ms-auto'"
+            data-voice-dot
+          />
+        </UButton>
+      </UTooltip>
+      <template #content>
+        <p
+          class="w-64 p-3 text-sm text-error"
+          role="alert"
+        >
+          Не открылось: нет связи. Обновите страницу, когда она вернётся.
+        </p>
+      </template>
+    </UPopover>
+    <component
+      :is="panel.component"
+      v-if="panel.component"
+      v-model:open="isPanelOpen"
+      :pages="pages"
+      :attach="attach"
+      :feed="feed"
+      :before="trail.before"
+      :visited="visited"
+      :opener="sayButton?.$el"
+      :target="target"
+    />
+  </div>
+</template>
