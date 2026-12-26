@@ -114,9 +114,19 @@ const THEME: Theme = {
       header: 'has-data-[nuxt-stack-sidebar-top=collapsed]:h-auto has-data-[nuxt-stack-sidebar-top=collapsed]:px-0',
     },
   },
-  /* A collapsed menu is icons only, and Nuxt UI hides the words from a screen reader too. `block`: next to `sr-only` its `hidden` would stay. */
+  /* A collapsed menu is icons only, and Nuxt UI hides the words from a screen reader too. `block`: next to `sr-only` its `hidden` would stay.
+     The list of a group is as high as the window lets it. */
   navigationMenu: {
-    compoundVariants: [{ orientation: 'vertical', collapsed: true, class: { linkLabel: 'block sr-only' } }],
+    compoundVariants: [
+      {
+        orientation: 'vertical',
+        collapsed: true,
+        class: {
+          linkLabel: 'block sr-only',
+          content: 'max-h-(--reka-popover-content-available-height) overflow-y-auto',
+        },
+      },
+    ],
   },
   stepper: {
     /* The hidden screen reader line "Step 2 of 5" is hardcoded in English in reka-ui; the screen reader reads the steps themselves anyway. */
@@ -164,6 +174,7 @@ export function setupInterface(nuxt: Nuxt, hasThumbs: boolean): void {
   addPlugin({ src: runtime.resolve('./runtime/number-field.client.ts'), mode: 'client' })
   if (!hasNuxtModule('@nuxt/ui', nuxt)) return
   addPlugin({ src: runtime.resolve('./runtime/reveal-active.client.ts'), mode: 'client' })
+  addPlugin({ src: runtime.resolve('./runtime/collapsed-menu.client.ts'), mode: 'client' })
   if (hasThumbs) addPlugin({ src: runtime.resolve('./runtime/scrollbar.client.ts'), mode: 'client' })
   nuxt.options.css.unshift(
     runtime.resolve('./runtime/scrollbar.css'),

@@ -6,7 +6,14 @@ const route = useRoute()
 const ITEMS = [
   { label: 'Главная', icon: 'i-lucide-x' },
   { label: 'Заявки', icon: 'i-lucide-check', to: '/sidebar' },
-  { label: 'Справочники', icon: 'i-lucide-menu', children: [{ label: 'Страны', to: '/sidebar?page=countries' }] },
+  {
+    label: 'Справочники',
+    icon: 'i-lucide-menu',
+    children: [
+      { label: 'Страны', to: '/sidebar?page=countries' },
+      ...Array.from({ length: 24 }, (_, index) => ({ label: `Справочник ${index + 1}`, to: '/sidebar?page=other' })),
+    ],
+  },
 ]
 </script>
 
@@ -19,8 +26,15 @@ const ITEMS = [
       <template #header="{ collapsed }">
         <SidebarTop :collapsed="collapsed">
           <!-- `?logo=wide` is a project that left its logo in the collapsed sidebar. -->
+          <UButton
+            v-if="route.query.logo === 'button' && !collapsed"
+            :ui="{ base: 'p-0' }"
+            variant="ghost"
+            label="Логотип"
+            data-testid="logo"
+          />
           <strong
-            v-if="route.query.logo === 'wide' || !collapsed"
+            v-else-if="route.query.logo === 'wide' || !collapsed"
             class="text-highlighted whitespace-nowrap"
             data-testid="logo"
           >

@@ -11,7 +11,8 @@
 - **A collapsed sidebar stays collapsed after the browser is closed**: `UDashboardGroup` keeps it in `localStorage`, not in a session cookie
   (panel widths too). Once, a sidebar collapsed before the update opens again. A server-rendered dashboard wants `storage="cookie"`.
 - **A collapsed `UNavigationMenu` can be used by everybody.** Its icons had no name for a screen reader, and a group with `children` opened on hover only, out of
-  reach of the keyboard and of a finger. Now the names are there, tooltips are on, and a group opens by a press. Drop your own `tooltip` and `popover`: the guard
+  reach of the keyboard and of a finger. Now the names are there, tooltips are on, and a group opens by a press, closes when a page in it is chosen, and scrolls in a low window. **It shows one level:** pages under a child
+  of a child are out of reach until you draw them ([docs/interface.md](docs/interface.md#the-top-of-the-sidebar-and-the-theme)). Drop your own `tooltip` and `popover`: the guard
   `keyboardClicks` points at a bare `popover`; `:popover="{ mode: 'hover' }"` spelled out stays yours.
 - **New guard `themeSwitch`.** It points at another theme switch (`UColorModeButton|Select|Switch`, a `UDashboardSearch`/`UContentSearch`
   without `:color-mode="false"`, an assignment to `preference`). Replace it with the package's, drop your header's column `ui.header`, and put

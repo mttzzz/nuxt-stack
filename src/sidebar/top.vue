@@ -23,7 +23,7 @@ const words = computed(() => (collapsed ? 'Развернуть меню' : 'С�
         : 'flex w-full min-w-0 items-center gap-0.5'
     "
   >
-    <div :class="collapsed ? 'row-start-3 max-w-full overflow-hidden' : 'min-w-0 flex-1'">
+    <div :class="collapsed ? 'row-start-3 max-w-full overflow-hidden' : 'flex min-w-0 flex-1 items-center *:min-w-0'">
       <slot :collapsed="collapsed" />
     </div>
     <ThemeButton

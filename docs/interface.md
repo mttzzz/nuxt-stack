@@ -67,6 +67,11 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
   made a column.
 - **The menu** needs `:collapsed="collapsed"` and nothing more. Collapsed, an icon has a tooltip with its words, a screen reader hears them, and a group
   with `children` opens by a press. Drop `popover` of your own: bare, it opens on hover, which a finger and the keyboard do not have.
+  - **It shows one level.** A child with `children` of its own is a button there that does nothing: look through your menu. Give such groups the slot
+    `#item-content="{ item, close }"` with a vertical `UNavigationMenu` inside, `items` an array of arrays that begin with `{ label, type: 'label' }`: a group
+    inside a group becomes a section. Call `close` when a page is chosen.
+  - A collapsed item loses its `badge`: `chip: true` on the item puts a dot on the icon.
+  - A menu that was collapsed when the page opened expands with every group folded, `defaultOpen` or not: `:key="String(collapsed)"` on it cures that.
   - A collapsed group is not marked when a page inside it is open: give the group `active`.
   - The icons stand under the two buttons of the header with Nuxt UI's own padding. With yours in `ui.dashboardSidebar.slots.body` add
     `in-data-[collapsed=true]:px-4` there and in `footer`.
@@ -76,6 +81,7 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 - **Without a sidebar**, put `<ThemeButton />` of `@mttzzz/nuxt-stack/sidebar/theme-button` into your header.
 - Until the first click your `colorMode` default stands, `system` included.
 - **Give the sidebar an `id`:** it is the key in the storage. Without one the key is its place in the tree, and an edit of the layout forgets a collapsed menu.
+  The width is kept beside it even when the sidebar is not `resizable`: a new `default-size` reaches those who have been here only with a new `id`.
 - **Collapsed stays collapsed** after the browser is closed: the package keeps what a `UDashboardGroup` remembers in `localStorage`, not in a session
   cookie. A dashboard rendered on the server wants `storage="cookie"`.
 

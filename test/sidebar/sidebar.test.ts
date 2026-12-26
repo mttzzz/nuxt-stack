@@ -127,6 +127,33 @@ describe.each(engines)('$name', ({ launch }) => {
     await until(() => inside.evaluate((element) => element === document.activeElement), true)
     await page.keyboard.press('Enter')
     await page.waitForURL('**/sidebar?page=countries')
+    await inside.waitFor({ state: 'detached' })
+  })
+
+  test('a collapsed menu: the list of a group fits a low window and goes away with the page chosen in it', async () => {
+    await open('/sidebar', { viewport: { width: 1280, height: 420 } })
+    await collapsed()
+    await sidebar().getByRole('button', { name: 'Справочники' }).click()
+    const last = page.getByRole('link', { name: 'Справочник 24' })
+    const list = page.getByRole('dialog')
+    await list.waitFor()
+    await until(async () => (await rect(list)).bottom <= 420, true)
+    await last.scrollIntoViewIfNeeded()
+    expect((await rect(last)).bottom).toBeLessThanOrEqual(420)
+    await last.click()
+    await page.waitForURL('**/sidebar?page=other')
+    await list.waitFor({ state: 'detached' })
+  })
+
+  test('a logo that is a button stands on one line with the two buttons', async () => {
+    await open('/sidebar?logo=button')
+    const middles = await Promise.all(
+      [sidebar().getByTestId('logo'), themeIn(sidebar()), collapse()].map(async (place) => {
+        const { top, bottom } = await rect(place)
+        return (top + bottom) / 2
+      }),
+    )
+    expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(0.5)
   })
 
   test('a header without a sidebar takes the button too', async () => {
@@ -173,6 +200,8 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(await overflows(sidebar())).toBe(false)
     expect((await rect(sidebar().locator('[data-slot=body]'))).top).toBeGreaterThanOrEqual(theme.bottom)
 
+    /* The button has moved from under the pointer, and to WebKit a jump straight onto it again is no entering. */
+    await page.mouse.move(600, 400)
     await collapse().hover()
     await page.getByRole('tooltip', { name: 'Развернуть меню' }).waitFor()
     expect(await page.locator('[data-slot=content][data-side=right]').innerText()).toContain('Развернуть меню')
