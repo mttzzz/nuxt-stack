@@ -58,7 +58,7 @@ A project skips versions the same way. Small fixes are gathered into one release
    - «Роботу: нельзя»: a message to everyone at once: what changed specifically for them and what to fix. Look at their code before writing it: `CHANGELOG.md`
      describes the package, not them. Each rolls out as soon as its checks are green; if someone has not installed the previous version yet, they will skip over it.
 5. A production defect in one project: stop the others, release the fix immediately.
-6. `scripts/lagging.sh <checkouts>` names the laggards; keep watching until none remain. It builds the project list from their `package.json`,
+6. `scripts/lagging.sh <checkouts>` names the laggards, `--overdue` only those behind for more than a day: a watch stands on that one. It builds the project list from their `package.json`,
    use it for the mailing too: a hand-written list lost new ones.
 
 Follow "Development" in `README.md`. Set the tag only on a commit with green CI and never move it: projects pin it in `bun.lock`. A change after which

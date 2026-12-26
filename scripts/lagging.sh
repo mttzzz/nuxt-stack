@@ -2,6 +2,7 @@
 # Projects on this package are found by the checkouts' `package.json`, not by a list: a new project
 # would be forgotten in a list.
 #   scripts/lagging.sh <directory with checkouts>          who is behind the latest tag
+#   scripts/lagging.sh <directory with checkouts> --overdue   who has been behind for more than a day
 #   scripts/lagging.sh <directory with checkouts> --dirs   directories of all projects, for consumers.ts
 # The version is read from the main branch on GitHub, for a checkout without origin from HEAD.
 # If the version could not be determined, it is exit code 1, not "behind".
@@ -36,6 +37,19 @@ found=$(printf '%s\n' "$root"/*/package.json | xargs -P 8 -I{} bash -euo pipefai
 
 if [ "$mode" = --dirs ]; then
   cut -d' ' -f1 <<<"$found"
+elif [ "$mode" = --overdue ]; then
+  # Behind since the first release after the one it has: with a release every day the age of the latest would say nothing.
+  own=$(dirname "${BASH_SOURCE[0]}")
+  git -C "$own" fetch -q --tags origin
+  behind=
+  while read -r dir spec; do
+    next=$(git -C "$own" for-each-ref --contains "$spec" --sort=creatordate --format='%(refname:short) %(creatordate:unix) %(*objectname)' 'refs/tags/v*' |
+      awk -v spec="$spec" '$1 != spec && !(length(spec) >= 7 && index($3, spec) == 1)' | head -1)
+    [ -z "$next" ] && continue
+    read -r _ since _ <<<"$next"
+    (($(date +%s) - since < 86400)) || behind+=" ${dir##*/}($spec)"
+  done <<<"$found"
+  echo "больше суток без новой версии:${behind:- никто}"
 else
   behind=$(awk -v tag="$tag" -v commit="$commit" '$2 != tag && !(length($2) >= 7 && index(commit, $2) == 1) { n = split($1, path, "/"); printf " %s(%s)", path[n], $2 }' <<<"$found")
   echo "$tag:${behind:- на ней все}"
