@@ -930,6 +930,35 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await until(() => inSight('m6'), true)
   })
 
+  test('a turned phone leaves the feed at its end, with the keyboard or without it', async () => {
+    const messages = [long(6), long(5), long(4), long(3), long(2), long(1)]
+    await open('/transactions?own=', {
+      api: talking(...messages),
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    })
+    await page.getByRole('button', { name: 'Своя кнопка' }).click()
+    await row('m6').waitFor()
+    await still()
+    await until(() => inSight('m6'), true)
+    const keyboard = (height: string) =>
+      page.evaluate((value) => document.documentElement.style.setProperty('--view-h', value), height)
+    const atEnd = () => scroller().evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)
+    for (const [width, height, shown] of [
+      [844, 390, '390px'],
+      [390, 844, '844px'],
+      [844, 390, '130px'],
+      [390, 844, '430px'],
+    ] as const) {
+      await keyboard(shown)
+      await page.setViewportSize({ width, height })
+      await page.waitForTimeout(300)
+      expect(await atEnd()).toBeLessThan(2)
+      expect(await down().count()).toBe(0)
+    }
+  })
+
   test('the menu of a pressed bubble is whole on the screen, at the top edge and at the bottom one', async () => {
     const messages = [long(6), long(5), long(4), long(3), long(2), long(1)]
     await open('/transactions?own=', {
