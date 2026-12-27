@@ -17,7 +17,7 @@ import { createChunkGuard } from '../../src/deploy-guard/runtime/chunk-guard.ts'
 import type { VoiceFile, VoiceMessage } from '../../src/voice/types.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { MESSAGES, RECORDING, summaryOf, TRANSCRIPT } from './menu.samples.ts'
-import { type Api, apiOf, type MenuFixture, serveApi, startMenuFixture } from './menu.stand.ts'
+import { type Api, apiOf, type Fault, type MenuFixture, NOW, serveApi, startMenuFixture } from './menu.stand.ts'
 
 /* Many files and a voice in «Сказать, что неудобно»: in the field, in a sent message, and what must not lose them. */
 setDefaultTimeout(120_000)
@@ -69,8 +69,6 @@ function watchMicrophone(): void {
 
 interface Open extends BrowserContextOptions {
   api?: Api
-  /** A fake clock, to be moved by the test. */
-  clock?: boolean
   init?: () => void
 }
 
@@ -89,11 +87,12 @@ describe.each(engines)('$name', ({ name, launch }) => {
   afterAll(() => browser.close())
   afterEach(() => context.close())
 
-  async function open(path = '/transactions', { api: own = quiet(), clock, init, ...options }: Open = {}) {
+  async function open(path = '/transactions', { api: own = quiet(), init, ...options }: Open = {}) {
     api = own
     context = await browser.newContext({
       viewport: { width: 1280, height: 800 },
       locale: 'ru-RU',
+      timezoneId: 'UTC',
       colorScheme: 'light',
       ...options,
     })
@@ -101,7 +100,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await context.addInitScript(watchMicrophone)
     if (init) await context.addInitScript(init)
     page = await context.newPage()
-    if (clock) await page.clock.install()
+    /* A clock that goes on: Vue skips a second listener of an event made in the same millisecond. */
+    await page.clock.install({ time: NOW })
     await page.goto(`${fixture.origin}${path}`)
     await page.getByRole('heading', { level: 1 }).waitFor()
   }
@@ -109,11 +109,12 @@ describe.each(engines)('$name', ({ name, launch }) => {
   const sidebar = (): Locator => page.getByTestId('sidebar')
   const line = (): Locator => sidebar().locator('[data-voice-line=say]')
   const panel = (): Locator => page.getByRole('dialog', { name: 'Сказать, что неудобно' })
-  const main = (): Locator => panel().locator('[data-voice-composer]').first()
-  const field = (): Locator => main().getByRole('textbox', { name: 'Что неудобно' })
-  const replyOf = (id: number): Locator =>
-    panel().locator(`li:has(> [data-voice-message="${id}"]) [data-voice-composer]`)
-  const messageOf = (id: number): Locator => panel().locator(`[data-voice-message="${id}"]`)
+  const main = (): Locator => panel().locator('[data-voice-composer]')
+  const field = (): Locator => main().getByRole('textbox', { name: 'Сообщение' })
+  /* A bubble of a sent message. */
+  const messageOf = (id: number): Locator => panel().locator(`[data-voice-row="m${id}"]`)
+  /* The bubble of what is on its way or did not go. */
+  const going = (): Locator => panel().locator('[data-voice-row^="o"]')
   const button = (words: string | RegExp, inside: Locator = main()): Locator =>
     inside.getByRole('button', { name: words, exact: typeof words === 'string' })
   const images = (inside: Locator = main()): Locator => inside.getByRole('list', { name: 'Картинки' }).getByRole('img')
@@ -161,6 +162,11 @@ describe.each(engines)('$name', ({ name, launch }) => {
     }, fileName)
   }
 
+  async function send(text: string): Promise<void> {
+    await field().fill(text)
+    await field().press('Enter')
+  }
+
   async function violations(): Promise<string[]> {
     await still()
     if (!(await page.evaluate('Boolean(globalThis.axe)'))) await page.evaluate(axe)
@@ -183,12 +189,21 @@ describe.each(engines)('$name', ({ name, launch }) => {
         .flatMap((stream) => stream.getTracks())
         .every((track) => track.readyState === 'ended'),
     )
-  /* Speaks into the new message for a while and ends with «Готово». */
-  async function say(): Promise<void> {
+  /* Speaks for a while. */
+  async function speak(): Promise<void> {
     await button('Голосом').click()
-    await button('Готово').waitFor()
+    await button('Удалить запись').waitFor()
     await page.waitForTimeout(1300)
-    await button('Готово').click()
+  }
+  /* The microphone goes away in the middle: what was said stays in the field. */
+  const unplug = (): Promise<void> =>
+    page.evaluate(() => {
+      const stream = (window as unknown as { streams: MediaStream[] }).streams.at(-1)!
+      stream.getTracks()[0]!.dispatchEvent(new Event('ended'))
+    })
+  async function keptRecording(): Promise<void> {
+    await speak()
+    await unplug()
     await main().locator('[data-voice-player]').waitFor()
   }
 
@@ -310,29 +325,31 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await main()
       .getByText(/^30 файлов, /u)
       .waitFor()
-    if (records) expect(await button('Голосом').isDisabled()).toBe(true)
   })
 
-  test('a drop goes to the new message, a paste into «Дописать…» to its reply, which may be files alone', async () => {
+  test('a drop and a paste anywhere on the panel go to the field; files alone can be sent', async () => {
     await open()
     await openPanel()
-    await drop(panel().getByRole('list', { name: 'Приложится само' }), [['скрин.pdf', 'application/pdf']])
+    await drop(panel().locator('[data-voice-scroller]'), [['скрин.pdf', 'application/pdf']])
     await until(() => rows().count(), 1)
-    const reply = replyOf(1)
-    await paste(reply.getByRole('textbox'), 'image.png')
-    await reply.getByRole('button', { name: 'Убрать «Снимок экрана.png»' }).waitFor()
-    expect(await rows().count()).toBe(1)
-    expect(await images().count()).toBe(0)
-    await button('Отправить дописанное', reply).click()
-    await until(() => writes(`${MESSAGE}/1/replies`).length, 1)
-    expect(writes(`${MESSAGE}/1/replies`)[0]).toMatchObject({
-      body: { text: '', files: [{ key: 'voice/1' }] },
+    await paste(field(), 'image.png')
+    await button('Убрать «Снимок экрана.png»').waitFor()
+    await button('Отправить').click()
+    await until(() => writes(MESSAGE).length, 1)
+    expect(writes(MESSAGE)[0]).toMatchObject({
+      body: { text: '', files: [{ key: 'voice/1' }, { key: 'voice/2' }] },
       key: expect.any(String),
     })
-    await until(() => reply.getByRole('button', { name: /^Убрать/u }).count(), 0)
+    await until(
+      () =>
+        main()
+          .getByRole('button', { name: /^Убрать/u })
+          .count(),
+      0,
+    )
   })
 
-  test('a failed send keeps everything and «Отправить» goes on with what has arrived', async () => {
+  test('a failed send keeps everything in its bubble, and «Повторить» goes on with what has arrived', async () => {
     await open()
     await openPanel()
     await drop(field(), [
@@ -340,17 +357,17 @@ describe.each(engines)('$name', ({ name, launch }) => {
       ['два.pdf', 'application/pdf'],
     ])
     api.fault = (method, path) => (method === 'POST' && path === MESSAGE ? 'refuse' : undefined)
-    await field().fill('Не сходится')
-    await field().press('Control+Enter')
-    await main().getByRole('alert').filter({ hasText: 'Не отправилось' }).waitFor()
-    expect(await rows().count()).toBe(2)
-    expect(await field().inputValue()).toBe('Не сходится')
+    await send('Не сходится')
+    await going().getByRole('alert').filter({ hasText: 'Не отправилось' }).waitFor()
+    expect(await rows(going()).count()).toBe(2)
+    expect(await going().innerText()).toContain('Не сходится')
+    expect(await field().inputValue()).toBe('')
     api.fault = undefined
-    await button('Отправить').click()
+    await button('Повторить', going()).click()
     await until(() => writes(MESSAGE).length, 2)
     expect(writes(TICKET)).toHaveLength(2)
     expect(writes(MESSAGE)[1]!.body).toMatchObject({ files: [{ key: 'voice/1' }, { key: 'voice/2' }] })
-    await until(() => rows().count(), 0)
+    await until(() => going().count(), 0)
   })
 
   test('leaving asks while files lie unsent, and only then', async () => {
@@ -367,6 +384,13 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await drop(field(), [['акт.pdf', 'application/pdf']])
     await until(asks, true)
     await button('Убрать «акт.pdf»').click()
+    await until(asks, false)
+    /* What is on its way, or did not go, would be lost too. */
+    api.fault = (method, path) => (method === 'POST' && path === MESSAGE ? 'refuse' : undefined)
+    await field().press('Enter')
+    await going().getByRole('alert').waitFor()
+    expect(await asks()).toBe(true)
+    await button('Удалить', going()).click()
     await until(asks, false)
   })
 
@@ -491,6 +515,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await panel().getByRole('button', { name: 'Пауза' }).waitFor()
     await play.first().click()
     await until(playing, [false, true])
+    await sliders.first().scrollIntoViewIfNeeded()
     const box = await sliders.first().boundingBox()
     await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2)
     await until(
@@ -518,53 +543,40 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await sent.getByRole('list', { name: 'Картинки' }).getByRole('button').count()).toBe(1)
   })
 
-  test('words of a recording: awaited while the message is young and asked for again, then shown', async () => {
-    const at = new Date().toISOString()
+  test('words of a recording: awaited while the message is young, shown once read', async () => {
+    const at = new Date(NOW).toISOString()
     const recorded = (transcript: string | null): VoiceFile => ({
       ...RECORDING,
       recording: { ...RECORDING.recording!, transcript },
     })
     const young = { ...MESSAGES[1]!, id: 3, at, files: [recorded(null)] }
     const old = { ...MESSAGES[1]!, id: 1, files: [{ ...recorded(null), id: 'v9', url: '/api/voice/files/v9' }] }
-    await open('/transactions?watch', { api: quiet([young, old]), clock: true })
+    await open('/transactions', { api: quiet([young, old]) })
     await openPanel()
     await messageOf(3).getByText('Расшифровываем…').waitFor()
     expect(await messageOf(1).getByText('Расшифровываем…').count()).toBe(0)
-    api.fault = (method, path) => (method === 'GET' && path === MESSAGE ? 'gateway' : undefined)
-    const asked = () => api.reads.filter((path) => path === MESSAGE).length
-    const before = asked()
-    await page.clock.fastForward(10_000)
-    await until(() => asked(), before + 1)
-    /* A failed read in the background says nothing. */
-    await page.clock.runFor(1000)
-    await page.waitForTimeout(300)
-    expect(await panel().getByRole('alert').count()).toBe(0)
-    expect(await page.evaluate(() => (window as unknown as { notes: string[] }).notes)).toEqual([])
-    api.fault = undefined
     api.messages = [{ ...young, files: [recorded('')] }, old]
-    await page.clock.fastForward(10_000)
+    await page.clock.fastForward(15_000)
     await messageOf(3).getByText('Речи не слышно').waitFor()
-    const settled = asked()
-    await page.clock.fastForward(60_000)
-    await page.waitForTimeout(300)
-    expect(asked()).toBe(settled)
   })
 
-  test('words «или скажите голосом» and the button only where recording is possible', async () => {
+  test('the greeting names a voice only where recording is possible, and so does the button', async () => {
+    const empty = () => quiet([])
     await open('/transactions', {
+      api: empty(),
       init: () => Object.defineProperty(window, 'MediaRecorder', { value: undefined }),
     })
     await openPanel()
-    await panel().getByText('Читает команда портала. Можно одной строкой.').waitFor()
+    await panel().getByText('Можно текстом или скриншотом.').waitFor()
     expect(await button('Голосом').count()).toBe(0)
     await context.close()
-    await open()
+    await open('/transactions', { api: empty() })
     await openPanel()
     if (records) {
-      await panel().getByText('Читает команда портала. Пишите как есть или скажите голосом.').waitFor()
+      await panel().getByText('Можно текстом, голосом или скриншотом.').waitFor()
       await button('Голосом').waitFor()
     } else {
-      await panel().getByText('Читает команда портала. Можно одной строкой.').waitFor()
+      await panel().getByText('Можно текстом или скриншотом.').waitFor()
     }
   })
 
@@ -600,17 +612,14 @@ describe.each(engines)('$name', ({ name, launch }) => {
   })
 
   if (records) {
-    test('«Голосом»: the row of the recording while one types, «Готово» makes a player, the microphone is let go', async () => {
+    test('«Голосом» takes the place of the line; «Отправить» ends the recording and sends it at once', async () => {
       await open()
       await openPanel()
       await button('Голосом').click()
-      await button('Готово').waitFor()
-      await until(() => button('Готово').evaluate((element) => element === document.activeElement), true)
+      await button('Удалить запись').waitFor()
+      await until(() => button('Отправить').evaluate((element) => element === document.activeElement), true)
       await main().getByRole('status').filter({ hasText: 'Идёт запись' }).waitFor({ state: 'attached' })
-      await main().getByText('До 10 минут. Можно говорить и одновременно листать портал.').waitFor()
-      expect(await button('Отправить').count()).toBe(0)
-      await field().fill('Показываю голосом')
-      await field().press('Control+Enter')
+      expect(await field().count()).toBe(0)
       await until(async () => (await main().innerText()).includes('0:01'), true)
       /* The fake microphone beeps: the wave shows it. */
       await until(
@@ -621,64 +630,59 @@ describe.each(engines)('$name', ({ name, launch }) => {
         true,
       )
       expect(writes(TICKET)).toEqual([])
-      await button('Готово').click()
-      await main().locator('[data-voice-player]').waitFor()
+      const held = Promise.withResolvers<Fault | void>()
+      api.fault = (method, path) => (method === 'POST' && path === MESSAGE ? held.promise : undefined)
+      await button('Отправить').click()
+      await field().waitFor()
       expect(await isReleased()).toBe(true)
-      await main()
-        .getByText(/^Запись, /u)
-        .waitFor()
-      const slider = main().getByRole('slider')
+      /* On its way, it can be listened to; a recorder does not write the length of its `webm`, so seeking goes by the measured one. */
+      const slider = going().getByRole('slider')
       const seconds = Number(await slider.getAttribute('aria-valuemax'))
       expect(seconds).toBeGreaterThanOrEqual(1)
-      /* A recorder does not write the length of its `webm`: seeking works by the measured one. */
       await slider.focus()
       await page.keyboard.press('End')
       await until(
         async () =>
           Math.abs(
-            (await main()
+            (await going()
               .locator('audio')
               .evaluate((audio: HTMLAudioElement) => audio.currentTime)) - seconds,
           ) < 1,
         true,
       )
-      await field().press('Control+Enter')
+      held.resolve()
       await until(() => writes(MESSAGE).length, 1)
       const [sent] = writes(MESSAGE)
-      expect(sent!.body).toMatchObject({
-        text: 'Показываю голосом',
-        files: [{ key: 'voice/1', recording: { seconds } }],
-      })
+      expect(sent!.body).toMatchObject({ text: '', files: [{ key: 'voice/1', recording: { seconds } }] })
       const { peaks } = (sent!.body as { files: { recording: { peaks: number[] } }[] }).files[0]!.recording
       expect(peaks.length).toBeGreaterThan(5)
       expect(peaks.length).toBeLessThanOrEqual(64)
       expect(Math.max(...peaks)).toBeGreaterThan(10)
       expect(writes(TICKET)[0]!.body).toMatchObject({ type: expect.stringMatching(/^audio\//u) })
-      await until(() => main().locator('[data-voice-player]').count(), 0)
+      await until(() => going().count(), 0)
     })
 
     test('a recording is deleted with its button, and stops by itself at ten minutes', async () => {
-      await open('/transactions', { clock: true })
+      await open()
       await openPanel()
       await button('Голосом').click()
       await button('Удалить запись').click()
       await button('Голосом').waitFor()
       await until(isReleased, true)
       expect(await main().locator('[data-voice-player]').count()).toBe(0)
-      await button('Голосом').click()
-      await button('Готово').waitFor()
-      await page.waitForTimeout(1200)
+      await speak()
       await page.clock.fastForward(600_000)
       await main().getByRole('alert').filter({ hasText: 'Запись остановлена: 10 минут — это предел' }).waitFor()
       expect(await main().getByRole('slider').getAttribute('aria-valuemax')).toBe('600')
       expect(await isReleased()).toBe(true)
+      expect(writes(MESSAGE)).toEqual([])
     })
 
     test('it goes on with the panel shut: the line shows the time and opens it, also collapsed and on another page', async () => {
       await open()
       await openPanel()
       await button('Голосом').click()
-      await button('Готово').waitFor()
+      await button('Удалить запись').waitFor()
       await closed()
       const said = sidebar().locator('[data-voice-recording]')
       await until(async () => (await said.innerText()).trim() === '0:01', true)
@@ -690,19 +694,9 @@ describe.each(engines)('$name', ({ name, launch }) => {
       await said.waitFor()
       expect((await line().boundingBox())!.width).toBeLessThanOrEqual(32)
       await line().click()
-      await button('Готово').click()
-      await main().locator('[data-voice-player]').waitFor()
+      await button('Отправить').click()
+      await until(() => writes(MESSAGE).length, 1)
       await until(() => said.count(), 0)
-      /* «Дописать…» said aloud: found again by the next opening. */
-      await button('Сказать голосом', replyOf(1)).click()
-      await button('Готово', replyOf(1)).waitFor()
-      await closed()
-      await line().click()
-      await button('Готово', replyOf(1)).waitFor()
-      await until(
-        () => button('Готово', replyOf(1)).evaluate((element) => element.getBoundingClientRect().bottom <= 800),
-        true,
-      )
     })
 
     test.each([
@@ -715,22 +709,15 @@ describe.each(engines)('$name', ({ name, launch }) => {
       await page.evaluate((given) => Object.assign(window, { refusal: given }), refusal)
       await button('Голосом').click()
       await main().getByRole('alert').filter({ hasText: words }).waitFor()
-      expect(await button('Готово').count()).toBe(0)
+      expect(await button('Удалить запись').count()).toBe(0)
       expect(await button('Голосом').isEnabled()).toBe(true)
     })
 
     test('a microphone unplugged in the middle: what was said is kept', async () => {
       await open()
       await openPanel()
-      await button('Голосом').click()
-      await button('Готово').waitFor()
-      await page.waitForTimeout(1100)
-      await page.evaluate(() =>
-        (window as unknown as { streams: MediaStream[] }).streams
-          .at(-1)!
-          .getTracks()[0]!
-          .dispatchEvent(new Event('ended')),
-      )
+      await speak()
+      await unplug()
       await main().getByRole('alert').filter({ hasText: 'Микрофон отключился. Записанное сохранено.' }).waitFor()
       await main().locator('[data-voice-player]').waitFor()
       expect(await isReleased()).toBe(true)
@@ -740,14 +727,14 @@ describe.each(engines)('$name', ({ name, launch }) => {
       await open('/transactions?watch')
       await openPanel()
       await button('Голосом').click()
-      await button('Готово').waitFor()
+      await button('Удалить запись').waitFor()
       await page.evaluate(() => (window as unknown as { signOut: () => void }).signOut())
       await until(isReleased, true)
       await context.close()
       await open()
       await openPanel()
       await button('Голосом').click()
-      await button('Готово').waitFor()
+      await button('Удалить запись').waitFor()
       api.summary = summaryOf({ unread: 0, person: 'u2' })
       await page.evaluate(() => (window as unknown as { signal: () => Promise<void> }).signal())
       await until(isReleased, true)
@@ -763,11 +750,11 @@ describe.each(engines)('$name', ({ name, launch }) => {
           return event.defaultPrevented
         })
       await button('Голосом').click()
-      await button('Готово').waitFor()
+      await button('Удалить запись').waitFor()
       await until(asks, true)
       await button('Удалить запись').click()
       await until(asks, false)
-      await say()
+      await keptRecording()
       expect(await asks()).toBe(true)
       await button(/^Удалить запись 0:0\d$/u).click()
       await until(asks, false)
@@ -775,47 +762,59 @@ describe.each(engines)('$name', ({ name, launch }) => {
   }
 
   test.each(['light', 'dark'] as const)(
-    'axe finds nothing with files, a recording and a sent message, %s',
+    'axe finds nothing with files, a recording, what is on its way and a sent message, %s',
     async (colorScheme) => {
       await open('/transactions', { colorScheme })
       await openPanel()
+      if (records) {
+        await button('Голосом').click()
+        await button('Удалить запись').waitFor()
+        expect(await violations()).toEqual([])
+        await unplug()
+        await main().locator('[data-voice-player]').waitFor()
+      }
       await drop(field(), [
         ['фото.heic', 'image/heic'],
         ['акт.pdf', 'application/pdf'],
       ])
-      if (records) await say()
       await messageOf(1).scrollIntoViewIfNeeded()
       expect(await violations()).toEqual([])
-      if (records) {
-        await button('Голосом').click()
-        await button('Готово').waitFor()
-        expect(await violations()).toEqual([])
-        await button('Удалить запись').click()
-      }
+      api.fault = (method, path) => (method === 'POST' && path === MESSAGE ? 'refuse' : undefined)
+      await button('Отправить').click()
+      await going().getByRole('alert').waitFor()
+      expect(await violations()).toEqual([])
       await messageOf(1).getByRole('list', { name: 'Картинки' }).getByRole('button').first().click()
       await page.getByRole('dialog', { name: /^Картинка/u }).waitFor()
       expect(await violations()).toEqual([])
     },
   )
 
-  test('on a finger’s screen the panel opens without the keyboard; held sideways, the field and its buttons stand above it', async () => {
-    /* An iPhone held sideways: its keyboard leaves 163 px of the screen. */
+  test('on a finger’s screen the panel opens without the keyboard; above the keyboard stand the field and its button', async () => {
+    /* An iPhone held sideways: its keyboard leaves 163 px of the screen, and the window is as tall as that (`/defaults`). */
     await open('/transactions', { viewport: { width: 874, height: 402 }, hasTouch: true, isMobile: true })
     await page.locator('[data-slot=toggle]:visible').first().click()
     await page.getByRole('dialog').first().locator('[data-voice-line=say]').click()
     await field().waitFor()
     await still()
     expect(await page.evaluate(() => document.activeElement?.matches('input, textarea'))).toBe(false)
+    const keyboard = (height: string) =>
+      page.evaluate((value) => document.documentElement.style.setProperty('--view-h', value), height)
+    await keyboard('163px')
     const bottom = async (locator: Locator): Promise<number> => {
       const box = (await locator.boundingBox())!
       return box.y + box.height
     }
     expect(await bottom(field())).toBeLessThanOrEqual(163)
-    expect(await bottom(button('Отправить'))).toBeLessThanOrEqual(163)
+    expect(await bottom(button(records ? 'Голосом' : 'Отправить'))).toBeLessThanOrEqual(163)
+    /* The feed keeps a strip above them. */
+    expect((await panel().locator('[data-voice-scroller]').boundingBox())!.height).toBeGreaterThan(30)
     if (records) {
+      /* The press is made with the keyboard away: a window that moves under a headless pointer loses the click. */
+      await keyboard('100dvh')
       await button('Голосом').click()
-      await button('Готово').waitFor()
-      expect(await bottom(button('Готово'))).toBeLessThanOrEqual(163)
+      await button('Удалить запись').waitFor()
+      await keyboard('163px')
+      expect(await bottom(button('Отправить'))).toBeLessThanOrEqual(163)
     }
   })
 
@@ -829,8 +828,11 @@ describe.each(engines)('$name', ({ name, launch }) => {
       await openPanel()
       await button('Голосом').click()
       const spinning = panel().locator('button:has(.animate-spin)')
-      await until(() => spinning.allInnerTexts(), ['Голосом'])
-      expect(await button('Сказать голосом', replyOf(1)).isDisabled()).toBe(true)
+      await until(
+        () => spinning.evaluateAll((all) => all.map((element) => element.getAttribute('aria-label'))),
+        ['Голосом'],
+      )
+      expect(await button('Голосом').isDisabled()).toBe(true)
     })
   }
 
@@ -839,15 +841,13 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.locator('[data-slot=toggle]:visible').first().click()
     await page.getByRole('dialog').first().locator('[data-voice-line=say]').click()
     await field().waitFor()
-    await drop(field(), [['Накладные за декабрь по всем складам и контрагентам.xlsx', '']])
     if (records) {
-      await button('Голосом').click()
-      await button('Готово').waitFor()
-      expect((await button('Готово').boundingBox())!.x).toBeLessThan(width)
-      await page.waitForTimeout(1300)
-      await button('Готово').click()
+      await speak()
+      expect((await button('Отправить').boundingBox())!.x).toBeLessThan(width)
+      await unplug()
       await main().locator('[data-voice-player]').waitFor()
     }
+    await drop(field(), [['Накладные за декабрь по всем складам и контрагентам.xlsx', '']])
     await messageOf(1).scrollIntoViewIfNeeded()
     const overflowing = await panel().evaluate((element) =>
       [...element.querySelectorAll('*')]

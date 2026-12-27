@@ -117,18 +117,19 @@ export const MESSAGES: VoiceMessage[] = [
     text: 'Не вижу, какой склад выбран',
     page: 'Заявки',
     state: 'taken',
+    takenAt: '2026-12-19T09:00:00.000Z',
     at: '2026-12-19T07:12:00.000Z',
     files: CARGO,
     replies: [],
   },
 ]
 
-export const messageOf = (id: number, body: SendBody): VoiceMessage => ({
+export const messageOf = (id: number, body: SendBody, at: string): VoiceMessage => ({
   id,
   text: body.text,
   page: body.page,
   state: 'open',
-  at: '2026-12-26T12:00:00.000Z',
+  at,
   files: [],
   replies: [],
 })

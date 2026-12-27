@@ -14,13 +14,21 @@ import { UButton } from '#components'
 import { clockWords } from './clock.ts'
 import { DownloadIcon, PauseIcon, PlayIcon } from './icons.ts'
 
-const { src, type, seconds, peaks } = defineProps<{
+const {
+  src,
+  type,
+  seconds,
+  peaks,
+  plain = false,
+} = defineProps<{
   src: string
   /** The mime type of the file. */
   type: string
   seconds: number
   /** Loudness along the recording, 0-100. */
   peaks: readonly number[]
+  /** Inside a bubble of the chat: without a ground of its own. */
+  plain?: boolean
 }>()
 defineSlots<{ default?: () => unknown }>()
 
@@ -93,7 +101,8 @@ function key(event: KeyboardEvent): void {
 
 <template>
   <div
-    class="flex min-w-0 items-center gap-2.5 rounded-lg bg-elevated px-2.5 py-2"
+    class="flex min-w-0 items-center gap-2.5"
+    :class="plain ? 'w-60 max-w-full py-0.5' : 'rounded-lg bg-elevated px-2.5 py-2'"
     data-voice-player
   >
     <template v-if="!isUnplayable">

@@ -1,4 +1,4 @@
-/* THE RECORDER of a voice message: one recording at a time, of the draft and not of the panel, so it goes on while the person walks through
+/* THE RECORDER of a voice message: one recording at a time, of the field and not of the panel, so it goes on while the person walks through
    the portal. It comes with the panel; the menu reads only `recording-state.ts`. The microphone is let go the moment the recording ends,
    whatever ends it, and what has been said is kept. */
 
@@ -38,11 +38,12 @@ const REFUSALS: Record<string, string> = {
   AbortError: BUSY,
 }
 
-/* Ends the running recording: `keep` puts it into the letter, `words` say why it ended by itself. */
-let end: ((keep: boolean, words?: string) => void) | undefined
+/* Ends the running recording: `keep` puts it into the field, `words` say why it ended by itself. Settles with whether it is there now. */
+let end: ((keep: boolean, words?: string) => Promise<boolean>) | undefined
 
-export const finishRecording = (): void => end?.(true)
-export const discardRecording = (): void => end?.(false)
+/** Ends the recording and puts it into the field; `false` when nothing was recorded. */
+export const finishRecording = (): Promise<boolean> => end?.(true) ?? Promise.resolve(false)
+export const discardRecording = (): void => void end?.(false)
 
 /* A sign-out ends the recording: the cache of the portal emptied or another person in it, or the session of `/access` gone. */
 function watchSignOut(client: QueryClient, person: string | undefined, stop: () => void): () => void {
@@ -108,7 +109,7 @@ export async function startRecording(letter: Letter, client: QueryClient, person
   let isGone = false
   const forget = watchSignOut(client, person, () => {
     isGone = true
-    end?.(true)
+    void end?.(true)
   })
   asking.value = letter
   let stream: MediaStream
@@ -153,14 +154,13 @@ export async function startRecording(letter: Letter, client: QueryClient, person
     const seconds = Math.floor(said())
     if (recording.value?.seconds !== seconds) recording.value = { seconds, letter }
     if (said() >= RECORDING_MAX_SECONDS) {
-      end?.(true, `Запись остановлена: ${RECORDING_MAX_SECONDS / 60} минут — это предел. Она приложена.`)
+      void end?.(true, `Запись остановлена: ${RECORDING_MAX_SECONDS / 60} минут — это предел. Она приложена.`)
     }
   }, TICK_MS)
 
-  let isOver = false
+  let ending: Promise<boolean> | undefined
   end = (keep, words) => {
-    if (isOver) return
-    isOver = true
+    if (ending) return ending
     clearInterval(timer)
     const seconds = Math.min(Math.max(1, Math.round(said())), RECORDING_MAX_SECONDS)
     const peaks = shrink(levels.value)
@@ -168,28 +168,34 @@ export async function startRecording(letter: Letter, client: QueryClient, person
     release()
     meter.close()
     forget()
-    void settle(keep ? { seconds, peaks } : undefined, words)
+    ending = settle(keep ? { seconds, peaks } : undefined, words)
+    return ending
   }
-  /* What was said goes into the letter once the recorder has handed over its last slice. */
-  async function settle(kept: VoiceRecording | undefined, words: string | undefined): Promise<void> {
+  /* What was said goes into the field once the recorder has handed over its last slice. */
+  async function settle(kept: VoiceRecording | undefined, words: string | undefined): Promise<boolean> {
     await stopped
     end = undefined
     levels.value = []
     let told = words
+    let isKept = false
     if (kept) {
       const type = recorder.mimeType || (chunks[0]?.type ?? '')
       const file = new File(chunks, nameOf(type), { type })
       if (file.size === 0) told = 'Записать не получилось: микрофон ничего не передал.'
-      else letter.files = [...letter.files, { file, recording: kept }]
+      else {
+        letter.files = [...letter.files, { file, recording: kept }]
+        isKept = true
+      }
     }
     if (told !== undefined) letter.notice = told
     recording.value = undefined
+    return isKept
   }
   /* Unplugged, or taken back in the settings of the browser. */
   for (const track of tracks) {
-    track.addEventListener('ended', () => end?.(true, 'Микрофон отключился. Записанное сохранено.'))
+    track.addEventListener('ended', () => void end?.(true, 'Микрофон отключился. Записанное сохранено.'))
   }
-  recorder.addEventListener('error', () => end?.(true, 'Запись прервалась. Записанное сохранено.'))
+  recorder.addEventListener('error', () => void end?.(true, 'Запись прервалась. Записанное сохранено.'))
   /* It can stop on its own too; after our own stop there is nothing left to end. */
   void stopped.then(() => end?.(true))
   levels.value = []

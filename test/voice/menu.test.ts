@@ -7,8 +7,8 @@ import type { App } from 'vue'
 import { OWN_VISIT } from '../../src/people/visit.ts'
 import type { SendBody, VoiceMessage, VoiceSummary } from '../../src/voice/types.ts'
 import { engines } from '../errors/helpers/browsers.ts'
-import { MESSAGES, NEWS, summaryOf } from './menu.samples.ts'
-import { type Api, apiOf, type Fault, type MenuFixture, serveApi, startMenuFixture } from './menu.stand.ts'
+import { NEWS, summaryOf } from './menu.samples.ts'
+import { type Api, apiOf, type Fault, type MenuFixture, NOW, serveApi, startMenuFixture } from './menu.stand.ts'
 
 /* The two lines of voice, the card and the panel in a production build of a portal, the API answered from typed samples. */
 setDefaultTimeout(120_000)
@@ -28,16 +28,43 @@ const SEEN = '/api/voice/seen'
 
 const quiet = (): Api => apiOf({ summary: summaryOf({ unread: 0 }) })
 
-/* Long enough that only one or two fit in the panel. */
+const HOUR_MS = 3_600_000
+const ago = (hours: number): string => new Date(NOW - hours * HOUR_MS).toISOString()
+
+/* Long enough that only a few fit in the panel; a day each, the later the higher its number. */
 const long = (id: number, hasAnswer = false): VoiceMessage => ({
-  ...MESSAGES[1]!,
   id,
   text: `Сообщение ${id}. ${'Подробности о том, что неудобно. '.repeat(14)}`,
+  page: 'Заявки',
+  state: 'open',
+  at: `2026-12-${10 + id}T07:00:00.000Z`,
   files: [],
   replies: hasAnswer
-    ? [{ id: id * 10, from: 'team', text: 'Смотрим.', files: [], at: '2026-12-26T09:00:00.000Z', isUnread: true }]
+    ? [
+        {
+          id: id * 10,
+          from: 'team',
+          text: 'Смотрим.',
+          files: [],
+          at: `2026-12-${10 + id}T09:00:00.000Z`,
+          isUnread: true,
+        },
+      ]
     : [],
 })
+
+/* A talk about «Транзакции» some hours old. */
+const talk = (hours: number): VoiceMessage => ({
+  id: 5,
+  text: 'Где итог по оплатам?',
+  page: 'Транзакции',
+  state: 'answered',
+  at: ago(hours + 1),
+  files: [],
+  replies: [{ id: 50, from: 'team', text: 'Под таблицей.', files: [], at: ago(hours) }],
+})
+
+const talking = (...messages: VoiceMessage[]): Api => apiOf({ summary: summaryOf({ unread: 0 }), messages })
 
 interface Open extends BrowserContextOptions {
   api?: Api
@@ -69,6 +96,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     context = await browser.newContext({
       viewport: { width: 1280, height: 800 },
       locale: 'ru-RU',
+      timezoneId: 'UTC',
       colorScheme: 'light',
       ...options,
     })
@@ -86,6 +114,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
       if (new URL(response.url()).pathname.endsWith('.js')) scripts.push(response.text().catch(() => ''))
     })
     page = await context.newPage()
+    /* A clock that goes on: Vue skips a second listener of an event made in the same millisecond. */
+    await page.clock.install({ time: NOW })
     await page.goto(`${fixture.origin}${path}`)
     await page.getByRole('heading', { level: 1 }).or(page.getByText('Оплата по счёту 1204')).first().waitFor()
   }
@@ -96,11 +126,22 @@ describe.each(engines)('$name', ({ name, launch }) => {
   const dot = (kind: 'news' | 'say'): Locator => line(kind).locator('[data-voice-dot]')
   const card = (): Locator => page.locator('[data-nuxt-stack-voice-card]')
   const panel = (): Locator => page.getByRole('dialog', { name: 'Сказать, что неудобно' })
-  const field = (): Locator => panel().getByRole('textbox', { name: 'Что неудобно' })
+  const field = (): Locator => panel().getByRole('textbox', { name: 'Сообщение' })
   const send = (): Locator => panel().getByRole('button', { name: 'Отправить', exact: true })
-  const more = (): Locator => panel().getByRole('textbox', { name: /^Дописать к сообщению/u })
+  const bubbles = (): Locator => panel().locator('[data-voice-side]')
+  const row = (key: string): Locator => panel().locator(`[data-voice-row="${key}"]`)
+  const scroller = (): Locator => panel().locator('[data-voice-scroller]')
+  const down = (): Locator => panel().locator('[data-voice-down]')
+  const chip = (): Locator => panel().locator('[data-voice-about-chip]')
+  const about = (): Locator => page.locator('[data-voice-about]')
+  const attached = (): Locator => about().getByRole('list', { name: 'Приложится само' }).getByRole('listitem')
+  const quoting = (): Locator => panel().locator('[data-voice-quoting]')
   const alert = (words: string): Locator => panel().getByRole('alert').filter({ hasText: words })
   const writes = (path: string) => api.writes.filter((write) => write.path === path)
+  const posted = () =>
+    api.writes.filter(({ path }) => path.startsWith(MESSAGE) && path !== READ).map(({ path, body }) => ({ path, body }))
+  const reads = (path: string): number => api.reads.filter((read) => read === path).length
+  const textOf = async (place: Locator): Promise<string> => (await place.innerText()).replaceAll(/\s+/gu, ' ').trim()
   const box = (place: Locator): Promise<DOMRect> =>
     place.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect)
   const still = (): Promise<unknown> =>
@@ -123,6 +164,23 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await line('say', inside).click()
     await field().waitFor()
     await still()
+  }
+
+  async function openAbout(): Promise<void> {
+    await chip().click()
+    await about().waitFor()
+    await still()
+  }
+
+  /* Whether a bubble is within the feed's window. */
+  async function inSight(key: string): Promise<boolean> {
+    const [own, view] = await Promise.all([box(row(key)), box(scroller())])
+    return own.top >= view.top - 1 && own.bottom <= view.bottom + 1
+  }
+
+  async function submit(text: string): Promise<void> {
+    await field().fill(text)
+    await field().press('Enter')
   }
 
   async function openCard(): Promise<void> {
@@ -256,18 +314,21 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.waitForURL('**/updates#v2026-12-24-3')
   })
 
-  test('the panel: what attaches itself, a cross takes a line away, Ctrl+Enter sends', async () => {
+  test('a new message has its page above the field: what attaches itself is behind it, a cross takes a line away', async () => {
     await open('/transactions?status=paid')
     await openPanel()
-    const attached = panel().getByRole('list', { name: 'Приложится само' }).getByRole('listitem')
-    await until(() => attached.count(), 3)
-    const lines = (await attached.allInnerTexts()).map((text) => text.replaceAll(/\s+/gu, ' ').trim())
+    expect(await textOf(chip())).toBe('О странице Транзакции')
+    await openAbout()
+    await until(() => attached().count(), 3)
+    const lines = (await attached().allInnerTexts()).map((text) => text.replaceAll(/\s+/gu, ' ').trim())
     expect(lines.slice(0, 2)).toEqual(['Период Декабрь 2026', 'Экран 1280×800, светлая тема'])
     expect(lines[2]).toMatch(/^Версия [\w.-]+, (?:Chrome|Safari) \d+$/u)
-    await panel().getByRole('button', { name: 'Не прикладывать: Экран' }).click()
-    await until(() => attached.count(), 2)
-    await field().fill('  Не хватает отбора по оплате  ')
-    await field().press('Control+Enter')
+    await about().getByRole('button', { name: 'Не прикладывать: Экран' }).click()
+    await until(() => attached().count(), 2)
+    await page.keyboard.press('Escape')
+    await about().waitFor({ state: 'detached' })
+    expect(await panel().count()).toBe(1)
+    await submit('  Не хватает отбора по оплате  ')
     await until(() => writes(MESSAGE).length, 1)
     expect(writes(MESSAGE)[0]!.body).toEqual({
       text: 'Не хватает отбора по оплате',
@@ -280,10 +341,38 @@ describe.each(engines)('$name', ({ name, launch }) => {
       files: [],
     })
     await until(() => field().inputValue(), '')
-    await panel().getByRole('status').filter({ hasText: 'Отправлено. Ответ появится здесь же.' }).waitFor()
-    const first = panel().getByRole('article').first()
-    await until(async () => (await first.innerText()).includes('Не хватает отбора по оплате'), true)
-    expect(await first.innerText()).toContain('Отправлено')
+    await until(() => row('m102').getByText('Отправлено', { exact: true }).count(), 1)
+    expect(await textOf(row('m102'))).toContain('Не хватает отбора по оплате')
+    /* The talk goes on: what follows is no new message. */
+    await until(() => chip().count(), 0)
+  })
+
+  test('each attached line has its icon; the page can be changed, and the portal’s lines go only with the screen', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    await openAbout()
+    const labels = async (): Promise<string[]> =>
+      (await attached().allInnerTexts()).map((text) => text.trim().split(/\s+/u)[0]!)
+    await until(labels, ['Период', 'Экран', 'Версия'])
+    expect(
+      await attached().evaluateAll((items) =>
+        items.map((item) => item.querySelector(':scope > :is(svg, .iconify)') !== null),
+      ),
+    ).toEqual([true, true, true])
+    const choose = (option: string): Promise<void> => about().getByRole('radio', { name: option }).click()
+    await choose('Заявки')
+    await until(labels, ['Экран', 'Версия'])
+    await until(() => textOf(chip()), 'О странице Заявки')
+    await choose('Транзакции')
+    await until(labels, ['Период', 'Экран', 'Версия'])
+    await choose('Весь портал')
+    await until(labels, ['Экран', 'Версия'])
+    await until(() => textOf(chip()), 'Обо всём портале')
+    await page.keyboard.press('Escape')
+    await submit('Неудобно везде')
+    await until(() => writes(MESSAGE).length, 1)
+    const sent = writes(MESSAGE)[0]!.body as SendBody
+    expect([sent.page, sent.context.map(({ label }) => label)]).toEqual(['Весь портал', ['Экран', 'Версия']])
   })
 
   test('the page before, the menu and «Весь портал» can be chosen; the address keeps its query, 500 at most', async () => {
@@ -291,27 +380,94 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await sidebar().getByRole('link', { name: 'Документы' }).click()
     await page.waitForURL('**/documents')
     await openPanel()
-    const about = panel().getByRole('combobox', { name: 'О какой странице' })
-    expect(await about.innerText()).toBe('Документы')
-    await about.click()
-    expect(await page.getByRole('option').allInnerTexts()).toEqual([
+    expect(await textOf(chip())).toBe('О странице Документы')
+    await openAbout()
+    expect(await about().locator('label').allInnerTexts()).toEqual([
       'Документы',
       'Заявки',
       'Главная',
       'Транзакции',
       'Весь портал',
     ])
-    await page.getByRole('option', { name: 'Заявки' }).click()
-    await field().fill('Не видно даты')
-    await field().press('Control+Enter')
+    await about().getByRole('radio', { name: 'Заявки' }).click()
+    await page.keyboard.press('Escape')
+    await submit('Не видно даты')
     await until(() => writes(MESSAGE).length, 1)
     expect(writes(MESSAGE)[0]!.body).toMatchObject({ page: 'Заявки', path: '/orders?filter=new' })
-    await page.goto(`${fixture.origin}/documents?q=${'x'.repeat(600)}`)
+    await context.close()
+    await open(`/documents?q=${'x'.repeat(600)}`, { api: quiet() })
     await openPanel()
-    await field().fill('Долгий поиск')
-    await field().press('Control+Enter')
-    await until(() => writes(MESSAGE).length, 2)
-    expect(writes(MESSAGE)[1]!.body).toMatchObject({ page: 'Документы', path: '/documents' })
+    await submit('Долгий поиск')
+    await until(() => writes(MESSAGE).length, 1)
+    expect(writes(MESSAGE)[0]!.body).toMatchObject({ page: 'Документы', path: '/documents' })
+  })
+
+  test('a talk of the last days goes on about its page; about another page a new message starts', async () => {
+    await open('/transactions', { api: talking(talk(30)) })
+    await openPanel()
+    await until(() => bubbles().count(), 2)
+    expect(await chip().count()).toBe(0)
+    await submit('И по картам тоже')
+    await until(() => posted(), [{ path: `${MESSAGE}/5/replies`, body: { text: 'И по картам тоже', files: [] } }])
+    await context.close()
+    await open('/documents', { api: talking(talk(30)) })
+    await openPanel()
+    await chip().waitFor()
+    await submit('Не открывается акт')
+    await until(() => posted().map(({ path }) => path), [MESSAGE])
+  })
+
+  test('several go one after another into one talk, each with its clock until it is written', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    const held = Promise.withResolvers<Fault | void>()
+    api.fault = (method, path) => (method === 'POST' && path === MESSAGE ? held.promise : undefined)
+    await submit('Первое')
+    await submit('Второе')
+    await until(() => field().inputValue(), '')
+    await until(() => bubbles().filter({ hasText: 'Отправляется' }).count(), 2)
+    await page.waitForTimeout(300)
+    expect(posted()).toHaveLength(1)
+    /* The second will go where the first goes: no page above the field. */
+    expect(await chip().count()).toBe(0)
+    api.fault = undefined
+    held.resolve()
+    await until(() => posted().map(({ path }) => path), [MESSAGE, `${MESSAGE}/102/replies`])
+    await until(() => bubbles().filter({ hasText: 'Отправляется' }).count(), 0)
+    const texts = (await bubbles().allInnerTexts()).map((text) => text.replaceAll(/\s+/gu, ' '))
+    expect(texts.slice(-2).map((text) => /Первое|Второе/u.exec(text)?.[0])).toEqual(['Первое', 'Второе'])
+  })
+
+  test('a failed one stays in its place and holds those behind; «Повторить» sends them in their order', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    api.fault = (method, path) => (method === 'POST' && path === MESSAGE ? 'refuse' : undefined)
+    await submit('Первое')
+    await alert('Не отправилось').waitFor()
+    await submit('Второе')
+    await panel().getByText('Ждёт предыдущее').waitFor()
+    await page.waitForTimeout(300)
+    expect(posted()).toHaveLength(1)
+    api.fault = undefined
+    await panel().getByRole('button', { name: 'Повторить' }).click()
+    await until(() => posted().map(({ path }) => path), [MESSAGE, MESSAGE, `${MESSAGE}/102/replies`])
+    const [first, second] = writes(MESSAGE)
+    expect(second!.key).toBe(first!.key)
+    await until(() => panel().getByRole('alert').count(), 0)
+  })
+
+  test('«Удалить» gives a failed one up: the one behind goes on as if alone', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    api.fault = (method, path) => (method === 'POST' && path === MESSAGE ? 'refuse' : undefined)
+    await submit('Первое')
+    await alert('Не отправилось').waitFor()
+    await submit('Второе')
+    api.fault = undefined
+    await panel().getByRole('button', { name: 'Удалить' }).click()
+    await until(() => posted().map(({ path }) => path), [MESSAGE, MESSAGE])
+    expect(writes(MESSAGE)[1]!.body).toMatchObject({ text: 'Второе' })
+    await until(() => bubbles().filter({ hasText: 'Первое' }).count(), 0)
   })
 
   test('by the keyboard alone: from the line of the menu to «Отправить», and the focus comes back', async () => {
@@ -320,24 +476,64 @@ describe.each(engines)('$name', ({ name, launch }) => {
     const focused = () =>
       page.evaluate(() => {
         const element = document.activeElement
-        return element?.getAttribute('data-voice-line') ?? element?.textContent?.trim()
+        return (
+          element?.getAttribute('data-voice-line') ??
+          element?.getAttribute('aria-label') ??
+          element?.textContent?.trim()
+        )
       })
     const tabTo = async (what: string): Promise<void> => {
       for (let press = 0; press < 60 && (await focused()) !== what; press += 1) await page.keyboard.press('Tab')
       expect(await focused()).toBe(what)
     }
+    const isInField = () => field().evaluate((element) => element === document.activeElement)
     await tabTo('say')
     await page.keyboard.press('Enter')
     await field().waitFor()
-    await until(() => field().evaluate((element) => element === document.activeElement), true)
+    await until(isInField, true)
     await page.keyboard.type('Не листается список')
     await tabTo('Отправить')
     await page.keyboard.press('Enter')
     await until(() => writes(MESSAGE).length, 1)
-    /* The button went dead with the field emptied: the focus is back in the field. */
-    await until(() => field().evaluate((element) => element === document.activeElement), true)
+    /* The button gave way to the microphone: the focus is back in the field. */
+    await until(isInField, true)
     await closed()
     await until(focused, 'say')
+  })
+
+  test('Enter sends, Shift+Enter starts a new line, a composed letter ends without sending', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    await field().fill('Первая строка')
+    await field().press('Shift+Enter')
+    await page.keyboard.type('вторая')
+    await field().evaluate((element) =>
+      element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })),
+    )
+    await page.waitForTimeout(300)
+    expect(posted()).toEqual([])
+    await field().press('Enter')
+    await until(() => writes(MESSAGE).length, 1)
+    expect(writes(MESSAGE)[0]!.body).toMatchObject({ text: 'Первая строка\nвторая' })
+  })
+
+  test('on a finger’s screen Enter starts a new line; the button sends', async () => {
+    await open('/transactions', {
+      api: quiet(),
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    })
+    await page.locator('[data-slot=toggle]:visible').first().click()
+    await openPanel(page.getByRole('dialog').first())
+    await field().fill('Одна')
+    await field().press('Enter')
+    await page.keyboard.type('две')
+    await page.waitForTimeout(300)
+    expect(posted()).toEqual([])
+    await send().tap()
+    await until(() => writes(MESSAGE).length, 1)
+    expect(writes(MESSAGE)[0]!.body).toMatchObject({ text: 'Одна\nдве' })
   })
 
   test('a repeated press and a lost answer send once: the same operation key', async () => {
@@ -345,30 +541,27 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await openPanel()
     const lost = Promise.withResolvers<Fault>()
     api.fault = (method, path) => (method === 'POST' && path === MESSAGE ? lost.promise : undefined)
-    await field().fill('Пропал номер счёта')
-    await field().press('Control+Enter')
-    await field().press('Control+Enter')
-    await send().click({ force: true })
+    await submit('Пропал номер счёта')
+    await field().press('Enter')
     await page.waitForTimeout(300)
     expect(writes(MESSAGE)).toHaveLength(1)
     lost.resolve('drop')
-    await alert('Связь оборвалась. Попробуйте ещё раз: сообщение не уйдёт дважды').waitFor()
-    expect(await field().inputValue()).toBe('Пропал номер счёта')
+    await alert('Связь оборвалась. Повторите: сообщение не уйдёт дважды').waitFor()
     await closed()
     /* The screen has changed meanwhile: the same words still go as the same message. */
     await page.setViewportSize({ width: 1100, height: 700 })
     api.fault = undefined
     await openPanel()
-    await field().press('Control+Enter')
+    await panel().getByRole('button', { name: 'Повторить' }).click()
     await until(() => writes(MESSAGE).length, 2)
     const [first, second] = writes(MESSAGE)
     expect(first!.key).toBeString()
     expect(second!.key).toBe(first!.key)
     expect(second!.body).toEqual(first!.body)
-    await until(() => field().inputValue(), '')
+    await until(() => panel().getByRole('alert').count(), 0)
   })
 
-  test('a 500 on every request and no network: words are said, the text stays', async () => {
+  test('a 500 on every request and no network: words are said, nothing written is lost', async () => {
     const broken = apiOf()
     broken.fault = () => 'refuse'
     await open('/transactions', { api: broken })
@@ -378,16 +571,15 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.keyboard.press('Escape')
     await card().waitFor({ state: 'detached' })
     await openPanel()
-    await alert('Не удалось загрузить ваши сообщения').waitFor()
-    await field().fill('Не открывается акт сверки')
-    await field().press('Control+Enter')
-    await alert('Не отправилось, попробуйте ещё раз').waitFor()
-    expect(await field().inputValue()).toBe('Не открывается акт сверки')
+    await alert('Не удалось загрузить переписку').waitFor()
+    await submit('Не открывается акт сверки')
+    await alert('Не отправилось').waitFor()
     await context.setOffline(true)
     api.fault = () => 'drop'
-    await field().press('Control+Enter')
+    const own = panel().locator('[data-voice-row^="o"]')
+    await own.getByRole('button', { name: 'Повторить' }).click()
     await alert('Связь оборвалась').waitFor()
-    expect(await field().inputValue()).toBe('Не открывается акт сверки')
+    expect(await textOf(own)).toContain('Не открывается акт сверки')
     expect(writes(SEEN)).toEqual([])
   })
 
@@ -395,8 +587,6 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await open('/transactions', { api: quiet() })
     await openPanel()
     await panel()
-      .locator('[data-voice-composer]')
-      .first()
       .locator('input[type=file]')
       .setInputFiles({ name: 'акт.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
     const taken = await field().evaluate((element) => {
@@ -417,8 +607,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
         .getByRole('button', { name: `Убрать «${fileName}»` })
         .waitFor()
     }
-    await field().fill('Не сходится сумма')
-    await field().press('Control+Enter')
+    await submit('Не сходится сумма')
     await until(() => writes(MESSAGE).length, 1)
     expect(writes('/api/voice/files').map(({ body }) => (body as { name: string }).name)).toEqual([
       'акт.pdf',
@@ -437,81 +626,268 @@ describe.each(engines)('$name', ({ name, launch }) => {
     )
   })
 
-  test('the draft outlives closing and a reload, and is the person’s own', async () => {
+  test('the words of the field outlive closing and a reload, and are the person’s own', async () => {
     await open('/transactions', { api: quiet() })
     await openPanel()
     await field().fill('черновик о счетах')
-    await more().fill('и ещё о складе')
     await closed()
     await openPanel()
     expect(await field().inputValue()).toBe('черновик о счетах')
     await page.reload()
     await openPanel()
     await until(() => field().inputValue(), 'черновик о счетах')
-    await until(() => more().inputValue(), 'и ещё о складе')
     api.summary = summaryOf({ unread: 0, person: 'u2' })
     await page.reload()
     await openPanel()
-    await until(() => panel().getByRole('article').count(), 2)
+    await until(() => bubbles().count(), 3)
     expect(await field().inputValue()).toBe('')
-    expect(await more().inputValue()).toBe('')
   })
 
-  test('«Дописать…» adds to a message; a finished one offers it by a button', async () => {
+  test('of a draft the version before kept, the words of the new message are taken, the rest is dropped', async () => {
+    await open('/transactions', { api: quiet() })
+    await page.evaluate(() =>
+      localStorage.setItem(
+        'nuxt-stack:voice:draft:u1',
+        JSON.stringify({ text: 'черновик', replies: [[1, 'дописанное']], about: '/orders' }),
+      ),
+    )
+    await page.reload()
+    await openPanel()
+    await until(() => field().inputValue(), 'черновик')
+    expect(await page.evaluate(() => localStorage.getItem('nuxt-stack:voice:draft:u1'))).toBe('{"text":"черновик"}')
+  })
+
+  test('the feed: a pill for each day, the person right and the team left, the ticks and «Взяли в работу»', async () => {
     await open('/transactions', { api: quiet() })
     await openPanel()
-    await until(() => panel().getByRole('article').count(), 2)
-    expect(await more().count()).toBe(1)
-    await panel().getByRole('button', { name: 'Дописать…' }).click()
-    await until(() => more().count(), 2)
-    const own = more().last()
-    await own.fill('Это на странице остатков')
-    await own.press('Control+Enter')
-    await until(() => writes(`${MESSAGE}/1/replies`).length, 1)
-    expect(writes(`${MESSAGE}/1/replies`)[0]).toMatchObject({
-      body: { text: 'Это на странице остатков' },
-      key: expect.any(String),
-    })
-    await panel().getByRole('article').filter({ hasText: 'Это на странице остатков' }).waitFor()
-    await until(() => own.inputValue(), '')
+    await until(() => bubbles().count(), 3)
+    expect(await panel().locator('[data-voice-day]').allInnerTexts()).toEqual([
+      '19 декабря',
+      '23 декабря',
+      '26 декабря',
+    ])
+    expect(await panel().locator('[data-voice-taken]').allInnerTexts()).toEqual(['Взяли в работу'])
+    const sides = await bubbles().evaluateAll((all) =>
+      all.map((element) => {
+        const bubble = element.querySelector('[data-voice-bubble]')!.getBoundingClientRect()
+        const { left, right } = element.getBoundingClientRect()
+        return [element.getAttribute('data-voice-row'), right - bubble.right < bubble.left - left ? 'right' : 'left']
+      }),
+    )
+    expect(sides).toEqual([
+      ['m1', 'right'],
+      ['m2', 'right'],
+      ['r7', 'left'],
+    ])
+    await until(() => row('m1').getByText('Прочитано командой').count(), 1)
+    expect(await row('m2').getByText('Прочитано командой').count()).toBe(1)
+    expect(await textOf(row('r7'))).toContain('Транзакции: отбор по оплате')
+    /* The answer stands right under its question: no quote. */
+    expect(await row('r7').locator('[data-voice-quote]').count()).toBe(0)
+    await submit('Спасибо')
+    await until(() => bubbles().last().getByText('Отправлено', { exact: true }).count(), 1)
   })
 
-  test('only a reply that has been on the screen is marked read', async () => {
-    const messages = [long(6, true), long(5), long(4), long(3), long(2), long(1, true)]
+  test('an answer under a foreign question quotes its own; a press on the quote leads there', async () => {
+    const asked = {
+      ...long(1),
+      replies: [{ id: 10, from: 'team' as const, text: 'Смотрим.', files: [], at: ago(100) }],
+    }
+    await open('/transactions', { api: talking(long(5), long(4), long(3), long(2), asked) })
+    await openPanel()
+    const quote = row('r10').locator('[data-voice-quote]')
+    await until(() => inSight('r10'), true)
+    expect(await textOf(quote)).toContain('Вы Сообщение 1.')
+    expect(await inSight('m1')).toBe(false)
+    await quote.click()
+    await until(() => inSight('m1'), true)
+    expect(await row('m1').locator('[data-voice-bubble]').getAttribute('class')).toContain('ring-2')
+  })
+
+  test('«Ответить» quotes a bubble above the field; Escape takes the quote away first, then shuts the panel', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    await row('r7').hover()
+    await row('r7').getByRole('button', { name: 'Ответить' }).click()
+    expect(await textOf(quoting())).toContain('Команда my-app Сделали.')
+    await until(() => field().evaluate((element) => element === document.activeElement), true)
+    await page.keyboard.press('Escape')
+    await quoting().waitFor({ state: 'detached' })
+    expect(await panel().count()).toBe(1)
+    await row('r7').getByRole('button', { name: 'Ответить' }).click()
+    await submit('Да, так удобно')
+    await until(
+      () => posted(),
+      [{ path: `${MESSAGE}/2/replies`, body: { text: 'Да, так удобно', quoted: 7, files: [] } }],
+    )
+    await quoting().waitFor({ state: 'detached' })
+    await until(() => bubbles().last().locator('[data-voice-quote]').count(), 1)
+    await closed()
+  })
+
+  test('«Ответить» is reached by the keyboard', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    await until(() => bubbles().count(), 3)
+    const onReply = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Ответить')
+    for (let press = 0; press < 40 && !(await onReply()); press += 1) await page.keyboard.press('Shift+Tab')
+    expect(await onReply()).toBe(true)
+    await page.keyboard.press('Enter')
+    await quoting().waitFor()
+  })
+
+  test('a finger presses a bubble: «Ответить» and «Скопировать текст», without raising the keyboard', async () => {
+    await open('/transactions?own=', {
+      api: quiet(),
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    })
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async (text) => void Object.assign(window, { copied: text })
+    })
+    await page.getByRole('button', { name: 'Своя кнопка' }).click()
+    await field().waitFor()
+    await still()
+    const bubble = row('r7').locator('[data-voice-bubble]')
+    const menu = page.locator('[data-voice-menu]')
+    await bubble.tap({ position: { x: 20, y: 12 } })
+    await menu.waitFor()
+    expect(await violations()).toEqual([])
+    await menu.getByRole('button', { name: 'Скопировать текст' }).tap()
+    await menu.waitFor({ state: 'detached' })
+    expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toStartWith('Сделали.')
+    await page.waitForTimeout(500)
+    await bubble.tap({ position: { x: 60, y: 30 } })
+    await menu.getByRole('button', { name: 'Ответить' }).tap()
+    await quoting().waitFor()
+    expect(await page.evaluate(() => document.activeElement?.matches('input, textarea'))).toBe(false)
+  })
+
+  test('nothing said yet: the greeting of the team, drawn by the tab and sent nowhere', async () => {
+    await open('/transactions', { api: apiOf({ summary: summaryOf({ unread: 0, hasFiles: false }), messages: [] }) })
+    await openPanel()
+    const greeting = panel().locator('[data-voice-greeting]')
+    await greeting.waitFor()
+    expect(await textOf(greeting)).toContain('Что неудобно или чего не хватает? Ответим здесь же.')
+    expect(await panel().locator('input[type=file]').count()).toBe(0)
+    await page.waitForTimeout(300)
+    expect(api.writes).toEqual([])
+    await submit('Привет')
+    await greeting.waitFor({ state: 'detached' })
+    await until(() => posted().map(({ path }) => path), [MESSAGE])
+  })
+
+  test('read again while open, one at a time and silent on failure; not when shut', async () => {
+    await open('/transactions?watch', { api: quiet() })
+    await openPanel()
+    await until(() => bubbles().count(), 3)
+    const first = reads(MESSAGE)
+    await page.clock.fastForward(15_000)
+    await until(() => reads(MESSAGE), first + 1)
+    await page.waitForTimeout(300)
+    const held = Promise.withResolvers<void>()
+    api.fault = (method, path) => (method === 'GET' && path === MESSAGE ? held.promise : undefined)
+    await page.clock.fastForward(15_000)
+    await until(() => reads(MESSAGE), first + 2)
+    await page.clock.fastForward(30_000)
+    await page.waitForTimeout(300)
+    expect(reads(MESSAGE)).toBe(first + 2)
+    api.fault = (method, path) => (method === 'GET' && path === MESSAGE ? 'gateway' : undefined)
+    held.resolve()
+    await page.waitForTimeout(300)
+    await page.clock.fastForward(15_000)
+    await until(() => reads(MESSAGE) > first + 2, true)
+    await page.clock.runFor(1000)
+    await page.waitForTimeout(300)
+    expect(await panel().getByRole('alert').count()).toBe(0)
+    expect(await page.evaluate(() => (window as unknown as { notes: string[] }).notes)).toEqual([])
+    /* The retries of the failed read are answered: what comes after the panel is shut is a read of its own. */
+    api.fault = undefined
+    await page.clock.fastForward(15_000)
+    await page.waitForTimeout(500)
+    await closed()
+    const shut = reads(MESSAGE)
+    await page.clock.fastForward(60_000)
+    await page.waitForTimeout(300)
+    expect(reads(MESSAGE)).toBe(shut)
+  })
+
+  test('what arrives scrolls into sight at the end; scrolled away, «вниз» counts it', async () => {
+    const messages = [long(4), long(3), long(2), long(1)]
+    await open('/transactions', { api: talking(...messages) })
+    await openPanel()
+    await until(() => inSight('m4'), true)
+    const answered = (...ids: number[]): VoiceMessage[] => [
+      {
+        ...long(4),
+        replies: ids.map((id) => ({ id, from: 'team' as const, text: `Ответ ${id}`, files: [], at: ago(1) })),
+      },
+      ...messages.slice(1),
+    ]
+    api.messages = answered(40)
+    await page.clock.fastForward(15_000)
+    await row('r40').waitFor()
+    await until(() => inSight('r40'), true)
+    expect(await down().count()).toBe(0)
+    await panel().getByRole('status').filter({ hasText: 'Новое сообщение: Ответ 40' }).waitFor({ state: 'attached' })
+    await scroller().evaluate((element) => {
+      element.scrollTop = 0
+    })
+    await down().waitFor()
+    api.messages = answered(40, 41)
+    await page.clock.fastForward(15_000)
+    await until(() => down().getAttribute('aria-label'), 'Вниз, новых: 1')
+    expect(await scroller().evaluate((element) => element.scrollTop)).toBe(0)
+    await down().click()
+    await until(() => inSight('r41'), true)
+    await down().waitFor({ state: 'detached' })
+  })
+
+  test('opens at the first unread reply, again after a shut; only a reply that has been on the screen is marked read', async () => {
+    const messages = [9, 8, 7, 6, 5, 4, 3, 2, 1].map((id) => long(id, id === 1 || id === 4))
     await open('/transactions', { api: apiOf({ summary: summaryOf({ unread: 2 }), messages }) })
     await dot('say').waitFor()
     await openPanel()
-    await until(() => writes(READ).map(({ body }) => body), [{ replies: [60] }])
+    await until(() => inSight('r10'), true)
+    expect(await textOf(panel().locator('[data-voice-row=unread]'))).toBe('Новые сообщения')
+    await until(() => writes(READ).map(({ body }) => body), [{ replies: [10] }])
     await page.waitForTimeout(500)
     expect(writes(READ)).toHaveLength(1)
     await dot('say').waitFor({ state: 'attached' })
-    await panel().getByRole('article').filter({ hasText: 'Сообщение 1.' }).scrollIntoViewIfNeeded()
-    await until(() => writes(READ).map(({ body }) => body), [{ replies: [60] }, { replies: [10] }])
+    /* The other one has not been seen: the next opening is at it, the first is read already. */
+    await closed()
+    await openPanel()
+    await until(() => inSight('r40'), true)
+    expect(await inSight('m9')).toBe(false)
+    await until(() => writes(READ).map(({ body }) => body), [{ replies: [10] }, { replies: [40] }])
     await until(() => dot('say').count(), 0)
   })
 
-  test('a letter leads to its message: ?voice= opens the panel and leaves the address', async () => {
+  test('a letter leads to its message: ?voice= opens the panel there, leaves the address and answers into it', async () => {
     const messages = [long(6), long(5), long(4), long(3), long(2), long(1)]
-    await open('/transactions?status=paid&voice=1', { api: apiOf({ summary: summaryOf({ unread: 0 }), messages }) })
+    await open('/transactions?status=paid&voice=1', { api: talking(...messages) })
     await panel().waitFor()
     await until(() => new URL(page.url()).search, '?status=paid')
-    const own = panel().locator('[data-voice-message="1"]')
-    await own.waitFor()
+    await row('m1').waitFor()
     await still()
-    await until(async () => {
-      const { top, bottom } = await box(own)
-      return top >= 0 && bottom <= 800
-    }, true)
+    await until(() => inSight('m1'), true)
+    expect(await chip().count()).toBe(0)
+    await submit('Про это и речь')
+    await until(() => posted().map(({ path }) => path), [`${MESSAGE}/1/replies`])
   })
 
   test.each(['mounted', 'mounted&after', 'kept', 'late', 'middleware'])(
     'a letter to a home page that redirects (%s): the panel opens and stays until a link leads away',
     async (redirect) => {
-      await open(`/?voice=2&redirect=${redirect}`, { api: quiet() })
+      await open(`/?voice=new&redirect=${redirect}`, { api: quiet() })
       await page.waitForURL((url) => url.pathname === '/transactions')
-      await panel().locator('[data-voice-message="2"]').waitFor()
+      await row('r7').waitFor()
       /* What attaches itself is of the screen that stays. */
-      await panel().getByRole('list', { name: 'Приложится само' }).getByText('Декабрь 2026').waitFor()
+      await openAbout()
+      await about().getByRole('list', { name: 'Приложится само' }).getByText('Декабрь 2026').waitFor()
+      await page.keyboard.press('Escape')
+      await about().waitFor({ state: 'detached' })
       await page.waitForTimeout(500)
       expect(await panel().count()).toBe(1)
       expect(new URL(page.url()).searchParams.get('voice')).toBeNull()
@@ -525,20 +901,16 @@ describe.each(engines)('$name', ({ name, launch }) => {
 
   test('openVoice from the portal’s own button: on a message, the focus back to the button, Back closes; without the menu nothing', async () => {
     const messages = [long(6), long(5), long(4), long(3), long(2), long(1)]
-    await open('/transactions', { api: apiOf({ summary: summaryOf({ unread: 0 }), messages }) })
+    await open('/transactions', { api: talking(...messages) })
     await page.evaluate(() => {
       const app = (document.querySelector('#__nuxt') as unknown as { __vue_app__: App }).__vue_app__
       return (app.config.globalProperties.$router as { push: (to: string) => Promise<unknown> }).push('/orders?own=1')
     })
     const own = page.getByRole('button', { name: 'Своя кнопка' })
     await own.click()
-    const message = panel().locator('[data-voice-message="1"]')
-    await message.waitFor()
+    await row('m1').waitFor()
     await still()
-    await until(async () => {
-      const { top, bottom } = await box(message)
-      return top >= 0 && bottom <= 800
-    }, true)
+    await until(() => inSight('m1'), true)
     await closed()
     await until(() => own.evaluate((element) => element === document.activeElement), true)
     await own.click()
@@ -559,10 +931,10 @@ describe.each(engines)('$name', ({ name, launch }) => {
         ;(globalThis as unknown as Record<string, () => void>)[key]!()
       }, action)
     await openPanel()
-    await panel().getByRole('textbox').first().fill('Начал писать')
+    await field().fill('Начал писать')
     await call('rebuild')
     await page.waitForTimeout(500)
-    expect(await panel().getByRole('textbox').first().inputValue()).toBe('Начал писать')
+    expect(await field().inputValue()).toBe('Начал писать')
     await closed()
     await until(() => page.evaluate(() => document.activeElement?.getAttribute('data-voice-line')), 'say')
     await call('rebuild')
@@ -578,35 +950,6 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await panel().count()).toBe(0)
   })
 
-  test('each attached line has its icon; the portal’s lines go only with the page on the screen', async () => {
-    await open('/transactions', { api: quiet() })
-    await openPanel()
-    const attached = panel().getByRole('list', { name: 'Приложится само' }).getByRole('listitem')
-    const labels = async (): Promise<string[]> =>
-      (await attached.allInnerTexts()).map((text) => text.trim().split(/\s+/u)[0]!)
-    await until(labels, ['Период', 'Экран', 'Версия'])
-    expect(
-      await attached.evaluateAll((items) =>
-        items.map((item) => item.querySelector(':scope > :is(svg, .iconify)') !== null),
-      ),
-    ).toEqual([true, true, true])
-    const about = panel().getByRole('combobox', { name: 'О какой странице' })
-    const choose = async (option: string): Promise<void> => {
-      await about.click()
-      await page.getByRole('option', { name: option }).click()
-    }
-    await choose('Заявки')
-    await until(labels, ['Экран', 'Версия'])
-    await choose('Транзакции')
-    await until(labels, ['Период', 'Экран', 'Версия'])
-    await choose('Весь портал')
-    await until(labels, ['Экран', 'Версия'])
-    await field().fill('Неудобно везде')
-    await field().press('Control+Enter')
-    await until(() => writes(MESSAGE).length, 1)
-    expect((writes(MESSAGE)[0]!.body as SendBody).context.map(({ label }) => label)).toEqual(['Экран', 'Версия'])
-  })
-
   test.each([
     ['the release set to nothing: the build', false, /^Версия [\w-]+, (?:Chrome|Safari) \d+$/u],
     ['neither a release nor a build: the browser', true, /^Версия (?:Chrome|Safari) \d+$/u],
@@ -619,29 +962,25 @@ describe.each(engines)('$name', ({ name, launch }) => {
       },
     })
     await openPanel()
-    const version = panel()
-      .getByRole('list', { name: 'Приложится само' })
-      .getByRole('listitem')
-      .filter({ hasText: 'Версия' })
+    await openAbout()
+    const version = attached().filter({ hasText: 'Версия' })
     expect((await version.innerText()).replaceAll(/\s+/gu, ' ').trim()).toMatch(expected)
   })
 
-  test('an «enter as» visit: words why nothing is sent, the dots shown, nothing marked', async () => {
+  test('an «enter as» visit: words why nothing is sent, the feed read only, the dots shown, nothing marked', async () => {
     await open('/transactions', { api: apiOf({ summary: summaryOf({ isVisit: true }) }) })
     await dot('news').waitFor()
     await openCard()
     await page.keyboard.press('Escape')
     await card().waitFor({ state: 'detached' })
-    await openPanel()
+    await line('say').click()
     await panel().getByRole('note').filter({ hasText: OWN_VISIT }).waitFor()
-    await until(() => panel().getByRole('article').count(), 2)
-    expect(await field().isDisabled()).toBe(true)
-    expect(await send().isDisabled()).toBe(true)
-    expect(await more().count()).toBe(0)
+    await until(() => bubbles().count(), 3)
+    expect(await panel().getByRole('textbox').count()).toBe(0)
     expect(await panel().locator('input[type=file]').count()).toBe(0)
     expect(
       await panel()
-        .getByRole('button', { name: /^(?:Файлы|Голосом)$/u })
+        .getByRole('button', { name: /^(?:Отправить|Голосом|Приложить файлы|Ответить)$/u })
         .count(),
     ).toBe(0)
     await page.waitForTimeout(500)
@@ -761,13 +1100,13 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.waitForTimeout(500)
     expect(await isLoaded('Что нового')).toBe(true)
     expect(await isLoaded('Пока новостей нет')).toBe(false)
-    expect(await isLoaded('Что мешает или чего не хватает?')).toBe(false)
+    expect(await isLoaded('Напишите, что мешает')).toBe(false)
     await openCard()
     expect(await isLoaded('Пока новостей нет')).toBe(true)
-    expect(await isLoaded('Что мешает или чего не хватает?')).toBe(false)
+    expect(await isLoaded('Напишите, что мешает')).toBe(false)
     await page.keyboard.press('Escape')
     await openPanel()
-    expect(await isLoaded('Что мешает или чего не хватает?')).toBe(true)
+    expect(await isLoaded('Напишите, что мешает')).toBe(true)
   })
 
   test('openVoice from the drawer of a phone: the panel is over the drawer', async () => {
@@ -913,7 +1252,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     const sheet = await box(panel())
     expect([sheet.left, sheet.width]).toEqual([0, 390])
     await field().fill('С телефона не видно сумму')
-    await send().click()
+    await send().tap()
     await until(() => writes(MESSAGE).length, 1)
     expect(await page.evaluate(() => document.scrollingElement!.scrollWidth)).toBeLessThanOrEqual(390)
   })
@@ -927,9 +1266,15 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.keyboard.press('Escape')
     await card().waitFor({ state: 'detached' })
     await openPanel()
-    await until(() => panel().getByRole('article').count(), 2)
+    await until(() => bubbles().count(), 3)
+    await openAbout()
+    expect(await violations()).toEqual([])
+    await page.keyboard.press('Escape')
+    await row('r7').hover()
+    await row('r7').getByRole('button', { name: 'Ответить' }).click()
     await field().fill('Проверка')
     expect(await violations()).toEqual([])
+    await quoting().getByRole('button', { name: 'Не отвечать на это сообщение' }).click()
     await closed()
     await collapse()
     await openCard()

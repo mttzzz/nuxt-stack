@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /* THE FILES OF A SENT MESSAGE OR REPLY: recordings with what a machine read in them, pictures in a row that open large, other files as rows.
-   The author and those who answer see the same. */
+   The author sees them in the bubbles of the chat, those who answer in their list. */
 
 import { computed, type Directive, shallowReactive, shallowRef } from 'vue'
 
@@ -14,10 +14,16 @@ import { isAwaited } from './transcripts.ts'
 import type { VoiceFile } from './types.ts'
 import Viewer from './viewer.vue'
 
-const { files, at } = defineProps<{
+const {
+  files,
+  at,
+  bubble = false,
+} = defineProps<{
   files: readonly VoiceFile[]
   /** When the message or the reply that carries them was sent. */
   at: string
+  /** Inside a bubble of the chat: few pictures stand large. */
+  bubble?: boolean
 }>()
 
 /* Pictures in a row before «+N», and rows before «Ещё N файлов». */
@@ -35,6 +41,13 @@ const pictures = computed(() => files.filter((file) => !file.recording && isPict
 const rows = computed(() => files.filter((file) => !file.recording && !isPicture(file)))
 
 const cells = computed(() => (pictures.value.length > CELLS ? pictures.value.slice(0, CELLS - 1) : pictures.value))
+const columns = computed(() => {
+  if (!bubble) return 'grid-cols-6 gap-1.5'
+  const count = pictures.value.length
+  return count === 1 ? 'grid-cols-1' : count === 2 || count === 4 ? 'grid-cols-2 gap-1' : 'grid-cols-3 gap-1'
+})
+/* Muted words are too pale on the ground of a bubble. */
+const quiet = computed(() => (bubble ? 'text-toned' : 'text-muted'))
 const isUnfolded = shallowRef(false)
 const listed = computed(() => (isUnfolded.value || rows.value.length <= ROWS ? rows.value : rows.value.slice(0, 1)))
 const shown = shallowRef<number>()
@@ -74,6 +87,7 @@ const vMeasured: Directive<HTMLElement, string> = {
         :type="file.type"
         :seconds="file.recording!.seconds"
         :peaks="file.recording!.peaks"
+        :plain="bubble"
       />
       <template v-if="file.recording!.transcript">
         <p
@@ -91,20 +105,27 @@ const vMeasured: Directive<HTMLElement, string> = {
             variant="link"
             size="xs"
             class="p-0 not-dark:text-primary-700"
+            :class="bubble && 'dark:text-primary-300'"
             @click="whole.has(file.id) ? whole.delete(file.id) : whole.add(file.id)"
           />
-          <span class="ms-auto text-[11px] text-muted">расшифровано автоматически</span>
+          <span
+            class="ms-auto text-[11px]"
+            :class="quiet"
+            >расшифровано автоматически</span
+          >
         </div>
       </template>
       <p
         v-else-if="file.recording!.transcript === ''"
-        class="text-xs text-muted"
+        class="text-xs"
+        :class="quiet"
       >
         Речи не слышно
       </p>
       <p
         v-else-if="isAwaited(file, at)"
-        class="text-xs text-muted"
+        class="text-xs"
+        :class="quiet"
       >
         Расшифровываем…
       </p>
@@ -112,7 +133,8 @@ const vMeasured: Directive<HTMLElement, string> = {
 
     <ul
       v-if="pictures.length"
-      class="grid grid-cols-6 gap-1.5"
+      class="grid"
+      :class="columns"
       aria-label="Картинки"
     >
       <li
@@ -121,7 +143,8 @@ const vMeasured: Directive<HTMLElement, string> = {
       >
         <button
           type="button"
-          class="block aspect-square w-full overflow-hidden rounded-md bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+          class="block w-full overflow-hidden rounded-md bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+          :class="bubble && pictures.length <= 2 ? 'aspect-4/3' : 'aspect-square'"
           :aria-label="`Открыть «${file.name}»`"
           @click="shown = index"
         >
@@ -176,7 +199,11 @@ const vMeasured: Directive<HTMLElement, string> = {
         >
           {{ file.name }}
         </ULink>
-        <span class="shrink-0 text-xs leading-5 text-muted tabular-nums">{{ sizeWords(file.size) }}</span>
+        <span
+          class="shrink-0 text-xs leading-5 tabular-nums"
+          :class="quiet"
+          >{{ sizeWords(file.size) }}</span
+        >
       </li>
     </ul>
     <UButton
@@ -185,6 +212,7 @@ const vMeasured: Directive<HTMLElement, string> = {
       variant="link"
       size="xs"
       class="self-start p-0 not-dark:text-primary-700"
+      :class="bubble && 'dark:text-primary-300'"
       @click="isUnfolded = true"
     />
 
