@@ -4,9 +4,18 @@ import ThemeButton from '@mttzzz/nuxt-stack/sidebar/theme-button'
 import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 
 const route = useRoute()
+/* `?closes` is a project that closes the menu of a phone itself. */
+const isOpen = ref(false)
+if (route.query.closes !== undefined) {
+  onScopeDispose(
+    useRouter().afterEach(() => {
+      isOpen.value = false
+    }),
+  )
+}
 const ITEMS = [
   { label: 'Главная', icon: 'i-lucide-x' },
-  { label: 'Заявки', icon: 'i-lucide-check', to: '/sidebar' },
+  { label: 'Заявки', icon: 'i-lucide-check', to: route.query.closes === undefined ? '/sidebar' : '/sidebar?closes=' },
   {
     label: 'Справочники',
     icon: 'i-lucide-menu',
@@ -22,6 +31,7 @@ const ITEMS = [
   <UDashboardGroup :storage="route.query.storage === 'cookie' ? 'cookie' : undefined">
     <UDashboardSidebar
       id="ours"
+      v-model:open="isOpen"
       collapsible
       :resizable="route.query.resizable !== undefined"
       :default-size="route.query.size ? Number(route.query.size) : undefined"

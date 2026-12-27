@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import { join } from 'node:path'
 
 import type { Browser, BrowserContext, BrowserContextOptions, Locator, Page } from 'playwright-core'
+import type { App } from 'vue'
 
 import { engines } from '../errors/helpers/browsers.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
@@ -338,6 +339,51 @@ describe.each(engines)('$name', ({ launch }) => {
     await themeIn(menu).click()
     await until(isDark, true)
     expect(await menu.getByTestId('logo').isVisible()).toBe(true)
+  })
+
+  test('on a phone a link to the page already open closes the menu; a page that writes its address again does not', async () => {
+    await open('/sidebar', { viewport: { width: 390, height: 844 } })
+    const menu = page.getByRole('dialog')
+    const openMenu = async (): Promise<void> => {
+      await page.getByRole('button', { name: 'Open sidebar' }).click()
+      await menu.getByTestId('logo').waitFor()
+      await menu.evaluate((element) => Promise.all(element.getAnimations().map(({ finished }) => finished)))
+    }
+    for (const _time of [1, 2]) {
+      await openMenu()
+      await menu.getByRole('link', { name: 'Заявки' }).click()
+      await menu.waitFor({ state: 'detached' })
+      await page.waitForTimeout(300)
+      expect(await menu.count()).toBe(0)
+    }
+
+    await openMenu()
+    await page.evaluate(async () => {
+      const app = (document.querySelector('#__nuxt') as unknown as { __vue_app__: App }).__vue_app__
+      const router = app.config.globalProperties.$router as {
+        currentRoute: { value: { fullPath: string } }
+        replace: (to: string) => Promise<unknown>
+      }
+      await router.replace(router.currentRoute.value.fullPath)
+    })
+    await page.waitForTimeout(500)
+    expect(await menu.count()).toBe(1)
+    /* Another page: Nuxt UI closes the menu itself, and it is not opened again. */
+    await menu.getByRole('button', { name: 'Справочники' }).click()
+    await menu.getByRole('link', { name: 'Страны' }).click()
+    await menu.waitFor({ state: 'detached' })
+    await page.waitForTimeout(300)
+    expect(await menu.count()).toBe(0)
+  })
+
+  test('on a phone a project that closes the menu itself does not get it back', async () => {
+    await open('/sidebar?closes=', { viewport: { width: 390, height: 844 } })
+    await page.getByRole('button', { name: 'Open sidebar' }).click()
+    const menu = page.getByRole('dialog')
+    await menu.getByRole('link', { name: 'Заявки' }).click()
+    await menu.waitFor({ state: 'detached' })
+    await page.waitForTimeout(500)
+    expect(await menu.count()).toBe(0)
   })
 
   test('a neighbour sidebar without the component stays as Nuxt UI draws it', async () => {

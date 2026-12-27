@@ -792,6 +792,18 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await until(top, true)
   })
 
+  test('«Все обновления» in the drawer of a phone, on the feed itself: the drawer goes, the feed is in sight', async () => {
+    await open('/updates', { api: apiOf(), viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    await page.locator('[data-slot=toggle]:visible').first().click()
+    await line('news', page.getByRole('dialog').first()).click()
+    await card()
+      .getByRole('link', { name: /Все обновления/u })
+      .click()
+    await page.getByRole('dialog').first().waitFor({ state: 'detached' })
+    await page.waitForTimeout(300)
+    expect(await page.getByRole('dialog').count()).toBe(0)
+  })
+
   /* The menu of the drawer goes with the drawer, and the panel opened in it would go too. */
   test.each(['Закрыть меню и сказать', 'Уйти и сказать'])(
     'openVoice while the drawer of a phone closes (%s): the panel stays',

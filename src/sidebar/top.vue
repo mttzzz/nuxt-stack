@@ -3,7 +3,8 @@
    the row becomes one column: the button that opens the sidebar stays at its height, the theme goes under it, and the header grows for them
    (`dashboardSidebar` in `src/defaults/interface.ts`). In the phone menu Nuxt UI hides the collapse button itself. */
 
-import { computed } from 'vue'
+import { useNuxtApp, useRouter } from 'nuxt/app'
+import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
 
 import { UDashboardSidebarCollapse, UTooltip } from '#components'
 
@@ -12,10 +13,39 @@ import ThemeButton from './theme-button.vue'
 const { collapsed = false } = defineProps<{ collapsed?: boolean }>()
 const side = computed(() => (collapsed ? 'right' : 'bottom'))
 const words = computed(() => (collapsed ? 'Развернуть меню' : 'Свернуть меню'))
+
+/* The drawer of a phone closes when the address changes. A link to the page already open changes nothing, and the drawer stayed over it, as
+   if the press had been lost. Only a press counts: a page that writes its own address again must not take the menu away. */
+const root = useTemplateRef<HTMLElement>('root')
+const nuxtApp = useNuxtApp()
+const router = useRouter()
+let isPressed = false
+function press(): void {
+  isPressed = true
+  setTimeout(() => {
+    isPressed = false
+  })
+}
+let stopWatching: (() => void) | undefined
+onMounted(() => {
+  document.addEventListener('click', press, true)
+  stopWatching = router.afterEach(async (to, from, failure) => {
+    if (!isPressed || failure === undefined || to.fullPath !== from.fullPath) return
+    /* A project may have closed the drawer itself: the hook would open it again. */
+    await nextTick()
+    /* The sidebar of a computer is on the page too, and it is in no drawer. */
+    if (root.value?.closest('[role=dialog][data-state=open]')) void nuxtApp.callHook('dashboard:sidebar:toggle')
+  })
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('click', press, true)
+  stopWatching?.()
+})
 </script>
 
 <template>
   <div
+    ref="root"
     :data-nuxt-stack-sidebar-top="collapsed ? 'collapsed' : 'open'"
     :class="
       collapsed

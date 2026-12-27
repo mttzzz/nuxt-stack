@@ -89,7 +89,7 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 - **Its height** is `--ui-header-height`, 4rem. If your pages have a lower bar, set it on the sidebar: `class="[--ui-header-height:3rem]"`.
 - **The drawer of a phone lies over every overlay created before it:** Nuxt UI creates it at its first opening. A search or a window opened once from the header and
   then again from inside the drawer opens behind it, and nothing is seen. Close the drawer when you open such an overlay. `openVoice()` of `/voice` needs no care.
-- **On a phone** the logo and the theme stand in the menu, beside its own toggle.
+- **On a phone** the logo and the theme stand in the menu, beside its own toggle. A link to the page already open closes the menu as any other.
 - The sidebar has to be `collapsible`: in one that is not, the collapse button does nothing.
 - **Without a sidebar**, put `<ThemeButton />` of `@mttzzz/nuxt-stack/sidebar/theme-button` into your header.
 - Until the first click your `colorMode` default stands, `system` included.

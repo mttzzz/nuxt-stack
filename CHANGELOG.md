@@ -1,5 +1,11 @@
 # Changes
 
+## 3.17.5
+
+Роботу: можно
+
+- **`/sidebar/top` on a phone: a link to the page already open closes the menu.** Nuxt UI closes the drawer on a change of the address only, so a press on the current page, «Все обновления» on the feed for one, looked dead. A handler of your own for it can go.
+
 ## 3.17.4
 
 Роботу: можно
