@@ -138,8 +138,6 @@ The address keeps the open section and row: `?section=notify&row=telegram` opens
 in a letter leads to the setting itself. Opening by a press is a step of the history; Back, Escape, the cross and a press outside close
 the section and the focus returns to its tile.
 
-## Writes
-
 ## Writes and failures
 
 A row changes by itself: one row, one write, at once; there is no common «Сохранить». A write is a function of the row that returns a promise,
