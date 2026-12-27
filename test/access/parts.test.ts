@@ -15,12 +15,16 @@ import { defineAvatars } from '../../src/avatars/index.ts'
 import { avatarsSchema } from '../../src/avatars/migrate.ts'
 import { ROUTES as AVATAR_ROUTES } from '../../src/avatars/route-table.ts'
 import { createStorage } from '../../src/storage/index.ts'
+import { defineTelegramLink } from '../../src/telegram/link/index.ts'
+import { telegramSchema } from '../../src/telegram/link/migrate.ts'
+import { ROUTES as TELEGRAM_ROUTES } from '../../src/telegram/link/route-table.ts'
 import { accessTable, type AccessTableOptions } from '../../src/test/access/index.ts'
 import { provideBuild } from '../../src/voice/core.ts'
 import { voiceSchema } from '../../src/voice/migrate.ts'
 import { ROUTES as VOICE_ROUTES } from '../../src/voice/route-table.ts'
 import { defineVoice } from '../../src/voice/server.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
+import { redirectBotApi, startBotApi } from '../telegram/fake-bot-api.ts'
 
 /* A PORTAL WITH THE PACKAGE'S PARTS: the real routes of `/avatars` and `/voice` over their real tables. The table is given the people and the
    records of people, and nothing about a single route. */
@@ -46,6 +50,9 @@ let dir: string
 let database: TestDatabase
 let pool: postgres.Sql
 let db: PostgresJsDatabase
+/* The bot of the portal writes to a Bot API of the test's own. */
+const api = startBotApi()
+const redirect = redirectBotApi(api.origin)
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'access-parts-'))
@@ -53,7 +60,7 @@ beforeAll(async () => {
   database = await openTestDatabase(122)
   await database.client.unsafe(`
     set client_min_messages = warning;
-    drop schema if exists nuxt_stack_avatars, nuxt_stack_voice, nuxt_stack_uploads, nuxt_stack_operations cascade;
+    drop schema if exists nuxt_stack_avatars, nuxt_stack_telegram, nuxt_stack_voice, nuxt_stack_uploads, nuxt_stack_operations cascade;
     drop table if exists users, sessions cascade;
     create table users (id text primary key, name text not null, email text not null, role text not null, image text);
     create table sessions (id text primary key, user_id text not null references users on delete cascade);
@@ -68,6 +75,7 @@ beforeAll(async () => {
   `)
   await avatarsSchema().run(database.client, () => undefined)
   await voiceSchema().run(database.client, () => undefined)
+  await telegramSchema().run(database.client, () => undefined)
   /* The stand has a launch of its own open: there may be only one. */
   await database.client`
     insert into nuxt_stack_voice.announcements (version, expires_at) values ('2030.01.01-1', now() + interval '1 day')`
@@ -89,6 +97,8 @@ beforeAll(async () => {
   process.chdir(dir)
 })
 afterAll(async () => {
+  redirect.mockRestore()
+  api.stop()
   process.chdir(cwd)
   await pool.end()
   await Promise.all([database.client.end(), rm(dir, { recursive: true, force: true })])
@@ -130,8 +140,10 @@ function createPortal({ mayEdit = PICTURES }: Portal = {}): H3 {
       { acl: 'public-read' },
     ),
   })
+  const telegram = defineTelegramLink({ db, bot: () => ({ token: 'token-of-a-test', name: 'my_portal_bot' }) })
   const app = new H3({ silent: true })
   for (const [method, path, name] of AVATAR_ROUTES) app.on(method, `/api/avatars${path}`, avatars.routes[name])
+  for (const [method, path, name] of TELEGRAM_ROUTES) app.on(method, `/api/telegram/link${path}`, telegram.routes[name])
   for (const [method, path, name] of VOICE_ROUTES) app.on(method, `/api/voice${path}`, voice.routes[name])
   return app
 }
@@ -179,6 +191,7 @@ test('every route of the parts is called with nothing written about it, and noth
   const table = await tableOf(createPortal())
   expect(table.split('\n').filter((line) => / — .*(?:not checked|not described|no valid request)/u.test(line))).toEqual(
     [
+      'POST /api/telegram/link/webhook — not checked: Telegram alone calls it, with a secret header: the tests of `/telegram/link` cover it',
       'PUT /api/voice/relay — not checked: takes only an upload its caller has just got a ticket for: the tests of `/voice` cover it',
     ],
   )
@@ -186,16 +199,22 @@ test('every route of the parts is called with nothing written about it, and noth
   const [left] = await database.client`
     select (select count(*) from nuxt_stack_avatars.images)::int as pictures,
       (select count(*) from nuxt_stack_voice.messages)::int as messages,
+      (select count(*) from nuxt_stack_telegram.links)::int as chats,
       (select array_agg(version) from nuxt_stack_voice.announcements where ended_at is null) as open`
-  expect(left).toEqual({ pictures: 0, messages: 0, open: ['2030.01.01-1'] })
+  expect(left).toEqual({ pictures: 0, messages: 0, chats: 0, open: ['2030.01.01-1'] })
   expect(table).toMatchInlineSnapshot(`
-    "Endpoints 23, not checked 1, without a valid request 0, fields not described 0
+    "Endpoints 28, not checked 2, without a valid request 0, fields not described 0
 
     GET /api/avatars/:file — own: member, support, team, admin
     DELETE /api/avatars/mine — open: member, support, team, admin
     PUT /api/avatars/mine — open: member, support, team, admin
     DELETE /api/avatars/of/:owner — own: team, admin; foreign: team, admin; an administrator: admin
     PUT /api/avatars/of/:owner — own: team, admin; foreign: team, admin; an administrator: admin
+    DELETE /api/telegram/link — open: member, support, team, admin
+    GET /api/telegram/link — open: member, support, team, admin
+    POST /api/telegram/link/invite — open: member, support, team, admin
+    POST /api/telegram/link/trial — open: member, support, team, admin
+    POST /api/telegram/link/webhook — not checked: Telegram alone calls it, with a secret header: the tests of \`/telegram/link\` cover it
     GET /api/voice — open: member, support, team, admin
     GET /api/voice/announcements — open: support, team, admin
     POST /api/voice/announcements — open: support, team, admin
