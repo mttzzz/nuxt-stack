@@ -336,14 +336,26 @@ describe('a voice message', () => {
     await panel.getByText('расшифровано автоматически').waitFor()
 
     await panel.getByRole('button', { name: /^Слушать запись/u }).click()
-    /* What has been played, not where it stands: at its end a recording goes back to the start. */
-    await reach(
-      () =>
-        page.evaluate(() =>
-          Array.from(document.querySelectorAll('audio'), ({ played }) => (played.length > 0 ? played.end(0) : 0)),
-        ),
-      (times) => times.some((time) => time > 0.5),
-    )
+    /* What has been played, not where it stands: at its end a recording goes back to the start. The rest says what was wrong. */
+    const players = () =>
+      page.evaluate(() =>
+        Array.from(document.querySelectorAll('audio'), ({ played, paused, networkState, readyState, error }) => ({
+          isHeard: Array.from({ length: played.length }, (_, at) => played.end(at) - played.start(at)).some(
+            (length) => length > 0.5,
+          ),
+          paused,
+          networkState,
+          readyState,
+          error: error?.message,
+        })),
+      )
+    const deadline = Date.now() + 25_000
+    let heard = await players()
+    while (!heard.some(({ isHeard }) => isHeard) && Date.now() < deadline) {
+      await page.waitForTimeout(100)
+      heard = await players()
+    }
+    expect(heard).toContainEqual(expect.objectContaining({ isHeard: true }))
     await context.close()
   })
 })
