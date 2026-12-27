@@ -58,7 +58,7 @@ const account = defineModel<string>('account')
 defineSlots<Record<`row-${string}`, (props: { isTile: boolean }) => unknown>>()
 
 const isVisit = computed(isVisiting)
-const context = provideProfile(isVisit, (id) => sections.some((section) => section.id === id))
+const context = provideProfile(isVisit, (id) => sections.some((section) => section.id === id && isShown(section)))
 
 const shown = computed(() => sections.filter(isShown))
 const byId = computed(() => new Map(shown.value.map((section) => [section.id, section])))

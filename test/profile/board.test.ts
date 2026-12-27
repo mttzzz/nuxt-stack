@@ -298,6 +298,20 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(where()).toBe('/notices')
     })
 
+    test('a section that has lost its last chip is closed: there is nothing in it any more', async () => {
+      await open('/?portal=shipping')
+      await opener('remembered').click()
+      const crosses = dialog().getByRole('button', { name: /^Убрать/u })
+      await until(() => crosses.count(), 3)
+      for (const left of [2, 1, 0]) {
+        await crosses.first().click()
+        await until(() => crosses.count(), left)
+      }
+      await dialog().waitFor({ state: 'detached' })
+      await until(async () => sectionOf(), null)
+      expect(await opener('remembered').count()).toBe(0)
+    })
+
     test('a section whose code did not come says so, and frees the address for another press', async () => {
       await open()
       await page.waitForLoadState('networkidle')
