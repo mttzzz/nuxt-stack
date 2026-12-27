@@ -20,13 +20,18 @@ export default defineNuxtConfig({ stack: { profile: true, avatars: true, voice: 
 <script setup lang="ts">
 import ProfileBoard from '@mttzzz/nuxt-stack/profile/board'
 import type { ProfilePerson, ProfileSection } from '@mttzzz/nuxt-stack/profile/types'
+import { useQuery } from '@tanstack/vue-query'
 
-const { data: me, refresh } = await useFetch('/api/me')
+/* TanStack keeps what it has when a read fails. `useFetch` does not: its `refresh()` never rejects and empties `data`, so one lost
+   answer would blank the page. */
+const request = useRequestFetch() // on the server it carries the visitor's cookie
+const { data: me, refetch, suspense } = useQuery({ queryKey: ['me'], queryFn: () => request('/api/me') })
+await suspense()
 
-/* A write ends after the portal has refreshed its data: the board shows the new value. */
+/* A write ends after the portal has read its data again: the board shows the new value. */
 async function save(body: Record<string, unknown>) {
   await $fetch('/api/me', { method: 'PATCH', body })
-  await refresh()
+  await refetch()
 }
 
 const person = computed<ProfilePerson>(() => ({
@@ -34,7 +39,7 @@ const person = computed<ProfilePerson>(() => ({
   email: me.value!.email,
   image: me.value!.image,
   hasPhotoEdit: true,
-  onPhoto: () => refresh(),
+  onPhoto: () => refetch(),
   words: ['Administrator'],
   naming: { fields: [{ id: 'name', label: 'Имя', value: me.value!.name }], save: ({ name }) => save({ name }) },
   facts: [
@@ -72,12 +77,25 @@ const sections = computed<ProfileSection[]>(() => [
 
 <template>
   <ProfileBoard
+    v-if="me"
     :person="person"
     :sections="sections"
     chat
     :exit="() => signOut()"
   />
 </template>
+```
+
+The query client is the portal's plugin ([errors.md](errors.md)); where pages are rendered on the server it is `app/plugins/query.ts`, not
+`query.client.ts`, or the server finds no `queryClient`. A portal without TanStack keeps the data itself and assigns what `$fetch` answers, which
+throws when a read fails and leaves what was there; `refresh` then stands wherever `refetch` does:
+
+```ts
+const request = useRequestFetch()
+const me = shallowRef(await request('/api/me'))
+async function refresh() {
+  me.value = await request('/api/me')
+}
 ```
 
 `<ProfileBoard>` is content only and measures **its own box**, so a portal puts it into a page, a slideover or a window. Give it the
@@ -103,9 +121,9 @@ puts the camera button on the picture, «Загрузить фото» without o
 ## A section and its rows
 
 A section has `id`, `title`, `icon`, `rows`, and may have `hint`, `ofAccount`, `summary` (a figure with `unit`, `caption`, a share as
-`progress`, a small chart as `bars`, a `quote`), `isLoading` (the tile keeps its place), `failure` (words and «Повторить») and `onOpen`
-(called at each opening: what is dear is asked for then). A section whose rows are all empty chips is absent. Row `id`s are unique in the
-whole profile: they stand in the address.
+`progress`, a small chart as `bars`, a `quote`), `isLoading` (a skeleton while there is nothing to show yet; what is there stays, at the same
+height), `failure` (words and «Повторить») and `onOpen` (called at each opening: what is dear is asked for then). A section whose rows are
+all empty chips is absent. Row `id`s are unique in the whole profile: they stand in the address.
 
 | Row        | In the opened section                                | What the tile may show                                              |
 | ---------- | ---------------------------------------------------- | ------------------------------------------------------------------- |
@@ -136,7 +154,8 @@ the page opens and when its width or its set of sections changes, never while th
 
 The address keeps the open section and row: `?section=notify&row=telegram` opens the section, scrolls to the row and lights it, so a link
 in a letter leads to the setting itself. Opening by a press is a step of the history; Back, Escape, the cross and a press outside close
-the section and the focus returns to its tile.
+the section and the focus returns to its tile. A link to a section that is not there opens nothing, and a section that goes away while open
+is closed.
 
 ## Writes and failures
 
@@ -149,6 +168,8 @@ and **the portal refreshes its data inside it**, so that the new value is there 
   those of `/errors`: your server's Russian ones (`createAppError` and friends) as they are, a plain `new Error('…')` too. **A client that
   answers `{ error }` instead of throwing (Better Auth's does) must be thrown from**, or the failure passes for a success.
 - Success needs no message: the value is lit.
+- A failure that comes after its control is gone (the section or window was closed, another account chosen) is said in a notice, so the
+  page needs `<UApp>`.
 - A value changed by the portal while a person is typing it does not overwrite the field.
 - In an «enter as» visit nothing but links can be pressed; the controls of an `own` row are switched off with `<fieldset disabled>`.
 
@@ -161,36 +182,54 @@ person's own. A portal without the endpoints adds these:
 
 ```ts
 // server/api/profile/sessions.get.ts
+import { defineAuthenticatedEventHandler } from '@mttzzz/nuxt-stack/access/server'
+
+import { sessions } from '../../utils/sessions'
+
 export default defineAuthenticatedEventHandler((event) => sessions.list(event.context.user, event.context.session))
 
 // server/api/profile/sessions.delete.ts
+import { defineAuthenticatedEventHandler } from '@mttzzz/nuxt-stack/access/server'
+
+import { sessions } from '../../utils/sessions'
+
 export default defineAuthenticatedEventHandler((event) =>
   sessions.revokeOthers(event.context.user, event.context.session),
 )
 
 // server/api/profile/sessions/[id].delete.ts
+import { defineAuthenticatedEventHandler } from '@mttzzz/nuxt-stack/access/server'
 import { getRouterParam } from 'nuxt/server'
+
+import { sessions } from '../../../utils/sessions'
 
 export default defineAuthenticatedEventHandler((event) =>
   sessions.revoke(event.context.user, event.context.session, getRouterParam(event, 'id') ?? ''),
 )
 ```
 
+In the page above:
+
 ```ts
 import { devicesRow } from '@mttzzz/nuxt-stack/profile/devices'
 
-const { data: list, refresh } = await useFetch('/api/profile/sessions')
+const { data: list, refetch: refetchDevices } = useQuery({
+  queryKey: ['devices'],
+  queryFn: () => request('/api/profile/sessions'),
+})
+/* A device signed out elsewhere answers 404: the list is read again whatever the answer, or its line could never go. */
+async function signOutOf(address: string) {
+  try {
+    await $fetch(address, { method: 'DELETE' })
+  } finally {
+    await refetchDevices()
+  }
+}
 const devices = computed(() =>
   devicesRow({
     sessions: list.value ?? [],
-    end: async (id) => {
-      await $fetch(`/api/profile/sessions/${id}`, { method: 'DELETE' })
-      await refresh()
-    },
-    endOthers: async () => {
-      await $fetch('/api/profile/sessions', { method: 'DELETE' })
-      await refresh()
-    },
+    end: (id) => signOutOf(`/api/profile/sessions/${id}`),
+    endOthers: () => signOutOf('/api/profile/sessions'),
   }),
 )
 ```
@@ -209,9 +248,10 @@ The row says what is known (`state`, `account`, `last`, `bot` without `@`) and c
 
 - `invite()`: a link that connects once, `{ url: 'https://t.me/<bot>?start=<token>', expiresAt }`. Asked for when the window opens, not at
   the press, so that no browser takes it for a popup. The tab trusts `expiresAt` within one minute to one hour; after it the window stops
-  asking and offers a new one.
+  asking and offers a new one. A link that has not come in 20 seconds is given up on, with «Повторить».
 - `refresh()`: reads the state again. Called every 3 seconds while the window is open, seen and waiting for «Запустить», and at once when the
-  person is back to the tab, also while the bot is stopped. A failed read is ignored: the next one asks again.
+  person is back to the tab, also while the bot is stopped. A failed read is ignored: the next one asks again, and it must leave the row as
+  it was (`refetch()` does, `refresh()` of `useFetch` does not).
 - `check()` (optional): sends a trial message and answers `{ text, isOk }`; `isOk: false` is drawn as a warning. If it finds the bot stopped,
   refresh the state inside it.
 - `disconnect()` (optional): asked first; `without` says what the person loses.
@@ -245,7 +285,7 @@ confirm: {
   check: async (newEmail, otp) => {
     const { error } = await authClient.emailOtp.changeEmail({ newEmail, otp })
     if (error) throw new Error(error.code === 'OTP_EXPIRED' ? 'Код устарел. Запросите новый' : 'Неверный код')
-    await refresh()
+    await refetch()
   },
 }
 ```
