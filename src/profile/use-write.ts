@@ -11,12 +11,12 @@ export interface RowWrite {
   isRunning: ComputedRef<boolean>
   /** Why the last one failed, in words for people. */
   failure: ComputedRef<string | undefined>
-  /** `true`: written. A second press while it runs does nothing. */
+  /** `true`: written. A second press while it runs does nothing. Without a row nothing is lit: a code sent or a check saves no value. */
   run: (write: () => Promise<unknown>) => Promise<boolean>
   forget: () => void
 }
 
-export function useWrite(row: () => string, fallback = 'Не сохранилось. Попробуйте ещё раз'): RowWrite {
+export function useWrite(row: (() => string) | undefined, fallback = 'Не сохранилось. Попробуйте ещё раз'): RowWrite {
   const { light } = useProfileContext()
   const isRunning = shallowRef(false)
   const error = shallowRef<unknown>()
@@ -31,7 +31,7 @@ export function useWrite(row: () => string, fallback = 'Не сохранило�
       error.value = undefined
       try {
         await write()
-        light(row())
+        if (row) light(row())
         return true
       } catch (failure) {
         error.value = failure ?? new Error(fallback)
