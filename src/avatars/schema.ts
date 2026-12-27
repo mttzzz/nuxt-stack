@@ -21,6 +21,8 @@ export const owners = schema.table('owners', {
   owner: text('owner').primaryKey(),
   hash: text('hash'),
   chosen: boolean('chosen').notNull(),
+  /** The hash of the bytes `put` made the picture of: the same bytes again change nothing. */
+  source: text('source'),
   isPublic: boolean('is_public').notNull(),
   changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
 })

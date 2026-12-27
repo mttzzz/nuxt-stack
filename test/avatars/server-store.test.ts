@@ -9,8 +9,10 @@ import postgres from 'postgres'
 import { defineAvatars } from '../../src/avatars/index.ts'
 import { avatarsSchema } from '../../src/avatars/migrate.ts'
 import { createReads } from '../../src/avatars/reads.ts'
+import { createStore } from '../../src/avatars/store.ts'
 import { avatarAddress, hashOf } from '../../src/avatars/types.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
+import { until } from '../jobs/until.ts'
 import { png } from './server-pictures.ts'
 
 /* What the project's own code calls, and the reads the routes are made of, over a real Postgres. */
@@ -173,6 +175,60 @@ describe('the writes', () => {
     expect(await owners()).toEqual(['anna picture', 'boris picture chosen', 'vera none chosen'])
   })
 
+  test('the same bytes again are one read and write nothing, until the picture is really gone', async () => {
+    await addPeople('anna', 'boris')
+    let saves = 0
+    const counting = createStore({
+      db,
+      save: async (tx, owner, image) => {
+        saves += 1
+        await tx.update(people).set({ image }).where(eq(people.id, owner))
+      },
+      changed: (owner) => {
+        told.push(owner)
+      },
+    })
+    /** The answer, and the statements and saves it took inside the caller's transaction. */
+    const again = (owner: string, bytes: Uint8Array, chosen?: boolean) =>
+      db.transaction(async (tx) => {
+        const before = [queries, saves] as const
+        const answer = await counting.put(tx, owner, bytes, { chosen })
+        return { image: answer?.image, queries: queries - before[0], saves: saves - before[1] }
+      })
+
+    const first = (await again('anna', picture(1))).image
+    /* The project's column is the project's: `put` does not read it. */
+    await db.update(people).set({ image: null })
+    expect(await again('anna', picture(1))).toEqual({ image: first, queries: 1, saves: 0 })
+    expect([await columnOf('anna'), told]).toEqual([null, []])
+
+    /* Bytes that are no picture, recorded as the source: an answer proves that nothing is decoded. */
+    const garbage = Buffer.from('not a picture')
+    const source = new Bun.CryptoHasher('sha256').update(garbage).digest('hex')
+    await database.client`update nuxt_stack_avatars.owners set source = ${source}`
+    expect((await again('anna', garbage)).image).toBe(first)
+
+    /* Other bytes are written; so is the word that they are the person's own. */
+    expect((await again('anna', picture(2))).saves).toBe(1)
+    expect((await again('anna', picture(2), true)).saves).toBe(1)
+    expect(await owners()).toEqual(['anna picture chosen'])
+    expect((await again('anna', picture(2), true)).saves).toBe(0)
+
+    /* It moves with the picture. */
+    const moving = (await again('anna', picture(2))).image
+    await counting.move('anna', 'boris')
+    expect(await again('boris', picture(2))).toEqual({ image: moving, queries: 1, saves: 0 })
+
+    /* Forgotten, it is written again; taken away or replaced by the person, it stays so. */
+    await counting.forget('boris')
+    expect((await again('boris', picture(2))).saves).toBe(1)
+    await counting.choose('boris', picture(3))
+    expect((await again('boris', picture(2))).image).toBeUndefined()
+    await remove('boris')
+    expect((await again('boris', picture(2))).image).toBeUndefined()
+    expect(await columnOf('boris')).toBeNull()
+  })
+
   test('an import that races the person’s choice loses, whichever comes first', async () => {
     const ids = Array.from({ length: 12 }, (_, index) => `p${String(index)}`)
     await addPeople('like', ...ids.flatMap((id) => [id, `q${id}`]))
@@ -182,6 +238,64 @@ describe('the writes', () => {
     const chosen = (await put('like', 2))!.image
     for (const id of ids) expect([await columnOf(id), await columnOf(`q${id}`)]).toEqual([null, chosen])
     expect(await disagreements()).toEqual([])
+  })
+
+  test('a transaction of the project that holds the owner’s row is never ended by a write of the package’s own', async () => {
+    await addPeople('anna', 'boris')
+    const theirs = (await put('boris', 1, true))!.image
+    const lockTaken = Promise.withResolvers<void>()
+    const waitsForLock = () =>
+      until('the project’s transaction waiting for the lock', async () => {
+        const [row] = await database.client`
+          select 1 from pg_stat_activity where datname = current_database() and wait_event = 'advisory'`
+        return row ? true : undefined
+      })
+    let isFirst = true
+    /* A write of the package's own, the lock taken, that reaches the row only once the other transaction waits for that lock: the circle. */
+    const own = defineAvatars({
+      db,
+      save: async (tx, owner, image) => {
+        if (owner === 'anna' && isFirst) {
+          isFirst = false
+          lockTaken.resolve()
+          await waitsForLock()
+        }
+        await tx.update(people).set({ image }).where(eq(people.id, owner))
+      },
+    })
+    const rowHeld = Promise.withResolvers<void>()
+    const project = db.transaction(async (tx) => {
+      await tx.update(people).set({ image: null }).where(eq(people.id, 'anna'))
+      rowHeld.resolve()
+      await lockTaken.promise
+      return avatars.put(tx, 'anna', picture(2))
+    })
+    await rowHeld.promise
+
+    const [put2] = await Promise.all([project, own.move('boris', 'anna')])
+
+    expect(put2).toBeDefined()
+    expect([await columnOf('anna'), await owners()]).toEqual([theirs, ['anna picture chosen']])
+  })
+
+  test('nor when it takes the lock first and the row after', async () => {
+    await addPeople('anna', 'boris')
+    const theirs = (await put('boris', 1, true))!.image
+    let moved: Promise<void> | undefined
+
+    await db.transaction(async (tx) => {
+      await avatars.put(tx, 'anna', picture(2))
+      moved = avatars.move('boris', 'anna')
+      await until('the package’s own write waiting for the lock', async () => {
+        const [row] = await database.client`
+          select 1 from pg_stat_activity where datname = current_database() and wait_event = 'advisory'`
+        return row ? true : undefined
+      })
+      await tx.update(people).set({ image: null }).where(eq(people.id, 'anna'))
+    })
+    await moved
+
+    expect([await columnOf('anna'), await owners()]).toEqual([theirs, ['anna picture chosen']])
   })
 
   test('two who leave the same picture at once leave it for the clean-up', async () => {

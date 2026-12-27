@@ -49,6 +49,13 @@ describe('sizes', () => {
     expect(await sizes(png({ width: 1, height: 1 }))).toEqual(['webp 1x1', 'webp 1x1'])
   })
 
+  test('a small picture, as other systems keep them, is taken and never enlarged', async () => {
+    expect(await sizes(await photoJpeg(50, 50))).toEqual(['webp 50x50', 'webp 50x50'])
+    expect(await sizes(await photoJpeg(64, 48))).toEqual(['webp 64x48', 'webp 64x48'])
+    expect(await sizes(png({ width: 80, height: 100 }))).toEqual(['webp 80x100', 'webp 80x100'])
+    expect(await sizes(await photoJpeg(100, 100))).toEqual(['webp 100x100', 'webp 96x96'])
+  })
+
   test('a very long picture is held to four of its short sides', async () => {
     expect(await sizes(blankPng(10_000, 100))).toEqual(['webp 2048x20', 'webp 384x4'])
     expect(await sizes(blankPng(1, 20_000))).toEqual(['webp 1x2048', 'webp 1x384'])

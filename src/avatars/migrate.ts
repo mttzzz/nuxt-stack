@@ -18,6 +18,7 @@ const INSTALL = `
     owner text primary key,
     hash text references ${table('images')},
     chosen boolean not null,
+    source text,
     is_public boolean not null,
     changed_at timestamptz not null default now(),
     check (hash is not null or chosen)
