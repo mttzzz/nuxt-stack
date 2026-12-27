@@ -38,6 +38,7 @@ The rest are only for what you connect:
 | `/lists`                                                                                                     | `drizzle-orm`, `zod`                      |
 | `/sessions`, `/operations`                                                                                   | `drizzle-orm`                             |
 | `/checks`, `/flows`, `/uploads`                                                                              | `drizzle-orm`                             |
+| `/avatars`, `/avatars/migrate`                                                                               | `drizzle-orm`                             |
 | `/voice/server`, `/voice/migrate`                                                                            | `drizzle-orm`, `zod`                      |
 | `/voice/menu`, `/voice/feed`, `/voice/inbox`, `/voice/announcement`, `/voice/announcements`, `/voice/client` | `@nuxt/ui`, `@tanstack/vue-query`         |
 | `/query`                                                                                                     | `@tanstack/vue-query`                     |
