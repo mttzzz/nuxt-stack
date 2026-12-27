@@ -74,15 +74,31 @@ const body = useTemplateRef<HTMLElement>('body')
 let watcher: ResizeObserver | undefined
 let sheet: HTMLElement | undefined
 
+/* The screen of the sheet is what the keyboard leaves of it (`defaults/runtime/mobile.client.ts`); without the package's mobile
+   defaults, the whole window. */
+const VIEW_TOP = 'var(--view-top, 0px)'
+const VIEW_HEIGHT = 'var(--view-h, 100dvh)'
+/* Where the heading of the tile was. */
+let wanted = EDGE
+/* There while it fits, else moved just enough. */
+function stand(): void {
+  if (!sheet) return
+  sheet.style.top = `clamp(calc(${VIEW_TOP} + ${EDGE}px), ${wanted}px, calc(${VIEW_TOP} + ${VIEW_HEIGHT} - ${EDGE + sheet.offsetHeight}px))`
+}
 /* The sheet takes the tile's left top corner and is at least as wide; where the screen ends it moves just enough to fit. */
 function place(): void {
   if (!sheet) return
   const start = origin ?? new DOMRect(innerWidth / 2 - 260, innerHeight / 5, 520, 160)
   const width = Math.min(innerWidth - EDGE * 2, Math.max(start.width, 480), 760)
   const left = clamp(start.left, EDGE, innerWidth - EDGE - width)
-  Object.assign(sheet.style, { width: `${width}px`, left: `${left}px`, maxHeight: `${innerHeight - EDGE * 2}px` })
-  const top = clamp(start.top, EDGE, innerHeight - EDGE - sheet.offsetHeight)
-  sheet.style.top = `${top}px`
+  Object.assign(sheet.style, {
+    width: `${width}px`,
+    left: `${left}px`,
+    maxHeight: `calc(${VIEW_HEIGHT} - ${EDGE * 2}px)`,
+  })
+  wanted = start.top
+  stand()
+  const top = sheet.offsetTop
   sheet.style.setProperty(
     '--nuxt-stack-from',
     `translate(${start.left - left}px, ${start.top - top}px) scale(${start.width / width}, ${Math.min(1, start.height / sheet.offsetHeight)})`,
@@ -92,7 +108,7 @@ function place(): void {
 function settle(): void {
   if (!sheet) return
   sheet.style.transition = 'top 150ms'
-  sheet.style.top = `${clamp(Number.parseFloat(sheet.style.top), EDGE, innerHeight - EDGE - sheet.offsetHeight)}px`
+  stand()
 }
 function release(): void {
   watcher?.disconnect()
@@ -183,7 +199,8 @@ const MODAL = {
             @click="close"
           />
         </header>
-        <div class="min-h-0 flex-1 overflow-y-auto px-5 pb-2">
+        <!-- The outline of the account box is drawn outside it: the line of room above is for it. -->
+        <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-px pb-2">
           <div
             v-if="choices && account"
             class="mb-1 flex flex-col items-start gap-2 rounded-xl bg-primary/5 p-3 ring ring-primary/25"

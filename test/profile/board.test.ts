@@ -444,6 +444,103 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  describe('under a finger', () => {
+    /* A headless engine has no on-screen keyboard: the visible part is a fake one, which the package's runtime reads. */
+    const FAKE_VIEWPORT = `
+      const viewport = Object.assign(new EventTarget(), { width: innerWidth, height: innerHeight, offsetTop: 0, scale: 1 })
+      Object.defineProperty(viewport, 'pageTop', { get: () => scrollY })
+      Object.defineProperty(globalThis, 'visualViewport', { value: viewport, configurable: true })
+    `
+    async function keyboardUp(left: number): Promise<void> {
+      await page.evaluate((height) => {
+        Object.assign(visualViewport!, { width: innerWidth, height })
+        visualViewport!.dispatchEvent(new Event('resize'))
+      }, left)
+      await page.waitForTimeout(600)
+    }
+    const bottomOf = async (target: Locator): Promise<number> => {
+      const box = (await target.boundingBox())!
+      return box.y + box.height
+    }
+    /* The bio of the buyer's card, in its open section, with the cursor in it. */
+    async function typeBio(width: number, height: number): Promise<Locator> {
+      await open('/?portal=offers&section=buyer', { width, height, isTouch: true, before: FAKE_VIEWPORT })
+      await still()
+      await dialog().getByRole('button', { name: 'Изменить: О себе' }).click()
+      const field = dialog().getByRole('textbox', { name: 'О себе' })
+      await until(() => focused(field), true)
+      return field
+    }
+
+    test('a field of a drawer comes above the keyboard with its buttons', async () => {
+      await typeBio(390, 714)
+      await keyboardUp(411)
+      expect(await bottomOf(dialog().getByRole('button', { name: 'Сохранить' }))).toBeLessThanOrEqual(411)
+    })
+
+    test('a tablet turned with a section open keeps the field above the keyboard', async () => {
+      const field = await typeBio(1376, 900)
+      await keyboardUp(402)
+      expect(await bottomOf(field)).toBeLessThanOrEqual(402)
+      expect((await dialog().boundingBox())!.y).toBeGreaterThanOrEqual(0)
+      expect(await bottomOf(dialog())).toBeLessThanOrEqual(402)
+    })
+
+    /* Safari does not focus a button that is pressed: the focus goes to what can take it around, the board itself. The engines of the
+       tests focus the button, so the press is made the Safari way by hand. */
+    async function pressAsSafari(button: Locator): Promise<void> {
+      await board().focus()
+      await button.dispatchEvent('click')
+    }
+
+    test('«Отмена» pressed in Safari gives the focus back to the value', async () => {
+      await open('/?portal=shipping', { width: 390, isTouch: true })
+      const value = head().getByRole('button', { name: /Изменить: Телефон/u })
+      await value.click()
+      await until(() => focused(head().getByRole('textbox', { name: 'Телефон' })), true)
+      await pressAsSafari(head().getByRole('button', { name: 'Отмена' }))
+      await until(() => focused(value), true)
+    })
+
+    test('saved by a press on the tile in Safari, the focus goes to the tile', async () => {
+      await open('/?portal=offers')
+      await tile('buyer').getByRole('button', { name: 'Указать телефон' }).click()
+      await tile('buyer').getByRole('textbox', { name: 'Телефон' }).fill('+375 29 111-11-11')
+      await pressAsSafari(tile('buyer').getByRole('button', { name: 'Сохранить' }))
+      await until(() => focused(opener('buyer')), true)
+    })
+
+    test('a switch pressed in Safari keeps the focus where it was', async () => {
+      await open('/?portal=money')
+      await pressAsSafari(tile('notify').getByRole('switch', { name: 'Партия картинок готова' }))
+      await until(writes, [['batch', false]])
+      await page.waitForTimeout(300)
+      expect(await focused(board())).toBe(true)
+    })
+
+    test('an address is not broken while its line has room for it', async () => {
+      await open('/?portal=shipping', { width: 402, isTouch: true })
+      const lines = await head()
+        .getByText('daria.petrova@example.com', { exact: true })
+        .evaluate((address) => address.getClientRects().length)
+      expect(lines).toBe(1)
+    })
+
+    test('the box of the account switch has room for its whole outline', async () => {
+      await open('/?portal=money&section=plan', { width: 390, isTouch: true })
+      await still()
+      const room = await dialog()
+        .getByText('Это настройки аккаунта')
+        .evaluate((words) => {
+          const box = words.parentElement!
+          let scroller = box.parentElement!
+          while (getComputedStyle(scroller).overflowY === 'visible') scroller = scroller.parentElement!
+          return box.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+        })
+      expect(room).toBeGreaterThanOrEqual(1)
+    })
+  })
+
   describe('nothing jumps', () => {
     /* Every shift of the page that is not the answer to a press, as the browser counts it. */
     const COUNT_SHIFTS = `
