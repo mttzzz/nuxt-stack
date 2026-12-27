@@ -41,6 +41,7 @@ const BROWSER = [
   './uploads/client',
   './uploads/rules',
   './voice/client',
+  './telegram/client',
   './voice/menu',
   './logger/client',
 ]

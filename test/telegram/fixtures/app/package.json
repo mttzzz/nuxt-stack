@@ -1,0 +1,15 @@
+{
+  "name": "nuxt-stack-telegram-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "@sentry/bun": "*",
+    "@tanstack/vue-query": "*",
+    "drizzle-orm": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "postgres": "*",
+    "vue": "*"
+  }
+}

@@ -1,4 +1,4 @@
-/* THE PARTS OF THE PACKAGE: the routes of `/avatars` and `/voice` as the walk calls them, so that a project writes nothing about them —
+/* THE PARTS OF THE PACKAGE: the routes of `/avatars`, `/telegram/link` and `/voice` as the walk calls them, so that a project writes nothing about them —
    whose record stands in an address, a body the route takes, what the part itself leaves open. Every route of a part stands here: the type
    check asks for it, and the walk's test of the parts asks for a valid request to it. */
 import type { SQL } from 'bun'
@@ -6,6 +6,8 @@ import type { SQL } from 'bun'
 import { ROUTES as AVATAR_ROUTES, type RouteName as AvatarRoute } from '../../avatars/route-table.ts'
 import { AVATAR_ROUTE } from '../../avatars/types.ts'
 import { isFields } from '../../errors/fields.ts'
+import { ROUTES as TELEGRAM_ROUTES, type RouteName as TelegramRoute } from '../../telegram/link/route-table.ts'
+import { TELEGRAM_ROUTE } from '../../telegram/link/types.ts'
 import { ROUTES as VOICE_ROUTES, type RouteName as VoiceRoute } from '../../voice/route-table.ts'
 import type { Answer } from './body.ts'
 import { type AccessRecords, recordsOf } from './records.ts'
@@ -131,8 +133,28 @@ async function voice({ sql, ids, ask, own }: Context): Promise<Record<VoiceRoute
   }
 }
 
+/* Numbers no chat has: a stand whose bot could send would reach nobody. */
+const NOBODY_CHAT = -1_900_000_000_000
+
+async function telegram({ sql, ids }: Context): Promise<Record<TelegramRoute, PartRoute>> {
+  /* A chat of the person of each role: the trial and the disconnection are of one's own. */
+  for (const [index, person] of Object.values(ids).entries()) {
+    await sql`
+      insert into nuxt_stack_telegram.links (person, chat) values (${person}, ${String(NOBODY_CHAT - index)})
+      on conflict do nothing`
+  }
+  return {
+    state: {},
+    disconnect: {},
+    invite: {},
+    trial: {},
+    webhook: { skip: 'Telegram alone calls it, with a secret header: the tests of `/telegram/link` cover it' },
+  }
+}
+
 const PARTS = [
   { schema: 'nuxt_stack_avatars', prefix: AVATAR_ROUTE, routes: AVATAR_ROUTES, describe: avatars },
+  { schema: 'nuxt_stack_telegram', prefix: TELEGRAM_ROUTE, routes: TELEGRAM_ROUTES, describe: telegram },
   /* Its answers name who wrote each message, the seeded ones of the signed-in too. */
   { schema: 'nuxt_stack_voice', prefix: '/api/voice', routes: VOICE_ROUTES, describe: voice, namesAuthors: true },
 ]
