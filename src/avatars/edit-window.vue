@@ -160,7 +160,8 @@ function cancelRemoval(): void {
 }
 
 /* While the window is open, a paste and a file dropped anywhere are another picture; a file dropped past the window must not open in the
-   tab instead of the portal. */
+   tab instead of the portal. And the page behind is not pinched: Safari on iOS zooms it whatever `touch-action` says, unless its own
+   gesture events are refused. */
 function take(found: File | undefined): void {
   if (!found || isBusy.value) return
   removing.value = false
@@ -177,11 +178,14 @@ function drop(event: DragEvent): void {
   event.preventDefault()
   if (event.type === 'drop') take(event.dataTransfer.files[0])
 }
+const refuse = (event: Event): void => event.preventDefault()
 function listen(isOn: boolean): void {
   const method = isOn ? 'addEventListener' : 'removeEventListener'
   window[method]('paste', paste)
   window[method]('dragover', drop)
   window[method]('drop', drop)
+  window[method]('gesturestart', refuse)
+  window[method]('gesturechange', refuse)
 }
 watch(open, listen, { immediate: true })
 onBeforeUnmount(() => {
@@ -226,7 +230,7 @@ onBeforeUnmount(() => {
             :picture="picture"
             @move="move"
             :aria-describedby="`${hintId} ${keysId}`"
-            class="aspect-4/3 max-h-[calc(var(--view-h,100dvh)*0.45)] w-full [@media(max-height:32rem)_and_(orientation:landscape)]:max-h-[calc(var(--view-h,100dvh)-11rem)] [@media(max-height:36rem)_and_(orientation:portrait)]:max-h-[calc(var(--view-h,100dvh)*0.32)]"
+            class="aspect-4/3 max-h-[calc(var(--view-h,100dvh)*0.45)] w-full [@media(max-height:32rem)_and_(orientation:landscape)]:max-h-[calc(var(--view-h,100dvh)*0.9-var(--safe-bottom,0px)-8rem)] [@media(max-height:36rem)_and_(orientation:portrait)]:max-h-[calc(var(--view-h,100dvh)*0.32)]"
           />
           <div
             v-else

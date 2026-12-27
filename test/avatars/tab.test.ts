@@ -823,13 +823,34 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       }
     })
 
+    test('a pinch beside the stage does not zoom the page while the window is open', async () => {
+      await open()
+      /* Safari on iOS zooms the page by a pinch whatever `touch-action` says, unless its own gesture events are refused. No other engine
+         sends them: they are made here. */
+      const refused = (target: Locator): Promise<boolean[]> =>
+        target.evaluate((element) =>
+          ['gesturestart', 'gesturechange'].map(
+            (type) => !element.dispatchEvent(new Event(type, { bubbles: true, cancelable: true })),
+          ),
+        )
+      await crop(await draw('face', 400, 400))
+      for (const target of [dialog().getByText('Двигайте фото'), save(), page.locator('[data-slot=overlay]')])
+        expect(await refused(target)).toEqual([true, true])
+      await dialog().getByRole('button', { name: 'Закрыть' }).click()
+      await dialog().waitFor({ state: 'detached' })
+      expect(await refused(page.getByRole('heading', { level: 1 }))).toEqual([false, false])
+    })
+
+    /* `bar`: the home bar of an iPhone, as the Home Screen app of one lying on its side reports it. */
     test.each([
-      { width: 320, height: 568 },
-      { width: 568, height: 320 },
-      { width: 844, height: 390 },
-      { width: 390, height: 844 },
-    ])('the window fits $width by $height', async (viewport) => {
+      { width: 320, height: 568, bar: 0 },
+      { width: 568, height: 320, bar: 0 },
+      { width: 844, height: 390, bar: 0 },
+      { width: 390, height: 844, bar: 0 },
+      { width: 874, height: 402, bar: 20 },
+    ])('the window fits $width by $height over a home bar of $bar px', async ({ bar, ...viewport }) => {
       await open('/profile?image=/pictures/elsewhere.png', { viewport, hasTouch: true })
+      await page.addStyleTag({ content: `:root { --safe-bottom: ${bar}px }` })
       await crop(await draw('face', 1200, 900))
       const overflow = await dialog().evaluate((element) => {
         const box = element.getBoundingClientRect()
