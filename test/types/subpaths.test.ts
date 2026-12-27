@@ -43,6 +43,7 @@ const BROWSER = [
   './voice/client',
   './voice/menu',
   './logger/client',
+  './profile/devices',
 ]
 /* Both in the browser and on the server. */
 const SHARED = new Set([
