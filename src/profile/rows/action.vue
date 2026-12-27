@@ -15,7 +15,7 @@ const { row } = defineProps<{ row: ActionRow }>()
 
 const context = useProfileContext()
 const isLit = computed(() => context.saved.value === row.id)
-const { isRunning, failure, run } = useWrite(() => row.id, 'Не получилось. Попробуйте ещё раз')
+const { isRunning, failure, run } = useWrite(() => row, 'Не получилось. Попробуйте ещё раз')
 const {
   component: Question,
   isOpen,

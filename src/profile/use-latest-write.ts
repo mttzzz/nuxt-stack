@@ -13,7 +13,7 @@ export interface LatestWrite<T> extends Pick<RowWrite, 'isRunning' | 'failure'> 
 }
 
 export function useLatestWrite<T>(
-  row: () => string,
+  row: () => { id: string; label: string },
   now: () => T,
   save: (value: T) => Promise<unknown>,
 ): LatestWrite<T> {

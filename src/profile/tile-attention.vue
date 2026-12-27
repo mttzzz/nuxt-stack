@@ -1,20 +1,21 @@
 <script setup lang="ts">
 /* WHAT ASKS FOR ATTENTION: what is wrong in plain words and the one button that cures it. A missing text is typed right here. */
 
-import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 
 import { UButton, UInput, UTextarea } from '#components'
 
 import { LockIcon, PencilIcon, SendIcon } from './board-icons.ts'
 import { useProfileContext } from './context.ts'
+import { excessOf } from './excess.ts'
 import type { Attention } from './face.ts'
+import { usePolling } from './use-telegram.ts'
 import { useWrite } from './use-write.ts'
 
 const { attention, section } = defineProps<{ attention: Attention; section: string }>()
 const emit = defineEmits<{ connect: [] }>()
 const { isVisit, open } = useProfileContext()
-const write = useWrite(() => attention.row.id)
-const check = useWrite(() => attention.row.id, 'Не получилось проверить. Обновите страницу')
+const write = useWrite(() => attention.row)
 
 /* The pod's words for what the person must do; a row that cannot be written by them has no button. */
 const action = computed(() => {
@@ -26,11 +27,17 @@ const action = computed(() => {
 
 const isTyping = shallowRef(false)
 const draft = shallowRef('')
+const excess = computed(() =>
+  attention.row.kind === 'text' ? excessOf(draft.value.trim(), attention.row.max) : undefined,
+)
 
+/* A write that ends after the field was given up and opened again must not close the new one. */
+let session = 0
 function act(): void {
   const { row } = attention
   if (row.kind === 'telegram') emit('connect')
   else if (row.save) {
+    session += 1
     draft.value = ''
     write.forget()
     isTyping.value = true
@@ -39,20 +46,20 @@ function act(): void {
 async function save(): Promise<void> {
   const { row } = attention
   const value = draft.value.trim()
-  if (row.kind !== 'text' || !row.save || !value) return
-  if (await write.run(() => row.save!(value))) isTyping.value = false
+  if (row.kind !== 'text' || !row.save || !value || excess.value !== undefined) return
+  const mine = session
+  if ((await write.run(() => row.save!(value))) && mine === session) isTyping.value = false
 }
 
 /* The person has gone to the bot and pressed «Старт»: what has changed is read when they come back. */
-function back(): void {
-  const { row } = attention
-  if (document.visibilityState === 'visible' && row.kind === 'telegram' && row.state === 'blocked')
-    void check.run(() => row.refresh())
-}
-onMounted(() => document.addEventListener('visibilitychange', back))
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', back))
+usePolling(
+  () => !isVisit.value && attention.row.kind === 'telegram' && attention.row.state === 'blocked',
+  async () => {
+    if (attention.row.kind === 'telegram') await attention.row.refresh()
+  },
+)
 
-const failure = computed(() => write.failure.value ?? check.failure.value)
+const failure = computed(() => (isTyping.value ? excess.value : undefined) ?? write.failure.value)
 </script>
 
 <template>
@@ -83,7 +90,6 @@ const failure = computed(() => write.failure.value ?? check.failure.value)
           autofocus
           autoresize
           :rows="2"
-          :maxlength="attention.row.max"
           :aria-label="attention.row.label"
           class="w-full"
         />
@@ -92,7 +98,6 @@ const failure = computed(() => write.failure.value ?? check.failure.value)
           v-model="draft"
           autofocus
           :type="attention.row.type === 'tel' ? 'tel' : 'text'"
-          :maxlength="attention.row.max"
           :aria-label="attention.row.label"
           :placeholder="attention.row.label"
           class="min-w-32 flex-1"
@@ -103,7 +108,7 @@ const failure = computed(() => write.failure.value ?? check.failure.value)
           label="Сохранить"
           class="max-sm:min-h-10 pointer-coarse:min-h-10"
           :loading="write.isRunning.value"
-          :disabled="!draft.trim()"
+          :disabled="!draft.trim() || excess !== undefined"
         />
         <UButton
           label="Отмена"

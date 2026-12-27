@@ -17,7 +17,7 @@ const { item, endLabel, question, canEnd } = defineProps<{
   canEnd: boolean
 }>()
 
-const { isRunning, failure, run } = useWrite(() => item.id, 'Не получилось. Попробуйте ещё раз')
+const { isRunning, failure, run } = useWrite(() => item, 'Не получилось. Попробуйте ещё раз')
 const {
   component: Question,
   isOpen,

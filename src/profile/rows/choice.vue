@@ -18,7 +18,7 @@ const { icons } = useAppConfig().ui
 const canChange = computed(() => !context.isVisit.value && row.locked === undefined && row.save !== undefined)
 const hasHints = computed(() => row.options.some(({ hint }) => hint !== undefined))
 const { shown, set, isRunning, failure } = useLatestWrite(
-  () => row.id,
+  () => row,
   () => row.value,
   async (value) => {
     await row.save?.(value)

@@ -10,6 +10,7 @@ import { UDropdownMenu, UFormField, UIcon, UInput, UTextarea } from '#components
 
 import ProfileButton from './button.vue'
 import { useProfileContext } from './context.ts'
+import { excessOf } from './excess.ts'
 import { LockIcon, SelectorIcon } from './rows/icons.ts'
 import type { ChoiceRow, TextRow } from './types.ts'
 import { useLatestWrite } from './use-latest-write.ts'
@@ -26,7 +27,7 @@ const {
   set: choose,
   failure: choiceFailure,
 } = useLatestWrite(
-  () => row.id,
+  () => row,
   () => row.value,
   async (value) => {
     if (row.kind === 'choice') await row.save?.(value)
@@ -60,18 +61,13 @@ const options = computed(() =>
 )
 
 /* The field of a text. */
-const { isRunning, failure, run, forget } = useWrite(() => row.id)
+const { isRunning, failure, run, forget } = useWrite(() => row)
 const isTyping = shallowRef(false)
 const draft = shallowRef('')
 /* A write that ends after the field was given up and opened again must not close the new one. */
 let session = 0
 const typed = computed(() => draft.value.trim())
-/* Said, not cut: `maxlength` would drop the end of a paste in silence. */
-const excess = computed(() =>
-  row.kind === 'text' && row.max !== undefined && typed.value.length > row.max
-    ? `Слишком длинно: ${typed.value.length} из ${row.max}`
-    : undefined,
-)
+const excess = computed(() => (row.kind === 'text' ? excessOf(typed.value, row.max) : undefined))
 const canSave = computed(
   () => row.kind === 'text' && excess.value === undefined && (typed.value !== '' || row.clearable === true),
 )

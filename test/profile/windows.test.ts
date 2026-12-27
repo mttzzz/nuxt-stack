@@ -23,6 +23,10 @@ describe.each(engines)('$name', ({ launch }) => {
   }
   /* The clock is the test's: it moves on by itself until the test moves it. */
   const clock: Open = { before: (page) => page.clock.install() }
+  /* A released write has had its answer: the tab has drawn what came of it. */
+  const settled = async (at: Opened): Promise<void> => {
+    await at.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  }
 
   describe('a new address for signing in', () => {
     const address = (at: Opened) => at.dialog().getByRole('textbox', { name: 'Новый адрес' })
@@ -115,6 +119,21 @@ describe.each(engines)('$name', ({ launch }) => {
       await at.page.getByRole('button', { name: 'Сменить почту' }).click()
       await address(at).waitFor()
     })
+
+    test('a code sent after the window was opened again moves nothing in the new one', async () => {
+      const at = await start()
+      await at.hold('send')
+      await address(at).fill('anna@liniya.example')
+      await address(at).press('Enter')
+      await at.page.keyboard.press('Escape')
+      await at.dialog().waitFor({ state: 'detached' })
+      await at.row('email').getByRole('button', { name: 'Изменить: Почта' }).click()
+      await address(at).waitFor()
+      await at.release('send')
+      await settled(at)
+      expect(await at.dialog().getByRole('heading').textContent()).toBe('Новая почта')
+      expect(await address(at).inputValue()).toBe('')
+    })
   })
 
   describe('the password', () => {
@@ -173,6 +192,37 @@ describe.each(engines)('$name', ({ launch }) => {
       const at = await visit(`${stand.origin}/?frame`)
       await at.page.getByRole('button', { name: 'Придумать пароль' }).click()
       await present(at).waitFor()
+    })
+
+    test('a password saved after the window was opened again leaves the new one open', async () => {
+      const at = await start()
+      await at.hold('password')
+      await present(at).fill('old-secret')
+      await next(at).fill('a new long one')
+      await next(at).press('Enter')
+      await at.page.keyboard.press('Escape')
+      await at.dialog().waitFor({ state: 'detached' })
+      await at.row('password').getByRole('button', { name: 'Сменить: Пароль' }).click()
+      await next(at).fill('typed anew')
+      await at.release('password')
+      await settled(at)
+      /* Longer than the window's closing takes: a late «done» would have taken it away. */
+      await at.page.waitForTimeout(500)
+      expect(await at.dialog().getAttribute('data-state')).toBe('open')
+      expect(await next(at).inputValue()).toBe('typed anew')
+    })
+
+    test('a refusal that comes after the window is closed is said in a notice', async () => {
+      const at = await start()
+      await at.hold('password')
+      await at.fail('password', 'Пароль сейчас не подходит')
+      await present(at).fill('old-secret')
+      await next(at).fill('a new long one')
+      await next(at).press('Enter')
+      await at.page.keyboard.press('Escape')
+      await at.dialog().waitFor({ state: 'detached' })
+      await at.release('password')
+      await at.page.locator('li').filter({ hasText: 'Пароль сейчас не подходит' }).waitFor()
     })
   })
 
@@ -295,6 +345,18 @@ describe.each(engines)('$name', ({ launch }) => {
       await connect(at).click()
       await at.dialog().getByRole('alert').filter({ hasText: 'Бот пока не настроен' }).waitFor()
       await at.fail('invite', undefined)
+      await at.dialog().getByRole('button', { name: 'Повторить' }).click()
+      await code(at).waitFor()
+    })
+
+    test('a link that never comes is given up on, and can be asked for again', async () => {
+      const at = await start(clock)
+      await at.hold('invite')
+      await connect(at).click()
+      await at.dialog().waitFor()
+      await at.page.clock.runFor(21_000)
+      await at.dialog().getByRole('alert').filter({ hasText: 'Telegram не отвечает' }).waitFor()
+      await at.page.evaluate(() => (window.stand.controls.invite = {}))
       await at.dialog().getByRole('button', { name: 'Повторить' }).click()
       await code(at).waitFor()
     })

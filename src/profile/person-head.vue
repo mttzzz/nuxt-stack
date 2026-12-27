@@ -19,6 +19,7 @@ import {
   UploadIcon,
 } from './board-icons.ts'
 import { useProfileContext } from './context.ts'
+import { excessOf } from './excess.ts'
 import { wordsOf } from './face.ts'
 import type { ProfilePerson } from './types.ts'
 import { useWrite } from './use-write.ts'
@@ -32,14 +33,20 @@ const facts = computed(() => person.facts ?? [])
 
 /* The name is no row: its light goes by a name of its own. */
 const NAMING = '@name'
-const write = useWrite(() => NAMING)
+const write = useWrite(() => ({ id: NAMING, label: 'Имя' }))
 const canName = computed(() => !isVisit.value && person.naming !== undefined)
 const isNaming = shallowRef(false)
 const drafts = ref<Record<string, string>>({})
 const isBlank = computed(() => person.naming?.fields.some(({ id }) => !drafts.value[id]?.trim()))
+const excess = computed(() =>
+  person.naming?.fields.map(({ id, max }) => excessOf(drafts.value[id]?.trim() ?? '', max)).find(Boolean),
+)
+/* A write that ends after the field was given up and opened again must not close the new one. */
+let session = 0
 const nameButton = useTemplateRef<HTMLButtonElement>('nameButton')
 
 function startName(): void {
+  session += 1
   drafts.value = Object.fromEntries((person.naming?.fields ?? []).map(({ id, value }) => [id, value]))
   write.forget()
   isNaming.value = true
@@ -51,10 +58,14 @@ async function closeName(): Promise<void> {
 }
 async function saveName(): Promise<void> {
   const { naming } = person
-  if (!naming || isBlank.value) return
+  if (!naming || isBlank.value || excess.value !== undefined) return
   const values = Object.fromEntries(naming.fields.map(({ id }) => [id, drafts.value[id]!.trim()]))
-  if (naming.fields.every(({ id, value }) => values[id] === value) || (await write.run(() => naming.save(values))))
+  if (naming.fields.every(({ id, value }) => values[id] === value)) {
     await closeName()
+    return
+  }
+  const mine = session
+  if ((await write.run(() => naming.save(values))) && mine === session && isNaming.value) await closeName()
 }
 
 /* What was chosen here, until the portal's own data brings it. */
@@ -131,7 +142,6 @@ const LONG = 22
             :key="field.id"
             v-model="drafts[field.id]"
             :autofocus="at === 0"
-            :maxlength="field.max"
             :aria-label="field.label"
             :placeholder="field.label"
             size="lg"
@@ -143,7 +153,7 @@ const LONG = 22
             label="Сохранить"
             class="max-sm:min-h-10 pointer-coarse:min-h-10"
             :loading="write.isRunning.value"
-            :disabled="isBlank"
+            :disabled="isBlank || excess !== undefined"
           />
           <UButton
             color="neutral"
@@ -190,11 +200,11 @@ const LONG = 22
           {{ person.naming.hint }}
         </p>
         <p
-          v-if="write.failure.value"
+          v-if="(isNaming && excess) || write.failure.value"
           role="alert"
           class="mt-1.5 text-sm text-error"
         >
-          {{ write.failure.value }}
+          {{ (isNaming && excess) || write.failure.value }}
         </p>
         <p
           v-if="person.words?.length"

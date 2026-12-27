@@ -25,6 +25,7 @@ const { icons } = useAppConfig().ui
 /* A screen cannot be read by its own camera: a narrow one, or a phone held sideways. */
 const isPhone = matchMedia('(max-width: 639px), (max-height: 499px) and (pointer: coarse)').matches
 const POLL_MS = 3000
+const INVITE_MS = 20_000
 /* The clock of the device may be off: a link lives between a minute and an hour, whatever its date says. */
 const LIFE_MS = { least: 60_000, most: 3_600_000 }
 
@@ -43,14 +44,20 @@ async function renew(): Promise<void> {
   isStale.value = false
   if (isAsking) return
   isAsking = true
+  /* A call that never settles would leave the window loading for good, however often it is opened. */
+  let deadline: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    deadline = setTimeout(() => reject(new Error('Telegram не отвечает. Попробуйте ещё раз')), INVITE_MS)
+  })
   try {
-    const { url, expiresAt } = await row.invite()
+    const { url, expiresAt } = await Promise.race([row.invite(), late])
     const life = Math.min(LIFE_MS.most, Math.max(LIFE_MS.least, Date.parse(expiresAt) - Date.now()))
     invite.value = { url, staleAt: Date.now() + life }
     expiry = setTimeout(() => (isStale.value = true), life)
   } catch (error) {
     inviteFailure.value = failureText(error, { fallback: 'Не получилось получить ссылку', isWrite: true })
   } finally {
+    clearTimeout(deadline)
     isAsking = false
   }
 }

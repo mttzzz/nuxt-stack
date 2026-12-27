@@ -28,12 +28,18 @@ const {
   isRunning: isSending,
   forget: forgetSend,
 } = useWrite(undefined, 'Не получилось отправить код')
+/* What was sent from a window since closed moves nothing in the one opened after it. */
+let session = 0
 const {
   run: confirm,
   failure: checkFailure,
   isRunning: isChecking,
   forget: forgetCheck,
-} = useWrite(() => row.id, 'Не получилось подтвердить адрес')
+} = useWrite(
+  () => row,
+  'Не получилось подтвердить адрес',
+  () => (open.value ? session : undefined),
+)
 
 const wait = shallowRef(0)
 let countdown: ReturnType<typeof setInterval> | undefined
@@ -53,6 +59,7 @@ watch(
   open,
   (isOpen) => {
     if (!isOpen) return
+    session += 1
     step.value = 'address'
     address.value = ''
     code.value = []
@@ -63,10 +70,14 @@ watch(
   { immediate: true },
 )
 
-const send = () =>
-  ask(async () => {
+/* `true`: the letter has gone, and the window it was asked from still stands. */
+async function send(): Promise<boolean> {
+  const mine = session
+  const isSent = await ask(async () => {
     await row.confirm?.send(address.value)
   })
+  return isSent && mine === session
+}
 async function submitAddress(): Promise<void> {
   const typed = address.value.trim()
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(typed)) problem.value = 'Проверьте адрес: в нём нужны @ и точка'
@@ -90,10 +101,11 @@ async function again(): Promise<void> {
 const digits = computed(() => code.value.join(''))
 async function submitCode(): Promise<void> {
   if (digits.value.length < 6) return
+  const mine = session
   const isChanged = await confirm(async () => {
     await row.confirm?.check(address.value, digits.value)
   })
-  if (isChanged) open.value = false
+  if (isChanged && mine === session) open.value = false
 }
 
 const FIELD = 'max-sm:min-h-10 max-sm:text-base pointer-coarse:min-h-10 pointer-coarse:text-base'
