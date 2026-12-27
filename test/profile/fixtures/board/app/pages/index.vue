@@ -17,6 +17,8 @@ const shown = computed(() =>
     ? portal.sections.map((section) => (section.id === portal.company!.id ? portal.company! : section))
     : portal.sections,
 )
+/* `?nameless`: a person who has not given a name. */
+const person = computed(() => (route.query.nameless === undefined ? portal.person : { ...portal.person, name: '' }))
 const isVisit = computed(() => route.query.visit !== undefined)
 const exit = write('exit')
 /* `?late`: the data of the person come after the page itself is on the screen, as from a query. */
@@ -32,7 +34,7 @@ const PRICES = [
   <ProfileBoard
     v-if="isThere"
     v-model:account="account"
-    :person="portal.person"
+    :person="person"
     :sections="sections"
     :accounts="portal.accounts"
     :chat="portal.chat && useRuntimeConfig().public.hasVoice"

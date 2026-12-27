@@ -607,6 +607,52 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await dialog().getByRole('application', { name: 'Кадрирование фото' }).waitFor()
     })
 
+    describe('a person without a name', () => {
+      const heading = async (): Promise<string> => (await head().getByRole('heading').innerText()).trim()
+      const times = async (words: string): Promise<number> => (await head().innerText()).split(words).length - 1
+
+      test('is invited to give one: the address stands once, the letters are of it', async () => {
+        await open('/?portal=offers&nameless')
+        expect(await heading()).toBe('Добавьте имя')
+        expect(await times('igor.orlov@example.com')).toBe(1)
+        expect(await head().innerText()).toContain('IO')
+        await head().getByRole('button', { name: 'Добавьте имя' }).click()
+        await until(() => focused(head().getByRole('textbox', { name: 'Имя' })), true)
+        await context.close()
+        await open('/?portal=money&nameless')
+        expect(await heading()).toBe('Добавьте имя')
+        expect(await times('anna.kovaleva@example.com')).toBe(1)
+      })
+
+      test('where a name is not given here, the address is the heading, said once with why it stays', async () => {
+        await open('/?portal=report&nameless')
+        const address = await heading()
+        expect(address).toContain('@example.com')
+        expect(await times(address)).toBe(1)
+        /* Its lines, by the places of its letters. */
+        const lines = await head()
+          .getByRole('heading')
+          .evaluate((element) => {
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+            const found = new Map<number, string>()
+            for (let node = walker.nextNode(); node; node = walker.nextNode())
+              for (const [at, letter] of (node.textContent ?? '').split('').entries()) {
+                const range = document.createRange()
+                range.setStart(node, at)
+                range.setEnd(node, at + 1)
+                const { top, width } = range.getBoundingClientRect()
+                if (width > 0) found.set(Math.round(top), (found.get(Math.round(top)) ?? '') + letter)
+              }
+            return [...found.values()]
+          })
+        expect(lines).toEqual(['dmitry.sidorov', '@example.com'])
+        await context.close()
+        await open('/?portal=money&nameless&visit')
+        expect(await heading()).toBe('anna.kovaleva@example.com')
+        expect(await times('anna.kovaleva@example.com')).toBe(1)
+      })
+    })
+
     test('«Выйти» calls the portal', async () => {
       await open('/?portal=gate')
       await head().getByRole('button', { name: 'Выйти' }).click()

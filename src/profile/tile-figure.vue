@@ -86,7 +86,7 @@ const hasFigure = computed(() => !summary.quote || Boolean(summary.unit))
     </div>
     <blockquote
       v-if="summary.quote"
-      class="line-clamp-3 border-s-2 border-accented ps-3 text-sm/6 wrap-anywhere text-default @max-[283px]:line-clamp-4"
+      class="line-clamp-3 whitespace-pre-line border-s-2 border-accented ps-3 text-sm/6 wrap-anywhere text-default @max-[283px]:line-clamp-4"
     >
       {{ summary.quote }}
     </blockquote>

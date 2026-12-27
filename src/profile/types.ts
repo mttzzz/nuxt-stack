@@ -186,7 +186,7 @@ export interface ProfileSummary {
   progress?: { part: number; label: string } | undefined
   /** The last days, the oldest first: a small chart without axes. `label` says what it counts: «Последние 14 дней». */
   bars?: { values: readonly number[]; label: string } | undefined
-  /** Words worth two or three lines: the memory of the assistant, a text about oneself. */
+  /** Words worth two or three lines: the memory of the assistant, a text about oneself. Line breaks are kept. */
   quote?: string | undefined
 }
 
@@ -211,8 +211,10 @@ export interface ProfileSection {
   onOpen?: (() => unknown) | undefined
 }
 
+export type ProfileFact = TextRow | ChoiceRow | LinkRow
+
 export interface ProfilePerson {
-  /** As people read it. Empty: `email` stands in its place. */
+  /** As people read it. Empty: the heading invites to add one, or, without `naming`, `email` stands in its place. */
   name: string
   email?: string | undefined
   /** The address of the picture, as in `<PersonAvatar>`. */
@@ -233,7 +235,7 @@ export interface ProfilePerson {
   /** Why the name cannot be changed: «Имя берём из 1С». */
   nameLocked?: string | undefined
   /** What stands under the name, each changed where it stands: the address, the phone, the place of work. */
-  facts?: readonly (TextRow | ChoiceRow | LinkRow)[] | undefined
+  facts?: readonly ProfileFact[] | undefined
 }
 
 export interface ProfileAccount {

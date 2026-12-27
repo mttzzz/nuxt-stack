@@ -21,20 +21,36 @@ import {
 import { useProfileContext } from './context.ts'
 import { excessOf } from './excess.ts'
 import { wordsOf } from './face.ts'
-import type { ProfilePerson } from './types.ts'
+import type { ProfileFact, ProfilePerson, TextRow } from './types.ts'
 import { useWrite } from './use-write.ts'
 import ValueField from './value-field.vue'
 
 const { person, exit = undefined } = defineProps<{ person: ProfilePerson; exit?: (() => unknown) | undefined }>()
 const { isVisit, saved } = useProfileContext()
 
-const name = computed(() => person.name || person.email || '')
-const facts = computed(() => person.facts ?? [])
+/* Without a name the letters and the colour of the picture are of the address. */
+const name = computed(() => person.name.trim() || person.email || '')
+const isNameless = computed(() => person.name.trim() === '')
+/* A long address goes to the next line before its «@», not in the middle of a word. */
+const parts = computed(() => name.value.split(/(?=@)/u))
 
 /* The name is no row: its light goes by a name of its own. */
 const NAMING = '@name'
 const write = useWrite(() => ({ id: NAMING, label: 'Имя' }))
 const canName = computed(() => !isVisit.value && person.naming !== undefined)
+/* The heading asks for a name that is not there; where it may not be given, the address is the heading. */
+const isInviting = computed(() => isNameless.value && canName.value)
+const isAddress = (row: ProfileFact): row is TextRow =>
+  row.kind === 'text' && person.email !== undefined && row.value === person.email
+/* The address said by the heading is not said again under it, unless it is changed there. */
+const said = computed(() =>
+  isNameless.value && !isInviting.value
+    ? person.facts?.filter(isAddress).find(({ save, confirm }) => isVisit.value || !(save || confirm))
+    : undefined,
+)
+const facts = computed(() => (person.facts ?? []).filter((row) => row !== said.value))
+const isUnsaid = computed(() => isInviting.value && !facts.value.some(isAddress))
+const locked = computed(() => person.nameLocked ?? said.value?.locked)
 const isNaming = shallowRef(false)
 const drafts = ref<Record<string, string>>({})
 const isBlank = computed(() => person.naming?.fields.some(({ id }) => !drafts.value[id]?.trim()))
@@ -177,7 +193,8 @@ const LONG = 22
             :class="saved === NAMING && 'nuxt-stack-lit'"
             @click="startName"
           >
-            {{ name }}<span class="sr-only">. Изменить имя</span>
+            <template v-if="isInviting">Добавьте имя</template>
+            <template v-else>{{ name }}<span class="sr-only">. Изменить имя</span></template>
             <CheckIcon
               v-if="saved === NAMING"
               class="ms-1.5 inline-block size-5 align-[-0.15em] text-success"
@@ -190,7 +207,11 @@ const LONG = 22
           <span
             v-else
             class="wrap-anywhere"
-            >{{ name }}</span
+            ><template
+              v-for="(part, at) in parts"
+              :key="at"
+              ><wbr v-if="at" />{{ part }}</template
+            ></span
           >
         </h2>
         <p
@@ -205,6 +226,12 @@ const LONG = 22
           class="mt-1.5 text-sm text-error"
         >
           {{ (isNaming && excess) || write.failure.value }}
+        </p>
+        <p
+          v-if="isUnsaid && person.email"
+          class="mt-1 text-sm wrap-anywhere text-toned"
+        >
+          {{ person.email }}
         </p>
         <p
           v-if="person.words?.length"
@@ -222,10 +249,10 @@ const LONG = 22
           >
         </p>
         <p
-          v-if="person.nameLocked"
+          v-if="locked"
           class="mt-1 flex items-start gap-1.5 text-xs text-toned"
         >
-          <LockIcon class="mt-0.5 size-3 shrink-0" />{{ person.nameLocked }}
+          <LockIcon class="mt-0.5 size-3 shrink-0" />{{ locked }}
         </p>
         <UButton
           v-if="canPhoto && !image"
