@@ -88,6 +88,18 @@ const wave = computed(() => {
   return Array.from({ length: BARS }, (_, at) => last[at])
 })
 
+/* Nuxt UI measures the field by shrinking it to one line first. The feed above would grow for that moment, and at its end the browser
+   moves it back by the difference: it would stand that far from the end, and stop following. The row keeps its height until the next frame.
+   The change of the words is seen both as the letter is typed and when the tab puts them there. */
+const bar = useTemplateRef<HTMLElement>('bar')
+function hold(): void {
+  const row = bar.value
+  if (!row) return
+  row.style.minHeight = `${row.offsetHeight}px`
+  requestAnimationFrame(() => (row.style.minHeight = ''))
+}
+watch(() => field.text, hold, { flush: 'sync' })
+
 const picker = useTemplateRef<HTMLInputElement>('picker')
 function picked(): void {
   const input = picker.value!
@@ -205,7 +217,9 @@ defineExpose({ focus })
     </div>
     <div
       v-else
+      ref="bar"
       class="flex items-end gap-1"
+      @input.capture="hold"
     >
       <UButton
         v-if="canAttach"

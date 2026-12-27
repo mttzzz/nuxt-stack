@@ -22,6 +22,13 @@ const comboboxTheme: Theme = {
   },
 }
 
+/* A long body pressed the head and the foot of a window down to one line, and a title of two went over their edges. The cross lies over the
+   head: a title right before it keeps clear of it. */
+const windowSlots = {
+  header: 'shrink-0',
+  footer: 'shrink-0',
+  wrapper: 'has-[+[data-slot=close]]:pe-10 sm:has-[+[data-slot=close]]:pe-8',
+}
 /* The empty table's cell is as wide as the whole table, and on a phone words centered in it go off the screen edge. `left: 50%` on a sticky
    block is computed from the visible part, the translate brings its center back there, and the negative margin keeps it from hitting the
    cell edge. Percentages in the width do not stretch the table. A string without a block gets no shift: `transform` has no effect on it. */
@@ -96,9 +103,8 @@ const THEME: Theme = {
       class: { icon: 'not-dark:[:where(.text-warning>&)]:text-warning-500' },
     })),
   },
-  /* A long body pressed the head and the foot down to one line: a title of two went over their edges. */
-  modal: { slots: { header: 'shrink-0', footer: 'shrink-0' } },
-  slideover: { slots: { header: 'shrink-0', footer: 'shrink-0' } },
+  modal: { slots: windowSlots },
+  slideover: { slots: windowSlots },
   /* The tooltip is a single line with no width limit: long text stretched across the whole screen. `text-clip` removes its `truncate`. */
   tooltip: {
     slots: {

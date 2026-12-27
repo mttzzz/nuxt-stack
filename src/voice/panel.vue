@@ -183,8 +183,9 @@ watch(
   },
 )
 
-/* Whether the end of the feed is in sight. */
+/* Whether the end of the feed is in sight, and the sizes of the feed that was judged at. */
 let isStuck = true
+let measured = ''
 /* At an opening: the message of a letter, or the first unread reply, until the fresh list is here or the person moves. */
 let looking: { at: string | undefined } | undefined
 
@@ -249,18 +250,27 @@ const arrived = shallowRef(0)
 const rowOf = (key: string): HTMLElement | null | undefined =>
   scroller.value?.querySelector<HTMLElement>(`[data-voice-row="${key}"]`)
 
-function scrolled(): void {
+const sizesOf = (view: HTMLElement): string => `${view.clientWidth} ${view.clientHeight} ${view.scrollHeight}`
+/* Where the feed stands now. */
+function judge(): void {
   const view = scroller.value
   if (!view) return
+  measured = sizesOf(view)
   isStuck = view.scrollHeight - view.clientHeight - view.scrollTop < 32
   isAway.value = !isStuck
   if (isStuck) arrived.value = 0
+}
+/* A scroll that comes with a change of the sizes is the layout's (a turned phone, the keyboard): it says nothing about where the person
+   wants to be, and the observer of the sizes, which runs after it, puts the feed there. */
+function scrolled(): void {
+  const view = scroller.value
+  if (view && sizesOf(view) === measured) judge()
 }
 function toEnd(): void {
   const view = scroller.value
   if (!view) return
   view.scrollTop = view.scrollHeight
-  scrolled()
+  judge()
 }
 function place(): void {
   const view = scroller.value
@@ -268,12 +278,12 @@ function place(): void {
   const mark = rowOf(looking.at ?? 'unread')
   if (!mark) return toEnd()
   view.scrollTop = mark.offsetTop - 8
-  scrolled()
+  judge()
 }
 function follow(): void {
   if (looking) place()
   else if (isStuck) toEnd()
-  else scrolled()
+  else judge()
 }
 const touched = (): void => {
   looking = undefined
@@ -299,7 +309,7 @@ function jump(key: string): void {
   if (!view || !mark) return
   touched()
   view.scrollTop = mark.offsetTop - (view.clientHeight - mark.offsetHeight) / 2
-  scrolled()
+  judge()
   highlighted.value = key
   clearTimeout(fade)
   fade = setTimeout(() => {

@@ -900,6 +900,105 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await page.evaluate(() => document.activeElement?.matches('input, textarea'))).toBe(false)
   })
 
+  test('the keyboard takes the screen: the last bubble stays above the field, which grows to several lines', async () => {
+    const messages = [long(6), long(5), long(4), long(3), long(2), long(1)]
+    await open('/transactions?own=', {
+      api: talking(...messages),
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    })
+    await page.getByRole('button', { name: 'Своя кнопка' }).click()
+    await row('m6').waitFor()
+    await still()
+    await until(() => inSight('m6'), true)
+    const above = async (): Promise<boolean> => (await box(row('m6'))).bottom <= (await box(field())).top
+    await page.evaluate(() => document.documentElement.style.setProperty('--view-h', '430px'))
+    await until(() => inSight('m6'), true)
+    await until(above, true)
+    const one = (await box(field())).height
+    /* Typed line by line, as a person writes: the field is measured anew at every letter. */
+    await field().pressSequentially('Первая\nвторая\nтретья\nчетвёртая')
+    await until(async () => (await box(field())).height >= one * 2.5, true)
+    await until(above, true)
+    await field().pressSequentially(' строка')
+    await page.waitForTimeout(300)
+    await until(() => inSight('m6'), true)
+    expect(await down().count()).toBe(0)
+    await field().fill('')
+    await page.evaluate(() => document.documentElement.style.removeProperty('--view-h'))
+    await until(() => inSight('m6'), true)
+  })
+
+  test('a turned phone leaves the feed at its end, with the keyboard or without it', async () => {
+    const messages = [long(6), long(5), long(4), long(3), long(2), long(1)]
+    await open('/transactions?own=', {
+      api: talking(...messages),
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    })
+    await page.getByRole('button', { name: 'Своя кнопка' }).click()
+    await row('m6').waitFor()
+    await still()
+    await until(() => inSight('m6'), true)
+    const keyboard = (height: string) =>
+      page.evaluate((value) => document.documentElement.style.setProperty('--view-h', value), height)
+    const atEnd = () =>
+      scroller().evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)
+    for (const [width, height, shown] of [
+      [844, 390, '390px'],
+      [390, 844, '844px'],
+      [844, 390, '130px'],
+      [390, 844, '430px'],
+    ] as const) {
+      await keyboard(shown)
+      await page.setViewportSize({ width, height })
+      await page.waitForTimeout(300)
+      expect(await atEnd()).toBeLessThan(2)
+      expect(await down().count()).toBe(0)
+    }
+  })
+
+  test('the menu of a pressed bubble is whole on the screen, at the top edge and at the bottom one', async () => {
+    const messages = [long(6), long(5), long(4), long(3), long(2), long(1)]
+    await open('/transactions?own=', {
+      api: talking(...messages),
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    })
+    await page.getByRole('button', { name: 'Своя кнопка' }).click()
+    await row('m6').waitFor()
+    await still()
+    const menu = page.locator('[data-voice-menu]')
+    const isWhole = async (): Promise<boolean> => {
+      const { top, bottom, left, right } = await box(menu)
+      return top >= 0 && left >= 0 && right <= 390 && bottom <= 844
+    }
+    const press = async (key: string, y: number): Promise<void> => {
+      await row(key)
+        .locator('[data-voice-bubble]')
+        .tap({ position: { x: 20, y } })
+      await menu.waitFor()
+      await still()
+      expect(await isWhole()).toBe(true)
+      await page.keyboard.press('Escape')
+      await menu.waitFor({ state: 'detached' })
+      /* No finger is back within a frame or two of the close. */
+      await page.waitForTimeout(150)
+    }
+    const own = await box(row('m6'))
+    await press('m6', own.height - 12)
+    /* The topmost bubble, only its lower end below the head. */
+    await scroller().evaluate((element) => {
+      element.scrollTop = element.querySelector<HTMLElement>('[data-voice-row="m3"]')!.offsetTop
+    })
+    const [first, view] = await Promise.all([box(row('m2')), box(scroller())])
+    expect(first.top).toBeLessThan(view.top)
+    await press('m2', first.height - 12)
+  })
+
   test('nothing said yet: the greeting of the team, drawn by the tab and sent nowhere', async () => {
     await open('/transactions', { api: apiOf({ summary: summaryOf({ unread: 0, hasFiles: false }), messages: [] }) })
     await openPanel()
