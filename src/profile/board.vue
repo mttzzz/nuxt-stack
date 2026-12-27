@@ -9,8 +9,6 @@ const ChatTile = defineAsyncComponent({
   loadingComponent: ChatFrame,
   delay: 0,
 })
-/* The frame of a section and its rows come from the network with the first one opened. */
-const Sheet = defineAsyncComponent(() => import('./sheet.vue'))
 </script>
 
 <script setup lang="ts">
@@ -39,6 +37,7 @@ import { CHAT, gridOf, type Layout, type Measured, pack, PERSON, placesOf, type 
 import PersonHead from './person-head.vue'
 import Tile from './tile.vue'
 import type { ProfileAccount, ProfilePerson, ProfileSection } from './types.ts'
+import { useWindow } from './use-window.ts'
 
 const {
   person,
@@ -59,7 +58,7 @@ const account = defineModel<string>('account')
 defineSlots<Record<`row-${string}`, (props: { isTile: boolean }) => unknown>>()
 
 const isVisit = computed(isVisiting)
-const context = provideProfile(isVisit)
+const context = provideProfile(isVisit, (id) => sections.some((section) => section.id === id))
 
 const shown = computed(() => sections.filter(isShown))
 const byId = computed(() => new Map(shown.value.map((section) => [section.id, section])))
@@ -124,6 +123,11 @@ function resize(): void {
   const next = ruler.value?.clientWidth ?? 0
   if (next === width.value) return
   width.value = next
+  /* Hidden: what changes meanwhile cannot be measured, so the places are found anew when it is shown. */
+  if (next === 0) {
+    found.value = undefined
+    return
+  }
   const before = found.value
   if (!before || grid.value.most !== before.most || Math.abs(grid.value.unit - before.unit) > SAME) settle()
 }
@@ -164,13 +168,19 @@ function styleOf(id: string): Record<string, string> | undefined {
 }
 
 const opened = computed(() => sections.find(({ id }) => id === context.section.value))
-const hasOpened = shallowRef(false)
+/* The frame of a section and its rows come from the network with the first one opened. One that does not come is said on its tile and
+   gives the address back, so that the next press asks again. */
+const { component: Sheet, failure: unopened, open: load } = useWindow(() => import('./sheet.vue'))
+const unopenedAt = shallowRef<string>()
 watch(
-  () => found.value !== undefined && opened.value !== undefined,
-  (isWanted) => {
-    if (isWanted) hasOpened.value = true
+  () => (found.value === undefined ? undefined : opened.value?.id),
+  async (id) => {
+    if (id === undefined || Sheet.value) return
+    await load()
+    if (!unopened.value) return
+    unopenedAt.value = id
+    context.close()
   },
-  { immediate: true },
 )
 const covered = shallowRef<string>()
 const boxOf = (id: string): DOMRect | undefined =>
@@ -206,13 +216,29 @@ const returnTo = (id: string): HTMLElement | undefined =>
       :class="!placing && 'flex flex-col gap-3'"
       :style="placing ? { width: `${placing.width}px`, height: `${placing.height}px` } : undefined"
     >
+      <!-- Until the places are found, what will move is not seen: a page rendered by the server would jump. The plates stand still. -->
+      <div
+        v-if="!placing"
+        class="absolute inset-x-0 top-0 grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3"
+        aria-hidden="true"
+      >
+        <div
+          v-for="id in order"
+          :key="id"
+          class="h-40 rounded-2xl bg-elevated/60 motion-safe:animate-pulse"
+        />
+      </div>
       <div
         v-for="id in order"
         :key="id"
         v-item
         :data-profile-item="id"
         :class="
-          placing?.places.has(id) ? 'absolute' : 'rounded-2xl bg-elevated/60 *:invisible motion-safe:animate-pulse'
+          placing?.places.has(id)
+            ? 'absolute'
+            : placing
+              ? 'rounded-2xl bg-elevated/60 *:invisible motion-safe:animate-pulse'
+              : 'invisible'
         "
         :style="styleOf(id)"
       >
@@ -233,6 +259,7 @@ const returnTo = (id: string): HTMLElement | undefined =>
           :accounts="byId.get(id)!.ofAccount ? choices : undefined"
           :account="current"
           :is-covered="covered === id"
+          :unopened="unopenedAt === id ? unopened : undefined"
           @update:account="account = $event"
         >
           <template
@@ -249,7 +276,7 @@ const returnTo = (id: string): HTMLElement | undefined =>
     </div>
     <component
       :is="Sheet"
-      v-if="hasOpened"
+      v-if="Sheet"
       :section="opened"
       :accounts="accounts"
       :account="current"

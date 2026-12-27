@@ -30,7 +30,7 @@ const {
   failure: unasked,
 } = useQuestion(() => import('../question-window.vue'))
 const { result, failure: checkFailure, isRunning: isChecking, check } = useCheck(() => row)
-const { run, failure, isRunning } = useWrite(() => row.id, 'Не получилось отключить')
+const { run, failure, isRunning } = useWrite(() => row, 'Не получилось отключить')
 
 /* The stopped bot started again: seen when the person is back, without a press. */
 usePolling(

@@ -12,7 +12,11 @@ const TelegramWindow = defineAsyncComponent(
   () => import('../../node_modules/@mttzzz/nuxt-stack/src/profile/telegram-window.vue'),
 )
 
-provideProfile(computed(() => false))
+/* No sections here: nothing is opened. */
+provideProfile(
+  computed(() => false),
+  () => false,
+)
 const phone = computed(() => phoneRow())
 const lang = computed(() => langRow())
 const sound = computed(() => soundRow())

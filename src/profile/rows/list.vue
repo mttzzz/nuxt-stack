@@ -24,7 +24,7 @@ const hasOthers = computed(() => row.items.some((item) => !item.isThis))
 const add = computed(() => (row.add && (!context.isVisit.value || row.add.to !== undefined) ? row.add : undefined))
 const others = computed(() => (!context.isVisit.value && hasOthers.value ? row.others : undefined))
 
-const { isRunning, failure, run } = useWrite(() => row.id, 'Не получилось. Попробуйте ещё раз')
+const { isRunning, failure, run } = useWrite(() => row, 'Не получилось. Попробуйте ещё раз')
 const {
   component: Question,
   isOpen,

@@ -21,7 +21,13 @@ const isPresentShown = shallowRef(false)
 const isNextShown = shallowRef(false)
 const short = shallowRef<string>()
 const isSent = shallowRef(false)
-const { run, failure, isRunning, forget } = useWrite(() => row.id, 'Не получилось сменить пароль')
+/* What was sent from a window since closed moves nothing in the one opened after it. */
+let session = 0
+const { run, failure, isRunning, forget } = useWrite(
+  () => row,
+  'Не получилось сменить пароль',
+  () => (open.value ? session : undefined),
+)
 const {
   run: ask,
   failure: forgotFailure,
@@ -34,6 +40,7 @@ watch(
   open,
   (isOpen) => {
     if (!isOpen) return
+    session += 1
     present.value = next.value = ''
     isPresentShown.value = isNextShown.value = isSent.value = false
     short.value = undefined
@@ -51,7 +58,8 @@ async function submit(): Promise<void> {
   if (present.value === '' || next.value === '') return
   short.value = row.min !== undefined && next.value.length < row.min ? `Нужно не меньше ${minimum.value}` : undefined
   if (short.value !== undefined) return
-  if (await run(() => row.save(present.value, next.value))) open.value = false
+  const mine = session
+  if ((await run(() => row.save(present.value, next.value))) && mine === session) open.value = false
 }
 async function forgot(): Promise<void> {
   const send = row.forgot

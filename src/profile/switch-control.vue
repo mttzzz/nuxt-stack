@@ -19,7 +19,7 @@ const context = useProfileContext()
 const { icons } = useAppConfig().ui
 const slots = useSlots()
 const { shown, set, isRunning, failure } = useLatestWrite(
-  () => row.id,
+  () => row,
   () => row.on,
   async (on) => {
     await row.save?.(on)

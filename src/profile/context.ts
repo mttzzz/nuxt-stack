@@ -1,8 +1,23 @@
 /* What the parts of one profile share: which section is open and the row it was opened for (both in the address, so that a look can be
-   sent), whose visit it is, and the row whose new value is lit. */
+   sent), whose visit it is, and the row whose new value is lit.
+
+   An open section is one step of the history: opening the first one pushes it, going on to another replaces it, and closing takes that
+   step back, once. An address naming a section that is not there is no such step: it is cleared before the push, and a section that goes
+   away while open is closed. */
 
 import { useRoute, useRouter } from 'nuxt/app'
-import { computed, type ComputedRef, inject, type InjectionKey, provide, readonly, type Ref, shallowRef } from 'vue'
+import {
+  computed,
+  type ComputedRef,
+  inject,
+  type InjectionKey,
+  onScopeDispose,
+  provide,
+  readonly,
+  type Ref,
+  shallowRef,
+  watch,
+} from 'vue'
 
 export interface ProfileContext {
   /** An «enter as» visit: everything is seen, nothing is changed. */
@@ -25,7 +40,7 @@ const LIT_MS = 1800
 
 const textOf = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined)
 
-export function provideProfile(isVisit: Readonly<Ref<boolean>>): ProfileContext {
+export function provideProfile(isVisit: Readonly<Ref<boolean>>, isThere: (section: string) => boolean): ProfileContext {
   const route = useRoute()
   const router = useRouter()
   const isEditing = shallowRef(false)
@@ -35,23 +50,35 @@ export function provideProfile(isVisit: Readonly<Ref<boolean>>): ProfileContext 
     query: { ...route.query, section, row },
     hash: route.hash,
   })
+  const named = computed(() => textOf(route.query.section))
+  const shown = computed(() => (named.value !== undefined && isThere(named.value) ? named.value : undefined))
+  /* While the step back is on its way, a second closing would take one more: a drawer asks twice for one tap. */
+  let isClosing = false
+  onScopeDispose(
+    router.afterEach(() => {
+      isClosing = false
+    }),
+  )
   const context: ProfileContext = {
     isVisit,
-    section: computed(() => textOf(route.query.section)),
+    section: named,
     row: computed(() => textOf(route.query.row)),
     isEditing: readonly(isEditing),
     open(section, row, editing = false) {
       isEditing.value = editing
-      /* The first section opened is a step of the history, so that Back closes it. */
-      if (context.section.value === undefined) void router.push(to(section, row))
-      else void router.replace(to(section, row))
+      if (shown.value !== undefined) void router.replace(to(section, row))
+      else if (named.value === undefined) void router.push(to(section, row))
+      else void router.replace(to(undefined)).then(() => router.push(to(section, row)))
     },
     close() {
       isEditing.value = false
-      /* That step is taken back; a section that came with the address of the page has none. */
+      if (isClosing || named.value === undefined) return
+      /* A section that came with the address of the page has no step of its own to take back. */
       const closed = to(undefined)
-      if (router.options.history.state['back'] === router.resolve(closed).fullPath) router.back()
-      else void router.replace(closed)
+      if (router.options.history.state['back'] === router.resolve(closed).fullPath) {
+        isClosing = true
+        router.back()
+      } else void router.replace(closed)
     },
     saved: readonly(saved),
     light(row) {
@@ -62,6 +89,10 @@ export function provideProfile(isVisit: Readonly<Ref<boolean>>): ProfileContext 
       }, LIT_MS)
     },
   }
+  /* Left in the address, it would open by itself when it came back. */
+  watch(shown, (now, before) => {
+    if (now === undefined && before !== undefined && named.value === before) context.close()
+  })
   provide(KEY, context)
   return context
 }

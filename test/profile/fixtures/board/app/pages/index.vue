@@ -10,7 +10,7 @@ const route = useRoute()
 const account = ref<string>()
 const sections = computed(() =>
   account.value === 'company' && portal.company
-    ? portal.sections.map((section) => (section.id === 'plan' ? portal.company! : section))
+    ? portal.sections.map((section) => (section.id === portal.company!.id ? portal.company! : section))
     : portal.sections,
 )
 const isVisit = computed(() => route.query.visit !== undefined)

@@ -568,7 +568,45 @@ export function portalOf(query: URLSearchParams): Portal {
     return portal
   }
 
-  const makers: Record<string, () => Portal> = { money, shipping, offers, certs, report, gate, stress }
+  /* One section of two accounts with rows of the same ids, each written by a name of its own. */
+  const firms = (): Portal => {
+    const orders = (owner: string): ProfileSection => ({
+      id: 'orders',
+      title: 'Заказы',
+      icon: 'i-lucide-package',
+      ofAccount: true,
+      rows: [
+        {
+          id: 'contact',
+          kind: 'text',
+          label: 'Телефон для курьера',
+          value: '',
+          empty: 'Не указан',
+          needed: 'Без него курьер не позвонит',
+          max: 20,
+          save: write(`${owner}-contact`),
+        },
+        { id: 'sms', kind: 'switch', label: 'Сообщать о доставке', on: true, quick: true, save: write(`${owner}-sms`) },
+      ],
+    })
+    return {
+      key,
+      title: 'Фирмы',
+      primary: 'blue',
+      hasSidebar: true,
+      menu: [],
+      chat: false,
+      person: person({ name: 'Анна Ковалёва', email: 'anna@example.com' }),
+      accounts: [
+        { id: 'own', label: 'Личный' },
+        { id: 'company', label: 'Фирма' },
+      ],
+      sections: [orders('own')],
+      company: orders('company'),
+    }
+  }
+
+  const makers: Record<string, () => Portal> = { money, shipping, offers, certs, report, gate, stress, firms }
   state = reactive((makers[key] ?? money)())
   later(state, query)
   /* For the test: what a portal's own reads would change. */

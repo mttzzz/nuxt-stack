@@ -1,0 +1,13 @@
+{
+  "name": "nuxt-stack-docs-types-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "@nuxt/ui": "*",
+    "@tanstack/vue-query": "*",
+    "better-auth": "*",
+    "nitro": "*",
+    "nuxt": "*"
+  }
+}
