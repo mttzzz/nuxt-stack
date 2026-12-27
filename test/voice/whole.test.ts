@@ -336,8 +336,12 @@ describe('a voice message', () => {
     await panel.getByText('расшифровано автоматически').waitFor()
 
     await panel.getByRole('button', { name: /^Слушать запись/u }).click()
+    /* What has been played, not where it stands: at its end a recording goes back to the start. */
     await reach(
-      () => page.evaluate(() => Array.from(document.querySelectorAll('audio'), (audio) => audio.currentTime)),
+      () =>
+        page.evaluate(() =>
+          Array.from(document.querySelectorAll('audio'), ({ played }) => (played.length > 0 ? played.end(0) : 0)),
+        ),
       (times) => times.some((time) => time > 0.5),
     )
     await context.close()

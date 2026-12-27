@@ -12,7 +12,7 @@
 - **`accessTable`, bytes:** `bodies` takes a `Blob` (its type is the `content-type`) or a `Uint8Array` (`application/octet-stream`).
 - **`/avatars/edit`:** the focus starts at the photo, not at the cross; the bars beside an upright photo are dark in both themes. **`/avatars/person`** in a line of text no longer lifts it when there is a picture. **`/avatars/names`:** new `avatarProps(name, image)` for a component that draws `UAvatar` itself (the menu of mentions of an editor); initials of a single word are taken at `_`, `-` and dots, brackets are skipped.
 - **`/voice/announcement`:** when the entry has `to`, its action is the main button and «Понятно» the quiet one before it.
-- **`UModal` and `USlideover`:** a title or a foot of several lines keeps its height over a long body. Nuxt UI pressed them down to one line, and the words went over the edges.
+- **`UModal` and `USlideover`:** a title or a foot of several lines keeps its height over a long body. Nuxt UI pressed them down to one line, and the words went over the edges. A long title keeps clear of the cross.
 - **Scrollbars on Windows:** the first turn of the wheel already shows the bar, it used to be lost while the code came.
 
 ## 3.19.0

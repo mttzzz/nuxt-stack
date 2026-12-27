@@ -310,6 +310,25 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     },
   )
 
+  test.each([
+    ['', 390],
+    ['?side', 390],
+    ['', 1366],
+    ['?side', 1366],
+  ])('a window%s with a long title at %d px: its words do not run under the cross', async (query, width) => {
+    page = await browser.newPage({ viewport: { width, height: 768 } })
+    await page.goto(`${origin}/windows${query}`)
+    const head = page.locator('[role=dialog] > [data-slot=header]')
+    await head.waitFor()
+    const room = await head.evaluate((element) => {
+      const words = document.createRange()
+      words.selectNodeContents(element.querySelector('[data-slot=title]')!)
+      const right = Math.max(...Array.from(words.getClientRects(), (line) => line.right))
+      return element.querySelector('[data-slot=close]')!.getBoundingClientRect().left - right
+    })
+    expect(room).toBeGreaterThanOrEqual(4)
+  })
+
   describe('колесо мыши над числом', () => {
     const field = (name: string) => page.getByLabel(name, { exact: true })
     const values = () => page.getByTestId('wheel').innerText()
