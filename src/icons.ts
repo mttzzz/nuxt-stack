@@ -75,3 +75,4 @@ export const HammerIcon = outline(
 )
 export const ReplyIcon = outline('m9 17-5-5 5-5m11 11v-2a4 4 0 0 0-4-4H4')
 export const SearchIcon = outline('m21 21-4.34-4.34M3 11a8 8 0 1 0 16 0 8 8 0 1 0-16 0')
+export const PersonIcon = outline('M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M8 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0')
