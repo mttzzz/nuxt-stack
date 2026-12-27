@@ -117,8 +117,10 @@ describe('classic scrollbars', () => {
   let browser: Browser
   const open = async (options?: BrowserContextOptions): Promise<void> => {
     await openIn(browser, options)
-    /* The code of the thumbs comes with the first move. */
-    await page.mouse.move(1, 1)
+    /* The code of the thumbs comes with the first move; one of a finger shows no thumb of the page, which a mouse here would. */
+    await page.evaluate(() => {
+      document.body.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'touch' }))
+    })
     await page.locator('.nuxt-stack-thumb').first().waitFor({ state: 'attached' })
   }
   beforeAll(async () => {
@@ -154,6 +156,8 @@ describe('classic scrollbars', () => {
       else {
         await page.locator('.nuxt-stack-thumb').first().waitFor({ state: 'attached' })
         expect(count()).toBe(1)
+        /* One turn of the wheel or one move may be all there is: the event that asked for the code is not lost. */
+        if (wanted === 'keyboard') await page.locator('.nuxt-stack-thumb[data-axis=y][data-shown]').waitFor()
       }
       await page.close()
     }

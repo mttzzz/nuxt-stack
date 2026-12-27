@@ -124,7 +124,7 @@ that cannot open it says to save it as JPEG.
   Without `provideAccess`, read the session again in `@saved` yourself.
 
 - Somebody else's picture: refresh the project's own query in `@saved` (other people's tabs: `changed` of the server and the live channel).
-- **«Enter as»:** the block shows the picture and why it cannot be changed. It learns of the visit from the session of `provideAccess`
+- **«Enter as»:** (a page that has already said so may draw a plain `<PersonAvatar>` in a visit) the block shows the picture and why it cannot be changed. It learns of the visit from the session of `provideAccess`
   (`session.impersonatedBy`; a `customSession` must return it). Without it the buttons stay, and the server's refusal is shown in the window.
 - **A portal without a profile page** may show the block in a `UModal` opened from the menu of the user. The item of a `UDropdownMenu` is gone
   when that window closes, and the focus falls on `body`: give it back to the button of the menu in
@@ -135,7 +135,10 @@ that cannot open it says to save it as JPEG.
 ### `/avatars/names`
 
 `initialsOf(name)` and `tintOf(name)`: the letters and the colour of `<PersonAvatar>`, for a place that draws its own (a PDF, a letter, a
-chart). Pure, for the tab and the server.
+chart). Pure, for the tab and the server. The name must be a string: a record without one is an empty string.
+
+`avatarProps(name, image)`: the same person for a component that draws a `UAvatar` by itself and takes only its props, such as the menu of
+mentions of the editor.
 
 ### What a project deletes
 
@@ -183,7 +186,8 @@ await avatars.move(from, to, tx) // two logins are one person
 - **`put(tx, owner, null)`: the other system has no picture any more.** An imported one goes (`{ image: null }`, `save` gets `null`); one the
   person has chosen, or a removal, stays (`undefined`). For an owner without a picture it is one read and nothing is written.
 - `remove` is the person's own removal: an import brings no picture back after it.
-- `forget` deletes the row and the copies at once, unless somebody else has the same picture; it does not call `save`. A picture replaced
+- `forget` deletes the row and the copies at once, unless somebody else has the same picture; it does not call `save`. A test of
+  it needs a file nobody else in the suite uploads. A picture replaced
   earlier goes with its day.
 - `move` gives the picture of `from` to `to`, unless `to` has its own later word: a chosen one (a removal too) beats an imported one, of two
   chosen the later wins, by the time each was said at. `save` clears the column of `from` and writes that of `to` when its picture changes.
@@ -275,8 +279,15 @@ for (const { id, image } of rows) {
 }
 ```
 
+**Not before the pods of the former build have gone** (a minute after the start will do): they do not know `/api/avatars`, and a person whose
+picture has moved is seen as initials there. A rollback shows initials for the moved ones until the next rollout.
+
 One transaction per person, so that uploads go on meanwhile. It can be run again: what is moved is skipped, and a picture the person has
 chosen or removed since is not touched.
+
+**The cut may change.** `put` keeps the whole picture and the circle shows it cut at 35 % from the top; former previews may have been cut
+otherwise (`position: 'attention'` of sharp, say), and a face lands elsewhere. Then make the preview once more exactly as before, take the
+window it was cut by, cut the original by that window and give `put` the square. Compare every photo with its former preview.
 
 **What an old tab still asks for.** It holds the old addresses of the bucket: keep the objects for a day or so, then delete them. It may still
 call the old upload of the project: answer it with a refusal in words («Обновите страницу») rather than keep two ways of writing the column.
