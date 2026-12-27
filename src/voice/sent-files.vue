@@ -1,8 +1,15 @@
+<script lang="ts">
+import { shallowReactive } from 'vue'
+
+/* Of the tab: a chat opened again draws its pictures in their shape at once, and the feed does not move. */
+const shapes = shallowReactive(new Map<string, number>())
+</script>
+
 <script setup lang="ts">
 /* THE FILES OF A SENT MESSAGE OR REPLY: recordings with what a machine read in them, pictures in a row that open large, other files as rows.
    The author sees them in the bubbles of the chat, those who answer in their list. */
 
-import { computed, type Directive, shallowReactive, shallowRef } from 'vue'
+import { computed, type Directive, shallowRef } from 'vue'
 
 import { UButton, UIcon, ULink } from '#components'
 
@@ -48,6 +55,12 @@ const columns = computed(() => {
 })
 /* A single one, a screenshot as a rule, is whole: what it is sent for may stand at its edge. */
 const isAlone = computed(() => bubble && pictures.value.length === 1)
+/* Its box takes the picture's own shape once it is known, within bounds: a strip or a tower stays whole inside them. */
+function shape({ currentTarget }: Event): void {
+  const { id } = pictures.value[0]!
+  const { naturalWidth, naturalHeight } = currentTarget as HTMLImageElement
+  if (naturalHeight > 0) shapes.set(id, Math.min(3, Math.max(3 / 4, naturalWidth / naturalHeight)))
+}
 /* Muted words are too pale on the ground of a bubble. */
 const quiet = computed(() => (bubble ? 'text-toned' : 'text-muted'))
 const isUnfolded = shallowRef(false)
@@ -147,6 +160,7 @@ const vMeasured: Directive<HTMLElement, string> = {
           type="button"
           class="block w-full overflow-hidden rounded-md bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
           :class="bubble && pictures.length <= 2 ? 'aspect-4/3' : 'aspect-square'"
+          :style="isAlone ? { aspectRatio: shapes.get(file.id) } : undefined"
           :aria-label="`Открыть «${file.name}»`"
           @click="shown = index"
         >
@@ -161,6 +175,7 @@ const vMeasured: Directive<HTMLElement, string> = {
             alt=""
             class="size-full"
             :class="isAlone ? 'object-contain' : 'object-cover'"
+            @load="isAlone && shape($event)"
             loading="lazy"
             decoding="async"
             @error="broken.add(file.id)"

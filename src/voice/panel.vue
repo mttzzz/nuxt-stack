@@ -538,7 +538,7 @@ const events = {
   <USlideover
     v-model:open="isOpen"
     :title="team"
-    description="Напишите, что мешает или чего не хватает"
+    description="Что мешает или чего не хватает"
     :close="{ 'aria-label': 'Закрыть' }"
     :content="events"
     :ui="slideover"

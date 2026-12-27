@@ -1337,13 +1337,13 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.waitForTimeout(500)
     expect(await isLoaded('Что нового')).toBe(true)
     expect(await isLoaded('Пока новостей нет')).toBe(false)
-    expect(await isLoaded('Напишите, что мешает')).toBe(false)
+    expect(await isLoaded('Что мешает или чего')).toBe(false)
     await openCard()
     expect(await isLoaded('Пока новостей нет')).toBe(true)
-    expect(await isLoaded('Напишите, что мешает')).toBe(false)
+    expect(await isLoaded('Что мешает или чего')).toBe(false)
     await page.keyboard.press('Escape')
     await openPanel()
-    expect(await isLoaded('Напишите, что мешает')).toBe(true)
+    expect(await isLoaded('Что мешает или чего')).toBe(true)
   })
 
   test('openVoice from the drawer of a phone: the panel is over the drawer', async () => {

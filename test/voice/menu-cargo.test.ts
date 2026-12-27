@@ -583,6 +583,14 @@ describe.each(engines)('$name', ({ name, launch }) => {
         .evaluateAll((all) => all.map((image) => getComputedStyle(image).objectFit))
     await until(() => fits(1), ['contain'])
     expect(await fits(2)).toEqual(['cover', 'cover'])
+    /* No bands beside it: the box has the shape of the picture, here a square. */
+    await until(
+      () =>
+        messageOf(1)
+          .locator('img')
+          .evaluate((image) => Math.round((100 * image.clientWidth) / image.clientHeight)),
+      100,
+    )
   })
 
   test('words of a recording: awaited while the message is young, shown once read', async () => {
