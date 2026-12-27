@@ -5,9 +5,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm'
 
+import { codeOf } from '../postgres/quiet.ts'
 import {
   build,
-  codeOf,
   entryOf,
   kindOf,
   logger,
