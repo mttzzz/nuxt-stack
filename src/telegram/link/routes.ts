@@ -33,7 +33,7 @@ export function createRoutes<Db extends TelegramDatabase>(
   { bot }: TelegramLinkOptions<Db>,
   { post }: Sender,
   { read, invite, unlink, takeTrial }: Store<Db>,
-  { isFromTelegram, handle, answer, reply, words }: Webhook,
+  { isFromTelegram, handle, answer, farewell, words }: Webhook,
 ): Record<RouteName, EventHandler> {
   /* What a person is offered: without the name there is no link to make, without the token nothing comes. */
   function offered(): { token: string; name: string } | undefined {
@@ -66,7 +66,7 @@ export function createRoutes<Db extends TelegramDatabase>(
     disconnect: own(async (person) => {
       const chat = await unlink(person)
       /* Not awaited: the chat is disconnected whatever becomes of the goodbye. */
-      if (chat !== undefined) void reply(chat, () => words.goodbye([person]))
+      if (chat !== undefined) void farewell(chat, person)
       return stateOf(person)
     }),
 

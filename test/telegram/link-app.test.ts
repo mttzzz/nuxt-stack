@@ -103,7 +103,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   const { client } = database
-  await client`truncate nuxt_stack_telegram.links, nuxt_stack_telegram.invites, nuxt_stack_telegram.updates, users, signals`
+  await client`truncate nuxt_stack_telegram.links, nuxt_stack_telegram.invites, nuxt_stack_telegram.updates, nuxt_stack_telegram.marks, users, signals`
   await client`insert into users (id) values ('anna'), ('boris')`
   api.requests.length = 0
 })
@@ -172,8 +172,8 @@ const linkedCount = async (): Promise<number> => {
 describe('the webhook of the bot', () => {
   test('a lane tells Telegram nothing, a pod of a rollout tells it once, and two say the same', async () => {
     const lane = await start(LANE)
-    /* Its start is over and whatever it would have told is here: nothing to wait for, in its own process. */
-    await Bun.sleep(500)
+    /* Past the moment a deployed pod would tell: nothing to wait for, in its own process. */
+    await Bun.sleep(2_500)
     expect(webhooksSet()).toEqual([])
     lane.kill('SIGKILL')
 
@@ -194,6 +194,24 @@ describe('the webhook of the bot', () => {
     secret = (one as { secret_token: string }).secret_token
     first.kill('SIGKILL')
     second.kill('SIGKILL')
+  })
+
+  test('a pod that is not ready yet tells Telegram nothing, one without a readiness route tells it once started', async () => {
+    const gate = join(dir, 'ready')
+    const starting = await start({ ...CLUSTER, READY_FILE: gate })
+    /* Longer than a ready pod takes: what it has not said by now it holds back. */
+    await Bun.sleep(2_500)
+    expect(webhooksSet()).toEqual([])
+
+    await Bun.write(gate, '')
+    await until('the webhook of the ready pod', async () => (webhooksSet().length === 1 ? true : undefined))
+    starting.kill('SIGKILL')
+
+    const bare = await start({ ...CLUSTER, NO_READINESS: '1' })
+    await until('the webhook of the pod without readiness', async () => (webhooksSet().length === 2 ? true : undefined))
+    bare.kill('SIGKILL')
+    const marks = await database.client`select what from nuxt_stack_telegram.marks`
+    expect(marks.map(({ what }) => what as string)).toEqual(['served'])
   })
 
   test('only Telegram, by its secret, is heard', async () => {

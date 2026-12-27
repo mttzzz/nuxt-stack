@@ -64,8 +64,10 @@ const words: TelegramLinkOptions['words'] = {
   hello: (person) => `hello ${person}`,
   connected: (persons) => `connected ${persons.join(',')}`,
   start: () => 'start',
-  expired: () => 'expired',
+  expired: (persons) => `expired ${persons.join(',')}`.trim(),
   goodbye: (persons) => `goodbye ${persons.join(',')}`,
+  stillHere: (gone, others) => `${gone.join(',')} left, ${others.join(',')} stay`,
+  taken: () => 'taken',
   nothing: () => 'nothing',
   trial: (person) => `trial ${person}`,
   other: () => 'other',
@@ -124,7 +126,7 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
-  await database.client`truncate nuxt_stack_telegram.links, nuxt_stack_telegram.invites, nuxt_stack_telegram.updates, users`
+  await database.client`truncate nuxt_stack_telegram.links, nuxt_stack_telegram.invites, nuxt_stack_telegram.updates, nuxt_stack_telegram.marks, users`
   token = TOKEN
   signals = []
   saves = []
@@ -240,7 +242,7 @@ describe('«Старт»', () => {
     /* Used: the same link pressed again tells to whom the chat is connected. */
     expect(await telegram.handle(message(11, start))).toBe(true)
     expect(await telegram.handle(message(12, start))).toBe(true)
-    expect(sent().slice(1)).toEqual(['11 connected anna', '12 expired'])
+    expect(sent().slice(1)).toEqual(['11 expired anna', '12 expired'])
   })
 
   test('a link lives fifteen minutes, and a new one ends the former', async () => {
@@ -290,7 +292,7 @@ describe('«Старт»', () => {
     expect([await telegram.handle(message(11, start)), await second]).toEqual([true, true])
 
     expect(saves).toEqual([['anna', '11']])
-    expect(sent().toSorted()).toEqual(['11 connected anna', '11 hello anna'])
+    expect(sent().toSorted()).toEqual(['11 expired anna', '11 hello anna'])
   })
 
   test('one update brought to two pods at once is acted on once', async () => {
@@ -701,6 +703,249 @@ describe('the project’s own code', () => {
 
     expect(api.requests).toHaveLength(3)
     expect(output.filter((line) => line.startsWith('error'))).toHaveLength(1)
+  })
+})
+
+/** The update as the webhook of the package gets it. */
+async function webhook(update: unknown): Promise<number> {
+  await telegram.register()
+  const { secret_token: secret } = api.requests.findLast(({ path }) => path.endsWith('/setWebhook'))!.body as {
+    secret_token: string
+  }
+  const response = await app.request('/api/telegram/link/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': secret },
+    body: JSON.stringify(update),
+  })
+  return response.status
+}
+
+/** What the bot has said, the calls about the webhook aside. */
+const said = () => sent().filter((line) => !line.startsWith('undefined'))
+
+/* A project's transaction and a write of the package's own on one person, in either order of their locks. */
+describe('beside a transaction of the project', () => {
+  /** The package's write, holding its rows of the link, reaches the person's row once the project's transaction waits for those. */
+  async function against(ownWrite: () => Promise<unknown>): Promise<PromiseSettledResult<unknown>[]> {
+    const rowHeld = Promise.withResolvers<void>()
+    const ownHolds = Promise.withResolvers<void>()
+    const project = db.transaction(async (tx) => {
+      await tx.update(users).set({ telegramId: null }).where(eq(users.id, 'anna'))
+      rowHeld.resolve()
+      await ownHolds.promise
+      await telegram.link('anna', 22, tx)
+    })
+    await rowHeld.promise
+    beforeSave = async () => {
+      beforeSave = undefined
+      ownHolds.resolve()
+      await blocked()
+    }
+    return Promise.allSettled([project, ownWrite()])
+  }
+
+  test('one that holds the person’s row is not ended by a disconnection of the package’s own', async () => {
+    await addPeople('anna')
+    await connect('anna', 11)
+
+    const outcomes = await against(() => make(otherDb).unlink('anna'))
+
+    expect(outcomes.map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled'])
+    expect([await columns(), await linked()]).toEqual([{ anna: null }, []])
+  })
+
+  test('nor by a press of «Старт»', async () => {
+    await addPeople('anna')
+    const update = message(11, await invite('anna'))
+
+    const outcomes = await against(() => make(otherDb).handle(update))
+
+    expect(outcomes.map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled'])
+    expect([await columns(), await linked()]).toEqual([{ anna: '22' }, ['anna 22']])
+  })
+
+  test('the other order, the link first and the row after, is waited out', async () => {
+    await addPeople('anna')
+    await connect('anna', 11)
+    let own: Promise<unknown> | undefined
+
+    await db.transaction(async (tx) => {
+      await telegram.link('anna', 22, tx)
+      own = make(otherDb).unlink('anna')
+      await blocked()
+      await tx.update(users).set({ telegramId: '22' }).where(eq(users.id, 'anna'))
+    })
+    await own
+
+    expect([await columns(), await linked()]).toEqual([{ anna: null }, []])
+  })
+
+  test('a message sent inside one that has just changed the link does not hang it', async () => {
+    await addPeople('anna')
+    await connect('anna', 11)
+
+    const outcome = await db.transaction(async (tx) => {
+      await telegram.unlink('anna', tx)
+      return Promise.race([telegram.send('anna', 'x'), Bun.sleep(5_000).then(() => 'hung')])
+    })
+
+    expect(outcome).toBe('sent')
+  })
+})
+
+describe('what the review found', () => {
+  test('a chat the project keeps on one row only is refused to a second login in words, and its link is used up', async () => {
+    await addPeople('anna', 'boris')
+    await database.client`create unique index users_chat on users (telegram_id)`
+    try {
+      await connect('anna', 11)
+      const update = message(11, await invite('boris'))
+
+      expect(await webhook(update)).toBe(200)
+
+      const [row] = await database.client`select count(*)::int as n from nuxt_stack_telegram.invites`
+      expect([await linked(), row!.n, said().at(-1)]).toEqual([['anna 11'], 0, '11 taken'])
+      await expect(telegram.link('boris', 11)).rejects.toMatchObject({ status: 409 })
+    } finally {
+      await database.client`drop index users_chat`
+    }
+  })
+
+  test('of two chats a working one beats a stopped one', async () => {
+    await addPeople('a', 'b', 'c', 'd')
+    const stopped = async (person: string, chat: number) => {
+      await telegram.link(person, chat)
+      await telegram.send(person, 'x')
+      await telegram.handle(member(chat, 'kicked'))
+    }
+    await telegram.link('a', 1)
+    await telegram.send('a', 'x')
+    await stopped('b', 2)
+    await telegram.move('b', 'a')
+    await telegram.link('c', 3)
+    await telegram.send('c', 'x')
+    await stopped('d', 4)
+    await telegram.move('c', 'd')
+
+    expect(await linked()).toEqual(['a 1', 'd 3'])
+  })
+
+  test('of two chats connected at one moment the receiving login keeps its own', async () => {
+    await addPeople('a', 'b')
+    await database.client`
+      insert into nuxt_stack_telegram.links (person, chat, linked_at) values ('b', '2', '2026-01-01'), ('a', '1', '2026-01-01')`
+
+    await telegram.move('a', 'b')
+
+    expect(await linked()).toEqual(['b 2'])
+  })
+
+  test('a merge and a press of «Старт» by the receiving login go one after another', async () => {
+    await addPeople('anna', 'boris')
+    await connect('anna', 11)
+    const update = message(12, await invite('boris'))
+    let merge: Promise<void> | undefined
+    beforeSave = async () => {
+      beforeSave = undefined
+      merge = make(otherDb).move('anna', 'boris')
+      await blocked()
+    }
+
+    await telegram.handle(update)
+    await merge
+
+    const column = await columns()
+    expect([column.anna, (await linked()).length]).toEqual([null, 1])
+    expect(await linked()).toEqual([`boris ${column.boris!}`])
+  })
+
+  test('a link that is dead is told to be dead, also in a chat that serves another login', async () => {
+    await addPeople('anna', 'boris')
+    await connect('anna', 11)
+    const start = await invite('boris')
+    await database.client`update nuxt_stack_telegram.invites set expires_at = now() - interval '1 second'`
+
+    await telegram.handle(message(11, start))
+    await webhook(message(11, '/start of_the_former_kind'))
+
+    expect(said().slice(-2)).toEqual(['11 expired anna', '11 expired anna'])
+  })
+
+  test('a disconnection says goodbye only when the chat serves nobody any more', async () => {
+    await addPeople('anna', 'boris')
+    await connect('anna', 11)
+    await connect('boris', 11)
+    const disconnect = async (person: string) => {
+      const before = api.requests.length
+      await app.request('/api/telegram/link', { method: 'DELETE', headers: { cookie: `user=${person}` } })
+      await api.received(before + 1)
+    }
+
+    await disconnect('anna')
+    await disconnect('boris')
+
+    expect(said().slice(-2)).toEqual(['11 anna left, boris stay', '11 goodbye boris'])
+  })
+
+  test('a stopped bot stays known when the same number is written again', async () => {
+    await addPeople('anna')
+    await telegram.link('anna', 11)
+    await telegram.handle(member(11, 'kicked'))
+
+    await telegram.link('anna', 11)
+
+    expect((await telegram.read('anna')).state).toBe('blocked')
+    await telegram.link('anna', 12)
+    expect((await telegram.read('anna')).state).toBe('on')
+  })
+
+  test('a bare /start whose answer failed is answered when it comes again', async () => {
+    await addPeople('anna')
+    await connect('anna', 11)
+    const update = message(11, '/start')
+    await database.client`alter table nuxt_stack_telegram.links rename to links_gone`
+    try {
+      expect(await webhook(update)).toBe(500)
+    } finally {
+      await database.client`alter table nuxt_stack_telegram.links_gone rename to links`
+    }
+
+    expect(await webhook(update)).toBe(200)
+    expect(said().at(-1)).toBe('11 connected anna')
+  })
+
+  test('the chats of a portal’s own column are moved once, and brought to it once more after the pods of before are gone', async () => {
+    await addPeople('anna', 'boris', 'vera', 'gleb', 'dina')
+    const column = (person: string, chat: string | null) =>
+      database.client`update users set telegram_id = ${chat} where id = ${person}`
+    await column('anna', '1')
+    await column('boris', '2')
+    await column('vera', '3')
+    await column('gleb', '@gleb')
+    const from = 'select id as person, telegram_id as chat from users'
+    const migrate = () => telegramSchema({ from }).run(database.client, () => {})
+
+    await migrate()
+    expect(await linked()).toEqual(['anna 1', 'boris 2', 'vera 3'])
+
+    /* The pods of before still serve and write only the column: a disconnection, a new chat, a change. */
+    await column('boris', null)
+    await column('dina', '5')
+    await column('vera', '33')
+    /* A retry of the same rollout: nobody with the new code has served yet. */
+    await migrate()
+    expect(await linked()).toEqual(['anna 1', 'boris 2', 'vera 3'])
+
+    await telegram.served()
+    await migrate()
+    expect(await linked()).toEqual(['anna 1', 'dina 5', 'vera 33'])
+
+    /* From then on the column is the portal's alone: nothing is brought back. */
+    await telegram.unlink('anna')
+    await column('anna', '1')
+    await telegram.served()
+    await migrate()
+    expect(await linked()).toEqual(['dina 5', 'vera 33'])
   })
 })
 

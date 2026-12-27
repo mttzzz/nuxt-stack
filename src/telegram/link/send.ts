@@ -10,6 +10,7 @@ import { forEachPooled } from '../../storage/pooled.ts'
 import { clipHtml } from '../html.ts'
 import { BotApiError, callBotApi } from '../index.ts'
 import type { TelegramDatabase, TelegramLinkOptions } from './options.ts'
+import { PATIENCE } from './patience.ts'
 import { links } from './schema.ts'
 
 /** `none`: there is no chat of this person, or no bot here. `blocked`: the person has stopped the bot. */
@@ -77,14 +78,18 @@ export function createSender<Db extends TelegramDatabase>({ db, bot, changed }: 
         .from(links)
         .where(eq(links.chat, chat))
       if (rows.length === 0) return
-      await db
-        .update(links)
-        .set(
-          delivered
-            ? { ...delivered, deliveredAt: sql`now()`, blockedAt: null }
-            : { blockedAt: sql`coalesce(${links.blockedAt}, now())` },
-        )
-        .where(eq(links.chat, chat))
+      /* A message sent inside a transaction that has just changed the link would wait for that very transaction, for ever. */
+      await db.transaction(async (tx) => {
+        await tx.execute(PATIENCE)
+        await tx
+          .update(links)
+          .set(
+            delivered
+              ? { ...delivered, deliveredAt: sql`now()`, blockedAt: null }
+              : { blockedAt: sql`coalesce(${links.blockedAt}, now())` },
+          )
+          .where(eq(links.chat, chat))
+      })
       /* Those whose row in the profile looks different now. */
       const news = rows.filter((row) => (delivered ? !row.deliveredAt || row.blockedAt : !row.blockedAt))
       await signal(news.map(({ person }) => person))
