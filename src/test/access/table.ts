@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 
-import { tokenOf } from './body.ts'
+import { namedIn, tokenOf } from './body.ts'
 import { openJournal } from './journal.ts'
 import type { AccessRecords } from './records.ts'
 import { type ApiRoute, apiRoutes, CATCH_ALL, covers, keyOf, PATH_PARAMETER, routeEntries } from './routes.ts'
@@ -81,8 +81,8 @@ export interface AccessTableOptions<Role extends string = string> {
    * whatever it is called in the answer. An exception is a line of `allowed`: `'GET /api/phone sip_accounts.password'`.
    */
   secrets?: readonly string[]
-  /** Bodies not derived automatically: JSON, `FormData`, query params for reads.
-   * Also how a route under the `[...all].ts` catch-all is named. */
+  /** Bodies not derived automatically: JSON, `FormData`, bytes (a `Blob`, whose type is the `content-type`, or a `Uint8Array`), query
+   * params for reads. Also how a route under the `[...all].ts` catch-all is named. The routes of the package's own parts need none. */
   bodies?: Readonly<Record<string, unknown>>
   /**
    * Records of the path for single endpoints, keyed like `bodies`, by the name of the parameter:
@@ -175,7 +175,7 @@ function checkButtons({ results, flags, settled }: Walk, buttons: Readonly<Recor
           result.role === role &&
           keyOf(endpoint) === key &&
           shot.button === probe &&
-          token.test(JSON.stringify([shot.address, shot.body])) &&
+          token.test(namedIn(shot.address, shot.body)) &&
           /* Anything else foreign in the request is a reason of its own to refuse. */
           shot.foreign.every(({ value }) => value === id)
         if (!isAbout || isOpen === undefined || isOpen === isShown) continue

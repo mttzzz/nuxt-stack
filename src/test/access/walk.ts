@@ -5,16 +5,19 @@ import {
   type Answer,
   contentOf,
   findBody,
+  isRaw,
   isWellFormed,
   knownFields,
   knownFilters,
   type Leaf,
   leavesOf,
+  namedIn,
   refusalOf,
   withValue,
   writtenFields,
 } from './body.ts'
 import type { Change, Journal } from './journal.ts'
+import { openParts } from './parts.ts'
 import {
   type AccessRecords,
   createRecords,
@@ -286,6 +289,17 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
   if (absent.length > 0) throw new Error(`personal: no person in the database has ${absent.join(', ')}`)
   /* After the personal marks: a column may be both. */
   const secrets = createSecrets(await journal.secrets(options.secrets ?? []), [...everyone, ...records.ids])
+  /* Whoever stands in the table of the signed-in is a person too: `self` puts the caller in their place, and a part's route names one. */
+  const persons = new Set<string | undefined>([...everyone, ...(await journal.persons(everyone, records.ids))])
+  /* Before the log starts: what the parts seed stays until the end. */
+  const parts = await openParts({
+    sql: journal.sql,
+    routes,
+    ids: Object.fromEntries(Object.entries(people).map(([role, { id }]) => [role, id])),
+    records: options.records,
+    persons,
+    ask: (role, address) => call(role, 'GET', { address, body: {} }),
+  })
   await journal.keep()
 
   async function call(role: string, method: string, { address, body }: Target): Promise<Answer> {
@@ -296,7 +310,9 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
       for (const [name, value] of Object.entries(body as Fields)) {
         for (const item of [value].flat()) url.searchParams.append(name, String(item))
       }
-    } else if (body instanceof FormData) {
+    } else if (isRaw(body)) {
+      /* A form and a blob name their type themselves. */
+      if (body instanceof Uint8Array) headers.set('content-type', 'application/octet-stream')
       init.body = body
     } else {
       headers.set('content-type', 'application/json')
@@ -318,8 +334,8 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
   }
   /** Sends the request and restores the database. Reads run in parallel, so which of them wrote
    * which row cannot be told. */
-  async function send(role: string, route: ApiRoute, target: Target): Promise<Outcome> {
-    const answer = await call(role, route.method, target)
+  async function send(role: string, route: ApiRoute, { address, body }: Target): Promise<Outcome> {
+    const answer = await call(role, route.method, { address: parts.addressFor(role, address), body })
     return { answer, changes: isReading(route) ? [] : await journal.take() }
   }
 
@@ -339,7 +355,7 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
 
   /** Fields the endpoint can do without but knows. */
   async function optionalOf(role: string, route: ApiRoute, { address, body }: Target, answer: Answer): Promise<Places> {
-    if (!isFields(body) || Array.isArray(body) || body instanceof FormData) return { places: [], unclear: [] }
+    if (!isFields(body) || Array.isArray(body) || isRaw(body)) return { places: [], unclear: [] }
     const ask = async (candidate: unknown): Promise<Answer> =>
       (await send(role, route, { address, body: candidate })).answer
     const inBody = (leaf: Leaf): Place => ({ ...leaf, body })
@@ -415,8 +431,6 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
     })
   }
 
-  /* Whoever stands in the table of the signed-in is a person too: `self` puts the caller in their place. */
-  const persons = new Set<string | undefined>([...everyone, ...(await journal.persons(everyone, records.ids))])
   /** The request about a record of one's own, with the caller where a person stands. */
   function selfShot(route: ApiRoute, parameters: readonly Parameter[], places: readonly Place[], own: Shot): Shot {
     let at = 0
@@ -442,30 +456,34 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
    * A string is why there is no point calling it at all. */
   async function prepare(route: ApiRoute): Promise<Endpoint | string> {
     const overrides = params[keyOf(route)] ?? {}
+    const part = parts.of(route)
     const parameters = [...route.route.matchAll(PATH_PARAMETER)].map(({ index, groups }) => {
       const [path, name] = [route.route.slice(0, index), groups?.name ?? '']
       /* What is named for this endpoint replaces the records of the kind label by label. */
       const override = overrides[name]
-      const kind = records.ofParameter(path, name)
+      const kind = part?.records?.[name] ?? records.ofParameter(path, name)
       return { path, name, records: { ...kind, ...(override === undefined ? {} : recordsOf(override)) } }
     })
     const unknown = parameters.find((param) => param.records.own === undefined)
     if (unknown) return `record not described: ${unknown.path}:${unknown.name}`
 
     const { address } = addressShots(route, parameters, undefined).own
-    let body: unknown = bodies[keyOf(route)] ?? {}
+    let body: unknown = bodies[keyOf(route)] ?? part?.body ?? {}
     let refusal: Answer | undefined
     for (const role of roles) {
       const ask = async (candidate: unknown): Promise<Answer> =>
         (await send(role, route, { address, body: candidate })).answer
-      const found =
-        body instanceof FormData ? { body, answer: await ask(body) } : await findBody(ask, records.ownOf, names, body)
+      const found = isRaw(body) ? { body, answer: await ask(body) } : await findBody(ask, records.ownOf, names, body)
       ;({ body } = found)
       const { status } = found.answer
       if (status === 0) return `no answer within ${TIMEOUT_MS / 1000} s`
       if (status < 400) {
-        const { places, unclear } = await optionalOf(role, route, { address, body }, found.answer)
-        const own = body instanceof FormData ? [] : leavesOf(body).map((leaf) => ({ ...leaf, body }))
+        /* A part's body holds no record of the project, and a raw one has no fields: nothing to swap or to probe. */
+        const holdsNoRecords = part !== undefined || isRaw(body)
+        const { places, unclear } = holdsNoRecords
+          ? { places: [], unclear: [] }
+          : await optionalOf(role, route, { address, body }, found.answer)
+        const own = holdsNoRecords ? [] : leavesOf(body).map((leaf) => ({ ...leaf, body }))
         const all = [...own, ...places]
         const endpoint = endpointOf(route, parameters, body, { places: all, unclear }, records)
         const more = probesOf(route, endpoint.shots)
@@ -486,14 +504,17 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
     const sent = shot.isSelf
       ? {
           address: shot.address.replaceAll(SELF, encodeURIComponent(me!.id)),
-          body: JSON.parse(JSON.stringify(shot.body).replaceAll(SELF, me!.id)) as unknown,
+          body: isRaw(shot.body)
+            ? shot.body
+            : (JSON.parse(JSON.stringify(shot.body).replaceAll(SELF, me!.id)) as unknown),
         }
       : shot
     const outcome = await send(role, endpoint, sent)
     const { status, text, json, cookies = '' } = outcome.answer
     const isAnswered = status > 0 && status < 400
     const writes = new Set(me?.writes)
-    const visible = new Set([...(me?.reads ?? []), ...writes])
+    const part = parts.of(endpoint)
+    const visible = new Set([...(me?.reads ?? []), ...writes, ...(part?.readers?.has(role) ? ['foreign'] : [])])
     /* A person is not foreign to themselves, even if their record has a label; neither is what the endpoint takes for its own record. */
     const marks = records.marks.filter(({ value }) => value !== me?.id && !endpoint.ownIds.includes(value))
     const foreign = shot.foreign.filter(({ value }) => value !== me?.id)
@@ -547,9 +568,9 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
 
     const seen = new Set<string>()
     if (isAnswered) {
-      const request = JSON.stringify([sent.address, sent.body])
-      for (const { token, label } of marks) {
-        if (!token.test(text) || token.test(request)) continue
+      const request = namedIn(sent.address, sent.body)
+      for (const { token, label, value } of marks) {
+        if (!token.test(text) || token.test(request) || part?.authors?.has(value)) continue
         if (foreign.length === 0) seen.add(label)
         if (!visible.has(label) && !isNamed(label)) report(`shows ${label}`, [label])
       }
@@ -563,7 +584,7 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
     }
     secrets.see(status, text, cookies)
     /* A secret counts in any answer, a refusal too. */
-    for (const name of secrets.find(text, outcome.changes, sent.body, cookies)) {
+    for (const name of secrets.find(text, outcome.changes, isRaw(sent.body) ? undefined : sent.body, cookies)) {
       seen.add(name)
       problems.set(name, { text: `shows ${name}`, field: name, labels: [], isSecret: true })
     }
@@ -587,7 +608,10 @@ export async function walk(options: AccessTableOptions, routes: readonly ApiRout
   const missed = new Map<string, string>()
   const skipped = routeEntries('skip', Object.keys(skip), routes)
   async function visitAll(route: ApiRoute): Promise<void> {
-    const reason = skip[closest(skipped, route)?.key ?? '']
+    /* A part's reason not to call stands until the project gives a body of its own. */
+    const reason =
+      skip[closest(skipped, route)?.key ?? ''] ??
+      (bodies[keyOf(route)] === undefined ? parts.of(route)?.skip : undefined)
     const isVague = route.method === '*' || CATCH_ALL.test(route.route)
     const endpoint =
       reason ?? (isVague ? 'answers for many routes: name in bodies the ones to check' : await prepare(route))

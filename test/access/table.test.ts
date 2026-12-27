@@ -85,6 +85,7 @@ const SETUP: Setup = {
   bodies: {
     'PUT /api/branches/:id/price-list': { fileUrl: 'https://files.example.com/branches/b-own/price.pdf' },
     'POST /api/profile/photo': FILE,
+    'PUT /api/profile/signature': new Blob([Uint8Array.of(0x89, 0x50)], { type: 'image/png' }),
     'POST /api/auth/update-user': { name: 'Новое имя' },
   },
   allowed: {
@@ -255,7 +256,7 @@ async function contents(): Promise<string> {
 
 test('целый портал: таблица молчит и отдаёт строку на ручку', async () => {
   expect(await tableOf()).toMatchInlineSnapshot(`
-    "Endpoints 48, not checked 3, without a valid request 4, fields not described 4
+    "Endpoints 49, not checked 3, without a valid request 4, fields not described 4
 
     * /api/auth/** — not checked: answers for many routes: name in bodies the ones to check
     POST /api/auth/update-user — open: master, manager, expert, admin
@@ -289,6 +290,7 @@ test('целый портал: таблица молчит и отдаёт ст�
     POST /api/profile/photo — open: master, manager, expert, admin
     POST /api/profile/sessions/end-others — open: master, manager, expert, admin
     POST /api/profile/sessions/renew — open: master, manager, expert, admin
+    PUT /api/profile/signature — open: master, manager, expert, admin
     GET /api/reports/export — open: admin
     GET /api/reports/sheet — open: manager, admin
     DELETE /api/rooms/:id — own: manager, admin; foreign: admin
@@ -345,6 +347,13 @@ test('a select of a kind that is not described is named', async () => {
   const { client: _client, ...records } = SETUP.records
   const table = await tableOf([], { records, allowed: {}, buttons: { canBan: 'POST /api/users/:id/ban' } })
   expect(table).toContain('\nGET /api/selects/clients — open: master, admin; not described: selectedIds\n')
+})
+
+test('a body given as bytes goes as it is, typed as an octet stream', async () => {
+  const bodies = { ...SETUP.bodies, 'PUT /api/profile/signature': Uint8Array.of(0x89, 0x50) }
+  expect(await tableOf([], { bodies })).toContain(
+    '\nPUT /api/profile/signature — open: master, manager, expert, admin\n',
+  )
 })
 
 test('a button is not judged on a record that already holds what it sets: sending it again changes nothing', async () => {

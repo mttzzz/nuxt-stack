@@ -16,6 +16,14 @@ export interface Answer {
   /** The body is neither text nor JSON: an export, a picture. */
   isOpaque?: boolean
 }
+
+/** A body sent as it is, a form or bytes: it has no fields to learn from refusals or to swap. */
+export const isRaw = (body: unknown): body is FormData | Blob | Uint8Array<ArrayBuffer> =>
+  body instanceof FormData || body instanceof Blob || body instanceof Uint8Array
+
+/** What of a request can name a record. Not bytes: their numbers would pass for ids. */
+export const namedIn = (address: string, body: unknown): string =>
+  isRaw(body) ? address : JSON.stringify([address, body])
 type Send = (body: unknown) => Promise<Answer>
 export type Path = readonly PropertyKey[]
 export interface Leaf {

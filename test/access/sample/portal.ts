@@ -717,6 +717,18 @@ export function createPortal(
           return updateMe(me(event), { image: `${BUCKET}/photos/${newId()}` })
         }),
       )
+      /* A signature is sent as its bytes: a form would not do. */
+      .put(
+        '/api/profile/signature',
+        defineAuthenticatedEventHandler(async (event) => {
+          const type = event.req.headers.get('content-type') ?? ''
+          const bytes = new Uint8Array(await event.req.arrayBuffer())
+          if (!['image/png', 'application/octet-stream'].includes(type) || bytes[0] !== 0x89) {
+            throw badRequestAppError('Это не подпись')
+          }
+          return { size: bytes.length }
+        }),
+      )
       .post(
         '/api/profile/sessions/end-others',
         defineAuthenticatedEventHandler(async ({ context: { user, session } }) => {

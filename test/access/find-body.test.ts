@@ -3,7 +3,15 @@ import { describe, expect, test } from 'bun:test'
 import { defineHandler, H3, readValidatedBody } from 'nitro/h3'
 import { z } from 'zod'
 
-import { type Answer, fieldOf, findBody, knownFields, knownFilters, refusalOf } from '../../src/test/access/body.ts'
+import {
+  type Answer,
+  fieldOf,
+  findBody,
+  knownFields,
+  knownFilters,
+  namedIn,
+  refusalOf,
+} from '../../src/test/access/body.ts'
 
 /* The body is built up from the refusals of a real schema, in the form the server returns them. */
 
@@ -146,6 +154,11 @@ test('отказ — одной строкой и словами схемы, а 
     '500 "{ "error": true, "status": 500 }"',
   )
   expect(refusalOf({ status: 409, text: '{}', json: { message: 'Уже закрыт' } })).toBe('409 "Уже закрыт"')
+})
+
+test('bytes of a body name no record: their positions are numbers too', () => {
+  expect(namedIn('/api/files/1', new Uint8Array(6_000))).toBe('/api/files/1')
+  expect(namedIn('/api/files', { fileId: '5002' })).toContain('5002')
 })
 
 test('id внутри объекта и списка называет то, в чём он лежит', () => {

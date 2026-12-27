@@ -121,6 +121,20 @@ POST /api/sync — not checked: ходит в чужую службу
 - **The library's select** is also asked with `selectedIds` of a foreign record. The kind is the one the route names, or the one whose own
   record it answers with; `not described: selectedIds` — none of the described kinds.
 
+## The package's own parts
+
+The routes of `/avatars` and `/voice` need nothing: the table knows their records and bodies, puts a picture, messages, files and a launch of
+its own into their tables for the run, and takes them away with everything else.
+
+- `/api/avatars/of/:owner` takes the records of `user` — else of the first kind whose own and `foreign` records are rows of the people's
+  table — with all their labels, so `mayEdit` is checked like any other right: a role that may change another's picture lists the label in
+  `writes`. A picture is seen by every signed-in person, so `/api/avatars/:file` asks for one.
+- A message and a file of `/voice` are one's own for each role, another person's for everyone; those who answer (`GET /api/voice/inbox`
+  lets them in) may read anyone's file. The team's routes take any message. Without a storage on the stand, the routes of files answer 404.
+- `PUT /api/voice/relay` is not called.
+
+What the project writes about such a route — `params`, `bodies`, `skip` — still wins.
+
 ## Bodies
 
 The body is put together from the schema's refusals: the endpoint itself says what is missing. Optional fields with ids and files are found the same way, and for an endpoint without
@@ -130,6 +144,7 @@ a schema — by what reached the database. What could not be put together, write
 bodies: {
   'POST /api/invoices': { unp: '191234567' }, // the rest is filled in automatically
   'POST /api/profile/photo': form, // FormData
+  'PUT /api/profile/signature': new Blob([png], { type: 'image/png' }), // bytes; a `Uint8Array` goes as `application/octet-stream`
   'GET /api/reports/sales': { month: '2026-01' }, // for a read — parameters
   'POST /api/auth/update-user': { name: 'Новое имя' }, // an endpoint under the `[...all].ts` catch-all: the build does not see them
 },
