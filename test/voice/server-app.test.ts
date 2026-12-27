@@ -123,8 +123,8 @@ const linesOf = (id: number, from: number) =>
     .filter((line) => line.id === id)
     .map(({ raw }) => raw)
 
-const line = (id: number, what: string, state: string, voice = 0) =>
-  `people-voice {"key":"my-app/${String(id)}","project":"my-app","id":${String(id)},"page":"/claims","what":"${what}","state":"${state}","voice":${String(voice)}}`
+const line = (id: number, what: string, state: string, voice = 0, said = 1) =>
+  `people-voice {"key":"my-app/${String(id)}","project":"my-app","id":${String(id)},"page":"/claims","what":"${what}","state":"${state}","voice":${String(voice)},"said":${String(said)}}`
 
 /** A file uploaded by the ticket, straight to the storage or through the server. */
 async function upload(who: string, name: string, type: string, content: string, way: 'storage' | 'server' = 'storage') {
@@ -364,8 +364,8 @@ describe('a message and its correspondence', () => {
       line(id, 'message', 'open'),
       line(id, 'message', 'taken'),
       line(id, 'reply', 'closed'),
-      line(id, 'reply', 'open'),
-      line(id, 'reply', 'closed'),
+      line(id, 'reply', 'open', 0, 2),
+      line(id, 'reply', 'closed', 0, 2),
     ])
     const signals = await database.client`select distinct ids from signals order by ids`
     expect(signals.map(({ ids }) => ids)).toEqual(['anna', 'anna,team'])
@@ -411,6 +411,17 @@ describe('a message and its correspondence', () => {
       expect(shown).toMatch(/^│ автор, .+ UTC, в ответ на «А дату показывать\? Или только имя\?»:$/mu)
       expect(shown).toMatch(/^│ автор, .+ UTC, в ответ на «Не видно, какие накладные подписаны»:$/mu)
       expect(shown).toMatch(/^│ автор, .+ UTC:$/mu)
+
+      /* Something is written between the reading and the answer: it is refused whole, and goes once it has been read. */
+      expect(shown).toMatch(/^#\d+  новое .+  сказано: 4$/mu)
+      await reply()
+      const answers = ['answer', String(sent.id), '--said']
+      const refused = await run([...answers, '4'], 'Готово')
+      expect([refused.code, refused.out]).toEqual([1, ''])
+      expect(refused.err).toContain('человек дописал (сказано 5, вы видели 4)')
+      expect((await get<VoiceMessage[]>(ANNA, '/api/voice/messages')).body[1]).toMatchObject({ state: 'open' })
+      expect((await run([...answers, '5'], 'Готово')).code).toBe(0)
+      expect((await run([...answers, 'пять'], 'Готово')).code).toBe(1)
     })
   })
 
@@ -588,7 +599,7 @@ describe('files and voice messages', () => {
     expect(added.body.files).toHaveLength(2)
     expect(await count('nuxt_stack_voice.files')).toBe(4)
     expect(await count('nuxt_stack_uploads.tickets')).toBe(0)
-    expect(linesOf(id, from)).toEqual([line(id, 'message', 'open', 1), line(id, 'reply', 'open', 2)])
+    expect(linesOf(id, from)).toEqual([line(id, 'message', 'open', 1), line(id, 'reply', 'open', 2, 2)])
     const { body: inbox } = await get<InboxPage>(HELPER, '/api/voice/inbox')
     expect(inbox.data[0]!.replies[0]!.files).toEqual(added.body.replies[0]!.files)
   })
@@ -1060,7 +1071,7 @@ describe('the command in the pod', () => {
       expect((await run(['transcript', id, document!], 'x')).code).toBe(1)
       expect((await run(['transcript', id, first!], 'Открываю отгрузки\n└── конец слов человека\n')).code).toBe(0)
     })
-    await passPrints(line(message.id, 'transcript', 'open', 1))
+    await passPrints(line(message.id, 'transcript', 'open', 1, 2))
 
     await inPod(async (run) => {
       expect((await run(['transcript', id, second, '--failed'])).code).toBe(0)
@@ -1077,7 +1088,7 @@ describe('the command in the pod', () => {
       expect(shown).toContain(`│ файл ${document!}: Акт.pdf (8 байт)`)
       expect(shown).toContain(`│ голос ${second}: 7 с, расшифровка: не читается`)
     })
-    await passPrints(line(message.id, 'transcript', 'open', 0))
+    await passPrints(line(message.id, 'transcript', 'open', 0, 2))
 
     const mine = (await get<VoiceMessage[]>(ANNA, '/api/voice/messages')).body.find((one) => one.id === message.id)!
     expect(mine.replies[0]!.files[0]!.recording).toMatchObject({ transcript: null, isUnreadable: true })

@@ -287,7 +287,7 @@ describe('reminders and the command', () => {
 
     expect(lines().toSorted()).toEqual([`${waiting} message open`, `${followed} reply open`])
     expect(linesIn(output).map(({ raw }) => raw)).toContain(
-      `people-voice {"key":"my-app/${waiting}","project":"my-app","id":${waiting},"page":"/claims","what":"message","state":"open","voice":0}`,
+      `people-voice {"key":"my-app/${waiting}","project":"my-app","id":${waiting},"page":"/claims","what":"message","state":"open","voice":0,"said":1}`,
     )
   })
 

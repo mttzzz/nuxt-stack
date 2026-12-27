@@ -397,12 +397,22 @@ async function waitingOf(db: VoiceDatabase, ids: number[]): Promise<Map<number, 
   return new Map(rows.map(({ id, count }) => [id, count]))
 }
 
+/** How many replies of the author each message has. */
+async function repliesOf(db: VoiceDatabase, ids: number[]): Promise<Map<number, number>> {
+  const rows = await db
+    .select({ id: replies.messageId, count: sql<number>`count(*)::int` })
+    .from(replies)
+    .where(and(inArray(replies.messageId, ids), eq(replies.isTeam, false)))
+    .groupBy(replies.messageId)
+  return new Map(rows.map(({ id, count }) => [id, count]))
+}
+
 /** Prints the line of each change, after its commit. */
-export async function announce(db: VoiceDatabase, changes: readonly Omit<Change, 'voice'>[]): Promise<void> {
+export async function announce(db: VoiceDatabase, changes: readonly Omit<Change, 'voice' | 'said'>[]): Promise<void> {
   if (changes.length === 0) return
-  const waiting = await waitingOf(
-    db,
-    changes.map(({ id }) => id),
-  )
-  for (const change of changes) printLine({ ...change, voice: waiting.get(change.id) ?? 0 })
+  const ids = changes.map(({ id }) => id)
+  const [waiting, added] = await Promise.all([waitingOf(db, ids), repliesOf(db, ids)])
+  for (const change of changes) {
+    printLine({ ...change, voice: waiting.get(change.id) ?? 0, said: 1 + (added.get(change.id) ?? 0) })
+  }
 }

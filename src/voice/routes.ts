@@ -208,7 +208,7 @@ export function createRoutes<Db extends VoiceDatabase>({
     if (added !== undefined) {
       /* Nothing of a new message has been read yet. */
       const voice = body.files.filter((file) => file.recording).length
-      printLine({ id: added, path: body.path, what: 'message', state: 'open', voice })
+      printLine({ id: added, path: body.path, what: 'message', state: 'open', voice, said: 1 })
       await signal(changed, [person, 'team'])
     }
     return ownMessage(db, message)

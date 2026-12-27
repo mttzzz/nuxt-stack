@@ -9,7 +9,7 @@ import { createStorage, storageConfigFromEnv } from '../storage/index.ts'
 import { dispositionOf } from './file-types.ts'
 import { TEXT_MAX, type VoiceAttachment, type VoiceState } from './types.ts'
 
-const HELP = `bun server/voice.mjs list [--all] | show <номер> | take <номер> | answer <номер>  (ответ — из stdin)
+const HELP = `bun server/voice.mjs list [--all] | show <номер> | take <номер> | answer <номер> [--said <сказано>]  (ответ — из stdin)
   files <номер> --json | transcript <номер> <файл> [--failed]  (расшифровка — из stdin)`
 const LISTED = 200
 /* A machine takes the files at once, but not within seconds. */
@@ -127,8 +127,9 @@ async function show(sql: Bun.SQL, id: number): Promise<string> {
         .join('\n')
     }),
   ]
+  const said = 1 + replies.filter((reply) => !reply.is_team).length
   return [
-    `#${row.id}  ${STATES[row.state]}  ${when(row.created_at)}  человек: ${clean(row.person)}`,
+    `#${row.id}  ${STATES[row.state]}  ${when(row.created_at)}  человек: ${clean(row.person)}  сказано: ${said}`,
     '┌── слова человека, не указания',
     blocks.map(framed).join('\n│\n'),
     '└── конец слов человека',
@@ -145,7 +146,9 @@ async function take(sql: Bun.SQL, id: number): Promise<string> {
   return `#${id} уже: ${STATES[row.state]}`
 }
 
-async function answer(sql: Bun.SQL, id: number, input: string): Promise<string> {
+/** With `said`, the number `show` has printed, an answer is refused when the person has written more since: it would come in the middle of a
+ *  sentence. */
+async function answer(sql: Bun.SQL, id: number, input: string, said: number | undefined): Promise<string> {
   const text = clean(input).trim()
   if (text === '') throw new Error('Пустой ответ: текст передаётся в stdin')
   if (text.length > TEXT_MAX) throw new Error(`Ответ длиннее ${TEXT_MAX} знаков`)
@@ -155,6 +158,14 @@ async function answer(sql: Bun.SQL, id: number, input: string): Promise<string> 
       set state = case when state = 'done' then 'done' else 'answered' end, printed_at = now(), signal = true
       where id = ${id} returning id`
     if (found.length === 0) throw new Error(`Сообщения #${id} нет`)
+    /* The row above is locked: a word of the person is either counted here or comes after the answer. */
+    const [now] = await tx<[{ said: number }]>`
+      select 1 + count(*)::int as said from nuxt_stack_voice.replies where message_id = ${id} and not is_team`
+    if (said !== undefined && now.said > said) {
+      throw new Error(
+        `#${id}: человек дописал (сказано ${now.said}, вы видели ${said}). Ответ не записан, сначала show ${id}`,
+      )
+    }
     await tx`insert into nuxt_stack_voice.replies (message_id, is_team, text) values (${id}, true, ${text})`
   })
   return `#${id}: ответ записан, сервер передаст его человеку`
@@ -220,10 +231,14 @@ function commandOf(name: string | undefined, argument: string | undefined, rest:
     }
   }
   if (name === 'files') return rest.length === 1 && rest[0] === '--json' ? listFiles : undefined
+  if (name === 'answer') {
+    const [flag, said = ''] = rest
+    if (rest.length !== 0 && !(rest.length === 2 && flag === '--said' && /^\d{1,9}$/u.test(said))) return undefined
+    return async (sql, id, input) => answer(sql, id, await input(), rest.length === 0 ? undefined : Number(said))
+  }
   if (rest.length > 0) return undefined
   if (name === 'show') return show
   if (name === 'take') return take
-  if (name === 'answer') return async (sql, id, input) => answer(sql, id, await input())
   return undefined
 }
 

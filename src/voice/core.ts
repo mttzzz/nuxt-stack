@@ -116,10 +116,13 @@ export interface Change {
   state: VoiceState
   /** Recordings of the message and its replies that nobody has read yet. */
   voice: number
+  /** How many times the person has written in it, the first message among them: it never falls, so whoever reads the log tells a new word
+   *  from an hourly repeat. */
+  said: number
 }
 
 /* A plain line, not a logger call: the form is read by a machine, and it never carries a word, a name or an address of a person. */
-export function printLine({ id, path, what, state, voice }: Change): void {
+export function printLine({ id, path, what, state, voice, said }: Change): void {
   const { project } = build
   const line = {
     key: `${project}/${String(id)}`,
@@ -129,6 +132,7 @@ export function printLine({ id, path, what, state, voice }: Change): void {
     what,
     state: state === 'open' || state === 'taken' ? state : 'closed',
     voice,
+    said,
   }
   process.stdout.write(`people-voice ${JSON.stringify(line)}\n`)
 }

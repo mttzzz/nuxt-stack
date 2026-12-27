@@ -61,7 +61,7 @@ export async function openVoiceDatabase(number: number): Promise<VoiceTestDataba
 /** The lines of the log that the project's session reads, parsed. */
 export const linesIn = (
   output: string,
-): { id: number; what: string; state: string; page: string; voice: number; raw: string }[] =>
+): { id: number; what: string; state: string; page: string; voice: number; said: number; raw: string }[] =>
   output
     .split('\n')
     .filter((line) => line.startsWith('people-voice '))

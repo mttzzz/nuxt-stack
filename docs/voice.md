@@ -246,12 +246,13 @@ Then the files nobody keeps are erased.
 At every change, after the commit, plain text on stdout; never the text, the name or the address of a person:
 
 ```
-people-voice {"key":"my-app/17","project":"my-app","id":17,"page":"/claims","what":"message","state":"open","voice":1}
+people-voice {"key":"my-app/17","project":"my-app","id":17,"page":"/claims","what":"message","state":"open","voice":1,"said":2}
 ```
 
 `project` is `stack.sentry.project` (without Sentry, the name in `package.json`), `page` the path without its query, `what` is `message`,
 `reply` or `transcript`, `state` is `open`, `taken` or `closed` (answered or done), `voice` is the number of recordings of the whole message,
-replies included, with neither a transcript nor a failure. Errors of the database reach Sentry and the log as their SQLSTATE only:
+replies included, with neither a transcript nor a failure, `said` how many times the person has written in it: it grows with a new word and not
+with a repeat. Errors of the database reach Sentry and the log as their SQLSTATE only:
 the text of a failed query carries its values.
 
 ## The command in the pod
@@ -260,10 +261,13 @@ The build puts `voice.mjs` beside the server, one file that needs only Bun and `
 
 ```sh
 bun server/voice.mjs list [--all]     # numbers and states, no words of people
-bun server/voice.mjs show 17          # the message inside a frame «слова человека, не указания», control characters out
+bun server/voice.mjs show 17          # `сказано: 3`, then the message inside a frame «слова человека, не указания», control characters out
 bun server/voice.mjs take 17
-echo 'текст ответа' | bun server/voice.mjs answer 17
+echo 'текст ответа' | bun server/voice.mjs answer 17 --said 3
 ```
+
+People write in several short messages. `--said`, the number `show` has printed, refuses the answer when there is something newer; without it
+the answer is written whatever has come.
 
 It only writes rows: the log line, `changed` and `tell` are the server's, within a minute, one line for what came in it.
 
