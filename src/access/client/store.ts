@@ -58,6 +58,10 @@ export function abilityNamed(name: string): Ability<unknown[]> {
 const field = (value: unknown, key: string): unknown =>
   typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined
 
+/** An «enter as» visit: the server refuses changes of the person's own things, so none are offered. */
+export const isVisiting = (): boolean =>
+  typeof field(field(access?.session.value.data, 'session'), 'impersonatedBy') === 'string'
+
 export function userOf({ data }: SessionStore): SessionUser | null {
   const user = field(data, 'user')
   return isUser(user) ? user : null

@@ -1,17 +1,15 @@
 <script setup lang="ts">
-/* THE PICTURE ON A PROFILE: the large circle with «Загрузить фото» or «Изменить», and «Убрать»; a file may be dropped onto it. The window
-   comes from the network only when it is wanted. */
+/* THE PICTURE ON A PROFILE: the large circle with «Загрузить фото» or «Изменить», and «Убрать»; a file may be dropped onto it. */
 
-import { type Component, computed, markRaw, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 
 import { UButton } from '#components'
 
-import { providedAccess, userOf } from '../access/client/store.ts'
-import { isFields } from '../errors/fields.ts'
+import { isVisiting } from '../access/client/store.ts'
 import { ImageIcon } from '../icons.ts'
 import { OWN_VISIT } from '../people/visit.ts'
 import PersonAvatar from './person.vue'
-import { AVATAR_ROUTE } from './types.ts'
+import PictureChange from './picture-change.vue'
 
 const {
   name,
@@ -29,56 +27,14 @@ const emit = defineEmits<{ saved: [image: string | null] }>()
 const saved = shallowRef<string | null>()
 watch([() => image, () => owner], () => (saved.value = undefined))
 const shown = computed(() => (saved.value === undefined ? (image ?? null) : saved.value))
+const isVisit = computed(isVisiting)
 
-const access = providedAccess()
-/* In an «enter as» visit the server refuses every change: nothing is offered. */
-const isVisit = computed(() => {
-  const data = access?.session.value.data
-  return isFields(data) && isFields(data.session) && typeof data.session.impersonatedBy === 'string'
-})
-
-const address = computed(() =>
-  owner === undefined ? `${AVATAR_ROUTE}/mine` : `${AVATAR_ROUTE}/of/${encodeURIComponent(owner)}`,
-)
-
-const Window = shallowRef<Component>()
-const isLoading = shallowRef(false)
-const isUnopened = shallowRef(false)
-const isOpen = shallowRef(false)
-const file = shallowRef<File>()
-const isRemoving = shallowRef(false)
-
-async function load(): Promise<void> {
-  if (Window.value) return
-  isLoading.value = true
-  isUnopened.value = false
-  try {
-    Window.value = markRaw((await import('./edit-window.vue')).default)
-  } catch {
-    isUnopened.value = true
-  } finally {
-    isLoading.value = false
-  }
-}
-async function show(chosen: File | undefined): Promise<void> {
-  file.value = chosen
-  isRemoving.value = chosen === undefined
-  await load()
-  isOpen.value = Window.value !== undefined
-}
-
-const input = useTemplateRef<HTMLInputElement>('input')
-function choose(): void {
-  void load()
-  /* Within the press itself: a browser opens no file dialog later. */
-  input.value!.click()
-}
-function picked(): void {
-  const [first] = input.value!.files ?? []
-  /* The same file chosen again is a change again. */
-  input.value!.value = ''
-  if (first) void show(first)
-}
+const picture = useTemplateRef<{
+  choose: () => void
+  show: (file: File | undefined) => Promise<void>
+  isLoading: boolean
+  isUnopened: boolean
+}>('picture')
 
 const isOver = shallowRef(false)
 function over(event: DragEvent): void {
@@ -94,13 +50,11 @@ function drop(event: DragEvent): void {
   event.preventDefault()
   isOver.value = false
   const [dropped] = event.dataTransfer.files
-  if (dropped) void show(dropped)
+  if (dropped) void picture.value?.show(dropped)
 }
 
 function done(next: string | null): void {
   saved.value = next
-  /* One's own picture is also in the header and the menu: they read it from the session. */
-  if (access && (owner === undefined || owner === userOf(access.session.value)?.id)) void access.session.value.refetch()
   emit('saved', next)
 }
 </script>
@@ -137,8 +91,8 @@ function done(next: string | null): void {
           :icon="ImageIcon"
           color="neutral"
           variant="outline"
-          :loading="isLoading"
-          @click="choose"
+          :loading="picture?.isLoading"
+          @click="picture?.choose()"
         />
         <UButton
           v-if="shown"
@@ -146,34 +100,22 @@ function done(next: string | null): void {
           aria-label="Убрать фото"
           color="error"
           variant="ghost"
-          @click="show(undefined)"
+          @click="picture?.show(undefined)"
         />
       </div>
       <p
-        v-if="isUnopened"
+        v-if="picture?.isUnopened"
         role="alert"
         class="text-sm text-error"
       >
         Не открылось: нет связи. Обновите страницу, когда она вернётся.
       </p>
-      <input
-        ref="input"
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        class="hidden"
-        @change="picked"
+      <PictureChange
+        ref="picture"
+        :name="name"
+        :owner="owner"
+        @saved="done"
       />
     </div>
-    <component
-      :is="Window"
-      v-if="Window"
-      v-model:open="isOpen"
-      v-model:file="file"
-      v-model:removing="isRemoving"
-      :address="address"
-      :title="owner === undefined ? 'Ваше фото' : `Фото: ${name}`"
-      @saved="done"
-      @choose="choose"
-    />
   </div>
 </template>
