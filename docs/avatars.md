@@ -285,5 +285,9 @@ picture has moved is seen as initials there. A rollback shows initials for the m
 One transaction per person, so that uploads go on meanwhile. It can be run again: what is moved is skipped, and a picture the person has
 chosen or removed since is not touched.
 
+**The cut may change.** `put` keeps the whole picture and the circle shows it cut at 35 % from the top; former previews may have been cut
+otherwise (`position: 'attention'` of sharp, say), and a face lands elsewhere. Then make the preview once more exactly as before, take the
+window it was cut by, cut the original by that window and give `put` the square. Compare every photo with its former preview.
+
 **What an old tab still asks for.** It holds the old addresses of the bucket: keep the objects for a day or so, then delete them. It may still
 call the old upload of the project: answer it with a refusal in words («Обновите страницу») rather than keep two ways of writing the column.
