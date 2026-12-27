@@ -1,5 +1,6 @@
 import { withScope } from '@sentry/bun'
 
+import { isLockTimeout } from '../postgres/sql-state.ts'
 import { createTransientGate, isTransientPgError } from '../postgres/transient.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 /* From its own file, not from `/logger`: project unit tests replace that module with `createLogger` alone. */
@@ -39,15 +40,22 @@ function messageOf(value: unknown): string {
   }
 }
 
-/** Report of a failed start attempt, of the bus or of a queue consumer. */
+/* A planned switchover can leave the database without a replica for minutes: commits hang, and whoever starts meanwhile runs into the lock
+   limit of pg-boss. Elsewhere a lock timeout is a finding, so only the start is patient with it. */
+const START_QUIET_MS = 2 * 60_000
+
+/** Report of failed attempts of one start, of the bus or of a queue consumer. The silence is counted from the first passing failure, whatever
+ *  the gap to the next: an attempt waits for a lock up to a minute, and a gate that opens anew after a quiet minute would never speak. */
 export function createStartFailureReporter(what: string): (error: unknown, attempt: number, retryInMs: number) => void {
-  const isQuiet = createTransientGate()
+  let failingSince: number | undefined
   /* A broken start (foreign schema, wrong password) does not fix itself: we remind about it at most once every ten minutes. */
   const throttle = createLogThrottle(10 * 60_000)
   return (error, attempt, retryInMs) => {
     const text = messageOf(error)
     const fields = { attempt, retryInMs, error: text.slice(0, TEXT_MAX_CHARS) }
-    if (isTransientPgError(error) && isQuiet()) logger.info(`${what}, повтор`, fields)
+    const isPassing = isTransientPgError(error) || isLockTimeout(error)
+    if (isPassing) failingSince ??= Date.now()
+    if (isPassing && Date.now() - failingSince! < START_QUIET_MS) logger.info(`${what}, повтор`, fields)
     else if (throttle(text) !== undefined) logger.error(`${what}, повтор`, fields)
   }
 }

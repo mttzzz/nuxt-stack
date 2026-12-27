@@ -1,6 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
 import { EventEmitter } from 'node:events'
 
+import { SQL } from 'bun'
+
 import { attachBusLogging, createStartFailureReporter } from '../../src/jobs/logging.ts'
 import { captureLogs } from './logs.ts'
 
@@ -106,7 +108,7 @@ describe('события шины', () => {
   })
 })
 
-it('отчёт о старте: обрыв тих первую минуту, поломка другого рода громкая сразу, но не чаще раза в десять минут', () => {
+it('отчёт о старте: обрыв тих первые две минуты, поломка другого рода громкая сразу, но не чаще раза в десять минут', () => {
   const report = createStartFailureReporter('шина не стартовала')
   const fail = (ms: number, text: string): void => {
     at(ms)
@@ -121,8 +123,8 @@ it('отчёт о старте: обрыв тих первую минуту, п�
   ])
   expect(logs.of('error').map(({ error }) => error)).toEqual(['password authentication failed'])
 
-  fail(59_500, 'Connection closed')
-  fail(60_000, 'Connection closed')
+  fail(119_500, 'Connection closed')
+  fail(120_000, 'Connection closed')
   fail(630_000, 'password authentication failed')
 
   expect(logs.of('error').map(({ error }) => error)).toEqual([
@@ -130,4 +132,43 @@ it('отчёт о старте: обрыв тих первую минуту, п�
     'Connection closed',
     'password authentication failed',
   ])
+})
+
+/* A planned switchover leaves commits hanging, and a starting pod meets the lock limit of pg-boss. */
+it('report of a start: a lock timeout is quiet for two minutes, then loud, however far apart the attempts are', async () => {
+  const sql = new SQL(process.env.POSTGRES_URL!, { max: 2, prepare: false })
+  const key = 4_815_162
+  const error: unknown = await sql.begin(async (holder) => {
+    await holder`select pg_advisory_xact_lock(${key})`
+    return sql
+      .begin(async (waiter) => {
+        await waiter`set local lock_timeout = 50`
+        await waiter`select pg_advisory_xact_lock(${key})`
+      })
+      .catch((reason: unknown) => reason)
+  })
+  await sql.close()
+
+  const report = createStartFailureReporter('шина не стартовала')
+  const failedAt = (ms: number, attempt: number): void => {
+    at(ms)
+    report(error, attempt, 5_000)
+  }
+
+  /* From the start of the process to its first failure a minute has passed already: it does not count. */
+  failedAt(60_000, 1)
+  failedAt(125_000, 2)
+  expect(logs.of('error')).toEqual([])
+  expect(logs.of('info').map(({ attempt, error: text }) => [attempt, text])).toEqual([
+    [1, 'canceling statement due to lock timeout'],
+    [2, 'canceling statement due to lock timeout'],
+  ])
+
+  failedAt(190_000, 3)
+  expect(logs.of('error').map(({ attempt }) => attempt)).toEqual([3])
+
+  /* A running bus has no such patience: there it is a finding. */
+  logs.clear()
+  busWithLogging().emit('error', error)
+  expect(logs.of('error')).toHaveLength(1)
 })

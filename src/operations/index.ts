@@ -10,6 +10,7 @@ import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
 import { HTTPError } from 'nitro/h3'
 
 import { createAppError } from '../errors/server.ts'
+import { isLockTimeout } from '../postgres/sql-state.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { EXPIRED, withDeadline } from '../server/deadline.ts'
 import { KEY_HEADER, OUTCOME_HEADER } from './headers.ts'
@@ -194,17 +195,6 @@ interface Call {
 /* What is stored from `run` for an endpoint with `reply`. The first attempt's `reply` gets the same thing a retry will get. */
 function roundTrip(ref: unknown): { ref?: unknown } {
   return JSON.parse(JSON.stringify({ ref }))
-}
-
-/* SQLSTATE: postgres.js has it in `code`, Bun.SQL in `errno`, drizzle wraps the driver error in `cause`. */
-function isLockTimeout(error: unknown): boolean {
-  let current = error
-  for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
-    if (('code' in current && current.code === '55P03') || ('errno' in current && current.errno === '55P03'))
-      return true
-    current = current.cause
-  }
-  return false
 }
 
 /* A deliberate refusal by `reply` ("the record has been deleted") is also an outcome: the work behind the key is done,

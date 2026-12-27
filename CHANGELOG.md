@@ -1,5 +1,11 @@
 # Changes
 
+## 3.17.4
+
+Роботу: можно
+
+- **`/jobs`: a planned switchover of Postgres no longer opens an issue at the start of the bus.** While commits hang, a starting pod runs into the lock limit of pg-boss (`55P03`) and passes at the next attempt. A start now keeps such failures and connection drops at `info` for two minutes from the first one, and says `error` after that, however far apart the attempts are. Elsewhere a lock timeout is loud as before.
+
 ## 3.17.3
 
 Роботу: можно

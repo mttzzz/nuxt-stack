@@ -393,7 +393,8 @@ describe('runOnce', () => {
         message: 'Это действие ещё выполняется, подождите',
         data: { code: 'OPERATION_RUNNING' },
       })
-      expect(performance.now() - started).toBeGreaterThanOrEqual(400)
+      /* Timers have a clock of their own and may fire a moment early by this one. */
+      expect(performance.now() - started).toBeGreaterThan(390)
       expect(performance.now() - started).toBeLessThan(1_500)
     }
     work.state.release()

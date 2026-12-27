@@ -17,3 +17,7 @@ export const hasSqlState = (error: unknown, state: string): boolean =>
 
 /** Text with a character Postgres does not store (null byte): `22021` in text, `22P05` in jsonb. */
 export const isUnstorableText = (error: unknown): boolean => hasSqlState(error, '22021') || hasSqlState(error, '22P05')
+
+/** The wait for a lock ran out (`lock_timeout`). postgres.js has SQLSTATE in `code`, Bun.SQL in `errno`. */
+export const isLockTimeout = (error: unknown): boolean =>
+  someCause(error, (link) => ('code' in link && link.code === '55P03') || ('errno' in link && link.errno === '55P03'))
