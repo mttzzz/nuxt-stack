@@ -423,9 +423,19 @@ function answerTo(bubble: Bubble): void {
   draft.value.quote = { topic, quoted: own, side, key, words: quoteWords(bubble) }
   if (!isTouch) composer.value?.focus()
 }
+/* The button that was pressed goes away with the failure, and the focus with it. */
+const toField = (): void => void (isTouch || composer.value?.focus())
+function retryHead(): void {
+  retry(draft.value.queue, client)
+  toField()
+}
 function edit(item: Outgoing): void {
   rewrite(draft.value, item, client)
-  if (!isTouch) composer.value?.focus()
+  toField()
+}
+function giveUp(item: Outgoing): void {
+  discard(draft.value.queue, item, client)
+  toField()
 }
 const textOf = ({ text, files }: Bubble): string =>
   text || files.flatMap((file) => file.recording?.transcript || []).join('\n')
@@ -612,9 +622,9 @@ const events = {
                   @reply="answerTo(row)"
                   @press="(element) => (pressed = { bubble: row, element })"
                   @jump="jump"
-                  @retry="retry(draft.queue, client)"
+                  @retry="retryHead"
                   @rewrite="edit(row.outgoing!)"
-                  @discard="discard(draft.queue, row.outgoing!, client)"
+                  @discard="giveUp(row.outgoing!)"
                 />
               </template>
             </ol>

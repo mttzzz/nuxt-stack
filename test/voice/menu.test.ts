@@ -471,6 +471,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(posted()).toHaveLength(1)
     api.fault = undefined
     await panel().getByRole('button', { name: 'Повторить' }).click()
+    /* The button is gone, the person stays in the field. */
+    await until(() => field().evaluate((element) => element === document.activeElement), true)
     await until(() => posted().map(({ path }) => path), [MESSAGE, MESSAGE, `${MESSAGE}/102/replies`])
     const [first, second] = writes(MESSAGE)
     expect(second!.key).toBe(first!.key)
@@ -622,6 +624,18 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await send().tap()
     await until(() => writes(MESSAGE).length, 1)
     expect(writes(MESSAGE)[0]!.body).toMatchObject({ text: 'Одна\nдве' })
+  })
+
+  test('a paste that is too long stays whole, is said and does not go', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    await submit(`${'а'.repeat(4000)} конец`)
+    await panel().getByText('Слишком длинно: до 4000 знаков, лишних 6').waitFor()
+    expect(await field().inputValue()).toEndWith(' конец')
+    expect(await send().isDisabled()).toBe(true)
+    expect(writes(MESSAGE)).toEqual([])
+    await submit('а'.repeat(4000))
+    await until(() => writes(MESSAGE).length, 1)
   })
 
   test('a repeated press and a lost answer send once: the same operation key', async () => {
@@ -1037,6 +1051,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await openPanel()
     await call('remove')
     await panel().waitFor({ state: 'detached' })
+    /* The while itself: a menu that comes back in the same breath would keep the panel. */
+    await page.waitForTimeout(200)
     await call('rebuild')
     await page.locator('[data-voice-line=say]').waitFor()
     await page.waitForTimeout(500)

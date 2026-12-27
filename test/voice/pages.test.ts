@@ -419,6 +419,11 @@ describe.each(engines)('$name', ({ launch }) => {
       const readyAt = Date.now()
       await dialog().getByRole('heading', { name: second!.title }).waitFor()
       expect(Date.now() - readyAt).toBeGreaterThan(700)
+      const footer = dialog().locator('[data-slot=footer]')
+      expect(await footer.locator('a, button').allInnerTexts()).toEqual(['Понятно', second!.try!])
+      const groundOf = (name: string): Promise<string> =>
+        footer.getByText(name).evaluate((element) => getComputedStyle(element.closest('a, button')!).backgroundColor)
+      expect(await groundOf('Понятно')).not.toBe(await groundOf(second!.try!))
       expect(asked('POST /api/voice/announcements/3/shown')).toHaveLength(1)
       await dialog().getByRole('button', { name: 'Понятно' }).click()
       await until(() => dialog().count(), 0)

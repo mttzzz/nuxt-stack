@@ -29,16 +29,17 @@ const { icons } = useAppConfig().ui
     </template>
     <template #footer>
       <UButton
+        label="Понятно"
+        :color="entry.to ? 'neutral' : 'primary'"
+        :variant="entry.to ? 'outline' : 'solid'"
+        @click="open = false"
+      />
+      <!-- What the window is about is its main button. -->
+      <UButton
         v-if="entry.to"
-        color="neutral"
-        variant="outline"
         :to="entry.to"
         :label="entry.try ?? 'Попробовать'"
         :trailing-icon="icons.arrowRight"
-        @click="open = false"
-      />
-      <UButton
-        label="Понятно"
         @click="open = false"
       />
     </template>

@@ -72,6 +72,12 @@ describe('news files', () => {
     expect(entry!.html).toContain('<li>a</li>')
   })
 
+  test('HTML in the body stays as it is written, a film among it', async () => {
+    const film = '<video controls poster="/films/a.jpg" src="/films/a.mp4"></video>'
+    const [entry] = await readNews(await folder({ 'a.md': file('2026.12.26-1', `Первое предложение.\n\n${film}\n`) }))
+    expect(entry!.html).toContain(film)
+  })
+
   test.each<[string, string, string]>([
     ['no front matter', '- a', 'нет блока полей'],
     ['no title', '---\nversion: 2026.12.26-1\ndate: 2026-12-26\n---\n- a', 'нет поля «title»'],

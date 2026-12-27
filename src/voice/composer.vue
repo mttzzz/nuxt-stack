@@ -45,6 +45,8 @@ const isTouch = matchMedia('(pointer: coarse)').matches
 const isSpeakable = canRecord()
 const isHere = computed(() => recording.value?.letter === field)
 const hasSomething = computed(() => field.text.trim() !== '' || field.files.length > 0)
+/* Said and not cut: `maxlength` drops the end of a long paste without a word. */
+const beyond = computed(() => Math.max(0, field.text.trim().length - TEXT_MAX))
 
 const line = useTemplateRef<{ textareaRef?: HTMLTextAreaElement | null }>('line')
 const go = useTemplateRef<{ $el?: HTMLElement }>('go')
@@ -56,13 +58,13 @@ async function keepFocus(): Promise<void> {
 }
 
 function send(): void {
-  if (!hasSomething.value || isHere.value) return
+  if (!hasSomething.value || beyond.value > 0 || isHere.value) return
   emit('send')
   void keepFocus()
 }
 /* The recording goes with the files and the words already in the field. */
 async function sendRecording(): Promise<void> {
-  if (await finishRecording()) emit('send')
+  if ((await finishRecording()) && beyond.value === 0) emit('send')
 }
 function enter(event: KeyboardEvent): void {
   /* An input method composing a letter ends it with Enter; Safari says so only by the code. Shift+Enter and, on a finger's screen, Enter
@@ -147,6 +149,13 @@ defineExpose({ focus })
     >
       {{ field.notice }}
     </p>
+    <p
+      v-if="beyond > 0"
+      role="alert"
+      class="text-error not-dark:text-error-700 px-1 text-sm"
+    >
+      Слишком длинно: до {{ TEXT_MAX }} знаков, лишних {{ beyond }}
+    </p>
     <div
       v-if="isHere"
       class="flex items-center gap-2"
@@ -215,7 +224,6 @@ defineExpose({ focus })
         :rows="1"
         autoresize
         :maxrows="6"
-        :maxlength="TEXT_MAX"
         placeholder="Сообщение"
         aria-label="Сообщение"
         class="min-w-0 flex-1"
@@ -228,7 +236,7 @@ defineExpose({ focus })
         ref="go"
         :icon="SendIcon"
         aria-label="Отправить"
-        :disabled="!hasSomething"
+        :disabled="!hasSomething || beyond > 0"
         square
         class="shrink-0 rounded-full"
         @mousedown.prevent
