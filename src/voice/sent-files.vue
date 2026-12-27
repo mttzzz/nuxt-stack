@@ -46,6 +46,8 @@ const columns = computed(() => {
   const count = pictures.value.length
   return count === 1 ? 'grid-cols-1' : count === 2 || count === 4 ? 'grid-cols-2 gap-1' : 'grid-cols-3 gap-1'
 })
+/* A single one, a screenshot as a rule, is whole: what it is sent for may stand at its edge. */
+const isAlone = computed(() => bubble && pictures.value.length === 1)
 /* Muted words are too pale on the ground of a bubble. */
 const quiet = computed(() => (bubble ? 'text-toned' : 'text-muted'))
 const isUnfolded = shallowRef(false)
@@ -157,7 +159,8 @@ const vMeasured: Directive<HTMLElement, string> = {
             v-else
             :src="file.url"
             alt=""
-            class="size-full object-cover"
+            class="size-full"
+            :class="isAlone ? 'object-contain' : 'object-cover'"
             loading="lazy"
             decoding="async"
             @error="broken.add(file.id)"

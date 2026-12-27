@@ -104,7 +104,10 @@ const messages = useQuery({
   meta: { ownFailure: true },
 })
 const list = computed(() => messages.data.value ?? [])
-watch([list, draft], ([now, { queue }]) => settle(queue, now, client), { immediate: true })
+/* What an earlier visit has left joins the queue a moment later. */
+watch([list, draft, () => draft.value.queue.items.length], ([now, { queue }]) => settle(queue, now, client), {
+  immediate: true,
+})
 
 /* «О СТРАНИЦЕ»: the one on the screen, the one before, the menu, the whole portal. */
 const WHOLE = '*'

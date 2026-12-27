@@ -119,7 +119,25 @@ function keep({ text }: Letter, person: string): void {
 /* What is sent and not written yet, each under a key of its own: tabs do not write over one another's. */
 const queuePrefix = (person: string): string => `nuxt-stack:voice:sent:${person}:`
 
+/* The tab a message on its way belongs to holds a lock of its name for as long as it lives. Another tab finds it taken and leaves the
+   message alone; after a reload or a crash it is free. */
+const letGo = new Map<string, () => void>()
+function claim(key: string): Promise<boolean> {
+  /* Only on a secure page. */
+  const { locks } = navigator as Partial<Navigator>
+  if (locks === undefined || letGo.has(key)) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    const isMine = (lock: Lock | null): Promise<void> | undefined => {
+      resolve(lock !== null)
+      return lock === null ? undefined : new Promise((end) => letGo.set(key, end))
+    }
+    locks.request(`nuxt-stack:voice:sent:${key}`, { ifAvailable: true }, isMine).catch(() => resolve(true))
+  })
+}
+
 function forgetSent({ key }: Pick<Outgoing, 'key'>, person: string | undefined): void {
+  letGo.get(key)?.()
+  letGo.delete(key)
   try {
     if (person !== undefined) localStorage.removeItem(queuePrefix(person) + key)
   } catch {
@@ -131,6 +149,7 @@ function keepSent(item: Outgoing, person: string | undefined): void {
   if (person === undefined) return
   const { key, at, text, after, to, otherwise, destination, about, quote, files, lost } = item
   const names = files.map(({ file, recording: said }) => (said ? 'голосовая запись' : file.name))
+  void claim(key)
   try {
     localStorage.setItem(
       queuePrefix(person) + key,
@@ -156,8 +175,8 @@ const isQuote = (value: unknown): value is Quote =>
 
 let last = 0
 
-/* Of an earlier visit. It failed, or its answer never came: the list of messages tells which (`settle`). */
-function restoreSent(person: string): Outgoing[] {
+/* Of an earlier visit, not of a tab that lives. It failed, or its answer never came: the list of messages tells which (`settle`). */
+async function restoreSent(person: string): Promise<Outgoing[]> {
   const items: Outgoing[] = []
   try {
     for (const [name, value] of Object.entries(localStorage)) {
@@ -188,7 +207,8 @@ function restoreSent(person: string): Outgoing[] {
   } catch {
     /* Forbidden or unreadable: what has been read so far. */
   }
-  return items.toSorted((one, other) => (one.at < other.at ? -1 : 1))
+  const isFree = await Promise.all(items.map(({ key }) => claim(key)))
+  return items.filter((_, at) => isFree[at]).toSorted((one, other) => (one.at < other.at ? -1 : 1))
 }
 
 /* The browser asks in its own words. */
@@ -236,12 +256,13 @@ export function draftOf(person: string | undefined): Draft {
       quote: undefined,
       about: undefined,
       removed: [],
-      queue: { person, items: person === undefined ? [] : restoreSent(person), topic: undefined },
+      queue: { person, items: [], topic: undefined },
     })
     draft = own
     drafts.set(owner, own)
     if (person !== undefined) {
       restore(own.field, person)
+      void restoreSent(person).then((items) => own.queue.items.unshift(...items))
       /* Of no component: the panel goes, the draft stays. */
       effectScope(true).run(() => {
         watch(

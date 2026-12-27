@@ -544,6 +544,35 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await panel().getByRole('alert').count()).toBe(0)
   })
 
+  test('a second tab leaves alone what the first is sending; when the first is gone, the words are in the next one', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    const held = Promise.withResolvers<undefined>()
+    api.fault = (method, path) => (method === 'POST' && path === MESSAGE ? held.promise : undefined)
+    await submit('Первое')
+    await submit('Второе')
+    await until(() => writes(MESSAGE).length, 1)
+    const first = page
+    page = await context.newPage()
+    await page.goto(`${fixture.origin}/transactions`)
+    await openPanel()
+    await row('m1').waitFor()
+    await page.waitForTimeout(500)
+    expect(
+      await bubbles()
+        .filter({ hasText: /Первое|Второе/u })
+        .count(),
+    ).toBe(0)
+    expect(posted()).toHaveLength(1)
+    await first.close()
+    await page.reload()
+    await openPanel()
+    await bubbles().filter({ hasText: 'Первое' }).waitFor()
+    await panel().getByText('Ждёт предыдущее').waitFor()
+    expect(posted()).toHaveLength(1)
+    held.resolve(undefined)
+  })
+
   test('«Изменить» puts the words of a failed one back into the field, with what they answered', async () => {
     await open('/transactions', { api: quiet() })
     await openPanel()

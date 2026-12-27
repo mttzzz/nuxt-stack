@@ -558,8 +558,31 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await openPanel()
     const sent = messageOf(1)
     await until(() => rows(sent).allInnerTexts(), [expect.stringContaining('Фото.heic')])
-    await until(() => images(sent).count(), 0)
+    await until(() => sent.locator('img').count(), 0)
     expect(await sent.getByRole('list', { name: 'Картинки' }).getByRole('button').count()).toBe(1)
+  })
+
+  test('a single picture is whole in its bubble, one of several fills its cell', async () => {
+    const shot = (id: string): VoiceFile => ({
+      id,
+      name: `${id}.png`,
+      type: 'image/png',
+      size: 48_000,
+      url: `/api/voice/files/${id}`,
+    })
+    await open('/transactions', {
+      api: quiet([
+        { ...MESSAGES[1]!, id: 2, files: [shot('a'), shot('b')] },
+        { ...MESSAGES[1]!, id: 1, files: [shot('c')] },
+      ]),
+    })
+    await openPanel()
+    const fits = (id: number): Promise<string[]> =>
+      messageOf(id)
+        .locator('img')
+        .evaluateAll((all) => all.map((image) => getComputedStyle(image).objectFit))
+    await until(() => fits(1), ['contain'])
+    expect(await fits(2)).toEqual(['cover', 'cover'])
   })
 
   test('words of a recording: awaited while the message is young, shown once read', async () => {
