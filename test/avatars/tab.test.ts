@@ -566,6 +566,17 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await refetches()).toBe(1)
     })
 
+    test('a photo dropped onto the question is framed, and nothing is taken away', async () => {
+      await open('/profile?image=/pictures/elsewhere.png')
+      await block().getByRole('button', { name: 'Убрать фото' }).click()
+      await dialog().getByRole('heading', { name: 'Убрать фото?' }).waitFor()
+      await hand('drop', dialog(), await draw('face', 400, 400))
+      await stage().waitFor()
+      expect(await dialog().getByRole('heading').textContent()).toBe('Ваше фото')
+      expect(await button(dialog(), 'Убрать').count()).toBe(0)
+      expect(stand.api.uploads).toEqual([])
+    })
+
     test('a new photo in the window has no «Убрать» beside it: that would take the saved one away', async () => {
       await open('/profile?image=/pictures/elsewhere.png')
       await crop(await draw('gradient', 1600, 1200))
