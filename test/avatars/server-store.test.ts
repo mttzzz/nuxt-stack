@@ -175,6 +175,31 @@ describe('the writes', () => {
     expect(await owners()).toEqual(['anna picture', 'boris picture chosen', 'vera none chosen'])
   })
 
+  test('no picture in the other system any more: the imported one goes, the person’s own word stays', async () => {
+    await addPeople('anna', 'boris', 'vera', 'gleb')
+    const none = (owner: string) => db.transaction((tx) => avatars.put(tx, owner, null))
+    const imported = (await put('anna', 1))!.image!
+    const own = (await put('boris', 2, true))!.image
+    await remove('vera')
+
+    expect(await none('anna')).toEqual({ image: null })
+    expect([await none('boris'), await none('vera')]).toEqual([undefined, undefined])
+    expect([await columnOf('anna'), await columnOf('boris'), await columnOf('vera')]).toEqual([null, own, null])
+    expect(await owners()).toEqual(['boris picture chosen', 'vera none chosen'])
+    /* Open tabs still ask for it: a day, as for a replaced one. */
+    expect((await images()).filter(({ dropped }) => dropped).map(({ hash }) => hash)).toEqual([hashOf(imported)!])
+
+    /* Nobody's: asked, and nothing written, not even the project's own column. */
+    await db.update(people).set({ image: 'https://example.com/old.jpg' }).where(eq(people.id, 'gleb'))
+    expect(await none('gleb')).toEqual({ image: null })
+    expect(await columnOf('gleb')).toBe('https://example.com/old.jpg')
+
+    /* It comes back there: it is imported as the first time. */
+    expect(await put('anna', 1)).toEqual({ image: imported })
+    expect(await owners()).toContain('anna picture')
+    expect(await disagreements()).toEqual([])
+  })
+
   test('the same bytes again are one read and write nothing, until the picture is really gone', async () => {
     await addPeople('anna', 'boris')
     let saves = 0
@@ -386,6 +411,16 @@ describe('the writes', () => {
     expect(await owners()).toEqual(['b picture chosen', 'c picture chosen', 'e none chosen', 'g picture chosen'])
     expect(await disagreements()).toEqual([])
     expect(told).toEqual(['a', 'b', 'd', 'c', 'f', 'e', 'h', 'g'])
+  })
+
+  test('a word moved keeps the time it was said at: a later one of a third login still wins', async () => {
+    await addPeople('a', 'b', 'c')
+    await put('a', 1, true)
+    const latest = (await put('c', 2, true))!.image
+    await avatars.move('a', 'b')
+    await avatars.move('c', 'b')
+    expect([await columnOf('b'), await owners()]).toEqual([latest, ['b picture chosen']])
+    expect(await disagreements()).toEqual([])
   })
 
   test('moving a login onto itself, from one without a picture, or with a deleted one', async () => {

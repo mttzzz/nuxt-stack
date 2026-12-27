@@ -450,7 +450,7 @@ async function fiftyPictures(): Promise<string[]> {
       await db.insert(people).values({ id })
       const file = await photoJpeg(200 + number, 200)
       const saved = await db.transaction((tx) => avatars.put(tx, id, file))
-      images.push(saved!.image)
+      images.push(saved!.image!)
     }
     return images
   } finally {

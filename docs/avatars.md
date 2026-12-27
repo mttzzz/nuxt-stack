@@ -177,11 +177,13 @@ await avatars.move(from, to, tx) // two logins are one person
 - **The same bytes again cost one hash and one read.** When the owner's picture was made of these very bytes, `put` answers the same
   `{ image }`: nothing is decoded or written, `save` and `changed` are not called. It does not read your column. The picture is written anew
   once it is not the owner's any more (after `forget`); a removal or an upload by the person stays.
+- **`put(tx, owner, null)`: the other system has no picture any more.** An imported one goes (`{ image: null }`, `save` gets `null`); one the
+  person has chosen, or a removal, stays (`undefined`). For an owner without a picture it is one read and nothing is written.
 - `remove` is the person's own removal: an import brings no picture back after it.
 - `forget` deletes the row and the copies at once, unless somebody else has the same picture; it does not call `save`. A picture replaced
   earlier goes with its day.
 - `move` gives the picture of `from` to `to`, unless `to` has its own later word: a chosen one (a removal too) beats an imported one, of two
-  chosen the later wins. `save` clears the column of `from` and writes that of `to` when its picture changes.
+  chosen the later wins, by the time each was said at. `save` clears the column of `from` and writes that of `to` when its picture changes.
 - `changed` is called after writes the package commits itself: the routes, `forget` and `move` without `tx`. After `put`, `remove` or a call
   with your `tx`, tell the tabs yourself once it has committed.
 
@@ -199,8 +201,7 @@ const people = await db.select({ id: users.id, image: users.image }).from(users)
 const refused: string[] = []
 for (const person of people) {
   try {
-    const bytes = await theirs.photoOf(person.id) // outside the transaction
-    if (!bytes) continue
+    const bytes = await theirs.photoOf(person.id) // outside the transaction; `null`: they have none
     const saved = await db.transaction((tx) => avatars.put(tx, String(person.id), bytes))
     // `put` calls no `changed`: tell the tabs of those whose picture is new
     if (saved && saved.image !== person.image) emitInvalidate(person.id)
@@ -213,6 +214,12 @@ for (const person of people) {
 One transaction per person: a failure undoes that person only, and uploads go on between them. Without `chosen`, what a person has uploaded or
 removed stays theirs. A run that brings what it brought before decodes and writes nothing; a system that encodes a photo anew on every request
 sends other bytes each time, and each of them is written.
+
+- **`null` only when the other system says there is no picture.** A failure or a timeout of theirs is thrown, or a bad hour there takes
+  everybody's pictures away.
+- **Look at `content-type` before `put`.** A 200 with a page of HTML is refused as «not a picture»; a job that remembers which addresses it
+  has been through would never ask again.
+- **A job that stops after several failures in a row should not go in the order of ids:** the same broken ones would stop every run.
 
 ## What is public
 

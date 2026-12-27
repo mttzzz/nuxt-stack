@@ -566,17 +566,11 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await refetches()).toBe(1)
     })
 
-    test('from the window, «Отмена» of the removal returns to the same crop', async () => {
+    test('a new photo in the window has no «Убрать» beside it: that would take the saved one away', async () => {
       await open('/profile?image=/pictures/elsewhere.png')
       await crop(await draw('gradient', 1600, 1200))
-      await drag(-60, 30)
-      const before = await view()
-      await button(dialog(), 'Убрать').click()
-      await dialog().getByRole('heading', { name: 'Убрать фото?' }).waitFor()
-      await button(dialog(), 'Отмена').click()
-      await stage().waitFor()
-      expect(await view()).toEqual(before)
-      expect(stand.api.uploads).toEqual([])
+      const labels = await dialog().locator('[data-slot=footer]').getByRole('button').allTextContents()
+      expect(labels.map((label) => label.trim())).toEqual(['Другое фото', 'Сохранить'])
     })
   })
 
@@ -868,7 +862,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         }
       })
       expect(overflow).toEqual({ inside: true, wide: [], out: [] })
-      for (const label of ['Другое фото', 'Убрать', 'Сохранить'])
+      for (const label of ['Другое фото', 'Сохранить'])
         expect(
           await button(dialog(), label).evaluate((element) => element.getBoundingClientRect().bottom),
         ).toBeLessThanOrEqual(viewport.height)

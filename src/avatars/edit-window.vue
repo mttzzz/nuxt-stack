@@ -27,11 +27,10 @@ import {
 import CropStage from './crop-stage.vue'
 import { SMALL } from './types.ts'
 
-const { address, title, hasPicture } = defineProps<{
+const { address, title } = defineProps<{
   /** Where the picture is sent and taken away from. */
   address: string
   title: string
-  hasPicture: boolean
 }>()
 const open = defineModel<boolean>('open', { required: true })
 /** The picture chosen, dropped or pasted. */
@@ -154,9 +153,8 @@ async function square(): Promise<Blob> {
 const save = (): Promise<void> => send(square, 'Не удалось сохранить фото')
 const remove = (): Promise<void> => send(() => undefined, 'Не удалось убрать фото')
 function cancelRemoval(): void {
-  removing.value = false
   failure.value = undefined
-  if (!file.value) open.value = false
+  open.value = false
 }
 
 /* While the window is open, a paste and a file dropped anywhere are another picture; a file dropped past the window must not open in the
@@ -356,17 +354,8 @@ onBeforeUnmount(() => {
           @click="emit('choose')"
         />
         <UButton
-          v-if="hasPicture"
-          label="Убрать"
-          color="error"
-          variant="ghost"
-          :disabled="isBusy"
-          @click="removing = true"
-        />
-        <!-- A row of its own on the narrowest phones, where the three do not fit in one. -->
-        <UButton
           label="Сохранить"
-          class="ms-auto max-[22rem]:w-full max-[22rem]:justify-center"
+          class="ms-auto"
           :loading="isBusy"
           :disabled="!picture"
           @click="save"

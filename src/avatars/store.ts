@@ -3,7 +3,7 @@
 
 import { createHash } from 'node:crypto'
 
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, type SQL, sql } from 'drizzle-orm'
 import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
 import type { AnyRelations } from 'drizzle-orm/relations'
 
@@ -53,13 +53,14 @@ export interface Store<Db extends AvatarDatabase> {
   choose: (owner: string, bytes: Uint8Array | null) => Promise<AvatarSaved>
   /** A picture from another system, in the caller's transaction: `bytes` of a JPEG, PNG, WebP or GIF. Never over one the person has chosen
    *  or taken away: then `undefined`. `chosen: true` marks it as the person's own, for the one-time move of old pictures. The bytes the
-   *  owner's picture was made of already are answered with it and write nothing. */
+   *  owner's picture was made of already are answered with it and write nothing. `null`: the other system has no picture any more, an
+   *  imported one goes. */
   put: (
     tx: TransactionOf<Db>,
     owner: string,
-    bytes: Uint8Array,
+    bytes: Uint8Array | null,
     options?: { chosen?: boolean },
-  ) => Promise<{ image: string } | undefined>
+  ) => Promise<AvatarSaved | undefined>
   /** Takes the picture away and remembers that the person has none, in the caller's transaction. */
   remove: (tx: TransactionOf<Db>, owner: string) => Promise<void>
   /** The person is deleted: the copies go at once unless somebody else has the same picture. `save` is not called. In the caller's
@@ -92,21 +93,23 @@ export function createStore<Db extends AvatarDatabase>({ db, save, isPublic, cha
     }
   }
 
-  /* What `put` answers without a write: the picture it has made of these very bytes, or nothing over the person's own word. */
+  /* What `put` answers without a write: the picture it has made of these very bytes, none where there is none to take away, or nothing over
+     the person's own word. */
   async function settled(
     on: AvatarDatabase,
     owner: string,
-    source: string,
+    source: string | null,
     chosen: boolean,
-  ): Promise<{ answer: { image: string } | undefined } | undefined> {
+  ): Promise<{ answer: AvatarSaved | undefined } | undefined> {
     const [row] = await on
       .select({ hash: owners.hash, chosen: owners.chosen, source: owners.source })
       .from(owners)
       .where(eq(owners.owner, owner))
-    if (row?.hash && row.source === source && (row.chosen || !chosen)) {
+    if (source !== null && row?.hash && row.source === source && (row.chosen || !chosen)) {
       return { answer: { image: avatarAddress(row.hash) } }
     }
-    return row?.chosen ? { answer: undefined } : undefined
+    if (row?.chosen) return { answer: undefined }
+    return source === null && !row ? { answer: { image: null } } : undefined
   }
 
   async function keep(tx: AvatarDatabase, { hash, small, large }: Picture): Promise<void> {
@@ -127,27 +130,44 @@ export function createStore<Db extends AvatarDatabase>({ db, save, isPublic, cha
       .where(and(eq(images.hash, hash), unused))
   }
 
-  async function assign(
-    tx: Tx,
-    owner: string,
-    hash: string | null,
-    chosen: boolean,
-    source: string | null = null,
-  ): Promise<void> {
-    const [before] = await tx.select({ hash: owners.hash }).from(owners).where(eq(owners.owner, owner))
-    /* The clock, not the start of the transaction: the caller's may be long, and the order of writes is the order of the lock. */
-    const row = { hash, chosen, source, isPublic: isPublic?.(owner) === true, changedAt: sql`clock_timestamp()` }
-    await tx
-      .insert(owners)
-      .values({ owner, ...row })
-      .onConflictDoUpdate({ target: owners.owner, set: row })
-    if (before?.hash && before.hash !== hash) await drop(tx, before.hash)
+  async function write(tx: Tx, owner: string, hash: string | null): Promise<void> {
     const answer = await save(tx, owner, hash === null ? null : avatarAddress(hash))
     /* postgres.js and Bun.SQL answer a write with `count`, `returning()` with an array; a `save` that answers nothing is taken at its
        word. */
     const written =
       isFields(answer) && 'count' in answer ? answer.count : Array.isArray(answer) ? answer.length : undefined
     if (written === 0) throw notFoundAppError('Менять фото не у кого: запись удалена')
+  }
+
+  interface Word {
+    hash: string | null
+    chosen: boolean
+    source?: string | null
+    /** When it was said; now, unless it is moved from another login. */
+    changedAt?: SQL
+  }
+
+  /* The clock, not the start of the transaction: the caller's may be long, and the order of writes is the order of the lock. */
+  async function assign(
+    tx: Tx,
+    owner: string,
+    { hash, chosen, source = null, changedAt = sql`clock_timestamp()` }: Word,
+  ): Promise<void> {
+    const [before] = await tx.select({ hash: owners.hash }).from(owners).where(eq(owners.owner, owner))
+    const row = { hash, chosen, source, isPublic: isPublic?.(owner) === true, changedAt }
+    await tx
+      .insert(owners)
+      .values({ owner, ...row })
+      .onConflictDoUpdate({ target: owners.owner, set: row })
+    if (before?.hash && before.hash !== hash) await drop(tx, before.hash)
+    await write(tx, owner, hash)
+  }
+
+  /* As if it had never been imported: the row goes, so nothing here reads as the person's own word. */
+  async function withdraw(tx: Tx, owner: string): Promise<void> {
+    const [gone] = await tx.delete(owners).where(eq(owners.owner, owner)).returning({ hash: owners.hash })
+    if (gone?.hash) await drop(tx, gone.hash)
+    await write(tx, owner, null)
   }
 
   async function tell(owner: string): Promise<void> {
@@ -163,7 +183,7 @@ export function createStore<Db extends AvatarDatabase>({ db, save, isPublic, cha
     const picture = bytes && (await copiesOf(bytes, UPLOAD_PIXELS))
     await locked(db, async (tx) => {
       if (picture) await keep(tx, picture)
-      await assign(tx, owner, picture?.hash ?? null, true)
+      await assign(tx, owner, { hash: picture?.hash ?? null, chosen: true })
     })
     await tell(owner)
     return { image: picture ? avatarAddress(picture.hash) : null }
@@ -171,22 +191,27 @@ export function createStore<Db extends AvatarDatabase>({ db, save, isPublic, cha
 
   const put: Store<Db>['put'] = (tx, owner, bytes, { chosen = false } = {}) =>
     quiet(async () => {
-      const source = createHash('sha256').update(bytes).digest('hex')
+      const source = bytes && createHash('sha256').update(bytes).digest('hex')
       /* Asked before the copies are made: an import that repeats brings mostly what it has brought before. */
       const before = await settled(tx, owner, source, chosen)
       if (before) return before.answer
-      const picture = await copiesOf(bytes, IMPORT_PIXELS)
+      const picture = bytes && (await copiesOf(bytes, IMPORT_PIXELS))
       return locked(tx, async (own) => {
         /* And asked again: the person may have chosen meanwhile. */
         const since = await settled(own, owner, source, chosen)
         if (since) return since.answer
+        if (!picture) {
+          await withdraw(own, owner)
+          return { image: null }
+        }
         await keep(own, picture)
-        await assign(own, owner, picture.hash, chosen, source)
+        await assign(own, owner, { hash: picture.hash, chosen, source })
         return { image: avatarAddress(picture.hash) }
       })
     })
 
-  const remove: Store<Db>['remove'] = (tx, owner) => quiet(() => locked(tx, (own) => assign(own, owner, null, true)))
+  const remove: Store<Db>['remove'] = (tx, owner) =>
+    quiet(() => locked(tx, (own) => assign(own, owner, { hash: null, chosen: true })))
 
   async function forget(owner: string, tx?: Tx): Promise<void> {
     await quiet(() =>
@@ -212,13 +237,15 @@ export function createStore<Db extends AvatarDatabase>({ db, save, isPublic, cha
         const theirs = rows.find(({ owner }) => owner === from)
         if (!theirs) return false
         const mine = rows.find(({ owner }) => owner === to)
-        await own.delete(owners).where(eq(owners.owner, from))
         /* The login that is left behind may be deleted already: what `save` answers about it is not asked. */
         if (theirs.hash) await save(own, from, null)
         /* The person's own choice beats an import, and of two choices the later one. */
         if (!mine || (theirs.chosen && (!mine.chosen || rows.at(-1) === theirs))) {
-          await assign(own, to, theirs.hash, theirs.chosen, theirs.source)
+          /* With the time it was said at, or the next login merged into this one would lose to it with a later word. */
+          const changedAt = sql`(select ${owners.changedAt} from ${owners} where ${owners.owner} = ${from})`
+          await assign(own, to, { ...theirs, changedAt })
         }
+        await own.delete(owners).where(eq(owners.owner, from))
         if (theirs.hash) await drop(own, theirs.hash)
         return true
       }),

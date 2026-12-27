@@ -172,7 +172,6 @@ function done(next: string | null): void {
       v-model:removing="isRemoving"
       :address="address"
       :title="owner === undefined ? 'Ваше фото' : `Фото: ${name}`"
-      :has-picture="shown !== null"
       @saved="done"
       @choose="choose"
     />
