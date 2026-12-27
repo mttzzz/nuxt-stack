@@ -31,6 +31,7 @@ The rest are only for what you connect:
 | `/tables/filter-bar`                                                                                         | `@nuxt/ui`, `@internationalized/date`     |
 | `/tables/sortable-header`                                                                                    | `@nuxt/ui`                                |
 | `/sidebar/menu`, `/sidebar/top`, `/sidebar/theme-button`                                                     | `@nuxt/ui`                                |
+| `/avatars/person`, `/avatars/edit`                                                                           | `@nuxt/ui`                                |
 | `/test/stack`                                                                                                | `postgres`                                |
 | `stack.server.websocket`                                                                                     | `crossws`                                 |
 | `/live`                                                                                                      | `crossws`                                 |
