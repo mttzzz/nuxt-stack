@@ -81,7 +81,10 @@ export default defineNuxtModule<ModuleOptions>({
       throw new Error('[nuxt-stack] не задан `stack.sentry`: настройки Sentry или false')
     }
     setupDefaults(nuxt)
-    setupInterface(nuxt, { hasThumbs: options.scrollbar !== false, hasVoice: Boolean(options.voice) })
+    setupInterface(nuxt, {
+      hasThumbs: options.scrollbar !== false,
+      without: (['avatars', 'voice'] as const).filter((part) => !options[part]),
+    })
     setupReadNotice(nuxt)
     if (options.mobile !== false) setupMobile(nuxt)
     if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)

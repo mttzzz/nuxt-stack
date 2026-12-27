@@ -47,11 +47,13 @@ afterAll(async () => {
   await removeFixture(dir)
 })
 
-/* With the part on they are there: `test/voice/whole.test.ts`. */
+/* With the part on they are there: `whole.test.ts` of each. */
 test('the classes of a part that is not switched on do not weigh on the project', async () => {
   const styles = await stylesOf(dir)
   expect(styles).toContain('nuxt-stack-')
+  /* A class of `/voice`, one of `/avatars`. */
   expect(styles).not.toContain(String.raw`max-height\:32rem`)
+  expect(styles).not.toContain('100vmax')
 })
 
 describe.each(engines)('$name', ({ name: engine, launch }) => {

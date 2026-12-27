@@ -1,5 +1,18 @@
 # Changes
 
+## 3.19.0
+
+Роботу: можно
+
+Nothing changes until a project turns `stack.avatars` on.
+
+- **New: `/avatars`, pictures of people**, from choosing the circle in the browser to a small copy that is asked for once. [docs/avatars.md](docs/avatars.md) has the steps, what a project deletes and how old pictures move from a bucket.
+- **`/avatars`: pictures of people, the server.** `stack.avatars: true` with `server/avatars.ts` (`defineAvatars` from `/avatars`) and the migrator step `avatarsSchema` from `/avatars/migrate`: two WebP copies per picture in Postgres, made by `Bun.Image` (Bun 1.5.0) without EXIF, served only to the signed-in (public owners to anyone) with `immutable`, uploaded and removed through `/api/avatars/*`, and `put`, `remove`, `forget`, `move` for the project's code.
+- **`/avatars/person`: `<PersonAvatar :name :image />`**, one way to show a person over `UAvatar`: the small or the large copy by the size, loaded lazily; without a picture, or when it does not load, the initials on the person's colour. A picture that is not square is cut nearer the top, has a thin line inside its edge and is white under transparent parts. Silent to a screen reader unless given `alt`.
+- **`/avatars/edit`: `<AvatarEdit :name :image :owner? @saved />`**: the picture on a profile, with a window that moves and zooms it in the circle by mouse, fingers, wheel and keyboard, shows it at three sizes and sends a square of at most 512 px (WebP, JPEG from Safari). A project deletes its cropper, its resizing and its HEIC conversion.
+- **`/avatars/names`: `initialsOf(name)` and `tintOf(name)`**, the letters and colour of the same, for a place that draws its own.
+- **The first screen of every portal is about 1.4 KB lighter:** the code of the floating scrollbars comes after it, and only where the system's own bars take room; the icons of `/tables` and `/voice` come with those parts.
+
 ## 3.18.0
 
 Роботу: можно

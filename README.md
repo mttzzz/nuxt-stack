@@ -10,7 +10,7 @@ is rolled out with a Helm chart. Each part came out of a real failure; the reaso
 ## Installation
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v3.18.0
+bun add github:mttzzz/nuxt-stack#v3.19.0
 ```
 
 The package is TypeScript sources without a build: the project itself compiles them. It needs Bun ≥ 1.5, Nuxt ≥ 4.7.1 and `nitro` 3 in `dependencies`.
@@ -31,6 +31,7 @@ The rest are only for what you connect:
 | `/tables/filter-bar`                                                                                         | `@nuxt/ui`, `@internationalized/date`     |
 | `/tables/sortable-header`                                                                                    | `@nuxt/ui`                                |
 | `/sidebar/menu`, `/sidebar/top`, `/sidebar/theme-button`                                                     | `@nuxt/ui`                                |
+| `/avatars/person`, `/avatars/edit`                                                                           | `@nuxt/ui`                                |
 | `/test/stack`                                                                                                | `postgres`                                |
 | `stack.server.websocket`                                                                                     | `crossws`                                 |
 | `/live`                                                                                                      | `crossws`                                 |
@@ -117,6 +118,7 @@ With `client: false` there is neither the Sentry script in `<head>` nor `/api/se
 | `/checks`                                                | [nightly reconciliation: which rows must not be in the database](docs/data-checks.md)                                                          |
 | `/flows`                                                 | [heartbeat of exchanges with external services](docs/flows.md)                                                                                 |
 | `/uploads`, `/uploads/client`, `/uploads/rules`          | [people's files straight to storage](docs/uploads.md)                                                                                          |
+| `/avatars/…`, `stack.avatars`                            | [pictures of people: the circle, two copies, initials](docs/avatars.md)                                                                        |
 | `/voice/…`, `stack.voice`                                | [«Что нового» and «Сказать, что неудобно»: news from git, messages of people with answers](docs/voice.md)                                      |
 | `/telegram`                                              | [sending to Telegram](docs/telegram.md)                                                                                                        |
 | `/test/unit`, `/test/component`, `/test/e2e`             | [test preloads and fixtures, first screen weight](docs/tests.md)                                                                               |
