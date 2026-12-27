@@ -52,6 +52,8 @@ interface ReplyRow {
   text: string
   news_version: string | null
   quoted: number | null
+  page: string | null
+  path: string | null
   created_at: Date
 }
 
@@ -106,7 +108,7 @@ async function show(sql: Bun.SQL, id: number): Promise<string> {
   const [row] = await sql<MessageRow[]>`select * from nuxt_stack_voice.messages where id = ${id}`
   if (!row) throw new Error(`Сообщения #${id} нет`)
   const replies = await sql<ReplyRow[]>`
-    select id, is_team, text, news_version, quoted, created_at from nuxt_stack_voice.replies where message_id = ${id} order by id`
+    select id, is_team, text, news_version, quoted, page, path, created_at from nuxt_stack_voice.replies where message_id = ${id} order by id`
   const files = await filesOf(sql, id)
   const attached = (replyId: number | null): string[] => files.filter((file) => file.reply_id === replyId).map(describe)
   /* The beginning is enough to tell which one: the whole stands above. */
@@ -122,7 +124,8 @@ async function show(sql: Bun.SQL, id: number): Promise<string> {
     ...replies.map((reply) => {
       const from = reply.is_team ? 'команда' : 'автор'
       const text = reply.news_version === null ? reply.text : `сделано в обновлении ${reply.news_version}`
-      return [`${from}, ${when(reply.created_at)}${quoteOf(reply)}:`, text, ...attached(reply.id)]
+      const screen = reply.page === null ? '' : `, со страницы ${clean(reply.page)} (${clean(reply.path ?? '')})`
+      return [`${from}, ${when(reply.created_at)}${screen}${quoteOf(reply)}:`, text, ...attached(reply.id)]
         .filter(Boolean)
         .join('\n')
     }),

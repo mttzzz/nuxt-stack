@@ -84,6 +84,9 @@ export interface VoiceReply {
   news?: Pick<NewsCard, 'version' | 'date' | 'title'>
   /** What it answers, chosen by the person: the id of an earlier reply of the same message, `0` for the message itself. */
   quoted?: number
+  /** The page the person was on, in the words of the menu, and its address: only when it is not the page of the message. */
+  page?: string
+  path?: string
   /** The author has not opened it yet. Only on replies of the team. */
   isUnread?: boolean
 }

@@ -68,6 +68,8 @@ function toReply(row: ReplyRow, attached: readonly FileRow[]): VoiceReply {
     at: row.createdAt.toISOString(),
     ...(entry && { news: { version: entry.version, date: entry.date, title: entry.title } }),
     ...(row.quoted !== null && { quoted: row.quoted }),
+    ...(row.page !== null && { page: row.page }),
+    ...(row.path !== null && { path: row.path }),
     ...(row.isTeam && { isUnread: row.readAt === null }),
   }
 }
@@ -255,7 +257,7 @@ export async function addMessage(
 /** The message's row, locked until the transaction ends: what changes its state takes it first. */
 export async function lockMessage(tx: Tx, id: number, person?: string) {
   const [row] = await tx
-    .select({ path: messages.path, state: messages.state })
+    .select({ page: messages.page, path: messages.path, state: messages.state })
     .from(messages)
     .where(and(eq(messages.id, id), person === undefined ? undefined : eq(messages.person, person)))
     .for('update')
@@ -271,12 +273,22 @@ export async function addPersonReply(
     person,
     text,
     quoted,
+    screen,
     attached,
     limit,
-  }: { id: number; person: string; text: string; quoted: number | undefined; attached: AttachedFile[]; limit: number },
+  }: {
+    id: number
+    person: string
+    text: string
+    quoted: number | undefined
+    /** Where the person was; a tab of an earlier build does not say. */
+    screen: { page: string; path: string } | undefined
+    attached: AttachedFile[]
+    limit: number
+  },
   res: { headers: Headers; errHeaders?: Headers },
 ): Promise<{ path: string }> {
-  const { path } = await lockMessage(tx, id, person)
+  const message = await lockMessage(tx, id, person)
   await assertUnderLimit(tx, person, limit, res)
   if (quoted) {
     const known = await tx
@@ -285,16 +297,17 @@ export async function addPersonReply(
       .where(and(eq(replies.id, quoted), eq(replies.messageId, id)))
     if (known.length === 0) throw notFoundAppError('Сообщение, на которое вы отвечаете, не найдено')
   }
+  const moved = screen?.page === message.page ? undefined : screen
   const [reply] = await tx
     .insert(replies)
-    .values({ messageId: id, author: person, isTeam: false, text, quoted })
+    .values({ messageId: id, author: person, isTeam: false, text, quoted, ...moved })
     .returning({ id: replies.id })
   await attach(tx, id, reply!.id, attached)
   await tx
     .update(messages)
     .set({ state: 'open', doneAt: null, doneVersion: null, printedAt: sql`now()` })
     .where(eq(messages.id, id))
-  return { path }
+  return { path: moved?.path ?? message.path }
 }
 
 /** An answer of the team. */

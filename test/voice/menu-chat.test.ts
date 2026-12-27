@@ -169,9 +169,10 @@ describe('the feed', () => {
 describe('where the words go', () => {
   const HOUR = 3_600_000
   const now = Date.parse(at(27, 12))
-  const last = (hoursAgo: number, page = 'Orders') => ({
+  const last = (hoursAgo: number, page = 'Orders', isAsked = false) => ({
     topic: 7,
     page,
+    isAsked,
     at: new Date(now - hoursAgo * HOUR).toISOString(),
   })
   const given = { quote: undefined, letter: undefined, isSending: false, last: undefined, page: 'Orders', now }
@@ -196,6 +197,11 @@ describe('where the words go', () => {
     expect(destinationOf({ ...given, page: undefined, last: last(2) })).toBe('new')
   })
 
+  test('a word of the team waits for an answer for three days, whatever page the person is on', () => {
+    expect(destinationOf({ ...given, last: last(3, 'Documents', true) })).toEqual({ topic: 7 })
+    expect(destinationOf({ ...given, last: last(73, 'Documents', true) })).toBe('new')
+  })
+
   test('nothing said yet: a new message', () => {
     expect(destinationOf(given)).toBe('new')
   })
@@ -206,7 +212,16 @@ describe('where the words go', () => {
         message(1, at(24, 10), { page: 'Documents', replies: [reply(10, 'team', at(26, 10))] }),
         message(2, at(25, 10)),
       ]),
-    ).toEqual({ topic: 1, at: at(26, 10), page: 'Documents' })
+    ).toEqual({ topic: 1, at: at(26, 10), page: 'Documents', isAsked: true })
+    /* The person has moved on to another page within the talk, and the news of a fulfilled wish asks nothing. */
+    const news = { version: '2026.12.26-1', date: '2026-12-26', title: 'Done' }
+    expect(
+      lastSaid([
+        message(1, at(24, 10), {
+          replies: [reply(10, 'person', at(24, 11), { page: 'Contacts' }), reply(11, 'team', at(26, 10), { news })],
+        }),
+      ]),
+    ).toEqual({ topic: 1, at: at(26, 10), page: 'Contacts', isAsked: false })
     expect(lastSaid([])).toBeUndefined()
   })
 })

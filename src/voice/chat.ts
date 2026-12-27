@@ -228,12 +228,27 @@ export function firstUnread(messages: readonly VoiceMessage[], seen: ReadonlySet
   return unread[0] && `r${unread[0].id}`
 }
 
+export interface LastSaid {
+  topic: number
+  at: string
+  /** Where the person was when they wrote in it last. */
+  page: string
+  /** The words are the team's, and not the news of a fulfilled wish: they may be waiting for an answer. */
+  isAsked: boolean
+}
+
 /** The newest word of either side. */
-export function lastSaid(messages: readonly VoiceMessage[]): { topic: number; at: string; page: string } | undefined {
-  let last: { topic: number; at: string; page: string } | undefined
+export function lastSaid(messages: readonly VoiceMessage[]): LastSaid | undefined {
+  let last: LastSaid | undefined
   for (const { id, page, at, replies } of messages) {
-    const newest = replies.reduce((latest, reply) => (reply.at > latest ? reply.at : latest), at)
-    if (!last || newest > last.at) last = { topic: id, at: newest, page }
+    const said: LastSaid = { topic: id, at, page, isAsked: false }
+    for (const reply of replies) {
+      if (reply.from === 'person') said.page = reply.page ?? page
+      if (reply.at < said.at) continue
+      said.at = reply.at
+      said.isAsked = reply.from === 'team' && reply.news === undefined
+    }
+    if (!last || said.at > last.at) last = said
   }
   return last
 }
@@ -242,12 +257,13 @@ export function lastSaid(messages: readonly VoiceMessage[]): { topic: number; at
 export type Destination = { topic: number; quoted?: number } | 'new'
 
 const HOUR_MS = 3_600_000
-/* A conversation about the page on the screen goes on for this long. */
+/* A conversation about the page on the screen goes on for this long, and so long a word of the team waits for an answer. */
 const RECENT_MS = 3 * 24 * HOUR_MS
 
 /**
  * Where the words go: a quote, to its message; a letter that opened the panel, to the message it is about; while others are still going,
- * after the one before (`follow`); a fresh conversation, or a recent one about this page, goes on; anything else starts a new message.
+ * after the one before (`follow`); a fresh conversation, a recent one about this page and a recent word of the team go on; anything else
+ * starts a new message.
  */
 export function destinationOf({
   quote,
@@ -261,7 +277,7 @@ export function destinationOf({
   /** The message a letter or a notice has led to, while nothing is sent yet. */
   letter: number | undefined
   isSending: boolean
-  last: { topic: number; at: string; page: string } | undefined
+  last: LastSaid | undefined
   /** The page on the screen, in the words of the menu. */
   page: string | undefined
   now: number
@@ -271,7 +287,7 @@ export function destinationOf({
   if (isSending) return 'follow'
   if (last) {
     const age = now - Date.parse(last.at)
-    if (age < HOUR_MS || (age < RECENT_MS && last.page === page)) return { topic: last.topic }
+    if (age < HOUR_MS || (age < RECENT_MS && (last.isAsked || last.page === page))) return { topic: last.topic }
   }
   return 'new'
 }

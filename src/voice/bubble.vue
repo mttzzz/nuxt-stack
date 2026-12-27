@@ -33,7 +33,7 @@ const emit = defineEmits<{ reply: []; press: [element: HTMLElement]; jump: [key:
 
 const { icons } = useAppConfig().ui
 const failureText = createFailureText({
-  unknownOutcome: 'Связь оборвалась. Повторите: сообщение не уйдёт дважды',
+  unknownOutcome: 'Связь оборвалась. Дважды не уйдёт',
 })
 
 const isOwn = computed(() => bubble.side === 'person')
@@ -185,22 +185,24 @@ function press(event: MouseEvent): void {
       class="text-error not-dark:text-error-700 flex basis-full flex-wrap items-center justify-end gap-x-3 pt-0.5 text-xs"
     >
       {{ failure }}
-      <UButton
-        label="Повторить"
-        variant="link"
-        color="error"
-        size="xs"
-        class="not-dark:text-error-700 p-0 font-semibold"
-        @click="emit('retry')"
-      />
-      <UButton
-        label="Удалить"
-        variant="link"
-        color="neutral"
-        size="xs"
-        class="text-toned p-0"
-        @click="emit('discard')"
-      />
+      <span class="flex gap-x-3">
+        <UButton
+          label="Повторить"
+          variant="link"
+          color="error"
+          size="xs"
+          class="not-dark:text-error-700 p-0 font-semibold"
+          @click="emit('retry')"
+        />
+        <UButton
+          label="Удалить"
+          variant="link"
+          color="neutral"
+          size="xs"
+          class="text-toned p-0"
+          @click="emit('discard')"
+        />
+      </span>
     </p>
     <p
       v-else-if="isBlocked"

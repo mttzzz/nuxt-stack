@@ -371,6 +371,40 @@ describe('a message and its correspondence', () => {
     expect(signals.map(({ ids }) => ids)).toEqual(['anna', 'anna,team'])
   })
 
+  test('a reply from another page keeps it: for the inbox, the command and the log line; from the same page it does not', async () => {
+    const from = server.output().length
+    const { body: sent } = await send(ANNA, 'Не видно подписей')
+    const reply = (page?: string, path?: string) =>
+      post<VoiceMessage>(ANNA, `/api/voice/messages/${String(sent.id)}/replies`, {
+        text: 'и вот',
+        files: [],
+        page,
+        path,
+      })
+    expect((await reply('Контакты', '/contacts?city=minsk')).status).toBe(200)
+    expect((await reply(sent.page, '/claims?deal=8')).status).toBe(200)
+    /* A tab of an earlier build says nothing. */
+    expect((await reply()).status).toBe(200)
+    expect((await reply('Чужая', '//example.com/steal')).status).toBe(400)
+
+    const { data } = (await get<{ data: InboxMessage[] }>(BOSS, '/api/voice/inbox')).body
+    expect(data[0]!.replies.map(({ page, path }) => [page, path])).toEqual([
+      ['Контакты', '/contacts?city=minsk'],
+      [undefined, undefined],
+      [undefined, undefined],
+    ])
+    expect(linesOf(sent.id, from).map((printed) => JSON.parse(printed.slice(printed.indexOf('{'))).page)).toEqual([
+      '/claims',
+      '/contacts',
+      '/claims',
+      '/claims',
+    ])
+    await inPod(async (run) => {
+      const shown = (await run(['show', String(sent.id)])).out
+      expect(shown.match(/со страницы .*/gu)).toEqual(['со страницы Контакты (/contacts?city=minsk):'])
+    })
+  })
+
   test('a reply says what it answers, the author sees when the message was taken, and the command names both', async () => {
     const { body: sent } = await send(ANNA, 'Не видно, какие накладные подписаны')
     expect(sent.takenAt).toBeUndefined()

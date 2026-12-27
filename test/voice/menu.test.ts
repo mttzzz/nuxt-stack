@@ -408,13 +408,34 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await until(() => bubbles().count(), 2)
     expect(await chip().count()).toBe(0)
     await submit('И по картам тоже')
-    await until(() => posted(), [{ path: `${MESSAGE}/5/replies`, body: { text: 'И по картам тоже', files: [] } }])
+    const screen = { page: 'Транзакции', path: '/transactions' }
+    await until(
+      () => posted(),
+      [{ path: `${MESSAGE}/5/replies`, body: { text: 'И по картам тоже', ...screen, files: [] } }],
+    )
     await context.close()
-    await open('/documents', { api: talking(talk(30)) })
+    await open('/documents', { api: talking({ ...talk(30), replies: [] }) })
     await openPanel()
     await chip().waitFor()
     await submit('Не открывается акт')
     await until(() => posted().map(({ path }) => path), [MESSAGE])
+  })
+
+  test('the team has asked: the answer goes to its talk from any page, and says from which', async () => {
+    await open('/documents?year=2026', { api: talking(talk(30)) })
+    await openPanel()
+    await until(() => bubbles().count(), 2)
+    expect(await chip().count()).toBe(0)
+    await submit('Получилось, спасибо!')
+    await until(
+      () => posted(),
+      [
+        {
+          path: `${MESSAGE}/5/replies`,
+          body: { text: 'Получилось, спасибо!', page: 'Документы', path: '/documents?year=2026', files: [] },
+        },
+      ],
+    )
   })
 
   test('several go one after another into one talk, each with its clock until it is written', async () => {
@@ -546,7 +567,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.waitForTimeout(300)
     expect(writes(MESSAGE)).toHaveLength(1)
     lost.resolve('drop')
-    await alert('Связь оборвалась. Повторите: сообщение не уйдёт дважды').waitFor()
+    await alert('Связь оборвалась. Дважды не уйдёт').waitFor()
     await closed()
     /* The screen has changed meanwhile: the same words still go as the same message. */
     await page.setViewportSize({ width: 1100, height: 700 })
@@ -718,7 +739,12 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await submit('Да, так удобно')
     await until(
       () => posted(),
-      [{ path: `${MESSAGE}/2/replies`, body: { text: 'Да, так удобно', quoted: 7, files: [] } }],
+      [
+        {
+          path: `${MESSAGE}/2/replies`,
+          body: { text: 'Да, так удобно', page: 'Транзакции', path: '/transactions', quoted: 7, files: [] },
+        },
+      ],
     )
     await quoting().waitFor({ state: 'detached' })
     await until(() => bubbles().last().locator('[data-voice-quote]').count(), 1)

@@ -240,6 +240,24 @@ describe.each(engines)('$name', ({ launch }) => {
       await page.getByText('Ничего не нашлось').waitFor()
     })
 
+    test('a reply from another page names it with a link, and what it answers', async () => {
+      const inbox = stand().inbox
+      const moved = { from: 'person' as const, files: [], at: '2026-12-26T19:00:00.000Z' }
+      inbox[0] = {
+        ...inbox[0]!,
+        replies: [
+          { ...moved, id: 81, text: 'А здесь кнопка не нажимается', page: 'Контакты', path: '/contacts?q=1' },
+          { ...moved, id: 82, text: 'И тут', quoted: 81, page: 'Чужая', path: '//example.com/steal' },
+        ],
+      }
+      await open('/inbox', { inbox })
+      const link = item(8).getByRole('link', { name: 'Контакты' })
+      await expect(link.getAttribute('href')).resolves.toBe('/contacts?q=1')
+      await item(8).getByText('Чужая').waitFor()
+      expect(await item(8).getByRole('link', { name: 'Чужая' }).count()).toBe(0)
+      expect(await item(8).getByText('А здесь кнопка не нажимается').count()).toBe(2)
+    })
+
     test('an address that is not inside the portal is not offered', async () => {
       const inbox = stand().inbox
       inbox[0] = { ...inbox[0]!, path: '//example.com/steal' }

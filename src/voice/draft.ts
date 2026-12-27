@@ -186,7 +186,13 @@ async function write(item: Outgoing, destination: Destination): Promise<VoiceMes
   const words =
     destination === 'new'
       ? { text: item.text, ...item.about }
-      : { text: item.text, ...(destination.quoted !== undefined && { quoted: destination.quoted }) }
+      : {
+          text: item.text,
+          /* The server keeps them when the person has moved to another page than the message is about. */
+          page: item.about.page,
+          path: item.about.path,
+          ...(destination.quoted !== undefined && { quoted: destination.quoted }),
+        }
   return uploadFiles(
     item.files.map(({ file }) => file),
     {

@@ -6,6 +6,7 @@ import { computed } from 'vue'
 
 import { UBadge, UIcon, ULink } from '#components'
 
+import { OWN_PATH } from '../access/own-path.ts'
 import { SparklesIcon } from '../icons.ts'
 import { quoteWords } from './chat.ts'
 import { newsAddress } from './client.ts'
@@ -86,6 +87,17 @@ function quoteOf({ quoted }: VoiceReply): string | undefined {
       >
         <p class="truncate text-xs text-toned">
           {{ reply.from === 'team' ? (team ?? 'Команда портала') : (author ?? 'Автор') }} · {{ momentWords(reply.at) }}
+          <template v-if="reply.page">
+            ·
+            <ULink
+              v-if="reply.path && OWN_PATH.test(reply.path)"
+              :to="reply.path"
+              raw
+              class="rounded-sm underline underline-offset-2 hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+              >{{ reply.page }}</ULink
+            >
+            <template v-else>{{ reply.page }}</template>
+          </template>
         </p>
         <p
           v-if="quoteOf(reply)"

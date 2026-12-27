@@ -90,13 +90,15 @@ const sentFiles = z
 const saysSomething = ({ text: words, files: sent }: { text: string; files: unknown[] }): boolean =>
   words !== '' || sent.length > 0
 const NOTHING_SAID = 'Напишите текст или приложите файл'
+const pageName = z.string().trim().min(1).max(200)
+const ownPath = z
+  .string()
+  .max(2_000, 'Слишком длинный адрес страницы')
+  .refine((path) => OWN_PATH.test(path) && !/\p{Cc}/u.test(path), 'Адрес страницы не из этого портала')
 const sendBody = z.object({
   text,
-  page: z.string().trim().min(1).max(200),
-  path: z
-    .string()
-    .max(2_000, 'Слишком длинный адрес страницы')
-    .refine((path) => OWN_PATH.test(path) && !/\p{Cc}/u.test(path), 'Адрес страницы не из этого портала'),
+  page: pageName,
+  path: ownPath,
   context: z
     .array(
       z.object({
@@ -113,7 +115,14 @@ const sendBody = z.object({
 })
 const newMessage = sendBody.refine(saysSomething, NOTHING_SAID)
 const newReply = z
-  .object({ text, files: sentFiles, quoted: z.literal(0).or(id).optional() })
+  .object({
+    text,
+    files: sentFiles,
+    quoted: z.literal(0).or(id).optional(),
+    /* A tab of a build before 3.20.0 names no page. */
+    page: pageName.optional(),
+    path: ownPath.optional(),
+  })
   .refine(saysSomething, NOTHING_SAID)
 const answerBody = z.object({ text: text.min(1, 'Напишите текст ответа') })
 const versionBody = z.object({ version })
@@ -222,8 +231,13 @@ export function createRoutes<Db extends VoiceDatabase>({
     let change: { path: string } | undefined
     await written(event, person, body, async (tx, uploaded) => {
       const attached = attachedOf(body.files, uploaded)
-      const { text: words, quoted } = body
-      change = await addPersonReply(tx, { id: message, person, text: words, quoted, attached, limit }, event.res)
+      const { text: words, quoted, page: shown, path } = body
+      const screen = shown !== undefined && path !== undefined ? { page: shown, path } : undefined
+      change = await addPersonReply(
+        tx,
+        { id: message, person, text: words, quoted, screen, attached, limit },
+        event.res,
+      )
       return message
     })
     if (change) {

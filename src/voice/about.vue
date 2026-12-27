@@ -81,7 +81,7 @@ const { icons } = useAppConfig().ui
                 v-else
                 class="size-4 shrink-0"
               />
-              <span class="text-muted w-16 shrink-0">{{ line.label }}</span>
+              <span class="text-muted w-20 shrink-0 wrap-anywhere">{{ line.label }}</span>
               <span class="text-highlighted min-w-0 flex-1 wrap-anywhere">{{ line.value }}</span>
               <UButton
                 :icon="icons.close"

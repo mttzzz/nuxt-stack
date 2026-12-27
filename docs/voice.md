@@ -109,7 +109,7 @@ const attach = () => (period.value ? [{ icon: 'i-lucide-calendar', label: 'Пе�
   in «…» first), a pill for each day, «Взяли в работу» where the team took a message. The person sees no topics. A reply with a news entry is «Готово» with a link to it.
 - Ticks on the person's words: a clock while they go, one once written, two once the team has taken the message or answered after them.
 - Where the words go: a quote, to its message; a letter that opened the chat, to its message; while others are still going, after them; else the talk of the last word, if it was less than an hour
-  ago, or less than three days ago about the page on the screen; else a new message. Only then does «О странице X» stand above the field, with the choice of the page and «Приложится само» behind it.
+  ago, or less than three days ago and either about the page on the screen or a word of the team that may be waiting for an answer; else a new message. Only then does «О странице X» stand above the field, with the choice of the page and «Приложится само» behind it.
 - A quote stands in a bubble when the person chose to answer it, and when a reply stands under a word of another message (it quotes its own). A press on it leads to the quoted one.
 - «Ответить»: with a mouse, the button beside a bubble; with a finger, a press on the bubble, which offers «Скопировать текст» too. Escape takes the quote away first, then shuts the panel.
 - The field is one line that grows. Enter sends, Shift+Enter is a new line; on a finger's screen Enter is a new line. The microphone on the right turns into «Отправить» once there is something to send.
@@ -200,7 +200,8 @@ number: `-10` is newer than `-9`. Bodies are markdown and may carry HTML: they a
 
 A message is `open` (nobody has answered what the person wrote last), `taken`, `answered` or `done`. Words of the author after that make
 it `open` again. A reply of the author may name what it answers (`quoted`: an earlier reply of the same message, `0` for the message
-itself), and `takenAt` says when the team took the message last. Sending, a reply of the author and an answer go under an operation key; more than `limit` messages and replies of a person
+itself). Written from another page than the message is about, it keeps that `page` and `path`: they stand by it in the inbox, in `show`,
+and in the `page` of the log line. `takenAt` says when the team took the message last. Sending, a reply of the author and an answer go under an operation key; more than `limit` messages and replies of a person
 within an hour is a 429 with words and `retry-after`. A text is at most 4000 characters, a message carries at most 12 attached lines; `path` must be a path inside the portal.
 
 In an «enter as» visit reading works and nothing is written: marks answer `ok` without a change, sending, taking, answering and
