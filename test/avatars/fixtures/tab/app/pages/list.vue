@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /* Fifty people. `?faces` gives each a picture, `?shots` only some of the first, `?far` puts most of them a long way down, `?extras` shows the
    other forms of a picture. */
+import { avatarProps } from '@mttzzz/nuxt-stack/avatars/names'
 import PersonAvatar from '@mttzzz/nuxt-stack/avatars/person'
 
 const NAMES = [
@@ -106,6 +107,27 @@ const SIZES = ['3xs', '2xs', 'xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl'] as cons
         </span>
       </div>
     </section>
+    <template v-if="route.query.extras !== undefined">
+      <p
+        v-for="image in [null, picture(1)]"
+        :key="String(image)"
+        class="text-sm"
+        data-line
+      >
+        <span class="inline-flex items-center gap-1">
+          <PersonAvatar
+            name="Анна Ковалёва"
+            :image="image"
+            size="2xs"
+          />
+          <span data-name>Анна</span>
+        </span>
+      </p>
+      <span data-testid="props">
+        <UAvatar v-bind="avatarProps('Игорь Орлов')" />
+        <UAvatar v-bind="avatarProps('Игорь Орлов', picture(2))" />
+      </span>
+    </template>
     <ul class="flex flex-col divide-y divide-default">
       <li
         v-for="(person, at) in people"

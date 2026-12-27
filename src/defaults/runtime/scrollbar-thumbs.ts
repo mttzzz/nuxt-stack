@@ -130,7 +130,8 @@ function paint({ isY, element }: Thumb, { at, length, from, to, edge }: Place, w
   element.style.cssText = `transform:translate(${isY ? across : along}px,${isY ? along : across}px);width:${isY ? width : size}px;height:${isY ? size : width}px`
 }
 
-export function startThumbs(root: HTMLElement): void {
+/** `first` is the move or the scroll the code was asked for by: one turn of the wheel may be all there is. */
+export function startThumbs(root: HTMLElement, first: Event): void {
   const thumbs = [true, false].map((isY): Thumb => {
     const element = document.body.appendChild(document.createElement('div'))
     element.className = 'nuxt-stack-thumb'
@@ -260,18 +261,21 @@ export function startThumbs(root: HTMLElement): void {
     if (!event.relatedTarget) setOver(undefined)
   })
 
-  document.addEventListener(
-    'scroll',
-    ({ target }) => {
-      const box = target === document ? root : target
-      if (!(box instanceof HTMLElement)) return
-      for (const thumb of thumbs) {
-        /* A log that scrolls by itself must not take a bar out of the hand. */
-        if (thumb === over || thumb === held?.thumb) continue
-        if (thumb.box === box || (isScroller(box, thumb.isY) && isBare(box))) assign(thumb, box)
-      }
-      wake()
-    },
-    { capture: true, passive: true },
-  )
+  function scrolled({ target }: Event): void {
+    const box = target === document ? root : target
+    if (!(box instanceof HTMLElement)) return
+    for (const thumb of thumbs) {
+      /* A log that scrolls by itself must not take a bar out of the hand. */
+      if (thumb === over || thumb === held?.thumb) continue
+      if (thumb.box === box || (isScroller(box, thumb.isY) && isBare(box))) assign(thumb, box)
+    }
+    wake()
+  }
+  document.addEventListener('scroll', scrolled, { capture: true, passive: true })
+
+  if (first.type === 'scroll') scrolled(first)
+  else if (first instanceof PointerEvent && first.pointerType === 'mouse') {
+    pointed = first.target
+    wake()
+  }
 }

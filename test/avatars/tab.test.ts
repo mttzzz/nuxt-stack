@@ -919,6 +919,33 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       return new Uint8Array(Buffer.from(made.slice(made.indexOf(',') + 1), 'base64'))
     }
 
+    test('a name in a line of text stands at the same height with a picture and without', async () => {
+      const picture = await face()
+      await open('/list?extras', { stand: () => (stand.api.anyPicture = picture) })
+      const lines = page.locator('[data-line]')
+      await lines.last().locator('[data-loaded]').waitFor()
+      const [bare, pictured] = await lines.evaluateAll((all) =>
+        all.map((line) => {
+          const { top, height } = line.getBoundingClientRect()
+          return { height, name: line.querySelector('[data-name]')!.getBoundingClientRect().top - top }
+        }),
+      )
+      expect(pictured).toEqual(bare)
+    })
+
+    test('the props for a `UAvatar` drawn by somebody else are the same person', async () => {
+      const picture = await face()
+      await open('/list?extras', { stand: () => (stand.api.anyPicture = picture) })
+      const [initials, image] = await page.getByTestId('props').locator('[data-slot=root]').all()
+      expect(await initials!.innerText()).toBe('ИО')
+      const colours = await initials!.evaluate((element) => [
+        getComputedStyle(element).backgroundColor,
+        getComputedStyle(element.querySelector('[data-slot=fallback]')!).color,
+      ])
+      expect(colours).toEqual([rgb(tintOf('Игорь Орлов')), 'rgb(255, 255, 255)'])
+      expect(await image!.locator('img').getAttribute('src')).toMatch(/-96\.webp$/u)
+    })
+
     test('is quiet while pictures come, takes no other place when they do, and says initials when they fail', async () => {
       const release = Promise.withResolvers<void>()
       const picture = await face()

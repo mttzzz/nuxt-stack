@@ -23,18 +23,18 @@ export default defineNuxtPlugin(() => {
     return
   }
 
-  async function load(): Promise<void> {
+  async function load(first: Event): Promise<void> {
     try {
       const { startThumbs } = await import('./scrollbar-thumbs.ts')
-      startThumbs(root)
+      startThumbs(root, first)
     } catch {
       /* Without the thumbs the native bars are needed. */
       root.removeAttribute(MARK)
     }
   }
-  function draw(): void {
+  function draw(event: Event): void {
     for (const type of WANTED) document.removeEventListener(type, draw, true)
-    void load()
+    void load(event)
   }
   for (const type of WANTED) document.addEventListener(type, draw, { capture: true, passive: true })
 })

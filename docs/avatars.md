@@ -124,7 +124,7 @@ that cannot open it says to save it as JPEG.
   Without `provideAccess`, read the session again in `@saved` yourself.
 
 - Somebody else's picture: refresh the project's own query in `@saved` (other people's tabs: `changed` of the server and the live channel).
-- **«Enter as»:** the block shows the picture and why it cannot be changed. It learns of the visit from the session of `provideAccess`
+- **«Enter as»:** (a page that has already said so may draw a plain `<PersonAvatar>` in a visit) the block shows the picture and why it cannot be changed. It learns of the visit from the session of `provideAccess`
   (`session.impersonatedBy`; a `customSession` must return it). Without it the buttons stay, and the server's refusal is shown in the window.
 - **A portal without a profile page** may show the block in a `UModal` opened from the menu of the user. The item of a `UDropdownMenu` is gone
   when that window closes, and the focus falls on `body`: give it back to the button of the menu in
@@ -135,7 +135,10 @@ that cannot open it says to save it as JPEG.
 ### `/avatars/names`
 
 `initialsOf(name)` and `tintOf(name)`: the letters and the colour of `<PersonAvatar>`, for a place that draws its own (a PDF, a letter, a
-chart). Pure, for the tab and the server.
+chart). Pure, for the tab and the server. The name must be a string: a record without one is an empty string.
+
+`avatarProps(name, image)`: the same person for a component that draws a `UAvatar` by itself and takes only its props, such as the menu of
+mentions of the editor.
 
 ### What a project deletes
 
@@ -274,6 +277,9 @@ for (const { id, image } of rows) {
   }
 }
 ```
+
+**Not before the pods of the former build have gone** (a minute after the start will do): they do not know `/api/avatars`, and a person whose
+picture has moved is seen as initials there. A rollback shows initials for the moved ones until the next rollout.
 
 One transaction per person, so that uploads go on meanwhile. It can be run again: what is moved is skipped, and a picture the person has
 chosen or removed since is not touched.

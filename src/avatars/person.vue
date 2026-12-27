@@ -70,6 +70,9 @@ const style = computed(() => ({
 </script>
 
 <template>
+  <!-- `contain-layout`: the circle has no baseline of its own. With initials it would be that of the letters and with a picture its bottom
+       edge, and lines of a list would stand at different heights. -->
+  <!-- A project's styles take classes from `.vue` files only: `avatarProps` of `./names.ts` needs the plain `text-white`. -->
   <!-- An image of its own: with `@nuxt/image` in the project the address would go through its optimizer, which has no session. -->
   <UAvatar
     :src="src"
@@ -83,7 +86,7 @@ const style = computed(() => ({
     :aria-label="alt"
     :aria-hidden="alt ? undefined : 'true'"
     :data-loaded="isLoaded || undefined"
-    class="**:data-[slot=fallback]:text-white **:data-[slot=icon]:text-white"
+    class="contain-layout **:data-[slot=fallback]:text-white **:data-[slot=icon]:text-white"
     @load="isLoaded = true"
     @error="isFailed = true"
   />
