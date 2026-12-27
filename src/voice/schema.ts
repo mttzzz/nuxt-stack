@@ -46,6 +46,8 @@ export const replies = voice.table('replies', {
   isTeam: boolean('is_team').notNull(),
   text: text('text').notNull(),
   newsVersion: text('news_version'),
+  /** What the person answers with it: a reply of the same message, `0` for the message itself. */
+  quoted: integer('quoted'),
   createdAt: instant('created_at').notNull().defaultNow(),
   /** The author of the message has seen it; only of replies of the team. */
   readAt: instant('read_at'),

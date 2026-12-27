@@ -51,6 +51,7 @@ interface ReplyRow {
   is_team: boolean
   text: string
   news_version: string | null
+  quoted: number | null
   created_at: Date
 }
 
@@ -105,9 +106,15 @@ async function show(sql: Bun.SQL, id: number): Promise<string> {
   const [row] = await sql<MessageRow[]>`select * from nuxt_stack_voice.messages where id = ${id}`
   if (!row) throw new Error(`Сообщения #${id} нет`)
   const replies = await sql<ReplyRow[]>`
-    select id, is_team, text, news_version, created_at from nuxt_stack_voice.replies where message_id = ${id} order by id`
+    select id, is_team, text, news_version, quoted, created_at from nuxt_stack_voice.replies where message_id = ${id} order by id`
   const files = await filesOf(sql, id)
   const attached = (replyId: number | null): string[] => files.filter((file) => file.reply_id === replyId).map(describe)
+  /* The beginning is enough to tell which one: the whole stands above. */
+  const quoteOf = ({ quoted }: ReplyRow): string => {
+    if (quoted === null) return ''
+    const words = quoted === 0 ? row.text : replies.find((reply) => reply.id === quoted)?.text
+    return `, в ответ на «${words ? clean(words).replaceAll('\n', ' ').slice(0, 60) : 'сообщение без текста'}»`
+  }
   const context = json(row.context).map(({ label, value }) => `${label}: ${value}`)
   const blocks = [
     [`страница: ${row.page}`, `адрес: ${row.path}`, ...context].join('\n'),
@@ -115,7 +122,9 @@ async function show(sql: Bun.SQL, id: number): Promise<string> {
     ...replies.map((reply) => {
       const from = reply.is_team ? 'команда' : 'автор'
       const text = reply.news_version === null ? reply.text : `сделано в обновлении ${reply.news_version}`
-      return [`${from}, ${when(reply.created_at)}:`, text, ...attached(reply.id)].filter(Boolean).join('\n')
+      return [`${from}, ${when(reply.created_at)}${quoteOf(reply)}:`, text, ...attached(reply.id)]
+        .filter(Boolean)
+        .join('\n')
     }),
   ]
   return [

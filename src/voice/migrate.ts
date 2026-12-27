@@ -37,6 +37,7 @@ const INSTALL = `
     is_team boolean not null,
     text text not null,
     news_version text,
+    quoted integer,
     created_at timestamptz not null default now(),
     read_at timestamptz,
     told_at timestamptz,
@@ -114,6 +115,15 @@ export function voiceSchema({ appRole }: { appRole?: string } = {}): MigrationSt
       if (found?.installed !== true) {
         await client.begin((sql) => sql.unsafe(INSTALL))
         log('схема установлена')
+      }
+      /* What a schema of 3.17-3.19 lacks. Asked first: an `alter table` waits for everybody who reads the table, and is not to be repeated at
+         every rollout. The pods of the former build go on writing meanwhile, so the column is nullable. */
+      const quoted = await client`
+        select from information_schema.columns
+        where table_schema = ${SCHEMA_NAME} and table_name = 'replies' and column_name = 'quoted'`
+      if (quoted.length === 0) {
+        await client.unsafe(`alter table ${table('replies')} add column if not exists quoted integer`)
+        log('добавлена колонка replies.quoted')
       }
       if (appRole === undefined) return
       await client`grant usage on schema ${client(SCHEMA_NAME)} to ${client(appRole)}`

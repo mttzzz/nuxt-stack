@@ -611,6 +611,22 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   })
 
   describe('the stage', () => {
+    test('has the focus once the photo is there, and the question has it on «Отмена»', async () => {
+      const focused = () =>
+        page.evaluate(() => document.activeElement?.ariaLabel || document.activeElement?.textContent)
+      await open('/profile?image=/pictures/elsewhere.png')
+      await crop(await draw('face', 400, 800))
+      await until(focused, 'Кадрирование фото')
+      const ground = await stage().evaluate((element) => getComputedStyle(element).backgroundColor)
+      await page.evaluate(() => document.documentElement.classList.toggle('dark'))
+      expect(await stage().evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(ground)
+      await page.keyboard.press('Escape')
+      await dialog().waitFor({ state: 'detached' })
+
+      await block().getByRole('button', { name: 'Убрать фото' }).click()
+      await until(async () => (await focused())?.trim(), 'Отмена')
+    })
+
     test('has a name and says how it is moved', async () => {
       await open()
       await crop(await draw('face', 400, 400))

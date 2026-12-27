@@ -157,6 +157,24 @@ function cancelRemoval(): void {
   open.value = false
 }
 
+/* The first element that takes the focus would be the cross. Here the work comes first: the stage once the photo is on it, «Отмена» of the
+   question; until then the window itself. */
+const stage = useTemplateRef<{ $el: HTMLElement }>('stage')
+const cancel = useTemplateRef<{ $el: HTMLElement }>('cancel')
+const content = shallowRef<HTMLElement>()
+function onOpenAutoFocus(event: Event): void {
+  event.preventDefault()
+  content.value = event.target as HTMLElement
+  ;(cancel.value?.$el ?? stage.value?.$el ?? content.value).focus()
+}
+watch(
+  stage,
+  (shown) => {
+    if (shown && document.activeElement === content.value) shown.$el.focus()
+  },
+  { flush: 'post' },
+)
+
 /* While the window is open, a paste and a file dropped anywhere are another picture; a file dropped past the window must not open in the
    tab instead of the portal. And the page behind is not pinched: Safari on iOS zooms it whatever `touch-action` says, unless its own
    gesture events are refused. */
@@ -202,6 +220,7 @@ onBeforeUnmount(() => {
     :description="removing ? 'Вместо фото будут инициалы.' : undefined"
     :dismissible="!isBusy"
     :close="{ 'aria-label': 'Закрыть', disabled: isBusy }"
+    :content="{ onOpenAutoFocus }"
     :ui="{
       overlay: 'touch-none',
       content:
@@ -223,6 +242,7 @@ onBeforeUnmount(() => {
       >
         <div class="min-w-0 [@media(max-height:32rem)_and_(orientation:landscape)]:flex-1">
           <CropStage
+            ref="stage"
             v-if="picture && crop"
             :crop="crop"
             :picture="picture"
@@ -331,6 +351,7 @@ onBeforeUnmount(() => {
     <template #footer>
       <template v-if="removing">
         <UButton
+          ref="cancel"
           label="Отмена"
           color="neutral"
           variant="outline"

@@ -681,6 +681,21 @@ describe('moving old rows in', () => {
 })
 
 describe('migrator step', () => {
+  test('a schema of an earlier version gets what it lacks once, and its rows stay', async () => {
+    await database.client`insert into nuxt_stack_voice.messages (person, text) values ('anna', 'a')`
+    await database.client`insert into nuxt_stack_voice.replies (message_id, is_team, text) values (1, true, 'b')`
+    await database.client`alter table nuxt_stack_voice.replies drop column quoted`
+    const said: string[] = []
+    const run = () =>
+      voiceSchema().run(database.client, (words) => void (words === 'схема актуальна' || said.push(words)))
+    await run()
+    await run()
+    expect(said).toEqual(['добавлена колонка replies.quoted'])
+    expect([...(await database.client`select text, quoted from nuxt_stack_voice.replies`)]).toEqual([
+      { text: 'b', quoted: null },
+    ])
+  })
+
   test('a role of the pods of its own reads and writes every table, and a second run changes nothing', async () => {
     const role = 'nuxt_stack_voice_pods'
     await database.client`

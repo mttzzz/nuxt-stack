@@ -24,7 +24,7 @@ export default defineVoice({
   storage, // optional: without it no files
   tell: async (tx, { person, title, text, path }) => {}, // optional: hand a letter or Telegram over in the same transaction
   changed: (personIds) => {}, // optional: the project's live signal; those who answer are named by 'team'
-  limit: 10, // messages and replies of a person an hour
+  limit: 60, // messages and replies of a person an hour: in a chat a thought goes in several
 })
 ```
 
@@ -186,7 +186,8 @@ number: `-10` is newer than `-9`. Bodies are markdown and may carry HTML: they a
 ## Messages
 
 A message is `open` (nobody has answered what the person wrote last), `taken`, `answered` or `done`. Words of the author after that make
-it `open` again. Sending, a reply of the author and an answer go under an operation key; more than `limit` messages and replies of a person
+it `open` again. A reply of the author may name what it answers (`quoted`: an earlier reply of the same message, `0` for the message
+itself), and `takenAt` says when the team took the message last. Sending, a reply of the author and an answer go under an operation key; more than `limit` messages and replies of a person
 within an hour is a 429 with words and `retry-after`. A text is at most 4000 characters, a message carries at most 12 attached lines; `path` must be a path inside the portal.
 
 In an «enter as» visit reading works and nothing is written: marks answer `ok` without a change, sending, taking, answering and

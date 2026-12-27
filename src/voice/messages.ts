@@ -67,6 +67,7 @@ function toReply(row: ReplyRow, attached: readonly FileRow[]): VoiceReply {
     files: attached.map(toFile),
     at: row.createdAt.toISOString(),
     ...(entry && { news: { version: entry.version, date: entry.date, title: entry.title } }),
+    ...(row.quoted !== null && { quoted: row.quoted }),
     ...(row.isTeam && { isUnread: row.readAt === null }),
   }
 }
@@ -88,6 +89,7 @@ async function toMessages(db: VoiceDatabase, rows: MessageRow[]): Promise<VoiceM
     page: row.page,
     state: row.state,
     at: row.createdAt.toISOString(),
+    ...(row.takenAt && { takenAt: row.takenAt.toISOString() }),
     files: ofMessage.get(row.id)?.map(toFile) ?? [],
     replies: byMessage.get(row.id)?.map((reply) => toReply(reply, ofReply.get(reply.id) ?? [])) ?? [],
   }))
@@ -268,16 +270,24 @@ export async function addPersonReply(
     id,
     person,
     text,
+    quoted,
     attached,
     limit,
-  }: { id: number; person: string; text: string; attached: AttachedFile[]; limit: number },
+  }: { id: number; person: string; text: string; quoted: number | undefined; attached: AttachedFile[]; limit: number },
   res: { headers: Headers; errHeaders?: Headers },
 ): Promise<{ path: string }> {
   const { path } = await lockMessage(tx, id, person)
   await assertUnderLimit(tx, person, limit, res)
+  if (quoted) {
+    const known = await tx
+      .select({ id: replies.id })
+      .from(replies)
+      .where(and(eq(replies.id, quoted), eq(replies.messageId, id)))
+    if (known.length === 0) throw notFoundAppError('Сообщение, на которое вы отвечаете, не найдено')
+  }
   const [reply] = await tx
     .insert(replies)
-    .values({ messageId: id, author: person, isTeam: false, text })
+    .values({ messageId: id, author: person, isTeam: false, text, quoted })
     .returning({ id: replies.id })
   await attach(tx, id, reply!.id, attached)
   await tx

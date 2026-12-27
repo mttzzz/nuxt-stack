@@ -126,6 +126,9 @@ that cannot open it says to save it as JPEG.
 - Somebody else's picture: refresh the project's own query in `@saved` (other people's tabs: `changed` of the server and the live channel).
 - **«Enter as»:** the block shows the picture and why it cannot be changed. It learns of the visit from the session of `provideAccess`
   (`session.impersonatedBy`; a `customSession` must return it). Without it the buttons stay, and the server's refusal is shown in the window.
+- **A portal without a profile page** may show the block in a `UModal` opened from the menu of the user. The item of a `UDropdownMenu` is gone
+  when that window closes, and the focus falls on `body`: give it back to the button of the menu in
+  `:content="{ onCloseAutoFocus }"` of the window.
 - The window's code (about 32 KB gzipped) is not part of the first screen. On a direct load of a page with the block Nuxt prefetches it at
   idle, as any lazy part of a page.
 

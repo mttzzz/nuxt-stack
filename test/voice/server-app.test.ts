@@ -371,6 +371,49 @@ describe('a message and its correspondence', () => {
     expect(signals.map(({ ids }) => ids)).toEqual(['anna', 'anna,team'])
   })
 
+  test('a reply says what it answers, the author sees when the message was taken, and the command names both', async () => {
+    const { body: sent } = await send(ANNA, 'Не видно, какие накладные подписаны')
+    expect(sent.takenAt).toBeUndefined()
+    const replies = `/api/voice/messages/${String(sent.id)}/replies`
+    const reply = (quoted?: unknown, path = replies) =>
+      post<VoiceMessage>(ANNA, path, { text: 'Вот здесь', files: [], quoted })
+
+    await post(BOSS, `/api/voice/inbox/${String(sent.id)}/take`)
+    const { body: answered } = await post<InboxMessage>(BOSS, `/api/voice/inbox/${String(sent.id)}/answer`, {
+      text: 'А дату показывать?\nИли только имя?',
+    })
+    const question = answered.replies[0]!.id
+    expect(Date.parse(answered.takenAt!)).toBeGreaterThanOrEqual(Date.parse(sent.at))
+
+    expect((await reply(question)).status).toBe(200)
+    expect((await reply(0)).status).toBe(200)
+    const { body: mine } = await reply()
+    /* Words added later open the message again, and it was taken all the same. */
+    expect([mine.state, mine.takenAt]).toEqual(['open', answered.takenAt!])
+    expect(mine.replies.map(({ quoted }) => quoted)).toEqual([undefined, question, 0, undefined])
+    expect((await get<{ data: InboxMessage[] }>(BOSS, '/api/voice/inbox')).body.data[0]!.replies).toMatchObject([
+      {},
+      { quoted: question },
+      { quoted: 0 },
+      {},
+    ])
+
+    /* A reply of another message, one that is not there, and no number at all. */
+    const { body: other } = await send(ANNA, 'Другое')
+    const foreign = await reply(question, `/api/voice/messages/${String(other.id)}/replies`)
+    expect([foreign.status, (await reply(999)).status, (await reply(-1)).status]).toEqual([404, 404, 400])
+    expect((await get<VoiceMessage[]>(ANNA, '/api/voice/messages')).body.map((one) => one.replies.length)).toEqual([
+      0, 4,
+    ])
+
+    await inPod(async (run) => {
+      const shown = (await run(['show', String(sent.id)])).out
+      expect(shown).toMatch(/^│ автор, .+ UTC, в ответ на «А дату показывать\? Или только имя\?»:$/mu)
+      expect(shown).toMatch(/^│ автор, .+ UTC, в ответ на «Не видно, какие накладные подписаны»:$/mu)
+      expect(shown).toMatch(/^│ автор, .+ UTC:$/mu)
+    })
+  })
+
   test('the inbox: states with their numbers, the search, pages, authors asked for once', async () => {
     await database.client`
       insert into nuxt_stack_voice.messages (person, text, state)

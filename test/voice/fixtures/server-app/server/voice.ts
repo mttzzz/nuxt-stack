@@ -10,6 +10,7 @@ import { db, people } from './utils/db'
 export default defineVoice({
   db,
   team: 'Команда портала',
+  limit: 10,
   async people(ids) {
     await db.execute(sql`insert into asked (ids) values (${ids.join(',')})`)
     return db.select().from(people).where(inArray(people.id, ids))

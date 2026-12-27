@@ -112,7 +112,9 @@ const sendBody = z.object({
   files: sentFiles,
 })
 const newMessage = sendBody.refine(saysSomething, NOTHING_SAID)
-const newReply = z.object({ text, files: sentFiles }).refine(saysSomething, NOTHING_SAID)
+const newReply = z
+  .object({ text, files: sentFiles, quoted: z.literal(0).or(id).optional() })
+  .refine(saysSomething, NOTHING_SAID)
 const answerBody = z.object({ text: text.min(1, 'Напишите текст ответа') })
 const versionBody = z.object({ version })
 const readMarks = z.object({ replies: z.array(id).max(1_000) })
@@ -171,7 +173,7 @@ export function createRoutes<Db extends VoiceDatabase>({
   uploads,
   summary,
 }: RouteContext<Db>): Record<RouteName, EventHandler> {
-  const { db, people, answers, announces = answers, audiences, storage, changed, limit = 10 } = options
+  const { db, people, answers, announces = answers, audiences, storage, changed, limit = 60 } = options
   const { runOnceInTransaction } = createOperations({ db })
   /* A storage without a bucket, as of a build or a test stand, is no storage at all. */
   const takingFiles = () => (storage?.isConfigured() ? uploads : undefined)
@@ -220,7 +222,8 @@ export function createRoutes<Db extends VoiceDatabase>({
     let change: { path: string } | undefined
     await written(event, person, body, async (tx, uploaded) => {
       const attached = attachedOf(body.files, uploaded)
-      change = await addPersonReply(tx, { id: message, person, text: body.text, attached, limit }, event.res)
+      const { text: words, quoted } = body
+      change = await addPersonReply(tx, { id: message, person, text: words, quoted, attached, limit }, event.res)
       return message
     })
     if (change) {

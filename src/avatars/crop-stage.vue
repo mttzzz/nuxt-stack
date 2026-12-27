@@ -137,12 +137,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- Dark in both themes: the shade over a light ground is a flat grey, as if part of the photo had not loaded. -->
   <div
     ref="stage"
     tabindex="0"
     role="application"
     aria-label="Кадрирование фото"
-    class="relative cursor-grab touch-none overflow-hidden rounded-lg bg-elevated select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:cursor-grabbing"
+    class="relative cursor-grab touch-none overflow-hidden rounded-lg bg-(--ui-color-neutral-900) select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:cursor-grabbing"
     @pointerdown="press"
     @wheel.prevent="wheel"
     @keydown="key"

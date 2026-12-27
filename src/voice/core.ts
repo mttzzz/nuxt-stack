@@ -53,7 +53,7 @@ export interface VoiceOptions<Db extends VoiceDatabase = VoiceDatabase> {
   tell?: (tx: TransactionOf<Db>, notice: VoiceNotice) => unknown
   /** The project's live signal; those who answer are named by `'team'`. */
   changed?: (personIds: string[]) => unknown
-  /** Messages and replies of a person an hour, 10 by default. */
+  /** Messages and replies of a person an hour, 60 by default. */
   limit?: number
 }
 
