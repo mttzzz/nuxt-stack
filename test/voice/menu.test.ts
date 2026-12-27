@@ -851,6 +851,42 @@ describe.each(engines)('$name', ({ name, launch }) => {
     },
   )
 
+  test.each([1280, 390])(
+    'in a header, %d px wide: two icons in a row, the card under them, the panel',
+    async (width) => {
+      await open('/transactions?bar=', { api: apiOf(), viewport: { width, height: 800 } })
+      const header = page.locator('header').first()
+      const [news, say] = [line('news', header), line('say', header)]
+      await news.locator('[data-voice-dot]').waitFor()
+      await say.locator('[data-voice-dot]').waitFor()
+      const [first, second, all] = await Promise.all([box(news), box(say), box(header)])
+      expect([first.y, first.width]).toEqual([second.y, first.height])
+      expect(second.left).toBeGreaterThanOrEqual(first.right)
+      expect(all.height).toBe(56)
+      expect((await header.innerText()).includes('Что нового')).toBe(false)
+
+      if (width === 1280) {
+        await news.hover()
+        await page.getByRole('tooltip', { name: 'Что нового' }).waitFor()
+      }
+      await news.click()
+      await card()
+        .getByRole('link', { name: /Все обновления/u })
+        .waitFor()
+      await still()
+      const shown = await box(card())
+      expect(shown.top).toBeGreaterThanOrEqual(first.bottom)
+      expect(shown.left).toBeGreaterThanOrEqual(0)
+      expect(shown.right).toBeLessThanOrEqual(width)
+      await page.keyboard.press('Escape')
+      await card().waitFor({ state: 'detached' })
+      await say.click()
+      await panel().waitFor()
+      await closed()
+      await until(() => page.evaluate(() => document.activeElement?.getAttribute('data-voice-line')), 'say')
+    },
+  )
+
   test('on a phone: in the menu that opens, the card above the line, the panel over the page', async () => {
     await open('/transactions', {
       api: apiOf(),

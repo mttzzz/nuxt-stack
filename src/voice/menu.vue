@@ -48,15 +48,21 @@ import { CARDS, type VoiceAttachment } from './types.ts'
 
 const {
   collapsed = false,
+  bar = false,
   pages,
   attach = undefined,
   feed = '/updates',
 } = defineProps<{
   collapsed?: boolean
+  /** In a header instead of a sidebar: two icons in a row. */
+  bar?: boolean
   pages: readonly VoicePage[]
   attach?: MaybeRefOrGetter<readonly VoiceAttachment[]> | undefined
   feed?: string
 }>()
+
+const isIcon = computed(() => collapsed || bar)
+const tipSide = computed(() => (bar ? 'bottom' : 'right'))
 
 const route = useRoute()
 const router = useRouter()
@@ -100,8 +106,12 @@ const card = part(() => import('./news-card.vue'))
 const panel = part(() => import('./panel.vue'))
 
 /* Beside the menu on a wide screen, above it on a narrow one, where the menu takes most of the width. */
-const place = shallowRef<{ side: 'top' | 'right'; align: 'start' | 'end'; sideOffset: number }>()
+const place = shallowRef<{ side: 'top' | 'right' | 'bottom'; align: 'start' | 'end'; sideOffset: number }>()
 function choosePlace(): void {
+  if (bar) {
+    place.value = { side: 'bottom', align: 'end', sideOffset: 8 }
+    return
+  }
   place.value = matchMedia('(max-width: 1023px)').matches
     ? { side: 'top', align: 'start', sideOffset: 8 }
     : { side: 'right', align: 'end', sideOffset: 20 }
@@ -247,7 +257,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="flex w-full min-w-0 flex-col gap-0.5 border-t border-default pt-2"
+    :class="
+      bar ? 'flex flex-none items-center gap-1' : 'flex w-full min-w-0 flex-col gap-0.5 border-t border-default pt-2'
+    "
     data-nuxt-stack-voice
   >
     <UPopover
@@ -257,8 +269,8 @@ onBeforeUnmount(() => {
     >
       <UTooltip
         text="Что нового"
-        :content="{ side: 'right' }"
-        :disabled="!collapsed || isCardOpen"
+        :content="{ side: tipSide }"
+        :disabled="!isIcon || isCardOpen"
       >
         <!-- The size of the menu's own links, whatever a project gives its buttons. Quiet at rest; muted words are too pale on the ground of
              a hover. -->
@@ -267,16 +279,19 @@ onBeforeUnmount(() => {
           :icon="SparklesIcon"
           size="md"
           class="relative text-muted hover:text-default aria-expanded:bg-elevated aria-expanded:text-default"
-          :class="collapsed ? 'justify-center' : 'justify-start'"
-          :square="collapsed"
+          :class="[
+            isIcon ? 'justify-center' : 'justify-start',
+            bar && 'pointer-coarse:min-h-10 pointer-coarse:min-w-10',
+          ]"
+          :square="isIcon"
           :aria-label="unseen ? 'Что нового: есть непрочитанное' : 'Что нового'"
           color="neutral"
           variant="ghost"
-          block
+          :block="!bar"
           data-voice-line="news"
         >
           <span
-            v-if="!collapsed"
+            v-if="!isIcon"
             class="truncate"
           >
             Что нового
@@ -284,7 +299,10 @@ onBeforeUnmount(() => {
           <span
             v-if="unseen"
             class="size-1.5 shrink-0 rounded-full bg-primary"
-            :class="collapsed ? 'absolute top-1 right-1' : 'ms-auto'"
+            :class="[
+              isIcon ? 'absolute top-1 right-1' : 'ms-auto',
+              bar && 'pointer-coarse:top-2 pointer-coarse:right-2',
+            ]"
             data-voice-dot
           />
         </UButton>
@@ -319,28 +337,31 @@ onBeforeUnmount(() => {
     >
       <UTooltip
         :text="said === undefined ? 'Сказать, что неудобно' : `Идёт запись ${said}`"
-        :content="{ side: 'right' }"
-        :disabled="!(collapsed || isCut) || isPanelOpen"
+        :content="{ side: tipSide }"
+        :disabled="!(isIcon || isCut) || isPanelOpen"
       >
         <UButton
           ref="say"
-          :icon="collapsed && said !== undefined ? undefined : SayIcon"
+          :icon="isIcon && said !== undefined ? undefined : SayIcon"
           size="md"
           class="relative text-muted hover:text-default"
-          :class="collapsed ? 'justify-center' : 'justify-start'"
-          :square="collapsed"
+          :class="[
+            isIcon ? 'justify-center' : 'justify-start',
+            bar && 'pointer-coarse:min-h-10 pointer-coarse:min-w-10',
+          ]"
+          :square="isIcon"
           :loading="panel.isLoading"
           :aria-label="sayName"
           color="neutral"
           variant="ghost"
-          block
+          :block="!bar"
           data-voice-line="say"
           @click="openFromLine()"
           @pointerenter="measure"
           @focus="measure"
         >
           <span
-            v-if="!collapsed"
+            v-if="!isIcon"
             class="truncate"
             data-voice-words
           >
@@ -350,7 +371,7 @@ onBeforeUnmount(() => {
           <span
             v-if="said !== undefined"
             class="flex shrink-0 items-center text-default tabular-nums"
-            :class="collapsed ? 'flex-col gap-0.5 text-[10px] leading-none' : 'ms-auto gap-1.5 text-xs'"
+            :class="isIcon ? 'flex-col gap-0.5 text-[10px] leading-none' : 'ms-auto gap-1.5 text-xs'"
             data-voice-recording
           >
             <span class="size-2 rounded-full bg-error" />
@@ -359,7 +380,10 @@ onBeforeUnmount(() => {
           <span
             v-else-if="hasAnswer"
             class="size-1.5 shrink-0 rounded-full bg-primary"
-            :class="collapsed ? 'absolute top-1 right-1' : 'ms-auto'"
+            :class="[
+              isIcon ? 'absolute top-1 right-1' : 'ms-auto',
+              bar && 'pointer-coarse:top-2 pointer-coarse:right-2',
+            ]"
             data-voice-dot
           />
         </UButton>

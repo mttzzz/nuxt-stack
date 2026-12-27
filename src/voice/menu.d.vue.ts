@@ -9,6 +9,8 @@ declare const VoiceMenu: new () => {
   $props: {
     /** What the footer slot of `UDashboardSidebar` gives. */
     collapsed?: boolean | undefined
+    /** For a header, in a portal without a sidebar: two icons in a row, the card opens under them. */
+    bar?: boolean | undefined
     /** The pages of the menu: «О какой странице» offers them, and a news entry is shown only if its `to` is on one of them. */
     pages: readonly VoicePage[]
     /** What is on the screen now, to go with a message: asked when the panel opens. */

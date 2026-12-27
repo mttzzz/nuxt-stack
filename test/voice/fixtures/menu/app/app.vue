@@ -2,11 +2,15 @@
 import { ru } from '@nuxt/ui/locale'
 
 const route = useRoute()
+/* `?plain` is the same page in the same shell without voice, `?bar` a portal without a sidebar. */
+const layout = computed(() => {
+  if (route.query.plain !== undefined) return 'plain'
+  return route.query.bar === undefined ? 'default' : 'header'
+})
 </script>
 
 <template>
   <UApp :locale="ru">
-    <!-- `?plain` is the same page in the same shell without voice. -->
-    <NuxtLayout :name="route.query.plain === undefined ? 'default' : 'plain'"><NuxtPage /></NuxtLayout>
+    <NuxtLayout :name="layout"><NuxtPage /></NuxtLayout>
   </UApp>
 </template>

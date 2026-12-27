@@ -1,5 +1,11 @@
 # Changes
 
+## 3.18.0
+
+Роботу: можно
+
+- **`<VoiceMenu bar />`: «Что нового» and «Сказать, что неудобно» in a header**, for a portal without a sidebar: two icons in a row, the card opens under them. [docs/voice.md](docs/voice.md)
+
 ## 3.17.5
 
 Роботу: можно

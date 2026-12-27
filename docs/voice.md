@@ -90,6 +90,8 @@ const attach = () => (period.value ? [{ icon: 'i-lucide-calendar', label: 'Пе�
   The lines describe the page on the screen: with another page or «Весь портал» chosen in «О какой странице» they are neither shown nor sent. On a screen that is no page of the menu and has none
   before it, «Весь портал» stands for the screen.
 - `feed`: the address of the page with the whole feed, `/updates` by default. An entry is at `<feed>#v<version with dashes>`.
+- **Without a sidebar** put `<VoiceMenu bar :pages="PAGES" />` into the header, beside the theme button: two icons in a row, each with its dot, the card opens under them. `pages` are then all the pages a
+  person can open.
 - The footer of the sidebar is a row: with something else in it (a user menu), give the footer a column (`:ui="{ footer: 'flex-col items-stretch' }"`).
 - In a sidebar narrower than about 240 px the second line is cut and says itself whole in a tooltip.
 - `openVoice(message?)` from `/voice/client` opens the panel from a button or a search of the portal's own, on a message when given. Without the menu on the page it does nothing.
