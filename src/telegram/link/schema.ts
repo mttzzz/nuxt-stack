@@ -29,6 +29,12 @@ export const invites = schema.table('invites', {
   expiresAt: moment('expires_at').notNull(),
 })
 
+/** What has been done once: `copied` and `reconciled` by the migrator's move of a portal's chats, `served` by a pod. */
+export const marks = schema.table('marks', {
+  what: text('what').primaryKey(),
+  at: moment('at').notNull().defaultNow(),
+})
+
 /** The updates of the bot acted on: Telegram may bring one twice. */
 export const updates = schema.table('updates', {
   id: bigint('id', { mode: 'number' }).primaryKey(),

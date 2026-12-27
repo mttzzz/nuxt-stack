@@ -18,6 +18,9 @@ export function setupTelegram(nuxt: Nuxt): void {
   }
   nuxt.hook('nitro:init', ({ options }) => {
     options.virtual['#nuxt-stack/telegram/project'] = `export { default } from ${JSON.stringify(server)}`
+    const base = options.baseURL.replace(/\/$/u, '')
+    options.virtual['#nuxt-stack/telegram/readiness'] =
+      `export const readiness = ${JSON.stringify(`${base}/api/health/ready`)}`
     for (const [method, path, name] of ROUTES) {
       const handler = `#nuxt-stack/telegram/route/${name}`
       options.virtual[handler] =

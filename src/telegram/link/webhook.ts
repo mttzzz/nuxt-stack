@@ -7,6 +7,7 @@ import { and, eq, gt, sql } from 'drizzle-orm'
 
 import { callBotApi } from '../index.ts'
 import { quiet, type TelegramDatabase, type TelegramLinkOptions, type TransactionOf } from './options.ts'
+import { patiently } from './patience.ts'
 import { invites, links, updates } from './schema.ts'
 import { BUDGET_MS, isRefused, kindOf, logger, type Sender } from './send.ts'
 import { hashOf, type Store } from './store.ts'
@@ -33,9 +34,13 @@ export interface Webhook {
   /** What only the webhook of the package answers: a project's own bot has its own words for the rest. */
   answer: (update: unknown) => Promise<void>
   register: () => Promise<void>
-  reply: (chat: string, said: () => string | Promise<string>) => Promise<void>
+  /** After a person has disconnected the chat in the profile. */
+  farewell: (chat: string, person: string) => Promise<void>
   words: TelegramWords
 }
+
+/* What a press of «Старт» came to. */
+type Pressed = { person: string } | { isTaken: true } | { persons: string[] }
 
 /* `false`: the update has been acted on already. Telegram gives up on one within a day. */
 async function claim(on: TelegramDatabase, id: number): Promise<boolean> {
@@ -69,7 +74,7 @@ export function createWebhook<Db extends TelegramDatabase>(
 
   /* `act` once for an update; `undefined`: it was acted on before. One that finds nothing of the link's leaves no mark. */
   function once<Found>(id: number, act: (tx: Tx) => Promise<Found[]>): Promise<Found[] | undefined> {
-    return db.transaction(async (tx) => {
+    return patiently(db, async (tx) => {
       if (!(await claim(tx, id))) return undefined
       const found = await act(tx)
       if (found.length === 0) await tx.delete(updates).where(eq(updates.id, id))
@@ -78,22 +83,23 @@ export function createWebhook<Db extends TelegramDatabase>(
   }
 
   async function accept({ id, chat, username, firstName }: Incoming, token: string): Promise<void> {
-    const found = await once(id, async (tx) => {
+    const found = await once<Pressed>(id, async (tx) => {
       const [invite] = await tx
         .delete(invites)
         .where(and(eq(invites.token, hashOf(token)), gt(invites.expiresAt, sql`now()`)))
         .returning({ person: invites.person })
-      const isConnected = invite && (await connect(tx, invite.person, chat, { username, firstName }))
-      /* A link that does not work, pressed in a chat that is connected, is told to whom instead. */
-      return [isConnected ? { person: invite.person } : { persons: await personsOf(tx, chat) }]
+      const outcome = invite && (await connect(tx, invite.person, chat, { username, firstName }))
+      if (outcome === 'connected') return [{ person: invite!.person }]
+      /* The link is used up either way: it would be refused again. */
+      return [outcome === 'taken' ? { isTaken: true } : { persons: await personsOf(tx, chat) }]
     })
     const [done] = found ?? []
     if (!done) return
-    if (done.person !== undefined) {
+    if ('person' in done) {
       await signal([done.person])
       await reply(chat, () => words.hello(done.person))
     } else {
-      await reply(chat, () => (done.persons.length > 0 ? words.connected(done.persons) : words.expired()))
+      await reply(chat, 'isTaken' in done ? words.taken : () => words.expired(done.persons))
     }
   }
 
@@ -141,13 +147,22 @@ export function createWebhook<Db extends TelegramDatabase>(
     quiet(async () => {
       const update = readUpdate(raw)
       if (!update || update.what === 'kicked' || update.what === 'member') return
-      if (!(await claim(db, update.id))) return
-      const { chat } = update
+      const { id, chat } = update
+      /* The mark and what the answer needs, in one transaction: a failure leaves no mark, and the repeat is answered. */
+      const persons = await db.transaction(async (tx) => ((await claim(tx, id)) ? personsOf(tx, chat) : undefined))
+      if (!persons) return
       /* A `/stop` that comes here has found nothing to disconnect. */
       if (update.what !== 'start') return reply(chat, update.what === 'stop' ? words.nothing : words.other)
-      const persons = await personsOf(db, chat)
-      if (persons.length > 0) return reply(chat, () => words.connected(persons))
-      return reply(chat, update.payload === undefined ? words.start : words.expired)
+      /* A payload that is not the package's is a link of the portal's former bot. */
+      if (update.payload !== undefined) return reply(chat, () => words.expired(persons))
+      return reply(chat, persons.length > 0 ? () => words.connected(persons) : words.start)
+    })
+
+  /* A chat that still serves other logins is not told that nothing comes any more. */
+  const farewell: Webhook['farewell'] = (chat, person) =>
+    reply(chat, async () => {
+      const others = await personsOf(db, chat)
+      return others.length > 0 ? words.stillHere([person], others) : words.goodbye([person])
     })
 
   async function register(attempt = 0): Promise<void> {
@@ -179,7 +194,7 @@ export function createWebhook<Db extends TelegramDatabase>(
     handle,
     answer,
     register: () => register(),
-    reply,
+    farewell,
     words,
   }
 }

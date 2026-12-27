@@ -48,7 +48,8 @@ export default defineTelegramLink({
   },
   // optional: the project's own column, in the same transaction; `null` disconnects.
   save: (tx, person, chat) => tx.update(users).set({ telegramId: chat }).where(eq(users.id, person)),
-  // optional: the bot's words, in HTML; escape what comes from the database.
+  // optional: the bot's words, in HTML; escape what comes from the database. `hello`, `connected`, `start`, `expired`, `goodbye`,
+  // `stillHere`, `taken`, `nothing`, `trial`, `other`: who they are said to is in `TelegramWords`.
   words: { hello: async (person) => `Готово, ${escapeHtml(await nameOf(person))}: уведомления будут приходить сюда.` },
   // optional: the project's live signal, the person's row has changed.
   changed: (person) => emitInvalidate(person),
@@ -66,7 +67,8 @@ The sign-in is read by the project's session plugin (`defineSessionPlugin`). Not
 start, except the webhook (below). `save` says when the person is gone: an answer that says no row was written (`count: 0`, an empty
 `returning()`) connects nothing.
 
-One chat may serve several logins of a portal; one login has one chat.
+One chat may serve several logins of a portal; one login has one chat. A project whose column keeps a chat on one row only (a unique
+index) is heard: «Старт» for a second login is answered in words (`words.taken`), its link is used up, and `link` refuses with 409.
 
 ### The tab
 
@@ -83,8 +85,18 @@ message last reached the chat, in the person's zone. A live signal of the projec
 ### The webhook
 
 With `site` — the address people open the portal at, with its base path — a **deployed** server tells Telegram once at every start to send
-the bot's updates to `<site>/api/telegram/link/webhook`, with a secret made of the token. A lane, a test, a dev server and a build tell
-it nothing. A failure is tried again after 1, 10 and 60 seconds, then reported; a refused token is an error at most once an hour.
+the bot's updates to `<site>/api/telegram/link/webhook`, with a secret made of the token. It tells once it is ready: when
+`/api/health/ready` (`/server/readiness`) first answers 200, or, in a server without that route, once it listens — so a rollout whose pods
+never become ready leaves the webhook as it was. A lane, a test, a dev server and a build tell it nothing. A failure is tried again after
+1, 10 and 60 seconds, then reported; a refused token is an error at most once an hour.
+
+**The way back.** A rollout that was ready and is then rolled back leaves Telegram calling a route the former version may not have. A
+version that sets its own webhook at its start restores it by itself; otherwise set it again, without the token in a command's arguments:
+
+```sh
+printf 'url = "https://api.telegram.org/bot%s/setWebhook"\ndata = "url=%s"\ndata = "secret_token=%s"\n' \
+  "$TOKEN" https://example.com/api/telegram/webhook "$FORMER_SECRET" | curl -K -
+```
 
 The webhook hears `/start` of a link, `/stop` (every login of the chat is disconnected), the bot stopped and started again, and answers
 a bare `/start` and any other message with one line. Only private chats. An update Telegram brings twice does nothing twice. A failure of
@@ -116,9 +128,13 @@ await telegram.move(from, to, tx?) // two logins are one person
 
 - `send` never throws and never logs the token or the text. `none`: no chat, or no bot here. A chat shared by several of them gets one
   message. A short «too many requests» (up to 5 s) is waited out. A stopped bot is remembered and forgotten at the next delivery.
+  Send after your transaction commits: inside one that has changed the link, the message goes to the former chat and what it told of the
+  chat is not written down.
 - `link` is not proven until a message reaches the chat: the row says «Ещё ни одно сообщение не дошло».
-- `move`: of the two chats the one a message has reached stays, of two alike the later.
+- `move`: of the two chats a working one beats a stopped one, then the one a message has reached, then the later.
 - `changed` is called after writes the package commits itself; after a call with your `tx`, tell the tabs yourself once it commits.
+- Your transaction may write the person's row before or after `link`, `unlink`, `move` or `forget`: a write of the package's own never
+  waits for your row while it holds a link — after 300 ms it lets go and goes again (some three seconds in all, then it fails).
 
 ### What a person may do
 
@@ -130,14 +146,18 @@ await telegram.move(from, to, tx?) // two logins are one person
 
 ### Moving the chats a portal has already
 
-After the migrator has installed the schema, once, in a step of the project:
-
-```sql
-insert into nuxt_stack_telegram.links (person, chat)
-select id::text, telegram_id::text from users where telegram_id::text ~ '^-?[1-9][0-9]*$'
-on conflict (person) do nothing;
+```ts
+// Every login, with `null` where there is no chat. Needs `save` writing that same column.
+await migrate({ steps: [telegramSchema({ from: 'select id as person, telegram_id as chat from users' })] })
 ```
 
-A portal that keeps more of a chat carries it over too: `username`, `first_name`, `blocked_at`, `delivered_at` (without it the row says no
-message has arrived yet). Point the bot's webhook at the package (`site`), or hand the updates over; links of the former kind, if pressed
-late, are answered «Ссылка уже не действует».
+The chats are moved twice, each once:
+
+1. The first run copies them, before the pods of the new version start; what is no chat number is left out.
+2. The pods of before go on writing only the column until the rollout ends: connections and disconnections of those minutes are taken from
+   the column by the first run of the step **after a pod of the new version has been ready**. That is the next rollout; to have it at
+   once, run the migrator again when this one has finished. From then on `from` does nothing, and may stay or go.
+
+Without `save` for that column, the second pass would bring disconnected chats back. The `@username` and whether the bot is stopped are
+learnt again at the next message. Point the bot's webhook at the package (`site`), or hand the updates over; links of the former kind, if
+pressed late, are answered «Ссылка уже не действует».

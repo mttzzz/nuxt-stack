@@ -21,6 +21,8 @@ export interface TelegramLink<Db extends TelegramDatabase = TelegramDatabase>
     Pick<Store<Db>, 'read' | 'link' | 'unlink' | 'move' | 'forget'>,
     Pick<Sender, 'send'>,
     Pick<Webhook, 'handle' | 'register'> {
+  /** The module's: a ready pod of a rollout notes that it serves, and tells Telegram where the updates go (`register`). */
+  served: Store<Db>['served']
   /** The module's: the handler of each route. */
   routes: Record<RouteName, EventHandler>
 }
@@ -37,7 +39,7 @@ export function defineTelegramLink<Db extends TelegramDatabase>(options: Telegra
   const sender = createSender(options)
   const store = createStore(options, sender)
   const webhook = createWebhook(options, sender, store)
-  const { read, link, unlink, move, forget } = store
+  const { read, link, unlink, move, forget, served } = store
   const { handle, register } = webhook
   return {
     send: sender.send,
@@ -48,6 +50,7 @@ export function defineTelegramLink<Db extends TelegramDatabase>(options: Telegra
     forget,
     handle,
     register,
+    served,
     routes: createRoutes(options, sender, store, webhook),
   }
 }
