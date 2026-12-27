@@ -138,6 +138,120 @@ The address keeps the open section and row: `?section=notify&row=telegram` opens
 in a letter leads to the setting itself. Opening by a press is a step of the history; Back, Escape, the cross and a press outside close
 the section and the focus returns to its tile.
 
+## Writes
+
+## Writes and failures
+
+A row changes by itself: one row, one write, at once; there is no common «Сохранить». A write is a function of the row that returns a promise,
+and **the portal refreshes its data inside it**, so that the new value is there when the promise ends.
+
+- While it runs, its control waits. A button spins and ignores a second press. A switch and a choice move at once and keep the last wish: one
+  write is in flight at a time, and when it ends the last wanted value is written, unless it is the one just written.
+- A failure is said in words beside the control, what was typed stays, a switch or a choice goes back to what the portal has. The words are
+  those of `/errors`: your server's Russian ones (`createAppError` and friends) as they are, a plain `new Error('…')` too. **A client that
+  answers `{ error }` instead of throwing (Better Auth's does) must be thrown from**, or the failure passes for a success.
+- Success needs no message: the value is lit.
+- A value changed by the portal while a person is typing it does not overwrite the field.
+- In an «enter as» visit nothing but links can be pressed; the controls of an `own` row are switched off with `<fieldset disabled>`.
+
+## Devices
+
+`devicesRow` makes the row of devices from what `createSessions().list` answers (`/sessions`, [sessions.md](sessions.md)): words for each
+device and for when it was last used, the current one first. Equal ones (the same browser, system and kind) are one line, «Chrome на Windows ·
+20 входов», whose «Выйти» ends them all, one after another; an administrator's «sign in as» (`showImpersonated`) never shares a line with the
+person's own. A portal without the endpoints adds these:
+
+```ts
+// server/api/profile/sessions.get.ts
+export default defineAuthenticatedEventHandler((event) => sessions.list(event.context.user, event.context.session))
+
+// server/api/profile/sessions.delete.ts
+export default defineAuthenticatedEventHandler((event) =>
+  sessions.revokeOthers(event.context.user, event.context.session),
+)
+
+// server/api/profile/sessions/[id].delete.ts
+import { getRouterParam } from 'nuxt/server'
+
+export default defineAuthenticatedEventHandler((event) =>
+  sessions.revoke(event.context.user, event.context.session, getRouterParam(event, 'id') ?? ''),
+)
+```
+
+```ts
+import { devicesRow } from '@mttzzz/nuxt-stack/profile/devices'
+
+const { data: list, refresh } = await useFetch('/api/profile/sessions')
+const devices = computed(() =>
+  devicesRow({
+    sessions: list.value ?? [],
+    end: async (id) => {
+      await $fetch(`/api/profile/sessions/${id}`, { method: 'DELETE' })
+      await refresh()
+    },
+    endOthers: async () => {
+      await $fetch('/api/profile/sessions', { method: 'DELETE' })
+      await refresh()
+    },
+  }),
+)
+```
+
+- The time is that of the last prolonging of the session, which Better Auth does once per `session.updateAge` (a day by default).
+- Windows 10 and 11 and the versions of macOS and Android are told apart only with the `platformVersion` column (see sessions.md).
+- The row's `id` is `devices`; spread it to add `quick: true` or another `label`.
+
+## Telegram
+
+`useTelegramRow()` of [`/telegram/client`](telegram.md#connecting-people--telegramlink) makes this row whole for a portal with
+`stack.telegram`. With a server of your own:
+
+The row says what is known (`state`, `account`, `last`, `bot` without `@`) and calls four functions of the portal. The window opens on
+«Подключить»; a computer gets a code for the phone's camera and the link, a phone only the link.
+
+- `invite()`: a link that connects once, `{ url: 'https://t.me/<bot>?start=<token>', expiresAt }`. Asked for when the window opens, not at
+  the press, so that no browser takes it for a popup. The tab trusts `expiresAt` within one minute to one hour; after it the window stops
+  asking and offers a new one.
+- `refresh()`: reads the state again. Called every 3 seconds while the window is open, seen and waiting for «Запустить», and at once when the
+  person is back to the tab, also while the bot is stopped. A failed read is ignored: the next one asks again.
+- `check()` (optional): sends a trial message and answers `{ text, isOk }`; `isOk: false` is drawn as a warning. If it finds the bot stopped,
+  refresh the state inside it.
+- `disconnect()` (optional): asked first; `without` says what the person loses.
+
+## Password
+
+`save(present, next)`: the window asks the present password and the next one, shown on demand and not repeated; `min` is checked in the tab,
+your server checks it too. `forgot()` (optional) sends the reset link: «Забыли? Пришлём ссылку». With Better Auth:
+
+```ts
+save: async (currentPassword, newPassword) => {
+  const { error } = await authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true })
+  if (error)
+    throw new Error(error.code === 'INVALID_PASSWORD' ? 'Пароль сейчас не подходит' : 'Не получилось сменить пароль')
+}
+```
+
+## A new address for signing in
+
+`confirm` on a text row instead of `save`: `send(address)` mails a code to the new address, `check(address, code)` changes it. The window
+asks the address, then six digits; a second letter after 30 seconds. A wrong or stale code is said in the words of your server. With Better
+Auth's `emailOTP` (`changeEmail: { enabled: true }`; with `portal()` also name `/email-otp/request-email-change` and
+`/email-otp/change-email` in `open`):
+
+```ts
+confirm: {
+  send: async (newEmail) => {
+    const { error } = await authClient.emailOtp.requestEmailChange({ newEmail })
+    if (error) throw new Error('Не получилось отправить код')
+  },
+  check: async (newEmail, otp) => {
+    const { error } = await authClient.emailOtp.changeEmail({ newEmail, otp })
+    if (error) throw new Error(error.code === 'OTP_EXPIRED' ? 'Код устарел. Запросите новый' : 'Неверный код')
+    await refresh()
+  },
+}
+```
+
 ## An «enter as» visit
 
 As `<AvatarEdit>` learns of it (the session says `impersonatedBy`): a line on top, everything readable, nothing changed.

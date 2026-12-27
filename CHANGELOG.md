@@ -1,5 +1,20 @@
 # Changes
 
+## 3.21.0
+
+Роботу: можно
+
+Nothing changes until a project turns `stack.profile` or `stack.telegram` on.
+
+- **New: `/profile`, one page of a person, described in data.** `stack.profile: true`, `<ProfileBoard :person :sections>` from `/profile/board`, types in `/profile/types`: the person on top, the chat of `/voice` beside (`chat`), sections as tiles that open where they stand. Nothing changes until a project turns it on. [docs/profile.md](docs/profile.md)
+- **`/avatars/edit`** is built from the same file dialog and window as the camera button of the profile; nothing changes for it.
+- **`/profile`, the rows of an opened section:** every kind changes where it stands, one row, one write. A failure is said beside the control and what was typed stays, a success lights the value; a switch moves at once and keeps the last press while it writes.
+- **A new sign-in address by a code, the password, the question before what cannot be taken back and Telegram** (a code for the phone's camera, only a button on a phone, waiting until the person presses «Запустить») are windows that come from the network when first wanted.
+- **`/profile/devices`: `devicesRow({ sessions, end, endOthers })`** makes the row of devices from what `createSessions().list` answers, with words for each and equal ones folded into one line.
+- **New dependency `uqr`** for the QR code of Telegram; it comes with the window only.
+- **`/telegram/link`: a person connects their own Telegram.** `stack.telegram: true` with `server/telegram.ts` (`defineTelegramLink` from `/telegram/link`) and the migrator step `telegramSchema` from `/telegram/link/migrate`: a link to the bot that connects once, the bot's webhook under its secret header (told to Telegram by a deployed server, or handed over by `handle` from a webhook of the project's own), `send` to people, `link`, `unlink`, `move`, `forget`, and `useTelegramRow` from `/telegram/client` for the row of `/profile`. Nothing to do in a portal that does not turn it on. [docs/telegram.md](docs/telegram.md#connecting-people--telegramlink)
+- **«Сказать, что неудобно»:** the box of a single picture takes the picture's shape, without bands beside it.
+
 ## 3.20.0
 
 Роботу: можно, кроме тех, у кого `defineVoice` — «Сказать, что неудобно» стало чатом, свои тесты прежней панели надо переписать
