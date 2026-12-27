@@ -100,6 +100,8 @@ beforeAll(async () => {
   await buildFixture(dir, {})
   server = await startServer(dir, {
     ...storageEnv,
+    /* Without an address in the environment Better Auth takes a production build for one behind `https`, and WebKit drops its cookie. */
+    BETTER_AUTH_URL: 'http://127.0.0.1',
     POSTGRES_URL: database.url,
     FAKE_BOT_API: api.origin,
     BOT_TOKEN: TOKEN,
