@@ -40,6 +40,8 @@ The rest are only for what you connect:
 | `/sessions`, `/operations`                                                                                   | `drizzle-orm`                             |
 | `/checks`, `/flows`, `/uploads`                                                                              | `drizzle-orm`                             |
 | `/avatars`, `/avatars/migrate`                                                                               | `drizzle-orm`                             |
+| `/telegram/link`, `/telegram/link/migrate`                                                                   | `drizzle-orm`                             |
+| `/telegram/client`                                                                                           | `@tanstack/vue-query`                     |
 | `/voice/server`, `/voice/migrate`                                                                            | `drizzle-orm`, `zod`                      |
 | `/voice/menu`, `/voice/feed`, `/voice/inbox`, `/voice/announcement`, `/voice/announcements`, `/voice/client` | `@nuxt/ui`, `@tanstack/vue-query`         |
 | `/query`                                                                                                     | `@tanstack/vue-query`                     |
@@ -121,6 +123,7 @@ With `client: false` there is neither the Sentry script in `<head>` nor `/api/se
 | `/avatars/…`, `stack.avatars`                            | [pictures of people: the circle, two copies, initials](docs/avatars.md)                                                                        |
 | `/voice/…`, `stack.voice`                                | [«Что нового» and «Сказать, что неудобно»: news from git, messages of people with answers](docs/voice.md)                                      |
 | `/telegram`                                              | [sending to Telegram](docs/telegram.md)                                                                                                        |
+| `/telegram/…`, `stack.telegram`                          | [a person connects their own Telegram: the bot, the link, the row of the profile](docs/telegram.md#connecting-people--telegramlink)            |
 | `/test/unit`, `/test/component`, `/test/e2e`             | [test preloads and fixtures, first screen weight](docs/tests.md)                                                                               |
 | `/test/bad-service`                                      | [client against a service that stays silent, cuts off the response and sends the wrong thing](docs/tests.md#a-bad-service--testbad-service)    |
 | `/test/inspect`, `nuxt-stack inspect`                    | [a robot inspects pages: at the end of every e2e and by crawling the portal](docs/inspect.md)                                                  |

@@ -1,4 +1,6 @@
-# Sending to Telegram
+# Telegram
+
+## Sending to one chat — `/telegram`
 
 ```ts
 // server/utils/telegram.ts
@@ -20,3 +22,122 @@ export const telegram = createTelegram(() => {
   `logger.error` on `status: 'failed'`, otherwise nobody will find out about a revoked token.
 - Other Bot API methods (buttons, `sendRichMessage`): `callBotApi(token, method, body, { budgetMs })` returns `result` and throws `BotApiError`
   with `status`, `description`, `retryAfter` and `code`. The error does not contain the token.
+
+## Connecting people — `/telegram/link`
+
+A person presses «Подключить Telegram» in their profile, then «Старт» in the bot, and the portal's messages reach them. The server needs
+`drizzle-orm`, the tab `@tanstack/vue-query`.
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({ stack: { telegram: true } })
+```
+
+```ts
+// server/telegram.ts — without it the build fails
+import { defineTelegramLink, escapeHtml } from '@mttzzz/nuxt-stack/telegram/link'
+import { eq } from 'drizzle-orm'
+import { useRuntimeConfig } from 'nuxt/server'
+
+export default defineTelegramLink({
+  db, // drizzle over postgres.js or Bun.SQL
+  // Read at every use. An empty token: no bot here, nothing is offered and nothing is sent (lanes, test stands).
+  bot: () => {
+    const config = useRuntimeConfig()
+    return { token: config.telegramToken, name: 'my_portal_bot', site: 'https://example.com' }
+  },
+  // optional: the project's own column, in the same transaction; `null` disconnects.
+  save: (tx, person, chat) => tx.update(users).set({ telegramId: chat }).where(eq(users.id, person)),
+  // optional: the bot's words, in HTML; escape what comes from the database.
+  words: { hello: async (person) => `Готово, ${escapeHtml(await nameOf(person))}: уведомления будут приходить сюда.` },
+  // optional: the project's live signal, the person's row has changed.
+  changed: (person) => emitInvalidate(person),
+})
+```
+
+```ts
+// scripts/migrate-prod.ts
+import { telegramSchema } from '@mttzzz/nuxt-stack/telegram/link/migrate'
+
+await migrate({ steps: [telegramSchema()] }) // appRole — when the pods do not run under the migrator's role
+```
+
+The sign-in is read by the project's session plugin (`defineSessionPlugin`). Nothing touches the database or Telegram at a build or a
+start, except the webhook (below). `save` says when the person is gone: an answer that says no row was written (`count: 0`, an empty
+`returning()`) connects nothing.
+
+One chat may serve several logins of a portal; one login has one chat.
+
+### The tab
+
+```ts
+import { telegramLinkKey, useTelegramRow } from '@mttzzz/nuxt-stack/telegram/client'
+
+const telegram = useTelegramRow({ label: 'Telegram', without: 'Сообщения будут приходить на почту' })
+// a section of /profile: rows: telegram.value ? [telegram.value] : []
+```
+
+`useTelegramRow` gives the `TelegramRow` of `/profile`, `undefined` while it is read and where there is no bot. Its `last` says when a
+message last reached the chat, in the person's zone. A live signal of the project invalidates `telegramLinkKey`.
+
+### The webhook
+
+With `site` — the address people open the portal at, with its base path — a **deployed** server tells Telegram once at every start to send
+the bot's updates to `<site>/api/telegram/link/webhook`, with a secret made of the token. A lane, a test, a dev server and a build tell
+it nothing. A failure is tried again after 1, 10 and 60 seconds, then reported; a refused token is an error at most once an hour.
+
+The webhook hears `/start` of a link, `/stop` (every login of the chat is disconnected), the bot stopped and started again, and answers
+a bare `/start` and any other message with one line. Only private chats. An update Telegram brings twice does nothing twice. A failure of
+the database is a 500, so Telegram brings the update again; everything else is answered 200.
+
+**A bot that already has a webhook of its own** (commands, buttons): leave `site` out, keep the project's webhook and hand each update over.
+
+```ts
+if (await telegram.handle(update)) return { ok: true } // ours: done
+```
+
+`true`: a `/start` with a link of this package (its payload starts with `link_`), a `/stop` or a stop of the bot in a connected chat.
+Everything else is the project's. It throws when the database fails: answer 5xx. For the bot to be told of its stops, keep
+`my_chat_member` in `allowed_updates`.
+
+### For the project's own code
+
+```ts
+const telegram = … // the default export of server/telegram.ts
+
+await telegram.send(person, html) // 'sent' | 'blocked' | 'none' | 'failed'
+await telegram.send(persons, html) // { [person]: outcome }
+await telegram.read(person) // { state: 'off' | 'on' | 'blocked', account?, deliveredAt? }
+await telegram.link(person, chat, tx?) // a number typed by an administrator
+await telegram.unlink(person, tx?) // answers the chat it was
+await telegram.forget(person, tx?) // the person is deleted: `save` is not called
+await telegram.move(from, to, tx?) // two logins are one person
+```
+
+- `send` never throws and never logs the token or the text. `none`: no chat, or no bot here. A chat shared by several of them gets one
+  message. A short «too many requests» (up to 5 s) is waited out. A stopped bot is remembered and forgotten at the next delivery.
+- `link` is not proven until a message reaches the chat: the row says «Ещё ни одно сообщение не дошло».
+- `move`: of the two chats the one a message has reached stays, of two alike the later.
+- `changed` is called after writes the package commits itself; after a call with your `tx`, tell the tabs yourself once it commits.
+
+### What a person may do
+
+|                        | own chat                                     | somebody else's                                                                    |
+| ---------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------- |
+| guest                  | —                                            | —                                                                                  |
+| signed in              | see, connect, try (once in 30 s), disconnect | nothing: an administrator's screen is the project's, over `read`, `link`, `unlink` |
+| in an «enter as» visit | see                                          | nothing                                                                            |
+
+### Moving the chats a portal has already
+
+After the migrator has installed the schema, once, in a step of the project:
+
+```sql
+insert into nuxt_stack_telegram.links (person, chat)
+select id::text, telegram_id::text from users where telegram_id::text ~ '^-?[1-9][0-9]*$'
+on conflict (person) do nothing;
+```
+
+A portal that keeps more of a chat carries it over too: `username`, `first_name`, `blocked_at`, `delivered_at` (without it the row says no
+message has arrived yet). Point the bot's webhook at the package (`site`), or hand the updates over; links of the former kind, if pressed
+late, are answered «Ссылка уже не действует».

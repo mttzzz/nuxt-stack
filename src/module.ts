@@ -16,6 +16,7 @@ import type { PublicSentryConfig, SentryOptions } from './sentry/types.ts'
 import { setupBootCheck } from './server/boot-check.ts'
 import { setupHeaders, setupSearch, setupServer } from './server/setup.ts'
 import type { HeadersOptions, ServerOptions } from './server/types.ts'
+import { setupTelegram } from './telegram/link/setup.ts'
 import { setupVersion } from './version/setup.ts'
 import { setupUnknownApi } from './version/unknown-api.ts'
 import { relayLimit, setupVoice, type VoiceModuleOptions } from './voice/setup.ts'
@@ -62,6 +63,8 @@ export interface ModuleOptions {
   voice?: VoiceModuleOptions | false
   /** Pictures of people, kept in Postgres: needs `server/avatars.ts` with `defineAvatars`. See `docs/avatars.md`. */
   avatars?: boolean
+  /** A person connects their own Telegram: needs `server/telegram.ts` with `defineTelegramLink`. See `docs/telegram.md`. */
+  telegram?: boolean
 }
 
 export default defineNuxtModule<ModuleOptions>({
@@ -107,6 +110,7 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.access) setupAccess(options.access === true ? {} : options.access, nuxt)
     if (options.voice) setupVoice(options.voice, options.sentry ? options.sentry.project : undefined, nuxt)
     if (options.avatars) setupAvatars(nuxt)
+    if (options.telegram) setupTelegram(nuxt)
   },
 })
 
