@@ -22,9 +22,9 @@ import {
 import { UButton, UCheckbox, UEmpty, UIcon, UTable } from '#components'
 
 import { createFailureText } from '../errors/index.ts'
-import { EmptyListIcon } from '../icons.ts'
 import { type DataTableColumn, fitting, sized } from './columns.ts'
 import { type FilterDefinition, type FilterValue, serializeFilter } from './filters.ts'
+import { EmptyListIcon } from './icons.ts'
 import { useListScroll } from './list-scroll.ts'
 import type { List } from './list.ts'
 import { usePlace } from './place.ts'

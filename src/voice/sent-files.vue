@@ -6,8 +6,8 @@ import { computed, type Directive, shallowReactive, shallowRef } from 'vue'
 
 import { UButton, UIcon, ULink } from '#components'
 
-import { AudioIcon, FileIcon, ImageIcon, VideoIcon } from '../icons.ts'
 import { fileCount, sizeWords } from './amounts.ts'
+import { AudioIcon, FileIcon, ImageIcon, VideoIcon } from './icons.ts'
 import Player from './player.vue'
 import { isAwaited } from './transcripts.ts'
 import type { VoiceFile } from './types.ts'

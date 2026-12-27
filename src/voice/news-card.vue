@@ -5,9 +5,9 @@ import { useAppConfig } from 'nuxt/app'
 
 import { UButton, UIcon, ULink, USeparator } from '#components'
 
-import { ListIcon } from '../icons.ts'
 import { isNewsUnseen, newsAddress } from './client.ts'
 import { dayWords } from './dates.ts'
+import { ListIcon } from './icons.ts'
 import { useSlow } from './slow.ts'
 import type { NewsCard } from './types.ts'
 

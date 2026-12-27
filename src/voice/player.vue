@@ -11,8 +11,8 @@ import { computed, onMounted, shallowRef, useTemplateRef } from 'vue'
 
 import { UButton } from '#components'
 
-import { DownloadIcon, PauseIcon, PlayIcon } from '../icons.ts'
 import { clockWords } from './clock.ts'
+import { DownloadIcon, PauseIcon, PlayIcon } from './icons.ts'
 
 const { src, type, seconds, peaks } = defineProps<{
   src: string

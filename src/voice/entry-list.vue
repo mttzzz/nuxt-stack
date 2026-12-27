@@ -9,9 +9,9 @@ import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { UAlert, UIcon, UInput } from '#components'
 
 import { createFailureText } from '../errors/index.ts'
-import { SearchIcon } from '../icons.ts'
 import { useReachEnd, useVoiceNews } from './data.ts'
 import { dayWords } from './dates.ts'
+import { SearchIcon } from './icons.ts'
 import type { NewsEntry } from './types.ts'
 
 const emit = defineEmits<{ pick: [entry: NewsEntry] }>()

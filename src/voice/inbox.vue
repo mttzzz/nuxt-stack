@@ -9,10 +9,11 @@ import { computed, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue
 import { UAlert, UEmpty, UIcon, UInput, USkeleton, UTabs } from '#components'
 
 import { createFailureText, isOutage } from '../errors/index.ts'
-import { SayIcon, SearchIcon } from '../icons.ts'
+import { SayIcon } from '../icons.ts'
 import { readAfterWrite } from '../query/index.ts'
 import { useVoiceSummary, voiceKeys } from './client.ts'
 import { useReachEnd, useVoiceInbox } from './data.ts'
+import { SearchIcon } from './icons.ts'
 import InboxItem from './inbox-item.vue'
 import type { InboxMessage, InboxPage, VoiceState } from './types.ts'
 
