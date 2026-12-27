@@ -82,6 +82,8 @@ export interface VoiceReply {
   at: string
   /** The news entry that fulfilled the message. */
   news?: Pick<NewsCard, 'version' | 'date' | 'title'>
+  /** What it answers, chosen by the person: the id of an earlier reply of the same message, `0` for the message itself. */
+  quoted?: number
   /** The author has not opened it yet. Only on replies of the team. */
   isUnread?: boolean
 }
@@ -94,6 +96,8 @@ export interface VoiceMessage {
   state: VoiceState
   /** ISO. */
   at: string
+  /** ISO: when the team took it in work last; it stays after that. */
+  takenAt?: string
   files: VoiceFile[]
   replies: VoiceReply[]
 }
@@ -178,6 +182,8 @@ export interface SendBody {
 export interface ReplyBody {
   text: string
   files: SentFile[]
+  /** As `VoiceReply.quoted`. */
+  quoted?: number
 }
 
 /** An uploaded file by its key; with `recording` it is a voice message. Text or at least one file is required. */
