@@ -63,6 +63,8 @@
     "./uploads/client": "./src/uploads/client.ts",
     "./uploads/rules": "./src/uploads/rules.ts",
     "./uploads/migrate": "./src/uploads/migrate.ts",
+    "./avatars": "./src/avatars/index.ts",
+    "./avatars/migrate": "./src/avatars/migrate.ts",
     "./voice/client": "./src/voice/client.ts",
     "./voice/feed": "./src/voice/feed.vue",
     "./voice/inbox": "./src/voice/inbox.vue",

@@ -1,0 +1,13 @@
+{
+  "name": "nuxt-stack-avatars-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "@sentry/bun": "*",
+    "drizzle-orm": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "postgres": "*"
+  }
+}

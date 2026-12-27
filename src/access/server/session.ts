@@ -109,7 +109,7 @@ export function requestSession(event: AccessEvent): Promise<SessionState> {
   return known
 }
 
-/** A session assigned by a test: no read will happen. */
+/** A session known already, to a test or to `/avatars`, which keeps a verdict for a few seconds: no read will happen. */
 export function assignSession(event: AccessEvent, state: SessionState): void {
   states.set(event, Promise.resolve(state))
 }

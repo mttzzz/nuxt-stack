@@ -2,6 +2,7 @@ import { defineNuxtModule, getNitroVersion } from '@nuxt/kit'
 
 import { setupAccess, setupSignInReturn } from './access/setup.ts'
 import type { AccessOptions } from './access/types.ts'
+import { setupAvatars } from './avatars/setup.ts'
 import { setupInterface } from './defaults/interface.ts'
 import { setupMobile } from './defaults/mobile.ts'
 import { defaultsDependencies, setupDefaults } from './defaults/setup.ts'
@@ -59,6 +60,8 @@ export interface ModuleOptions {
   keepFetchRetry?: boolean
   /** «Что нового» from news files and «Сказать, что неудобно»: needs `server/voice.ts` with `defineVoice`. See `docs/voice.md`. */
   voice?: VoiceModuleOptions | false
+  /** Pictures of people, kept in Postgres: needs `server/avatars.ts` with `defineAvatars`. See `docs/avatars.md`. */
+  avatars?: boolean
 }
 
 export default defineNuxtModule<ModuleOptions>({
@@ -100,6 +103,7 @@ export default defineNuxtModule<ModuleOptions>({
     setupSignInReturn()
     if (options.access) setupAccess(options.access === true ? {} : options.access, nuxt)
     if (options.voice) setupVoice(options.voice, options.sentry ? options.sentry.project : undefined, nuxt)
+    if (options.avatars) setupAvatars(nuxt)
   },
 })
 

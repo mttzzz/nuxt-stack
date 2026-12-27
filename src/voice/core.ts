@@ -1,15 +1,16 @@
 /* What every piece of the server part shares. Loads in `bun test`: no virtual modules, the build hands the news over (`provideBuild`). */
 
 import type { Ability, SessionUser } from '../access/index.ts'
-import { isDatabaseQueryFailure } from '../postgres/errors.ts'
-import { CAUSE_DEPTH } from '../postgres/root-cause.ts'
-import { isUnstorableText } from '../postgres/sql-state.ts'
+import { quietFor } from '../postgres/quiet.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import type { Storage } from '../storage/index.ts'
 import type { UploadsDatabase } from '../uploads/index.ts'
 import { CARDS, type NewsCard, type NewsEntry, type NewsFile, type VoiceState, type VoiceSummary } from './types.ts'
 
 export const logger = createLogger('voice')
+
+/** Runs the work; a failure of the database comes out without the values of its query. */
+export const quiet = quietFor('voice')
 
 /** A drizzle database over postgres.js or Bun.SQL, as `/uploads` takes it. */
 export type VoiceDatabase = UploadsDatabase
@@ -138,39 +139,5 @@ export async function signal(changed: VoiceOptions['changed'], personIds: string
     await changed?.(personIds)
   } catch (error) {
     logger.warn('сигнал об изменении не отправлен', { error: kindOf(error) })
-  }
-}
-
-/** SQLSTATE, or the driver's own code of a lost connection. */
-export function codeOf(error: unknown): string | undefined {
-  let link = error
-  for (let depth = 0; depth < CAUSE_DEPTH && link instanceof Error; depth += 1) {
-    const found = ['errno' in link ? link.errno : undefined, 'code' in link ? link.code : undefined].find(
-      (value) => typeof value === 'string',
-    )
-    if (found !== undefined) return found
-    link = link.cause
-  }
-  return undefined
-}
-
-/* The text of a failed drizzle query is the query with its values, here the words of a person: only the code of the failure and the places of
-   the stack may leave the process. A character the database does not store stays as it is, the wrappers answer 400 to it. */
-function withoutValues(error: unknown): unknown {
-  if (!isDatabaseQueryFailure(error) || isUnstorableText(error)) return error
-  const code = codeOf(error)
-  const clean = Object.assign(new Error(`voice: запрос к базе не выполнен (${code ?? 'без кода'})`), { code })
-  const stack = error instanceof Error ? error.stack : undefined
-  const frames = stack?.split('\n').filter((line) => /^\s+at /u.test(line)) ?? []
-  clean.stack = [`Error: ${clean.message}`, ...frames].join('\n')
-  return clean
-}
-
-/** Runs the work; a failure of the database comes out without the values of its query. */
-export async function quiet<Result>(work: () => Promise<Result>): Promise<Result> {
-  try {
-    return await work()
-  } catch (error) {
-    throw withoutValues(error)
   }
 }
