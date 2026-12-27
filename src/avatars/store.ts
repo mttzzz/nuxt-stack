@@ -8,9 +8,9 @@ import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
 import type { AnyRelations } from 'drizzle-orm/relations'
 
 import type { SessionUser } from '../access/index.ts'
-import { isFields } from '../errors/fields.ts'
 import { notFoundAppError } from '../errors/server.ts'
 import { codeOf, quietFor } from '../postgres/quiet.ts'
+import { wroteNothing } from '../postgres/written.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { copiesOf, IMPORT_PIXELS, type Picture, UPLOAD_PIXELS } from './images.ts'
 import { images, owners, SCHEMA_NAME } from './schema.ts'
@@ -131,12 +131,9 @@ export function createStore<Db extends AvatarDatabase>({ db, save, isPublic, cha
   }
 
   async function write(tx: Tx, owner: string, hash: string | null): Promise<void> {
-    const answer = await save(tx, owner, hash === null ? null : avatarAddress(hash))
-    /* postgres.js and Bun.SQL answer a write with `count`, `returning()` with an array; a `save` that answers nothing is taken at its
-       word. */
-    const written =
-      isFields(answer) && 'count' in answer ? answer.count : Array.isArray(answer) ? answer.length : undefined
-    if (written === 0) throw notFoundAppError('Менять фото не у кого: запись удалена')
+    if (wroteNothing(await save(tx, owner, hash === null ? null : avatarAddress(hash)))) {
+      throw notFoundAppError('Менять фото не у кого: запись удалена')
+    }
   }
 
   interface Word {
