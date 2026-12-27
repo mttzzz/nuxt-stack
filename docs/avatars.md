@@ -186,7 +186,8 @@ await avatars.move(from, to, tx) // two logins are one person
 - **`put(tx, owner, null)`: the other system has no picture any more.** An imported one goes (`{ image: null }`, `save` gets `null`); one the
   person has chosen, or a removal, stays (`undefined`). For an owner without a picture it is one read and nothing is written.
 - `remove` is the person's own removal: an import brings no picture back after it.
-- `forget` deletes the row and the copies at once, unless somebody else has the same picture; it does not call `save`. A picture replaced
+- `forget` deletes the row and the copies at once, unless somebody else has the same picture; it does not call `save`. A test of
+  it needs a file nobody else in the suite uploads. A picture replaced
   earlier goes with its day.
 - `move` gives the picture of `from` to `to`, unless `to` has its own later word: a chosen one (a removal too) beats an imported one, of two
   chosen the later wins, by the time each was said at. `save` clears the column of `from` and writes that of `to` when its picture changes.
