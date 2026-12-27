@@ -1,0 +1,7 @@
+@import 'tailwindcss';
+@import '@nuxt/ui';
+
+/* White words on the 500 of most colors are below the contrast a text needs. */
+:root:not(.dark) {
+  --ui-primary: var(--ui-color-primary-700);
+}

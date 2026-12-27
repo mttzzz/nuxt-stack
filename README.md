@@ -32,6 +32,7 @@ The rest are only for what you connect:
 | `/tables/sortable-header`                                                                                    | `@nuxt/ui`                                |
 | `/sidebar/menu`, `/sidebar/top`, `/sidebar/theme-button`                                                     | `@nuxt/ui`                                |
 | `/avatars/person`, `/avatars/edit`                                                                           | `@nuxt/ui`                                |
+| `/profile/board`                                                                                             | `@nuxt/ui`                                |
 | `/test/stack`                                                                                                | `postgres`                                |
 | `stack.server.websocket`                                                                                     | `crossws`                                 |
 | `/live`                                                                                                      | `crossws`                                 |
@@ -120,6 +121,7 @@ With `client: false` there is neither the Sentry script in `<head>` nor `/api/se
 | `/uploads`, `/uploads/client`, `/uploads/rules`          | [people's files straight to storage](docs/uploads.md)                                                                                          |
 | `/avatars/…`, `stack.avatars`                            | [pictures of people: the circle, two copies, initials](docs/avatars.md)                                                                        |
 | `/voice/…`, `stack.voice`                                | [«Что нового» and «Сказать, что неудобно»: news from git, messages of people with answers](docs/voice.md)                                      |
+| `/profile/…`, `stack.profile`                            | [one page of a person, described in data](docs/profile.md)                                                                                     |
 | `/telegram`                                              | [sending to Telegram](docs/telegram.md)                                                                                                        |
 | `/test/unit`, `/test/component`, `/test/e2e`             | [test preloads and fixtures, first screen weight](docs/tests.md)                                                                               |
 | `/test/bad-service`                                      | [client against a service that stays silent, cuts off the response and sends the wrong thing](docs/tests.md#a-bad-service--testbad-service)    |

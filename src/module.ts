@@ -1,4 +1,4 @@
-import { defineNuxtModule, getNitroVersion } from '@nuxt/kit'
+import { createResolver, defineNuxtModule, getNitroVersion } from '@nuxt/kit'
 
 import { setupAccess, setupSignInReturn } from './access/setup.ts'
 import type { AccessOptions } from './access/types.ts'
@@ -62,6 +62,8 @@ export interface ModuleOptions {
   voice?: VoiceModuleOptions | false
   /** Pictures of people, kept in Postgres: needs `server/avatars.ts` with `defineAvatars`. See `docs/avatars.md`. */
   avatars?: boolean
+  /** The styles of `/profile/board`, the one page of a person. See `docs/profile.md`. */
+  profile?: boolean
 }
 
 export default defineNuxtModule<ModuleOptions>({
@@ -83,8 +85,15 @@ export default defineNuxtModule<ModuleOptions>({
     setupDefaults(nuxt)
     setupInterface(nuxt, {
       hasThumbs: options.scrollbar !== false,
-      without: (['avatars', 'voice'] as const).filter((part) => !options[part]),
+      without: (['avatars', 'voice', 'profile'] as const).filter(
+        /* The head of the profile draws the pictures of people, with `stack.avatars` or without. */
+        (part) => !options[part] && !(part === 'avatars' && options.profile),
+      ),
     })
+    /* The chat tile of the profile is all that asks for `/voice` and its dependencies. */
+    nuxt.options.alias['#nuxt-stack/profile-chat'] = createResolver(import.meta.url).resolve(
+      options.voice ? './profile/chat-tile.vue' : './profile/chat-none.ts',
+    )
     setupReadNotice(nuxt)
     if (options.mobile !== false) setupMobile(nuxt)
     if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)
