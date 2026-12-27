@@ -1,10 +1,3 @@
-<script lang="ts">
-import { defineAsyncComponent } from 'vue'
-
-/* The window with the code comes from the network when it is wanted. */
-const TelegramWindow = defineAsyncComponent(() => import('./telegram-window.vue'))
-</script>
-
 <script setup lang="ts">
 /* A TILE answers one question about its subject and offers a press or two; everything else is inside. The whole tile is the button that
    opens it: the button lies under the content, and the tile's own controls stand above it. Its width decides how it is drawn: half of a
@@ -24,6 +17,7 @@ import TileFigure from './tile-figure.vue'
 import TileQuick from './tile-quick.vue'
 import TileThings from './tile-things.vue'
 import type { ProfileAccount, ProfileSection } from './types.ts'
+import { useWindow } from './use-window.ts'
 
 const {
   section,
@@ -31,6 +25,7 @@ const {
   isSaid,
   accounts = undefined,
   isCovered = false,
+  unopened = undefined,
 } = defineProps<{
   section: ProfileSection
   weight: Weight
@@ -40,6 +35,8 @@ const {
   accounts?: readonly ProfileAccount[] | undefined
   /** The opened sheet stands on the tile. */
   isCovered?: boolean | undefined
+  /** Why the sheet asked for from here did not open. */
+  unopened?: string | undefined
 }>()
 const account = defineModel<string>('account')
 defineSlots<Record<`row-${string}`, (props: { isTile: boolean }) => unknown>>()
@@ -47,6 +44,8 @@ const { section: opened, saved, open } = useProfileContext()
 
 const face = computed(() => faceOf(section, isSaid))
 const isOpen = computed(() => opened.value === section.id)
+/* A skeleton only where there is nothing yet: one over data asked for anew would take away what is being typed on the tile. */
+const isBlank = computed(() => section.isLoading === true && section.rows.length === 0 && section.summary === undefined)
 /* A connection that asks to be mended is drawn with its request, not apart from it. */
 const isAsking = computed(() => face.value.main !== undefined && face.value.attention?.row === face.value.main)
 const hasPicture = computed(() =>
@@ -84,11 +83,17 @@ watch(
 )
 
 const connecting = shallowRef<string>()
-const isConnecting = shallowRef(false)
 const telegram = computed(() => section.rows.find((row) => row.kind === 'telegram' && row.id === connecting.value))
+/* The window with the code comes from the network when it is wanted. */
+const {
+  component: TelegramWindow,
+  isOpen: isConnecting,
+  failure: noWindow,
+  open: openWindow,
+} = useWindow(() => import('./telegram-window.vue'))
 function connect(row: string): void {
   connecting.value = row
-  isConnecting.value = true
+  void openWindow()
 }
 </script>
 
@@ -155,14 +160,14 @@ function connect(row: string): void {
       class="pointer-events-none relative flex min-w-0 flex-col gap-4 px-5 pt-3 pb-5 @max-[283px]:px-3.5 @max-[283px]:pt-2.5 @max-[283px]:pb-3.5"
       :class="
         isSplit &&
-        !section.isLoading &&
+        !isBlank &&
         !section.failure &&
         '@min-[640px]:grid @min-[640px]:grid-cols-2 @min-[640px]:items-center @min-[640px]:gap-10'
       "
       :style="floor ? { minHeight: `${floor}px` } : undefined"
     >
       <div
-        v-if="section.isLoading"
+        v-if="isBlank"
         class="flex flex-col gap-3"
         role="status"
       >
@@ -307,8 +312,10 @@ function connect(row: string): void {
             :icon="section.icon"
             is-wordless
           />
+          <!-- What is half done for one account must not be finished for another: they have rows of the same ids. -->
           <TileAttention
             v-if="face.attention"
+            :key="`${account}:${face.attention.row.id}`"
             :attention="face.attention"
             :section="section.id"
             @connect="connect(face.attention.row.id)"
@@ -323,7 +330,7 @@ function connect(row: string): void {
           >
             <TileQuick
               v-for="row in face.quick"
-              :key="row.id"
+              :key="`${account}:${row.id}`"
               :row="row"
               :section="section.id"
             >
@@ -342,8 +349,18 @@ function connect(row: string): void {
       </template>
     </div>
 
-    <TelegramWindow
-      v-if="telegram?.kind === 'telegram'"
+    <p
+      v-if="unopened ?? noWindow"
+      role="alert"
+      class="relative px-5 pb-4 text-sm text-pretty text-error @max-[283px]:px-3.5"
+    >
+      {{ unopened ?? noWindow }}
+    </p>
+
+    <component
+      :is="TelegramWindow"
+      v-if="TelegramWindow && telegram?.kind === 'telegram'"
+      :key="`${account}:${telegram.id}`"
       v-model:open="isConnecting"
       :row="telegram"
     />

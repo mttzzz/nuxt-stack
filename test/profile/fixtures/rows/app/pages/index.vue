@@ -12,7 +12,10 @@ import { write } from '../stand.ts'
 const Rows = defineAsyncComponent(() => import('../../node_modules/@mttzzz/nuxt-stack/src/profile/rows.vue'))
 
 const route = useRoute()
-const context = provideProfile(computed(() => route.query.visit !== undefined))
+const context = provideProfile(
+  computed(() => route.query.visit !== undefined),
+  (id) => sectionsOf().some((section) => section.id === id),
+)
 const isFrame = computed(() => route.query.frame !== undefined)
 const ASKS = [
   ['Указать телефон', 'contacts', 'phone'],

@@ -226,6 +226,96 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await opened()).toBe(2)
     })
 
+    /* The profile with another page of the portal behind it: a closing that takes two steps back lands there. */
+    async function openFromAPage(path = '/?portal=money', options: Open = {}): Promise<void> {
+      await open(path, options)
+      await page.goto(`${stand.origin}/notices?portal=money`)
+      await page.goto(`${stand.origin}${path}`)
+      await ready()
+    }
+    const where = (): string => new URL(page.url()).pathname
+
+    test('a tap beside the drawer closes it with one step, and the person stays on the profile', async () => {
+      await openFromAPage('/?portal=money', { width: 390, height: 844, isTouch: true })
+      await opener('plan').click()
+      await dialog().waitFor()
+      await still()
+      /* Linux WebKit makes no click of a tap on an element with no handler of its own: there the press is a mouse's. */
+      if (engine === 'webkit') await page.mouse.click(195, 6)
+      else await page.touchscreen.tap(195, 6)
+      await dialog().waitFor({ state: 'detached' })
+      expect([where(), sectionOf()]).toEqual(['/', null])
+      await page.goBack()
+      expect(where()).toBe('/notices')
+    })
+
+    test('two closings at once take one step back', async () => {
+      await openFromAPage()
+      await opener('devices').click()
+      await dialog().waitFor()
+      await dialog()
+        .getByRole('button', { name: 'Закрыть' })
+        .evaluate((cross) => {
+          if (!(cross instanceof HTMLElement)) return
+          cross.click()
+          cross.click()
+        })
+      await dialog().waitFor({ state: 'detached' })
+      expect(where()).toBe('/')
+      await page.goBack()
+      expect(where()).toBe('/notices')
+    })
+
+    test('after a link to a section that is not there, Back from a tile still returns to the profile', async () => {
+      await openFromAPage('/?portal=money&section=gone')
+      expect(await dialog().count()).toBe(0)
+      await opener('devices').click()
+      await dialog().waitFor()
+      await page.goBack()
+      await dialog().waitFor({ state: 'detached' })
+      expect([where(), sectionOf()]).toEqual(['/', null])
+    })
+
+    test('a section that vanishes while open is closed, and does not open by itself when it comes back', async () => {
+      await openFromAPage()
+      await opener('devices').click()
+      await dialog().waitFor()
+      const take = (isGone: boolean): Promise<void> =>
+        page.evaluate((gone) => {
+          const portal: { sections: { id: string }[] } = Reflect.get(globalThis, 'portal')
+          const kept: { id: string }[] = Reflect.get(globalThis, 'kept') ?? portal.sections
+          Reflect.set(globalThis, 'kept', kept)
+          portal.sections = gone ? kept.filter(({ id }) => id !== 'devices') : kept
+        }, isGone)
+      await take(true)
+      await dialog().waitFor({ state: 'detached' })
+      await until(async () => sectionOf(), null)
+      await take(false)
+      await opener('devices').waitFor()
+      await still()
+      expect(await dialog().count()).toBe(0)
+      await page.goBack()
+      expect(where()).toBe('/notices')
+    })
+
+    test('a section whose code did not come says so, and frees the address for another press', async () => {
+      await open()
+      await page.waitForLoadState('networkidle')
+      await page.route('**/_nuxt/**', (route) => route.abort('connectionreset'))
+      await opener('devices').click()
+      await board().getByRole('alert').filter({ hasText: 'Не открылось' }).waitFor()
+      await until(async () => sectionOf(), null)
+    })
+
+    test('a write that fails after its section is closed is said in a notice', async () => {
+      await open('/?portal=money&delay=700&fail')
+      await opener('notify').click()
+      await dialog().getByRole('switch', { name: 'Долгий ответ готов' }).click()
+      await page.keyboard.press('Escape')
+      await dialog().waitFor({ state: 'detached' })
+      await page.locator('li').filter({ hasText: 'Долгий ответ готов' }).filter({ hasText: 'Не сохранилось' }).waitFor()
+    })
+
     test('a phone opens a drawer that Escape closes', async () => {
       await open('/?portal=money', { width: 390, height: 844, isTouch: true })
       await opener('plan').click()
@@ -250,6 +340,22 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(async () => (await dialog().textContent())?.includes('Активна до 19 января 2027'), true)
       await page.keyboard.press('Escape')
       await until(async () => (await tile('plan').textContent())?.includes('37,42'), true)
+    })
+
+    test('what was begun for one account is not written to another', async () => {
+      await open('/?portal=firms&delay=700')
+      const orders = tile('orders')
+      await orders.getByRole('button', { name: 'Указать телефон для курьера' }).click()
+      await orders.getByRole('textbox', { name: 'Телефон для курьера' }).fill('12 34')
+      const toggle = orders.getByRole('switch', { name: 'Сообщать о доставке' })
+      await toggle.click()
+      await toggle.click()
+      await orders.getByRole('tab', { name: 'Фирма' }).click()
+      await until(() => orders.getByRole('textbox').count(), 0)
+      await until(writes, [
+        ['own-sms', false],
+        ['own-sms', true],
+      ])
     })
   })
 
@@ -301,6 +407,86 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await dialog().textContent()).toContain('Подключить Telegram')
     })
 
+    test('a long text on a tile is said, not cut', async () => {
+      await open('/?portal=firms')
+      await tile('orders').getByRole('button', { name: 'Указать телефон для курьера' }).click()
+      const field = tile('orders').getByRole('textbox', { name: 'Телефон для курьера' })
+      await field.fill('1'.repeat(25))
+      expect(await field.inputValue()).toHaveLength(25)
+      await tile('orders').getByRole('alert').filter({ hasText: 'Слишком длинно: 25 из 20' }).waitFor()
+      await field.press('Enter')
+      expect(await writes()).toEqual([])
+    })
+
+    test('a field typed on a tile survives its section being read anew', async () => {
+      await open('/?portal=firms')
+      await tile('orders').getByRole('button', { name: 'Указать телефон для курьера' }).click()
+      const field = tile('orders').getByRole('textbox', { name: 'Телефон для курьера' })
+      await field.fill('12 34')
+      const load = (isLoading: boolean): Promise<void> =>
+        page.evaluate((now) => {
+          const portal: { sections: { isLoading?: boolean }[] } = Reflect.get(globalThis, 'portal')
+          portal.sections[0]!.isLoading = now
+        }, isLoading)
+      await load(true)
+      await still()
+      expect(await field.inputValue()).toBe('12 34')
+      await load(false)
+      await still()
+      expect(await field.inputValue()).toBe('12 34')
+    })
+
+    test('a late save does not close the field on a tile opened again', async () => {
+      await open('/?portal=firms&delay=800')
+      const press = (): Promise<void> =>
+        tile('orders').getByRole('button', { name: 'Указать телефон для курьера' }).click()
+      const field = tile('orders').getByRole('textbox', { name: 'Телефон для курьера' })
+      await press()
+      await field.fill('12 34')
+      await field.press('Enter')
+      await field.press('Escape')
+      await press()
+      await field.fill('99 99')
+      /* The first write has ended: the portal's delay is over. */
+      await page.waitForTimeout(1200)
+      expect(await field.inputValue()).toBe('99 99')
+    })
+
+    test('a messenger whose window did not come says so', async () => {
+      await open('/?portal=shipping')
+      await page.waitForLoadState('networkidle')
+      await page.route('**/_nuxt/**', (route) => route.abort('connectionreset'))
+      await tile('notify').getByRole('button', { name: 'Подключить' }).click()
+      await tile('notify').getByRole('alert').filter({ hasText: 'Не открылось' }).waitFor()
+    })
+
+    test('a bot still stopped on return takes no focus, and a failed read says nothing', async () => {
+      await open('/?portal=certs')
+      await tile('notify').getByRole('link', { name: 'Открыть Telegram' }).waitFor()
+      const answers = (isLost: boolean): Promise<void> =>
+        page.evaluate((lost) => {
+          const portal: { sections: { id: string; rows: { kind: string; refresh?: () => Promise<void> }[] }[] } =
+            Reflect.get(globalThis, 'portal')
+          const row = portal.sections.find(({ id }) => id === 'notify')!.rows.find(({ kind }) => kind === 'telegram')!
+          row.refresh = async () => {
+            Reflect.set(globalThis, 'reads', Number(Reflect.get(globalThis, 'reads') ?? 0) + 1)
+            if (lost) throw new Error('offline')
+          }
+        }, isLost)
+      const reads = (): Promise<number> => page.evaluate(() => Number(Reflect.get(globalThis, 'reads') ?? 0))
+      await answers(false)
+      /* The person comes back from the Telegram program: the tab was seen all along. */
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await until(reads, 1)
+      await still()
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+      await answers(true)
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await until(reads, 2)
+      await still()
+      expect(await tile('notify').getByRole('alert').count()).toBe(0)
+    })
+
     test('a stopped bot is a link to it, and the state is read again on return', async () => {
       await open('/?portal=certs')
       const link = tile('notify').getByRole('link', { name: 'Открыть Telegram' })
@@ -343,6 +529,42 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await field.press('Enter')
       await head().getByRole('alert').waitFor()
       expect(await field.inputValue()).toBe('Анна Смирнова')
+    })
+
+    test('a long name is said, not cut', async () => {
+      await open()
+      await head()
+        .getByRole('button', { name: /Изменить имя/u })
+        .click()
+      const field = head().getByRole('textbox', { name: 'Имя' })
+      await field.fill('я'.repeat(61))
+      expect(await field.inputValue()).toHaveLength(61)
+      await head().getByRole('alert').filter({ hasText: 'Слишком длинно: 61 из 60' }).waitFor()
+      await field.press('Enter')
+      expect(await writes()).toEqual([])
+    })
+
+    test('a late save does not close the name opened again', async () => {
+      await open('/?portal=money&delay=800')
+      const press = (): Promise<void> =>
+        head()
+          .getByRole('button', { name: /Изменить имя/u })
+          .click()
+      const field = head().getByRole('textbox', { name: 'Имя' })
+      await press()
+      await field.fill('Анна Смирнова')
+      await field.press('Enter')
+      await field.press('Escape')
+      await press()
+      await field.fill('Анна Орлова')
+      const applied = (): Promise<string> =>
+        page.evaluate(() => {
+          const portal: { person: { name: string } } = Reflect.get(globalThis, 'portal')
+          return portal.person.name
+        })
+      await until(applied, 'Анна Смирнова')
+      await still()
+      expect(await field.inputValue()).toBe('Анна Орлова')
     })
 
     test('a picture is changed or taken away from the camera button', async () => {
@@ -491,13 +713,34 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
           portal.sections.find(({ id }) => id === 'notify')!.isLoading = now
         }, isLoading)
       await load(true)
-      await tile('notify').getByRole('status').waitFor()
       await still()
       expect(await boxes()).toEqual(before)
+      /* What was there stays: a skeleton stands only where there is nothing to show yet. */
+      expect(await tile('notify').getByRole('status').count()).toBe(0)
+      expect(await tile('notify').getByText('Telegram подключён').isVisible()).toBe(true)
       await load(false)
-      await tile('notify').getByText('Telegram подключён').waitFor()
       await still()
       expect(await boxes()).toEqual(before)
+    })
+
+    test('a section that comes while the board is hidden has its place when it is shown again', async () => {
+      await open()
+      const show = (isShown: boolean): Promise<void> =>
+        board().evaluate((root, shown) => {
+          root.style.display = shown ? '' : 'none'
+        }, isShown)
+      await show(false)
+      await still()
+      await page.evaluate(() => {
+        const portal: { sections: { id: string; title: string }[] } = Reflect.get(globalThis, 'portal')
+        const devices = portal.sections.find(({ id }) => id === 'devices')!
+        portal.sections = [...portal.sections, { ...devices, id: 'more', title: 'Ещё' }]
+      })
+      await still()
+      await show(true)
+      await tile('more').waitFor()
+      await still()
+      expect(await board().locator('[data-profile-item]:not(.absolute)').count()).toBe(0)
     })
 
     test('a section that failed says so in its place and comes on «Повторить»', async () => {
