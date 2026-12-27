@@ -13,6 +13,10 @@ test.each([
   ['🔥Иван', 'И'],
   ['ivan.petrov@example.com', 'IP'],
   ['info@example.com', 'I'],
+  ['anna_levchenko', 'AL'],
+  ['MacBook-Анна (тест)', 'MА'],
+  ['Анна Петрова [уволена]', 'АП'],
+  ['(тест)', 'Т'],
   ['ООО «Ромашка»', 'ОР'],
   /* «й» typed as two code points stays «Й». */
   ['йод йод'.normalize('NFD'), 'ЙЙ'],

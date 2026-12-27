@@ -84,11 +84,10 @@ const attach = () => (period.value ? [{ icon: 'i-lucide-calendar', label: 'Пе�
 </template>
 ```
 
-- `pages`: the pages of the menu, `{ label, to }`. «О какой странице» offers the one on the screen, the one before, the rest and «Весь портал»; a news entry whose `to` is not on one of them
-  is neither shown nor counted.
-- `attach`: a function, a ref or a list of `{ icon?, label, value }`; up to ten lines go with a message besides the screen, the theme, the build and the browser. Each has its icon and a cross.
-  The lines describe the page on the screen: with another page or «Весь портал» chosen in «О какой странице» they are neither shown nor sent. On a screen that is no page of the menu and has none
-  before it, «Весь портал» stands for the screen.
+- `pages`: the pages of the menu, `{ label, to }`. They are offered behind the label above the field; a news entry whose `to` is not on one of them is neither shown nor counted.
+- `attach`: a function, a ref or a list of `{ icon?, label, value }`; up to ten lines go with a new message besides the screen, the theme, the build and the browser. Each has its icon and a cross.
+  The lines describe the page on the screen: with another page or «Весь портал» chosen they are neither shown nor sent. On a screen that is no page of the menu and has none before it, «Весь портал»
+  stands for the screen.
 - `feed`: the address of the page with the whole feed, `/updates` by default. An entry is at `<feed>#v<version with dashes>`.
 - **Without a sidebar** put `<VoiceMenu bar :pages="PAGES" />` into the header, beside the theme button: two icons in a row, each with its dot, the card opens under them. `pages` are then all the pages a
   person can open.
@@ -97,21 +96,35 @@ const attach = () => (period.value ? [{ icon: 'i-lucide-calendar', label: 'Пе�
 - `openVoice(message?)` from `/voice/client` opens the panel from a button or a search of the portal's own, on a message when given. Without the menu on the page it does nothing.
   From the drawer of a phone it may be called before or after the drawer closes.
 - A news entry may invite to write: `to: /?voice=new` opens the empty panel.
-- `?voice=<id>` on any page with the menu opens the panel on that message and leaves the address. The panel stays through the portal's own redirects; a link pressed or a step through the
+- `?voice=<id>` on any page with the menu opens the chat at that message and leaves the address; what is written before anything else is sent goes to it. The panel stays through the portal's own redirects; a link pressed or a step through the
   history leaves it.
 - The card shows the newest entries whose page is in `pages`, and «Все обновления» counts the same ones.
 - A portal that reads the summary with its first data puts it in before the menu is drawn: `seedVoice(queryClient, summary)` from `/voice/client`; a portal with a live channel invalidates
   `voiceKeys.summary`, which reads again everything of voice that is on screen.
 - Peers: `vue`, `nuxt`, `@nuxt/ui`, `@tanstack/vue-query` (the portal installs `VueQueryPlugin` itself).
 
-### Files and voice in the panel
+### «Сказать, что неудобно» is a chat
 
-- A message and «Дописать…» take up to 30 files of any kind (200 MB each, 500 MB together) when the server has a `storage`; without it there are no buttons of files or voice.
-  Files come by «Файлы», by a drop onto the panel and by a paste. Pictures are shown as small copies decoded one at a time; what the browser cannot draw (HEIC in Chrome) is a row.
-- «Голосом» records up to ten minutes (`webm/opus`, else `mp4`). The recording belongs to the draft, not to the panel: the panel may be closed and pages changed meanwhile, the line of the menu shows a red dot and the time and opens the panel.
-  Without `MediaRecorder` or on a page that is not secure there is no button and no word about voice in the head of the panel. A sign-out ends the recording and lets the microphone go.
-- A sent recording has a player; while its words are not read yet (`transcript: null`) and the message is younger than ten minutes, the list asks again every ten seconds.
-- The words of a draft survive a reload, files and recordings cannot: while they wait, leaving the page asks in the browser's words, and the package's own reload into a new version or after a lost chunk does not happen (`/version`, `deploy-guard`); a page that cannot open says why.
+- One conversation with the team: the person's messages and every reply to them by time, the person on the right, the team on the left with the letter of its name (`VoiceSummary.team`, of a name
+  in «…» first), a pill for each day, «Взяли в работу» where the team took a message. The person sees no topics. A reply with a news entry is «Готово» with a link to it.
+- Ticks on the person's words: a clock while they go, one once written, two once the team has taken the message or answered after them.
+- Where the words go: a quote, to its message; a letter that opened the chat, to its message; while others are still going, after them; else the talk of the last word, if it was less than an hour
+  ago, or less than three days ago about the page on the screen; else a new message. Only then does «О странице X» stand above the field, with the choice of the page and «Приложится само» behind it.
+- A quote stands in a bubble when the person chose to answer it, and when a reply stands under a word of another message (it quotes its own). A press on it leads to the quoted one.
+- «Ответить»: with a mouse, the button beside a bubble; with a finger, a press on the bubble, which offers «Скопировать текст» too. Escape takes the quote away first, then shuts the panel.
+- The field is one line that grows. Enter sends, Shift+Enter is a new line; on a finger's screen Enter is a new line. The microphone on the right turns into «Отправить» once there is something to send.
+- What is sent stands in the chat at once; several go one after another. A failed one stays in its place with «Повторить» and «Удалить», and those sent after it wait for it.
+- It opens at the end, at «Новые сообщения» when there are unread replies, at the message of `?voice=`. While it is open and the tab in sight the messages are read again every fifteen seconds, silently.
+  What arrives scrolls into sight at the end; above the end, a button «вниз» counts it. Only replies that have been on the screen are marked read.
+- With nothing said yet the team greets; the greeting is drawn by the tab and goes nowhere.
+- Files, when the server has a `storage`: up to 30 of any kind (200 MB each, 500 MB together) by the clip, a drop onto the panel and a paste. Pictures are shown as small copies decoded one at a time;
+  what the browser cannot draw (HEIC in Chrome) is a row.
+- A voice message is up to ten minutes (`webm/opus`, else `mp4`). The recording takes the place of the line; «Отправить» ends it and sends it at once, the bin throws it away. It goes on with the panel
+  shut and pages changed, the line of the menu shows a red dot and the time and opens the panel. Without `MediaRecorder` or on a page that is not secure there is no microphone and no word of voice.
+  A sign-out ends the recording and lets the microphone go.
+- A sent recording has a player; while its words are not read yet (`transcript: null`) and the message is younger than ten minutes it says «Расшифровываем…».
+- The words of the field survive a reload. Files, recordings and what is not sent yet cannot: while they wait, leaving the page asks in the browser's words, and the package's own reload into a new
+  version or after a lost chunk does not happen (`/version`, `deploy-guard`); a page that cannot open says why. Of a draft kept by an earlier version, the words of the new message are taken.
 
 ## The pages and the window
 

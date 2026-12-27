@@ -12,10 +12,15 @@ const EMAIL = /^[^\s@]+@[^\s@]+$/u
 const LETTER = /\p{L}/u
 const encoder = new TextEncoder()
 
-/** The capital first letters of the first two words of a name; of an e-mail, of its part before `@`. Empty when there is no letter. */
+const BRACKETS = /[([][^()[\]]*[)\]]/gu
+
+/** The capital first letters of the first two words of a name, what stands in brackets aside. A single word, as a login or an e-mail before
+ *  its `@`, is taken apart at its dots, dashes and underscores. Empty when there is no letter. */
 export function initialsOf(name: string): string {
-  const text = spelled(name)
-  const words = EMAIL.test(text) ? text.slice(0, text.indexOf('@')).split(/[._+-]+/u) : text.split(' ')
+  const whole = spelled(name)
+  const text = spelled(whole.replace(BRACKETS, ' ')) || whole
+  const login = EMAIL.test(text) ? text.slice(0, text.indexOf('@')) : text
+  const words = login.split(login.includes(' ') ? ' ' : /[._+-]+/u)
   return words
     .flatMap((word) => LETTER.exec(word)?.[0].toUpperCase() ?? [])
     .slice(0, 2)

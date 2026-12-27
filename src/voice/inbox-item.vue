@@ -175,7 +175,6 @@ const done = (entry: NewsEntry) =>
       :team="team"
       :author="message.author.name"
       :feed="feed"
-      inbox
     >
       <ul
         v-if="message.context.length"

@@ -301,14 +301,12 @@ describe('a voice message', () => {
     const panel = page.getByRole('dialog', { name: 'Сказать, что неудобно' })
     await line.click()
     await panel.getByRole('button', { name: 'Голосом' }).click()
-    await panel.getByRole('button', { name: 'Готово' }).waitFor()
+    await panel.getByRole('button', { name: 'Удалить запись' }).waitFor()
     /* The panel is shut and another page is opened: the recording goes on. */
     await page.keyboard.press('Escape')
     await page.getByRole('link', { name: 'Чаты' }).click()
     await line.getByText('0:03').waitFor()
     await line.click()
-    await panel.getByRole('button', { name: 'Готово' }).click()
-    await panel.getByRole('button', { name: /^Слушать запись/u }).waitFor()
     await panel.locator('input[type=file]').setInputFiles(
       Array.from({ length: 12 }, (_, at) => ({
         name: `строка ${String(at + 1)}.csv`,
@@ -316,15 +314,15 @@ describe('a voice message', () => {
         buffer: Buffer.from(`${String(at)};накладная`),
       })),
     )
-    await panel.getByText(/^Запись и 12 файлов/u).waitFor()
+    await panel.getByText(/^12 файлов/u).waitFor()
     await panel.getByRole('button', { name: 'Отправить' }).click()
     await panel.getByText('Расшифровываем…').waitFor()
 
     const { files } = JSON.parse(await command('', 'files', '1', '--json')) as {
       files: { id: string; kind: string; mime: string; bytes: number; seconds: number; url: string; transcript: null }[]
     }
-    expect(files.map(({ kind }) => kind)).toEqual(['voice', ...Array.from({ length: 12 }, () => 'file')])
-    const [voice] = files
+    expect(files.map(({ kind }) => kind)).toEqual([...Array.from({ length: 12 }, () => 'file'), 'voice'])
+    const voice = files.at(-1)
     expect(voice!.mime).toBe('audio/webm;codecs=opus')
     expect(voice!.seconds).toBeWithin(3, 9)
     const sound = new Uint8Array(await (await fetch(voice!.url)).arrayBuffer())

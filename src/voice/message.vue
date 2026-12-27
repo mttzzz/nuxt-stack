@@ -7,10 +7,11 @@ import { computed } from 'vue'
 import { UBadge, UIcon, ULink } from '#components'
 
 import { SparklesIcon } from '../icons.ts'
+import { quoteWords } from './chat.ts'
 import { newsAddress } from './client.ts'
 import { dayWords, momentWords } from './dates.ts'
 import SentFiles from './sent-files.vue'
-import type { VoiceMessage, VoiceState } from './types.ts'
+import type { VoiceMessage, VoiceReply, VoiceState } from './types.ts'
 
 const {
   message,
@@ -39,6 +40,12 @@ const STATES = {
 } as const satisfies Record<VoiceState, object>
 const state = computed(() => STATES[message.state])
 const stamp = computed(() => momentWords(message.at))
+
+/* What a reply answers, when the person chose it; `0` is the message itself. */
+function quoteOf({ quoted }: VoiceReply): string | undefined {
+  const source = quoted === 0 ? { ...message, news: undefined } : message.replies.find(({ id }) => id === quoted)
+  return source && quoteWords(source)
+}
 </script>
 
 <template>
@@ -79,6 +86,12 @@ const stamp = computed(() => momentWords(message.at))
       >
         <p class="truncate text-xs text-toned">
           {{ reply.from === 'team' ? (team ?? 'Команда портала') : (author ?? 'Автор') }} · {{ momentWords(reply.at) }}
+        </p>
+        <p
+          v-if="quoteOf(reply)"
+          class="mt-1 truncate border-s-2 border-accented ps-2 text-xs text-muted"
+        >
+          {{ quoteOf(reply) }}
         </p>
         <p
           v-if="reply.text"
