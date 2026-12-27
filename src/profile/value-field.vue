@@ -244,10 +244,15 @@ const wrapping = computed(() =>
             </ProfileButton>
           </component>
         </template>
+        <!-- The room around the light is taken outside the text: under a `max-width` it would take width from the words. -->
         <p
           v-else
-          class="-mx-1 mt-0.5 max-w-full rounded-md px-1 text-sm font-medium wrap-anywhere transition-colors duration-700 motion-reduce:transition-none"
-          :class="[isEmpty ? 'font-normal text-toned' : 'text-highlighted', isLit && 'bg-primary/15']"
+          class="mt-0.5 rounded-md text-sm font-medium wrap-anywhere transition-colors duration-700 motion-reduce:transition-none"
+          :class="[
+            isBare ? 'max-w-full' : '-mx-1 px-1',
+            isEmpty ? 'font-normal text-toned' : 'text-highlighted',
+            isLit && 'bg-primary/15',
+          ]"
         >
           <span class="whitespace-pre-line">{{ words }}</span>
           <UIcon

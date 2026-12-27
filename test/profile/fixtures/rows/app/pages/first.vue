@@ -33,6 +33,21 @@ const isTelegram = shallowRef(false)
           />
         </dd>
       </div>
+      <div data-row="login">
+        <dt class="text-xs text-toned">Почта для входа</dt>
+        <dd>
+          <ValueField
+            :row="{
+              id: 'login',
+              kind: 'text',
+              label: 'Почта для входа',
+              value: 'anna@example.com',
+              locked: 'Меняет администратор',
+            }"
+            is-bare
+          />
+        </dd>
+      </div>
       <div data-row="lang">
         <dt class="text-xs text-toned">{{ lang.label }}</dt>
         <dd>

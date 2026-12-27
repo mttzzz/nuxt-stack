@@ -188,6 +188,20 @@ describe.each(engines)('$name', ({ launch }) => {
       await at.until(async () => /^12 34.*Изменить: Телефон$/u.test(await at.focused()), true)
     })
 
+    test('a read-only bare value has the whole width of its place: no letter goes to a second line', async () => {
+      const at = await visit(`${stand.origin}/first`)
+      const words = at.row('login').getByText('anna@example.com')
+      await words.waitFor()
+      const lines = await words.evaluate((text) => {
+        const range = document.createRange()
+        range.selectNodeContents(text)
+        /* A place exactly as wide as the words. */
+        text.closest('dd')!.style.width = `${Math.ceil(range.getBoundingClientRect().width)}px`
+        return range.getClientRects().length
+      })
+      expect(lines).toBe(1)
+    })
+
     test('a choice of the head is saved from its list', async () => {
       const at = await visit(`${stand.origin}/first`)
       await at.row('lang').getByRole('button', { name: 'Изменить: Язык писем' }).click()
