@@ -52,6 +52,8 @@
     "./avatars/person": "./src/avatars/person.vue",
     "./avatars/names": "./src/avatars/names.ts",
     "./avatars/edit": "./src/avatars/edit.vue",
+    "./profile/board": "./src/profile/board.vue",
+    "./profile/types": "./src/profile/types.ts",
     "./sessions": "./src/sessions/index.ts",
     "./sessions/device": "./src/sessions/device.ts",
     "./live": "./src/live/server.ts",

@@ -31,9 +31,10 @@ export function provideProfile(isVisit: Readonly<Ref<boolean>>): ProfileContext 
   const isEditing = shallowRef(false)
   const saved = shallowRef<string>()
   let fading: ReturnType<typeof setTimeout> | undefined
-  const go = (section: string | undefined, row?: string): void => {
-    void router.replace({ query: { ...route.query, section, row }, hash: route.hash })
-  }
+  const to = (section: string | undefined, row?: string) => ({
+    query: { ...route.query, section, row },
+    hash: route.hash,
+  })
   const context: ProfileContext = {
     isVisit,
     section: computed(() => textOf(route.query.section)),
@@ -41,11 +42,16 @@ export function provideProfile(isVisit: Readonly<Ref<boolean>>): ProfileContext 
     isEditing: readonly(isEditing),
     open(section, row, editing = false) {
       isEditing.value = editing
-      go(section, row)
+      /* The first section opened is a step of the history, so that Back closes it. */
+      if (context.section.value === undefined) void router.push(to(section, row))
+      else void router.replace(to(section, row))
     },
     close() {
       isEditing.value = false
-      go(undefined)
+      /* That step is taken back; a section that came with the address of the page has none. */
+      const closed = to(undefined)
+      if (router.options.history.state['back'] === router.resolve(closed).fullPath) router.back()
+      else void router.replace(closed)
     },
     saved: readonly(saved),
     light(row) {

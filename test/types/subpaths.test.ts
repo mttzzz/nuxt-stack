@@ -33,6 +33,7 @@ const BROWSER = [
   './avatars/person',
   './avatars/names',
   './avatars/edit',
+  './profile/board',
   './people',
   './sessions/device',
   './live/client',

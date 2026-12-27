@@ -1,0 +1,634 @@
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+
+import type axeCore from 'axe-core'
+import type { Browser, BrowserContext, Locator, Page } from 'playwright-core'
+
+import { engines } from '../errors/helpers/browsers.ts'
+import { type BoardStand, startBoardStand } from './board.stand.ts'
+
+/* The board of `/profile` in a production build of a portal: `?portal=` is one of the invented portals of the fixture. */
+setDefaultTimeout(120_000)
+
+let stand: BoardStand
+
+beforeAll(async () => {
+  stand = await startBoardStand()
+}, 600_000)
+afterAll(() => stand.stop())
+
+const axe = await Bun.file(Bun.resolveSync('axe-core/axe.min.js', import.meta.dir)).text()
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAIAAAD/gAIDAAAA30lEQVR4nO3QQQ3AIADAwIF+RGEBg/jglXQK+mnn7DPnOV9rB6xpBGwjYBsB2wjYRsA2ArYRsI2AbQRsI2AbAdsI2EbANgK2EbCNgG0EbCNgGwHbCNhGwDYCthGwjYBtBGwjYBsB2wjYRsA2ArYRsI2AbQRsI2AbAdsI2EbANgK2EbCNgG0EbCNgGwHbCNhGwDYCthGwjYBtBGwjYBsB2wjYRsA2ArYRsI2AbQRsI2AbAdsI2EbANgK2EbCNgG0EbCNgGwHbCNhGwDYCthGwjYBtBGwjYBsB2wjY5gFrBwF4bjPXJwAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+interface Write {
+  name: string
+  args: unknown[]
+}
+
+interface Box {
+  id: string
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+describe.each(engines)('$name', ({ name: engine, launch }) => {
+  let browser: Browser
+  let context: BrowserContext
+  let page: Page
+  let failures: string[]
+
+  beforeAll(async () => {
+    browser = await launch()
+  })
+  afterAll(() => browser.close())
+  afterEach(async () => {
+    await context.close()
+    expect(failures).toEqual([])
+  })
+
+  interface Open {
+    width?: number
+    height?: number
+    colorScheme?: 'light' | 'dark'
+    isTouch?: boolean
+    /** Scripts of the page before its own. */
+    before?: string
+    stand?: () => void
+  }
+  const board = (): Locator => page.locator('[data-nuxt-stack-profile]')
+  const ready = (): Promise<void> => board().locator('[data-profile-item].absolute').first().waitFor()
+  async function open(path = '/?portal=money', options: Open = {}): Promise<void> {
+    stand.reset()
+    options.stand?.()
+    failures = []
+    context = await browser.newContext({
+      viewport: { width: options.width ?? 1440, height: options.height ?? 900 },
+      locale: 'ru-RU',
+      colorScheme: options.colorScheme ?? 'light',
+      ...(options.isTouch && { hasTouch: true }),
+    })
+    if (options.before) await context.addInitScript(options.before)
+    page = await context.newPage()
+    page.on('pageerror', (error) => failures.push(error.message))
+    await page.goto(`${stand.origin}${path}`)
+    await ready()
+  }
+
+  const tile = (id: string): Locator => page.locator(`[data-profile-tile="${id}"]`)
+  const opener = (id: string): Locator => tile(id).getByRole('button', { name: /: открыть$/u })
+  const chat = (): Locator => page.locator('[data-profile-chat]')
+  const head = (): Locator => board().locator('section[aria-label="Вы на портале"]')
+  const dialog = (): Locator => page.getByRole('dialog')
+  const focused = (locator: Locator): Promise<boolean> =>
+    locator.evaluate((element) => element === document.activeElement)
+  const sectionOf = (): string | null => new URL(page.url()).searchParams.get('section')
+  const writes = (): Promise<unknown[][]> =>
+    page.evaluate(() => {
+      const fixture: { writes: Write[] } = Reflect.get(globalThis, 'fixture')
+      return fixture.writes.filter(({ name }) => !name.startsWith('opened')).map(({ name, args }) => [name, ...args])
+    })
+  const refuse = (): Promise<void> =>
+    page.evaluate(() => {
+      const fixture: { isFailing: boolean } = Reflect.get(globalThis, 'fixture')
+      fixture.isFailing = true
+    })
+  async function until(read: () => Promise<unknown>, expected: unknown): Promise<void> {
+    for (let attempt = 0; attempt < 100 && !Bun.deepEquals(await read(), expected); attempt += 1)
+      await page.waitForTimeout(50)
+    expect(await read()).toEqual(expected)
+  }
+  const still = async (): Promise<void> => {
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+          .map((animation) => animation.finished.catch(() => {})),
+      ),
+    )
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  }
+  /* Where everything of the board stands, in its own coordinates. */
+  const boxes = (): Promise<Box[]> =>
+    board().evaluate((root) => {
+      const base = root.getBoundingClientRect()
+      return [...root.querySelectorAll<HTMLElement>('[data-profile-item]')].map((item) => {
+        const box = item.getBoundingClientRect()
+        return {
+          id: item.dataset.profileItem!,
+          left: Math.round(box.left - base.left),
+          top: Math.round(box.top - base.top),
+          width: Math.round(box.width),
+          height: Math.round(box.height),
+        }
+      })
+    })
+  /* Pairs of things that lie on each other. */
+  const overlaps = (all: Box[]): string[] =>
+    all.flatMap((one, at) =>
+      all
+        .slice(at + 1)
+        .filter(
+          (other) =>
+            one.left + one.width > other.left &&
+            other.left + other.width > one.left &&
+            one.top + one.height > other.top &&
+            other.top + other.height > one.top,
+        )
+        .map((other) => `${one.id} ${other.id}`),
+    )
+  async function violations(): Promise<string[]> {
+    await still()
+    if (!(await page.evaluate('Boolean(globalThis.axe)'))) await page.evaluate(axe)
+    return page.evaluate(async () => {
+      for (const element of [document.documentElement, document.body])
+        element.style.setProperty('overflow', 'visible', 'important')
+      const checks: typeof axeCore = Reflect.get(globalThis, 'axe')
+      const found = await checks.run(document, {
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+      })
+      return found.violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html }) => html).join(' | ')}`)
+    })
+  }
+
+  describe('opening a section', () => {
+    test('a press on a tile writes it into the address; the cross closes it and the focus goes back', async () => {
+      await open()
+      await opener('devices').click()
+      await dialog().waitFor()
+      expect(sectionOf()).toBe('devices')
+      expect(await dialog().textContent()).toContain('Где вы вошли')
+      await dialog().getByRole('button', { name: 'Закрыть' }).click()
+      await dialog().waitFor({ state: 'detached' })
+      expect(sectionOf()).toBeNull()
+      await until(() => focused(opener('devices')), true)
+    })
+
+    test('by keyboard: Enter opens, Escape closes, the focus returns', async () => {
+      await open()
+      await opener('notify').focus()
+      await page.keyboard.press('Enter')
+      await dialog().waitFor()
+      await until(() => dialog().evaluate((box) => box.contains(document.activeElement)), true)
+      await page.keyboard.press('Escape')
+      await dialog().waitFor({ state: 'detached' })
+      await until(() => focused(opener('notify')), true)
+    })
+
+    test('an address opens the section; a press beside it closes it and stays on the page', async () => {
+      await open('/?portal=money&section=notify&row=telegram')
+      await dialog().waitFor()
+      expect(await dialog().textContent()).toContain('Уведомления')
+      await still()
+      await page.mouse.click(5, 5)
+      await dialog().waitFor({ state: 'detached' })
+      expect(sectionOf()).toBeNull()
+      expect(new URL(page.url()).searchParams.get('portal')).toBe('money')
+      await until(() => focused(opener('notify')), true)
+    })
+
+    test('Back closes the section and stays on the profile; closing takes that step back', async () => {
+      await open()
+      await opener('devices').click()
+      await dialog().waitFor()
+      await page.goBack()
+      await dialog().waitFor({ state: 'detached' })
+      expect(sectionOf()).toBeNull()
+      expect(await board().isVisible()).toBe(true)
+      await until(() => focused(opener('devices')), true)
+      await opener('devices').click()
+      await dialog().getByRole('button', { name: 'Закрыть' }).click()
+      await dialog().waitFor({ state: 'detached' })
+      /* Nothing is left of the two openings: one more step back leaves the page. */
+      await page.goBack()
+      expect(page.url()).toBe('about:blank')
+    })
+
+    test('a section is told it is open, once at each opening', async () => {
+      await open()
+      const opened = (): Promise<number> =>
+        page.evaluate(() => {
+          const fixture: { writes: Write[] } = Reflect.get(globalThis, 'fixture')
+          return fixture.writes.filter(({ name }) => name === 'opened-devices').length
+        })
+      expect(await opened()).toBe(0)
+      await opener('devices').click()
+      await dialog().waitFor()
+      expect(await opened()).toBe(1)
+      await page.keyboard.press('Escape')
+      await dialog().waitFor({ state: 'detached' })
+      await opener('devices').click()
+      await dialog().waitFor()
+      expect(await opened()).toBe(2)
+    })
+
+    test('a phone opens a drawer that Escape closes', async () => {
+      await open('/?portal=money', { width: 390, height: 844, isTouch: true })
+      await opener('plan').click()
+      await dialog().waitFor()
+      expect(await page.locator('[data-slot="handle"]').count()).toBe(1)
+      await page.keyboard.press('Escape')
+      await dialog().waitFor({ state: 'detached' })
+      await until(() => focused(opener('plan')), true)
+    })
+  })
+
+  describe('accounts', () => {
+    test('the switch shows the figures of the chosen account, on the tile and in the section', async () => {
+      await open()
+      await tile('plan').getByRole('tab', { name: 'ООО «Пример»' }).click()
+      await until(async () => (await tile('plan').textContent())?.includes('1 204,60'), true)
+      await opener('plan').click()
+      await dialog().waitFor()
+      expect(await dialog().textContent()).toContain('Это настройки аккаунта')
+      expect(await dialog().textContent()).toContain('1 204,60 BYN · платит компания')
+      await dialog().getByRole('tab', { name: 'Личный аккаунт' }).click()
+      await until(async () => (await dialog().textContent())?.includes('Активна до 19 января 2027'), true)
+      await page.keyboard.press('Escape')
+      await until(async () => (await tile('plan').textContent())?.includes('37,42'), true)
+    })
+  })
+
+  describe('on the tile itself', () => {
+    test('a switch answers at once; a refused one goes back with words', async () => {
+      await open()
+      const toggle = tile('notify').getByRole('switch', { name: 'Партия картинок готова' })
+      await toggle.click()
+      await until(() => toggle.getAttribute('aria-checked'), 'false')
+      expect(await writes()).toEqual([['batch', false]])
+      await refuse()
+      await toggle.click()
+      await tile('notify').getByRole('alert').waitFor()
+      expect(await toggle.getAttribute('aria-checked')).toBe('false')
+    })
+
+    test('a missing value is typed right there and the tile stays where it was', async () => {
+      await open('/?portal=offers')
+      const before = await boxes()
+      await tile('buyer').getByRole('button', { name: 'Указать телефон' }).click()
+      const field = tile('buyer').getByRole('textbox', { name: 'Телефон' })
+      /* The field takes the focus a tick after it appears. */
+      await until(() => focused(field), true)
+      expect(await tile('buyer').getByRole('button', { name: 'Сохранить' }).isDisabled()).toBe(true)
+      await field.fill('+375 29 111-11-11')
+      await field.press('Enter')
+      await until(async () => (await tile('buyer').textContent())?.includes('Телефон не указан'), false)
+      expect(await writes()).toEqual([['phone', '+375 29 111-11-11']])
+      await until(() => focused(opener('buyer')), true)
+      const after = await boxes()
+      expect(after.map(({ id, left }) => [id, left])).toEqual(before.map(({ id, left }) => [id, left]))
+      expect(after.find(({ id }) => id === 'buyer')?.top).toBe(before.find(({ id }) => id === 'buyer')!.top)
+    })
+
+    test('a refused value stays typed, with words', async () => {
+      await open('/?portal=offers&fail')
+      await tile('buyer').getByRole('button', { name: 'Указать телефон' }).click()
+      const field = tile('buyer').getByRole('textbox', { name: 'Телефон' })
+      await field.fill('+375 29 222-22-22')
+      await field.press('Enter')
+      await tile('buyer').getByRole('alert').waitFor()
+      expect(await field.inputValue()).toBe('+375 29 222-22-22')
+    })
+
+    test('a messenger not connected opens its window', async () => {
+      await open('/?portal=shipping')
+      await tile('notify').getByRole('button', { name: 'Подключить' }).click()
+      await dialog().waitFor()
+      expect(await dialog().textContent()).toContain('Подключить Telegram')
+    })
+
+    test('a stopped bot is a link to it, and the state is read again on return', async () => {
+      await open('/?portal=certs')
+      const link = tile('notify').getByRole('link', { name: 'Открыть Telegram' })
+      expect(await link.getAttribute('href')).toBe('https://t.me/example_bot')
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await until(async () => (await tile('notify').textContent())?.includes('Telegram подключён'), true)
+      expect(await writes()).toEqual([['telegram-refresh']])
+      expect(await link.count()).toBe(0)
+    })
+  })
+
+  describe('the head', () => {
+    test('the name is changed in the heading itself; Escape gives up', async () => {
+      await open()
+      await head()
+        .getByRole('button', { name: /Изменить имя/u })
+        .click()
+      const field = head().getByRole('textbox', { name: 'Имя' })
+      await field.fill('Анна Смирнова')
+      await field.press('Escape')
+      expect(await head().getByRole('heading').textContent()).toContain('Анна Ковалёва')
+      expect(await writes()).toEqual([])
+      await head()
+        .getByRole('button', { name: /Изменить имя/u })
+        .click()
+      await field.fill('Анна Смирнова')
+      await field.press('Enter')
+      await until(async () => (await head().getByRole('heading').textContent())?.includes('Анна Смирнова'), true)
+      expect(await writes()).toEqual([['naming', { name: 'Анна Смирнова' }]])
+      expect(await focused(head().getByRole('button', { name: /Изменить имя/u }))).toBe(true)
+    })
+
+    test('a refused name stays typed, with words', async () => {
+      await open('/?portal=money&fail')
+      await head()
+        .getByRole('button', { name: /Изменить имя/u })
+        .click()
+      const field = head().getByRole('textbox', { name: 'Имя' })
+      await field.fill('Анна Смирнова')
+      await field.press('Enter')
+      await head().getByRole('alert').waitFor()
+      expect(await field.inputValue()).toBe('Анна Смирнова')
+    })
+
+    test('a picture is changed or taken away from the camera button', async () => {
+      await open()
+      await head().getByRole('button', { name: 'Фото: изменить или убрать' }).click()
+      const chooser = page.waitForEvent('filechooser')
+      await page.getByRole('menuitem', { name: 'Изменить фото' }).click()
+      await (await chooser).setFiles({ name: 'face.png', mimeType: 'image/png', buffer: PNG })
+      await dialog().getByRole('application', { name: 'Кадрирование фото' }).waitFor()
+      await dialog().getByRole('button', { name: 'Сохранить' }).click()
+      await dialog().waitFor({ state: 'detached' })
+      expect(stand.api.writes).toEqual(['PUT /api/avatars/mine'])
+      expect(await head().locator('img').getAttribute('src')).toStartWith('/api/avatars/')
+      await head().getByRole('button', { name: 'Фото: изменить или убрать' }).click()
+      await page.getByRole('menuitem', { name: 'Убрать фото' }).click()
+      await dialog().getByRole('button', { name: 'Убрать', exact: true }).click()
+      await dialog().waitFor({ state: 'detached' })
+      await head().getByRole('button', { name: 'Загрузить фото' }).waitFor()
+    })
+
+    test('without a picture «Загрузить фото» asks for a file', async () => {
+      await open('/?portal=offers')
+      const chooser = page.waitForEvent('filechooser')
+      await head().getByRole('button', { name: 'Загрузить фото' }).click()
+      await (await chooser).setFiles({ name: 'face.png', mimeType: 'image/png', buffer: PNG })
+      await dialog().getByRole('application', { name: 'Кадрирование фото' }).waitFor()
+    })
+
+    test('«Выйти» calls the portal', async () => {
+      await open('/?portal=gate')
+      await head().getByRole('button', { name: 'Выйти' }).click()
+      await until(writes, [['exit']])
+    })
+  })
+
+  describe('an «enter as» visit', () => {
+    test.each(['money', 'offers', 'certs'])('everything of %s is read and nothing changed', async (portal) => {
+      await open(`/?portal=${portal}&visit`)
+      await board().getByText('Вы вошли как этот человек').waitFor()
+      for (const role of ['switch', 'textbox', 'combobox', 'tab'] as const)
+        expect(await board().getByRole(role).count()).toBe(0)
+      /* A tile opens what there is to read, and the chat: nothing else is a button. */
+      const names = await board()
+        .getByRole('button')
+        .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent))
+      expect(names.filter((name) => !/: открыть/u.test(name ?? ''))).toEqual([])
+      await opener(portal === 'offers' ? 'buyer' : 'notify').click()
+      await dialog().waitFor()
+      expect(await dialog().getByRole('switch').count()).toBe(0)
+    })
+  })
+
+  describe('the chat', () => {
+    test('shows the last lines and what is new, and a press anywhere opens the panel', async () => {
+      await open()
+      await chat().getByText('Готово: теперь партию можно скачать одним архивом').waitFor()
+      expect(await chat().textContent()).toContain('1 новое')
+      expect(await chat().locator('li').count()).toBe(3)
+      await chat()
+        .getByRole('button', { name: /^Чат с поддержкой: открыть/u })
+        .click({ position: { x: 20, y: 20 } })
+      await dialog().waitFor()
+      await dialog().getByRole('textbox', { name: 'Сообщение' }).waitFor()
+      await page.keyboard.press('Escape')
+      await dialog().waitFor({ state: 'detached' })
+      await chat().getByRole('button', { name: 'Написать поддержке' }).click()
+      await dialog().getByRole('textbox', { name: 'Сообщение' }).waitFor()
+    })
+
+    test('keeps its height while it loads, and nothing moves when it has', async () => {
+      const gate = Promise.withResolvers<void>()
+      await open('/?portal=money', { stand: () => void (stand.api.hold = gate.promise) })
+      await chat().getByRole('status').waitFor()
+      const before = await boxes()
+      gate.resolve()
+      await chat().getByText('Готово: теперь партию можно скачать одним архивом').waitFor()
+      await still()
+      expect(await boxes()).toEqual(before)
+    })
+
+    test('a board without `chat` asks nothing of the conversation', async () => {
+      const asked: string[] = []
+      await open('/?portal=gate')
+      page.on('request', (request) => asked.push(new URL(request.url()).pathname))
+      await page.reload()
+      await ready()
+      await page.waitForTimeout(500)
+      expect(asked).toContain('/api/voice')
+      expect(asked).not.toContain('/api/voice/messages')
+      expect(await chat().count()).toBe(0)
+    })
+
+    test('says that the conversation did not come, and tries again', async () => {
+      await open('/?portal=money', { stand: () => void (stand.api.isChatFailing = true) })
+      await chat().getByText('Не получается загрузить переписку').waitFor()
+      stand.api.isChatFailing = false
+      await chat().getByRole('button', { name: 'Повторить' }).click()
+      await chat().getByText('Готово: теперь партию можно скачать одним архивом').waitFor()
+    })
+  })
+
+  describe('nothing jumps', () => {
+    /* Every shift of the page that is not the answer to a press, as the browser counts it. */
+    const COUNT_SHIFTS = `
+      globalThis.shift = 0
+      if (PerformanceObserver.supportedEntryTypes.includes('layout-shift'))
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) if (!entry.hadRecentInput) globalThis.shift += entry.value
+        }).observe({ type: 'layout-shift', buffered: true })
+    `
+    test.skipIf(engine !== 'chromium').each(['money', 'offers', 'gate', 'stress'])(
+      'the first thing seen of %s is the board itself',
+      async (portal) => {
+        for (const width of [390, 1440]) {
+          await open(`/?portal=${portal}`, { width, before: COUNT_SHIFTS })
+          await page.waitForTimeout(600)
+          expect(await page.evaluate('globalThis.shift')).toBeLessThan(0.001)
+          if (width === 390) await context.close()
+        }
+      },
+    )
+
+    test('a section that comes later keeps its column, and what stands above it does not move', async () => {
+      await open('/?portal=money&loading=plan,devices&ms=1500', { before: COUNT_SHIFTS })
+      await tile('devices').getByRole('status').waitFor()
+      const before = await boxes()
+      await until(() => page.getByRole('status').filter({ hasText: 'загружается' }).count(), 0)
+      await still()
+      const after = await boxes()
+      expect(after.map(({ id, left, width }) => [id, left, width])).toEqual(
+        before.map(({ id, left, width }) => [id, left, width]),
+      )
+      for (const id of ['@person', '@chat', 'plan'])
+        expect(after.find((box) => box.id === id)?.top).toBe(before.find((box) => box.id === id)!.top)
+      /* The tile that has grown pushes what stands under it. */
+      expect(overlaps(after)).toEqual([])
+    })
+
+    test('a section asked for anew keeps the height of its tile', async () => {
+      await open()
+      await chat().locator('li').first().waitFor()
+      const before = await boxes()
+      const load = (isLoading: boolean): Promise<void> =>
+        page.evaluate((now) => {
+          const portal: { sections: { id: string; isLoading?: boolean }[] } = Reflect.get(globalThis, 'portal')
+          portal.sections.find(({ id }) => id === 'notify')!.isLoading = now
+        }, isLoading)
+      await load(true)
+      await tile('notify').getByRole('status').waitFor()
+      await still()
+      expect(await boxes()).toEqual(before)
+      await load(false)
+      await tile('notify').getByText('Telegram подключён').waitFor()
+      await still()
+      expect(await boxes()).toEqual(before)
+    })
+
+    test('a section that failed says so in its place and comes on «Повторить»', async () => {
+      await open('/?portal=money&broken=notify')
+      await tile('notify').getByText('Не получилось прочитать настройки').waitFor()
+      const before = await boxes()
+      await tile('notify').getByRole('button', { name: 'Повторить' }).click()
+      await tile('notify').getByText('Telegram подключён').waitFor()
+      expect((await boxes()).map(({ id, left }) => [id, left])).toEqual(before.map(({ id, left }) => [id, left]))
+    })
+
+    test('a change of width keeps what is being typed', async () => {
+      await open('/?portal=offers')
+      await tile('buyer').getByRole('button', { name: 'Указать телефон' }).click()
+      const field = tile('buyer').getByRole('textbox', { name: 'Телефон' })
+      await field.fill('+375 29 3')
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await until(async () => new Set((await boxes()).map(({ left }) => left)).size > (width < 640 ? 0 : 1), true)
+        expect(await field.inputValue()).toBe('+375 29 3')
+      }
+    })
+  })
+
+  describe('every width', () => {
+    /* The head, the chat and the tiles: nothing on anything, nothing past its box, the columns a width has room for. */
+    async function inspectAt(width: number, columns: number[]): Promise<void> {
+      await page.setViewportSize({ width, height: 900 })
+      await until(async () => {
+        const all = await boxes()
+        const used = new Set(all.map(({ left }) => left)).size
+        return columns.includes(used) && all.every(({ left, width: own }) => left + own <= width)
+      }, true)
+      await still()
+      expect([width, overlaps(await boxes())]).toEqual([width, []])
+      const wide = await page.evaluate(
+        (room) =>
+          [...document.querySelectorAll('body *')]
+            .filter((element) => element.getBoundingClientRect().right > room + 1)
+            .map((element) => `${element.tagName} ${element.textContent?.slice(0, 60)}`),
+        width,
+      )
+      expect([width, wide]).toEqual([width, []])
+      expect([width, await page.evaluate(() => document.scrollingElement!.scrollWidth)]).toEqual([width, width])
+      const spilled = await board().evaluate((root) =>
+        [...root.querySelectorAll('[data-profile-tile], [data-profile-chat], section[aria-label]')]
+          .filter((element) => element.scrollWidth > element.clientWidth + 1)
+          .map((element) => element.getAttribute('data-profile-tile') ?? element.tagName),
+      )
+      expect([width, spilled]).toEqual([width, []])
+    }
+
+    test('the richest portal with the longest words', async () => {
+      await open('/?portal=stress&plain')
+      await inspectAt(360, [1, 2])
+      await inspectAt(390, [1, 2])
+      await inspectAt(760, [2])
+      await inspectAt(1024, [3])
+      await inspectAt(1440, [3])
+      await inspectAt(1920, [3])
+      expect(await board().locator('[data-profile-tile]').count()).toBe(13)
+    })
+
+    test('the smallest portal stands finished at every width', async () => {
+      await open('/?portal=gate&plain')
+      await inspectAt(360, [1])
+      await inspectAt(390, [1])
+      await inspectAt(760, [2])
+      await inspectAt(1920, [2])
+    })
+  })
+
+  describe('a finger', () => {
+    /* Each thing to press has 40 px of its own around its middle, or it or its label is that large itself. */
+    const small = (): Promise<string[]> =>
+      page.evaluate(() => {
+        const inside = document.querySelector('[role="dialog"]') ?? document.querySelector('[data-nuxt-stack-profile]')!
+        return [
+          ...inside.querySelectorAll<HTMLElement>('button, a[href], input, textarea, [role="tab"], [role="switch"]'),
+        ]
+          .filter((control) => control.checkVisibility() && !control.closest('[inert], [aria-hidden="true"]'))
+          .filter((control) => {
+            control.scrollIntoView({ block: 'center' })
+            const own = (control.closest('label') ?? control).getBoundingClientRect()
+            if (own.width >= 40 && own.height >= 40) return false
+            const box = control.getBoundingClientRect()
+            const [x, y] = [box.left + box.width / 2, box.top + box.height / 2]
+            return [
+              [x - 19, y],
+              [x + 19, y],
+              [x, y - 19],
+              [x, y + 19],
+            ].some(([left, top]) => {
+              const hit = document.elementFromPoint(left!, top!)
+              return !hit || !(control.contains(hit) || hit.closest('label')?.contains(control))
+            })
+          })
+          .map((control) => control.outerHTML.slice(0, 160))
+      })
+
+    test.each(['money', 'offers', 'certs', 'shipping', 'stress'])('finds nothing under 40 px in %s', async (portal) => {
+      await open(`/?portal=${portal}`, { width: 390, height: 844, isTouch: true })
+      await still()
+      expect(await small()).toEqual([])
+    })
+
+    test('finds nothing under 40 px in an opened drawer', async () => {
+      await open('/?portal=money&section=plan', { width: 390, height: 844, isTouch: true })
+      await dialog().waitFor()
+      await still()
+      expect(await small()).toEqual([])
+    })
+  })
+
+  describe('axe finds nothing', () => {
+    test.each(['light', 'dark'] as const)('%s', async (colorScheme) => {
+      for (const path of [
+        '/?portal=money',
+        '/?portal=offers',
+        '/?portal=certs&visit',
+        '/?portal=money&section=plan',
+        '/?portal=shipping&section=notify',
+      ]) {
+        await open(path, { colorScheme })
+        if (path.includes('section')) await dialog().waitFor()
+        else if (!path.includes('visit')) await chat().locator('li').first().waitFor()
+        expect([path, await violations()]).toEqual([path, []])
+        await context.close()
+      }
+      await open('/?portal=gate', { colorScheme, width: 390, height: 844 })
+      expect(await violations()).toEqual([])
+    })
+  })
+})

@@ -1,0 +1,298 @@
+<script setup lang="ts">
+/* THE HEAD IS THE PERSON: the photo, the name as a heading, who they are here, and under it what the portal knows of them, each changed
+   where it stands. It lies on the page itself, without a surface: the tiles are about the portal, this is about you. */
+
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
+
+import { UBadge, UButton, UDropdownMenu, UInput } from '#components'
+
+import PersonAvatar from '../avatars/person.vue'
+import PictureChange from '../avatars/picture-change.vue'
+import {
+  ArrowIcon,
+  CameraIcon,
+  CheckIcon,
+  ExitIcon,
+  LockIcon,
+  PencilIcon,
+  TrashIcon,
+  UploadIcon,
+} from './board-icons.ts'
+import { useProfileContext } from './context.ts'
+import { wordsOf } from './face.ts'
+import type { ProfilePerson } from './types.ts'
+import { useWrite } from './use-write.ts'
+import ValueField from './value-field.vue'
+
+const { person, exit = undefined } = defineProps<{ person: ProfilePerson; exit?: (() => unknown) | undefined }>()
+const { isVisit, saved } = useProfileContext()
+
+const name = computed(() => person.name || person.email || '')
+const facts = computed(() => person.facts ?? [])
+
+/* The name is no row: its light goes by a name of its own. */
+const NAMING = '@name'
+const write = useWrite(() => NAMING)
+const canName = computed(() => !isVisit.value && person.naming !== undefined)
+const isNaming = shallowRef(false)
+const drafts = ref<Record<string, string>>({})
+const isBlank = computed(() => person.naming?.fields.some(({ id }) => !drafts.value[id]?.trim()))
+const nameButton = useTemplateRef<HTMLButtonElement>('nameButton')
+
+function startName(): void {
+  drafts.value = Object.fromEntries((person.naming?.fields ?? []).map(({ id, value }) => [id, value]))
+  write.forget()
+  isNaming.value = true
+}
+async function closeName(): Promise<void> {
+  isNaming.value = false
+  await nextTick()
+  nameButton.value?.focus()
+}
+async function saveName(): Promise<void> {
+  const { naming } = person
+  if (!naming || isBlank.value) return
+  const values = Object.fromEntries(naming.fields.map(({ id }) => [id, drafts.value[id]!.trim()]))
+  if (naming.fields.every(({ id, value }) => values[id] === value) || (await write.run(() => naming.save(values))))
+    await closeName()
+}
+
+/* What was chosen here, until the portal's own data brings it. */
+const chosen = shallowRef<string | null>()
+watch(
+  () => person.image,
+  () => (chosen.value = undefined),
+)
+const image = computed(() => (chosen.value === undefined ? (person.image ?? null) : chosen.value))
+const picture = useTemplateRef<{
+  choose: () => void
+  show: (file: File | undefined) => Promise<void>
+  isLoading: boolean
+  isUnopened: boolean
+}>('picture')
+const canPhoto = computed(() => !isVisit.value && person.hasPhotoEdit === true)
+const photoItems = [
+  [
+    { label: 'Изменить фото', icon: UploadIcon, onSelect: () => picture.value?.choose() },
+    { label: 'Убрать фото', icon: TrashIcon, onSelect: () => void picture.value?.show(undefined) },
+  ],
+]
+function photoSaved(next: string | null): void {
+  chosen.value = next
+  void person.onPhoto?.(next)
+}
+
+/* A long value takes the whole line of a narrow head. */
+const LONG = 22
+</script>
+
+<template>
+  <section
+    class="@container relative min-w-0 pb-1 @min-[640px]:pb-2"
+    aria-label="Вы на портале"
+  >
+    <div
+      class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3.5 gap-y-4 @min-[640px]:gap-x-5 @min-[640px]:gap-y-0"
+    >
+      <div class="relative @min-[640px]:row-span-2">
+        <PersonAvatar
+          :name="name"
+          :image="image"
+          :size="88"
+          class="size-16! text-2xl! @max-[400px]:size-14! @min-[640px]:size-22! @min-[640px]:text-3xl!"
+        />
+        <UDropdownMenu
+          v-if="canPhoto && image"
+          :items="photoItems"
+          :content="{ align: 'start' }"
+          :ui="{ item: 'max-sm:min-h-10 pointer-coarse:min-h-10' }"
+        >
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :icon="CameraIcon"
+            aria-label="Фото: изменить или убрать"
+            :loading="picture?.isLoading"
+            class="absolute -right-1 -bottom-1 rounded-full bg-default shadow-xs after:absolute after:-inset-2"
+          />
+        </UDropdownMenu>
+      </div>
+
+      <div class="min-w-0 pt-0.5 @min-[640px]:pt-2">
+        <form
+          v-if="isNaming && person.naming"
+          class="flex flex-wrap items-center gap-2"
+          @submit.prevent="saveName"
+          @keydown.esc.stop.prevent="closeName"
+        >
+          <UInput
+            v-for="(field, at) in person.naming.fields"
+            :key="field.id"
+            v-model="drafts[field.id]"
+            :autofocus="at === 0"
+            :maxlength="field.max"
+            :aria-label="field.label"
+            :placeholder="field.label"
+            size="lg"
+            class="w-44 max-w-full"
+            :ui="{ base: 'max-sm:min-h-10 pointer-coarse:min-h-10' }"
+          />
+          <UButton
+            type="submit"
+            label="Сохранить"
+            class="max-sm:min-h-10 pointer-coarse:min-h-10"
+            :loading="write.isRunning.value"
+            :disabled="isBlank"
+          />
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Отмена"
+            class="max-sm:min-h-10 pointer-coarse:min-h-10"
+            @click="closeName"
+          />
+        </form>
+        <h2
+          v-else
+          class="text-xl/7 font-semibold tracking-tight text-balance text-highlighted @max-[339px]:text-lg/6 @min-[640px]:text-2xl/8"
+          :class="exit && !isVisit && 'pe-24 @max-[339px]:pe-12'"
+        >
+          <!-- The pencil goes after the last word, however many lines the name takes. -->
+          <button
+            v-if="canName"
+            ref="nameButton"
+            type="button"
+            class="group/name -ms-1.5 max-w-[calc(100%+0.375rem)] cursor-pointer rounded-lg px-1.5 text-start wrap-anywhere outline-primary transition-colors hover:bg-elevated focus-visible:outline-2 max-sm:min-h-10 pointer-coarse:min-h-10"
+            :class="saved === NAMING && 'nuxt-stack-lit'"
+            @click="startName"
+          >
+            {{ name }}<span class="sr-only">. Изменить имя</span>
+            <CheckIcon
+              v-if="saved === NAMING"
+              class="ms-1.5 inline-block size-5 align-[-0.15em] text-success"
+            />
+            <PencilIcon
+              v-else
+              class="ms-1.5 inline-block size-4 align-[-0.1em] text-dimmed transition-colors group-hover/name:text-toned"
+            />
+          </button>
+          <span
+            v-else
+            class="wrap-anywhere"
+            >{{ name }}</span
+          >
+        </h2>
+        <p
+          v-if="isNaming && person.naming?.hint"
+          class="mt-1.5 text-xs text-toned"
+        >
+          {{ person.naming.hint }}
+        </p>
+        <p
+          v-if="write.failure.value"
+          role="alert"
+          class="mt-1.5 text-sm text-error"
+        >
+          {{ write.failure.value }}
+        </p>
+        <p
+          v-if="person.words?.length"
+          class="mt-1 text-sm text-pretty wrap-anywhere text-toned"
+        >
+          <template
+            v-for="(word, at) in person.words"
+            :key="word"
+            ><span
+              v-if="at"
+              class="mx-1.5 text-dimmed"
+              aria-hidden="true"
+              >·</span
+            >{{ word }}</template
+          >
+        </p>
+        <p
+          v-if="person.nameLocked"
+          class="mt-1 flex items-start gap-1.5 text-xs text-toned"
+        >
+          <LockIcon class="mt-0.5 size-3 shrink-0" />{{ person.nameLocked }}
+        </p>
+        <UButton
+          v-if="canPhoto && !image"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          :icon="UploadIcon"
+          label="Загрузить фото"
+          class="mt-2.5 max-sm:min-h-10 pointer-coarse:min-h-10"
+          :loading="picture?.isLoading"
+          @click="picture?.choose()"
+        />
+        <p
+          v-if="picture?.isUnopened"
+          role="alert"
+          class="mt-1.5 text-sm text-error"
+        >
+          Не открылось: нет связи. Обновите страницу, когда она вернётся.
+        </p>
+      </div>
+
+      <!-- A narrow head sets the facts two in a row: it must not take the whole screen. -->
+      <dl
+        v-if="facts.length > 0"
+        class="col-span-2 grid min-w-0 grid-flow-dense gap-x-4 gap-y-3 @min-[400px]:flex @min-[400px]:flex-wrap @min-[400px]:gap-x-8 @min-[640px]:col-span-1 @min-[640px]:col-start-2 @min-[640px]:mt-4 @min-[640px]:grid @min-[640px]:max-w-2xl"
+        :class="facts.length > 1 ? 'grid-cols-2' : 'grid-cols-1'"
+      >
+        <div
+          v-for="row in facts"
+          :key="row.id"
+          class="flex min-w-0 flex-col items-start"
+          :class="(wordsOf(row)?.length ?? 0) > LONG && facts.length > 1 && 'col-span-2 @min-[400px]:col-span-1'"
+        >
+          <dt class="text-xs text-toned">{{ row.label }}</dt>
+          <dd class="mt-0.5 flex max-w-full min-w-0 flex-col items-start">
+            <ValueField
+              v-if="row.kind !== 'link'"
+              :row="row"
+              is-bare
+            />
+            <UButton
+              v-else
+              :to="row.to"
+              color="neutral"
+              variant="ghost"
+              :trailing-icon="ArrowIcon"
+              class="-ms-1.5 max-w-[calc(100%+0.375rem)] px-1.5 text-start text-sm font-medium wrap-anywhere text-highlighted max-sm:min-h-10 pointer-coarse:min-h-10"
+            >
+              {{ row.value ?? 'Открыть' }}
+              <UBadge
+                v-if="row.count"
+                :label="row.count"
+                size="sm"
+                class="rounded-full tabular-nums"
+              />
+            </UButton>
+          </dd>
+        </div>
+      </dl>
+    </div>
+    <!-- The way out stands in the corner of the head and is the last thing of it for the keyboard. -->
+    <UButton
+      v-if="exit && !isVisit"
+      color="neutral"
+      variant="ghost"
+      :icon="ExitIcon"
+      label="Выйти"
+      loading-auto
+      :ui="{ label: '@max-[339px]:sr-only' }"
+      class="absolute top-0 right-0 max-sm:min-h-10 pointer-coarse:min-h-10"
+      @click="() => exit?.()"
+    />
+    <PictureChange
+      v-if="canPhoto"
+      ref="picture"
+      :name="name"
+      @saved="photoSaved"
+    />
+  </section>
+</template>
