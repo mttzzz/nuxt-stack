@@ -1,0 +1,18 @@
+{
+  "name": "nuxt-stack-profile-whole-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@iconify-json/lucide": "*",
+    "@mttzzz/nuxt-stack": "*",
+    "@nuxt/ui": "*",
+    "@tanstack/vue-query": "*",
+    "better-auth": "*",
+    "drizzle-orm": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "postgres": "*",
+    "tailwindcss": "*",
+    "zod": "*"
+  }
+}

@@ -24,10 +24,17 @@ export const sessions = createSessions({
 })
 
 // server/api/profile/sessions.get.ts
+import { defineAuthenticatedEventHandler } from '@mttzzz/nuxt-stack/access/server'
+
+import { sessions } from '../../utils/sessions'
+
 export default defineAuthenticatedEventHandler((event) => sessions.list(event.context.user, event.context.session))
 
 // server/api/profile/sessions/[id].delete.ts
+import { defineAuthenticatedEventHandler } from '@mttzzz/nuxt-stack/access/server'
 import { getRouterParam } from 'nuxt/server'
+
+import { sessions } from '../../../utils/sessions'
 
 export default defineAuthenticatedEventHandler((event) =>
   sessions.revoke(event.context.user, event.context.session, getRouterParam(event, 'id') ?? ''),
