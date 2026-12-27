@@ -2,6 +2,7 @@
    the first screen, so only what the menu itself asks lives here: the calls of the panel and of the pages are in their own files. */
 
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { nextTick } from 'vue'
 
 import { rememberSaid } from '../errors/said.ts'
 import { compareVersions, type NewsCard, type VoiceSummary } from './types.ts'
@@ -80,12 +81,18 @@ interface OpenMenu {
    behind the drawer. */
 const menus = new Set<OpenMenu>()
 
-/** Opens «Сказать, что неудобно» from the project's own button or search, on a message when given. Without the menu on the page it does
- *  nothing. */
-export function openVoice(message?: number): void {
+function openInSight(message?: number): void {
   const all = [...menus]
   const menu = all.find(({ isShown }) => isShown()) ?? all[0]
   menu?.open(message)
+}
+
+/** Opens «Сказать, что неудобно» from the project's own button or search, on a message when given. Without the menu on the page it does
+ *  nothing. */
+export function openVoice(message?: number): void {
+  /* The call often comes with the close of the drawer: once that is drawn, the menu in it is not the one in sight. */
+  if (menus.size > 1) void nextTick(() => openInSight(message))
+  else openInSight(message)
 }
 
 /** For a menu: it answers `openVoice` while it is on the page. Returns what takes it away. */

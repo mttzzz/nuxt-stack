@@ -93,6 +93,8 @@ const attach = () => (period.value ? [{ icon: 'i-lucide-calendar', label: 'Пе�
 - The footer of the sidebar is a row: with something else in it (a user menu), give the footer a column (`:ui="{ footer: 'flex-col items-stretch' }"`).
 - In a sidebar narrower than about 240 px the second line is cut and says itself whole in a tooltip.
 - `openVoice(message?)` from `/voice/client` opens the panel from a button or a search of the portal's own, on a message when given. Without the menu on the page it does nothing.
+  From the drawer of a phone it may be called before or after the drawer closes.
+- A news entry may invite to write: `to: /?voice=new` opens the empty panel.
 - `?voice=<id>` on any page with the menu opens the panel on that message and leaves the address. The panel stays through the portal's own redirects; a link pressed or a step through the
   history leaves it.
 - The card shows the newest entries whose page is in `pages`, and «Все обновления» counts the same ones.

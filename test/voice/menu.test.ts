@@ -792,6 +792,53 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await until(top, true)
   })
 
+  /* The menu of the drawer goes with the drawer, and the panel opened in it would go too. */
+  test.each(['Закрыть меню и сказать', 'Уйти и сказать'])(
+    'openVoice while the drawer of a phone closes (%s): the panel stays',
+    async (button) => {
+      await open('/transactions?own=', {
+        api: quiet(),
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+      })
+      const lines = page.locator('[data-voice-line=say]')
+      await page.locator('[data-slot=toggle]:visible').first().click()
+      await until(() => lines.count(), 2)
+      await still()
+      await page.getByRole('dialog').first().getByRole('button', { name: button }).click()
+      await panel().evaluate((element) => element.setAttribute('data-first', ''))
+      await until(() => lines.count(), 1)
+      await page.waitForTimeout(500)
+      expect(await page.getByRole('dialog').count()).toBe(1)
+      /* A drawer that is closing already is not asked at all: the panel does not slide in twice. */
+      if (button === 'Закрыть меню и сказать') expect(await page.locator('[role=dialog][data-first]').count()).toBe(1)
+      await panel().getByRole('textbox').first().click({ trial: true, timeout: 5000 })
+      await closed()
+    },
+  )
+
+  test.each(['/', '/transactions'])(
+    'a news entry that invites to write (`?voice=new`), from the drawer of a phone on %s: the panel stays',
+    async (from) => {
+      const invitation = { ...NEWS[0]!, to: '/?voice=new', try: 'Написать нам' }
+      await open(from, {
+        api: apiOf({ summary: summaryOf({ news: [invitation] }) }),
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+      })
+      await page.locator('[data-slot=toggle]:visible').first().click()
+      await line('news', page.getByRole('dialog').first()).click()
+      await card().getByRole('link', { name: invitation.title }).click()
+      await until(() => page.locator('[data-voice-line=say]').count(), 1)
+      await page.waitForTimeout(500)
+      expect(await page.getByRole('dialog').count()).toBe(1)
+      await panel().getByRole('textbox').first().click({ trial: true, timeout: 5000 })
+      expect(new URL(page.url()).search).toBe('')
+    },
+  )
+
   test('on a phone: in the menu that opens, the card above the line, the panel over the page', async () => {
     await open('/transactions', {
       api: apiOf(),

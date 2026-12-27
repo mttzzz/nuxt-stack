@@ -1,5 +1,11 @@
 # Changes
 
+## 3.17.3
+
+Роботу: можно
+
+- **`/voice` on a phone: a panel opened while the drawer of the menu closes stays.** `openVoice()` right after closing the drawer, together with a move to another page, or a news entry with `to: '/?voice=new'` chosen in the drawer: since 3.17.1 the panel came and went with the drawer.
+
 ## 3.17.2
 
 Роботу: можно

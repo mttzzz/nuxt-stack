@@ -87,6 +87,8 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 - **Everything of a collapsed sidebar stands on one line, its middle:** the two buttons of the header, `UDashboardSearchButton`, the menu and the footer, whatever
   padding you gave the open one: collapsed it is 1rem at any width of the window. What you draw in the body yourself needs a middle of its own (`mx-auto`), a wide button of the footer `justify-center`.
 - **Its height** is `--ui-header-height`, 4rem. If your pages have a lower bar, set it on the sidebar: `class="[--ui-header-height:3rem]"`.
+- **The drawer of a phone lies over every overlay created before it:** Nuxt UI creates it at its first opening. A search or a window opened once from the header and
+  then again from inside the drawer opens behind it, and nothing is seen. Close the drawer when you open such an overlay. `openVoice()` of `/voice` needs no care.
 - **On a phone** the logo and the theme stand in the menu, beside its own toggle.
 - The sidebar has to be `collapsible`: in one that is not, the collapse button does nothing.
 - **Without a sidebar**, put `<ThemeButton />` of `@mttzzz/nuxt-stack/sidebar/theme-button` into your header.

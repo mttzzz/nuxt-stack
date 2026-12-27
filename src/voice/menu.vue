@@ -197,7 +197,11 @@ let stopAnswering: (() => void) | undefined
 onBeforeMount(() => {
   stopAnswering = answerOpenVoice({
     open: bring,
-    isShown: () => (sayButton.value?.$el.getClientRects().length ?? 0) > 0,
+    isShown: () => {
+      const line = sayButton.value?.$el
+      /* A drawer on its way out takes its menu along. */
+      return line !== undefined && line.getClientRects().length > 0 && !line.closest('[role=dialog][data-state=closed]')
+    },
   })
   window.addEventListener('click', leave, true)
   window.addEventListener('popstate', leave)
@@ -224,14 +228,18 @@ onMounted(() => {
   else openFromLine(message)
 })
 onBeforeUnmount(() => {
+  stopAnswering?.()
   if (isPanelOpen.value) {
-    left = { path: route.path, message: target.value, isBrought }
-    /* The new menu comes in the same breath, or it is another one. */
+    const own = { path: route.path, message: target.value, isBrought }
+    left = own
+    /* The new menu comes in the same breath, or it is another one. A drawer that closed under the panel leaves the menu of the page: it
+       takes the panel over. */
     setTimeout(() => {
+      if (left !== own) return
       left = undefined
+      openVoice(own.message)
     })
   }
-  stopAnswering?.()
   window.removeEventListener('click', leave, true)
   window.removeEventListener('popstate', leave)
 })
