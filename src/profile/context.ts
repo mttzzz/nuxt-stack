@@ -22,6 +22,8 @@ import {
 export interface ProfileContext {
   /** An «enter as» visit: everything is seen, nothing is changed. */
   isVisit: Readonly<Ref<boolean>>
+  /** The address the person signs in with. */
+  email: ComputedRef<string | undefined>
   /** The open section. */
   section: ComputedRef<string | undefined>
   /** The row the section was opened for: it is scrolled to and lit, and with `isEditing` its field is open. */
@@ -40,7 +42,11 @@ const LIT_MS = 1800
 
 const textOf = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined)
 
-export function provideProfile(isVisit: Readonly<Ref<boolean>>, isThere: (section: string) => boolean): ProfileContext {
+export function provideProfile(
+  isVisit: Readonly<Ref<boolean>>,
+  isThere: (section: string) => boolean,
+  email: () => string | undefined,
+): ProfileContext {
   const route = useRoute()
   const router = useRouter()
   const isEditing = shallowRef(false)
@@ -61,6 +67,7 @@ export function provideProfile(isVisit: Readonly<Ref<boolean>>, isThere: (sectio
   )
   const context: ProfileContext = {
     isVisit,
+    email: computed(email),
     section: named,
     row: computed(() => textOf(route.query.row)),
     isEditing: readonly(isEditing),

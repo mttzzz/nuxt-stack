@@ -8,6 +8,9 @@ const ChatTile = defineAsyncComponent({
   loader: () => import('#nuxt-stack/profile-chat'),
   loadingComponent: ChatFrame,
   delay: 0,
+  /* A page of Nuxt stands inside `<Suspense>`, which would show nothing in the place of the frame: the tiles would be laid out for a chat
+     of no height. */
+  suspensible: false,
 })
 </script>
 
@@ -58,7 +61,11 @@ const account = defineModel<string>('account')
 defineSlots<Record<`row-${string}`, (props: { isTile: boolean }) => unknown>>()
 
 const isVisit = computed(isVisiting)
-const context = provideProfile(isVisit, (id) => sections.some((section) => section.id === id && isShown(section)))
+const context = provideProfile(
+  isVisit,
+  (id) => sections.some((section) => section.id === id && isShown(section)),
+  () => person.email,
+)
 
 const shown = computed(() => sections.filter(isShown))
 const byId = computed(() => new Map(shown.value.map((section) => [section.id, section])))
@@ -102,7 +109,8 @@ function settle(): void {
     wide: now.most === 3 ? heightOf(id, 'wide') : 0,
     compact: now.most === 1 ? heightOf(id, 'compact') : 0,
   }))
-  const [first] = plan.value
+  const [first, second] = plan.value
+  const isMain = byId.value.get(first?.id ?? '')?.isMain === true
   const hero = first?.weight === 'hero' && first.isWide ? tiles[0] : undefined
   const layout = pack({
     person: { regular: heightOf(PERSON, 'regular'), wide: now.most === 3 ? heightOf(PERSON, 'wide') : 0 },
@@ -110,6 +118,7 @@ function settle(): void {
     hero,
     tiles: hero ? tiles.slice(1) : tiles,
     isLed: !hero && first?.weight === 'hero',
+    isSecondAsking: isMain && second?.isAsking === true,
     grid: now,
   })
   /* The heights at the chosen widths, so that the first places are right before the observer has spoken. */

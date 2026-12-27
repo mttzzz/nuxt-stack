@@ -137,7 +137,10 @@ export function sectionsOf(): ProfileSection[] {
           value: data.changed,
           min: 8,
           save: (present, next) => write('password', [present, next], () => (data.changed = 'Изменён только что')),
-          forgot: () => write('forgot'),
+          forgot: async () => {
+            await write('forgot')
+            return data.link
+          },
         },
         devicesRow({
           sessions: data.sessions,

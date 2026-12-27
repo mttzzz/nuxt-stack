@@ -8,13 +8,20 @@ import { currentPortal } from '../data/current'
 const portal = currentPortal()
 const route = useRoute()
 const account = ref<string>()
+/* `?main=devices` names the main section of the portal. */
 const sections = computed(() =>
+  shown.value.map((section) => (section.id === route.query.main ? { ...section, isMain: true } : section)),
+)
+const shown = computed(() =>
   account.value === 'company' && portal.company
     ? portal.sections.map((section) => (section.id === portal.company!.id ? portal.company! : section))
     : portal.sections,
 )
 const isVisit = computed(() => route.query.visit !== undefined)
 const exit = write('exit')
+/* `?late`: the data of the person come after the page itself is on the screen, as from a query. */
+const isThere = shallowRef(route.query.late === undefined)
+onMounted(() => setTimeout(() => (isThere.value = true), 100))
 const PRICES = [
   { months: '1 месяц', price: '49 BYN' },
   { months: '6 месяцев', price: '264 BYN' },
@@ -23,6 +30,7 @@ const PRICES = [
 
 <template>
   <ProfileBoard
+    v-if="isThere"
     v-model:account="account"
     :person="portal.person"
     :sections="sections"

@@ -136,6 +136,17 @@ describe('the order', () => {
     expect(arrange(person, [devices, quiet]).map(({ weight }) => weight)).toEqual(['ordinary', 'quiet'])
   })
 
+  test('the main one of the portal is first and large, whatever asks beside it', () => {
+    const named = arrange(person, [call, plain, { ...quiet, isMain: true }, rich])
+    expect(named.map(({ id, weight }) => [id, weight])).toEqual([
+      ['quiet', 'hero'],
+      ['call', 'ordinary'],
+      ['money', 'ordinary'],
+      ['plain', 'quiet'],
+    ])
+    expect(named.map(({ isAsking }) => isAsking)).toEqual([false, true, false, false])
+  })
+
   test('a section that is coming is not quiet', () => {
     expect(arrange(person, [{ ...quiet, isLoading: true }])[0]?.weight).toBe('ordinary')
   })

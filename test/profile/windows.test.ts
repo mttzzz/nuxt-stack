@@ -180,12 +180,23 @@ describe.each(engines)('$name', ({ launch }) => {
       await at.dialog().getByRole('button', { name: 'Забыли? Пришлём ссылку' }).click()
       await at.dialog().getByRole('status').filter({ hasText: 'Отправили ссылку на почту' }).waitFor()
       expect(await at.calls('forgot')).toEqual([[]])
+      expect(await at.dialog().locator('input[autocomplete=username]').inputValue()).toBe('anna@example.com')
       await at.page.keyboard.press('Escape')
       await at.dialog().waitFor({ state: 'detached' })
       await at.row('password').getByRole('button', { name: 'Сменить: Пароль' }).click()
       await present(at).waitFor()
       expect([await present(at).inputValue(), await next(at).inputValue()]).toEqual(['', ''])
       expect(await at.dialog().getByRole('alert').count()).toBe(0)
+    })
+
+    test('the link is told in the words of the portal, when it has them', async () => {
+      const at = await start()
+      await at.page.evaluate(() => {
+        const { data }: { data: { link: string } } = Reflect.get(globalThis, 'stand')
+        data.link = 'Отправили на anna@example.com, ссылка живёт час'
+      })
+      await at.dialog().getByRole('button', { name: 'Забыли? Пришлём ссылку' }).click()
+      await at.dialog().getByRole('status').filter({ hasText: 'ссылка живёт час' }).waitFor()
     })
 
     test('opens by itself when «Указать» asked for it', async () => {

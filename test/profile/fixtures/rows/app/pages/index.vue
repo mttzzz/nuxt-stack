@@ -15,6 +15,7 @@ const route = useRoute()
 const context = provideProfile(
   computed(() => route.query.visit !== undefined),
   (id) => sectionsOf().some((section) => section.id === id),
+  () => 'anna@example.com',
 )
 const isFrame = computed(() => route.query.frame !== undefined)
 const ASKS = [

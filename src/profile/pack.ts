@@ -58,6 +58,8 @@ export interface Sizes {
   tiles: readonly Measured[]
   /** The first of them is the hero, though not a wide one: it stands right under the head. */
   isLed: boolean
+  /** The second in the order asks for attention: in one column it stands above the chat too. */
+  isSecondAsking?: boolean | undefined
   grid: Grid
 }
 
@@ -175,13 +177,23 @@ const oneColumn = (top: string[], lower: string[][] = [], lowerSize: Size = 'reg
   side: undefined,
 })
 
-export function pack({ person, chat, hero, tiles, isLed, grid: { most, gap, unit } }: Sizes): Layout {
+export function pack({
+  person,
+  chat,
+  hero,
+  tiles,
+  isLed,
+  isSecondAsking = false,
+  grid: { most, gap, unit },
+}: Sizes): Layout {
   const lead = [PERSON, ...(hero ? [hero.id] : [])]
   if (most === 1) {
     /* One column: the head, the hero, the chat, then what needs the whole width; the rest stand two in a row. */
-    const first = hero ?? (isLed ? tiles[0] : undefined)
-    const top = [PERSON, ...(first ? [first.id] : []), ...(chat === undefined ? [] : [CHAT])]
-    const others = tiles.filter((tile) => tile !== first)
+    const lone = hero ?? (isLed ? tiles[0] : undefined)
+    const rest = tiles.filter((tile) => tile !== lone)
+    const above = [...(lone ? [lone] : []), ...(isSecondAsking ? rest.slice(0, 1) : [])]
+    const top = [PERSON, ...above.map(({ id }) => id), ...(chat === undefined ? [] : [CHAT])]
+    const others = tiles.filter((tile) => !above.includes(tile))
     const narrow = unit < PAIRED ? [] : others.filter(({ isRoomy }) => !isRoomy)
     const halves = (of: readonly Measured[]) =>
       of.length > 1 ? best(of, { starts: [gap, gap], gap, heightOf: ({ compact }) => compact }) : undefined

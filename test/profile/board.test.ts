@@ -659,6 +659,27 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await boxes()).toEqual(before)
     })
 
+    test('its place is kept from the start: a board drawn after the page lays its tiles out the same', async () => {
+      await open()
+      await chat().locator('li').first().waitFor()
+      await still()
+      const usual = await boxes()
+      await context.close()
+      await open('/?portal=money&late')
+      await chat().locator('li').first().waitFor()
+      await still()
+      expect(await boxes()).toEqual(usual)
+    })
+
+    test('a connection on a narrow tile: the account alone, on a wide one with the last message', async () => {
+      const last = (): Locator => tile('notify').getByText('дошло вчера')
+      await open()
+      await last().waitFor()
+      await page.setViewportSize({ width: 300, height: 844 })
+      await until(() => last().isVisible(), false)
+      expect(await tile('notify').getByText('@anna_k').isVisible()).toBe(true)
+    })
+
     test('a board without `chat` asks nothing of the conversation', async () => {
       const asked: string[] = []
       await open('/?portal=gate')
@@ -774,6 +795,20 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
           return box.getBoundingClientRect().top - scroller.getBoundingClientRect().top
         })
       expect(room).toBeGreaterThanOrEqual(1)
+    })
+  })
+
+  describe('the main section of the portal', () => {
+    test('stands first, above what asks for attention, and on a phone both stand above the chat', async () => {
+      const first = async (count: number): Promise<string[]> => (await boxes()).slice(0, count).map(({ id }) => id)
+      await open('/?portal=shipping')
+      expect(await first(2)).toEqual(['@person', 'notify'])
+      await context.close()
+      await open('/?portal=shipping&main=devices')
+      expect(await first(2)).toEqual(['@person', 'devices'])
+      await context.close()
+      await open('/?portal=shipping&main=devices', { width: 390, height: 844, isTouch: true })
+      expect(await first(4)).toEqual(['@person', 'devices', 'notify', '@chat'])
     })
   })
 

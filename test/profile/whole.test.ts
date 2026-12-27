@@ -508,11 +508,18 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
           for (const entry of list.getEntries()) if (!entry.hadRecentInput) globalThis.shift += entry.value
         }).observe({ type: 'layout-shift', buffered: true })
     `)
+    /* The state of Telegram is read by the tab and makes its tile higher when it comes: not a matter of the rendering. */
+    const measured = Promise.withResolvers<void>()
+    await own.route('**/api/telegram/link', async (route) => {
+      await measured.promise
+      await route.continue()
+    })
     const page = await show(own, '/rendered')
     await page.locator('[data-profile-item="notify"].absolute').waitFor()
-    await page.waitForLoadState('networkidle')
+    await page.locator('[data-profile-chat]').getByRole('button').first().waitFor()
     await page.waitForTimeout(500)
     if (engine === 'chromium') expect(await page.evaluate('globalThis.shift')).toBeLessThan(0.001)
+    measured.resolve()
     /* The page is alive: a press opens a section. */
     await openSection(page, 'devices', 'Где вы вошли')
   })

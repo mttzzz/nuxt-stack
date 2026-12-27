@@ -143,6 +143,24 @@ describe('the composition', () => {
     }
   })
 
+  test('one column: the chat stands after the first, and after the second too when that one asks beside the main one', () => {
+    const tiles = tilesOf(5, 2)
+    const topOf = (isSecondAsking: boolean, hero?: Measured): string[] =>
+      pack({
+        person: { regular: 220, wide: 180 },
+        chat: 300,
+        hero,
+        tiles: hero ? tiles.slice(1) : tiles,
+        isLed: !hero,
+        isSecondAsking,
+        grid: gridOf(358, 6),
+      }).top.slice(0, 4)
+    for (const hero of [tiles[0], undefined]) {
+      expect(topOf(false, hero).slice(0, 3)).toEqual([PERSON, 's0', CHAT])
+      expect(topOf(true, hero)).toEqual([PERSON, 's0', 's1', CHAT])
+    }
+  })
+
   test('the narrowest phone does not set two in a row', () => {
     expect(layoutOf(gridOf(296, 9), 8, 1)[0].lower).toEqual([])
   })

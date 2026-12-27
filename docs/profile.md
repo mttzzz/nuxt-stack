@@ -146,9 +146,13 @@ all empty chips is absent. Row `id`s are unique in the whole profile: they stand
 </ProfileBoard>
 ```
 
-`quick` rows (two at most) stand on the tile itself. The order of the tiles: what asks for attention, then rich summaries (with `progress`
-or `bars`), then the rest, those with more rows first; the first of them, if it asks or sums up richly, is large. Places are found when
-the page opens and when its width or its set of sections changes, never while the person works: a cured request does not move its tile.
+`quick` rows (two at most) stand on the tile itself. The order of the tiles: the section with `isMain` (what people come for: money, say), then what
+asks for attention, rich summaries (with `progress` or `bars`) and the rest, those with more rows first; the first of them, if it is the
+main one, asks or sums up richly, is large. On a phone the chat stands after the first, and after a request that follows the main one.
+
+Places are found when the page opens and when its width or its set of sections changes, never while the person works: a cured request does
+not move its tile. So draw the board once what decides the order is known (the state of Telegram, a balance): what comes later grows in the
+place it was given.
 
 ## Addresses
 
@@ -259,7 +263,8 @@ The row says what is known (`state`, `account`, `last`, `bot` without `@`) and c
 ## Password
 
 `save(present, next)`: the window asks the present password and the next one, shown on demand and not repeated; `min` is checked in the tab,
-your server checks it too. `forgot()` (optional) sends the reset link: «Забыли? Пришлём ссылку». With Better Auth:
+your server checks it too. `forgot()` (optional) sends the reset link: «Забыли? Пришлём ссылку»; a string it
+answers is said instead of «Отправили ссылку на почту», to name the address and how long the link lives. With Better Auth:
 
 ```ts
 save: async (currentPassword, newPassword) => {

@@ -8,6 +8,7 @@ import { UFormField, UInput, UModal } from '#components'
 
 import { plural } from '../voice/amounts.ts'
 import ProfileButton from './button.vue'
+import { useProfileContext } from './context.ts'
 import type { PasswordRow } from './types.ts'
 import { useWrite } from './use-write.ts'
 
@@ -15,12 +16,14 @@ const { row } = defineProps<{ row: PasswordRow }>()
 const open = defineModel<boolean>('open', { required: true })
 
 const { icons } = useAppConfig().ui
+const { email } = useProfileContext()
 const present = shallowRef('')
 const next = shallowRef('')
 const isPresentShown = shallowRef(false)
 const isNextShown = shallowRef(false)
 const short = shallowRef<string>()
-const isSent = shallowRef(false)
+/* What to say of the link once it is sent. */
+const sent = shallowRef<string>()
 /* What was sent from a window since closed moves nothing in the one opened after it. */
 let session = 0
 const { run, failure, isRunning, forget } = useWrite(
@@ -42,8 +45,8 @@ watch(
     if (!isOpen) return
     session += 1
     present.value = next.value = ''
-    isPresentShown.value = isNextShown.value = isSent.value = false
-    short.value = undefined
+    isPresentShown.value = isNextShown.value = false
+    short.value = sent.value = undefined
     forget()
     forgetForgot()
   },
@@ -63,7 +66,13 @@ async function submit(): Promise<void> {
 }
 async function forgot(): Promise<void> {
   const send = row.forgot
-  if (send && (await ask(send))) isSent.value = true
+  if (!send) return
+  const mine = session
+  let words: unknown
+  const isDone = await ask(async () => {
+    words = await send()
+  })
+  if (isDone && mine === session) sent.value = typeof words === 'string' ? words : 'Отправили ссылку на почту'
 }
 
 const FIELD = 'max-sm:min-h-10 max-sm:text-base pointer-coarse:min-h-10 pointer-coarse:text-base'
@@ -83,6 +92,16 @@ const FIELD = 'max-sm:min-h-10 max-sm:text-base pointer-coarse:min-h-10 pointer-
         novalidate
         @submit.prevent="submit"
       >
+        <!-- A password manager learns from it whose password changes. -->
+        <input
+          v-if="email"
+          type="text"
+          name="username"
+          autocomplete="username"
+          :value="email"
+          readonly
+          hidden
+        />
         <UFormField label="Пароль сейчас">
           <UInput
             v-model="present"
@@ -145,10 +164,10 @@ const FIELD = 'max-sm:min-h-10 max-sm:text-base pointer-coarse:min-h-10 pointer-
         </p>
         <p
           class="text-sm text-success"
-          :class="!isSent && 'sr-only'"
+          :class="!sent && 'sr-only'"
           role="status"
         >
-          {{ isSent ? 'Отправили ссылку на почту' : '' }}
+          {{ sent }}
         </p>
         <div class="flex flex-wrap items-center gap-2">
           <ProfileButton
@@ -164,7 +183,7 @@ const FIELD = 'max-sm:min-h-10 max-sm:text-base pointer-coarse:min-h-10 pointer-
             @click="open = false"
           />
           <ProfileButton
-            v-if="row.forgot && !isSent"
+            v-if="row.forgot && !sent"
             color="neutral"
             variant="link"
             label="Забыли? Пришлём ссылку"

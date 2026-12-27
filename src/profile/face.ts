@@ -135,24 +135,27 @@ export interface Placed {
   isRoomy: boolean
   /** Two columns are not too much for it: a chart, or a drawing to set beside what it asks. */
   isWide: boolean
+  isAsking: boolean
 }
 
-/** THREE WEIGHTS AND AN ORDER: what asks for attention comes first, then what the portal sums up richly, then the rest, those with more
-    rows first. The first of them, if it asks or sums up richly, is the hero. */
+/** THREE WEIGHTS AND AN ORDER: the main one of the portal, if it has named one, then what asks for attention comes, then what the portal sums up
+    richly, then the rest, those with more rows first. The first of them, if it is the main one, asks or sums up richly, is the hero. */
 export function arrange(person: ProfilePerson, sections: readonly ProfileSection[]): Placed[] {
   const isSaid = saidBy(person)
   const ranked = sections.filter(isShown).map((section) => {
-    const { id, summary, rows, isLoading, failure } = section
+    const { id, summary, rows, isLoading, failure, isMain } = section
     const { attention, main, chips, quick } = faceOf(section, isSaid)
-    const rank = attention
-      ? attention.tone === 'warn'
-        ? 4
-        : 3
-      : summary
-        ? summary.progress || summary.bars
-          ? 2
-          : 1
-        : 0
+    const rank = isMain
+      ? 5
+      : attention
+        ? attention.tone === 'warn'
+          ? 4
+          : 3
+        : summary
+          ? summary.progress || summary.bars
+            ? 2
+            : 1
+          : 0
     const isDrawn = Boolean(summary) || chips.length > 0 || (main !== undefined && main !== attention?.row)
     const isQuiet =
       !isLoading && !failure && !attention && !summary && chips.length === 0 && (!main || main.kind === 'password')
@@ -161,6 +164,7 @@ export function arrange(person: ProfilePerson, sections: readonly ProfileSection
       weight: isQuiet ? 'quiet' : 'ordinary',
       isRoomy: Boolean(attention) || main?.kind === 'own' || quick.length > 0,
       isWide: Boolean(summary?.bars) || (isDrawn && (Boolean(attention) || quick.length > 0)),
+      isAsking: Boolean(attention),
     }
     return { placed, rank, length: rows.length }
   })

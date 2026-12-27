@@ -143,7 +143,7 @@ export interface PasswordRow extends RowBase {
   /** The shortest one the portal takes. */
   min?: number | undefined
   save: Write<[present: string, next: string]>
-  /** «Забыли? Пришлём ссылку». */
+  /** «Забыли? Пришлём ссылку». May answer the words to say then: where the link went and how long it lives. */
   forgot?: Write | undefined
 }
 
@@ -197,6 +197,8 @@ export interface ProfileSection {
   icon: ProfileIcon
   /** One line under the title of the opened section. */
   hint?: string | undefined
+  /** What people come to this page for, one on a board: it stands first and large, above what asks for attention. */
+  isMain?: boolean | undefined
   /** It belongs to the chosen account (a company), not to the person: the switch of accounts stands on it. */
   ofAccount?: boolean | undefined
   summary?: ProfileSummary | undefined

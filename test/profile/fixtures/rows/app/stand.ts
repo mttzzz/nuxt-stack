@@ -62,6 +62,8 @@ export const data = reactive({
   chat: 'important',
   lang: 'ru',
   changed: 'Изменён 3 месяца назад',
+  /** What the portal says of the link it has sent. */
+  link: undefined as string | undefined,
   memory: [...MEMORY],
   apps: ['Claude', 'Курсор'],
   telegram: {

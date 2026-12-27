@@ -25,11 +25,8 @@ const {
 const STATE = { on: 'подключён', blocked: 'не доставляет сообщения', off: 'не подключён' } as const
 
 /* What is known of a live line: whose and since when; of a stopped one only what has happened. */
-const detail = computed(() =>
-  (row.state === 'on' ? [row.account, row.last] : row.state === 'blocked' ? [row.last] : [])
-    .filter(Boolean)
-    .join(' · '),
-)
+const account = computed(() => (row.state === 'on' ? row.account : undefined))
+const last = computed(() => (row.state === 'off' ? undefined : row.last))
 const NODE = 'grid size-10 shrink-0 place-items-center rounded-full @max-[283px]:size-8'
 </script>
 
@@ -82,10 +79,16 @@ const NODE = 'grid size-10 shrink-0 place-items-center rounded-full @max-[283px]
     >
       <p class="text-base font-medium wrap-anywhere text-highlighted">{{ row.label }} {{ STATE[row.state] }}</p>
       <p
-        v-if="detail"
+        v-if="account || last"
         class="mt-0.5 text-sm text-pretty wrap-anywhere text-muted @max-[283px]:line-clamp-2"
       >
-        {{ detail }}
+        {{ account }}
+        <!-- Both do not fit into a half of a phone's screen: the opened section says the rest. -->
+        <span
+          v-if="last"
+          :class="account && '@max-[283px]:hidden'"
+          >{{ account ? '· ' : '' }}{{ last }}</span
+        >
       </p>
     </div>
   </div>
