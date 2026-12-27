@@ -944,7 +944,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await until(() => inSight('m6'), true)
     const keyboard = (height: string) =>
       page.evaluate((value) => document.documentElement.style.setProperty('--view-h', value), height)
-    const atEnd = () => scroller().evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)
+    const atEnd = () =>
+      scroller().evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)
     for (const [width, height, shown] of [
       [844, 390, '390px'],
       [390, 844, '844px'],
@@ -976,7 +977,9 @@ describe.each(engines)('$name', ({ name, launch }) => {
       return top >= 0 && left >= 0 && right <= 390 && bottom <= 844
     }
     const press = async (key: string, y: number): Promise<void> => {
-      await row(key).locator('[data-voice-bubble]').tap({ position: { x: 20, y } })
+      await row(key)
+        .locator('[data-voice-bubble]')
+        .tap({ position: { x: 20, y } })
       await menu.waitFor()
       await still()
       expect(await isWhole()).toBe(true)
