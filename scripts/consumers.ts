@@ -5,10 +5,14 @@
 import { mkdir, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
+import { forEachPooled } from '../src/storage/pooled.ts'
+
 const CHECKS = ['typecheck', 'lint', 'lint:vue', 'test:unit', 'test:component']
 const BRANCH = 'chore/nuxt-stack-candidate'
 const PACKAGE = 'node_modules/@mttzzz/nuxt-stack'
 const ROOT = join(import.meta.dirname, '..')
+/* The lanes hold back a run that has no room yet. */
+const AT_ONCE = 4
 
 interface Result {
   code: number
@@ -121,9 +125,9 @@ const commit = (await must(ROOT, 'git', 'rev-parse', '--short', ref)).trim()
 const print = (line: string) => process.stdout.write(`${line}\n`)
 print(`кандидат ${commit}`)
 let isBroken = false
-for (const project of projects) {
+await forEachPooled(projects, AT_ONCE, async (project) => {
   const lines = await check(project, commit).catch((error: unknown) => [`✗ ${basename(project)}: ${String(error)}`])
   isBroken ||= lines.some((line) => line.startsWith('✗'))
   print(lines.join('\n'))
-}
+})
 process.exit(isBroken ? 1 : 0)
