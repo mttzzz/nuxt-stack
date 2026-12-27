@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* WHAT IS ATTACHED to a letter not sent yet: recordings to listen to, pictures as small copies, other files as rows; each can be taken away.
-   Many fold. */
+/* FILES NOT SENT YET, above the field or on their way in a bubble: recordings to listen to, pictures as small copies, other files as rows;
+   above the field each can be taken away. Many fold. */
 
 import { useAppConfig } from 'nuxt/app'
 import { computed, shallowRef, watch } from 'vue'
@@ -10,12 +10,17 @@ import { UButton, UIcon } from '#components'
 import { ImageIcon } from '../icons.ts'
 import { fileCount, sizeWords } from './amounts.ts'
 import { clockWords } from './clock.ts'
-import { type Attached, type Letter, removeFile } from './draft.ts'
+import type { Attached } from './draft.ts'
 import { AudioIcon, FileIcon, VideoIcon } from './icons.ts'
 import Player from './player.vue'
 import { copyOf, soundOf, wantCopy } from './thumbs.ts'
 
-const { letter } = defineProps<{ letter: Letter }>()
+const { files, readonly = false } = defineProps<{
+  files: readonly Attached[]
+  /** Already on their way. */
+  readonly?: boolean
+}>()
+const emit = defineEmits<{ remove: [gone: Attached] }>()
 
 const { icons } = useAppConfig().ui
 
@@ -25,18 +30,18 @@ const ROWS = 4
 
 const isImage = ({ type }: File): boolean => type.startsWith('image/') || type === ''
 watch(
-  () => letter.files,
-  (files) => {
-    for (const { file, recording } of files) if (!recording && isImage(file)) wantCopy(file)
+  () => files,
+  (all) => {
+    for (const { file, recording } of all) if (!recording && isImage(file)) wantCopy(file)
   },
   { immediate: true },
 )
 
 /* What the browser could not draw is a row, not a broken picture. */
 const isPicture = ({ file }: Attached): boolean => isImage(file) && copyOf(file) !== null
-const recordings = computed(() => letter.files.filter(({ recording }) => recording !== undefined))
-const pictures = computed(() => letter.files.filter((one) => !one.recording && isPicture(one)))
-const rows = computed(() => letter.files.filter((one) => !one.recording && !isPicture(one)))
+const recordings = computed(() => files.filter(({ recording }) => recording !== undefined))
+const pictures = computed(() => files.filter((one) => !one.recording && isPicture(one)))
+const rows = computed(() => files.filter((one) => !one.recording && !isPicture(one)))
 
 const isGridOpen = shallowRef(false)
 const isListOpen = shallowRef(false)
@@ -73,16 +78,17 @@ function keyOf(file: File): number {
       :type="one.file.type"
       :seconds="one.recording!.seconds"
       :peaks="one.recording!.peaks"
+      :plain="readonly"
     >
       <UButton
+        v-if="!readonly"
         :icon="icons.close"
         :aria-label="`Удалить запись ${clockWords(one.recording!.seconds)}`"
-        :disabled="letter.isSending"
         color="neutral"
         variant="ghost"
         size="xs"
         square
-        @click="removeFile(letter, one)"
+        @click="emit('remove', one)"
       />
     </Player>
 
@@ -109,15 +115,15 @@ function keyOf(file: File): number {
           {{ one.file.name }}
         </span>
         <UButton
+          v-if="!readonly"
           :icon="icons.close"
           :aria-label="`Убрать «${one.file.name}»`"
-          :disabled="letter.isSending"
           color="neutral"
           variant="solid"
           size="xs"
           class="absolute end-1 top-1 rounded-full opacity-90"
           square
-          @click="removeFile(letter, one)"
+          @click="emit('remove', one)"
         />
       </li>
       <li
@@ -146,19 +152,24 @@ function keyOf(file: File): number {
       >
         <UIcon
           :name="kindOf(one.file)"
-          class="size-4 shrink-0 text-muted"
+          class="size-4 shrink-0"
+          :class="readonly ? 'text-toned' : 'text-muted'"
         />
         <span class="min-w-0 flex-1 wrap-anywhere text-default">{{ one.file.name }}</span>
-        <span class="shrink-0 text-xs text-muted tabular-nums">{{ sizeWords(one.file.size) }}</span>
+        <span
+          class="shrink-0 text-xs tabular-nums"
+          :class="readonly ? 'text-toned' : 'text-muted'"
+          >{{ sizeWords(one.file.size) }}</span
+        >
         <UButton
+          v-if="!readonly"
           :icon="icons.close"
           :aria-label="`Убрать «${one.file.name}»`"
-          :disabled="letter.isSending"
           color="neutral"
           variant="ghost"
           size="xs"
           square
-          @click="removeFile(letter, one)"
+          @click="emit('remove', one)"
         />
       </li>
     </ul>
@@ -168,6 +179,7 @@ function keyOf(file: File): number {
       variant="link"
       size="xs"
       class="self-start p-0 not-dark:text-primary-700"
+      :class="readonly && 'dark:text-primary-300'"
       @click="isListOpen = true"
     />
   </div>

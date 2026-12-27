@@ -1,6 +1,5 @@
 <script setup lang="ts">
-/* ONE MESSAGE «что неудобно» with its correspondence: in the panel of its author and in the list of those who answer, which puts its buttons
-   into the slot. */
+/* ONE MESSAGE «что неудобно» with its correspondence, in the list of those who answer, which puts its buttons into the slot. */
 
 import { useAppConfig } from 'nuxt/app'
 import { computed } from 'vue'
@@ -17,16 +16,13 @@ const {
   message,
   team = undefined,
   author = undefined,
-  inbox = false,
   feed = '/updates',
 } = defineProps<{
   message: VoiceMessage
   /** The name the replies of the team are signed with: `VoiceSummary.team`. */
   team?: string | undefined
-  /** The signature of the person's own replies: «Вы» to the author, their name to those who answer. */
+  /** The name of the person, under their own replies. */
   author?: string | null | undefined
-  /** As those who answer see it: «Новое» instead of «Отправлено», no marks of replies the author has not opened. */
-  inbox?: boolean
   /** The address of the feed: the entry that fulfilled the message is opened there. */
   feed?: string
 }>()
@@ -36,16 +32,12 @@ const { icons } = useAppConfig().ui
 
 /* The blue and the brand colour of a light page are too pale for small words. */
 const STATES = {
-  open: { label: 'Отправлено', color: 'neutral', class: '' },
+  open: { label: 'Новое', color: 'info', class: 'not-dark:text-info-700' },
   taken: { label: 'В работе', color: 'info', class: 'not-dark:text-info-700' },
   answered: { label: 'Ответили', color: 'primary', class: 'not-dark:text-primary-700' },
   done: { label: 'Готово', color: 'success', class: '' },
 } as const satisfies Record<VoiceState, object>
-const state = computed(() =>
-  inbox && message.state === 'open'
-    ? ({ label: 'Новое', color: 'info', class: 'not-dark:text-info-700' } as const)
-    : STATES[message.state],
-)
+const state = computed(() => STATES[message.state])
 const stamp = computed(() => momentWords(message.at))
 </script>
 
@@ -84,18 +76,9 @@ const stamp = computed(() => momentWords(message.at))
         v-for="reply in message.replies"
         :key="reply.id"
         class="rounded-md bg-elevated/60 px-2.5 py-2"
-        :data-voice-unread="!inbox && reply.isUnread ? reply.id : undefined"
       >
-        <p class="flex items-center gap-2 text-xs text-toned">
-          <span class="min-w-0 truncate">
-            {{ reply.from === 'team' ? (team ?? 'Команда портала') : (author ?? 'Вы') }} · {{ momentWords(reply.at) }}
-          </span>
-          <span
-            v-if="!inbox && reply.isUnread"
-            class="ms-auto size-1.5 shrink-0 rounded-full bg-primary"
-          >
-            <span class="sr-only">не прочитано</span>
-          </span>
+        <p class="truncate text-xs text-toned">
+          {{ reply.from === 'team' ? (team ?? 'Команда портала') : (author ?? 'Автор') }} · {{ momentWords(reply.at) }}
         </p>
         <p
           v-if="reply.text"

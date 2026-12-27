@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import type { BrowserContext, Route } from 'playwright-core'
 
 import { isFields } from '../../src/errors/fields.ts'
-import type { SendBody, VoiceMessage, VoiceSummary } from '../../src/voice/types.ts'
+import type { FileFacts } from '../../src/uploads/rules.ts'
+import type { SendBody, SentFile, VoiceFile, VoiceMessage, VoiceSummary } from '../../src/voice/types.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 import { MESSAGES, messageOf, summaryOf } from './menu.samples.ts'
 
@@ -65,6 +66,27 @@ export const apiOf = (own: Partial<Pick<Api, 'summary' | 'messages'>> = {}): Api
   fault: undefined,
 })
 
+/** The moment of the tests: the samples are some days old by then, so what is written starts a new message. */
+export const NOW = Date.parse('2026-12-30T10:00:00.000Z')
+
+/* The clock of the server goes on with every write: what is sent stands in its order. */
+const momentOf = (api: Api): string => new Date(NOW + api.writes.length * 1000).toISOString()
+
+/* The files of a message as the server reads them back: by the ticket each key was given for. */
+function filesOf(api: Api, sent: unknown): VoiceFile[] {
+  const tickets = api.writes.filter((write) => write.path === '/api/voice/files')
+  return ((sent ?? []) as SentFile[]).flatMap(({ key, recording }) => {
+    const number = Number(key.split('/')[1])
+    const facts = tickets[number - 1]?.body as FileFacts | undefined
+    if (!facts) return []
+    const id = `s${number}`
+    const file = { id, name: facts.name, type: facts.type, size: facts.size, url: `/api/voice/files/${id}` }
+    return [recording ? { ...file, recording: { ...recording, transcript: null } } : file]
+  })
+}
+
+let lastReply = 900
+
 /** The answer of the server to a request of `/api/voice`. */
 export function answerOf(api: Api, method: string, path: string, body: unknown, origin: string): unknown {
   if (method === 'GET') return path === '/api/voice' ? api.summary : api.messages
@@ -81,7 +103,10 @@ export function answerOf(api: Api, method: string, path: string, body: unknown, 
   }
   if (path === '/api/voice/messages') {
     /* The tab's own body: a test checks its shape itself. */
-    const message = messageOf(100 + api.messages.length, body as SendBody)
+    const message = {
+      ...messageOf(100 + api.messages.length, body as SendBody, momentOf(api)),
+      files: filesOf(api, sent.files),
+    }
     api.messages = [message, ...api.messages]
     return message
   }
@@ -92,7 +117,14 @@ export function answerOf(api: Api, method: string, path: string, body: unknown, 
     state: 'open',
     replies: [
       ...message.replies,
-      { id: 900, from: 'person', text: String(sent.text), files: [], at: '2026-12-26T12:30:00.000Z' },
+      {
+        id: ++lastReply,
+        from: 'person',
+        text: String(sent.text),
+        files: filesOf(api, sent.files),
+        at: momentOf(api),
+        ...(typeof sent.quoted === 'number' && { quoted: sent.quoted }),
+      },
     ],
   }
   api.messages = api.messages.map((one) => (one.id === id ? answered : one))

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-/* THE FIELD OF A LETTER, the new one or «Дописать…»: the words, the files and recordings, and the buttons, all inside one frame. While a
-   recording of this letter runs, the row of buttons is the recording's. */
+/* THE FIELD of the chat: one line that grows, the clip left of it, the microphone right, which turns into «Отправить» once there is
+   something to send. A recording takes the place of the line, and «Отправить» ends it and sends it. What is quoted and the attached files
+   stand above. */
 
 import { useQueryClient } from '@tanstack/vue-query'
 import { useAppConfig } from 'nuxt/app'
@@ -8,66 +9,75 @@ import { computed, nextTick, useTemplateRef, watch } from 'vue'
 
 import { UButton, UTextarea } from '#components'
 
-import { createFailureText } from '../errors/index.ts'
 import { cargoWords } from './amounts.ts'
+import type { Quote } from './chat.ts'
 import { clockWords } from './clock.ts'
 import DraftFiles from './draft-files.vue'
-import { addFiles, isFileDrag, type Letter, pastedFiles } from './draft.ts'
+import { addFiles, type Letter, removeFile } from './draft.ts'
 import { MicIcon, PaperclipIcon, SendIcon, TrashIcon } from './icons.ts'
 import { asking, canRecord, discardRecording, finishRecording, levels, startRecording } from './recorder.ts'
 import { recording } from './recording-state.ts'
-import { FILES_MAX, RECORDING_MAX_SECONDS, TEXT_MAX } from './types.ts'
+import { RECORDING_MAX_SECONDS, TEXT_MAX } from './types.ts'
 
 const {
-  letter,
-  label,
-  placeholder,
+  field,
   person = undefined,
   canAttach,
-  compact = false,
-  disabled = false,
-  autofocus = false,
+  quote = undefined,
+  team,
 } = defineProps<{
-  letter: Letter
-  /** The name of the field for a screen reader. */
-  label: string
-  placeholder: string
+  field: Letter
   /** Who writes: a sign-out ends their recording. */
   person?: string | undefined
   /** The portal takes files, and so recordings. */
   canAttach: boolean
-  /** «Дописать…»: one line with its buttons beside it. */
-  compact?: boolean
-  disabled?: boolean
-  autofocus?: boolean
+  quote?: Quote | undefined
+  team: string
 }>()
-const emit = defineEmits<{ send: [] }>()
+const emit = defineEmits<{ send: []; unquote: []; jump: [key: string] }>()
+defineSlots<{ above?: () => unknown }>()
 
 const client = useQueryClient()
 const { icons } = useAppConfig().ui
-const failureText = createFailureText({
-  unknownOutcome: 'Связь оборвалась. Попробуйте ещё раз: сообщение не уйдёт дважды',
-})
-const failure = computed(
-  () => letter.error && failureText(letter.error, { fallback: 'Не отправилось, попробуйте ещё раз' }),
-)
-/* Typing clears the words about the last refusal. */
-watch(
-  () => letter.text,
-  () => {
-    letter.error = undefined
-  },
-)
+/* A finger has no `Ctrl+V`, and a focus it did not ask for raises its keyboard. */
+const isTouch = matchMedia('(pointer: coarse)').matches
 
-const isRecordable = canRecord()
-const isHere = computed(() => recording.value?.letter === letter)
-const isFull = computed(() => letter.files.length >= FILES_MAX)
-const hasSomething = computed(() => letter.text.trim() !== '' || letter.files.length > 0)
-const isReady = computed(() => !disabled && !letter.isSending && !isHere.value && hasSomething.value)
-function send(): void {
-  if (isReady.value) emit('send')
+const isSpeakable = canRecord()
+const isHere = computed(() => recording.value?.letter === field)
+const hasSomething = computed(() => field.text.trim() !== '' || field.files.length > 0)
+
+const line = useTemplateRef<{ textareaRef?: HTMLTextAreaElement | null }>('line')
+const go = useTemplateRef<{ $el?: HTMLElement }>('go')
+const focus = (): void => line.value?.textareaRef?.focus()
+/* A button that was pressed may be gone with what it did. */
+async function keepFocus(): Promise<void> {
+  await nextTick()
+  if (!isTouch && !document.activeElement?.matches('input, textarea')) focus()
 }
-const voice = (): void => void startRecording(letter, client, person)
+
+function send(): void {
+  if (!hasSomething.value || isHere.value) return
+  emit('send')
+  void keepFocus()
+}
+/* The recording goes with the files and the words already in the field. */
+async function sendRecording(): Promise<void> {
+  if (await finishRecording()) emit('send')
+}
+function enter(event: KeyboardEvent): void {
+  /* An input method composing a letter ends it with Enter; Safari says so only by the code. Shift+Enter and, on a finger's screen, Enter
+     start a new line. */
+  if (event.isComposing || event.keyCode === 229) return
+  if (event.shiftKey || (isTouch && !event.ctrlKey && !event.metaKey)) return
+  event.preventDefault()
+  send()
+}
+const voice = (): void => void startRecording(field, client, person)
+watch(isHere, async (here) => {
+  if (!here) return keepFocus()
+  await nextTick()
+  go.value?.$el?.focus()
+})
 
 /* The newest of the levels, the rest of the line still empty. */
 const BARS = 48
@@ -76,45 +86,12 @@ const wave = computed(() => {
   return Array.from({ length: BARS }, (_, at) => last[at])
 })
 
-/* A finger has no `Ctrl+V`, and a focus it did not ask for raises its keyboard. */
-const isTouch = matchMedia('(pointer: coarse)').matches
-const field = useTemplateRef<{ textareaRef?: HTMLTextAreaElement | null }>('field')
-const done = useTemplateRef<{ $el?: HTMLElement }>('done')
-const focus = (): void => field.value?.textareaRef?.focus()
-/* The button that was pressed is gone with the row it stood in. */
-watch(isHere, async (here) => {
-  await nextTick()
-  if (here) done.value?.$el?.focus()
-  else if (!isTouch && !document.activeElement?.matches('input, textarea')) focus()
-})
-
 const picker = useTemplateRef<HTMLInputElement>('picker')
-function add(files: Iterable<File>): void {
-  if (!letter.isSending) addFiles(letter, files)
-}
 function picked(): void {
   const input = picker.value!
-  add(input.files ?? [])
+  addFiles(field, input.files ?? [])
   /* The same file chosen again is a change too. */
   input.value = ''
-}
-function paste(event: ClipboardEvent): void {
-  const files = canAttach ? pastedFiles(event) : []
-  if (files.length === 0) return
-  event.preventDefault()
-  event.stopPropagation()
-  add(files)
-}
-function dragover(event: DragEvent): void {
-  if (!canAttach || !isFileDrag(event)) return
-  event.preventDefault()
-  event.stopPropagation()
-}
-function drop(event: DragEvent): void {
-  if (!canAttach || !isFileDrag(event)) return
-  event.preventDefault()
-  event.stopPropagation()
-  add(event.dataTransfer!.files)
 }
 
 defineExpose({ focus })
@@ -126,196 +103,157 @@ defineExpose({ focus })
     data-voice-composer
   >
     <div
-      class="rounded-lg border border-default bg-default transition-colors focus-within:border-primary"
-      @dragover="dragover"
-      @drop="drop"
-      @paste="paste"
+      v-if="quote"
+      class="flex items-center gap-2 ps-1"
+      data-voice-quoting
     >
-      <div class="flex items-end">
-        <UTextarea
-          ref="field"
-          v-model="letter.text"
-          variant="none"
-          :rows="compact ? 1 : 3"
-          autoresize
-          :maxrows="14"
-          :maxlength="TEXT_MAX"
-          :readonly="letter.isSending"
-          :disabled="disabled"
-          :placeholder="placeholder"
-          :aria-label="label"
-          :autofocus="autofocus"
-          class="min-w-0 flex-1"
-          :ui="{ base: compact ? 'px-3 py-2' : 'px-3 pt-2.5 pb-1 [@media(max-height:32rem)]:max-h-15' }"
-          @keydown.ctrl.enter.prevent="send"
-          @keydown.meta.enter.prevent="send"
-        />
-        <div
-          v-if="compact && !isHere"
-          class="flex shrink-0 gap-0.5 p-0.5"
-        >
-          <template v-if="canAttach">
-            <UButton
-              :icon="PaperclipIcon"
-              aria-label="Приложить файлы"
-              :disabled="letter.isSending || disabled"
-              color="neutral"
-              variant="ghost"
-              square
-              class="text-muted"
-              @click="picker?.click()"
-            />
-            <UButton
-              v-if="isRecordable"
-              :icon="MicIcon"
-              aria-label="Сказать голосом"
-              :disabled="letter.isSending || disabled || isFull || recording !== undefined || asking !== undefined"
-              :loading="asking === letter"
-              color="neutral"
-              variant="ghost"
-              square
-              class="text-muted"
-              @click="voice"
-            />
-          </template>
-          <UButton
-            v-if="hasSomething"
-            :icon="SendIcon"
-            aria-label="Отправить дописанное"
-            :loading="letter.isSending"
-            :disabled="!isReady"
-            square
-            @click="send"
-          />
-        </div>
-      </div>
-      <DraftFiles
-        v-if="letter.files.length"
-        :letter="letter"
-        class="px-3 pt-1 pb-2.5"
-      />
-      <div
-        v-if="isHere"
-        class="flex items-center gap-2 border-t border-default p-2"
+      <button
+        type="button"
+        class="border-primary focus-visible:outline-primary min-w-0 flex-1 rounded-sm border-s-2 ps-2 text-start text-xs/4 focus-visible:outline-2"
+        @click="emit('jump', quote.key)"
       >
-        <UButton
-          :icon="TrashIcon"
-          aria-label="Удалить запись"
-          color="neutral"
-          variant="ghost"
-          size="sm"
-          square
-          @click="discardRecording"
-        />
-        <span
-          class="size-2 shrink-0 rounded-full bg-error motion-safe:animate-pulse"
-          aria-hidden="true"
-        />
-        <span class="shrink-0 text-xs text-default tabular-nums">{{ clockWords(recording!.seconds) }}</span>
-        <span
-          class="sr-only"
-          role="status"
-        >
-          Идёт запись
+        <span class="text-primary not-dark:text-primary-700 block font-semibold">
+          {{ quote.side === 'team' ? team : 'Вы' }}
         </span>
-        <div
-          class="flex h-7 min-w-0 flex-1 items-center gap-0.5 overflow-hidden"
-          aria-hidden="true"
-          data-voice-wave
+        <span
+          class="text-muted block truncate"
+          :title="quote.words"
+          >{{ quote.words }}</span
         >
-          <span
-            v-for="(level, at) in wave"
-            :key="at"
-            class="min-w-0.5 flex-1 rounded-full"
-            :class="level === undefined ? 'h-0.5 bg-(--ui-border-accented)' : 'bg-primary'"
-            :style="level === undefined ? undefined : { height: `${Math.max(8, level)}%` }"
-          />
-        </div>
-        <UButton
-          ref="done"
-          :icon="icons.check"
-          label="Готово"
-          size="sm"
-          class="shrink-0"
-          @click="finishRecording"
-        />
-      </div>
-      <div
-        v-else-if="!compact"
-        class="flex items-center gap-1 border-t border-default p-2"
-      >
-        <template v-if="canAttach">
-          <UButton
-            :icon="PaperclipIcon"
-            label="Файлы"
-            :disabled="letter.isSending || disabled"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            @click="picker?.click()"
-          />
-          <UButton
-            v-if="isRecordable"
-            :icon="MicIcon"
-            label="Голосом"
-            :disabled="letter.isSending || disabled || isFull || recording !== undefined || asking !== undefined"
-            :loading="asking === letter"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            @click="voice"
-          />
-        </template>
-        <UButton
-          :icon="SendIcon"
-          label="Отправить"
-          :loading="letter.isSending"
-          :disabled="!isReady"
-          size="sm"
-          class="ms-auto"
-          @click="send"
-        />
-      </div>
-      <input
-        v-if="canAttach"
-        ref="picker"
-        type="file"
-        multiple
-        class="hidden"
-        @change="picked"
+      </button>
+      <UButton
+        :icon="icons.close"
+        aria-label="Не отвечать на это сообщение"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        square
+        @click="emit('unquote')"
       />
     </div>
+    <slot name="above" />
+    <template v-if="field.files.length">
+      <DraftFiles
+        :files="field.files"
+        class="max-h-56 overflow-y-auto px-1 [@media(max-height:32rem)]:max-h-14"
+        @remove="removeFile(field, $event)"
+      />
+      <p class="text-muted px-1 text-xs">{{ cargoWords(field.files) }}</p>
+    </template>
     <p
-      v-if="isHere && !compact"
-      class="text-xs text-muted"
-    >
-      До {{ RECORDING_MAX_SECONDS / 60 }} минут. Можно говорить и одновременно листать портал.
-    </p>
-    <p
-      v-else-if="letter.files.length"
-      class="text-xs text-muted"
-    >
-      {{ cargoWords(letter.files)
-      }}<span
-        v-if="letter.isSending"
-        class="tabular-nums"
-      >
-        · загружаю {{ letter.percent }}%</span
-      >
-    </p>
-    <p
-      v-if="letter.notice"
+      v-if="field.notice"
       role="alert"
-      class="text-sm text-error"
+      class="text-error not-dark:text-error-700 px-1 text-sm"
     >
-      {{ letter.notice }}
+      {{ field.notice }}
     </p>
-    <p
-      v-if="failure"
-      role="alert"
-      class="text-sm text-error"
+    <div
+      v-if="isHere"
+      class="flex items-center gap-2"
     >
-      {{ failure }}
-    </p>
+      <UButton
+        :icon="TrashIcon"
+        aria-label="Удалить запись"
+        color="neutral"
+        variant="ghost"
+        square
+        class="shrink-0 rounded-full"
+        @click="discardRecording"
+      />
+      <span
+        class="bg-error size-2 shrink-0 rounded-full motion-safe:animate-pulse"
+        aria-hidden="true"
+      />
+      <span class="text-default shrink-0 text-xs tabular-nums">{{ clockWords(recording!.seconds) }}</span>
+      <span
+        class="sr-only"
+        role="status"
+      >
+        Идёт запись, до {{ RECORDING_MAX_SECONDS / 60 }} минут
+      </span>
+      <div
+        class="flex h-7 min-w-0 flex-1 items-center gap-0.5 overflow-hidden"
+        aria-hidden="true"
+        data-voice-wave
+      >
+        <span
+          v-for="(level, at) in wave"
+          :key="at"
+          class="min-w-0.5 flex-1 rounded-full"
+          :class="level === undefined ? 'h-0.5 bg-(--ui-border-accented)' : 'bg-primary'"
+          :style="level === undefined ? undefined : { height: `${Math.max(8, level)}%` }"
+        />
+      </div>
+      <UButton
+        ref="go"
+        :icon="SendIcon"
+        aria-label="Отправить"
+        square
+        class="shrink-0 rounded-full"
+        @mousedown.prevent
+        @click="sendRecording"
+      />
+    </div>
+    <div
+      v-else
+      class="flex items-end gap-1"
+    >
+      <UButton
+        v-if="canAttach"
+        :icon="PaperclipIcon"
+        aria-label="Приложить файлы"
+        color="neutral"
+        variant="ghost"
+        square
+        class="text-muted shrink-0 rounded-full"
+        @click="picker?.click()"
+      />
+      <UTextarea
+        ref="line"
+        v-model="field.text"
+        variant="none"
+        :rows="1"
+        autoresize
+        :maxrows="6"
+        :maxlength="TEXT_MAX"
+        placeholder="Сообщение"
+        aria-label="Сообщение"
+        class="min-w-0 flex-1"
+        :ui="{ base: 'px-2 py-1.5 [@media(max-height:32rem)]:max-h-12' }"
+        @keydown.enter="enter"
+      />
+      <!-- A press keeps the focus, and so the keyboard of a phone, in the field. -->
+      <UButton
+        v-if="hasSomething || !(canAttach && isSpeakable)"
+        ref="go"
+        :icon="SendIcon"
+        aria-label="Отправить"
+        :disabled="!hasSomething"
+        square
+        class="shrink-0 rounded-full"
+        @mousedown.prevent
+        @click="send"
+      />
+      <UButton
+        v-else
+        :icon="MicIcon"
+        aria-label="Голосом"
+        :disabled="recording !== undefined || asking !== undefined"
+        :loading="asking === field"
+        color="neutral"
+        variant="ghost"
+        square
+        class="text-muted shrink-0 rounded-full"
+        @click="voice"
+      />
+    </div>
+    <input
+      v-if="canAttach"
+      ref="picker"
+      type="file"
+      multiple
+      class="hidden"
+      @change="picked"
+    />
   </div>
 </template>
