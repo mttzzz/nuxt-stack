@@ -385,13 +385,32 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await until(asks, true)
     await button('Убрать «акт.pdf»').click()
     await until(asks, false)
-    /* What is on its way, or did not go, would be lost too. */
+    /* Words that did not go are kept, as those of the field; a file would be lost. */
     api.fault = (method, path) => (method === 'POST' && path === MESSAGE ? 'refuse' : undefined)
     await field().press('Enter')
     await going().getByRole('alert').waitFor()
-    expect(await asks()).toBe(true)
+    expect(await asks()).toBe(false)
     await button('Удалить', going()).click()
-    await until(asks, false)
+    await field().fill('слова с файлом')
+    await drop(field(), [['акт.pdf', 'application/pdf']])
+    await field().press('Enter')
+    await going().getByRole('alert').waitFor()
+    expect(await asks()).toBe(true)
+
+    /* A tab that is gone all the same says what has to be attached again, and lets the words be taken back. */
+    page.on('dialog', (dialog) => void dialog.accept())
+    await page.reload()
+    await openPanel()
+    await going().getByText('Не сохранилось: акт.pdf').waitFor()
+    expect(await button('Повторить', going()).count()).toBe(0)
+    /* What is written after it does not wait for it. */
+    api.fault = undefined
+    await field().fill('следом')
+    await field().press('Enter')
+    await until(() => api.messages.some(({ text }) => text === 'следом'), true)
+    await button('Изменить', going()).click()
+    await until(() => field().inputValue(), 'слова с файлом')
+    await until(() => going().count(), 0)
   })
 
   test('the package does not reload a tab that holds something unsent', async () => {

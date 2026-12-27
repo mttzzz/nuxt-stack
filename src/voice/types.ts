@@ -89,6 +89,8 @@ export interface VoiceReply {
   path?: string
   /** The author has not opened it yet. Only on replies of the team. */
   isUnread?: boolean
+  /** What the author's tab has sent it under: a copy it still holds has arrived. */
+  key?: string
 }
 
 export interface VoiceMessage {
@@ -101,6 +103,8 @@ export interface VoiceMessage {
   at: string
   /** ISO: when the team took it in work last; it stays after that. */
   takenAt?: string
+  /** As `VoiceReply.key`. */
+  key?: string
   files: VoiceFile[]
   replies: VoiceReply[]
 }

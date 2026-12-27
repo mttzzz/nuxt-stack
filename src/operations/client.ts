@@ -90,10 +90,14 @@ function identityOf(url: string, method: string, { query, body }: OperationOptio
    connection, the gateway, a session 503, a limit, a database failure) keeps the key: a retry with the old
    one will not perform anything twice, and a changed body gets a new one anyway. The header is visible on
    the response in `FetchError`. */
-function isOutcome(error: unknown): boolean {
+export function isOutcome(error: unknown): boolean {
   const response = typeof error === 'object' && error !== null && 'response' in error ? error.response : undefined
   return response instanceof Response && response.headers.has(OUTCOME_HEADER)
 }
+
+/** A key of an action. Not `randomUUID`: it is not available on `http`. */
+export const newKey = (): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
 
 /**
  * A write that must not be performed twice:
@@ -128,11 +132,7 @@ export function useOperation() {
     if (joined) return joined as Promise<T>
 
     const known = keys.get(id)
-    /* Not `randomUUID`: it is not available on `http`. */
-    const key =
-      known !== undefined && Date.now() - known.at < KEY_LIFE_MS
-        ? known.key
-        : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    const key = known !== undefined && Date.now() - known.at < KEY_LIFE_MS ? known.key : newKey()
     /* Before sending: a reopened form must get the same key while this request is still in flight. */
     remember(id, key, Number.POSITIVE_INFINITY)
     /* A newer key may already be stored for the action: we do not forget a key that is not ours. */

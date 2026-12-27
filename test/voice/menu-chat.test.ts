@@ -38,6 +38,10 @@ const outgoing = (id: number, when: string, extra: Partial<Outgoing> = {}): Outg
   to: 'new',
   otherwise: 'new',
   about: { page: 'Orders', path: '/orders', context: [] },
+  key: `key ${id}`,
+  quote: undefined,
+  lost: [],
+  isKept: true,
   isFailed: false,
   percent: 0,
   error: undefined,
@@ -52,6 +56,16 @@ const bubbleOf = (rows: readonly Row[], key: string) => {
 }
 
 describe('the feed', () => {
+  test('one that stands in the list already is not drawn twice, though its answer was lost', () => {
+    const list = [message(1, at(26, 10), { key: 'key 1', replies: [reply(5, 'person', at(26, 11), { key: 'key 2' })] })]
+    const rows = feedRows(
+      list,
+      [1, 2, 3].map((id) => outgoing(id, at(26, 12), { after: { message: 1, reply: 5 } })),
+      undefined,
+    )
+    expect(keys(rows).filter((key) => !key.startsWith('day'))).toEqual(['m1', 'r5', 'o3'])
+  })
+
   test('every word of every topic stands by time, with a pill for each day', () => {
     const rows = feedRows(
       [

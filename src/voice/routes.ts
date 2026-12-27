@@ -13,7 +13,7 @@ import {
   type ProtectedEvent,
 } from '../access/server/index.ts'
 import { badRequestAppError, forbiddenAppError, notFoundAppError, validationAppError } from '../errors/server.ts'
-import { createOperations } from '../operations/index.ts'
+import { createOperations, operationKey } from '../operations/index.ts'
 import { OWN_VISIT } from '../people/visit.ts'
 import type { createUploads, Upload } from '../uploads/index.ts'
 import { claimShowing, launch, launches, withdraw } from './announcements.ts'
@@ -44,6 +44,7 @@ import {
   ownMessage,
   ownMessages,
   takeMessage,
+  writtenAs,
 } from './messages.ts'
 import { markSeen } from './persons.ts'
 import type { RouteName } from './route-table.ts'
@@ -207,10 +208,13 @@ export function createRoutes<Db extends VoiceDatabase>({
     assertOwn(event)
     const body = await bodyOf(event, newMessage)
     const person = personOf(event.context.user)
+    const sentAs = operationKey(event)
+    const before = sentAs && (await writtenAs(db, person, sentAs))
+    if (before) return ownMessage(db, before)
     let added: number | undefined
     const message = await written(event, person, body, async (tx, uploaded) => {
       await assertUnderLimit(tx, person, limit, event.res)
-      added = await addMessage(tx, person, body, attachedOf(body.files, uploaded))
+      added = await addMessage(tx, person, body, attachedOf(body.files, uploaded), sentAs)
       return added
     })
     /* A repeat of the request gets the first answer and changes nothing. */
@@ -228,16 +232,16 @@ export function createRoutes<Db extends VoiceDatabase>({
     const message = idOf(event)
     const body = await bodyOf(event, newReply)
     const person = personOf(event.context.user)
+    const sentAs = operationKey(event)
+    const before = sentAs && (await writtenAs(db, person, sentAs))
+    if (before) return ownMessage(db, before)
     let change: { path: string } | undefined
     await written(event, person, body, async (tx, uploaded) => {
       const attached = attachedOf(body.files, uploaded)
       const { text: words, quoted, page: shown, path } = body
       const screen = shown !== undefined && path !== undefined ? { page: shown, path } : undefined
-      change = await addPersonReply(
-        tx,
-        { id: message, person, text: words, quoted, screen, attached, limit },
-        event.res,
-      )
+      const given = { id: message, person, text: words, quoted, screen, attached, limit, sentAs }
+      change = await addPersonReply(tx, given, event.res)
       return message
     })
     if (change) {

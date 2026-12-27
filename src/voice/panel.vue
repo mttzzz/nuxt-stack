@@ -27,7 +27,19 @@ import { type Bubble, destinationOf, faceOf, feedRows, firstUnread, lastSaid, qu
 import { request, useVoiceSummary, voiceKeys, type VoicePage, voicePageOf } from './client.ts'
 import Composer from './composer.vue'
 import { pillWords } from './dates.ts'
-import { addFiles, discard, draftOf, isFileDrag, pastedFiles, retry, send as sendDraft } from './draft.ts'
+import {
+  addFiles,
+  discard,
+  draftOf,
+  headOf,
+  isFileDrag,
+  type Outgoing,
+  pastedFiles,
+  retry,
+  rewrite,
+  send as sendDraft,
+  settle,
+} from './draft.ts'
 import { ReplyIcon, ScreenIcon, TagIcon } from './icons.ts'
 import { canRecord } from './recorder.ts'
 import { useSlow } from './slow.ts'
@@ -92,6 +104,7 @@ const messages = useQuery({
   meta: { ownFailure: true },
 })
 const list = computed(() => messages.data.value ?? [])
+watch([list, draft], ([now, { queue }]) => settle(queue, now, client), { immediate: true })
 
 /* «О СТРАНИЦЕ»: the one on the screen, the one before, the menu, the whole portal. */
 const WHOLE = '*'
@@ -223,7 +236,7 @@ function send(): void {
 /* THE FEED, and where it stands. What comes while the end is in sight keeps it there; otherwise the button «вниз» counts it. */
 const unreadFrom = shallowRef<string>()
 const rows = computed(() => feedRows(list.value, draft.value.queue.items, unreadFrom.value))
-const isBlocked = computed(() => draft.value.queue.items[0]?.isFailed === true)
+const isBlocked = computed(() => headOf(draft.value.queue)?.isFailed === true)
 
 const scroller = useTemplateRef<HTMLElement>('scroller')
 const content = useTemplateRef<HTMLElement>('content')
@@ -408,6 +421,10 @@ function answerTo(bubble: Bubble): void {
   const { topic, own, side, key } = bubble
   if (topic === undefined || own === undefined) return
   draft.value.quote = { topic, quoted: own, side, key, words: quoteWords(bubble) }
+  if (!isTouch) composer.value?.focus()
+}
+function edit(item: Outgoing): void {
+  rewrite(draft.value, item, client)
   if (!isTouch) composer.value?.focus()
 }
 const textOf = ({ text, files }: Bubble): string =>
@@ -596,6 +613,7 @@ const events = {
                   @press="(element) => (pressed = { bubble: row, element })"
                   @jump="jump"
                   @retry="retry(draft.queue, client)"
+                  @rewrite="edit(row.outgoing!)"
                   @discard="discard(draft.queue, row.outgoing!, client)"
                 />
               </template>

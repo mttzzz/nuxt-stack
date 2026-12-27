@@ -1,12 +1,13 @@
 /* WHAT A PERSON HAS WRITTEN, ATTACHED AND SAID, AND WHAT IS ON ITS WAY. It outlives the panel and the menu that drew it: the words of the
-   field survive closing and a reload, files and recordings closing; what is sent goes one after another while the panel is shut. While
-   anything would be lost, leaving the page asks first. */
+   field and of what did not go survive closing and a reload, files and recordings closing; what is sent goes one after another while the
+   panel is shut. While anything would be lost, leaving the page asks first. */
 
 import type { QueryClient } from '@tanstack/vue-query'
 import { effectScope, markRaw, reactive, shallowReactive, watch } from 'vue'
 
 import { isFields } from '../errors/fields.ts'
-import { useOperation } from '../operations/client.ts'
+import { isOutcome, newKey } from '../operations/client.ts'
+import { KEY_HEADER } from '../operations/headers.ts'
 import { readAfterWrite } from '../query/index.ts'
 import { uploadFiles } from '../uploads/client.ts'
 import type { UploadTicket } from '../uploads/rules.ts'
@@ -44,6 +45,8 @@ export interface Letter {
 /** A message on its way, or one that did not go. */
 export interface Outgoing {
   readonly id: number
+  /** Goes with every try, however late: the server writes it once and lists the message under it. */
+  key: string
   /** ISO: when it was sent. */
   readonly at: string
   readonly text: string
@@ -55,11 +58,17 @@ export interface Outgoing {
   readonly otherwise: Destination
   /** What a new message takes along. */
   readonly about: Pick<SendBody, 'page' | 'path' | 'context'>
+  /** What it answered in the field: goes back there with the words. */
+  readonly quote: Quote | undefined
+  /** Names of the files a reload has taken: it cannot go without them. */
+  readonly lost: readonly string[]
+  /** A reload gives back all that is left of it. */
+  isKept: boolean
   isFailed: boolean
   /** Percent of the upload of the files. */
   percent: number
   error: unknown
-  /** Chosen at the first try and kept: a repeat is the same write under the same key. */
+  /** Chosen at the first try and kept: a repeat is the same write. */
   destination?: Destination
 }
 
@@ -107,6 +116,81 @@ function keep({ text }: Letter, person: string): void {
   }
 }
 
+/* What is sent and not written yet, each under a key of its own: tabs do not write over one another's. */
+const queuePrefix = (person: string): string => `nuxt-stack:voice:sent:${person}:`
+
+function forgetSent({ key }: Pick<Outgoing, 'key'>, person: string | undefined): void {
+  try {
+    if (person !== undefined) localStorage.removeItem(queuePrefix(person) + key)
+  } catch {
+    /* Nothing was kept. */
+  }
+}
+
+function keepSent(item: Outgoing, person: string | undefined): void {
+  if (person === undefined) return
+  const { key, at, text, after, to, otherwise, destination, about, quote, files, lost } = item
+  const names = files.map(({ file, recording: said }) => (said ? 'голосовая запись' : file.name))
+  try {
+    localStorage.setItem(
+      queuePrefix(person) + key,
+      JSON.stringify({ at, text, after, to, otherwise, destination, about, quote, lost: [...lost, ...names] }),
+    )
+    item.isKept = files.length === 0
+  } catch {
+    item.isKept = false
+  }
+}
+
+const isDestination = (value: unknown): value is Destination =>
+  value === 'new' || (isFields(value) && typeof value.topic === 'number')
+const isAbout = (value: unknown): value is Outgoing['about'] =>
+  isFields(value) && typeof value.page === 'string' && typeof value.path === 'string' && Array.isArray(value.context)
+const isAfter = (value: unknown): value is Outgoing['after'] =>
+  isFields(value) && typeof value.message === 'number' && typeof value.reply === 'number'
+const isQuote = (value: unknown): value is Quote =>
+  isFields(value) &&
+  typeof value.topic === 'number' &&
+  typeof value.quoted === 'number' &&
+  typeof value.words === 'string'
+
+let last = 0
+
+/* Of an earlier visit. It failed, or its answer never came: the list of messages tells which (`settle`). */
+function restoreSent(person: string): Outgoing[] {
+  const items: Outgoing[] = []
+  try {
+    for (const [name, value] of Object.entries(localStorage)) {
+      if (!name.startsWith(queuePrefix(person))) continue
+      const kept: unknown = JSON.parse(String(value))
+      if (!isFields(kept) || typeof kept.text !== 'string' || typeof kept.at !== 'string' || !isAbout(kept.about))
+        continue
+      items.push({
+        id: ++last,
+        key: name.slice(queuePrefix(person).length),
+        at: kept.at,
+        text: kept.text,
+        files: [],
+        lost: Array.isArray(kept.lost) ? kept.lost.map(String) : [],
+        after: isAfter(kept.after) ? kept.after : undefined,
+        to: isDestination(kept.to) ? kept.to : 'follow',
+        otherwise: isDestination(kept.otherwise) ? kept.otherwise : 'new',
+        ...(isDestination(kept.destination) && { destination: kept.destination }),
+        about: kept.about,
+        quote: isQuote(kept.quote) ? kept.quote : undefined,
+        isKept: true,
+        /* One that has not been tried only waited for those before it. */
+        isFailed: isDestination(kept.destination),
+        percent: 0,
+        error: undefined,
+      })
+    }
+  } catch {
+    /* Forbidden or unreadable: what has been read so far. */
+  }
+  return items.toSorted((one, other) => (one.at < other.at ? -1 : 1))
+}
+
 /* The browser asks in its own words. */
 function ask(event: BeforeUnloadEvent): void {
   event.preventDefault()
@@ -124,7 +208,9 @@ function guard(): void {
     watch(
       () =>
         recording.value !== undefined ||
-        [...drafts.values()].some(({ field, queue }) => field.files.length > 0 || queue.items.length > 0),
+        [...drafts.values()].some(
+          ({ field, queue }) => field.files.length > 0 || queue.items.some(({ isKept }) => !isKept),
+        ),
       (isHeld) => {
         if (isHeld) {
           holds.add(hold)
@@ -150,7 +236,7 @@ export function draftOf(person: string | undefined): Draft {
       quote: undefined,
       about: undefined,
       removed: [],
-      queue: { person, items: [], topic: undefined },
+      queue: { person, items: person === undefined ? [] : restoreSent(person), topic: undefined },
     })
     draft = own
     drafts.set(owner, own)
@@ -170,18 +256,16 @@ export function draftOf(person: string | undefined): Draft {
     drafts.delete('')
     draft.field.text ||= unnamed.field.text
     if (draft.field.files.length === 0) draft.field.files = unnamed.field.files
-    if (draft.queue.items.length === 0) {
-      draft.queue = unnamed.queue
-      draft.queue.person = person
-    }
+    /* The queue that may be going right now stays the one. */
+    unnamed.queue.items.unshift(...draft.queue.items)
+    draft.queue = unnamed.queue
+    draft.queue.person = person
+    for (const item of draft.queue.items) if (!item.isKept) keepSent(item, person)
   }
   return draft
 }
 
-/* One key for each message: two with the same words are two messages. */
-const { run } = useOperation()
-
-async function write(item: Outgoing, destination: Destination): Promise<VoiceMessage> {
+async function write(item: Outgoing, destination: Destination, person: string | undefined): Promise<VoiceMessage> {
   const url = destination === 'new' ? '/api/voice/messages' : `/api/voice/messages/${destination.topic}/replies`
   const words =
     destination === 'new'
@@ -197,12 +281,23 @@ async function write(item: Outgoing, destination: Destination): Promise<VoiceMes
     item.files.map(({ file }) => file),
     {
       ticket: (file) => request<UploadTicket>('/api/voice/files', { method: 'POST', body: file }),
-      save: (keys) => {
+      save: async (keys) => {
         const files: SentFile[] = keys.map((key, at) => {
           const { recording: said } = item.files[at]!
           return said ? { key, recording: said } : { key }
         })
-        return run<VoiceMessage>(url, { query: { n: item.id }, body: { ...words, files } })
+        const headers = { [KEY_HEADER]: item.key }
+        try {
+          return await request<VoiceMessage>(url, { method: 'POST', headers, body: { ...words, files } })
+        } catch (error) {
+          /* A refusal is the outcome of its key: the next try is another one. */
+          if (isOutcome(error)) {
+            forgetSent(item, person)
+            item.key = newKey()
+            keepSent(item, person)
+          }
+          throw error
+        }
       },
       onProgress: (percent) => {
         item.percent = percent
@@ -230,6 +325,15 @@ function isOwn({ person }: Queue, client: QueryClient): boolean {
 
 const running = new WeakSet<Queue>()
 
+/** The first that can go; one that has lost its files stands aside. */
+export const headOf = ({ items }: Queue): Outgoing | undefined => items.find(({ lost: gone }) => gone.length === 0)
+
+function take(queue: Queue, item: Outgoing): void {
+  const at = queue.items.findIndex(({ id }) => id === item.id)
+  if (at >= 0) queue.items.splice(at, 1)
+  forgetSent(item, queue.person)
+}
+
 /* One at a time, in their order. A failed one stays at the head and those behind wait for it: going past it would put them into the feed,
    or into another message, before what they were said after. */
 async function pump(queue: Queue, client: QueryClient): Promise<void> {
@@ -237,15 +341,18 @@ async function pump(queue: Queue, client: QueryClient): Promise<void> {
   running.add(queue)
   try {
     for (;;) {
-      const [head] = queue.items
+      const head = headOf(queue)
       if (head === undefined || head.isFailed || !isOwn(queue, client)) return
       const followed: Destination = queue.topic === undefined ? head.otherwise : { topic: queue.topic }
-      head.destination ??= head.to === 'follow' ? followed : head.to
+      if (head.destination === undefined) {
+        head.destination = head.to === 'follow' ? followed : head.to
+        keepSent(head, queue.person)
+      }
       try {
         /* oxlint-disable-next-line no-await-in-loop -- in their order */
-        const message = await write(head, head.destination)
+        const message = await write(head, head.destination, queue.person)
         queue.topic = message.id
-        queue.items.shift()
+        take(queue, head)
         release(head.files)
         put(client, message)
       } catch (error) {
@@ -259,25 +366,28 @@ async function pump(queue: Queue, client: QueryClient): Promise<void> {
   }
 }
 
-let last = 0
-
 /** Sends what stands in the field and leaves it empty for the next one. */
 export function send(
   draft: Draft,
   where: Pick<Outgoing, 'to' | 'otherwise' | 'about' | 'after'>,
   client: QueryClient,
 ): void {
-  const { field, queue } = draft
+  const { field, queue, quote } = draft
   queue.items.push({
     ...where,
     id: ++last,
+    key: newKey(),
     at: new Date().toISOString(),
     text: field.text.trim(),
     files: field.files,
+    quote,
+    lost: [],
+    isKept: false,
     isFailed: false,
     percent: 0,
     error: undefined,
   })
+  keepSent(queue.items.at(-1)!, queue.person)
   Object.assign(field, { text: '', files: [], notice: undefined })
   Object.assign(draft, { quote: undefined, about: undefined, removed: [] })
   void pump(queue, client)
@@ -285,7 +395,7 @@ export function send(
 
 /** Tries the failed one again, then those behind it. */
 export function retry(queue: Queue, client: QueryClient): void {
-  const [head] = queue.items
+  const head = headOf(queue)
   if (head === undefined) return
   head.isFailed = false
   head.error = undefined
@@ -294,10 +404,37 @@ export function retry(queue: Queue, client: QueryClient): void {
 
 /** Gives a failed one up; those behind it go on. */
 export function discard(queue: Queue, gone: Outgoing, client: QueryClient): void {
-  const at = queue.items.findIndex(({ id }) => id === gone.id)
-  if (at < 0) return
-  queue.items.splice(at, 1)
+  take(queue, gone)
   release(gone.files)
+  void pump(queue, client)
+}
+
+/** Puts one that did not go back into the field, before what stands there. */
+export function rewrite(draft: Draft, item: Outgoing, client: QueryClient): void {
+  const { field, queue } = draft
+  if (item.files.length + field.files.length > FILES_MAX) {
+    field.notice = `Не больше ${fileCount(FILES_MAX)} вместе: сначала отправьте то, что в поле`
+    return
+  }
+  take(queue, item)
+  field.text = [item.text, field.text].filter(Boolean).join('\n')
+  field.files = [...item.files, ...field.files]
+  draft.quote ??= item.quote
+  void pump(queue, client)
+}
+
+/** Takes away those that did not go by the word of the tab and stand in the list: the answer was lost, the message was not. What waited for
+ *  them goes on, and so does what an earlier visit has left untried. */
+export function settle(queue: Queue, messages: readonly VoiceMessage[], client: QueryClient): void {
+  const written = new Map(
+    messages.flatMap(({ id, key, replies }) => [key, ...replies.map((reply) => reply.key)].map((one) => [one, id])),
+  )
+  const arrived = queue.items.filter(({ key, isFailed }) => isFailed && written.has(key))
+  for (const item of arrived) {
+    queue.topic = written.get(item.key)
+    take(queue, item)
+    release(item.files)
+  }
   void pump(queue, client)
 }
 

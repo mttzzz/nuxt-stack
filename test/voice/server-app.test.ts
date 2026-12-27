@@ -371,6 +371,23 @@ describe('a message and its correspondence', () => {
     expect(signals.map(({ ids }) => ids)).toEqual(['anna', 'anna,team'])
   })
 
+  test('a repeat days later is the same message: the keys of operations are gone by then', async () => {
+    const written = await send(ANNA, 'Один раз', 'late-1')
+    const { id } = written.body
+    const path = `/api/voice/messages/${String(id)}/replies`
+    const added = await post<VoiceMessage>(ANNA, path, { text: 'и ответ', files: [] }, 'late-2')
+    expect([added.body.key, added.body.replies[0]!.key]).toEqual(['late-1', 'late-2'])
+    await database.client`truncate nuxt_stack_operations.operations`
+    const from = server.output().length
+    expect((await send(ANNA, 'Один раз', 'late-1')).body.id).toBe(id)
+    expect((await post<VoiceMessage>(ANNA, path, { text: 'и ответ', files: [] }, 'late-2')).body.replies).toHaveLength(
+      1,
+    )
+    expect(linesOf(id, from)).toEqual([])
+    /* The same key of another person is another message. */
+    expect((await send(BOSS, 'Один раз', 'late-1')).body.id).not.toBe(id)
+  })
+
   test('a reply from another page keeps it: for the inbox, the command and the log line; from the same page it does not', async () => {
     const from = server.output().length
     const { body: sent } = await send(ANNA, 'Не видно подписей')

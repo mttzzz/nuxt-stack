@@ -106,6 +106,7 @@ export function answerOf(api: Api, method: string, path: string, body: unknown, 
     const message = {
       ...messageOf(100 + api.messages.length, body as SendBody, momentOf(api)),
       files: filesOf(api, sent.files),
+      key: api.writes.at(-1)!.key!,
     }
     api.messages = [message, ...api.messages]
     return message

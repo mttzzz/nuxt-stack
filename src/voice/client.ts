@@ -23,7 +23,10 @@ export function seedVoice(client: QueryClient, summary: VoiceSummary): void {
 }
 
 /* Nuxt puts its `$fetch` into `globalThis`; the package has neither its auto-import nor its type. */
-type Fetch = <T>(url: string, options?: { method?: string; body?: unknown; signal?: AbortSignal }) => Promise<T>
+type Fetch = <T>(
+  url: string,
+  options?: { method?: string; headers?: Record<string, string>; body?: unknown; signal?: AbortSignal },
+) => Promise<T>
 /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the caller names the answer, as with `$fetch<T>` */
 export const request: Fetch = (url, options) => (Reflect.get(globalThis, '$fetch') as Fetch)(url, options)
 

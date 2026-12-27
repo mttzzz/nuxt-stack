@@ -15,6 +15,7 @@ const INSTALL = `
     text text not null,
     page text not null default '',
     path text not null default '/',
+    sent_as text,
     context jsonb not null default '[]',
     state text not null default 'open' check (state in ('open', 'taken', 'answered', 'done')),
     created_at timestamptz not null default now(),
@@ -40,6 +41,7 @@ const INSTALL = `
     quoted integer,
     page text,
     path text,
+    sent_as text,
     created_at timestamptz not null default now(),
     read_at timestamptz,
     told_at timestamptz,
@@ -103,6 +105,15 @@ const INSTALL = `
   );
 `
 
+/* Columns younger than the first release. */
+const ADDED = [
+  ['messages', 'sent_as', 'text'],
+  ['replies', 'quoted', 'integer'],
+  ['replies', 'page', 'text'],
+  ['replies', 'path', 'text'],
+  ['replies', 'sent_as', 'text'],
+] as const
+
 /**
  * Migrator step: installs the schema of messages and news, with the tickets of files and the operation keys its writes rest on. `appRole` is
  * the role of the pods when it is not the migrator's: it gets only reading and writing of rows.
@@ -120,14 +131,17 @@ export function voiceSchema({ appRole }: { appRole?: string } = {}): MigrationSt
       }
       /* What a schema of 3.17-3.19 lacks. Asked first: an `alter table` waits for everybody who reads the table, and is not to be repeated at
          every rollout. The pods of the former build go on writing meanwhile, so the columns are nullable. */
-      const known = await client`
-        select from information_schema.columns
-        where table_schema = ${SCHEMA_NAME} and table_name = 'replies' and column_name in ('quoted', 'page', 'path')`
-      if (known.length < 3) {
-        await client.unsafe(`
-          alter table ${table('replies')} add column if not exists quoted integer, add column if not exists page text,
-            add column if not exists path text`)
-        log('добавлены колонки replies: quoted, page, path')
+      const known = await client<Array<{ name: string }>>`
+        select table_name || '.' || column_name as name from information_schema.columns
+        where table_schema = ${SCHEMA_NAME}`
+      const added = ADDED.filter(([owner, column]) => !known.some(({ name }) => name === `${owner}.${column}`))
+      if (added.length > 0) {
+        await client.unsafe(
+          added
+            .map(([owner, column, type]) => `alter table ${table(owner)} add column if not exists ${column} ${type};`)
+            .join('\n'),
+        )
+        log(`добавлены колонки: ${added.map(([owner, column]) => `${owner}.${column}`).join(', ')}`)
       }
       if (appRole === undefined) return
       await client`grant usage on schema ${client(SCHEMA_NAME)} to ${client(appRole)}`

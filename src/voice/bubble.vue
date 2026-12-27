@@ -29,11 +29,18 @@ const { bubble, team, face, feed, isTouch, canReply, isBlocked, isHighlighted } 
   isBlocked: boolean
   isHighlighted: boolean
 }>()
-const emit = defineEmits<{ reply: []; press: [element: HTMLElement]; jump: [key: string]; retry: []; discard: [] }>()
+const emit = defineEmits<{
+  reply: []
+  press: [element: HTMLElement]
+  jump: [key: string]
+  retry: []
+  rewrite: []
+  discard: []
+}>()
 
 const { icons } = useAppConfig().ui
 const failureText = createFailureText({
-  unknownOutcome: 'Связь оборвалась. Дважды не уйдёт',
+  unknownOutcome: 'Связь оборвалась',
 })
 
 const isOwn = computed(() => bubble.side === 'person')
@@ -43,9 +50,14 @@ const hasPictures = computed(() =>
     type.startsWith('image/'),
   ),
 )
-const failure = computed(
-  () => bubble.outgoing?.isFailed === true && failureText(bubble.outgoing.error, { fallback: 'Не отправилось' }),
-)
+const failure = computed(() => {
+  const { isFailed = false, error, lost = [] } = bubble.outgoing ?? {}
+  if (lost.length > 0)
+    return `Не сохранилось: ${lost.slice(0, 2).join(', ')}${lost.length > 2 ? ` и ещё ${lost.length - 2}` : ''}`
+  if (!isFailed) return undefined
+  return error === undefined ? 'Не отправилось' : failureText(error, { fallback: 'Не отправилось' })
+})
+const canRetry = computed(() => bubble.outgoing?.lost.length === 0)
 const tick = computed(() => {
   if (!isOwn.value) return undefined
   if (bubble.outgoing) return bubble.outgoing.isFailed ? undefined : { icon: ClockIcon, words: 'Отправляется' }
@@ -187,12 +199,22 @@ function press(event: MouseEvent): void {
       {{ failure }}
       <span class="flex gap-x-3">
         <UButton
+          v-if="canRetry"
           label="Повторить"
           variant="link"
           color="error"
           size="xs"
           class="not-dark:text-error-700 p-0 font-semibold"
           @click="emit('retry')"
+        />
+        <UButton
+          v-if="bubble.text"
+          label="Изменить"
+          variant="link"
+          color="neutral"
+          size="xs"
+          class="text-toned p-0"
+          @click="emit('rewrite')"
         />
         <UButton
           label="Удалить"

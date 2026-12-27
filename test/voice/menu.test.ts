@@ -7,7 +7,7 @@ import type { App } from 'vue'
 import { OWN_VISIT } from '../../src/people/visit.ts'
 import type { SendBody, VoiceMessage, VoiceSummary } from '../../src/voice/types.ts'
 import { engines } from '../errors/helpers/browsers.ts'
-import { NEWS, summaryOf } from './menu.samples.ts'
+import { messageOf, NEWS, summaryOf } from './menu.samples.ts'
 import { type Api, apiOf, type Fault, type MenuFixture, NOW, serveApi, startMenuFixture } from './menu.stand.ts'
 
 /* The two lines of voice, the card and the panel in a production build of a portal, the API answered from typed samples. */
@@ -491,6 +491,73 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await until(() => bubbles().filter({ hasText: 'Первое' }).count(), 0)
   })
 
+  test('the answer was lost: tried again after a quarter of an hour it goes under its key; read in the list it leaves by itself', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    let isLost = true
+    api.fault = (method, path) => (method === 'POST' && path === MESSAGE && isLost ? 'drop' : undefined)
+    await submit('Первое')
+    await alert('Связь оборвалась').waitFor()
+    await page.clock.runFor(15 * 60_000)
+    await panel().getByRole('button', { name: 'Повторить' }).click()
+    await until(() => writes(MESSAGE).length, 2)
+    await alert('Связь оборвалась').waitFor()
+    expect(writes(MESSAGE)[1]!.key).toBe(writes(MESSAGE)[0]!.key)
+    /* The server had written it all the same. */
+    isLost = false
+    const { body, key } = writes(MESSAGE)[0]!
+    api.messages = [{ ...messageOf(102, body as SendBody, new Date(NOW).toISOString()), key: key! }, ...api.messages]
+    await page.clock.runFor(16_000)
+    await until(() => panel().getByRole('alert').count(), 0)
+    await until(() => bubbles().filter({ hasText: 'Первое' }).count(), 1)
+    /* It holds nobody any more. */
+    await submit('Второе')
+    await until(() => posted().at(-1)!.path, `${MESSAGE}/102/replies`)
+    expect(writes(MESSAGE)).toHaveLength(2)
+  })
+
+  test('a reload gives back what did not go, in its order and under its key', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    api.fault = (method, path) => (method === 'POST' && path === MESSAGE ? 'refuse' : undefined)
+    await submit('Первое')
+    await alert('Не отправилось').waitFor()
+    await submit('Второе')
+    await panel().getByText('Ждёт предыдущее').waitFor()
+    await field().fill('недописанное')
+    const { key } = writes(MESSAGE)[0]!
+    await page.reload()
+    await openPanel()
+    await alert('Не отправилось').first().waitFor()
+    expect(await field().inputValue()).toBe('недописанное')
+    api.fault = undefined
+    await panel().getByRole('button', { name: 'Повторить' }).first().click()
+    await until(() => posted().map(({ path }) => path), [MESSAGE, MESSAGE, `${MESSAGE}/102/replies`])
+    expect(writes(MESSAGE)[1]!.key).toBe(key)
+    expect(posted().map(({ body }) => (body as SendBody).text)).toEqual(['Первое', 'Первое', 'Второе'])
+    await until(() => panel().getByRole('alert').count(), 0)
+    await page.reload()
+    await openPanel()
+    await until(() => bubbles().filter({ hasText: 'Первое' }).count(), 1)
+    expect(await panel().getByRole('alert').count()).toBe(0)
+  })
+
+  test('«Изменить» puts the words of a failed one back into the field, with what they answered', async () => {
+    await open('/transactions', { api: quiet() })
+    await openPanel()
+    await row('r7').hover()
+    await row('r7').getByRole('button', { name: 'Ответить' }).click()
+    api.fault = (method, path) => (method === 'POST' && path.endsWith('/replies') ? 'refuse' : undefined)
+    await submit('Да, так')
+    await alert('Не отправилось').waitFor()
+    expect(await quoting().count()).toBe(0)
+    await field().fill('и ещё')
+    await panel().getByRole('button', { name: 'Изменить' }).click()
+    await until(() => field().inputValue(), 'Да, так\nи ещё')
+    await quoting().waitFor()
+    expect(await panel().getByRole('alert').count()).toBe(0)
+  })
+
   test('by the keyboard alone: from the line of the menu to «Отправить», and the focus comes back', async () => {
     await open('/transactions', { api: quiet() })
     await dot('news').waitFor()
@@ -567,7 +634,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.waitForTimeout(300)
     expect(writes(MESSAGE)).toHaveLength(1)
     lost.resolve('drop')
-    await alert('Связь оборвалась. Дважды не уйдёт').waitFor()
+    await alert('Связь оборвалась').waitFor()
     await closed()
     /* The screen has changed meanwhile: the same words still go as the same message. */
     await page.setViewportSize({ width: 1100, height: 700 })

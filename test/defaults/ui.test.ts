@@ -297,6 +297,19 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     expect(await page.getByRole('status').filter({ hasText: 'Step' }).count()).toBe(0)
   })
 
+  test.each(['', '?side'])(
+    'a window with a long body%s: its head and foot stay as high as their words',
+    async (query) => {
+      page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
+      await page.goto(`${origin}/windows${query}`)
+      for (const part of ['header', 'footer']) {
+        const slot = page.locator(`[role=dialog] > [data-slot=${part}]`)
+        await slot.waitFor()
+        expect(await slot.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0)
+      }
+    },
+  )
+
   describe('колесо мыши над числом', () => {
     const field = (name: string) => page.getByLabel(name, { exact: true })
     const values = () => page.getByTestId('wheel').innerText()

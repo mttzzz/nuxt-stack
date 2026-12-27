@@ -21,6 +21,8 @@ export const messages = voice.table('messages', {
   page: text('page').notNull().default(''),
   /** The address that was on the screen, inside the portal. */
   path: text('path').notNull().default('/'),
+  /** The operation key it was written under. The keys themselves live for a day, and a tab may try again later than that. */
+  sentAs: text('sent_as'),
   context: jsonb('context').$type<VoiceAttachment[]>().notNull().default([]),
   state: text('state', { enum: ['open', 'taken', 'answered', 'done'] })
     .notNull()
@@ -51,6 +53,8 @@ export const replies = voice.table('replies', {
   /** Where the person was, when it is not the page of the message. */
   page: text('page'),
   path: text('path'),
+  /** As of a message. */
+  sentAs: text('sent_as'),
   createdAt: instant('created_at').notNull().defaultNow(),
   /** The author of the message has seen it; only of replies of the team. */
   readAt: instant('read_at'),

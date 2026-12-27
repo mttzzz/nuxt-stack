@@ -71,6 +71,7 @@ function toReply(row: ReplyRow, attached: readonly FileRow[]): VoiceReply {
     ...(row.page !== null && { page: row.page }),
     ...(row.path !== null && { path: row.path }),
     ...(row.isTeam && { isUnread: row.readAt === null }),
+    ...(row.sentAs !== null && { key: row.sentAs }),
   }
 }
 
@@ -92,6 +93,7 @@ async function toMessages(db: VoiceDatabase, rows: MessageRow[]): Promise<VoiceM
     state: row.state,
     at: row.createdAt.toISOString(),
     ...(row.takenAt && { takenAt: row.takenAt.toISOString() }),
+    ...(row.sentAs !== null && { key: row.sentAs }),
     files: ofMessage.get(row.id)?.map(toFile) ?? [],
     replies: byMessage.get(row.id)?.map((reply) => toReply(reply, ofReply.get(reply.id) ?? [])) ?? [],
   }))
@@ -243,13 +245,35 @@ async function attach(tx: Tx, messageId: number, replyId: number | null, attache
   )
 }
 
+/** The message this key has already written, or has written a reply to: a repeat later than operation keys live, or with its files uploaded
+ *  anew, is known by it. */
+export async function writtenAs(db: VoiceDatabase, person: string, key: string): Promise<number | undefined> {
+  const [row] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.person, person),
+        or(
+          eq(messages.sentAs, key),
+          sql`exists (select 1 from ${replies} where ${replies.messageId} = ${messages.id} and ${replies.sentAs} = ${key})`,
+        ),
+      ),
+    )
+  return row?.id
+}
+
 export async function addMessage(
   tx: Tx,
   person: string,
   { text, page, path, context }: SendBody,
   attached: AttachedFile[],
+  sentAs: string | undefined,
 ): Promise<number> {
-  const [row] = await tx.insert(messages).values({ person, text, page, path, context }).returning({ id: messages.id })
+  const [row] = await tx
+    .insert(messages)
+    .values({ person, text, page, path, context, sentAs })
+    .returning({ id: messages.id })
   await attach(tx, row!.id, null, attached)
   return row!.id
 }
@@ -276,6 +300,7 @@ export async function addPersonReply(
     screen,
     attached,
     limit,
+    sentAs,
   }: {
     id: number
     person: string
@@ -285,6 +310,7 @@ export async function addPersonReply(
     screen: { page: string; path: string } | undefined
     attached: AttachedFile[]
     limit: number
+    sentAs: string | undefined
   },
   res: { headers: Headers; errHeaders?: Headers },
 ): Promise<{ path: string }> {
@@ -300,7 +326,7 @@ export async function addPersonReply(
   const moved = screen?.page === message.page ? undefined : screen
   const [reply] = await tx
     .insert(replies)
-    .values({ messageId: id, author: person, isTeam: false, text, quoted, ...moved })
+    .values({ messageId: id, author: person, isTeam: false, text, quoted, sentAs, ...moved })
     .returning({ id: replies.id })
   await attach(tx, id, reply!.id, attached)
   await tx

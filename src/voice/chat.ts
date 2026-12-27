@@ -180,7 +180,12 @@ export function feedRows(
   outgoing: readonly Outgoing[],
   unreadFrom: string | undefined,
 ): Row[] {
-  const all = withOutgoing(sentBubbles(messages), outgoing)
+  /* One whose answer is late or lost may stand in the list already. */
+  const written = new Set(messages.flatMap(({ key, replies }) => [key, ...replies.map((reply) => reply.key)]))
+  const all = withOutgoing(
+    sentBubbles(messages),
+    outgoing.filter(({ key }) => !written.has(key)),
+  )
   quoteAll(all)
   const taken = messages.flatMap(({ takenAt }) => (takenAt === undefined ? [] : [takenAt])).toSorted()
   const rows: Row[] = []

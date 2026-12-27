@@ -96,6 +96,9 @@ const THEME: Theme = {
       class: { icon: 'not-dark:[:where(.text-warning>&)]:text-warning-500' },
     })),
   },
+  /* A long body pressed the head and the foot down to one line: a title of two went over their edges. */
+  modal: { slots: { header: 'shrink-0', footer: 'shrink-0' } },
+  slideover: { slots: { header: 'shrink-0', footer: 'shrink-0' } },
   /* The tooltip is a single line with no width limit: long text stretched across the whole screen. `text-clip` removes its `truncate`. */
   tooltip: {
     slots: {

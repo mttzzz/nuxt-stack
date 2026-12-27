@@ -685,12 +685,13 @@ describe('migrator step', () => {
     await database.client`insert into nuxt_stack_voice.messages (person, text) values ('anna', 'a')`
     await database.client`insert into nuxt_stack_voice.replies (message_id, is_team, text) values (1, true, 'b')`
     await database.client`alter table nuxt_stack_voice.replies drop column quoted, drop column page, drop column path`
+    await database.client`alter table nuxt_stack_voice.messages drop column sent_as`
     const said: string[] = []
     const run = () =>
       voiceSchema().run(database.client, (words) => void (words === 'схема актуальна' || said.push(words)))
     await run()
     await run()
-    expect(said).toEqual(['добавлены колонки replies: quoted, page, path'])
+    expect(said).toEqual(['добавлены колонки: messages.sent_as, replies.quoted, replies.page, replies.path'])
     expect([...(await database.client`select text, quoted, page, path from nuxt_stack_voice.replies`)]).toEqual([
       { text: 'b', quoted: null, page: null, path: null },
     ])
