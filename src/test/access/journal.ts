@@ -2,6 +2,8 @@
    the row as it was before and as it is after. What has been read is reverted right away, so the requests
    sent are real ones, and each next one sees the previous world. */
 
+import type { SQL } from 'bun'
+
 import { TEST_DATABASE } from '../env.ts'
 
 type Row = Record<string, unknown>
@@ -40,6 +42,8 @@ export interface SecretColumn {
 }
 
 export interface Journal {
+  /** The connection: what the walk puts into the tables of the package's own parts goes by it. */
+  sql: SQL
   /** Column names as they are called in requests. */
   names: () => Promise<string[]>
   /** Which of these are not in any database row. */
@@ -355,6 +359,7 @@ export async function openJournal(url: string): Promise<Journal> {
     sql`select relation::text as "table", old, new from nuxt_stack_access.undo(${from})`
 
   return {
+    sql,
     async names() {
       const rows: { name: string }[] = await sql`
         select distinct a.attname as name from nuxt_stack_access.tables t join pg_attribute a on a.attrelid = t.relation
