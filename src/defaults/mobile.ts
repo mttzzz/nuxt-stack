@@ -55,7 +55,10 @@ const THEME: Theme = {
       {
         direction: 'bottom',
         inset: false,
-        class: { content: 'bottom-[calc(100dvh-var(--view-top)-var(--view-h))] max-h-[calc(var(--view-h)*0.96)]' },
+        class: {
+          content:
+            'bottom-[calc(100dvh-var(--view-top)-var(--view-h))] max-h-[calc(var(--view-h)*0.96)] pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)',
+        },
       },
     ],
   },

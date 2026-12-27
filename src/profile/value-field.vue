@@ -89,11 +89,14 @@ function start(): void {
   isTyping.value = true
 }
 async function close(): Promise<void> {
-  /* A field the person has left for another place keeps its focus there. In WebKit a press of a button leaves it on the page. */
-  const isInside = form.value?.contains(document.activeElement) === true
+  /* A field the person has left for another place keeps its focus there. Safari does not focus a button that is pressed: after
+     «Отмена» the focus is on what holds the field, the board or the page. */
+  const active = document.activeElement
+  const isInside = form.value?.contains(active) === true
+  const isAround = form.value !== null && active?.contains(form.value) === true
   isTyping.value = false
   await nextTick()
-  if (isInside || document.activeElement === document.body) pencil.value?.$el.focus()
+  if (isInside || isAround) pencil.value?.$el.focus({ preventScroll: isAround })
 }
 async function save(): Promise<void> {
   if (!canSave.value) return
@@ -128,8 +131,13 @@ onMounted(() => {
   if (context.isEditing.value && context.row.value === row.id) start()
 })
 
-const FIELD = 'max-sm:min-h-10 max-sm:text-base pointer-coarse:min-h-10 pointer-coarse:text-base'
-const MENU = { content: 'max-w-96', item: 'max-sm:min-h-10 pointer-coarse:min-h-10' }
+/* The room below is for «Сохранить»: what brings the field above a phone's keyboard brings its buttons too. */
+const FIELD =
+  'max-sm:min-h-10 max-sm:scroll-mb-28 max-sm:text-base pointer-coarse:min-h-10 pointer-coarse:scroll-mb-28 pointer-coarse:text-base'
+const MENU = {
+  content: 'max-w-[min(24rem,var(--reka-dropdown-menu-content-available-width))]',
+  item: 'max-sm:min-h-10 pointer-coarse:min-h-10',
+}
 /* In the head the value of a choice is itself the button of its list. */
 const wrapper = computed(() => (row.kind === 'choice' ? UDropdownMenu : 'div'))
 const wrapping = computed(() =>

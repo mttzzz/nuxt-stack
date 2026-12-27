@@ -332,6 +332,19 @@ describe.each(engines)('$name', ({ launch }) => {
     await inside(page.getByRole('dialog'), { top: 16, height: PHONE.height - 34 - 32 })
   })
 
+  test('a bottom drawer keeps clear of the system areas', async () => {
+    await open('/shell', { viewport: { width: 844, height: 390 } })
+    await page.addStyleTag({ content: ':root { --safe-left: 62px; --safe-right: 62px; --safe-bottom: 21px }' })
+    await press('Шторка')
+    await page.getByRole('dialog').waitFor()
+    await page.waitForTimeout(700)
+    await field('в шторке').scrollIntoViewIfNeeded()
+    const { bottom, left, right } = await edges(field('в шторке'))
+    expect(bottom).toBeLessThanOrEqual(390 - 21)
+    expect(left).toBeGreaterThanOrEqual(62)
+    expect(right).toBeLessThanOrEqual(844 - 62)
+  })
+
   test('поле внизу длинного окна не остаётся за краем, когда окно сжалось', async () => {
     await open('/shell')
     await press('Окно')

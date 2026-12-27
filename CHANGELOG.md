@@ -13,6 +13,7 @@ Nothing changes until a project turns `stack.profile` or `stack.telegram` on.
 - **`/profile/devices`: `devicesRow({ sessions, end, endOthers })`** makes the row of devices from what `createSessions().list` answers, with words for each and equal ones folded into one line.
 - **New dependency `uqr`** for the QR code of Telegram; it comes with the window only.
 - **`/telegram/link`: a person connects their own Telegram.** `stack.telegram: true` with `server/telegram.ts` (`defineTelegramLink` from `/telegram/link`) and the migrator step `telegramSchema` from `/telegram/link/migrate`: a link to the bot that connects once, the bot's webhook under its secret header (told to Telegram by a deployed server, or handed over by `handle` from a webhook of the project's own), `send` to people, `link`, `unlink`, `move`, `forget`, and `useTelegramRow` from `/telegram/client` for the row of `/profile`. Nothing to do in a portal that does not turn it on. [docs/telegram.md](docs/telegram.md#connecting-people--telegramlink)
+- **A bottom drawer keeps clear of the home indicator and the sensor housing** (mobile defaults, every `UDrawer`): a `pb-(--safe-bottom)` of your own in one can go.
 - **docs/sessions.md:** the example endpoints import what they use: server names are not auto-imported by the package's defaults, and as written they answered 500.
 - **«Сказать, что неудобно»:** the box of a single picture takes the picture's shape, without bands beside it.
 

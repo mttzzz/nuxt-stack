@@ -75,9 +75,13 @@ watch(
 const opener = useTemplateRef<HTMLButtonElement>('opener')
 watch(
   saved,
-  (row) => {
-    if (row && document.activeElement === document.body && section.rows.some(({ id }) => id === row))
-      opener.value?.focus({ preventScroll: true })
+  (id) => {
+    const row = section.rows.find((one) => one.id === id)
+    const active = document.activeElement
+    if (!row || !active || !opener.value) return
+    /* Safari does not focus a pressed button: the focus is then on what holds the tile. A switch stays where it was pressed. */
+    if (active === document.body || (row.kind !== 'switch' && active.contains(opener.value)))
+      opener.value.focus({ preventScroll: true })
   },
   { flush: 'post' },
 )
