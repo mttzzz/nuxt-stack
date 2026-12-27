@@ -7,10 +7,10 @@ import { computed, shallowRef, watch } from 'vue'
 
 import { UButton, UIcon } from '#components'
 
-import { AudioIcon, FileIcon, ImageIcon, VideoIcon } from '../icons.ts'
 import { fileCount, sizeWords } from './amounts.ts'
 import { clockWords } from './clock.ts'
 import { type Attached, type Letter, removeFile } from './draft.ts'
+import { AudioIcon, FileIcon, ImageIcon, VideoIcon } from './icons.ts'
 import Player from './player.vue'
 import { copyOf, soundOf, wantCopy } from './thumbs.ts'
 

@@ -22,10 +22,10 @@ import {
 import { watchDirectRead } from '../errors/direct-reads.ts'
 import { isFields } from '../errors/fields.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
-import { RetryIcon } from '../icons.ts'
 import { LIST_STATUS } from '../list-status.ts'
 import { cacheGeneration } from './cache.ts'
 import type { SelectOption } from './filters.ts'
+import { RetryIcon } from './icons.ts'
 import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
 
 export interface SelectMenuItem<V extends string | number = string | number> {

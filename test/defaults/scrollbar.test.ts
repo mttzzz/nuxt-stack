@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { type Browser, type BrowserContextOptions, chromium, type Page } from 'playwright-core'
@@ -29,6 +30,15 @@ afterAll(async () => {
   await server.exited
   await removeFixture(dir)
 })
+
+/** The file of the build that holds this text: scripts only. */
+async function chunkWith(text: string): Promise<string> {
+  const files = join(dir, '.output/public/_nuxt')
+  for (const name of await readdir(files)) {
+    if (name.endsWith('.js') && (await Bun.file(join(files, name)).text()).includes(text)) return name
+  }
+  throw new Error(`no script with ${text}`)
+}
 
 type Axis = 'x' | 'y'
 
@@ -105,12 +115,50 @@ async function openDialog(): Promise<DOMRect> {
 
 describe('classic scrollbars', () => {
   let browser: Browser
-  const open = (options?: BrowserContextOptions): Promise<void> => openIn(browser, options)
+  const open = async (options?: BrowserContextOptions): Promise<void> => {
+    await openIn(browser, options)
+    /* The code of the thumbs comes with the first move. */
+    await page.mouse.move(1, 1)
+    await page.locator('.nuxt-stack-thumb').first().waitFor({ state: 'attached' })
+  }
   beforeAll(async () => {
     browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
   })
   afterAll(() => browser.close())
   afterEach(() => page.close())
+
+  test('the code of the thumbs is not in the first screen; without it the native bars are back', async () => {
+    const chunk = await chunkWith('nuxt-stack-thumb')
+    const asked: string[] = []
+    const count = (): number => asked.filter((url) => url.endsWith(chunk)).length
+    for (const wanted of ['mouse', 'keyboard', 'lost'] as const) {
+      page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+      asked.length = 0
+      page.on('request', (request) => asked.push(request.url()))
+      if (wanted === 'lost') await page.route(`**/${chunk}`, (route) => route.abort())
+      await page.goto(`${origin}/scrollbar`)
+      await page.getByTestId('box').waitFor()
+      await page.waitForLoadState('networkidle')
+      expect(count()).toBe(0)
+      expect(await roomOf('box')).toBe(0)
+
+      if (wanted === 'keyboard') await page.getByTestId('box').evaluate((element) => element.scrollBy(0, 100))
+      else await page.mouse.move(40, 40)
+      if (wanted === 'lost')
+        expect(
+          await until(
+            () => roomOf('box'),
+            (room) => room > 0,
+          ),
+        ).toBeGreaterThan(5)
+      else {
+        await page.locator('.nuxt-stack-thumb').first().waitFor({ state: 'attached' })
+        expect(count()).toBe(1)
+      }
+      await page.close()
+    }
+    page = await browser.newPage()
+  })
 
   test('native bars take no room, and nothing moves as content starts or stops overflowing', async () => {
     await open()
@@ -507,12 +555,18 @@ describe.each(engines)('overlay scrollbars, $name', ({ launch }) => {
   afterAll(() => browser.close())
   afterEach(() => page.close())
 
-  test('nothing is done: no mark, no thumbs', async () => {
-    await openIn(browser)
+  test('nothing is done: no mark, no thumbs, their code is not asked for', async () => {
+    const chunk = await chunkWith('nuxt-stack-thumb')
+    const asked: string[] = []
+    page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    page.on('request', (request) => asked.push(request.url()))
+    await page.goto(`${origin}/scrollbar`)
+    await page.getByTestId('box').waitFor()
     const box = await rectOf('box')
     await page.mouse.move(box.x + 40, box.y + 40)
     await page.getByTestId('box').evaluate((element) => element.scrollBy(0, 100))
-    await frames()
+    await page.waitForTimeout(300)
+    expect(asked.filter((url) => url.endsWith(chunk))).toEqual([])
     expect(
       await page.evaluate(() => [
         document.documentElement.hasAttribute('data-nuxt-stack-scrollbar'),

@@ -185,7 +185,15 @@ export function setupInterface(nuxt: Nuxt, { hasThumbs, hasVoice }: { hasThumbs:
   addPlugin({ src: runtime.resolve('./runtime/collapsed-menu.client.ts'), mode: 'client' })
   addPlugin({ src: runtime.resolve('./runtime/quiet-links.client.ts'), mode: 'client' })
   addPlugin({ src: runtime.resolve('./runtime/dashboard-width.client.ts'), mode: 'client' })
-  if (hasThumbs) addPlugin({ src: runtime.resolve('./runtime/scrollbar.client.ts'), mode: 'client' })
+  if (hasThumbs) {
+    addPlugin({ src: runtime.resolve('./runtime/scrollbar.client.ts'), mode: 'client' })
+    /* Nuxt would have every browser fetch it in advance, a phone too. */
+    nuxt.hook('build:manifest', (manifest) => {
+      for (const file of Object.values(manifest)) {
+        if (file.src?.endsWith('defaults/runtime/scrollbar-thumbs.ts')) file.prefetch = false
+      }
+    })
+  }
   nuxt.options.css.unshift(
     runtime.resolve('./runtime/scrollbar.css'),
     runtime.resolve('./runtime/status-colors.css'),
