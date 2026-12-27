@@ -151,7 +151,7 @@ asks for attention, rich summaries (with `progress` or `bars`) and the rest, tho
 main one, asks or sums up richly, is large. On a phone the chat stands after the first, and after a request that follows the main one.
 
 Places are found when the page opens and when its width or its set of sections changes, never while the person works: a cured request does
-not move its tile. So draw the board once what decides the order is known (the state of Telegram, a balance): what comes later grows in the
+not move its tile. So draw the board once everything whose rows decide the order is read (the state of Telegram, the devices, a balance): what comes later grows in the
 place it was given.
 
 ## Addresses
