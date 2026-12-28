@@ -2,19 +2,28 @@
 
 /* What Centrifugo does for a call, in publications: one for each channel, and one for every 10 connections that hear it:
    a node hands out some 100,000 frames a second, and a message to everybody is mostly that. */
-const RATE_PER_SECOND = 1000
-const BURST = 5000
+const BURST_SECONDS = 5
 export const HEARD_PER_UNIT = 10
 
-/* Of this process, and there are two of them. */
-const KEPT_OF_PORTAL_MAX = 10 * 1024 * 1024
-const KEPT_MAX = 40 * 1024 * 1024
+/** Of all portals together, and of one process: there are two of them. */
+export const KEPT_MIB_MAX = 40
+const MIB = 1024 * 1024
+
+export interface Limit {
+  /** Units a second, and five times as many at once. */
+  rate: number
+  /** MiB in Valkey. */
+  kept: number
+}
+
+const USUAL: Limit = { rate: 1000, kept: 10 }
+
 /* `history_ttl` of `centrifugo.json`, and the time an idempotency key lives. */
 const KEPT_MS = 300_000
 /* `history_size` there. */
 const HISTORY_SIZE = 100
-/* Measured: a stream takes its first block of 4 KB as a whole. */
-const STREAM_BYTES = 4500
+/* Measured with `stream-node-max-bytes 1024` in Valkey, and held by a test: a stream takes its first block as a whole. */
+const STREAM_BYTES = 1500
 const ENTRY_BYTES = 60
 const KEY_BYTES = 150
 const KEY_SLOT_MS = 10_000
@@ -26,7 +35,8 @@ export interface Kept {
   payload: number
 }
 
-export function createLimits() {
+export function createLimits(special: ReadonlyMap<string, Partial<Limit>> = new Map()) {
+  const limitOf = (portal: string): Limit => ({ ...USUAL, ...special.get(portal) })
   const buckets = new Map<string, { units: number; at: number }>()
   /* A likeness of what lies in Valkey now, the first to expire first: a stream lives on with every message. */
   const kept = new Map<string, { portal: string; bytes: number; until: number }>()
@@ -47,11 +57,14 @@ export function createLimits() {
   }
 
   return {
-    /** `false` when the bucket is empty. A big call passes and leaves a debt: refused for its size it would never pass. */
-    take(bucket: string, units: number): boolean {
+    /** `false` when the bucket is empty. A big call passes and leaves a debt: refused for its size it would never pass.
+     *  Publications have a bucket of their own: a loop that publishes does not leave the people of its portal without passes. */
+    take(portal: string, kind: 'publish' | 'people', units: number): boolean {
       const now = performance.now()
-      const found = buckets.get(bucket) ?? { units: BURST, at: now }
-      found.units = Math.min(BURST, found.units + ((now - found.at) / 1000) * RATE_PER_SECOND)
+      const { rate } = limitOf(portal)
+      const bucket = `${portal} ${kind}`
+      const found = buckets.get(bucket) ?? { units: rate * BURST_SECONDS, at: now }
+      found.units = Math.min(rate * BURST_SECONDS, found.units + ((now - found.at) / 1000) * rate)
       found.at = now
       buckets.set(bucket, found)
       if (found.units <= 0) return false
@@ -73,7 +86,8 @@ export function createLimits() {
       }
       let grown = 0
       for (const [name, bytes] of next) grown += bytes - (kept.get(name)?.bytes ?? 0)
-      if ((totals.get(portal) ?? 0) + grown > KEPT_OF_PORTAL_MAX || total + grown > KEPT_MAX) return false
+      if ((totals.get(portal) ?? 0) + grown > limitOf(portal).kept * MIB || total + grown > KEPT_MIB_MAX * MIB)
+        return false
       add(portal, grown)
       for (const [name, bytes] of next) {
         /* To the end: the order of the map is the order of expiry. */

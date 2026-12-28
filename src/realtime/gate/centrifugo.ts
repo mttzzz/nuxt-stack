@@ -14,6 +14,8 @@ export interface Reply {
   error?: Failure
   broadcast?: { responses: { error?: Failure; result?: Partial<Position> }[] }
   history?: Partial<Position>
+  channels?: { channels: Record<string, { num_clients: number }> }
+  info?: { nodes: unknown[] }
 }
 
 /** Not one answer in the time allowed. */
@@ -25,8 +27,6 @@ export type Centrifugo = ReturnType<typeof createCentrifugo>
 const ATTEMPT_MS = 400
 const TOTAL_MS = 2_000
 const PAUSE_MS = 25
-/* Nodes that have lost each other each answer for themselves; this long after it they know each other again. */
-const SHAKY_MS = 10_000
 
 /* No portal has such a name. */
 const PROBE = 'all:-'
@@ -39,13 +39,12 @@ function reasonOf(error: unknown): string {
   return error.name === 'TimeoutError' ? 'молчит' : error.message
 }
 
-export function createCentrifugo({ url, apiKey }: { url: string; apiKey: string }) {
+export function createCentrifugo({ url, apiKey, nodes }: { url: string; apiKey: string; nodes: number }) {
   const failures = createLogThrottle(60_000)
   /* While nobody answers a call is tried once: otherwise each would hold its caller for the whole time allowed. */
   let isDown = false
   /* The last word of all, of a probe too. */
   let isUp = false
-  let troubledAt = -Infinity
 
   async function ask<Answer>(method: string, body: object, isRepeat: boolean): Promise<Answer> {
     const response = await fetch(`${url}/api/${method}`, {
@@ -87,7 +86,6 @@ export function createCentrifugo({ url, apiKey }: { url: string; apiKey: string 
       } catch (error) {
         reason = reasonOf(error)
       }
-      troubledAt = performance.now()
       const pause = PAUSE_MS * 2 ** attempt
       if (isDown || performance.now() + pause > deadline) break
       /* oxlint-disable-next-line no-await-in-loop */
@@ -102,19 +100,23 @@ export function createCentrifugo({ url, apiKey }: { url: string; apiKey: string 
 
   return {
     batch,
-    /** How many connections are in every channel that fits the pattern, over all nodes. */
-    async channels(pattern: string): Promise<Map<string, number>> {
-      const { result } = await ask<{ result?: { channels: Record<string, { num_clients: number }> } }>(
-        'channels',
-        { pattern },
+    /** How many connections are in every channel that fits the pattern. `isWhole`: all nodes have answered. A node that has
+     *  lost the others, and after a failure of Valkey each of them has, answers for itself alone and without an error; it
+     *  is known by the nodes it counts before and after the question. */
+    async channels(pattern: string): Promise<{ counts: Map<string, number>; isWhole: boolean }> {
+      const { replies } = await ask<{ replies: Reply[] }>(
+        'batch',
+        { commands: [{ info: {} }, { channels: { pattern } }, { info: {} }] },
         false,
       )
+      const [before, found, after] = replies
       /* No result is a failure told with the status 200, not an empty list. */
-      if (result === undefined) throw new Unreachable('channels')
-      return new Map(Object.entries(result.channels).map(([name, { num_clients: count }]) => [name, count]))
+      if (found?.channels === undefined) throw new Unreachable('channels')
+      return {
+        counts: new Map(Object.entries(found.channels.channels).map(([name, { num_clients: count }]) => [name, count])),
+        isWhole: [before, after].every((reply) => (reply?.info?.nodes.length ?? 0) >= nodes),
+      }
     },
-    /** Something has failed within the last seconds: what the nodes say of each other may be incomplete. */
-    isShaky: (): boolean => performance.now() - troubledAt < SHAKY_MS,
     /** Takes our key and reads from Valkey: `info` and `/health` are answered without it. */
     async probe(): Promise<boolean> {
       try {
