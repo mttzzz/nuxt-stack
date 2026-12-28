@@ -920,6 +920,26 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await open('/?portal=crew')
     })
 
+    test.each([360, 390])('at %d px a tile with nothing beside it is as high as what it says', async (width) => {
+      const spare: number[] = []
+      for (const portal of ['crew', 'shipping', 'certs', 'money']) {
+        await open(`/?portal=${portal}`, { width, height: 844, isTouch: true })
+        await chat().locator('li').last().waitFor()
+        await still()
+        spare.push(
+          ...(await board().evaluate((root) =>
+            [...root.querySelectorAll<HTMLElement>('[data-profile-content]')].flatMap((content) => {
+              const place = content.closest<HTMLElement>('[data-profile-item]')!
+              return place.offsetWidth > root.clientWidth / 2 ? [place.offsetHeight - content.offsetHeight] : []
+            }),
+          )),
+        )
+        if (portal !== 'money') await context.close()
+      }
+      expect(spare.length).toBeGreaterThan(4)
+      expect(new Set(spare)).toEqual(new Set([0]))
+    })
+
     test('a higher chat shows more lines, each of them whole', async () => {
       await open('/?portal=crew')
       await until(() => chat().locator('li').count(), 4)

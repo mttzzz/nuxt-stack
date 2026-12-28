@@ -8,7 +8,7 @@
 export const PERSON = '@person'
 export const CHAT = '@chat'
 
-/** The heights of tiles stand on the grid of one line of small text: a step between two of them is never so small that it looks like a slip,
+/** The heights of tiles side by side stand on the grid of one line of small text: a step between two of them is never so small that it looks like a slip,
     and a tile says more in the same lines. */
 export const LINE = 24
 export const onGrid = (height: number): number => Math.ceil(height / LINE) * LINE

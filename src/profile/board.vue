@@ -125,9 +125,11 @@ function heightAt(id: string, at: number): number {
   item.style.height = heldHeight
   return height
 }
-const heightNow = (id: string): number => {
+/* The grid of a line is for tiles side by side: a tile with nothing beside it is as high as its content. */
+const tileHeight = (height: number, most: Columns): number => (most === 1 ? height : onGrid(height))
+const heightNow = (id: string, most = found.value?.most ?? room.value): number => {
   const height = heights.get(id) ?? 0
-  return id === PERSON || id === CHAT ? height : onGrid(height)
+  return id === PERSON || id === CHAT ? height : tileHeight(height, most)
 }
 /* The chat may be twice as high: a conversation has room above it in any messenger. */
 const moreNow = (id: string): number =>
@@ -136,12 +138,12 @@ const moreNow = (id: string): number =>
 function take(layout: Layout, most: Columns, at: number): void {
   const now = gridOf(width.value, most)
   for (const [id, place] of placesOf(layout, now, () => 0).places) heights.set(id, heightAt(id, place.width))
-  found.value = { layout, held: heldOf(layout, now, heightNow, moreNow), most, room: room.value, at }
+  found.value = { layout, held: heldOf(layout, now, (id) => heightNow(id, most), moreNow), most, room: room.value, at }
 }
 function layoutIn(most: Columns): Layout {
   const now = gridOf(width.value, most)
   const heightOf = (id: string, size: Size): number => heightAt(id, widthOf(size, now))
-  const tileOf = (id: string, size: Size): number => onGrid(heightOf(id, size))
+  const tileOf = (id: string, size: Size): number => tileHeight(heightOf(id, size), most)
   const tiles: Measured[] = plan.value.map(({ id, isRoomy, isWide, lines }) => ({
     id,
     isRoomy,
@@ -197,7 +199,7 @@ function changed(id: string, height: number): void {
   const now = found.value
   if (!now || heightNow(id) === before) return
   const kept = { held: now.held, id: itemOf(id)?.matches(':hover, :focus-within') ? id : undefined }
-  found.value = { ...now, held: heldOf(now.layout, grid.value, heightNow, moreNow, kept) }
+  found.value = { ...now, held: heldOf(now.layout, grid.value, (one) => heightNow(one), moreNow, kept) }
 }
 
 /* What is watched has the height of its content: watching a height set here would answer to itself, which a browser reports as an error. */
@@ -239,7 +241,9 @@ const order = computed(() => {
   const placed = [...layout.top, ...layout.lower.flat(), ...(layout.side ?? [])].filter((id) => all.includes(id))
   return [...placed, ...all.filter((id) => !placed.includes(id))]
 })
-const placing = computed(() => found.value && placesOf(found.value.layout, grid.value, heightNow, found.value.held))
+const placing = computed(
+  () => found.value && placesOf(found.value.layout, grid.value, (id) => heightNow(id), found.value.held),
+)
 /* What a place has above the height of its content. */
 const roomAt = (id: string): number =>
   Math.max(0, (placing.value?.places.get(id)?.height ?? 0) - (heights.get(id) ?? 0))
