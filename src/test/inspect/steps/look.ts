@@ -22,7 +22,10 @@ function complaintsOf({ complaints }: InspectWindow): Finding[] {
 /** Measures the whole of the open page: space, words, colors, requests, errors. */
 export async function look(window: InspectWindow): Promise<Finding[]> {
   const noise = [...complaintsOf(window), ...askedTwice(window)]
-  return [...(await window.call('measure', 'open')), ...(await window.axe()), ...noise]
+  const unnamed = (await window.call('unnamedReads')).map((read) =>
+    ofRequest('чтение не живое', read, 'нет meta.live: ни таблиц, ни причины'),
+  )
+  return [...(await window.call('measure', 'open')), ...(await window.axe()), ...noise, ...unnamed]
 }
 
 /** The same page with different data: its colors and requests are the same. */

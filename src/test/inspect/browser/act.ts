@@ -301,20 +301,41 @@ export const leave: PageApi['leave'] = () => {
 }
 
 interface Read {
+  queryKey: readonly unknown[]
   state: { error: unknown; fetchFailureReason: unknown }
-  observers: { options: { enabled?: boolean | ((read: Read) => boolean); meta?: { ownFailure?: unknown } } }[]
+  observers: {
+    options: { enabled?: boolean | ((read: Read) => boolean); meta?: { ownFailure?: unknown; live?: unknown } }
+  }[]
+}
+interface QueryClient {
+  getQueryCache: () => { getAll: () => Read[] }
+}
+
+const queryClient = () => nuxtApp()?.vueApp?._context.provides.VUE_QUERY_CLIENT as QueryClient | undefined
+const isOn = (read: Read, { options: { enabled } }: Read['observers'][number]): boolean =>
+  (typeof enabled === 'function' ? enabled(read) : enabled) !== false
+
+export const unnamedReads: PageApi['unnamedReads'] = () => {
+  const client = queryClient()
+  /* Put there by `provideRealtime`: without it nobody would hear of the tables. */
+  if (!client || Reflect.get(client, Symbol.for('nuxt-stack:live')) !== true) return []
+  return client
+    .getQueryCache()
+    .getAll()
+    .filter(
+      (read) =>
+        read.observers.some((observer) => isOn(read, observer)) &&
+        !read.observers.some(({ options: { meta } }) => meta?.live !== undefined && meta.live !== ''),
+    )
+    .map(({ queryKey }) => queryKey.filter((part) => typeof part === 'string').join('/'))
 }
 
 /* The mark is read the way the strip of the package reads it: someone who shows the read and has not marked it expects words. */
 export const silentReads: PageApi['silentReads'] = () => {
-  const client = nuxtApp()?.vueApp?._context.provides.VUE_QUERY_CLIENT as
-    | { getQueryCache: () => { getAll: () => Read[] } }
-    | undefined
-  return (client?.getQueryCache().getAll() ?? []).flatMap((read) => {
+  return (queryClient()?.getQueryCache().getAll() ?? []).flatMap((read) => {
     const { request } = (read.state.error ?? read.state.fetchFailureReason ?? {}) as { request?: unknown }
     const isExpected = read.observers.some(
-      ({ options: { enabled, meta } }) =>
-        (typeof enabled === 'function' ? enabled(read) : enabled) !== false && meta?.ownFailure !== true,
+      (observer) => isOn(read, observer) && observer.options.meta?.ownFailure !== true,
     )
     return typeof request === 'string' && !isExpected ? [new URL(request, location.href).pathname] : []
   })

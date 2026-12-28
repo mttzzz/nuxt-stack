@@ -55,6 +55,9 @@ export function trustConnection(client: QueryClient, { isSure, isComing }: Trust
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion */
   client.defaultQueryOptions = trusting as unknown as typeof client.defaultQueryOptions
 
+  /* For the inspection of pages: from now on a read has to say what it is made of. */
+  Reflect.set(client, Symbol.for('nuxt-stack:live'), true)
+
   return () => {
     const asked = [...postponed]
     postponed.clear()

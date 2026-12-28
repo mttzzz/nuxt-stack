@@ -105,7 +105,7 @@ const messages = useQuery({
   enabled: isOpen,
   refetchInterval: POLL_MS,
   refetchOnMount: 'always',
-  meta: { ownFailure: true },
+  meta: { ownFailure: true, live: 'the open chat asks by itself' },
 })
 const list = computed(() => messages.data.value ?? [])
 /* What an earlier visit has left joins the queue a moment later. */

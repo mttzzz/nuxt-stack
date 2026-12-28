@@ -42,6 +42,7 @@ export function useVoiceNews() {
     initialPageParam: '',
     getNextPageParam: (last) => last.next,
     staleTime: NEWS_STALE_MS,
+    meta: { live: 'changes with a rollout of the portal only' },
   })
 }
 
@@ -67,6 +68,7 @@ export function useVoiceInbox(selection: MaybeRefOrGetter<InboxSelection>) {
     },
     initialPageParam: 0,
     getNextPageParam: (last) => last.next,
+    meta: { live: 'read whenever the desk is opened' },
   })
 }
 

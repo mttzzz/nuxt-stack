@@ -114,6 +114,32 @@ test('a read is silent on purpose when everyone who shows it has marked it so', 
   expect(silent).toEqual(['/api/counts', '/api/retried', '/api/idle'])
 })
 
+test('a read on the screen that names neither tables nor a reason is told of, where there are live messages', async () => {
+  const page = await open('/ok-clip', DESK)
+  await page.evaluate(() => {
+    const query = (key: string, live?: unknown, enabled = true) => ({
+      queryKey: [key, { page: 1 }, 'list'],
+      state: {},
+      observers: [{ options: { enabled, meta: { live } } }],
+    })
+    const queries = [
+      query('orders', ['orders']),
+      query('countries', 'with a release'),
+      query('users'),
+      query('off', undefined, false),
+    ]
+    const client = { getQueryCache: () => ({ getAll: () => queries }) }
+    Object.assign(globalThis, {
+      client,
+      useNuxtApp: () => ({ vueApp: { _context: { provides: { VUE_QUERY_CLIENT: client } } } }),
+    })
+  })
+  expect(await call(page, 'unnamedReads')).toEqual([])
+  await page.evaluate(() => Reflect.set(Reflect.get(globalThis, 'client'), Symbol.for('nuxt-stack:live'), true))
+  expect(await call(page, 'unnamedReads')).toEqual(['users/list'])
+  await page.close()
+})
+
 test('a block of one colour in both themes is not a foreign theme: only a white or a black one is', async () => {
   const foreign = async (theme: string, colour: string) => {
     const page = await browser.newPage(DESK)

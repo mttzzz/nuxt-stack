@@ -112,6 +112,8 @@ export interface PageApi {
   unframe: () => void
   /** Addresses of failed reads that the project has marked as silent about their failure. */
   silentReads: () => string[]
+  /** Where the project has live messages: reads on the screen that name neither their tables nor a reason not to be live. */
+  unnamedReads: () => string[]
 
   /** Rules that have a deliberate breakage. */
   plants: () => string[]

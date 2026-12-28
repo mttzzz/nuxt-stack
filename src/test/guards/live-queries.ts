@@ -1,0 +1,113 @@
+import { at, type Checkout } from './checkout.ts'
+import { defineGuard } from './guard.ts'
+import { declaredTables } from './live-tables.ts'
+import { lineOf, type Source, valueEnd } from './source.ts'
+
+const SCREENS = ['app/**/*.{ts,vue}', 'layers/**/*.{ts,vue}', 'shared/**/*.ts']
+const READ = /(?<![\w$.])queryFn\s*(?=[:(,}])/gu
+const TOPIC = /\b(?<name>[\w$]+)\s*:\s*(?:Changed|Told)\b/gu
+const QUOTED = /^(?<quote>["'`])(?<text>[\s\S]*)\k<quote>$/u
+
+interface Value {
+  start: number
+  text: string
+}
+
+/** The bracket that is open at `offset`. */
+function opening(bare: string, offset: number): number {
+  let depth = 0
+  for (let index = offset - 1; index >= 0; index -= 1) {
+    const char = bare[index]
+    if (char === ')' || char === ']' || char === '}') depth += 1
+    else if (char === '(' || char === '[' || char === '{') {
+      if (depth === 0) return index
+      depth -= 1
+    }
+  }
+  return -1
+}
+
+/** What stands between the commas of the brackets that open at `open`. */
+function partsOf({ code, bare }: Source, open: number): Value[] {
+  const parts: Value[] = []
+  for (let start = open + 1; start < bare.length;) {
+    const end = valueEnd(bare, start)
+    const text = code.slice(start, end)
+    if (text.trim() !== '') parts.push({ start: start + text.length - text.trimStart().length, text: text.trim() })
+    if (bare[end] !== ',') break
+    start = end + 1
+  }
+  return parts
+}
+
+/** The value of a key of the object that opens at `open`; a shorthand is its own value. */
+function valueOf(source: Source, open: number, key: string): Value | undefined {
+  for (const { start, text } of partsOf(source, open)) {
+    const found = new RegExp(String.raw`^(?:async\s+)?${key}(?<colon>\s*:\s*)?(?![\w$])`, 'u').exec(text)
+    if (found)
+      return found.groups?.colon
+        ? { start: start + found[0].length, text: text.slice(found[0].length) }
+        : { start, text }
+  }
+  return undefined
+}
+
+const literal = (text: string): string | undefined => QUOTED.exec(text)?.groups?.text
+
+/** Tables that tell of their changes, and topics that are told. */
+function heard(project: Checkout): Set<string> {
+  const names = new Set<string>()
+  for (const [name, kind] of declaredTables(project) ?? []) if (kind === 'watched') names.add(name)
+  for (const file of [...SCREENS, 'server/**/*.ts'].flatMap((pattern) => project.files(pattern))) {
+    for (const { groups } of project.source(file).bare.matchAll(TOPIC)) names.add(groups!.name!)
+  }
+  return names
+}
+
+function problemsOf(source: Source, open: number, names: ReadonlySet<string>): string[] {
+  const meta = valueOf(source, open, 'meta')
+  const isObject = meta?.text.startsWith('{') === true
+  const live = isObject ? valueOf(source, meta.start, 'live') : undefined
+  /* A `meta` made elsewhere is judged by its name: `meta: liveOf('orders')`. */
+  const isMadeElsewhere = isObject ? /\.\.\.[\w$.]*live/iu.test(meta.text) : /\blive/iu.test(meta?.text ?? '')
+  if (!live && !isMadeElsewhere) {
+    return ["meta: { live: ['orders'] } — the tables the answer is made of, or a sentence why it is not live"]
+  }
+  if (!live) return []
+  if (literal(live.text)?.trim() === '') return ['live is empty: name the tables, or say why the read is not live']
+  if (!live.text.startsWith('[')) return []
+
+  const problems = partsOf(source, live.start).flatMap(({ start, text }) => {
+    const name = literal(text.startsWith('[') ? (partsOf(source, start)[0]?.text ?? '') : text)
+    return name === undefined || names.has(name)
+      ? []
+      : [`${name} tells nobody of its changes: no watch(${name}, …) and no such topic`]
+  })
+  const interval = valueOf(source, open, 'refetchInterval')
+  if (interval && interval.text !== 'false')
+    problems.push('refetchInterval beside live is a leftover of polling: the changes come by themselves')
+  return problems
+}
+
+/**
+ * Every read of the tab says what it is made of, right beside its `queryFn`, so whatever page shows it is live. A read that says nothing shows
+ * old rows in silence.
+ */
+export const liveQueriesGuard = defineGuard('Live queries', (project) => ({
+  async 'every read names its tables, or a sentence says why not'() {
+    const realtime = at(await project.nuxtConfig(), 'stack.realtime')
+    if (realtime === undefined || realtime === false) return []
+    const names = heard(project)
+    return SCREENS.flatMap((pattern) => project.files(pattern)).flatMap((file) => {
+      const source = project.source(file)
+      return [...source.bare.matchAll(READ)].flatMap(({ index }) => {
+        const open = opening(source.bare, index)
+        /* `interface Options { queryFn: … }` and a parameter that takes the function apart are not reads. */
+        const before = source.bare.slice(0, open).trimEnd()
+        const isType = /\b(?:interface\s[^{};]*|type\s[^{};=]*=)$/u.test(before)
+        if (source.bare[open] !== '{' || isType) return []
+        return problemsOf(source, open, names).map((text) => `${file}:${String(lineOf(source.code, index))}: ${text}`)
+      })
+    })
+  },
+}))
