@@ -127,6 +127,12 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
     const read = reads.get(query)
     if (action.type === 'fetch') {
       waiting.delete(query)
+      /* On a connection that has died without a word a read hangs, for a minute in some browsers: whoever has asked for it, the screen is
+         old until it is answered. */
+      if (query.state.isInvalidated && query.isActive() && isLiveQuery(query)) {
+        owe(query)
+        changed()
+      }
       lastRead += 1
       const started = { endedAt: Number.NEGATIVE_INFINITY, cost: COST_MS, ...read, number: lastRead, startedAt: at }
       reads.set(query, started)
@@ -191,11 +197,10 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
       waiting.delete(query)
       if (!query.isActive()) continue
       caused.add(query)
-      /* On a connection that has died without a word a read hangs, for a minute in some browsers. */
-      owe(query)
+      /* One that is on its way already has left too early. */
+      if (query.state.fetchStatus !== 'idle') owe(query)
     }
     if (due.size > 0) readAgain(client, due)
-    if (owed.size > 0) changed()
     arm()
   }
 

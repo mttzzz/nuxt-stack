@@ -231,6 +231,18 @@ describe('is the screen behind?', () => {
     expect(rereads.isBehind()).toBe(false)
   })
 
+  test('whoever reads it: a return to the tab too', async () => {
+    show('list', ['claims'], { takes: 8000 })
+    await rested()
+    mark('claims')
+    void client.refetchQueries({ queryKey: ['list'] })
+    await page.pass(1000)
+    expect(reads).toEqual(['list'])
+    expect(rereads.isBehind()).toBe(true)
+    await page.pass(8000)
+    expect(rereads.isBehind()).toBe(false)
+  })
+
   test('the answer to a read that had left before the change does not count', async () => {
     show('list', ['claims'], { takes: 2000 })
     await rested()
