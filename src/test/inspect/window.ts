@@ -69,9 +69,10 @@ export interface InspectWindow {
   heard: Heard[]
   /** The connection to the live messages is there. */
   isConnected: () => boolean
-  open: (path: string, options?: { isReady?: boolean }) => Promise<void>
-  /** Waits until the page settles. */
-  ready: () => Promise<void>
+  /** As `ready`; with `isReady: false` it waits for nothing and answers `false`. */
+  open: (path: string, options?: { isReady?: boolean }) => Promise<boolean>
+  /** Waits until the page settles; `false`: it has not in the time a page is given. */
+  ready: () => Promise<boolean>
   /** No request is waiting for a response. */
   isQuiet: () => boolean
   /**
@@ -184,7 +185,10 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
 
   /* Both the answers of the API and the code of the page. */
   const waiting = new Set<unknown>()
-  page.on('request', (request) => void waiting.add(request))
+  page.on('request', (request) => {
+    /* A stream of events never ends. */
+    if (request.resourceType() !== 'eventsource') waiting.add(request)
+  })
   page.on('requestfinished', (request) => void waiting.delete(request))
   page.on('requestfailed', (request) => void waiting.delete(request))
 
@@ -218,15 +222,17 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     await route.fulfill(body === undefined ? { response } : { response, json: stretch(body, data) })
   }
 
-  async function ready(): Promise<void> {
+  async function ready(): Promise<boolean> {
     const deadline = Date.now() + READY_MS
-    for (let calm = 0; calm < CALM_MS && Date.now() < deadline; calm += TICK_MS) {
+    let calm = 0
+    for (; calm < CALM_MS && Date.now() < deadline; calm += TICK_MS) {
       await delay(TICK_MS)
       const isCalm = waiting.size === 0 && (await call(page, 'isReady').catch(() => false))
       if (!isCalm) calm = -TICK_MS
     }
     await call(page, 'setTheme', theme)
     await call(page, 'finishAnimations')
+    return calm >= CALM_MS
   }
 
   /* Pictures of what has just been found, while it is still on the screen; a picture never fails a step. */
@@ -259,7 +265,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
       complaints.length = 0
       /* A page whose reads never answer will never get its load events. */
       await page.goto(path, { waitUntil: 'commit' })
-      if (isReady) await ready()
+      return isReady ? ready() : false
     },
     call: async <Name extends keyof PageApi>(
       name: Name,

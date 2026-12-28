@@ -7,6 +7,8 @@ import type { Sockets } from '../../../server/websocket.ts'
 import { RELAY_KEY } from '../gate.ts'
 
 const PATH = '/connection/websocket'
+/* Set by the package's tests: the messages reach the tab this much later, as on a busy machine. */
+const LATE_MS = Number(process.env.NUXT_STACK_STAND_LATE_MS ?? 0)
 
 interface Link {
   upstream: WebSocket
@@ -27,7 +29,11 @@ export function withRelay(own?: Sockets): Sockets {
       upstream.addEventListener('open', () => {
         for (const message of early.splice(0)) upstream.send(message)
       })
-      upstream.addEventListener('message', ({ data }) => void socket.send(String(data)))
+      const pass = (data: unknown): void => void socket.send(String(data))
+      upstream.addEventListener('message', ({ data }) => {
+        if (LATE_MS > 0) setTimeout(pass, LATE_MS, data)
+        else pass(data)
+      })
       /* 1006 cannot be said, only happen. */
       upstream.addEventListener('close', ({ code, reason }) => socket.close(code === 1006 ? 1012 : code, reason))
       return undefined

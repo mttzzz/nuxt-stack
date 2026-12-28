@@ -2,14 +2,13 @@
 import { useQueryClient } from '@tanstack/vue-query'
 
 const { data, dataUpdatedAt } = useLive('people', ['people'])
-/* A page that hears and does not read again. */
+/* A page that hears and does not read again: a mark does not reach its query, whoever asks the query itself gets an answer. */
 const cache = useQueryClient().getQueryCache()
-let answers = 0
-watch(dataUpdatedAt, () => {
-  answers += 1
-  const query = cache.find({ queryKey: ['people'] })
-  if (answers === 2 && query) Object.assign(query, { invalidate() {}, fetch: async () => {} })
-})
+watch(
+  dataUpdatedAt,
+  () => Object.assign(cache.find({ queryKey: ['people'] })!, { invalidate() {}, isActive: () => false }),
+  { once: true },
+)
 </script>
 
 <template>

@@ -44,8 +44,8 @@ type Query = Pick<Sql, 'unsafe'>
 const ROWS_MAX = 50
 /* A table of a stand is small; whoever fills it with a million rows does not wait for them here. */
 const LOOKED_AT = 20_000
-/** The reader looks four times a second; more than this, and nobody reads the changes. */
-const TOLD_MS = 8_000
+/** The reader looks four times a second; more than this, even on a busy machine, and nobody reads the changes. */
+const TOLD_MS = 30_000
 
 /* Advisory locks of the inspection, in the database of the stand. */
 const LOCKS = 1_853_057_390
@@ -303,16 +303,18 @@ export function createRows(sql: Sql) {
       })())
     standing = undo
     const isAwaited = await until(async () => isOver || (await looker.unsafe(AWAITED)).length > 0, TOLD_MS)
-    /* It has ended without waiting for a look: nothing was changed. */
-    if (!isAwaited || isOver) {
-      await undo()
-      return undefined
+    /* It has ended without waiting for a look: this way cannot be taken. */
+    const isRefused = isOver
+    if (isAwaited && !isRefused) {
+      return async () => {
+        const { failure, tx } = await undo()
+        if (failure !== undefined) throw failure
+        return tx
+      }
     }
-    return async () => {
-      const { failure, tx } = await undo()
-      if (failure !== undefined) throw failure
-      return tx
-    }
+    await undo()
+    if (!isAwaited) throw new Error(`изменение строки не встало за ${TOLD_MS / 1000} с — не проверено`)
+    return undefined
   }
 
   return {
@@ -379,7 +381,18 @@ export function createRows(sql: Sql) {
       })
     },
 
-    /** The server has told of the transaction: what a tab has not heard a moment later, it will not hear. */
+    /**
+     * A line of the log that names no table: the server tells it to everybody, after whatever it has told before. Answers with its
+     * transaction.
+     */
+    async mark(word: string): Promise<string> {
+      const [line] = await sql.unsafe<Array<{ tx: string }>>(`insert into ${LOG} (tab) values ($1) returning tx::text`, [
+        word,
+      ])
+      return line!.tx
+    },
+
+    /** The server has told of the transaction. */
     isTold: (tx: string): Promise<boolean> =>
       until(async () => {
         const [found] = await sql.unsafe<Array<{ told: boolean }>>(
