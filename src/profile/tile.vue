@@ -83,9 +83,8 @@ const opener = useTemplateRef<HTMLButtonElement>('opener')
 const { failure, isRetrying, retry } = useRetry({
   failure: () => section.failure,
   isWaiting: () => isBlank(section),
-  onCured() {
-    if (document.activeElement === document.body) opener.value?.focus({ preventScroll: true })
-  },
+  isOpen: () => isOpen.value,
+  focus: { from: useTemplateRef<HTMLElement>('lost'), to: opener },
 })
 watch(
   saved,
@@ -201,6 +200,7 @@ function connect(row: string): void {
         </div>
         <div
           v-else-if="failure"
+          ref="lost"
           class="flex flex-col items-start gap-3"
         >
           <p class="text-sm text-pretty wrap-anywhere text-toned">{{ failure.text }}</p>
