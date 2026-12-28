@@ -16,12 +16,16 @@ export interface Table {
 export interface MadeOf {
   /** Word of a watched table → through what it is read, when the text of the query does not have it: a function. */
   words: ReadonlyMap<string, string | undefined>
+  /** The same of the tables nobody is told of, by their name in the database. */
+  unwatched: ReadonlyMap<string, string | undefined>
   /** What could not be found out. */
   notes: readonly string[]
 }
 
 interface Relation {
   address: string
+  /** Null: of a queue or a migrator, no table of the project. */
+  name: string | null
   kind: string
   word: string | null
 }
@@ -70,6 +74,7 @@ export async function readTables(sql: Sql) {
   /* A partition is its table: that is what has the triggers and stands in the schema of the project. */
   const relations = await sql<Array<Relation & { names: string[] }>>`
     select format('%I.%I', rootspace.nspname, root.relname) as address, root.relkind::text as kind,
+      case when rootspace.nspname not in ('pgboss', 'drizzle', ${SCHEMA_NAME}) then root.relname::text end as name,
       array_agg(space.nspname || '.' || rel.relname) as names,
       (select min(proname::text) from pg_trigger join pg_proc on pg_proc.oid = tgfoid
         where tgrelid = root.oid and pronamespace = to_regnamespace(${SCHEMA_NAME}) and tgenabled = 'O') as word
@@ -77,7 +82,7 @@ export async function readTables(sql: Sql) {
       join pg_class root on root.oid = coalesce(pg_partition_root(rel.oid), rel.oid)
       join pg_namespace rootspace on rootspace.oid = root.relnamespace
     where rel.relkind in ('r', 'p', 'v', 'm', 'f') and space.nspname not in ('pg_catalog', 'information_schema')
-    group by 1, 2, root.oid`
+    group by 1, 2, 3, root.oid`
   const routines = await sql<Routine[]>`
     select p.oid::text as oid, p.proname as name, case when p.prosqlbody is null then p.prosrc end as body,
       array(select distinct s.nspname || '.' || c.relname from pg_depend d join pg_class c on c.oid = d.refobjid
@@ -93,9 +98,11 @@ export async function readTables(sql: Sql) {
   /** The tables behind relations and functions. */
   async function gather(scanned: Iterable<string>, called: Iterable<string>, seen: Set<string>): Promise<MadeOf> {
     const words = new Map<string, string | undefined>()
+    const unwatched = new Map<string, string | undefined>()
     const notes = new Set<string>()
     const take = (found: MadeOf, through?: string): void => {
       for (const [word, own] of found.words) if (!words.has(word)) words.set(word, own ?? through)
+      for (const [name, own] of found.unwatched) if (!unwatched.has(name)) unwatched.set(name, own ?? through)
       for (const note of found.notes) notes.add(note)
     }
     for (const name of scanned) {
@@ -103,6 +110,8 @@ export async function readTables(sql: Sql) {
       if (relation?.kind === 'm')
         notes.add(`материализованное представление ${name}: о его обновлении никто не говорит`)
       if (relation?.word) words.set(relation.word, undefined)
+      else if (relation?.name && (relation.kind === 'r' || relation.kind === 'p'))
+        unwatched.set(relation.name, undefined)
     }
     for (const routine of routines.filter(({ name }) => new Set(called).has(name))) {
       if (seen.has(routine.oid)) continue
@@ -122,11 +131,12 @@ export async function readTables(sql: Sql) {
       const inner = Array.from(body.matchAll(CALLS), ({ groups }) => bare(groups!.name!))
       take(await gather([], inner, seen), routine.name)
     }
-    return { words, notes: [...notes] }
+    return { words, unwatched, notes: [...notes] }
   }
 
   async function explain(text: string): Promise<MadeOf> {
-    if (!EXPLAINED.test(text.replaceAll(COMMENTS, ' ').trim())) return { words: new Map(), notes: [] }
+    const none = { words: new Map(), unwatched: new Map() }
+    if (!EXPLAINED.test(text.replaceAll(COMMENTS, ' ').trim())) return { ...none, notes: [] }
     let answer: Record<string, unknown>[]
     try {
       /* Without parameters the driver takes the simple protocol, which `$1` in a generic plan needs. A text of two statements would run
@@ -135,7 +145,7 @@ export async function readTables(sql: Sql) {
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error)
       return {
-        words: new Map(),
+        ...none,
         notes: [`запрос не разобран (${why}): ${text.replaceAll(/\s+/gu, ' ').slice(0, 120)}`],
       }
     }

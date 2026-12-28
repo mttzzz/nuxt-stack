@@ -1,4 +1,5 @@
-/* TOUCHES ROWS OF THE STAND'S DATABASE, as anybody's write would, and leaves the data as they were. */
+/* TOUCHES ROWS OF THE STAND'S DATABASE, as anybody's write would, and leaves the data as they were. A change that stands to be looked at
+   is made and undone by one statement of the database: it has the undo from the start, and ends it whatever becomes of the inspection. */
 
 import type { Sql, TransactionSql } from 'postgres'
 
@@ -46,6 +47,24 @@ const LOOKED_AT = 20_000
 /** The reader looks four times a second; more than this, and nobody reads the changes. */
 const TOLD_MS = 8_000
 
+/* Advisory locks of the inspection, in the database of the stand. */
+const LOCKS = 1_853_057_390
+/** One tab of one inspection touches rows at a time. */
+const TURN = 1
+/** A changed row stands: from before the change until after the restore, which outlives a killed inspection. */
+const STANDING = 2
+/** The inspection is looking at the changed row: the restore waits for it. */
+const LOOKING = 3
+/** A setting of the session: the rows the statements are about, as JSON. */
+const ROWS = 'nuxt_stack_inspect.rows'
+/** A setting of the session: the transaction of the restore. */
+const RESTORED = 'nuxt_stack_inspect.tx'
+/* Nothing may stop the statement that undoes: no deadline, no look whether the client is there, and not a word to one that may be gone. */
+const PATIENT = `select set_config(name, case name when 'client_min_messages' then 'error' else '0' end, false) from pg_settings
+  where name in ('client_min_messages', 'client_connection_check_interval', 'statement_timeout', 'lock_timeout', 'transaction_timeout')`
+const AWAITED = `select from pg_locks where locktype = 'advisory' and classid = ${LOCKS} and objid = ${LOOKING} and objsubid = 2
+  and not granted and database = (select oid from pg_database where datname = current_database())`
+
 /* Another value of the same type, as near to the former one as it can be: a check on the length or the form often lets it through. */
 function otherOf({ name, type, sort }: Column): string | undefined {
   const column = quoted(name)
@@ -68,11 +87,48 @@ function otherOf({ name, type, sort }: Column): string | undefined {
 export interface Way {
   /** In words, for the finding. */
   what: string
+  /** Statements of SQL and of PL/pgSQL alike, about the rows in `ROWS`. */
   change: string
   restore: string
-  /** `change` answers with a row of its own, and that one is taken back. */
+  /** `change` leaves a row of its own in `ROWS`, and that one is taken back. PL/pgSQL alone. */
   isCopy?: true
 }
+
+const savedOf = (address: string): string =>
+  `jsonb_populate_recordset(null::${address}, current_setting('${ROWS}')::jsonb)`
+
+/** Reads the rows again in the transaction that changes them and holds them: what stands at that moment is what is put back. */
+function formerOf({ address }: Table, { keys }: Shape): string | undefined {
+  if (keys.length === 0) return undefined
+  const listed = keys.map(quoted).join(', ')
+  return `set_config('${ROWS}', coalesce(jsonb_agg(to_jsonb(f)), '[]')::text, false) from (select t.* from ${address} t
+    where (${keys.map((key) => `t.${quoted(key)}`).join(', ')}) in (select ${listed} from ${savedOf(address)}) for update) as f`
+}
+
+/* Rehearsed first and rolled back: what could not be undone is not done. */
+const programOf = (former: string | undefined, { change, restore }: Way): string => `do $nuxt_stack$
+#variable_conflict use_column
+declare nuxt_stack_made text;
+begin
+  perform pg_advisory_lock(${LOCKS}, ${STANDING});
+  ${former === undefined ? '' : `perform ${former};`}
+  begin
+    ${change};
+    if not found then raise exception 'nothing was changed'; end if;
+    ${restore};
+    if not found then raise exception 'nothing was restored'; end if;
+    raise sqlstate 'NS001';
+  exception when sqlstate 'NS001' then null;
+  end;
+  ${change};
+  commit;
+  perform pg_advisory_lock(${LOCKS}, ${LOOKING});
+  perform pg_advisory_unlock(${LOCKS}, ${LOOKING});
+  ${restore};
+  perform set_config('${RESTORED}', coalesce((select tx::text from ${LOG} where tx = pg_current_xact_id() limit 1), ''), false);
+  commit;
+end
+$nuxt_stack$`
 
 /** One of each kind first: the rows of one owner say less than those of several. */
 function spread(rows: readonly Row[], { columns }: Shape): Row[] {
@@ -119,13 +175,13 @@ export function createRows(sql: Sql) {
     return shape
   }
 
-  /** `$1` in the statements: the rows as JSON. The columns whose values are on the page come first. */
+  /** The columns whose values are on the page come first. */
   function waysOf(
     { address }: Table,
     { columns, keys, isReferred }: Shape,
     isShown: (column: string) => boolean,
   ): Way[] {
-    const saved = `jsonb_populate_recordset(null::${address}, $1::text::jsonb)`
+    const saved = savedOf(address)
     const same = keys.map((key) => `t.${quoted(key)} = s.${quoted(key)}`).join(' and ')
     const written = columns.filter(({ isWritable, isKey }) => isWritable && !isKey)
     const restore = `update ${address} t set ${written.map(({ name }) => `${quoted(name)} = s.${quoted(name)}`).join(', ')}
@@ -161,7 +217,7 @@ export function createRows(sql: Sql) {
           {
             what: 'прибавилась такая же',
             change: `insert into ${address} as t (${listOf(written)}) select ${listOf(written)} from ${saved}
-              returning to_jsonb(t) as json`,
+              returning set_config('${ROWS}', jsonb_build_array(to_jsonb(t))::text, false) into nuxt_stack_made`,
             restore: `delete from ${address} t using ${saved} s where ${same}`,
             isCopy: true,
           },
@@ -170,25 +226,25 @@ export function createRows(sql: Sql) {
     return [...updates.toSorted((a, b) => a.rank - b.rank), ...whole, ...copy]
   }
 
-  const run = (on: Query, text: string, rows: readonly Json[]) =>
-    on.unsafe<Array<{ json: Json }>>(text, [JSON.stringify(rows)])
-
   /** Every trigger fires and the data are the same: whoever reads meanwhile sees nothing. `false`: no change of these rows is one. */
   async function flicker(tx: TransactionSql, rows: readonly Row[]): Promise<boolean> {
     const { table } = rows[0]!
-    const saved = rows.map(({ json }) => json)
-    for (const { change, restore, isCopy } of waysOf(table, await shapeOf(table), () => false)) {
+    const shape = await shapeOf(table)
+    await tx.unsafe(`select set_config('${ROWS}', $1, false)`, [JSON.stringify(rows.map(({ json }) => json))])
+    const former = formerOf(table, shape)
+    if (former !== undefined) await tx.unsafe(`select ${former}`)
+    for (const { change, restore, isCopy } of waysOf(table, shape, () => false)) {
       /* The messages would name the copies. */
       if (isCopy) continue
       try {
         await tx.savepoint(async (point) => {
-          await run(point, change, saved)
+          await point.unsafe(change)
           /* A column nobody is told of, or a trigger of the project that has put the former value back. */
           const [told] = await point.unsafe(`select from ${LOG} where tx = pg_current_xact_id() and tab = $1 limit 1`, [
             table.word,
           ])
           if (!told) throw new Error('not told')
-          await run(point, restore, saved)
+          await point.unsafe(restore)
         })
         return true
       } catch {
@@ -198,7 +254,96 @@ export function createRows(sql: Sql) {
     return false
   }
 
+  let isClosed = false
+  /** Undoes the change that stands now. */
+  let standing: (() => Promise<unknown>) | undefined
+  let last: Promise<unknown> = Promise.resolve()
+
+  /**
+   * Makes the change and leaves it standing until the answer is called, which puts the row back and answers with the transaction of
+   * that. `undefined`: this way the row cannot be changed.
+   */
+  async function stand(program: string, rows: string): Promise<(() => Promise<string | undefined>) | undefined> {
+    const looker = await sql.reserve()
+    const writer = await sql.reserve()
+    const release = async (): Promise<void> => {
+      await writer.unsafe('select pg_advisory_unlock_all()')
+      await looker.unsafe('select pg_advisory_unlock_all()')
+      writer.release()
+      looker.release()
+    }
+    await looker.unsafe(`select pg_advisory_lock(${LOCKS}, ${LOOKING})`)
+    await writer.unsafe(PATIENT)
+    await writer.unsafe(`select set_config('${ROWS}', $1, false)`, [rows])
+    /* `close` may have come meanwhile. Nothing is awaited from here until it can undo what is begun. */
+    if (isClosed) {
+      await release()
+      return undefined
+    }
+    let isOver = false
+    const done = writer
+      .unsafe(program)
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      )
+      .finally(() => {
+        isOver = true
+      })
+    let undone: Promise<{ failure: unknown; tx: string | undefined }> | undefined
+    const undo = () =>
+      (undone ??= (async () => {
+        await looker.unsafe(`select pg_advisory_unlock(${LOCKS}, ${LOOKING})`)
+        const failure = await done
+        const [found] = await writer.unsafe<Array<{ tx: string | null }>>(
+          `select current_setting('${RESTORED}', true) as tx`,
+        )
+        await release()
+        return { failure, tx: found?.tx || undefined }
+      })())
+    standing = undo
+    const isAwaited = await until(async () => isOver || (await looker.unsafe(AWAITED)).length > 0, TOLD_MS)
+    /* It has ended without waiting for a look: nothing was changed. */
+    if (!isAwaited || isOver) {
+      await undo()
+      return undefined
+    }
+    return async () => {
+      const { failure, tx } = await undo()
+      if (failure !== undefined) throw failure
+      return tx
+    }
+  }
+
   return {
+    /**
+     * One tab of one inspection of the stand at a time: another's change must not pass for one's own, nor a changed row for the
+     * former one. Rows are found, touched and shown inside it.
+     */
+    inTurn<T>(work: () => Promise<T>): Promise<T> {
+      const mine = last.then(async () => {
+        const turn = await sql.reserve()
+        try {
+          await turn.unsafe(PATIENT)
+          await turn.unsafe(`select pg_advisory_lock(${LOCKS}, ${TURN})`)
+          /* What a killed inspection has left standing the database is undoing: no row is read before. */
+          await turn.unsafe(`select pg_advisory_xact_lock(${LOCKS}, ${STANDING})`)
+          return await work()
+        } finally {
+          await turn.unsafe('select pg_advisory_unlock_all()')
+          turn.release()
+        }
+      })
+      last = mine.catch(() => {})
+      return mine
+    },
+
+    /** Nothing is changed any more, and what stands is put back before the answer. */
+    async close(): Promise<void> {
+      isClosed = true
+      await standing?.()
+    },
+
     /** Rows of the table that the answers show, by their key or by what is written in them; if there are none, any. */
     async find(table: Table, shown: ReadonlySet<string>): Promise<{ rows: Row[]; isShown: boolean }> {
       const shape = await shapeOf(table)
@@ -253,21 +398,17 @@ export function createRows(sql: Sql) {
       shown: ReadonlySet<string>,
       isOther: () => Promise<boolean>,
     ): Promise<{ by: Way | undefined; tx: string | undefined }> {
-      const ways = waysOf(row.table, await shapeOf(row.table), (column) => shown.has(String(row.json[column])))
+      const shape = await shapeOf(row.table)
+      const former = formerOf(row.table, shape)
       let tx: string | undefined
       let by: Way | undefined
-      for (const way of ways) {
-        const changed = await run(sql, way.change, [row.json]).catch(() => undefined)
-        if (changed === undefined) continue
-        const saved = way.isCopy ? changed.map(({ json }) => json) : [row.json]
+      for (const way of waysOf(row.table, shape, (column) => shown.has(String(row.json[column])))) {
+        const undo = await stand(programOf(former, way), JSON.stringify([row.json]))
+        if (!undo) continue
         try {
           if (await isOther()) by = way
         } finally {
-          tx =
-            (await sql.begin(async (own) => {
-              await run(own, way.restore, saved)
-              return toldOf(own)
-            })) ?? tx
+          tx = (await undo()) ?? tx
         }
         if (by) break
       }
