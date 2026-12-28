@@ -5,15 +5,16 @@ import type { EventHandler } from 'nitro/h3'
 
 import type { SessionUser } from '../access/index.ts'
 import type { RequestSession } from '../access/server/index.ts'
-import { withDeadline } from '../server/deadline.ts'
+import { EXPIRED, withDeadline } from '../server/deadline.ts'
 import { type Changes, type ChangesDatabase, createChanges, type OnRows } from './changes/index.ts'
 import type { Tables } from './changes/tables.ts'
 import { gateFromEnv } from './gate-client.ts'
 import type { LivePart } from './part.ts'
-import { type Circle, type Frame, isCircle } from './protocol.ts'
+import { WAIT_MS } from './patience.ts'
+import type { Circle, Frame } from './protocol.ts'
 import type { RouteName } from './route-table.ts'
 import { createRoutes } from './routes.ts'
-import { createSender, logger, WAIT_MS } from './send.ts'
+import { createSender, logger } from './send.ts'
 import type { Changed, RealtimePositions } from './types.ts'
 
 export type { Circle } from './protocol.ts'
@@ -77,7 +78,8 @@ export interface Realtime<Topics extends object = Record<string, object>, ToAll 
   positions: (visitor: Visitor) => Promise<RealtimePositions>
   /** Sessions have ended or rights have changed: every connection of the person is closed and comes back with a new pass, if there is one. */
   end: (person: OneOrMany<string>) => Promise<void>
-  /** Has the person a tab open: a notice goes elsewhere only if not. `undefined`: it cannot be known now. */
+  /** Has the person a tab open: a notice goes elsewhere only if not. `undefined`: it cannot be known now, said at once while the gate is
+   *  silent. */
   isPresent: (person: string) => Promise<boolean | undefined>
   /** The person's connections go from circle to circle without a break. */
   move: (person: string, circles: { join?: readonly Circle[]; leave?: readonly Circle[] }) => Promise<void>
@@ -86,6 +88,11 @@ export interface Realtime<Topics extends object = Record<string, object>, ToAll 
    * have.
    */
   onRows: (table: string, run: OnRows) => void
+  /**
+   * What `onRows` keeps on this pod is not older than this call: before an answer that is made of it. Costs a small query, shared by all who
+   * wait; nothing in a portal without `onRows`. The module calls it before every read that a message has caused.
+   */
+  caughtUp: () => Promise<void>
   /** Everything told so far has left, or is said in the log to be lost. A step of the graceful shutdown before the pools. */
   idle: () => Promise<void>
   /** The module's: checks the settings and starts reading the changes of tables with the server, those of the package's own parts too. */
@@ -95,6 +102,9 @@ export interface Realtime<Topics extends object = Record<string, object>, ToAll 
   /** The module's: the handler of each route. */
   routes: Record<RouteName, EventHandler>
 }
+
+/* The database answers this in a millisecond. One that takes longer is ill, and the reads behind it are slow too. */
+const CAUGHT_UP_MS = 1_000
 
 /**
  * `server/realtime.ts`:
@@ -110,19 +120,40 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
 ): Realtime<Topics, ToAll> {
   const { circles, items = {}, toAll = {}, tables, db } = options
   const sender = createSender()
-  const waiting: Parameters<Changes['onRows']>[] = []
+  const heard: Parameters<Changes['onRows']>[] = []
   let parts: readonly LivePart[] = []
   let changes: Changes | undefined
 
-  const circlesOf: CirclesOf = async (visitor) => [
-    ...new Set<Circle>([
-      'all',
-      `user/${visitor.user.id}`,
-      `session/${visitor.session.id}`,
-      ...parts.flatMap((part) => part.circlesOf?.(visitor) ?? []),
-      ...((await circles?.(visitor)) ?? []),
-    ]),
-  ]
+  /* The pass of a person is given without a circle that is none. */
+  const joinable = (asked: readonly Circle[], where: string): Circle[] =>
+    sender.circlesOf(
+      asked,
+      `${where}: такого круга нет, или это «item/…», куда входит сама вкладка; остальные круги в силе`,
+      (circle) => !circle.startsWith('item/'),
+    )
+
+  const circlesOf: CirclesOf = async (visitor) => {
+    const own = [...parts.flatMap((part) => part.circlesOf?.(visitor) ?? []), ...((await circles?.(visitor)) ?? [])]
+    return [
+      ...new Set<Circle>([
+        'all',
+        `user/${visitor.user.id}`,
+        `session/${visitor.session.id}`,
+        ...joinable(own, 'circles'),
+      ]),
+    ]
+  }
+
+  /* What cannot be proven fresh is dropped: a read that finds nothing in the memory asks the database. */
+  function forget(): void {
+    for (const [table, run] of heard) {
+      try {
+        run(undefined)
+      } catch (error) {
+        logger.error(`onRows: ${table}`, error)
+      }
+    }
+  }
 
   /* A part whose changes nobody would tell goes on as in a portal without live messages. */
   async function take(reader: Changes): Promise<void> {
@@ -148,25 +179,19 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
         ...(Array.isArray(to) && to.length > 1 && { i: Math.random().toString(36).slice(2, 10) }),
       }
       /* Checked with a gate or without: a test of the project finds the defect. */
-      const isAllowed = (circle: unknown): circle is Circle =>
-        isCircle(circle) && (circle !== 'all' || Object.hasOwn(toAll, topic))
-      const asked = [to].flat()
-      const taken = asked.filter(isAllowed)
-      if (taken.length < asked.length) {
-        logger.error(`${topic}: такого круга нет, или тема не названа в toAll`, {
-          circles: asked.filter((circle) => !isAllowed(circle)),
-        })
-      }
+      const taken = sender.circlesOf(
+        [to].flat(),
+        `${topic}: такого круга нет, или тема не названа в toAll`,
+        (circle) => circle !== 'all' || Object.hasOwn(toAll, topic),
+      )
       if (taken.length > 0) await sender.send(taken, frame, key)
     },
 
     async positions(visitor) {
-      const gate = gateFromEnv()
-      if (!gate || sender.isSilent()) return {}
+      if (!sender.isHeard()) return {}
       try {
-        const asked = sender.call(gate, 'positions', { circles: await circlesOf(visitor) })
-        const reply = await withDeadline(asked, WAIT_MS)
-        return typeof reply === 'object' && reply.is === 'done' ? reply.answer.positions : {}
+        const answer = await withDeadline(sender.ask('positions', { circles: await circlesOf(visitor) }), WAIT_MS)
+        return typeof answer === 'object' ? answer.positions : {}
       } catch (error) {
         /* The page is read whatever becomes of its live part. */
         logger.error('круги человека не прочитаны', error)
@@ -174,22 +199,29 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
       }
     },
 
-    async isPresent(person) {
-      const gate = gateFromEnv()
-      const reply = gate && (await sender.call(gate, 'present', { user: person }))
-      return reply?.is === 'done' ? reply.answer.isPresent : undefined
-    },
+    isPresent: async (person) => (await sender.ask('present', { user: person }))?.isPresent,
 
     end: (person) => sender.end([person].flat()),
-    move: (person, { join = [], leave = [] }) => sender.move(person, join, leave),
+    move: (person, { join = [], leave = [] }) =>
+      sender.move(person, joinable(join, 'move'), sender.circlesOf(leave, 'move: такого круга нет')),
     idle: () => sender.idle(),
 
     onRows(table, run) {
       /* A name with a mistake in it would never be heard of. */
       if (typeof tables?.[table] !== 'object')
         throw new Error(`[nuxt-stack] onRows: таблица ${table} не под наблюдением`)
-      if (changes) changes.onRows(table, run)
-      else waiting.push([table, run])
+      heard.push([table, run])
+      changes?.onRows(table, run)
+    },
+
+    async caughtUp() {
+      if (!changes || heard.length === 0) return
+      /* The failure itself is told by the reader. */
+      const isFresh = await withDeadline(changes.caughtUp(), CAUGHT_UP_MS).then(
+        (answer) => answer !== EXPIRED,
+        () => false,
+      )
+      if (!isFresh) forget()
     },
 
     start(own = []) {
@@ -202,9 +234,9 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
       changes = createChanges({
         tables: all,
         db: on,
-        publish: isTold ? (messages) => sender.deliver(messages) : undefined,
+        publish: isTold ? (messages, ms) => sender.deliver(messages, ms) : undefined,
       })
-      for (const [table, run] of waiting) changes.onRows(table, run)
+      for (const [table, run] of heard) changes.onRows(table, run)
       /* Without a gate too: the log of changes is cleaned, and the memory of the pod hears of them. */
       changes.start()
       if (isTold) void take(changes)

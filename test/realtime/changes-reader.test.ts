@@ -392,7 +392,8 @@ describe('a pod without a gate', () => {
       await Bun.sleep(40)
     }
     await until('all', async () => (new Set(idsTold()).size === 21 ? true : undefined))
-    expect(heard.size).toBe(21)
+    /* They look four times a second, and nothing wakes them. */
+    await until('all of them heard', async () => (heard.size === 21 ? true : undefined))
   })
 })
 

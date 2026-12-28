@@ -4,6 +4,8 @@
 
 import { defineMiddleware } from 'nitro/h3'
 
+import realtime from '#nuxt-stack/realtime/project'
+
 import { REREAD_HEADER } from '../protocol.ts'
 
 /* A read asks the database once or a few times over; the pool of a pod has ten connections. */
@@ -52,6 +54,9 @@ function pass(): void {
 
 export default defineMiddleware(async (event, next) => {
   if (!event.req.headers.has(REREAD_HEADER)) return next()
+  /* The change was told as soon as it was committed, by whichever pod: this one may still hold the old row. Before the line and not after it:
+     whatever comes later sends a mark of its own. */
+  await realtime.caughtUp()
   if (!(await turn(event.req.signal))) return new Response(null, { status: GONE })
   try {
     return await next()

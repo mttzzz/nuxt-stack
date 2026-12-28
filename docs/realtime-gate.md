@@ -107,6 +107,13 @@ portal or 40 MiB for all, so 128 MiB of `maxmemory` is enough for two gates. A p
 - 100 messages and 1,000 circles in a call, 4 KB a message, 1 MB a body, 200 circles in a pass: 413.
 - Calls of a portal, per gate process: 1,000 units a second, five times as many at once. A publication costs one for each circle and one for every 10 connections that
   hear it. Passes, positions and presence have a bucket of their own, so a loop that publishes leaves people their passes. Above it 429 with `retry-after`.
+- **What goes to `all` always gets through**, unless the portal is in a loop of just that: a call whose messages all go to `all` has a bucket of its own and is not
+  refused for the memory. It stands for whatever was refused.
+- Of the memory a call to more than 50 circles may take 80 %, so that a bulk leaves room for small changes. A portal of 2,000 people has room for a bulk to each of
+  them every 40 seconds, per gate; beyond that everybody is told. More: `GATE_LIMITS=my-app:kept=20`.
+- A call repeated with its `key` within a minute costs a tenth of the units and no memory.
+- **Time.** An answer of Centrifugo is waited for up to 2 s; after 0.4 s of silence a second attempt goes beside the first. The portal waits for the gate 2.5 s.
+  Longer is a loss, repeated with the same `key`.
 - A publication with a `key` is written once in five minutes, however often it is repeated; without one it may come twice when a node dies.
 - History: `all`, `user`, `session`, `group` keep 100 messages for 5 minutes, `item` none. A person has 20 connections on a node, a node 5,000.
 

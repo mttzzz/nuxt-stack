@@ -8,6 +8,7 @@ import { rootCauseMessage } from '../../postgres/root-cause.ts'
 import { createLogger } from '../../sentry/runtime/logger.ts'
 import { createLogThrottle } from '../../sentry/runtime/utils/log-throttle.ts'
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
+import { CALL_MS, PASS_HELD_MS, PASS_MS } from '../patience.ts'
 import { isOpenItems } from '../protocol.ts'
 import { spareIdOf } from './bulk.ts'
 import { type ChangesMessage, type Fate, idsByTable, type LogRow, mergeChanges, type Reason } from './merge.ts'
@@ -31,10 +32,6 @@ const BUSY_MS = 50
 const WAKE_GAP_MS = 20
 const FAILED_MS = 500
 const FAILED_MAX_MS = 5_000
-/* A pass: what it says, then the marks to everybody instead of what was not taken. Whoever holds it for longer than the last number is frozen. */
-const MARKS_MS = 2_500
-const PASS_MS = 7_500
-const PASS_HELD_MS = 10_000
 
 /* THE PRICE OF WHAT IS TOLD, in circles. The gate gives a portal a thousand a second and five seconds of them at once; the rest of that is for
    `tell` and for those who hear. A bulk passes at once, one bulk after another waits, and what comes meanwhile joins it: refused by the gate,
@@ -303,7 +300,7 @@ export function createChanges<List extends Tables>({
       everybody(t, 'full')
       return { to: ['all'], frame: { t }, key: `${first!.key}*` }
     })
-    const known = again.length > 0 ? await publishing(again, MARKS_MS) : []
+    const known = again.length > 0 ? await publishing(again, CALL_MS) : []
     if (said.has('lost') || known.includes('lost') || known.includes('full'))
       throw new Error('the gate has not taken them')
   }

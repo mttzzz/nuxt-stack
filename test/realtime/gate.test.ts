@@ -375,7 +375,8 @@ test('Valkey keeps what the gate counts', async () => {
   const [one, busy] = [crypto.randomUUID(), crypto.randomUUID()]
   const frame = { t: 'claims', d: { ids: [crypto.randomUUID()] } }
   const payload = JSON.stringify(frame).length
-  await ask(kit, 'publish', { messages: [{ to: [`group/${one}`], frame }] })
+  /* As every message of a portal does, it has a key. */
+  await ask(kit, 'publish', { messages: [{ to: [`group/${one}`], frame, key: crypto.randomUUID() }] })
   for (let at = 0; at < 3; at += 1) {
     await ask(kit, 'publish', { messages: Array.from({ length: 50 }, () => ({ to: [`group/${busy}`], frame })) })
   }
@@ -384,12 +385,12 @@ test('Valkey keeps what the gate counts', async () => {
     [busy, 150],
   ] as const) {
     let bytes = 0
-    for (const key of await redis.keys(`*group:my-app.${name}`))
+    for (const key of await redis.keys(`*group:my-app.${name}*`))
       bytes += Number(await redis.send('MEMORY', ['USAGE', key]))
     const limits = createLimits()
     limits.keep(
       'my-app',
-      Array.from({ length: count }, () => ({ channel: name, payload, hasHistory: true, hasKey: false })),
+      Array.from({ length: count }, () => ({ channel: name, payload, hasHistory: true, hasKey: count === 1 })),
     )
     /* Never less than there is, and not much more. */
     expect(limits.kept().get('my-app')! / bytes).toBeWithin(1, 1.5)

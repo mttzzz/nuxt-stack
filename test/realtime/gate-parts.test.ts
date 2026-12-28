@@ -70,12 +70,12 @@ describe('what Valkey has to keep', () => {
   test('a portal over its share is refused, its neighbour is not, and after five minutes it may again', () => {
     setSystemTime(new Date('2026-01-01T00:00:00Z'))
     const limits = createLimits()
-    /* 1.7 KB for a channel with one message: 6,300 of them are 10 MiB. */
-    expect(limits.keep('my-app', messages(6000))).toBe(true)
+    /* 1.7 KB for a channel with one message: 5,000 of them are the 8 MiB of the ten that a bulk may take. */
+    expect(limits.keep('my-app', messages(4800))).toBe(true)
     expect(limits.keep('my-app', messages(8000))).toBe(false)
-    expect(limits.keep('other', messages(6000))).toBe(true)
+    expect(limits.keep('other', messages(4800))).toBe(true)
     setSystemTime(new Date('2026-01-01T00:05:01Z'))
-    expect(limits.keep('my-app', messages(6000))).toBe(true)
+    expect(limits.keep('my-app', messages(4800))).toBe(true)
     expect(limits.kept().get('other')).toBe(0)
   })
 
@@ -92,7 +92,7 @@ describe('what Valkey has to keep', () => {
     expect(limits.keep('my-app', messages(10_000, { hasHistory: false }))).toBe(true)
     expect(limits.kept().get('my-app') ?? 0).toBe(0)
     limits.keep('my-app', messages(1000, { hasHistory: false, hasKey: true }))
-    expect(limits.kept().get('my-app')).toBe(150_000)
+    expect(limits.kept().get('my-app')).toBe(200_000)
   })
 
   test('a portal named in the settings has limits of its own', () => {
@@ -109,7 +109,7 @@ describe('what Valkey has to keep', () => {
 
   test('all together have a limit too', () => {
     const limits = createLimits()
-    const answers = ['a', 'b', 'c', 'd', 'e'].map((portal) => limits.keep(portal, messages(6000)))
+    const answers = ['a', 'b', 'c', 'd', 'e'].map((portal) => limits.keep(portal, messages(4800)))
     expect(answers).toEqual([true, true, true, true, false])
   })
 })
