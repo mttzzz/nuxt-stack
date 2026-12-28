@@ -1,9 +1,10 @@
 /* HOW MUCH A PORTAL MAY: the work of Centrifugo is one for all portals, and so is the memory of its Valkey. */
 
-/* What Centrifugo does for a call, in publications: one for each channel, and one for every 50 connections that hear it. */
+/* What Centrifugo does for a call, in publications: one for each channel, and one for every 10 connections that hear it:
+   a node hands out some 100,000 frames a second, and a message to everybody is mostly that. */
 const RATE_PER_SECOND = 1000
 const BURST = 5000
-export const HEARD_PER_UNIT = 50
+export const HEARD_PER_UNIT = 10
 
 /* Of this process, and there are two of them. */
 const KEPT_OF_PORTAL_MAX = 10 * 1024 * 1024
