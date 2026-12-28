@@ -3,6 +3,7 @@
 With `stack.realtime` every query on a signed-in person's screen is read again when a row it is made of changes, whoever has changed it: a page, a job, a
 migration, SQL by hand. The project says once per table who may hear of a row, and once per query which tables it is made of. The gate and Centrifugo are one for
 all portals ([realtime-gate.md](realtime-gate.md)); this page is the portal's side.
+What all this does and costs is seen in Grafana: [realtime-metrics.md](realtime-metrics.md).
 
 ## What people get
 
@@ -196,12 +197,10 @@ A change or a message goes to **circles** of people; a tab hears the circles it 
   records: it needs a circle of its own, `group/staff` above.
 - **The narrowest circle:** `all` is for what is on everybody's screen and changes rarely (`watch` may answer `['all']` for a dictionary).
 - **Build circles from ids, never from names people type** (latin letters, digits and `_ . ~ / -`, up to 128): «two words» gives no circle, so nobody hears of
-  its rows, and the log says so; a slug `staff` is worse, its members join `group/staff`. A message carries ids, not rows: the read goes through your own checks.
-- Circles are those of the moment the pass was given (up to 10 minutes): a watched table of rights changes screens, not the circles of a live connection. **After a
-  change of rights** call `realtime.move(id, { join: ['group/partner-7'], leave: ['group/partner-3'] })`, which changes them without a break, or `realtime.end(id)`,
-  which closes the connections; they come back with a new pass if there is a session, read past Better Auth's `cookieCache`.
-- **Where sessions end, call `end`:** `onEnded: ({ userId, sessions }) => realtime.end([userId, ...sessions.map((one) => one.userId)])` of `createSessions`, and
-  Better Auth's `databaseHooks.session.delete.after`. In an «enter as» visit the tab hears what the person seen hears, and does not count for `isPresent`.
+  its rows, and the log says so; a slug `staff` is worse, its members join `group/staff`. A message carries ids, not rows: the read goes through your own checks
+  ([pushes](#pushed-rows-pushedon) are the exception).
+- **A connection keeps the circles of its pass**, so say [when rights change](#when-rights-change) and when sessions end. In an «enter as» visit the tab hears what
+  the person seen hears, and does not count for `isPresent`.
 
 ### What a change says
 
@@ -225,6 +224,26 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
   `circles`, and their `changed` is not needed. `/avatars` says nothing by itself: ``changed: (owner) => realtime.tell(`user/${owner}`, 'profile')``, with
   `profile: Changed` in `Topics`. A portal that watches no table of its own calls `realtimeSchema()` without `tables` and leaves `tables` and `db` out.
 
+## When rights change
+
+A tab hears the circles of the moment its pass was given, up to 10 minutes, with the ids and the data of a `Told` they bring: a watched table of rights changes what
+screens show, not who hears them. So the code that changes a right or ends a session says so, after the commit:
+
+- **The person moves** (another office, role, partner): `realtime.move(id, { join: ['group/partner-7'], leave: ['group/partner-3'] })`, without a break.
+  `leave: ['item/claims/17']` takes an open record away.
+- **Anything else:** `realtime.end(id)` closes the person's connections; they come back with a new pass if there is a session, read past Better Auth's `cookieCache`.
+- **Where sessions end, call `end`:** `onEnded: ({ userId, sessions }) => realtime.end([userId, ...sessions.map((one) => one.userId)])` of `createSessions`, and
+  Better Auth's `databaseHooks.session.delete.after`.
+
+[Pushes](#pushed-rows-pushedon) bring rows too, and after a right is lost they are heard for:
+
+| What has happened                                                   | Rows still heard for                                   |
+| ------------------------------------------------------------------- | ------------------------------------------------------ |
+| `move` out of the circle of the `scope`, or `end`                   | under 0.3 s                                            |
+| the same, with a pass for the channel on its way                    | up to 3 s after `move`, 6 s after `end`                |
+| no call (a row of rights edited by hand), or the gate killed then   | up to 60 s: the tab asks for a new pass and is refused |
+| no call, and the page altered so that it does not leave the channel | up to 97 s: Centrifugo cuts it off                     |
+
 ## Queries name their tables
 
 | `meta.live`                | The query is read again after                              |
@@ -245,9 +264,9 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
 
 - The wrappers of `/access` and `defineLiveRead` say the rest; after another handler it is half a second. Who has just written something or just come back does not
   wait. A hidden tab reads when shown. A read in flight is repeated after it. While a mutation with `onMutate` runs, nothing is read over what it shows.
-- A caused read carries `x-realtime-read: 1` and goes past the browser's cache. A pod runs three at once, and one more that is dearer than 200 ms; the rest wait
-  in order, and an ordinary request never waits behind them. The header goes on what `queryFn` sends at once: a request after an awaited one counts as ordinary.
-  Pass `signal`.
+- A caused read carries `x-realtime-read: 1` and goes past the browser's cache. A pod runs three at once, no more than one of them dearer than 200 ms; the rest
+  wait in order, and an ordinary request never waits behind them. The header goes on what `queryFn` sends at once: a request after an awaited one counts as
+  ordinary. Pass `signal`.
 
 **Only what has changed travels.** A read of a live query names the state the tab has (`x-realtime-state`), and the server answers «the same» (204), the difference
 or the whole. `queryFn` gets the whole answer as ever. This saves traffic, not the query.
@@ -306,9 +325,9 @@ export default defineLiveRead({
 
 - **`scope` is whose answer it is:** all with the same one and the same address share a run. It is the circle that may see the rows, by default `user/<id>`, made
   of the session and the parameters alone (no `await`), and asked before the run and after it, so it may refuse too, with `authorize`.
-- **`read` does not get the person,** so an answer that depends on him does not compile. `own` adds fields beside the shared ones, never into the rows: the page
-  joins them in `select`.
-- **`db` of a run is one snapshot, read only.** Helpers take it as a parameter. A write inside fails with the name of the route. A run is given up after 30 s.
+- **`read` does not get the person,** so an answer that depends on him does not compile: a right that changes what is shown belongs into `scope`. `own` adds fields
+  beside the shared ones, never into the rows: the page joins them in `select`.
+- **`db` of a run is one snapshot, read only.** Helpers take it as a parameter. A write inside fails with the name of the route.
 
 **Lists of one's own** take `readMany: ({ db, scopes, query }) => Map<scope, answer>` in place of `read` and `own`: up to a hundred scopes with one statement
 (`inArray(claims.managerId, scopes.map((scope) => nameIn(scope)))`), and every scope asked for is in the map, with an empty answer if need be.
@@ -375,7 +394,52 @@ export default defineLiveRead({
 })
 ```
 
-<!-- pushes -->
+## Pushed rows: `pushedOn`
+
+**An option for one or two boards** that many people look at with the same rows; everything else keeps to reads. After a change the pod runs the query once and sends
+its tabs the difference, and nobody reads. Measured with 1,500 tabs on one board and a change a second: the new row is on the screen in 0.19 s instead of 0.64 s
+(median), the database has 0.4 connections busy instead of 2.7, and there are no reads instead of 1,300 a second. For groups of thirty the gain is smaller.
+
+**The price: rows travel in messages,** so a right is cut as fast as the channel is left: in under 0.3 s by `move`, in up to 60 s when it is taken away without it
+([When rights change](#when-rights-change)). At ten changes a second it also sends more than reading does: 11 MB a tab an hour against 7. **A portal whose rows are
+personal or secret does not use it.**
+
+```ts
+// server/api/claims/board.get.ts
+import { defineLiveRead } from '@mttzzz/nuxt-stack/realtime/read'
+import { z } from 'zod'
+
+import { viewAllClaims } from '#shared/utils/abilities/claims'
+
+import { claims } from '../../db/schema'
+import { db } from '../../utils/db'
+
+export default defineLiveRead({
+  db,
+  access: viewAllClaims,
+  query: z.object({ page: z.coerce.number().default(0) }),
+  scope: () => 'group/staff' as const,
+  pushedOn: ['claims'],
+  read: async ({ db, query }) => ({
+    rows: await db
+      .select({ id: claims.id, partnerId: claims.partnerId })
+      .from(claims)
+      .orderBy(claims.id)
+      .limit(50)
+      .offset(50 * query.page),
+  }),
+})
+```
+
+- **`pushedOn` names the tables `read` asks,** as in `defineTables`, and `watch` of each names the circle of `scope` (or `all`): a change told to other circles alone
+  is not pushed. A name that is not watched (a table with a sentence, a topic) leaves the endpoint without pushes, and the log says so.
+- **The circle is the whole right:** the rows go to everybody in it. No `own` and no `readMany`, and a `scope` that looks at `query` fails the request. What is
+  personal is a query of its own.
+- **It happens** from ten people reading one query in a pod until fewer than five are left, never for a query dearer than 200 ms; a difference over 4 KB is read.
+- **Messages of changes stay the truth.** A tab that hears of one and gets no push that has seen it reads by itself: after the pause between two pushes (0.1 s for a
+  cheap query, 0.3 s with 1,500 readers) plus half a second and twice the price of the query (1.5 s beside the pause at most). So a dead pod, a silent gate or a lost
+  push cost that wait.
+- **The tab needs nothing:** the answer names the channel (`x-realtime-channel`), and a hidden tab leaves it.
 
 ## Notices, topics and unread counts
 
@@ -468,7 +532,6 @@ Views count, and a killed inspection leaves no change behind. A busy machine mak
 | History of a circle                              | 100 messages, 5 minutes; `item` none                    | the screen is read again              |
 | Ids in a message; rows of a statement by id      | 50 a circle and 4 KB; 200                               | no ids; the circles stay              |
 | Different values or circles of a pass; messages  | 2,000; 200 of one table                                 | to `all`; one without ids             |
-| Reads caused by changes, at once in a pod        | 3, and 1 dearer than 200 ms                             | they wait in line                     |
 | A run of `defineLiveRead`                        | 30 s; 100 scopes of `readMany`                          | 503; the next run                     |
 | An answer sent by difference; states a pod keeps | 300 to 1,000,000 characters; 5,000 for an hour          | the whole answer                      |
 

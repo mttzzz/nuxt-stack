@@ -124,8 +124,6 @@ portal or 40 MiB for all, so 128 MiB of `maxmemory` is enough for two gates. A p
 
 The gate shows its own numbers and those the portals and their tabs hand over: [realtime-metrics.md](realtime-metrics.md), with the dashboard and the alerts.
 
-<!-- metrics -->
-
 ## Tests and `nuxt dev`
 
 ```ts
