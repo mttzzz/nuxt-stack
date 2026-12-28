@@ -8,6 +8,13 @@
   The browser draws it sixty times a second for as long as it is on the screen: a shimmer by `background-position` in a menu took a quarter
   of a slow computer on every page. Move a veil by `transform` instead.
 - «подпись усечена» judges the words, not the box: a veil or a badge drawn over a caption is not a cut caption.
+- `/profile`: a failure that heals by itself no longer takes the focus to its tile. It goes there only from «Повторить», focused or pressed:
+  one who only read the page got a focus ring out of nowhere, and Space opened the section instead of scrolling. The same in the chat.
+- `/profile`: words of a failure given for the opened section alone no longer stay on the tile, beside the strip, once it is closed.
+- `/voice`: what a portal calls on every page (`seedVoice`, `voiceKeys`, `openVoice` of `/voice/client`) no longer brings the reading of
+  the summary and vue-query's observer into the entry chunk. A portal with `stack.voice` that seeds the summary from a plugin downloads
+  about 2 KB less (brotli) on every page, the sign-in page among them.
+- `/voice/announcement`: a layout that announces no longer takes the calls of the feed, the inbox and the launches with it, about 2 KB less on every page with the menu.
 
 ## 3.23.1
 
