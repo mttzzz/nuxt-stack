@@ -1342,6 +1342,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await dialog().waitFor({ state: 'detached' })
       await until(() => words.count(), 0)
       expect(await tile('notify').getByRole('status').count()).toBe(1)
+      /* WebKit tells an observer the size of new content before it has applied the container query of the tile (68 px, then 128 in the same
+         frame), and calls its own second look an error. */
+      if (engine === 'webkit') failures = failures.filter((message) => !message.startsWith('ResizeObserver loop'))
     })
 
     test('words the tile has said stay through an attempt that its section is closed in', async () => {
