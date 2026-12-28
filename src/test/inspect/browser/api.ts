@@ -45,8 +45,6 @@ export interface LiveRead {
   /** Its key as JSON. */
   key: string
   live: (string | [table: string, id: string])[]
-  /** How many times it has been answered. */
-  answers: number
   /** A message has marked it, and it will be read again. */
   isMarked: boolean
 }

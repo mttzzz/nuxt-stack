@@ -371,7 +371,7 @@ same machine. The dev database needs the migrator step.
 | «таблица не названа в live»                   | the endpoint reads a watched table (a join, a view, a sub-query, a function) that the query does not name     |
 | «живая страница читает таблицу без сообщений» | the endpoint of a live query reads a table that `defineTables` excuses with a sentence; the finding quotes it |
 | «страница не узнаёт об изменении»             | a changed row changes the answer to the person, and their tab was not told: the circles of `watch` miss them  |
-| «страница услышала, но не перечитала»         | the message came and the query neither read nor marked its data stale                                         |
+| «страница услышала, но не перечитала»         | the message came, and the query neither marked its data stale nor was read because of a message               |
 | «вкладка не слушает живые сообщения»          | `provideRealtime` is called on no page                                                                        |
 
 - The database itself says which tables a query reads, so views and policies count; a function that builds SQL with `execute` goes to the notes of the JSON.
@@ -379,6 +379,8 @@ same machine. The dev database needs the migrator step.
   person sees it: one statement of the database makes that change and undoes it, so a killed or interrupted inspection leaves nothing behind. Sequences move on,
   the project's triggers run.
 - What differs between two reads with nothing changed (a time of the reading, a signed link) is left out when the answers are compared.
+- No time that has passed is an answer, so a busy machine makes the inspection slower, not blinder: «the tab has not heard» is said once a later message has
+  reached it, only a read with `x-realtime-read` counts as read again, and what could not be judged is a failure of the walk.
 - The first role of `roles` opens all pages, the others those without parameters. Notes are no findings: no row on the stand for a named table (seed one), a
   table named and never read. Not seen: the first row of its kind, reads past postgres.js, a page no link leads to (`params` names it).
 

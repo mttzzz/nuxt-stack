@@ -386,9 +386,10 @@ export function createRows(sql: Sql) {
      * transaction.
      */
     async mark(word: string): Promise<string> {
-      const [line] = await sql.unsafe<Array<{ tx: string }>>(`insert into ${LOG} (tab) values ($1) returning tx::text`, [
-        word,
-      ])
+      const [line] = await sql.unsafe<Array<{ tx: string }>>(
+        `insert into ${LOG} (tab) values ($1) returning tx::text`,
+        [word],
+      )
       return line!.tx
     },
 

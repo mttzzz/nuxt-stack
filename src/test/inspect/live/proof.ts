@@ -27,8 +27,10 @@ import { readTables, type Table } from './tables.ts'
 const CONNECT_MS = 20_000
 /* From the server's word that it has told to the frame in the tab: a tab that gets nothing for so long is not listening. */
 const HEARD_MS = 30_000
-/* What a tab does with a message it has got: no more than its own work. */
-const MARK_MS = 2_000
+/* A read of the page on its way. */
+const QUIET_MS = 2_000
+/* From a message to the read it causes: the pod may ask a tab to rest before it reads the same again. */
+const READ_MS = 10_000
 /* Other tabs of the walk touch rows, and this page reads again because of them. */
 const ALONE_MS = 30_000
 const UNTOLD = 'живые данные: сервер стенда не рассказывает об изменениях таблиц, смотрите его журнал'
@@ -53,6 +55,8 @@ interface Pair {
   asked: readonly Row[]
   /** Rows the tab was told of. */
   told: Set<Row>
+  /** When it heard of the first of them, in the order of the window. */
+  heardAt?: number
 }
 
 export interface LiveReport {
@@ -90,16 +94,22 @@ const wordOf = (part: LiveRead['live'][number]): string => (typeof part === 'str
 /** The key of a query, short enough for a line. */
 const nameOf = ({ key }: LiveRead): string => (key.length > 100 ? `${key.slice(0, 100)}…` : key)
 
-/** Has the tab heard of the row, and does the read name it? */
-const isToldOf = ({ heard }: InspectWindow, { live }: LiveRead, { table: { word }, id }: Row): boolean =>
-  heard.some(
-    (message) =>
-      message.word === word &&
-      (message.ids === undefined || id === undefined || message.ids.includes(id)) &&
-      live.some((part) =>
-        typeof part === 'string' ? part === word : part[0] === word && (id === undefined || part[1] === id),
-      ),
+/** Notes the row if the tab has heard of it and the read names it. */
+function noteTold({ heard }: InspectWindow, pair: Pair, row: Row): void {
+  const {
+    table: { word },
+    id,
+  } = row
+  const isNamed = pair.answer.read.live.some((part) =>
+    typeof part === 'string' ? part === word : part[0] === word && (id === undefined || part[1] === id),
   )
+  const message = heard.find(
+    (one) => one.word === word && (one.ids === undefined || id === undefined || one.ids.includes(id)),
+  )
+  if (!isNamed || message === undefined) return
+  pair.told.add(row)
+  pair.heardAt ??= message.at
+}
 
 /** `undefined`: the portal has no live messages, or its stand was not built by `defineTestStack`. */
 export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
@@ -130,7 +140,7 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
       responses.length = 0
       return window.call('rereadAlone', read.hash)
     }, ALONE_MS)
-    await until(window.isQuiet, MARK_MS)
+    await until(window.isQuiet, QUIET_MS)
     window.page.off('response', take)
     if (!isAlone) {
       const why = `не перечитать отдельно от других чтений за ${ALONE_MS / 1000} с`
@@ -240,9 +250,7 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
       ...new Map(same.flatMap(({ rows: own }) => own.map((row) => [JSON.stringify(row.json), row] as const))).values(),
     ])
     if (!(await touch(window, groups))) return false
-    for (const { answer, rows: own, told } of pairs) {
-      for (const row of own) if (isToldOf(window, answer.read, row)) told.add(row)
-    }
+    for (const pair of pairs) for (const row of pair.rows) noteTold(window, pair, row)
     /* A message that names no rows says nothing of which of them was heard: a row of each such table at a time. */
     const unnamed = new Set(window.heard.filter(({ ids }) => ids === undefined).map(({ word }) => word))
     const vague = pairs.filter(({ table, rows: own }) => unnamed.has(table.word) && own.length > 1)
@@ -263,9 +271,9 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
       const single = turns.map(([, row]) => [row])
       if (!(await touch(window, single))) return false
       for (const [key, { table }] of turns) {
-        for (const { answer, asked, told } of vague.filter((pair) => pair.table === table)) {
-          const row = asked.find(({ json }) => JSON.stringify(json) === key)
-          if (row && isToldOf(window, answer.read, row)) told.add(row)
+        for (const pair of vague.filter((one) => one.table === table)) {
+          const row = pair.asked.find(({ json }) => JSON.stringify(json) === key)
+          if (row) noteTold(window, pair, row)
         }
       }
     }
@@ -359,14 +367,22 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
       ).flat()
       /* What was told before this turn has arrived: the reads it caused are not reads of what follows. */
       if (pairs.length === 0 || !(await hasAll(window))) return
-      const before = new Map((await window.call('liveReads')).map((read) => [read.hash, read.answers]))
+      window.caused.length = 0
       if (!(await hear(window, pairs))) return
-      const awaited = new Set(pairs.filter(({ told }) => told.size > 0).map(({ answer }) => answer.read.hash))
+      /* A query that has heard either knows its data are old and reads in its time, or has read because of a message since. A read for
+         any other reason (its own, a return to the tab, a restored connection) says nothing of that. */
       const deaf = async (): Promise<LiveRead[]> =>
         (await window.call('liveReads')).filter(
-          ({ hash, answers: now, isMarked }) => awaited.has(hash) && !isMarked && now <= (before.get(hash) ?? 0),
+          ({ hash, isMarked }) =>
+            !isMarked &&
+            pairs.some(
+              ({ answer, heardAt }) =>
+                answer.read.hash === hash &&
+                heardAt !== undefined &&
+                !window.caused.some(({ url, at }) => at > heardAt && answer.urls.has(url)),
+            ),
         )
-      await until(async () => (await deaf()).length === 0, MARK_MS)
+      await until(async () => (await deaf()).length === 0, READ_MS)
       for (const read of await deaf()) {
         report.seen.push({ page, finding: ofRequest('страница услышала, но не перечитала', nameOf(read)) })
       }

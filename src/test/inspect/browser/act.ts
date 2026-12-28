@@ -337,9 +337,7 @@ export const liveReads: PageApi['liveReads'] = () =>
     )
     if (live.length === 0 || !isOnScreen(read)) return []
     const { queryHash: hash, queryKey, state } = read
-    return [
-      { hash, key: JSON.stringify(queryKey), live, answers: state.dataUpdateCount, isMarked: state.isInvalidated },
-    ]
+    return [{ hash, key: JSON.stringify(queryKey), live, isMarked: state.isInvalidated }]
   })
 
 export const rereadAlone: PageApi['rereadAlone'] = async (hash) => {

@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Browser, BrowserContext, BrowserContextOptions, Page, Route } from '@playwright/test'
 
+import { REREAD_HEADER } from '../../realtime/protocol.ts'
 import type { Finding, PageApi } from './browser/api.ts'
 import { axeCode, browserCode, call } from './page.ts'
 import type { Photograph } from './pictures.ts'
@@ -56,6 +57,8 @@ export interface WindowOptions {
 export interface Heard {
   word: string
   ids: readonly string[] | undefined
+  /** Its place in the order of what the window has heard and what it has asked for because of that. */
+  at: number
 }
 
 export interface InspectWindow {
@@ -67,6 +70,8 @@ export interface InspectWindow {
   faults: Faults
   /** Messages about tables since the connection. */
   heard: Heard[]
+  /** Reads a message has caused: the tab marks them so. A read for any other reason is not here. */
+  caused: { url: string; at: number }[]
   /** The connection to the live messages is there. */
   isConnected: () => boolean
   /** As `ready`; with `isReady: false` it waits for nothing and answers `false`. */
@@ -167,6 +172,8 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
   })
 
   const heard: Heard[] = []
+  const caused: InspectWindow['caused'] = []
+  let order = 0
   let isConnected = false
   page.on('websocket', (socket) => {
     if (!new URL(socket.url()).pathname.endsWith('/connection/websocket')) return
@@ -175,7 +182,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
         const { connect, push }: ServerFrame = JSON.parse(line)
         if (connect) isConnected = true
         const frame = push?.pub?.data
-        if (frame?.t !== undefined) heard.push({ word: frame.t, ids: frame.d?.ids })
+        if (frame?.t !== undefined) heard.push({ word: frame.t, ids: frame.d?.ids, at: (order += 1) })
       }
     })
     socket.on('close', () => {
@@ -188,6 +195,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
   page.on('request', (request) => {
     /* A stream of events never ends. */
     if (request.resourceType() !== 'eventsource') waiting.add(request)
+    if (request.headers()[REREAD_HEADER] !== undefined) caused.push({ url: request.url(), at: (order += 1) })
   })
   page.on('requestfinished', (request) => void waiting.delete(request))
   page.on('requestfailed', (request) => void waiting.delete(request))
@@ -246,6 +254,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     complaints,
     faults: {},
     heard,
+    caused,
     isConnected: () => isConnected,
     ready,
     isQuiet: () => waiting.size === 0,
