@@ -47,7 +47,9 @@ test('a message goes to its circles with the key of the portal, and is counted f
   void realtime.tell('all', 'settings')
   await realtime.idle()
 
-  expect(gate.requests).toEqual([
+  /* Two calls at once arrive in any order. */
+  const isToAll = ({ body }: (typeof gate.requests)[number]): number => Number(body.messages[0].to[0] === 'all')
+  expect(gate.requests.toSorted((one, other) => isToAll(one) - isToAll(other))).toEqual([
     {
       call: 'publish',
       key: 'Bearer key-of-a-test',
