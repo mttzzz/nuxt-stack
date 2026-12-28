@@ -463,6 +463,21 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(names(await tab.reads()).filter((name) => name !== 'countries')).toEqual(['claims'])
     })
 
+    test('the network is back after the page has stopped waiting for it: nothing is read twice', async () => {
+      const tab = await open()
+      await tab.context.setOffline(true)
+      await tab.turns('dialing')
+      await stand.publish('group/team', { t: 'claims' })
+      await Bun.sleep(3500)
+      await tab.forget()
+      await tab.context.setOffline(false)
+      await tab.turns('live')
+      await Bun.sleep(1500)
+      const reads = names(await tab.reads()).filter((name) => name !== 'countries')
+      expect(reads).toContain('claims')
+      expect(reads).toEqual([...new Set(reads)])
+    })
+
     test('the gate and Centrifugo are down: the person sees nothing of it', async () => {
       stand.network.passStatus = 503
       const tab = await open({ isOn: false })
