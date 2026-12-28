@@ -30,7 +30,7 @@ interface Command {
 }
 
 function start({ delay = 0, limits = '' } = {}) {
-  const state = { delay, isCountSilent: false }
+  const state = { delay, isCountSilent: false, isRefusing: false }
   const written = new Map<string, number>()
   const batches: Command[][] = []
   const server = Bun.serve({
@@ -43,6 +43,7 @@ function start({ delay = 0, limits = '' } = {}) {
         if (channels) return { channels: { channels: { 'all:my-app': { num_clients: 2_000 } } } }
         if (!broadcast) return { info: { nodes: [1] }, history: { offset: 1, epoch: 'e' } }
         const responses = broadcast.channels.map((channel) => {
+          if (state.isRefusing) return { error: { code: 100, message: 'internal server error' } }
           const name = `${channel} ${broadcast.idempotency_key ?? crypto.randomUUID()}`
           written.set(name, 1)
           return { result: { offset: 1, epoch: 'e' } }
@@ -196,4 +197,27 @@ describe('a share that is used up', () => {
     expect(bulks).toBeGreaterThanOrEqual(8)
     expect(limits.keep('my-app', calls[0]!.slice(0, 10))).toBe(true)
   })
+})
+
+test('the metrics: a repeat by its key is neither a second publication nor a second loss, whatever became of the first', async () => {
+  const { gate, state, publish } = start()
+  const seen = async (name: string): Promise<number> => {
+    const line = new RegExp(`^realtime_gate_${name}_total\\{portal="my-app"[^}]*\\} (?<n>\\d+)$`, 'mu')
+    return Number(line.exec(await gate.metrics())?.groups?.n ?? 0)
+  }
+  const now = async (): Promise<number[]> => [await seen('published'), await seen('delivered'), await seen('lost')]
+  /* The answer was lost on the way, and it comes again. */
+  await publish(['all'], 'k1')
+  await publish(['all'], 'k1')
+  expect(await now()).toEqual([1, 2_000, 0])
+  state.isRefusing = true
+  await publish(['group/a', 'group/b'], 'k2')
+  await publish(['group/a', 'group/b'], 'k2')
+  expect(await now()).toEqual([1, 2_000, 2])
+  state.isRefusing = false
+  await publish(['group/a', 'group/b'], 'k2')
+  await publish(['group/a', 'group/b'], 'k2')
+  expect((await now())[2]).toBe(2)
+  const text = await gate.metrics()
+  expect(text).toMatch(/^realtime_gate_published_total\{portal="my-app",kind="group",topic="claims"\} 2$/mu)
 })

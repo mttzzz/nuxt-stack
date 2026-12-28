@@ -48,7 +48,8 @@ COPY centrifugo.json /centrifugo/config.json
 - `/health/ready` of the gate turns true after the first good answer of Centrifugo (address, key and Valkey are right) and does not turn false when Centrifugo fails
   later. After SIGTERM it is false at once; the gate answers for 3 s more and finishes the calls under way.
 - A node of Centrifugo waits for Valkey up to a minute at the start.
-- **The gate goes out before the portals** that need something new from it: `/v1` only grows.
+- **The gate and Centrifugo go out before the portals** that need something new from them: `/v1` only grows, and a tab takes 20 s of silence for a dead
+  connection, so a Centrifugo without the `ping_interval` of `centrifugo.json` has every idle tab connect anew at every ping.
 - A rollout of Centrifugo sends half of all sockets back, twice in a row: not with every tag of the package.
 
 ## What a portal needs from the cluster
@@ -112,25 +113,20 @@ portal or 40 MiB for all, so 128 MiB of `maxmemory` is enough for two gates. A p
 - Of the memory a call to more than 50 circles may take 80 %, so that a bulk leaves room for small changes. A portal of 2,000 people has room for a bulk to each of
   them every 40 seconds, per gate; beyond that everybody is told. More: `GATE_LIMITS=my-app:kept=20`.
 - A call repeated with its `key` within a minute costs a tenth of the units and no memory.
+- `item/<kind>/*` in `to` is every record of the kind that somebody has open, for a mark without `d`. The gate asks Centrifugo who has; when it cannot know,
+  or there are over 1,000, the message goes to `all`.
 - **Time.** An answer of Centrifugo is waited for up to 2 s; after 0.4 s of silence a second attempt goes beside the first. The portal waits for the gate 2.5 s.
   Longer is a loss, repeated with the same `key`.
 - A publication with a `key` is written once in five minutes, however often it is repeated; without one it may come twice when a node dies.
 - History: `all`, `user`, `session`, `group` keep 100 messages for 5 minutes, `item` none. A person has 20 connections on a node, a node 5,000.
 
-## Metrics of the gate, `/metrics`
+## Metrics, `/metrics`
 
-| Metric                                | Labels             | Meaning                                                                                     |
-| ------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------- |
-| `realtime_gate_published_total`       | `portal`           | publications written, one for each channel                                                  |
-| `realtime_gate_lost_total`            | `portal`           | publications that Centrifugo has not confirmed                                              |
-| `realtime_gate_refused_total`         | `portal`, `reason` | calls refused: `key` (no portal), `pair`, `shape`, `size`, `rate`, `memory`, `path`         |
-| `realtime_gate_call_duration_seconds` | `portal`, `call`   | histogram of the calls whose body was read                                                  |
-| `realtime_gate_kept_bytes`            | `portal`           | what the portal's publications of five minutes take in Valkey, by the count of this process |
-| `realtime_gate_centrifugo_up`         |                    | the last call or probe was carried out                                                      |
+The gate shows its own numbers and those the portals and their tabs hand over: [realtime-metrics.md](realtime-metrics.md), with the dashboard and the alerts.
 
-Worth an alert: `centrifugo_up` at 0 for a minute; `lost` growing; `refused` with `rate` or `memory`: a portal in a loop, or one that has outgrown its share.
+<!-- metrics -->
 
-## The real thing in tests
+## Tests and `nuxt dev`
 
 ```ts
 // test/realtime-kit.ts
@@ -150,3 +146,52 @@ export async function withRealtime(work: (gate: string, url: string, key: string
 
 `kit.nodes[0].kill()` and `.start()` take a node away and bring it back, `kit.gateProcess` is the gate. The program is fetched from its release once, checked by
 sha256, into `~/.cache/nuxt-stack`; linux x64 only.
+
+In `nuxt dev` there is no gate. To have one, start it beside the dev server of a portal:
+
+```ts
+// scripts/realtime-dev.ts
+import { startRealtime } from '@mttzzz/nuxt-stack/realtime/gate/kit'
+
+const key = crypto.randomUUID()
+const kit = await startRealtime({ portals: { 'my-app': key } })
+const dev = Bun.spawn(['bun', 'run', 'dev'], {
+  env: { ...process.env, REALTIME_GATE_URL: kit.gate, REALTIME_GATE_KEY: key, NUXT_PUBLIC_REALTIME_URL: kit.url },
+  stdio: ['inherit', 'inherit', 'inherit'],
+})
+await dev.exited
+await kit.stop()
+```
+
+The dev server has no `/connection/*`, so the tab goes to the kit itself: add `runtimeConfig: { public: { realtimeUrl: '' } }` to the config and give `provideRealtime` the second argument
+`{ url: useRuntimeConfig().public.realtimeUrl || undefined }`. `kit.url` listens on `127.0.0.1`. The dev database needs the migrator step.
+
+## Without the package
+
+A caller in another language needs its key and `POST <gate>/v1/<call>`. The circles are those of [realtime.md](realtime.md#tables-and-circles-who-hears-what); the gate puts them into the area of the portal whose key
+came. An id is a string. `Content-Type` is not looked at.
+
+```sh
+# A message to circles: `t` the topic, `d` its data, up to 4 KB together. A repeat with the same `key` within five minutes is written once.
+curl "$GATE/v1/publish" -H "Authorization: Bearer $KEY" -d '{"messages":[{"to":["user/17","group/moscow"],"frame":{"t":"orders","d":{"ids":["42"]}},"key":"order-42-paid"}]}'
+# {"published":[{"offset":1,"epoch":"TYpw"}]}   for each message; false: not written, say it again with the same key
+# A pass for a tab or a socket of your own: it hears these circles. `seconds`: up to 3600.
+curl "$GATE/v1/token" -H "Authorization: Bearer $KEY" -d '{"user":"17","circles":["all","user/17","group/moscow"],"seconds":600}'
+# {"token":"eyJ…"}
+# Has the person a connection open?
+curl "$GATE/v1/present" -H "Authorization: Bearer $KEY" -d '{"user":"17"}'
+# {"isPresent":false}
+# The session has ended or the rights have changed: every connection of the person is closed with the code 3014 and comes back for a new pass.
+curl "$GATE/v1/disconnect" -H "Authorization: Bearer $KEY" -d '{"user":"17"}'
+# {"ok":true}
+```
+
+Also `itemToken` (`{ user, circle: "item/claims/17", seconds }` → `{ token, channel }`, a pass to join one record), `positions` (`{ circles }` → where each
+stands) and `move` (`{ user, join, leave }` → `{ ok: true }`). `publish` takes `item/claims/*` too, every record of the kind that somebody has open, for a mark
+without `d`.
+
+A refusal is a status with `{ message }`. 401, 403, 404, 413, 422: the call is wrong, do not repeat it. 429: over the limits, nothing written, wait as
+`retry-after` says. 5xx or silence: repeat with the same `key`; for `present` it is «not known», not «no».
+
+The connection: any SDK of Centrifugo to `wss://<portal>/connection/websocket` with the pass. Messages are publications of the channels `all:<portal>` and
+`<kind>:<portal>.<name>` with the frame `{ "t", "d", "n" }`, `n` being how many hear it; `t` of `@resync` means: read everything again.

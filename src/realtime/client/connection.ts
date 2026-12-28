@@ -16,8 +16,16 @@ import { isFields } from '../../errors/fields.ts'
 import { describeFailure, timeoutSignal } from '../../errors/index.ts'
 import { rememberSaid } from '../../errors/said.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
-import { channelOf, type Circle, circleOf, type RealtimeItemPass, type RealtimePass } from '../protocol.ts'
+import {
+  channelOf,
+  type Circle,
+  circleOf,
+  type RealtimeItemPass,
+  type RealtimePass,
+  REPORT_HEADER,
+} from '../protocol.ts'
 import type { Joined } from './proof.ts'
+import { createReport } from './report.ts'
 import type { Clock } from './rereads.ts'
 
 const logger = createLogger('realtime')
@@ -28,6 +36,8 @@ const CONNECT_MS = 20_000
 /* A live server answers in one round trip; a slow link is known by how long it took to connect. */
 const PROBE_MS = { min: 5000, max: 15_000 }
 const PASS_MS = 10_000
+/* A clock compared over a slower way than this says nothing about a message. */
+const COMPARED_MS = 2000
 /* In its last part a pass would expire on the way. */
 const USABLE = 0.95
 /* No first frame within 5 s of the handshake: the page was put to sleep in between. A time-out of ours, not a decision of the server. */
@@ -43,7 +53,8 @@ export interface ConnectionEvents {
   left: (circle: Circle) => void
   /** `kind/id`: the circle of an open record, joined or joined again. It keeps no history. */
   itemJoined: (item: string) => void
-  message: (circle: Circle, frame: unknown, offset: number | undefined) => void
+  /** `isMissed`: it was published while the tab was away. */
+  message: (circle: Circle, frame: unknown, offset: number | undefined, isMissed: boolean) => void
 }
 
 export interface Connection {
@@ -65,17 +76,26 @@ export interface Connection {
   heardAt: () => number
   /** When the last attempt began. */
   triedAt: () => number
+  /** How far the clock of the server is ahead of ours, give or take a half of the way there and back; `undefined`: not known. */
+  ahead: () => number | undefined
   close: () => void
 }
 
-type Request = <T>(url: string, options: { method?: 'POST'; body?: object; signal: AbortSignal }) => Promise<T>
+type Request = <T>(
+  url: string,
+  options: { method?: 'POST'; body?: object; headers?: Record<string, string>; signal: AbortSignal },
+) => Promise<T>
 /* Nuxt puts its `$fetch` into `globalThis`; the package has neither its auto-import nor its type. */
 const request: Request = (url, options) => (Reflect.get(globalThis, '$fetch') as Request)(url, options)
 
-async function ask<Pass extends RealtimePass>(path: string, item?: string): Promise<Pass> {
+async function ask<Pass extends RealtimePass>(
+  path: string,
+  { item, report }: { item?: string; report?: string } = {},
+): Promise<Pass> {
   try {
     const pass = await request<Pass | undefined>(`/api/realtime/${path}`, {
       ...(item !== undefined && { method: 'POST', body: { item } }),
+      ...(report && { headers: { [REPORT_HEADER]: report } }),
       signal: timeoutSignal(PASS_MS),
     })
     if (isFields(pass) && typeof pass.token === 'string') return pass
@@ -151,10 +171,22 @@ export function createConnection(
      by `setToken('')`: an attempt under way would go out without any pass, and the refusal to that is for good (3501). */
   let pass = { token: '', spentAt: 0 }
   let asked = 0
+  let ahead: number | undefined
+  const reporting = createReport()
   async function issue(): Promise<string> {
     asked += 1
     const own = asked
-    const { token, seconds } = await ask<RealtimePass>('token')
+    const report = reporting.take()
+    const askedAt = now()
+    const answer = await ask<RealtimePass>('token', { report }).catch((error: unknown) => {
+      reporting.putBack(report)
+      throw error
+    })
+    const { token, seconds } = answer
+    if (answer.now !== undefined && answer.took !== undefined) {
+      const way = now() - askedAt - answer.took
+      ahead = way >= 0 && way < COMPARED_MS ? answer.now + way / 2 - now() : undefined
+    }
     /* An answer that has been overtaken, or was given before the pass was dropped. */
     if (own === asked) pass = { token, spentAt: now() + seconds * 1000 * USABLE }
     return token
@@ -255,7 +287,7 @@ export function createConnection(
       if (items.has(item)) continue
       const circle = `item/${item}` as const
       const subscription = client.newSubscription(channelOf(portal, circle), {
-        getToken: async () => (await ask<RealtimeItemPass>('item', item)).token,
+        getToken: async () => (await ask<RealtimeItemPass>('item', { item })).token,
       })
       items.set(item, subscription)
       subscription.on(
@@ -267,7 +299,7 @@ export function createConnection(
       subscription.on(
         'publication',
         guarded(({ data, offset }) => {
-          events.message(circle, data, offset)
+          events.message(circle, data, offset, false)
         }),
       )
       subscription.subscribe()
@@ -305,7 +337,7 @@ export function createConnection(
         /* Among what was missed: the server has moved the connection the tab had, and this one was opened with the former pass. */
         if (isArriving) queueMicrotask(restart)
       }
-      events.message(circle, data, offset)
+      events.message(circle, data, offset, isArriving)
     }),
   )
 
@@ -327,11 +359,13 @@ export function createConnection(
     pause() {
       if (client.state === State.Disconnected) return
       isPaused = true
+      reporting.setAsleep(true)
       client.disconnect()
     },
     resume() {
       if (!isPaused) return
       isPaused = false
+      reporting.setAsleep(false)
       client.connect()
     },
     revive() {
@@ -346,7 +380,9 @@ export function createConnection(
     },
     heardAt: () => heardAt,
     triedAt: () => triedAt,
+    ahead: () => ahead,
     close() {
+      reporting.stop()
       client.removeAllListeners()
       client.disconnect()
     },

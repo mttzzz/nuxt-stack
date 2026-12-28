@@ -3,6 +3,8 @@
    A portal names CIRCLES of people (`user/17`, `group/moscow`), never channels. The gate turns a circle into a channel of
    that portal's own area (`user:my-app.17`), so a portal has no way to name another one's. */
 
+import type { Sum } from './sums.ts'
+
 /** `item`: whoever has the record open; joined and left by the tab. The rest is joined by the server at the connection. */
 export const CIRCLE_KINDS = ['all', 'user', 'session', 'group', 'item'] as const
 export type CircleKind = (typeof CIRCLE_KINDS)[number]
@@ -51,6 +53,8 @@ export type Frame =
       n?: number
       /** Set by `tell` when a `Told` goes to a list of circles: a tab that is in two of them applies it once. */
       i?: string
+      /** When it was committed, `Date.now()` of the server: on one message of a portal in ten seconds, to measure the way. */
+      s?: number
     }
   /** A publication was lost on the way: read again what is on the screen. */
   | { t: '@resync'; n?: number }
@@ -82,6 +86,8 @@ export interface GateCalls {
         frame: Frame
         /** The same key within five minutes is written once: a repeat after a lost answer. */
         key?: string | undefined
+        /** Milliseconds since the commit it tells of; just now when not said. */
+        age?: number | undefined
         /** Another portal's circles: only a pair named in the settings of the gate. */
         portal?: string | undefined
       }[]
@@ -105,20 +111,30 @@ export interface GateCalls {
   disconnect: { body: { user: string }; answer: { ok: true } }
   /** Live connections of the person are moved between circles, without a break. */
   move: { body: { user: string; join: readonly Circle[]; leave: readonly Circle[] }; answer: { ok: true } }
+  /** What a pod and its tabs have counted since the former call, by the table of `metrics.ts`: the gate alone is scraped. */
+  stats: { body: { sums: readonly Sum[] }; answer: { ok: true } }
 }
 
 /** On a read that a message has caused: such reads wait for each other on the server, and go past a cache. */
 export const REREAD_HEADER = 'x-realtime-read'
 
+/** What a tab has counted since the last time (`textOf` in `sums.ts`), beside its question for a pass. */
+export const REPORT_HEADER = 'x-realtime-report'
+
 /** On a read of a live query: the state of the answer the tab has, `none` when it has none. On the answer: what has come, `same`,
  *  `difference` or `whole`, and the state it leads to. */
 export const STATE_HEADER = 'x-realtime-state'
+/** The tab has no state yet and will come again. */
+export const NO_STATE = 'none'
 
 /** `GET /api/realtime/token` of a portal; 401 without a session, 204 where the portal has no gate: the tab stays off and does
  *  not ask again; 503 while the gate is silent: ask later. */
 export interface RealtimePass {
   token: string
   seconds: number
+  /** `Date.now()` of the server as it answered, and how many ms it had worked on it: the clock of a tab may be wrong by minutes. */
+  now?: number
+  took?: number
 }
 
 /** `POST /api/realtime/item` of a portal with `{ item: 'claim/17' }`; 403 when the person may not see the record. */

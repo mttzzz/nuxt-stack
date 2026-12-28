@@ -15,6 +15,7 @@ import type { Circle, Frame } from './protocol.ts'
 import type { RouteName } from './route-table.ts'
 import { createRoutes } from './routes.ts'
 import { createSender, logger } from './send.ts'
+import { count, everyDelivery, startStats } from './stats.ts'
 import type { Changed, RealtimePositions } from './types.ts'
 
 export type { Circle } from './protocol.ts'
@@ -123,6 +124,8 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
   const heard: Parameters<Changes['onRows']>[] = []
   let parts: readonly LivePart[] = []
   let changes: Changes | undefined
+  let stopStats: (() => Promise<void>) | undefined
+  let stopMeasuring: (() => void) | undefined
 
   /* The pass of a person is given without a circle that is none. */
   const joinable = (asked: readonly Circle[], where: string): Circle[] =>
@@ -221,29 +224,37 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
         (answer) => answer !== EXPIRED,
         () => false,
       )
-      if (!isFresh) forget()
+      if (isFresh) return
+      count('memory_drops', 1)
+      forget()
     },
 
     start(own = []) {
-      const isTold = gateFromEnv() !== undefined
-      if (!isTold) logger.info('живых сообщений нет: не задан REALTIME_GATE_URL')
+      const gate = gateFromEnv()
+      const isTold = gate !== undefined
+      if (isTold) stopStats = startStats(gate)
+      else logger.info('живых сообщений нет: не задан REALTIME_GATE_URL')
       parts = own
       const all: Tables = Object.assign({}, tables, ...parts.map((part) => part.tables))
       const on = db ?? parts[0]?.db
       if (!on) return
-      changes = createChanges({
+      const reader = (changes = createChanges({
         tables: all,
         db: on,
-        publish: isTold ? (messages, ms) => sender.deliver(messages, ms) : undefined,
-      })
+        publish: isTold ? (messages, ms, ages) => sender.deliver(messages, ms, ages) : undefined,
+      }))
       for (const [table, run] of heard) changes.onRows(table, run)
       /* Without a gate too: the log of changes is cleaned, and the memory of the pod hears of them. */
       changes.start()
-      if (isTold) void take(changes)
+      if (!isTold) return
+      stopMeasuring = everyDelivery(() => reader.measure())
+      void take(reader)
     },
 
     async stop() {
       await changes?.stop()
+      stopMeasuring?.()
+      await stopStats?.()
     },
 
     routes: createRoutes(items, circlesOf, sender),

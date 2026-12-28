@@ -18,7 +18,7 @@ import {
 import { createAudience } from './audience.ts'
 import { createCentrifugo, failureOf, Unreachable } from './centrifugo.ts'
 import { createLimits, HEARD_PER_UNIT } from './limits.ts'
-import { createMetrics } from './metrics.ts'
+import { createMetrics, createPeaks } from './metrics.ts'
 import type { Settings } from './settings.ts'
 
 const BODY_BYTES_MAX = 1024 * 1024
@@ -46,6 +46,12 @@ const VISIT = 'visit'
 
 /* The SDK comes back after it, drops its pass and its positions and asks for new ones. */
 const COME_BACK = { code: 3014, reason: 'new pass' }
+
+/* A message says when it was committed, so that a tab can tell how long the way was: thirteen digits for every tab, and enough so often. */
+const STAMP_MS = 10_000
+/* What Centrifugo puts around a frame in the socket, without the name of the channel: `{"push":{"channel":"…","pub":{"data":…,"offset":17}}}`. */
+const ENVELOPE_BYTES = 58
+const SUMS_MAX = 2000
 
 /* Held by the settings of Centrifugo, `client.token`. */
 const ISSUER = 'realtime-gate'
@@ -142,7 +148,10 @@ export function createGate(settings: Settings) {
   const { keys, pairs, tokenSecret } = settings
   const centrifugo = createCentrifugo({ url: settings.centrifugo, apiKey: settings.apiKey, nodes: settings.nodes })
   const audience = createAudience(centrifugo)
-  const metrics = createMetrics()
+  const metrics = createMetrics(keys.size)
+  const delivered = createPeaks()
+  const passes = createPeaks()
+  const stamped = new Map<string, number>()
   let hasAnswered = false
   const known = [...keys].flatMap(([portal, own]) => own.map((digest) => ({ portal, digest })))
   const limits = createLimits(settings.limits)
@@ -176,6 +185,32 @@ export function createGate(settings: Settings) {
     return `${body}.${new Bun.CryptoHasher('sha256', tokenSecret).update(body).digest('base64url')}`
   }
 
+  /** What a portal has written, by the kind of the circle; `heard`: connections of each channel. */
+  function countWritten(
+    portal: string,
+    { channels, topic, bytes }: { channels: readonly string[]; topic: string; bytes: number },
+    isWritten: (index: number) => boolean,
+    heard: ReadonlyMap<string, number> | undefined,
+  ): void {
+    const kinds = new Map<string, { written: number; delivered: number; bytes: number }>()
+    for (const [index, channel] of channels.entries()) {
+      if (!isWritten(index)) continue
+      const kind = channel.slice(0, channel.indexOf(':'))
+      const sum = kinds.get(kind) ?? { written: 0, delivered: 0, bytes: 0 }
+      kinds.set(kind, sum)
+      const count = heard?.get(channel) ?? 0
+      sum.written += 1
+      sum.delivered += count
+      sum.bytes += count * (bytes + channel.length + ENVELOPE_BYTES)
+    }
+    for (const [kind, sum] of kinds) {
+      metrics.count('gate_published', sum.written, portal, kind, topic)
+      metrics.count('gate_delivered', sum.delivered, portal, kind, topic)
+      metrics.count('gate_delivered_bytes', sum.bytes, portal, kind, topic)
+      delivered.add(portal, sum.delivered)
+    }
+  }
+
   /** `item/claims/*` as the records of the kind that are open. When it is not known which, or they are too many for a call, everybody hears. */
   async function channelsOf(area: string, circles: readonly Circle[]): Promise<string[]> {
     const channels = circles.filter((circle) => !isOpenItems(circle)).map((circle) => channelOf(area, circle))
@@ -197,13 +232,14 @@ export function createGate(settings: Settings) {
     let asked = 0
     const wanted = messages.map((message: unknown) => {
       if (!isFields(message)) throw malformed('messages: нужен список сообщений')
-      const { to, key, portal: area = portal } = message
+      const { to, key, portal: area = portal, age = 0 } = message
       if (typeof area !== 'string' || (area !== portal && !pairs.has(`${portal}>${area}`))) {
         throw new Refusal(403, 'pair', 'В этот портал отсюда писать нельзя')
       }
       if (key !== undefined && (typeof key !== 'string' || key === '' || key.length > KEY_MAX)) {
         throw malformed(`key: нужна строка до ${String(KEY_MAX)} знаков`)
       }
+      if (typeof age !== 'number' || !(age >= 0)) throw malformed('age: нужны миллисекунды')
       const circles = [...new Set(circlesOf(to, 'to', CIRCLES_MAX, isAddress))]
       if (circles.length === 0) throw malformed('to: нужен хотя бы один круг')
       asked += circles.length
@@ -214,6 +250,7 @@ export function createGate(settings: Settings) {
       return {
         area,
         circles,
+        age,
         ...own,
         /* With the name of the sender: with a pair two portals write to one channel, and their keys must not meet. */
         key: key === undefined ? undefined : `${portal} ${key}`,
@@ -235,16 +272,20 @@ export function createGate(settings: Settings) {
     /* Nobody has a record of the kind open. */
     const plan = addressed.filter(({ channels }) => channels.length > 0)
     if (plan.length === 0) return { published: addressed.map(() => positionOf()) }
-    const units = plan.reduce((sum, { channels }) => sum + channels.length, 0)
 
     const isToAll = plan.every(({ channels }) => channels.length === 1 && channels[0]!.startsWith('all:'))
     const kind = isToAll ? 'all' : 'publish'
     take(portal, kind, 0)
-    const heard = await Promise.all(plan.map(({ area, channels }) => audience.hear(area, channels)))
+    const heard = await Promise.all(
+      plan.map(async ({ area, channels }) => {
+        const counts = await audience.hear(area)
+        return { counts, n: counts && channels.reduce((sum, channel) => sum + (counts.get(channel) ?? 0), 0) }
+      }),
+    )
     const isAgain = plan.map(({ name }) => name !== undefined && limits.isPaid(name))
     const price = plan.reduce(
       (sum, { channels }, index) =>
-        sum + (isAgain[index] ? channels.length * LIGHT : channels.length + (heard[index] ?? 0) / HEARD_PER_UNIT),
+        sum + (isAgain[index] ? channels.length * LIGHT : channels.length + (heard[index]!.n ?? 0) / HEARD_PER_UNIT),
       0,
     )
     const publications = plan.flatMap(({ channels, payload, key }, index) =>
@@ -260,27 +301,50 @@ export function createGate(settings: Settings) {
     take(portal, kind, price)
     for (const { name } of plan) if (name !== undefined) limits.pay(name)
 
-    const commands = plan.map(({ channels, frame, key }, index) => ({
-      broadcast: {
-        channels,
-        data: frame.t === '@pass' ? frame : { ...frame, n: heard[index] },
-        idempotency_key: key,
-      },
-    }))
-    let written = 0
+    const commands = plan.map(({ area, channels, frame, key, age }, index) => {
+      const { n } = heard[index]!
+      const isStamped = n !== undefined && n > 0 && !frame.t.startsWith('@') && mayStamp(area)
+      return {
+        broadcast: {
+          channels,
+          data: frame.t === '@pass' ? frame : { ...frame, n, ...(isStamped && { s: Date.now() - Math.round(age) }) },
+          idempotency_key: key,
+        },
+      }
+    })
+    const written = plan.map(() => 0)
     try {
       const replies = await centrifugo.batch(commands, { deadline })
-      const positions = replies.map(({ broadcast }): Position | false => {
+      const positions = replies.map(({ broadcast }, index): Position | false => {
         const done = broadcast?.responses.filter(({ error }) => error === undefined) ?? []
-        written += done.length
+        written[index] = done.length
+        const { channels, frame, name } = plan[index]!
+        if (done.length > 0 && (name === undefined || limits.isFirstWritten(name))) {
+          const bytes = Buffer.byteLength(JSON.stringify(commands[index]!.broadcast.data))
+          const isWritten = (at: number): boolean => broadcast?.responses[at]?.error === undefined
+          countWritten(portal, { channels, topic: frame.t, bytes }, isWritten, heard[index]!.counts)
+        }
         return done.length > 0 && done.length === broadcast?.responses.length && positionOf(done[0]?.result)
       })
       const places = positions.values()
       return { published: addressed.map(({ channels }) => (channels.length > 0 ? places.next().value! : positionOf())) }
     } finally {
-      metrics.count('published', { portal }, written)
-      metrics.count('lost', { portal }, units - written)
+      for (const [index, { area, channels }] of plan.entries()) {
+        const lost = channels.length - written[index]!
+        if (lost === 0) continue
+        /* Said again by its key it may be lost again: that is one loss. */
+        if (!isAgain[index]) metrics.count('gate_lost', lost, portal)
+        /* The late ones are what the stamp is for. */
+        if ('s' in commands[index]!.broadcast.data) stamped.delete(area)
+      }
     }
+  }
+
+  function mayStamp(portal: string): boolean {
+    const now = performance.now()
+    if (now - (stamped.get(portal) ?? -Infinity) < STAMP_MS) return false
+    stamped.set(portal, now)
+    return true
   }
 
   const calls: { [Name in Call]: (portal: string, body: Fields) => Promise<GateCalls[Name]['answer']> } = {
@@ -292,6 +356,7 @@ export function createGate(settings: Settings) {
       if (joined.some((circle) => circle.startsWith('item/'))) throw malformed('circles: в «item» входит сама вкладка')
       const channels = joined.map((circle) => channelOf(portal, circle))
       if (isVisit) channels.push(`${VISIT}:${personOf(portal, user)}`)
+      passes.add(portal, 1)
       return { token: sign(portal, user, seconds, { channels }) }
     },
     async itemToken(portal, { user, circle, seconds }) {
@@ -352,6 +417,14 @@ export function createGate(settings: Settings) {
       if (replies === undefined || replies.some((reply) => failureOf(reply) !== undefined)) await comeBack(person)
       return { ok: true }
     },
+    /* No more words of its shape than that: a wrong sum is left out, and the portal goes on. */
+    stats(portal, { sums }) {
+      if (!Array.isArray(sums)) throw malformed('sums: нужен список')
+      if (sums.length > SUMS_MAX) throw tooMuch(`sums: можно не больше ${String(SUMS_MAX)} за вызов`)
+      take(portal, 'people', LIGHT)
+      metrics.take(portal, sums)
+      return Promise.resolve({ ok: true })
+    },
   }
 
   async function comeBack(person: string): Promise<void> {
@@ -376,11 +449,11 @@ export function createGate(settings: Settings) {
       try {
         return Response.json(await calls[call](portal, body))
       } finally {
-        metrics.took({ portal, call }, (performance.now() - startedAt) / 1000)
+        metrics.took(portal, call === 'publish' ? 'publish' : 'other', (performance.now() - startedAt) / 1000)
       }
     } catch (error) {
       if (error instanceof Refusal) {
-        metrics.count('refused', { portal, reason: error.reason })
+        metrics.count('gate_refused', 1, portal, error.reason)
         const headers = error.status === 429 ? { 'retry-after': '1' } : undefined
         return Response.json({ message: error.message }, { status: error.status, headers })
       }
@@ -399,6 +472,42 @@ export function createGate(settings: Settings) {
       if (!hasAnswered) hasAnswered = await asked
       return hasAnswered
     },
-    metrics: () => metrics.text({ kept: limits.kept(), isUp: centrifugo.isUp() }),
+    async metrics(): Promise<string> {
+      const everybody = await audience.everybody()
+      /* A portal nobody is in has a zero, and not a gap. */
+      const shown = everybody
+        ? Array.from(keys.keys(), (portal) => ({ portal, ...(everybody.get(portal) ?? { sockets: 0, people: 0 }) }))
+        : []
+      return metrics.text(
+        [
+          {
+            name: 'gate_kept_bytes',
+            help: 'What the publications of five minutes take in Valkey, by the count of this process.',
+            values: limits.kept(),
+          },
+          {
+            name: 'gate_sockets',
+            help: 'Open connections of tabs, by the list of Centrifugo: the same number at every gate.',
+            values: shown.map(({ portal, sockets }) => [portal, sockets]),
+          },
+          {
+            name: 'gate_people',
+            help: 'People with a connection, by the list of Centrifugo: the same number at every gate.',
+            values: shown.map(({ portal, people }) => [portal, people]),
+          },
+          {
+            name: 'gate_delivered_peak',
+            help: 'Deliveries of the busiest second of the last minute.',
+            values: delivered.all(),
+          },
+          {
+            name: 'gate_passes_peak',
+            help: 'Passes given in the busiest second of the last minute.',
+            values: passes.all(),
+          },
+        ],
+        centrifugo.isUp(),
+      )
+    },
   }
 }

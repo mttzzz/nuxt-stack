@@ -164,7 +164,7 @@ describe('стенд', () => {
 
   /* The last one: it takes the place of the stand's build. */
   test('a production build has nothing of the stand', async () => {
-    const marks = [READS_PATH, ROUTE_HEADER, RELAY_KEY, 'tracing:postgres:query:start']
+    const marks = [READS_PATH, ROUTE_HEADER, RELAY_KEY]
     const found = async (): Promise<string[]> => {
       const files = readdirSync(join(dir, '.output'), { recursive: true, withFileTypes: true }).filter((entry) =>
         entry.isFile(),

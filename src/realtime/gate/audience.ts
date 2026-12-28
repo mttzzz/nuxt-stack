@@ -12,6 +12,8 @@ const GUESS_MS = 5_000
 const USABLE_MS = 60_000
 /* A list of people asked about one after another costs one count. */
 const NOW_MS = 1_000
+/* The scrape comes every 15 s; whoever asks more often costs Centrifugo nothing more. */
+const SHOWN_MS = 1_000
 
 interface Count {
   counts: ReadonlyMap<string, number>
@@ -50,9 +52,28 @@ export function createAudience(centrifugo: Pick<Centrifugo, 'channels'>) {
     }
   }
 
+  /* For the metrics: of all portals at once, those nobody writes to as well. */
+  let shown: { at: number; portals: ReadonlyMap<string, { sockets: number; people: number }> } | undefined
+  async function look(): Promise<void> {
+    const { counts } = await centrifugo.channels('{all:*,user:*,visit:*}')
+    const found = new Map<string, { sockets: number; people: number }>()
+    for (const [channel, connections] of counts) {
+      const {
+        kind = '',
+        portal = '',
+        person,
+      } = /^(?<kind>[a-z]+):(?<portal>[\da-z-]+)(?:\.(?<person>.+))?$/u.exec(channel)?.groups ?? {}
+      const own = found.get(portal) ?? { sockets: 0, people: 0 }
+      found.set(portal, own)
+      if (kind === 'all') own.sockets = connections
+      else if (kind === 'user' && connections > (counts.get(`visit:${portal}.${person ?? ''}`) ?? 0)) own.people += 1
+    }
+    shown = { at: performance.now(), portals: found }
+  }
+
   return {
-    /** Connections in these channels together; `undefined` while the portal has never been counted. */
-    async hear(portal: string, channels: readonly string[]): Promise<number | undefined> {
+    /** Connections by channel; `undefined` while the portal has never been counted. */
+    async hear(portal: string): Promise<ReadonlyMap<string, number> | undefined> {
       const known = knownOf(portal)
       const now = performance.now()
       const age = now - known.at
@@ -62,10 +83,18 @@ export function createAudience(centrifugo: Pick<Centrifugo, 'channels'>) {
         const asking = (known.asking ??= count(portal, known)).catch(() => {})
         if (age > USABLE_MS) await withDeadline(asking, ATTEMPT_MS)
       }
-      if (known.last === undefined) return undefined
-      let sum = 0
-      for (const channel of channels) sum += known.last.counts.get(channel) ?? 0
-      return sum
+      return known.last?.counts
+    },
+    /** Connections and people of every portal; `undefined` while Centrifugo is silent. */
+    async everybody(): Promise<ReadonlyMap<string, { sockets: number; people: number }> | undefined> {
+      if (shown === undefined || performance.now() - shown.at > SHOWN_MS) {
+        try {
+          await look()
+        } catch {
+          return undefined
+        }
+      }
+      return shown?.portals
     },
     /** The channels that have a connection, by a count that is asked for now: whoever joins a record later reads it then, and whoever has
      *  joined before is in it. `undefined`: it cannot be known. */

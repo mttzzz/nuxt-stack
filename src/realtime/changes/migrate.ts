@@ -16,7 +16,8 @@ const INSTALL = `
   create table ${LOG} (
     tx xid8 not null default pg_current_xact_id(),
     tab text not null,
-    rows jsonb
+    rows jsonb,
+    at timestamptz not null default clock_timestamp()
   );
   create index on ${LOG} (tx);
   create table ${READER} (
@@ -30,6 +31,31 @@ const INSTALL = `
   );
   insert into ${READER} (server) values (${SERVER});
 `
+
+/* Columns that an installation of an earlier commit has not. */
+const COLUMNS = [
+  [LOG, 'at', 'timestamptz not null default clock_timestamp()'],
+  [READER, 'server', `text not null default ''`],
+  [READER, 'free_at', 'timestamptz not null default now()'],
+] as const
+
+/** The shape of `INSTALL`, whatever stands there. An unknown server is another one: everybody is asked to read again, once. */
+async function completeColumns(client: postgres.Sql): Promise<string[]> {
+  const found = await client<Array<{ address: string; name: string }>>`
+    select address, name from unnest(
+      ${COLUMNS.map(([address]) => address)}::text[], ${COLUMNS.map(([, name]) => name)}::text[]
+    ) as wanted (address, name)
+    where not exists (
+      select from pg_attribute where attrelid = to_regclass(address) and attname = name and not attisdropped
+    )`
+  const missing = COLUMNS.filter(([address, name]) => found.some((one) => one.address === address && one.name === name))
+  if (missing.length === 0) return []
+  await patiently(client, [
+    ...missing.map(([address, name, type]) => `alter table ${address} add column ${name} ${type}`),
+    `alter table ${READER} alter column server drop default`,
+  ])
+  return missing.map(([, name]) => name)
+}
 
 /* A trigger waits for everybody who is writing to the table, and everybody after waits for it: a short try, many times. A second would
    not do, autovacuum gives way only after that. */
@@ -93,6 +119,9 @@ export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appR
       if (found?.installed !== true) {
         await client.begin((sql) => sql.unsafe(INSTALL))
         log('schema installed')
+      } else {
+        const added = await completeColumns(client)
+        if (added.length > 0) log(`columns: ${added.join(', ')}`)
       }
 
       const functions = await client<Array<{ name: string; body: string }>>`

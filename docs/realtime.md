@@ -1,9 +1,17 @@
 # Live data — `/realtime`
 
 With `stack.realtime` every query on a signed-in person's screen is read again when a row it is made of changes, whoever has changed it: a page, a job, a
-migration, SQL by hand. Nobody sends and nobody listens: the project says once per table who may hear of a row, and once per query which tables it is made of.
-Live messages are only an improvement: without them every page works by its own rules, and no write fails because of them. The gate and Centrifugo are one for all
-portals ([realtime-gate.md](realtime-gate.md)); this page is the portal's side.
+migration, SQL by hand. The project says once per table who may hear of a row, and once per query which tables it is made of. The gate and Centrifugo are one for
+all portals ([realtime-gate.md](realtime-gate.md)); this page is the portal's side.
+
+## What people get
+
+- Rows on the screen change by themselves, an open record and a counter too: at once after a quiet time, under a stream of changes as often as the server affords.
+- A tab left for a while, a laptop that has slept show what they have missed without a reload. A notice rings once, and the title has the right number in every tab.
+- Nothing depends on it: where live messages are off or the connection is down, every page works by its own rules, and no write fails because of them.
+- The package never tells the person of a lost connection. `useRealtimeState()` speaks of the screen, not of the socket, for a quiet «данные на 14:02»: `is` is
+  `'live'`, `'off'` (no live messages here, or not yet) or `'behind'` with `since` (for 3 s or more the connection is lost, or what was missed is still being read,
+  or the page cannot read).
 
 ## Turn it on
 
@@ -26,16 +34,15 @@ export default defineNuxtConfig({
 })
 ```
 
-| Variable            | Meaning                                                                                                         |
-| ------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `REALTIME_GATE_URL` | address of the gate inside the cluster. Without it nothing is sent, the pages work, and the log says so once    |
-| `REALTIME_GATE_KEY` | the key of this portal. An address without a key, or an address that is not one, stops the server from starting |
-
-The ingress of the portal's host leads `/connection/` to Centrifugo ([what the cluster gives](realtime-gate.md#what-a-portal-needs-from-the-cluster)).
+| Variable            | Meaning                                                                                                                                |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `REALTIME_GATE_URL` | address of the gate inside the cluster. Without it nothing is sent, the pages work, and the log says so once                           |
+| `REALTIME_GATE_KEY` | the key of this portal. An address without a key, or an address that is not one, stops the server from starting                        |
+| (ingress)           | the portal's host leads `/connection/` to Centrifugo ([what the cluster gives](realtime-gate.md#what-a-portal-needs-from-the-cluster)) |
 
 ### 2. `server/realtime.ts`
 
-Without this file the build fails. The topics are listed once, in a type both sides import:
+Without this file the build fails. The topics, what a portal tells beside changed rows, are listed once, in a type both sides import:
 
 ```ts
 // shared/types/realtime.ts
@@ -44,16 +51,18 @@ import type { Changed, Told } from '@mttzzz/nuxt-stack/realtime'
 export interface Topics {
   import: Changed<{ percent: number }> // a mark: what is made of it is read again; its data are for `useRealtime`
   menu: Changed // a mark for everybody
-  notice: Told<{ id: string; title: string }> // data: they come to the tab by themselves, no read follows
+  notice: Told<{ id: string; title: string; unread: number }> // data that come to the tab by themselves
 }
 ```
 
 ```ts
 // server/realtime.ts
+import { allows } from '@mttzzz/nuxt-stack/access'
 import { defineRealtime } from '@mttzzz/nuxt-stack/realtime'
 import { eq } from 'drizzle-orm'
 
 import type { Topics } from '#shared/types/realtime'
+import { viewAllClaims } from '#shared/utils/abilities/claims'
 
 import { claims, members } from './db/schema'
 import { tables } from './realtime-tables'
@@ -66,14 +75,13 @@ export default defineRealtime<Topics, 'menu'>({
   circles: async ({ user }) => {
     const rows = await db.select({ id: members.partnerId }).from(members).where(eq(members.userId, user.id))
     const partners = rows.map(({ id }) => `group/partner-${id}` as const)
-    return user.permissions.includes('viewClaims') ? [...partners, 'group/staff'] : partners
+    return allows(viewAllClaims, user) ? [...partners, 'group/staff'] : partners
   },
-  // Who may hear an open record, `item/claims/<id>`; the kind is the name of a table. No rule: nobody.
+  // Who may hear an open record, `item/claims/<id>`; the kind is a table. `id` is as the tab has sent it: check the form of a `uuid`.
   items: {
     claims: async (user, id) => {
-      // `id` is what the tab has sent: for a `uuid` column check its form first.
       const [claim] = await db.select({ managerId: claims.managerId }).from(claims).where(eq(claims.id, id))
-      return user.permissions.includes('viewClaims') || claim?.managerId === user.id
+      return allows(viewAllClaims, user) || claim?.managerId === user.id
     },
   },
   // Topics that may be told to `all`, and why. Their names stand in the second type argument too.
@@ -81,17 +89,17 @@ export default defineRealtime<Topics, 'menu'>({
 })
 ```
 
-In the graceful shutdown, before the pools, let what is on the way leave: a `close` step `{ name: 'живые сообщения', close: () => realtime.idle(), timeoutMs: 5_000 }`.
+In the graceful shutdown, before the pools: a `close` step `{ name: 'живые сообщения', close: () => realtime.idle(), timeoutMs: 5_000 }`.
 
 ### 3. The list of tables
 
-Every table of the schema is in it: `watch(…)`, or a sentence why nobody hears of it. It is a file of its own, the migrator imports it too.
+Every table of the schema is in it: `watch(table, columns, circlesOf)`, or a sentence why nobody hears of it. A file of its own: the migrator imports it too.
 
 ```ts
 // server/realtime-tables.ts
 import { defineTables, watch } from '@mttzzz/nuxt-stack/realtime/changes'
 
-import { auditLog, claimFiles, claims, members, notices, partners, sessions } from './db/schema'
+import { auditLog, claimFiles, claims, claimViews, members, notices, sessions } from './db/schema'
 
 export const tables = defineTables({
   claims: watch(
@@ -102,7 +110,7 @@ export const tables = defineTables({
   ),
   // A child row reaches the open record it belongs to.
   claimFiles: watch(claimFiles, ['claimId'], (row) => [`item/claims/${row.claimId}`, 'group/staff']),
-  partners: watch(partners, ['id'], (row) => [`group/partner-${row.id}`, 'group/staff']),
+  claimViews: watch(claimViews, ['userId'], (row) => [`user/${row.userId}`]),
   members: watch(members, ['userId', 'partnerId'], (row) => [`user/${row.userId}`, `group/partner-${row.partnerId}`]),
   notices: 'told as data: the topic notice',
   sessions: 'no page shows them live',
@@ -123,7 +131,7 @@ import { tables } from '../server/realtime-tables.ts'
 await migrate({ steps: [realtimeSchema({ tables, appRole: 'my_app' })] })
 ```
 
-The step installs, changes and removes the triggers by itself and says nothing when nothing has changed. It runs after all other steps, wherever it stands.
+It installs, changes and removes the triggers by itself and says nothing when nothing has changed. It runs after all other steps, wherever it stands.
 
 ### 5. The tab
 
@@ -137,15 +145,16 @@ export default defineNuxtPlugin(() => {
   provideRealtime<Topics>({
     // One handler for each `Told` topic, none for a `Changed` one.
     notice: {
-      apply: (client, notice) => {
-        client.setQueryData<Topics['notice'][]>(['notices'], (list) => list && [notice, ...list])
-      },
+      // In every tab that hears it: the data go into the queries, no request follows.
+      apply: (client, { unread }) => client.setQueryData(['notices', 'unread'], { unread }),
+      // In one tab of the browser: the sound.
+      ring: ({ title }) => new Notification(title),
     },
   })
 })
 ```
 
-Call it once, after the plugins of `provideAccess` and of vue-query: Nuxt runs plugins by file name. Then every query says what it is made of:
+Call it once, after the plugins of `provideAccess` and of vue-query (Nuxt runs plugins by file name). Then every query says what it is made of:
 
 ```ts
 // app/queries/claims.ts
@@ -154,216 +163,286 @@ import { queryOptions } from '@tanstack/vue-query'
 export const claimsQuery = queryOptions({
   queryKey: ['claims'],
   queryFn: ({ signal }) => $fetch('/api/claims', { signal }),
-  meta: { live: ['claims', 'partners'] }, // every table the endpoint reads
+  meta: { live: ['claims', 'claimViews'] }, // every table the endpoint reads
 })
 
 export const claimQuery = (id: string) =>
   queryOptions({
     queryKey: ['claims', id],
     queryFn: ({ signal }) => $fetch(`/api/claims/${id}`, { signal }),
-    meta: { live: [['claims', id], 'claimFiles', 'partners'] }, // one row by its id, and tables
+    meta: { live: [['claims', id], 'claimFiles'] }, // one row by its id, and a table
   })
 
-export const noticesQuery = queryOptions({
-  queryKey: ['notices'],
-  queryFn: ({ signal }) => $fetch<{ id: string; title: string }[]>('/api/notices', { signal }),
+export const unreadQuery = queryOptions({
+  queryKey: ['notices', 'unread'],
+  queryFn: ({ signal }) => $fetch<{ unread: number }>('/api/notices/unread', { signal }),
   meta: { live: ['notice'] }, // the topic that writes into it
 })
 ```
 
-## Circles and rights: who hears what
+## Tables and circles: who hears what
 
-A message goes to **circles** of people. A tab hears the circles it is in.
+A change or a message goes to **circles** of people; a tab hears the circles it is in.
 
-| Circle             | Who hears                                                       | Who joins the tab          |
-| ------------------ | --------------------------------------------------------------- | -------------------------- |
-| `all`              | every tab of the portal                                         | the package                |
-| `user/<id>`        | every tab of the person                                         | the package                |
-| `session/<id>`     | the tabs of one sign-in: the id of the session, never its token | the package                |
-| `group/<name>`     | whoever `circles` names                                         | the server, with each pass |
-| `item/<kind>/<id>` | whoever has the record open and is let in by `items[kind]`      | the tab, `useItem`         |
+| Circle             | Who hears                                                  | Who joins the tab          |
+| ------------------ | ---------------------------------------------------------- | -------------------------- |
+| `all`              | every tab of the portal                                    | the package                |
+| `user/<id>`        | every tab of the person                                    | the package                |
+| `session/<id>`     | the tabs of one sign-in (its id, never its token)          | the package                |
+| `group/<name>`     | whoever `circles` names                                    | the server, with each pass |
+| `item/<kind>/<id>` | whoever has the record open and is let in by `items[kind]` | the tab, `useItem`         |
 
 - **A row told to nobody's circle is silently stale.** What `watch` names must be what `circles` hands out. The usual miss is the staff's list of everybody's
   records: it needs a circle of its own, `group/staff` above.
-- **The narrowest circle.** `all` is for what is on everybody's screen and changes rarely: `tell` takes it only with a topic of `toAll`; `watch` may answer
-  `['all']` for a dictionary. A name after the kind is latin letters, digits and `_ . ~ / -`, up to 128.
-- **Build circles from ids, never from names people type.** A group called «two words» gives no circle: it is left out, the log names the function or the table
-  once, and nobody hears of its rows. A slug `staff` is worse: its members would join `group/staff` and hear what the staff does.
-- A message carries a topic and ids, not rows: the read it causes goes through the portal's own checks.
-- Circles are those of the moment the pass was given: **after a change of rights call `realtime.end` or `realtime.move`** (below). A watched table of rights
-  changes screens, not the circles of a live connection.
-- A pass cannot be taken back before its 10 minutes are over. After `end` the tab asks for a new one, which reads the session from the database, past Better
-  Auth's `cookieCache`. In an «enter as» visit the tab hears what the person seen hears, and does not count for `isPresent`.
+- **The narrowest circle:** `all` is for what is on everybody's screen and changes rarely (`watch` may answer `['all']` for a dictionary).
+- **Build circles from ids, never from names people type** (latin letters, digits and `_ . ~ / -`, up to 128): «two words» gives no circle, so nobody hears of
+  its rows, and the log says so; a slug `staff` is worse, its members join `group/staff`. A message carries ids, not rows: the read goes through your own checks.
+- Circles are those of the moment the pass was given (up to 10 minutes): a watched table of rights changes screens, not the circles of a live connection. **After a
+  change of rights** call `realtime.move(id, { join: ['group/partner-7'], leave: ['group/partner-3'] })`, which changes them without a break, or `realtime.end(id)`,
+  which closes the connections; they come back with a new pass if there is a session, read past Better Auth's `cookieCache`.
+- **Where sessions end, call `end`:** `onEnded: ({ userId, sessions }) => realtime.end([userId, ...sessions.map((one) => one.userId)])` of `createSessions`, and
+  Better Auth's `databaseHooks.session.delete.after`. In an «enter as» visit the tab hears what the person seen hears, and does not count for `isPresent`.
 
-An open record. Its circle is joined while the component lives, and the queries that name its row are read again when it is joined:
+### What a change says
 
-```ts
-// app/composables/useClaimLive.ts
-import { useItem, useRealtime, useRealtimeState } from '@mttzzz/nuxt-stack/realtime/client'
+The trigger writes the change in the transaction of the write, so nothing is lost with a pod or a gate that is down. A table has one word: the export name of
+the drizzle table, the key in `defineTables` and the name in `meta.live`.
 
-import type { Topics } from '#shared/types/realtime'
+- `circlesOf` is a plain function of its row. It gets the named columns alone, as they were and as they are, so a row that moves from one partner to another tells
+  both. Dates, lists and custom types cannot be named; `bigint` in `bigint` mode comes as text. A child row reaches `item/claims/<claimId>` or a group by an id it
+  holds itself. If it throws, everybody is told.
+- **Name the primary key, or leave it out on purpose.** With it a message names the rows (up to 50 a circle, up to 4 KB), and a page of one record does not read
+  again for another. Without it every page of the group reads again.
+  An update that changes nothing says nothing; `updated_at` is noise by itself, and `noise` adds columns nobody looks at.
+- A write does not fail because of the log, and other roles need no rights on it. Not seen: a write straight into a partition or with
+  `session_replication_role = replica`. Read live queries from the primary: a replica behind it gives the old row, and the tab keeps it.
+- At least once. After a failover of the database, or ten minutes with nobody reading the log or a silent gate, everybody reads again. A dropped column makes every
+  change «any row» until the migrator step has run.
+- **Rows a pod keeps in memory:** `realtime.onRows('claims', (ids) => …)` on every pod, without `ids` when any row may have changed (so at the start). A read
+  caused by a change waits for it; before another answer that must not be old, `await realtime.caughtUp()`.
+- A table given up stays in the list with a sentence (or `drop function nuxt_stack_realtime."claims" cascade`); the whole part goes by `drop schema … cascade`.
+- **The package's own parts.** `/voice` and `/telegram/link` are live once the portal has `stack.realtime` and the migrator has the step: not in `defineTables` or
+  `circles`, and their `changed` is not needed. `/avatars` says nothing by itself: ``changed: (owner) => realtime.tell(`user/${owner}`, 'profile')``, with
+  `profile: Changed` in `Topics`. A portal that watches no table of its own calls `realtimeSchema()` without `tables` and leaves `tables` and `db` out.
 
-export function useClaimLive(id: () => string) {
-  useItem(() => `claims/${id()}`)
-  // Not a query (a progress, a sound, a mark): every message, while the component lives. Send no requests from it.
-  const percent = ref(0)
-  useRealtime<Topics>({ import: (progress) => (percent.value = progress.percent) })
-  return { percent, screen: useRealtimeState() }
-}
-```
+## Queries name their tables
 
-## `live` of a query
-
-| `live`                     | The query is read again after                              |
+| `meta.live`                | The query is read again after                              |
 | -------------------------- | ---------------------------------------------------------- |
 | `['claims', 'partners']`   | any row of these tables that the tab hears of; a topic too |
 | `[['claims', id]]`         | this row (the id is a string)                              |
 | `'changes with a release'` | never: a sentence says why the query is not live           |
 | with `every: 300` beside   | the same, but not more often than once in 300 s            |
 
-- **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old until a reload:
-  while the connection is on and nothing was missed, a live query is read for no other reason, not on return to the tab, not when its page is opened again, not
-  when the network is back. Its `staleTime` and `refetchOnReturn` hold only without a connection; `refetchOnMount: 'always'` and `staleTime: 'static'` stay.
-- A query with neither tables nor a reason is red in the `liveQueries` guard and a finding of the inspection. `refetchInterval` beside `live` is red too.
+- **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old on the screen:
+  while the connection is on and nothing was missed, a live query is read for no other reason. Only data older than ten minutes are asked for anew on return to the
+  tab or when the page is opened again. Its `staleTime` and `refetchOnReturn` hold without a connection; `refetchOnMount: 'always'` and `staleTime: 'static'` stay.
 - Copy a row into a form when it opens (`useEditForm`), never `v-model` on query data: the next read replaces it.
 
-**When it is read again.** Messages are merged: 0.3 s after the last one, 2 s after the first at most. Then each tab waits a random part of `n × cost / 3`, where
-`n` is how many connections heard the message and `cost` what the read costs the server, and it does not read a query sooner than the greater of `20 × cost`
-and `n × cost / 3` after its last read. 40 people and a read of 23 ms: up to 0.3 s more. 1,500 and 23 ms: up to 11 s. 1,500 and a report of 1 s: minutes.
+**When it is read again:** at once after a quiet time. Under a stream of changes a query rests between two reads as long as the pod says with each answer
+(`Server-Timing: …, rest;dur=1005`): the largest of 100 ms, four times the price of the query and 0.67 ms for each of its readers; where nothing is shared, also
+`readers × price / 3`. 1,500 people with one list read it once a second; 29 with a report of 1 s every 4 s, every 10 s when each runs it for himself.
 
-- `cost` comes from `Server-Timing` of `defineProtectedEventHandler` and `defineAuthenticatedEventHandler`; a read of another handler counts as 25 ms.
-- The person who has just written something does not wait; one who has just come back to the page waits 2 s at most. A hidden tab reads when it is shown. A read
-  in flight is not cut off but repeated once. While a mutation with `onMutate` runs, nothing is read over what it shows.
-- Such a read carries `x-realtime-read: 1` and goes to the server past the browser's cache. At most three run at once in a pod, the rest wait in order; an
-  ordinary request never waits behind them. The header goes on what `queryFn` sends at once: a request after an awaited one counts as ordinary. Pass `signal`.
+- The wrappers of `/access` and `defineLiveRead` say the rest; after another handler it is half a second. Who has just written something or just come back does not
+  wait. A hidden tab reads when shown. A read in flight is repeated after it. While a mutation with `onMutate` runs, nothing is read over what it shows.
+- A caused read carries `x-realtime-read: 1` and goes past the browser's cache. A pod runs three at once, and one more that is dearer than 200 ms; the rest wait
+  in order, and an ordinary request never waits behind them. The header goes on what `queryFn` sends at once: a request after an awaited one counts as ordinary.
+  Pass `signal`.
+
+**Only what has changed travels.** A read of a live query names the state the tab has (`x-realtime-state`), and the server answers «the same» (204), the difference
+or the whole. `queryFn` gets the whole answer as ever. This saves traffic, not the query.
+
+- A `GET` under `defineProtectedEventHandler`, `defineAuthenticatedEventHandler` or `defineLiveRead` that returns a plain object or a list. A field that has not
+  changed is not sent; of a list of objects only the new and changed rows, known by their content. A time in the answer (`generatedAt`) makes each a new one.
+- Sent whole: a `Response`, a file, a stream, a status other than 200, an endpoint that sets `ETag`, `Last-Modified` or `Content-*` itself, an answer of over a
+  million characters or one the pod has no hashes of: it keeps them, never rows, for an hour, and another pod has none.
 
 **The first read.** A page read before the connection was there is read once more after it, unless the first read brings the positions of the circles: answer with
 `positions: await realtime.positions(event.context)`, asked **before** the data are read, and give them to `seedRealtime(data.positions)` in the tab.
 
-## Topics: marks and data
+## One run for all who wait: `defineLiveRead`
 
-A changed row needs no `tell`. `tell` is for what is not a row: a progress, a line of a chat, a notice as data.
+A change that 1,500 tabs hear of is 1,500 equal reads. `defineLiveRead` answers them with one run of the query: whoever comes while it runs waits for the next one
+with the others, so nobody gets an answer older than his question. Nothing is cached.
 
-|                   | `Changed`                                 | `Told`                                                      |
-| ----------------- | ----------------------------------------- | ----------------------------------------------------------- |
-| What the tab does | reads again the queries with it in `live` | calls `apply` of `provideRealtime`, no read follows         |
-| Use it for        | the rule: a counter, a state, a list      | what is written once, belongs to its reader, needs no order |
+- **Worth it** where many read the same answer (the list of an office, a board), and for lists of one's own that a bulk write changes at once (`readMany`).
+- **Not worth it** for what few look at (`defineProtectedEventHandler` has the rest and the difference too). Without a `scope` nothing is shared.
 
 ```ts
-// server/utils/realtime-people.ts
-import { createSessions } from '@mttzzz/nuxt-stack/sessions'
+// server/api/claims/index.get.ts
+import { allows } from '@mttzzz/nuxt-stack/access'
+import { defineLiveRead, nameIn } from '@mttzzz/nuxt-stack/realtime/read'
+import { and, eq, inArray } from 'drizzle-orm'
+import { z } from 'zod'
 
+import { viewAllClaims, viewClaims } from '#shared/utils/abilities/claims'
+
+import { claims, claimViews } from '../../db/schema'
+import { db } from '../../utils/db'
+
+export default defineLiveRead({
+  db,
+  access: viewClaims, // an ability, or 'signed-in'
+  query: z.object({ page: z.coerce.number().default(0) }), // of the address, the parameters of the path too
+  scope: ({ user }) => (allows(viewAllClaims, user) ? 'group/staff' : `user/${user.id}`),
+  read: async ({ db, scope, query }) => ({
+    rows: await db
+      .select({ id: claims.id, partnerId: claims.partnerId })
+      .from(claims)
+      .where(scope === 'group/staff' ? undefined : eq(claims.managerId, nameIn(scope)))
+      .limit(50)
+      .offset(50 * query.page),
+  }),
+  // What is personal: one statement for everybody who waits, then each gets his.
+  own: async ({ db, people, shared }) => {
+    const users = people.map(({ id }) => id)
+    const ids = shared.rows.map(({ id }) => id)
+    const where = and(inArray(claimViews.userId, users), inArray(claimViews.claimId, ids))
+    const byUser = Map.groupBy(await db.select().from(claimViews).where(where), ({ userId }) => userId)
+    return (user) => ({ seen: byUser.get(user.id)?.map(({ claimId }) => claimId) ?? [] })
+  },
+})
+```
+
+- **`scope` is whose answer it is:** all with the same one and the same address share a run. It is the circle that may see the rows, by default `user/<id>`, made
+  of the session and the parameters alone (no `await`), and asked before the run and after it, so it may refuse too, with `authorize`.
+- **`read` does not get the person,** so an answer that depends on him does not compile. `own` adds fields beside the shared ones, never into the rows: the page
+  joins them in `select`.
+- **`db` of a run is one snapshot, read only.** Helpers take it as a parameter. A write inside fails with the name of the route. A run is given up after 30 s.
+
+**Lists of one's own** take `readMany: ({ db, scopes, query }) => Map<scope, answer>` in place of `read` and `own`: up to a hundred scopes with one statement
+(`inArray(claims.managerId, scopes.map((scope) => nameIn(scope)))`), and every scope asked for is in the map, with an empty answer if need be.
+
+**Once in a portal, the sessions.** `getSession` is two or three statements for each reader, so sharing gains nothing until they are read together (guard
+`liveReads`). Sessions read so are not renewed: a read that a change has caused is no visit; the pass of the connection renews them.
+
+```ts
+// server/plugins/session.ts
+import { defineSessionPlugin } from '@mttzzz/nuxt-stack/access/server'
+import { sessionsTogether } from '@mttzzz/nuxt-stack/better-auth'
+
+import { auth } from '../utils/auth'
+import { rightsOf } from '../utils/rights'
+
+export default defineSessionPlugin({
+  read: (headers) => auth.api.getSession({ headers, returnHeaders: true }),
+  // The project's `customSession` for many at once; without one the second argument is not needed.
+  readMany: sessionsTogether(auth, async (found) => {
+    const rights = await rightsOf(found.map(({ user }) => user.id))
+    return ({ user }) => ({ ...user, permissions: rights.get(user.id) ?? [] })
+  }),
+})
+```
+
+## Lists: `listRead`
+
+A list of [`/lists`](lists.md) shares its runs with `listRead`: the options of `defineListHandler`, but its `scope` and `fetch` get `circle`, not the person.
+
+```ts
+// server/api/claims/feed.get.ts
+import { allows } from '@mttzzz/nuxt-stack/access'
+import { listRead } from '@mttzzz/nuxt-stack/lists'
+import { defineLiveRead, nameIn } from '@mttzzz/nuxt-stack/realtime/read'
+import { eq } from 'drizzle-orm'
+
+import { viewAllClaims, viewClaims } from '#shared/utils/abilities/claims'
+
+import { claims } from '../../db/schema'
+import { db } from '../../utils/db'
+
+export default defineLiveRead({
+  db,
+  access: viewClaims,
+  scope: ({ user }) => (allows(viewAllClaims, user) ? 'group/staff' : `user/${user.id}`),
+  ...listRead<typeof db>()({
+    id: claims.id,
+    sort: { id: { column: claims.id } },
+    defaultSort: { sortBy: 'id', sortOrder: 'desc' },
+    scope: ({ circle }) => (circle === 'group/staff' ? 'all' : eq(claims.managerId, nameIn(circle))),
+    async fetch({ db, columns, where, orderBy, take, skip }) {
+      const page = db
+        .select({ ...columns, id: claims.id })
+        .from(claims)
+        .where(where())
+      return {
+        rows: await page
+          .orderBy(...orderBy)
+          .limit(take)
+          .offset(skip),
+      }
+    },
+  }),
+})
+```
+
+<!-- pushes -->
+
+## Notices, topics and unread counts
+
+A changed row needs no `tell`: it is for a progress, a line of a chat, a notice. A `Changed` topic is a mark, the queries with it in `live` are read again. A
+`Told` topic is the data themselves, for `apply`: only what is written once, belongs to its reader and needs no order.
+
+```ts
+// server/utils/notify.ts
 import type { Topics } from '#shared/types/realtime'
 
-import { sessions as table } from '../db/schema'
 import realtime from '../realtime'
-import { db } from './db'
 
 export async function notify(userId: string, notice: Topics['notice'], other: () => Promise<unknown>): Promise<void> {
-  // The same `key` within five minutes is written once, whoever repeats it: a job run again, two pods with one task.
+  // The same `key` within five minutes is written once: a job run again, two pods with one task.
   await realtime.tell(`user/${userId}`, 'notice', notice, { key: notice.id })
   // Has the person a tab open? `undefined`: it cannot be known now.
   if ((await realtime.isPresent(userId)) !== true) await other()
 }
-
-/** From one partner to another: the connections change their circles without a break. */
-export const moved = (userId: string, from: string, to: string): Promise<void> =>
-  realtime.move(userId, { join: [`group/partner-${to}`], leave: [`group/partner-${from}`] })
-
-/** Ended sessions and changed rights: the connections are closed and come back with a new pass, if there is a session. */
-export const sessions = createSessions({
-  db,
-  table,
-  // Also those under whose names the person had entered.
-  onEnded: ({ userId, sessions: ended }) => realtime.end([userId, ...ended.map((session) => session.userId)]),
-})
 ```
 
-For the sign-out and Better Auth's own endpoints: `databaseHooks: { session: { delete: { after: async ({ userId }) => realtime.end(userId) } } }`.
-
 - **After the commit, never inside `db.transaction`:** the tab reads at once and would get what was before.
-- `tell` takes one circle or a list. It never throws and holds the caller for 150 ms at most. What the gate has not taken is made up for when it is back: its
-  circles read their screens again, a topic for `all` is sent as it was. A script that tells ends with `await realtime.idle()`.
-- What the gate refuses is a defect of the portal and stands in the log as an error, a wrong key too, but that is tried again. A wrong circle, a topic for `all` that is not in `toAll` and a message over
-  4 KB are logged without a gate too.
-- `apply` runs once for each message, in the order of its circle; what the history no longer holds comes as a re-read of the live queries. A topic is never named
-  like a table. An old tab passes over a topic it does not know: the data of a topic only grow, another shape is another topic.
+- `tell` takes one circle or a list, never throws and holds the caller for 150 ms at most. What the gate has not taken is made up for when it is back: the circles
+  read their screens again (the data of a `Told` are lost), a topic for `all` goes as it was. A script ends with `await realtime.idle()`.
+- `all` is taken only with a topic of `toAll`. A topic is never named like a table. The data of a topic only grow: an old tab passes over what it does not know.
+- `apply` runs once for each message, in every tab that hears it. `ring` runs once in a browser for each, in the tab seen last if it can: a sound, a
+  `Notification`. A message to an open record alone (`item/…`) rings in each tab that has it open.
+- **The number in the title:** `useUnread(useQuery({ ...unreadQuery, select: ({ unread }) => unread }))`, the newest number any tab of the browser knows.
 
-## Changed tables
+## Opened records
 
-The trigger writes the change in the transaction of the write, so nothing is lost with a pod or a gate that is down.
+`useItem(() => `claims/${id}`)` joins the circle of the record while the component lives, if `items.claims` lets the person in. The kind is the table: a query that
+names the row, `['claims', id]`, is read again on joining, since the circle keeps no history. What is not a query (a progress, a mark, a sound) is heard by
+`useRealtime<Topics>({ import: ({ percent }) => … })` while the component lives; send no requests from it: a thousand tabs hear a message at one moment.
 
-- **One word for a table:** the export name of the drizzle table, the key in `defineTables` and the name in `meta.live`. The guard `liveTables` checks it.
-- `watch(table, columns, circlesOf, { noise })`: `circlesOf` gets the named columns alone, as they were and as they are, so a row that moves from one partner to
-  another tells both. Dates, lists and custom types cannot be named; `bigint` in `bigint` mode comes as text. It sees no other row: a child row reaches
-  `item/claims/<claimId>`, or a group by an id it holds itself.
-- **Name the primary key, or leave it out on purpose.** With it a message names the rows (up to 50 a circle), and a page of one record does not read again for
-  another one. A statement with more than 200 different sets of the named columns names no rows and goes to `all`; with the key, any 200 rows are that many.
-  Without the key a bulk change stays one line for each group, but every page of the group reads again.
-- An update that changes nothing says nothing. `updated_at` is noise by itself; `noise` adds columns nobody looks at. A `circlesOf` that throws tells
-  everybody; a circle that is none is left out, the others hear. The log says so.
-- A write does not fail because of the log, and other roles need no rights on it. Not seen: a write straight into a partition, past its parent, or with
-  `session_replication_role = replica`.
-- Until the step has run after a migration, a dropped column makes every change «any row». A column of the drizzle schema that the database has not stops the
-  migrator in words.
-- At least once: a pod that dies in the middle of a pass repeats it. After ten minutes with nobody reading the log, or a silent gate, everybody reads again.
-- `realtime.onRows('claims', (ids) => …)` is for rows a pod keeps in its memory, so that it does not answer with the old one. Every pod hears it for itself,
-  without `ids` when any row may have changed, and once so at the start. A read that a message has caused waits until its pod has heard (about 1 ms). An
-  answer of another kind that must not be old, the one right after a write that another pod may have made: `await realtime.caughtUp()` before it.
-- **The package's own parts.** `/voice` and `/telegram/link` are live once the portal has `stack.realtime` and the migrator has the step: their tables are not in
-  `defineTables`, their circles not in `circles`, and their `changed` is not needed. A portal that watches no table of its own calls `realtimeSchema()` without
-  `tables` and leaves `tables` and `db` out (the guard `liveTables` still asks for the list, all with reasons). `/avatars` says nothing by itself:
-  ``changed: (owner) => realtime.tell(`user/${owner}`, 'profile')``, with `profile: Changed` in `Topics`.
+## The connection
 
-## What a person sees
+- The SDK (`centrifuge`) comes after the first screen, only for a signed-in person. A WebSocket, or `http_stream` or `sse` where the network lets no socket through.
+  It pings every 15 s; 20 s of silence, or a return after a sleep or to another network, is checked, and what was missed comes by itself. A connection closed for
+  good goes to Sentry once and is tried again when the person comes back, five minutes later at the earliest. Also: `useRealtimeClient()`, `reviveRealtime()`
+  (never `setToken('')`), `realtimeSteps()`, and `provideRealtime(handlers, { url })` for a page of another host.
+- **One connection a browser.** A tab out of sight lets its own go after a minute, the tab seen last keeps it; two windows side by side have one each. Where the
+  portal may show notifications, a hidden tab takes over when the holder is closed; a person whose tabs have all let go is not `isPresent`.
 
-`useRealtimeState()` speaks of the screen, not of the socket. The package never tells the person of a lost connection: a quiet «данные на 14:02» is yours.
+## Bulk writes
 
-| State                     | Meaning                                                                                                                      |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `{ is: 'off' }`           | no live messages here, or not yet: the page lives by its own rules                                                           |
-| `{ is: 'live' }`          | the screen is up to date                                                                                                     |
-| `{ is: 'behind', since }` | for 3 s or more: the connection is lost, what was missed is still being read, or the page cannot read though it is connected |
-
-- The SDK (`centrifuge`) is loaded after the first screen and the first answer, only for a signed-in person; signing out closes the connection. It is a
-  WebSocket, or `http_stream` or `sse` where the network lets no socket through.
-- After a sleep, a frozen tab, the back button or another network the server is asked whether it is there, and what was missed comes by itself. A return waits up
-  to 3 s for the connection. One the server closes for good goes to Sentry once and is tried again when the person comes back, in five minutes at the earliest.
-- For channels of the portal's own: `useRealtimeClient()` (a ref) and `reviveRealtime()` (a new pass, never `setToken('')`). For a look into a tab:
-  `realtimeSteps()`, the last 100 turns of the connection. A page of another host: `provideRealtime(handlers, { url: 'https://live.example.com' })`.
+- An import or a sync is told to whom it concerns, nothing is declared for it. A statement that touches more than 200 rows gives up the ids and keeps the circles:
+  ten thousand rows of forty partners go to those forty groups, and `item/claims/<id>` becomes `item/claims/*`, whoever has one open. Circles that need the id itself
+  (`user/<id>` of a table of people) keep it, up to 2,000.
+- Above 2,000 different values or circles in one pass, `all`, and the log names the table. The reader tells 800 circles a second: the next bulk waits a little.
+- **Rows deleted and inserted again are new rows,** equal or not: delete what is gone and `insert … on conflict do update … where` it is distinct.
+- A stamp of a program (`synced_at`, `*_checked_at`, `*_seen_at`) on a watched table is `noise`, or every sync tells of every row. The guard `liveTables` goes red
+  on both; `shown: { 'claims.syncedAt': 'where it is seen' }` and `rewritten: { items: 'why' }` in its options let one be.
 
 ## Tests and `nuxt dev`
 
-- Without `REALTIME_GATE_URL` (unit tests, a build) every call is silent: nothing is sent, `isPresent` is `undefined`, `positions` are empty. Mistakes in circles,
-  topics and sizes are still logged; `onRows` still works.
-- The test stand (`defineTestStack`) of a portal with `server/realtime.ts` starts the real Centrifugo and gate and serves `/connection/websocket`, so e2e tests
-  get real live messages (linux x64). With a gate address of your own among the stand's variables it serves no `/connection/*`.
-- One message costs one read for each query that names the table: count the requests of a page whose headers have `x-realtime-read`.
+- Without `REALTIME_GATE_URL` (unit tests, a build) every call is silent, `isPresent` is `undefined`; mistakes in circles, topics and sizes are still logged.
+  `nuxt dev` has no gate either: [to have one](realtime-gate.md#tests-and-nuxt-dev), start the real one beside the dev server.
+- The test stand (`defineTestStack`) of a portal with `server/realtime.ts` has the real Centrifugo and gate (linux x64), so **e2e tests get real live messages:**
+  a page may be read again after a write of the test itself.
+- **A re-read may answer 204 or a difference.** A test that takes the body of such a request (`waitForResponse`, `route.fetch`) looks at `x-realtime-state` first,
+  or at the page.
+- Guards: `liveQueries`, `liveTables`, `liveReads`. One change costs one read for each query that names the table: count the requests with `x-realtime-read`.
 
-In `nuxt dev` there is no gate. To have one, start it beside the dev server:
+## What the inspection finds
 
-```ts
-// scripts/realtime-dev.ts
-import { startRealtime } from '@mttzzz/nuxt-stack/realtime/gate/kit'
-
-const key = crypto.randomUUID()
-const kit = await startRealtime({ portals: { 'my-app': key } })
-const dev = Bun.spawn(['bun', 'run', 'dev'], {
-  env: { ...process.env, REALTIME_GATE_URL: kit.gate, REALTIME_GATE_KEY: key, NUXT_PUBLIC_REALTIME_URL: kit.url },
-  stdio: ['inherit', 'inherit', 'inherit'],
-})
-await dev.exited
-await kit.stop()
-```
-
-The dev server has no `/connection/*`, so the tab goes to the kit itself: add `runtimeConfig: { public: { realtimeUrl: '' } }` to the config and give
-`provideRealtime` the second argument `{ url: useRuntimeConfig().public.realtimeUrl || undefined }`. `kit.url` listens on `127.0.0.1`, so the browser runs on the
-same machine. The dev database needs the migrator step.
-
-## The inspection proves it
-
-`nuxt-stack inspect` ([inspect.md](inspect.md)) ends by checking that what `meta.live` says is true. Nothing is written for it: the stand remembers what each
-`GET /api/**` asks of the database, rows are touched, and the tab is watched. `--quick` skips it. None of this is in a production build.
+`nuxt-stack inspect` ([inspect.md](inspect.md)) ends by proving what `meta.live` says, by what each `GET /api/**` asks of the database, by rows it touches and by
+what the tab hears. Nothing is written for it; `--quick` skips it.
 
 | Finding                                       | Meaning                                                                                                       |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -374,84 +453,48 @@ same machine. The dev database needs the migrator step.
 | «страница услышала, но не перечитала»         | the message came, and the query neither marked its data stale nor was read because of a message               |
 | «вкладка не слушает живые сообщения»          | `provideRealtime` is called on no page                                                                        |
 
-- The database itself says which tables a query reads, so views and policies count; a function that builds SQL with `execute` goes to the notes of the JSON.
-- Rows are changed and put back within one transaction, unseen by anybody. A row the tab has not heard of is changed for a moment, to ask the server whether the
-  person sees it: one statement of the database makes that change and undoes it, so a killed or interrupted inspection leaves nothing behind. Sequences move on,
-  the project's triggers run.
-- What differs between two reads with nothing changed (a time of the reading, a signed link) is left out when the answers are compared.
-- No time that has passed is an answer, so a busy machine makes the inspection slower, not blinder: «the tab has not heard» is said once a later message has
-  reached it, only a read with `x-realtime-read` counts as read again, and what could not be judged is a failure of the walk.
-- The first role of `roles` opens all pages, the others those without parameters. Notes are no findings: no row on the stand for a named table (seed one), a
-  table named and never read. Not seen: the first row of its kind, reads past postgres.js, a page no link leads to (`params` names it).
-
-## Without the package
-
-A caller in another language needs its key and `POST <gate>/v1/<call>`. The circles are those above; the gate puts them into the area of the portal whose key
-came. An id is a string. `Content-Type` is not looked at.
-
-```sh
-# A message to circles: `t` the topic, `d` its data, up to 4 KB together. A repeat with the same `key` within five minutes is written once.
-curl "$GATE/v1/publish" -H "Authorization: Bearer $KEY" -d '{"messages":[{"to":["user/17","group/moscow"],"frame":{"t":"orders","d":{"ids":["42"]}},"key":"order-42-paid"}]}'
-# {"published":[{"offset":1,"epoch":"TYpw"}]}   for each message; false: not written, say it again with the same key
-# A pass for a tab or a socket of your own: it hears these circles. `seconds`: up to 3600.
-curl "$GATE/v1/token" -H "Authorization: Bearer $KEY" -d '{"user":"17","circles":["all","user/17","group/moscow"],"seconds":600}'
-# {"token":"eyJ…"}
-# Has the person a connection open?
-curl "$GATE/v1/present" -H "Authorization: Bearer $KEY" -d '{"user":"17"}'
-# {"isPresent":false}
-# The session has ended or the rights have changed: every connection of the person is closed with the code 3014 and comes back for a new pass.
-curl "$GATE/v1/disconnect" -H "Authorization: Bearer $KEY" -d '{"user":"17"}'
-# {"ok":true}
-```
-
-Also `itemToken` (`{ user, circle: "item/claims/17", seconds }` → `{ token, channel }`, a pass to join one record), `positions` (`{ circles }` → where each
-stands) and `move` (`{ user, join, leave }` → `{ ok: true }`).
-
-A refusal is a status with `{ message }`. 401, 403, 404, 413, 422: the call is wrong, do not repeat it. 429: over the limits, nothing written, wait as
-`retry-after` says. 5xx or silence: repeat with the same `key`; for `present` it is «not known», not «no».
-
-The connection: any SDK of Centrifugo to `wss://<portal>/connection/websocket` with the pass. Messages are publications of the channels `all:<portal>` and
-`<kind>:<portal>.<name>` with the frame `{ "t", "d", "n" }`, `n` being how many hear it; `t` of `@resync` means: read everything again.
+Views count, and a killed inspection leaves no change behind. A busy machine makes it slower, not blinder: what could not be judged fails the run. Not seen: the first row of its kind, reads past postgres.js, SQL built with `execute` in a function.
 
 ## Limits
 
-| What                                        | Limit                                                                  | Beyond it                            |
-| ------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------ |
-| A message (`t` and `d` as JSON)             | 4 KB                                                                   | `tell` logs and sends nothing; 413   |
-| A circle after its kind; a topic            | 128 characters; 100, not starting with `@`                             | logged; 422                          |
-| `key`                                       | 200 characters; once within 5 min                                      | 422                                  |
-| A call of the gate                          | 100 messages, 1,000 circles, 1 MB                                      | 413                                  |
-| A pass                                      | 200 circles (all of the person's), 1 s to 1 h                          | 413: the tab gets no pass            |
-| The pass of a tab                           | 9–10 minutes                                                           | renewed by itself                    |
-| `tell` holds the caller                     | 150 ms                                                                 | goes on in the background            |
-| A call of the portal's server to the gate   | 2.5 s; `isPresent` and a pass 1 s                                      | owed; `undefined` at once from then  |
-| Calls of a portal, per gate                 | 1,000 units a second, 5,000 at once ([units](realtime-gate.md#limits)) | 429: `tell` owed, tables to `all`    |
-| History of a portal in Valkey, per gate     | 10 MiB of 5 minutes; all portals 40 MiB                                | 429: `tell` owed, tables to `all`    |
-| History of a circle                         | 100 messages, 5 minutes; `item` none                                   | the screen is read again             |
-| Connections                                 | 20 a person on a node, 5,000 a node                                    | refused                              |
-| Ids in a message                            | 50 a circle                                                            | the message names no rows            |
-| Rows of one statement, by the named columns | 200 different                                                          | no rows named, to `all`              |
-| Rows, messages of one table in one pass     | 2,000; 200                                                             | «any row», to `all`; one without ids |
-| Reads caused by messages, at once in a pod  | 3                                                                      | they wait in line                    |
+| What                                             | Limit                                                   | Beyond it                             |
+| ------------------------------------------------ | ------------------------------------------------------- | ------------------------------------- |
+| A message (`t` and `d` as JSON)                  | 4 KB                                                    | `tell` logs and sends nothing; 413    |
+| A circle after its kind; a topic; a `key`        | 128 characters; 100; 200, once within 5 min             | logged; 422                           |
+| A call of the gate                               | 100 messages, 1,000 circles, 1 MB                       | 413                                   |
+| Circles of one person; connections               | 200; 20 a person on a node, 5,000 a node                | no pass: the tab is not live; refused |
+| Waiting for the gate: `tell`; `isPresent`        | 150 ms of the request, 2.5 s in all; 1 s                | owed, sent later; `undefined`         |
+| A portal's calls; history in Valkey (per gate)   | [1,000 units a second; 10 MiB](realtime-gate.md#limits) | 429: `tell` owed, tables to `all`     |
+| History of a circle                              | 100 messages, 5 minutes; `item` none                    | the screen is read again              |
+| Ids in a message; rows of a statement by id      | 50 a circle and 4 KB; 200                               | no ids; the circles stay              |
+| Different values or circles of a pass; messages  | 2,000; 200 of one table                                 | to `all`; one without ids             |
+| Reads caused by changes, at once in a pod        | 3, and 1 dearer than 200 ms                             | they wait in line                     |
+| A run of `defineLiveRead`                        | 30 s; 100 scopes of `readMany`                          | 503; the next run                     |
+| An answer sent by difference; states a pod keeps | 300 to 1,000,000 characters; 5,000 for an hour          | the whole answer                      |
+
+## Not promised
+
+- **Order between `tell` calls.** Two of them may arrive either way. Send a state or a mark, not steps that make sense only in order.
+- **Freshness to the second during a failover.** While Valkey or Postgres changes over, a screen that says `live` may be some seconds old.
+- **History.** A tab away for longer than the history of a circle reads all its live queries again.
+- **Delivery of data.** What a `Told` carries may be lost on the way: its queries must be readable from the server.
+- **Two applications on one database.** Each needs its own.
 
 ## It does not renew itself
 
-Look in this order, in the network tab of the browser: `GET /api/realtime/token`, the socket `/connection/websocket` (its first reply lists the circles joined,
-`connect.subs`), the message after a change, the read with `x-realtime-read`. The server log names the rest.
+In the network tab: the token request, the socket (`connect.subs` lists the circles), the message, the read with `x-realtime-read`; the server log names the rest.
 
-| Symptom                                     | Check                                                                                                                                                                                     |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| no token request at all                     | is `provideRealtime` called, is the person signed in, did the page get its first answer                                                                                                   |
-| the token answers 204                       | the server has no `REALTIME_GATE_URL` (log: «живых сообщений нет»)                                                                                                                        |
-| the token answers 401, 503, 500             | no session; the gate is silent or refuses the key; more than 200 circles (log: «шлюз отказал»)                                                                                            |
-| the socket fails                            | the ingress does not lead `/connection/` to Centrifugo, or its allowed origins miss the portal                                                                                            |
-| no `group/…` among `subs`                   | `circles` does not name it for this person                                                                                                                                                |
-| no message after a change                   | the table has a sentence, or the migrator step did not run (log: «об изменениях этих таблиц никто не услышит»); only noise or `updated_at` changed; log: `changes of tables are not told` |
-| a message, but not for this person          | the circles of `watch` for the row against the person's `subs`                                                                                                                            |
-| a message, no read                          | `meta.live` does not name its `t`; a `[table, id]` with another id; the tab is hidden; a mutation with `onMutate` runs                                                                    |
-| an open record does not renew               | `useItem` is missing; its kind is not the table name; `items` refuses (403 on `POST /api/realtime/item`)                                                                                  |
-| a read, old data                            | the endpoint answers from the memory of the pod (`onRows`), or reads a table the query does not name                                                                                      |
-| late                                        | a crowd times an expensive read (**When it is read again** above), or `every`                                                                                                             |
-| too often, or everybody at once             | rows told to `all`; the primary key not named; a column that should be `noise`; a table named that is not read; log: `the circles of … are not known`                                     |
-| the former circles after a change of rights | `end` or `move` was not called                                                                                                                                                            |
-| a `tell` that never arrives                 | log: «такого круга нет, или тема не названа в toAll», «больше 4096 байт», «шлюз живых сообщений не принял вызов»                                                                          |
+| Symptom                             | Check                                                                                                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| no token request, or it answers 204 | `provideRealtime` not called, nobody signed in, no first answer yet; 204: no `REALTIME_GATE_URL` (log: «живых сообщений нет»)                                 |
+| the token answers 401, 503, 500     | no session; the gate is silent or refuses the key; more than 200 circles (log: «шлюз отказал»)                                                                |
+| the socket fails                    | the ingress does not lead `/connection/` to Centrifugo, or its allowed origins miss the portal                                                                |
+| no `group/…` among `subs`           | `circles` does not name it for this person; log: «такого круга нет»                                                                                           |
+| no message after a change           | the table has a sentence, or no migrator step (log: «об изменениях этих таблиц никто не услышит»); only noise changed; log: `changes of tables are not told`  |
+| a message, but not for this person  | the circles of `watch` for the row against the person's `subs` (old ones: `end` or `move`); log: `gives what is not a circle`                                 |
+| a message, no read                  | `meta.live` does not name its `t`; a `[table, id]` with another id; the tab is hidden; a mutation with `onMutate` runs                                        |
+| an open record does not renew       | `useItem` is missing; its kind is not the table name; `items` refuses (403 on `POST /api/realtime/item`)                                                      |
+| a read, old data                    | the endpoint answers from the memory of the pod (`onRows`), reads a replica, or a table the query does not name                                               |
+| late                                | a crowd and an expensive query (`rest` in `Server-Timing`), or `every`                                                                                        |
+| too often, or everybody at once     | the log: `everybody is told of`, `the circles of … are not known`; the primary key not named; a column that should be `noise`; a table named that is not read |
+| every read brings the whole         | no `x-realtime-state`: another wrapper or a header the endpoint sets; `whole` each time: a time in the answer, short rows, another pod                        |

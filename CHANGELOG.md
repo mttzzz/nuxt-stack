@@ -1,5 +1,28 @@
 # Changes
 
+## Live data (`stack.realtime`)
+
+- **Every query on a signed-in person's screen renews itself** when a row it is made of changes, whoever has changed it: a page, a job, a migration, SQL by hand.
+  `stack.realtime` with `server/realtime.ts` (`/realtime`), the list of tables and the migrator step `realtimeSchema` (`/realtime/changes`), `provideRealtime` in
+  the tab (`/realtime/client`, needs `centrifuge` 5.9). A query names its tables, `meta: { live: ['claims'] }`. Without it, or with the connection down, pages work
+  as before. Start with `docs/realtime.md`; whoever runs the gate and Centrifugo reads `docs/realtime-gate.md`.
+- **Bulk writes are told to whom they concern:** an import of thousands of rows reaches the groups it touched and the records that are open, not everybody.
+- **A read after a change brings only what has changed:** nothing (204), the new and changed fields and rows, or the whole (header `x-realtime-state`). `queryFn` gets
+  the whole answer as before. It works under the wrappers of `/access`, which also answer every `GET` with `Server-Timing` (`run`, `rest`).
+- **`/realtime/read`: `defineLiveRead`.** Readers of one list share a run of its query, with their sessions and personal fields in one statement each. With it:
+  `listRead` of `/lists`, `sessionsTogether` of `/better-auth`, `defineSessionPlugin({ readMany })`.
+- **One connection a browser,** held by the tab seen last. `provideRealtime({ notice: { apply, ring } })` rings once in a browser; `useUnread(query)` keeps the number
+  in the title of every tab; `useRealtimeState()` says whether the screen is up to date; `useItem` follows an open record.
+- `/voice` and `/telegram/link` are live by themselves.
+- Guards: `liveQueries`, `liveTables` (every table is watched or has a reason; stamps of programs; tables emptied and filled again) and `liveReads`. Without
+  `stack.realtime` and `defineTables` they ask for nothing.
+- `nuxt-stack inspect` proves that the pages are live: the tables each request has really read against `meta.live`, and a changed row of each against the tab. New
+  findings can appear; a portal writes nothing for it.
+- **The test stand of a portal with `stack.realtime` has real live messages** (the gate and Centrifugo start with it), so e2e tests see pages read again after a
+  write of their own, and a read again may answer 204 or a difference. Production builds are unchanged.
+- The gate and Centrifugo go out before the portals that use them.
+- `firstScreen()` does not wait for ever where `deployGuard` is off or in `nuxt dev`.
+
 ## 3.24.1
 
 Роботу: можно

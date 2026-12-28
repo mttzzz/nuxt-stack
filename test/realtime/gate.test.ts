@@ -398,7 +398,7 @@ test('Valkey keeps what the gate counts', async () => {
   redis.close()
 })
 
-/* The requests and the answers of the page "Without the package" in `docs/realtime.md`, letter by letter: when this test has
+/* The requests and the answers of the page "Without the package" in `docs/realtime-gate.md`, letter by letter: when this test has
    to be changed, so has the page. */
 test('a caller in another language: bare requests and answers', async () => {
   const post = async (call: string, body: string): Promise<string> => {
@@ -494,6 +494,6 @@ describe('refusals', () => {
     const text = await response.text()
     expect(text).toMatch(/^realtime_gate_refused_total\{portal="",reason="key"\} [1-9]/mu)
     expect(text).toMatch(/^realtime_gate_refused_total\{portal="my-app",reason="shape"\} [1-9]/mu)
-    expect(text).toMatch(/^realtime_gate_published_total\{portal="other"\} [1-9]/mu)
+    expect(text).toMatch(/^realtime_gate_published_total\{portal="other",kind="\w+",topic="\w+"\} [1-9]/mu)
   })
 })

@@ -20,6 +20,7 @@ import { firstScreen } from '../../deploy-guard/runtime/first-screen.client.ts'
 import { isFields } from '../../errors/fields.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
 import { type Circle, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
+import type { LabelsOf } from '../sums.ts'
 import type { RealtimePositions, Told } from '../types.ts'
 import type { Connection, createConnection } from './connection.ts'
 import { trustConnection } from './freshness.ts'
@@ -31,6 +32,7 @@ import { createProof, type Proof } from './proof.ts'
 import { CLOCK, createRereads, type Leaving, type Rereads } from './rereads.ts'
 import { ringOnce } from './ring.ts'
 import { state } from './state.ts'
+import { sums } from './sums.ts'
 
 export type { Changed, Live, RealtimePositions, Told } from '../types.ts'
 export type { Step as RealtimeStep } from './life.ts'
@@ -61,6 +63,10 @@ const BEHIND_MS = 3000
 /* The code of the SDK did not come: a rollout, a lost network. */
 const LOAD_AGAIN_MS = 30_000
 const SEEN_MAX = 200
+/* A message that has come alive is not older. */
+const LONG_MS = 60_000
+const WRONG_MS = 1000
+const LONGEST_S = 3600
 const STEPS_MAX = 100
 
 /* One connection for a tab, whoever asks. Nothing of this is touched on the server, where it would be shared by all visitors. */
@@ -123,6 +129,42 @@ const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms)
   })
+
+/* What the machine of the life and the SDK say of the end of a connection, in the words of `connects`. A code of the server that is not
+   here is its own business; an event of the browser is a return. */
+const REASONS: Readonly<Record<string, LabelsOf<'connects'>[0]>> = {
+  'transport closed': 'network',
+  'no ping': 'silence',
+  silence: 'silence',
+  'no answer': 'silence',
+  shutdown: 'rollout',
+  'new pass': 'rights',
+  ...Object.fromEntries(
+    [
+      'connect called',
+      'visibilitychange',
+      'pageshow',
+      'resume',
+      'focus',
+      'online',
+      'change',
+      'pointerdown',
+      'keydown',
+      'late timer',
+    ].map((why) => [why, 'return' as const]),
+  ),
+}
+const isTransport = (why: string): why is LabelsOf<'connects'>[1] =>
+  why === 'websocket' || why === 'http_stream' || why === 'sse'
+
+/** How long ago it was committed. The clock of the tab may be wrong by minutes, so it is compared with that of the server by each pass; what
+ *  comes out impossible all the same is a clock that has been put right since. */
+function ageOf(at: unknown): number | undefined {
+  const ahead = connection?.ahead()
+  if (typeof at !== 'number' || ahead === undefined) return undefined
+  const age = CLOCK.now() + ahead - at
+  return age > -WRONG_MS && age < LONG_MS ? Math.max(0, age) : undefined
+}
 
 /** The SDK comes with it. `undefined`: not needed any more. */
 async function loadConnection(isWanted: () => boolean): Promise<typeof createConnection | undefined> {
@@ -190,6 +232,7 @@ export function provideRealtime<Topics extends object = object>(
   let grace: ReturnType<typeof setTimeout> | undefined
   let behindSince: number | undefined
   let wasLive = false
+  let dialedFor = ''
 
   const settle = trustConnection(queries, {
     isSure(query) {
@@ -234,6 +277,9 @@ export function provideRealtime<Topics extends object = object>(
     if (phase === 'live' && proof?.provenFrom() !== undefined && !reading.isBehind()) {
       clearTimeout(grace)
       grace = undefined
+      if (state.value.is === 'behind' && behindSince !== undefined) {
+        sums.observe('behind', Math.min(LONGEST_S, Math.max(0, CLOCK.now() - behindSince) / 1000))
+      }
       behindSince = undefined
       if (state.value.is !== 'live') state.value = { is: 'live' }
       return
@@ -244,6 +290,10 @@ export function provideRealtime<Topics extends object = object>(
 
   function step(next: Step): void {
     note(next)
+    if (next.phase === 'dialing') dialedFor = next.why
+    else if (next.phase === 'live' && phase === 'dialing' && isTransport(next.why)) {
+      sums.count('connects', 1, wasLive ? (REASONS[dialedFor] ?? 'server') : 'first', next.why)
+    }
     phase = next.phase
     clearTimeout(patience)
     patience = undefined
@@ -262,12 +312,15 @@ export function provideRealtime<Topics extends object = object>(
   }
 
   const seen = new Set<string>()
-  function receive(circle: Circle, frame: unknown, offset: number | undefined): void {
+  function receive(circle: Circle, frame: unknown, offset: number | undefined, isMissed: boolean): void {
     if (!isFields(frame) || typeof frame.t !== 'string') return
     const { t: topic, d: data, i: id } = frame
     proof?.heard(circle, offset)
+    const age = isMissed ? undefined : ageOf(frame.s)
+    if (age !== undefined) sums.observe('fresh', age / 1000, 'heard')
     if (topic === '@resync') {
-      reading.mark(isLiveQuery, true)
+      sums.count('losses', 1, 'told')
+      reading.mark(isLiveQuery, { isLoss: true })
       judgeScreen()
       return
     }
@@ -292,9 +345,14 @@ export function provideRealtime<Topics extends object = object>(
       }
       /* An answer that left the server before the message would put the former data over it. */
       reading.mark((query) => query.state.fetchStatus !== 'idle' && isMadeOf(query, topic))
+      sums.count('marks', 1, 'applied')
     } else {
       const ids = idsOf(data)
-      reading.mark((query) => isMadeOf(query, topic, ids))
+      sums.count(
+        'marks',
+        1,
+        reading.mark((query) => isMadeOf(query, topic, ids), { age }),
+      )
     }
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion */
     for (const listener of listeners.get(topic) ?? []) attempt(topic, () => listener(data as never))
@@ -331,7 +389,7 @@ export function provideRealtime<Topics extends object = object>(
     const proving = (proof = createProof(
       {
         lost() {
-          reading.mark(isLiveQuery, true)
+          reading.mark(isLiveQuery, { isLoss: true })
           judgeScreen()
         },
         judged: judgeScreen,

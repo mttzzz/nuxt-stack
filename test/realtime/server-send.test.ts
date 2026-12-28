@@ -1,8 +1,12 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 
+import { integer, pgTable } from 'drizzle-orm/pg-core'
+
+import { defineTables, watch } from '../../src/realtime/changes/index.ts'
 import { type Changed, defineRealtime, type Told, type Visitor } from '../../src/realtime/index.ts'
 import { CALL_MS, DELIVER_MS } from '../../src/realtime/patience.ts'
 import { createSender, logger } from '../../src/realtime/send.ts'
+import { startStats } from '../../src/realtime/stats.ts'
 import { until } from '../jobs/until.ts'
 import { startFakeGate } from './server-gate.ts'
 
@@ -329,4 +333,59 @@ test('what may not be sent is found without a gate, and nothing is thrown', asyn
     'не отправлено: shifts',
   ])
   expect(gate.requests).toEqual([])
+})
+
+describe('the metrics', () => {
+  const sums = (): Record<string, number[]> =>
+    Object.fromEntries(gate.requests.flatMap(({ call, body }) => (call === 'stats' ? body.sums : [])))
+
+  test('no room is no loss, a repeat is a call of its own, a debt that was paid is one order to read again', async () => {
+    const stop = startStats({ url: gate.url, key: 'k' })
+    const { deliver, send, idle } = createSender()
+    const mark = [{ to: ['group/7'] as const, frame: { t: 'claims' } }]
+    gate.state.mood = 429
+    expect(await deliver(mark)).toEqual(['full'])
+    gate.state.mood = 401
+    expect(await deliver(mark)).toEqual(['lost'])
+    gate.state.mood = 422
+    expect(await deliver(mark)).toEqual(['refused'])
+    let left = 2
+    gate.state.mood = () => (left-- > 0 ? 503 : true)
+    expect(await deliver(mark, undefined, new Map([['claims', 40]]))).toEqual(['told'])
+    /* What is said again is older by then. */
+    const ages = gate.requests.slice(-3).map(({ body }) => body.messages[0].age)
+    expect(ages[0]).toBeWithin(40, 60)
+    expect(ages[2]).toBeGreaterThan(ages[1])
+    gate.state.mood = 503
+    await send(['group/7'], { t: 'shifts' })
+    gate.state.mood = 'up'
+    await idle()
+    await stop()
+    expect(sums()).toMatchObject({
+      'calls_lost full': [1],
+      'calls_lost barred': [1],
+      'calls_lost refused': [1],
+      'calls_lost silent': [3],
+      'resyncs debt': [1],
+    })
+  })
+
+  test('a pod that cannot prove within a second that its memory is not old drops it, and that is counted', async () => {
+    const claims = pgTable('claims', { id: integer('id').primaryKey() })
+    const isBack = Promise.withResolvers<never>()
+    isBack.promise.catch(() => {})
+    const silent = (): Promise<never> => isBack.promise
+    const realtime = defineRealtime<Topics>({
+      tables: defineTables({ claims: watch(claims, ['id'], () => ['all']) }),
+      db: { execute: silent, transaction: silent } as any,
+    })
+    const heard: unknown[] = []
+    realtime.onRows('claims', (ids) => void heard.push(ids))
+    realtime.start()
+    expect(await took(realtime.caughtUp())).toBeWithin(990, 1_200)
+    expect(heard.at(-1)).toBeUndefined()
+    isBack.reject(new Error('the connection is lost'))
+    await realtime.stop()
+    expect(sums().memory_drops).toEqual([1])
+  })
 })

@@ -48,7 +48,8 @@ export async function callGate<Call extends keyof GateCalls>(
   /* Outside the `try`: data that cannot be written as JSON are a defect of the caller. */
   const sent = JSON.stringify(body)
   try {
-    /* A second try is safe for every call: a publication carries its `key`, the rest say how things should stand. */
+    /* A second try is safe for every call: a publication carries its `key`, the rest say how things should stand, and
+       sums added twice once in a while harm nobody. */
     const { status, answer } = await retryOnFreshConnection(
       async ({ fresh, leftMs }) => {
         const response = await fetch(`${url}/v1/${call}`, {

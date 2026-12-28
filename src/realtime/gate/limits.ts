@@ -36,6 +36,10 @@ const BULK_SHARE = 0.8
 /* A call that was lost comes again within seconds. */
 const PAID_MS = 60_000
 
+interface Paid {
+  isWritten: boolean
+}
+
 export interface Kept {
   channel: string
   hasHistory: boolean
@@ -50,7 +54,7 @@ export function createLimits(special: ReadonlyMap<string, Partial<Limit>> = new 
   const kept = new Map<string, { portal: string; bytes: number; until: number }>()
   const totals = new Map<string, number>()
   let total = 0
-  let paid = { now: new Set<string>(), before: new Set<string>(), since: performance.now() }
+  let paid = { now: new Map<string, Paid>(), before: new Map<string, Paid>(), since: performance.now() }
 
   function add(portal: string, bytes: number): void {
     totals.set(portal, (totals.get(portal) ?? 0) + bytes)
@@ -85,12 +89,19 @@ export function createLimits(special: ReadonlyMap<string, Partial<Limit>> = new 
     isPaid(name: string): boolean {
       const now = performance.now()
       if (now - paid.since > PAID_MS) {
-        paid = { now: new Set(), before: now - paid.since > 2 * PAID_MS ? new Set() : paid.now, since: now }
+        paid = { now: new Map(), before: now - paid.since > 2 * PAID_MS ? new Map() : paid.now, since: now }
       }
       return paid.now.has(name) || paid.before.has(name)
     },
     pay(name: string): void {
-      paid.now.add(name)
+      if (!paid.before.has(name) && !paid.now.has(name)) paid.now.set(name, { isWritten: false })
+    },
+    /** For the metrics, once Centrifugo has confirmed a paid message: a repeat by its key is not a second publication. */
+    isFirstWritten(name: string): boolean {
+      const found = paid.now.get(name) ?? paid.before.get(name)
+      if (found?.isWritten) return false
+      if (found) found.isWritten = true
+      return true
     },
     /** `false`, and nothing is noted, when Valkey would have to keep more than the portal or all of them may. Of a call to everybody only
      *  noted: one circle a portal, a hundred messages. */

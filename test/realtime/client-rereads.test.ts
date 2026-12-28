@@ -5,6 +5,7 @@ import { type QueryClient, QueryObserver } from '@tanstack/vue-query'
 import { createQueryClient } from '../../src/query/index.ts'
 import { isMadeOf } from '../../src/realtime/client/live.ts'
 import { createRereads, type Rereads } from '../../src/realtime/client/rereads.ts'
+import { sums } from '../../src/realtime/client/sums.ts'
 import type { Live } from '../../src/realtime/types.ts'
 import { startPage } from './client-page.ts'
 
@@ -347,5 +348,73 @@ describe('a tab nobody looks at', () => {
     rereads.hold(false)
     await page.pass(10)
     expect(reads).toEqual(['list!'])
+  })
+})
+
+describe('what is told of the reads', () => {
+  const said = () => Object.fromEntries(sums.take())
+  const change = (table: string, age?: number) => rereads.mark((query) => isMadeOf(query, table), { age })
+
+  test('what came of a message', async () => {
+    show('list', ['claims'])
+    const leave = show('left', ['orders'])
+    await rested()
+    leave()
+    expect([change('claims'), change('claims'), change('orders'), change('unheard-of')]).toEqual([
+      'read',
+      'merged',
+      'idle',
+      'idle',
+    ])
+  })
+
+  test('from the commit to the screen, by the first of the changes one read has brought', async () => {
+    show('list', ['claims'], { takes: 500 })
+    await rested()
+    sums.take()
+    change('claims', 1000)
+    await page.pass(10)
+    change('claims', 40)
+    await page.pass(2000)
+    /* Merged for 30 ms after the first, read for 500, drawn in a frame. */
+    const { 'fresh screen': fresh, tab_old_seconds: old } = said()
+    expect(fresh![0]).toBeWithin(1.52, 1.58)
+    expect(fresh!.slice(1)).toEqual([0, 0, 0, 0, 0, 1])
+    expect(old![0]).toBeWithin(0.52, 0.56)
+  })
+
+  test('a change during the read is not on the screen with it', async () => {
+    show('list', ['claims'], { takes: 1000 })
+    await rested()
+    sums.take()
+    change('claims', 0)
+    await page.pass(800)
+    change('claims', 0)
+    await page.pass(6000)
+    const { 'fresh screen': fresh, tab_old_seconds: old } = said()
+    /* The first is there after a second, the second with the read after that. */
+    expect(fresh!.slice(1).reduce((sum, each) => sum + each, 0)).toBe(2)
+    expect(old![0]).toBeWithin(2.2, 3.5)
+  })
+
+  test('nobody looks, the person has done it, the age is not known: nothing is said of the time', async () => {
+    show('list', ['claims'])
+    await rested()
+    sums.take()
+    change('claims')
+    await page.pass(1000)
+    change('claims', 100)
+    page.show(false)
+    await page.pass(5000)
+    page.show(true)
+    await page.pass(5000)
+    void client
+      .getMutationCache()
+      .build(client, { mutationFn: async () => 1 })
+      .execute(undefined)
+    await page.settle()
+    change('claims', 100)
+    await page.pass(5000)
+    expect(said()['fresh screen']).toBeUndefined()
   })
 })

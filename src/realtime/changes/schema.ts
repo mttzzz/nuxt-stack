@@ -1,6 +1,7 @@
 /* The tables of the package's own schema. The migrator step makes them, the triggers write the log, the reader reads it.
 
    `log.tx` is the transaction of the write: what was finished after the snapshot of the previous pass is what this pass has not told.
+   `log.at` is for the metrics alone: the moment of the statement, a little before the commit.
    `log.rows` are the named columns of the touched rows, `[]` when they are too many, null when it is not known which.
    `reader` is one row: `cursor` is that snapshot. `past` is an older one: what it sees has been told long ago and is deleted.
    `turned_at` is when it was last cleaned; long ago means that nobody reads the log, and the triggers write nothing. `server` is where the
