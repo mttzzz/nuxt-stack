@@ -88,8 +88,14 @@ export interface GateCalls {
   move: { body: { user: string; join: readonly Circle[]; leave: readonly Circle[] }; answer: { ok: true } }
 }
 
-/** `GET /api/realtime/token` of a portal; 401 without a session. */
+/** `GET /api/realtime/token` of a portal; 401 without a session, 204 where the portal has no gate: the tab stays off and does
+ *  not ask again; 503 while the gate is silent: ask later. */
 export interface RealtimePass {
   token: string
   seconds: number
+}
+
+/** `POST /api/realtime/item` of a portal with `{ item: 'claim/17' }`; 403 when the person may not see the record. */
+export interface RealtimeItemPass extends RealtimePass {
+  channel: string
 }
