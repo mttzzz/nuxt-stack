@@ -18,5 +18,5 @@ export const tables = defineTables({
   tasks: watch(tasks, ['id', 'person'], ({ person }) => [`user/${person}`]),
   teams: watch(teams, ['person'], ({ person }) => [`user/${person}`]),
   drafts: watch(drafts, ['id'], () => ['group/staff']),
-  audit: 'nobody looks at it live',
+  auditLog: 'nobody looks at it live',
 })
