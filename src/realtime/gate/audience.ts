@@ -59,6 +59,19 @@ export function createAudience(centrifugo: Pick<Centrifugo, 'channels'>) {
       for (const channel of channels) sum += known.last.counts.get(channel) ?? 0
       return sum
     },
+    /** The channels that have a connection, by a count that is asked for now: whoever joins a record later reads it then, and whoever has
+     *  joined before is in it. `undefined`: it cannot be known. */
+    async open(portal: string): Promise<string[] | undefined> {
+      const known = knownOf(portal)
+      try {
+        /* One under way may have been asked before the change was made. */
+        await known.asking?.catch(() => {})
+        const { counts, isWhole } = await (known.asking ??= count(portal, known))
+        return isWhole ? [...counts.keys()] : undefined
+      } catch {
+        return undefined
+      }
+    },
     /** Not older than a second, or a failure. */
     async now(portal: string): Promise<Count> {
       const known = knownOf(portal)

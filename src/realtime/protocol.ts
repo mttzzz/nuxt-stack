@@ -23,6 +23,10 @@ export function isCircle(value: unknown): value is Circle {
   return kind !== 'all' && CIRCLE_KINDS.some((known) => known === kind) && NAME.test(value.slice(at + 1))
 }
 
+/** `item/claims/*`, for `publish` alone: every record of the kind that somebody has open. A bulk does not know which, the gate does. */
+export const isOpenItems = (value: unknown): value is `item/${string}/*` =>
+  typeof value === 'string' && /^item\/[^*]+\/\*$/u.test(value) && isCircle(`${value.slice(0, -1)}0`)
+
 /** The channel of a circle in the area of `portal`. */
 export function channelOf(portal: string, circle: Circle): string {
   if (circle === 'all') return `all:${portal}`
@@ -73,6 +77,7 @@ export interface GateCalls {
   publish: {
     body: {
       messages: readonly {
+        /** Circles, or `item/<kind>/*` (`isOpenItems`). */
         to: readonly Circle[]
         frame: Frame
         /** The same key within five minutes is written once: a repeat after a lost answer. */
@@ -81,7 +86,7 @@ export interface GateCalls {
         portal?: string | undefined
       }[]
     }
-    /** In the order of the messages: where each now stands in its first circle; `false`: not written. */
+    /** In the order of the messages: where each now stands in its first circle, zero when nobody has a record open; `false`: not written. */
     answer: { published: (Position | false)[] }
   }
   /** A pass for a connection: the circles are joined by the server. */

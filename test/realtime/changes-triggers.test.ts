@@ -124,14 +124,14 @@ describe('what a statement says', () => {
     ])
   })
 
-  test('the limit: 200 rows are named, 201 are "any row"; of values, not of rows, when both sides differ', async () => {
+  test('the limit: 200 rows are named, of 201 only the partners are; of values, not of rows, when both sides differ', async () => {
     await client`insert into claims (id, partner_id) select i, 7 from generate_series(1, 200) i`
     await client`insert into claims (id, partner_id) select i, 7 from generate_series(201, 401) i`
     await client`update claims set title = 'x' where id <= 200`
     await client`update claims set title = 'y' where id <= 201`
     await client`update claims set partner_id = 8 where id <= 101`
 
-    expect((await told()).map(([, rows]) => rows?.length ?? null)).toEqual([200, null, 200, null, null])
+    expect((await told()).map(([, rows]) => rows?.length ?? null)).toEqual([200, 1, 200, 1, 2])
   })
 
   test('truncate is "any row", a statement without rows is nothing', async () => {
@@ -246,6 +246,19 @@ describe('the migrator step', () => {
     ).toHaveLength(1)
     await client`insert into claims (id, partner_id) values (1, 7)`
     expect(await told()).toEqual([['requests', [{ partnerId: 7 }]]])
+  })
+
+  test('a table of another application is left alone, and it is said that two of them cannot share', async () => {
+    const theirs = defineTables({ visitors: watch(visits, ['page'], () => ['all']) })
+    await install(theirs)
+    const [said, ...rest] = await install()
+    expect(said).toContain('visits is watched as visitors, a name this list does not have')
+    expect(said).toContain('drop function nuxt_stack_realtime."visitors" cascade')
+    expect(rest).toEqual([])
+    await client`insert into visits values ('/a', 1)`
+    expect(await told()).toEqual([['visitors', [{ page: '/a' }]]])
+    await client.unsafe(`drop function nuxt_stack_realtime."visitors" cascade`)
+    expect(await install()).toEqual([])
   })
 
   test('a trigger switched off or dropped by hand is put back', async () => {

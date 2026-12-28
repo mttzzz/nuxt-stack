@@ -199,7 +199,11 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
       const all: Tables = Object.assign({}, tables, ...parts.map((part) => part.tables))
       const on = db ?? parts[0]?.db
       if (!on) return
-      changes = createChanges({ tables: all, db: on, publish: (messages) => sender.deliver(messages) })
+      changes = createChanges({
+        tables: all,
+        db: on,
+        publish: isTold ? (messages) => sender.deliver(messages) : undefined,
+      })
       for (const [table, run] of waiting) changes.onRows(table, run)
       /* Without a gate too: the log of changes is cleaned, and the memory of the pod hears of them. */
       changes.start()

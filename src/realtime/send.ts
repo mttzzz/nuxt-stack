@@ -6,6 +6,7 @@
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { createLogThrottle } from '../sentry/runtime/utils/log-throttle.ts'
 import { withDeadline } from '../server/deadline.ts'
+import type { Fate } from './changes/merge.ts'
 import { callGate, type Gate, gateFromEnv, type Reply } from './gate-client.ts'
 import { type Circle, type Frame, type GateCalls, MESSAGE_BYTES_MAX } from './protocol.ts'
 
@@ -20,6 +21,7 @@ const OWED_MARKS_MAX = 50
 /* What the gate takes in one call. */
 const CALL_MESSAGES = 100
 const CALL_CIRCLES = 1_000
+const FULL = 429
 
 const RESYNC: Frame = { t: '@resync' }
 
@@ -32,6 +34,21 @@ interface Debt {
   /** Whose connections are to be closed: they come back with the circles of the moment. */
   people: Set<string>
 }
+
+interface Outcome {
+  lost: readonly Message[]
+  isLost: boolean
+  /** The gate has no room for so many circles now. */
+  isFull?: boolean
+  refused?: readonly Message[]
+}
+
+const outcomeOf = (parts: readonly Outcome[]): Outcome => ({
+  lost: parts.flatMap(({ lost }) => lost),
+  isLost: parts.some(({ isLost }) => isLost),
+  isFull: parts.some(({ isFull }) => isFull),
+  refused: parts.flatMap(({ refused = [] }) => refused),
+})
 
 /** Messages in calls the gate will take: a long list of circles is cut too. */
 function callsOf(messages: readonly Message[]): Message[][] {
@@ -155,25 +172,22 @@ export function createSender() {
   }
 
   /** What the gate has not taken and may take later; `isLost`: it was not heard at all. What it refuses is refused for good. */
-  async function publish(
-    gate: Gate,
-    messages: readonly Message[],
-  ): Promise<{ lost: readonly Message[]; isLost: boolean }> {
+  async function publish(gate: Gate, messages: readonly Message[]): Promise<Outcome> {
     const outcomes = await Promise.all(
-      callsOf(messages).map(async (part): Promise<{ lost: readonly Message[]; isLost: boolean }> => {
+      callsOf(messages).map(async (part): Promise<Outcome> => {
         const about = Array.from(new Set(part.map(({ frame }) => frame.t))).join()
         const reply = await call(gate, 'publish', { messages: part }, about)
-        if (reply.is === 'lost') return { lost: part, isLost: true }
+        if (reply.is === 'lost') return { lost: part, isLost: true, isFull: reply.status === FULL }
         if (reply.is === 'done') {
           return { lost: part.filter((_message, index) => reply.answer.published[index] === false), isLost: false }
         }
+        const isWrong = reply.status === 413 || reply.status === 422
         /* One wrong message among a hundred is refused with all of them: each by itself, and the defect hits only its own. */
-        const isAboutOne = part.length > 1 && (reply.status === 413 || reply.status === 422)
-        const apart = isAboutOne ? await Promise.all(part.map((message) => publish(gate, [message]))) : []
-        return { lost: apart.flatMap(({ lost }) => lost), isLost: apart.some(({ isLost }) => isLost) }
+        if (!isWrong || part.length === 1) return { lost: [], isLost: false, refused: part }
+        return outcomeOf(await Promise.all(part.map((message) => publish(gate, [message]))))
       }),
     )
-    return { lost: outcomes.flatMap(({ lost }) => lost), isLost: outcomes.some(({ isLost }) => isLost) }
+    return outcomeOf(outcomes)
   }
 
   async function renew(user: string, work: (gate: Gate) => Promise<Reply<'disconnect' | 'move'>>): Promise<void> {
@@ -189,10 +203,16 @@ export function createSender() {
     /** Not worth asking now: a page would wait for nothing. */
     isSilent: (): boolean => isSilent,
 
-    /** For the reader of changed tables, which sends the same again after a failure and owes nothing here. */
-    async deliver(messages: readonly Message[]): Promise<void> {
+    /** For the reader of changed tables, which decides itself what to do with what was not told; nothing is owed here. */
+    async deliver(messages: readonly Message[]): Promise<Fate[]> {
       const gate = gateFromEnv()
-      if (gate && (await publish(gate, messages)).lost.length > 0) throw new Error('шлюз не принял изменения таблиц')
+      if (!gate) return messages.map(() => 'lost')
+      const { lost, isFull, refused = [] } = await publish(gate, messages)
+      const framesOf = (some: readonly Message[]) => new Set(some.map(({ frame }) => frame))
+      const [lostFrames, refusedFrames] = [framesOf(lost), framesOf(refused)]
+      return messages.map(({ frame }) =>
+        lostFrames.has(frame) ? (isFull ? 'full' : 'lost') : refusedFrames.has(frame) ? 'refused' : 'told',
+      )
     },
 
     /** A message of the portal; the caller has checked the circles. */

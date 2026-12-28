@@ -162,7 +162,7 @@ test('the reader of tables: a wrong message is refused alone, and a silent gate 
   const { deliver } = createSender()
   const messages = ['claims', 'wrong', 'partners'].map((t) => ({ to: ['group/7'] as const, frame: { t } }))
   gate.state.mood = 'strict'
-  await deliver(messages)
+  expect(await deliver(messages)).toEqual(['told', 'refused', 'told'])
   expect(gate.requests.slice(1).map(({ body }) => body.messages.map(({ frame }: any) => frame.t))).toEqual([
     ['claims'],
     ['wrong'],
@@ -174,7 +174,7 @@ test('the reader of tables: a wrong message is refused alone, and a silent gate 
   ])
 
   gate.state.mood = 503
-  await expect(deliver(messages)).rejects.toThrow('шлюз не принял')
+  expect(await deliver(messages)).toEqual(['lost', 'lost', 'lost'])
   gate.state.mood = 'up'
   gate.requests.length = 0
   await Bun.sleep(700)
@@ -230,4 +230,9 @@ test('what may not be sent is found without a gate, and nothing is thrown', asyn
     'не отправлено: shifts',
   ])
   expect(gate.requests).toEqual([])
+})
+
+test('the reader of tables is told that there is no room, apart from silence', async () => {
+  gate.state.mood = 429
+  expect(await createSender().deliver([{ to: ['group/a'], frame: { t: 'claims' } }])).toEqual(['full'])
 })
