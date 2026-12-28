@@ -40,9 +40,15 @@ export function circleOf(channel: string): Circle | undefined {
 
 /** A publication: a topic with its data, or a word of the package itself. */
 export type Frame =
-  | { t: string; d?: unknown }
+  /** `n`: how many connections hear it, set by the gate; the tab spreads its reading by it. */
+  | { t: string; d?: unknown; n?: number }
   /** A publication was lost on the way: read again what is on the screen. */
   | { t: '@resync' }
+
+/** Rows of a table have changed: `t` is the name of the table. Without `ids` there are too many to be named. */
+export interface RowsChanged {
+  ids?: readonly string[]
+}
 
 /** More than this is not a message but a page to be read: the history of every channel is kept in memory. */
 export const MESSAGE_BYTES_MAX = 4096
