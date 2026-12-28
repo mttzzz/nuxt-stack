@@ -1258,6 +1258,16 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     changes: live(`export const orders = (id: string) => queryOptions({ ${read} })\n`),
     says,
   })),
+  liveReads: [
+    {
+      rule: 'where readers share a run, their sessions are read together',
+      changes: {
+        'server/api/live.get.ts': 'export default defineLiveRead({ db, access, read })\n',
+        'server/plugins/auth.ts': 'export default defineSessionPlugin({ read: (headers) => one(headers) })\n',
+      },
+      says: 'server/plugins/auth.ts:1: defineLiveRead without readMany',
+    },
+  ],
   liveTables: [
     {
       rule: 'every table is watched, or a sentence says why not',

@@ -9,8 +9,8 @@ interface Entry {
   place: string
   /** The table inside `watch(…)`; without it there is a sentence. */
   watched: string | undefined
-  /** The code of the entry. */
-  text: string
+  /** The code of the entry: `watch(…)`, or the sentence without its quotes. */
+  value: string
 }
 
 /* Entries of `defineTables({ … })`, by name. What is not written out, `...others`, has no name and is not found. */
@@ -28,7 +28,11 @@ function entriesOf(project: Checkout): Map<string, Entry> | undefined {
         if (name !== undefined) {
           const watched = /:\s*watch\s*\(\s*(?<table>[\w$.]+)/u.exec(text)?.groups?.table
           const offset = start + text.indexOf(`${quote}${name}`)
-          entries.set(name, { place: `${file}:${String(lineOf(source.code, offset))}`, watched, text })
+          const value = text
+            .slice(text.indexOf(':') + 1)
+            .trim()
+            .replace(/^(?<quote>["'`])(?<said>.*)\k<quote>$/su, '$<said>')
+          entries.set(name, { place: `${file}:${String(lineOf(source.code, offset))}`, watched, value })
         }
         start = end + 1
       }
@@ -47,7 +51,7 @@ export function declaredTables(project: Checkout): Map<string, 'watched' | 'name
 
 interface Table {
   place: string
-  /** The code of `pgTable(…)`. */
+  /** The code between the brackets of `pgTable(…)`. */
   text: string
 }
 
@@ -56,12 +60,25 @@ const tablesOf = (project: Checkout): Map<string, Table> =>
     project.files('server/**/*.ts').flatMap((file) => {
       const source = project.source(file)
       return [...source.bare.matchAll(TABLE)].map((found): [string, Table] => {
-        const open = found.index + found[0].length - 1
+        const open = found.index + found[0].length
         const place = `${file}:${String(lineOf(source.code, found.index))}`
-        return [found.groups?.name ?? '', { place, text: source.code.slice(open, closing(source.bare, open)) }]
+        return [found.groups?.name ?? '', { place, text: source.code.slice(open, closing(source.bare, open - 1)) }]
       })
     }),
   )
+
+/* `pgTable('claim_files', …)`: the name the database has. */
+const DB_NAME = /^\s*(?<quote>["'`])(?<db>[\w$-]+)\k<quote>/u
+
+/** The tables the list says nobody hears of: the name in the database → the sentence. */
+export function excusedTables(project: Checkout): Map<string, string> {
+  const tables = tablesOf(project)
+  return new Map(
+    [...(entriesOf(project) ?? [])]
+      .filter(([, { watched }]) => watched === undefined)
+      .map(([name, { value }]) => [DB_NAME.exec(tables.get(name)?.text ?? '')?.groups?.db ?? name, value]),
+  )
+}
 
 /* `syncedAt: timestamp('synced_at')`, `lastSeenAt: timestamp()`: what a program notes of its own work. */
 const COLUMN = /(?<![\w$.])(?<key>[\w$]+)\s*:\s*[\w$.]+\(\s*(?:["'](?<name>\w+)["'])?/gu
@@ -74,7 +91,7 @@ const stampsOf = ({ text }: Table): string[] =>
     return STAMP.test(name) || STAMP.test(snake(key)) ? [key] : []
   })
 
-const noiseOf = ({ text }: Entry): string => /\bnoise\s*:\s*\[(?<list>[^\]]*)\]/u.exec(text)?.groups?.list ?? ''
+const noiseOf = ({ value }: Entry): string => /\bnoise\s*:\s*\[(?<list>[^\]]*)\]/u.exec(value)?.groups?.list ?? ''
 
 /** Stamps of the watched tables that are not named as noise, `orders.syncedAt`, with the place of the entry. */
 function loudStamps(project: Checkout): Map<string, string> {

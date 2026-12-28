@@ -1,11 +1,15 @@
 /* THE PROOF THAT A PAGE IS LIVE. The guards hold what is declared; here it is checked that the declared is true:
    - the tables the server has asked for an answer are the tables its query names;
+   - none of them is a table the project has said nobody hears of;
    - a changed row of each of them reaches the tab. Most rows only flicker, changed and put back in one transaction: every trigger tells
      of them, and nobody can see a difference. A row the tab has not heard of may be none of the person's business, so the server itself is
      asked: the row is changed for a moment, and another answer to the same read means the person sees it and was not told. */
 
 import type { Response } from '@playwright/test'
 
+import { STATE_HEADER } from '../../../realtime/protocol.ts'
+import { checkout } from '../../guards/checkout.ts'
+import { excusedTables } from '../../guards/live-tables.ts'
 import type { TestStack } from '../../stack/index.ts'
 import { type Reads, READS_PATH, ROUTE_HEADER } from '../../stack/reads.ts'
 import type { Address } from '../addresses.ts'
@@ -13,6 +17,7 @@ import type { Finding, LiveRead } from '../browser/api.ts'
 import { ofRequest } from '../steps/finding.ts'
 import { limits, until, within } from '../wait.ts'
 import type { InspectWindow } from '../window.ts'
+import { readStill } from './answers.ts'
 import { createRows, type Row } from './rows.ts'
 import { readTables, type Table } from './tables.ts'
 
@@ -62,6 +67,16 @@ export interface LiveWalk {
   deadline: number
 }
 
+/** What the page got, not what has travelled: a live read is answered with what has changed since the former answer. */
+export async function wholeAnswer(
+  response: { headers: () => Record<string, string>; json: () => Promise<unknown>; url: () => string },
+  request: { get: (url: string) => Promise<{ json: () => Promise<unknown> }> },
+): Promise<unknown> {
+  const { [STATE_HEADER]: state } = response.headers()
+  const isWhole = state === undefined || state.startsWith('whole ')
+  return (isWhole ? response : await request.get(response.url())).json()
+}
+
 function collect(value: unknown, into: Set<string>): void {
   if (typeof value === 'object' && value !== null) for (const each of Object.values(value)) collect(each, into)
   else if (typeof value === 'string' || typeof value === 'number') into.add(String(value))
@@ -91,19 +106,14 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
   }
   if ((await askServer().catch(() => undefined)) === undefined) return undefined
   const { default: postgres } = await import('postgres')
-  const sql = postgres(stack.previewEnv().POSTGRES_URL!, { max: 4, onnotice: () => {} })
+  /* A turn and a standing change keep three connections of their own. */
+  const sql = postgres(stack.previewEnv().POSTGRES_URL!, { max: 6, onnotice: () => {} })
   const tables = await readTables(sql)
   const rows = createRows(sql)
+  const excused = excusedTables(checkout(process.cwd()))
   const report: LiveReport = { seen: [], troubles: new Set(), notes: new Set() }
   /* A read of the menu is on every page: once for each role is enough. */
   const proven = new Set<string>()
-  let turn: Promise<unknown> = Promise.resolve()
-  /** One tab touches rows at a time: another's change must not pass for its own. */
-  function inTurn(work: () => Promise<void>): Promise<void> {
-    const mine = turn.then(work)
-    turn = mine.catch(() => {})
-    return mine
-  }
 
   /** Reads the query again by itself: whatever is requested meanwhile is its own. */
   async function ask(window: InspectWindow, read: LiveRead): Promise<Answer> {
@@ -119,7 +129,8 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     await until(window.isQuiet, MARK_MS)
     window.page.off('response', take)
     const shown = new Set<string>()
-    for (const response of responses) collect(await response.json().catch(() => undefined), shown)
+    const { request } = window.page.context()
+    for (const response of responses) collect(await wholeAnswer(response, request).catch(() => undefined), shown)
     return {
       read,
       routes: new Set(responses.map((response) => response.headers()[ROUTE_HEADER]!)),
@@ -130,32 +141,41 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
 
   async function madeOf({ routes }: Pick<Answer, 'routes'>, asked: Reads) {
     const words = new Map<string, string>()
+    const unheard = new Map<string, string>()
     let isKnown = true
     for (const route of routes) {
+      const by = (through: string | undefined): string =>
+        `${route}${through === undefined ? '' : `, функция ${through}`}`
       for (const text of asked[route] ?? []) {
-        const { words: found, notes } = await tables.madeOf(text)
+        const { words: found, unwatched, notes } = await tables.madeOf(text)
         for (const note of notes) report.notes.add(`${route}: ${note}`)
         if (notes.length > 0) isKnown = false
-        for (const [word, through] of found) {
-          if (tables.watched.has(word))
-            words.set(word, `${route}${through === undefined ? '' : `, функция ${through}`}`)
-        }
+        for (const [word, through] of found) if (tables.watched.has(word)) words.set(word, by(through))
+        for (const [name, through] of unwatched) if (excused.has(name)) unheard.set(name, by(through))
       }
     }
-    return { words, isKnown }
+    return { words, unheard, isKnown }
   }
 
-  /** The tables the server has read against the ones the query names; answers with the named that are not read. */
+  /** The tables the server has read against what the query names; answers with the named that are not read. */
   async function compare(window: InspectWindow, page: string, answer: Answer, asked: Reads): Promise<string[]> {
     const { read, routes } = answer
     const named = new Set(read.live.map(wordOf))
-    const { words, isKnown } = await madeOf(answer, asked)
+    const { words, unheard, isKnown } = await madeOf(answer, asked)
     let missing = [...words.keys()].filter((word) => !named.has(word))
-    if (missing.length > 0) {
+    let silent = [...unheard.keys()]
+    if (missing.length > 0 || silent.length > 0) {
       /* A read of somebody else at the same moment does not come twice. */
       const again = await ask(window, read)
       const own = await madeOf({ routes: routes.intersection(again.routes) }, asked)
       missing = missing.filter((word) => own.words.has(word))
+      silent = silent.filter((name) => own.unheard.has(name))
+    }
+    for (const name of silent) {
+      const why = `её читает ${unheard.get(name)!}, а в defineTables о ней «${excused.get(name)!}»`
+      const what = `${why}: изменится — страница не узнает; нужен watch`
+      const key = `${name} ← ${nameOf(read)}`
+      report.seen.push({ page, finding: ofRequest('живая страница читает таблицу без сообщений', key, what) })
     }
     for (const word of missing) {
       const what = `её читает ${words.get(word)!}: изменится — страница не узнает; впишите в meta.live`
@@ -244,17 +264,15 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
           return response.ok() ? await response.text() : ''
         }),
       )
-    const before = await answers()
-    const again = await answers()
-    if (before.some((body, index) => body === '' || body !== again[index])) {
+    const still = await readStill(answers)
+    if (still.isBlind) {
       report.notes.add(`${nameOf(answer.read)}: ответ сам по себе каждый раз другой, о ${table.word} не судим`)
       return
     }
     for (const row of silent) {
       let where = ''
       const { by, tx } = await rows.show(row, answer.shown, async () => {
-        const after = await answers()
-        const at = after.findIndex((body, index) => body !== '' && body !== before[index])
+        const at = still.changedIn(await answers())
         where = [...answer.urls][at] ?? ''
         return at !== -1
       })
@@ -299,20 +317,22 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
       const words = new Set(answer.read.live.map(wordOf)).difference(new Set(idle))
       named.push(...Array.from(words, (word) => ({ answer, table: tables.watched.get(word) })))
     }
-    const pairs = (
-      await Promise.all(
-        named.map(async ({ answer, table }): Promise<Pair[]> => {
-          if (!table) return []
-          const found = await rows.find(table, answer.shown)
-          if (found.rows.length > 0) return [{ answer, table, ...found, asked: found.rows, told: new Set() }]
-          report.notes.add(`${table.word}: на стенде нет ни одной строки, проверить нечем`)
-          return []
-        }),
-      )
-    ).flat()
-    if (pairs.length === 0) return
+    if (named.length === 0) return
 
-    await inTurn(async () => {
+    /* The rows are read in the turn that changes them: nobody else's change stands then. */
+    await rows.inTurn(async () => {
+      const pairs = (
+        await Promise.all(
+          named.map(async ({ answer, table }): Promise<Pair[]> => {
+            if (!table) return []
+            const found = await rows.find(table, answer.shown)
+            if (found.rows.length > 0) return [{ answer, table, ...found, asked: found.rows, told: new Set() }]
+            report.notes.add(`${table.word}: на стенде нет ни одной строки, проверить нечем`)
+            return []
+          }),
+        )
+      ).flat()
+      if (pairs.length === 0) return
       const before = new Map((await window.call('liveReads')).map((read) => [read.hash, read.answers]))
       if (!(await hear(window, pairs))) return
       const awaited = new Set(pairs.filter(({ told }) => told.size > 0).map(({ answer }) => answer.read.hash))
@@ -378,6 +398,13 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
         })
       }
     },
-    close: () => sql.end({ timeout: 1 }),
+    /** A walk past its deadline may still be at work: what stands is put back first. */
+    async close(): Promise<void> {
+      try {
+        await rows.close()
+      } finally {
+        await sql.end({ timeout: 1 })
+      }
+    },
   }
 }

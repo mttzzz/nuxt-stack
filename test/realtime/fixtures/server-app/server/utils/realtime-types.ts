@@ -1,8 +1,9 @@
 import { type Changed, defineRealtime, type Told } from '@mttzzz/nuxt-stack/realtime'
+import { defineLiveRead } from '@mttzzz/nuxt-stack/realtime/read'
 
 import type realtime from '../realtime'
 import { tables } from '../realtime-tables'
-import { db } from './db'
+import { db, members } from './db'
 
 /* Never called: what a portal may write and, under each `@ts-expect-error`, what it may not. */
 
@@ -59,3 +60,33 @@ defineRealtime<Topics>({ toAll: { settings: 'the menu of everybody' } })
 defineRealtime<Topics, 'notice'>({ toAll: { notice: 'no' } })
 // @ts-expect-error a circle of the project is a circle
 defineRealtime<Topics>({ circles: () => ['team/7'] })
+
+/* A run that is shared does not know who asks. */
+const live = defineLiveRead({
+  db,
+  access: 'signed-in',
+  scope: ({ user }) => `group/${user.id}` as const,
+  read: async ({ db: tx, scope }) => ({ scope, rows: await tx.select().from(members) }),
+  own:
+    async ({ people, shared }) =>
+    (user) => ({ all: people.length + shared.rows.length, me: user.id }),
+})
+type Answer = Awaited<ReturnType<typeof live>>
+export const answer = (given: Answer): [scope: `group/${string}`, team: string | undefined, me: string] => [
+  given.scope,
+  given.rows[0]?.team,
+  given.me,
+]
+defineLiveRead({
+  db,
+  access: 'signed-in',
+  readMany: async ({ scopes }) => new Map(scopes.map((one) => [one, { one }])),
+})
+// @ts-expect-error the person is not known to the shared part
+defineLiveRead({ db, access: 'signed-in', read: async ({ user }) => ({ user }) })
+// @ts-expect-error a scope is a circle
+defineLiveRead({ db, access: 'signed-in', scope: () => 'team/7', read: async () => ({}) })
+// @ts-expect-error a statement for each person
+defineLiveRead({ db, access: 'signed-in', scope: async () => 'all' as const, read: async () => ({}) })
+// @ts-expect-error what is one's own is in the scope already
+defineLiveRead({ db, access: 'signed-in', readMany: async () => new Map(), own: async () => () => ({}) })

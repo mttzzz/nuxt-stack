@@ -110,6 +110,10 @@ export interface GateCalls {
 /** On a read that a message has caused: such reads wait for each other on the server, and go past a cache. */
 export const REREAD_HEADER = 'x-realtime-read'
 
+/** On a read of a live query: the state of the answer the tab has, `none` when it has none. On the answer: what has come, `same`,
+ *  `difference` or `whole`, and the state it leads to. */
+export const STATE_HEADER = 'x-realtime-state'
+
 /** `GET /api/realtime/token` of a portal; 401 without a session, 204 where the portal has no gate: the tab stays off and does
  *  not ask again; 503 while the gate is silent: ask later. */
 export interface RealtimePass {

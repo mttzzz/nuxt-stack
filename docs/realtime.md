@@ -362,17 +362,20 @@ same machine. The dev database needs the migrator step.
 `nuxt-stack inspect` ([inspect.md](inspect.md)) ends by checking that what `meta.live` says is true. Nothing is written for it: the stand remembers what each
 `GET /api/**` asks of the database, rows are touched, and the tab is watched. `--quick` skips it. None of this is in a production build.
 
-| Finding                               | Meaning                                                                                                      |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| «чтение не живое»                     | a query on the screen has no `meta.live`: neither tables nor a reason                                        |
-| «таблица не названа в live»           | the endpoint reads a watched table (a join, a view, a sub-query, a function) that the query does not name    |
-| «страница не узнаёт об изменении»     | a changed row changes the answer to the person, and their tab was not told: the circles of `watch` miss them |
-| «страница услышала, но не перечитала» | the message came and the query neither read nor marked its data stale                                        |
-| «вкладка не слушает живые сообщения»  | `provideRealtime` is called on no page                                                                       |
+| Finding                                       | Meaning                                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| «чтение не живое»                             | a query on the screen has no `meta.live`: neither tables nor a reason                                         |
+| «таблица не названа в live»                   | the endpoint reads a watched table (a join, a view, a sub-query, a function) that the query does not name     |
+| «живая страница читает таблицу без сообщений» | the endpoint of a live query reads a table that `defineTables` excuses with a sentence; the finding quotes it |
+| «страница не узнаёт об изменении»             | a changed row changes the answer to the person, and their tab was not told: the circles of `watch` miss them  |
+| «страница услышала, но не перечитала»         | the message came and the query neither read nor marked its data stale                                         |
+| «вкладка не слушает живые сообщения»          | `provideRealtime` is called on no page                                                                        |
 
 - The database itself says which tables a query reads, so views and policies count; a function that builds SQL with `execute` goes to the notes of the JSON.
 - Rows are changed and put back within one transaction, unseen by anybody. A row the tab has not heard of is changed for a moment, to ask the server whether the
-  person sees it. Sequences move on, the project's triggers run.
+  person sees it: one statement of the database makes that change and undoes it, so a killed or interrupted inspection leaves nothing behind. Sequences move on,
+  the project's triggers run.
+- What differs between two reads with nothing changed (a time of the reading, a signed link) is left out when the answers are compared.
 - The first role of `roles` opens all pages, the others those without parameters. Notes are no findings: no row on the stand for a named table (seed one), a
   table named and never read. Not seen: the first row of its kind, reads past postgres.js, a page no link leads to (`params` names it).
 
