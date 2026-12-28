@@ -1205,6 +1205,16 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
      the handler, an object property and an object method. */
   lockedCommits: [
     {
+      rule: 'every dependency is locked as package.json asks for it',
+      changes: edit('package.json', 'nuxt-stack#v1.0.0', 'nuxt-stack#v1.0.1'),
+      says: 'package.json: @mttzzz/nuxt-stack is github:mttzzz/nuxt-stack#v1.0.1, bun.lock holds github:mttzzz/nuxt-stack#v1.0.0',
+    },
+    {
+      rule: 'every dependency is locked as package.json asks for it',
+      changes: edit('package.json', '"ofetch"', '"ofetched"'),
+      says: 'package.json: ofetched is ^1.5.1, bun.lock holds nothing',
+    },
+    {
       rule: 'the archive is of the commit the entry names',
       changes: edit('bun.lock', 'example/kit#1f2e3d4', 'example/kit#5a6b7c8'),
       says: 'bun.lock: @example/kit is 5a6b7c8, but the archive is example-kit-1f2e3d4',

@@ -143,33 +143,33 @@ stackGuards({
 })
 ```
 
-| Guard             | Goes red when                                                                                                          | Data                                   |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `mutationFrames`  | a `post`/`put`/`patch`/`delete` endpoint or a plugin has no frame; a frame is inside a transaction                     | silent without configuration           |
-| `iconNames`       | the name is not in the set; an icon from `app/`, `shared/` does not ship with the build                                | `@iconify-json/*` sets and custom ones |
-| `emailCase`       | in a table with `email` and `emailVerified`, email uniqueness is case-sensitive                                        | drizzle tables in `server/`            |
-| `devSignIn`       | a `dev-login`, `dev/login`, `dev-sign-in`, `dev-otp` endpoint is open; prod sets `NUXT_TEST_MODE`                      | such endpoints                         |
-| `authLog`         | `betterAuth` has `logger.level` set: every refused sign-in goes to Sentry as an error                                  | `betterAuth(` in `server/`             |
-| `laneReset`       | `lanes/db-reset.sql` lacks the reference pg-boss blocks                                                                | `pg-boss` and `lanes/lane.toml`        |
-| `lockedCommits`   | a commit changed by hand in `bun.lock`: the archive stays the former one, and Bun installs the old code without a word | `bun.lock`                             |
-| `manifestReload`  | the `app:manifest:update` handler reloads on its own: `reloadNuxtApp`, `location.reload`                               | `app/`                                 |
-| `readNotice`      | a shell without `UDashboardNavbar` was not given the [read failure strip](errors.md#strip-about-a-failed-read)         | `createQueryClient` in `app/`          |
-| `search`          | the project has not said [whether search engines can see it](#search-engines--stacksearch)                             | `stack.search`                         |
-| `playwright`      | Playwright is not the same version as the package's: Chromium depends on it                                            | `package.json`, own packages           |
-| `formatConfig`    | the format has diverged from the shared one                                                                            | `.oxfmtrc.json`                        |
-| `browserTooltips` | `title` on an HTML tag, `UButton`, `UIcon` and the like shows the browser's own tooltip: `UTooltip` instead            | templates in `app/`                    |
-| `themeSwitch`     | another switch of the theme: `UColorModeButton`, a search palette with it, an assignment to `preference`               | `app/`, `layers/`                      |
-| `controlNames`    | an icon button, an image link, a field or a dialog has no name; on a phone the name is hidden along with the label     | templates in `app/`                    |
-| `keyboardClicks`  | `@click` on `div`, `UBadge`, `UIcon`, a menu that opens on hover: cannot be pressed from the keyboard                  | templates in `app/`                    |
-| `formWords`       | a `UForm` with a schema and without `novalidate`, while the browser validates a field inside                           | templates in `app/`                    |
-| `rejectedFiles`   | a `UFileUpload` with `accept` has no `@reject`: a dropped file of the wrong type vanishes silently                     | templates in `app/`                    |
-| `listSearch`      | `v-model.lazy` on a list's search (`list.search.value`): the field re-renders when the answer comes and erases typing  | templates in `app/`                    |
-| `errorPage`       | there is no `app/error.vue`, or it shows the English text of the error itself                                          | `app/error.vue`                        |
-| `pageWeight`      | a chart or a calendar, a table and the editor of a closed dialog ship together with the page                           | pages, layouts                         |
-| `apiRoutes`       | an `/api/…` address in browser code leads to no endpoint, or the endpoint has a different method                       | `app/`, `shared/`, `server/api`        |
-| `idleRoutes`      | nobody calls an `/api` endpoint: neither the tab, nor the server, nor a script or a setting                            | `server/api`, all the code             |
-| `fetchDeadline`   | a request from the server has no `signal`; any `$fetch` has `timeout`: it does not cut off a hung body                 | `app/`, `shared/`, `server/`           |
-| `migrations`      | the drizzle schema changed without a migration; migration branches are not merged                                      | `drizzle.config.ts`                    |
+| Guard             | Goes red when                                                                                                                                                                  | Data                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| `mutationFrames`  | a `post`/`put`/`patch`/`delete` endpoint or a plugin has no frame; a frame is inside a transaction                                                                             | silent without configuration           |
+| `iconNames`       | the name is not in the set; an icon from `app/`, `shared/` does not ship with the build                                                                                        | `@iconify-json/*` sets and custom ones |
+| `emailCase`       | in a table with `email` and `emailVerified`, email uniqueness is case-sensitive                                                                                                | drizzle tables in `server/`            |
+| `devSignIn`       | a `dev-login`, `dev/login`, `dev-sign-in`, `dev-otp` endpoint is open; prod sets `NUXT_TEST_MODE`                                                                              | such endpoints                         |
+| `authLog`         | `betterAuth` has `logger.level` set: every refused sign-in goes to Sentry as an error                                                                                          | `betterAuth(` in `server/`             |
+| `laneReset`       | `lanes/db-reset.sql` lacks the reference pg-boss blocks                                                                                                                        | `pg-boss` and `lanes/lane.toml`        |
+| `lockedCommits`   | `bun.lock` that does not hold what `package.json` asks for, and a commit changed in it by hand: the archive stays the former one, and Bun installs the old code without a word | `bun.lock`                             |
+| `manifestReload`  | the `app:manifest:update` handler reloads on its own: `reloadNuxtApp`, `location.reload`                                                                                       | `app/`                                 |
+| `readNotice`      | a shell without `UDashboardNavbar` was not given the [read failure strip](errors.md#strip-about-a-failed-read)                                                                 | `createQueryClient` in `app/`          |
+| `search`          | the project has not said [whether search engines can see it](#search-engines--stacksearch)                                                                                     | `stack.search`                         |
+| `playwright`      | Playwright is not the same version as the package's: Chromium depends on it                                                                                                    | `package.json`, own packages           |
+| `formatConfig`    | the format has diverged from the shared one                                                                                                                                    | `.oxfmtrc.json`                        |
+| `browserTooltips` | `title` on an HTML tag, `UButton`, `UIcon` and the like shows the browser's own tooltip: `UTooltip` instead                                                                    | templates in `app/`                    |
+| `themeSwitch`     | another switch of the theme: `UColorModeButton`, a search palette with it, an assignment to `preference`                                                                       | `app/`, `layers/`                      |
+| `controlNames`    | an icon button, an image link, a field or a dialog has no name; on a phone the name is hidden along with the label                                                             | templates in `app/`                    |
+| `keyboardClicks`  | `@click` on `div`, `UBadge`, `UIcon`, a menu that opens on hover: cannot be pressed from the keyboard                                                                          | templates in `app/`                    |
+| `formWords`       | a `UForm` with a schema and without `novalidate`, while the browser validates a field inside                                                                                   | templates in `app/`                    |
+| `rejectedFiles`   | a `UFileUpload` with `accept` has no `@reject`: a dropped file of the wrong type vanishes silently                                                                             | templates in `app/`                    |
+| `listSearch`      | `v-model.lazy` on a list's search (`list.search.value`): the field re-renders when the answer comes and erases typing                                                          | templates in `app/`                    |
+| `errorPage`       | there is no `app/error.vue`, or it shows the English text of the error itself                                                                                                  | `app/error.vue`                        |
+| `pageWeight`      | a chart or a calendar, a table and the editor of a closed dialog ship together with the page                                                                                   | pages, layouts                         |
+| `apiRoutes`       | an `/api/…` address in browser code leads to no endpoint, or the endpoint has a different method                                                                               | `app/`, `shared/`, `server/api`        |
+| `idleRoutes`      | nobody calls an `/api` endpoint: neither the tab, nor the server, nor a script or a setting                                                                                    | `server/api`, all the code             |
+| `fetchDeadline`   | a request from the server has no `signal`; any `$fetch` has `timeout`: it does not cut off a hung body                                                                         | `app/`, `shared/`, `server/`           |
+| `migrations`      | the drizzle schema changed without a migration; migration branches are not merged                                                                                              | `drizzle.config.ts`                    |
 
 - `mutationFrames` looks at the endpoint itself, the module behind its re-export and the factory in `export default make(…)`; for a frame from a service deeper down, add an `except`
   with a reason or put the service's name in `call`.

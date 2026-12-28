@@ -8,6 +8,7 @@
 - **`/profile`: `chat` takes words of the portal's own** (`:chat="{ title: 'Чат с разработчиками', write: 'Написать разработчикам' }"`), where «поддержка» is somebody else.
 - `/profile`: the pencil of a fact no longer drops to a line of its own in a narrow head.
 - In the drawer of a phone `<VoiceMenu>` draws no second line above itself. The cross of a notice answers a finger 10 px around it.
+- The guard `lockedCommits` also compares the versions of `package.json` with those `bun.lock` was written for: after a trial of a candidate only one of the two files is easily put back. Red: run `bun install` and commit both.
 - **`<VoiceMenu greeting="…">`** adds a sentence of the portal's own to the greeting of an empty chat, for a portal whose people have another correspondence beside this one.
 
 ## 3.21.2

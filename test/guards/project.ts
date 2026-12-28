@@ -5,6 +5,32 @@ import { dirname, join } from 'node:path'
 import packageJson from '../../package.json' with { type: 'json' }
 import type { StackGuardsOptions } from '../../src/test/guards/index.ts'
 
+/* What package.json asks for and bun.lock repeats. */
+const DEPENDENCIES = {
+  dependencies: {
+    '@example/font': '5.2.8',
+    '@img/sharp-libvips-linuxmusl-x64': '1.2.4',
+    '@img/sharp-linuxmusl-x64': '0.35.6',
+    '@mttzzz/nuxt-stack': 'github:mttzzz/nuxt-stack#v1.0.0',
+    '@nuxt/ui': '^4.0.0',
+    '@unovis/vue': '^1.6.0',
+    'drizzle-orm': '1.0.0-rc.6',
+    nitro: '^3.0.0',
+    nuxt: '^4.7.1',
+    ofetch: '^1.5.1',
+    'pg-boss': '12.43.0',
+    postgres: '^4.3.0',
+    sharp: '^0.35.6',
+    vue: '^3.5.48',
+  },
+  devDependencies: {
+    '@example/tool': '^1.0.0',
+    '@iconify-json/lucide': '^1.2.0',
+    '@mttzzz/vue-typecheck': 'github:mttzzz/vue-typecheck#v0.3.1',
+    '@playwright/test': packageJson.devDependencies['@playwright/test'],
+  },
+}
+
 /* A small project in which every rule is satisfied. Next to the correct code are forms that a guard could easily get wrong: a word from
    a rule in a comment and in a string, a nested package with a scope, a legitimate exception. */
 
@@ -55,28 +81,7 @@ export const GREEN: Readonly<Record<string, string>> = {
       'test:project':
         "git diff --quiet $(git merge-base origin/main HEAD) -- . ':(exclude)docs' || bun test ./test/unit/infra ./test/unit/reload.test.ts",
     },
-    dependencies: {
-      '@example/font': '5.2.8',
-      '@img/sharp-libvips-linuxmusl-x64': '1.2.4',
-      '@img/sharp-linuxmusl-x64': '0.35.6',
-      '@mttzzz/nuxt-stack': 'github:mttzzz/nuxt-stack#v1.0.0',
-      '@nuxt/ui': '^4.0.0',
-      '@unovis/vue': '^1.6.0',
-      'drizzle-orm': '1.0.0-rc.6',
-      nitro: '^3.0.0',
-      nuxt: '^4.7.1',
-      ofetch: '^1.5.1',
-      'pg-boss': '12.43.0',
-      postgres: '^4.3.0',
-      sharp: '^0.35.6',
-      vue: '^3.5.48',
-    },
-    devDependencies: {
-      '@example/tool': '^1.0.0',
-      '@iconify-json/lucide': '^1.2.0',
-      '@mttzzz/vue-typecheck': 'github:mttzzz/vue-typecheck#v0.3.1',
-      '@playwright/test': packageJson.devDependencies['@playwright/test'],
-    },
+    ...DEPENDENCIES,
   }),
   'node_modules/@iconify-json/lucide/icons.json': json({
     prefix: 'lucide',
@@ -86,6 +91,7 @@ export const GREEN: Readonly<Record<string, string>> = {
   'node_modules/@mttzzz/nuxt-stack/oxlint.json': readFileSync(join(import.meta.dirname, '../../oxlint.json'), 'utf8'),
   'bun.lock': `{
   "lockfileVersion": 1,
+  "workspaces": ${JSON.stringify({ '': DEPENDENCIES })},
   "packages": {
     "vue": ["vue@3.5.48", "", {}, "sha512-a"],
     "@example/kit": ["@example/kit@github:example/kit#1f2e3d4", { "dependencies": { "vue": "^3.5.0" } }, "example-kit-1f2e3d4", "sha512-i"],

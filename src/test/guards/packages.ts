@@ -42,6 +42,22 @@ function lockedVersions(project: Checkout): Map<string, string> {
  * the old code.
  */
 export const lockedCommitsGuard = defineGuard('Commits in bun.lock', (project) => ({
+  /* Checks that install a candidate by themselves stay green, and the image is built from the lock file: of another commit, or not at all. */
+  'every dependency is locked as package.json asks for it'() {
+    return Object.entries(record(at(project.jsonc('bun.lock'), 'workspaces'))).flatMap(([directory, workspace]) => {
+      const file = directory === '' ? 'package.json' : `${directory}/package.json`
+      const manifest = project.json(file)
+      return ['dependencies', 'devDependencies'].flatMap((section) => {
+        const [asked, locked] = [manifest, workspace].map((side) => record(at(side, section)))
+        return [...new Set([...Object.keys(asked!), ...Object.keys(locked!)])]
+          .filter((name) => asked![name] !== locked![name])
+          .map((name) => {
+            const [wanted, held] = [asked, locked].map((side) => (name in side! ? String(side![name]) : 'nothing'))
+            return `${file}: ${name} is ${wanted}, bun.lock holds ${held} — run bun install and commit both files`
+          })
+      })
+    })
+  },
   'the archive is of the commit the entry names'() {
     return Object.entries(record(at(project.jsonc('bun.lock'), 'packages'))).flatMap(([key, entry]) => {
       const parts = list(entry).map(String)
