@@ -294,7 +294,6 @@ describe('a tab nobody looks at', () => {
   test('what it has missed is not put off to be merged when a person has come back', async () => {
     show('list', ['claims'])
     await rested()
-    page.luck.part = 0
     rereads.back()
     mark('claims')
     mark('claims')
