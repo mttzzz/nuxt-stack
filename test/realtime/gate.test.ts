@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { join } from 'node:path'
 
 import { CENTRIFUGO_CONFIG, centrifugoProgram, type RealtimeKit, startRealtime } from '../../src/realtime/gate/kit.ts'
 import { CIRCLE_KINDS, type Circle, MESSAGE_BYTES_MAX } from '../../src/realtime/protocol.ts'
@@ -286,6 +287,17 @@ describe('a tab by itself', () => {
     ).toBe(3500)
     expect((await intruder(kit, `${encode({ alg: 'none', typ: 'JWT' })}.${body}.`)).connected).toBe(3500)
     expect((await intruder(kit, good)).connected).toBe(0)
+
+    /* Signed with the right secret, but not as a pass of the gate. */
+    const signed = (other: object): string => {
+      const text = `${head}.${encode({ ...claims, ...other })}`
+      return `${text}.${new Bun.CryptoHasher('sha256', kit.tokenSecret).update(text).digest('base64url')}`
+    }
+    expect((await intruder(kit, signed({}))).connected).toBe(0)
+    expect((await intruder(kit, signed({ aud: 'portal' }))).connected).toBe(3500)
+    expect((await intruder(kit, signed({ iss: 'portal' }))).connected).toBe(3500)
+    expect((await intruder(kit, signed({ sub: '' }))).connected).not.toBe(0)
+    expect((await intruder(kit, signed({ exp: 1 }))).connected).toBe(109)
   })
 })
 
@@ -304,6 +316,26 @@ test('without a socket: a command comes to the node that does not hold the strea
   await item.ready(5000)
   await tell(circle, 'over-http')
   await until(() => tab.heard.length === 1, 'кадр без сокета')
+})
+
+test('a portal in a loop has its share and no more, and the neighbour does not notice', async () => {
+  const flood = Bun.spawn([process.execPath, join(import.meta.dir, 'gate-flood.ts'), kit.gate, 'c'.repeat(40)])
+  await Bun.sleep(300)
+  const startedAt = performance.now()
+  const times: number[] = []
+  while (performance.now() - startedAt < 2000) {
+    const from = performance.now()
+    expect((await tell('user/1', 'calm')).status).toBe(200)
+    times.push(performance.now() - from)
+    await Bun.sleep(5)
+  }
+  flood.kill('SIGTERM')
+  const { 200: passed = 0, 429: refused = 0 } = await new Response(flood.stdout).json()
+  /* 5,000 publications at once and 1,000 a second, a hundred in a call. */
+  expect(passed).toBeGreaterThan(50)
+  expect(passed).toBeLessThan(100)
+  expect(refused).toBeGreaterThan(passed)
+  expect(times.toSorted((a, b) => a - b)[Math.floor(times.length / 2)]!).toBeLessThan(8)
 })
 
 describe('refusals', () => {

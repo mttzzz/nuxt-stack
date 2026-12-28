@@ -160,6 +160,15 @@ test('the gate restarted under load answers every call or is silent, and a repea
   }
 })
 
+test('told to stop, the gate leaves the cluster first and still answers', async () => {
+  const gone = kit.gateProcess.kill('SIGTERM')
+  await until(async () => (await fetch(`${kit.gate}/health/ready`)).status === 503, 'не готов', 1000)
+  const answer = await ask(kit, 'publish', { messages: [{ to: ['group/late'], frame: { t: 'late' } }] })
+  expect(answer.status).toBe(200)
+  await gone
+  await kit.gateProcess.start()
+})
+
 test('without Redis it refuses in time and in one line of the log, and heals by itself', async () => {
   await openTab(kit, { user: 'secret-person', circles: ['group/r', 'user/secret-person'] })
   redis.take()

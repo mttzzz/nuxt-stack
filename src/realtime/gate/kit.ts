@@ -44,6 +44,8 @@ export interface RealtimeKit {
   /** Of the server API, for a look from aside: `x-api-key: <apiKey>`. */
   api: string
   apiKey: string
+  /** What the passes are signed with. */
+  tokenSecret: string
   nodes: readonly KitProcess[]
   gateProcess: KitProcess
   stop: () => Promise<void>
@@ -262,6 +264,7 @@ export async function startRealtime({
       url: local(url.port),
       api: local(api.port),
       apiKey,
+      tokenSecret,
       nodes: nodes.map((each) => each.process),
       gateProcess,
       stop,
