@@ -108,6 +108,30 @@ describe('a return within the time of a ping: the server is asked', () => {
     expect(calls).toEqual(['probe', 'restart'])
   })
 
+  test.each(['pointerdown', 'keydown'])(
+    '%s: a person works in the page, asked once in ten seconds at most',
+    async (event) => {
+      page.emit(page.window, event)
+      await page.pass(9000)
+      page.emit(page.window, event)
+      expect(calls).toEqual([])
+      await page.pass(2000)
+      page.emit(page.window, event)
+      page.emit(page.window, event)
+      expect(calls).toEqual(['probe'])
+      heard()
+      page.emit(page.window, event)
+      expect(calls).toEqual(['probe'])
+    },
+  )
+
+  test('clicks do not cut off an attempt under way', async () => {
+    life.turned('connecting', 'transport closed')
+    await page.pass(15_000)
+    page.emit(page.window, 'pointerdown')
+    expect(calls).toEqual([])
+  })
+
   test('heard a moment ago: not even asked', () => {
     page.show(false)
     page.show(true)
