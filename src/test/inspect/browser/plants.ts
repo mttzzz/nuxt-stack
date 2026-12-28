@@ -38,6 +38,8 @@ const PLANTS: Record<string, string> = {
   'ошибка не по-русски': '<p role="alert">Invalid input: expected string</p>',
   'чужая тема': '<div data-foreign style="height:40vh"></div>',
   'битая картинка': '<img alt="Фото" src="data:image/png;base64,AAAA" style="width:80px;height:60px">',
+  'вечная перерисовка':
+    '<style>@keyframes inspect-planted{from{background-position:0}to{background-position:200px}}</style><div style="width:200px;height:40px;background:linear-gradient(90deg,#fff,#999);animation:inspect-planted 2s linear infinite"></div>',
   'вечная загрузка': '<div aria-busy="true" style="width:200px;height:40px"></div>',
   'не прочесть': '<p style="color:#fdfdfd;background:#fff">Не видно никому</p>',
   'кнопка без имени': `<button style="${BUTTON}"><svg width="20" height="20"></svg></button>`,

@@ -258,6 +258,23 @@ const CAPTION = 'h1,h2,[role="tab"],button,[data-slot="title"],[data-slot="label
 /* In a table and in a select list an ellipsis is legitimate: the full value is visible in the card and in the open list. */
 const SHORT_BY_DESIGN = 'td,th,[role="listbox"],[role="combobox"],[aria-haspopup="listbox"]'
 
+/* The room for the words of the element, and how far they go past it. `scrollWidth` would also count what is drawn over them:
+   a veil, a badge. */
+function wordsIn(element: Element): { room: number; over: number } {
+  const box = element.getBoundingClientRect()
+  const style = styleOf(element)
+  const left = box.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft)
+  const right = box.right - Number.parseFloat(style.borderRightWidth) - Number.parseFloat(style.paddingRight)
+  const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  const range = document.createRange()
+  let over = 0
+  while (words.nextNode()) {
+    range.selectNodeContents(words.currentNode)
+    for (const rect of range.getClientRects()) over = Math.max(over, rect.right - right, left - rect.left)
+  }
+  return { room: right - left, over }
+}
+
 const captionTruncated: Rule = ({ texts }, add) => {
   for (const caption of document.querySelectorAll(CAPTION)) {
     if (!isShown(caption) || caption.closest(SHORT_BY_DESIGN)) continue
@@ -266,13 +283,14 @@ const captionTruncated: Rule = ({ texts }, add) => {
       const { textOverflow, overflowX, position } = styleOf(element)
       /* A caption kept for a screen reader only. */
       if (position === 'absolute' && element.clientWidth <= 1) return false
-      return textOverflow === 'ellipsis' && overflowX !== 'visible' && element.scrollWidth > element.clientWidth + 2
+      return textOverflow === 'ellipsis' && overflowX !== 'visible' && wordsIn(element).over > 2
     })
     /* A list row or a card made of several texts is not a caption. */
     if (!cut?.textContent?.trim() || texts.filter(({ element }) => caption.contains(element)).length > 2) continue
     /* The whole of it is a hover away: the second is the trigger of a `UTooltip`. */
     if (cut.closest('[title],[data-grace-area-trigger]')) continue
-    add('подпись усечена', caption, `видно ${cut.clientWidth} из ${cut.scrollWidth} px`)
+    const { room, over } = wordsIn(cut)
+    add('подпись усечена', caption, `видно ${px(room)} из ${px(room + over)} px`)
   }
 }
 

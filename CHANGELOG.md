@@ -1,5 +1,14 @@
 # Changes
 
+## 3.24.0
+
+Роботу: можно
+
+- The page inspection, a new finding «вечная перерисовка»: an animation without an end that changes anything but `transform` and `opacity`.
+  The browser draws it sixty times a second for as long as it is on the screen: a shimmer by `background-position` in a menu took a quarter
+  of a slow computer on every page. Move a veil by `transform` instead.
+- «подпись усечена» judges the words, not the box: a veil or a badge drawn over a caption is not a cut caption.
+
 ## 3.23.1
 
 Роботу: можно

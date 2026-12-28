@@ -148,7 +148,44 @@ const foreignTheme: Rule = ({ width, height }: Scene, add) => {
   }
 }
 
-export const CONTENT: Rule[] = [deadLink, mouseOnly, tinyTarget, junkText, rawId, englishError, foreignTheme]
+/* What the browser moves without drawing the page again. */
+const CHEAP = new Set([
+  'transform',
+  'translate',
+  'scale',
+  'rotate',
+  'opacity',
+  'offset',
+  'computedOffset',
+  'easing',
+  'composite',
+])
+
+/* Anything else is drawn sixty times a second while it is on the screen: a shimmer by `background-position` in a menu took a
+   quarter of a slow computer, on every page. */
+const endlessRepaint: Rule = (_, add) => {
+  for (const { effect, playState, timeline } of document.getAnimations()) {
+    if (!(effect instanceof KeyframeEffect) || effect.getComputedTiming().endTime !== Infinity) continue
+    if (playState !== 'running' || timeline !== document.timeline || !effect.target || !isShown(effect.target)) continue
+    const values = new Map<string, Set<unknown>>()
+    for (const frame of effect.getKeyframes()) {
+      for (const [name, value] of Object.entries(frame)) values.set(name, (values.get(name) ?? new Set()).add(value))
+    }
+    const drawn = [...values].filter(([name, { size }]) => size > 1 && !CHEAP.has(name)).map(([name]) => name)
+    if (drawn.length > 0) add('вечная перерисовка', effect.target, `анимация без конца меняет ${drawn.join(', ')}`)
+  }
+}
+
+export const CONTENT: Rule[] = [
+  deadLink,
+  mouseOnly,
+  tinyTarget,
+  junkText,
+  rawId,
+  englishError,
+  foreignTheme,
+  endlessRepaint,
+]
 
 const brokenImage: Rule = (_, add) => {
   for (const image of document.images) {

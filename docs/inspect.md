@@ -115,7 +115,7 @@ Both at the end of e2e and in the walk:
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Place on the screen | scrolls sideways; a button past the edge or cannot be scrolled to; text cut off, spilled out of a badge, lying over other text or over the neighboring cell; words stuck together, stacked in a column; a heading gone or truncated; an icon on top of text |
 | Mouse               | a button is covered, including by a sticky header; clickable only with a mouse                                                                                                                                                                              |
-| Words and links     | `undefined`, `NaN`, the year 1970, a bare id, an error not in Russian; a link to nowhere; a block of the wrong theme                                                                                                                                        |
+| Words and links     | `undefined`, `NaN`, the year 1970, a bare id, an error not in Russian; a link to nowhere; a block of the wrong theme; an endless animation of anything but `transform` and `opacity`: the browser draws it sixty times a second                             |
 
 Only in the walk:
 
