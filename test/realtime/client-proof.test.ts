@@ -8,14 +8,17 @@ let page: ReturnType<typeof startPage>
 let proof: Proof
 /** How many times something published was lost. */
 let lost: number
+/** How many times a circle was taken away. */
+let taken: number
 
 beforeEach(() => {
   page = startPage()
-  lost = 0
+  lost = taken = 0
   proof = createProof(
     {
-      lost() {
-        lost += 1
+      lost(isLeft) {
+        if (isLeft) taken += 1
+        else lost += 1
       },
       judged() {},
     },
@@ -93,4 +96,16 @@ test('after a break: recovered is trusted, not recovered is lost, whether the hi
   expect(lost).toBe(1)
   proof.joined('all', back(at(0, 'b'), false))
   expect(lost).toBe(2)
+})
+
+test('a circle taken away: what was read before is not trusted, though nothing was published', async () => {
+  proof.seed({ all: at(5), 'group/7': at(1) })
+  proof.joined('all', joined(at(5)))
+  proof.joined('group/7', joined(at(1)))
+  await page.settle()
+  expect(proof.provenFrom()).toBe(0)
+  await page.pass(1000)
+  proof.left('group/7')
+  expect([taken, lost]).toEqual([1, 0])
+  expect(proof.provenFrom()).toBe(page.clock.now())
 })

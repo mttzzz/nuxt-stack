@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { covers } from '../../src/realtime/place.ts'
+import { covers, isBefore } from '../../src/realtime/place.ts'
 
 /* A snapshot is `xmin:xmax:open,open`. */
 
@@ -27,4 +27,21 @@ test('the numbers of another server mean nothing, nor does what is no place', ()
   expect(covers('8:900:900:', '7:105')).toBe(false)
   for (const wrong of ['', '7', '7:', '7:x', '105']) expect(covers('7:900:900:', wrong)).toBe(false)
   expect(covers('', '7:105')).toBe(false)
+})
+
+test.each([
+  ['7:101:101:', '7:102:102:', true],
+  ['7:102:102:', '7:101:101:', false],
+  ['7:101:101:', '7:101:101:', false],
+  /* A transaction that was open has ended, and none has begun. */
+  ['7:99:106:99', '7:100:106:', true],
+  ['7:99:106:99,103', '7:99:106:99', true],
+  ['7:99:106:99', '7:99:106:99,103', false],
+  /* As numbers, not as text. */
+  ['7:999:999:', '7:1000:1000:', true],
+  /* After a failover nothing is known. */
+  ['7:101:101:', '8:102:102:', false],
+  ['7:x:y:', '7:102:102:', false],
+])('%s before %s: %p', (one, other, isIt) => {
+  expect(isBefore(one, other)).toBe(isIt)
 })

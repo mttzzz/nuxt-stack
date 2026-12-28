@@ -40,6 +40,9 @@ const PASS_MS = 10_000
 const COMPARED_MS = 2000
 /* In its last part a pass would expire on the way. */
 const USABLE = 0.95
+/* Circles taken away during a break are told by the history of the person's own circle, five minutes of it (`../gate/centrifugo.json`). A pass
+   from before a longer break could lead back into them. Less by a ping and a slow handshake. */
+const TOLD_MS = 4.5 * 60_000
 /* No first frame within 5 s of the handshake: the page was put to sleep in between. A time-out of ours, not a decision of the server. */
 const STALE = 3502
 const OURS: number = disconnectedCodes.disconnectCalled
@@ -76,7 +79,7 @@ export interface Connection {
   restart: () => void
   /** The pass in hand is not used any more: a live connection stays, everything else starts at once with a new one. */
   renew: () => void
-  /** Closed until `resume`; what is closed for good stays so. */
+  /** Closed until `resume`, which comes with a new pass: nothing was heard meanwhile of the circles. What is closed for good stays so. */
   pause: () => void
   resume: () => void
   /** Another try after a close for good; none where there is no session or no gate. */
@@ -180,7 +183,7 @@ export function createConnection(
   /* THE PASS. The SDK learns that its pass has expired only from a refusal, and its timer of renewal stands still while the computer
      sleeps, so before EVERY attempt (`getData` is asked then) the pass is looked at by the wall clock. It is never taken from the SDK
      by `setToken('')`: an attempt under way would go out without any pass, and the refusal to that is for good (3501). */
-  let pass = { token: '', spentAt: 0 }
+  let pass = { token: '', askedAt: 0, spentAt: 0 }
   let asked = 0
   let ahead: number | undefined
   const reporting = createReport()
@@ -199,7 +202,7 @@ export function createConnection(
       ahead = way >= 0 && way < COMPARED_MS ? answer.now + way / 2 - now() : undefined
     }
     /* An answer that has been overtaken, or was given before the pass was dropped. */
-    if (own === asked) pass = { token, spentAt: now() + seconds * 1000 * USABLE }
+    if (own === asked) pass = { token, askedAt, spentAt: now() + seconds * 1000 * USABLE }
     return token
   }
   function dropPass(): void {
@@ -221,7 +224,7 @@ export function createConnection(
       getToken: issue,
       async getData() {
         triedAt = now()
-        if (triedAt >= pass.spentAt) await issue()
+        if (triedAt >= pass.spentAt || triedAt - Math.max(heardAt, pass.askedAt) > TOLD_MS) await issue()
         if (client.state === State.Connecting) client.setToken(pass.token)
       },
       minReconnectDelay: RECONNECT_MS.min,
@@ -301,10 +304,19 @@ export function createConnection(
         getToken: async () => (await ask<RealtimeItemPass>('item', { item })).token,
       })
       items.set(item, subscription)
+      let isJoined = false
       subscription.on(
         'subscribed',
         guarded(() => {
+          isJoined = true
           events.itemJoined(item)
+        }),
+      )
+      subscription.on(
+        'unsubscribed',
+        guarded(() => {
+          /* By the server: the person may not see the record any more. */
+          if (isJoined && items.get(item) === subscription) events.left(circle)
         }),
       )
       subscription.on(
@@ -409,6 +421,7 @@ export function createConnection(
       if (!isPaused) return
       isPaused = false
       reporting.setAsleep(false)
+      dropPass()
       client.connect()
     },
     revive() {

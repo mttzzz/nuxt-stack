@@ -18,9 +18,8 @@ import {
 import { currentAccess, isReadFailure, isSignedIn, type SessionStore, userOf } from '../../access/client/store.ts'
 import { firstScreen } from '../../deploy-guard/runtime/first-screen.client.ts'
 import { isFields } from '../../errors/fields.ts'
-import { timeoutSignal } from '../../errors/index.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
-import { type Circle, JOIN_HEADER, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
+import { type Circle, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
 import type { LabelsOf } from '../sums.ts'
 import type { RealtimePositions, Told } from '../types.ts'
 import type { Connection, createConnection } from './connection.ts'
@@ -65,7 +64,6 @@ const BEHIND_MS = 3000
 /* The code of the SDK did not come: a rollout, a lost network. */
 const LOAD_AGAIN_MS = 30_000
 const SEEN_MAX = 200
-const PASS_MS = 10_000
 /* A message that has come alive is not older. */
 const LONG_MS = 60_000
 const WRONG_MS = 1000
@@ -139,20 +137,6 @@ const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms)
   })
-
-/** At the same address: the right to the channel is the right to the answer. */
-async function passOf(query: Query, url: string, item: string): Promise<string | undefined> {
-  const headers = { [REREAD_HEADER]: '1', [JOIN_HEADER]: item }
-  const {
-    status,
-    headers: said,
-    body,
-  } = await plain!(url, { headers, cache: 'no-cache', signal: timeoutSignal(PASS_MS) })
-  void body?.cancel()
-  /* A refusal: the page has to know. */
-  if (status !== 204) rereads?.mark((one) => one === query)
-  return said.get(JOIN_HEADER) ?? undefined
-}
 
 /* What the machine of the life and the SDK say of the end of a connection, in the words of `connects`. A code of the server that is not
    here is its own business; an event of the browser is a return. */
@@ -248,7 +232,14 @@ export function provideRealtime<Topics extends object = object>(
   )
   const reading = (rereads = createRereads(queries, CLOCK, judgeScreen))
   wrapFetch()
-  pushes = createPushes({ client: queries, connection: () => connection, kept, rereads: reading, passOf, clock: CLOCK })
+  pushes = createPushes({
+    client: queries,
+    connection: () => connection,
+    kept,
+    rereads: reading,
+    ask: (address, init) => plain!(address, init),
+    clock: CLOCK,
+  })
 
   let visitor: string | undefined
   let life: Life | undefined
@@ -421,9 +412,9 @@ export function provideRealtime<Topics extends object = object>(
     if (connect === undefined || !isWanted()) return
     const proving = (proof = createProof(
       {
-        lost() {
+        lost(isLeft) {
           pushes?.clear()
-          reading.mark(isLiveQuery, { isLoss: true })
+          reading.mark(isLiveQuery, { isLoss: true, isAtOnce: isLeft })
           judgeScreen()
         },
         judged: judgeScreen,
