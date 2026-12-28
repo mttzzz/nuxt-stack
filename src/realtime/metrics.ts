@@ -42,8 +42,8 @@ export const TABLE = {
   },
   marks: {
     kind: 'count',
-    help: 'Messages heard by tabs. read: caused a read, merged: a read was waiting already, idle: nothing on the screen is made of it, applied: carried its data.',
-    labels: [['outcome', ['read', 'merged', 'idle', 'applied']]],
+    help: 'Messages heard by tabs. read: caused a read, merged: a read was waiting already, pushed: the pod sends what has changed, idle: nothing on the screen is made of it, applied: carried its data.',
+    labels: [['outcome', ['read', 'merged', 'pushed', 'idle', 'applied']]],
     most: 20_000,
   },
   connects: {

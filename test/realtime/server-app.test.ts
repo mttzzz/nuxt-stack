@@ -1,8 +1,19 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { join } from 'node:path'
 
+import { applied, type State, stateOf, textOf } from '../../src/realtime/difference.ts'
 import { type RealtimeKit, startRealtime } from '../../src/realtime/gate/kit.ts'
-import { REPORT_HEADER, REREAD_HEADER, type RealtimeItemPass, type RealtimePass } from '../../src/realtime/protocol.ts'
+import { covers } from '../../src/realtime/place.ts'
+import {
+  CHANNEL_HEADER,
+  JOIN_HEADER,
+  PUSH,
+  type Push,
+  REPORT_HEADER,
+  REREAD_HEADER,
+  type RealtimeItemPass,
+  type RealtimePass,
+} from '../../src/realtime/protocol.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 import { until } from '../jobs/until.ts'
 import { buildFixture, installFixture, removeFixture } from '../sentry/helpers/app.ts'
@@ -430,6 +441,62 @@ test('those who wait share a run with their own sessions, which it does not rene
   /* A wall screen nobody touches: its tab asks for a pass every ten minutes. */
   expect((await askPass(first, all[0].cookie)).status).toBe(200)
   expect(await expiry()).toBe(7)
+})
+
+test('a page many look at: the pod sends the difference, and it says which transactions it has seen', async () => {
+  const crew = await Promise.all(Array.from({ length: 10 }, () => person('crew')))
+  const { client } = database
+  const read = (pod: RunningServer, cookie: string, wanted = '', query = 'team=crew') =>
+    fetch(`${pod.origin}/api/pushed?${query}`, {
+      headers: { cookie, [REREAD_HEADER]: '1', ...(wanted && { [JOIN_HEADER]: wanted }) },
+    })
+  const few = await read(first, crew[0]!.cookie)
+  expect(few.headers.get(CHANNEL_HEADER)).toBeNull()
+  await Promise.all(crew.map(({ cookie }) => read(first, cookie)))
+
+  const { cookie } = crew[0]!
+  const [item, tables] = (await read(first, cookie)).headers.get(CHANNEL_HEADER)!.split(' ')
+  expect(tables).toBe('members')
+  /* For another query, and for one who is not signed in: no pass. Another pod gives one just as well. */
+  expect((await read(first, cookie, item, 'team=other')).headers.get(JOIN_HEADER)).toBeNull()
+  expect((await read(first, '', item)).headers.get(JOIN_HEADER)).toBeNull()
+  const answer = await read(second, cookie)
+  const pass = await read(second, cookie, item)
+  /* Nothing is read for a pass. */
+  expect([pass.status, pass.headers.get('server-timing')]).toEqual([204, null])
+  let state: State = stateOf(await answer.json())!
+  const tab = await open(first, cookie)
+  await tab.join(`item:my-app.${item!}`, pass.headers.get(JOIN_HEADER)!)
+
+  const pushes = () => tab.heard.filter(({ frame }) => frame.t === PUSH).map(({ frame }) => frame.d as Push)
+  const marks = () =>
+    tab.heard.filter(({ frame }) => frame.t === 'members').map(({ frame }) => (frame.d as { at: string }).at)
+  let laid = 0
+  /** All the pushes so far, one laid upon the other, give what the server answers. */
+  const lay = async () => {
+    for (const { difference } of pushes().splice(laid)) {
+      laid += 1
+      if (difference) state = applied(state, difference)!
+    }
+    expect(JSON.parse(textOf(state))).toEqual(await (await read(second, cookie)).json())
+  }
+
+  const early = await client.reserve()
+  await early`begin`
+  await early`insert into members values ('0-early', 'crew')`
+  await client`insert into members values ('1-late', 'crew')`
+  await until('the first push', async () => (pushes().length > 0 && marks().length > 0) || undefined)
+  const [late] = marks()
+  expect(covers(pushes().at(-1)!.at!, late!)).toBe(true)
+  await lay()
+
+  const seen = pushes().at(-1)!.at!
+  await early`commit`
+  early.release()
+  await until('the second mark', async () => marks().length > 1 || undefined)
+  expect(covers(seen, marks()[1]!)).toBe(false)
+  await until('the second push', async () => covers(pushes().at(-1)!.at!, marks()[1]!) || undefined)
+  await lay()
 })
 
 test('a pod told to stop answers those who wait for a run', async () => {

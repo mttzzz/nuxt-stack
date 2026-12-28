@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import type { QueryClient } from '@tanstack/vue-query'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 
-import type { Circle } from '../../src/realtime/protocol.ts'
+import { differenceOf, printOf, stateOf } from '../../src/realtime/difference.ts'
+import { type Circle, PUSH } from '../../src/realtime/protocol.ts'
 import { sumsOf } from '../../src/realtime/sums.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { type Stand, startStand, until } from './client-stand.ts'
@@ -174,6 +175,50 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     ])
     expect(answers[0]!.bytes).toBeGreaterThan(1500)
     expect(answers[2]!.bytes).toBeLessThan(250)
+    expect(tab.problems).toEqual([])
+  })
+
+  test('a query that is pushed: joined with a pass, shown without a read, left with the page', async () => {
+    const rowsOf = (last: number) =>
+      Array.from({ length: 20 }, (_, id) => ({
+        id,
+        title: id === 19 ? `n${String(last)}` : 'row',
+        note: 'x'.repeat(50),
+      }))
+    const circle: Circle = 'item/~query/group/team/12345678-rows'
+    const user = 'watcher'
+    const { token } = await stand.call('itemToken', { user, circle, seconds: 60, joinSeconds: 5 })
+    await stand.set({ rows: rowsOf(1), channel: `${circle.slice('item/'.length)} claims`, joins: [token] })
+    const tab = await stand.openTab(browser, { path: '/rows', user })
+    contexts.push(tab.context)
+    const listeners = async () => (await stand.call('listeners', { circles: [circle] })).counts[0]
+    const shows = (last: number) =>
+      until(
+        async () => (await tab.page.getByTestId('titles').textContent())?.endsWith(`n${String(last)}`) === true,
+        `строка ${String(last)}`,
+      )
+    await until(async () => (await listeners()) === 1, 'вкладка в канале')
+    await Bun.sleep(500)
+
+    let asked = 0
+    tab.page.on('request', (request) => {
+      if (request.url().endsWith('/api/rows')) asked += 1
+    })
+    const stateOfRows = (last: number) => stateOf({ whose: user, rows: rowsOf(last) })!
+    const difference = JSON.parse(differenceOf(printOf(stateOfRows(1)), stateOfRows(2))!)
+    /* The mark first, as from the pod that has told of the change sooner than another has read. */
+    await stand.publish('group/team', { t: 'claims', d: { at: '7:100' } })
+    await stand.publish(circle, { t: PUSH, d: { at: '7:101:101:', to: stateOfRows(2).name, difference } })
+    await shows(2)
+    await Bun.sleep(1500)
+    expect(asked).toBe(0)
+
+    /* The pod has died: a mark, and no push. The page reads, and does not come back to the channel without a pass. */
+    await stand.set({ rows: rowsOf(3) })
+    await stand.publish('group/team', { t: 'claims', d: { at: '7:200' } })
+    await shows(3)
+    await until(async () => (await listeners()) === 0, 'вкладка ушла из канала')
+    await stand.set({ channel: '' })
     expect(tab.problems).toEqual([])
   })
 

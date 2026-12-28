@@ -3,6 +3,7 @@
    A portal names CIRCLES of people (`user/17`, `group/moscow`), never channels. The gate turns a circle into a channel of
    that portal's own area (`user:my-app.17`), so a portal has no way to name another one's. */
 
+import type { Difference } from './difference.ts'
 import type { Sum } from './sums.ts'
 
 /** `item`: whoever has the record open; joined and left by the tab. The rest is joined by the server at the connection. */
@@ -64,7 +65,29 @@ export type Frame =
 /** Rows of a table have changed: `t` is the name of the table. Without `ids` there are too many to be named. */
 export interface RowsChanged {
   ids?: readonly string[]
+  /** The transactions that have changed them, see `./place.ts`. */
+  at?: string
 }
+
+/** A PUSH: a query has been run again after a change, for the tabs that have joined its channel. */
+export const PUSH = '~push'
+export interface Push {
+  /** The snapshot of the run, see `./place.ts`; without it the run has failed. */
+  at?: string
+  /** The state the answer has now. */
+  to?: string
+  /** From the state before it; absent when nothing has changed, or when it does not fit into a message: whoever has another state reads. */
+  difference?: Difference
+  /** Nothing more will come here. */
+  isOver?: true
+}
+
+/** The channels of queries are records of a kind of their own, under the circle that may see the rows: whoever leaves the circle is taken off
+ *  all of them. */
+export const QUERIES = '~query'
+/** Good for joining for so long, and for staying: each renewal reads the right again. */
+export const JOIN_SECONDS = 5
+export const STAY_SECONDS = 60
 
 /** More than this is not a message but a page to be read: the history of every channel is kept in memory. */
 export const MESSAGE_BYTES_MAX = 4096
@@ -102,7 +125,13 @@ export interface GateCalls {
     answer: { token: string }
   }
   /** A pass for one `item`, joined by the tab. */
-  itemToken: { body: { user: string; circle: Circle; seconds: number }; answer: { token: string; channel: string } }
+  itemToken: {
+    /** `joinSeconds`: the pass is good for joining for so long only; `seconds` is then how long the tab stays without a new one. */
+    body: { user: string; circle: Circle; seconds: number; joinSeconds?: number }
+    answer: { token: string; channel: string }
+  }
+  /** How many connections are in each of the circles, not older than a second. */
+  listeners: { body: { circles: readonly Circle[] }; answer: { counts: number[] } }
   /** Asked before the data are read; a circle that did not answer in time is absent. */
   positions: { body: { circles: readonly Circle[] }; answer: { positions: Partial<Record<Circle, Position>> } }
   /** Has the person a tab open? When it cannot be known the answer is a refusal, not `false`. */
@@ -126,6 +155,11 @@ export const REPORT_HEADER = 'x-realtime-report'
 export const STATE_HEADER = 'x-realtime-state'
 /** The tab has no state yet and will come again. */
 export const NO_STATE = 'none'
+
+/** On an answer: the channel where the changes of this query are pushed, and the tables they are of: `~query/group/7/… claims,partners`. */
+export const CHANNEL_HEADER = 'x-realtime-channel'
+/** On a read: the channel the tab wants to join, or to stay in. On the answer: the pass for it. */
+export const JOIN_HEADER = 'x-realtime-join'
 
 /** `GET /api/realtime/token` of a portal; 401 without a session, 204 where the portal has no gate: the tab stays off and does
  *  not ask again; 503 while the gate is silent: ask later. */

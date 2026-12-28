@@ -13,6 +13,9 @@ export const stand = {
   sessions: {} as Record<string, string>,
   /** What `/api/rows` answers. */
   rows: [] as object[],
+  /** Where `/api/rows` says its changes are pushed, and the passes for it, one after another; none left: refused. */
+  channel: '',
+  joins: [] as string[],
 }
 
 export const userOf = (headers: Headers): string | undefined =>

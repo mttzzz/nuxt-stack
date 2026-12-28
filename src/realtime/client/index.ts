@@ -18,8 +18,9 @@ import {
 import { currentAccess, isReadFailure, isSignedIn, type SessionStore, userOf } from '../../access/client/store.ts'
 import { firstScreen } from '../../deploy-guard/runtime/first-screen.client.ts'
 import { isFields } from '../../errors/fields.ts'
+import { timeoutSignal } from '../../errors/index.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
-import { type Circle, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
+import { type Circle, JOIN_HEADER, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
 import type { LabelsOf } from '../sums.ts'
 import type { RealtimePositions, Told } from '../types.ts'
 import type { Connection, createConnection } from './connection.ts'
@@ -29,6 +30,7 @@ import { isOverdue, type Life, type Phase, type Step, watchLife } from './life.t
 import { isLiveQuery, isMadeOf, isOfRow } from './live.ts'
 import { createPlace } from './place.ts'
 import { createProof, type Proof } from './proof.ts'
+import { createPushes, type Pushes } from './pushes.ts'
 import { CLOCK, createRereads, type Leaving, type Rereads } from './rereads.ts'
 import { ringOnce } from './ring.ts'
 import { state } from './state.ts'
@@ -63,6 +65,7 @@ const BEHIND_MS = 3000
 /* The code of the SDK did not come: a rollout, a lost network. */
 const LOAD_AGAIN_MS = 30_000
 const SEEN_MAX = 200
+const PASS_MS = 10_000
 /* A message that has come alive is not older. */
 const LONG_MS = 60_000
 const WRONG_MS = 1000
@@ -80,7 +83,10 @@ let proof: Proof | undefined
 /* Given with the first read, before the connection is there. */
 let seeds: RealtimePositions | undefined
 let rereads: Rereads | undefined
-let isWrapped = false
+let pushes: Pushes | undefined
+const kept = createKept()
+/** The `fetch` of the page before it was wrapped. */
+let plain: typeof fetch | undefined
 
 const setItems = (): void => connection?.setItems(openItems.keys())
 
@@ -95,10 +101,9 @@ const REST = /(?:^|,)\s*rest;dur=(?<ms>[\d.]+)/u
 /* A read caused by a mark waits for its turn on the server behind those of a person, and no cache may answer it. A read of a live query names
    the state it has and is answered with what has changed. How long to rest before the next one is said in any answer. */
 function wrapFetch(): void {
-  if (isWrapped) return
-  isWrapped = true
+  if (plain) return
   const { fetch: original } = globalThis
-  const kept = createKept()
+  plain = original
   async function sent(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const leaving = rereads?.leaving()
     if (!leaving) return original(input, init)
@@ -111,7 +116,7 @@ function wrapFetch(): void {
     const request = input instanceof Request ? input : undefined
     const { origin, href } = new URL(input instanceof Request ? input.url : input, location.href)
     if (origin !== location.origin) return original(input, init)
-    const send = (held?: string): Promise<Response> => {
+    const ask = (held?: string): Promise<Response> => {
       if (held === undefined && !isCaused) return original(input, init)
       const headers = new Headers(init?.headers ?? request?.headers)
       if (held !== undefined) headers.set(STATE_HEADER, held)
@@ -120,7 +125,12 @@ function wrapFetch(): void {
       /* An answer that has not changed still comes as an empty 304. */
       return original(input, { ...init, headers, cache: 'no-cache' })
     }
-    return isLiveQuery(query) ? kept.read(query, href, send) : send()
+    if (!isLiveQuery(query)) return ask()
+    return kept.read(query, href, async (held) => {
+      const answer = await ask(held)
+      pushes?.answered(query, href, answer.headers)
+      return answer
+    })
   }
   globalThis.fetch = Object.assign(sent, original)
 }
@@ -129,6 +139,20 @@ const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms)
   })
+
+/** At the same address: the right to the channel is the right to the answer. */
+async function passOf(query: Query, url: string, item: string): Promise<string | undefined> {
+  const headers = { [REREAD_HEADER]: '1', [JOIN_HEADER]: item }
+  const {
+    status,
+    headers: said,
+    body,
+  } = await plain!(url, { headers, cache: 'no-cache', signal: timeoutSignal(PASS_MS) })
+  void body?.cancel()
+  /* A refusal: the page has to know. */
+  if (status !== 204) rereads?.mark((one) => one === query)
+  return said.get(JOIN_HEADER) ?? undefined
+}
 
 /* What the machine of the life and the SDK say of the end of a connection, in the words of `connects`. A code of the server that is not
    here is its own business; an event of the browser is a return. */
@@ -224,6 +248,7 @@ export function provideRealtime<Topics extends object = object>(
   )
   const reading = (rereads = createRereads(queries, CLOCK, judgeScreen))
   wrapFetch()
+  pushes = createPushes({ client: queries, connection: () => connection, kept, rereads: reading, passOf, clock: CLOCK })
 
   let visitor: string | undefined
   let life: Life | undefined
@@ -295,6 +320,7 @@ export function provideRealtime<Topics extends object = object>(
       sums.count('connects', 1, wasLive ? (REASONS[dialedFor] ?? 'server') : 'first', next.why)
     }
     phase = next.phase
+    if (phase !== 'live') pushes?.clear()
     clearTimeout(patience)
     patience = undefined
     if (wasLive && (phase === 'dialing' || phase === 'checking')) awaitConnection()
@@ -316,10 +342,12 @@ export function provideRealtime<Topics extends object = object>(
     if (!isFields(frame) || typeof frame.t !== 'string') return
     const { t: topic, d: data, i: id } = frame
     proof?.heard(circle, offset)
+    if (topic === '@pass') pushes?.clear()
     const age = isMissed ? undefined : ageOf(frame.s)
     if (age !== undefined) sums.observe('fresh', age / 1000, 'heard')
     if (topic === '@resync') {
       sums.count('losses', 1, 'told')
+      pushes?.clear()
       reading.mark(isLiveQuery, { isLoss: true })
       judgeScreen()
       return
@@ -348,10 +376,14 @@ export function provideRealtime<Topics extends object = object>(
       sums.count('marks', 1, 'applied')
     } else {
       const ids = idsOf(data)
+      const at = isFields(data) ? data.at : undefined
       sums.count(
         'marks',
         1,
-        reading.mark((query) => isMadeOf(query, topic, ids), { age }),
+        reading.mark((query) => isMadeOf(query, topic, ids) && pushes?.hasSeen(query, topic, at) !== true, {
+          age,
+          isPushed: (query) => pushes?.isAwaited(query, topic, at) === true,
+        }),
       )
     }
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion */
@@ -360,6 +392,7 @@ export function provideRealtime<Topics extends object = object>(
 
   function close(): void {
     note({ at: CLOCK.now(), phase: 'closed', why: 'nobody' })
+    pushes?.clear()
     life?.stop()
     connection?.close()
     proof?.stop()
@@ -389,6 +422,7 @@ export function provideRealtime<Topics extends object = object>(
     const proving = (proof = createProof(
       {
         lost() {
+          pushes?.clear()
           reading.mark(isLiveQuery, { isLoss: true })
           judgeScreen()
         },
@@ -451,8 +485,9 @@ export function provideRealtime<Topics extends object = object>(
       stopSession()
       visitor = undefined
       close()
+      pushes?.stop()
       reading.stop()
-      rereads = undefined
+      rereads = pushes = undefined
     })
   }
 }

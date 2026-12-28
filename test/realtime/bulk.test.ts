@@ -273,7 +273,7 @@ describe('the pace', () => {
     await hears('the bulk', ({ frame }) => frame.t === 'claims')
     expect(refused).toBe(1)
     expect(heard.map(({ message }) => message)).toEqual([
-      { to: ['user/7'], frame: { t: 'people', d: { ids: ['7'] } } },
+      { to: ['user/7'], frame: { t: 'people', d: { ids: ['7'], at: expect.any(String) } } },
       { to: ['all'], frame: { t: 'claims' } },
     ])
   })
@@ -286,7 +286,7 @@ describe('the pace', () => {
     isDown = false
     await hears('the loop', ({ frame }) => frame.t === 'claims')
     expect(heard).toHaveLength(1)
-    expect(heard[0]!.message.frame).toEqual({ t: 'claims' })
+    expect(heard[0]!.message.frame).toEqual({ t: 'claims', d: { at: expect.stringMatching(/:<\d+$/u) } })
     expect(heard[0]!.message.to.toSorted()).toEqual([
       'group/partner-0',
       'group/partner-1',

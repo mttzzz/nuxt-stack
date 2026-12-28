@@ -61,6 +61,17 @@ export interface Connection {
   client: Centrifuge
   /** The circles of open records, all of them. */
   setItems: (items: Iterable<string>) => void
+  /** Joins the channel of a query, `~query/…`, with the pass of `passOf`, which is asked again before the time is over. Returns how to leave;
+   *  `undefined`: there is no connection. */
+  watch: (
+    item: string,
+    on: {
+      passOf: () => Promise<string | undefined>
+      joined: () => void
+      left: () => void
+      message: (frame: unknown) => void
+    },
+  ) => (() => void) | undefined
   /** The present attempt or connection is given up for a new one, now. Nothing when it is closed for good. */
   restart: () => void
   /** The pass in hand is not used any more: a live connection stays, everything else starts at once with a new one. */
@@ -341,6 +352,37 @@ export function createConnection(
     }),
   )
 
+  function watch(item: string, { passOf, joined, left, message }: Parameters<Connection['watch']>[1]) {
+    if (portal === undefined || client.state !== State.Connected) return undefined
+    const subscription = client.newSubscription(channelOf(portal, `item/${item}`), {
+      async getToken() {
+        const own = await passOf()
+        if (own === undefined) throw new UnauthorizedError('')
+        return own
+      },
+    })
+    let isLeft = false
+    const leave = (): void => {
+      if (isLeft) return
+      isLeft = true
+      subscription.unsubscribe()
+      client.removeSubscription(subscription)
+    }
+    subscription.on('subscribed', guarded(joined))
+    subscription.on(
+      'publication',
+      guarded(({ data }) => message(data)),
+    )
+    subscription.on(
+      'unsubscribed',
+      guarded(() => {
+        if (!isLeft) left()
+      }),
+    )
+    subscription.subscribe()
+    return leave
+  }
+
   let isPaused = false
   client.connect()
 
@@ -350,6 +392,7 @@ export function createConnection(
       wanted = new Set(next)
       arrange()
     },
+    watch,
     restart,
     renew() {
       dropPass()
