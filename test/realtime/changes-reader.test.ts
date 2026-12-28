@@ -15,9 +15,11 @@ import {
 } from '../../src/realtime/changes/index.ts'
 import { mergeChanges } from '../../src/realtime/changes/merge.ts'
 import { realtimeSchema } from '../../src/realtime/changes/migrate.ts'
+import { startStats } from '../../src/realtime/stats.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 import { until } from '../jobs/until.ts'
 import { claims, createTables, tables } from './changes-tables.ts'
+import { startFakeGate } from './server-gate.ts'
 
 /* The pods that read the log: real Postgres, real transactions at once. The gate is an array. */
 
@@ -393,6 +395,49 @@ describe('a place in the log', () => {
       await foreign
     }
   })
+})
+
+test('the metrics: how far the reader is behind while the gate is silent, the size of the log, whose transaction is the oldest', async () => {
+  const gate = startFakeGate()
+  const stop = startStats({ url: gate.url, key: 'k' })
+  const isFree = Promise.withResolvers<void>()
+  const changes = pod(async (messages) => {
+    await isFree.promise
+    told.push(...messages)
+  })
+  const isOpen = Promise.withResolvers<void>()
+  const isOver = Promise.withResolvers<void>()
+  const foreign = neighbour.client.begin(async (tx) => {
+    await tx`select pg_current_xact_id()`
+    isOpen.resolve()
+    await isOver.promise
+  })
+  await isOpen.promise
+  try {
+    await other`insert into claims (id, partner_id) select n, 1 from generate_series(1, 3) as n`
+    await other`update claims set partner_id = 2 where id = 1`
+    await changes.measure()
+    await Bun.sleep(1200)
+    await changes.measure()
+    isFree.resolve()
+    await hears(1)
+    await until('both are told', async () => (idsTold().filter((id) => id === '1').length >= 2 ? true : undefined))
+    await changes.stop()
+    await stop()
+  } finally {
+    isOver.resolve()
+    await foreign
+    await gate.stop()
+  }
+  const said: Record<string, number[]> = Object.fromEntries(gate.requests.flatMap(({ body }) => body.sums))
+  /* Looked at twice: at once and after 1.2 s. */
+  expect(said.log_behind![0]).toBeWithin(1.2, 2)
+  expect(said['log_horizon_seconds neighbour']![1]).toBe(2)
+  expect(said['log_horizon_seconds neighbour']![0]).toBeWithin(1.2, 1.6)
+  expect(said.log_bytes![0]).toBeGreaterThan(2 * 8192)
+  expect(said.log_age_seconds![0]).toBeWithin(1.2, 2)
+  expect(said['changes claims']).toEqual([2])
+  expect(said['fresh told']![0]).toBeWithin(1.2, 5)
 })
 
 describe('what one pass says', () => {

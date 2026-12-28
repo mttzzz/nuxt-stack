@@ -2,11 +2,12 @@ import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from 
 import { join } from 'node:path'
 
 import { type RealtimeKit, startRealtime } from '../../src/realtime/gate/kit.ts'
-import { REREAD_HEADER, type RealtimeItemPass, type RealtimePass } from '../../src/realtime/protocol.ts'
+import { REPORT_HEADER, REREAD_HEADER, type RealtimeItemPass, type RealtimePass } from '../../src/realtime/protocol.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 import { until } from '../jobs/until.ts'
 import { buildFixture, installFixture, removeFixture } from '../sentry/helpers/app.ts'
 import { type RunningServer, startServer } from '../server/helpers/fixture.ts'
+import { scrape } from './metrics-scrape.ts'
 import { type Heard, openSocket } from './server-socket.ts'
 
 /* Two pods of a consumer's production build with the package's sign-in on Postgres, the real gate and the real Centrifugo. */
@@ -364,4 +365,64 @@ test('reads caused by marks go three at a time, a click passes them, and who has
   expect(click).toBeLessThan(180)
   /* The click is the fourth. */
   expect(await look()).toEqual({ peak: 4, asked: 10 })
+})
+
+test('what a pod has done is at the gate when it leaves: reads, their price, the line, passes, reports of tabs, the log', async () => {
+  const anna = await person('north')
+  /* They hand over what the tests above have done, and leave the log to this one. */
+  for (const other of [first, second]) other.kill('SIGTERM')
+  await Promise.all([first.exited, second.exited])
+  const pod = await start()
+  const before = await scrape(kit.gate)
+  const grown = async (name: string, labels: Record<string, string> = {}): Promise<number> => {
+    const after = await scrape(kit.gate)
+    return after(name, labels) - before(name, labels)
+  }
+
+  /* Nine at once, three places, 100 ms each: the second three wait 100 ms, the third 200. */
+  const read = (path: string, brought: string) =>
+    fetch(pod.origin + path, { headers: { [REREAD_HEADER]: brought, cookie: anna.cookie } })
+  await Promise.all(Array.from({ length: 9 }, (_, at) => read('/api/slow?of=page', at < 4 ? 'same' : 'new')))
+  await read('/api/statement?ms=200', '1')
+  await fetch(`${pod.origin}/api/statement?ms=1`)
+  const passes = await Promise.all([
+    fetch(`${pod.origin}/api/realtime/token`, {
+      headers: { cookie: anna.cookie, [REPORT_HEADER]: 'tab_seconds visible=100;marks idle=2' },
+    }),
+    askPass(pod, ''),
+  ])
+  expect(passes.map(({ status }) => status)).toEqual([200, 401])
+  const pass: RealtimePass = await passes[0].json()
+  expect(Math.abs(Date.now() - pass.now!)).toBeLessThan(1000)
+
+  /* Written a second and a half ago by the clock of the database, committed just now. */
+  await database.client.begin(async (tx) => {
+    await tx`update "user" set name = 'Anna M.' where id = ${anna.id}`
+    await Bun.sleep(1_500)
+  })
+  await Bun.sleep(700)
+  pod.kill('SIGTERM')
+  expect(await pod.exited).toBe(0)
+
+  expect(await grown('realtime_reads_total', { route: '/api/slow', brought: 'same' })).toBe(4)
+  expect(await grown('realtime_reads_total', { route: '/api/slow', brought: 'new' })).toBe(5)
+  expect(await grown('realtime_reads_total', { route: '/api/statement', brought: 'unknown' })).toBe(1)
+  expect(await grown('realtime_read_seconds_total', { route: '/api/slow' })).toBeWithin(0.85, 1.5)
+  expect(await grown('realtime_read_database_seconds_total', { route: '/api/slow' })).toBeLessThan(0.05)
+  expect(await grown('realtime_read_database_seconds_total', { route: '/api/statement' })).toBeWithin(0.19, 0.4)
+  expect(await grown('realtime_line_wait_seconds_count')).toBe(10)
+  expect(await grown('realtime_line_wait_seconds_sum')).toBeWithin(0.8, 1.3)
+  expect(await grown('realtime_line_wait_seconds_bucket', { le: '0.1' })).toBe(4)
+  const busy = await grown('realtime_line_busy_seconds_total')
+  expect(busy).toBeWithin(1.05, 2)
+  expect(await grown('realtime_line_place_seconds_total')).toBeGreaterThan(busy)
+  expect(await grown('realtime_answers_total', { how: 'whole' })).toBe(10)
+  expect(await grown('realtime_passes_total', { of: 'connection', result: 'given' })).toBe(1)
+  expect(await grown('realtime_passes_total', { result: 'refused' })).toBe(1)
+  expect(await grown('realtime_tab_seconds_total', { state: 'visible' })).toBe(100)
+  expect(await grown('realtime_marks_total', { outcome: 'idle' })).toBe(2)
+  expect(await grown('realtime_changes_total', { table: 'user' })).toBe(1)
+  expect(await grown('realtime_fresh_seconds_bucket', { stage: 'told', le: '3' })).toBeGreaterThan(
+    await grown('realtime_fresh_seconds_bucket', { stage: 'told', le: '1.5' }),
+  )
 })

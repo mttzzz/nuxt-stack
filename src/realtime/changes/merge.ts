@@ -9,7 +9,13 @@ export interface ChangesMessage {
 }
 
 /** A row of the log: the named columns of the rows of one statement, or `null`: any row of the table. */
-export type LogRow = readonly [tab: string, rows: readonly Readonly<Record<string, unknown>>[] | null]
+export type LogRow = readonly [
+  tab: string,
+  rows: readonly Readonly<Record<string, unknown>>[] | null,
+  /** Of the whole table in this pass: how many ms ago its oldest line was written, and how many lines there are. */
+  age?: number,
+  lines?: number,
+]
 
 /** More ids than this are not named: a page reads again anyway. */
 const IDS_MAX = 50

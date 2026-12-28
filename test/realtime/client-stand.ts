@@ -7,7 +7,7 @@ import type { ServerWebSocket } from 'bun'
 import type { Browser, BrowserContext, Page } from 'playwright-core'
 
 import { startRealtime } from '../../src/realtime/gate/kit.ts'
-import type { Circle, Frame, GateCalls } from '../../src/realtime/protocol.ts'
+import { type Circle, type Frame, type GateCalls, REPORT_HEADER } from '../../src/realtime/protocol.ts'
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
 import { ask, KEYS } from './gate-helpers.ts'
 
@@ -78,6 +78,8 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
     areReadsDown: false,
     /** Sizes of the frames that went to the tab. */
     frames: [] as number[],
+    /** What tabs have told of themselves beside their questions for a pass. */
+    reports: [] as string[],
   }
 
   const front = Bun.serve<Link>({
@@ -89,6 +91,7 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
       if (network.isCaptive && /^\/(?:api\/realtime|connection)\//u.test(url.pathname)) {
         return new Response('<!doctype html><p>Wi-Fi</p>', { headers: { 'content-type': 'text/html' } })
       }
+      if (url.pathname === '/api/realtime/token') network.reports.push(request.headers.get(REPORT_HEADER) ?? '')
       if (url.pathname.startsWith('/api/realtime/')) {
         if (network.isPassSilent) return new Promise<Response>(() => {})
         const status = network.passStatus ?? (url.pathname.endsWith('/item') ? network.itemStatus : undefined)
@@ -230,8 +233,8 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
     set,
     openTab,
     call,
-    publish: (to: Circle | readonly Circle[], frame: Frame) =>
-      call('publish', { messages: [{ to: [to].flat(), frame }] }),
+    publish: (to: Circle | readonly Circle[], frame: Frame, age?: number) =>
+      call('publish', { messages: [{ to: [to].flat(), frame, age }] }),
     /** Names of the queries the person's tab has read since `from`. */
     async reads(user: string): Promise<Read[]> {
       return (await set()).reads.filter((read) => read.user === user)

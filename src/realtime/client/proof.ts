@@ -5,6 +5,7 @@
 import type { Circle, Position } from '../protocol.ts'
 import type { RealtimePositions } from '../types.ts'
 import { AUDIENCE, CLOCK, type Clock } from './rereads.ts'
+import { sums } from './sums.ts'
 
 export interface Joined {
   position: Position | undefined
@@ -42,7 +43,8 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Pick<Clock, 
   let provenFrom: number | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  function miss(n: number): void {
+  function miss(n: number, reason: 'start' | 'history'): void {
+    sums.count('losses', 1, reason)
     provenFrom = now()
     lost(n)
   }
@@ -57,7 +59,7 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Pick<Clock, 
       unproven.delete(circle)
       if (seed === undefined || stand?.epoch !== seed.epoch || stand.offset > seed.offset) isMissed = true
     }
-    if (isMissed) miss(1)
+    if (isMissed) miss(1, 'start')
     else if (unproven.size === 0) provenFrom ??= 0
     if (unproven.size === 0) judged()
   }
@@ -91,7 +93,7 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Pick<Clock, 
       if (recovered) return
       /* The same stream: this tab was away for longer than the history is kept, alone. A new one: the server has lost the history, and
          everybody who hears the circle is about to read. */
-      miss(before?.epoch === position?.epoch ? 1 : Math.max(AUDIENCE, ...audience.values()))
+      miss(before?.epoch === position?.epoch ? 1 : Math.max(AUDIENCE, ...audience.values()), 'history')
     },
     heard(circle, offset, n) {
       if (n !== undefined) audience.set(circle, n)

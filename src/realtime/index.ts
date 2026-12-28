@@ -14,6 +14,7 @@ import { type Circle, type Frame, isCircle } from './protocol.ts'
 import type { RouteName } from './route-table.ts'
 import { createRoutes } from './routes.ts'
 import { createSender, logger, WAIT_MS } from './send.ts'
+import { everyDelivery, startStats } from './stats.ts'
 import type { Changed, RealtimePositions } from './types.ts'
 
 export type { Circle } from './protocol.ts'
@@ -113,6 +114,8 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
   const waiting: Parameters<Changes['onRows']>[] = []
   let parts: readonly LivePart[] = []
   let changes: Changes | undefined
+  let stopStats: (() => Promise<void>) | undefined
+  let forget: (() => void) | undefined
 
   const circlesOf: CirclesOf = async (visitor) => [
     ...new Set<Circle>([
@@ -193,21 +196,31 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
     },
 
     start(own = []) {
-      const isTold = gateFromEnv() !== undefined
-      if (!isTold) logger.info('живых сообщений нет: не задан REALTIME_GATE_URL')
+      const gate = gateFromEnv()
+      const isTold = gate !== undefined
+      if (isTold) stopStats = startStats(gate)
+      else logger.info('живых сообщений нет: не задан REALTIME_GATE_URL')
       parts = own
       const all: Tables = Object.assign({}, tables, ...parts.map((part) => part.tables))
       const on = db ?? parts[0]?.db
       if (!on) return
-      changes = createChanges({ tables: all, db: on, publish: (messages) => sender.deliver(messages) })
+      const reader = (changes = createChanges({
+        tables: all,
+        db: on,
+        publish: (messages, ages) => sender.deliver(messages, ages),
+      }))
       for (const [table, run] of waiting) changes.onRows(table, run)
       /* Without a gate too: the log of changes is cleaned, and the memory of the pod hears of them. */
       changes.start()
-      if (isTold) void take(changes)
+      if (!isTold) return
+      forget = everyDelivery(() => reader.measure())
+      void take(reader)
     },
 
     async stop() {
       await changes?.stop()
+      forget?.()
+      await stopStats?.()
     },
 
     routes: createRoutes(items, circlesOf, sender),

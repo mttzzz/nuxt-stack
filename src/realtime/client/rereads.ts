@@ -5,7 +5,9 @@
 import type { Query, QueryClient } from '@tanstack/vue-query'
 
 import { isOutage } from '../../errors/index.ts'
+import type { LabelsOf } from '../sums.ts'
 import { isLiveQuery, pauseOf } from './live.ts'
+import { sums } from './sums.ts'
 
 /* A change often comes as several messages in a row. */
 const MERGE_MS = 300
@@ -22,6 +24,8 @@ const COST_MS = 25
 /* A person who has just come back waits for the data; a crowd that has does not come in one moment. */
 const BACK_MS = 5000
 const BACK_SPREAD_MS = 2000
+/* The clock has been changed, or the computer slept. */
+const SHOWN_MAX_MS = 10 * 60_000
 
 /** A message that does not say how many hear it. */
 export const AUDIENCE = 100
@@ -55,14 +59,20 @@ const momentOf = ({ openedAt, dueAt }: Waiting, now: number): number => (openedA
 interface Leaving {
   /** By a mark, not by the person. */
   isCaused: boolean
+  /** What the former read of this query by a mark has brought; `1`: there was none. */
+  brought: 'new' | 'same' | '1'
   /** What the read has cost the server, in ms: by the time of the tab a slow phone would wait as if the server were slow. */
   setCost: (ms: number) => void
 }
 
 export interface Rereads {
   /** The answers of these queries are out of date for everybody who has heard it, `n` tabs. `isLoss`: it is not known what has changed,
-   *  so the screen is behind until they are read. */
-  mark: (concerns: (query: Query) => boolean, n?: number, isLoss?: boolean) => void
+   *  so the screen is behind until they are read. `age`: how many ms ago the change was committed. Answers with what came of it. */
+  mark: (
+    concerns: (query: Query) => boolean,
+    n?: number,
+    change?: { isLoss?: boolean; age?: number | undefined },
+  ) => Exclude<LabelsOf<'marks'>[0], 'applied'>
   /** Something live on the screen is known to be old and has not been read since: an open connection does not prove that a page can read.
    *  A change that still waits for its turn does not count. */
   isBehind: () => boolean
@@ -93,13 +103,30 @@ function readAgain(client: QueryClient, due: ReadonlySet<Query>): void {
 const isShownAhead = (client: QueryClient): boolean =>
   client.isMutating({ predicate: ({ options }) => options.onMutate !== undefined }) > 0
 
+const isWatched = (): boolean => document.visibilityState !== 'hidden'
+
 export function createRereads(client: QueryClient, { now, random }: Clock = CLOCK, changed = (): void => {}): Rereads {
   const cache = client.getQueryCache()
-  const reads = new WeakMap<Query, { number: number; startedAt: number; endedAt: number; cost: number }>()
+  const reads = new WeakMap<
+    Query,
+    {
+      number: number
+      startedAt: number
+      endedAt: number
+      cost: number
+      isCaused: boolean
+      before: unknown
+      brought: Leaving['brought']
+    }
+  >()
   const waiting = new Map<Query, Waiting>()
   const caused = new Set<Query>()
   /* On the screen, and what the server says now is not known: the number of the last read that had left by then. Only a later one tells. */
   const owed = new Map<Query, number>()
+  /* What a person looks at and is known to be old, for the metrics: when it was heard, the last read that had left by then, and how old the
+     change was. Of the changes one read will bring the first one counts. */
+  const old = new Map<Query, { heardAt: number; read: number; age: number | undefined }[]>()
+  let oldSince = 0
   let lastRead = 0
   let leaving: Leaving | undefined
   let isHeld = false
@@ -115,12 +142,45 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
     if (!owed.has(query)) owed.set(query, lastRead)
   }
 
+  function grow(query: Query, at: number, age: number | undefined): void {
+    if (!isWatched() || !query.isActive()) return
+    if (old.size === 0) oldSince = at
+    const own = old.get(query) ?? []
+    old.set(query, own)
+    const { number = 0 } = reads.get(query) ?? {}
+    if (own.at(-1)?.read !== number) own.push({ heardAt: at, read: number, age })
+  }
+
+  /** The read of this number, or any, has brought what there was; without a number nobody waits for it any more. */
+  function renew(query: Query, at: number, number?: number): void {
+    const own = old.get(query)
+    if (own === undefined) return
+    const left = number === undefined ? [] : own.filter(({ read }) => read >= number)
+    if (left.length === own.length) return
+    const [first] = own
+    if (left.length > 0) old.set(query, left)
+    else old.delete(query)
+    if (old.size === 0) sums.count('tab_old_seconds', (at - oldSince) / 1000)
+    if (number === undefined || first?.age === undefined) return
+    const { heardAt, age } = first
+    /* Drawn, and not only received: a long table takes longer than its answer. */
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        const ms = now() - heardAt
+        if (ms >= 0 && ms < SHOWN_MAX_MS) sums.observe('fresh', (age + ms) / 1000, 'screen')
+      })
+    })
+  }
+
   const stopReads = cache.subscribe((event) => {
     if (event.type === 'removed') {
       waiting.delete(event.query)
       caused.delete(event.query)
     }
-    if (event.type === 'removed' || (event.type === 'observerRemoved' && !event.query.isActive())) pay(event.query)
+    if (event.type === 'removed' || (event.type === 'observerRemoved' && !event.query.isActive())) {
+      pay(event.query)
+      renew(event.query, now())
+    }
     if (event.type !== 'updated') return
     const { query, action } = event
     const at = now()
@@ -134,11 +194,23 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
         changed()
       }
       lastRead += 1
-      const started = { endedAt: Number.NEGATIVE_INFINITY, cost: COST_MS, ...read, number: lastRead, startedAt: at }
+      const isCaused = caused.delete(query)
+      const { brought = '1' } = read ?? {}
+      const started = {
+        endedAt: Number.NEGATIVE_INFINITY,
+        cost: COST_MS,
+        ...read,
+        number: lastRead,
+        startedAt: at,
+        isCaused,
+        before: query.state.data,
+        brought: isCaused ? '1' : brought,
+      }
       reads.set(query, started)
       /* The library calls `queryFn` right after this event, and `$fetch` in it sends the request in the same task. */
       const own: Leaving = {
-        isCaused: caused.delete(query),
+        isCaused,
+        brought,
         setCost(ms) {
           started.cost = ms
         },
@@ -149,12 +221,18 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
       })
     } else if (action.type === 'success' && action.manual !== true && read) {
       read.endedAt = at
+      /* The library keeps the former object when nothing in it has changed. */
+      if (read.isCaused) read.brought = query.state.data === read.before ? 'same' : 'new'
+      read.before = undefined
+      renew(query, at, read.number)
       const since = owed.get(query)
       if (since !== undefined && read.number > since) pay(query)
     } else if (action.type === 'error') {
       /* A refusal is an answer, and the page speaks of it itself. */
-      if (!isOutage(action.error)) pay(query)
-      else if (query.isActive() && isLiveQuery(query)) {
+      if (!isOutage(action.error)) {
+        pay(query)
+        renew(query, at)
+      } else if (query.isActive() && isLiveQuery(query)) {
         owe(query)
         changed()
       }
@@ -167,7 +245,7 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
     }
   })
 
-  function plan(query: Query, at: number, n: number, part: number): void {
+  function plan(query: Query, at: number, n: number, part: number, age: number | undefined): void {
     const {
       startedAt = Number.NEGATIVE_INFINITY,
       endedAt = Number.NEGATIVE_INFINITY,
@@ -175,6 +253,8 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
     } = reads.get(query) ?? {}
     const isOwn = at - actedAt < ACTED_MS && startedAt < actedAt
     const isBack = at - backAt < BACK_MS
+    /* Whoever has made the change does not count: it is about the screen of another person. */
+    if (!isOwn) grow(query, at, age)
     const { spread, rest } = waitOf(n, cost, isOwn ? 'acted' : isBack ? 'back' : undefined)
     const known = waiting.get(query)
     const isOpen = known !== undefined && at < known.closesAt
@@ -215,28 +295,36 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
     timer = setTimeout(readDue, Math.max(0, dueAt - at))
   }
 
-  document.addEventListener('visibilitychange', arm)
+  function seen(): void {
+    if (!isWatched()) for (const query of old.keys()) renew(query, now())
+    arm()
+  }
+  document.addEventListener('visibilitychange', seen)
 
   function clear(): void {
     waiting.clear()
     caused.clear()
     owed.clear()
+    old.clear()
     arm()
   }
 
   return {
-    mark(concerns, n = AUDIENCE, isLoss = false) {
+    mark(concerns, n = AUDIENCE, { isLoss = false, age } = {}) {
       const concerned = new Set(cache.findAll({ predicate: concerns }))
-      if (concerned.size === 0) return
+      if (concerned.size === 0) return 'idle'
       /* At once: a page opened before the read has to know that what the cache holds is old. */
       void client.invalidateQueries({ predicate: (query) => concerned.has(query), refetchType: 'none' })
       const at = now()
       const part = random()
+      const shown = [...concerned].filter((query) => query.isActive())
+      const outcome = shown.length === 0 ? 'idle' : shown.every((query) => waiting.has(query)) ? 'merged' : 'read'
       for (const query of concerned) {
-        plan(query, at, n, part)
+        plan(query, at, n, part, age)
         if (isLoss && query.isActive()) owed.set(query, lastRead)
       }
       arm()
+      return outcome
     },
     isBehind: () => owed.size > 0,
     firstRead: () =>
@@ -271,7 +359,7 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
       clear()
       stopReads()
       stopWrites()
-      document.removeEventListener('visibilitychange', arm)
+      document.removeEventListener('visibilitychange', seen)
     },
   }
 }

@@ -7,6 +7,8 @@ import { rootCauseMessage } from '../../postgres/root-cause.ts'
 import { createLogger } from '../../sentry/runtime/logger.ts'
 import { createLogThrottle } from '../../sentry/runtime/utils/log-throttle.ts'
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
+import { count, observe } from '../stats.ts'
+import type { LabelsOf } from '../sums.ts'
 import { type ChangesMessage, idsByTable, type LogRow, mergeChanges } from './merge.ts'
 import { LOG, READER, SCHEMA_NAME } from './schema.ts'
 import { type Tables, watchedOf } from './tables.ts'
@@ -50,9 +52,9 @@ const reader = sql.raw(READER)
    `pg_visible_in_snapshot` from `xmin` on: a transaction that stays open anywhere on the server holds `xmin`, and every look would go through
    all that was written since. */
 const unseenBy = (cursor: ReturnType<typeof sql>) => sql`(
-  select tx, tab, rows from ${log} where tx >= pg_snapshot_xmax(${cursor})
+  select tx, tab, rows, at from ${log} where tx >= pg_snapshot_xmax(${cursor})
   union all
-  select tx, tab, rows from ${log} where tx = any(array(select pg_snapshot_xip(${cursor})))
+  select tx, tab, rows, at from ${log} where tx = any(array(select pg_snapshot_xip(${cursor})))
 ) as unseen`
 
 /* One text of JSON instead of rows: a statement repeated a hundred times is one line, and the driver has nothing to interpret.
@@ -60,10 +62,12 @@ const unseenBy = (cursor: ReturnType<typeof sql>) => sql`(
    Postgres guesses that a fifth of the log is unseen and that the table of one row has hundreds. `order by tx` leads it to the index in place
    of reading the whole log, `limit 1` and `jit` keep it from compiling a plan of a millisecond for two hundred. */
 const linesUnseenBy = (cursor: ReturnType<typeof sql>) => sql`(
-  select json_agg(json_build_array(tab, rows))::text from (
-    select distinct tab, case when total <= ${sql.raw(String(PASS_MAX))} then rows end as rows from (
-      select tab, rows, sum(coalesce(jsonb_array_length(rows), 1)) over (partition by tab) as total
-      from (select tab, rows from ${unseenBy(cursor)} order by tx) as ordered
+  select json_agg(json_build_array(tab, rows, greatest(0, extract(epoch from statement_timestamp() - since) * 1000)::int, lines))::text from (
+    select distinct tab, since, lines, case when total <= ${sql.raw(String(PASS_MAX))} then rows end as rows from (
+      select tab, rows, min(at) over own as since, count(*) over own as lines,
+        sum(coalesce(jsonb_array_length(rows), 1)) over own as total
+      from (select tab, rows, at from ${unseenBy(cursor)} order by tx) as ordered
+      window own as (partition by tab)
     ) as found
   ) as line
 )`
@@ -80,8 +84,9 @@ export interface ChangesOptions<List extends Tables> {
   tables: List
   /** The project's drizzle instance. */
   db: ChangesDatabase
-  /** Resolves when the gate has the messages, or has refused them for good; after a rejection they come again. */
-  publish: (messages: readonly ChangesMessage[]) => Promise<void>
+  /** Resolves when the gate has the messages, or has refused them for good; after a rejection they come again. `ages`: by table, how many
+   *  ms ago the oldest of its changes was made. */
+  publish: (messages: readonly ChangesMessage[], ages: ReadonlyMap<string, number>) => Promise<void>
 }
 
 export type OnRows = (ids: readonly string[] | undefined) => void
@@ -98,6 +103,17 @@ export interface Changes<Name extends string = string> {
   onRows: (table: Name, run: OnRows) => void
   /** The handlers of `onRows` on this pod have run for everything committed before the call. Rejects when the database does not answer. */
   caughtUp: () => Promise<void>
+  /** Says in the metrics how the log and its reader are. */
+  measure: () => Promise<void>
+}
+
+interface State {
+  bytes: number
+  age: number | null
+  behind: number | null
+  /** The transaction that keeps old rows of the whole server from being cleaned, `pid` and its number. */
+  holding: string | null
+  holder: Exclude<LabelsOf<'log_horizon_seconds'>[0], 'nobody'> | null
 }
 
 interface Look {
@@ -258,15 +274,26 @@ export function createChanges<List extends Tables>({
       ])
       if (locked?.isMine !== true || found === undefined) return false
 
-      const messages: readonly ChangesMessage[] =
-        found.isForeign || found.isLate
-          ? [{ to: ['all'], frame: { t: '@resync' } }]
-          : mergeChanges(tables, parse(found.lines), (name, error) => {
-              say(`the circles of ${name} are not known, everybody is told`, error)
-            })
-      if (messages.length > 0 && (await withDeadline(publish(messages), PUBLISH_MS)) === EXPIRED) {
-        throw new Error('the gate has not answered in time')
+      const readAt = performance.now()
+      const isLost = found.isForeign || found.isLate
+      const lines = isLost ? [] : parse(found.lines)
+      const messages: readonly ChangesMessage[] = isLost
+        ? [{ to: ['all'], frame: { t: '@resync' } }]
+        : mergeChanges(tables, lines, (name, error) => {
+            say(`the circles of ${name} are not known, everybody is told`, error)
+          })
+      const told = new Map(lines.map(([tab, , age = 0, total = 1]) => [tab, { age, total }]))
+      if (messages.length > 0) {
+        const ages = new Map(Array.from(told, ([tab, { age }]) => [tab, age]))
+        if ((await withDeadline(publish(messages, ages), PUBLISH_MS)) === EXPIRED) {
+          throw new Error('the gate has not answered in time')
+        }
       }
+      for (const [tab, { age, total }] of told) {
+        count('changes', total, tab)
+        observe('fresh', (age + performance.now() - readAt) / 1000, 'told')
+      }
+      if (isLost) count('resyncs', 1, found.isForeign ? 'foreign' : 'late')
       const snapshot = sql`${found.snapshot}::text::pg_snapshot`
       if (found.isForeign) await tx.execute(sql`delete from ${log}`)
       await tx.execute(sql`
@@ -328,6 +355,35 @@ export function createChanges<List extends Tables>({
     }
   }
 
+  /* By this pod's own watch: the server says when a transaction began only to those with the right to see it. */
+  let held: { by: string; since: number } | undefined
+
+  async function measure(): Promise<void> {
+    const state = await rowOf<State>(
+      db.execute(sql`
+        select pg_total_relation_size(to_regclass(${LOG}))::float8 as bytes,
+          extract(epoch from clock_timestamp() - (select at from ${log} order by tx limit 1))::float8 as age,
+          extract(epoch from clock_timestamp() - (select at from ${unseenBy(sql`cursor`)} order by tx limit 1))::float8 as behind,
+          oldest.*
+        from ${reader} left join lateral (
+          select concat_ws(' ', pid, case when age(backend_xid) >= age(backend_xmin) then backend_xid else coalesce(backend_xmin, backend_xid) end) as holding,
+            case when datname is null then 'replica' when datname = current_database() then 'own' else 'neighbour' end as holder
+          from pg_stat_activity
+          where coalesce(backend_xmin, backend_xid) is not null and pid <> pg_backend_pid()
+          order by greatest(age(backend_xmin), age(backend_xid)) desc limit 1
+        ) as oldest on true
+        limit 1`),
+    )
+    if (!state) return
+    observe('log_bytes', state.bytes)
+    observe('log_age_seconds', Math.max(0, state.age ?? 0))
+    observe('log_behind', Math.max(0, state.behind ?? 0))
+    const now = performance.now()
+    if (state.holding === null) held = undefined
+    else if (held?.by !== state.holding) held = { by: state.holding, since: now }
+    observe('log_horizon_seconds', held ? (now - held.since) / 1000 : 0, state.holder ?? 'nobody')
+  }
+
   let running: Promise<void> | undefined
   let deafen: (() => void) | undefined
   return {
@@ -361,5 +417,6 @@ export function createChanges<List extends Tables>({
     async caughtUp() {
       if (listeners.size > 0) await lookAnew()
     },
+    measure,
   }
 }

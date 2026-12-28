@@ -4,6 +4,7 @@ import type { QueryClient } from '@tanstack/vue-query'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 
 import type { Circle } from '../../src/realtime/protocol.ts'
+import { sumsOf } from '../../src/realtime/sums.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { type Stand, startStand, until } from './client-stand.ts'
 
@@ -571,6 +572,163 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await tab.phase()).toBe('live')
       await until(async () => (await states(tab)).at(-1) === 'live', 'экран догнал')
       expect(names(await tab.reads())).toEqual(LIVE.toSorted())
+    })
+  })
+
+  describe('what a tab tells of itself', () => {
+    /** The tabs get new passes, and with each question comes a report; all of them together. */
+    async function reports(...tabs: Awaited<ReturnType<typeof open>>[]): Promise<Map<string, number[]>> {
+      await Promise.all(tabs.map((tab) => probe(tab.page, ({ revive }) => revive())))
+      const from = stand.network.reports.length
+      stand.cut()
+      await until(() => stand.network.reports.length === from + tabs.length, 'отчёты')
+      await Promise.all(tabs.map((tab) => tab.turns('live')))
+      const all = new Map<string, number[]>()
+      for (const [key, values] of stand.network.reports.slice(from).flatMap(sumsOf)) {
+        const sum = all.get(key) ?? []
+        all.set(
+          key,
+          Array.from({ length: Math.max(sum.length, values.length) }, (_, at) => (sum[at] ?? 0) + (values[at] ?? 0)),
+        )
+      }
+      return all
+    }
+
+    test('how old a change was when it was heard and when it was on the screen, though the clock is seven minutes ahead', async () => {
+      /* A gate that has just started stamps the very first message. */
+      await stand.kit.gateProcess.kill()
+      await stand.kit.gateProcess.start()
+      const tab = await open({
+        prepare: (page) =>
+          page.addInitScript(() => {
+            const { now } = Date
+            Date.now = () => now() + 7 * 60_000
+          }),
+      })
+      await Bun.sleep(1000)
+      await reports(tab)
+      await Bun.sleep(1000)
+      await stand.set({ delays: { claims: 400 } })
+      stand.network.delayMs = 300
+      await stand.publish('group/team', { t: 'claims' }, 2000)
+      await Bun.sleep(2000)
+      stand.network.delayMs = 0
+      const said = await reports(tab)
+      const [heard = 0, ...heardIn] = said.get('fresh heard') ?? []
+      const [shown = 0, ...shownIn] = said.get('fresh screen') ?? []
+      expect([heardIn, shownIn].map((counts) => counts.reduce((sum, each) => sum + each, 0))).toEqual([1, 1])
+      expect(heard).toBeWithin(2.25, 2.6)
+      /* 300 ms of merging and 400 of the read. */
+      expect(shown - heard).toBeWithin(0.65, 1.2)
+      expect(said.get('tab_old_seconds')![0]).toBeWithin(0.65, 1.2)
+    })
+
+    test('what came of its messages, and why it had to connect anew', async () => {
+      const tab = await open()
+      await reports(tab)
+      await Bun.sleep(1000)
+      await stand.publish(tab.circle, { t: 'claims' })
+      await stand.publish(tab.circle, { t: 'claims' })
+      await stand.publish(tab.circle, { t: 'unheard-of' })
+      await stand.publish(tab.circle, { t: 'notice', d: { id: 1 } })
+      await stand.publish(tab.circle, { t: '@resync' })
+      await Bun.sleep(1000)
+      await tab.emit('freeze')
+      await tab.emit('resume')
+      await tab.turns('live')
+      const said = await reports(tab)
+      expect(Object.fromEntries([...said].filter(([key]) => /^(?:marks|connects|losses)/u.test(key)))).toEqual({
+        'marks read': [1],
+        'marks merged': [1],
+        'marks idle': [1],
+        'marks applied': [1],
+        'losses told': [1],
+        'connects network websocket': [1],
+        'connects return websocket': [1],
+      })
+    })
+
+    test('how long it was behind', async () => {
+      const tab = await open()
+      await reports(tab)
+      stand.network.passStatus = 503
+      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
+      stand.cut()
+      await until(async () => (await probe(tab.page, ({ state }) => state().is)) === 'behind', 'отстала')
+      stand.network.blocked = new Set()
+      stand.network.passStatus = undefined
+      await until(async () => (await probe(tab.page, ({ state }) => state().is)) === 'live', 'снова жива', 40_000)
+      const [seconds = 0, ...counts] = (await reports(tab)).get('behind') ?? []
+      expect(seconds).toBeWithin(3, 40)
+      expect(counts.reduce((sum, each) => sum + each, 0)).toBe(1)
+    })
+
+    test('for how long it was open, visible or not, and the neighbour that has no connection', async () => {
+      const first = await open()
+      const neighbours = await Promise.all(
+        [1, 2].map(async () => {
+          const page = await first.context.newPage()
+          await page.goto(`${stand.origin}/`)
+          await page.waitForFunction(() => Reflect.get(window, 'probe')?.phase() === 'live')
+          return page
+        }),
+      )
+      const [awake, asleep] = neighbours
+      await asleep!.evaluate(() => document.dispatchEvent(new Event('freeze')))
+      await until(() => stand.links.size === 2, 'один уснул')
+      /* The first question finds out who is there, the second tells. */
+      const ask = async () => {
+        const from = stand.network.reports.length
+        for (const page of [first.page, awake!]) await probe(page, ({ revive }) => revive())
+        stand.cut()
+        await until(() => stand.network.reports.length === from + 2, 'два отчёта')
+        await until(() => stand.links.size === 2, 'оба на связи')
+        return stand.network.reports.slice(from).flatMap(sumsOf)
+      }
+      const startedAt = performance.now()
+      await ask()
+      await Bun.sleep(1500)
+      await first.show(false)
+      await Bun.sleep(1500)
+      const said = await ask()
+      const lived = (performance.now() - startedAt) / 1000
+      const sum = (state: string): number =>
+        said.filter(([key]) => key === `tab_seconds ${state}`).reduce((all, [, [value = 0]]) => all + value, 0)
+      expect(sum('visible') + sum('hidden')).toBeWithin(5.5, 2 * lived + 0.2)
+      expect(sum('hidden')).toBeWithin(1.2, lived - 1.4)
+      /* One tab for all this time, though two have counted it. */
+      expect(sum('asleep')).toBeWithin(2.8, lived + 0.1)
+    })
+
+    test('a tab that is closed leaves its sums to the next one', async () => {
+      const tab = await open()
+      await reports(tab)
+      await stand.publish(tab.circle, { t: 'unheard-of' })
+      await Bun.sleep(500)
+      const from = stand.network.reports.length
+      await tab.page.goto(`${stand.origin}/plain`)
+      await tab.page.goto(`${stand.origin}/`)
+      await until(() => stand.network.reports.length > from, 'отчёт нового окна')
+      const said = new Map(stand.network.reports.slice(from).flatMap(sumsOf))
+      expect(said.get('marks idle')).toEqual([1])
+      expect(said.get('tab_seconds visible')![0]).toBeGreaterThan(0.4)
+      expect(await tab.page.evaluate(() => localStorage.getItem('nuxt-stack:realtime-report'))).toBeNull()
+    })
+
+    test('a server that gives no pass gets the same again with the next question', async () => {
+      const tab = await open()
+      await reports(tab)
+      await stand.publish(tab.circle, { t: 'unheard-of' })
+      await Bun.sleep(300)
+      stand.network.passStatus = 503
+      const from = stand.network.reports.length
+      await probe(tab.page, ({ revive }) => revive())
+      stand.cut()
+      await until(() => stand.network.reports.length > from + 1, 'два вопроса')
+      stand.network.passStatus = undefined
+      await tab.turns('live')
+      const idle = stand.network.reports.slice(from).map((text) => new Map(sumsOf(text)).get('marks idle')?.[0])
+      expect(new Set(idle)).toEqual(new Set([1]))
     })
   })
 

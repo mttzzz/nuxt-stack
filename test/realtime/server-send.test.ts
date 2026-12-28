@@ -162,7 +162,7 @@ test('the reader of tables: a wrong message is refused alone, and a silent gate 
   const { deliver } = createSender()
   const messages = ['claims', 'wrong', 'partners'].map((t) => ({ to: ['group/7'] as const, frame: { t } }))
   gate.state.mood = 'strict'
-  await deliver(messages)
+  await deliver(messages, new Map([['claims', 40]]))
   expect(gate.requests.slice(1).map(({ body }) => body.messages.map(({ frame }: any) => frame.t))).toEqual([
     ['claims'],
     ['wrong'],
@@ -174,7 +174,7 @@ test('the reader of tables: a wrong message is refused alone, and a silent gate 
   ])
 
   gate.state.mood = 503
-  await expect(deliver(messages)).rejects.toThrow('шлюз не принял')
+  await expect(deliver(messages, new Map([['claims', 40]]))).rejects.toThrow('шлюз не принял')
   gate.state.mood = 'up'
   gate.requests.length = 0
   await Bun.sleep(700)

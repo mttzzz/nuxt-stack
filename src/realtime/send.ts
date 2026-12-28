@@ -8,6 +8,7 @@ import { createLogThrottle } from '../sentry/runtime/utils/log-throttle.ts'
 import { withDeadline } from '../server/deadline.ts'
 import { callGate, type Gate, gateFromEnv, type Reply } from './gate-client.ts'
 import { type Circle, type Frame, type GateCalls, MESSAGE_BYTES_MAX } from './protocol.ts'
+import { count } from './stats.ts'
 
 /** How long a request of a person is held; the call itself goes on. */
 export const WAIT_MS = 150
@@ -79,6 +80,7 @@ export function createSender() {
     about: string = name,
   ): Promise<Reply<Call>> {
     const reply = await callGate(gate, name, body)
+    if (reply.is !== 'done') count('calls_lost', 1, reply.is === 'lost' ? 'silent' : 'refused')
     if (reply.is === 'lost') {
       const suppressed = losses('')
       if (suppressed !== undefined)
@@ -133,6 +135,7 @@ export function createSender() {
       ...Array.from(taken.marks, (mark): Message => ({ to: ['all'], frame: JSON.parse(mark) })),
     ]
     const { lost, isLost: isUnheard } = await publish(gate, messages)
+    if (messages.some(({ frame }) => frame.t === '@resync') && !isUnheard) count('resyncs', 1, 'debt')
     for (const { to, frame } of lost) owe(to, frame)
     let isLost = isUnheard
     for (const user of taken.people) {
@@ -189,10 +192,13 @@ export function createSender() {
     /** Not worth asking now: a page would wait for nothing. */
     isSilent: (): boolean => isSilent,
 
-    /** For the reader of changed tables, which sends the same again after a failure and owes nothing here. */
-    async deliver(messages: readonly Message[]): Promise<void> {
+    /** For the reader of changed tables, which sends the same again after a failure and owes nothing here. `ages`: how many ms ago the
+     *  oldest change of each table was made. */
+    async deliver(messages: readonly Message[], ages: ReadonlyMap<string, number>): Promise<void> {
       const gate = gateFromEnv()
-      if (gate && (await publish(gate, messages)).lost.length > 0) throw new Error('шлюз не принял изменения таблиц')
+      if (!gate) return
+      const aged = messages.map((message) => ({ ...message, age: ages.get(message.frame.t) }))
+      if ((await publish(gate, aged)).lost.length > 0) throw new Error('шлюз не принял изменения таблиц')
     },
 
     /** A message of the portal; the caller has checked the circles. */

@@ -16,7 +16,8 @@ const INSTALL = `
   create table ${LOG} (
     tx xid8 not null default pg_current_xact_id(),
     tab text not null,
-    rows jsonb
+    rows jsonb,
+    at timestamptz not null default clock_timestamp()
   );
   create index on ${LOG} (tx);
   create table ${READER} (
