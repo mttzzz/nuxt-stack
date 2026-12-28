@@ -11,7 +11,7 @@
   },
   "overrides": [
     {
-      "files": ["src/cli/**", "src/test/**"],
+      "files": ["src/cli/**", "src/test/**", "src/realtime/gate/**"],
       "rules": { "no-console": "off" }
     },
     /* A package subpath: a project gets both the whole set and individual guards from it. */
