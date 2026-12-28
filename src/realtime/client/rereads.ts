@@ -52,7 +52,8 @@ interface Waiting {
 /* Opened in the future: the clock of the computer has been put back, and the moment drawn means nothing. */
 const momentOf = ({ openedAt, dueAt }: Waiting, now: number): number => (openedAt > now ? now : dueAt)
 
-interface Leaving {
+export interface Leaving {
+  query: Query
   /** By a mark, not by the person. */
   isCaused: boolean
   /** What the read has cost the server, in ms: by the time of the tab a slow phone would wait as if the server were slow. */
@@ -138,6 +139,7 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
       reads.set(query, started)
       /* The library calls `queryFn` right after this event, and `$fetch` in it sends the request in the same task. */
       const own: Leaving = {
+        query,
         isCaused: caused.delete(query),
         setCost(ms) {
           started.cost = ms

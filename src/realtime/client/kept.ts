@@ -1,0 +1,102 @@
+/* WHAT THE TAB HAS OF ITS LIVE READS, below `queryFn`: the answers as they came. A `queryFn` may map its answer and a project may change
+   what it got, so neither can be told from the cache of vue-query. An answer lives here as long as its query lives there. */
+
+import type { Query } from '@tanstack/vue-query'
+
+import { applied, type Difference, type State, stateOf, textOf } from '../difference.ts'
+import { STATE_HEADER } from '../protocol.ts'
+
+/** Taken apart only when the first difference comes. */
+type Answer = { name: string; text: string } | { name: string; state: State }
+
+/* A query reads one address, seldom two. One whose address has the time in it would keep every answer. */
+const ADDRESSES_MAX = 4
+/** The tab has no state yet and will come again. */
+const NONE = 'none'
+
+/* The text can be of another state than its name says: written by a serializer of the project's own. */
+function stateBy(answer: Answer): State | undefined {
+  if ('state' in answer) return answer.state
+  const state = stateOf(JSON.parse(answer.text))
+  return state?.name === answer.name ? state : undefined
+}
+const textBy = (answer: Answer): string => ('state' in answer ? textOf(answer.state) : answer.text)
+
+/** As if the server had sent the whole. */
+function response(text: string, url: string, sent?: Headers): Response {
+  const headers = new Headers(sent)
+  headers.set('content-type', 'application/json;charset=UTF-8')
+  headers.delete('content-length')
+  return Object.defineProperty(new Response(text, { headers }), 'url', { value: url })
+}
+
+export interface Kept {
+  /** Sends the read with the state the tab has, and returns the whole answer, whatever the server has sent. */
+  read: (query: Query, url: string, send: (state?: string) => Promise<Response>) => Promise<Response>
+  /** A difference that has come in a message. `true`: the next read of the query is answered from here, without a request; `false`: nothing
+   *  has changed here, and the query is to be read. */
+  push: (query: Query, difference: Difference) => boolean
+}
+
+export function createKept(): Kept {
+  /** `undefined`: the difference did not lead to what the server has named. It would not the next time either. */
+  const answers = new WeakMap<Query, Map<string, Answer | undefined>>()
+  /** The address whose answer was pushed and has not been read yet. */
+  const pushed = new WeakMap<Query, string>()
+
+  function keep(query: Query, url: string, answer: Answer | undefined): void {
+    const known = answers.get(query) ?? new Map<string, Answer | undefined>()
+    answers.set(query, known)
+    known.delete(url)
+    known.set(url, answer)
+    if (known.size > ADDRESSES_MAX) known.delete(known.keys().next().value!)
+  }
+
+  return {
+    push(query, difference) {
+      for (const [url, former] of answers.get(query) ?? []) {
+        const state = former && stateBy(former)
+        const next = state && applied(state, difference)
+        if (!next) continue
+        keep(query, url, { name: next.name, state: next })
+        pushed.set(query, url)
+        return true
+      }
+      return false
+    },
+    async read(query, url, send) {
+      const known = answers.get(query)
+      const former = known?.get(url)
+      const isPushed = pushed.get(query) === url
+      pushed.delete(query)
+      if (isPushed && former) return response(textBy(former), url)
+      if (former === undefined && known?.has(url)) return send()
+      const answer = await send(former?.name ?? NONE)
+      const [way, name] = (answer.headers.get(STATE_HEADER) ?? '').split(' ')
+      if (name === undefined) return answer
+      if (way === 'whole') {
+        answer
+          .clone()
+          .text()
+          .then(
+            (text) => keep(query, url, { name, text }),
+            /* The read was given up; whoever has asked hears of it from the answer itself. */
+            () => {},
+          )
+        return answer
+      }
+      if (way === 'same' && former?.name === name) return response(textBy(former), url, answer.headers)
+      if (way === 'difference' && former !== undefined) {
+        const state = stateBy(former)
+        const difference: Difference = await answer.json()
+        const next = state && applied(state, difference)
+        if (next) {
+          keep(query, url, { name: next.name, state: next })
+          return response(textOf(next), url, answer.headers)
+        }
+      }
+      keep(query, url, undefined)
+      return send()
+    },
+  }
+}

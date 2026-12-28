@@ -107,6 +107,75 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     return tab.reads()
   }
 
+  test('only live queries name a state', async () => {
+    const states: Record<string, string | undefined> = {}
+    const tab = await stand.openTab(browser, {
+      async prepare(page) {
+        page.on('request', (request) => {
+          const { name } = /\/api\/read\/(?<name>\w+)/u.exec(request.url())?.groups ?? {}
+          if (name !== undefined) states[name] ??= request.headers()['x-realtime-state'] ?? 'nothing'
+        })
+      },
+    })
+    contexts.push(tab.context)
+    expect(states).toEqual({ claims: 'none', user: 'none', shifts: 'none', notices: 'none', countries: 'nothing' })
+  })
+
+  test('a read after a mark brings what has changed, and `queryFn` gets the whole answer', async () => {
+    const rowsOf = (...changed: number[]) =>
+      Array.from({ length: 20 }, (_, id) => ({
+        id,
+        title: changed.includes(id) ? `new ${String(id)}` : `row ${String(id)}`,
+        note: 'x'.repeat(50),
+      }))
+    const titles = (rows: { title: string }[]): string => rows.map(({ title }) => title).join()
+    await stand.set({ rows: rowsOf() })
+    const answers: { way: string | undefined; status: number; bytes: number }[] = []
+    const tab = await stand.openTab(browser, {
+      path: '/rows',
+      async prepare(page) {
+        page.on('response', async (response) => {
+          if (!response.url().endsWith('/api/rows')) return
+          const at = answers.push({
+            way: response.headers()['x-realtime-state']?.split(' ')[0],
+            status: response.status(),
+            bytes: 0,
+          })
+          if (response.status() === 200) answers[at - 1]!.bytes = (await response.body()).length
+        })
+      },
+    })
+    contexts.push(tab.context)
+    const shows = (rows: { title: string }[]) =>
+      until(
+        async () => (await tab.page.getByTestId('titles').textContent()) === `${tab.user}: ${titles(rows)}`,
+        'строки на экране',
+      )
+    const next = async (rows: object[]) => {
+      const { length } = answers
+      await stand.set({ rows })
+      await stand.publish(`user/${tab.user}`, { t: 'claims', n: 1 })
+      await until(() => answers.length > length, 'чтение после отметки')
+    }
+    await shows(rowsOf())
+    /* Without positions the page is read once more after the connection. */
+    await until(() => answers.length === 2, 'чтение после соединения')
+
+    await next(rowsOf(3))
+    await shows(rowsOf(3))
+    await next([rowsOf(3, 7)[7]!, ...rowsOf(3).filter(({ id }) => id !== 7)])
+    await shows([rowsOf(3, 7)[7]!, ...rowsOf(3).filter(({ id }) => id !== 7)])
+    expect(answers.map(({ way, status }) => [way, status])).toEqual([
+      ['whole', 200],
+      ['same', 204],
+      ['difference', 200],
+      ['difference', 200],
+    ])
+    expect(answers[0]!.bytes).toBeGreaterThan(1500)
+    expect(answers[2]!.bytes).toBeLessThan(250)
+    expect(tab.problems).toEqual([])
+  })
+
   describe('a change', () => {
     test('one message costs one read of each query that names the table, marked for the server and past the caches', async () => {
       const tab = await open()

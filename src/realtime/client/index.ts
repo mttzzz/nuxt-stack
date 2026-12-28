@@ -19,14 +19,15 @@ import { currentAccess, isReadFailure, isSignedIn, type SessionStore, userOf } f
 import { firstScreen } from '../../deploy-guard/runtime/first-screen.client.ts'
 import { isFields } from '../../errors/fields.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
-import { type Circle, REREAD_HEADER } from '../protocol.ts'
+import { type Circle, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
 import type { RealtimePositions, Told } from '../types.ts'
 import type { Connection, createConnection } from './connection.ts'
 import { trustConnection } from './freshness.ts'
+import { createKept } from './kept.ts'
 import { isOverdue, type Life, type Phase, type Step, watchLife } from './life.ts'
 import { isLiveQuery, isMadeOf, isOfRow } from './live.ts'
 import { createProof, type Proof } from './proof.ts'
-import { CLOCK, createRereads, type Rereads } from './rereads.ts'
+import { CLOCK, createRereads, type Leaving, type Rereads } from './rereads.ts'
 import { state } from './state.ts'
 
 export type { Changed, Live, RealtimePositions, Told } from '../types.ts'
@@ -80,27 +81,35 @@ function visitorOf(store: SessionStore): string | undefined {
 
 const COST = /(?:^|,)\s*run;dur=(?<ms>[\d.]+)/u
 
-/* A read caused by a mark waits for its turn on the server behind those of a person, and no cache may answer it. What any read costs the
-   server is said in the answer. */
+/* A read caused by a mark waits for its turn on the server behind those of a person, and no cache may answer it. A read of a live query names
+   the state it has and is answered with what has changed. What any read costs the server is said in the answer. */
 function wrapFetch(): void {
   if (isWrapped) return
   isWrapped = true
   const { fetch: original } = globalThis
+  const kept = createKept()
   async function sent(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const leaving = rereads?.leaving()
     if (!leaving) return original(input, init)
-    const response = await (leaving.isCaused ? reread(input, init) : original(input, init))
+    const response = await read(leaving, input, init)
     const { ms } = COST.exec(response.headers.get('server-timing') ?? '')?.groups ?? {}
     if (ms !== undefined) leaving.setCost(Number(ms))
     return response
   }
-  function reread(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    const isRequest = input instanceof Request
-    if (new URL(isRequest ? input.url : input, location.href).origin !== location.origin) return original(input, init)
-    const headers = new Headers(init?.headers ?? (isRequest ? input.headers : undefined))
-    headers.set(REREAD_HEADER, '1')
-    /* An answer that has not changed still comes as an empty 304. */
-    return original(input, { ...init, headers, cache: 'no-cache' })
+  function read({ query, isCaused }: Leaving, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const request = input instanceof Request ? input : undefined
+    const { origin, href } = new URL(input instanceof Request ? input.url : input, location.href)
+    if (origin !== location.origin) return original(input, init)
+    const send = (held?: string): Promise<Response> => {
+      if (held === undefined && !isCaused) return original(input, init)
+      const headers = new Headers(init?.headers ?? request?.headers)
+      if (held !== undefined) headers.set(STATE_HEADER, held)
+      if (!isCaused) return original(input, { ...init, headers })
+      headers.set(REREAD_HEADER, '1')
+      /* An answer that has not changed still comes as an empty 304. */
+      return original(input, { ...init, headers, cache: 'no-cache' })
+    }
+    return isLiveQuery(query) ? kept.read(query, href, send) : send()
   }
   globalThis.fetch = Object.assign(sent, original)
 }
