@@ -1,7 +1,7 @@
 /* THE GATE between the portals and the only API key of Centrifugo. Every channel and every person is put into the area of the
    portal whose key came with the call, so there is no way to say another portal's name except the list of pairs. */
 
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { timingSafeEqual } from 'node:crypto'
 
 import {
   channelOf,
@@ -14,6 +14,7 @@ import {
 } from '../protocol.ts'
 import { createAudience } from './audience.ts'
 import { createCentrifugo, failureOf, Unreachable } from './centrifugo.ts'
+import { createLimits, HEARD_PER_UNIT } from './limits.ts'
 import { createMetrics } from './metrics.ts'
 import type { Settings } from './settings.ts'
 
@@ -25,12 +26,9 @@ const CIRCLES_MAX = 1000
 const JOINED_MAX = 200
 const TOPIC_MAX = 100
 const KEY_MAX = 200
+const MARK_MAX = 64
 const PASS_SECONDS_MAX = 3600
 
-/* What Centrifugo and Valkey do for a call, in publications: one for each channel, and one for every 50 connections that hear it. */
-const RATE_PER_SECOND = 1000
-const BURST = 5000
-const HEARD_PER_UNIT = 50
 /* A pass is a signature, a position is one read. */
 const LIGHT = 0.1
 
@@ -45,7 +43,7 @@ const ISSUER = 'realtime-gate'
 const AUDIENCE = 'centrifugo'
 
 type Call = keyof GateCalls
-type Reason = 'key' | 'pair' | 'shape' | 'size' | 'rate' | 'path'
+type Reason = 'key' | 'pair' | 'shape' | 'size' | 'rate' | 'memory' | 'path'
 
 class Refusal extends Error {
   readonly status: number
@@ -79,17 +77,19 @@ function personOf(portal: string, value: unknown): string {
   return `${portal}.${value}`
 }
 
-function frameOf(value: unknown): Frame {
+function frameOf(value: unknown): { frame: Frame; payload: number } {
   if (!isFields(value) || typeof value.t !== 'string') throw malformed('frame: нужен { t, d }')
-  const { t, d } = value
-  if (t === '@resync' || t === '@pass') return { t }
+  const { t, d, i } = value
+  if (t === '@resync' || t === '@pass') return { frame: { t }, payload: t.length }
   if (t === '' || t.length > TOPIC_MAX || t.startsWith('@')) throw malformed('frame.t: такой темы быть не может')
-  const frame = { t, d }
-  const bytes = Buffer.byteLength(JSON.stringify(frame))
-  if (bytes > MESSAGE_BYTES_MAX) {
-    throw tooMuch(`сообщение «${t}» — ${String(bytes)} байт, а можно не больше ${String(MESSAGE_BYTES_MAX)}`)
+  if (i !== undefined && (typeof i !== 'string' || i.length > MARK_MAX))
+    throw malformed('frame.i: нужна короткая строка')
+  const frame = { t, d, i }
+  const payload = Buffer.byteLength(JSON.stringify(frame))
+  if (payload > MESSAGE_BYTES_MAX) {
+    throw tooMuch(`сообщение «${t}» — ${String(payload)} байт, а можно не больше ${String(MESSAGE_BYTES_MAX)}`)
   }
-  return frame
+  return { frame, payload }
 }
 
 function secondsOf(value: unknown): number {
@@ -112,12 +112,13 @@ async function bodyOf(request: Request): Promise<Fields> {
   return body
 }
 
-const positionOf = (result: Partial<Position> | undefined): Position | undefined =>
-  result?.epoch === undefined ? undefined : { offset: result.offset ?? 0, epoch: result.epoch }
+/* A circle without history has no epoch: written, and nowhere to go back to. */
+const positionOf = ({ offset = 0, epoch = '' }: Partial<Position> = {}): Position => ({ offset, epoch })
+
+const hasHistory = (circle: string): boolean => !/^item[/:]/u.test(circle)
 
 const encoded = (value: object): string => Buffer.from(JSON.stringify(value)).toString('base64url')
 const JWT_HEADER = encoded({ alg: 'HS256', typ: 'JWT' })
-const digest = (key: string): Buffer => new Bun.CryptoHasher('sha256').update(key).digest()
 
 export type Gate = ReturnType<typeof createGate>
 
@@ -126,29 +127,25 @@ export function createGate(settings: Settings) {
   const centrifugo = createCentrifugo({ url: settings.centrifugo, apiKey: settings.apiKey })
   const audience = createAudience(centrifugo)
   const metrics = createMetrics()
-  const digests = [...keys].flatMap(([portal, own]) => own.map((key) => ({ portal, digest: digest(key) })))
-  const buckets = new Map<string, { units: number; at: number }>()
+  let hasAnswered = false
+  const known = [...keys].flatMap(([portal, own]) => own.map((digest) => ({ portal, digest })))
+  const limits = createLimits()
 
   /** Every known key is compared, whichever fits: the time of an answer tells nothing about them. */
   function portalOf(request: Request): string {
-    const given = digest(/^Bearer (?<key>\S+)$/u.exec(request.headers.get('authorization') ?? '')?.groups?.key ?? '')
+    const key = /^Bearer (?<key>\S+)$/u.exec(request.headers.get('authorization') ?? '')?.groups?.key ?? ''
+    const given = new Bun.CryptoHasher('sha256').update(key).digest()
     let found: string | undefined
-    for (const known of digests) if (timingSafeEqual(known.digest, given)) found = known.portal
+    for (const { portal, digest } of known) if (timingSafeEqual(digest, given)) found = portal
     if (found === undefined) throw new Refusal(401, 'key', 'Такого ключа портала нет')
     return found
   }
 
   /* Publications have a bucket of their own: a loop that publishes does not leave the people of its portal without passes. */
   function take(portal: string, call: Call, units: number): void {
-    const key = call === 'publish' ? portal : `${portal} people`
-    const now = performance.now()
-    const bucket = buckets.get(key) ?? { units: BURST, at: now }
-    bucket.units = Math.min(BURST, bucket.units + ((now - bucket.at) / 1000) * RATE_PER_SECOND)
-    bucket.at = now
-    buckets.set(key, bucket)
-    /* A big call passes when the bucket is not empty and leaves a debt: refused for its size it would never pass. */
-    if (bucket.units <= 0) throw new Refusal(429, 'rate', 'Слишком много вызовов: портал исчерпал свою долю')
-    bucket.units -= units
+    if (!limits.take(call === 'publish' ? portal : `${portal} people`, units)) {
+      throw new Refusal(429, 'rate', 'Слишком много вызовов: портал исчерпал свою долю')
+    }
   }
 
   function sign(portal: string, user: unknown, seconds: unknown, claims: object): string {
@@ -180,13 +177,12 @@ export function createGate(settings: Settings) {
       const channels = [...new Set(circlesOf(to, 'to', CIRCLES_MAX).map((circle) => channelOf(area, circle)))]
       if (channels.length === 0) throw malformed('to: нужен хотя бы один круг')
       units += channels.length
-      /* With the name of the sender: with a pair two portals write to one channel, and their keys must not meet. A key of our
-         own when none is given: a call repeated by the gate itself is not written twice. */
       return {
         area,
         channels,
-        frame: frameOf(message.frame),
-        key: key === undefined ? randomUUID() : `${portal} ${key}`,
+        ...frameOf(message.frame),
+        /* With the name of the sender: with a pair two portals write to one channel, and their keys must not meet. */
+        key: key === undefined ? undefined : `${portal} ${key}`,
       }
     })
     if (units > CIRCLES_MAX)
@@ -200,6 +196,13 @@ export function createGate(settings: Settings) {
       heard.reduce<number>((sum, count) => sum + (count ?? 0) / HEARD_PER_UNIT, units),
     )
 
+    const publications = plan.flatMap(({ channels, payload, key }) =>
+      channels.map((channel) => ({ channel, payload, hasHistory: hasHistory(channel), hasKey: key !== undefined })),
+    )
+    if (!limits.keep(portal, publications)) {
+      throw new Refusal(429, 'memory', 'Слишком много сообщений за пять минут: история не вмещает их')
+    }
+
     const commands = plan.map(({ channels, frame, key }, index) => ({
       broadcast: {
         channels,
@@ -211,9 +214,9 @@ export function createGate(settings: Settings) {
     try {
       const replies = await centrifugo.batch(commands)
       const published = replies.map(({ broadcast }): Position | false => {
-        const results = broadcast?.responses.map(({ result }) => positionOf(result)) ?? []
-        written += results.filter((position) => position !== undefined).length
-        return results.includes(undefined) ? false : (results[0] ?? false)
+        const done = broadcast?.responses.filter(({ error }) => error === undefined) ?? []
+        written += done.length
+        return done.length > 0 && done.length === broadcast?.responses.length && positionOf(done[0]?.result)
       })
       return { published }
     } finally {
@@ -240,7 +243,7 @@ export function createGate(settings: Settings) {
       return { token: sign(portal, user, seconds, { channel }), channel }
     },
     async positions(portal, { circles }) {
-      const asked = circlesOf(circles, 'circles', JOINED_MAX)
+      const asked = circlesOf(circles, 'circles', JOINED_MAX).filter((circle) => hasHistory(circle))
       take(portal, 'positions', asked.length * LIGHT)
       const positions: Partial<Record<Circle, Position>> = {}
       if (asked.length === 0) return { positions }
@@ -248,8 +251,8 @@ export function createGate(settings: Settings) {
         asked.map((circle) => ({ history: { channel: channelOf(portal, circle) } })),
       )
       for (const [index, circle] of asked.entries()) {
-        const position = positionOf(replies[index]?.history)
-        if (position !== undefined) positions[circle] = position
+        const history = replies[index]?.history
+        if (history !== undefined) positions[circle] = positionOf(history)
       }
       return { positions }
     },
@@ -257,7 +260,13 @@ export function createGate(settings: Settings) {
       const person = personOf(portal, user)
       take(portal, 'present', LIGHT)
       const counts = await audience.now(portal)
-      return { isPresent: (counts.get(`user:${person}`) ?? 0) > (counts.get(`${VISIT}:${person}`) ?? 0) }
+      const isPresent = (counts.get(`user:${person}`) ?? 0) > (counts.get(`${VISIT}:${person}`) ?? 0)
+      if (!isPresent) {
+        /* Without Valkey between them a node tells of its own tabs only, and nobody would know. */
+        const [reply] = await centrifugo.batch([{ history: { channel: `user:${person}` } }])
+        if (reply?.error !== undefined || centrifugo.isShaky()) throw new Unreachable('present')
+      }
+      return { isPresent }
     },
     async disconnect(portal, { user }) {
       const person = personOf(portal, user)
@@ -278,7 +287,7 @@ export function createGate(settings: Settings) {
             ...joined.map((circle) => ({ subscribe: { user: person, channel: channelOf(portal, circle) } })),
             ...left.map((circle) => ({ unsubscribe: { user: person, channel: channelOf(portal, circle) } })),
             /* It stays in the history too: a tab that was away comes back with the former pass and finds it there. */
-            { broadcast: { channels: [`user:${person}`], data: pass, idempotency_key: randomUUID() } },
+            { broadcast: { channels: [`user:${person}`], data: pass } },
           ],
           { isOrdered: true },
         )
@@ -322,5 +331,15 @@ export function createGate(settings: Settings) {
     }
   }
 
-  return { answer, isReady: () => centrifugo.isReady(), metrics: () => metrics.text() }
+  return {
+    answer,
+    /** Has Centrifugo answered once: later its state is told by the calls and by the metric. A failover of Valkey would
+     *  otherwise take every gate out of the cluster at once. */
+    async isReady(): Promise<boolean> {
+      const isUp = await centrifugo.probe()
+      hasAnswered ||= isUp
+      return hasAnswered
+    },
+    metrics: () => metrics.text({ kept: limits.kept(), isUp: centrifugo.isUp() }),
+  }
 }

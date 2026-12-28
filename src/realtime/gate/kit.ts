@@ -15,8 +15,8 @@ export const CENTRIFUGO_CONFIG = join(import.meta.dir, 'centrifugo.json')
 const START_MS = 15_000
 
 export interface RealtimeKitOptions {
-  /** Portals and their keys (32 characters at least); two keys are written with a comma. */
-  portals: Readonly<Record<string, string>>
+  /** Portals and their keys, a list of two while a key is being changed. */
+  portals: Readonly<Record<string, string | readonly string[]>>
   /** `from>to`: allowed to publish into the circles of another portal. */
   pairs?: readonly string[]
   /** With it there are two nodes behind one address; without it one node that keeps everything in its own memory. */
@@ -49,6 +49,8 @@ export interface RealtimeKit {
   stop: () => Promise<void>
 }
 
+const sha256 = (value: string | Uint8Array): string => new Bun.CryptoHasher('sha256').update(value).digest('hex')
+
 /** The program of the pinned version from the cache of the machine, `~/.cache/nuxt-stack`; fetched when it is not there. */
 export async function centrifugoProgram(): Promise<string> {
   if (process.platform !== 'linux' || process.arch !== 'x64') {
@@ -64,7 +66,7 @@ export async function centrifugoProgram(): Promise<string> {
   )
   if (!response.ok) throw new Error(`${name}: HTTP ${String(response.status)}`)
   const archive = await response.bytes()
-  if (new Bun.CryptoHasher('sha256').update(archive).digest('hex') !== SHA256) throw new Error(`${name}: чужая сумма`)
+  if (sha256(archive) !== SHA256) throw new Error(`${name}: чужая сумма`)
   const found = (await new Bun.Archive(archive).files('centrifugo')).get('centrifugo')
   if (found === undefined) throw new Error(`${name}: внутри нет программы`)
 
@@ -242,7 +244,13 @@ export async function startRealtime({
         GATE_TOKEN_SECRET: tokenSecret,
         GATE_PAIRS: pairs.join(' '),
         ...Object.fromEntries(
-          Object.entries(portals).map(([name, key]) => [`GATE_KEY_${name.toUpperCase().replaceAll('-', '_')}`, key]),
+          Object.entries(portals).map(([name, own]) => [
+            `GATE_KEY_${name.toUpperCase().replaceAll('-', '_')}`,
+            [own]
+              .flat()
+              .map((key) => sha256(key))
+              .join(','),
+          ]),
         ),
       },
       url: local(port),

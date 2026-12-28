@@ -1,5 +1,5 @@
 /* The server API of Centrifugo, two nodes behind one address: a call that met a dead or a silent one is made again on a new
-   connection. A repeat is harmless: publications carry an idempotency key, the other commands say how things must be. */
+   connection. A publication with a `key` is still written once; one without it may come twice; the rest say how things must be. */
 
 import { createLogThrottle } from '../../sentry/runtime/utils/log-throttle.ts'
 import type { Position } from '../protocol.ts'
@@ -22,9 +22,14 @@ export class Unreachable extends Error {}
 export type Centrifugo = ReturnType<typeof createCentrifugo>
 
 /* A silent node costs one attempt, a dead one only a pause. */
-const ATTEMPT_MS = 700
+const ATTEMPT_MS = 400
 const TOTAL_MS = 2_000
 const PAUSE_MS = 25
+/* Nodes that have lost each other each answer for themselves; this long after it they know each other again. */
+const SHAKY_MS = 10_000
+
+/* No portal has such a name. */
+const PROBE = 'all:-'
 
 export const failureOf = ({ error, broadcast }: Reply): Failure | undefined =>
   error ?? broadcast?.responses.find((response) => response.error !== undefined)?.error
@@ -38,6 +43,9 @@ export function createCentrifugo({ url, apiKey }: { url: string; apiKey: string 
   const failures = createLogThrottle(60_000)
   /* While nobody answers a call is tried once: otherwise each would hold its caller for the whole time allowed. */
   let isDown = false
+  /* The last word of all, of a probe too. */
+  let isUp = false
+  let troubledAt = -Infinity
 
   async function ask<Answer>(method: string, body: object, isRepeat: boolean): Promise<Answer> {
     const response = await fetch(`${url}/api/${method}`, {
@@ -71,6 +79,7 @@ export function createCentrifugo({ url, apiKey }: { url: string; apiKey: string 
         const failure = replies.map(failureOf).find((found) => found !== undefined)
         if (failure?.temporary !== true) {
           isDown = false
+          isUp = true
           if (failure !== undefined) tell(`ошибка ${String(failure.code)}`)
           return replies
         }
@@ -78,12 +87,14 @@ export function createCentrifugo({ url, apiKey }: { url: string; apiKey: string 
       } catch (error) {
         reason = reasonOf(error)
       }
+      troubledAt = performance.now()
       const pause = PAUSE_MS * 2 ** attempt
       if (isDown || performance.now() + pause > deadline) break
       /* oxlint-disable-next-line no-await-in-loop */
       await Bun.sleep(pause)
     }
     isDown = true
+    isUp = false
     tell(reason)
     if (replies === undefined) throw new Unreachable(reason)
     return replies
@@ -98,16 +109,23 @@ export function createCentrifugo({ url, apiKey }: { url: string; apiKey: string 
         { pattern },
         false,
       )
-      return new Map(Object.entries(result?.channels ?? {}).map(([name, { num_clients: count }]) => [name, count]))
+      /* No result is a failure told with the status 200, not an empty list. */
+      if (result === undefined) throw new Unreachable('channels')
+      return new Map(Object.entries(result.channels).map(([name, { num_clients: count }]) => [name, count]))
     },
-    /** Answers and takes our key. */
-    async isReady(): Promise<boolean> {
+    /** Something has failed within the last seconds: what the nodes say of each other may be incomplete. */
+    isShaky: (): boolean => performance.now() - troubledAt < SHAKY_MS,
+    /** Takes our key and reads from Valkey: `info` and `/health` are answered without it. */
+    async probe(): Promise<boolean> {
       try {
-        await ask('info', {}, true)
-        return true
+        const { error } = await ask<Reply>('history', { channel: PROBE }, true)
+        isUp = error === undefined
       } catch {
-        return false
+        isUp = false
       }
+      if (isUp) isDown = false
+      return isUp
     },
+    isUp: (): boolean => isUp,
   }
 }

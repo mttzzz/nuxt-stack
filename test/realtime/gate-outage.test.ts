@@ -66,13 +66,13 @@ const topics = ({ heard }: Tab): string[] => heard.map(({ frame }) => frame.t)
 
 /** Publishes numbered messages one after another until told to stop; whatever is not written is said again with its key. */
 function talk(circle: Circle, name: string) {
-  let isOn = true
+  const state = { isOn: true }
   let repeats = 0
   let slowest = 0
   const statuses = new Set<number>()
   const said: string[] = []
   const done = (async () => {
-    for (let at = 0; isOn; at += 1) {
+    for (let at = 0; state.isOn; at += 1) {
       const t = `${name}-${at}`
       for (;;) {
         const startedAt = performance.now()
@@ -86,13 +86,13 @@ function talk(circle: Circle, name: string) {
         await Bun.sleep(20)
       }
       said.push(t)
-      await Bun.sleep(2)
+      await Bun.sleep(10)
     }
   })()
   return {
     said,
     async stop() {
-      isOn = false
+      state.isOn = false
       await done
       return { repeats, slowest, statuses: [...statuses] }
     },
@@ -132,7 +132,7 @@ test('a node that hangs costs one attempt, and nothing is written twice', async 
     const startedAt = performance.now()
     const answers = await Promise.all(
       Array.from({ length: 6 }, (_, at) =>
-        ask(kit, 'publish', { messages: [{ to: [circle], frame: { t: `h-${at}` } }] }),
+        ask(kit, 'publish', { messages: [{ to: [circle], frame: { t: `h-${at}` }, key: `h-${at}` }] }),
       ),
     )
     expect(performance.now() - startedAt).toBeLessThan(2500)
@@ -170,8 +170,8 @@ test('without Redis it refuses in time and in one line of the log, and heals by 
   expect(performance.now() - startedAt).toBeLessThan(3000)
   expect(first.status === 503 || first.body.published[0] === false).toBe(true)
   for (let at = 0; at < 5; at += 1) await say()
-  /* Not `false`: it is not known. */
-  await Bun.sleep(1000)
+  /* Not `false`: it is not known. By now each node believes it is alone and answers for itself. */
+  await Bun.sleep(8000)
   expect((await ask(kit, 'present', { user: 'secret-person' })).status).toBe(503)
 
   const lines = kit.gateProcess
@@ -183,15 +183,15 @@ test('without Redis it refuses in time and in one line of the log, and heals by 
   const metrics = await fetch(`${kit.gate}/metrics`)
   expect(await metrics.text()).toMatch(/^realtime_gate_lost_total\{portal="my-app"\} [1-9]/mu)
 
+  /* The gate stays in the cluster and says what is wrong. */
+  expect((await fetch(`${kit.gate}/health/ready`)).status).toBe(200)
+  expect(await (await fetch(`${kit.gate}/metrics`)).text()).toContain('realtime_gate_centrifugo_up 0\n')
+
   redis.giveBack()
   await until(
     async () => (await say()).body.published?.[0] !== false && (await say()).status === 200,
     'снова пишется',
     20_000,
   )
-  await until(
-    async () => (await ask(kit, 'present', { user: 'secret-person' })).body.isPresent === true,
-    'виден',
-    20_000,
-  )
+  await until(async () => (await ask(kit, 'present', { user: 'secret-person' })).body.isPresent, 'виден', 20_000)
 })

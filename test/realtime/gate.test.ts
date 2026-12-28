@@ -14,7 +14,7 @@ const position = { offset: expect.any(Number), epoch: expect.any(String) }
 let kit: RealtimeKit
 beforeAll(async () => {
   kit = await startRealtime({
-    portals: { ...KEYS, 'my-app': `${KEYS['my-app']},${NEXT_KEY}`, third: 'c'.repeat(40) },
+    portals: { ...KEYS, 'my-app': [KEYS['my-app'], NEXT_KEY], third: 'c'.repeat(40) },
     pairs: ['my-app>other'],
     redis: REDIS,
   })
@@ -130,6 +130,25 @@ describe('publishing', () => {
     expect(topics(tab)).toEqual(['once', 'next'])
   })
 
+  test('a circle without history: written once by its key, and no position to go back to', async () => {
+    const circle = own('item')
+    const { body } = await ask(kit, 'itemToken', { user: '8', circle, seconds: 60 })
+    const tab = await openTab(kit, { user: '8', circles: [] })
+    const heard: unknown[] = []
+    const item = tab.client.newSubscription(body.channel, { token: body.token })
+    item.on('publication', ({ data }) => heard.push(data))
+    item.subscribe()
+    await item.ready(5000)
+    for (let at = 0; at < 2; at += 1) {
+      const answer = await tell(circle, 'step', { key: 'step-1' })
+      expect(answer.body).toEqual({ published: [{ offset: 0, epoch: '' }] })
+    }
+    await tell(circle, 'last')
+    await until(() => heard.length > 1, 'оба кадра')
+    expect(heard).toEqual([expect.objectContaining({ t: 'step' }), expect.objectContaining({ t: 'last' })])
+    expect((await ask(kit, 'positions', { circles: [circle] })).body).toEqual({ positions: {} })
+  })
+
   test('the frame says how many connections hear it, over both nodes', async () => {
     const circle = own('group')
     const listeners = await Promise.all(
@@ -222,7 +241,7 @@ describe('a tab by itself', () => {
     expect(await good.send({ subscribe: { channel, token: body.token } })).toBe(0)
     /* Joined, and still nothing but hearing. */
     expect(await good.send({ publish: { channel, data: { t: 'forged' } } })).toBe(103)
-    expect(await good.send({ history: { channel, limit: 10 } })).toBe(103)
+    expect(await good.send({ history: { channel, limit: 10 } })).toBe(108)
     expect(await good.send({ presence: { channel } })).toBe(108)
     for (const each of [tab, again, third, good]) each.close()
   })
