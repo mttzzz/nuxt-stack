@@ -595,12 +595,11 @@ describe('what is told of it', () => {
       expect((await read('somebody-else')).way).toBe('whole')
       expect((await read('none', false)).way).toBe('whole')
     })
-    const reads = Object.entries(sums).filter(([key]) => key.startsWith('reads '))
-    expect(Object.fromEntries(reads.map(([key, value]) => [key.split(' ')[2], value[0]]))).toEqual({
-      unknown: 1,
-      same: 1,
-      new: 2,
-    })
+    /* Four of them were caused by a message; the last one is a click, and only its answer counts. */
+    const reads = Object.entries(sums).flatMap(([key, [n]]) =>
+      key.startsWith('reads ') ? [`${key.split(' ')[2]!} ${String(n)}`] : [],
+    )
+    expect(reads.toSorted()).toEqual(['new 2', 'same 1', 'unknown 1'])
     expect([
       sums['answers same'],
       sums['answers difference'],
