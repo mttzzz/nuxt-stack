@@ -65,6 +65,8 @@ export interface Realtime<Topics extends object = Record<string, object>, ToAll 
   positions: (visitor: Visitor) => Promise<RealtimePositions>
   /** Sessions have ended or rights have changed: every connection of the person is closed and comes back with a new pass, if there is one. */
   end: (person: OneOrMany<string>) => Promise<void>
+  /** Has the person a tab open: a notice goes elsewhere only if not. `undefined`: it cannot be known now. */
+  isPresent: (person: string) => Promise<boolean | undefined>
   /** The person's connections go from circle to circle without a break. */
   move: (person: string, circles: { join?: readonly Circle[]; leave?: readonly Circle[] }) => Promise<void>
   /** Everything told so far has left, or is said in the log to be lost. A step of the graceful shutdown before the pools. */
@@ -127,6 +129,12 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
         logger.error('круги человека не прочитаны', error)
         return {}
       }
+    },
+
+    async isPresent(person) {
+      const gate = gateFromEnv()
+      const reply = gate && (await sender.call(gate, 'present', { user: person }))
+      return reply?.is === 'done' ? reply.answer.isPresent : undefined
     },
 
     end: (person) => sender.end([person].flat()),

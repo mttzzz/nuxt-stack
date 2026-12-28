@@ -96,6 +96,9 @@ export interface GateCalls {
   move: { body: { user: string; join: readonly Circle[]; leave: readonly Circle[] }; answer: { ok: true } }
 }
 
+/** Of a read that a mark has caused: the server gives such reads their turn, a few at once, and an ordinary click goes past them. */
+export const MARK_READ_HEADER = 'x-realtime-read'
+
 /** `GET /api/realtime/token` of a portal; 401 without a session, 204 where the portal has no gate: the tab stays off and does
  *  not ask again; 503 while the gate is silent: ask later. */
 export interface RealtimePass {

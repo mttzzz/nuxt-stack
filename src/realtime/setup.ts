@@ -23,6 +23,12 @@ export function setupRealtime(nuxt: Nuxt): void {
         `import realtime from '#nuxt-stack/realtime/project'\nexport default realtime.routes.${name}\n`
       options.handlers.push({ route: `${REALTIME_ROUTE}${path}`, method, handler })
     }
+    /* Before every other one: a middleware of the project may read the database. */
+    options.handlers.unshift({
+      route: '/**',
+      middleware: true,
+      handler: fileURLToPath(new URL('./runtime/turns.ts', import.meta.url)),
+    })
     options.plugins.push(fileURLToPath(new URL('./runtime/plugin.ts', import.meta.url)))
   })
 }

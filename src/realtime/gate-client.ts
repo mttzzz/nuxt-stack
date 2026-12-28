@@ -16,7 +16,7 @@ export interface Gate {
 /** `lost`: silence, a failure or a queue that is full; worth sending again. `refused`: a defect on this side, the same again tomorrow. */
 export type Reply<Call extends keyof GateCalls> =
   | { is: 'done'; answer: GateCalls[Call]['answer'] }
-  | { is: 'lost' | 'refused'; why: string }
+  | { is: 'lost' | 'refused'; why: string; status?: number }
 
 /** `undefined`: no address, so this process sends nothing. An address without a key is an error, not silence. */
 export function gateFromEnv(): Gate | undefined {
@@ -64,7 +64,7 @@ export async function callGate<Call extends keyof GateCalls>(
     const words =
       isFields(answer) && typeof answer.message === 'string' ? `${status} ${answer.message}` : String(status)
     /* 429: the message itself is right, it came in a crowd. */
-    return { is: status >= 400 && status < 500 && status !== 429 ? 'refused' : 'lost', why: words }
+    return { is: status >= 400 && status < 500 && status !== 429 ? 'refused' : 'lost', why: words, status }
   } catch (error) {
     return { is: 'lost', why: error instanceof Error ? error.name : typeof error }
   }

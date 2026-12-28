@@ -13,7 +13,8 @@ import { type GateCalls, isCircle, type RealtimeItemPass, type RealtimePass } fr
 import type { RouteName } from './route-table.ts'
 import type { Sender } from './send.ts'
 
-export const PASS_SECONDS = 600
+/* Up to ten minutes, each a little different: tabs that have come back together would ask for the next pass together too. */
+const passSeconds = (): number => 540 + Math.floor(Math.random() * 60)
 
 /* `better-auth.session_data`, `__Secure-my-app.session_data.0`: the session as it was minutes ago. */
 const CACHED_SESSION = /^\s*[^=]*session_data(?:\.\d+)?=/u
@@ -52,8 +53,10 @@ export function createRoutes(
       const gate = gateFromEnv()
       if (!gate) return undefined
       const circles = await circlesOf(who)
-      const { token } = answerOf(await call(gate, 'token', { user: who.user.id, circles, seconds: PASS_SECONDS }))
-      return { token, seconds: PASS_SECONDS }
+      const seconds = passSeconds()
+      const isVisit = typeof who.session.impersonatedBy === 'string'
+      const { token } = answerOf(await call(gate, 'token', { user: who.user.id, circles, seconds, isVisit }))
+      return { token, seconds }
     }),
 
     item: pass(async ({ user }, event): Promise<RealtimeItemPass | undefined> => {
@@ -66,10 +69,8 @@ export function createRoutes(
       if ((await rule?.(user, id)) !== true) throw forbiddenAppError()
       const gate = gateFromEnv()
       if (!gate) return undefined
-      return {
-        ...answerOf(await call(gate, 'itemToken', { user: user.id, circle, seconds: PASS_SECONDS })),
-        seconds: PASS_SECONDS,
-      }
+      const seconds = passSeconds()
+      return { ...answerOf(await call(gate, 'itemToken', { user: user.id, circle, seconds })), seconds }
     }),
   }
 }
