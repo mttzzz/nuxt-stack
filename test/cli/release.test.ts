@@ -437,7 +437,7 @@ describe('compare: каждое отличие названо, и лишних �
     }
     const lost = await changes()
     expect(lost).toHaveLength(3)
-    expect(lost).toContainEqual({ kind: 'page', text: expect.stringContaining('/_nuxt/<файл>.js'), paths: ['/about'] })
+    expect(lost).toContainEqual({ kind: 'page', text: expect.stringContaining('/_nuxt/[файл].js'), paths: ['/about'] })
   })
 
   test('под прежним именем другое содержимое — своя строка: такой файл браузер не переспросит', async () => {
