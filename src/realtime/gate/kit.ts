@@ -32,6 +32,8 @@ export interface KitProcess {
   kill: (signal?: 'SIGKILL' | 'SIGTERM') => Promise<void>
   /** Again, on the same port. */
   start: () => Promise<void>
+  /** The last lines it has written. */
+  output: () => string
 }
 
 export interface RealtimeKit {
@@ -112,13 +114,14 @@ interface ProcessOptions {
 
 async function run({ command, env, url, health }: ProcessOptions): Promise<KitProcess> {
   let child: Subprocess<'ignore', 'pipe', 'pipe'>
+  let output = ''
   async function start(): Promise<void> {
-    let output = ''
+    output = ''
     child = Bun.spawn(command, { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
     for (const stream of [child.stdout, child.stderr]) void collect(stream)
     async function collect(stream: ReadableStream<Uint8Array>): Promise<void> {
       const decoder = new TextDecoder()
-      for await (const chunk of stream) output = (output + decoder.decode(chunk, { stream: true })).slice(-4000)
+      for await (const chunk of stream) output = (output + decoder.decode(chunk, { stream: true })).slice(-20_000)
     }
     await answers(health, child, () => output)
   }
@@ -133,6 +136,7 @@ async function run({ command, env, url, health }: ProcessOptions): Promise<KitPr
       await child.exited
     },
     start,
+    output: () => output,
   }
 }
 

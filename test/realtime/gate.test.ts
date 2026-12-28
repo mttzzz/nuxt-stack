@@ -1,0 +1,354 @@
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+
+import { CENTRIFUGO_CONFIG, centrifugoProgram, type RealtimeKit, startRealtime } from '../../src/realtime/gate/kit.ts'
+import { CIRCLE_KINDS, type Circle, MESSAGE_BYTES_MAX } from '../../src/realtime/protocol.ts'
+import { ask, closeTabs, intruder, KEYS, openTab, type Portal, REDIS, until } from './gate-helpers.ts'
+
+/* The real Centrifugo, two nodes over Redis behind one address, and the gate as a process of its own. */
+
+setDefaultTimeout(60_000)
+
+const NEXT_KEY = 'n'.repeat(40)
+const position = { offset: expect.any(Number), epoch: expect.any(String) }
+
+let kit: RealtimeKit
+beforeAll(async () => {
+  kit = await startRealtime({
+    portals: { ...KEYS, 'my-app': `${KEYS['my-app']},${NEXT_KEY}`, third: 'c'.repeat(40) },
+    pairs: ['my-app>other'],
+    redis: REDIS,
+  })
+})
+afterAll(() => kit?.stop())
+afterEach(closeTabs)
+
+/** A circle nobody else in this file uses. */
+const own = (kind: 'user' | 'group' | 'item' | 'session'): Circle => `${kind}/${crypto.randomUUID()}`
+const tell = (to: Circle, t: string, rest: object = {}, portal?: Portal) =>
+  ask(kit, 'publish', { messages: [{ to: [to], frame: { t }, ...rest }] }, { portal })
+const topics = ({ heard }: { heard: { frame: { t: string } }[] }): string[] => heard.map(({ frame }) => frame.t)
+
+test('the settings of Centrifugo are accepted by the program itself, and every kind of circle is in them', async () => {
+  const check = Bun.spawn([await centrifugoProgram(), 'checkconfig', '--strict', '-c', CENTRIFUGO_CONFIG], {
+    env: {},
+    stderr: 'pipe',
+  })
+  expect(await Bun.readableStreamToText(check.stderr)).toBe('')
+  expect(await check.exited).toBe(0)
+  const { channel } = await Bun.file(CENTRIFUGO_CONFIG).json()
+  const names = channel.namespaces.map(({ name }: { name: string }) => name)
+  expect(names.toSorted()).toEqual([...CIRCLE_KINDS, 'visit'].toSorted())
+})
+
+describe('areas', () => {
+  test('one circle of two portals is two channels', async () => {
+    const circle = own('group')
+    const [mine, others] = await Promise.all([
+      openTab(kit, { user: '1', circles: ['all', circle] }),
+      openTab(kit, { user: '1', circles: ['all', circle], portal: 'other' }),
+    ])
+    expect(await tell(circle, 'mine')).toEqual({ status: 200, body: { published: [position] } })
+    await tell('all', 'mine-all')
+    await tell(circle, 'theirs', {}, 'other')
+    await tell('all', 'theirs-all', {}, 'other')
+    await until(() => mine.heard.length > 1 && others.heard.length > 1, 'по два кадра')
+    await Bun.sleep(100)
+    expect(topics(mine)).toEqual(['mine', 'mine-all'])
+    expect(topics(others)).toEqual(['theirs', 'theirs-all'])
+  })
+
+  /* `other` has no pair: no spelling of a circle, of a person or of a portal gets it out of its area. */
+  test.each([
+    'user/my-app.1',
+    'user/../my-app.1',
+    'user/my-app.1#',
+    'user:my-app.1',
+    'user/1,my-app.1',
+    'group/x\nuser:my-app.1',
+    'visit/my-app.1',
+    'USER/my-app.1',
+    'all:my-app',
+    'all/my-app',
+    'user/',
+    '',
+  ])('«%s» does not lead to a neighbour', async (spelling) => {
+    const victim = await openTab(kit, { user: '1', circles: ['all', 'user/1'] })
+    const from = { portal: 'other' as const }
+    const before = await ask(kit, 'positions', { circles: ['user/1', 'all'] })
+    const person = spelling.replace(/^user[/:]/u, '')
+    await ask(kit, 'publish', { messages: [{ to: [spelling], frame: { t: 'alien' } }] }, from)
+    await ask(kit, 'disconnect', { user: person }, from)
+    await ask(kit, 'move', { user: person, join: [], leave: ['all', 'user/1'] }, from)
+    const seen = await ask(kit, 'present', { user: person }, from)
+    expect(seen.body.isPresent).not.toBe(true)
+    const known = await ask(kit, 'positions', { circles: [spelling] }, from)
+    const mine = Object.values(before.body.positions).map((each) => each?.epoch)
+    for (const each of Object.values(known.body.positions ?? {})) expect(mine).not.toContain(each?.epoch)
+
+    await tell('user/1', 'after')
+    await until(() => victim.heard.length > 0, 'свой кадр')
+    expect(topics(victim)).toEqual(['after'])
+    expect(victim.breaks).toEqual([])
+  })
+
+  test('a pair opens one direction, for publishing alone', async () => {
+    const circle = own('group')
+    const there = await openTab(kit, { user: '2', circles: [circle], portal: 'other' })
+    expect((await tell(circle, 'hello', { portal: 'other' })).status).toBe(200)
+    await until(() => there.heard.length > 0, 'кадр соседа')
+    expect(await tell(circle, 'back', { portal: 'my-app' }, 'other')).toEqual({
+      status: 403,
+      body: { message: 'В этот портал отсюда писать нельзя' } as never,
+    })
+    /* The same words for a portal that does not exist: the gate does not tell who is there. */
+    const unknown = await tell(circle, 'x', { portal: 'nobody' })
+    expect(unknown).toEqual(await tell(circle, 'x', { portal: 'third' }))
+  })
+
+  test('with a pair the keys of two portals do not meet in one channel', async () => {
+    const circle = own('group')
+    const there = await openTab(kit, { user: '3', circles: [circle], portal: 'other' })
+    await tell(circle, 'from-my-app', { portal: 'other', key: 'same' })
+    await tell(circle, 'from-other', { key: 'same' }, 'other')
+    await until(() => there.heard.length > 1, 'оба кадра')
+  })
+})
+
+describe('publishing', () => {
+  test('a repeat with the same key is written once and answers with the same position', async () => {
+    const circle = own('group')
+    const tab = await openTab(kit, { user: '4', circles: [circle] })
+    const [first, second] = await Promise.all([
+      tell(circle, 'once', { key: 'change-7' }),
+      tell(circle, 'once', { key: 'change-7' }),
+    ])
+    const third = await tell(circle, 'once', { key: 'change-7' })
+    expect(second.body).toEqual(first.body)
+    expect(third.body).toEqual(first.body)
+    await tell(circle, 'next')
+    await until(() => topics(tab).includes('next'), 'следующий кадр')
+    expect(topics(tab)).toEqual(['once', 'next'])
+  })
+
+  test('the frame says how many connections hear it, over both nodes', async () => {
+    const circle = own('group')
+    const listeners = await Promise.all(
+      Array.from({ length: 6 }, (_, at) => openTab(kit, { user: `n${at}`, circles: [circle, `user/n${at}`] })),
+    )
+    /* A count may be five seconds old. */
+    await until(
+      async () => {
+        await tell(circle, 'claims')
+        const frame = listeners[0]!.heard.at(-1)?.frame
+        return frame?.t === 'claims' && frame.n === 6
+      },
+      'n = 6',
+      15_000,
+    )
+    await ask(kit, 'publish', {
+      messages: [{ to: [circle, 'user/n0'], frame: { t: 'two', d: { ids: ['1'] }, n: 99 } }],
+    })
+    await until(() => topics(listeners[0]!).filter((t) => t === 'two').length === 2, 'два круга')
+    expect(listeners[0]!.heard.at(-1)!.frame).toEqual({ t: 'two', d: { ids: ['1'] }, n: 7 })
+  })
+})
+
+describe('the person', () => {
+  test('is present while a tab is open, a visit does not count', async () => {
+    const user = crypto.randomUUID()
+    const isPresent = async (): Promise<boolean> => (await ask(kit, 'present', { user })).body.isPresent
+    expect(await isPresent()).toBe(false)
+    const visit = await openTab(kit, { user, circles: [`user/${user}`], isVisit: true })
+    await Bun.sleep(1100)
+    expect(await isPresent()).toBe(false)
+    const tab = await openTab(kit, { user, circles: [`user/${user}`] })
+    await until(isPresent, 'вкладка видна', 3000)
+    tab.client.disconnect()
+    await until(async () => !(await isPresent()), 'вкладки нет', 3000)
+    expect(visit.client.state).toBe('connected' as never)
+  })
+
+  test('disconnected, comes back with a new pass and its new circles', async () => {
+    const user = crypto.randomUUID()
+    const [before, after] = [own('group'), own('group')]
+    const circles = [before]
+    const tab = await openTab(kit, { user, circles })
+    circles[0] = after
+    expect(await ask(kit, 'disconnect', { user })).toEqual({ status: 200, body: { ok: true } })
+    await until(() => tab.passes() === 2 && tab.client.state === ('connected' as never), 'новый пропуск')
+    expect(tab.breaks).toEqual([3014])
+    await tell(before, 'former')
+    await tell(after, 'new')
+    await until(() => tab.heard.length > 0, 'кадр нового круга')
+    expect(topics(tab)).toEqual(['new'])
+  })
+
+  test('moved between circles without a break, on every node, and told to drop the pass', async () => {
+    const user = crypto.randomUUID()
+    const [before, after] = [own('group'), own('group')]
+    const two = await Promise.all([0, 1].map(() => openTab(kit, { user, circles: [`user/${user}`, before] })))
+    expect(await ask(kit, 'move', { user, join: [after], leave: [before] })).toEqual({
+      status: 200,
+      body: { ok: true },
+    })
+    await tell(before, 'former')
+    await tell(after, 'new')
+    for (const tab of two) {
+      await until(() => tab.heard.length > 1, 'кадр нового круга')
+      expect(topics(tab)).toEqual(['@pass', 'new'])
+      expect(tab.breaks).toEqual([])
+      expect(tab.passes()).toBe(1)
+    }
+  })
+})
+
+describe('a tab by itself', () => {
+  const pass = async (body: object, portal?: Portal): Promise<string> =>
+    (await ask(kit, 'token', { user: '5', circles: ['user/5'], seconds: 60, ...body }, { portal })).body.token
+
+  test('joins an `item` by its pass alone: this record, this person, not from a connection pass', async () => {
+    const { body } = await ask(kit, 'itemToken', { user: '5', circle: 'item/claim/17', seconds: 60 })
+    expect(body.channel).toBe('item:my-app.claim/17')
+    const alien = await ask(kit, 'itemToken', { user: '6', circle: 'item/claim/17', seconds: 60 })
+    const token = await pass({})
+    const tab = await intruder(kit, token)
+    const channel = body.channel
+    expect(await tab.send({ subscribe: { channel, token: alien.body.token } })).toBe(3500)
+    const again = await intruder(kit, token)
+    expect(await again.send({ subscribe: { channel, token } })).toBe(103)
+    const third = await intruder(kit, token)
+    expect(await third.send({ subscribe: { channel: 'item:my-app.claim/18', token: body.token } })).toBe(3500)
+    const good = await intruder(kit, token)
+    expect(await good.send({ subscribe: { channel, token: body.token } })).toBe(0)
+    /* Joined, and still nothing but hearing. */
+    expect(await good.send({ publish: { channel, data: { t: 'forged' } } })).toBe(103)
+    expect(await good.send({ history: { channel, limit: 10 } })).toBe(103)
+    expect(await good.send({ presence: { channel } })).toBe(108)
+    for (const each of [tab, again, third, good]) each.close()
+  })
+
+  test.each([
+    'all:my-app',
+    'all:other',
+    'user:my-app.5',
+    'user:my-app.6',
+    'group:my-app.x',
+    'item:my-app.1',
+    'visit:my-app.6',
+    'user:#my-app.5',
+    '$x',
+    'x',
+  ])('without a pass gets nothing of «%s»', async (channel) => {
+    const tab = await intruder(kit, await pass({}))
+    expect(tab.connected).toBe(0)
+    const codes: number[] = []
+    for (const command of [
+      { subscribe: { channel, recoverable: true, positioned: true } },
+      { publish: { channel, data: { t: 'forged' } } },
+      { history: { channel, limit: 10 } },
+      { presence: { channel } },
+      { presence_stats: { channel } },
+    ]) {
+      codes.push(await tab.send(command))
+    }
+    /* Denied, joined already by the pass of the connection, switched off. */
+    expect(codes.filter((code) => ![103, 105, 108].includes(code))).toEqual([])
+    tab.close()
+  })
+
+  test('does not connect without a pass, with a forged one, with one for somebody else to check', async () => {
+    const good = await pass({})
+    const [head, body] = good.split('.') as [string, string]
+    const claims = JSON.parse(Buffer.from(body, 'base64url').toString())
+    const encode = (value: object): string => Buffer.from(JSON.stringify(value)).toString('base64url')
+    expect((await intruder(kit, '')).connected).not.toBe(0)
+    expect(
+      (await intruder(kit, `${head}.${encode({ ...claims, sub: 'my-app.6' })}.${good.split('.')[2]!}`)).connected,
+    ).toBe(3500)
+    expect((await intruder(kit, `${encode({ alg: 'none', typ: 'JWT' })}.${body}.`)).connected).toBe(3500)
+    expect((await intruder(kit, good)).connected).toBe(0)
+  })
+})
+
+test('without a socket: a command comes to the node that does not hold the stream', async () => {
+  const [holder, other] = kit.nodes
+  const circle = own('group')
+  const { body } = await ask(kit, 'itemToken', { user: '7', circle: 'item/7', seconds: 60 })
+  const tab = await openTab(kit, {
+    user: '7',
+    circles: [circle],
+    transports: [{ transport: 'http_stream', endpoint: `${holder!.url}/connection/http_stream` }],
+    options: { emulationEndpoint: `${other!.url}/connection/emulation` },
+  })
+  const item = tab.client.newSubscription(body.channel, { token: body.token })
+  item.subscribe()
+  await item.ready(5000)
+  await tell(circle, 'over-http')
+  await until(() => tab.heard.length === 1, 'кадр без сокета')
+})
+
+describe('refusals', () => {
+  const frame = { t: 'x' }
+  test.each<[status: number, what: string, call: string, body: unknown, key?: string]>([
+    [401, 'a key nobody has', 'token', {}, 'z'.repeat(40)],
+    [401, 'no key', 'token', {}, ''],
+    [404, 'an unknown call', 'constructor', {}],
+    [403, 'a portal without a pair', 'publish', { messages: [{ to: ['all'], frame, portal: 'third' }] }],
+    [413, 'too many messages', 'publish', { messages: Array.from({ length: 101 }, () => ({ to: ['all'], frame })) }],
+    [
+      413,
+      'a long message',
+      'publish',
+      { messages: [{ to: ['all'], frame: { t: 'x', d: 'ж'.repeat(MESSAGE_BYTES_MAX / 2) } }] },
+    ],
+    [
+      413,
+      'too many circles',
+      'publish',
+      { messages: [{ to: Array.from({ length: 1001 }, (_, i) => `user/${i}`), frame }] },
+    ],
+    [413, 'a long body', 'publish', { messages: [], pad: 'x'.repeat(1024 * 1024) }],
+    [
+      413,
+      'too many circles in a pass',
+      'token',
+      { user: '1', seconds: 9, circles: Array.from({ length: 201 }, (_, i) => `group/${i}`) },
+    ],
+    [422, 'a circle that is not one', 'publish', { messages: [{ to: ['everybody'], frame }] }],
+    [422, 'no circle', 'publish', { messages: [{ to: [], frame }] }],
+    [422, 'a topic of the package', 'publish', { messages: [{ to: ['all'], frame: { t: '@other' } }] }],
+    [422, 'no frame', 'publish', { messages: [{ to: ['all'] }] }],
+    [422, 'an empty key', 'publish', { messages: [{ to: ['all'], frame, key: '' }] }],
+    [422, 'a list instead of an object', 'publish', []],
+    [422, 'not JSON', 'publish', undefined],
+    [422, 'a person by number', 'token', { user: 17, circles: [], seconds: 60 }],
+    [422, 'nobody', 'disconnect', { user: '' }],
+    [422, 'an endless pass', 'token', { user: '1', circles: [], seconds: 1e9 }],
+    [422, 'an `item` in a pass for a connection', 'token', { user: '1', circles: ['item/1'], seconds: 60 }],
+    [422, 'a pass of a record for a group', 'itemToken', { user: '1', circle: 'group/1', seconds: 60 }],
+    [422, 'an `item` joined by the server', 'move', { user: '1', join: ['item/1'], leave: [] }],
+  ])('%d: %s', async (status, _what, call, body, key = KEYS['my-app']) => {
+    const response = await fetch(`${kit.gate}/v1/${call}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}` },
+      body: JSON.stringify(body) ?? '{',
+    })
+    expect(response.status).toBe(status)
+    const { message } = await response.json()
+    expect(message).toMatch(/[а-я]{3}/u)
+  })
+
+  test('both keys of a portal fit while they are being changed', async () => {
+    const body = { user: '1', circles: [], seconds: 60 }
+    expect((await ask(kit, 'token', body)).status).toBe(200)
+    expect((await ask(kit, 'token', body, { key: NEXT_KEY })).status).toBe(200)
+  })
+
+  test('are counted by portal and reason', async () => {
+    const response = await fetch(`${kit.gate}/metrics`)
+    const text = await response.text()
+    expect(text).toMatch(/^realtime_gate_refused_total\{portal="",reason="key"\} [1-9]/mu)
+    expect(text).toMatch(/^realtime_gate_refused_total\{portal="my-app",reason="shape"\} [1-9]/mu)
+    expect(text).toMatch(/^realtime_gate_published_total\{portal="other"\} [1-9]/mu)
+  })
+})
