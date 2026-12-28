@@ -52,6 +52,7 @@ const {
   pages,
   attach = undefined,
   feed = '/updates',
+  greeting = undefined,
 } = defineProps<{
   collapsed?: boolean
   /** In a header instead of a sidebar: two icons in a row. */
@@ -59,6 +60,8 @@ const {
   pages: readonly VoicePage[]
   attach?: MaybeRefOrGetter<readonly VoiceAttachment[]> | undefined
   feed?: string
+  /** A sentence of the portal's own in the greeting of an empty chat: what is written elsewhere. */
+  greeting?: string | undefined
 }>()
 
 const isIcon = computed(() => collapsed || bar)
@@ -401,6 +404,7 @@ onBeforeUnmount(() => {
       :is="panel.component"
       v-if="panel.component"
       v-model:open="isPanelOpen"
+      :greeting="greeting"
       :pages="pages"
       :attach="attach"
       :feed="feed"

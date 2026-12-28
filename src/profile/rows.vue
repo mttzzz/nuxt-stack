@@ -3,7 +3,7 @@
    into sight and is lit for a moment. */
 
 import { useAppConfig } from 'nuxt/app'
-import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 
 import { USkeleton } from '#components'
 
@@ -19,6 +19,7 @@ import PasswordRow from './rows/password.vue'
 import SwitchRow from './rows/switch.vue'
 import TelegramRow from './rows/telegram.vue'
 import type { ProfileSection } from './types.ts'
+import { usePointed } from './use-pointed.ts'
 import ValueField from './value-field.vue'
 
 const { section } = defineProps<{ section: ProfileSection }>()
@@ -32,29 +33,7 @@ const rows = computed(() => section.rows.filter((row) => row.kind !== 'chips' ||
 const root = useTemplateRef<HTMLElement>('root')
 /* The named row, once its data is here. */
 const named = computed(() => rows.value.find(({ id }) => id === context.row.value)?.id)
-const pointed = shallowRef<string>()
-/* The frame grows from its tile first; a scroll during that would be lost. */
-const GROWN_MS = 300
-const POINTED_MS = 2400
-let timers: ReturnType<typeof setTimeout>[] = []
-function stop(): void {
-  for (const timer of timers) clearTimeout(timer)
-}
-function point(id: string | undefined): void {
-  stop()
-  pointed.value = id
-  if (id === undefined) return
-  timers = [
-    setTimeout(() => {
-      const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
-      root.value?.querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior })
-    }, GROWN_MS),
-    setTimeout(() => (pointed.value = undefined), POINTED_MS),
-  ]
-}
-onMounted(() => point(named.value))
-watch(named, point)
-onBeforeUnmount(stop)
+const pointed = usePointed(root, named)
 </script>
 
 <template>

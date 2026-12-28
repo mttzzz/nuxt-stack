@@ -77,6 +77,7 @@ const attach = () =>
           :collapsed="collapsed"
           :pages="PAGES"
           :attach="attach"
+          :greeting="'greet' in route.query ? 'О заявках пишите в «Чаты».' : undefined"
         />
       </template>
     </UDashboardSidebar>

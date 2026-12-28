@@ -117,7 +117,8 @@ const attach = () => (period.value ? [{ icon: 'i-lucide-calendar', label: 'Пе�
   Every message has a key of its own for all its life: tried again a week later it is still written once, and one whose answer was lost leaves by itself when the list shows it (`key`).
 - It opens at the end, at «Новые сообщения» when there are unread replies, at the message of `?voice=`. While it is open and the tab in sight the messages are read again every fifteen seconds, silently.
   What arrives scrolls into sight at the end; above the end, a button «вниз» counts it. Only replies that have been on the screen are marked read.
-- With nothing said yet the team greets; the greeting is drawn by the tab and goes nowhere.
+- With nothing said yet the team greets; the greeting is drawn by the tab and goes nowhere. `<VoiceMenu greeting="О заявках пишите в «Чаты».">` adds a sentence of the
+  portal's own to it, where people have another correspondence beside this one.
 - Files, when the server has a `storage`: up to 30 of any kind (200 MB each, 500 MB together) by the clip, a drop onto the panel and a paste. Pictures are shown as small copies decoded one at a time;
   what the browser cannot draw (HEIC in Chrome) is a row.
 - A voice message is up to ten minutes (`webm/opus`, else `mp4`). The recording takes the place of the line; «Отправить» ends it and sends it at once, the bin throws it away. It goes on with the panel

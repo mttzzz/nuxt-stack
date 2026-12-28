@@ -17,8 +17,18 @@ const shown = computed(() =>
     ? portal.sections.map((section) => (section.id === portal.company!.id ? portal.company! : section))
     : portal.sections,
 )
-/* `?nameless`: a person who has not given a name. */
-const person = computed(() => (route.query.nameless === undefined ? portal.person : { ...portal.person, name: '' }))
+/* `?nameless`: a person who has not given a name. `?phoneless`: nor the phone the portal needs. */
+const person = computed(() => ({
+  ...portal.person,
+  ...(route.query.nameless !== undefined && { name: '' }),
+  ...(route.query.phoneless !== undefined && {
+    facts: portal.person.facts?.map((fact) =>
+      fact.id === 'phone' && fact.kind === 'text' && fact.value !== '+375 29 111-11-11'
+        ? { ...fact, value: '', needed: 'Складу некуда позвонить' }
+        : fact,
+    ),
+  }),
+}))
 const isVisit = computed(() => route.query.visit !== undefined)
 const exit = write('exit')
 /* `?late`: the data of the person come after the page itself is on the screen, as from a query. */

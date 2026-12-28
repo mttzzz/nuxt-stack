@@ -131,6 +131,13 @@ onMounted(() => {
   if (context.isEditing.value && context.row.value === row.id) start()
 })
 
+/* The address named this row: what the portal needs and does not have is typed at once. */
+defineExpose({
+  ask(id: string): void {
+    if (id === row.id && isNeeded.value) start()
+  },
+})
+
 /* The room below is for «Сохранить»: what brings the field above a phone's keyboard brings its buttons too. */
 const FIELD =
   'max-sm:min-h-10 max-sm:scroll-mb-28 max-sm:text-base pointer-coarse:min-h-10 pointer-coarse:scroll-mb-28 pointer-coarse:text-base'

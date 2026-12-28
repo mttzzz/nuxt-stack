@@ -17,6 +17,8 @@ declare const VoiceMenu: new () => {
     attach?: MaybeRefOrGetter<readonly VoiceAttachment[]> | undefined
     /** The address of the feed. */
     feed?: string | undefined
+    /** A sentence of the portal's own in the greeting of an empty chat: what is written elsewhere. */
+    greeting?: string | undefined
   } & VNodeProps &
     AllowedComponentProps &
     ComponentCustomProps

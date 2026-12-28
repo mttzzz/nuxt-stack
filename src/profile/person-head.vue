@@ -22,11 +22,12 @@ import { useProfileContext } from './context.ts'
 import { excessOf } from './excess.ts'
 import { wordsOf } from './face.ts'
 import type { ProfileFact, ProfilePerson, TextRow } from './types.ts'
+import { usePointed } from './use-pointed.ts'
 import { useWrite } from './use-write.ts'
 import ValueField from './value-field.vue'
 
 const { person, exit = undefined } = defineProps<{ person: ProfilePerson; exit?: (() => unknown) | undefined }>()
-const { isVisit, saved } = useProfileContext()
+const { isVisit, saved, section, row: rowOf } = useProfileContext()
 
 /* Without a name the letters and the colour of the picture are of the address. */
 const name = computed(() => person.name.trim() || person.email || '')
@@ -49,6 +50,20 @@ const said = computed(() =>
     : undefined,
 )
 const facts = computed(() => (person.facts ?? []).filter((row) => row !== said.value))
+
+/* An address that names a fact and no section leads here. One the portal needs and does not have is typed at once, but only once: a person
+   who gave it up and comes back from a section is not asked again. */
+const root = useTemplateRef<HTMLElement>('root')
+const fields = useTemplateRef<{ ask: (id: string) => void }[]>('fields')
+const named = computed(() =>
+  section.value === undefined ? facts.value.find(({ id }) => id === rowOf.value)?.id : undefined,
+)
+const asked = new Set<string>()
+const pointed = usePointed(root, named, (id) => {
+  if (asked.has(id)) return
+  asked.add(id)
+  for (const field of fields.value ?? []) field.ask(id)
+})
 const isUnsaid = computed(() => isInviting.value && !facts.value.some(isAddress))
 const locked = computed(() => person.nameLocked ?? said.value?.locked)
 const isNaming = shallowRef(false)
@@ -118,6 +133,7 @@ const LONG = 22
 
 <template>
   <section
+    ref="root"
     class="@container relative min-w-0 pb-1 @min-[640px]:pb-2"
     aria-label="Вы на портале"
   >
@@ -287,13 +303,19 @@ const LONG = 22
         <div
           v-for="row in facts"
           :key="row.id"
-          class="flex min-w-0 flex-col items-start"
-          :class="(wordsOf(row)?.length ?? 0) > LONG && facts.length > 1 && 'col-span-2 @min-[400px]:col-span-1'"
+          :data-row="row.id"
+          class="flex min-w-0 flex-col items-start rounded-lg transition-[background-color,box-shadow] duration-700 motion-reduce:transition-none"
+          :class="[
+            (wordsOf(row)?.length ?? 0) > LONG && facts.length > 1 && 'col-span-2 @min-[400px]:col-span-1',
+            pointed === row.id &&
+              'bg-primary/8 shadow-[0_0_0_0.375rem_color-mix(in_oklab,var(--ui-primary)_8%,transparent)]',
+          ]"
         >
           <dt class="text-xs text-toned">{{ row.label }}</dt>
           <dd class="mt-0.5 flex max-w-full min-w-0 flex-col items-start">
             <ValueField
               v-if="row.kind !== 'link'"
+              ref="fields"
               :row="row"
               is-bare
             />

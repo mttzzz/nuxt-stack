@@ -653,6 +653,43 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       })
     })
 
+    describe('an address that names a fact of the head', () => {
+      const field = (): Locator => head().getByRole('textbox', { name: 'Телефон' })
+      const fact = (): Locator => head().locator('[data-row=phone]')
+      const isLit = (): Promise<boolean> =>
+        fact().evaluate((element) => getComputedStyle(element).backgroundColor !== 'rgba(0, 0, 0, 0)')
+
+      test('one the portal needs and does not have is typed at once, and only once', async () => {
+        await open('/?portal=shipping&phoneless&row=phone', { width: 390, height: 500 })
+        await until(() => focused(field()), true)
+        await field().fill('+375 29 111-11-11')
+        await field().press('Enter')
+        await field().waitFor({ state: 'detached' })
+        expect(await fact().innerText()).toContain('+375 29 111-11-11')
+        await context.close()
+        await open('/?portal=shipping&phoneless&row=phone')
+        await field().press('Escape')
+        await field().waitFor({ state: 'detached' })
+        await opener('devices').or(opener('security')).first().click()
+        await dialog().waitFor()
+        await page.goBack()
+        await dialog().waitFor({ state: 'detached' })
+        await page.waitForTimeout(400)
+        expect(await field().count()).toBe(0)
+      })
+
+      test('one that is known is lit and not opened; a visit types nothing', async () => {
+        await open('/?portal=shipping&row=phone')
+        await until(isLit, true)
+        expect(await field().count()).toBe(0)
+        await until(isLit, false)
+        await context.close()
+        await open('/?portal=shipping&phoneless&visit&row=phone')
+        await until(isLit, true)
+        expect(await field().count()).toBe(0)
+      })
+    })
+
     test.each(['gate', 'shipping', 'money'])(
       'the form of the name of %s keeps clear of «Выйти», also for a press that comes twice',
       async (portal) => {

@@ -1013,6 +1013,16 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await until(() => posted().map(({ path }) => path), [MESSAGE])
   })
 
+  test('a portal whose people write to somebody else too says so in the greeting', async () => {
+    await open('/transactions?greet', {
+      api: apiOf({ summary: summaryOf({ unread: 0, hasFiles: false }), messages: [] }),
+    })
+    await openPanel()
+    expect(await textOf(panel().locator('[data-voice-greeting]'))).toContain(
+      'Ответим здесь же. О заявках пишите в «Чаты».',
+    )
+  })
+
   test('read again while open, one at a time and silent on failure; not when shut', async () => {
     await open('/transactions?watch', { api: quiet() })
     await openPanel()

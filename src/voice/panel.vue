@@ -49,6 +49,7 @@ const {
   pages,
   attach = undefined,
   feed,
+  greeting: portalWords = undefined,
   before = '',
   visited,
   opener = undefined,
@@ -57,6 +58,8 @@ const {
   pages: readonly VoicePage[]
   attach?: MaybeRefOrGetter<readonly VoiceAttachment[]> | undefined
   feed: string
+  /** The portal's own sentence of the greeting. */
+  greeting?: string | undefined
   /** The address of the page before the one on the screen. */
   before?: string
   /** Where each page of the menu was last seen, by its `to`. */
@@ -474,7 +477,7 @@ function readAgain(): void {
 const isEmpty = computed(() => messages.data.value !== undefined && rows.value.length === 0)
 const greeting = computed(() => {
   const ways = isRecordable ? ' Можно текстом, голосом или скриншотом.' : ' Можно текстом или скриншотом.'
-  return `Здравствуйте! Что неудобно или чего не хватает?${canAttach.value ? ways : ''} Ответим здесь же.`
+  return `Здравствуйте! Что неудобно или чего не хватает?${canAttach.value ? ways : ''} Ответим здесь же.${portalWords ? ` ${portalWords}` : ''}`
 })
 
 /* FILES dropped or pasted anywhere on the panel go to the field. */

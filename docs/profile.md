@@ -166,6 +166,9 @@ in a letter leads to the setting itself. Opening by a press is a step of the his
 the section and the focus returns to its tile. A link to a section that is not there opens nothing, and a section that goes away while open
 is closed.
 
+A fact of the head has no section: `?row=phone` alone brings it into sight and lights it. When it is empty and `needed`, its field opens
+too, so a form that cannot go on without a phone leads the person straight to typing it.
+
 ## Writes and failures
 
 A row changes by itself: one row, one write, at once; there is no common «Сохранить». A write is a function of the row that returns a promise,

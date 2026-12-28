@@ -1,5 +1,12 @@
 # Changes
 
+## 3.22.0
+
+Роботу: можно
+
+- **`/profile`: an address may name a fact of the head.** `?row=phone` brings it into sight and lights it; one that is empty and `needed` opens its field. Send people there from a form that cannot go on without it.
+- **`<VoiceMenu greeting="…">`** adds a sentence of the portal's own to the greeting of an empty chat, for a portal whose people have another correspondence beside this one.
+
 ## 3.21.2
 
 Роботу: можно
