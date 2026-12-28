@@ -1,5 +1,7 @@
 # Live connection
 
+**This part goes away once the portals have moved to [live data](realtime.md); start a new portal with that.**
+
 A WebSocket on which the server lets only logged-in users onto their channels, and which the browser keeps open by itself: ping, reconnect, tab freeze,
 return via the browser's "Back" button. Requires `crossws`, `stack.server.websocket` and the session plugin (`defineSessionPlugin`).
 

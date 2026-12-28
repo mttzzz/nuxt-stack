@@ -1,0 +1,16 @@
+{
+  "name": "nuxt-stack-realtime-docs-types-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "@nuxt/ui": "*",
+    "@tanstack/vue-query": "*",
+    "better-auth": "*",
+    "centrifuge": "*",
+    "drizzle-orm": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "postgres": "*"
+  }
+}
