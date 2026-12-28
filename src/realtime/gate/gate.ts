@@ -20,6 +20,7 @@ import {
 } from '../protocol.ts'
 import { createAudience } from './audience.ts'
 import { createCentrifugo, failureOf, Unreachable } from './centrifugo.ts'
+import { createResync } from './engine.ts'
 import { createLimits, HEARD_PER_UNIT } from './limits.ts'
 import { createMetrics, createPeaks } from './metrics.ts'
 import type { Settings } from './settings.ts'
@@ -162,9 +163,15 @@ const dropPass = (person: string) => ({
 
 export function createGate(settings: Settings) {
   const { keys, pairs, tokenSecret } = settings
-  const centrifugo = createCentrifugo({ url: settings.centrifugo, apiKey: settings.apiKey, nodes: settings.nodes })
-  const audience = createAudience(centrifugo)
   const metrics = createMetrics(keys.size)
+  const centrifugo = createCentrifugo({ url: settings.centrifugo, apiKey: settings.apiKey, nodes: settings.nodes })
+  const all = Array.from(keys.keys(), (portal) => channelOf(portal, 'all'))
+  centrifugo.watchEngine(
+    createResync(centrifugo, all, () => {
+      for (const portal of keys.keys()) metrics.take(portal, [['resyncs engine', [1]]])
+    }),
+  )
+  const audience = createAudience(centrifugo)
   const delivered = createPeaks()
   const passes = createPeaks()
   const stamped = new Map<string, number>()

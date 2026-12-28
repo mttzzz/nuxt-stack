@@ -1,5 +1,5 @@
-/* The reads caused by marks wait for their turn before anything else is done for them, see `../slots.ts`. And here it is seen what live queries
-   cost the portal and what they get, by their routes. */
+/* The reads caused by marks wait for their turn before anything is done for them but to find out who asks, see `../slots.ts`. And here it is
+   seen what live queries cost the portal and what they get, by their routes. */
 
 import { defineMiddleware, type H3Event } from 'nitro/h3'
 

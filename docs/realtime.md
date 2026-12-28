@@ -561,7 +561,8 @@ Views count, and a killed inspection leaves no change behind. A busy machine mak
 ## Not promised
 
 - **Order between `tell` calls.** Two of them may arrive either way. Send a state or a mark, not steps that make sense only in order.
-- **Freshness to the second during a failover.** While Valkey or Postgres changes over, a screen that says `live` may be some seconds old.
+- **Freshness to the second during a failover.** While Valkey or Postgres changes over, a screen that says `live` may be some seconds old. When Valkey has refused
+  a call, the gate has everybody read again 2 s after it is back (`@resync`), once in 10 s at most.
 - **History.** A tab away for longer than the history of a circle reads all its live queries again.
 - **Delivery of data.** What a `Told` carries may be lost on the way: its queries must be readable from the server.
 - **Two applications on one database.** Each needs its own.

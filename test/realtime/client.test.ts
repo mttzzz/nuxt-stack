@@ -242,6 +242,33 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(names(await readsAfter(tab, () => stand.publish('all', { t: '@resync' })))).toEqual(LIVE.toSorted())
     })
 
+    test('told by the gate that the engine was back: passed over by a tab that was renewed for it since, by no other', async () => {
+      const tab = await open()
+      /* Past the gate, which lets no portal say `within`. */
+      const resync = async (within?: number) => {
+        const answer = await fetch(`${stand.kit.api}/api/publish`, {
+          method: 'POST',
+          headers: { 'x-api-key': stand.kit.apiKey },
+          body: JSON.stringify({ channel: 'all:my-app', data: { t: '@resync', within } }),
+        })
+        expect(answer.status).toBe(200)
+      }
+      const renew = async (...why: Parameters<Stand['cut']>) => {
+        stand.cut(...why)
+        await tab.turns('dialing')
+        await tab.turns('live')
+        await Bun.sleep(300)
+      }
+      await renew(3010, 'insufficient state')
+      expect(await readsAfter(tab, () => resync(5000))).toEqual([])
+      /* The connection is older than the return of the engine; and a loss of another kind. */
+      expect(names(await readsAfter(tab, () => resync(100)))).toEqual(LIVE.toSorted())
+      expect(names(await readsAfter(tab, () => resync()))).toEqual(LIVE.toSorted())
+
+      await renew()
+      expect(names(await readsAfter(tab, () => resync(5000)))).toEqual(LIVE.toSorted())
+    })
+
     test('a read in flight is repeated once', async () => {
       const tab = await open()
       await stand.set({ delays: { claims: 1000 } })

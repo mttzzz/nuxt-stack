@@ -133,8 +133,8 @@ export const TABLE = {
   },
   resyncs: {
     kind: 'count',
-    help: 'Orders to read everything again. debt: the gate was away, late: the reader of the log was, moved: the database answers from another server, foreign: from a copy.',
-    labels: [['reason', ['debt', 'late', 'moved', 'foreign']]],
+    help: 'Orders to read everything again. debt: the gate was away, late: the reader of the log was, moved: the database answers from another server, foreign: from a copy, engine: Valkey was, said by the gate.',
+    labels: [['reason', ['debt', 'late', 'moved', 'foreign', 'engine']]],
   },
   calls_lost: {
     kind: 'count',

@@ -61,7 +61,13 @@ export type Frame =
       s?: number
     }
   /** A publication was lost on the way: read again what is on the screen. */
-  | { t: '@resync'; n?: number }
+  | {
+      t: '@resync'
+      n?: number
+      /** Said by the gate itself, so many ms after the engine of Centrifugo was back: a tab whose connection was found to lack something and
+       *  renewed since then has all of it. */
+      within?: number
+    }
   /** The circles of the person have changed: the pass in the hands of the tab is of the former ones and is not to be used again. */
   | { t: '@pass' }
 

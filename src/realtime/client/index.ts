@@ -73,6 +73,8 @@ const LONG_MS = 60_000
 const WRONG_MS = 1000
 const LONGEST_S = 3600
 const STEPS_MAX = 100
+/* So Centrifugo closes a connection (3010) whose circles it finds to lack something: after its engine was away, say. */
+const LACKING = 'insufficient state'
 
 /* One connection for a tab, whoever asks. Nothing of this is touched on the server, where it would be shared by all visitors. */
 const isBrowser = typeof window !== 'undefined'
@@ -251,6 +253,8 @@ export function provideRealtime<Topics extends object = object>(
   let behindSince: number | undefined
   let wasLive = false
   let dialedFor = ''
+  /** When the connection was renewed because the former one lacked something: it has got all of it, or has said that it cannot. */
+  let mendedAt: number | undefined
 
   const settle = trustConnection(queries, {
     isSure(query) {
@@ -311,6 +315,7 @@ export function provideRealtime<Topics extends object = object>(
     if (next.phase === 'dialing') dialedFor = next.why
     else if (next.phase === 'live' && phase === 'dialing' && isTransport(next.why)) {
       sums.count('connects', 1, wasLive ? (REASONS[dialedFor] ?? 'server') : 'first', next.why)
+      mendedAt = dialedFor === LACKING ? CLOCK.now() : undefined
     }
     phase = next.phase
     if (phase !== 'live') pushes?.clear()
@@ -339,6 +344,8 @@ export function provideRealtime<Topics extends object = object>(
     const age = isMissed ? undefined : ageOf(frame.s)
     if (age !== undefined) sums.observe('fresh', age / 1000, 'heard')
     if (topic === '@resync') {
+      const mended = mendedAt === undefined ? -1 : CLOCK.now() - mendedAt
+      if (typeof frame.within === 'number' && mended >= 0 && mended <= frame.within) return
       sums.count('losses', 1, 'told')
       pushes?.clear()
       reading.mark(isLiveQuery, { isLoss: true })
