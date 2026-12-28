@@ -365,6 +365,23 @@ describe('compare: каждое отличие названо, и лишних �
     ])
   })
 
+  test('marks of Vue are no difference, words beside them are', async () => {
+    const marked = (mark: string, word: string) => `<b data-v-${mark} class="x">${word}</b>`
+    for (const [side, mark, tail] of [
+      [live, '63d6945c', ''],
+      [next, '67d5e40d', ' <!---->'],
+    ] as const) {
+      side.spoil = (path, answer) => {
+        if (path === '/about')
+          rewrite(answer, (html) => html.replace('</body>', `${marked(mark, 'Слово')}${tail}</body>`))
+        if (path === '/terms') rewrite(answer, (html) => html.replace('</body>', `${marked(mark, mark)}</body>`))
+      }
+    }
+    expect(await changes()).toEqual([
+      { kind: 'page', text: expect.stringMatching(/>63d6945c.*→.*>67d5e40d/u), paths: ['/terms'] },
+    ])
+  })
+
   test('a script of the package that is not there any more is a difference of the page', async () => {
     live.spoil = (path, answer) => {
       if (path === '/about')

@@ -79,6 +79,11 @@ const EXPECTED: readonly [RegExp, string][] = [
   [/\n\/\/# debugId=[\da-f-]{36}$/gu, ''],
 ]
 
+/* What Vue leaves for itself where an element may come: nobody sees it, nor the space before it. */
+const VUE_MARKS = /\s*<!--[[\]]?-->/gu
+/* The mark of a component's own styles. It is made of the source, so any edit of the component changes it, together with the styles. */
+const STYLE_MARKS = /(?<= data-v-)[\da-f]{8}(?=[\s=>])/gu
+
 /* A file link in a page, style or script: a path from the root or from the file itself, and for Vite's
  * workers and images a bare name. */
 const FILE_LINK =
@@ -191,6 +196,12 @@ const withoutNewNames = (html: string, links: readonly string[], others: readonl
   links
     .filter((link) => link.startsWith('/_nuxt/') && !others.includes(link))
     .reduce((text, link) => text.replaceAll(link, `/_nuxt/<файл>${extname(link)}`), html)
+
+const styleMarksIn = (html: string): Set<string> => new Set(Array.from(html.matchAll(STYLE_MARKS), ([mark]) => mark))
+
+/** The page as a person gets it; `others`: the marks of the other side. A component both sides have the same keeps its mark. */
+const asSeen = (html: string, others: ReadonlySet<string>): string =>
+  html.replaceAll(VUE_MARKS, '').replaceAll(STYLE_MARKS, (mark) => (others.has(mark) ? mark : '<стили>'))
 
 const quoted = (text: string): string => {
   const words = text.replaceAll(/\s+/gu, ' ')
@@ -373,7 +384,8 @@ async function compareSides(
       } else if (!was.isText || !now.isText) add(path, 'file-changed', 'другое содержимое')
       else if (was.isFile) add(path, 'file-changed', `другое содержимое: ${difference(before, after)}`)
       else {
-        const [text, nextText] = [withoutNewNames(before, links, nextLinks), withoutNewNames(after, nextLinks, links)]
+        const text = withoutNewNames(asSeen(before, styleMarksIn(after)), links, nextLinks)
+        const nextText = withoutNewNames(asSeen(after, styleMarksIn(before)), nextLinks, links)
         if (text !== nextText) for (const change of pageChanges(text, nextText)) add(path, ...change)
       }
     }
