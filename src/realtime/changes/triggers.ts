@@ -2,7 +2,7 @@ import { getColumns } from 'drizzle-orm'
 import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core'
 
 import { spareIdOf } from './bulk.ts'
-import { IDS_MAX, LOG, READER, SCHEMA_NAME, VALUES_MAX } from './schema.ts'
+import { ASLEEP, IDS_MAX, LOG, READER, SCHEMA_NAME, VALUES_MAX } from './schema.ts'
 import { idOf, primaryKeyOf, type Watched } from './tables.ts'
 
 /* THE FUNCTION OF A WATCHED TABLE, one for its four triggers. */
@@ -106,7 +106,7 @@ begin
     perform tab, rows from ${LOG} limit 0;
     /* The part has been taken out of the application, or nobody runs it: the log would grow for ever. Whoever comes back is told to read
        everything again. */
-    if exists (select from ${READER} where turned_at < now() - interval '1 hour') then
+    if exists (select from ${READER} where turned_at < now() - interval '${ASLEEP}') then
       return null;
     end if;
   exception when others then

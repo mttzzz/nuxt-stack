@@ -19,3 +19,6 @@ export const SERVER = `(select system_identifier from pg_control_system()) || '/
 export const IDS_MAX = 200
 /** More different values than this, of one statement or of one pass, are "any row of this table": it concerns everybody. */
 export const VALUES_MAX = 2_000
+
+/** Nobody has read the log for so long: the triggers write nothing until somebody does. */
+export const ASLEEP = '1 hour'

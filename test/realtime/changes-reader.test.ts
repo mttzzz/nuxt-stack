@@ -42,7 +42,8 @@ const take: Publish = async (messages) => {
   return messages.map(() => 'told')
 }
 
-function pod(publish: Publish | null = take, list: Tables = tables): Changes {
+/** `before`: runs before each statement of the reader outside of a pass. */
+function pod(publish: Publish | null = take, list: Tables = tables, before?: () => Promise<unknown>): Changes {
   const client = postgres(database.url, {
     max: 3,
     prepare: false,
@@ -51,7 +52,12 @@ function pod(publish: Publish | null = take, list: Tables = tables): Changes {
       queries += 1
     },
   })
-  const changes = createChanges({ tables: list, db: drizzle({ client }), publish: publish ?? undefined })
+  const db = drizzle({ client })
+  if (before) {
+    const execute = db.execute.bind(db)
+    db.execute = ((query: Parameters<typeof execute>[0]) => before().then(() => execute(query))) as never
+  }
+  const changes = createChanges({ tables: list, db, publish: publish ?? undefined })
   pods.push({ changes, client })
   changes.start()
   return changes
@@ -289,6 +295,32 @@ describe('the log', () => {
       return idsTold().includes('3') ? true : undefined
     })
     expect(told[0]).toEqual({ to: ['all'], frame: { t: '@resync' } })
+  })
+
+  test('nobody has read for an hour: what is written once everybody has been told to read is told', async () => {
+    await database.client`update nuxt_stack_realtime.reader
+      set saved_at = now() - interval '61 minutes', turned_at = now() - interval '61 minutes'`
+    pod(async (messages) => {
+      const fates = await take(messages)
+      /* The tabs have read at once, and somebody writes. */
+      if (messages[0]?.frame.t === '@resync') await other`insert into claims (id, partner_id) values (7, 1)`
+      return fates
+    })
+    await until('the write', async () => (idsTold().includes('7') ? true : undefined))
+    expect(told.filter(({ frame }) => frame.t === '@resync')).toHaveLength(1)
+  })
+
+  test('nobody has read for an hour: what is written between the first look of a pod and the first line of the log is not kept from its memory', async () => {
+    await database.client`update nuxt_stack_realtime.reader set turned_at = now() - interval '61 minutes'`
+    const heard: unknown[] = []
+    let isWritten = false
+    pod(null, tables, async () => {
+      /* The pod has looked, and has what was there. */
+      if (heard.length === 0 || isWritten) return
+      await other`insert into claims (id, partner_id) values (7, 1)`
+      isWritten = true
+    }).onRows('claims', (ids) => heard.push(isWritten ? (ids ?? 'any') : 'before'))
+    await until('the write', async () => (heard.some((ids) => ids !== 'before') ? true : undefined))
   })
 
   test('a long log is deleted in portions; one that cannot be cleaned is told all the same', async () => {
