@@ -1,0 +1,527 @@
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+
+import { eq, inArray, sql } from 'drizzle-orm'
+import { integer, pgTable, text } from 'drizzle-orm/pg-core'
+import { drizzle } from 'drizzle-orm/postgres-js'
+import { H3 } from 'nitro/h3'
+import { z } from 'zod'
+
+import { defineAbility, permission } from '../../src/access/index.ts'
+import {
+  authorize,
+  defineAuthenticatedEventHandler,
+  defineSessionPlugin,
+  type SessionRead,
+} from '../../src/access/server/index.ts'
+import { listRead } from '../../src/lists/index.ts'
+import { createPostgresClient } from '../../src/postgres/client.ts'
+import { REREAD_HEADER, STATE_HEADER } from '../../src/realtime/protocol.ts'
+import { defineLiveRead, nameIn } from '../../src/realtime/read/index.ts'
+import turns from '../../src/realtime/runtime/turns.ts'
+import { openTestDatabase } from '../jobs/database.ts'
+
+/* Live reads on a real h3 and a real Postgres: what each of many who ask at once gets, and what it costs. */
+
+const rows = pgTable('rows', { id: integer().primaryKey(), team: text().notNull(), n: integer().notNull() })
+const marks = pgTable('marks', { person: text().notNull(), row: integer().notNull() })
+
+const database = await openTestDatabase(177)
+const client = createPostgresClient({ applicationName: 'live-read', url: database.url })
+const db = drizzle({ client })
+await database.client`drop table if exists rows, marks`
+await database.client`create table rows (id int primary key, team text not null, n int not null)`
+await database.client`create table marks (person text not null, row int not null)`
+afterAll(async () => {
+  await Promise.all([client.end(), database.client.end()])
+})
+
+interface Person {
+  id: string
+  team: string
+  permissions: string[]
+}
+/** Whose cookie it is: a session ends when its line is deleted. */
+const people = new Map<string, Person>()
+let together = 0
+let alone = 0
+const responseOf = (headers: Headers): SessionRead['response'] => {
+  const user = people.get(headers.get('x-user') ?? '')
+  return user ? { user: { ...user }, session: { id: `s-${user.id}`, token: user.id } } : null
+}
+const setReader = (isTogether: boolean) =>
+  defineSessionPlugin({
+    async read(headers) {
+      alone += 1
+      await Bun.sleep(1)
+      return { headers: new Headers({ 'set-cookie': 'session=renewed' }), response: responseOf(headers) }
+    },
+    ...(isTogether && {
+      async readMany(all: readonly Headers[]) {
+        together += 1
+        await Bun.sleep(1)
+        return all.map(responseOf)
+      },
+    }),
+  })()
+
+beforeEach(async () => {
+  setReader(true)
+  people.clear()
+  for (const [id, team] of [
+    ['anna', 'north'],
+    ['boris', 'north'],
+    ['vera', 'south'],
+  ] as const)
+    people.set(id, { id, team, permissions: ['view'] })
+  await database.client`truncate rows, marks`
+  await database.client`insert into rows values (1, 'north', 10), (2, 'north', 20), (3, 'south', 30)`
+  await database.client`insert into marks values ('anna', 1), ('boris', 2), ('vera', 3)`
+  together = 0
+  alone = 0
+})
+
+const view = permission('view')
+const teamOf = (user: object) => `group/${(user as Person).team}` as const
+
+let paths = 0
+/** An app with the line of the marks before it, as in a build. Each endpoint has an address of its own: the pace remembers. */
+function serve(handler: Parameters<H3['get']>[1], suffix = '') {
+  paths += 1
+  const path = `/api/live-${String(paths)}`
+  const app = new H3({ silent: true }).use(turns).get(path + suffix, handler)
+  return async (user: string, { isCaused = true, query = '', state = '' } = {}) => {
+    const response = await app.fetch(
+      new Request(`http://app.example.com${path}${query}`, {
+        headers: { 'x-user': user, ...(isCaused && { [REREAD_HEADER]: '1' }), ...(state && { [STATE_HEADER]: state }) },
+      }),
+    )
+    return {
+      status: response.status,
+      body: JSON.parse((await response.text()) || '{}') as never as Record<string, unknown>,
+      response,
+    }
+  }
+}
+
+/** Runs of the shared part, each held until it is let go, if the test asks for it. */
+function counted() {
+  const runs: string[] = []
+  const holds: PromiseWithResolvers<void>[] = []
+  let isHeld = false
+  return {
+    runs,
+    hold() {
+      isHeld = true
+    },
+    letGo() {
+      isHeld = false
+      for (const one of holds.splice(0)) one.resolve()
+    },
+    async pass(name: string) {
+      runs.push(name)
+      if (!isHeld) return
+      const one = Promise.withResolvers<void>()
+      holds.push(one)
+      await one.promise
+    },
+  }
+}
+const started = async (runs: readonly unknown[], n: number) => {
+  while (runs.length < n) await Bun.sleep(2)
+}
+
+describe('many who ask at once', () => {
+  const make = () => {
+    const gate = counted()
+    let statements = 0
+    const ask = serve(
+      defineLiveRead({
+        db,
+        access: view,
+        scope: ({ user }) => teamOf(user),
+        async read({ scope, db: tx }) {
+          await gate.pass(scope)
+          return {
+            rows: await tx
+              .select()
+              .from(rows)
+              .where(eq(rows.team, nameIn(scope)))
+              .orderBy(rows.id),
+          }
+        },
+        async own({ people: asked, db: tx }) {
+          statements += 1
+          const found = await tx
+            .select()
+            .from(marks)
+            .where(
+              inArray(
+                marks.person,
+                asked.map(({ id }) => id),
+              ),
+            )
+          const mine = Map.groupBy(found, ({ person }) => person)
+          return ({ id }) => ({ unread: (mine.get(id) ?? []).map(({ row }) => row) })
+        },
+      }),
+    )
+    return { ...gate, ask, statements: () => statements }
+  }
+
+  test('share a run by scope, get their own personal part, and their sessions are one reading before and one after', async () => {
+    const { ask, runs, statements } = make()
+    people.set('new', { id: 'new', team: 'north', permissions: ['view'] })
+    const names = Array.from({ length: 200 }, (_, index) => ['anna', 'boris', 'vera', 'new'][index % 4]!)
+    const answers = await Promise.all(names.map((name) => ask(name)))
+    expect(new Set(answers.map(({ status }) => status))).toEqual(new Set([200]))
+    const north = [
+      { id: 1, team: 'north', n: 10 },
+      { id: 2, team: 'north', n: 20 },
+    ]
+    expect(answers.slice(0, 4).map(({ body }) => body)).toEqual([
+      { rows: north, unread: [1] },
+      { rows: north, unread: [2] },
+      { rows: [{ id: 3, team: 'south', n: 30 }], unread: [3] },
+      { rows: north, unread: [] },
+    ])
+    expect(runs.toSorted()).toEqual(['group/north', 'group/south'])
+    expect(statements()).toBe(2)
+    expect(together).toBeLessThanOrEqual(5)
+    expect(alone).toBe(0)
+  })
+
+  test('a tab that names its state gets what has changed, in the shared part and in its own', async () => {
+    const { ask } = make()
+    await database.client`insert into rows select g, 'north', g from generate_series(100, 140) g`
+    const [, name] = (await ask('anna', { state: 'none' })).response.headers.get(STATE_HEADER)!.split(' ')
+    const same = await ask('anna', { state: name! })
+    expect([same.status, same.response.headers.get(STATE_HEADER)]).toEqual([204, `same ${name!}`])
+    expect(same.response.headers.get('server-timing')).toMatch(/run;dur=.*rest;dur=/u)
+
+    await database.client`update rows set n = 7 where id = 120`
+    await database.client`insert into marks values ('anna', 120)`
+    const { body } = await ask('anna', { state: name! })
+    expect(body).toMatchObject({
+      from: name,
+      changed: [
+        ['rows', { rows: [{ id: 120, team: 'north', n: 7 }] }],
+        ['unread', { value: [1, 120] }],
+      ],
+    })
+    /* Another person's state is another one, and gives the whole. */
+    expect((await ask('boris', { state: 'none' })).response.headers.get(STATE_HEADER)).toStartWith('whole ')
+  })
+
+  test('nobody gets an answer older than the question, whatever is written meanwhile', async () => {
+    const { ask } = make()
+    let written = 100
+    const writing = (async () => {
+      for (; written < 160; written += 1) {
+        await database.client`update rows set n = ${written} where id = 1`
+        await Bun.sleep(3)
+      }
+    })()
+    const stale: string[] = []
+    const read = async (name: string) => {
+      for (let turn = 0; turn < 6; turn += 1) {
+        const known = written - 1
+        const { body } = await ask(name)
+        const [first] = body.rows as { n: number }[]
+        if (known >= 100 && first!.n < known) stale.push(`${String(first!.n)} of ${String(known)}`)
+      }
+    }
+    await Promise.all([...Array.from({ length: 30 }, (_, index) => read(index % 2 ? 'anna' : 'boris')), writing])
+    expect(stale).toEqual([])
+  })
+
+  test('a click does not wait for the crowd', async () => {
+    const { ask, runs, hold, letGo } = make()
+    hold()
+    const crowd = ask('anna')
+    await started(runs, 1)
+    letGo()
+    hold()
+    const more = Promise.all([ask('anna'), ask('boris')])
+    /* The next run of the crowd is a tenth of a second away. */
+    letGo()
+    const at = performance.now()
+    expect((await ask('boris', { isCaused: false })).body.unread).toEqual([2])
+    expect(performance.now() - at).toBeLessThan(60)
+    await Promise.all([crowd, more])
+  })
+})
+
+describe('rights', () => {
+  test('one who may not is refused, a guest too, whether caused by a mark or not', async () => {
+    const ask = serve(defineLiveRead({ db, access: view, read: async () => ({ ok: true }) }))
+    people.get('boris')!.permissions = []
+    const all = await Promise.all(
+      [true, false].flatMap((isCaused) => ['anna', 'boris', 'nobody'].map((name) => ask(name, { isCaused }))),
+    )
+    expect(all.map(({ status }) => status)).toEqual([200, 403, 401, 200, 403, 401])
+  })
+
+  test('lost while waiting: the session, the permission, and what the scope lets see', async () => {
+    const gate = counted()
+    const seeTeam = defineAbility((user, team: string) => (user as unknown as Person).team === team, 'Не ваша группа')
+    const ask = serve(
+      defineLiveRead({
+        db,
+        access: view,
+        query: z.object({ team: z.string() }),
+        scope({ user, query }) {
+          authorize({ context: { user } }, seeTeam, query.team)
+          return 'all'
+        },
+        async read({ query, db: tx }) {
+          await gate.pass(query.team)
+          return { rows: await tx.select().from(rows).where(eq(rows.team, query.team)) }
+        },
+      }),
+    )
+    for (const id of ['ended', 'moved', 'stays', 'stripped'])
+      people.set(id, { id, team: 'north', permissions: ['view'] })
+    gate.hold()
+    const waiting = Promise.all(
+      ['anna', 'ended', 'moved', 'stays', 'stripped'].map((name) => ask(name, { query: '?team=north' })),
+    )
+    await started(gate.runs, 1)
+    people.delete('ended')
+    people.get('moved')!.team = 'south'
+    people.get('stripped')!.permissions = []
+    gate.letGo()
+    const answers = await waiting
+    expect(answers.map(({ status }) => status)).toEqual([200, 401, 403, 200, 403])
+    expect(answers.filter(({ body }) => 'rows' in body)).toHaveLength(2)
+  })
+
+  test('another scope by the end of the wait: the answer is of the new one', async () => {
+    const gate = counted()
+    const ask = serve(
+      defineLiveRead({
+        db,
+        access: 'signed-in',
+        scope: ({ user }) => teamOf(user),
+        async read({ scope }) {
+          await gate.pass(scope)
+          return { scope }
+        },
+      }),
+    )
+    gate.hold()
+    const waiting = ask('anna')
+    await started(gate.runs, 1)
+    people.get('anna')!.team = 'south'
+    gate.letGo()
+    expect((await waiting).body).toEqual({ scope: 'group/south' })
+  })
+
+  test('without a common reading of sessions they are read one by one, three at once, and the answers are right', async () => {
+    let running = 0
+    let peak = 0
+    defineSessionPlugin({
+      async read(headers) {
+        running += 1
+        peak = Math.max(peak, running)
+        await Bun.sleep(2)
+        running -= 1
+        return { headers: new Headers(), response: responseOf(headers) }
+      },
+    })()
+    const ask = serve(defineLiveRead({ db, access: view, read: async ({ scope }) => ({ scope }) }))
+    const answers = await Promise.all(Array.from({ length: 20 }, () => ask('anna')))
+    expect(answers.map(({ body }) => body)).toEqual(answers.map(() => ({ scope: 'user/anna' })))
+    expect(peak).toBe(3)
+  })
+})
+
+describe('a run', () => {
+  test('is one snapshot', async () => {
+    const ask = serve(
+      defineLiveRead({
+        db,
+        access: view,
+        async read({ db: tx }) {
+          const before = await tx.$count(rows)
+          await database.client`insert into rows values (4, 'north', 40)`
+          return { before, after: await tx.$count(rows) }
+        },
+      }),
+    )
+    expect((await ask('anna')).body).toEqual({ before: 3, after: 3 })
+  })
+
+  test('has a deadline in the database too', async () => {
+    const ask = serve(
+      defineLiveRead({
+        db,
+        access: view,
+        read: async ({ db: tx }) => ({
+          limits: [...(await tx.execute(sql`select current_setting('statement_timeout') as one`))],
+        }),
+      }),
+    )
+    expect((await ask('anna')).body).toEqual({ limits: [{ one: '30s' }] })
+    expect([...(await db.execute(sql`select current_setting('statement_timeout') as one`))]).toEqual([{ one: '0' }])
+  })
+
+  test('that writes says where, and that the write has to leave', async () => {
+    const said: unknown[] = []
+    const app = new H3({ onError: (error) => void said.push(error.cause) }).get(
+      '/api/writes',
+      defineLiveRead({
+        db,
+        access: view,
+        async read({ db: tx }) {
+          await tx.insert(rows).values({ id: 9, team: 'x', n: 1 })
+          return {}
+        },
+      }),
+    )
+    const response = await app.fetch(
+      new Request('http://app.example.com/api/writes?a=1', { headers: { 'x-user': 'anna' } }),
+    )
+    expect(response.status).toBe(500)
+    expect(String(said[0])).toContain('/api/writes: чтение для всех сразу пишет в базу')
+  })
+
+  test('that fails leaves the next one alone', async () => {
+    let turn = 0
+    const ask = serve(
+      defineLiveRead({
+        db,
+        access: view,
+        async read({ db: tx }) {
+          turn += 1
+          if (turn === 1) await tx.execute(sql`select 1 / 0`)
+          return { turn }
+        },
+      }),
+    )
+    expect(await ask('anna')).toMatchObject({ status: 500 })
+    expect(await ask('anna')).toMatchObject({ status: 200, body: { turn: 2 } })
+  })
+})
+
+describe('parameters', () => {
+  test('of the address and of the path are parsed, are a part of the key, and are refused in words', async () => {
+    const gate = counted()
+    const ask = serve(
+      defineLiveRead({
+        db,
+        access: view,
+        query: z.object({ id: z.coerce.number(), more: z.coerce.number().default(0) }),
+        scope: () => 'all',
+        async read({ query }) {
+          await gate.pass(JSON.stringify(query))
+          return query
+        },
+      }),
+      '/:id',
+    )
+    const answers = await Promise.all(['/7', '/7', '/8', '/7?more=1'].map((query) => ask('anna', { query })))
+    expect(answers.map(({ body }) => body)).toEqual([
+      { id: 7, more: 0 },
+      { id: 7, more: 0 },
+      { id: 8, more: 0 },
+      { id: 7, more: 1 },
+    ])
+    expect(gate.runs).toHaveLength(3)
+    expect(await ask('anna', { query: '/x' })).toMatchObject({ status: 400, body: { data: { code: 'BAD_REQUEST' } } })
+  })
+
+  test('a list of the package needs the same options', async () => {
+    const ask = serve(
+      defineLiveRead({
+        db,
+        access: view,
+        scope: ({ user }) => teamOf(user),
+        ...listRead<typeof db>()({
+          id: rows.id,
+          sort: { id: { column: rows.id } },
+          defaultSort: { sortBy: 'id', sortOrder: 'asc' },
+          filters: z.object({ min: z.coerce.number().optional() }),
+          limit: 1,
+          scope: ({ circle }) => eq(rows.team, nameIn(circle)),
+          async fetch({ columns, where, countWhere, orderBy, take, withTotal, filters, db: tx }) {
+            const min = filters.min === undefined ? undefined : sql`${rows.n} >= ${filters.min}`
+            return {
+              rows: await tx
+                .select({ ...columns, id: rows.id, n: rows.n })
+                .from(rows)
+                .where(where(min))
+                .orderBy(...orderBy)
+                .limit(take),
+              ...(withTotal && { totalItems: await tx.$count(rows, countWhere(min)) }),
+            }
+          },
+        }),
+      }),
+    )
+    const first = await ask('anna')
+    expect(first.body).toMatchObject({ data: [{ id: 1, n: 10 }], totalItems: 2, nextCursor: expect.any(String) })
+    const next = await ask('boris', { query: `?cursor=${String(first.body.nextCursor)}` })
+    expect(next.body).toMatchObject({ data: [{ id: 2, n: 20 }], nextCursor: null })
+    expect((await ask('vera', { query: '?min=31' })).body).toMatchObject({ data: [], totalItems: 0 })
+    expect(await ask('anna', { query: '?limit=x' })).toMatchObject({ status: 400 })
+  })
+})
+
+describe('lists of one’s own', () => {
+  test('a hundred of them are one statement, and each gets his', async () => {
+    const asked: number[] = []
+    const ask = serve(
+      defineLiveRead({
+        db,
+        access: view,
+        async readMany({ scopes, db: tx }) {
+          asked.push(scopes.length)
+          const found = await tx
+            .select()
+            .from(marks)
+            .where(inArray(marks.person, scopes.map(nameIn)))
+          const mine = Map.groupBy(found, ({ person }) => person)
+          return new Map(scopes.map((scope) => [scope, { rows: mine.get(nameIn(scope))?.map(({ row }) => row) ?? [] }]))
+        },
+      }),
+    )
+    for (let index = 0; index < 250; index += 1)
+      people.set(`p${String(index)}`, { id: `p${String(index)}`, team: 'x', permissions: ['view'] })
+    await database.client`insert into marks select 'p' || g, g from generate_series(0, 249) g`
+    const answers = await Promise.all(Array.from({ length: 250 }, (_, index) => ask(`p${String(index)}`)))
+    expect(answers.map(({ body }) => body)).toEqual(answers.map((_, index) => ({ rows: [index] })))
+    expect(asked).toEqual([100, 100, 50])
+  })
+
+  test('one it has not answered for is an error, not another one’s answer', async () => {
+    const ask = serve(
+      defineLiveRead({ db, access: view, readMany: async () => new Map([['user/anna', { ok: true }]]) }),
+    )
+    expect(await ask('anna')).toMatchObject({ status: 200, body: { ok: true } })
+    expect(await ask('boris')).toMatchObject({ status: 500 })
+  })
+})
+
+test('three who wait for a run do not hold the places it waits for itself', async () => {
+  const gate = Promise.withResolvers<void>()
+  const app = new H3({ silent: true })
+    .use(turns)
+    .get(
+      '/api/slow',
+      defineAuthenticatedEventHandler(async () => {
+        await gate.promise
+        return { slow: true }
+      }),
+    )
+    .get('/api/live', defineLiveRead({ db, access: view, read: async () => ({ live: true }) }))
+  const ask = async (path: string) =>
+    app.fetch(new Request(`http://app.example.com${path}`, { headers: { 'x-user': 'anna', [REREAD_HEADER]: '1' } }))
+  expect((await ask('/api/live')).status).toBe(200)
+  const line = Array.from({ length: 5 }, () => ask('/api/slow'))
+  await Bun.sleep(10)
+  const live = Promise.all(Array.from({ length: 50 }, () => ask('/api/live')))
+  await Bun.sleep(50)
+  gate.resolve()
+  expect((await live).map(({ status }) => status)).toEqual(Array.from({ length: 50 }, () => 200))
+  await Promise.all(line)
+})

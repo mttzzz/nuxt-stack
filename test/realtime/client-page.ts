@@ -13,8 +13,7 @@ export function startPage() {
   Object.assign(globalThis, { document, window })
   jest.useFakeTimers()
   let at = START
-  const luck = { part: 0.5 }
-  const clock: Clock = { now: () => at, random: () => luck.part }
+  const clock: Clock = { now: () => at }
 
   async function settle(): Promise<void> {
     for (let turn = 0; turn < 30; turn += 1) await Promise.resolve()
@@ -22,7 +21,6 @@ export function startPage() {
 
   return {
     clock,
-    luck,
     window,
     document,
     emit: (target: EventTarget, type: string) => target.dispatchEvent(new Event(type)),

@@ -5,9 +5,18 @@ import type { z } from 'zod'
 
 import type { Ability, SessionUser } from '../access/index.ts'
 import { defineProtectedEventHandler, type RequestSession } from '../access/server/index.ts'
+import type { Circle } from '../realtime/protocol.ts'
+import type { TransactionOf } from '../realtime/read/transaction.ts'
 import { columnKey, columnKind, cursorSelection, fits, isSameColumn, timestampPrecision, toScalar } from './columns.ts'
 import { type CursorV1, encodeCursor, type SortOrder } from './cursor.ts'
-import { type ListQueryOptions, MAX_LIMIT, type NoFilters, parseListQuery, type RawQuery } from './query.ts'
+import {
+  type ListQuery,
+  type ListQueryOptions,
+  MAX_LIMIT,
+  type NoFilters,
+  parseListQuery,
+  type RawQuery,
+} from './query.ts'
 import { refuseDepth, refuseScope } from './refusal.ts'
 
 /* LIST. The package builds the cursor from the columns that `fetch` added to its select: the cursor must not be
@@ -237,10 +246,9 @@ async function execute<
   TViewer extends object,
 >(
   options: ListOptions<TSortKey, TResult, TSchema, TMode, TId, TViewer>,
-  { query, user }: ListInput,
-  viewer: TViewer,
+  parsed: ListQuery<z.output<TSchema>, TSortKey>,
+  viewer: TViewer & { user: SessionUser },
 ): Promise<ListResult<TResult, TMode>> {
-  const parsed = parseListQuery(query, options)
   const { sortBy, sortOrder, limit, search, filters, page } = parsed
   const { id, mode, countable = true } = options
   const paged = mode === 'page'
@@ -265,7 +273,7 @@ async function execute<
 
   let scope: SQL | undefined
   if (options.scope !== undefined) {
-    const answer = await options.scope({ ...viewer, user, filters })
+    const answer = await options.scope({ ...viewer, filters })
     if (!answer) refuseScope()
     if (answer !== 'all') scope = answer
   }
@@ -276,7 +284,6 @@ async function execute<
   const columns = { cursorSort: offset || column === undefined ? id : cursorSelection(column), cursorId: id }
   const fetched: ListFetched = await options.fetch({
     ...viewer,
-    user,
     filters,
     search,
     sortBy,
@@ -342,9 +349,12 @@ export async function runList<
   TSchema extends z.ZodType = NoFilters,
   TMode extends 'page' | undefined = undefined,
   TId extends AnyPgColumn = AnyPgColumn,
->(input: ListInput, options: ListOptions<TSortKey, TResult, TSchema, TMode, TId>): Promise<ListResult<TResult, TMode>> {
+>(
+  { query, user }: ListInput,
+  options: ListOptions<TSortKey, TResult, TSchema, TMode, TId>,
+): Promise<ListResult<TResult, TMode>> {
   checkList(options)
-  return execute(options, input, {})
+  return execute(options, parseListQuery(query, options), { user })
 }
 
 /** List endpoint for those who have the permission. Declaration errors are thrown immediately, on module load. */
@@ -358,6 +368,65 @@ export function defineListHandler<
   checkList(options)
   return defineProtectedEventHandler(ability, (event) => {
     const { user, session } = event.context
-    return execute(options, { query: getQuery(event), user }, { session })
+    return execute(options, parseListQuery(getQuery(event), options), { user, session })
   })
 }
+
+/** What a run of a live list knows: whose it is, and the snapshot it reads. */
+interface LiveViewer<Db> {
+  /** The circle that shares the answer, by the `scope` of `defineLiveRead`. */
+  circle: Circle
+  db: Db
+}
+
+type LiveListOptions<
+  TSortKey extends string,
+  TResult extends ListFetched,
+  TSchema extends z.ZodType,
+  TMode extends 'page' | undefined,
+  TId extends AnyPgColumn,
+  Db,
+> = Omit<ListOptions<TSortKey, TResult, TSchema, TMode, TId>, 'scope' | 'fetch'> & {
+  scope?: (context: { filters: z.output<NoInfer<TSchema>> } & LiveViewer<Db>) => Scope | Promise<Scope>
+  fetch: (
+    context: Omit<ListContext<z.output<NoInfer<TSchema>>, NoInfer<TSortKey>, NoInfer<TId>['_']['data']>, 'user'> &
+      LiveViewer<Db>,
+  ) => Promise<TResult>
+}
+
+/**
+ * A list of `defineLiveRead` (`/realtime/read`), with the options of `defineListHandler`: `scope` and `fetch` get `circle` in place of the
+ * person, who is not known to a run shared by many, and `db`, the snapshot of the run.
+ *
+ *     defineLiveRead({ db, access: viewClaims, scope: …, ...listRead<typeof db>()({ id: claims.id, sort: …, fetch: … }) })
+ */
+export const listRead =
+  <Db extends object>() =>
+  <
+    TSortKey extends string,
+    TResult extends ListFetched,
+    TSchema extends z.ZodType = NoFilters,
+    TMode extends 'page' | undefined = undefined,
+    TId extends AnyPgColumn = AnyPgColumn,
+  >(
+    options: LiveListOptions<TSortKey, TResult, TSchema, TMode, TId, TransactionOf<Db>>,
+  ) => {
+    checkList(options)
+    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same list, of a viewer without `user` */
+    const list = options as unknown as ListOptions<TSortKey, TResult, TSchema, TMode, TId>
+    return {
+      query: { parse: (raw: RawQuery) => parseListQuery(raw, options) },
+      read({
+        scope,
+        query,
+        db,
+      }: {
+        scope: Circle
+        query: ListQuery<z.output<TSchema>, TSortKey>
+        db: TransactionOf<Db>
+      }) {
+        /* oxlint-disable-next-line typescript/no-unsafe-type-assertion */
+        return execute(list, query, { circle: scope, db } as unknown as { user: SessionUser })
+      },
+    }
+  }
