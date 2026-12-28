@@ -276,6 +276,14 @@ function reachesPrivate(egress: unknown): boolean {
 /** A tab opened before a rollout requests the previous build's chunks, and the new image lacks them:
  * the CDN or the server itself serves them from the bucket. */
 export const oldChunksGuard = defineGuard('Чанки прошлых сборок', (project) => ({
+  /* A script of the project's own once left the compressed copies out, and the CDN served everybody plain files without a word. */
+  'the build is published by the package'() {
+    const script = 'scripts/publish-assets.ts'
+    if (!deployments(project).some(({ isApp, inputs }) => isApp && inputs.publish_assets_cdn === true)) return []
+    return project.exists(script) && project.text(script).includes('@mttzzz/nuxt-stack/cli/publish-assets')
+      ? []
+      : [`${script}: publish the build with \`publishAssets\` of @mttzzz/nuxt-stack/cli/publish-assets`]
+  },
   async 'вкладка, открытая до выкатки, найдёт свои чанки'() {
     const config = await project.nuxtConfig()
     const address = textAt(config, 'stack.deployGuard.oldChunksFrom')

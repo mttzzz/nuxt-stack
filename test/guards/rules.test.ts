@@ -1328,6 +1328,16 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
   ],
   oldChunks: [
     {
+      rule: 'the build is published by the package',
+      changes: { 'scripts/publish-assets.ts': "import { createStorage } from '@mttzzz/nuxt-stack/storage'\n" },
+      says: 'scripts/publish-assets.ts: publish the build with `publishAssets`',
+    },
+    {
+      rule: 'the build is published by the package',
+      changes: removed('scripts/publish-assets.ts'),
+      says: 'scripts/publish-assets.ts: publish the build with `publishAssets`',
+    },
+    {
       rule: 'вкладка, открытая до выкатки, найдёт свои чанки',
       changes: edit('nuxt.config.ts', OLD_CHUNKS, ''),
       says: 'nuxt.config.ts: ни CDN, ни stack.deployGuard.oldChunksFrom — вкладка, открытая до выкатки, не найдёт',

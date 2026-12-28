@@ -478,6 +478,7 @@ export const ordersCreate = defineHandler(async () => {
 
 export const log = (line: string): void => console.log(\`[\${name}] \${line}\`)
 `,
+  'scripts/publish-assets.ts': `import { publishAssets } from '@mttzzz/nuxt-stack/cli/publish-assets'\n\nawait publishAssets()\n`,
   'scripts/assert-dev-bucket.ts': `#!/usr/bin/env bun\nprocess.exit(0)\n`,
 
   'app/pages/index.vue': `<script setup lang="ts">
