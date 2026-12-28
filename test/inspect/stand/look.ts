@@ -79,6 +79,21 @@ export const DEFECTS: Record<string, Defect> = {
       <p>Карточка клиента</p>
     </main>`,
   },
+  /* `overflow` of a word in the line clips nothing, the caption does. */
+  '/title-truncated-inline': {
+    rule: 'подпись усечена',
+    html: `<main><h1 style="width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="overflow:hidden">Анна Ковалёва, заказы за прошлый год</span></h1></main>`,
+  },
+  /* A part that clips its own words, itself cut by the caption. */
+  '/title-truncated-part': {
+    rule: 'подпись усечена',
+    html: `<main><h1 style="width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Заказ <span style="display:inline-block;width:240px;overflow:hidden">Анны Ковалёвой</span></h1></main>`,
+  },
+  /* The part has cut its own words, not the caption around it. */
+  '/part-cut-in-title': {
+    rule: 'текст обрезан',
+    html: `<main><h1 style="width:200px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis"><span style="display:block;overflow:hidden"><span>Подписка неактивна, продлите её до конца месяца</span></span></h1></main>`,
+  },
   '/endless-repaint': {
     rule: 'вечная перерисовка',
     html: `<main><style>@keyframes shimmer{from{background-position:0}to{background-position:200px}}</style>
@@ -284,6 +299,7 @@ export const CORRECT: Record<string, string> = {
   /* A veil that runs over the words is wider than they are. */
   '/ok-veiled-caption': `<main><style>.veil::after{content:'';position:absolute;inset:0;width:200%;animation:veil 2s linear infinite}@keyframes veil{to{transform:translateX(50%)}}</style>
     <h1 class="veil" style="position:relative;width:200px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Новый заказ</h1></main>`,
+  '/ok-ignored-caption': `<main><h1 style="width:200px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis"><span data-inspect-ignore>Подписка неактивна, продлите её до конца месяца</span></h1></main>`,
   /* The width is named in the animation and does not change. */
   '/ok-endless': `<main><style>@keyframes run{0%,to{width:50%}0%{transform:translateX(-100%)}to{transform:translateX(200%)}}</style>
     <h1>Отправка файлов</h1><div style="overflow:hidden;width:200px"><div style="height:4px;background:#36c;animation:run 2s linear infinite"></div></div></main>`,
