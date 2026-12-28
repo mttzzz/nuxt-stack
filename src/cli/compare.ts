@@ -90,6 +90,8 @@ const FILE_LINK =
   /(?<=["'`(\s,=])(?:\.{1,2})?\/[^"'`()\s\\<>,?#]+\.[a-z][\da-z]{1,10}(?=["'`)\s,?#])|(?<=\bnew URL\(["'`])[\w@.-]+\.[a-z][\da-z]{1,10}(?=["'`])/giu
 /* What the package puts into every page itself, under a name. */
 const OWN_SCRIPTS = /(?<=<script data-nuxt-stack="(?<name>[\w-]+)">)[^]*?(?=<\/script>)/gu
+/* What the browser may fetch ahead: files of the build, which are compared as files. How many they are is a matter of speed, not of the page. */
+const AHEAD = /<link\b(?=[^>]*\brel="?(?:modulepreload|prefetch|preload)\b)(?=[^>]*\bhref="?\/_nuxt\/)[^>]*>/giu
 const STYLES = /<link\b[^>]*\brel="?stylesheet\b[^>]*>|<style\b[^>]*>[^]*?<\/style>/giu
 
 export type ChangeKind =
@@ -98,6 +100,8 @@ export type ChangeKind =
   | 'page'
   /** The code of a script of the package inside the page: no word and no element of the page itself. */
   | 'script'
+  /** Files of the build the browser is told to fetch ahead: more, fewer or others. */
+  | 'ahead'
   /** The same styles in a different order: among equal rules a different one wins. */
   | 'styles'
   | 'file-new'
@@ -281,6 +285,11 @@ function pageChanges(was: string, now: string): [ChangeKind, string][] {
   }
   /* A script that has come, gone or moved is still seen: its tag stays. */
   let [rest, nextRest] = [was.replaceAll(OWN_SCRIPTS, ''), now.replaceAll(OWN_SCRIPTS, '')]
+  const [ahead, nextAhead] = [rest.match(AHEAD) ?? [], nextRest.match(AHEAD) ?? []]
+  if (ahead.toSorted().join('') !== nextAhead.toSorted().join('')) {
+    changes.push(['ahead', `файлов сборки, которые браузер берёт заранее: ${ahead.length} → ${nextAhead.length}`])
+  }
+  ;[rest, nextRest] = [rest.replaceAll(AHEAD, ''), nextRest.replaceAll(AHEAD, '')]
   const [before, after] = [rest.match(STYLES) ?? [], nextRest.match(STYLES) ?? []]
   if (before.join('') !== after.join('') && before.toSorted().join('') === after.toSorted().join('')) {
     changes.push(['styles', `порядок стилей: ${difference(orderOf(before), orderOf(after))}`])

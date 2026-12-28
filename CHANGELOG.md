@@ -14,7 +14,7 @@ It carries 3.24.0, which the robot did not install: read that section too.
   - A page that keeps `row-selection`, `expanded` or `row-pinning` by the number of a row (`{ 0: true }`) has to keep it by id.
   - A field in a row that changes places loses the focus and keeps the text: the browser does that to whatever is moved in the document.
 - `nuxt-stack compare` names every place of a page that differs, not the first alone. The code of the package's own inline scripts is a kind of its own,
-  `script`: a visitor does not see it. The marks Vue leaves in the markup (`data-v-…`, empty comments) are no difference.
+  `script`: a visitor does not see it. So are the links to files of the build that the browser may fetch ahead, `ahead`. The marks Vue leaves in the markup (`data-v-…`, empty comments) are no difference.
 - «подпись усечена» no longer counts the words of a part that clips itself (a running line in the title of a banner) or is marked
   `data-inspect-ignore`: an entry in `known-findings.json` for it may go.
 - The sign-in form: the light over the name is drawn by the tab, so the page the server sends has the same markup as before 3.24.0.
