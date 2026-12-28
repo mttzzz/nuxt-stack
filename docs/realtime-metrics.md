@@ -62,14 +62,14 @@ the rest go into `other`, so the totals stay right, and `realtime_gate_folded_to
 
 ## Handed over by tabs
 
-| Metric                           | Labels                | Meaning                                                                                                                                                                   |
-| -------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `realtime_tab_seconds_total`     | `state`               | seconds tabs were open: `visible`, `hidden`, `asleep` (hidden and without a connection, as counted by their neighbours in the browser). `rate` of it is how many are open |
-| `realtime_tab_old_seconds_total` |                       | seconds a visible tab showed what it knew to be old                                                                                                                       |
-| `realtime_behind_seconds`        |                       | histogram: how long a tab was marked as behind                                                                                                                            |
-| `realtime_marks_total`           | `outcome`             | messages heard: `read` (caused a read), `merged` (a read was waiting already), `idle` (nothing on the screen is made of it), `applied` (carried its data)                 |
-| `realtime_connects_total`        | `reason`, `transport` | connections by what ended the former one: `first`, `network`, `silence`, `return`, `rollout`, `rights`, `server`; `websocket`, `http_stream`, `sse`                       |
-| `realtime_losses_total`          | `reason`              | the screen had to be read again: `told` (by `@resync`), `history` (away for longer than it is kept), `start` (something came between the first read and the connection)   |
+| Metric                           | Labels                | Meaning                                                                                                                                                                                              |
+| -------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `realtime_tab_seconds_total`     | `state`               | seconds tabs were open: `visible`, `hidden`, `asleep` (hidden and without a connection, as counted by their neighbours in the browser). `rate` of it is how many are open                            |
+| `realtime_tab_old_seconds_total` |                       | seconds a visible tab showed what it knew to be old                                                                                                                                                  |
+| `realtime_behind_seconds`        |                       | histogram: how long a tab was marked as behind                                                                                                                                                       |
+| `realtime_marks_total`           | `outcome`             | messages heard: `read` (caused a read), `merged` (a read was waiting already), `pushed` (the pod sends what has changed), `idle` (nothing on the screen is made of it), `applied` (carried its data) |
+| `realtime_connects_total`        | `reason`, `transport` | connections by what ended the former one: `first`, `network`, `silence`, `return`, `rollout`, `rights`, `server`; `websocket`, `http_stream`, `sse`                                                  |
+| `realtime_losses_total`          | `reason`              | the screen had to be read again: `told` (by `@resync`), `history` (away for longer than it is kept), `start` (something came between the first read and the connection)                              |
 
 `heard` and `screen` of `realtime_fresh_seconds` come from tabs too.
 

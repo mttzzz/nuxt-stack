@@ -137,17 +137,16 @@ test('a move that was not carried out whole ends in a disconnection', async () =
   )
   error.mockRestore()
   expect(answer.status).toBe(200)
-  /* The new before the old, and at the end back with a new pass. */
-  expect(commands.map((command) => Object.keys(command)[0])).toEqual([
-    'subscribe',
-    'unsubscribe',
-    'broadcast',
-    'disconnect',
-  ])
+  /* The new before the old, and at the end back with a new pass. The questions between them are for the open queries of the circle. */
+  const done = commands
+    .flatMap((command) => Object.keys(command))
+    .filter((name) => !['info', 'channels'].includes(name))
+  expect(done).toEqual(['subscribe', 'unsubscribe', 'broadcast', 'disconnect'])
 })
 
 describe('whoever has a record open', () => {
-  const mark = { t: 'claims' }
+  /* The transactions are not data of anybody. */
+  const mark = { t: 'claims', d: { at: '7:100' } }
   /** A Centrifugo whose list of channels is what the test says, and what was sent to it. */
   function start(channels: () => Promise<Record<string, number>> | Record<string, number> | undefined, nodes = 1) {
     const sent: string[][] = []

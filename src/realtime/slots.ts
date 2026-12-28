@@ -67,11 +67,26 @@ export function createSlots(size: number, line?: 'usual' | 'dear'): Slots {
   }
 }
 
-/* A read asks the database once or a few times over; the pool of a pod has ten connections. */
-const cheap = createSlots(3, 'usual')
-const dear = createSlots(1, 'dear')
+/* A portal has eight connections of the database for all its pods, two of them as a rule. Measured with 1,500 tabs and ten changes a second:
+   with two places a pod the marks wait for seconds, with three they do not, and a click waits no longer. */
+const PLACES = 3
+const all = createSlots(PLACES, 'usual')
+/* A few reports would hold every place, and each list behind them. */
+const turnOfDear = createSlots(1, 'dear')
+const dear: Slots = {
+  async take(signal, since) {
+    if (!(await turnOfDear.take(signal, since))) return false
+    if (await all.take(signal)) return true
+    turnOfDear.release()
+    return false
+  },
+  release() {
+    all.release()
+    turnOfDear.release()
+  },
+}
 
-export const slotsOf = (isDear: boolean): Slots => (isDear ? dear : cheap)
+export const slotsOf = (isDear: boolean): Slots => (isDear ? dear : all)
 
 const held = new WeakMap<H3Event, () => boolean>()
 

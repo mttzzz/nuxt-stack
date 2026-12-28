@@ -12,8 +12,10 @@ import {
   type GateCalls,
   isCircle,
   isOpenItems,
+  JOIN_SECONDS,
   MESSAGE_BYTES_MAX,
   type Position,
+  QUERIES,
 } from '../protocol.ts'
 import { createAudience } from './audience.ts'
 import { createCentrifugo, failureOf, Unreachable } from './centrifugo.ts'
@@ -56,6 +58,10 @@ const SUMS_MAX = 2000
 /* Held by the settings of Centrifugo, `client.token`. */
 const ISSUER = 'realtime-gate'
 const AUDIENCE = 'centrifugo'
+
+/* A pass for the channel of a query may be in the hands of a tab when the right to it goes, and the channel is joined after that. So who has
+   lost a circle is taken off its queries again, the last time when no such pass is good any more. */
+const CUT_AGAIN_MS = [1_000, 3_000, (JOIN_SECONDS + 1) * 1_000]
 
 type Call = keyof GateCalls
 type Reason = 'key' | 'pair' | 'shape' | 'size' | 'rate' | 'memory' | 'path'
@@ -111,6 +117,10 @@ function frameOf(value: unknown): { frame: Frame; payload: number } {
   }
   return { frame, payload }
 }
+
+/* Numbers of transactions are no data of anybody. */
+const isBare = (frame: Frame): boolean =>
+  !('d' in frame) || frame.d === undefined || (isFields(frame.d) && Object.keys(frame.d).join() === 'at')
 
 function secondsOf(value: unknown): number {
   if (typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= PASS_SECONDS_MAX) return value
@@ -244,7 +254,7 @@ export function createGate(settings: Settings) {
       if (circles.length === 0) throw malformed('to: нужен хотя бы один круг')
       asked += circles.length
       const own = frameOf(message.frame)
-      if (circles.some((circle) => isOpenItems(circle)) && 'd' in own.frame && own.frame.d !== undefined) {
+      if (circles.some((circle) => isOpenItems(circle)) && !isBare(own.frame)) {
         throw malformed('to: «item/…/*» только для отметки без данных: её может услышать весь портал')
       }
       return {
@@ -359,11 +369,20 @@ export function createGate(settings: Settings) {
       passes.add(portal, 1)
       return { token: sign(portal, user, seconds, { channels }) }
     },
-    async itemToken(portal, { user, circle, seconds }) {
+    async itemToken(portal, { user, circle, seconds, joinSeconds }) {
       take(portal, 'people', LIGHT)
       if (!isCircle(circle) || !circle.startsWith('item/')) throw malformed('circle: нужен круг «item/…»')
       const channel = channelOf(portal, circle)
-      return { token: sign(portal, user, seconds, { channel }), channel }
+      if (joinSeconds === undefined) return { token: sign(portal, user, seconds, { channel }), channel }
+      if (secondsOf(joinSeconds) > JOIN_SECONDS) throw malformed(`joinSeconds: не больше ${String(JOIN_SECONDS)}`)
+      const until = Math.floor(Date.now() / 1000) + secondsOf(seconds)
+      return { token: sign(portal, user, joinSeconds, { channel, expire_at: until }), channel }
+    },
+    async listeners(portal, { circles }) {
+      const channels = circlesOf(circles, 'circles', CIRCLES_MAX).map((circle) => channelOf(portal, circle))
+      take(portal, 'people', LIGHT)
+      const { counts } = await audience.now(portal)
+      return { counts: channels.map((channel) => counts.get(channel) ?? 0) }
     },
     async positions(portal, { circles }) {
       const asked = circlesOf(circles, 'circles', JOINED_MAX).filter((circle) => hasHistory(circle))
@@ -394,6 +413,7 @@ export function createGate(settings: Settings) {
       const person = personOf(portal, user)
       take(portal, 'people', 1)
       await comeBack(person)
+      cutLater(portal, person, undefined, CUT_AGAIN_MS.slice(-1))
       return { ok: true }
     },
     async move(portal, { user, join, leave }) {
@@ -414,7 +434,16 @@ export function createGate(settings: Settings) {
           { isOrdered: true },
         )
         .catch(() => undefined)
-      if (replies === undefined || replies.some((reply) => failureOf(reply) !== undefined)) await comeBack(person)
+      const isCut =
+        left.length === 0 ||
+        (await cut(portal, person, left).then(
+          () => true,
+          () => false,
+        ))
+      if (!isCut || replies === undefined || replies.some((reply) => failureOf(reply) !== undefined)) {
+        await comeBack(person)
+      }
+      if (left.length > 0) cutLater(portal, person, left, CUT_AGAIN_MS)
       return { ok: true }
     },
     /* No more words of its shape than that: a wrong sum is left out, and the portal goes on. */
@@ -425,6 +454,21 @@ export function createGate(settings: Settings) {
       metrics.take(portal, sums)
       return Promise.resolve({ ok: true })
     },
+  }
+
+  /** Takes the person off the channels of the queries under these circles, or of all. */
+  async function cut(portal: string, person: string, circles: readonly Circle[] | undefined): Promise<void> {
+    const prefixes = (circles ?? ['']).map((circle) => `item:${portal}.${QUERIES}/${circle && `${circle}/`}`)
+    const { counts } = await audience.now(portal)
+    const channels = [...counts.keys()].filter((channel) => prefixes.some((prefix) => channel.startsWith(prefix)))
+    if (channels.length > 0) {
+      await centrifugo.batch(channels.map((channel) => ({ unsubscribe: { user: person, channel } })))
+    }
+  }
+
+  function cutLater(portal: string, person: string, circles: readonly Circle[] | undefined, after: readonly number[]) {
+    /* Centrifugo that is silent now has told of it already, and the membership itself ends in a minute. */
+    for (const ms of after) setTimeout(() => void cut(portal, person, circles).catch(() => {}), ms).unref()
   }
 
   async function comeBack(person: string): Promise<void> {

@@ -338,6 +338,7 @@ export const ROWS: readonly Row[] = [
         queries: named((more) => rate('marks_total', { more, over: TAB }), 'outcome', {
           read: 'перечитала',
           merged: 'слито',
+          pushed: 'прислано',
           idle: 'мимо',
           applied: 'данные',
         }),

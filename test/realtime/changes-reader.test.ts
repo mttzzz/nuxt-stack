@@ -88,12 +88,17 @@ describe('nothing is lost, nothing is invented', () => {
     await other`insert into claims (id, partner_id) values (17, 7)`
     pod()
     await hears(1)
-    expect(told).toEqual([{ to: ['item/claims/17', 'group/partner-7'], frame: { t: 'claims', d: { ids: ['17'] } } }])
+    expect(told).toEqual([
+      {
+        to: ['item/claims/17', 'group/partner-7'],
+        frame: { t: 'claims', d: { ids: ['17'], at: expect.stringMatching(/^[\d/]+:\d+$/u) } },
+      },
+    ])
     told = []
     await other`update claims set partner_id = 8`
     await hears(1)
     expect(told).toHaveLength(1)
-    expect(told[0]?.frame).toEqual({ t: 'claims', d: { ids: ['17'] } })
+    expect(told[0]?.frame).toMatchObject({ t: 'claims', d: { ids: ['17'] } })
     expect(told[0]?.to.toSorted()).toEqual(['group/partner-7', 'group/partner-8', 'item/claims/17'])
   })
 

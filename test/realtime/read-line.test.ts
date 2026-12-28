@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 
-import { gapOf, isDear, keyOf, notePrice, noteReader, readersOf, restOf } from '../../src/realtime/pace.ts'
+import { gapOf, gapOfPushes, isDear, keyOf, notePrice, noteReader, readersOf, restOf } from '../../src/realtime/pace.ts'
 import { createLine } from '../../src/realtime/read/line.ts'
-import { createSlots } from '../../src/realtime/slots.ts'
+import { createSlots, slotsOf } from '../../src/realtime/slots.ts'
 
 /* The line alone: a run is a promise in the hands of the test. */
 
@@ -150,4 +150,44 @@ test('what is remembered is bounded, and the order of the parameters is not anot
   expect(gapOf('/kept?')).toBe(100)
   expect(keyOf(new URL('http://a.example/list?b=2&a=1'))).toBe(keyOf(new URL('http://a.example/list?a=1&b=2')))
   expect(keyOf(new URL('http://a.example/list?a=1'))).not.toBe(keyOf(new URL('http://a.example/list?a=2')))
+})
+
+test('a push is one message for all: it waits less than a thousand answers would', () => {
+  notePrice('/board?', 20)
+  for (let id = 0; id < 1500; id += 1) noteReader('/board?', String(id))
+  expect([gapOf('/board?'), gapOfPushes('/board?')]).toEqual([100, 300])
+  expect(restOf('/board?', true)).toBeCloseTo(1005)
+})
+
+test('of the dear reads one at a time: it leaves places for the lists, and one that has gone leaves the line', async () => {
+  const [lists, reports] = [slotsOf(false), slotsOf(true)]
+  await reports.take()
+  let isTaken = false
+  const second = reports.take().then(() => (isTaken = true))
+  const gone = new AbortController()
+  const third = reports.take(gone.signal)
+  await lists.take()
+  await lists.take()
+  gone.abort()
+  expect(await third).toBe(false)
+  lists.release()
+  await settled()
+  expect(isTaken).toBe(false)
+  reports.release()
+  await second
+
+  /* One that goes while it waits for a place gives its turn back. */
+  await lists.take()
+  reports.release()
+  await lists.take()
+  const late = new AbortController()
+  const fourth = reports.take(late.signal)
+  await settled()
+  late.abort()
+  expect(await fourth).toBe(false)
+  lists.release()
+  expect(await reports.take(AbortSignal.timeout(1000))).toBe(true)
+  reports.release()
+  lists.release()
+  lists.release()
 })

@@ -24,14 +24,24 @@ import {
 import { badRequestAppError, createAppError } from '../../errors/server.ts'
 import { hasSqlState } from '../../postgres/sql-state.ts'
 import { answerFrom } from '../answer.ts'
-import type { ChangesDatabase } from '../changes/reader.ts'
+import { type ChangesDatabase, HERE, rowOf } from '../changes/reader.ts'
 import { merged, stateOf, type State } from '../difference.ts'
 import { countRun, metered } from '../meter.ts'
-import { gapOf, isDear, keyOf, notePrice, noteReader, readersOf, timingOf } from '../pace.ts'
-import { type Circle, isCircle, REREAD_HEADER } from '../protocol.ts'
+import { gapOf, gapOfPushes, isDear, keyOf, notePrice, noteReader, readersOf, timingOf } from '../pace.ts'
+import {
+  CHANNEL_HEADER,
+  type Circle,
+  isCircle,
+  JOIN_HEADER,
+  JOIN_SECONDS,
+  REREAD_HEADER,
+  STAY_SECONDS,
+} from '../protocol.ts'
 import { givePlaceBack, slotsOf } from '../slots.ts'
 import { observe } from '../stats.ts'
+import { breathe } from './breath.ts'
 import { createLine, RUN_MS } from './line.ts'
+import { channelFor, hasPushed, noteRun, passFor, type PushedQuery } from './push.ts'
 import type { TransactionOf } from './transaction.ts'
 
 export type { TransactionOf } from './transaction.ts'
@@ -56,7 +66,8 @@ export type LiveReadOptions<Db, Query, Scope extends Circle, Shared extends obje
   query?: QueryParser<Query>
   /**
    * Whose answer it is: all who have the same one share a run. The circle that may see the rows; by default the person's own. Known from the
-   * session alone, or it would be a statement for each person. Asked at every read, so it may refuse too, by the `query`.
+   * session alone, or it would be a statement for each person. Asked at every read, so it may refuse too, by the `query`; with `pushedOn` the
+   * circle alone decides who hears the rows, and there is no `query` here.
    */
   scope?: (visitor: { user: SessionUser; session: RequestSession; query: Query }) => Scope
 } & (
@@ -64,6 +75,7 @@ export type LiveReadOptions<Db, Query, Scope extends Circle, Shared extends obje
       /** Knows the scope and not the person: it may depend on nothing that the others do not share. */
       read: (context: Reading<Db, Query> & { scope: Scope }) => Promise<Shared>
       readMany?: undefined
+      pushedOn?: undefined
       /**
        * The personal part, fields of their own beside the shared ones: one statement for all `people`, then a function that gives each of
        * them his.
@@ -76,10 +88,27 @@ export type LiveReadOptions<Db, Query, Scope extends Circle, Shared extends obje
       /** For lists of one's own: a bulk write changes a thousand of them at once, and this reads up to a hundred with one statement. */
       readMany: (context: Reading<Db, Query> & { scopes: readonly Scope[] }) => Promise<ReadonlyMap<Scope, Shared>>
       read?: undefined
+      pushedOn?: undefined
+      own?: undefined
+    }
+  | {
+      read: (context: Reading<Db, Query> & { scope: Scope }) => Promise<Shared>
+      readMany?: undefined
+      /**
+       * For a page that many look at with the same rows: after a change the pod itself sends the difference, nobody reads. The tables `read`
+       * asks, by their names in `defineTables`.
+       */
+      pushedOn: readonly [string, ...string[]]
       own?: undefined
     }
 )
 
+/* Without parameters: the driver asks the types of those first, one more wait for the network. */
+const HEAD = sql.raw(
+  ['statement_timeout', 'idle_in_transaction_session_timeout']
+    .map((name) => `set_config('${name}', '${String(RUN_MS)}', true)`)
+    .join(', '),
+)
 const SCOPES_MAX = 100
 /* The first of a crowd waits for the others; alone, for nobody. */
 const GATHER_MS = 10
@@ -94,9 +123,9 @@ interface Waiting<Query, Scope> {
   user: SessionUser
   scope: Scope
   query: Query
-  /** For the metrics: the address as it is declared, and since when it waits. */
+  /** For the metrics: the address as it is declared, and since when it waits; a push waits for nobody. */
   route: string
-  since: number
+  since?: number | undefined
 }
 
 const sessionsLine = createLine<Headers, Map<Headers, SessionState>>({
@@ -122,6 +151,15 @@ async function renewSession(event: H3Event): Promise<void> {
     slots.release()
   }
 }
+
+/* A right refused by the parameters would be refused to the reads and not to the channel. */
+const visitorOfPushed = (user: SessionUser, session: RequestSession) => ({
+  user,
+  session,
+  get query(): never {
+    throw new Error('[nuxt-stack] pushedOn: строки слышит весь круг, поэтому scope не смотрит на параметры запроса')
+  },
+})
 
 function parsed<Query>(event: H3Event, parser: QueryParser<Query> | undefined): Query {
   const raw = { ...getQuery(event), ...getRouterParams(event, { decode: true }) }
@@ -157,10 +195,12 @@ export function defineLiveRead<
   type Item = Waiting<Query, Scope>
   /** The state of the shared part is made once a run, however many get it. */
   type AnswerOf = (item: Item) => { answer: Shared & Own; state: State | undefined }
-  const { db, access, query: parser } = options
+  /** `at`: the snapshot. */
+  type Run = { answerOf: AnswerOf; at: string }
+  const { db, access, query: parser, scope: scopeOf } = options
 
   /** One snapshot for all the statements of a run: written between two of them, a row would be in the count and not on the page. */
-  async function run(items: readonly Item[], key: string): Promise<AnswerOf> {
+  async function run(items: readonly Item[], key: string): Promise<Run> {
     const { scope, query } = items[0]!
     const pathname = key.slice(key.indexOf(' ') + 1, key.indexOf('?'))
     try {
@@ -169,12 +209,13 @@ export function defineLiveRead<
           const startedAt = performance.now()
           /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- this is what `transaction` of this very instance gives */
           const tx = transaction as unknown as TransactionOf<Db>
-          await transaction.execute(
-            sql`select set_config('statement_timeout', ${String(RUN_MS)}, true), set_config('idle_in_transaction_session_timeout', ${String(RUN_MS)}, true)`,
-          )
-          const answerOf = await answersOf(items, { scope, query, db: tx })
+          /* Sent together with the first statement of the project: every wait for an answer holds the connection. */
+          const [here, answerOf] = await Promise.all([
+            rowOf<{ at: string }>(transaction.execute(sql`select ${HERE} as at, ${HEAD}`)),
+            answersOf(items, { scope, query, db: tx }),
+          ])
           notePrice(key, performance.now() - startedAt)
-          return answerOf
+          return { answerOf, at: here!.at }
         },
         { isolationLevel: 'repeatable read', accessMode: 'read only' },
       )
@@ -214,24 +255,33 @@ export function defineLiveRead<
 
   const max = options.readMany ? SCOPES_MAX : Number.POSITIVE_INFINITY
   /* Whoever waits in person never waits for the pace of the crowd, and does not hurry the crowd either. */
-  const personal = createLine<Item, AnswerOf>({ run, max })
-  const crowd = createLine<Item, AnswerOf>({
+  const personal = createLine<Item, Run>({ run, max })
+  const crowd = createLine<Item, Run>({
     async run(items, key) {
       const now = performance.now()
-      for (const { since } of items) observe('line_wait', (now - since) / 1000, 'run')
-      return await metered(() => run(items, key), countRun(items[0]!.route))
+      for (const { since } of items) if (since !== undefined) observe('line_wait', (now - since) / 1000, 'run')
+      const note = noteRun(key)
+      try {
+        const ran = await metered(() => run(items, key), countRun(items[0]!.route))
+        if (options.pushedOn) note({ state: ran.answerOf(items[0]!).state, at: ran.at })
+        return ran
+      } catch (error) {
+        note()
+        throw error
+      }
     },
     max,
     /* The next hundred is another one. */
-    gapOf: options.readMany ? undefined : gapOf,
+    gapOf: options.readMany ? undefined : (key) => (hasPushed(key) ? gapOfPushes(key) : gapOf(key)),
     gatherOf: (key) => (readersOf(key) === 1 ? 0 : GATHER_MS),
     slotsOf: (key) => slotsOf(isDear(key)),
   })
 
   async function letIn(event: H3Event, query: Query): Promise<Item> {
     const { user, session } = (await (access === 'signed-in' ? authenticate(event) : protect(event, access))).context
+    const visitor = options.pushedOn ? visitorOfPushed(user, session) : { user, session, query }
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the default of the type */
-    const scope = options.scope ? options.scope({ user, session, query }) : (`user/${user.id}` as Scope)
+    const scope = scopeOf ? scopeOf(visitor) : (`user/${user.id}` as Scope)
     if (!isCircle(scope))
       throw new Error(`[nuxt-stack] ${event.url.pathname}: scope ответил не кругом: ${String(scope)}`)
     return { user, scope, query, route: event.context.matchedRoute?.route ?? 'other', since: performance.now() }
@@ -239,40 +289,73 @@ export function defineLiveRead<
   const keyFor = ({ scope }: Item, event: H3Event): string => `${options.readMany ? 'each' : scope} ${keyOf(event.url)}`
 
   /* Who asks is found out before the run, for the scope, and again after it: a read may wait for seconds, and a right may be gone by then. */
-  async function answerCrowd(event: H3Event, query: Query): Promise<ReturnType<AnswerOf> & { key: string }> {
+  async function answerCrowd(
+    event: H3Event,
+    query: Query,
+  ): Promise<ReturnType<AnswerOf> & { key: string; asked: Item }> {
     for (let left = TRIES; left > 0; left -= 1) {
       /* oxlint-disable no-await-in-loop -- one after another on purpose */
       await renewSession(event)
       const asked = await letIn(event, query)
       const key = keyFor(asked, event)
-      const answerOf = await crowd(key, asked)
+      const { answerOf } = await crowd(key, asked)
       await renewSession(event)
+      await breathe()
       const allowed = await letIn(event, query)
       /* oxlint-enable no-await-in-loop */
-      if (allowed.scope === asked.scope) return { ...answerOf(allowed), key }
+      if (allowed.scope === asked.scope) return { ...answerOf(allowed), key, asked: allowed }
     }
     throw createAppError({ statusCode: 503, message: 'Права меняются прямо сейчас, попробуйте ещё раз' })
   }
 
-  async function answerPerson(event: H3Event, query: Query): Promise<ReturnType<AnswerOf> & { key: string }> {
+  async function answerPerson(
+    event: H3Event,
+    query: Query,
+  ): Promise<ReturnType<AnswerOf> & { key: string; asked: Item }> {
     const asked = await letIn(event, query)
     const key = keyFor(asked, event)
-    const answerOf = await personal(key, asked)
-    return { ...answerOf(asked), key }
+    const { answerOf } = await personal(key, asked)
+    return { ...answerOf(asked), key, asked }
+  }
+
+  const pushedOf = (event: H3Event, asked: Item, tables: readonly string[]): PushedQuery => {
+    const key = keyFor(asked, event)
+    return { key, scope: asked.scope, tables, run: () => crowd(key, { ...asked, since: undefined }) }
+  }
+
+  /** A pass for the channel, to join it or to stay: whoever would be let in to the answer gets one. The query does not run for it. */
+  async function answerPass(event: H3Event, query: Query, item: string, tables: readonly string[]): Promise<Response> {
+    await renewSession(event)
+    const asked = await letIn(event, query)
+    const seconds = { seconds: STAY_SECONDS, joinSeconds: JOIN_SECONDS }
+    const pass = await passFor(asked.user.id, item, pushedOf(event, asked, tables), seconds)
+    return new Response(null, { status: 204, headers: pass === undefined ? {} : { [JOIN_HEADER]: pass } })
   }
 
   return defineHandler((event) =>
     refuseUnstorable(event, async () => {
       givePlaceBack(event)
       const query = parsed(event, parser)
-      const { key, answer, state } = await (event.req.headers.has(REREAD_HEADER) ? answerCrowd : answerPerson)(
+      const { pushedOn } = options
+      const wanted = event.req.headers.get(JOIN_HEADER)
+      if (pushedOn && wanted !== null) {
+        /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- no answer but a pass, and only `client/index.ts` asks so */
+        return (await answerPass(event, query, wanted, pushedOn)) as unknown as Shared & Own
+      }
+      const { key, asked, answer, state } = await (event.req.headers.has(REREAD_HEADER) ? answerCrowd : answerPerson)(
         event,
         query,
       )
       noteReader(key, event.context.user!.id)
       event.res.headers.append('server-timing', timingOf(key, true))
+      if (state === undefined) return answer
+      const channel = pushedOn && channelFor(pushedOf(event, asked, pushedOn), state)
+      if (channel !== undefined) {
+        event.res.headers.set(CHANNEL_HEADER, `${channel} ${pushedOn!.join()}`)
+        event.res.headers.append('server-timing', `push;dur=${gapOfPushes(key).toFixed(0)}`)
+      }
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the text of the same answer, or what leads to it */
-      return state === undefined ? answer : (answerFrom(event, state) as unknown as Shared & Own)
+      return answerFrom(event, state) as unknown as Shared & Own
     }),
   )
 }

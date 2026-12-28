@@ -8,6 +8,8 @@ export const REST_MS = 100
 const PRICES = 4
 /** What an answer costs besides the query, in bytes and in the processor: 1,500 readers are answered once a second. */
 const READER_MS = 0.67
+/** A push is one message, and only its bytes are for each of them: 1,500 get three of them a second at most. */
+const PUSHED_MS = 0.2
 /** All the readers of a query together keep about so many connections busy. */
 const CONNECTIONS = 3
 /** A dearer query waits in a line of its own: a few reports would hold every connection of the marks, and each list behind them. */
@@ -62,6 +64,9 @@ export const isDear = (key: string): boolean => (priceOf(key) ?? 0) > DEAR_MS
 
 /** How far apart the runs of one query start. */
 export const gapOf = (key: string): number => Math.max(REST_MS, PRICES * (priceOf(key) ?? 0))
+
+/** The same when each run is sent to all the readers. */
+export const gapOfPushes = (key: string): number => Math.max(gapOf(key), PUSHED_MS * readersOf(key))
 
 /** How long a tab rests after a read. `isShared`: one run answers all who wait; else each of them costs a run. */
 export function restOf(key: string, isShared: boolean): number {

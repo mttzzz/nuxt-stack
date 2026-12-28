@@ -15,8 +15,9 @@ import {
 } from '../../src/access/server/index.ts'
 import { listRead } from '../../src/lists/index.ts'
 import { createPostgresClient } from '../../src/postgres/client.ts'
-import { REREAD_HEADER, STATE_HEADER } from '../../src/realtime/protocol.ts'
+import { type Push, REREAD_HEADER, STATE_HEADER } from '../../src/realtime/protocol.ts'
 import { defineLiveRead, nameIn } from '../../src/realtime/read/index.ts'
+import { hear, startPushes, stopPushes } from '../../src/realtime/read/push.ts'
 import { startStats } from '../../src/realtime/stats.ts'
 import { openTestDatabase } from '../jobs/database.ts'
 import { startFakeGate } from './server-gate.ts'
@@ -530,6 +531,76 @@ test('three who wait for a run do not hold the places it waits for itself', asyn
   gate.resolve()
   expect((await live).map(({ status }) => status)).toEqual(Array.from({ length: 50 }, () => 200))
   await Promise.all(line)
+})
+
+test('under a stream of changes the runs rest, and a tab that reads for itself gets a state that the pushes go on from', async () => {
+  const names = Array.from({ length: 12 }, (_, id) => `n${String(id)}`)
+  for (const id of names) people.set(id, { id, team: 'north', permissions: ['view'] })
+  const sent: Push[] = []
+  startPushes({
+    isWatched: () => true,
+    async deliver(messages) {
+      for (const { frame } of messages) sent.push((frame as { d: Push }).d)
+    },
+    call: async () => ({ is: 'silent', why: 'test' }) as never,
+  })
+  let runs = 0
+  const ask = serve(
+    defineLiveRead({
+      db,
+      access: view,
+      scope: ({ user }) => teamOf(user),
+      pushedOn: ['rows'],
+      async read({ scope, db: tx }) {
+        runs += 1
+        const team = eq(rows.team, nameIn(scope))
+        return { rows: await tx.select().from(rows).where(team).orderBy(rows.id) }
+      },
+    }),
+  )
+  const stateNow = async (name: string) =>
+    (await ask(name, { state: 'none' })).response.headers.get(STATE_HEADER)!.split(' ')[1]!
+  await Promise.all(names.map(stateNow))
+  await stateNow('n0')
+  await Bun.sleep(150)
+
+  runs = 0
+  const read: Promise<string>[] = []
+  const startedAt = performance.now()
+  for (let n = 1; n <= 40; n += 1) {
+    await database.client`update rows set n = ${1000 + n} where id = 1`
+    hear([{ to: ['group/north'], frame: { t: 'rows' } }])
+    if (n % 7 === 0) read.push(stateNow(names[n % 12]!))
+    await Bun.sleep(20)
+  }
+  const states = await Promise.all(read)
+  await Bun.sleep(250)
+  /* A hundred ms apart. */
+  expect(runs).toBeLessThanOrEqual((performance.now() - startedAt) / 100 + 1)
+  const pushed = new Set(sent.map(({ to }) => to))
+  expect(states.filter((state) => !pushed.has(state))).toEqual([])
+  expect(sent.at(-1)!.to).toBe(await stateNow('n1'))
+  await stopPushes()
+})
+
+test('the scope of a pushed query does not see the parameters: the channel would not refuse what it refuses', async () => {
+  const read = async () => ({ rows: [] })
+  const query = z.object({ team: z.string() })
+  const careless = serve(
+    defineLiveRead({
+      db,
+      access: view,
+      query,
+      scope: ({ query: { team } }) => `group/${team}`,
+      pushedOn: ['rows'],
+      read,
+    }),
+  )
+  expect((await careless('anna', { query: '?team=north' })).status).toBe(500)
+  const right = serve(
+    defineLiveRead({ db, access: view, query, scope: ({ user }) => teamOf(user), pushedOn: ['rows'], read }),
+  )
+  expect((await right('anna', { query: '?team=north' })).status).toBe(200)
 })
 
 describe('what is told of it', () => {

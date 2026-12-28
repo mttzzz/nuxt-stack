@@ -34,6 +34,8 @@ export interface Kept {
   /** A difference that has come in a message. `true`: the next read of the query is answered from here, without a request; `false`: nothing
    *  has changed here, and the query is to be read. */
   push: (query: Query, difference: Difference) => boolean
+  /** The same when the server has said that the state is still this one. */
+  confirm: (query: Query, name: string) => boolean
 }
 
 export function createKept(): Kept {
@@ -57,6 +59,14 @@ export function createKept(): Kept {
         const next = state && applied(state, difference)
         if (!next) continue
         keep(query, url, { name: next.name, state: next })
+        pushed.set(query, url)
+        return true
+      }
+      return false
+    },
+    confirm(query, name) {
+      for (const [url, former] of answers.get(query) ?? []) {
+        if (former?.name !== name) continue
         pushed.set(query, url)
         return true
       }

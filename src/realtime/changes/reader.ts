@@ -4,12 +4,13 @@ import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { type AnyRelations, sql } from 'drizzle-orm'
 import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
 
+import { isFields } from '../../errors/fields.ts'
 import { rootCauseMessage } from '../../postgres/root-cause.ts'
 import { createLogger } from '../../sentry/runtime/logger.ts'
 import { createLogThrottle } from '../../sentry/runtime/utils/log-throttle.ts'
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
 import { CALL_MS, PASS_HELD_MS, PASS_MS } from '../patience.ts'
-import { isOpenItems } from '../protocol.ts'
+import { type Frame, isOpenItems } from '../protocol.ts'
 import { count, observe } from '../stats.ts'
 import type { LabelsOf } from '../sums.ts'
 import { spareIdOf } from './bulk.ts'
@@ -42,6 +43,9 @@ const CIRCLES_PER_S = 800
 const AHEAD_MS = 3_000
 /* A message to everybody, or to whoever has a record open, costs by those who hear it, and that is not known here. */
 const CROWD = 200
+
+/* A mark names so many transactions, more are named by the last of them. */
+const PLACES_MAX = 8
 
 /* Told rows are kept from one turn to the next, for the cursors in the memory of the pods. A cursor older than a turn is not followed up:
    everybody is asked to read again. */
@@ -96,6 +100,18 @@ const linesUnseenBy = (cursor: ReturnType<typeof sql>, spares: string) => sql`(
   ))::text from lines
 )`
 
+/* `../place.ts` says what for. */
+/** Where the database stands for this very statement. */
+export const HERE = sql`${server} || ':' || pg_current_snapshot()::text`
+/* The transactions of the pass, by table. */
+const placesOf = (cursor: ReturnType<typeof sql>) => sql`(
+  select json_object_agg(tab, place)::text from (
+    select tab, ${server} || ':' || case when count(*) <= ${sql.raw(String(PLACES_MAX))} then string_agg(tx::text, ',')
+      else '<' || (array_agg(tx::text order by tx desc))[1] end as place
+    from (select distinct tab, tx from (select tab, tx from ${unseenBy(cursor)} order by tx) as ordered) as each group by tab
+  ) as told
+)`
+
 const priceOf = (messages: readonly ChangesMessage[]): number =>
   messages
     .flatMap(({ to }) => to)
@@ -127,6 +143,8 @@ export interface ChangesOptions<List extends Tables> {
 type Publish = NonNullable<ChangesOptions<Tables>['publish']>
 
 export type OnRows = (ids: readonly string[] | undefined) => void
+/** What has changed, as it is told to the tabs; `undefined`: something has been missed, anything may have changed. */
+export type OnTold = (messages: readonly ChangesMessage[] | undefined) => void
 
 export interface Changes<Name extends string = string> {
   start: () => void
@@ -138,6 +156,8 @@ export interface Changes<Name extends string = string> {
   wake: () => void
   /** Rows of the table have changed, on this very pod, whoever changed them: for what it keeps in its memory. Without ids: any row. */
   onRows: (table: Name, run: OnRows) => void
+  /** The same of all tables at once, by their circles. */
+  onTold: (run: OnTold) => void
   /** The handlers of `onRows` on this pod have run for everything committed before the call. Rejects when the database does not answer. */
   caughtUp: () => Promise<void>
   /** Says in the metrics how the log and its reader are. */
@@ -170,6 +190,8 @@ interface Look {
 }
 
 interface Pass {
+  /** The transactions of each table, as JSON. */
+  places: string | null
   isForeign: boolean
   isMoved: boolean
   /** The place is lost: another server, or nobody has read for longer than a turn. */
@@ -179,13 +201,19 @@ interface Pass {
   lines: string | null
 }
 
+/* What is wrong with the circles is said once, by the pod that tells the tabs. */
+const silent = (): void => {}
+
+const placed = (frame: Frame, at: string | undefined): Frame =>
+  at === undefined ? frame : { t: frame.t, d: { ...('d' in frame && isFields(frame.d) && frame.d), at } }
+
 const parse = (lines: string | null): LogRow[] => {
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- made by `linesUnseenBy` */
   return lines === null ? [] : (JSON.parse(lines) as LogRow[])
 }
 
 /* postgres.js answers with the rows themselves. */
-async function rowOf<Row>(answer: PromiseLike<unknown>): Promise<Row | undefined> {
+export async function rowOf<Row>(answer: PromiseLike<unknown>): Promise<Row | undefined> {
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the shape is that of the query beside the call */
   return ((await answer) as Row[])[0]
 }
@@ -250,6 +278,9 @@ export function createChanges<List extends Tables>({
     Object.fromEntries(watchedOf(tables).flatMap(([name, entry]) => [[name, spareIdOf(entry)]])),
   )
   const listeners = new Map<string, OnRows[]>()
+  const hearers: OnTold[] = []
+  const isHeard = (): boolean => listeners.size > 0 || hearers.length > 0
+  const messagesOf = (lines: readonly LogRow[]): ChangesMessage[] => mergeChanges(tables, lines, everybody, notCircle)
   /* The cursor of `onRows`: what this very pod has seen. */
   let seen: { snapshot: string; server: string; at: number } | undefined
 
@@ -257,7 +288,8 @@ export function createChanges<List extends Tables>({
      as were lost, only its name tells that they are other transactions. */
   function tellPod({ snapshot, server: name, isAhead: isBeyond, lines }: Look): void {
     const isLost = seen?.server !== name || isBeyond || performance.now() - seen.at > TURN_MS
-    const changed = isLost ? undefined : idsByTable(tables, parse(lines))
+    const news = isLost ? undefined : parse(lines)
+    const changed = news && idsByTable(tables, news)
     seen = { snapshot, server: name, at: performance.now() }
     for (const [table, handlers] of listeners) {
       if (changed?.has(table) === false) continue
@@ -269,11 +301,14 @@ export function createChanges<List extends Tables>({
         }
       }
     }
+    if (hearers.length === 0 || news?.length === 0) return
+    const messages = news && mergeChanges(tables, news, silent, silent)
+    for (const hearer of hearers) hearer(messages)
   }
 
   /* The one query of an idle pod. */
   async function look(): Promise<Look> {
-    const own = sql`${listeners.size > 0 ? (seen?.snapshot ?? null) : null}::text::pg_snapshot`
+    const own = sql`${isHeard() ? (seen?.snapshot ?? null) : null}::text::pg_snapshot`
     const found = await rowOf<Look>(
       db.execute(sql`
         select (select true from ${unseenBy(sql`cursor`)} order by tx limit 1) is not null as "isNew",
@@ -287,7 +322,7 @@ export function createChanges<List extends Tables>({
         from ${reader} limit 1`),
     )
     if (found === undefined) throw new Error(`${READER} is empty`)
-    if (listeners.size > 0) tellPod(found)
+    if (isHeard()) tellPod(found)
     return found
   }
 
@@ -353,7 +388,8 @@ export function createChanges<List extends Tables>({
         rowOf<Pass>(
           tx.execute(sql`
             select "isForeign", "isMoved", "isLost", cursor::text as cursor, pg_current_snapshot()::text as snapshot,
-              case when not "isLost" then ${linesUnseenBy(sql`cursor`, spares)} end as lines
+              case when not "isLost" then ${linesUnseenBy(sql`cursor`, spares)} end as lines,
+              case when not "isLost" then ${placesOf(sql`cursor`)} end as places
             from (
               select cursor, ${isForeign} as "isForeign", reader.server <> ${server} as "isMoved",
                 ${isForeign} or reader.server <> ${server} or saved_at < now() - ${TURN}::interval as "isLost"
@@ -366,6 +402,8 @@ export function createChanges<List extends Tables>({
       const readAt = performance.now()
       fallen = []
       const lines = parse(found.lines)
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- made by `placesOf` */
+      const places = JSON.parse(found.places ?? '{}') as Partial<Record<string, string>>
       const written = new Map(lines.map(([tab, , times]) => [tab, times]))
       /* A pass that was told in part is repeated whole, by any pod. While the cursor stands a table is only written to more: its messages have
          the same keys if it was not, and new ones if it was. */
@@ -375,7 +413,11 @@ export function createChanges<List extends Tables>({
           .digest('base64url')
       const messages = found.isLost
         ? [{ to: ['all'] as const, frame: { t: '@resync' } as const, key: randomUUID() }]
-        : mergeChanges(tables, lines, everybody, notCircle).map((message) => ({ ...message, key: keyOf(message) }))
+        : messagesOf(lines).map(({ to, frame }) => ({
+            to,
+            frame: placed(frame, places[frame.t]),
+            key: keyOf({ to, frame }),
+          }))
       const ages = new Map(lines.map(([tab, , , age = 0]) => [tab, age]))
       const refused =
         messages.length > 0 ? await withDeadline(tell(messages, publishing, ages), PASS_MS) : new Set<string>()
@@ -532,8 +574,11 @@ export function createChanges<List extends Tables>({
     onRows(table, handler) {
       listeners.set(table, [...(listeners.get(table) ?? []), handler])
     },
+    onTold(hearer) {
+      hearers.push(hearer)
+    },
     async caughtUp() {
-      if (listeners.size > 0) await lookAnew()
+      if (isHeard()) await lookAnew()
     },
     measure,
   }

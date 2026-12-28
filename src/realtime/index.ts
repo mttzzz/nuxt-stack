@@ -10,8 +10,9 @@ import { type Changes, type ChangesDatabase, createChanges, type OnRows } from '
 import type { Tables } from './changes/tables.ts'
 import { gateFromEnv } from './gate-client.ts'
 import type { LivePart } from './part.ts'
-import { WAIT_MS } from './patience.ts'
+import { CALL_MS, WAIT_MS } from './patience.ts'
 import type { Circle, Frame } from './protocol.ts'
+import { hear, startPushes, stopPushes } from './read/push.ts'
 import type { RouteName } from './route-table.ts'
 import { createRoutes } from './routes.ts'
 import { createSender, logger } from './send.ts'
@@ -231,8 +232,7 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
 
     start(own = []) {
       const gate = gateFromEnv()
-      const isTold = gate !== undefined
-      if (isTold) stopStats = startStats(gate)
+      if (gate) stopStats = startStats(gate)
       else logger.info('живых сообщений нет: не задан REALTIME_GATE_URL')
       parts = own
       const all: Tables = Object.assign({}, tables, ...parts.map((part) => part.tables))
@@ -241,17 +241,25 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
       const reader = (changes = createChanges({
         tables: all,
         db: on,
-        publish: isTold ? (messages, ms, ages) => sender.deliver(messages, ms, ages) : undefined,
+        publish: gate ? (messages, ms, ages) => sender.deliver(messages, ms, ages) : undefined,
       }))
       for (const [table, run] of heard) changes.onRows(table, run)
       /* Without a gate too: the log of changes is cleaned, and the memory of the pod hears of them. */
       changes.start()
-      if (!isTold) return
+      if (!gate) return
       stopMeasuring = everyDelivery(() => reader.measure())
       void take(reader)
+      changes.onTold(hear)
+      startPushes({
+        isWatched: (table) => typeof all[table] === 'object',
+        /* Later than that the tabs have read. */
+        deliver: (messages) => sender.deliver(messages, CALL_MS),
+        call: (name, body) => sender.call(gate, name, body),
+      })
     },
 
     async stop() {
+      await stopPushes()
       await changes?.stop()
       stopMeasuring?.()
       await stopStats?.()

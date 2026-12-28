@@ -90,5 +90,5 @@ test('a portal whose drizzle stands on Bun.SQL is read just as well', async () =
   await until('the message', async () => (messages.length > 0 ? true : undefined))
   await changes.stop()
   await client.end()
-  expect(messages).toEqual([{ to: ['user/boris', 'group/nuxt-stack.voice'], frame: { t: CHAT } }])
+  expect(messages).toMatchObject([{ to: ['user/boris', 'group/nuxt-stack.voice'], frame: { t: CHAT } }])
 })
