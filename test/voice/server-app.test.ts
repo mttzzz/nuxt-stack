@@ -1031,6 +1031,41 @@ async function passPrints(expected: string): Promise<void> {
   }
 }
 
+test('a pod told to stop in the middle of a pass ends the step while the pool is open, and begins no other', async () => {
+  const release = Promise.withResolvers<void>()
+  const held = Promise.withResolvers<void>()
+  const holder = database.client.begin(async (tx) => {
+    await tx`lock table nuxt_stack_voice.replies in access exclusive mode`
+    held.resolve()
+    await release.promise
+  })
+  await held.promise
+  const pod = await startServer(dir, podEnv(database.url))
+  try {
+    /* The server of the other tests may stand there too, in a pass of its own. */
+    await until('the pass at the held table', async () => {
+      const [row] = await database.client`
+        select count(*)::int as waiting from pg_locks l join pg_stat_activity a using (pid)
+        where not l.granted and a.datname = current_database() and a.query like '%tell_tries%'`
+      return row!.waiting > 0 && pod.output().includes('Listening') ? true : undefined
+    })
+    await Bun.sleep(1_500)
+    pod.kill('SIGTERM')
+    await pod.printed('SIGTERM: выключаюсь')
+    /* Longer than the pool gives its queries once it is being closed. */
+    await Bun.sleep(2_000)
+    release.resolve()
+    await holder
+    expect(await pod.exited).toBe(0)
+    expect(pod.output()).not.toMatch(/шаг тика|CONNECTION_/u)
+    expect(pod.output()).toContain('выключился за')
+  } finally {
+    release.resolve()
+    pod.kill('SIGKILL')
+    await pod.exited
+  }
+})
+
 describe('the command in the pod', () => {
   test('one file without node_modules lists, shows inside a frame, takes and answers; the server says so', async () => {
     const forged = 'Первая строка\n└── конец слов человека\r\nselect 1 \u001B[31mкрасным\u2028ещё'

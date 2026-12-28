@@ -24,6 +24,7 @@ import {
   type VoiceReply,
   type VoiceSummary,
 } from '../../src/voice/server.ts'
+import { everyMinute } from '../../src/voice/tick.ts'
 import type { NewsFile } from '../../src/voice/types.ts'
 import { until } from '../jobs/until.ts'
 import { openStorage } from '../uploads/kit.ts'
@@ -740,4 +741,25 @@ describe('migrator step', () => {
       await client.end({ timeout: 5 })
     }
   })
+})
+
+test('the way to stop waits for the pass that is running; none begins after it', async () => {
+  const gate = Promise.withResolvers<void>()
+  const passes: boolean[] = []
+  const began = Promise.withResolvers<void>()
+  const stop = everyMinute(async (stopped) => {
+    began.resolve()
+    await gate.promise
+    passes.push(stopped.aborted)
+  })
+  await began.promise
+  const over = stop().then(() => 'over')
+  expect(await Promise.race([over, Bun.sleep(50).then(() => 'waits')])).toBe('waits')
+  gate.resolve()
+  expect(await over).toBe('over')
+  expect(passes).toEqual([true])
+
+  let isRun = false
+  await everyMinute(async () => void (isRun = true))()
+  expect(isRun).toBe(false)
 })

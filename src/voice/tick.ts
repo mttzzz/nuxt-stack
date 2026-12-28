@@ -201,27 +201,32 @@ async function signalStep({ db, changed }: VoiceOptions): Promise<void> {
   await signal(changed, [...new Set([...acted, ...heard].map(({ person }) => person)), 'team'])
 }
 
-/** One pass: each step on its own, a failure of one stops no other. `collect` removes the files nobody keeps. */
+/** One pass: each step on its own, a failure of one stops no other. `collect` removes the files nobody keeps. Once `stopped` no further
+ *  step begins, and a step cut short by the closing of the pool is no error: another pod takes it up within a minute. */
 export async function tick<Db extends VoiceDatabase>(
   options: VoiceOptions<Db>,
   collect: (() => Promise<unknown>) | undefined,
+  stopped?: AbortSignal,
 ): Promise<void> {
   /* `tell` gets the transaction of the project's own database: the steps only hand it on. */
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- and `tell` gets back the very transaction of that database
   const loose = options as unknown as VoiceOptions
   const steps = [tellStep, doneStep, remindStep, signalStep, ...(collect ? [collect] : [])]
   for (const step of steps) {
+    if (stopped?.aborted) return
     try {
       // oxlint-disable-next-line no-await-in-loop -- the steps take turns on the pool
       await quiet(() => step(loose))
     } catch (error) {
-      logger.error('шаг тика не выполнен', error)
+      if (stopped?.aborted) logger.info('шаг тика оборван выключением', { code: codeOf(error) })
+      else logger.error('шаг тика не выполнен', error)
     }
   }
 }
 
-/** Runs `run` shortly after the start and then a minute after each pass has ended. Returns the way to stop. */
-export function everyMinute(run: () => Promise<void>): () => void {
+/** Runs `run` shortly after the start and then a minute after each pass has ended. Returns the way to stop: no new pass begins, and the
+ *  promise waits for the step that is running, so that the pool is not closed under it. */
+export function everyMinute(run: (stopped: AbortSignal) => Promise<void>): () => Promise<void> {
   const stop = new AbortController()
   async function loop(): Promise<void> {
     for (let delay = FIRST_MS; ; delay = EVERY_MS) {
@@ -229,10 +234,13 @@ export function everyMinute(run: () => Promise<void>): () => void {
       // oxlint-disable-next-line no-await-in-loop -- the passes follow one another
       await sleep(delay, undefined, { signal: stop.signal, ref: false })
       // oxlint-disable-next-line no-await-in-loop
-      await run()
+      await run(stop.signal)
     }
   }
   /* The one rejection is the stop itself: `run` does not throw. */
-  loop().catch(() => undefined)
-  return () => stop.abort()
+  const over = loop().catch(() => undefined)
+  return () => {
+    stop.abort()
+    return over
+  }
 }

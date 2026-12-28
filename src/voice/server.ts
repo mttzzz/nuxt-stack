@@ -58,8 +58,8 @@ export interface Voice<Db extends VoiceDatabase = VoiceDatabase> {
   /** The module's: the handler of each route. */
   routes: Record<RouteName, EventHandler>
   /** The module's: one pass of the tick, and the tick itself, once a minute; `start` returns the way to stop it. */
-  tick: () => Promise<void>
-  start: () => () => void
+  tick: (stopped?: AbortSignal) => Promise<void>
+  start: () => () => Promise<void>
 }
 
 /**
@@ -116,7 +116,7 @@ export function defineVoice<Db extends VoiceDatabase>(options: VoiceOptions<Db>)
   }
 
   const collect = () => (uploads && storage.isConfigured() ? uploads.collect() : Promise.resolve())
-  const pass = () => tick(options, uploads && collect)
+  const pass = (stopped?: AbortSignal) => tick(options, uploads && collect, stopped)
 
   return {
     summary,

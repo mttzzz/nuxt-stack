@@ -13,5 +13,6 @@ export default definePlugin((app) => {
   /* A dev server, a test and a prerender tell nobody anything. */
   if (import.meta.prerender || !isDeployed(process.env)) return
   const stop = voice.start()
-  app.hooks.hook('close', stop)
+  /* Awaited by the shutdown before it closes the project's pool. */
+  app.hooks.hook('shutdown', ({ waitUntil }) => waitUntil(stop()))
 })

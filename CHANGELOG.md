@@ -9,6 +9,8 @@
   focus goes to the tile.
 - `docs/profile.md`, «Devices»: the function of `readStateOf` as it was shown, `failureText` for every error, silenced the strip in an outage,
   and nothing read the list again. Whoever calls `failureText` for an outage of a section: see the example.
+- `/voice`: a pod told to stop in the middle of its minute tick ends the step before the pool is closed. The tick used to go on and
+  sent «voice: запрос к базе не выполнен (CONNECTION_ENDED)» to Sentry, in the name of the build that was leaving.
 - The guard `deployWorkflows` asks about the folder of `stack.voice.news` too: where the filter of paths leaves it out, an entry pushed alone
   goes nowhere, and nothing says so. Red: add the folder to `paths` or take it out of `paths-ignore`.
 - The test stand builds anew when a file in `changelog` changes; it used to serve the former words of the news. `buildInputs: ['changelog']` may go.
