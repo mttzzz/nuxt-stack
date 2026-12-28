@@ -33,8 +33,8 @@ export function channelOf(portal: string, circle: Circle): string {
 /** The way back, for the tab: a channel of its own portal is a circle again. */
 export function circleOf(channel: string): Circle | undefined {
   if (channel.startsWith('all:')) return 'all'
-  const [, kind, name] = /^([a-z]+):[\da-z-]+\.(.+)$/u.exec(channel) ?? []
-  const circle = `${kind ?? ''}/${name ?? ''}`
+  const found = /^(?<kind>[a-z]+):[\da-z-]+\.(?<name>.+)$/u.exec(channel)?.groups
+  const circle = `${found?.kind ?? ''}/${found?.name ?? ''}`
   return isCircle(circle) ? circle : undefined
 }
 
