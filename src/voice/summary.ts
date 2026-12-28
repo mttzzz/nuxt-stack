@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { rememberSaid } from '../errors/said.ts'
 import { voiceKeys } from './every-page.ts'
-import { compareVersions, type NewsCard, type VoiceSummary } from './types.ts'
+import { compareVersions, LIVE, type NewsCard, type VoiceSummary } from './types.ts'
 
 /* Nuxt puts its `$fetch` into `globalThis`; the package has neither its auto-import nor its type. */
 type Fetch = <T>(
@@ -30,7 +30,7 @@ export function useVoiceSummary() {
     queryFn: ({ signal }) => request<VoiceSummary>('/api/voice', { signal }),
     staleTime: SUMMARY_STALE_MS,
     /* A menu without its dots is no reason for the strip over the page. */
-    meta: { ownFailure: true, live: 'a dot in the menu, read again when it is drawn' },
+    meta: { ownFailure: true, live: [LIVE.messages, LIVE.seen] },
   })
 }
 

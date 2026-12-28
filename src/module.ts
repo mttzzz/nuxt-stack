@@ -124,7 +124,11 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.voice) setupVoice(options.voice, options.sentry ? options.sentry.project : undefined, nuxt)
     if (options.avatars) setupAvatars(nuxt)
     if (options.telegram) setupTelegram(nuxt)
-    if (options.realtime) setupRealtime(nuxt)
+    if (options.realtime)
+      setupRealtime(
+        nuxt,
+        (['voice', 'telegram'] as const).filter((part) => options[part]),
+      )
   },
 })
 

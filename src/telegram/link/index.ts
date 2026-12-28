@@ -3,6 +3,8 @@
 
 import type { EventHandler } from 'nitro/h3'
 
+import type { LivePart } from '../../realtime/part.ts'
+import { tables } from './live.ts'
 import type { TelegramDatabase, TelegramLinkOptions } from './options.ts'
 import type { RouteName } from './route-table.ts'
 import { createRoutes } from './routes.ts'
@@ -26,6 +28,8 @@ export interface TelegramLink<Db extends TelegramDatabase = TelegramDatabase>
   served: Store<Db>['served']
   /** The module's: the handler of each route. */
   routes: Record<RouteName, EventHandler>
+  /** The module's: what `stack.realtime` tells the tabs of. */
+  live: LivePart
 }
 
 /**
@@ -36,7 +40,13 @@ export interface TelegramLink<Db extends TelegramDatabase = TelegramDatabase>
  *       bot: () => ({ token: config.telegramToken, name: 'my_portal_bot', site: 'https://example.com' }),
  *     })
  */
-export function defineTelegramLink<Db extends TelegramDatabase>(options: TelegramLinkOptions<Db>): TelegramLink<Db> {
+export function defineTelegramLink<Db extends TelegramDatabase>(given: TelegramLinkOptions<Db>): TelegramLink<Db> {
+  let isTold = false
+  const options: TelegramLinkOptions<Db> = {
+    ...given,
+    /* Told twice, a tab would read twice. */
+    changed: (person) => (isTold ? undefined : given.changed?.(person)),
+  }
   const sender = createSender(options)
   const store = createStore(options, sender)
   const webhook = createWebhook(options, sender, store)
@@ -54,5 +64,12 @@ export function defineTelegramLink<Db extends TelegramDatabase>(options: Telegra
     register,
     served,
     routes: createRoutes(options, sender, store, webhook),
+    live: {
+      tables,
+      db: given.db,
+      taken: () => {
+        isTold = true
+      },
+    },
   }
 }

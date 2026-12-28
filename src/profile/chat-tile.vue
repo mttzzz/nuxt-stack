@@ -11,7 +11,7 @@ import { title, write } from '#nuxt-stack/voice/chat'
 import { quoteWords } from '../voice/chat.ts'
 import { openVoice, request, useVoiceSummary, voiceKeys } from '../voice/client.ts'
 import { dayOf, pillWords, timeWords } from '../voice/dates.ts'
-import type { VoiceMessage } from '../voice/types.ts'
+import { LIVE, type VoiceMessage } from '../voice/types.ts'
 import { SendArrowIcon } from './board-icons.ts'
 import ProfileButton from './button.vue'
 import ChatFrame from './chat-frame.vue'
@@ -30,7 +30,7 @@ const summary = useVoiceSummary()
 const messages = useQuery({
   queryKey: voiceKeys.messages,
   queryFn: ({ signal }) => request<VoiceMessage[]>('/api/voice/messages', { signal }),
-  meta: { ownFailure: true, live: 'the chat asks by itself while it is open' },
+  meta: { ownFailure: true, live: [LIVE.messages] },
 })
 
 /* A server that keeps silent is not waited for without a word. */

@@ -30,7 +30,11 @@ const {
   person?: string | undefined
   feed: string
 }>()
-const emit = defineEmits<{ changed: [message: InboxMessage] }>()
+const emit = defineEmits<{
+  changed: [message: InboxMessage]
+  /** An answer is being written: the message stays, though somebody else takes it meanwhile. */
+  writing: [message: InboxMessage]
+}>()
 
 const { icons } = useAppConfig().ui
 const answers = useVoiceAnswers()
@@ -86,6 +90,7 @@ async function open(): Promise<void> {
   seen.value = draft?.seen ?? message.replies.map(({ id }) => id)
   answerFailure.value = undefined
   isWriting.value = true
+  emit('writing', message)
   await nextTick()
   field.value?.textareaRef?.focus()
 }

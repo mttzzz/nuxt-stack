@@ -5,6 +5,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { EventHandler } from 'nitro/h3'
 
 import { allows, type SessionUser } from '../access/index.ts'
+import type { LivePart } from '../realtime/part.ts'
 import { createUploads } from '../uploads/index.ts'
 import { fileRule } from '../uploads/rules.ts'
 import { openLaunch, windowOf } from './announcements.ts'
@@ -17,6 +18,7 @@ import {
   type VoiceDatabase,
   type VoiceOptions,
 } from './core.ts'
+import { tables, TEAM } from './live.ts'
 import { forgetPerson, movePerson } from './persons.ts'
 import type { RouteName } from './route-table.ts'
 import { createRoutes } from './routes.ts'
@@ -60,6 +62,8 @@ export interface Voice<Db extends VoiceDatabase = VoiceDatabase> {
   /** The module's: one pass of the tick, and the tick itself, once a minute; `start` returns the way to stop it. */
   tick: (stopped?: AbortSignal) => Promise<void>
   start: () => () => Promise<void>
+  /** The module's: what `stack.realtime` tells the tabs of. */
+  live: LivePart
 }
 
 /**
@@ -67,7 +71,13 @@ export interface Voice<Db extends VoiceDatabase = VoiceDatabase> {
  *
  *     export default defineVoice({ db, team: 'Команда портала', people, answers: answerPeople, storage, tell })
  */
-export function defineVoice<Db extends VoiceDatabase>(options: VoiceOptions<Db>): Voice<Db> {
+export function defineVoice<Db extends VoiceDatabase>(given: VoiceOptions<Db>): Voice<Db> {
+  let isTold = false
+  const options: VoiceOptions<Db> = {
+    ...given,
+    /* Told twice, a tab would read twice. */
+    changed: (personIds) => (isTold ? undefined : given.changed?.(personIds)),
+  }
   const { db, team, answers, audiences, storage } = options
   const uploads =
     storage &&
@@ -110,6 +120,7 @@ export function defineVoice<Db extends VoiceDatabase>(options: VoiceOptions<Db>)
         ...(announcement && { announcement }),
         team,
         person,
+        ...(isTold && { isTold }),
         isVisit: typeof session.impersonatedBy === 'string',
       }
     })
@@ -129,5 +140,13 @@ export function defineVoice<Db extends VoiceDatabase>(options: VoiceOptions<Db>)
     routes: createRoutes({ options, uploads, summary }),
     tick: pass,
     start: () => everyMinute(pass),
+    live: {
+      tables,
+      db,
+      circlesOf: ({ user }) => (allows(answers, user) ? [TEAM] : []),
+      taken: () => {
+        isTold = true
+      },
+    },
   }
 }

@@ -11,8 +11,9 @@ import { UAlert, UEmpty, UIcon, UInput, USkeleton, UTabs } from '#components'
 import { createFailureText, isOutage } from '../errors/index.ts'
 import { SayIcon } from '../icons.ts'
 import { readAfterWrite } from '../query/index.ts'
+import { useRealtimeState } from '../realtime/client/state.ts'
 import { useVoiceSummary, voiceKeys } from './client.ts'
-import { useReachEnd, useVoiceInbox } from './data.ts'
+import { readInboxMessage, useReachEnd, useVoiceInbox } from './data.ts'
 import { SearchIcon } from './icons.ts'
 import InboxItem from './inbox-item.vue'
 import type { InboxMessage, InboxPage, VoiceState } from './types.ts'
@@ -99,8 +100,24 @@ const rows = computed(() => {
   return kept.length ? [...listed.value, ...kept].toSorted((one, other) => other.id - one.id) : listed.value
 })
 
-function changed(message: InboxMessage): void {
+function keep(message: InboxMessage): void {
   acted.value = new Map(acted.value).set(message.id, message)
+}
+/* The list has been read again because something has changed: what is kept beside it is read by itself, a transcript may have come. */
+const realtime = useRealtimeState()
+watch(inbox.dataUpdatedAt, async () => {
+  if (realtime.value.is !== 'live') return
+  const known = new Set(listed.value?.map(({ id }) => id))
+  const kept = [...acted.value.keys()].filter((id) => !known.has(id))
+  await Promise.all(
+    kept.map(async (id) => {
+      const now = await readInboxMessage(id).catch(() => undefined)
+      if (now && acted.value.has(id)) keep(now)
+    }),
+  )
+})
+function changed(message: InboxMessage): void {
+  keep(message)
   /* Another tab read before the write would show the message where it no longer is. */
   client.removeQueries({ queryKey: voiceKeys.inbox, type: 'inactive' })
   client.setQueriesData<InfiniteData<InboxPage>>(
@@ -185,6 +202,7 @@ useReachEnd(() => end.value, inbox)
             :person="summary.data.value?.person"
             :feed="feed"
             @changed="changed"
+            @writing="keep"
           />
         </ul>
 

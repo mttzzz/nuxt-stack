@@ -13,6 +13,8 @@ export interface MigrationStep {
   name: string
   /** Before migrations: an exception stops the rollout before any table has changed. */
   before?: (url: string, log: Log) => Promise<void>
+  /** Runs after every other step, wherever it stands in the list. */
+  isLast?: boolean
   /** After migrations. The client is a single connection; the step opens transactions itself. */
   run: (client: postgres.Sql, log: Log) => Promise<void>
 }
@@ -77,7 +79,8 @@ export async function migrate({
       await Array.fromAsync(steps, (step) => step.before?.(url, logOf(step)))
       await applyDrizzle(drizzle({ client }), { migrationsFolder: drizzleFolder })
       log('миграции drizzle применены')
-      await Array.fromAsync(steps, (step) => step.run(client, logOf(step)))
+      const ordered = steps.toSorted((one, other) => Number(one.isLast ?? false) - Number(other.isLast ?? false))
+      await Array.fromAsync(ordered, (step) => step.run(client, logOf(step)))
     })
     await after?.(client, log)
   } finally {

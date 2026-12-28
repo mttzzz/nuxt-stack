@@ -8,7 +8,7 @@ import { computed, type MaybeRefOrGetter, onScopeDispose, toValue, watch } from 
 import { timeoutSignal } from '../errors/index.ts'
 import { useOperation } from '../operations/client.ts'
 import { voiceKeys } from './client.ts'
-import type { InboxMessage, InboxPage, NewsPage, VoiceLaunch, VoiceState } from './types.ts'
+import { type InboxMessage, type InboxPage, LIVE, type NewsPage, type VoiceLaunch, type VoiceState } from './types.ts'
 
 interface Options {
   method?: string
@@ -68,7 +68,7 @@ export function useVoiceInbox(selection: MaybeRefOrGetter<InboxSelection>) {
     },
     initialPageParam: 0,
     getNextPageParam: (last) => last.next,
-    meta: { live: 'read whenever the desk is opened' },
+    meta: { live: [LIVE.messages] },
   })
 }
 

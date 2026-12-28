@@ -153,6 +153,8 @@ export interface VoiceSummary {
   team?: string
   /** The id of the signed-in person: the tab keeps drafts per person. */
   person?: string
+  /** The server tells of every change by a live message: a tab whose connection is up does not ask by itself. */
+  isTold?: boolean
   /** An «enter as» visit: the tab says why nothing can be sent and marks nothing. */
   isVisit?: boolean
 }
@@ -198,6 +200,9 @@ export interface SentFile {
   key: string
   recording?: VoiceRecording
 }
+
+/** The words by which live messages name what the reads of this part are made of (`meta.live`). No table of a project can be called so. */
+export const LIVE = { messages: 'nuxt-stack/voice', seen: 'nuxt-stack/voice-seen' } as const
 
 /* Shared limits: the field in the tab counts by the same numbers the server checks. */
 /** At most so many entries stand in the card of the menu. */

@@ -5,6 +5,8 @@ import type postgres from 'postgres'
 
 import type { MigrationStep } from '../../migrate/index.ts'
 import { isLockTimeout } from '../../postgres/sql-state.ts'
+import { tables as telegramTables } from '../../telegram/link/live.ts'
+import { tables as voiceTables } from '../../voice/live.ts'
 import { LOG, READER, SCHEMA_NAME } from './schema.ts'
 import { type Tables, type Watched, watchedOf } from './tables.ts'
 import { addressOf, bodyOf, createFunction, functionOf, TRIGGERS } from './triggers.ts'
@@ -50,28 +52,40 @@ async function refuseUnknown(client: postgres.Sql, watched: readonly (readonly [
       select array_agg(attname::text) from pg_attribute
       where attrelid = to_regclass(address) and attnum > 0 and not attisdropped
     ) as names
-    from unnest(${watched.map(([, entry]) => addressOf(entry))}::text[]) as address`
+    from unnest(${watched.map(([, entry]) => addressOf(entry.table))}::text[]) as address`
   const columnsOf = new Map(found.map(({ address, names }) => [address, names]))
   const lost = watched.flatMap(([name, entry]) => {
-    const known = columnsOf.get(addressOf(entry))
-    if (!known) return [`${name}: the database has no table ${addressOf(entry)}`]
+    const known = columnsOf.get(addressOf(entry.table))
+    if (!known) return [`${name}: the database has no table ${addressOf(entry.table)}`]
     return Object.values(getColumns(entry.table))
       .filter((column) => !known.includes(column.name))
-      .map((column) => `${name}: the table ${addressOf(entry)} has no column "${column.name}"`)
+      .map((column) => `${name}: the table ${addressOf(entry.table)} has no column "${column.name}"`)
   })
   if (lost.length > 0) throw new Error(`the watched tables are not what the schema says:\n${lost.join('\n')}`)
 }
 
+/* Whoever uses a part of the package has its schema: its tables are watched without being named. */
+async function partsOf(client: postgres.Sql): Promise<[string, Watched][]> {
+  const own = [...watchedOf(voiceTables), ...watchedOf(telegramTables)]
+  const found = await client<Array<{ address: string }>>`
+    select address from unnest(${own.map(([, { table }]) => addressOf(table))}::text[]) as address
+    where to_regclass(address) is not null`
+  const known = new Set(found.map(({ address }) => address))
+  return own.filter(([, { table }]) => known.has(addressOf(table)))
+}
+
 /**
  * Migrator step: brings the triggers of the watched tables to `tables`, the same list as in `defineRealtime`; without a difference it
- * changes nothing and says nothing. `appRole` is the role of the pods when it is not the migrator's. Whoever else writes into a watched
+ * changes nothing and says nothing. The tables of `/voice` and `/telegram/link` join it by themselves. `appRole` is the role of the pods when it is not the migrator's. Whoever else writes into a watched
  * table needs no rights here: the triggers act for the migrator.
  */
-export function realtimeSchema({ tables, appRole }: { tables: Tables; appRole?: string }): MigrationStep {
+export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appRole?: string } = {}): MigrationStep {
   return {
     name: 'realtime',
+    /* The parts it watches are installed by steps of their own. */
+    isLast: true,
     async run(client, log) {
-      const watched = watchedOf(tables)
+      const watched = [...watchedOf(tables), ...(await partsOf(client))]
       await refuseUnknown(client, watched)
       const [found] = await client<Array<{ installed: boolean }>>`select to_regclass(${LOG}) is not null as installed`
       if (found?.installed !== true) {
@@ -99,7 +113,7 @@ export function realtimeSchema({ tables, appRole }: { tables: Tables; appRole?: 
         where pronamespace = ${SCHEMA_NAME}::regnamespace`
       const ids = await client<Array<{ name: string; tab: string }>>`
         select name, to_regclass(address)::oid::text as tab
-        from unnest(${watched.map(([name]) => name)}::text[], ${watched.map(([, entry]) => addressOf(entry))}::text[])
+        from unnest(${watched.map(([name]) => name)}::text[], ${watched.map(([, entry]) => addressOf(entry.table))}::text[])
           as wanted (name, address)`
       const tabOf = new Map(ids.map(({ name, tab }) => [name, tab]))
 
@@ -115,7 +129,7 @@ export function realtimeSchema({ tables, appRole }: { tables: Tables; appRole?: 
         // oxlint-disable-next-line no-await-in-loop -- one after another on purpose
         await patiently(
           client,
-          missing.map((trigger) => trigger.create(name, addressOf(entry))),
+          missing.map((trigger) => trigger.create(name, addressOf(entry.table))),
         )
         log(`${name} is watched`)
       }

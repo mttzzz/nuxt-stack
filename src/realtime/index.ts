@@ -6,9 +6,10 @@ import type { EventHandler } from 'nitro/h3'
 import type { SessionUser } from '../access/index.ts'
 import type { RequestSession } from '../access/server/index.ts'
 import { withDeadline } from '../server/deadline.ts'
-import { type ChangesDatabase, createChanges, type OnRows } from './changes/index.ts'
+import { type Changes, type ChangesDatabase, createChanges, type OnRows } from './changes/index.ts'
 import type { Tables } from './changes/tables.ts'
 import { gateFromEnv } from './gate-client.ts'
+import type { LivePart } from './part.ts'
 import { type Circle, type Frame, isCircle } from './protocol.ts'
 import type { RouteName } from './route-table.ts'
 import { createRoutes } from './routes.ts'
@@ -87,8 +88,8 @@ export interface Realtime<Topics extends object = Record<string, object>, ToAll 
   onRows: (table: string, run: OnRows) => void
   /** Everything told so far has left, or is said in the log to be lost. A step of the graceful shutdown before the pools. */
   idle: () => Promise<void>
-  /** The module's: checks the settings and starts reading the changes of tables with the server. */
-  start: () => void
+  /** The module's: checks the settings and starts reading the changes of tables with the server, those of the package's own parts too. */
+  start: (parts?: readonly LivePart[]) => void
   /** The module's: no more changes are read; waits for the reading under way. */
   stop: () => Promise<void>
   /** The module's: the handler of each route. */
@@ -109,16 +110,34 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
 ): Realtime<Topics, ToAll> {
   const { circles, items = {}, toAll = {}, tables, db } = options
   const sender = createSender()
-  const changes = tables && db && createChanges({ tables, db, publish: (messages) => sender.deliver(messages) })
+  const waiting: Parameters<Changes['onRows']>[] = []
+  let parts: readonly LivePart[] = []
+  let changes: Changes | undefined
 
   const circlesOf: CirclesOf = async (visitor) => [
     ...new Set<Circle>([
       'all',
       `user/${visitor.user.id}`,
       `session/${visitor.session.id}`,
+      ...parts.flatMap((part) => part.circlesOf?.(visitor) ?? []),
       ...((await circles?.(visitor)) ?? []),
     ]),
   ]
+
+  /* A part whose changes nobody would tell goes on as in a portal without live messages. */
+  async function take(reader: Changes): Promise<void> {
+    try {
+      const missing = new Set(await reader.missing())
+      if (missing.size > 0) {
+        logger.error('об изменениях этих таблиц никто не услышит: в миграторе нужен шаг realtimeSchema', {
+          tables: [...missing],
+        })
+      }
+      for (const part of parts) if (!Object.keys(part.tables).some((name) => missing.has(name))) part.taken()
+    } catch (error) {
+      logger.error('триггеры таблиц не проверены', { error: error instanceof Error ? error.name : typeof error })
+    }
+  }
 
   return {
     async tell(to, topic, ...[data, { key } = {}]) {
@@ -169,13 +188,22 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
       /* A name with a mistake in it would never be heard of. */
       if (typeof tables?.[table] !== 'object')
         throw new Error(`[nuxt-stack] onRows: таблица ${table} не под наблюдением`)
-      changes?.onRows(table, run)
+      if (changes) changes.onRows(table, run)
+      else waiting.push([table, run])
     },
 
-    start() {
-      if (!gateFromEnv()) logger.info('живых сообщений нет: не задан REALTIME_GATE_URL')
+    start(own = []) {
+      const isTold = gateFromEnv() !== undefined
+      if (!isTold) logger.info('живых сообщений нет: не задан REALTIME_GATE_URL')
+      parts = own
+      const all: Tables = Object.assign({}, tables, ...parts.map((part) => part.tables))
+      const on = db ?? parts[0]?.db
+      if (!on) return
+      changes = createChanges({ tables: all, db: on, publish: (messages) => sender.deliver(messages) })
+      for (const [table, run] of waiting) changes.onRows(table, run)
       /* Without a gate too: the log of changes is cleaned, and the memory of the pod hears of them. */
-      changes?.start()
+      changes.start()
+      if (isTold) void take(changes)
     },
 
     async stop() {
