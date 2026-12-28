@@ -1,5 +1,5 @@
 /* ONE RUN FOR ALL WHO WAIT. A change that a thousand tabs hear of is a thousand equal reads: they wait for one run of the query together,
-   with one statement for their sessions and one for what is personal in the answers. `./line.ts` says why the answer is never old. */
+   with two statements for their sessions and one for what is personal in the answers. `./line.ts` says why the answer is never old. */
 
 import { sql } from 'drizzle-orm'
 import {

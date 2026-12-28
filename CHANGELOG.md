@@ -11,7 +11,7 @@
   the whole answer as before. It works under the wrappers of `/access`, which also answer every `GET` with `Server-Timing` (`run`, `rest`).
 - **A live query is read at once after a change,** and under a stream of them rests as long as the pod says. Reads dearer than 200 ms wait their turn apart, so no
   list waits behind a report.
-- **`/realtime/read`: `defineLiveRead`.** Readers of one list share a run of its query, with their sessions and personal fields in one statement each. With it:
+- **`/realtime/read`: `defineLiveRead`.** Readers of one list share a run of its query, their sessions are read with two statements for all and their personal fields with one. With it:
   `listRead` of `/lists`, `sessionsTogether` of `/better-auth`, `defineSessionPlugin({ readMany })`.
 - **Rows sent by the server, an option (`pushedOn` of `defineLiveRead`)** for one or two boards that many people look at with the same rows: after a change the pod
   sends the difference and nobody reads. Rows then travel in messages, so a right that is taken away is cut in under 0.3 s by `realtime.move`, and only within a
