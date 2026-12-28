@@ -656,6 +656,20 @@ export const relations = defineRelations({ orders, items }, (r) => ({
   items: { order: r.one.orders({ from: r.items.orderId, to: r.orders.id }) },
 }))
 `,
+  'server/realtime-tables.ts': `import { defineTables, watch } from '@mttzzz/nuxt-stack/realtime/changes'
+
+import { items, orders } from './db/schema'
+import { users } from './db/users'
+
+export const tables = defineTables({
+  /* Orders are on every page: { all of them }. */
+  orders: watch(orders, ['id', 'status'], (row) => [\`item/orders/\${row.id}\`, \`group/\${row.status}\`]),
+  items: watch(items, ['orderId'], (row) => [\`item/orders/\${row.orderId}\`]),
+  'users': watch(users, ['email'], () => ['all']),
+  admins: 'changed by a command, with a new rollout',
+  contacts: 'nobody looks at it live: { not a brace }',
+})
+`,
   'server/api/health/ready.get.ts': `import { defineHandler } from 'nitro'\n\nexport default defineHandler(() => ({ status: 'ready' }))\n`,
   'server/api/orders/index.get.ts': `/* Список заказов. */\nexport { ordersList as default } from '~~/server/modules/orders'\n`,
   'server/api/orders/[id]/index.get.ts': `export { ordersList as default } from '~~/server/modules/orders'\n`,

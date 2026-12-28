@@ -30,6 +30,7 @@ import {
 } from './interface.ts'
 import { laneBucketsGuard, laneContractGuard, laneResetGuard } from './lane.ts'
 import { formatConfigGuard, lintConfigGuard } from './lint-config.ts'
+import { liveTablesGuard } from './live-tables.ts'
 import { migrationsGuard } from './migrations.ts'
 import { clientDataGuard, routeShapeGuard, serverModulesGuard } from './modules.ts'
 import { pgBossOnlyGuard, searchGuard, selfHostedFontsGuard, sentryIgnoreGuard } from './nuxt-config.ts'
@@ -74,6 +75,7 @@ export * from './imgproxy.ts'
 export * from './interface.ts'
 export * from './lane.ts'
 export * from './lint-config.ts'
+export * from './live-tables.ts'
 export * from './migrations.ts'
 export * from './modules.ts'
 export * from './nuxt-config.ts'
@@ -120,6 +122,7 @@ export const STANDARD_GUARDS = {
   laneReset: laneResetGuard,
   lintConfig: lintConfigGuard,
   listSearch: listSearchGuard,
+  liveTables: liveTablesGuard,
   lockedCommits: lockedCommitsGuard,
   manifestReload: manifestReloadGuard,
   migrationJob: migrationJobGuard,

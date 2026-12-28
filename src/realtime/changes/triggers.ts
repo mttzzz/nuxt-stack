@@ -20,8 +20,9 @@ const NOISE = new Set(['updated_at', 'updatedAt'])
 /* A value of these may be long, and the comparison stops at the first difference: the short ones first. */
 const LONG = /^(?:text|jsonb?|bytea|xml)\b|\[\]$/iu
 
-/* The driver writes the name of the options into the body too: with them the text of the body tells everything about the function. */
-const OPTIONS = `security definer set search_path = '' set lock_timeout = '1s'`
+/* Written into the body as a comment too: the text of the body, which the migrator compares, then tells everything about the function.
+   Compiling the plan of a statement of ten thousand rows takes ten times as long as running it. */
+const OPTIONS = `security definer set search_path = '' set lock_timeout = '1s' set jit = off`
 
 /* As JSON has it, or as text: `numeric` and `bigint` would lose digits. */
 const isPlain = (dataType: string): boolean => /^(?:number|boolean)\b/u.test(dataType)

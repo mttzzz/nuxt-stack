@@ -26,6 +26,7 @@ setDefaultTimeout(60_000)
 let database: TestDatabase
 let neighbour: TestDatabase
 const pods: { changes: Changes; client: postgres.Sql }[] = []
+let doomed: Bun.Subprocess<'ignore', 'pipe', 'inherit'> | undefined
 let told: ChangesMessage[] = []
 let queries = 0
 
@@ -72,6 +73,7 @@ beforeEach(async () => {
   told = []
 })
 afterEach(async () => {
+  doomed?.kill('SIGKILL')
   await Promise.all(pods.splice(0).map(({ changes, client }) => changes.stop().then(() => client.end())))
 })
 
@@ -152,7 +154,7 @@ describe('nothing is lost, nothing is invented', () => {
   })
 
   test('a pod killed while it tells: another one repeats the pass', async () => {
-    const doomed = Bun.spawn(['bun', join(import.meta.dir, 'changes-pod.ts'), database.url], { stdout: 'pipe' })
+    doomed = Bun.spawn(['bun', join(import.meta.dir, 'changes-pod.ts'), database.url], { stdout: 'pipe' })
     await other`insert into claims (id, partner_id) values (1, 1)`
     const { value } = await doomed.stdout.getReader().read()
     expect(new TextDecoder().decode(value)).toContain('"ids":["1"]')
@@ -200,6 +202,25 @@ describe('the log', () => {
     expect(idsTold()).toEqual(['1', '2'])
   })
 
+  test('the gate is silent for longer than a turn: the log does not grow without an end, everybody reads again when it is back', async () => {
+    let isDown = true
+    pod((messages) => (isDown ? Promise.reject(new Error('503')) : take(messages)))
+    await other`insert into claims (id, partner_id) values (1, 1)`
+    const old = (): Promise<unknown> =>
+      database.client`update nuxt_stack_realtime.reader set saved_at = least(saved_at, now() - interval '11 minutes'), turned_at = now() - interval '11 minutes'`
+    await old()
+    await until('a turn', async () => {
+      const [row] = await other`select turned_at > now() - interval '1 minute' as done from nuxt_stack_realtime.reader`
+      return row.done ? true : undefined
+    })
+    await old()
+    await until('the log is empty', async () => ((await lines()) === 0 ? true : undefined))
+    expect(told).toEqual([])
+    isDown = false
+    await hears(1)
+    expect(told).toEqual([{ to: ['all'], frame: { t: '@resync' } }])
+  })
+
   test('nobody has read for longer than a turn: everybody reads again, once', async () => {
     await other`insert into claims (id, partner_id) values (1, 1)`
     await database.client`update nuxt_stack_realtime.reader set saved_at = now() - interval '1 hour', turned_at = now() - interval '1 hour'`
@@ -220,7 +241,7 @@ describe('the log', () => {
     pod()
     await hears(1)
     expect(told).toEqual([{ to: ['all'], frame: { t: '@resync' } }])
-    expect(await lines()).toBe(0)
+    await until('the log is empty', async () => ((await lines()) === 0 ? true : undefined))
     await other`insert into claims (id, partner_id) values (2, 1)`
     await hears(2)
     expect(idsTold()).toEqual(['2'])
@@ -228,7 +249,7 @@ describe('the log', () => {
 })
 
 describe('the pod itself', () => {
-  test('its own write is told at once, inside a transaction after its end; the queries of the reader wake nobody', async () => {
+  test('its own write is told at once, inside a transaction after its end; an idle pod asks four times a second', async () => {
     pod()
     const db = drizzle({ client: pods[0]!.client })
     await Bun.sleep(400)
