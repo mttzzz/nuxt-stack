@@ -16,6 +16,7 @@
   "client": {
     "token": { "issuer": "realtime-gate", "audience": "centrifugo" },
     "disallow_anonymous_connection_tokens": true,
+    "ping_interval": "15s",
     "stale_close_delay": "15s",
     "channel_limit": 256,
     "connection_limit": 5000,

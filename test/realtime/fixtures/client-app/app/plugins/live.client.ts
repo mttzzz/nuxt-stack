@@ -16,6 +16,7 @@ import type { Topics } from '../../shared/topics'
 /* What the test sees and does in the page. */
 const probe = {
   applied: [] as number[],
+  rang: [] as number[],
   states: [] as string[],
   notices: [] as string[],
   phase: () => realtimeSteps().at(-1)?.phase,
@@ -58,10 +59,12 @@ export default defineNuxtPlugin((nuxtApp) => {
   provideRealtime<Topics>(
     {
       notice: {
-        apply(_client, { id }) {
+        apply(client, { id, unread }) {
           if (id === probe.poison) throw new Error('poison')
           probe.applied.push(id)
+          if (unread !== undefined) client.setQueryData(['notices'], { version: unread })
         },
+        ring: ({ id }) => probe.rang.push(id),
       },
     },
     { url: new URLSearchParams(location.search).get('at') ?? undefined },

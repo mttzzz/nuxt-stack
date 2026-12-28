@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
 import { type Life, type Phase, watchLife } from '../../src/realtime/client/life.ts'
+import type { PlaceEvents } from '../../src/realtime/client/place.ts'
 import { startPage } from './client-page.ts'
 
 const HOUR = 3_600_000
+const MINUTE = 60_000
 const PROBE_MS = 5000
 
 let page: ReturnType<typeof startPage>
@@ -14,15 +16,17 @@ let phases: Phase[]
 let backs: string[]
 let heardAt: number
 let triedAt: number
+/** Another life of the same page, in a browser that has locks. */
+let begin: (placeOf: Parameters<typeof watchLife>[3]) => Life
 
 const heard = () => {
   heardAt = page.clock.now()
   life.heard()
 }
-/** The server pings, as it does every 25 s. */
+/** The server pings, as it does every 15 s. */
 async function live(ms: number): Promise<void> {
-  for (let left = ms; left > 0; left -= 25_000) {
-    await page.pass(Math.min(left, 25_000))
+  for (let left = ms; left > 0; left -= 15_000) {
+    await page.pass(Math.min(left, 15_000))
     heard()
   }
 }
@@ -49,8 +53,19 @@ beforeEach(() => {
     heardAt: () => heardAt,
     triedAt: () => triedAt,
   }
-  life = watchLife(() => link, { step: ({ phase }) => phases.push(phase), back: (why) => backs.push(why) }, page.clock)
-  life.turned('on', 'websocket')
+  begin = (placeOf) => {
+    life?.stop()
+    phases.length = 0
+    life = watchLife(
+      () => link,
+      { step: ({ phase }) => phases.push(phase), back: (why) => backs.push(why) },
+      page.clock,
+      placeOf,
+    )
+    life.turned('on', 'websocket')
+    return life
+  }
+  begin(undefined)
 })
 afterEach(() => {
   life.stop()
@@ -143,7 +158,7 @@ describe('a return within the time of a ping: the server is asked', () => {
 test('silence is found without anybody coming', async () => {
   await live(60_000)
   expect(calls).toEqual([])
-  await page.pass(35_000)
+  await page.pass(25_000)
   expect(calls).toEqual(['restart'])
 })
 
@@ -184,4 +199,129 @@ test('a hidden tab is not woken', async () => {
   page.sleep(HOUR)
   await page.pass(60_000)
   expect(calls).toEqual([])
+})
+
+describe('one place for the tabs of a browser', () => {
+  let asked: string[]
+  let isMine: boolean
+  let events: PlaceEvents
+  beforeEach(() => {
+    asked = []
+    isMine = false
+    begin((given) => {
+      events = given
+      const ask = (what: string, next: boolean) => () => {
+        asked.push(what)
+        isMine = next
+      }
+      return {
+        isMine: () => isMine,
+        take: ask('take', true),
+        queue: ask('queue', false),
+        leave: ask('leave', false),
+      }
+    })
+  })
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, 'Notification')
+  })
+  const allowNotices = () => Object.assign(globalThis, { Notification: { permission: 'granted' } })
+  const lose = () => {
+    isMine = false
+    events.lost()
+  }
+  const win = () => {
+    isMine = true
+    events.won()
+  }
+
+  test('its holder stays connected out of sight, the others for a minute', async () => {
+    page.show(false)
+    await live(10 * MINUTE)
+    expect(calls).toEqual([])
+    lose()
+    expect(calls).toEqual(['pause'])
+    expect(phases.at(-1)).toBe('parked')
+
+    page.show(true)
+    expect(calls).toEqual(['pause', 'resume'])
+    life.turned('on', 'websocket')
+    page.show(false)
+    lose()
+    await live(MINUTE - 1000)
+    expect(calls).toHaveLength(2)
+    await live(2000)
+    expect(calls).toEqual(['pause', 'resume', 'pause'])
+  })
+
+  test('a tab that is seen keeps its connection without the place, and takes the place when it is turned to', async () => {
+    lose()
+    await live(10 * MINUTE)
+    expect(calls).toEqual([])
+    asked.length = 0
+    page.emit(page.window, 'focus')
+    expect(asked).toEqual(['take'])
+  })
+
+  test('no sign of a return wakes a tab that is out of sight', async () => {
+    page.show(false)
+    lose()
+    await live(2 * MINUTE)
+    for (const event of ['online', 'focus']) page.emit(page.window, event)
+    expect(calls).toEqual(['pause'])
+  })
+
+  test('a computer wakes up: the sign comes before the timer, and nothing is connected for a tab nobody sees', () => {
+    page.show(false)
+    lose()
+    page.sleep(HOUR)
+    page.emit(page.window, 'online')
+    expect(calls).toEqual(['pause'])
+  })
+
+  test('the connection of such a tab breaks after a sleep: the SDK does not bring it back', async () => {
+    page.show(false)
+    lose()
+    page.sleep(HOUR)
+    life.turned('connecting', 'transport closed')
+    await page.settle()
+    expect(calls).toEqual(['pause'])
+  })
+
+  test('where notices may be shown the tabs out of sight wait for the place, and who gets it connects', async () => {
+    page.show(false)
+    lose()
+    expect(asked).not.toContain('queue')
+
+    page.show(true)
+    allowNotices()
+    page.show(false)
+    lose()
+    expect(asked.at(-1)).toBe('queue')
+    await live(2 * MINUTE)
+    expect(calls).toEqual(['pause'])
+    win()
+    expect(calls).toEqual(['pause', 'resume'])
+  })
+
+  test.each(['freeze', 'pagehide'])('%s: the place is given back and not asked for before the return', (event) => {
+    allowNotices()
+    asked.length = 0
+    page.emit(event === 'freeze' ? page.document : page.window, event)
+    page.show(false)
+    expect(asked).toEqual(['leave'])
+    page.show(true)
+    expect(asked).toEqual(['leave', 'take'])
+    expect(calls).toEqual(['pause', 'resume'])
+  })
+
+  test('closed for good, it gives way to the others until it is connected again', () => {
+    asked.length = 0
+    life.turned('off', '3503 force disconnect')
+    page.show(false)
+    page.show(true)
+    expect(asked).toEqual(['leave'])
+    life.turned('connecting', 'connect called')
+    expect(asked).toEqual(['leave', 'take'])
+  })
 })

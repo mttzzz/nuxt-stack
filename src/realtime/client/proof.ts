@@ -18,6 +18,8 @@ export interface Proof {
   /** A message of the circle: where it stands. */
   heard: (circle: Circle, offset: number | undefined) => void
   left: (circle: Circle) => void
+  /** Which history of the circle its numbers are of. */
+  epochOf: (circle: Circle) => string | undefined
   seed: (positions: RealtimePositions) => void
   /** Reads that left after this moment lack nothing the circles have told; `undefined`: not known yet. */
   provenFrom: () => number | undefined
@@ -96,6 +98,7 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Clock = CLOC
       stands.delete(circle)
       unproven.delete(circle)
     },
+    epochOf: (circle) => stands.get(circle)?.epoch,
     seed(positions) {
       /* Of two reads the first one is the older. */
       seeds = { ...positions, ...seeds }
