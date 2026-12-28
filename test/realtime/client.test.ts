@@ -50,6 +50,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     stand.network.delayMs = 0
     stand.network.passStatus = undefined
     stand.network.itemStatus = undefined
+    stand.network.isCaptive = false
     stand.network.isPassSilent = false
     stand.network.areReadsDown = false
     await stand.set({ delays: {} })
@@ -414,6 +415,17 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const tab = await open({ isOn: false })
       await until(() => stand.network.asked.slice(from).includes('/api/realtime/token'), 'пропуск спрошен')
       stand.network.isPassSilent = false
+      await until(async () => (await tab.phase()) === 'live', 'соединение', 20_000)
+    })
+
+    test('a network that answers everything with its own page: tried again until the server itself speaks', async () => {
+      stand.network.isCaptive = true
+      const from = stand.network.asked.length
+      const tab = await open({ isOn: false })
+      await until(() => stand.network.asked.slice(from).includes('/api/realtime/token'), 'пропуск спрошен')
+      await Bun.sleep(500)
+      expect(await tab.phase()).toBe('dialing')
+      stand.network.isCaptive = false
       await until(async () => (await tab.phase()) === 'live', 'соединение', 20_000)
     })
 

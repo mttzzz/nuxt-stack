@@ -12,6 +12,7 @@ import {
   UnauthorizedError,
 } from 'centrifuge'
 
+import { isFields } from '../../errors/fields.ts'
 import { describeFailure, timeoutSignal } from '../../errors/index.ts'
 import { rememberSaid } from '../../errors/said.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
@@ -71,13 +72,15 @@ type Request = <T>(url: string, options: { method?: 'POST'; body?: object; signa
 /* Nuxt puts its `$fetch` into `globalThis`; the package has neither its auto-import nor its type. */
 const request: Request = (url, options) => (Reflect.get(globalThis, '$fetch') as Request)(url, options)
 
-async function ask<Pass>(path: string, item?: string): Promise<Pass> {
+async function ask<Pass extends RealtimePass>(path: string, item?: string): Promise<Pass> {
   try {
     const pass = await request<Pass | undefined>(`/api/realtime/${path}`, {
       ...(item !== undefined && { method: 'POST', body: { item } }),
       signal: timeoutSignal(PASS_MS),
     })
-    if (pass) return pass
+    if (isFields(pass) && typeof pass.token === 'string') return pass
+    /* The Wi-Fi of a hotel answers everything with a page of its own. The server has not spoken: asked again. */
+    if (pass !== undefined) throw new TypeError('the answer is no pass')
   } catch (error) {
     /* It is the tab that has asked, not the person: `watchSession` must not speak of it. */
     rememberSaid(error)
