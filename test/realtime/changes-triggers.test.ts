@@ -186,7 +186,25 @@ describe('a write never fails because of the log', () => {
     expect(warnings.at(-1)).toContain('the change is not told')
   })
 
-  test('the log is locked by somebody: a second or two, not for ever', async () => {
+  test('the log is not what the function was written for: the row is written all the same', async () => {
+    await client`alter table nuxt_stack_realtime.log rename column rows to lines`
+    await client`insert into claims (id, partner_id) values (1, 7)`
+    expect(await client`select id from claims`).toHaveLength(1)
+    expect(warnings.at(-1)).toContain('the change is not told')
+  })
+
+  test('a transaction of many statements takes one number: past 64 every reader of the server would look them up', async () => {
+    const numbers = await client.begin(async (sql) => {
+      const [before] = await sql`select pg_current_xact_id()::text::bigint as id`
+      for (let id = 1; id <= 20; id += 1) await sql`insert into claims (id, partner_id) values (${id}, 7)`
+      const [after] = await sql`select pg_snapshot_xmax(pg_current_snapshot())::text::bigint as id`
+      return Number(after!.id) - Number(before!.id)
+    })
+    expect(numbers).toBeLessThan(10)
+    expect(await told()).toHaveLength(20)
+  })
+
+  test('the log is locked by somebody: a second, not for ever', async () => {
     const locked = Promise.withResolvers<void>()
     const free = Promise.withResolvers<void>()
     const holder = database.client.begin(async (sql) => {
@@ -197,7 +215,7 @@ describe('a write never fails because of the log', () => {
     await locked.promise
     const startedAt = performance.now()
     await client`insert into claims (id, partner_id) values (1, 7)`
-    expect(performance.now() - startedAt).toBeLessThan(4000)
+    expect(performance.now() - startedAt).toBeLessThan(2000)
     free.resolve()
     await holder
     expect(await client`select id from claims`).toHaveLength(1)
