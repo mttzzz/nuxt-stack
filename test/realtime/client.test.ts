@@ -107,6 +107,20 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     return tab.reads()
   }
 
+  test('only live queries name a state', async () => {
+    const states: Record<string, string | undefined> = {}
+    const tab = await stand.openTab(browser, {
+      async prepare(page) {
+        page.on('request', (request) => {
+          const { name } = /\/api\/read\/(?<name>\w+)/u.exec(request.url())?.groups ?? {}
+          if (name !== undefined) states[name] ??= request.headers()['x-realtime-state'] ?? 'nothing'
+        })
+      },
+    })
+    contexts.push(tab.context)
+    expect(states).toEqual({ claims: 'none', user: 'none', shifts: 'none', notices: 'none', countries: 'nothing' })
+  })
+
   test('a read after a mark brings what has changed, and `queryFn` gets the whole answer', async () => {
     const rowsOf = (...changed: number[]) =>
       Array.from({ length: 20 }, (_, id) => ({

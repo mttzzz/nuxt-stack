@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test'
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test'
 
 import type { Query } from '@tanstack/vue-query'
 import { H3, type H3Event } from 'nitro/h3'
@@ -173,6 +173,50 @@ describe('a read that names its state', () => {
     expect([plain.headers.get(STATE_HEADER), await plain.text()]).toEqual([null, JSON.stringify(answer())])
     const post = await app.request('/api/x', { method: 'POST', headers: { [STATE_HEADER]: 'none' } })
     expect(post.headers.get(STATE_HEADER)).toBeNull()
+  })
+})
+
+describe('what the pod remembers', () => {
+  const ask = async (body: unknown, state: string): Promise<[way: string, name: string]> => {
+    const app = new H3({ silent: true }).all(
+      '/api/x',
+      defineAuthenticatedEventHandler(() => body),
+    )
+    const response = await app.request('/api/x', { headers: { [STATE_HEADER]: state } })
+    const [way = '', name = ''] = response.headers.get(STATE_HEADER)!.split(' ')
+    return [way, name]
+  }
+  const others = async (n: number, rows: number, from = 0) => {
+    for (let i = from; i < from + n; i += 1) await ask({ ...answer(0, rows), i }, 'none')
+  }
+
+  test('five thousand states: the one nobody has asked for longest is forgotten first', async () => {
+    const [, used] = await ask(answer(), 'none')
+    const [, unused] = await ask({ ...answer(), other: true }, 'none')
+    await others(4000, 5)
+    await ask(answer(), used)
+    await others(1500, 5, 4000)
+    expect(await ask(answer(1), used)).toEqual(['difference', expect.any(String)])
+    expect((await ask({ ...answer(1), other: true }, unused))[0]).toBe('whole')
+  })
+
+  test('a million rows in all', async () => {
+    const [, first] = await ask(answer(), 'none')
+    const rows = Array.from({ length: 50_000 }, (_, id) => ({ id }))
+    for (let i = 0; i < 21; i += 1) await ask({ i, rows }, 'none')
+    expect((await ask(answer(1), first))[0]).toBe('whole')
+  })
+
+  test('an hour', async () => {
+    const [, first] = await ask(answer(), 'none')
+    const now = performance.now()
+    const clock = spyOn(performance, 'now').mockImplementation(() => now + 61 * 60_000)
+    try {
+      await others(1, 5)
+      expect((await ask(answer(1), first))[0]).toBe('whole')
+    } finally {
+      clock.mockRestore()
+    }
   })
 })
 

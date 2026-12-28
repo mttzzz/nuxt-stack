@@ -66,10 +66,10 @@ export function answerFrom({ req, res }: H3Event, state: State): string | null {
 /* The endpoint speaks of its answer itself, or the answer is no JSON of ours. */
 const OWN_HEADERS = ['etag', 'content-type', 'content-encoding', 'content-disposition', 'last-modified']
 
-/** For the wrappers of `/access`: whatever is not a plain JSON answer to a read with a state passes as it is. */
+/** For the wrappers of `/access`, the answer to a `GET`: whatever is not a plain JSON answer to a read with a state passes as it is. */
 export function answerByState<Result>(event: H3Event, result: Result): Result {
   const { req, res } = event
-  if (req.method !== 'GET' || !req.headers.has(STATE_HEADER)) return result
+  if (!req.headers.has(STATE_HEADER)) return result
   if ((res.status ?? 200) !== 200 || OWN_HEADERS.some((name) => res.headers.has(name))) return result
   const state = stateOf(result)
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the tab turns it back into the `Result` it is typed by */

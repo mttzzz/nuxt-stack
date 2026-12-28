@@ -109,8 +109,7 @@ function wrapFetch(): void {
       /* An answer that has not changed still comes as an empty 304. */
       return original(input, { ...init, headers, cache: 'no-cache' })
     }
-    const method = init?.method ?? request?.method ?? 'GET'
-    return method.toUpperCase() === 'GET' && isLiveQuery(query) ? kept.read(query, href, send) : send()
+    return isLiveQuery(query) ? kept.read(query, href, send) : send()
   }
   globalThis.fetch = Object.assign(sent, original)
 }

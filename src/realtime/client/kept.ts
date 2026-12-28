@@ -55,7 +55,7 @@ export function createKept(): Kept {
   return {
     push(query, difference) {
       for (const [url, former] of answers.get(query) ?? []) {
-        const state = former?.name === difference.from ? stateBy(former) : undefined
+        const state = former && stateBy(former)
         const next = state && applied(state, difference)
         if (!next) continue
         keep(query, url, { name: next.name, state: next })

@@ -219,6 +219,7 @@ describe('what is no answer of ours', () => {
       { at, no: undefined, list: [at, undefined], rows: [{ at, no: undefined }] },
       [at],
       Array.of<unknown>(1).concat(Array(1)),
+      Array.of<unknown>({ a: 1 }).concat(Array(2)),
       {},
       [],
     ]) {
