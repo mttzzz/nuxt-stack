@@ -335,6 +335,20 @@ describe('a voice message', () => {
     await panel.getByText('Не видно, какие накладные подписаны.').waitFor({ timeout: 30_000 })
     await panel.getByText('расшифровано автоматически').waitFor()
 
+    /* The recording comes from the storage, another origin: the browser hides from the page why it was not taken. */
+    const loads: string[] = []
+    page.on('response', async (response) => {
+      const { url, headers } = { url: new URL(response.url()), headers: await response.allHeaders() }
+      if (response.request().resourceType() !== 'media') return
+      const said = response.status() < 300 || response.status() === 302 ? '' : await response.text().catch(String)
+      const { range = '-' } = response.request().headers()
+      loads.push(
+        `${String(response.status())} ${url.pathname} asked ${range} got ${headers['content-range'] ?? '-'} ${headers['content-type'] ?? '-'} ${said}`,
+      )
+    })
+    page.on('requestfailed', (request) => {
+      if (request.resourceType() === 'media') loads.push(`failed: ${request.failure()?.errorText ?? '?'}`)
+    })
     await panel.getByRole('button', { name: /^Слушать запись/u }).click()
     /* What has been played, not where it stands: at its end a recording goes back to the start. The rest says what was wrong. */
     const players = () =>
@@ -355,7 +369,10 @@ describe('a voice message', () => {
       await page.waitForTimeout(100)
       heard = await players()
     }
-    expect(heard).toContainEqual(expect.objectContaining({ isHeard: true }))
+    if (!heard.some(({ isHeard }) => isHeard)) {
+      const head = Buffer.from(sound.subarray(0, 400)).toString('base64')
+      throw new Error(`not heard: ${JSON.stringify({ heard, loads, bytes: sound.length, head }, undefined, 1)}`)
+    }
     await context.close()
   })
 })
