@@ -206,6 +206,26 @@ describe('the person', () => {
     expect(topics(tab)).toEqual(['new'])
   })
 
+  test('disconnected while the tab was away: it finds the word to drop its pass when it comes back', async () => {
+    const user = crypto.randomUUID()
+    const tab = await openTab(kit, { user, circles: [`user/${user}`] })
+    tab.client.disconnect()
+    expect(await ask(kit, 'disconnect', { user })).toEqual({ status: 200, body: { ok: true } })
+    tab.client.connect()
+    await until(() => tab.heard.length > 0, 'слово о пропуске')
+    expect(topics(tab)).toEqual(['@pass'])
+  })
+
+  test('disconnected with the tab open: the word comes before the break, for whoever keeps the pass', async () => {
+    const user = crypto.randomUUID()
+    const tab = await openTab(kit, { user, circles: [`user/${user}`] })
+    let heardAtBreak: string[] | undefined
+    tab.client.on('connecting', () => (heardAtBreak = topics(tab)))
+    await ask(kit, 'disconnect', { user })
+    await until(() => tab.passes() === 2 && tab.client.state === ('connected' as never), 'новый пропуск')
+    expect(heardAtBreak).toEqual(['@pass'])
+  })
+
   test('moved between circles without a break, on every node, and told to drop the pass', async () => {
     const user = crypto.randomUUID()
     const [before, after] = [own('group'), own('group')]

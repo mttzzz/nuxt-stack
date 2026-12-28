@@ -7,6 +7,7 @@ import { EXPIRED, withDeadline } from '../../server/deadline.ts'
 import { ATTEMPT_MS, GATE_MS } from '../patience.ts'
 import {
   channelOf,
+  CIRCLES_MAX,
   type Circle,
   type Frame,
   type GateCalls,
@@ -26,7 +27,6 @@ import type { Settings } from './settings.ts'
 const BODY_BYTES_MAX = 1024 * 1024
 const MESSAGES_MAX = 100
 /* Of all messages of a call together. */
-const CIRCLES_MAX = 1000
 /* Together with the open `item` they stay under `channel_limit` of `centrifugo.json`. */
 const JOINED_MAX = 200
 const TOPIC_MAX = 100
@@ -153,6 +153,12 @@ const encoded = (value: object): string => Buffer.from(JSON.stringify(value)).to
 const JWT_HEADER = encoded({ alg: 'HS256', typ: 'JWT' })
 
 export type Gate = ReturnType<typeof createGate>
+
+/** The pass in the hands of a tab is of the former circles. It stays in the history: a tab that was away comes back with it and finds the
+ *  word there. */
+const dropPass = (person: string) => ({
+  broadcast: { channels: [`user:${person}`], data: { t: '@pass' } satisfies Frame },
+})
 
 export function createGate(settings: Settings) {
   const { keys, pairs, tokenSecret } = settings
@@ -422,14 +428,12 @@ export function createGate(settings: Settings) {
       const left = circlesOf(leave, 'leave', JOINED_MAX)
       if (joined.some((circle) => circle.startsWith('item/'))) throw malformed('join: в «item» входит сама вкладка')
       take(portal, 'people', joined.length + left.length + 1)
-      const pass: Frame = { t: '@pass' }
       const replies = await centrifugo
         .batch(
           [
             ...joined.map((circle) => ({ subscribe: { user: person, channel: channelOf(portal, circle) } })),
             ...left.map((circle) => ({ unsubscribe: { user: person, channel: channelOf(portal, circle) } })),
-            /* It stays in the history too: a tab that was away comes back with the former pass and finds it there. */
-            { broadcast: { channels: [`user:${person}`], data: pass } },
+            dropPass(person),
           ],
           { isOrdered: true },
         )
@@ -472,8 +476,11 @@ export function createGate(settings: Settings) {
   }
 
   async function comeBack(person: string): Promise<void> {
-    const [reply] = await centrifugo.batch([{ disconnect: { user: person, disconnect: COME_BACK } }])
-    if (reply?.error !== undefined) throw new Unreachable('disconnect')
+    const replies = await centrifugo.batch(
+      [dropPass(person), { disconnect: { user: person, disconnect: COME_BACK } }],
+      { isOrdered: true },
+    )
+    if (replies.some((reply) => failureOf(reply) !== undefined)) throw new Unreachable('disconnect')
   }
 
   /** `POST /v1/<call>`. */

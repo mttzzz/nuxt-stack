@@ -11,7 +11,7 @@ import { withDeadline } from '../server/deadline.ts'
 import type { Fate } from './changes/merge.ts'
 import { callGate, FULL, type Gate, gateFromEnv, isBarred, type Reply } from './gate-client.ts'
 import { CALL_MS, DELIVER_MS, QUESTION_MS, WAIT_MS } from './patience.ts'
-import { type Circle, type Frame, type GateCalls, isCircle, MESSAGE_BYTES_MAX } from './protocol.ts'
+import { type Circle, CIRCLES_MAX, type Frame, type GateCalls, isCircle, MESSAGE_BYTES_MAX } from './protocol.ts'
 import { count } from './stats.ts'
 
 /* A burst of losses is paid at once; while the gate is silent the pause doubles up to the second number. */
@@ -26,7 +26,6 @@ const OWED_CIRCLES_MAX = 1_000
 const OWED_MARKS_MAX = 50
 /* What the gate takes in one call. */
 const CALL_MESSAGES = 100
-const CALL_CIRCLES = 1_000
 
 const RESYNC: Frame = { t: '@resync' }
 
@@ -59,12 +58,12 @@ const isToAll = ({ message: { to } }: Part): boolean => to.length === 1 && to[0]
 function callsOf(parts: readonly Part[]): Part[][] {
   const calls: Part[][] = []
   for (const group of [parts.filter((part) => isToAll(part)), parts.filter((part) => !isToAll(part))]) {
-    let circles = CALL_CIRCLES
+    let circles = CIRCLES_MAX
     for (const { at, message } of group) {
-      for (let from = 0; from < message.to.length; from += CALL_CIRCLES) {
-        const to = message.to.slice(from, from + CALL_CIRCLES)
+      for (let from = 0; from < message.to.length; from += CIRCLES_MAX) {
+        const to = message.to.slice(from, from + CIRCLES_MAX)
         circles += to.length
-        if (circles > CALL_CIRCLES || calls.at(-1)?.length === CALL_MESSAGES) {
+        if (circles > CIRCLES_MAX || calls.at(-1)?.length === CALL_MESSAGES) {
           calls.push([])
           circles = to.length
         }
