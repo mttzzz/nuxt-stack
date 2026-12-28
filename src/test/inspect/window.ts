@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Browser, BrowserContext, BrowserContextOptions, Page, Route } from '@playwright/test'
 
+import { REREAD_HEADER } from '../../realtime/protocol.ts'
 import type { Finding, PageApi } from './browser/api.ts'
 import { axeCode, browserCode, call } from './page.ts'
 import type { Photograph } from './pictures.ts'
@@ -56,6 +57,8 @@ export interface WindowOptions {
 export interface Heard {
   word: string
   ids: readonly string[] | undefined
+  /** Its place in the order of what the window has heard and what it has asked for because of that. */
+  at: number
 }
 
 export interface InspectWindow {
@@ -67,11 +70,14 @@ export interface InspectWindow {
   faults: Faults
   /** Messages about tables since the connection. */
   heard: Heard[]
+  /** Reads a message has caused: the tab marks them so. A read for any other reason is not here. */
+  caused: { url: string; at: number }[]
   /** The connection to the live messages is there. */
   isConnected: () => boolean
-  open: (path: string, options?: { isReady?: boolean }) => Promise<void>
-  /** Waits until the page settles. */
-  ready: () => Promise<void>
+  /** As `ready`; with `isReady: false` it waits for nothing and answers `false`. */
+  open: (path: string, options?: { isReady?: boolean }) => Promise<boolean>
+  /** Waits until the page settles; `false`: it has not in the time a page is given. */
+  ready: () => Promise<boolean>
   /** No request is waiting for a response. */
   isQuiet: () => boolean
   /**
@@ -166,6 +172,8 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
   })
 
   const heard: Heard[] = []
+  const caused: InspectWindow['caused'] = []
+  let order = 0
   let isConnected = false
   page.on('websocket', (socket) => {
     if (!new URL(socket.url()).pathname.endsWith('/connection/websocket')) return
@@ -174,7 +182,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
         const { connect, push }: ServerFrame = JSON.parse(line)
         if (connect) isConnected = true
         const frame = push?.pub?.data
-        if (frame?.t !== undefined) heard.push({ word: frame.t, ids: frame.d?.ids })
+        if (frame?.t !== undefined) heard.push({ word: frame.t, ids: frame.d?.ids, at: (order += 1) })
       }
     })
     socket.on('close', () => {
@@ -184,7 +192,11 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
 
   /* Both the answers of the API and the code of the page. */
   const waiting = new Set<unknown>()
-  page.on('request', (request) => void waiting.add(request))
+  page.on('request', (request) => {
+    /* A stream of events never ends. */
+    if (request.resourceType() !== 'eventsource') waiting.add(request)
+    if (request.headers()[REREAD_HEADER] !== undefined) caused.push({ url: request.url(), at: (order += 1) })
+  })
   page.on('requestfinished', (request) => void waiting.delete(request))
   page.on('requestfailed', (request) => void waiting.delete(request))
 
@@ -218,15 +230,17 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     await route.fulfill(body === undefined ? { response } : { response, json: stretch(body, data) })
   }
 
-  async function ready(): Promise<void> {
+  async function ready(): Promise<boolean> {
     const deadline = Date.now() + READY_MS
-    for (let calm = 0; calm < CALM_MS && Date.now() < deadline; calm += TICK_MS) {
+    let calm = 0
+    for (; calm < CALM_MS && Date.now() < deadline; calm += TICK_MS) {
       await delay(TICK_MS)
       const isCalm = waiting.size === 0 && (await call(page, 'isReady').catch(() => false))
       if (!isCalm) calm = -TICK_MS
     }
     await call(page, 'setTheme', theme)
     await call(page, 'finishAnimations')
+    return calm >= CALM_MS
   }
 
   /* Pictures of what has just been found, while it is still on the screen; a picture never fails a step. */
@@ -240,6 +254,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     complaints,
     faults: {},
     heard,
+    caused,
     isConnected: () => isConnected,
     ready,
     isQuiet: () => waiting.size === 0,
@@ -259,7 +274,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
       complaints.length = 0
       /* A page whose reads never answer will never get its load events. */
       await page.goto(path, { waitUntil: 'commit' })
-      if (isReady) await ready()
+      return isReady ? ready() : false
     },
     call: async <Name extends keyof PageApi>(
       name: Name,

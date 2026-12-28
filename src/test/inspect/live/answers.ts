@@ -36,16 +36,14 @@ export async function readStill(read: () => Promise<string[]>) {
   const bodies = first.map(parsed)
   const volatile = bodies.map((body, index) => differences(body, parsed(second[index]!)))
   return {
-    /** Nothing of any answer stays the same, or one could not be read. */
-    isBlind: first.includes('') || volatile.every((places) => places.has('')),
+    /** Nothing of any answer stays the same. */
+    isBlind: volatile.every((places) => places.has('')),
     /** The place of the answer that differs from the former one by more than it does by itself; -1: none does. */
     changedIn: (now: readonly string[]): number =>
-      now.findIndex(
-        (text, index) =>
-          text !== '' &&
-          [...differences(bodies[index], parsed(text))].some(
-            (place) => ![...volatile[index]!].some((own) => place === own || place.startsWith(`${own}.`)),
-          ),
+      now.findIndex((text, index) =>
+        [...differences(bodies[index], parsed(text))].some(
+          (place) => ![...volatile[index]!].some((own) => place === own || place.startsWith(`${own}.`)),
+        ),
       ),
   }
 }

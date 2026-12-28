@@ -36,7 +36,8 @@ beforeAll(async () => {
   })
   await mkdir(join(dir, 'node_modules/.bin'))
   await symlink(join(dir, 'node_modules/nuxt/bin/nuxt.mjs'), join(dir, 'node_modules/.bin/nuxt'))
-  await Bun.write(join(dir, '.env.test'), 'BETTER_AUTH_SECRET=dummy\n')
+  /* The messages reach the tabs late, as on a busy machine: nothing may be judged by the time that has passed. */
+  await Bun.write(join(dir, '.env.test'), 'BETTER_AUTH_SECRET=dummy\nNUXT_STACK_STAND_LATE_MS=500\n')
   env = { HOSTSTACK_DB_BASE: dbBase, FIXTURE_PORT: String(await freePort()) }
   holder = startCli(dir, ['test:server'], env)
   await holder.printed('preview ready')

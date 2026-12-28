@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query'
 
-const { data, dataUpdatedAt } = useLive('people', ['people'])
-/* A page that hears and does not read again. */
+const { data, dataUpdatedAt, refetch } = useLive('people', ['people'])
+/* A page that hears and does not read again: a mark does not reach its query. */
 const cache = useQueryClient().getQueryCache()
-let answers = 0
-watch(dataUpdatedAt, () => {
-  answers += 1
-  const query = cache.find({ queryKey: ['people'] })
-  if (answers === 2 && query) Object.assign(query, { invalidate() {}, fetch: async () => {} })
-})
+watch(
+  dataUpdatedAt,
+  () => Object.assign(cache.find({ queryKey: ['people'] })!, { invalidate() {}, isActive: () => false }),
+  { once: true },
+)
+/* And it reads by itself all the while: no such read is an answer to a change. */
+const timer = setInterval(() => void refetch({ cancelRefetch: false }), 1_000)
+onUnmounted(() => clearInterval(timer))
 </script>
 
 <template>

@@ -3,11 +3,13 @@
    - none of them is a table the project has said nobody hears of;
    - a changed row of each of them reaches the tab. Most rows only flicker, changed and put back in one transaction: every trigger tells
      of them, and nobody can see a difference. A row the tab has not heard of may be none of the person's business, so the server itself is
-     asked: the row is changed for a moment, and another answer to the same read means the person sees it and was not told. */
+     asked: the row is changed for a moment, and another answer to the same read means the person sees it and was not told.
+   A busy machine is slow at all of this, so no time that has passed is an answer: «the tab has not heard» is said after a later message
+   has reached it, and what could not be judged is a failure of the walk. */
 
 import type { Response } from '@playwright/test'
 
-import { STATE_HEADER } from '../../../realtime/protocol.ts'
+import { REREAD_HEADER, STATE_HEADER } from '../../../realtime/protocol.ts'
 import { checkout } from '../../guards/checkout.ts'
 import { excusedTables } from '../../guards/live-tables.ts'
 import type { TestStack } from '../../stack/index.ts'
@@ -23,11 +25,15 @@ import { readTables, type Table } from './tables.ts'
 
 /* The first screen is waited for, then the SDK, the pass and the connection. */
 const CONNECT_MS = 20_000
-/* From the server's word that it has told to the frame in the tab. */
-const FRAME_MS = 400
-const MARK_MS = 2_000
+/* From the server's word that it has told to the frame in the tab: a tab that gets nothing for so long is not listening. */
+const HEARD_MS = 30_000
+/* A read of the page on its way. */
+const QUIET_MS = 2_000
+/* From a message to the read it causes: the pod may ask a tab to rest before it reads the same again. */
+const READ_MS = 10_000
 /* Other tabs of the walk touch rows, and this page reads again because of them. */
-const ALONE_MS = 5_000
+const ALONE_MS = 30_000
+const UNTOLD = 'живые данные: сервер стенда не рассказывает об изменениях таблиц, смотрите его журнал'
 /* Rows asked about one at a time: where the messages do not name them, and where the tab has not heard. */
 const SINGLE_ROWS = 4
 const SILENT_ROWS = 3
@@ -49,6 +55,8 @@ interface Pair {
   asked: readonly Row[]
   /** Rows the tab was told of. */
   told: Set<Row>
+  /** When it heard of the first of them, in the order of the window. */
+  heardAt?: number
 }
 
 export interface LiveReport {
@@ -86,16 +94,22 @@ const wordOf = (part: LiveRead['live'][number]): string => (typeof part === 'str
 /** The key of a query, short enough for a line. */
 const nameOf = ({ key }: LiveRead): string => (key.length > 100 ? `${key.slice(0, 100)}…` : key)
 
-/** Has the tab heard of the row, and does the read name it? */
-const isToldOf = ({ heard }: InspectWindow, { live }: LiveRead, { table: { word }, id }: Row): boolean =>
-  heard.some(
-    (message) =>
-      message.word === word &&
-      (message.ids === undefined || id === undefined || message.ids.includes(id)) &&
-      live.some((part) =>
-        typeof part === 'string' ? part === word : part[0] === word && (id === undefined || part[1] === id),
-      ),
+/** Notes the row if the tab has heard of it and the read names it. */
+function noteTold({ heard }: InspectWindow, pair: Pair, row: Row): void {
+  const {
+    table: { word },
+    id,
+  } = row
+  const isNamed = pair.answer.read.live.some((part) =>
+    typeof part === 'string' ? part === word : part[0] === word && (id === undefined || part[1] === id),
   )
+  const message = heard.find(
+    (one) => one.word === word && (one.ids === undefined || id === undefined || one.ids.includes(id)),
+  )
+  if (!isNamed || message === undefined) return
+  pair.told.add(row)
+  pair.heardAt ??= message.at
+}
 
 /** `undefined`: the portal has no live messages, or its stand was not built by `defineTestStack`. */
 export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
@@ -115,19 +129,24 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
   /* A read of the menu is on every page: once for each role is enough. */
   const proven = new Set<string>()
 
-  /** Reads the query again by itself: whatever is requested meanwhile is its own. */
-  async function ask(window: InspectWindow, read: LiveRead): Promise<Answer> {
+  /** Reads the query again by itself: whatever is requested meanwhile is its own. `undefined`: it could not be had so. */
+  async function ask(window: InspectWindow, read: LiveRead): Promise<Answer | undefined> {
     const responses: Response[] = []
     const take = (response: Response): void => {
       if (response.headers()[ROUTE_HEADER] !== undefined) responses.push(response)
     }
     window.page.on('response', take)
-    await until(async () => {
+    const isAlone = await until(async () => {
       responses.length = 0
       return window.call('rereadAlone', read.hash)
     }, ALONE_MS)
-    await until(window.isQuiet, MARK_MS)
+    await until(window.isQuiet, QUIET_MS)
     window.page.off('response', take)
+    if (!isAlone) {
+      const why = `не перечитать отдельно от других чтений за ${ALONE_MS / 1000} с`
+      report.troubles.add(`живые данные: ${nameOf(read)} ${why} — не проверено`)
+      return undefined
+    }
     const shown = new Set<string>()
     const { request } = window.page.context()
     for (const response of responses) collect(await wholeAnswer(response, request).catch(() => undefined), shown)
@@ -167,7 +186,9 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     if (missing.length > 0 || silent.length > 0) {
       /* A read of somebody else at the same moment does not come twice. */
       const again = await ask(window, read)
-      const own = await madeOf({ routes: routes.intersection(again.routes) }, asked)
+      if (again?.routes.size === 0)
+        report.troubles.add(`живые данные: ${nameOf(read)} во второй раз не дошло до /api — не проверено`)
+      const own = await madeOf({ routes: routes.intersection(again?.routes ?? new Set()) }, asked)
       missing = missing.filter((word) => own.words.has(word))
       silent = silent.filter((name) => own.unheard.has(name))
     }
@@ -189,17 +210,20 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     return idle
   }
 
-  /** Touches the rows, and waits until the tab can have heard. `false`: nobody tells of changes. */
-  async function touch(window: InspectWindow, groups: readonly (readonly Row[])[], isEnough: () => boolean) {
-    window.heard.length = 0
-    const { tx, refused } = await rows.touch(groups)
-    for (const { word } of refused) report.notes.add(`${word}: ни один столбец не дал себя изменить, проверить нечем`)
-    if (tx === undefined) return true
-    if (!(await rows.isTold(tx))) {
-      report.troubles.add('живые данные: сервер стенда не рассказывает об изменениях таблиц, смотрите его журнал')
+  /**
+   * Has the tab got all that has been told so far? A mark is told after it and over the same connection, so it comes last. `false`: it
+   * cannot be known, and the report says so.
+   */
+  async function hasAll(window: InspectWindow): Promise<boolean> {
+    const mark = `nuxt_stack_mark_${crypto.randomUUID()}`
+    if (!(await rows.isTold(await rows.mark(mark)))) {
+      report.troubles.add(UNTOLD)
       return false
     }
-    await until(isEnough, FRAME_MS)
+    if (!(await until(() => window.heard.some(({ word }) => word === mark), HEARD_MS))) {
+      report.troubles.add(`живые данные: за ${HEARD_MS / 1000} с вкладка не получила сообщения сервера — не проверено`)
+      return false
+    }
     if (window.heard.some(({ word }) => word === '@resync') || !window.isConnected()) {
       report.troubles.add('живые данные: связь вкладки оборвалась во время проверки')
       return false
@@ -207,17 +231,26 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     return true
   }
 
-  async function hear(window: InspectWindow, pairs: readonly Pair[]): Promise<boolean> {
-    const note = (): boolean => {
-      for (const { answer, rows: own, told } of pairs) {
-        for (const row of own) if (isToldOf(window, answer.read, row)) told.add(row)
-      }
-      return pairs.every(({ rows: own, told }) => own.length === told.size)
+  /** Touches the rows; then `heard` has all that was told of it and nothing older. `false`: it cannot be judged. */
+  async function touch(window: InspectWindow, groups: readonly (readonly Row[])[]): Promise<boolean> {
+    window.heard.length = 0
+    const { tx, refused } = await rows.touch(groups)
+    for (const { word } of refused) report.notes.add(`${word}: ни один столбец не дал себя изменить, проверить нечем`)
+    if (tx === undefined) return true
+    /* The mark must go with a later pass than the rows: within one pass nothing says which is told first. */
+    if (!(await rows.isTold(tx))) {
+      report.troubles.add(UNTOLD)
+      return false
     }
+    return hasAll(window)
+  }
+
+  async function hear(window: InspectWindow, pairs: readonly Pair[]): Promise<boolean> {
     const groups = [...Map.groupBy(pairs, ({ table }) => table).values()].map((same) => [
       ...new Map(same.flatMap(({ rows: own }) => own.map((row) => [JSON.stringify(row.json), row] as const))).values(),
     ])
-    if (!(await touch(window, groups, note))) return false
+    if (!(await touch(window, groups))) return false
+    for (const pair of pairs) for (const row of pair.rows) noteTold(window, pair, row)
     /* A message that names no rows says nothing of which of them was heard: a row of each such table at a time. */
     const unnamed = new Set(window.heard.filter(({ ids }) => ids === undefined).map(({ word }) => word))
     const vague = pairs.filter(({ table, rows: own }) => unnamed.has(table.word) && own.length > 1)
@@ -235,18 +268,14 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
         if (first) queue.delete(first[0])
         return first ? [first] : []
       })
-      const isHeard = (key: string, { answer, asked, told }: Pair): boolean => {
-        const row = asked.find(({ json }) => JSON.stringify(json) === key)
-        if (row && isToldOf(window, answer.read, row)) told.add(row)
-        return row === undefined || told.has(row)
-      }
-      const isEnough = (): boolean =>
-        turns.every(([key, { table }]) =>
-          vague.filter((pair) => pair.table === table).every((pair) => isHeard(key, pair)),
-        )
       const single = turns.map(([, row]) => [row])
-      if (!(await touch(window, single, isEnough))) return false
-      isEnough()
+      if (!(await touch(window, single))) return false
+      for (const [key, { table }] of turns) {
+        for (const pair of vague.filter((one) => one.table === table)) {
+          const row = pair.asked.find(({ json }) => JSON.stringify(json) === key)
+          if (row) noteTold(window, pair, row)
+        }
+      }
     }
     return true
   }
@@ -260,8 +289,10 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     const answers = (): Promise<string[]> =>
       Promise.all(
         Array.from(answer.urls, async (url) => {
-          const response = await request.get(url)
-          return response.ok() ? await response.text() : ''
+          /* As a tab reads after a message: a pod that keeps rows in its memory has heard of the change by then. */
+          const response = await request.get(url, { headers: { [REREAD_HEADER]: '1' } })
+          if (!response.ok()) throw new Error(`${new URL(url).pathname} ответил ${response.status()} — не проверено`)
+          return response.text()
         }),
       )
     const still = await readStill(answers)
@@ -276,8 +307,8 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
         where = [...answer.urls][at] ?? ''
         return at !== -1
       })
-      /* The next one to touch must not hear of this. */
-      if (tx !== undefined) await rows.isTold(tx)
+      /* The mark of the next one must be told after this. */
+      if (tx !== undefined && !(await rows.isTold(tx))) report.troubles.add(UNTOLD)
       if (!by) continue
       const which = `${table.word}${row.id === undefined ? '' : ` ${row.id}`}, ${by.what}`
       const url = new URL(where)
@@ -306,10 +337,12 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     const answers: Answer[] = []
     for (const read of reads) {
       const answer = await ask(window, read)
+      if (answer === undefined) continue
       if (answer.routes.size > 0) answers.push(answer)
       else report.notes.add(`${nameOf(read)}: чтение не дошло до /api, из чего ответ — неизвестно`)
     }
-    const asked = (await askServer()) ?? {}
+    const asked = await askServer()
+    if (asked === undefined) throw new Error('сервер стенда не говорит, что он читал из базы, — не проверено')
 
     const named: { answer: Answer; table: Table | undefined }[] = []
     for (const answer of answers) {
@@ -332,15 +365,24 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
           }),
         )
       ).flat()
-      if (pairs.length === 0) return
-      const before = new Map((await window.call('liveReads')).map((read) => [read.hash, read.answers]))
+      /* What was told before this turn has arrived: the reads it caused are not reads of what follows. */
+      if (pairs.length === 0 || !(await hasAll(window))) return
+      window.caused.length = 0
       if (!(await hear(window, pairs))) return
-      const awaited = new Set(pairs.filter(({ told }) => told.size > 0).map(({ answer }) => answer.read.hash))
+      /* A query that has heard either knows its data are old and reads in its time, or has read because of a message since. A read for
+         any other reason (its own, a return to the tab, a restored connection) says nothing of that. */
       const deaf = async (): Promise<LiveRead[]> =>
         (await window.call('liveReads')).filter(
-          ({ hash, answers: now, isMarked }) => awaited.has(hash) && !isMarked && now <= (before.get(hash) ?? 0),
+          ({ hash, isMarked }) =>
+            !isMarked &&
+            pairs.some(
+              ({ answer, heardAt }) =>
+                answer.read.hash === hash &&
+                heardAt !== undefined &&
+                !window.caused.some(({ url, at }) => at > heardAt && answer.urls.has(url)),
+            ),
         )
-      await until(async () => (await deaf()).length === 0, MARK_MS)
+      await until(async () => (await deaf()).length === 0, READ_MS)
       for (const read of await deaf()) {
         report.seen.push({ page, finding: ofRequest('страница услышала, но не перечитала', nameOf(read)) })
       }
@@ -367,11 +409,15 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
               limits.stepMs,
               (async () => {
                 /* As a person goes from page to page: the connection stays. */
+                let isCalm: boolean
                 if (isOpen) {
                   await window.call('push', path)
-                  await window.ready()
-                } else await window.open(path)
+                  isCalm = await window.ready()
+                } else isCalm = await window.open(path)
                 isOpen = true
+                /* Gives up on a slow page after a while, and one whose reads have not appeared would pass as one that has none. */
+                if (!isCalm && !(await until(window.isQuiet, CONNECT_MS)))
+                  report.troubles.add(`${page}, живые данные: страница всё ещё грузится — не все её чтения проверены`)
                 if (window.path() !== path) return
                 isListening ||= await window.call('isListening')
                 if (!isListening || (await window.call('liveReads')).length === 0) return

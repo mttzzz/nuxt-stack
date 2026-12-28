@@ -450,10 +450,10 @@ what the tab hears. Nothing is written for it; `--quick` skips it.
 | «таблица не названа в live»                   | the endpoint reads a watched table (a join, a view, a sub-query, a function) that the query does not name     |
 | «живая страница читает таблицу без сообщений» | the endpoint of a live query reads a table that `defineTables` excuses with a sentence; the finding quotes it |
 | «страница не узнаёт об изменении»             | a changed row changes the answer to the person, and their tab was not told: the circles of `watch` miss them  |
-| «страница услышала, но не перечитала»         | the message came and the query neither read nor marked its data stale                                         |
+| «страница услышала, но не перечитала»         | the message came, and the query neither marked its data stale nor was read because of a message               |
 | «вкладка не слушает живые сообщения»          | `provideRealtime` is called on no page                                                                        |
 
-Views count, and a killed inspection leaves no change behind. Not seen: the first row of its kind, reads past postgres.js, SQL built with `execute` in a function.
+Views count, and a killed inspection leaves no change behind. A busy machine makes it slower, not blinder: what could not be judged fails the run. Not seen: the first row of its kind, reads past postgres.js, SQL built with `execute` in a function.
 
 ## Limits
 
