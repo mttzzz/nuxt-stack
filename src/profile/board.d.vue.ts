@@ -2,7 +2,7 @@
 
 import type { AllowedComponentProps, ComponentCustomProps, VNode, VNodeProps } from 'vue'
 
-import type { ProfileAccount, ProfileChatWords, ProfilePerson, ProfileSection } from './types.ts'
+import type { ProfileAccount, ProfilePerson, ProfileSection } from './types.ts'
 
 export interface ProfileBoardProps {
   person: ProfilePerson
@@ -12,8 +12,8 @@ export interface ProfileBoardProps {
   /** The chosen account, `v-model:account`; the first one without it. */
   account?: string | undefined
   'onUpdate:account'?: ((account: string | undefined) => void) | undefined
-  /** The chat with the team of `/voice` stands beside the head: needs `stack.voice`. An object gives the tile words of the portal's own. */
-  chat?: boolean | ProfileChatWords | undefined
+  /** The chat with the team of `/voice` stands beside the head: needs `stack.voice`. */
+  chat?: boolean | undefined
   /** «Выйти»; absent on an «enter as» visit. */
   exit?: (() => unknown) | undefined
 }

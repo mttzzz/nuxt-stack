@@ -360,9 +360,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
   test('the chat: asked from the tile, answered by the command of the pod, read from the tile', async () => {
     const page = await open(PERSON.id)
-    await chatTile(page).getByRole('button', { name: 'Написать поддержке' }).click()
+    await chatTile(page).getByRole('button', { name: 'Написать разработчикам' }).click()
     /* The panel adds the team's name to its own. */
-    const panel = page.getByRole('dialog', { name: 'Сказать, что неудобно' })
+    const panel = page.getByRole('dialog', { name: 'Чат с разработчиками' })
     await panel.getByRole('textbox').first().fill('Не вижу отчёт за декабрь')
     await panel.getByRole('textbox').first().press('Enter')
     await until('the message is written', async () => {
@@ -376,7 +376,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     await page.reload()
     await chatTile(page).getByText('Отчёт появится завтра.').waitFor()
     await chatTile(page).getByText('1 новое', { exact: true }).waitFor()
-    await chatTile(page).getByRole('button', { name: 'Чат с поддержкой: открыть, новых: 1' }).click()
+    await chatTile(page).getByRole('button', { name: 'Чат с разработчиками: открыть, новых: 1' }).click()
     await panel.getByText('Отчёт появится завтра.').waitFor()
     await until('the answer is read', async () => {
       const [row] = await database.client`select read_at from nuxt_stack_voice.replies`
@@ -384,7 +384,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
     await page.keyboard.press('Escape')
     await chatTile(page).getByText('1 новое', { exact: true }).waitFor({ state: 'detached' })
-    await chatTile(page).getByRole('button', { name: 'Чат с поддержкой: открыть', exact: true }).waitFor()
+    await chatTile(page).getByRole('button', { name: 'Чат с разработчиками: открыть', exact: true }).waitFor()
   })
 
   test('an «enter as» visit: everything is read, nothing is changed, and the server refuses every write', async () => {

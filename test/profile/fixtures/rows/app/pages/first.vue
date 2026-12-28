@@ -17,7 +17,6 @@ provideProfile(
   computed(() => false),
   () => false,
   () => undefined,
-  () => false,
 )
 const phone = computed(() => phoneRow())
 const lang = computed(() => langRow())

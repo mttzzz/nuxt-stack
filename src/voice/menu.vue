@@ -11,7 +11,7 @@ let left: { path: string; message: number | undefined; isBrought: boolean } | un
 </script>
 
 <script setup lang="ts">
-/* THE TWO LINES OF VOICE at the bottom of a sidebar: «Что нового» and «Сказать, что неудобно», with their dots. Only they are in the first
+/* THE TWO LINES OF VOICE at the bottom of a sidebar: «Что нового» and the chat with the team, with their dots. Only they are in the first
    screen: the card and the panel come from the network when they are first wanted. */
 
 import { useRoute, useRouter } from 'nuxt/app'
@@ -29,6 +29,7 @@ import {
 } from 'vue'
 
 import { UButton, UPopover, UTooltip } from '#components'
+import { title } from '#nuxt-stack/voice/chat'
 
 import { SayIcon, SparklesIcon } from '../icons.ts'
 import {
@@ -151,8 +152,8 @@ function measure({ currentTarget }: Event): void {
 /* A recording goes on with the panel shut: the line says so and opens the panel. */
 const said = computed(() => (recording.value ? clockWords(recording.value.seconds) : undefined))
 const sayName = computed(() => {
-  if (said.value !== undefined) return 'Сказать, что неудобно: идёт запись'
-  return hasAnswer.value ? 'Сказать, что неудобно: есть ответ' : 'Сказать, что неудобно'
+  if (said.value !== undefined) return `${title}: идёт запись`
+  return hasAnswer.value ? `${title}: есть ответ` : title
 })
 
 const isPanelOpen = shallowRef(false)
@@ -342,7 +343,7 @@ onBeforeUnmount(() => {
       @update:open="(open: boolean) => open || (isPanelOpen = false)"
     >
       <UTooltip
-        :text="said === undefined ? 'Сказать, что неудобно' : `Идёт запись ${said}`"
+        :text="said === undefined ? title : `Идёт запись ${said}`"
         :content="{ side: tipSide }"
         :disabled="!(isIcon || isCut) || isPanelOpen"
       >
@@ -371,7 +372,7 @@ onBeforeUnmount(() => {
             class="truncate"
             data-voice-words
           >
-            Сказать, что неудобно
+            {{ title }}
           </span>
           <!-- Where there is no room for the icon, the red dot stands over the time. -->
           <span

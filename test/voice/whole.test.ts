@@ -134,7 +134,7 @@ describe.each(engines)('$name', ({ launch }) => {
     return page
   }
   const newsLine = (page: Page) => page.getByRole('button', { name: /^Что нового/u })
-  const sayLine = (page: Page) => page.getByRole('button', { name: /^Сказать, что неудобно/u })
+  const sayLine = (page: Page) => page.getByRole('button', { name: /^Чат с поддержкой/u })
   const nameOf = (page: Page, line: 'news' | 'say') =>
     page.locator(`[data-voice-line=${line}]`).getAttribute('aria-label')
 
@@ -168,7 +168,7 @@ describe.each(engines)('$name', ({ launch }) => {
   test('a message with a picture, the answer, and the news that fulfils it', async () => {
     const anna = await open('anna', '/transactions?month=12')
     await sayLine(anna).click()
-    const panel = anna.getByRole('dialog', { name: 'Сказать, что неудобно' })
+    const panel = anna.getByRole('dialog', { name: 'Чат с поддержкой' })
     await panel.getByRole('textbox').first().fill('Не хватает отбора по модели')
     const picture = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -221,7 +221,7 @@ describe.each(engines)('$name', ({ launch }) => {
     await anna.keyboard.press('Escape')
     await reach(
       () => nameOf(anna, 'say'),
-      (name) => name === 'Сказать, что неудобно',
+      (name) => name === 'Чат с поддержкой',
     )
 
     /* The version with the entry goes live: a deployed pod fulfils the message by itself. */
@@ -298,7 +298,7 @@ describe('a voice message', () => {
     page.setDefaultTimeout(15_000)
     await page.goto(`${server.origin}/transactions`)
     const line = page.locator('[data-voice-line=say]')
-    const panel = page.getByRole('dialog', { name: 'Сказать, что неудобно' })
+    const panel = page.getByRole('dialog', { name: 'Чат с поддержкой' })
     await line.click()
     await panel.getByRole('button', { name: 'Голосом' }).click()
     await panel.getByRole('button', { name: 'Удалить запись' }).waitFor()

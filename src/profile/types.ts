@@ -244,9 +244,3 @@ export interface ProfileAccount {
   /** «37,42 BYN · до 19 января». */
   hint?: string | undefined
 }
-
-/** What the tile of the chat is called, where «поддержка» is somebody else: «Чат с разработчиками», «Написать разработчикам». */
-export interface ProfileChatWords {
-  title: string
-  write: string
-}

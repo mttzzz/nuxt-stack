@@ -122,7 +122,7 @@ With `client: false` there is neither the Sentry script in `<head>` nor `/api/se
 | `/flows`                                                 | [heartbeat of exchanges with external services](docs/flows.md)                                                                                 |
 | `/uploads`, `/uploads/client`, `/uploads/rules`          | [people's files straight to storage](docs/uploads.md)                                                                                          |
 | `/avatars/…`, `stack.avatars`                            | [pictures of people: the circle, two copies, initials](docs/avatars.md)                                                                        |
-| `/voice/…`, `stack.voice`                                | [«Что нового» and «Сказать, что неудобно»: news from git, messages of people with answers](docs/voice.md)                                      |
+| `/voice/…`, `stack.voice`                                | [«Что нового» and the chat with the team: news from git, messages of people with answers](docs/voice.md)                                       |
 | `/profile/…`, `stack.profile`                            | [one page of a person, described in data](docs/profile.md)                                                                                     |
 | `/telegram`                                              | [sending to Telegram](docs/telegram.md)                                                                                                        |
 | `/telegram/…`, `stack.telegram`                          | [a person connects their own Telegram: the bot, the link, the row of the profile](docs/telegram.md#connecting-people--telegramlink)            |

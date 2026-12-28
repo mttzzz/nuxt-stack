@@ -653,6 +653,26 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       })
     })
 
+    test('a long surname does not break in the middle on a phone', async () => {
+      const surname = 'Константинопольская'
+      for (const width of [375, 390, 414]) {
+        await open(`/?portal=money&surname=${surname}`, { width, height: 844 })
+        const lines = await head()
+          .getByRole('heading')
+          .evaluate((heading, word) => {
+            const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT)
+            /* Vue leaves empty nodes of its own between the words. */
+            while (walker.nextNode() && !walker.currentNode.textContent!.startsWith(word));
+            const range = document.createRange()
+            range.setStart(walker.currentNode, 0)
+            range.setEnd(walker.currentNode, word.length)
+            return new Set(Array.from(range.getClientRects(), ({ top }) => Math.round(top))).size
+          }, surname)
+        expect([width, lines]).toEqual([width, 1])
+        if (width !== 414) await context.close()
+      }
+    })
+
     test.each(['shipping', 'certs'])(
       'in a narrow head of %s the pencil of a fact stays on the line of its value',
       async (portal) => {
@@ -788,15 +808,6 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await dialog().waitFor({ state: 'detached' })
       await chat().getByRole('button', { name: 'Написать поддержке' }).click()
       await dialog().getByRole('textbox', { name: 'Сообщение' }).waitFor()
-    })
-
-    test('says the words of the portal where «поддержка» is somebody else', async () => {
-      await open('/?portal=money&ours')
-      await chat().locator('li').first().waitFor()
-      expect(await chat().innerText()).not.toMatch(/поддерж/iu)
-      await chat().getByRole('button', { name: 'Чат с разработчиками: открыть, новых: 1' }).waitFor()
-      await chat().getByRole('button', { name: 'Написать разработчикам' }).click()
-      await dialog().waitFor()
     })
 
     test('keeps its height while it loads, and nothing moves when it has', async () => {

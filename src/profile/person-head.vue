@@ -33,6 +33,9 @@ const { isVisit, saved, section, row: rowOf } = useProfileContext()
 const name = computed(() => person.name.trim() || person.email || '')
 const isNameless = computed(() => person.name.trim() === '')
 /* A long address goes to the next line before its «@», not in the middle of a word. */
+/* A long surname beside «Выйти» would break in the middle on a phone: there the button is its icon alone, and
+   the name a little smaller. */
+const hasLongWord = computed(() => !isNameless.value && name.value.split(/[\s-]+/u).some(({ length }) => length > 16))
 const parts = computed(() => name.value.split(/(?=@)/u))
 
 /* The name is no row: its light goes by a name of its own. */
@@ -125,7 +128,10 @@ function photoSaved(next: string | null): void {
 }
 
 /* The corner is of «Выйти»: neither the name nor its form comes under it. A press meant for «Сохранить» that came twice would sign out. */
-const corner = computed(() => (exit && !isVisit.value ? 'pe-24 @max-[339px]:pe-12' : undefined))
+const corner = computed(() => {
+  if (!exit || isVisit.value) return undefined
+  return hasLongWord.value ? 'pe-24 @max-[399px]:pe-12' : 'pe-24 @max-[339px]:pe-12'
+})
 </script>
 
 <template>
@@ -199,7 +205,7 @@ const corner = computed(() => (exit && !isVisit.value ? 'pe-24 @max-[339px]:pe-1
         <h2
           v-else
           class="text-xl/7 font-semibold tracking-tight text-balance text-highlighted @max-[339px]:text-lg/6 @min-[640px]:text-2xl/8"
-          :class="corner"
+          :class="[corner, hasLongWord && '@max-[399px]:text-lg/6']"
         >
           <!-- The pencil goes after the last word, however many lines the name takes. -->
           <button
@@ -346,7 +352,7 @@ const corner = computed(() => (exit && !isVisit.value ? 'pe-24 @max-[339px]:pe-1
       :icon="ExitIcon"
       label="Выйти"
       loading-auto
-      :ui="{ label: '@max-[339px]:sr-only' }"
+      :ui="{ label: hasLongWord ? '@max-[399px]:sr-only' : '@max-[339px]:sr-only' }"
       class="absolute top-0 right-0 max-sm:min-h-10 pointer-coarse:min-h-10"
       @click="() => exit?.()"
     />

@@ -19,7 +19,7 @@ import { engines } from '../errors/helpers/browsers.ts'
 import { MESSAGES, RECORDING, summaryOf, TRANSCRIPT } from './menu.samples.ts'
 import { type Api, apiOf, type Fault, type MenuFixture, NOW, serveApi, startMenuFixture } from './menu.stand.ts'
 
-/* Many files and a voice in «Сказать, что неудобно»: in the field, in a sent message, and what must not lose them. */
+/* Many files and a voice in «Чат с поддержкой»: in the field, in a sent message, and what must not lose them. */
 setDefaultTimeout(120_000)
 
 let fixture: MenuFixture
@@ -108,7 +108,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
 
   const sidebar = (): Locator => page.getByTestId('sidebar')
   const line = (): Locator => sidebar().locator('[data-voice-line=say]')
-  const panel = (): Locator => page.getByRole('dialog', { name: 'Сказать, что неудобно' })
+  const panel = (): Locator => page.getByRole('dialog', { name: 'Чат с поддержкой' })
   const main = (): Locator => panel().locator('[data-voice-composer]')
   const field = (): Locator => main().getByRole('textbox', { name: 'Сообщение' })
   /* A bubble of a sent message. */
@@ -543,6 +543,39 @@ describe.each(engines)('$name', ({ name, launch }) => {
     )
   })
 
+  test('a recording that did not come is asked for again: once by itself, then by the person', async () => {
+    let drops = 1
+    api = quiet([{ ...MESSAGES[1]!, files: [RECORDING] }])
+    await open('/transactions', { api })
+    api.fault = (_method, path) => (path === RECORDING.url && drops-- > 0 ? 'drop' : undefined)
+    await openPanel()
+    const isPlaying = (): Promise<boolean> =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('audio')].some(({ paused, readyState }) => !paused && readyState > 1),
+      )
+    const play = (): Promise<void> => panel().getByRole('button', { name: 'Слушать запись 0:42' }).click()
+    await play()
+    await until(isPlaying, true)
+    expect(
+      await panel()
+        .getByRole('link', { name: /^Скачать запись/u })
+        .count(),
+    ).toBe(0)
+    await panel().getByRole('button', { name: 'Пауза' }).waitFor()
+    await context.close()
+
+    drops = 2
+    api = quiet([{ ...MESSAGES[1]!, files: [RECORDING] }])
+    await open('/transactions', { api })
+    api.fault = (_method, path) => (path === RECORDING.url && drops-- > 0 ? 'drop' : undefined)
+    await openPanel()
+    await play()
+    await panel().getByRole('link', { name: 'Скачать запись, 0:42' }).waitFor()
+    await panel().getByRole('button', { name: 'Запись не загрузилась. Повторить' }).click()
+    await until(isPlaying, true)
+    await panel().getByRole('button', { name: 'Пауза' }).waitFor()
+  })
+
   test('a picture that does not load keeps its place; a kind no browser is sure to draw becomes a row', async () => {
     const stored = (id: string, fileName: string, type: string): VoiceFile => ({
       id,
@@ -736,7 +769,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
       await closed()
       const said = sidebar().locator('[data-voice-recording]')
       await until(async () => (await said.innerText()).trim() === '0:01', true)
-      expect(await line().getAttribute('aria-label')).toBe('Сказать, что неудобно: идёт запись')
+      expect(await line().getAttribute('aria-label')).toBe('Чат с поддержкой: идёт запись')
       await sidebar().getByRole('link', { name: 'Заявки' }).click()
       await page.waitForURL('**/orders')
       await sidebar().getByRole('button', { name: 'Свернуть меню' }).click()
@@ -849,11 +882,15 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await page.evaluate(() => document.activeElement?.matches('input, textarea'))).toBe(false)
     const keyboard = (height: string) =>
       page.evaluate((value) => document.documentElement.style.setProperty('--view-h', value), height)
-    await keyboard('163px')
     const bottom = async (locator: Locator): Promise<number> => {
       const box = (await locator.boundingBox())!
       return box.y + box.height
     }
+    /* A late event of the browser's own writes the height of the whole screen back. */
+    await until(async () => {
+      await keyboard('163px')
+      return (await bottom(field())) <= 163
+    }, true)
     expect(await bottom(field())).toBeLessThanOrEqual(163)
     expect(await bottom(button(records ? 'Голосом' : 'Отправить'))).toBeLessThanOrEqual(163)
     /* The feed keeps a strip above them. */

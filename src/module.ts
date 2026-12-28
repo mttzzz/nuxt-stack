@@ -19,7 +19,7 @@ import type { HeadersOptions, ServerOptions } from './server/types.ts'
 import { setupTelegram } from './telegram/link/setup.ts'
 import { setupVersion } from './version/setup.ts'
 import { setupUnknownApi } from './version/unknown-api.ts'
-import { relayLimit, setupVoice, type VoiceModuleOptions } from './voice/setup.ts'
+import { relayLimit, setupChatWords, setupVoice, type VoiceModuleOptions } from './voice/setup.ts'
 
 export type { AccessOptions } from './access/types.ts'
 export type { DeployGuardOptions } from './deploy-guard/types.ts'
@@ -59,7 +59,7 @@ export interface ModuleOptions {
   openPages?: OpenPages
   /** Keep `$fetch` retries, as in ofetch. Without this option the module sets `retry: 0`. */
   keepFetchRetry?: boolean
-  /** «Что нового» from news files and «Сказать, что неудобно»: needs `server/voice.ts` with `defineVoice`. See `docs/voice.md`. */
+  /** «Что нового» from news files and the chat with the team: needs `server/voice.ts` with `defineVoice`. See `docs/voice.md`. */
   voice?: VoiceModuleOptions | false
   /** Pictures of people, kept in Postgres: needs `server/avatars.ts` with `defineAvatars`. See `docs/avatars.md`. */
   avatars?: boolean
@@ -97,6 +97,7 @@ export default defineNuxtModule<ModuleOptions>({
     nuxt.options.alias['#nuxt-stack/profile-chat'] = createResolver(import.meta.url).resolve(
       options.voice ? './profile/chat-tile.vue' : './profile/chat-none.ts',
     )
+    setupChatWords(options.voice ? options.voice.chat : undefined, nuxt)
     setupReadNotice(nuxt)
     if (options.mobile !== false) setupMobile(nuxt)
     if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)

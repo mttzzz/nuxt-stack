@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* «СКАЗАТЬ, ЧТО НЕУДОБНО»: a chat with the portal's team. The person's messages and the replies to them are one feed, and what is written
+/* THE CHAT with the portal's team. The person's messages and the replies to them are one feed, and what is written
    goes where the person is talking (`chat.ts`). The page stays in sight beside it. The menu takes it from the network only when it is first
    wanted. */
 
@@ -17,6 +17,7 @@ import {
 } from 'vue'
 
 import { UButton, UIcon, UPopover, USlideover } from '#components'
+import { title } from '#nuxt-stack/voice/chat'
 
 import { createFailureText } from '../errors/index.ts'
 import { rememberSaid } from '../errors/said.ts'
@@ -553,7 +554,7 @@ const events = {
       >
         {{ face }}
       </span>
-      <span class="sr-only">Сказать, что неудобно. </span>{{ team }}
+      <span class="sr-only">{{ title }}. </span>{{ team }}
     </template>
 
     <template #body>

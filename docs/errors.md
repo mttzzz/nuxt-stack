@@ -105,6 +105,8 @@ export default defineNuxtPlugin((nuxtApp) => {
 - `readAfterWrite(queryClient, queryKey)` — re-read after a write: a read started before it will not win.
 - `invalidateQueries` in the middle of the first load is not lost: the response collected before the change is shown, and the read runs once more. vue-query on its own would have attached
   the change to the read in flight and considered its response fresh. `refetchQueries` and `refetch` make no such promise: signal someone else's change by marking the query stale (`invalidateQueries`).
+- `useAnswered(...queries)` — a ref that becomes `true` at the first answer of every read, a failure among them, and stays so: for a page laid out by what several reads
+  bring. `isPending` comes back at each new attempt of a read without data and would take the page away.
 - `retryRead(() => $fetch(url), { signal, retries })` — the same retry for reads outside vue-query; it waits for a visible tab and for the network.
   `onUnauthorized` knows nothing about such reads.
 

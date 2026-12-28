@@ -21,6 +21,8 @@ const shown = computed(() =>
 const person = computed(() => ({
   ...portal.person,
   ...(route.query.nameless !== undefined && { name: '' }),
+  /* `?surname=`: a word that is long for the place beside «Выйти». */
+  ...(typeof route.query.surname === 'string' && { name: `${route.query.surname} Анна` }),
   ...(route.query.phoneless !== undefined && {
     facts: portal.person.facts?.map((fact) =>
       fact.id === 'phone' && fact.kind === 'text' && fact.value !== '+375 29 111-11-11'
@@ -29,12 +31,6 @@ const person = computed(() => ({
     ),
   }),
 }))
-/* `?ours`: a portal whose «поддержка» is somebody else. */
-const hasChat = Boolean(portal.chat && useRuntimeConfig().public.hasVoice)
-const chat =
-  hasChat && route.query.ours !== undefined
-    ? { title: 'Чат с разработчиками', write: 'Написать разработчикам' }
-    : hasChat
 const isVisit = computed(() => route.query.visit !== undefined)
 const exit = write('exit')
 /* `?late`: the data of the person come after the page itself is on the screen, as from a query. */
@@ -53,7 +49,7 @@ const PRICES = [
     :person="person"
     :sections="sections"
     :accounts="portal.accounts"
-    :chat="chat"
+    :chat="portal.chat && useRuntimeConfig().public.hasVoice"
     :exit="isVisit ? undefined : exit"
   >
     <template #row-plans>

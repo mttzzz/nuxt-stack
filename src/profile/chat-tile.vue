@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 
 import { UBadge, UButton } from '#components'
+import { title, write } from '#nuxt-stack/voice/chat'
 
 import { quoteWords } from '../voice/chat.ts'
 import { openVoice, request, useVoiceSummary, voiceKeys } from '../voice/client.ts'
@@ -13,7 +14,6 @@ import { dayOf, pillWords, timeWords } from '../voice/dates.ts'
 import type { VoiceMessage } from '../voice/types.ts'
 import { SendArrowIcon } from './board-icons.ts'
 import ChatFrame from './chat-frame.vue'
-import { useProfileContext } from './context.ts'
 import { nounOf } from './face.ts'
 
 const { room = 0 } = defineProps<{ /** What its place has above its own height, px. */ room?: number | undefined }>()
@@ -23,7 +23,6 @@ const LINES = 3
 const LINE_PX = 38
 const most = computed(() => LINES + Math.floor(room / LINE_PX))
 
-const { chat } = useProfileContext()
 const summary = useVoiceSummary()
 /* The same words the panel keeps: what is read there is read here. */
 const messages = useQuery({
@@ -79,9 +78,7 @@ const unread = computed(
     summary.data.value?.unread ??
     (messages.data.value ?? []).reduce((sum, { replies }) => sum + replies.filter((reply) => reply.isUnread).length, 0),
 )
-const name = computed(() =>
-  unread.value > 0 ? `${chat.value.title}: открыть, новых: ${unread.value}` : `${chat.value.title}: открыть`,
-)
+const name = computed(() => (unread.value > 0 ? `${title}: открыть, новых: ${unread.value}` : `${title}: открыть`))
 </script>
 
 <template>
@@ -182,7 +179,7 @@ const name = computed(() =>
         <span
           class="flex h-10 min-w-0 flex-1 items-center truncate rounded-full bg-elevated/60 px-4 text-sm text-toned"
         >
-          {{ chat.write }}
+          {{ write }}
         </span>
         <span
           class="grid size-10 shrink-0 place-items-center rounded-full bg-elevated text-toned"

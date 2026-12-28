@@ -42,6 +42,7 @@ const person = computed<ProfilePerson>(() => ({
   email: me.value!.email,
   image: me.value!.image,
   hasPhotoEdit: true,
+  /* The rest of the page (the menu, the header) learns of the new picture here. */
   onPhoto: () => refetch(),
   words: ['Administrator'],
   naming: { fields: [{ id: 'name', label: 'Имя', value: me.value!.name }], save: ({ name }) => save({ name }) },
@@ -136,7 +137,7 @@ only section is the devices stays blank:
   id: 'security',
   title: 'Где вы вошли',
   icon: 'i-lucide-monitor-smartphone',
-  isLoading: devices.isPending.value,
+  isLoading: devices.isPending.value && devices.failureCount.value === 0,
   failure: devices.isError.value ? { text: 'Не удалось загрузить устройства', retry: () => devices.refetch() } : undefined,
   rows: devices.data.value ? [devicesRow({ sessions: devices.data.value, end, endOthers })] : [],
 }
@@ -171,6 +172,10 @@ Places are found when the page opens and when its width or its set of sections c
 not move its tile. So draw the board once everything whose rows decide the order is read (the state of Telegram, the devices, a balance): what comes later grows in the
 place it was given.
 
+`useAnswered` from `/query` says when that is, and never takes it back: `const isKnown = useAnswered(devices, telegram)`, then
+`<ProfileBoard v-if="isKnown">`. **Not by `isPending`:** a read that has failed is `pending` again at each new attempt, so in an outage the
+board would go every half a minute, with what the person is typing on it.
+
 The columns always end on one line. The room this gives goes to what can fill it: the chat shows more of the conversation, a tile adds
 lines from its section (other things of its list by name, chips that did not fit, values of rows that are not on it), so give rows and
 items a `value` or a `detail` worth reading. How the tiles stand, in two columns or in three, is chosen so that the least stays empty. A
@@ -182,8 +187,6 @@ The address keeps the open section and row: `?section=notify&row=telegram` opens
 in a letter leads to the setting itself. Opening by a press is a step of the history; Back, Escape, the cross and a press outside close
 the section and the focus returns to its tile. A link to a section that is not there opens nothing, and a section that goes away while open
 is closed.
-
-`chat` may be an object with the words of the tile, `{ title, write }`, for a portal whose «поддержка» is somebody else.
 
 A fact of the head has no section: `?row=phone` alone brings it into sight and lights it. When it is empty and `needed`, its field opens
 too, so a form that cannot go on without a phone leads the person straight to typing it.

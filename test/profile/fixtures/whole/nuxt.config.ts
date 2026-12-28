@@ -18,7 +18,8 @@ export default defineNuxtConfig({
     deployGuard: false,
     profile: true,
     avatars: true,
-    voice: { news: 'changelog' },
+    /* «Поддержка» is somebody else here. */
+    voice: { news: 'changelog', chat: { title: 'Чат с разработчиками', write: 'Написать разработчикам' } },
     telegram: true,
   },
 })

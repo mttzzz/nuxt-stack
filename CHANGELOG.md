@@ -2,11 +2,14 @@
 
 ## 3.22.0
 
-Роботу: можно
+Роботу: можно, кроме тех, у кого `defineVoice` — чат в меню называется иначе, свои тексты и тесты с прежним именем надо поправить
 
+- **One chat has one name.** The line of the menu said «Сказать, что неудобно» and the tile of the profile «Чат с поддержкой»: now it is «Чат с поддержкой» everywhere, the name of the panel for a screen reader too. Mend what names the old one: tests, letters, news, a search of the project's own. Where «поддержка» is somebody else, `stack.voice.chat: { title: 'Чат с разработчиками', write: 'Написать разработчикам' }` names it once for all places.
+- **A recording that did not come is asked for again**, once by itself and then by a button. One break of the link used to leave «Скачать запись» in its place until the panel was opened anew.
+- **`/query`: `useAnswered(...queries)`**: the first answer of every read has come, for good. Look at how your profile waits for its data: `v-if="!devices.isPending.value"` takes the board away at each new attempt of a read that fails, with what is being typed on it.
 - **`/profile`: an address may name a fact of the head.** `?row=phone` brings it into sight and lights it; one that is empty and `needed` opens its field. Send people there from a form that cannot go on without it.
-- **`/profile`: `chat` takes words of the portal's own** (`:chat="{ title: 'Чат с разработчиками', write: 'Написать разработчикам' }"`), where «поддержка» is somebody else.
 - `/profile`: in a narrow head the pencil of a fact no longer drops under its value, and an address with an arrow no longer breaks inside a word.
+- `/profile`: a long surname no longer breaks in the middle on a phone: «Выйти» beside it is its icon alone.
 - In the drawer of a phone `<VoiceMenu>` draws no second line above itself. The cross of a notice answers a finger 10 px around it.
 - The guard `lockedCommits` also compares the versions of `package.json` with those `bun.lock` was written for: after a trial of a candidate only one of the two files is easily put back. Red: run `bun install` and commit both.
 - **`<VoiceMenu greeting="…">`** adds a sentence of the portal's own to the greeting of an empty chat, for a portal whose people have another correspondence beside this one.

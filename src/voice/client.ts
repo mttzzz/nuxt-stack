@@ -90,7 +90,7 @@ function openInSight(message?: number): void {
   menu?.open(message)
 }
 
-/** Opens «Сказать, что неудобно» from the project's own button or search, on a message when given. Without the menu on the page it does
+/** Opens the chat with the team from the project's own button or search, on a message when given. Without the menu on the page it does
  *  nothing. */
 export function openVoice(message?: number): void {
   /* The call often comes with the close of the drawer: once that is drawn, the menu in it is not the one in sight. */

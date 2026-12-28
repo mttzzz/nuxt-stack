@@ -125,7 +125,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     inside.locator(`[data-voice-line=${kind}]`)
   const dot = (kind: 'news' | 'say'): Locator => line(kind).locator('[data-voice-dot]')
   const card = (): Locator => page.locator('[data-nuxt-stack-voice-card]')
-  const panel = (): Locator => page.getByRole('dialog', { name: 'Сказать, что неудобно' })
+  const panel = (): Locator => page.getByRole('dialog', { name: 'Чат с поддержкой' })
   const field = (): Locator => panel().getByRole('textbox', { name: 'Сообщение' })
   const send = (): Locator => panel().getByRole('button', { name: 'Отправить', exact: true })
   const bubbles = (): Locator => panel().locator('[data-voice-side]')
@@ -224,7 +224,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await dot('news').waitFor()
     await dot('say').waitFor()
     expect(await line('news').getAttribute('aria-label')).toBe('Что нового: есть непрочитанное')
-    expect(await line('say').getAttribute('aria-label')).toBe('Сказать, что неудобно: есть ответ')
+    expect(await line('say').getAttribute('aria-label')).toBe('Чат с поддержкой: есть ответ')
     const [news, say, footer] = await Promise.all([
       box(line('news')),
       box(line('say')),
@@ -1265,7 +1265,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
     /* The focus is back on the first line with its tooltip; a mouse comes to the second one from elsewhere. */
     await page.mouse.move(700, 300)
     await line('say').hover()
-    await page.getByRole('tooltip', { name: 'Сказать, что неудобно' }).waitFor()
+    await page.getByRole('tooltip', { name: 'Чат с поддержкой' }).waitFor()
   })
 
   test('words the sidebar is too narrow for are whole in a tooltip, and only then', async () => {
@@ -1276,8 +1276,10 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.mouse.move(700, 300)
     await page.setViewportSize({ width: 1024, height: 800 })
     await until(async () => (await box(sidebar())).width < 220, true)
+    /* A wider font, as a longer name of the portal's own. */
+    await page.addStyleTag({ content: '[data-voice-words] { letter-spacing: 4px }' })
     await line('say').hover()
-    await page.getByRole('tooltip', { name: 'Сказать, что неудобно' }).waitFor()
+    await page.getByRole('tooltip', { name: 'Чат с поддержкой' }).waitFor()
   })
 
   /* What a portal with `watchSession` has said to the person. */

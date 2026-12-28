@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync, watch } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { resolveAlias } from '@nuxt/kit'
+import { addTemplate, resolveAlias } from '@nuxt/kit'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt } from 'nuxt/schema'
 
@@ -15,6 +15,26 @@ import { FILE_MAX_MB } from './types.ts'
 export interface VoiceModuleOptions {
   /** The folder of news files, from the project's root: `changelog`. */
   news: string
+  /** What the chat is called on the menu and on the profile, where «поддержка» is somebody else: «Чат с разработчиками», «Написать разработчикам». */
+  chat?: ChatWords | undefined
+}
+
+export interface ChatWords {
+  title: string
+  write: string
+}
+
+const CHAT: ChatWords = { title: 'Чат с поддержкой', write: 'Написать поддержке' }
+
+/** One chat has one name, on every part of the page. The frame of its tile asks for it in a project without `stack.voice` too. */
+export function setupChatWords(words: ChatWords = CHAT, nuxt: Nuxt): void {
+  const { dst } = addTemplate({
+    filename: 'nuxt-stack/voice-chat.mjs',
+    write: true,
+    getContents: () =>
+      `export const title = ${JSON.stringify(words.title)}\nexport const write = ${JSON.stringify(words.write)}\n`,
+  })
+  nuxt.options.alias['#nuxt-stack/voice/chat'] = dst
 }
 
 const pathOf = (file: string): string => fileURLToPath(new URL(file, import.meta.url))

@@ -1,4 +1,4 @@
-# «Что нового» and «Сказать, что неудобно» — `/voice`
+# «Что нового» and the chat with the team — `/voice`
 
 News from files in git, messages of people to the portal's team with answers, and the bond between them: an entry that says it `answers`
 a message closes it and tells its author. The server needs `drizzle-orm` and `zod`, attachments a storage, the tab `@nuxt/ui` and `@tanstack/vue-query`.
@@ -9,6 +9,9 @@ a message closes it and tells its author. The server needs `drizzle-orm` and `zo
 // nuxt.config.ts — `news` is the folder of news files, from the project's root
 export default defineNuxtConfig({ stack: { voice: { news: 'changelog' } } })
 ```
+
+The chat is called «Чат с поддержкой» on the menu, on the profile and to a screen reader. Where «поддержка» is somebody else, the portal names it once for
+all of them: `voice: { news: 'changelog', chat: { title: 'Чат с разработчиками', write: 'Написать разработчикам' } }`.
 
 ```ts
 // server/voice.ts — without it the build fails
@@ -89,10 +92,10 @@ const attach = () => (period.value ? [{ icon: 'i-lucide-calendar', label: 'Пе�
   The lines describe the page on the screen: with another page or «Весь портал» chosen they are neither shown nor sent. On a screen that is no page of the menu and has none before it, «Весь портал»
   stands for the screen.
 - `feed`: the address of the page with the whole feed, `/updates` by default. An entry is at `<feed>#v<version with dashes>`.
-- **Without a sidebar** put `<VoiceMenu bar :pages="PAGES" />` into the header, beside the theme button: two icons in a row, each with its dot, the card opens under them. `pages` are then all the pages a
+- **Without a sidebar** put `<VoiceMenu bar :pages="PAGES" />` into the header, beside the theme button: two icons in a row, each with its dot, the card opens under them. A header with a navigation of its own may have no room for them between 600 and 820 px: look there. `pages` are then all the pages a
   person can open.
 - The footer of the sidebar is a row: with something else in it (a user menu), give the footer a column (`:ui="{ footer: 'flex-col items-stretch' }"`).
-- In a sidebar narrower than about 240 px the second line is cut and says itself whole in a tooltip.
+- In a sidebar too narrow for it the second line is cut and says itself whole in a tooltip.
 - `openVoice(message?)` from `/voice/client` opens the panel from a button or a search of the portal's own, on a message when given. Without the menu on the page it does nothing.
   From the drawer of a phone it may be called before or after the drawer closes.
 - A news entry may invite to write: `to: /?voice=new` opens the empty panel.
@@ -103,7 +106,7 @@ const attach = () => (period.value ? [{ icon: 'i-lucide-calendar', label: 'Пе�
   `voiceKeys.summary`, which reads again everything of voice that is on screen.
 - Peers: `vue`, `nuxt`, `@nuxt/ui`, `@tanstack/vue-query` (the portal installs `VueQueryPlugin` itself).
 
-### «Сказать, что неудобно» is a chat
+### The chat with the team
 
 - One conversation with the team: the person's messages and every reply to them by time, the person on the right, the team on the left with the letter of its name (`VoiceSummary.team`, of a name
   in «…» first), a pill for each day, «Взяли в работу» where the team took a message. The person sees no topics. A reply with a news entry is «Готово» with a link to it.
@@ -206,7 +209,7 @@ itself). Written from another page than the message is about, it keeps that `pag
 and in the `page` of the log line. `takenAt` says when the team took the message last. Sending, a reply of the author and an answer go under an operation key; more than `limit` messages and replies of a person
 within an hour is a 429 with words and `retry-after`. A text is at most 4000 characters, a message carries at most 12 attached lines; `path` must be a path inside the portal.
 
-In an «enter as» visit reading works and nothing is written: marks answer `ok` without a change, sending, taking, answering and
+In an «enter as» visit reading works, so whoever may enter as a person reads that person's chat, and nothing is written: marks answer `ok` without a change, sending, taking, answering and
 announcing are refused.
 
 ### Files and voice messages

@@ -54,7 +54,7 @@ import {
 } from './pack.ts'
 import PersonHead from './person-head.vue'
 import Tile from './tile.vue'
-import type { ProfileAccount, ProfileChatWords, ProfilePerson, ProfileSection } from './types.ts'
+import type { ProfileAccount, ProfilePerson, ProfileSection } from './types.ts'
 import { useWindow } from './use-window.ts'
 
 const {
@@ -68,7 +68,7 @@ const {
   sections: readonly ProfileSection[]
   accounts?: readonly ProfileAccount[] | undefined
   /** The chat with the team of `/voice` stands beside the head. */
-  chat?: boolean | ProfileChatWords | undefined
+  chat?: boolean | undefined
   /** «Выйти»; absent on an «enter as» visit. */
   exit?: (() => unknown) | undefined
 }>()
@@ -80,7 +80,6 @@ const context = provideProfile(
   isVisit,
   (id) => sections.some((section) => section.id === id && isShown(section)),
   () => person.email,
-  () => chat,
 )
 
 const shown = computed(() => sections.filter(isShown))
@@ -236,7 +235,7 @@ onMounted(() => {
   resize()
 })
 onBeforeUnmount(() => observer?.disconnect())
-watch(() => [Boolean(chat), ...shown.value.map(({ id }) => id)].join(), settle, { flush: 'post' })
+watch(() => [chat, ...shown.value.map(({ id }) => id)].join(), settle, { flush: 'post' })
 
 /* The order of the keyboard and of a screen reader is that of the eyes: the main column, then the one beside it. */
 const order = computed(() => {

@@ -1,4 +1,4 @@
-/* THE CHAT of «Сказать, что неудобно», as rules without Vue: the person's topics as one feed, the ticks, what a quote shows and where the
+/* THE CHAT with the team, as rules without Vue: the person's topics as one feed, the ticks, what a quote shows and where the
    words go. The server keeps a message as a topic with its replies; the person sees one conversation and no topics. */
 
 import { dayOf } from './dates.ts'

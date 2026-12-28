@@ -5,9 +5,11 @@ let playing: HTMLAudioElement | undefined
 
 <script setup lang="ts">
 /* A VOICE RECORDING: play and pause, the wave as the control of the position, the time. A `webm` of a recorder does not say its length, so
-   the length is the `seconds` the tab measured. A browser that cannot play the kind offers to download it. */
+   the length is the `seconds` the tab measured. A browser that cannot play the kind offers to download it; a file that did not come is asked
+   for once more by itself, then by the person. */
 
-import { computed, onMounted, shallowRef, useTemplateRef } from 'vue'
+import { useAppConfig } from 'nuxt/app'
+import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue'
 
 import { UButton } from '#components'
 
@@ -32,14 +34,21 @@ const {
 }>()
 defineSlots<{ default?: () => unknown }>()
 
+const { icons } = useAppConfig().ui
 const audio = useTemplateRef<HTMLAudioElement>('audio')
 const position = shallowRef(0)
 const isPlaying = shallowRef(false)
 const isUnplayable = shallowRef(false)
+/* The file did not come twice in a row: a link that broke, or a kind the browser has promised to play and cannot. */
+const isLost = shallowRef(false)
+const AGAIN_MS = 1000
+let again: ReturnType<typeof setTimeout> | undefined
+let hasFailed = false
 
 onMounted(() => {
   isUnplayable.value = type !== '' && audio.value!.canPlayType(type) === ''
 })
+onBeforeUnmount(() => clearTimeout(again))
 
 /* A recorder that could not measure leaves a flat wave. */
 const bars = computed(() => (peaks.length > 0 ? peaks : Array.from({ length: 48 }, () => 20)))
@@ -53,6 +62,24 @@ async function toggle(): Promise<void> {
   }
   /* A file that does not play says so by its `error`; a play cut short by a pause says nothing. */
   await element.play().catch(() => {})
+}
+async function reload(isWanted: boolean): Promise<void> {
+  const element = audio.value!
+  isLost.value = false
+  element.load()
+  element.currentTime = position.value
+  if (isWanted) await element.play().catch(() => {})
+}
+/* Neither a storage that did not answer for a moment nor a tunnel is a reason to give the recording up. */
+function failed(): void {
+  const isWanted = isPlaying.value
+  isPlaying.value = false
+  if (hasFailed) {
+    isLost.value = true
+    return
+  }
+  hasFailed = true
+  again = setTimeout(() => void reload(isWanted), AGAIN_MS)
 }
 function started(): void {
   if (playing !== audio.value) playing?.pause()
@@ -105,7 +132,7 @@ function key(event: KeyboardEvent): void {
     :class="plain ? 'w-60 max-w-full py-0.5' : 'rounded-lg bg-elevated px-2.5 py-2'"
     data-voice-player
   >
-    <template v-if="!isUnplayable">
+    <template v-if="!isUnplayable && !isLost">
       <UButton
         :icon="isPlaying ? PauseIcon : PlayIcon"
         :aria-label="isPlaying ? 'Пауза' : `Слушать запись ${clockWords(seconds)}`"
@@ -147,7 +174,18 @@ function key(event: KeyboardEvent): void {
         color="neutral"
         variant="outline"
         size="sm"
+        :class="isLost || 'me-auto'"
+      />
+      <UButton
+        v-if="isLost"
+        :icon="icons.reload"
+        aria-label="Запись не загрузилась. Повторить"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        square
         class="me-auto"
+        @click="() => reload(true)"
       />
     </template>
     <slot />
@@ -159,7 +197,8 @@ function key(event: KeyboardEvent): void {
       @pause="isPlaying = false"
       @timeupdate="position = audio!.currentTime"
       @ended="ended"
-      @error="isUnplayable = true"
+      @canplay="hasFailed = false"
+      @error="failed"
     />
   </div>
 </template>
