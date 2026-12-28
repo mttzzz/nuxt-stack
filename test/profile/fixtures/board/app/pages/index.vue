@@ -9,8 +9,15 @@ const portal = currentPortal()
 const route = useRoute()
 const account = ref<string>()
 /* `?main=devices` names the main section of the portal. */
+/* `?hushed`: the words of a failure are for the opened section alone, as of a portal that leaves the tile to the strip. */
 const sections = computed(() =>
-  shown.value.map((section) => (section.id === route.query.main ? { ...section, isMain: true } : section)),
+  shown.value.map((section) => ({
+    ...section,
+    ...(section.id === route.query.main && { isMain: true }),
+    ...(route.query.hushed !== undefined &&
+      section.failure &&
+      section.id !== route.query.section && { failure: undefined, isLoading: true }),
+  })),
 )
 const shown = computed(() =>
   account.value === 'company' && portal.company

@@ -85,6 +85,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const dialog = (): Locator => page.getByRole('dialog')
   const focused = (locator: Locator): Promise<boolean> =>
     locator.evaluate((element) => element === document.activeElement)
+  /* Safari does not focus a button that is pressed: the focus goes to what can take it around, the board itself. The engines of the
+     tests focus the button, so the press is made the Safari way by hand. */
+  async function pressAsSafari(button: Locator): Promise<void> {
+    await board().focus()
+    await button.evaluate((element) => element.addEventListener('mousedown', (event) => event.preventDefault()))
+    await button.click()
+  }
   const sectionOf = (): string | null => new URL(page.url()).searchParams.get('section')
   const writes = (): Promise<unknown[][]> =>
     page.evaluate(() => {
@@ -871,6 +878,97 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  describe('the focus when a failure is cured', () => {
+    const again = (): Locator => tile('notify').getByRole('button', { name: 'Повторить' })
+    const cured = (): Promise<void> => tile('notify').getByText('Telegram подключён').waitFor()
+    const isNowhere = (): Promise<boolean> => page.evaluate(() => document.activeElement === document.body)
+    const clickOnNothing = async (): Promise<void> => {
+      await page.mouse.click(1000, 4)
+      expect(await isNowhere()).toBe(true)
+    }
+    /* A «Повторить» whose promise ends at once: the data come when the test says, as they may after a portal's `retry`. */
+    async function openUnanswered(): Promise<void> {
+      await open('/?portal=money&broken=notify')
+      await page.evaluate(() => {
+        const portal: { sections: { id: string; failure?: { text: string; retry: () => unknown } }[] } = Reflect.get(
+          globalThis,
+          'portal',
+        )
+        const section = portal.sections.find(({ id }) => id === 'notify')!
+        Object.assign(globalThis, { arrive: section.failure!.retry })
+        section.failure = { text: 'Нет ответа', retry: () => {} }
+      })
+      await tile('notify').getByText('Нет ответа').waitFor()
+    }
+    async function arrive(): Promise<void> {
+      await page.evaluate('globalThis.arrive()')
+      await cured()
+    }
+
+    test('cured by itself for one who only reads, or has clicked an empty place, it takes no focus', async () => {
+      await open('/?portal=money&broken=notify&itself')
+      await cured()
+      expect(await isNowhere()).toBe(true)
+      await context.close()
+      await open('/?portal=money&broken=notify&itself')
+      await clickOnNothing()
+      await cured()
+      expect(await isNowhere()).toBe(true)
+    })
+
+    test('cured by itself under the keyboard on «Повторить», the focus goes to the tile', async () => {
+      await open('/?portal=money&broken=notify&itself')
+      await again().focus()
+      await cured()
+      await until(() => focused(opener('notify')), true)
+    })
+
+    test('«Повторить» pressed in Safari gives the focus to the tile, however late the data come', async () => {
+      await openUnanswered()
+      await pressAsSafari(again())
+      await page.waitForTimeout(100)
+      await arrive()
+      await until(() => focused(opener('notify')), true)
+    })
+
+    test('a press in Safari is over once the person presses elsewhere', async () => {
+      await openUnanswered()
+      await pressAsSafari(again())
+      await clickOnNothing()
+      await arrive()
+      expect(await isNowhere()).toBe(true)
+    })
+
+    test('another control keeps its focus, though «Повторить» was pressed', async () => {
+      await openUnanswered()
+      await pressAsSafari(again())
+      await opener('devices').focus()
+      await arrive()
+      expect(await focused(opener('devices'))).toBe(true)
+    })
+
+    test('the chat: read anew by itself, it takes no focus', async () => {
+      await open('/?portal=money', { stand: () => void (stand.api.isChatFailing = true) })
+      await chat().getByText('Не получается загрузить переписку').waitFor()
+      stand.api.isChatFailing = false
+      /* What vue-query reads anew on: the network is back. */
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('offline'))
+        window.dispatchEvent(new Event('online'))
+      })
+      await chat().locator('li').first().waitFor()
+      expect(await isNowhere()).toBe(true)
+    })
+
+    test('the chat: «Повторить» pressed in Safari gives the focus to its tile', async () => {
+      await open('/?portal=money', { stand: () => void (stand.api.isChatFailing = true) })
+      await chat().getByText('Не получается загрузить переписку').waitFor()
+      stand.api.isChatFailing = false
+      await pressAsSafari(chat().getByRole('button', { name: 'Повторить' }))
+      await until(() => focused(chat().getByRole('button', { name: /^Чат с поддержкой: открыть/u })), true)
+    })
+  })
+
   describe('under a finger', () => {
     /* A headless engine has no on-screen keyboard: the visible part is a fake one, which the package's runtime reads. */
     const FAKE_VIEWPORT = `
@@ -912,13 +1010,6 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect((await dialog().boundingBox())!.y).toBeGreaterThanOrEqual(0)
       expect(await bottomOf(dialog())).toBeLessThanOrEqual(402)
     })
-
-    /* Safari does not focus a button that is pressed: the focus goes to what can take it around, the board itself. The engines of the
-       tests focus the button, so the press is made the Safari way by hand. */
-    async function pressAsSafari(button: Locator): Promise<void> {
-      await board().focus()
-      await button.dispatchEvent('click')
-    }
 
     test('«Отмена» pressed in Safari gives the focus back to the value', async () => {
       await open('/?portal=shipping', { width: 390, isTouch: true })
@@ -1239,6 +1330,29 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await tile('notify').getByText('Не получилось прочитать настройки').count()).toBe(1)
       await until(() => again.getAttribute('aria-busy'), null)
       expect(await focused(again)).toBe(true)
+    })
+
+    test('words given for the opened section alone do not stay on its tile once it is closed', async () => {
+      await open('/?portal=money&broken=notify&hushed')
+      const words = tile('notify').getByText('Не получилось прочитать настройки')
+      expect(await words.count()).toBe(0)
+      await opener('notify').click()
+      await dialog().getByText('Не получилось прочитать настройки').waitFor()
+      await page.keyboard.press('Escape')
+      await dialog().waitFor({ state: 'detached' })
+      await until(() => words.count(), 0)
+      expect(await tile('notify').getByRole('status').count()).toBe(1)
+    })
+
+    test('words the tile has said stay through an attempt that its section is closed in', async () => {
+      await open('/?portal=money&broken=notify&again=2500')
+      await opener('notify').click()
+      const again = dialog().getByRole('button', { name: 'Повторить' })
+      await again.click()
+      await until(() => again.getAttribute('aria-busy'), 'true')
+      await page.keyboard.press('Escape')
+      await dialog().waitFor({ state: 'detached' })
+      expect(await tile('notify').getByRole('button', { name: 'Повторить' }).getAttribute('aria-busy')).toBe('true')
     })
 
     test('the focus of a «Повторить» that has helped goes to its tile', async () => {
