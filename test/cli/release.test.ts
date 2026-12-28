@@ -372,13 +372,13 @@ describe('compare: каждое отличие названо, и лишних �
       [next, '67d5e40d', ' <!---->'],
     ] as const) {
       side.spoil = (path, answer) => {
-        if (path === '/about')
-          rewrite(answer, (html) => html.replace('</body>', `${marked(mark, 'Слово')}${tail}</body>`))
-        if (path === '/terms') rewrite(answer, (html) => html.replace('</body>', `${marked(mark, mark)}</body>`))
+        if (path !== '/about') return
+        const words = `${marked(mark, 'Слово')}${tail}${marked(mark, mark)}`
+        rewrite(answer, (html) => html.replace('</body>', `${words}</body>`))
       }
     }
     expect(await changes()).toEqual([
-      { kind: 'page', text: expect.stringMatching(/>63d6945c.*→.*>67d5e40d/u), paths: ['/terms'] },
+      { kind: 'page', text: expect.stringMatching(/>63d6945c.*→.*>67d5e40d/u), paths: ['/about'] },
     ])
   })
 
