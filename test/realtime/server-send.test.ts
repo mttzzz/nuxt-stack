@@ -52,7 +52,13 @@ test('a message goes to its circles with the key of the portal, and is counted f
       call: 'publish',
       key: 'Bearer key-of-a-test',
       body: {
-        messages: [{ to: ['group/7', 'user/anna'], frame: { t: 'shifts', d: { days: ['2030-01-02'] } }, key: 'k1' }],
+        messages: [
+          {
+            to: ['group/7', 'user/anna'],
+            frame: { t: 'shifts', d: { days: ['2030-01-02'] }, i: expect.any(String) },
+            key: 'k1',
+          },
+        ],
       },
     },
     {
@@ -136,6 +142,20 @@ test('a debt to more circles than people have is one word to everybody', async (
   gate.state.mood = 'up'
   await back()
   expect(gate.published()).toEqual(['all {"t":"@resync"}'])
+})
+
+test('a long list goes in calls the gate takes', async () => {
+  const realtime = portal()
+  await realtime.tell(
+    Array.from({ length: 2_500 }, (_, id) => `user/${id}` as const),
+    'shifts',
+    { days: [] },
+  )
+  expect(gate.requests.map(({ body }) => body.messages.map(({ to }: { to: string[] }) => to.length))).toEqual([
+    [1_000],
+    [1_000],
+    [500],
+  ])
 })
 
 test('a refusal is a defect of the portal: loud, once, and not sent again', async () => {

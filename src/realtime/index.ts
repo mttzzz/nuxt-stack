@@ -103,7 +103,12 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
 
   return {
     async tell(to, topic, ...[data, { key } = {}]) {
-      const frame: Extract<Frame, { d?: unknown }> = { t: topic, ...(data && { d: data }) }
+      const frame: Extract<Frame, { d?: unknown }> = {
+        t: topic,
+        ...(data && { d: data }),
+        /* A tab may be in two of the circles. */
+        ...(Array.isArray(to) && to.length > 1 && { i: Math.random().toString(36).slice(2, 10) }),
+      }
       /* Checked with a gate or without: a test of the project finds the defect. */
       const isAllowed = (circle: unknown): circle is Circle =>
         isCircle(circle) && (circle !== 'all' || Object.hasOwn(toAll, topic))
