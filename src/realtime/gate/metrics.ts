@@ -35,8 +35,15 @@ export function createMetrics() {
       found.sum += seconds
       found.count += 1
     },
-    text(): string {
-      const lines: string[] = []
+    text({ kept, isUp }: { kept: ReadonlyMap<string, number>; isUp: boolean }): string {
+      const lines = [
+        '# HELP realtime_gate_centrifugo_up Centrifugo carries out the calls.',
+        '# TYPE realtime_gate_centrifugo_up gauge',
+        `realtime_gate_centrifugo_up ${isUp ? '1' : '0'}`,
+        '# HELP realtime_gate_kept_bytes What the publications of five minutes take in Valkey, by the count of this process.',
+        '# TYPE realtime_gate_kept_bytes gauge',
+        ...[...kept].map(([portal, bytes]) => `realtime_gate_kept_bytes{portal="${portal}"} ${String(bytes)}`),
+      ]
       for (const [name, help] of Object.entries(COUNTERS)) {
         lines.push(`# HELP realtime_gate_${name}_total ${help}`, `# TYPE realtime_gate_${name}_total counter`)
         for (const [labels, value] of counters.get(name)!) {

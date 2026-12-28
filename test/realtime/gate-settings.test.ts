@@ -1,0 +1,117 @@
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
+import { cp, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { createLimits } from '../../src/realtime/gate/limits.ts'
+import { readSettings } from '../../src/realtime/gate/settings.ts'
+
+const hash = (key: string): string => new Bun.CryptoHasher('sha256').update(key).digest('hex')
+const env = {
+  GATE_CENTRIFUGO_URL: 'http://centrifugo:9000',
+  GATE_CENTRIFUGO_KEY: 'c'.repeat(32),
+  GATE_TOKEN_SECRET: 't'.repeat(32),
+  GATE_KEY_MY_APP: `${hash('one')},${hash('two')}`,
+  GATE_KEY_OTHER: hash('three'),
+}
+
+describe('settings', () => {
+  test('two keys of a portal, pairs, the default port', () => {
+    const { keys, pairs, port } = readSettings({ ...env, GATE_PAIRS: 'my-app>other' })
+    expect([...keys].map(([name, own]) => [name, own.length])).toEqual([
+      ['my-app', 2],
+      ['other', 1],
+    ])
+    expect(pairs.has('my-app>other')).toBe(true)
+    expect(port).toBe(3000)
+  })
+
+  test.each<[what: string, wrong: Record<string, string | undefined>, name: string]>([
+    ['the key itself instead of its hash', { GATE_KEY_OTHER: 'k'.repeat(40) }, 'GATE_KEY_OTHER'],
+    ['three keys', { GATE_KEY_OTHER: [1, 2, 3].map((at) => hash(`${at}`)).join() }, 'GATE_KEY_OTHER'],
+    ['no key', { GATE_KEY_OTHER: '' }, 'GATE_KEY_OTHER'],
+    ['one key for two portals', { GATE_KEY_OTHER: hash('two') }, 'GATE_KEY_OTHER'],
+    ['a pair with a portal that is not there', { GATE_PAIRS: 'my-app>othr' }, 'GATE_PAIRS'],
+    ['a short secret', { GATE_TOKEN_SECRET: 'short-secret' }, 'GATE_TOKEN_SECRET'],
+    ['no key of Centrifugo', { GATE_CENTRIFUGO_KEY: undefined }, 'GATE_CENTRIFUGO_KEY'],
+    ['no address', { GATE_CENTRIFUGO_URL: 'centrifugo' }, 'GATE_CENTRIFUGO_URL'],
+  ])('%s stops the start, and the words do not hold the value', (_what, wrong, name) => {
+    let message = ''
+    try {
+      readSettings({ ...env, ...wrong })
+    } catch (error) {
+      message = (error as Error).message
+    }
+    expect(message).toStartWith(name)
+    for (const value of Object.values(wrong)) {
+      if (value !== undefined && value.length > 11 && name !== 'GATE_PAIRS') expect(message).not.toContain(value)
+    }
+  })
+})
+
+describe('what Valkey has to keep', () => {
+  afterEach(() => {
+    setSystemTime()
+  })
+  const messages = (count: number, rest: object = {}) =>
+    Array.from({ length: count }, (_, at) => ({
+      channel: `user:my-app.${at}`,
+      payload: 100,
+      hasHistory: true,
+      hasKey: false,
+      ...rest,
+    }))
+
+  test('a portal over its share is refused, its neighbour is not, and after five minutes it may again', () => {
+    setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    const limits = createLimits()
+    /* 4.5 KB for a channel with one message: 2,250 of them are 10 MiB. */
+    expect(limits.keep('my-app', messages(2000))).toBe(true)
+    expect(limits.keep('my-app', messages(3000))).toBe(false)
+    expect(limits.keep('other', messages(2000))).toBe(true)
+    setSystemTime(new Date('2026-01-01T00:05:01Z'))
+    expect(limits.keep('my-app', messages(2000))).toBe(true)
+    expect(limits.kept().get('other')).toBe(0)
+  })
+
+  test('one busy channel never fills the share: its history is a hundred messages', () => {
+    const limits = createLimits()
+    for (let at = 0; at < 20_000; at += 1) {
+      expect(limits.keep('my-app', messages(1))).toBe(true)
+    }
+    expect(limits.kept().get('my-app')).toBeLessThan(25_000)
+  })
+
+  test('without history nothing but the key is kept', () => {
+    const limits = createLimits()
+    expect(limits.keep('my-app', messages(10_000, { hasHistory: false }))).toBe(true)
+    expect(limits.kept().get('my-app') ?? 0).toBe(0)
+    limits.keep('my-app', messages(1000, { hasHistory: false, hasKey: true }))
+    expect(limits.kept().get('my-app')).toBe(150_000)
+  })
+
+  test('all together have a limit too', () => {
+    const limits = createLimits()
+    const answers = ['a', 'b', 'c', 'd', 'e'].map((portal) => limits.keep(portal, messages(2000)))
+    expect(answers).toEqual([true, true, true, true, false])
+  })
+})
+
+test('the gate is built into one file where nothing is installed, and starts from it', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gate-'))
+  try {
+    await cp(join(import.meta.dir, '../../src'), join(dir, 'src'), { recursive: true })
+    const build = Bun.spawnSync(['bun', 'build', 'src/realtime/gate/main.ts', '--target=bun', '--outfile=gate.js'], {
+      cwd: dir,
+    })
+    expect(build.stderr.toString()).toBe('')
+    expect(build.exitCode).toBe(0)
+    await rm(join(dir, 'src'), { recursive: true })
+    const gate = Bun.spawn([process.execPath, 'gate.js'], { cwd: dir, env: { ...env, PORT: '0' }, stdout: 'pipe' })
+    const { value } = await gate.stdout.getReader().read()
+    gate.kill('SIGKILL')
+    expect(new TextDecoder().decode(value)).toMatch(/порт \d+, порталы: my-app, other/u)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

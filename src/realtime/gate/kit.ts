@@ -15,8 +15,8 @@ export const CENTRIFUGO_CONFIG = join(import.meta.dir, 'centrifugo.json')
 const START_MS = 15_000
 
 export interface RealtimeKitOptions {
-  /** Portals and their keys (32 characters at least); two keys are written with a comma. */
-  portals: Readonly<Record<string, string>>
+  /** Portals and their keys, a list of two while a key is being changed. */
+  portals: Readonly<Record<string, string | readonly string[]>>
   /** `from>to`: allowed to publish into the circles of another portal. */
   pairs?: readonly string[]
   /** With it there are two nodes behind one address; without it one node that keeps everything in its own memory. */
@@ -32,6 +32,8 @@ export interface KitProcess {
   kill: (signal?: 'SIGKILL' | 'SIGTERM') => Promise<void>
   /** Again, on the same port. */
   start: () => Promise<void>
+  /** The last lines it has written. */
+  output: () => string
 }
 
 export interface RealtimeKit {
@@ -46,6 +48,8 @@ export interface RealtimeKit {
   gateProcess: KitProcess
   stop: () => Promise<void>
 }
+
+const sha256 = (value: string | Uint8Array): string => new Bun.CryptoHasher('sha256').update(value).digest('hex')
 
 /** The program of the pinned version from the cache of the machine, `~/.cache/nuxt-stack`; fetched when it is not there. */
 export async function centrifugoProgram(): Promise<string> {
@@ -62,7 +66,7 @@ export async function centrifugoProgram(): Promise<string> {
   )
   if (!response.ok) throw new Error(`${name}: HTTP ${String(response.status)}`)
   const archive = await response.bytes()
-  if (new Bun.CryptoHasher('sha256').update(archive).digest('hex') !== SHA256) throw new Error(`${name}: чужая сумма`)
+  if (sha256(archive) !== SHA256) throw new Error(`${name}: чужая сумма`)
   const found = (await new Bun.Archive(archive).files('centrifugo')).get('centrifugo')
   if (found === undefined) throw new Error(`${name}: внутри нет программы`)
 
@@ -112,13 +116,14 @@ interface ProcessOptions {
 
 async function run({ command, env, url, health }: ProcessOptions): Promise<KitProcess> {
   let child: Subprocess<'ignore', 'pipe', 'pipe'>
+  let output = ''
   async function start(): Promise<void> {
-    let output = ''
+    output = ''
     child = Bun.spawn(command, { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
     for (const stream of [child.stdout, child.stderr]) void collect(stream)
     async function collect(stream: ReadableStream<Uint8Array>): Promise<void> {
       const decoder = new TextDecoder()
-      for await (const chunk of stream) output = (output + decoder.decode(chunk, { stream: true })).slice(-4000)
+      for await (const chunk of stream) output = (output + decoder.decode(chunk, { stream: true })).slice(-20_000)
     }
     await answers(health, child, () => output)
   }
@@ -133,6 +138,7 @@ async function run({ command, env, url, health }: ProcessOptions): Promise<KitPr
       await child.exited
     },
     start,
+    output: () => output,
   }
 }
 
@@ -238,7 +244,13 @@ export async function startRealtime({
         GATE_TOKEN_SECRET: tokenSecret,
         GATE_PAIRS: pairs.join(' '),
         ...Object.fromEntries(
-          Object.entries(portals).map(([name, key]) => [`GATE_KEY_${name.toUpperCase().replaceAll('-', '_')}`, key]),
+          Object.entries(portals).map(([name, own]) => [
+            `GATE_KEY_${name.toUpperCase().replaceAll('-', '_')}`,
+            [own]
+              .flat()
+              .map((key) => sha256(key))
+              .join(','),
+          ]),
         ),
       },
       url: local(port),

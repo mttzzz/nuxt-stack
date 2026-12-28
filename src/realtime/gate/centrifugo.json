@@ -19,7 +19,7 @@
     "stale_close_delay": "5s",
     "channel_limit": 256,
     "connection_limit": 5000,
-    "user_connection_limit": 30,
+    "user_connection_limit": 20,
     "connection_rate_limit": 1000,
     "rate_limit": {
       "action": "disconnect",
@@ -45,34 +45,28 @@
       {
         "name": "all",
         "history_size": 100,
-        "history_ttl": "600s",
+        "history_ttl": "300s",
         "force_recovery": true
       },
       {
         "name": "user",
         "history_size": 100,
-        "history_ttl": "600s",
+        "history_ttl": "300s",
         "force_recovery": true
       },
       {
         "name": "session",
         "history_size": 100,
-        "history_ttl": "600s",
+        "history_ttl": "300s",
         "force_recovery": true
       },
       {
         "name": "group",
         "history_size": 100,
-        "history_ttl": "600s",
+        "history_ttl": "300s",
         "force_recovery": true
       },
-      {
-        "name": "item",
-        "history_size": 20,
-        "history_ttl": "60s",
-        "history_meta_ttl": "1h",
-        "force_recovery": true
-      },
+      { "name": "item" },
       { "name": "visit" }
     ]
   }
