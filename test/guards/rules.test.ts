@@ -45,6 +45,7 @@ const MENU = 'app/utils/menu.ts'
 const PLUGIN = 'app/plugins/reload.client.ts'
 const RESET = 'lanes/db-reset.sql'
 const USERS = 'server/db/users.ts'
+const LIVE_TABLES = 'server/realtime-tables.ts'
 
 /** A project with a single step in pre-push; `scripts` are appended to the shared ones, `own` are its own checks in `package.json`. */
 function oneStep(run: string, scripts: Record<string, string> = {}, own: string[] = ['test:project']): Changes {
@@ -1250,6 +1251,31 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     changes: live(`export const orders = (id: string) => queryOptions({ ${read} })\n`),
     says,
   })),
+  liveTables: [
+    {
+      rule: 'every table is watched, or a sentence says why not',
+      changes: edit(LIVE_TABLES, "  admins: 'changed by a command, with a new rollout',\n", ''),
+      says: 'server/db/users.ts:8: admins is not in defineTables: watch(admins, …), or a sentence why nobody hears of it',
+    },
+    {
+      rule: 'every table is watched, or a sentence says why not',
+      changes: {
+        ...removed(LIVE_TABLES),
+        ...edit('nuxt.config.ts', '  stack: {\n', '  stack: {\n    realtime: true,\n'),
+      },
+      says: 'nuxt.config.ts: stack.realtime is on, but server/ has no defineTables({ … })',
+    },
+    {
+      rule: 'the list names the tables as the schema does',
+      changes: edit(LIVE_TABLES, 'contacts:', 'contact:'),
+      says: 'server/realtime-tables.ts:12: contact: the schema has no such table',
+    },
+    {
+      rule: 'the list names the tables as the schema does',
+      changes: edit(LIVE_TABLES, 'watch(items,', 'watch(orders,'),
+      says: 'server/realtime-tables.ts:9: items watches orders: one word for both',
+    },
+  ],
   manifestReload: [
     "nuxtApp.hook('app:manifest:update', () => reloadNuxtApp())\n",
     "nuxtApp.hooks.hook('app:manifest:update', reloadNuxtApp)\n",

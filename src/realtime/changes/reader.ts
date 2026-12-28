@@ -8,7 +8,7 @@ import { createLogger } from '../../sentry/runtime/logger.ts'
 import { createLogThrottle } from '../../sentry/runtime/utils/log-throttle.ts'
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
 import { type ChangesMessage, idsByTable, type LogRow, mergeChanges } from './merge.ts'
-import { LOG, READER, SCHEMA_NAME } from './schema.ts'
+import { LOG, READER } from './schema.ts'
 import type { Tables } from './tables.ts'
 
 /* THE READER OF THE LOG. Every pod looks for something new, one at a time tells it: under an advisory lock of a transaction, which a
@@ -48,12 +48,15 @@ const reader = sql.raw(READER)
 const unseenBy = (cursor: ReturnType<typeof sql>) =>
   sql`tx >= pg_snapshot_xmin(${cursor}) and not pg_visible_in_snapshot(tx, ${cursor})`
 
-/* One text of JSON instead of rows: a statement repeated a hundred times is one line, and the drivers have nothing to interpret. */
+/* One text of JSON instead of rows: a statement repeated a hundred times is one line, and the driver has nothing to interpret.
+
+   Postgres guesses that a fifth of the log is unseen and that the table of one row has hundreds. `order by tx` leads it to the index in place
+   of reading the whole log, `limit 1` and `jit` keep it from compiling a plan of a millisecond for two hundred. */
 const linesUnseenBy = (cursor: ReturnType<typeof sql>) => sql`(
   select json_agg(json_build_array(tab, rows))::text from (
     select distinct tab, case when total <= ${sql.raw(String(PASS_MAX))} then rows end as rows from (
       select tab, rows, sum(coalesce(jsonb_array_length(rows), 1)) over (partition by tab) as total
-      from ${log} where ${unseenBy(cursor)}
+      from (select tab, rows from ${log} where ${unseenBy(cursor)} order by tx) as unseen
     ) as found
   ) as line
 )`
@@ -105,7 +108,7 @@ const parse = (lines: string | null): LogRow[] => {
   return lines === null ? [] : (JSON.parse(lines) as LogRow[])
 }
 
-/* postgres.js and Bun.SQL answer with the rows themselves. */
+/* postgres.js answers with the rows themselves. */
 async function rowOf<Row>(answer: PromiseLike<unknown>): Promise<Row | undefined> {
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the shape is that of the query beside the call */
   return ((await answer) as Row[])[0]
@@ -115,7 +118,8 @@ const WRITES = new Set(['INSERT', 'UPDATE', 'DELETE', 'MERGE'])
 const QUERIES = 'tracing:postgres:query:asyncEnd'
 
 /* EVERY WRITE OF THIS PROCESS, as postgres.js itself tells of it: https://github.com/porsager/postgres#diagnostics-channels. Nobody sees a
-   write of a transaction before its end, so that one waits for the `commit` of the same connection. */
+   write of a transaction before its end, so that one waits for the `commit` of the same connection. The mark after a pass is a write as well:
+   the look after it finds what has come meanwhile. */
 function onWrite(wake: () => void): () => void {
   /* Connections in a transaction, and whether it has written. */
   const open = new Map<unknown, boolean>()
@@ -127,7 +131,7 @@ function onWrite(wake: () => void): () => void {
       if (open.get(connection) === true) wake()
       open.delete(connection)
     } else if (command === 'ROLLBACK' && query?.startsWith('rollback to') !== true) open.delete(connection)
-    else if (command !== undefined && WRITES.has(command) && query?.includes(SCHEMA_NAME) !== true) {
+    else if (command !== undefined && WRITES.has(command)) {
       if (open.has(connection)) open.set(connection, true)
       else wake()
     }
@@ -175,31 +179,27 @@ export function createChanges<List extends Tables>({
     const own = sql`${listeners.size > 0 ? (seen?.snapshot ?? null) : null}::text::pg_snapshot`
     return rowOf<Look>(
       db.execute(sql`
-        select exists (select from ${log} where ${unseenBy(sql`cursor`)}) as "isNew",
+        select (select true from ${log} where ${unseenBy(sql`cursor`)} order by tx limit 1) is not null as "isNew",
           saved_at < now() - ${SAVE}::interval or ${isForeign} as "isDue",
           turned_at < now() - ${TURN}::interval as "isTurn",
           (extract(epoch from now() - saved_at) * 1000)::float8 as age,
           pg_current_snapshot()::text as snapshot,
           ${linesUnseenBy(own)} as lines
-        from ${reader}`),
+        from ${reader} limit 1`),
     )
   }
 
-  /* What the snapshot before the last one saw is deleted. While the gate is silent the cursor does not move and the log would grow without
-     an end: it is moved here, and everybody is asked to read again when the gate is back. One pod does it, the rest pass by. */
+  /* What was told by the turn before is deleted. While the gate is silent the cursor stands still and the log would grow without an end: what
+     has come by now then goes at the next turn, told or not, everybody will be asked to read again. One pod does it, the rest pass by. */
   const turn = () =>
     db.execute(sql`
       with old as materialized (
-        select past, cursor, saved_at < now() - ${TURN}::interval as is_late from ${reader}
-        where turned_at < now() - ${TURN}::interval for update skip locked
+        select past, case when saved_at < now() - ${TURN}::interval then pg_current_snapshot() else cursor end as next
+        from ${reader} where turned_at < now() - ${TURN}::interval for update skip locked
       ), gone as (
         delete from ${log} using old where tx < pg_snapshot_xmax(old.past) and pg_visible_in_snapshot(tx, old.past)
       )
-      update ${reader} set turned_at = now(),
-        cursor = case when is_late then pg_current_snapshot() else old.cursor end,
-        past = case when is_late then pg_current_snapshot() else old.cursor end,
-        saved_at = case when is_late then 'epoch' else saved_at end
-      from old`)
+      update ${reader} set turned_at = now(), past = old.next from old`)
 
   /** `false`: another pod is at it. */
   const pass = (): Promise<boolean> =>
@@ -210,13 +210,13 @@ export function createChanges<List extends Tables>({
         rowOf<{ isMine: boolean }>(
           tx.execute(sql`
             select pg_try_advisory_xact_lock(${sql.raw(String(LOCK_KEY))}) as "isMine",
-              set_config('idle_in_transaction_session_timeout', ${String(2 * PUBLISH_MS)}, true)`),
+              set_config('jit', 'off', true), set_config('idle_in_transaction_session_timeout', ${String(2 * PUBLISH_MS)}, true)`),
         ),
         rowOf<Pass>(
           tx.execute(sql`
             select ${isForeign} as "isForeign", saved_at < now() - ${TURN}::interval as "isLate",
               pg_current_snapshot()::text as snapshot, ${linesUnseenBy(sql`cursor`)} as lines
-            from ${reader}`),
+            from ${reader} limit 1`),
         ),
       ])
       if (locked?.isMine !== true || found === undefined) return false
