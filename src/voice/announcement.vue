@@ -6,8 +6,7 @@
 import { type Component, onMounted, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { rememberSaid } from '../errors/said.ts'
-import { reachableNews, useVoiceSummary, type VoicePage } from './client.ts'
-import { claimShown } from './data.ts'
+import { reachableNews, request, useVoiceSummary, type VoicePage } from './client.ts'
 import type { VoiceAnnouncement } from './types.ts'
 
 const { pages } = defineProps<{
@@ -17,6 +16,17 @@ const { pages } = defineProps<{
 
 const AFTER_MS = 1000
 const LOOK_MS = 500
+const CLAIM_MS = 30_000
+
+/* `true` for exactly one tab of a person: that one shows the window. Not in `./data.ts`: a layout that announces would take the calls of the
+   pages into every first screen with it. */
+const claimShown = async (id: number): Promise<boolean> =>
+  (
+    await request<{ show: boolean }>(`/api/voice/announcements/${String(id)}/shown`, {
+      method: 'POST',
+      timeout: CLAIM_MS,
+    })
+  ).show
 
 const summary = useVoiceSummary()
 const Window = shallowRef<Component>()
