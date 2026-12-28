@@ -6,6 +6,8 @@
 
 - `/profile`: «Повторить» of a tile, of an opened section and of the chat stays under the hand while it is tried anew, with its words; it used
   to give way to a skeleton at once, and the focus of a keyboard went with it. Once it has helped the focus goes to the tile.
+- The guard `deployWorkflows` asks about the folder of `stack.voice.news` too: where the filter of paths leaves it out, an entry pushed alone
+  goes nowhere, and nothing says so. Red: add the folder to `paths` or take it out of `paths-ignore`.
 
 ## 3.23.0
 

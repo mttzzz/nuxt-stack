@@ -208,9 +208,12 @@ export const deployWorkflowsGuard = defineGuard(
                 ]
           })
       },
-      'правка того, что едет в прод, запускает выкатку'() {
+      async 'правка того, что едет в прод, запускает выкатку'() {
+        /* The news are read from their folder at the build: an entry alone is a rollout too. */
+        const news = textAt(await project.nuxtConfig(), 'stack.voice.news').replace(/^\.\/|\/$/gu, '')
+        const own = news === '' ? ships : [...ships, `${news}/x.md`]
         return byPush().flatMap((deployment) =>
-          [...shippedFiles(project, deployment), ...(deployment.isApp ? ships : [])]
+          [...shippedFiles(project, deployment), ...(deployment.isApp ? own : [])]
             .filter((path) => !triggersOn(deployment, path))
             .map((path) => `${deployment.file}: ${path} не проходит фильтр путей — правка осталась бы только в git`),
         )

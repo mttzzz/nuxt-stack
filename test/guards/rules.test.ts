@@ -372,6 +372,14 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
   ],
   deployWorkflows: [
     {
+      rule: 'правка того, что едет в прод, запускает выкатку',
+      changes: {
+        ...edit('nuxt.config.ts', '    search: false,', "    search: false,\n    voice: { news: './news' },"),
+        ...edit(DEPLOY, "      - 'docs/**'", "      - 'docs/**'\n      - 'news/**'"),
+      },
+      says: 'deploy.yml: news/x.md не проходит фильтр путей',
+    },
+    {
       rule: 'шаблон закреплён одним полным SHA',
       changes: edit(DEPLOY, `@${TEMPLATE_SHA}`, '@main'),
       says: 'deploy.yml: шаблон @main — нужен полный SHA',
