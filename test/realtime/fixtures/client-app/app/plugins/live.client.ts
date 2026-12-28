@@ -66,6 +66,7 @@ export default defineNuxtPlugin((nuxtApp) => {
         },
         ring: ({ id }) => probe.rang.push(id),
       },
+      bell: { ring: ({ id }) => probe.rang.push(id) },
     },
     { url: new URLSearchParams(location.search).get('at') ?? undefined },
   )

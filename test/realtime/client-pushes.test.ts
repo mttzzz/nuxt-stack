@@ -4,10 +4,10 @@ import { type QueryClient, QueryObserver } from '@tanstack/vue-query'
 
 import { createQueryClient } from '../../src/query/index.ts'
 import { createKept, type Kept } from '../../src/realtime/client/kept.ts'
-import { createPushes, type Pushes } from '../../src/realtime/client/pushes.ts'
+import { createPushes, type Pushes, type PushesOptions } from '../../src/realtime/client/pushes.ts'
 import { createRereads, type Rereads } from '../../src/realtime/client/rereads.ts'
 import { type Difference, differenceOf, printOf, stateOf } from '../../src/realtime/difference.ts'
-import { CHANNEL_HEADER, PUSH, type Push, STATE_HEADER } from '../../src/realtime/protocol.ts'
+import { CHANNEL_HEADER, JOIN_HEADER, PUSH, type Push, STATE_HEADER } from '../../src/realtime/protocol.ts'
 import { startPage } from './client-page.ts'
 
 /* A tab with one list against a server of three lines: what it asks for and what it shows. */
@@ -23,8 +23,12 @@ let pushes: Pushes
 /** What the server would answer now. */
 let answer: { rows: { id: number; n: number }[] }
 let asked: number
-let channel: { joined: () => void; left: () => void; message: (frame: unknown) => void } | undefined
+let channel: Parameters<NonNullable<ReturnType<PushesOptions['connection']>>['watch']>[1] | undefined
 let left: number
+/** What a pod says to the question for a pass, and how often it was asked. */
+let pass: () => Response
+let questions: number
+let observer: QueryObserver<typeof answer>
 let run: number
 let pause: number
 let takes: number
@@ -40,7 +44,8 @@ beforeEach(async () => {
   rereads = createRereads(client, page.clock)
   kept = createKept()
   channel = undefined
-  asked = left = takes = 0
+  asked = left = takes = questions = 0
+  pass = () => new Response(null, { status: 204, headers: { [JOIN_HEADER]: 'pass' } })
   run = 20
   pause = 100
   answer = list(1, 2, 3)
@@ -49,7 +54,11 @@ beforeEach(async () => {
     kept,
     rereads,
     clock: page.clock,
-    passOf: async () => 'pass',
+    async ask(url, { headers }) {
+      expect([url, new Headers(headers).get(JOIN_HEADER)]).toEqual([URL_, ITEM])
+      questions += 1
+      return pass()
+    },
     connection: () => ({
       watch(item, on) {
         expect(item).toBe(ITEM)
@@ -61,7 +70,7 @@ beforeEach(async () => {
       },
     }),
   })
-  const observer = new QueryObserver(client, {
+  observer = new QueryObserver<typeof answer>(client, {
     queryKey: ['list'],
     async queryFn() {
       const { query } = rereads.leaving()!
@@ -271,10 +280,129 @@ describe('the channel is left', () => {
     expect(left).toBe(2)
   })
 
-  test('when the pass is refused; the marks go on', async () => {
+  test('when the pass is refused; the marks go on, and for a minute nobody asks for another', async () => {
     channel!.left()
-    mark('7:100')
+    for (let turn = 0; turn < 5; turn += 1) {
+      mark('7:100')
+      await page.pass(10_000)
+    }
+    expect([asked, channel]).toEqual([5, undefined])
+    await page.pass(10_000)
+    mark('7:200')
     await page.pass(200)
+    expect([asked, channel === undefined]).toEqual([6, false])
+  })
+})
+
+describe('the question for a pass', () => {
+  test('answered with one: nothing is read', async () => {
+    expect(await channel!.passOf()).toBe('pass')
+    await page.pass(1000)
+    expect([questions, asked]).toEqual([1, 0])
+  })
+
+  test.each([401, 403, 404])('%i is a refusal, and the page has to know', async (status) => {
+    pass = () => new Response(null, { status })
+    expect(await channel!.passOf()).toBeUndefined()
+    await page.pass(1000)
     expect(asked).toBe(1)
   })
+
+  test.each([200, 204, 429, 503])('%i without a pass is none: no channel here, and no read', async (status) => {
+    pass = () => new Response(status === 204 ? null : JSON.stringify(answer), { status })
+    expect(await channel!.passOf()).toBeUndefined()
+    channel!.left()
+    await page.pass(5000)
+    expect([questions, asked, channel]).toEqual([1, 0, undefined])
+  })
+})
+
+describe('a query that is switched off', () => {
+  const turn = (isOn: boolean) => observer.setOptions({ ...observer.options, enabled: isOn })
+
+  test('leaves its channel, and is not shown a former push when it is switched on', async () => {
+    const { message } = channel!
+    turn(false)
+    expect(left).toBe(1)
+    message({ t: PUSH, d: change(list(1, 2, 5), '7:101:101:') })
+    mark('7:100')
+    await page.pass(1000)
+    answer = list(1, 2, 6)
+    mark('7:102')
+    await page.pass(1000)
+    expect(asked).toBe(0)
+    turn(true)
+    await page.pass(200)
+    expect([asked, shown()]).toEqual([1, [1, 2, 6]])
+  })
+
+  test('without a word of it, by a function: the push is not kept either', async () => {
+    let isOn = true
+    observer.setOptions({ ...observer.options, enabled: () => isOn })
+    expect(left).toBe(0)
+    isOn = false
+    push(change(list(1, 2, 5), '7:101:101:'))
+    expect(left).toBe(1)
+    answer = list(1, 2, 6)
+    await page.pass(1000)
+    isOn = true
+    void observer.refetch()
+    await page.pass(200)
+    expect([asked, shown()]).toEqual([1, [1, 2, 6]])
+  })
+
+  test('what was pushed for a read that has not begun is not the answer to a later one', async () => {
+    kept.confirm(client.getQueryCache().find({ queryKey: ['list'] })!, stateNow().name)
+    await page.pass(100)
+    answer = list(1, 2, 6)
+    void client.refetchQueries({ queryKey: ['list'] })
+    await page.pass(200)
+    expect([asked, shown()]).toEqual([1, [1, 2, 6]])
+  })
+})
+
+describe('while a change of the person is not saved', () => {
+  const save = (ms: number) =>
+    void client
+      .getMutationCache()
+      .build(client, {
+        mutationFn: () => new Promise((resolve) => setTimeout(resolve, ms)),
+        onMutate: () => client.setQueryData(['list'], list(9, 2, 3)),
+      })
+      .execute(undefined)
+
+  test('a push does not take it back, and is shown after it; however long it takes, the channel is kept', async () => {
+    save(5000)
+    await page.settle()
+    mark('7:100')
+    push(change(list(1, 2, 5), '7:101:101:'))
+    mark('7:101')
+    push(change(list(1, 2, 6), '7:103:103:'))
+    mark('7:102')
+    await page.pass(4900)
+    expect([asked, shown()]).toEqual([0, [9, 2, 3]])
+    await page.pass(200)
+    expect([asked, left, shown()]).toEqual([0, 0, [1, 2, 6]])
+  })
+
+  test('the channel is left meanwhile: what was held is read', async () => {
+    save(1000)
+    await page.settle()
+    push(change(list(1, 2, 5), '7:101:101:'))
+    pushes.clear()
+    await page.pass(900)
+    expect([asked, shown()]).toEqual([0, [9, 2, 3]])
+    await page.pass(300)
+    expect([asked, shown()]).toEqual([1, [1, 2, 5]])
+  })
+})
+
+test('there and back again, and the first push comes last: it is older than what is seen', async () => {
+  const there = change(list(1, 2, 5), '7:101:101:')
+  const back = change(list(1, 2, 3), '7:102:102:')
+  push(back)
+  await page.pass(100)
+  push(there)
+  await page.pass(3000)
+  expect([asked, shown()]).toEqual([0, [1, 2, 3]])
 })

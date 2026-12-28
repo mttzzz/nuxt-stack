@@ -31,8 +31,8 @@ function response(text: string, url: string, sent?: Headers): Response {
 export interface Kept {
   /** Sends the read with the state the tab has, and returns the whole answer, whatever the server has sent. */
   read: (query: Query, url: string, send: (state?: string) => Promise<Response>) => Promise<Response>
-  /** A difference that has come in a message. `true`: the next read of the query is answered from here, without a request; `false`: nothing
-   *  has changed here, and the query is to be read. */
+  /** A difference that has come in a message. `true`: a read of the query that begins in this very task is answered from here, without a
+   *  request; `false`: nothing has changed here, and the query is to be read. */
   push: (query: Query, difference: Difference) => boolean
   /** The same when the server has said that the state is still this one. */
   confirm: (query: Query, name: string) => boolean
@@ -43,6 +43,11 @@ export function createKept(): Kept {
   const answers = new WeakMap<Query, Map<string, Answer | undefined>>()
   /** The address whose answer was pushed and has not been read yet. */
   const pushed = new WeakMap<Query, string>()
+  /** A later read would take it for an answer to its own question. */
+  function offer(query: Query, url: string): void {
+    pushed.set(query, url)
+    setTimeout(() => pushed.delete(query))
+  }
 
   function keep(query: Query, url: string, answer: Answer | undefined): void {
     const known = answers.get(query) ?? new Map<string, Answer | undefined>()
@@ -59,7 +64,7 @@ export function createKept(): Kept {
         const next = state && applied(state, difference)
         if (!next) continue
         keep(query, url, { name: next.name, state: next })
-        pushed.set(query, url)
+        offer(query, url)
         return true
       }
       return false
@@ -67,7 +72,7 @@ export function createKept(): Kept {
     confirm(query, name) {
       for (const [url, former] of answers.get(query) ?? []) {
         if (former?.name !== name) continue
-        pushed.set(query, url)
+        offer(query, url)
         return true
       }
       return false

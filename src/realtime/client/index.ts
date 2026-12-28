@@ -18,9 +18,8 @@ import {
 import { currentAccess, isReadFailure, isSignedIn, type SessionStore, userOf } from '../../access/client/store.ts'
 import { firstScreen } from '../../deploy-guard/runtime/first-screen.client.ts'
 import { isFields } from '../../errors/fields.ts'
-import { timeoutSignal } from '../../errors/index.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
-import { type Circle, JOIN_HEADER, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
+import { type Circle, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
 import type { LabelsOf } from '../sums.ts'
 import type { RealtimePositions, Told } from '../types.ts'
 import type { Connection, createConnection } from './connection.ts'
@@ -43,14 +42,18 @@ export { useUnread } from './unread.ts'
 
 type QueryClient = ReturnType<typeof useQueryClient>
 
-/** What to do with the data that come by themselves, for each `Told` of the topics. */
+interface Handler<Data> {
+  /** Once for each message, in the order of its circle. The queries it writes into name the topic in their `live`. */
+  apply: (client: QueryClient, data: Data) => void
+  /** A sound, a notification: in one tab of the browser, however many hear the message. */
+  ring: (data: Data) => void
+}
+
+/** What to do with the data that come by themselves, for each `Told` of the topics: `apply`, `ring` or both. */
 export type RealtimeHandlers<Topics extends object> = {
-  [Topic in keyof Topics as Topics[Topic] extends Told<object> ? Topic : never]: {
-    /** Once for each message, in the order of its circle. The queries it writes into name the topic in their `live`. */
-    apply: (client: QueryClient, data: Topics[Topic]) => void
-    /** A sound, a notification: in one tab of the browser, however many hear the message. */
-    ring?: (data: Topics[Topic]) => void
-  }
+  [Topic in keyof Topics as Topics[Topic] extends Told<object> ? Topic : never]:
+    | (Pick<Handler<Topics[Topic]>, 'apply'> & Partial<Handler<Topics[Topic]>>)
+    | (Pick<Handler<Topics[Topic]>, 'ring'> & Partial<Handler<Topics[Topic]>>)
 }
 
 /* The server sends what the common type of the topics says. */
@@ -65,7 +68,6 @@ const BEHIND_MS = 3000
 /* The code of the SDK did not come: a rollout, a lost network. */
 const LOAD_AGAIN_MS = 30_000
 const SEEN_MAX = 200
-const PASS_MS = 10_000
 /* A message that has come alive is not older. */
 const LONG_MS = 60_000
 const WRONG_MS = 1000
@@ -139,20 +141,6 @@ const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms)
   })
-
-/** At the same address: the right to the channel is the right to the answer. */
-async function passOf(query: Query, url: string, item: string): Promise<string | undefined> {
-  const headers = { [REREAD_HEADER]: '1', [JOIN_HEADER]: item }
-  const {
-    status,
-    headers: said,
-    body,
-  } = await plain!(url, { headers, cache: 'no-cache', signal: timeoutSignal(PASS_MS) })
-  void body?.cancel()
-  /* A refusal: the page has to know. */
-  if (status !== 204) rereads?.mark((one) => one === query)
-  return said.get(JOIN_HEADER) ?? undefined
-}
 
 /* What the machine of the life and the SDK say of the end of a connection, in the words of `connects`. A code of the server that is not
    here is its own business; an event of the browser is a return. */
@@ -243,12 +231,17 @@ export function provideRealtime<Topics extends object = object>(
   if (!isBrowser) return
   const { session } = currentAccess()
   const queries = useQueryClient()
-  const applied = new Map<string, { apply: (client: QueryClient, data: never) => void; ring?: (data: never) => void }>(
-    Object.entries(handlers ?? {}),
-  )
+  const applied = new Map<string, Partial<Handler<never>>>(Object.entries(handlers ?? {}))
   const reading = (rereads = createRereads(queries, CLOCK, judgeScreen))
   wrapFetch()
-  pushes = createPushes({ client: queries, connection: () => connection, kept, rereads: reading, passOf, clock: CLOCK })
+  pushes = createPushes({
+    client: queries,
+    connection: () => connection,
+    kept,
+    rereads: reading,
+    ask: (address, init) => plain!(address, init),
+    clock: CLOCK,
+  })
 
   let visitor: string | undefined
   let life: Life | undefined
@@ -360,7 +353,7 @@ export function provideRealtime<Topics extends object = object>(
     const handler = applied.get(topic)
     if (handler) {
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server sends what the common type of the topics says */
-      attempt(topic, () => handler.apply(queries, data as never))
+      attempt(topic, () => handler.apply?.(queries, data as never))
       const { ring } = handler
       if (ring) {
         /* Of the message, not of the tab. The circle of an open record keeps no numbers. */
@@ -421,9 +414,9 @@ export function provideRealtime<Topics extends object = object>(
     if (connect === undefined || !isWanted()) return
     const proving = (proof = createProof(
       {
-        lost() {
+        lost(isLeft) {
           pushes?.clear()
-          reading.mark(isLiveQuery, { isLoss: true })
+          reading.mark(isLiveQuery, { isLoss: true, isAtOnce: isLeft })
           judgeScreen()
         },
         judged: judgeScreen,

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
-import { type QueryClient, QueryObserver } from '@tanstack/vue-query'
+import { InfiniteQueryObserver, type QueryClient, QueryObserver } from '@tanstack/vue-query'
 
 import { createQueryClient } from '../../src/query/index.ts'
 import { isMadeOf } from '../../src/realtime/client/live.ts'
@@ -52,6 +52,15 @@ function show(
   return stop
 }
 const mark = (table: string, { ids }: { ids?: string[] } = {}) => rereads.mark((query) => isMadeOf(query, table, ids))
+/** A write of the person of this tab, shown ahead of the server or not. */
+const write = (takes: number, onMutate?: () => unknown) =>
+  client
+    .getMutationCache()
+    .build(client, {
+      mutationFn: () => new Promise((resolve) => setTimeout(resolve, takes)),
+      ...(onMutate && { onMutate }),
+    })
+    .execute(undefined)
 /** The first reads are over, and long ago. */
 async function rested(): Promise<void> {
   await page.pass(60_000)
@@ -181,13 +190,8 @@ describe('when it is read', () => {
   test('while an optimistic change is on the screen nothing is read over it, and nothing is lost', async () => {
     show('list', ['claims'])
     await rested()
-    const write = (takes: number) =>
-      void client
-        .getMutationCache()
-        .build(client, { mutationFn: () => new Promise((resolve) => setTimeout(resolve, takes)), onMutate: () => 1 })
-        .execute(undefined)
-    write(2000)
-    write(4000)
+    void write(2000, () => 1)
+    void write(4000, () => 1)
     await page.settle()
     mark('claims')
     await page.pass(3900)
@@ -195,6 +199,261 @@ describe('when it is read', () => {
     await page.pass(200)
     expect(reads).toEqual(['list!'])
   })
+})
+
+describe('a read that ends without an answer is made again', () => {
+  const key = { queryKey: ['list'] }
+
+  test('called off before a change that is shown ahead, and then taken back', async () => {
+    show('list', ['claims'], { takes: 1000 })
+    await rested()
+    const before = client.getQueryData<number>(['list'])
+    mark('claims')
+    await page.pass(500)
+    expect(reads).toEqual(['list!'])
+    void write(2000, async () => {
+      await client.cancelQueries(key)
+      client.setQueryData(['list'], 100)
+    })
+    await page.pass(1900)
+    expect([reads.length, client.getQueryData<number>(['list'])]).toEqual([1, 100])
+    await page.pass(100)
+    client.setQueryData(['list'], before)
+    await page.pass(100)
+    expect(reads).toEqual(['list!', 'list!'])
+    await page.pass(60_000)
+    expect(reads.length).toBe(2)
+    expect(rereads.isBehind()).toBe(false)
+  })
+
+  test.each<[string, () => unknown]>([
+    ['as `cancelQueries` does by itself', () => client.cancelQueries(key)],
+    ['silently', () => client.cancelQueries(key, { silent: true })],
+    ['without going back to the state before', () => client.cancelQueries(key, { revert: false })],
+    ['and nobody is told at all', () => client.cancelQueries(key, { revert: false, silent: true })],
+    [
+      'after another data were laid over it',
+      () => {
+        client.setQueryData(['list'], 100)
+        return client.cancelQueries(key)
+      },
+    ],
+    [
+      'after the person has asked for the same',
+      () => {
+        void client.refetchQueries(key)
+        return client.cancelQueries(key)
+      },
+    ],
+    [
+      'after both',
+      () => {
+        client.setQueryData(['list'], 100)
+        void client.refetchQueries(key)
+        return client.cancelQueries(key)
+      },
+    ],
+    [
+      'the query set back to its beginning',
+      () => {
+        client.getQueryCache().find(key)!.reset()
+      },
+    ],
+  ])('called off %s', async (_name, cancel) => {
+    show('list', ['claims'], { takes: 1000 })
+    await rested()
+    mark('claims')
+    await page.pass(500)
+    void cancel()
+    const { length } = reads
+    await page.pass(5000)
+    expect(reads.slice(length)).toEqual(['list!'])
+    expect(client.getQueryData<number>(['list'])).toBe(reads.length)
+    await page.pass(60_000)
+    expect(reads.length).toBe(length + 1)
+  })
+
+  test('nobody has told of a change: called off is called off', async () => {
+    show('list', ['claims'], { takes: 1000 })
+    await rested()
+    void client.refetchQueries(key)
+    await page.pass(500)
+    void client.cancelQueries(key)
+    await page.pass(60_000)
+    expect(reads).toEqual(['list'])
+  })
+
+  test('the person has left the page, and comes back to it: what was marked meanwhile is old', async () => {
+    const queryFn = ({ signal }: { signal: AbortSignal }) => {
+      reads.push('list')
+      return new Promise<number>((resolve, reject) => {
+        setTimeout(() => resolve(1), 1000)
+        signal.addEventListener('abort', () => reject(new Error('left')))
+      })
+    }
+    const open = () => new QueryObserver(client, { ...key, queryFn, meta: { live: ['claims'] } }).subscribe(() => {})
+    const leave = open()
+    await rested()
+    void client.refetchQueries(key)
+    await page.pass(100)
+    mark('claims')
+    leave()
+    await page.pass(1000)
+    expect(reads).toEqual(['list'])
+    stops.push(open())
+    await page.settle()
+    expect(reads).toEqual(['list', 'list'])
+  })
+
+  test('the server is down: again in half a minute until it answers, a page that has nothing to show does not', async () => {
+    let status: number | undefined
+    const queryFn = (name: string) => () => {
+      reads.push(name)
+      return status === undefined ? Promise.resolve(1) : Promise.reject(Object.assign(new Error('no'), { status }))
+    }
+    const open = (name: string) => {
+      const stop = new QueryObserver(client, {
+        queryKey: [name],
+        queryFn: queryFn(name),
+        meta: { live: ['claims'] },
+      }).subscribe(() => {})
+      stops.push(stop)
+      return stop
+    }
+    open('list')
+    await rested()
+    status = 503
+    const leave = open('empty')
+    await page.settle()
+    reads.length = 0
+    mark('claims')
+    await page.pass(29_000)
+    expect(reads.toSorted()).toEqual(['empty', 'list'])
+    await page.pass(32_000)
+    expect(reads.slice(2)).toEqual(['list', 'list'])
+    leave()
+    expect(rereads.isBehind()).toBe(true)
+    status = undefined
+    await page.pass(30_000)
+    expect(rereads.isBehind()).toBe(false)
+    await page.pass(120_000)
+    expect(reads.length).toBe(5)
+  })
+})
+
+describe('an endless list', () => {
+  /** What was asked for: the page, and whether for a mark. */
+  let asked: string[]
+  let rests: number[]
+  let failures: number
+
+  async function open(pages: number) {
+    asked = []
+    rests = []
+    failures = 0
+    const observer = new InfiniteQueryObserver(client, {
+      queryKey: ['feed'],
+      async queryFn({ pageParam, signal }: { pageParam: number; signal: AbortSignal }) {
+        const leaving = rereads.leaving()
+        asked.push(`${String(pageParam)}${leaving?.isCaused ? '!' : ''}`)
+        leaving?.setRest(rests[pageParam] ?? 100)
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        signal.throwIfAborted()
+        if (failures > 0) {
+          failures -= 1
+          throw Object.assign(new Error('no'), { status: 503 })
+        }
+        return pageParam
+      },
+      initialPageParam: 0,
+      getNextPageParam: (last: number) => last + 1,
+      retry: 1,
+      retryDelay: 100,
+      meta: { live: ['claims'] },
+    })
+    stops.push(observer.subscribe(() => {}))
+    await page.pass(1000)
+    for (let next = 1; next < pages; next += 1) {
+      void observer.fetchNextPage()
+      await page.pass(1000)
+    }
+    await rested()
+    expect(asked).toEqual(Array.from({ length: pages }, (_, index) => String(index)))
+    asked.length = 0
+    return observer
+  }
+
+  test('each of its pages is read for the mark, and so is a page asked for again', async () => {
+    await open(3)
+    mark('claims')
+    await page.pass(2000)
+    expect(asked).toEqual(['0!', '1!', '2!'])
+
+    asked.length = 0
+    failures = 1
+    mark('claims')
+    await page.pass(3000)
+    expect(asked.filter((name) => !name.endsWith('!'))).toEqual([])
+    expect(asked.length).toBeGreaterThan(3)
+
+    asked.length = 0
+    void client.refetchQueries({ queryKey: ['feed'] })
+    await page.pass(2000)
+    expect(asked).toEqual(['0', '1', '2'])
+  })
+
+  test('it rests as long as the dearest of its pages asks', async () => {
+    await open(3)
+    rests = [5000, 100, 100]
+    mark('claims')
+    await page.pass(1000)
+    asked.length = 0
+    mark('claims')
+    await page.pass(4000)
+    expect(asked).toEqual([])
+    await page.pass(2000)
+    expect(asked.length).toBe(3)
+  })
+
+  test('one more page is no answer to a change of those above it', async () => {
+    const feed = await open(2)
+    /* The change waits for its turn as the person scrolls. */
+    mark('claims')
+    void feed.fetchNextPage()
+    await page.pass(150)
+    expect(asked).toEqual(['2'])
+    expect(rereads.isBehind()).toBe(true)
+    await page.pass(3000)
+    expect(asked).toEqual(['2', '0!', '1!', '2!'])
+    expect(rereads.isBehind()).toBe(false)
+
+    /* Its read is under way, and gives way to the page. */
+    asked.length = 0
+    await page.pass(10_000)
+    mark('claims')
+    await page.pass(100)
+    void feed.fetchNextPage()
+    await page.pass(3000)
+    expect(asked).toEqual(['0!', '3', '0!', '1!', '2!', '3!'])
+  })
+})
+
+test('what may no longer be shown is read at once, however long the query is to rest', async () => {
+  const lose = () => rereads.mark((query) => isMadeOf(query, 'claims'), { isLoss: true, isAtOnce: true })
+  show('list', ['claims'], { takes: 1000, every: 300 })
+  await page.pass(2000)
+  reads.length = 0
+  lose()
+  await page.pass(50)
+  expect(reads).toEqual(['list!'])
+  /* Once more: the read under way may have left before. */
+  lose()
+  await page.pass(1100)
+  expect(reads).toEqual(['list!', 'list!'])
+  await page.pass(2000)
+  mark('claims')
+  await page.pass(200_000)
+  expect(reads.length).toBe(2)
 })
 
 describe('is the screen behind?', () => {

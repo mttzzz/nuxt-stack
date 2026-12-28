@@ -15,6 +15,7 @@ setDefaultTimeout(60_000)
 
 interface Probe {
   applied: number[]
+  rang: number[]
   states: string[]
   phase: () => string | undefined
   state: () => { is: string; since?: number }
@@ -335,6 +336,14 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await tab.reads()).toEqual([])
     })
 
+    test('a topic that only rings', async () => {
+      const tab = await open()
+      await stand.publish(tab.circle, { t: 'bell', d: { id: 7 } })
+      await until(() => probe(tab.page, ({ rang }) => rang.length === 1), 'звонок')
+      expect(await probe(tab.page, ({ rang, applied }) => [rang, applied])).toEqual([[7], []])
+      expect(tab.problems).toEqual([])
+    })
+
     test('sent to two circles of one tab, it is applied once', async () => {
       const tab = await open()
       await stand.publish([tab.circle, 'group/team'], { t: 'notice', d: { id: 1 }, i: 'one' })
@@ -378,6 +387,41 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const sent = stand.network.connects.slice(before).map((connect) => connect.token)
       expect(sent.length).toBeGreaterThan(0)
       expect(sent).not.toContain(token)
+    })
+
+    test('given up and taken up again: with a new one, though the former is good for minutes', async () => {
+      const tab = await open()
+      await nextSecond()
+      const { token } = stand.network.connects.at(-1)!
+      const before = stand.network.connects.length
+      await tab.emit('freeze')
+      await until(() => stand.links.size === 0, 'соединение закрыто')
+      await tab.emit('resume')
+      await tab.turns('live')
+      const sent = stand.network.connects.slice(before)
+      expect(sent).toMatchObject([{ isRecovering: true }])
+      expect(sent[0]!.token).not.toBe(token)
+      await Bun.sleep(500)
+      expect(names(await tab.reads()).filter((name) => name !== 'countries')).toEqual([])
+    })
+
+    test('one from before a break longer than the history: not sent, and the next is asked for once', async () => {
+      const tab = await open({ prepare: (page) => page.clock.install() })
+      await nextSecond()
+      const { token } = stand.network.connects.at(-1)!
+      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
+      stand.cut()
+      await tab.turns('dialing')
+      const [before, from] = [stand.network.connects.length, stand.network.asked.length]
+      await tab.page.clock.fastForward(5 * 60_000)
+      await tab.emit('focus')
+      await tab.page.clock.runFor(90_000)
+      stand.network.blocked.clear()
+      await tab.emit('focus')
+      await tab.page.clock.runFor(35_000)
+      await tab.turns('live')
+      expect(stand.network.connects.slice(before).map((connect) => connect.token)).not.toContain(token)
+      expect(stand.network.asked.slice(from).filter((path) => path === '/api/realtime/token')).toHaveLength(1)
     })
 
     test('dropped in the middle of an attempt: no attempt goes without one, and the connection is with the new', async () => {
@@ -424,6 +468,16 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(() => stand.network.connects.length >= before + 2, 'второе подключение, с новым пропуском')
       const [first, second] = stand.network.connects.slice(before)
       expect(second!.token).not.toBe(first!.token)
+    })
+
+    test('a circle is taken away, and nothing else happens: all that is live is read again, at once', async () => {
+      const tab = await open()
+      const startedAt = Date.now()
+      await stand.call('move', { user: tab.user, join: [], leave: ['group/team'] })
+      await until(async () => (await tab.reads()).length >= 4, 'экран перечитан')
+      expect(Date.now() - startedAt).toBeLessThan(1000)
+      await Bun.sleep(500)
+      expect(names(await tab.reads())).toEqual(LIVE.toSorted())
     })
 
     test('rights have changed: it comes back with a new pass and reads the screen again', async () => {
@@ -747,11 +801,14 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await stand.publish(tab.circle, { t: 'notice', d: { id: 1 } })
       await stand.publish(tab.circle, { t: '@resync' })
       await Bun.sleep(1000)
+      /* The return asks for a pass of its own, and tells with it. */
+      const from = stand.network.reports.length
       await tab.emit('freeze')
       await tab.emit('resume')
       await tab.turns('live')
-      const said = await reports(tab)
-      expect(Object.fromEntries([...said].filter(([key]) => /^(?:marks|connects|losses)/u.test(key)))).toEqual({
+      await reports(tab)
+      const said = stand.network.reports.slice(from).flatMap(sumsOf)
+      expect(Object.fromEntries(said.filter(([key]) => /^(?:marks|connects|losses)/u.test(key)))).toEqual({
         'marks read': [1],
         'marks merged': [1],
         'marks idle': [1],
@@ -931,6 +988,19 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await tab.forget()
       await tab.page.getByText('Заявка', { exact: true }).click()
       await until(async () => names(await tab.reads()).includes('claim-17'), 'открыта снова')
+    })
+
+    test('taken from the person while it is open: read again, and nothing more is heard of it', async () => {
+      const tab = await open({ path: '/item/17?seeded', isOn: false })
+      await tab.turns('live')
+      await until(async () => names(await tab.reads()).filter((name) => name === 'claim-17').length === 2, 'до и после')
+      const reads = await readsAfter(tab, () =>
+        stand.call('move', { user: tab.user, join: [], leave: ['item/claims/17'] }),
+      )
+      expect(names(reads)).toEqual(['claim-17'])
+      expect(await readsAfter(tab, () => stand.publish('item/claims/17', { t: 'claims', d: { ids: ['17'] } }))).toEqual(
+        [],
+      )
     })
 
     test('the gate does not give its pass: nobody is told, and it is asked for again', async () => {

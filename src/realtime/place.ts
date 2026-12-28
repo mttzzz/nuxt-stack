@@ -20,3 +20,19 @@ export function covers(seen: string, place: string): boolean {
     return false
   }
 }
+
+/** Of two snapshots of one server: was `one` taken before `other`? Their bounds only grow, and between equal ones what is open only ends. */
+export function isBefore(one: string, other: string): boolean {
+  const [server, low, high, open = ''] = one.split(':')
+  const [otherServer, otherLow, otherHigh, otherOpen = ''] = other.split(':')
+  if (server !== otherServer) return false
+  try {
+    const later = BigInt(otherHigh!) - BigInt(high!) || BigInt(otherLow!) - BigInt(low!)
+    return (
+      later > 0n ||
+      (later === 0n && otherOpen.split(',').filter(Boolean).length < open.split(',').filter(Boolean).length)
+    )
+  } catch {
+    return false
+  }
+}
