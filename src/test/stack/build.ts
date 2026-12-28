@@ -12,12 +12,13 @@ const BUILD_MANIFEST = '.output/public/_nuxt/builds/latest.json'
 const BUILD_MARK = '.output/.test-stack'
 
 /* Everything Nuxt and Nitro put into `.output`; what the project does not have is skipped. `.env.test` and `env` from `test/stack.ts` are
-   inputs too: their values get baked in. */
+   inputs too: their values get baked in. `changelog` is the folder of news as `docs/voice.md` names it. */
 const BUILD_INPUTS = [
   '.env.test',
   'app',
   'bun.lock',
   'bunfig.toml',
+  'changelog',
   'layers',
   'modules',
   'nuxt.config.ts',

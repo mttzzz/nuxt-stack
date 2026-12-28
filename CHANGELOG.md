@@ -8,6 +8,7 @@
   to give way to a skeleton at once, and the focus of a keyboard went with it. Once it has helped the focus goes to the tile.
 - The guard `deployWorkflows` asks about the folder of `stack.voice.news` too: where the filter of paths leaves it out, an entry pushed alone
   goes nowhere, and nothing says so. Red: add the folder to `paths` or take it out of `paths-ignore`.
+- The test stand builds anew when a file in `changelog` changes; it used to serve the former words of the news. `buildInputs: ['changelog']` may go.
 
 ## 3.23.0
 
