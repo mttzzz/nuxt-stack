@@ -635,7 +635,34 @@ export function portalOf(query: URLSearchParams): Portal {
     return portal
   }
 
-  const makers: Record<string, () => Portal> = { crew, money, shipping, offers, certs, report, gate, stress, firms }
+  /* The first screen of a new person: nothing connected, one device, nothing remembered. */
+  const fresh = (): Portal => {
+    const portal = crew()
+    portal.sections = [
+      {
+        id: 'notify',
+        title: 'Уведомления',
+        icon: 'i-lucide-bell',
+        hint: 'Об отгрузках и ответах на ваши сообщения. Без Telegram пишем на почту',
+        rows: [telegram({ state: 'off' })],
+      },
+      { ...devices(['Edge на Windows', 'Сейчас', PC, true]), title: 'Вход и устройства' },
+    ]
+    return portal
+  }
+
+  const makers: Record<string, () => Portal> = {
+    fresh,
+    crew,
+    money,
+    shipping,
+    offers,
+    certs,
+    report,
+    gate,
+    stress,
+    firms,
+  }
   state = reactive((makers[key] ?? money)())
   later(state, query)
   /* For the test: what a portal's own reads would change. */

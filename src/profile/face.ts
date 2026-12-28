@@ -1,7 +1,9 @@
 /* WHAT A TILE SHOWS AND WHERE IT STANDS IN THE ORDER, from the description alone: no portal and no row is known here by name. */
 
+import { LINE } from './pack.ts'
 import type {
   ChipsRow,
+  ListItem,
   ListRow,
   OwnRow,
   PasswordRow,
@@ -128,6 +130,54 @@ export function faceOf(section: ProfileSection, isSaid: (words: string) => boole
   return { attention, main, chips, quick, statements, amount, news, note }
 }
 
+/** The thing of a list a tile names: the one in the person's hands, else one with a mark, else the first. */
+export const leadOf = ({ items }: ListRow): ListItem | undefined =>
+  items.find(({ isThis }) => isThis) ?? items.find(({ badge }) => badge) ?? items[0]
+
+/** One more line of a tile with room to spare. */
+export interface MoreLine {
+  id: string
+  label: string
+  value: string
+}
+
+const CHIPS = 3
+
+/** What the section still has to say in single lines, in its own order: the other things of the drawn list first, then the values of the rows
+    that are not on the tile already. */
+export function moreOf(section: ProfileSection, face: Face, isSaid: (words: string) => boolean): MoreLine[] {
+  const { rows, summary } = section
+  const lines: MoreLine[] = []
+  const said = [summary?.value, summary?.progress?.label, summary?.caption].filter((words) => words !== undefined)
+  const add = (id: string, label: string, value: string | undefined): void => {
+    if (!value || isSaid(value) || said.some((words) => value.includes(words))) return
+    lines.push({ id, label, value })
+  }
+  if (face.main?.kind === 'list') {
+    const lead = leadOf(face.main)
+    for (const item of face.main.items)
+      if (item !== lead) add(`${face.main.id}:${item.id}`, item.label, item.detail ?? item.badge)
+  }
+  const shown = new Set<ProfileRow | undefined>([face.main, face.attention?.row, ...face.quick, ...face.statements])
+  for (const row of rows) {
+    if (shown.has(row)) continue
+    if (row.kind === 'chips') {
+      const rest = face.chips.includes(row) ? row.items.slice(CHIPS) : row.items
+      add(row.id, face.chips.includes(row) ? `${row.label}, ещё` : row.label, rest.map(({ label }) => label).join(', '))
+    } else if (row.kind === 'switch') add(row.id, row.label, row.on ? 'Включено' : 'Выключено')
+    else if (row.kind === 'list') {
+      if (row.items.length > 0) add(row.id, row.label, `${row.items.length} ${nounOf(row.nouns, row.items.length)}`)
+    } else if (row.kind === 'password' || row.kind === 'action') add(row.id, row.label, row.value)
+    else add(row.id, row.label, wordsOf(row))
+  }
+  return lines
+}
+
+/** How many of them fit whole into so much room; the hairline over them stands in the first one's place. */
+export const linesIn = (room: number): number => Math.max(0, Math.floor(room / LINE) - 1)
+/** The room so many of them fill. */
+export const roomOf = (lines: number): number => (lines === 0 ? 0 : (lines + 1) * LINE)
+
 export interface Placed {
   id: string
   weight: Weight
@@ -136,6 +186,8 @@ export interface Placed {
   /** Two columns are not too much for it: a chart, or a drawing to set beside what it asks. */
   isWide: boolean
   isAsking: boolean
+  /** Lines it can add when its place is higher than its content. */
+  lines: number
 }
 
 /** THREE WEIGHTS AND AN ORDER: the main one of the portal, if it has named one, then what asks for attention comes, then what the portal sums up
@@ -144,7 +196,8 @@ export function arrange(person: ProfilePerson, sections: readonly ProfileSection
   const isSaid = saidBy(person)
   const ranked = sections.filter(isShown).map((section) => {
     const { id, summary, rows, isLoading, failure, isMain } = section
-    const { attention, main, chips, quick } = faceOf(section, isSaid)
+    const face = faceOf(section, isSaid)
+    const { attention, main, chips, quick } = face
     const rank = isMain
       ? 5
       : attention
@@ -165,6 +218,7 @@ export function arrange(person: ProfilePerson, sections: readonly ProfileSection
       isRoomy: Boolean(attention) || main?.kind === 'own' || quick.length > 0,
       isWide: Boolean(summary?.bars) || (isDrawn && (Boolean(attention) || quick.length > 0)),
       isAsking: Boolean(attention),
+      lines: isLoading || failure ? 0 : moreOf(section, face, isSaid).length,
     }
     return { placed, rank, length: rows.length }
   })

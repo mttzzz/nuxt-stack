@@ -56,6 +56,7 @@ const CHATS: Record<string, () => VoiceMessage[]> = {
   ],
 }
 CHATS.stress = CHATS.money!
+CHATS.fresh = () => []
 CHATS.crew = () => [
   message(
     6,

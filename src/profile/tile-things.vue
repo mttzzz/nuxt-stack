@@ -7,16 +7,14 @@ import { computed } from 'vue'
 import { UIcon } from '#components'
 
 import { DeviceIcon } from './board-icons.ts'
-import { upper } from './face.ts'
+import { leadOf, upper } from './face.ts'
 import type { ListRow } from './types.ts'
 
 const { row } = defineProps<{ row: ListRow }>()
 
 const PLATES = 5
 const shown = computed(() => (row.items.length > PLATES ? row.items.slice(0, PLATES - 1) : row.items))
-const lead = computed(
-  () => row.items.find(({ isThis }) => isThis) ?? row.items.find(({ badge }) => badge) ?? row.items[0],
-)
+const lead = computed(() => leadOf(row))
 const detail = computed(() => {
   const item = lead.value
   if (!item?.isThis) return item?.detail

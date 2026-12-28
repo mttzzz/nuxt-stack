@@ -897,6 +897,29 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await at(wide)).toEqual(before)
     })
 
+    test('a tile higher than its content says more: at no width is it left empty', async () => {
+      for (const portal of ['crew', 'shipping', 'certs', 'money']) {
+        await open(`/?portal=${portal}&plain`, { width: 1900 })
+        await chat().locator('li').first().waitFor()
+        for (let width = 1900; width >= 340; width -= 60) {
+          await page.setViewportSize({ width, height: 900 })
+          await page.evaluate(
+            () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+          )
+          const empty = await board().evaluate((root) =>
+            [...root.querySelectorAll<HTMLElement>('[data-profile-content]')].map((content) => {
+              const place = content.closest<HTMLElement>('[data-profile-item]')!
+              const more = place.querySelector<HTMLElement>('[data-profile-more]')
+              return place.offsetHeight - content.offsetHeight - (more?.offsetHeight ?? 0)
+            }),
+          )
+          expect([portal, width, empty.filter((px) => px < 0 || px > 64)]).toEqual([portal, width, []])
+        }
+        await context.close()
+      }
+      await open('/?portal=crew')
+    })
+
     test('a higher chat shows more lines, each of them whole', async () => {
       await open('/?portal=crew')
       await until(() => chat().locator('li').count(), 4)
@@ -920,7 +943,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
             .locator('[data-profile-content]')
             .evaluate((element: HTMLElement) => element.offsetHeight),
         ])
-        return ends.every((end) => end === own.top + content)
+        const line = own.top + content
+        /* Tiles stand on the grid of a line of small text. */
+        return new Set(ends).size === 1 && ends[0]! >= line && ends[0]! < line + 24
       }
       const before = await endsOf()
       const say = (px: number): Promise<void> =>
@@ -974,7 +999,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       },
     )
 
-    test('a section that comes later keeps its column, and what stands above it does not move', async () => {
+    test('a section that comes later keeps its column, and the columns are level again', async () => {
       await open('/?portal=money&loading=plan,devices&ms=1500', { before: COUNT_SHIFTS })
       await tile('devices').getByRole('status').waitFor()
       const before = await boxes()
@@ -984,10 +1009,12 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(after.map(({ id, left, width }) => [id, left, width])).toEqual(
         before.map(({ id, left, width }) => [id, left, width]),
       )
-      for (const id of ['@person', '@chat', 'plan'])
+      for (const id of ['@person', '@chat', 'memory'])
         expect(after.find((box) => box.id === id)?.top).toBe(before.find((box) => box.id === id)!.top)
-      /* The tile that has grown pushes what stands under it. */
       expect(overlaps(after)).toEqual([])
+      const ends = new Map<number, number>()
+      for (const { left, top, height } of after) ends.set(left, Math.max(ends.get(left) ?? 0, top + height))
+      expect(new Set(ends.values()).size).toBe(1)
     })
 
     test('a section asked for anew keeps the height of its tile', async () => {

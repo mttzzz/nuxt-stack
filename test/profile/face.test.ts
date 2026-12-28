@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { arrange, faceOf, isShown, nounOf, saidBy } from '../../src/profile/face.ts'
+import { arrange, faceOf, isShown, linesIn, moreOf, nounOf, roomOf, saidBy } from '../../src/profile/face.ts'
 import type { ProfilePerson, ProfileRow, ProfileSection, TelegramRow, TextRow } from '../../src/profile/types.ts'
 
 const section = (id: string, rows: ProfileRow[], more: Partial<ProfileSection> = {}): ProfileSection => ({
@@ -114,6 +114,45 @@ describe('what a section says', () => {
       'устройств',
       'устройство',
     ])
+  })
+})
+
+describe('what a tile with room to spare adds', () => {
+  const linesOf = (of: ProfileSection): string[] =>
+    moreOf(of, faceOf(of, isSaid), isSaid).map(({ label, value }) => `${label}: ${value}`)
+
+  test('the other things of its list by name, then the values that are not on it already', () => {
+    const devices: ProfileRow = {
+      id: 'devices',
+      kind: 'list',
+      label: 'Устройства',
+      nouns: ['устройство', 'устройства', 'устройств'],
+      items: [
+        { id: 'a', label: 'Safari', detail: 'вчера' },
+        { id: 'b', label: 'Edge', isThis: true },
+        { id: 'c', label: 'Chrome', detail: 'в мае' },
+      ],
+    }
+    expect(
+      linesOf(section('s', [devices, text('place', 'Дом'), text('second', 'Двор'), toggle('sound', false)])),
+    ).toEqual(['Safari: вчера', 'Chrome: в мае', 'second: Двор', 'sound: Выключено'])
+  })
+
+  test('the chips that did not fit, and nothing the head or the summary says', () => {
+    const chips: ProfileRow = {
+      id: 'chips',
+      kind: 'chips',
+      label: 'Салоны',
+      items: ['А', 'Б', 'В', 'Г', 'Д'].map((label) => ({ id: label, label })),
+    }
+    expect(linesOf(section('s', [chips, text('salon', 'Центральный')]))).toEqual(['Салоны, ещё: Г, Д'])
+    const money = section('m', [text('balance', '37 BYN'), text('until', 'до мая')], { summary: { value: '37' } })
+    expect(linesOf(money)).toEqual(['until: до мая'])
+  })
+
+  test('as many lines as fit whole', () => {
+    for (const lines of [1, 2, 5]) expect(linesIn(roomOf(lines))).toBe(lines)
+    expect([linesIn(0), linesIn(roomOf(1) - 1), roomOf(0)]).toEqual([0, 0, 0])
   })
 })
 

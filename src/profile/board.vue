@@ -35,13 +35,17 @@ import { UAlert } from '#components'
 import { isVisiting } from '../access/client/store.ts'
 import { EyeIcon } from './board-icons.ts'
 import { provideProfile } from './context.ts'
-import { arrange, isShown, saidBy } from './face.ts'
+import { arrange, isShown, roomOf, saidBy } from './face.ts'
 import {
   CHAT,
-  floorsOf,
+  choose,
+  type Columns,
+  columnsIn,
   gridOf,
+  heldOf,
   type Layout,
   type Measured,
+  onGrid,
   pack,
   PERSON,
   placesOf,
@@ -90,47 +94,68 @@ const ruler = useTemplateRef<HTMLElement>('ruler')
 const width = shallowRef(0)
 const plan = shallowRef(arrange(person, sections))
 const weights = computed(() => new Map(plan.value.map(({ id, weight }) => [id, weight])))
-const grid = computed(() => gridOf(width.value, shown.value.length + (chat ? 1 : 0)))
-const found = shallowRef<{ layout: Layout; floors: ReadonlyMap<string, number>; most: number; unit: number }>()
+/* The columns the width has room for, and those the layout has taken. */
+const room = computed(() => columnsIn(width.value, shown.value.length + (chat ? 1 : 0)))
+const found = shallowRef<{
+  layout: Layout
+  held: ReadonlyMap<string, number>
+  most: Columns
+  room: Columns
+  at: number
+}>()
+const grid = computed(() => gridOf(width.value, found.value?.most ?? room.value))
 const heights = shallowReactive(new Map<string, number>())
 
 const itemOf = (id: string): HTMLElement | null | undefined =>
   root.value?.querySelector<HTMLElement>(`[data-profile-item="${CSS.escape(id)}"]`)
 
-/* The height the content of a thing asks for, at a width or at the one it has: it is drawn by its own box, so it is measured where it is,
-   without the height its place gives it. */
-function naturalOf(item: HTMLElement, at?: number): number {
+/* What is as high as the content of a thing: the head itself, the content of a tile without the lines it has added for its place. The chat
+   has none, it is as high as its frame. */
+const contentOf = (item: HTMLElement): HTMLElement | null =>
+  item.dataset.profileItem === PERSON ? item : item.querySelector<HTMLElement>('[data-profile-content]')
+/* That height at a width: a thing is drawn by its own box, so it is measured where it is, without the height its place gives it. */
+function heightAt(id: string, at: number): number {
+  const item = itemOf(id)
+  if (!item) return 0
   const { width: heldWidth, height: heldHeight } = item.style
-  if (at !== undefined) item.style.width = `${at}px`
+  item.style.width = `${at}px`
   item.style.height = ''
-  const height = item.offsetHeight
+  const height = (contentOf(item) ?? item).offsetHeight
   item.style.width = heldWidth
   item.style.height = heldHeight
   return height
 }
-function heightAt(id: string, at: number): number {
-  const item = itemOf(id)
-  return item ? naturalOf(item, at) : 0
+const heightNow = (id: string): number => {
+  const height = heights.get(id) ?? 0
+  return id === PERSON || id === CHAT ? height : onGrid(height)
 }
-const heightNow = (id: string): number => heights.get(id) ?? 0
-function settle(): void {
-  if (width.value === 0) return
-  plan.value = arrange(person, sections)
-  const now = grid.value
+/* The chat may be twice as high: a conversation has room above it in any messenger. */
+const moreNow = (id: string): number =>
+  id === CHAT ? heightNow(CHAT) : roomOf(plan.value.find((placed) => placed.id === id)?.lines ?? 0)
+/* The heights at the widths of a layout, so that the places are right before the observer has spoken, and who takes the room in it. */
+function take(layout: Layout, most: Columns, at: number): void {
+  const now = gridOf(width.value, most)
+  for (const [id, place] of placesOf(layout, now, () => 0).places) heights.set(id, heightAt(id, place.width))
+  found.value = { layout, held: heldOf(layout, now, heightNow, moreNow), most, room: room.value, at }
+}
+function layoutIn(most: Columns): Layout {
+  const now = gridOf(width.value, most)
   const heightOf = (id: string, size: Size): number => heightAt(id, widthOf(size, now))
-  const tiles: Measured[] = plan.value.map(({ id, isRoomy, isWide }) => ({
+  const tileOf = (id: string, size: Size): number => onGrid(heightOf(id, size))
+  const tiles: Measured[] = plan.value.map(({ id, isRoomy, isWide, lines }) => ({
     id,
     isRoomy,
     isWide,
-    regular: heightOf(id, 'regular'),
-    wide: now.most === 3 ? heightOf(id, 'wide') : 0,
-    compact: now.most === 1 ? heightOf(id, 'compact') : 0,
+    more: roomOf(lines),
+    regular: tileOf(id, 'regular'),
+    wide: most === 3 ? tileOf(id, 'wide') : 0,
+    compact: most === 1 ? tileOf(id, 'compact') : 0,
   }))
   const [first, second] = plan.value
   const isMain = byId.value.get(first?.id ?? '')?.isMain === true
   const hero = first?.weight === 'hero' && first.isWide ? tiles[0] : undefined
-  const layout = pack({
-    person: { regular: heightOf(PERSON, 'regular'), wide: now.most === 3 ? heightOf(PERSON, 'wide') : 0 },
+  return pack({
+    person: { regular: heightOf(PERSON, 'regular'), wide: most === 3 ? heightOf(PERSON, 'wide') : 0 },
     chat: chat ? heightOf(CHAT, 'regular') : undefined,
     hero,
     tiles: hero ? tiles.slice(1) : tiles,
@@ -138,12 +163,15 @@ function settle(): void {
     isSecondAsking: isMain && second?.isAsking === true,
     grid: now,
   })
-  /* The heights at the chosen widths, so that the first places are right before the observer has spoken. */
-  for (const [id, place] of placesOf(layout, now, () => 0).places) heights.set(id, heightAt(id, place.width))
-  found.value = { layout, floors: floorsOf(layout, now, heightNow), most: now.most, unit: now.unit }
+}
+function settle(): void {
+  if (width.value === 0) return
+  plan.value = arrange(person, sections)
+  const { layout, most } = choose(room.value, layoutIn)
+  take(layout, most, width.value)
 }
 
-/* A unit this close to the one the places were found for keeps them. */
+/* A column this close to the one the layout was chosen for keeps it: the tiles do not change places while a window is pulled. */
 const SAME = 24
 function resize(): void {
   const next = ruler.value?.clientWidth ?? 0
@@ -155,14 +183,24 @@ function resize(): void {
     return
   }
   const before = found.value
-  if (!before || grid.value.most !== before.most || Math.abs(grid.value.unit - before.unit) > SAME) settle()
-  /* The chat has a height for a phone and one for the rest, whatever it says. */
-  else heights.set(CHAT, heightAt(CHAT, grid.value.unit))
+  const isSame =
+    before?.room === room.value &&
+    Math.abs(gridOf(next, before.most).unit - gridOf(before.at, before.most).unit) <= SAME
+  if (isSame) take(before.layout, before.most, before.at)
+  else settle()
+}
+
+/* The columns share the new room; one that has changed under the hand of the person stays where it is. */
+function changed(id: string, height: number): void {
+  const before = heightNow(id)
+  heights.set(id, height)
+  const now = found.value
+  if (!now || heightNow(id) === before) return
+  const kept = { held: now.held, id: itemOf(id)?.matches(':hover, :focus-within') ? id : undefined }
+  found.value = { ...now, held: heldOf(now.layout, grid.value, heightNow, moreNow, kept) }
 }
 
 /* What is watched has the height of its content: watching a height set here would answer to itself, which a browser reports as an error. */
-const watchedIn = (item: HTMLElement): HTMLElement | null =>
-  item.dataset.profileItem === PERSON ? item : item.querySelector<HTMLElement>('[data-profile-content]')
 let observer: ResizeObserver | undefined
 const observe = (): ResizeObserver =>
   (observer ??= new ResizeObserver((entries) => {
@@ -170,17 +208,17 @@ const observe = (): ResizeObserver =>
       if (target === ruler.value) resize()
       else if (target instanceof HTMLElement) {
         const id = target.closest<HTMLElement>('[data-profile-item]')?.dataset.profileItem
-        if (id !== undefined) heights.set(id, target.offsetHeight)
+        if (id !== undefined) changed(id, target.offsetHeight)
       }
     }
   }))
 const vItem: Directive<HTMLElement> = {
   mounted(item) {
-    const watched = watchedIn(item)
+    const watched = contentOf(item)
     if (watched) observe().observe(watched)
   },
   beforeUnmount(item) {
-    const watched = watchedIn(item)
+    const watched = contentOf(item)
     if (watched) observer?.unobserve(watched)
   },
 }
@@ -201,13 +239,22 @@ const order = computed(() => {
   const placed = [...layout.top, ...layout.lower.flat(), ...(layout.side ?? [])].filter((id) => all.includes(id))
   return [...placed, ...all.filter((id) => !placed.includes(id))]
 })
-const placing = computed(() => found.value && placesOf(found.value.layout, grid.value, heightNow, found.value.floors))
-const chatRoom = computed(() => Math.max(0, (placing.value?.places.get(CHAT)?.height ?? 0) - heightNow(CHAT)))
+const placing = computed(() => found.value && placesOf(found.value.layout, grid.value, heightNow, found.value.held))
+/* What a place has above the height of its content. */
+const roomAt = (id: string): number =>
+  Math.max(0, (placing.value?.places.get(id)?.height ?? 0) - (heights.get(id) ?? 0))
 function styleOf(id: string): Record<string, string> | undefined {
   const place = placing.value?.places.get(id)
   if (!place) return undefined
   const { left, top, width: wide, height } = place
-  return { left: `${left}px`, top: `${top}px`, width: `${wide}px`, ...(id !== PERSON && { height: `${height}px` }) }
+  /* A layout narrower than the page stands in its middle. */
+  const middle = Math.max(0, Math.round((width.value - placing.value!.width) / 2))
+  return {
+    left: `${middle + left}px`,
+    top: `${top}px`,
+    width: `${wide}px`,
+    ...(id !== PERSON && { height: `${height}px` }),
+  }
 }
 
 const opened = computed(() => sections.find(({ id }) => id === context.section.value))
@@ -255,9 +302,9 @@ const returnTo = (id: string): HTMLElement | undefined =>
       :style="placing ? { maxWidth: `${placing.width}px` } : undefined"
     />
     <div
-      class="relative mx-auto max-w-full"
+      class="relative w-full"
       :class="!placing && 'flex flex-col gap-3'"
-      :style="placing ? { width: `${placing.width}px`, height: `${placing.height}px` } : undefined"
+      :style="placing ? { height: `${placing.height}px` } : undefined"
     >
       <!-- Until the places are found, what will move is not seen: a page rendered by the server would jump. The plates stand still. -->
       <div
@@ -293,13 +340,14 @@ const returnTo = (id: string): HTMLElement | undefined =>
         <component
           :is="ChatTile"
           v-else-if="id === CHAT"
-          :room="chatRoom"
+          :room="roomAt(CHAT)"
         />
         <Tile
           v-else-if="byId.has(id)"
           :section="byId.get(id)!"
           :weight="weights.get(id) ?? 'ordinary'"
           :is-said="isSaid"
+          :room="roomAt(id)"
           :accounts="byId.get(id)!.ofAccount ? choices : undefined"
           :account="current"
           :is-covered="covered === id"

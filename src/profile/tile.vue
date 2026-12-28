@@ -11,9 +11,10 @@ import AccountSwitch from './account-switch.vue'
 import { ChevronIcon, CheckIcon } from './board-icons.ts'
 import Connection from './connection.vue'
 import { useProfileContext } from './context.ts'
-import { faceOf, type Weight, wordsOf } from './face.ts'
+import { faceOf, linesIn, moreOf, type Weight, wordsOf } from './face.ts'
 import TileAttention from './tile-attention.vue'
 import TileFigure from './tile-figure.vue'
+import TileMore from './tile-more.vue'
 import TileQuick from './tile-quick.vue'
 import TileThings from './tile-things.vue'
 import type { ProfileAccount, ProfileSection } from './types.ts'
@@ -23,6 +24,7 @@ const {
   section,
   weight,
   isSaid,
+  room = 0,
   accounts = undefined,
   isCovered = false,
   unopened = undefined,
@@ -31,6 +33,8 @@ const {
   weight: Weight
   /** The head says these words already. */
   isSaid: (words: string) => boolean
+  /** How much higher its place is than its content, px. */
+  room?: number | undefined
   /** Those to choose from, when the section belongs to the chosen account. */
   accounts?: readonly ProfileAccount[] | undefined
   /** The opened sheet stands on the tile. */
@@ -43,6 +47,9 @@ defineSlots<Record<`row-${string}`, (props: { isTile: boolean }) => unknown>>()
 const { section: opened, saved, open } = useProfileContext()
 
 const face = computed(() => faceOf(section, isSaid))
+const more = computed(() =>
+  section.isLoading || section.failure ? [] : moreOf(section, face.value, isSaid).slice(0, linesIn(room)),
+)
 const isOpen = computed(() => opened.value === section.id)
 /* A skeleton only where there is nothing yet: one over data asked for anew would take away what is being typed on the tile. */
 const isBlank = computed(() => section.isLoading === true && section.rows.length === 0 && section.summary === undefined)
@@ -368,6 +375,11 @@ function connect(row: string): void {
         {{ unopened ?? noWindow }}
       </p>
     </div>
+
+    <TileMore
+      v-if="more.length > 0"
+      :lines="more"
+    />
 
     <component
       :is="TelegramWindow"

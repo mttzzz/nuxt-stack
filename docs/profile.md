@@ -154,8 +154,10 @@ Places are found when the page opens and when its width or its set of sections c
 not move its tile. So draw the board once everything whose rows decide the order is read (the state of Telegram, the devices, a balance): what comes later grows in the
 place it was given.
 
-The columns end on one line: the chat takes the difference first (and shows more of the conversation), then the last tile of a column,
-unless it would be mostly empty. A tile you draw yourself (`own`) is as high as what it says; the rest of its place stays clear.
+The columns always end on one line. The room this gives goes to what can fill it: the chat shows more of the conversation, a tile adds
+lines from its section (other things of its list by name, chips that did not fit, values of rows that are not on it), so give rows and
+items a `value` or a `detail` worth reading. How the tiles stand, in two columns or in three, is chosen so that the least stays empty. A
+picture you draw yourself (`own`) is as high as what it says. When data come later the columns share the room anew: a tile may move then.
 
 ## Addresses
 

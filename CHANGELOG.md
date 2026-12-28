@@ -1,5 +1,11 @@
 # Changes
 
+## 3.21.2
+
+Роботу: можно
+
+- **`/profile`: the board is level at every width and leaves no empty tiles.** The way of standing is chosen by how much of a tile would stay empty: a chat may be high, a tile with room says more of its section (the other devices by name, the chips that did not fit, values of further rows), two columns are taken where three would leave a hole. Nothing to do in a project; a test that counts the words of a tile may see more of them.
+
 ## 3.21.1
 
 Роботу: можно
