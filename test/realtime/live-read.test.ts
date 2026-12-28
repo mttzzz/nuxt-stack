@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 
 import { eq, inArray, sql } from 'drizzle-orm'
 import { integer, pgTable, text } from 'drizzle-orm/pg-core'
@@ -17,13 +17,16 @@ import { listRead } from '../../src/lists/index.ts'
 import { createPostgresClient } from '../../src/postgres/client.ts'
 import { REREAD_HEADER, STATE_HEADER } from '../../src/realtime/protocol.ts'
 import { defineLiveRead, nameIn } from '../../src/realtime/read/index.ts'
-import turns from '../../src/realtime/runtime/turns.ts'
 import { openTestDatabase } from '../jobs/database.ts'
 
 /* Live reads on a real h3 and a real Postgres: what each of many who ask at once gets, and what it costs. */
 
 const rows = pgTable('rows', { id: integer().primaryKey(), team: text().notNull(), n: integer().notNull() })
 const marks = pgTable('marks', { person: text().notNull(), row: integer().notNull() })
+
+/* Of a portal that keeps no rows in the memory of its pods. */
+await mock.module('#nuxt-stack/realtime/project', () => ({ default: { caughtUp: () => Promise.resolve() } }))
+const { default: turns } = await import('../../src/realtime/runtime/turns.ts')
 
 const database = await openTestDatabase(177)
 const client = createPostgresClient({ applicationName: 'live-read', url: database.url })

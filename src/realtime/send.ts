@@ -3,17 +3,23 @@
    read its screens again, and what goes to `all`, always a mark, is sent as it was: `@resync` would have every tab of the portal read
    everything. It lives in the memory of the pod, the last attempt is `idle()` at the shutdown. */
 
+import { setTimeout as sleep } from 'node:timers/promises'
+
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { createLogThrottle } from '../sentry/runtime/utils/log-throttle.ts'
 import { withDeadline } from '../server/deadline.ts'
-import { callGate, type Gate, gateFromEnv, type Reply } from './gate-client.ts'
-import { type Circle, type Frame, type GateCalls, MESSAGE_BYTES_MAX } from './protocol.ts'
+import type { Fate } from './changes/merge.ts'
+import { callGate, FULL, type Gate, gateFromEnv, isBarred, type Reply } from './gate-client.ts'
+import { CALL_MS, DELIVER_MS, QUESTION_MS, WAIT_MS } from './patience.ts'
+import { type Circle, type Frame, type GateCalls, isCircle, MESSAGE_BYTES_MAX } from './protocol.ts'
 
-/** How long a request of a person is held; the call itself goes on. */
-export const WAIT_MS = 150
 /* A burst of losses is paid at once; while the gate is silent the pause doubles up to the second number. */
 const FIRST_PAUSE_MS = 500
 const PAUSE_MAX_MS = 10_000
+/* Between the repeats of one `deliver`, doubled each time. */
+const REPEAT_MS = 100
+/* So many times in a row there was no room for the debt: by then the rate has recovered, so it is the memory, and that takes minutes. */
+const FULL_MAX = 3
 /* More is not a list of people but the portal. */
 const OWED_CIRCLES_MAX = 1_000
 const OWED_MARKS_MAX = 50
@@ -25,33 +31,58 @@ const RESYNC: Frame = { t: '@resync' }
 
 type Message = GateCalls['publish']['body']['messages'][number]
 
+/* The key of a lost message goes with its debt: if the message has got through after all, what makes up for it is not written. */
 interface Debt {
-  circles: Set<Circle>
+  /** Of whatever was never sent or was lost more than once: then one of the messages may have got through and another not. */
+  key: string
+  circles: Map<Circle, string>
   /** Frames for `all`, as JSON: the same mark is owed once. */
-  marks: Set<string>
+  marks: Map<string, string>
   /** Whose connections are to be closed: they come back with the circles of the moment. */
   people: Set<string>
 }
 
-/** Messages in calls the gate will take: a long list of circles is cut too. */
-function callsOf(messages: readonly Message[]): Message[][] {
-  const calls: Message[][] = []
-  let circles = CALL_CIRCLES
-  for (const message of messages) {
-    for (let at = 0; at < message.to.length; at += CALL_CIRCLES) {
-      const to = message.to.slice(at, at + CALL_CIRCLES)
-      circles += to.length
-      if (circles > CALL_CIRCLES || calls.at(-1)?.length === CALL_MESSAGES) {
-        calls.push([])
-        circles = to.length
+/** A message as it goes in a call: a long list of circles is cut, `at` says which message it is a part of. */
+interface Part {
+  at: number
+  message: Message
+}
+interface Sent extends Part {
+  fate: Fate
+  reply: Reply<'publish'>
+}
+
+const isToAll = ({ message: { to } }: Part): boolean => to.length === 1 && to[0] === 'all'
+
+/** Parts in calls the gate will take. What goes to everybody goes by itself: it gets through when there is no room for the rest. */
+function callsOf(parts: readonly Part[]): Part[][] {
+  const calls: Part[][] = []
+  for (const group of [parts.filter((part) => isToAll(part)), parts.filter((part) => !isToAll(part))]) {
+    let circles = CALL_CIRCLES
+    for (const { at, message } of group) {
+      for (let from = 0; from < message.to.length; from += CALL_CIRCLES) {
+        const to = message.to.slice(from, from + CALL_CIRCLES)
+        circles += to.length
+        if (circles > CALL_CIRCLES || calls.at(-1)?.length === CALL_MESSAGES) {
+          calls.push([])
+          circles = to.length
+        }
+        calls.at(-1)!.push({ at, message: { ...message, to } })
       }
-      calls.at(-1)!.push({ ...message, to })
     }
   }
   return calls
 }
 
-const nothing = (): Debt => ({ circles: new Set(), marks: new Set(), people: new Set() })
+const partsOf = (messages: readonly Message[]): Part[] => messages.map((message, at) => ({ at, message }))
+/** The call itself was not heard. */
+const isUnheard = ({ fate, reply }: Sent): boolean => fate === 'lost' && reply.is === 'lost'
+
+/* Of the parts of one message the worst counts. */
+const FATES: readonly Fate[] = ['told', 'refused', 'full']
+const worst = (one: Fate, other: Fate): Fate => (FATES.indexOf(one) > FATES.indexOf(other) ? one : other)
+
+const nothing = (): Debt => ({ key: crypto.randomUUID(), circles: new Map(), marks: new Map(), people: new Set() })
 
 export const logger = createLogger('realtime')
 
@@ -60,15 +91,20 @@ export type Sender = ReturnType<typeof createSender>
 export function createSender() {
   const losses = createLogThrottle(60_000)
   const refusals = createLogThrottle(60_000)
+  const mistakes = createLogThrottle(60 * 60_000)
   /** Calls under way, each counted from the tick it was asked in. */
   const pending = new Set<Promise<void>>()
   let debt = nothing()
   let timer: ReturnType<typeof setTimeout> | undefined
   let paying: Promise<void> | undefined
   let failures = 0
+  let fullInARow = 0
   /* The last attempt to pay met silence: until one succeeds nothing else is sent, so that a dead gate holds neither the requests of
      people nor the connections of the process. */
   let isSilent = false
+  /* A question is not owed, so there is nothing to pay that would find out whether the gate is back: one in a while is asked after all. */
+  let askAgainAt = 0
+  let unanswered = 0
 
   const size = (): number => debt.circles.size + debt.marks.size + debt.people.size
 
@@ -76,14 +112,15 @@ export function createSender() {
     gate: Gate,
     name: Call,
     body: GateCalls[Call]['body'],
-    about: string = name,
+    { about = name, ms }: { about?: string; ms?: number } = {},
   ): Promise<Reply<Call>> {
-    const reply = await callGate(gate, name, body)
-    if (reply.is === 'lost') {
+    const reply = await callGate(gate, name, body, ms)
+    if (reply.is === 'done') askAgainAt = unanswered = 0
+    if (reply.is === 'lost' && !isBarred(reply.status)) {
       const suppressed = losses('')
       if (suppressed !== undefined)
         logger.warn(`шлюз живых сообщений не принял вызов: ${reply.why}`, { call: name, suppressed })
-    } else if (reply.is === 'refused') {
+    } else if (reply.is !== 'done') {
       const suppressed = refusals(`${about} ${reply.why}`)
       if (suppressed !== undefined) logger.error(`шлюз отказал: ${about}`, { why: reply.why, suppressed })
     } else if (isSilent) {
@@ -93,16 +130,23 @@ export function createSender() {
     return reply
   }
 
-  function owe(to: readonly Circle[], frame: Frame): void {
+  /** `key`: of the message that was lost; none when it was not sent at all. */
+  function owe(to: readonly Circle[], frame: Frame, key = debt.key): void {
     for (const circle of to) {
-      if (circle === 'all') debt.marks.add(JSON.stringify({ ...frame, i: undefined }))
-      else debt.circles.add(circle)
+      if (circle === 'all') add(debt.marks, JSON.stringify({ ...frame, i: undefined }), key)
+      else add(debt.circles, circle, key)
     }
-    if (debt.circles.size > OWED_CIRCLES_MAX || debt.marks.size > OWED_MARKS_MAX) {
-      debt.circles.clear()
-      debt.marks = new Set([JSON.stringify(RESYNC)])
-    }
+    if (debt.circles.size > OWED_CIRCLES_MAX || debt.marks.size > OWED_MARKS_MAX) oweEverybody()
     schedule()
+  }
+
+  function add<Owed>(list: Map<Owed, string>, owed: Owed, key: string): void {
+    list.set(owed, (list.get(owed) ?? key) === key ? key : debt.key)
+  }
+
+  function oweEverybody(): void {
+    debt.circles.clear()
+    debt.marks = new Map([[JSON.stringify(RESYNC), debt.key]])
   }
 
   function schedule(): void {
@@ -112,36 +156,43 @@ export function createSender() {
     timer.unref()
   }
 
-  function pay(): Promise<void> {
+  function pay(ms = CALL_MS): Promise<void> {
     clearTimeout(timer)
     timer = undefined
-    paying ??= attempt().finally(() => {
+    paying ??= attempt(ms).finally(() => {
       paying = undefined
       schedule()
     })
     return paying
   }
 
-  async function attempt(): Promise<void> {
+  async function attempt(ms: number): Promise<void> {
     const gate = gateFromEnv()
     if (!gate) return
     /* Taken whole: what is lost from here on is a debt of its own, whatever becomes of this attempt. */
     const taken = debt
     debt = nothing()
     const messages: Message[] = [
-      ...(taken.circles.size > 0 ? [{ to: [...taken.circles], frame: RESYNC }] : []),
-      ...Array.from(taken.marks, (mark): Message => ({ to: ['all'], frame: JSON.parse(mark) })),
+      ...Array.from(
+        Map.groupBy(taken.circles, ([, key]) => key),
+        ([key, owed]): Message => ({ to: owed.map(([circle]) => circle), frame: RESYNC, key }),
+      ),
+      ...Array.from(taken.marks, ([mark, key]): Message => ({ to: ['all'], frame: JSON.parse(mark), key })),
     ]
-    const { lost, isLost: isUnheard } = await publish(gate, messages)
-    for (const { to, frame } of lost) owe(to, frame)
-    let isLost = isUnheard
+    const sent = await publish(gate, partsOf(messages), ms)
+    for (const { message, fate } of sent) {
+      if (fate === 'lost' || fate === 'full') owe(message.to, message.frame, message.key)
+    }
+    fullInARow = sent.some(({ fate }) => fate === 'full') ? fullInARow + 1 : 0
+    if (fullInARow >= FULL_MAX) oweEverybody()
+    let isLost = sent.some((part) => isUnheard(part))
     for (const user of taken.people) {
       /* oxlint-disable-next-line no-await-in-loop -- the first silence answers for the rest */
-      if (!isLost) isLost = (await call(gate, 'disconnect', { user })).is === 'lost'
+      if (!isLost) isLost = (await call(gate, 'disconnect', { user }, { ms })).is === 'lost'
       if (isLost) debt.people.add(user)
     }
     isSilent = isLost
-    failures = size() > 0 ? failures + 1 : 0
+    failures = size() > 0 && fullInARow < FULL_MAX ? failures + 1 : 0
   }
 
   /** Counts the work from this very tick and holds the caller for a moment only. */
@@ -154,27 +205,25 @@ export function createSender() {
     await withDeadline(settled, WAIT_MS)
   }
 
-  /** What the gate has not taken and may take later; `isLost`: it was not heard at all. What it refuses is refused for good. */
-  async function publish(
-    gate: Gate,
-    messages: readonly Message[],
-  ): Promise<{ lost: readonly Message[]; isLost: boolean }> {
-    const outcomes = await Promise.all(
-      callsOf(messages).map(async (part): Promise<{ lost: readonly Message[]; isLost: boolean }> => {
-        const about = Array.from(new Set(part.map(({ frame }) => frame.t))).join()
-        const reply = await call(gate, 'publish', { messages: part }, about)
-        if (reply.is === 'lost') return { lost: part, isLost: true }
-        if (reply.is === 'done') {
-          return { lost: part.filter((_message, index) => reply.answer.published[index] === false), isLost: false }
-        }
-        /* One wrong message among a hundred is refused with all of them: each by itself, and the defect hits only its own. */
-        const isAboutOne = part.length > 1 && (reply.status === 413 || reply.status === 422)
-        const apart = isAboutOne ? await Promise.all(part.map((message) => publish(gate, [message]))) : []
-        return { lost: apart.flatMap(({ lost }) => lost), isLost: apart.some(({ isLost }) => isLost) }
-      }),
-    )
-    return { lost: outcomes.flatMap(({ lost }) => lost), isLost: outcomes.some(({ isLost }) => isLost) }
+  /** Every part with what has become of it. */
+  async function publish(gate: Gate, parts: readonly Part[], ms = CALL_MS): Promise<Sent[]> {
+    const deadline = performance.now() + ms
+    const calls = callsOf(parts).map(async (own): Promise<Sent[]> => {
+      const about = Array.from(new Set(own.map(({ message }) => message.frame.t))).join()
+      const reply = await call(gate, 'publish', { messages: own.map(({ message }) => message) }, { about, ms })
+      const became = (fateOf: (index: number) => Fate): Sent[] =>
+        own.map((part, index) => ({ ...part, fate: fateOf(index), reply }))
+      if (reply.is === 'done') return became((index) => (reply.answer.published[index] === false ? 'lost' : 'told'))
+      if (reply.is === 'lost') return became(() => (reply.status === FULL ? 'full' : 'lost'))
+      /* One wrong message among a hundred is refused with all of them: each by itself, and the defect hits only its own. */
+      const left = deadline - performance.now()
+      if (own.length === 1 || left < 1) return became(() => (own.length === 1 ? 'refused' : 'lost'))
+      return (await Promise.all(own.map((part) => publish(gate, [part], left)))).flat()
+    })
+    return (await Promise.all(calls)).flat()
   }
+
+  const isHeard = (): boolean => gateFromEnv() !== undefined && !isSilent && performance.now() >= askAgainAt
 
   async function renew(user: string, work: (gate: Gate) => Promise<Reply<'disconnect' | 'move'>>): Promise<void> {
     const gate = gateFromEnv()
@@ -186,21 +235,66 @@ export function createSender() {
 
   return {
     call,
-    /** Not worth asking now: a page would wait for nothing. */
-    isSilent: (): boolean => isSilent,
 
-    /** For the reader of changed tables, which sends the same again after a failure and owes nothing here. */
-    async deliver(messages: readonly Message[]): Promise<void> {
+    /** Is a question worth asking now: a page would wait for nothing. */
+    isHeard,
+
+    /** For an answer worth nothing later: `undefined` when the gate does not know, and at once while it is silent. */
+    async ask<Call extends 'present' | 'positions'>(
+      name: Call,
+      body: GateCalls[Call]['body'],
+    ): Promise<GateCalls[Call]['answer'] | undefined> {
       const gate = gateFromEnv()
-      if (gate && (await publish(gate, messages)).lost.length > 0) throw new Error('шлюз не принял изменения таблиц')
+      if (!gate || !isHeard()) return undefined
+      const reply = await call(gate, name, body, { ms: QUESTION_MS })
+      if (reply.is === 'done') return reply.answer
+      if (reply.is === 'lost' && reply.status !== FULL && performance.now() >= askAgainAt) {
+        askAgainAt = performance.now() + Math.min(FIRST_PAUSE_MS * 2 ** unanswered, PAUSE_MAX_MS)
+        unanswered += 1
+      }
+      return undefined
+    },
+
+    /** Without the circles that are none: the gate would refuse the whole call for one of them, and nobody can be in it. `complaint` names
+     *  the function that has given them, and stands in the log once. */
+    circlesOf(
+      asked: readonly Circle[],
+      complaint: string,
+      isAllowed: (circle: Circle) => boolean = () => true,
+    ): Circle[] {
+      const { taken = [], wrong } = Object.groupBy(asked, (circle) =>
+        isCircle(circle) && isAllowed(circle) ? 'taken' : 'wrong',
+      )
+      const suppressed = wrong && mistakes(complaint)
+      if (suppressed !== undefined) logger.error(complaint, { circles: wrong?.slice(0, 10), suppressed })
+      return taken
+    },
+
+    /** For the reader of changed tables: what has become of every message. What is lost is said again with the same key while there is time;
+     *  nothing is owed here. */
+    async deliver(messages: readonly Message[], ms = DELIVER_MS): Promise<Fate[]> {
+      const gate = gateFromEnv()
+      if (!gate) return messages.map(() => 'lost')
+      const deadline = performance.now() + ms
+      const fates = messages.map((): Fate => 'told')
+      let left = partsOf(messages.map((message) => ({ ...message, key: message.key ?? crypto.randomUUID() })))
+      for (let pause = REPEAT_MS; ; pause *= 2) {
+        /* oxlint-disable-next-line no-await-in-loop -- the repeats go one after another */
+        const sent = await publish(gate, left, Math.min(deadline - performance.now(), CALL_MS))
+        left = sent.filter(({ fate }) => fate === 'lost')
+        for (const { at, fate } of sent) if (fate !== 'lost') fates[at] = worst(fates[at]!, fate)
+        /* A gate that does not let this pod in will not in a second either: another pod may be let in. */
+        const isOver = sent.some(({ reply }) => reply.is === 'lost' && isBarred(reply.status))
+        if (left.length === 0 || isOver || performance.now() + pause >= deadline) break
+        /* oxlint-disable-next-line no-await-in-loop */
+        await sleep(pause)
+      }
+      for (const { at } of left) fates[at] = 'lost'
+      return fates
     },
 
     /** A message of the portal; the caller has checked the circles. */
-    send: (
-      to: readonly Circle[],
-      frame: Extract<Frame, { d?: unknown }>,
-      key: string = crypto.randomUUID(),
-    ): Promise<void> =>
+    send: (to: readonly Circle[], frame: Extract<Frame, { d?: unknown }>, key?: string): Promise<void> =>
       hold(
         (async () => {
           const bytes = Buffer.byteLength(JSON.stringify(frame))
@@ -212,8 +306,14 @@ export function createSender() {
           }
           const gate = gateFromEnv()
           if (!gate) return
-          const { lost } = isSilent ? { lost: [{ to, frame }] } : await publish(gate, [{ to, frame, key }])
-          for (const message of lost) owe(message.to, message.frame)
+          if (isSilent) {
+            owe(to, frame, key)
+            return
+          }
+          const sent = await publish(gate, partsOf([{ to, frame, key: key ?? crypto.randomUUID() }]))
+          for (const { message, fate } of sent) {
+            if (fate === 'lost' || fate === 'full') owe(message.to, frame, message.key)
+          }
         })(),
         frame.t,
       ),
@@ -240,7 +340,8 @@ export function createSender() {
       /* oxlint-disable-next-line no-await-in-loop -- what has come meanwhile is waited for too */
       while (pending.size > 0) await Promise.all(pending)
       await paying
-      if (size() > 0) await pay()
+      /* The shutdown has a few seconds for all of it. */
+      if (size() > 0) await pay(QUESTION_MS)
       if (size() > 0)
         logger.warn('живые сообщения не доставлены, вкладки узнают о них при следующем чтении', { count: size() })
     },

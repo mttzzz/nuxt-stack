@@ -1,7 +1,8 @@
 import { getColumns } from 'drizzle-orm'
 import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core'
 
-import { LOG, SCHEMA_NAME, VALUES_MAX } from './schema.ts'
+import { spareIdOf } from './bulk.ts'
+import { IDS_MAX, LOG, READER, SCHEMA_NAME, VALUES_MAX } from './schema.ts'
 import { idOf, primaryKeyOf, type Watched } from './tables.ts'
 
 /* THE FUNCTION OF A WATCHED TABLE, one for its four triggers. */
@@ -43,24 +44,41 @@ export function bodyOf(name: string, watched: Watched): string {
     .map((column) => column.name)
   const keys = primaryKeyOf(watched.table).map(quoted)
   const whole = (side: string): string => `row(${compared.map((column) => `${side}.${column}`).join(', ')})`
+  const spare = spareIdOf(watched)
+  const most = spare === undefined ? VALUES_MAX : IDS_MAX
   /* Rows with a key differ all, and a changed one gives two values: there is no need to look at more of them than may be named. */
-  const enough = idOf(watched) === undefined ? '' : ` limit ${String(2 * VALUES_MAX + 2)}`
+  const enough = idOf(watched) === undefined ? '' : ` limit ${String(2 * most + 2)}`
   const aliases = named.map(({ alias }) => alias).join(', ')
   /* What is taken of the changed rows themselves: the named columns, or the key of the row they belong to. */
   const taken = of ? [{ alias: 'owner', sql: quoted(columns[of.key]!.name) }] : named
   const takenAliases = taken.map(({ alias }) => alias).join(', ')
   const values = (side: string): string => taken.map(({ alias, sql }) => `${side}.${sql} as ${alias}`).join(', ')
-  const found = (rows: string): string =>
+  const found = (rows: string, limit = enough): string =>
     of
       ? `(select ${named.map(({ alias, sql }) => `o.${sql} as ${alias}`).join(', ')} from (${rows}) as own
           join ${addressOf(of.table)} o on o.${quoted(primaryKeyOf(of.table)[0]!)} = own.owner)`
-      : `(${rows}${enough})`
+      : `(${rows}${limit})`
 
-  const say = (rows: string): string => `insert into ${LOG} (tab, rows)
-      select ${text(word)}, case when count(*) <= ${String(VALUES_MAX)} then
-        jsonb_agg(jsonb_build_object(${named.map(({ key, alias }) => `${text(key)}, ${alias}`).join(', ')})) end
-      from (select distinct ${aliases} from ${found(rows)} as found limit ${String(VALUES_MAX + 1)}) as told
-      having count(*) > 0;`
+  const objectOf = (columnsOf: typeof named): string =>
+    `jsonb_agg(jsonb_build_object(${columnsOf.map(({ key, alias }) => `${text(key)}, ${alias}`).join(', ')}))`
+  const kept = named.filter(({ key }) => key !== spare)
+  /* All the changed rows are gone through for it, and the first question has stopped at the first few hundred. */
+  const withoutIds = (rows: string): string =>
+    kept.length === 0
+      ? `told := '[{}]';`
+      : `select case when count(*) <= ${String(VALUES_MAX)} then ${objectOf(kept)} else '[]' end into told
+        from (select distinct ${kept.map(({ alias }) => alias).join(', ')} from ${found(rows, '')} as found limit ${String(VALUES_MAX + 1)}) as few;`
+  const say = (
+    rows: string,
+  ): string => `select count(*), case when count(*) <= ${String(most)} then ${objectOf(named)} else '[]' end into amount, told
+      from (select distinct ${aliases} from ${found(rows)} as found limit ${String(most + 1)}) as few;${
+        spare === undefined
+          ? ''
+          : `
+      if amount > ${String(most)} then
+        ${withoutIds(rows)}
+      end if;`
+      }`
 
   /* A full join cannot be made by a nested loop: the plan kept since a statement of one row stays good for one of ten thousand. */
   const pairs = `from old_rows o full join new_rows n on ${keys.map((key) => `o.${key} = n.${key}`).join(' and ')}`
@@ -76,16 +94,25 @@ export function bodyOf(name: string, watched: Watched): string {
 
   return `
 /* ${OPTIONS} */
+declare
+  amount bigint := 1;
+  told jsonb;
 begin
   begin
+    /* The part has been taken out of the application, or nobody runs it: the log would grow for ever. Whoever comes back is told to read
+       everything again. */
+    if exists (select from ${READER} where turned_at < now() - interval '1 hour') then
+      return null;
+    end if;
     if tg_op = 'INSERT' then
       ${say(`select ${values('n')} from new_rows n`)}
     elsif tg_op = 'UPDATE' then
       ${say(updated)}
     elsif tg_op = 'DELETE' then
       ${say(`select ${values('o')} from old_rows o`)}
-    else
-      insert into ${LOG} (tab) values (${text(word)});
+    end if;
+    if amount > 0 then
+      insert into ${LOG} (tab, rows) values (${text(word)}, told);
     end if;
   exception when others then
     /* A write never fails because of the log. A column that is gone: say that anything may have changed. */

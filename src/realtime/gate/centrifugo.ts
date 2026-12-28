@@ -2,6 +2,8 @@
    connection. A publication with a `key` is still written once; one without it may come twice; the rest say how things must be. */
 
 import { createLogThrottle } from '../../sentry/runtime/utils/log-throttle.ts'
+import { EXPIRED, withDeadline } from '../../server/deadline.ts'
+import { ATTEMPT_MS, GATE_MS } from '../patience.ts'
 import type { Position } from '../protocol.ts'
 
 interface Failure {
@@ -23,9 +25,7 @@ export class Unreachable extends Error {}
 
 export type Centrifugo = ReturnType<typeof createCentrifugo>
 
-/* A silent node costs one attempt, a dead one only a pause. */
-const ATTEMPT_MS = 400
-const TOTAL_MS = 2_000
+/* After an attempt that has failed at once: a dead node. */
 const PAUSE_MS = 25
 
 /* No portal has such a name. */
@@ -39,24 +39,38 @@ function reasonOf(error: unknown): string {
   return error.name === 'TimeoutError' ? 'молчит' : error.message
 }
 
+interface Tried {
+  attempt: Promise<Tried>
+  replies?: Reply[]
+  failure?: Failure | undefined
+  /** Of one without replies. */
+  reason?: string
+}
+
 export function createCentrifugo({ url, apiKey, nodes }: { url: string; apiKey: string; nodes: number }) {
   const failures = createLogThrottle(60_000)
   /* While nobody answers a call is tried once: otherwise each would hold its caller for the whole time allowed. */
   let isDown = false
   /* The last word of all, of a probe too. */
   let isUp = false
+  /* How long the last answer took. A node that hangs has none, so only slowness of the whole makes the gate wait before it tries beside. */
+  let usualMs = 0
+  const patience = (): number => Math.min(Math.max(ATTEMPT_MS, 2 * usualMs), GATE_MS)
 
-  async function ask<Answer>(method: string, body: object, isRepeat: boolean): Promise<Answer> {
+  async function ask<Answer>(method: string, body: object, isRepeat: boolean, signal: AbortSignal): Promise<Answer> {
+    const startedAt = performance.now()
     const response = await fetch(`${url}/api/${method}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': apiKey },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(ATTEMPT_MS),
+      signal,
       /* The connections kept open may all lead to the node that has just died. */
       keepalive: !isRepeat,
     })
     if (!response.ok) throw new Error(`HTTP ${String(response.status)}`)
-    return await response.json()
+    const answer: Answer = await response.json()
+    usualMs = performance.now() - startedAt
+    return answer
   }
 
   function tell(reason: string): void {
@@ -65,37 +79,79 @@ export function createCentrifugo({ url, apiKey, nodes }: { url: string; apiKey: 
     console.error(`[gate] Centrifugo не выполняет вызовы: ${reason}; таких же за это время: ${String(suppressed)}`)
   }
 
-  /** Replies in the order of the commands; `isOrdered` when they are to be carried out in it too. */
-  async function batch(commands: readonly object[], { isOrdered = false } = {}): Promise<Reply[]> {
-    const deadline = performance.now() + TOTAL_MS
-    let replies: Reply[] | undefined
-    let reason = ''
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        /* oxlint-disable-next-line no-await-in-loop -- attempts go one after another */
-        const answer = await ask<{ replies: Reply[] }>('batch', { commands, parallel: !isOrdered }, attempt > 0)
-        replies = answer.replies
-        const failure = replies.map(failureOf).find((found) => found !== undefined)
-        if (failure?.temporary !== true) {
+  /** Replies in the order of the commands; `isOrdered` when they are to be carried out in it too. `deadline` by `performance.now()`. */
+  async function batch(
+    commands: readonly object[],
+    { isOrdered = false, deadline = performance.now() + GATE_MS } = {},
+  ): Promise<Reply[]> {
+    const isOnce = isDown
+    const end = isOnce ? Math.min(deadline, performance.now() + patience()) : deadline
+    const over = new AbortController()
+    /* A slow attempt is not given up: what it does is being done, and an answer that comes late is an answer. */
+    const flying = new Set<Promise<Tried>>()
+    let count = 0
+    function launch(): void {
+      const isRepeat = count > 0
+      count += 1
+      const attempt: Promise<Tried> = ask<{ replies: Reply[] }>(
+        'batch',
+        { commands, parallel: !isOrdered },
+        isRepeat,
+        over.signal,
+      ).then(
+        ({ replies }) => ({
+          attempt,
+          replies,
+          failure: replies.map(failureOf).find((found) => found !== undefined),
+        }),
+        (error: unknown) => ({ attempt, reason: reasonOf(error) }),
+      )
+      flying.add(attempt)
+    }
+
+    let known: Reply[] | undefined
+    let reason = 'молчит'
+    let pause = PAUSE_MS
+    let nextAt = performance.now()
+    try {
+      for (let now = nextAt; now < end; now = performance.now()) {
+        /* What is left at the very end belongs to those on the way. */
+        const isWorth = flying.size === 0 || end - now >= ATTEMPT_MS
+        if (now >= nextAt && !(isOnce && count > 0)) {
+          if (isWorth) launch()
+          nextAt = now + patience()
+        }
+        if (isOnce && flying.size === 0) break
+        const wait = Math.min(isOnce ? end : nextAt, end) - now
+        if (flying.size === 0) {
+          /* oxlint-disable-next-line no-await-in-loop -- attempts go one after another */
+          await Bun.sleep(wait)
+          continue
+        }
+        /* oxlint-disable-next-line no-await-in-loop */
+        const tried = await withDeadline(Promise.race(flying), wait)
+        if (tried === EXPIRED) continue
+        const { attempt, replies, failure } = tried
+        flying.delete(attempt)
+        reason = tried.reason ?? `ошибка ${String(failure?.code)}`
+        if (replies !== undefined && failure?.temporary !== true) {
           isDown = false
           isUp = true
-          if (failure !== undefined) tell(`ошибка ${String(failure.code)}`)
+          if (failure !== undefined) tell(reason)
           return replies
         }
-        reason = `ошибка ${String(failure.code)}`
-      } catch (error) {
-        reason = reasonOf(error)
+        known = replies ?? known
+        nextAt = Math.min(nextAt, performance.now() + pause)
+        pause *= 2
       }
-      const pause = PAUSE_MS * 2 ** attempt
-      if (isDown || performance.now() + pause > deadline) break
-      /* oxlint-disable-next-line no-await-in-loop */
-      await Bun.sleep(pause)
+    } finally {
+      over.abort()
     }
     isDown = true
     isUp = false
     tell(reason)
-    if (replies === undefined) throw new Unreachable(reason)
-    return replies
+    if (known === undefined) throw new Unreachable(reason)
+    return known
   }
 
   return {
@@ -108,6 +164,7 @@ export function createCentrifugo({ url, apiKey, nodes }: { url: string; apiKey: 
         'batch',
         { commands: [{ info: {} }, { channels: { pattern } }, { info: {} }] },
         false,
+        AbortSignal.timeout(patience()),
       )
       const [before, found, after] = replies
       /* No result is a failure told with the status 200, not an empty list. */
@@ -117,10 +174,10 @@ export function createCentrifugo({ url, apiKey, nodes }: { url: string; apiKey: 
         isWhole: [before, after].every((reply) => (reply?.info?.nodes.length ?? 0) >= nodes),
       }
     },
-    /** Takes our key and reads from Valkey: `info` and `/health` are answered without it. */
+    /** Takes our key and reads from Valkey: `info` and `/health` are answered without it. The one that finds out that a slow one is not dead. */
     async probe(): Promise<boolean> {
       try {
-        const { error } = await ask<Reply>('history', { channel: PROBE }, true)
+        const { error } = await ask<Reply>('history', { channel: PROBE }, true, AbortSignal.timeout(GATE_MS))
         isUp = error === undefined
       } catch {
         isUp = false

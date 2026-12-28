@@ -304,6 +304,33 @@ describe('a tab by itself', () => {
   })
 })
 
+test('a bulk reaches whoever has a record of the kind open, on either node, and nobody else', async () => {
+  const kind = crypto.randomUUID()
+  const [north, south, other] = await Promise.all(
+    ['1', '2', '3'].map((user) => openTab(kit, { user, circles: ['all'] })),
+  )
+  const openItem = async (tab: typeof north, user: string, circle: Circle): Promise<string[]> => {
+    const { body } = await ask(kit, 'itemToken', { user, circle, seconds: 60 })
+    const topicsHeard: string[] = []
+    const subscription = tab!.client.newSubscription(body.channel, { token: body.token })
+    subscription.on('publication', ({ data }) => topicsHeard.push(data.t))
+    subscription.subscribe()
+    await subscription.ready(5000)
+    return topicsHeard
+  }
+  const heard = await Promise.all([
+    openItem(north, '1', `item/${kind}/1`),
+    openItem(south, '2', `item/${kind}/2`),
+    openItem(other, '3', `item/${kind}-more/1`),
+  ])
+  const { status, body } = await tell(`item/${kind}/*`, 'bulk')
+  expect([status, body.published]).toEqual([200, [position]])
+  await until(() => heard[0].length + heard[1].length === 2, 'both')
+  await Bun.sleep(200)
+  expect(heard).toEqual([['bulk'], ['bulk'], []])
+  expect(topics(north!)).toEqual([])
+})
+
 test('without a socket: a command comes to the node that does not hold the stream', async () => {
   const [holder, other] = kit.nodes
   const circle = own('group')
@@ -348,7 +375,8 @@ test('Valkey keeps what the gate counts', async () => {
   const [one, busy] = [crypto.randomUUID(), crypto.randomUUID()]
   const frame = { t: 'claims', d: { ids: [crypto.randomUUID()] } }
   const payload = JSON.stringify(frame).length
-  await ask(kit, 'publish', { messages: [{ to: [`group/${one}`], frame }] })
+  /* As every message of a portal does, it has a key. */
+  await ask(kit, 'publish', { messages: [{ to: [`group/${one}`], frame, key: crypto.randomUUID() }] })
   for (let at = 0; at < 3; at += 1) {
     await ask(kit, 'publish', { messages: Array.from({ length: 50 }, () => ({ to: [`group/${busy}`], frame })) })
   }
@@ -357,12 +385,12 @@ test('Valkey keeps what the gate counts', async () => {
     [busy, 150],
   ] as const) {
     let bytes = 0
-    for (const key of await redis.keys(`*group:my-app.${name}`))
+    for (const key of await redis.keys(`*group:my-app.${name}*`))
       bytes += Number(await redis.send('MEMORY', ['USAGE', key]))
     const limits = createLimits()
     limits.keep(
       'my-app',
-      Array.from({ length: count }, () => ({ channel: name, payload, hasHistory: true, hasKey: false })),
+      Array.from({ length: count }, () => ({ channel: name, payload, hasHistory: true, hasKey: count === 1 })),
     )
     /* Never less than there is, and not much more. */
     expect(limits.kept().get('my-app')! / bytes).toBeWithin(1, 1.5)
@@ -423,6 +451,15 @@ describe('refusals', () => {
       { user: '1', seconds: 9, circles: Array.from({ length: 201 }, (_, i) => `group/${i}`) },
     ],
     [422, 'a circle that is not one', 'publish', { messages: [{ to: ['everybody'], frame }] }],
+    [
+      422,
+      'data for whoever has a record open',
+      'publish',
+      { messages: [{ to: ['item/a/*'], frame: { t: 'x', d: {} } }] },
+    ],
+    [422, 'every record of every kind', 'publish', { messages: [{ to: ['item/*'], frame }] }],
+    [422, 'a pass for every record', 'itemToken', { user: '1', circle: 'item/a/*', seconds: 60 }],
+    [422, 'the same in a pass', 'token', { user: '1', circles: ['item/a/*'], seconds: 60 }],
     [422, 'no circle', 'publish', { messages: [{ to: [], frame }] }],
     [422, 'a topic of the package', 'publish', { messages: [{ to: ['all'], frame: { t: '@other' } }] }],
     [422, 'no frame', 'publish', { messages: [{ to: ['all'] }] }],

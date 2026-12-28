@@ -70,12 +70,12 @@ describe('what Valkey has to keep', () => {
   test('a portal over its share is refused, its neighbour is not, and after five minutes it may again', () => {
     setSystemTime(new Date('2026-01-01T00:00:00Z'))
     const limits = createLimits()
-    /* 1.7 KB for a channel with one message: 6,300 of them are 10 MiB. */
-    expect(limits.keep('my-app', messages(6000))).toBe(true)
+    /* 1.7 KB for a channel with one message: 5,000 of them are the 8 MiB of the ten that a bulk may take. */
+    expect(limits.keep('my-app', messages(4800))).toBe(true)
     expect(limits.keep('my-app', messages(8000))).toBe(false)
-    expect(limits.keep('other', messages(6000))).toBe(true)
+    expect(limits.keep('other', messages(4800))).toBe(true)
     setSystemTime(new Date('2026-01-01T00:05:01Z'))
-    expect(limits.keep('my-app', messages(6000))).toBe(true)
+    expect(limits.keep('my-app', messages(4800))).toBe(true)
     expect(limits.kept().get('other')).toBe(0)
   })
 
@@ -92,7 +92,7 @@ describe('what Valkey has to keep', () => {
     expect(limits.keep('my-app', messages(10_000, { hasHistory: false }))).toBe(true)
     expect(limits.kept().get('my-app') ?? 0).toBe(0)
     limits.keep('my-app', messages(1000, { hasHistory: false, hasKey: true }))
-    expect(limits.kept().get('my-app')).toBe(150_000)
+    expect(limits.kept().get('my-app')).toBe(200_000)
   })
 
   test('a portal named in the settings has limits of its own', () => {
@@ -109,7 +109,7 @@ describe('what Valkey has to keep', () => {
 
   test('all together have a limit too', () => {
     const limits = createLimits()
-    const answers = ['a', 'b', 'c', 'd', 'e'].map((portal) => limits.keep(portal, messages(6000)))
+    const answers = ['a', 'b', 'c', 'd', 'e'].map((portal) => limits.keep(portal, messages(4800)))
     expect(answers).toEqual([true, true, true, true, false])
   })
 })
@@ -144,6 +144,97 @@ test('a move that was not carried out whole ends in a disconnection', async () =
     'broadcast',
     'disconnect',
   ])
+})
+
+describe('whoever has a record open', () => {
+  const mark = { t: 'claims' }
+  /** A Centrifugo whose list of channels is what the test says, and what was sent to it. */
+  function start(channels: () => Promise<Record<string, number>> | Record<string, number> | undefined, nodes = 1) {
+    const sent: string[][] = []
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const { commands } = (await request.json()) as { commands: Record<string, { channels: string[] }>[] }
+        const replies = await Promise.all(
+          commands.map(async (command) => {
+            if (command.info) return { info: { nodes: Array.from({ length: nodes }, () => ({})) } }
+            if (command.channels) {
+              const found = await channels()
+              if (!found) return { error: { code: 100, message: 'internal server error' } }
+              const counts = Object.entries(found).map(([name, count]) => [name, { num_clients: count }])
+              return { channels: { channels: Object.fromEntries(counts) } }
+            }
+            sent.push(command.broadcast!.channels)
+            return {
+              broadcast: { responses: command.broadcast!.channels.map(() => ({ result: { offset: 1, epoch: 'e' } })) },
+            }
+          }),
+        )
+        return Response.json({ replies })
+      },
+    })
+    const gate = createGate(readSettings({ ...env, GATE_CENTRIFUGO_URL: server.url.href, GATE_CENTRIFUGO_NODES: '2' }))
+    const publish = async (...messages: object[]) => {
+      const answer = await gate.answer(
+        new Request('http://gate/v1/publish', {
+          method: 'POST',
+          headers: { authorization: 'Bearer one' },
+          body: JSON.stringify({ messages }),
+        }),
+      )
+      return { status: answer.status, body: await answer.json() }
+    }
+    return { publish, sent, [Symbol.dispose]: () => void server.stop(true) }
+  }
+
+  test('hears of a bulk: of this portal and this kind; when nobody has one open nothing is sent, and it is no loss', async () => {
+    const open = { 'item:my-app.claims/7': 2, 'item:my-app.claims2/8': 1, 'item:other.claims/9': 1, 'user:my-app.1': 1 }
+    using stand = start(() => open, 2)
+    const { body } = await stand.publish(
+      { to: ['item/claims/*', 'group/a'], frame: mark },
+      { to: ['item/notes/*'], frame: mark },
+      { to: ['group/b'], frame: mark },
+    )
+    expect(stand.sent).toEqual([['group:my-app.a', 'item:my-app.claims/7'], ['group:my-app.b']])
+    expect(body.published).toEqual([
+      { offset: 1, epoch: 'e' },
+      { offset: 0, epoch: '' },
+      { offset: 1, epoch: 'e' },
+    ])
+  })
+
+  test('is counted after the change is known: a count asked before it may lack who has come between', async () => {
+    const asked = Promise.withResolvers<void>()
+    let isFirst = true
+    const first = Promise.withResolvers<Record<string, number>>()
+    using stand = start(() => {
+      if (!isFirst) return { 'item:my-app.claims/7': 1 }
+      isFirst = false
+      asked.resolve()
+      return first.promise
+    }, 2)
+    const before = stand.publish({ to: ['group/a'], frame: mark })
+    await asked.promise
+    const bulk = stand.publish({ to: ['item/claims/*'], frame: mark })
+    await Bun.sleep(30)
+    first.resolve({})
+    await Promise.all([before, bulk])
+    expect(stand.sent).toContainEqual(['item:my-app.claims/7'])
+  })
+
+  test.each<[what: string, channels: () => Record<string, number> | undefined, nodes: number]>([
+    ['the count fails', () => undefined, 2],
+    ['a node is silent', () => ({ 'item:my-app.claims/7': 1 }), 1],
+    [
+      'more of them than a call may carry',
+      () => Object.fromEntries(Array.from({ length: 1001 }, (_, id) => [`item:my-app.claims/${String(id)}`, 1])),
+      2,
+    ],
+  ])('everybody instead of silence: %s', async (_what, channels, nodes) => {
+    using stand = start(channels, nodes)
+    expect((await stand.publish({ to: ['item/claims/*', 'group/a'], frame: mark })).status).toBe(200)
+    expect(stand.sent).toEqual([['all:my-app']])
+  })
 })
 
 test('the gate is built into one file where nothing is installed, and starts from it', async () => {

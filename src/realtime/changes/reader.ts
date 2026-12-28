@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 
 import { type AnyRelations, sql } from 'drizzle-orm'
@@ -7,8 +8,11 @@ import { rootCauseMessage } from '../../postgres/root-cause.ts'
 import { createLogger } from '../../sentry/runtime/logger.ts'
 import { createLogThrottle } from '../../sentry/runtime/utils/log-throttle.ts'
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
-import { type ChangesMessage, idsByTable, type LogRow, mergeChanges } from './merge.ts'
-import { LOG, READER, SCHEMA_NAME } from './schema.ts'
+import { CALL_MS, PASS_HELD_MS, PASS_MS } from '../patience.ts'
+import { isOpenItems } from '../protocol.ts'
+import { spareIdOf } from './bulk.ts'
+import { type ChangesMessage, type Fate, idsByTable, type LogRow, mergeChanges, type Reason } from './merge.ts'
+import { LOG, READER, SCHEMA_NAME, SERVER, VALUES_MAX } from './schema.ts'
 import { type Tables, watchedOf } from './tables.ts'
 import { TRIGGERS } from './triggers.ts'
 
@@ -28,14 +32,21 @@ const BUSY_MS = 50
 const WAKE_GAP_MS = 20
 const FAILED_MS = 500
 const FAILED_MAX_MS = 5_000
-const PUBLISH_MS = 5_000
-/* More values of one table than this in one pass: any row of it. */
-const PASS_MAX = 2_000
+
+/* THE PRICE OF WHAT IS TOLD, in circles. The gate gives a portal a thousand a second and five seconds of them at once; the rest of that is for
+   `tell` and for those who hear. A bulk passes at once, one bulk after another waits, and what comes meanwhile joins it: refused by the gate,
+   they would hold the ordinary changes for longer. */
+const CIRCLES_PER_S = 800
+const AHEAD_MS = 3_000
+/* A message to everybody, or to whoever has a record open, costs by those who hear it, and that is not known here. */
+const CROWD = 200
 
 /* Told rows are kept from one turn to the next, for the cursors in the memory of the pods. A cursor older than a turn is not followed up:
    everybody is asked to read again. */
 const TURN = '10 minutes'
 const TURN_MS = 600_000
+/* What is deleted at one look: a statement that a time limit of the database cuts would never come to an end. */
+const PORTION = sql.raw('20000')
 /* A cursor that stands still makes every poll look at the rows told since. */
 const SAVE = '1 minute'
 
@@ -46,6 +57,7 @@ const LOG_WINDOW_MS = 10 * 60_000
 
 const log = sql.raw(LOG)
 const reader = sql.raw(READER)
+const server = sql.raw(SERVER)
 /* What `cursor` does not see: a transaction that began after it, or was open in it, never both. Two ranges of the index and not
    `pg_visible_in_snapshot` from `xmin` on: a transaction that stays open anywhere on the server holds `xmin`, and every look would go through
    all that was written since. */
@@ -59,14 +71,30 @@ const unseenBy = (cursor: ReturnType<typeof sql>) => sql`(
 
    Postgres guesses that a fifth of the log is unseen and that the table of one row has hundreds. `order by tx` leads it to the index in place
    of reading the whole log, `limit 1` and `jit` keep it from compiling a plan of a millisecond for two hundred. */
-const linesUnseenBy = (cursor: ReturnType<typeof sql>) => sql`(
-  select json_agg(json_build_array(tab, rows))::text from (
-    select distinct tab, case when total <= ${sql.raw(String(PASS_MAX))} then rows end as rows from (
-      select tab, rows, sum(coalesce(jsonb_array_length(rows), 1)) over (partition by tab) as total
-      from (select tab, rows from ${unseenBy(cursor)} order by tx) as ordered
-    ) as found
-  ) as line
+const MOST = sql.raw(String(VALUES_MAX))
+/* A table with too many values in one pass is what a bulk is: without the ids they may be few. `spares`: which column that is, by table. */
+const linesUnseenBy = (cursor: ReturnType<typeof sql>, spares: string) => sql`(
+  with found as (
+    select tab, rows, sum(coalesce(jsonb_array_length(rows), 1)) over own as total, count(*) over own as lines,
+      bool_or(rows is null or rows = '[]') over own as is_any
+    from (select tab, rows from ${unseenBy(cursor)} order by tx) as ordered
+    window own as (partition by tab)
+  ), lines as (
+    select distinct tab, rows, lines from found where total <= ${MOST} or (is_any and (rows is null or rows = '[]'))
+    union all
+    select tab, case when count(*) <= ${MOST} then jsonb_agg(value) else '[]' end, lines from (
+      select distinct tab, lines, each.value - coalesce(${spares}::text::jsonb ->> tab, '') as value
+      from found cross join lateral jsonb_array_elements(rows) as each (value)
+      where not is_any and total > ${MOST}
+    ) as few group by tab, lines
+  )
+  select json_agg(json_build_array(tab, rows, lines))::text from lines
 )`
+
+const priceOf = (messages: readonly ChangesMessage[]): number =>
+  messages
+    .flatMap(({ to }) => to)
+    .reduce((sum, circle) => sum + (circle === 'all' || isOpenItems(circle) ? CROWD : 1), 0)
 
 /* The numbers of transactions have gone back, and the snapshot means nothing. Of the cursor in the table only in a copy of the database on
    another server: a failover that loses the last writes takes the cursor back with them. */
@@ -80,9 +108,12 @@ export interface ChangesOptions<List extends Tables> {
   tables: List
   /** The project's drizzle instance. */
   db: ChangesDatabase
-  /** Resolves when the gate has the messages, or has refused them for good; after a rejection they come again. */
-  publish: (messages: readonly ChangesMessage[]) => Promise<void>
+  /** What became of each message, in their order, after so many ms at most. Undefined where there is no gate: such a pod tells nobody, so it
+   *  leaves the changes to those that do. */
+  publish?: ((messages: readonly ChangesMessage[], ms?: number) => Promise<readonly Fate[]>) | undefined
 }
+
+type Publish = NonNullable<ChangesOptions<Tables>['publish']>
 
 export type OnRows = (ids: readonly string[] | undefined) => void
 
@@ -106,9 +137,10 @@ interface Look {
   isTurn: boolean
   /** Milliseconds since the last pass that told something. */
   age: number
+  /** Milliseconds until the gate has carried enough of what it was told. */
+  owed: number
   /** The same of the pod's own cursor. */
   isAhead: boolean
-  /** When the server was started: another one after a failover. */
   server: string
   snapshot: string
   lines: string | null
@@ -116,7 +148,9 @@ interface Look {
 
 interface Pass {
   isForeign: boolean
-  isLate: boolean
+  /** The place is lost: another server, or nobody has read for longer than a turn. */
+  isLost: boolean
+  cursor: string
   snapshot: string
   lines: string | null
 }
@@ -172,23 +206,38 @@ export function createChanges<List extends Tables>({
     if (throttle(`${what}${cause}`) !== undefined) logger.warn(what, { error: cause })
   }
 
+  function everybody(table: string, reason: Reason, error?: unknown): void {
+    if (error !== undefined) say(`the circles of ${table} are not known, everybody is told`, error)
+    else if (throttle(`${table} ${reason}`) !== undefined) logger.info(`everybody is told of ${table}`, { reason })
+  }
+
+  function notCircle(table: string, circle: unknown): void {
+    if (throttle(`${table} circle`) === undefined) return
+    logger.error(`circlesOf of ${table} gives what is not a circle, and nobody can be in it: make circles of ids`, {
+      circle: String(circle),
+    })
+  }
+
+  const spares = JSON.stringify(
+    Object.fromEntries(watchedOf(tables).flatMap(([name, entry]) => [[name, spareIdOf(entry)]])),
+  )
   const listeners = new Map<string, OnRows[]>()
   /* The cursor of `onRows`: what this very pod has seen. */
   let seen: { snapshot: string; server: string; at: number } | undefined
 
   /* After a failover the cursor in the memory may be ahead of the database, and not for long: once the new server has given as many numbers
-     as were lost, only its start tells that they are other transactions. */
-  function tellPod({ snapshot, server, isAhead: isBeyond, lines }: Look): void {
-    const isLost = seen?.server !== server || isBeyond || performance.now() - seen.at > TURN_MS
+     as were lost, only its name tells that they are other transactions. */
+  function tellPod({ snapshot, server: name, isAhead: isBeyond, lines }: Look): void {
+    const isLost = seen?.server !== name || isBeyond || performance.now() - seen.at > TURN_MS
     const changed = isLost ? undefined : idsByTable(tables, parse(lines))
-    seen = { snapshot, server, at: performance.now() }
-    for (const [name, handlers] of listeners) {
-      if (changed?.has(name) === false) continue
+    seen = { snapshot, server: name, at: performance.now() }
+    for (const [table, handlers] of listeners) {
+      if (changed?.has(table) === false) continue
       for (const handler of handlers) {
         try {
-          handler(changed?.get(name))
+          handler(changed?.get(table))
         } catch (error) {
-          say(`onRows of ${name} threw`, error)
+          say(`onRows of ${table} threw`, error)
         }
       }
     }
@@ -200,12 +249,13 @@ export function createChanges<List extends Tables>({
     const found = await rowOf<Look>(
       db.execute(sql`
         select (select true from ${unseenBy(sql`cursor`)} order by tx limit 1) is not null as "isNew",
-          saved_at < now() - ${SAVE}::interval or ${isForeign} as "isDue",
+          saved_at < now() - ${SAVE}::interval or ${isForeign} or reader.server <> ${server} as "isDue",
           turned_at < now() - ${TURN}::interval as "isTurn",
           (extract(epoch from now() - saved_at) * 1000)::float8 as age,
-          ${isAhead(own)} as "isAhead", pg_postmaster_start_time()::text as server,
+          (extract(epoch from free_at - now()) * 1000 - ${sql.raw(String(AHEAD_MS))})::float8 as owed,
+          ${isAhead(own)} as "isAhead", ${server} as server,
           pg_current_snapshot()::text as snapshot,
-          ${linesUnseenBy(own)} as lines
+          ${linesUnseenBy(own, spares)} as lines
         from ${reader} limit 1`),
     )
     if (found === undefined) throw new Error(`${READER} is empty`)
@@ -227,19 +277,36 @@ export function createChanges<List extends Tables>({
       }))
 
   /* What was told by the turn before is deleted. While the gate is silent the cursor stands still and the log would grow without an end: what
-     has come by now then goes at the next turn, told or not, everybody will be asked to read again. One pod does it, the rest pass by. */
+     has come by now then goes at the next turn, told or not, everybody will be asked to read again. One pod does it, the rest pass by. The
+     turn is over when nothing is left to delete, until then every look takes the next portion. */
   const turn = () =>
     db.execute(sql`
       with old as materialized (
         select past, case when saved_at < now() - ${TURN}::interval then pg_current_snapshot() else cursor end as next
         from ${reader} where turned_at < now() - ${TURN}::interval for update skip locked
       ), gone as (
-        delete from ${log} using old where tx < pg_snapshot_xmax(old.past) and pg_visible_in_snapshot(tx, old.past)
+        delete from ${log} where ctid = any(array(
+          select log.ctid from ${log}, old where tx < pg_snapshot_xmax(past) and pg_visible_in_snapshot(tx, past) order by tx limit ${PORTION}
+        )) returning 1
       )
-      update ${reader} set turned_at = now(), past = old.next from old`)
+      update ${reader} set turned_at = now(), past = old.next from old where (select count(*) from gone) < ${PORTION}`)
+
+  /* Nobody is left with old data: what the gate does not take as it is, for want of room or for good, is said to everybody without circles. */
+  async function tell(messages: readonly Required<ChangesMessage>[], publishing: Publish): Promise<void> {
+    const fates = await publishing(messages)
+    const said = Map.groupBy(messages, (_, index) => fates[index]!)
+    const marks = Map.groupBy([...(said.get('full') ?? []), ...(said.get('refused') ?? [])], ({ frame }) => frame.t)
+    const again = Array.from(marks, ([t, [first]]): ChangesMessage => {
+      everybody(t, 'full')
+      return { to: ['all'], frame: { t }, key: `${first!.key}*` }
+    })
+    const known = again.length > 0 ? await publishing(again, CALL_MS) : []
+    if (said.has('lost') || known.includes('lost') || known.includes('full'))
+      throw new Error('the gate has not taken them')
+  }
 
   /** `false`: another pod is at it. */
-  const pass = (): Promise<boolean> =>
+  const pass = (publishing: Publish): Promise<boolean> =>
     db.transaction(async (tx) => {
       /* The cursor is read by a statement of its own after the lock: the one that takes the lock may still see the cursor of before the
          last pass. A pod that froze in the middle does not hold the others for ever. */
@@ -247,30 +314,42 @@ export function createChanges<List extends Tables>({
         rowOf<{ isMine: boolean }>(
           tx.execute(sql`
             select pg_try_advisory_xact_lock(${sql.raw(String(LOCK_KEY))}) as "isMine",
-              set_config('jit', 'off', true), set_config('idle_in_transaction_session_timeout', ${String(2 * PUBLISH_MS)}, true)`),
+              set_config('jit', 'off', true), set_config('idle_in_transaction_session_timeout', ${String(PASS_HELD_MS)}, true)`),
         ),
         rowOf<Pass>(
           tx.execute(sql`
-            select ${isForeign} as "isForeign", saved_at < now() - ${TURN}::interval as "isLate",
-              pg_current_snapshot()::text as snapshot, ${linesUnseenBy(sql`cursor`)} as lines
-            from ${reader} limit 1`),
+            select "isForeign", "isLost", cursor::text as cursor, pg_current_snapshot()::text as snapshot,
+              case when not "isLost" then ${linesUnseenBy(sql`cursor`, spares)} end as lines
+            from (
+              select cursor, ${isForeign} as "isForeign",
+                ${isForeign} or reader.server <> ${server} or saved_at < now() - ${TURN}::interval as "isLost"
+              from ${reader} limit 1
+            ) as place`),
         ),
       ])
       if (locked?.isMine !== true || found === undefined) return false
 
-      const messages: readonly ChangesMessage[] =
-        found.isForeign || found.isLate
-          ? [{ to: ['all'], frame: { t: '@resync' } }]
-          : mergeChanges(tables, parse(found.lines), (name, error) => {
-              say(`the circles of ${name} are not known, everybody is told`, error)
-            })
-      if (messages.length > 0 && (await withDeadline(publish(messages), PUBLISH_MS)) === EXPIRED) {
+      const lines = parse(found.lines)
+      const written = new Map(lines.map(([tab, , count]) => [tab, count]))
+      /* A pass that was told in part is repeated whole, by any pod. While the cursor stands a table is only written to more: its messages have
+         the same keys if it was not, and new ones if it was. */
+      const keyOf = ({ to, frame }: ChangesMessage): string =>
+        createHash('sha1')
+          .update(JSON.stringify([found.cursor, written.get(frame.t), frame, to.toSorted()]))
+          .digest('base64url')
+      const messages = found.isLost
+        ? [{ to: ['all'] as const, frame: { t: '@resync' } as const, key: randomUUID() }]
+        : mergeChanges(tables, lines, everybody, notCircle).map((message) => ({ ...message, key: keyOf(message) }))
+      if (messages.length > 0 && (await withDeadline(tell(messages, publishing), PASS_MS)) === EXPIRED) {
         throw new Error('the gate has not answered in time')
       }
       const snapshot = sql`${found.snapshot}::text::pg_snapshot`
       if (found.isForeign) await tx.execute(sql`delete from ${log}`)
+      /* A clock that has gone back leaves both times in the future. */
       await tx.execute(sql`
-        update ${reader} set cursor = ${snapshot}, saved_at = clock_timestamp()
+        update ${reader} set cursor = ${snapshot}, saved_at = clock_timestamp(), server = ${server},
+          free_at = case when saved_at > clock_timestamp() then now() else greatest(free_at, now()) end
+            + make_interval(secs => ${priceOf(messages) / CIRCLES_PER_S}::float8)
           ${found.isForeign ? sql`, past = ${snapshot}` : sql``}`)
       return true
     })
@@ -283,13 +362,30 @@ export function createChanges<List extends Tables>({
     rouse?.()
   }
 
-  /** One look and what it asks for; answers how long to wait before the next one, and whether a write may cut that short. */
-  async function round(): Promise<{ ms: number; isFirm?: boolean }> {
-    const found = await lookAnew()
-    if (found.isTurn) await turn()
+  interface Rest {
+    ms: number
+    /** A write does not cut it short. */
+    isFirm?: boolean
+  }
+
+  async function tellNew(found: Look, publishing: Publish): Promise<Rest> {
     if (!found.isNew && !found.isDue) return { ms: POLL_MS }
-    if (found.age < PACE_MS) return { ms: PACE_MS - found.age, isFirm: true }
-    return (await pass()) ? { ms: POLL_MS } : { ms: BUSY_MS, isFirm: true }
+    /* Told in the future: the clock of the database has gone back, and the wait would be as long as the way it went. */
+    const early = found.age < 0 ? 0 : Math.max(PACE_MS - found.age, found.owed)
+    /* `onRows` goes on hearing meanwhile. */
+    if (early > 0) return { ms: Math.min(early, POLL_MS), isFirm: true }
+    return (await pass(publishing)) ? { ms: POLL_MS } : { ms: BUSY_MS, isFirm: true }
+  }
+
+  /** One look and what it asks for; answers how long to wait before the next one. */
+  async function round(): Promise<Rest> {
+    const found = await lookAnew()
+    try {
+      return publish === undefined ? { ms: POLL_MS } : await tellNew(found, publish)
+    } finally {
+      /* After the pass, so that a log that cannot be cleaned is still told, and also when it has failed: a silent gate must not fill the disk. */
+      if (found.isTurn) await turn()
+    }
   }
 
   async function rest(ms: number, isFirm: boolean): Promise<void> {
@@ -309,7 +405,7 @@ export function createChanges<List extends Tables>({
     // oxlint-disable-next-line no-unmodified-loop-condition -- `stop` does it
     while (!isStopped) {
       const startedAt = performance.now()
-      let next: { ms: number; isFirm?: boolean }
+      let next: Rest
       isWoken = false
       try {
         // oxlint-disable-next-line no-await-in-loop -- one after another on purpose

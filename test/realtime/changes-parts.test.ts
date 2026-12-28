@@ -79,7 +79,10 @@ test('a portal whose drizzle stands on Bun.SQL is read just as well', async () =
   const changes = createChanges({
     tables,
     db: bunDrizzle({ client }),
-    publish: async (own) => void messages.push(...own),
+    publish: async (own) => {
+      messages.push(...own.map(({ to, frame }) => ({ to, frame })))
+      return own.map(() => 'told')
+    },
   })
   changes.start()
   expect(await changes.missing()).toEqual([])

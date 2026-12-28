@@ -7,7 +7,7 @@ import type { MigrationStep } from '../../migrate/index.ts'
 import { isLockTimeout } from '../../postgres/sql-state.ts'
 import { tables as telegramTables } from '../../telegram/link/live.ts'
 import { tables as voiceTables } from '../../voice/live.ts'
-import { LOG, READER, SCHEMA_NAME } from './schema.ts'
+import { LOG, READER, SCHEMA_NAME, SERVER } from './schema.ts'
 import { type Tables, type Watched, watchedOf } from './tables.ts'
 import { addressOf, bodyOf, createFunction, functionOf, TRIGGERS } from './triggers.ts'
 
@@ -24,9 +24,11 @@ const INSTALL = `
     cursor pg_snapshot not null default pg_current_snapshot(),
     saved_at timestamptz not null default now(),
     past pg_snapshot not null default pg_current_snapshot(),
-    turned_at timestamptz not null default now()
+    turned_at timestamptz not null default now(),
+    server text not null,
+    free_at timestamptz not null default now()
   );
-  insert into ${READER} default values;
+  insert into ${READER} (server) values (${SERVER});
 `
 
 /* A trigger waits for everybody who is writing to the table, and everybody after waits for it: a short try, many times. A second would
@@ -135,11 +137,20 @@ export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appR
       }
 
       const kept = new Set(tabOf.values())
-      const left = Map.groupBy(
-        triggers.filter(({ tab }) => !kept.has(tab)),
-        ({ address }) => address,
+      const left = triggers.filter(({ tab }) => !kept.has(tab))
+      /* Not of this list at all: another application of the same database, and not ours to remove. */
+      const strange = new Map(
+        left.filter(({ name }) => !Object.hasOwn(tables, name)).map((has) => [has.name, has.address]),
       )
-      for (const [address, own] of left) {
+      for (const [name, address] of strange) {
+        log(`${address} is watched as ${name}, a name this list does not have. If it is a table this application has given up:
+  drop function ${functionOf(name)} cascade
+Another application needs a database of its own: the pods of both would take the changes from each other`)
+      }
+      for (const [address, own] of Map.groupBy(
+        left.filter(({ name }) => !strange.has(name)),
+        (has) => has.address,
+      )) {
         // oxlint-disable-next-line no-await-in-loop -- one after another on purpose
         await patiently(
           client,
@@ -147,7 +158,7 @@ export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appR
         )
         log(`${address} is not watched any more`)
       }
-      const unused = [...bodies.keys()].filter((name) => !tabOf.has(name))
+      const unused = [...bodies.keys()].filter((name) => !tabOf.has(name) && !strange.has(name))
       if (unused.length > 0)
         await client.unsafe(unused.map((name) => `drop function ${functionOf(name)}();`).join('\n'))
 

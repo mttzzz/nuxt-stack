@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { join } from 'node:path'
 
 import { type RealtimeKit, startRealtime } from '../../src/realtime/gate/kit.ts'
@@ -219,6 +219,14 @@ test('a row changed by hand tells of itself, and one changed while the gate was 
   await mark('user')
 })
 
+test('a circle that is none costs the person that circle and not the pass', async () => {
+  const anna = await person('two words', 'north')
+  const hers = await open(first, anna.cookie)
+  expect(hers.circles).toContain('group/north')
+  await open(first, anna.cookie)
+  expect(first.output().match(/circles: такого круга нет/gu)).toHaveLength(1)
+})
+
 test('a session that has ended closes the socket and gets no pass, though the cookie of the cache still lets it in', async () => {
   const anna = await person()
   const hers = await open(first, anna.cookie)
@@ -313,7 +321,8 @@ test('a pod told to stop in the middle of a message hands it over, or says what 
     process.kill(kit.gateProcess.pid, 'SIGCONT')
   }
   expect(await leaving.exited).toBe(0)
-  await hers.hears('@resync')
+  /* A second and a half is within the patience of a call: the message itself. */
+  await hers.hears('notice')
 
   const lost = await start()
   await kit.gateProcess.kill()
@@ -341,6 +350,48 @@ test('without an address everything is silent, an address without a key stops th
   expect(answers.map(({ status }) => status)).toEqual([204, 204, 403, 401])
 
   await expect(start({ REALTIME_GATE_KEY: '' })).rejects.toThrow('ключа портала REALTIME_GATE_KEY нет')
+})
+
+describe('a pod that keeps rows in its memory', () => {
+  const teams = async (pod: RunningServer, id: string, headers: Record<string, string> = {}): Promise<string[]> =>
+    (await (await fetch(`${pod.origin}/api/teams?person=${id}`, { headers })).json()).teams
+  const caused = { [REREAD_HEADER]: '1' }
+
+  test('a read that a mark has caused gets the row as it is, though the pod has not looked yet', async () => {
+    const { id } = await person('start')
+    let stale = 0
+    for (let at = 0; at < 20; at += 1) {
+      await teams(second, id)
+      await database.client`update members set team = ${`t${at}`} where person = ${id}`
+      if ((await teams(second, id))[0] !== `t${at}`) stale += 1
+      expect(await teams(second, id, caused)).toEqual([`t${at}`])
+    }
+    /* Otherwise the memory is not there, and nothing has been proven. */
+    expect(stale).toBeGreaterThan(5)
+  })
+
+  test('the database does not answer about the changes: the wait has an end, and what was kept is dropped', async () => {
+    const { id } = await person('start')
+    /* It has heard of the insert, so nothing but the end of the wait drops what it keeps. */
+    await teams(second, id, caused)
+    const isOver = Promise.withResolvers<void>()
+    const isLocked = Promise.withResolvers<void>()
+    const lock = database.client.begin(async (tx) => {
+      await tx`lock table nuxt_stack_realtime.reader in access exclusive mode`
+      isLocked.resolve()
+      await isOver.promise
+    })
+    try {
+      await isLocked.promise
+      await database.client`update members set team = 'other' where person = ${id}`
+      const startedAt = performance.now()
+      expect(await teams(second, id, caused)).toEqual(['other'])
+      expect(performance.now() - startedAt).toBeWithin(900, 1_500)
+    } finally {
+      isOver.resolve()
+      await lock
+    }
+  })
 })
 
 const readLive = async (pod: RunningServer, cookie: string, query: string, isCaused = true) => {
