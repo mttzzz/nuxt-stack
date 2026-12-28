@@ -187,6 +187,8 @@ A message goes to **circles** of people. A tab hears the circles it is in.
   records: it needs a circle of its own, `group/staff` above.
 - **The narrowest circle.** `all` is for what is on everybody's screen and changes rarely: `tell` takes it only with a topic of `toAll`; `watch` may answer
   `['all']` for a dictionary. A name after the kind is latin letters, digits and `_ . ~ / -`, up to 128.
+- **Build circles from ids, never from names people type.** A group called «two words» gives no circle: it is left out, the log names the function or the table
+  once, and nobody hears of its rows. A slug `staff` is worse: its members would join `group/staff` and hear what the staff does.
 - A message carries a topic and ids, not rows: the read it causes goes through the portal's own checks.
 - Circles are those of the moment the pass was given: **after a change of rights call `realtime.end` or `realtime.move`** (below). A watched table of rights
   changes screens, not the circles of a live connection.
@@ -282,7 +284,7 @@ For the sign-out and Better Auth's own endpoints: `databaseHooks: { session: { d
 - **After the commit, never inside `db.transaction`:** the tab reads at once and would get what was before.
 - `tell` takes one circle or a list. It never throws and holds the caller for 150 ms at most. What the gate has not taken is made up for when it is back: its
   circles read their screens again, a topic for `all` is sent as it was. A script that tells ends with `await realtime.idle()`.
-- What the gate refuses is a defect of the portal and stands in the log as an error. A wrong circle, a topic for `all` that is not in `toAll` and a message over
+- What the gate refuses is a defect of the portal and stands in the log as an error, a wrong key too, but that is tried again. A wrong circle, a topic for `all` that is not in `toAll` and a message over
   4 KB are logged without a gate too.
 - `apply` runs once for each message, in the order of its circle; what the history no longer holds comes as a re-read of the live queries. A topic is never named
   like a table. An old tab passes over a topic it does not know: the data of a topic only grow, another shape is another topic.
@@ -298,15 +300,16 @@ The trigger writes the change in the transaction of the write, so nothing is los
 - **Name the primary key, or leave it out on purpose.** With it a message names the rows (up to 50 a circle), and a page of one record does not read again for
   another one. A statement with more than 200 different sets of the named columns names no rows and goes to `all`; with the key, any 200 rows are that many.
   Without the key a bulk change stays one line for each group, but every page of the group reads again.
-- An update that changes nothing says nothing. `updated_at` is noise by itself; `noise` adds columns nobody looks at. A `circlesOf` that throws or answers no
-  circle tells everybody, and the log says so.
+- An update that changes nothing says nothing. `updated_at` is noise by itself; `noise` adds columns nobody looks at. A `circlesOf` that throws tells
+  everybody; a circle that is none is left out, the others hear. The log says so.
 - A write does not fail because of the log, and other roles need no rights on it. Not seen: a write straight into a partition, past its parent, or with
   `session_replication_role = replica`.
 - Until the step has run after a migration, a dropped column makes every change «any row». A column of the drizzle schema that the database has not stops the
   migrator in words.
 - At least once: a pod that dies in the middle of a pass repeats it. After ten minutes with nobody reading the log, or a silent gate, everybody reads again.
 - `realtime.onRows('claims', (ids) => …)` is for rows a pod keeps in its memory, so that it does not answer with the old one. Every pod hears it for itself,
-  without `ids` when any row may have changed, and once so at the start.
+  without `ids` when any row may have changed, and once so at the start. A read that a message has caused waits until its pod has heard (about 1 ms). An
+  answer of another kind that must not be old, the one right after a write that another pod may have made: `await realtime.caughtUp()` before it.
 - **The package's own parts.** `/voice` and `/telegram/link` are live once the portal has `stack.realtime` and the migrator has the step: their tables are not in
   `defineTables`, their circles not in `circles`, and their `changed` is not needed. A portal that watches no table of its own calls `realtimeSchema()` without
   `tables` and leaves `tables` and `db` out (the guard `liveTables` still asks for the list, all with reasons). `/avatars` says nothing by itself:
@@ -362,17 +365,20 @@ same machine. The dev database needs the migrator step.
 `nuxt-stack inspect` ([inspect.md](inspect.md)) ends by checking that what `meta.live` says is true. Nothing is written for it: the stand remembers what each
 `GET /api/**` asks of the database, rows are touched, and the tab is watched. `--quick` skips it. None of this is in a production build.
 
-| Finding                               | Meaning                                                                                                      |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| «чтение не живое»                     | a query on the screen has no `meta.live`: neither tables nor a reason                                        |
-| «таблица не названа в live»           | the endpoint reads a watched table (a join, a view, a sub-query, a function) that the query does not name    |
-| «страница не узнаёт об изменении»     | a changed row changes the answer to the person, and their tab was not told: the circles of `watch` miss them |
-| «страница услышала, но не перечитала» | the message came and the query neither read nor marked its data stale                                        |
-| «вкладка не слушает живые сообщения»  | `provideRealtime` is called on no page                                                                       |
+| Finding                                       | Meaning                                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| «чтение не живое»                             | a query on the screen has no `meta.live`: neither tables nor a reason                                         |
+| «таблица не названа в live»                   | the endpoint reads a watched table (a join, a view, a sub-query, a function) that the query does not name     |
+| «живая страница читает таблицу без сообщений» | the endpoint of a live query reads a table that `defineTables` excuses with a sentence; the finding quotes it |
+| «страница не узнаёт об изменении»             | a changed row changes the answer to the person, and their tab was not told: the circles of `watch` miss them  |
+| «страница услышала, но не перечитала»         | the message came and the query neither read nor marked its data stale                                         |
+| «вкладка не слушает живые сообщения»          | `provideRealtime` is called on no page                                                                        |
 
 - The database itself says which tables a query reads, so views and policies count; a function that builds SQL with `execute` goes to the notes of the JSON.
 - Rows are changed and put back within one transaction, unseen by anybody. A row the tab has not heard of is changed for a moment, to ask the server whether the
-  person sees it. Sequences move on, the project's triggers run.
+  person sees it: one statement of the database makes that change and undoes it, so a killed or interrupted inspection leaves nothing behind. Sequences move on,
+  the project's triggers run.
+- What differs between two reads with nothing changed (a time of the reading, a signed link) is left out when the answers are compared.
 - The first role of `roles` opens all pages, the others those without parameters. Notes are no findings: no row on the stand for a named table (seed one), a
   table named and never read. Not seen: the first row of its kind, reads past postgres.js, a page no link leads to (`params` names it).
 
@@ -416,9 +422,9 @@ The connection: any SDK of Centrifugo to `wss://<portal>/connection/websocket` w
 | A pass                                      | 200 circles (all of the person's), 1 s to 1 h                          | 413: the tab gets no pass            |
 | The pass of a tab                           | 9–10 minutes                                                           | renewed by itself                    |
 | `tell` holds the caller                     | 150 ms                                                                 | goes on in the background            |
-| A call of the portal's server to the gate   | 1 s                                                                    | owed, sent later                     |
-| Calls of a portal, per gate                 | 1,000 units a second, 5,000 at once ([units](realtime-gate.md#limits)) | 429, owed                            |
-| History of a portal in Valkey, per gate     | 10 MiB of 5 minutes; all portals 40 MiB                                | 429, owed                            |
+| A call of the portal's server to the gate   | 2.5 s; `isPresent` and a pass 1 s                                      | owed; `undefined` at once from then  |
+| Calls of a portal, per gate                 | 1,000 units a second, 5,000 at once ([units](realtime-gate.md#limits)) | 429: `tell` owed, tables to `all`    |
+| History of a portal in Valkey, per gate     | 10 MiB of 5 minutes; all portals 40 MiB                                | 429: `tell` owed, tables to `all`    |
 | History of a circle                         | 100 messages, 5 minutes; `item` none                                   | the screen is read again             |
 | Connections                                 | 20 a person on a node, 5,000 a node                                    | refused                              |
 | Ids in a message                            | 50 a circle                                                            | the message names no rows            |
@@ -435,7 +441,7 @@ Look in this order, in the network tab of the browser: `GET /api/realtime/token`
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | no token request at all                     | is `provideRealtime` called, is the person signed in, did the page get its first answer                                                                                                   |
 | the token answers 204                       | the server has no `REALTIME_GATE_URL` (log: «живых сообщений нет»)                                                                                                                        |
-| the token answers 401, 503, 500             | no session; the gate is silent; the gate refused the key or more than 200 circles (log: «шлюз отказал»)                                                                                   |
+| the token answers 401, 503, 500             | no session; the gate is silent or refuses the key; more than 200 circles (log: «шлюз отказал»)                                                                                            |
 | the socket fails                            | the ingress does not lead `/connection/` to Centrifugo, or its allowed origins miss the portal                                                                                            |
 | no `group/…` among `subs`                   | `circles` does not name it for this person                                                                                                                                                |
 | no message after a change                   | the table has a sentence, or the migrator step did not run (log: «об изменениях этих таблиц никто не услышит»); only noise or `updated_at` changed; log: `changes of tables are not told` |

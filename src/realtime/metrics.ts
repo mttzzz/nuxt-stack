@@ -125,7 +125,7 @@ export const TABLE = {
   },
   told_everybody: {
     kind: 'count',
-    help: 'Tables whose change went to everybody because it was not known whom it concerns. any: truncate or a failed trigger, circles: circlesOf failed, column: a trigger of another version, many: over the bound, full: the gate had no room.',
+    help: 'Tables whose change went to everybody because it was not known whom it concerns. any: truncate or a failed trigger, circles: circlesOf failed, column: a trigger of another version, many: over the bound, full: the gate had no room, or has refused.',
     labels: [
       ['table', OPEN],
       ['reason', ['any', 'circles', 'column', 'many', 'full']],
@@ -133,13 +133,13 @@ export const TABLE = {
   },
   resyncs: {
     kind: 'count',
-    help: 'Orders to read everything again. debt: the gate was away, late: the reader of the log was, foreign: another database.',
-    labels: [['reason', ['debt', 'late', 'foreign']]],
+    help: 'Orders to read everything again. debt: the gate was away, late: the reader of the log was, moved: the database answers from another server, foreign: from a copy.',
+    labels: [['reason', ['debt', 'late', 'moved', 'foreign']]],
   },
   calls_lost: {
     kind: 'count',
-    help: 'Calls of the portal the gate has not carried out.',
-    labels: [['why', ['silent', 'refused']]],
+    help: 'Calls of the portal the gate has not carried out. silent: no answer, full: no room for it now, barred: the key or the call is not known, refused: the call is wrong.',
+    labels: [['why', ['silent', 'full', 'barred', 'refused']]],
   },
   passes: {
     kind: 'count',
@@ -148,6 +148,11 @@ export const TABLE = {
       ['of', ['connection', 'item']],
       ['result', ['given', 'refused', 'silent', 'failed']],
     ],
+  },
+  memory_drops: {
+    kind: 'count',
+    help: 'Reads before which a pod dropped the rows it keeps in its memory: in a second it was not proven that they are not old.',
+    labels: [],
   },
   log_behind: { kind: 'time', help: 'Age of the oldest change not told yet, looked at by every pod.', labels: [] },
   log_bytes: { kind: 'mean', help: 'Size of the log of changes with its index.', labels: [] },

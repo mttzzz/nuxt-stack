@@ -40,7 +40,7 @@ const OWN = {
     ['kind', []],
     ['topic', OPEN],
   ]),
-  gate_lost: counter('Publications that Centrifugo has not confirmed.'),
+  gate_lost: counter('Publications that Centrifugo has not confirmed at the first call; those with a key come again.'),
   gate_refused: counter('Calls refused, by reason.', [['reason', []]]),
   gate_call_duration: {
     kind: 'time',

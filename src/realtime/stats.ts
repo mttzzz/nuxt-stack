@@ -1,7 +1,7 @@
 /* THE POD'S SUMS, its own and those of its tabs, handed to the gate every 15 s. No request waits for it, and what is lost is lost. How to add
    a counter: `./metrics.ts`. */
 
-import { callGate, type Gate } from './gate-client.ts'
+import { callGate, type Gate, isBarred } from './gate-client.ts'
 import { isTime, readReport } from './metrics.ts'
 import { createSums, sumsOf } from './sums.ts'
 
@@ -67,7 +67,7 @@ export function startStats(gate: Gate, everyMs = EVERY_MS): () => Promise<void> 
     if (taken.length === 0) return
     const reply = await callGate(gate, 'stats', { sums: taken })
     if (reply.is === 'done') return
-    if (reply.is === 'lost') for (const sum of taken) sums.add(sum)
+    if (reply.is === 'lost' && !isBarred(reply.status)) for (const sum of taken) sums.add(sum)
     else {
       isOn = false
       sums.take()

@@ -91,6 +91,8 @@ const data = async (): Promise<unknown> => {
 }
 
 const LIES = [
+  /* A table nobody is told of, under a query that says it is live. */
+  'живая страница читает таблицу без сообщений | * | audit ← ["claims"]: админ, менеджер',
   /* A manager sees every claim and hears of the own ones alone; the number of claims is a sight of them too. */
   'страница не узнаёт об изменении | * | claims ← ["claims"]: менеджер',
   'страница не узнаёт об изменении | * | claims ← ["overview"]: менеджер',
@@ -121,6 +123,7 @@ describe('живые данные', () => {
     expect(linesOf(report)).toEqual(LIES)
     expect(report.causes.map(({ text }) => text)).toEqual(
       expect.arrayContaining([
+        'живая страница читает таблицу без сообщений: audit ← ["claims"] — её читает GET /api/claims, а в defineTables о ней «nobody looks at it live»: изменится — страница не узнает; нужен watch',
         'страница не узнаёт об изменении: claims ← ["paid"] — изменилась строка claims 3, прибавилась такая же: ответ /api/paid уже другой, а вкладке не сказали',
         'таблица не названа в live: payments ← ["paid"] — её читает GET /api/paid, функция paid: изменится — страница не узнает; впишите в meta.live',
       ]),

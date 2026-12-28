@@ -161,10 +161,10 @@ export const ROWS: readonly Row[] = [
         type: 'stat',
         title: 'Потеряно за час',
         description:
-          'Сообщения, которые не удалось записать, и вызовы порталов, на которые сервер живых сообщений не ответил. Вкладки после этого перечитывают экран сами, данные не пропадают.',
+          'Сообщения, которые не записались с первого раза, и вызовы порталов без ответа. Портал повторяет их сам, а что не вышло и так, заменяет просьбой перечитать экран: данные не пропадают.',
         queries: [
           [
-            `((sum(increase_pure(realtime_gate_lost_total{${PORTAL}}[1h]))) or vector(0)) + ((sum(increase_pure(realtime_calls_lost_total{${PORTAL}}[1h]))) or vector(0))`,
+            `((sum(increase_pure(realtime_gate_lost_total{${PORTAL}}[1h]))) or vector(0)) + ((sum(increase_pure(realtime_calls_lost_total{${PORTAL}, why!="full"}[1h]))) or vector(0))`,
           ],
         ],
         decimals: 0,
@@ -622,22 +622,25 @@ export const ROWS: readonly Row[] = [
         type: 'timeseries',
         title: 'Потеряно, в минуту',
         description:
-          'Не записано: сервер живых сообщений не подтвердил. Не ответили: портал не дождался. Отказано: ошибка в самом портале, повторять бесполезно.',
+          'Не записано: сервер живых сообщений не подтвердил с первого раза. Не ответили: портал не дождался. Не пустили: ключ портала не подходит. Отказано: ошибка в самом портале. Не хватило места: это не потеря, вместо точных отметок сказано всем.',
         queries: [
           [orZero(perMinute('gate_lost_total')), 'не записано'],
           [orZero(perMinute('calls_lost_total', { more: 'why="silent"' })), 'не ответили'],
+          [orZero(perMinute('calls_lost_total', { more: 'why="barred"' })), 'не пустили'],
           [orZero(perMinute('calls_lost_total', { more: 'why="refused"' })), 'отказано'],
+          [orZero(perMinute('calls_lost_total', { more: 'why="full"' })), 'не хватило места'],
         ],
       },
       {
         type: 'timeseries',
         title: 'Просьбы перечитать весь экран, в час',
         description:
-          'Почему сервер просит всех прочитать всё заново: возвращает долг после молчания, журнал не читали больше 10 минут, база подменена копией.',
+          'Почему сервер просит всех прочитать всё заново: возвращает долг после молчания, журнал не читали больше 10 минут, база переехала на запасной сервер, база подменена копией.',
         queries: named((more) => `sum(increase_pure(realtime_resyncs_total{${labelsOf(more)}}[1h]))`, 'reason', {
           debt: 'долг после молчания',
           late: 'журнал не читали',
-          foreign: 'другая база',
+          moved: 'запасной сервер базы',
+          foreign: 'копия базы',
         }),
       },
       {
@@ -768,7 +771,7 @@ export const ALERTS: readonly Alert[] = [
   },
   {
     title: 'Живые обновления: портал теряет сообщения',
-    query: `sum by (portal) (increase_pure({__name__=~"realtime_(gate|calls)_lost_total", ${OURS}, why!="refused"}[10m]))`,
+    query: `sum by (portal) (increase_pure({__name__=~"realtime_(gate|calls)_lost_total", ${OURS}, why!~"refused|full"}[10m]))`,
     above: 20,
     for: '5m',
     says: 'Вкладки портала {{ $labels.portal }} узнают об изменениях с опозданием и перечитывают весь экран; смотреть журнал подов портала и сеть до шлюза.',
@@ -777,10 +780,10 @@ export const ALERTS: readonly Alert[] = [
   {
     title: 'Живые обновления: портал упёрся в свою долю',
     query: `sum by (portal) (increase_pure(realtime_gate_refused_total{${OURS}, reason=~"rate|memory"}[10m]))`,
-    above: 0,
-    for: '5m',
-    says: 'Сообщения портала {{ $labels.portal }} отбрасываются: он зациклился или вырос; смотреть панель «Какая таблица шумит».',
-    why: 'The share is a thousand units a second with a store of five thousand: a sound portal does not touch it.',
+    above: 20,
+    for: '20m',
+    says: 'На каждое изменение портал {{ $labels.portal }} перечитывают все: он зациклился, вырос или пишет пачками без конца; смотреть панель «Какая таблица шумит».',
+    why: 'An import may fill the memory of five minutes, then everybody is told instead, by design. It is seen here for its own time and fifteen minutes more: longer is no single import.',
   },
   {
     title: 'Живые обновления: журнал изменений не читают',

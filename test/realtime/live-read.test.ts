@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 
 import { eq, inArray, sql } from 'drizzle-orm'
 import { integer, pgTable, text } from 'drizzle-orm/pg-core'
@@ -17,7 +17,6 @@ import { listRead } from '../../src/lists/index.ts'
 import { createPostgresClient } from '../../src/postgres/client.ts'
 import { REREAD_HEADER, STATE_HEADER } from '../../src/realtime/protocol.ts'
 import { defineLiveRead, nameIn } from '../../src/realtime/read/index.ts'
-import turns from '../../src/realtime/runtime/turns.ts'
 import { startStats } from '../../src/realtime/stats.ts'
 import { openTestDatabase } from '../jobs/database.ts'
 import { startFakeGate } from './server-gate.ts'
@@ -26,6 +25,11 @@ import { startFakeGate } from './server-gate.ts'
 
 const rows = pgTable('rows', { id: integer().primaryKey(), team: text().notNull(), n: integer().notNull() })
 const marks = pgTable('marks', { person: text().notNull(), row: integer().notNull() })
+
+/* Of a portal that keeps no rows in the memory of its pods. */
+let catchingUpMs = 0
+await mock.module('#nuxt-stack/realtime/project', () => ({ default: { caughtUp: () => Bun.sleep(catchingUpMs) } }))
+const { default: turns } = await import('../../src/realtime/runtime/turns.ts')
 
 const database = await openTestDatabase(177)
 const client = createPostgresClient({ applicationName: 'live-read', url: database.url })
@@ -573,6 +577,16 @@ describe('what is told of it', () => {
     expect(waited).toBeGreaterThan(39 * 0.05)
     expect(sums['runs sessions']![0]).toBeWithin(2, 12)
     expect(sums['line_busy_seconds usual']![0]).toBeWithin(0.2, 0.45)
+  })
+
+  test('what a read waits for the memory of the pod is a part of its wait', async () => {
+    const ask = serve(defineAuthenticatedEventHandler(() => ({ ok: true })))
+    catchingUpMs = 200
+    const sums = await said(() => ask('anna'))
+    catchingUpMs = 0
+    const [waited = 0, ...counts] = sums['line_wait usual']!
+    expect(waited).toBeWithin(0.19, 0.3)
+    expect(counts.reduce((sum, each) => sum + each, 0)).toBe(1)
   })
 
   test('the same, a difference, the whole and a state nobody knows, with what was sent and what was spared', async () => {

@@ -6,8 +6,8 @@ import { count, everyDelivery, observe } from './stats.ts'
    thousand tabs do at once, a click passes them. */
 
 export interface Slots {
-  /** Waits for a place; `false`: whoever asked has gone before the turn came. */
-  take: (signal?: AbortSignal) => Promise<boolean>
+  /** Waits for a place; `false`: whoever asked has gone before the turn came. `since`: when the wait began, for the metrics. */
+  take: (signal?: AbortSignal, since?: number) => Promise<boolean>
   release: () => void
 }
 
@@ -30,15 +30,14 @@ export function createSlots(size: number, line?: 'usual' | 'dear'): Slots {
   }
 
   return {
-    async take(signal) {
+    async take(signal, since = performance.now()) {
       if (signal?.aborted === true) return false
       if (free > 0) {
         countPlaces()
         free -= 1
-        if (line) observe('line_wait', 0, line)
+        if (line) observe('line_wait', (performance.now() - since) / 1000, line)
         return true
       }
-      const cameAt = performance.now()
       const { promise, resolve } = Promise.withResolvers<boolean>()
       const go = (): void => resolve(true)
       const leave = (): void => {
@@ -48,7 +47,7 @@ export function createSlots(size: number, line?: 'usual' | 'dear'): Slots {
       signal?.addEventListener('abort', leave, { once: true })
       try {
         const isTaken = await promise
-        if (line && isTaken) observe('line_wait', (performance.now() - cameAt) / 1000, line)
+        if (line && isTaken) observe('line_wait', (performance.now() - since) / 1000, line)
         return isTaken
       } finally {
         signal?.removeEventListener('abort', leave)

@@ -3,6 +3,8 @@
 
 import { defineMiddleware, type H3Event } from 'nitro/h3'
 
+import realtime from '#nuxt-stack/realtime/project'
+
 import { countRun, metered } from '../meter.ts'
 import { isDear, keyOf } from '../pace.ts'
 import { REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
@@ -34,8 +36,12 @@ export default defineMiddleware(async (event, next) => {
     countAnswer(event)
     return answer
   }
+  const cameAt = performance.now()
+  /* The change was told as soon as it was committed, by whichever pod: this one may still hold the old row. Before the line and not after it:
+     whatever comes later sends a mark of its own. */
+  await realtime.caughtUp()
   const slots = slotsOf(isDear(keyOf(event.url)))
-  if (!(await slots.take(signal))) {
+  if (!(await slots.take(signal, cameAt))) {
     count('answers', 1, 'gone')
     return new Response(null, { status: GONE })
   }

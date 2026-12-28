@@ -124,14 +124,14 @@ describe('what a statement says', () => {
     ])
   })
 
-  test('the limit: 200 rows are named, 201 are "any row"; of values, not of rows, when both sides differ', async () => {
+  test('the limit: 200 rows are named, of 201 only the partners are; of values, not of rows, when both sides differ', async () => {
     await client`insert into claims (id, partner_id) select i, 7 from generate_series(1, 200) i`
     await client`insert into claims (id, partner_id) select i, 7 from generate_series(201, 401) i`
     await client`update claims set title = 'x' where id <= 200`
     await client`update claims set title = 'y' where id <= 201`
     await client`update claims set partner_id = 8 where id <= 101`
 
-    expect((await told()).map(([, rows]) => rows?.length ?? null)).toEqual([200, null, 200, null, null])
+    expect((await told()).map(([, rows]) => rows?.length ?? null)).toEqual([200, 1, 200, 1, 2])
   })
 
   test('truncate is "any row", a statement without rows is nothing', async () => {
@@ -203,6 +203,30 @@ describe('a write never fails because of the log', () => {
     expect(await client`select id from claims`).toHaveLength(1)
   })
 
+  test.each([
+    ['without the time of a change', ['alter table nuxt_stack_realtime.log drop column at']],
+    [
+      'without its server and its pace',
+      [
+        'alter table nuxt_stack_realtime.reader drop column server',
+        'alter table nuxt_stack_realtime.reader drop column free_at',
+      ],
+    ],
+  ])('an installation of an earlier commit, %s, comes to the same shape', async (_, statements) => {
+    const shape = async () =>
+      await client`
+        select table_name, column_name, data_type, is_nullable, column_default from information_schema.columns
+        where table_schema = 'nuxt_stack_realtime' order by table_name, column_name`
+    await install()
+    const whole = Array.from(await shape())
+    for (const statement of statements) await client.unsafe(statement)
+    expect(await install()).toEqual([expect.stringMatching(/^columns: /u)])
+    expect(Array.from(await shape())).toEqual(whole)
+    expect(await install()).toEqual([])
+    await client`insert into claims (id, partner_id) values (1, 1)`
+    expect(await told()).toHaveLength(1)
+  })
+
   test('columns come and go under a session that has written already', async () => {
     await client`insert into claims (id, partner_id) values (1, 7)`
     await client`update claims set title = 'a'`
@@ -246,6 +270,19 @@ describe('the migrator step', () => {
     ).toHaveLength(1)
     await client`insert into claims (id, partner_id) values (1, 7)`
     expect(await told()).toEqual([['requests', [{ partnerId: 7 }]]])
+  })
+
+  test('a table of another application is left alone, and it is said that two of them cannot share', async () => {
+    const theirs = defineTables({ visitors: watch(visits, ['page'], () => ['all']) })
+    await install(theirs)
+    const [said, ...rest] = await install()
+    expect(said).toContain('visits is watched as visitors, a name this list does not have')
+    expect(said).toContain('drop function nuxt_stack_realtime."visitors" cascade')
+    expect(rest).toEqual([])
+    await client`insert into visits values ('/a', 1)`
+    expect(await told()).toEqual([['visitors', [{ page: '/a' }]]])
+    await client.unsafe(`drop function nuxt_stack_realtime."visitors" cascade`)
+    expect(await install()).toEqual([])
   })
 
   test('a trigger switched off or dropped by hand is put back', async () => {

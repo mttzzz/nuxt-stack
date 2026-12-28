@@ -25,8 +25,20 @@ const HISTORY_SIZE = 100
 /* Measured with `stream-node-max-bytes 1024` in Valkey, and held by a test: a stream takes its first block as a whole. */
 const STREAM_BYTES = 1500
 const ENTRY_BYTES = 60
-const KEY_BYTES = 150
+const KEY_BYTES = 200
 const KEY_SLOT_MS = 10_000
+
+/* More circles than this in one call are a bulk. It leaves a part of the memory to the small changes: when the memory is full a bulk goes to
+   everybody, whom it mostly concerns anyway, but a change of one row told to everybody is a thousand reads for nothing. */
+const BULK = 50
+const BULK_SHARE = 0.8
+
+/* A call that was lost comes again within seconds. */
+const PAID_MS = 60_000
+
+interface Paid {
+  isWritten: boolean
+}
 
 export interface Kept {
   channel: string
@@ -42,6 +54,7 @@ export function createLimits(special: ReadonlyMap<string, Partial<Limit>> = new 
   const kept = new Map<string, { portal: string; bytes: number; until: number }>()
   const totals = new Map<string, number>()
   let total = 0
+  let paid = { now: new Map<string, Paid>(), before: new Map<string, Paid>(), since: performance.now() }
 
   function add(portal: string, bytes: number): void {
     totals.set(portal, (totals.get(portal) ?? 0) + bytes)
@@ -58,8 +71,9 @@ export function createLimits(special: ReadonlyMap<string, Partial<Limit>> = new 
 
   return {
     /** `false` when the bucket is empty. A big call passes and leaves a debt: refused for its size it would never pass.
-     *  Publications have a bucket of their own: a loop that publishes does not leave the people of its portal without passes. */
-    take(portal: string, kind: 'publish' | 'people', units: number): boolean {
+     *  Publications have a bucket of their own: a loop that publishes does not leave the people of its portal without passes. And `all`
+     *  has one: a mark to everybody stands for all that was refused. */
+    take(portal: string, kind: 'publish' | 'all' | 'people', units: number): boolean {
       const now = performance.now()
       const { rate } = limitOf(portal)
       const bucket = `${portal} ${kind}`
@@ -71,8 +85,27 @@ export function createLimits(special: ReadonlyMap<string, Partial<Limit>> = new 
       found.units -= units
       return true
     },
-    /** `false`, and nothing is noted, when Valkey would have to keep more than the portal or all of them may. */
-    keep(portal: string, publications: readonly Kept[]): boolean {
+    /** Has this message been paid for a minute ago: a call that was lost on the way comes again. */
+    isPaid(name: string): boolean {
+      const now = performance.now()
+      if (now - paid.since > PAID_MS) {
+        paid = { now: new Map(), before: now - paid.since > 2 * PAID_MS ? new Map() : paid.now, since: now }
+      }
+      return paid.now.has(name) || paid.before.has(name)
+    },
+    pay(name: string): void {
+      if (!paid.before.has(name) && !paid.now.has(name)) paid.now.set(name, { isWritten: false })
+    },
+    /** For the metrics, once Centrifugo has confirmed a paid message: a repeat by its key is not a second publication. */
+    isFirstWritten(name: string): boolean {
+      const found = paid.now.get(name) ?? paid.before.get(name)
+      if (found?.isWritten) return false
+      if (found) found.isWritten = true
+      return true
+    },
+    /** `false`, and nothing is noted, when Valkey would have to keep more than the portal or all of them may. Of a call to everybody only
+     *  noted: one circle a portal, a hundred messages. */
+    keep(portal: string, publications: readonly Kept[], isToAll = false): boolean {
       const now = Date.now()
       forget(now)
       const next = new Map<string, number>()
@@ -86,8 +119,11 @@ export function createLimits(special: ReadonlyMap<string, Partial<Limit>> = new 
       }
       let grown = 0
       for (const [name, bytes] of next) grown += bytes - (kept.get(name)?.bytes ?? 0)
-      if ((totals.get(portal) ?? 0) + grown > limitOf(portal).kept * MIB || total + grown > KEPT_MIB_MAX * MIB)
-        return false
+      const share = publications.length > BULK ? BULK_SHARE : 1
+      const isOver =
+        (totals.get(portal) ?? 0) + grown > limitOf(portal).kept * MIB * share ||
+        total + grown > KEPT_MIB_MAX * MIB * share
+      if (isOver && !isToAll) return false
       add(portal, grown)
       for (const [name, bytes] of next) {
         /* To the end: the order of the map is the order of expiry. */
