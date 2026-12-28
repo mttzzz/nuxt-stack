@@ -23,6 +23,9 @@ const perMinute = (name: string, { more = '', over = POD } = {}): string =>
 /** Zero instead of a gap: nothing has gone wrong yet. */
 const orZero = (query: string): string => `(${query}) or vector(0)`
 
+const behindFor = (part: number): string =>
+  `histogram_quantile(${String(part)}, sum by (le) (increase_pure(realtime_behind_seconds_bucket{${PORTAL}}[1h])))`
+
 const SOCKETS = `sum(max by (portal) (realtime_gate_sockets{${PORTAL}}))`
 const OWN_TIME = rate('tab_seconds_total', { more: 'state=~"visible|hidden"', over: TAB })
 const partOfTabs = (state: string): string =>
@@ -415,8 +418,8 @@ export const ROWS: readonly Row[] = [
         description:
           'Пометку вкладка показывает, когда потеряла связь или не может дочитать пропущенное дольше 3 секунд. Обычно причина в сети человека или во сне компьютера.',
         queries: [
-          [quantile(0.5, 'behind', '', '1h'), 'половина'],
-          [quantile(0.95, 'behind', '', '1h'), '95 из 100'],
+          [behindFor(0.5), 'половина'],
+          [behindFor(0.95), '95 из 100'],
         ],
         unit: 's',
       },
