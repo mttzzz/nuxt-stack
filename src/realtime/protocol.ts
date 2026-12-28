@@ -1,0 +1,89 @@
+/* WHAT TRAVELS between a portal, the gate, Centrifugo and the tab. Pure: the server, the gate and the tab import it.
+
+   A portal names CIRCLES of people (`user/17`, `group/moscow`), never channels. The gate turns a circle into a channel of
+   that portal's own area (`user:my-app.17`), so a portal has no way to name another one's. */
+
+/** `item`: whoever has the record open; joined and left by the tab. The rest is joined by the server at the connection. */
+export const CIRCLE_KINDS = ['all', 'user', 'session', 'group', 'item'] as const
+export type CircleKind = (typeof CIRCLE_KINDS)[number]
+
+export type Circle = 'all' | `${Exclude<CircleKind, 'all'>}/${string}`
+
+const PORTAL = /^[a-z][\da-z-]{0,30}$/u
+/* `:`, `#` and `$` mean something in a channel name of Centrifugo. */
+const NAME = /^[\w./~-]{1,128}$/u
+
+export const isPortal = (name: string): boolean => PORTAL.test(name)
+
+export function isCircle(value: unknown): value is Circle {
+  if (typeof value !== 'string') return false
+  if (value === 'all') return true
+  const at = value.indexOf('/')
+  const kind = value.slice(0, at)
+  return kind !== 'all' && CIRCLE_KINDS.some((known) => known === kind) && NAME.test(value.slice(at + 1))
+}
+
+/** The channel of a circle in the area of `portal`. */
+export function channelOf(portal: string, circle: Circle): string {
+  if (circle === 'all') return `all:${portal}`
+  const at = circle.indexOf('/')
+  return `${circle.slice(0, at)}:${portal}.${circle.slice(at + 1)}`
+}
+
+/** The way back, for the tab: a channel of its own portal is a circle again. */
+export function circleOf(channel: string): Circle | undefined {
+  if (channel.startsWith('all:')) return 'all'
+  const [, kind, name] = /^([a-z]+):[\da-z-]+\.(.+)$/u.exec(channel) ?? []
+  const circle = `${kind ?? ''}/${name ?? ''}`
+  return isCircle(circle) ? circle : undefined
+}
+
+/** A publication: a topic with its data, or a word of the package itself. */
+export type Frame =
+  | { t: string; d?: unknown }
+  /** A publication was lost on the way: read again what is on the screen. */
+  | { t: '@resync' }
+
+/** More than this is not a message but a page to be read: the history of every channel is kept in memory. */
+export const MESSAGE_BYTES_MAX = 4096
+
+/** Where a channel stands: what was published after it is what the tab has missed. */
+export interface Position {
+  offset: number
+  epoch: string
+}
+
+/* THE GATE. `POST <gate>/v1/<call>` with `authorization: Bearer <key of the portal>`. A refusal is a status (401, 403, 413,
+   422) with `{ message }`, and is never worth repeating; 5xx and silence are. */
+export interface GateCalls {
+  publish: {
+    body: {
+      messages: readonly {
+        to: readonly Circle[]
+        frame: Frame
+        /** The same key within five minutes is written once: a repeat after a lost answer, two pods reading one table. */
+        key?: string | undefined
+        /** Another portal's circles: only a pair named in the settings of the gate. */
+        portal?: string | undefined
+      }[]
+    }
+    /** In the order of the messages. */
+    answer: { published: boolean[] }
+  }
+  /** A pass for a connection: the circles are joined by the server. */
+  token: { body: { user: string; circles: readonly Circle[]; seconds: number }; answer: { token: string } }
+  /** A pass for one `item`, joined by the tab. */
+  itemToken: { body: { user: string; circle: Circle; seconds: number }; answer: { token: string; channel: string } }
+  /** Asked before the data are read; a circle that did not answer in time is absent. */
+  positions: { body: { circles: readonly Circle[] }; answer: { positions: Partial<Record<Circle, Position>> } }
+  /** Every connection of the person is closed and comes back with a new pass, or does not when there is no session. */
+  disconnect: { body: { user: string }; answer: { ok: true } }
+  /** Live connections of the person are moved between circles, without a break. */
+  move: { body: { user: string; join: readonly Circle[]; leave: readonly Circle[] }; answer: { ok: true } }
+}
+
+/** `GET /api/realtime/token` of a portal; 401 without a session. */
+export interface RealtimePass {
+  token: string
+  seconds: number
+}

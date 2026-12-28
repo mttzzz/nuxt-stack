@@ -1,0 +1,18 @@
+import type { Circle, Position } from './protocol.ts'
+
+/* A portal lists its topics once, as a type both sides import:
+
+   interface Topics {
+     shifts: Changed<{ groupId: string; days: string[] }>
+     notice: Told<{ id: string; title: string; unread: number }>
+   } */
+
+declare const kind: unique symbol
+
+/** Something has changed: the tab reads it again if it is on the screen. */
+export type Changed<Data = undefined> = Data & { readonly [kind]?: 'changed' }
+/** The data themselves, no request follows. For what is written once and never changes: a notice, a line of a chat, a counter. */
+export type Told<Data> = Data & { readonly [kind]?: 'told' }
+
+/** Positions of the person's channels, taken before the data were read; they come to the tab with the first read. */
+export type RealtimePositions = Partial<Record<Circle, Position>>
