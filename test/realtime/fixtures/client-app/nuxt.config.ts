@@ -7,5 +7,11 @@ export default defineNuxtConfig({
   css: ['~/assets/main.css'],
   ui: { fonts: false, experimental: { componentDetection: ['Alert', 'Button'] } },
   nitro: { preset: 'bun' },
-  stack: { sentry: false, access: true, realtime: true },
+  stack: {
+    sentry: false,
+    access: true,
+    realtime: true,
+    /* As in `nuxt dev`: nobody tells of the end of the first screen. */
+    ...(process.env.WITHOUT_DEPLOY_GUARD && { deployGuard: false }),
+  },
 })

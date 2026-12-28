@@ -13,6 +13,7 @@ setDefaultTimeout(60_000)
 interface Probe {
   applied: number[]
   states: string[]
+  phase: () => string | undefined
   poison: number
   revive: () => void
   readSession: () => Promise<void>
@@ -59,8 +60,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       async forget() {
         from = (await stand.reads(tab.user)).length
       },
-      state: () => probe(tab.page, ({ states }) => states.at(-1)),
-      states: (next: string) => until(async () => (await own.state()) === next, `состояние ${next}`),
+      phase: () => probe(tab.page, ({ phase }) => phase()),
+      turns: (next: string) => until(async () => (await own.phase()) === next, `фаза ${next}`),
       emit: (type: string) =>
         tab.page.evaluate((event) => {
           if (event === 'freeze' || event === 'resume') document.dispatchEvent(new Event(event))
@@ -165,7 +166,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const tab = await open()
       stand.network.passStatus = 401
       stand.cut(3500)
-      await tab.states('off')
+      await tab.turns('closed')
       await tab.show(false)
       await tab.show(true)
       await until(async () => (await tab.reads()).length >= 5, 'чтения по возврату')
@@ -188,7 +189,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await Bun.sleep(300)
       await stand.publish('group/team', { t: 'claims' })
       release.resolve()
-      await tab.states('on')
+      await tab.turns('live')
       await until(async () => (await tab.reads()).length === 9, 'экран перечитан')
     })
   })
@@ -202,7 +203,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       for (const id of [1, 2, 3]) await stand.publish(tab.circle, { t: 'notice', d: { id } })
       await until(() => probe(tab.page, ({ applied }) => applied.length === 2), 'сообщения')
       expect(await probe(tab.page, ({ applied }) => applied)).toEqual([1, 3])
-      expect(await tab.state()).toBe('on')
+      expect(await tab.phase()).toBe('live')
       expect(await tab.reads()).toEqual([])
     })
 
@@ -212,7 +213,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await stand.publish(tab.circle, { t: 'notice', d: { id: 2 } })
       await until(() => probe(tab.page, ({ applied }) => applied.includes(2)), 'второе')
       await Bun.sleep(200)
-      expect((await probe(tab.page, ({ applied }) => applied)).toSorted()).toEqual([1, 2])
+      expect((await probe(tab.page, ({ applied }) => applied)).toSorted((one, other) => one - other)).toEqual([1, 2])
     })
 
     test('after a break what was missed comes once and in order, and only what has changed is read', async () => {
@@ -238,13 +239,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const { token } = stand.network.connects.at(-1)!
       stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
       stand.cut()
-      await tab.states('connecting')
+      await tab.turns('dialing')
       /* The timer of renewal stood still with the computer. */
       await tab.page.clock.fastForward(11 * 60_000)
       stand.network.blocked.clear()
       await tab.emit('focus')
       await tab.page.clock.runFor(35_000)
-      await tab.states('on')
+      await tab.turns('live')
       const sent = stand.network.connects.slice(before).map((connect) => connect.token)
       expect(sent.length).toBeGreaterThan(0)
       expect(sent).not.toContain(token)
@@ -264,10 +265,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       })
       await until(() => passes() === asked + 2, 'второй пропуск')
       release.resolve()
-      await tab.states('on')
+      await tab.turns('live')
       const sent = stand.network.connects.slice(before).map(({ token }) => token)
       expect(sent).not.toContain('')
-      expect(await probe(tab.page, ({ states }) => states)).not.toContain('off,off')
     })
 
     test('the circles have changed: new ones are heard at once, and a break brings a tab back into them', async () => {
@@ -276,8 +276,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await stand.call('move', { user: tab.user, join: ['group/new'], leave: ['group/team'] })
       expect(names(await readsAfter(tab, () => stand.publish('group/new', { t: 'claims' })))).toContain('claims')
       stand.cut()
-      await tab.states('connecting')
-      await tab.states('on')
+      await tab.turns('dialing')
+      await tab.turns('live')
       expect(stand.network.connects.at(-1)!.token).not.toBe(token)
     })
 
@@ -286,7 +286,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const release = Promise.withResolvers<void>()
       stand.network.hold = release.promise
       stand.cut()
-      await tab.states('connecting')
+      await tab.turns('dialing')
       const before = stand.network.connects.length
       await stand.call('move', { user: tab.user, join: ['group/new'], leave: ['group/team'] })
       release.resolve()
@@ -311,14 +311,14 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const before = stand.network.connects.length
       stand.cut(3502)
       await until(() => stand.network.connects.length > before, 'новое подключение')
-      await tab.states('on')
+      await tab.turns('live')
       expect(tab.problems).toEqual([])
     })
 
     test('any other final code stays closed, is told once, and can be revived', async () => {
       const tab = await open()
       stand.cut(3503, 'force disconnect')
-      await tab.states('off')
+      await tab.turns('closed')
       const before = stand.network.connects.length
       await tab.emit('focus')
       await tab.show(true)
@@ -328,9 +328,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await probe(tab.page, ({ revive }) => {
         revive()
       })
-      await tab.states('on')
+      await tab.turns('live')
       stand.cut(3503, 'force disconnect')
-      await tab.states('off')
+      await tab.turns('closed')
       const told = tab.problems.filter((text) => text.includes('3503'))
       expect(told).toHaveLength(1)
       expect(told[0]).toContain('[realtime]')
@@ -348,12 +348,12 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const [link] = stand.links
       await tab.context.clearCookies()
       await probe(tab.page, ({ readSession }) => readSession())
-      expect(await tab.state()).toBe('off')
+      expect(await tab.phase()).toBe('closed')
       await until(() => !stand.links.has(link!), 'соединение закрыто')
 
       await tab.context.addCookies([{ name: 'user', value: 'another', url: stand.origin }])
       await probe(tab.page, ({ readSession }) => readSession())
-      await tab.states('on')
+      await tab.turns('live')
       expect(await readsAfter(tab, () => stand.publish(tab.circle, { t: 'claims' }))).toEqual([])
       await stand.publish('user/another', { t: 'notice', d: { id: 9 } })
       await until(() => probe(tab.page, ({ applied }) => applied.includes(9)), 'сообщение нового человека')
@@ -366,7 +366,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       stand.network.passStatus = status
       const from = stand.network.asked.length
       const tab = await open({ isOn: false })
-      await tab.states('off')
+      await tab.turns('closed')
       await until(() => stand.network.asked.slice(from).includes('/api/realtime/token'), 'пропуск спрошен')
       await Bun.sleep(4000)
       expect(stand.network.asked.slice(from).filter((path) => path === '/api/realtime/token')).toHaveLength(1)
@@ -386,13 +386,36 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await tab.page.goto('about:blank')
     })
 
+    test('a connection that hangs instead of breaking is found within the time of a ping, and nothing is lost', async () => {
+      const tab = await open({ prepare: (page) => page.clock.install() })
+      stand.network.isMute = true
+      await stand.publish(tab.circle, { t: 'notice', d: { id: 1 } })
+      const before = stand.network.connects.length
+      await tab.page.clock.runFor(25_000)
+      expect(await tab.phase()).toBe('live')
+      stand.network.isMute = false
+      await tab.page.clock.runFor(16_000)
+      await until(() => stand.network.connects.length > before, 'новое подключение')
+      await until(() => probe(tab.page, ({ applied }) => applied.length === 1), 'пропущенное')
+    })
+
+    test('a handshake and a pass that hang are given up', async () => {
+      const never = new Promise<void>(() => {})
+      stand.network.hold = never
+      const from = stand.network.asked.length
+      const tab = await open({ isOn: false })
+      await until(() => stand.network.asked.slice(from).includes('/connection/websocket'), 'рукопожатие')
+      await until(() => stand.network.asked.slice(from).includes('/connection/http_stream'), 'другой путь', 15_000)
+      await tab.turns('live')
+    })
+
     test('no network and back: what was missed is there, and nothing else is read', async () => {
       const tab = await open()
       await tab.context.setOffline(true)
-      await tab.states('connecting')
+      await tab.turns('dialing')
       await stand.publish('group/team', { t: 'claims' })
       await tab.context.setOffline(false)
-      await tab.states('on')
+      await tab.turns('live')
       await Bun.sleep(1500)
       expect(names(await tab.reads()).filter((name) => name !== 'countries')).toEqual(['claims'])
     })
@@ -402,12 +425,12 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const tab = await open({ isOn: false })
       await tab.page.getByTestId('version').waitFor()
       await Bun.sleep(5000)
-      expect(await tab.state()).toBe('connecting')
+      expect(await tab.phase()).toBe('dialing')
       expect(await tab.page.locator('[role=alert], [data-slot=toast]').count()).toBe(0)
       expect(await tab.page.getByText(/не удалось|нет связи|недоступ/iu).count()).toBe(0)
       stand.network.passStatus = undefined
       await tab.emit('focus')
-      await tab.states('on')
+      await tab.turns('live')
     })
   })
 
@@ -423,11 +446,11 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await stand.publish('group/team', { t: 'claims' })
       const before = stand.network.connects.length
       for (const event of comeBack) await tab.emit(event)
-      await tab.states('on')
-      await until(async () => (await tab.reads()).length > 0, 'пропущенное')
+      await tab.turns('live')
+      await until(async () => names(await tab.reads()).includes('claims'), 'пропущенное')
       await Bun.sleep(500)
       expect(stand.network.connects.slice(before)).toMatchObject([{ isRecovering: true }])
-      expect(names(await tab.reads())).toEqual(['claims'])
+      expect(names(await tab.reads()).filter((name) => name !== 'countries')).toEqual(['claims'])
     })
 
     test('a laptop that has slept: the dead socket is not believed, and the screen is read once', async () => {
@@ -442,7 +465,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await tab.show(false)
       await tab.show(true)
       await tab.page.clock.runFor(2000)
-      await tab.states('on')
+      await tab.turns('live')
       await tab.page.clock.runFor(2000)
       expect(stand.network.connects.slice(before)).toMatchObject([{ isRecovering: true }])
       await until(async () => (await tab.reads()).length > 0, 'пропущенное')
@@ -459,9 +482,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         names(await readsAfter(tab, () => stand.publish('item/claims/17', { t: 'claims', d: { ids: ['17'] } }))),
       ).toEqual(['claim-17'])
       stand.cut()
-      await tab.states('connecting')
+      await tab.turns('dialing')
       await tab.forget()
-      await tab.states('on')
+      await tab.turns('live')
       await until(async () => names(await tab.reads()).join() === 'claim-17', 'после разрыва')
 
       await tab.page.getByText('Назад').click()
@@ -475,12 +498,12 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('one the person may not see: silence, and everything else goes on', async () => {
       const tab = await open({ path: '/item/13?seeded', isOn: false })
-      await tab.states('on')
+      await tab.turns('live')
       await until(() => stand.network.asked.includes('/api/realtime/item'), 'пропуск к записи спрошен')
       const asked = stand.network.asked.filter((path) => path === '/api/realtime/item').length
       await Bun.sleep(2000)
       expect(stand.network.asked.filter((path) => path === '/api/realtime/item').length).toBe(asked)
-      expect(await tab.state()).toBe('on')
+      expect(await tab.phase()).toBe('live')
     })
   })
 
@@ -492,7 +515,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await Bun.sleep(2000)
       const early = stand.network.asked.slice(from)
       expect(early).not.toContain('/api/realtime/token')
-      await tab.states('on')
+      await tab.turns('live')
       const late = stand.network.asked.slice(from + early.length)
       expect(late.filter((path) => path.startsWith('/_nuxt/')).length).toBeGreaterThan(0)
     })

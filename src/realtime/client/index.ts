@@ -2,7 +2,7 @@
    page does nothing else. The connection is an improvement, never the only way: without it, or before it, every page works by its own
    rules, and none of its failures is told to the person. */
 
-import { type Query, useQueryClient } from '@tanstack/vue-query'
+import { focusManager, onlineManager, type Query, useQueryClient } from '@tanstack/vue-query'
 import type { Centrifuge } from 'centrifuge'
 import {
   getCurrentScope,
@@ -21,15 +21,24 @@ import { isFields } from '../../errors/fields.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
 import { type Circle, REREAD_HEADER } from '../protocol.ts'
 import type { RealtimePositions, Told } from '../types.ts'
-import type { Connection, createConnection, RealtimeState } from './connection.ts'
+import type { Connection, createConnection } from './connection.ts'
 import { trustConnection } from './freshness.ts'
-import { isOverdue, watchLife } from './life.ts'
+import { isOverdue, type Life, type Phase, type Step, watchLife } from './life.ts'
 import { isLiveQuery, isMadeOf, isOfRow } from './live.ts'
 import { createProof, type Proof } from './proof.ts'
 import { CLOCK, createRereads, type Rereads } from './rereads.ts'
 
 export type { Changed, Live, RealtimePositions, Told } from '../types.ts'
-export type { RealtimeState } from './connection.ts'
+export type { Step as RealtimeStep } from './life.ts'
+
+/** Is what is on the screen up to date? */
+export interface RealtimeState {
+  /** `behind`: the connection is lost, or what was missed is still being read; `off`: there are no live messages here, or not yet, and the
+   *  page lives by its own rules. */
+  is: 'live' | 'behind' | 'off'
+  /** `behind`: since when, by `Date.now()`. */
+  since?: number
+}
 
 type QueryClient = ReturnType<typeof useQueryClient>
 
@@ -48,13 +57,17 @@ const logger = createLogger('realtime')
 
 /* What a page waits for is the connection first: it says what has been missed. Longer than this the person does not wait. */
 const PATIENCE_MS = 3000
+/* A break that is over sooner is nobody's business. */
+const BEHIND_MS = 3000
 /* The code of the SDK did not come: a rollout, a lost network. */
 const LOAD_AGAIN_MS = 30_000
 const SEEN_MAX = 200
+const STEPS_MAX = 100
 
 /* One connection for a tab, whoever asks. Nothing of this is touched on the server, where it would be shared by all visitors. */
 const isBrowser = typeof window !== 'undefined'
-const state = shallowRef<RealtimeState>('off')
+const state = shallowRef<RealtimeState>({ is: 'off' })
+const steps: Step[] = []
 const client = shallowRef<Centrifuge>()
 const listeners = new Map<string, Set<Listener>>()
 const openItems = new Map<string, number>()
@@ -120,6 +133,11 @@ async function loadConnection(isWanted: () => boolean): Promise<typeof createCon
   return undefined
 }
 
+function note(next: Step): void {
+  steps.push(next)
+  if (steps.length > STEPS_MAX) steps.shift()
+}
+
 function isOfItem(query: Query, item: string): boolean {
   const at = item.indexOf('/')
   return isOfRow(query, item.slice(0, at), item.slice(at + 1))
@@ -147,18 +165,22 @@ export function provideRealtime<Topics extends object = object>(
   const { session } = currentAccess()
   const queries = useQueryClient()
   const applied = new Map<string, { apply: (client: QueryClient, data: never) => void }>(Object.entries(handlers ?? {}))
-  const reading = (rereads = createRereads(queries))
+  const reading = (rereads = createRereads(queries, CLOCK, judgeScreen))
   wrapFetch()
 
   let visitor: string | undefined
+  let life: Life | undefined
+  let phase: Phase | undefined
   let patience: ReturnType<typeof setTimeout> | undefined
-  let wasOn = false
+  let grace: ReturnType<typeof setTimeout> | undefined
+  let behindSince: number | undefined
+  let wasLive = false
 
   const settle = trustConnection(queries, {
     isSure(query) {
       const from = proof?.provenFrom()
       return (
-        state.value === 'on' &&
+        phase === 'live' &&
         connection !== undefined &&
         from !== undefined &&
         !query.state.isInvalidated &&
@@ -169,11 +191,25 @@ export function provideRealtime<Topics extends object = object>(
     isComing: () => patience !== undefined,
   })
 
-  function setState(next: RealtimeState): void {
-    state.value = next
+  function judgeScreen(): void {
+    if (!wasLive) return
+    if (phase === 'live' && proof?.provenFrom() !== undefined && !reading.isBehind()) {
+      clearTimeout(grace)
+      grace = undefined
+      behindSince = undefined
+      state.value = { is: 'live' }
+      return
+    }
+    const since = (behindSince ??= phase === 'live' ? CLOCK.now() : (connection?.heardAt() ?? CLOCK.now()))
+    if (state.value.is !== 'behind') grace ??= setTimeout(() => (state.value = { is: 'behind', since }), BEHIND_MS)
+  }
+
+  function step(next: Step): void {
+    note(next)
+    phase = next.phase
     clearTimeout(patience)
     patience = undefined
-    const isComing = next === 'connecting' && wasOn
+    const isComing = wasLive && (phase === 'dialing' || phase === 'checking')
     reading.hold(isComing)
     if (isComing) {
       patience = setTimeout(() => {
@@ -181,11 +217,16 @@ export function provideRealtime<Topics extends object = object>(
         reading.hold(false)
         settle()
       }, PATIENCE_MS)
-      return
+    } else {
+      /* What was missed comes with the connection, in the same task. */
+      queueMicrotask(settle)
     }
-    wasOn ||= next === 'on'
-    /* What was missed comes with the connection, in the same task. */
-    queueMicrotask(settle)
+    if (phase === 'live') {
+      wasLive = true
+      /* The library learns of a lost network by a read that has failed, and of its return only by an event. */
+      onlineManager.setOnline(true)
+    }
+    queueMicrotask(judgeScreen)
   }
 
   const seen = new Set<string>()
@@ -195,7 +236,8 @@ export function provideRealtime<Topics extends object = object>(
     const n = typeof frame.n === 'number' ? frame.n : undefined
     proof?.heard(circle, offset, n)
     if (topic === '@resync') {
-      reading.mark(isLiveQuery, n)
+      reading.mark(isLiveQuery, n, true)
+      judgeScreen()
       return
     }
     if (typeof id === 'string') {
@@ -218,28 +260,58 @@ export function provideRealtime<Topics extends object = object>(
   }
 
   function close(): void {
+    note({ at: CLOCK.now(), phase: 'closed', why: 'nobody' })
+    life?.stop()
     connection?.close()
     proof?.stop()
-    connection = undefined
-    proof = undefined
-    client.value = undefined
+    for (const timer of [patience, grace]) clearTimeout(timer)
+    life = connection = proof = client.value = patience = grace = phase = behindSince = undefined
+    wasLive = false
+    state.value = { is: 'off' }
     reading.clear()
+    reading.hold(false)
+    settle()
     seen.clear()
-    wasOn = false
-    setState('off')
   }
 
   async function open(whose: string): Promise<void> {
-    setState('connecting')
     const isWanted = (): boolean => visitor === whose
+    /* A page drawn ahead of a click that may never come. */
+    if (Reflect.get(document, 'prerendering') === true) {
+      await new Promise((resolve) => {
+        document.addEventListener('prerenderingchange', resolve, { once: true })
+      })
+    }
     await firstScreen()
     const connect = await loadConnection(isWanted)
     if (connect === undefined || !isWanted()) return
-    const proving = (proof = createProof((n) => reading.mark(isLiveQuery, n)))
+    const proving = (proof = createProof(
+      {
+        lost(n) {
+          reading.mark(isLiveQuery, n, true)
+          judgeScreen()
+        },
+        judged: judgeScreen,
+      },
+      CLOCK,
+    ))
     if (seeds) proving.seed(seeds)
+    const living = (life = watchLife(
+      () => connection,
+      {
+        step,
+        back(why) {
+          reading.back()
+          /* The library knows of a return by `visibilitychange` alone. */
+          if (why !== 'visibilitychange') focusManager.onFocus()
+        },
+      },
+      CLOCK,
+    ))
     connection = connect(
       {
-        state: setState,
+        turned: living.turned,
+        heard: living.heard,
         joined: proving.joined,
         left: proving.left,
         message: receive,
@@ -270,12 +342,10 @@ export function provideRealtime<Topics extends object = object>(
     },
     { immediate: true, flush: 'sync' },
   )
-  const stopLife = watchLife(() => connection && { ...connection, isOn: () => state.value === 'on' }, CLOCK)
 
   if (getCurrentScope()) {
     onScopeDispose(() => {
       stopSession()
-      stopLife()
       visitor = undefined
       close()
       reading.stop()
@@ -335,8 +405,11 @@ export function useItem(item: MaybeRefOrGetter<`${string}/${string}` | undefined
   )
 }
 
-/** For a quiet mark on the page; nothing has to be said when it is not `on`. */
+/** For a quiet mark on the page, «данные на 14:02»: not of the connection, but of what the person sees. Nothing has to be said. */
 export const useRealtimeState = (): Readonly<Ref<RealtimeState>> => shallowReadonly(state)
+
+/** The last steps of the connection, for tests and for a look into a tab that misbehaves. */
+export const realtimeSteps = (): readonly Step[] => steps
 
 /** The client of the SDK, for channels of the project's own; another person and another session have another one. */
 export const useRealtimeClient = (): Readonly<Ref<Centrifuge | undefined>> => shallowReadonly(client)

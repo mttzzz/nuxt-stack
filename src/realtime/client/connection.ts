@@ -22,26 +22,22 @@ import type { Clock } from './rereads.ts'
 const logger = createLogger('realtime')
 
 const RECONNECT_MS = { min: 1000, max: 30_000 }
-/* A handshake on a slow phone; a network that swallows sockets is found out as late. */
-const CONNECT_MS = 10_000
+/* On a slow phone: the name, TLS, the handshake and the first answer with all that was missed. */
+const CONNECT_MS = 15_000
+/* A live server answers in one round trip; a slow link is known by how long it took to connect. */
+const PROBE_MS = { min: 5000, max: 15_000 }
 const PASS_MS = 10_000
 /* In its last part a pass would expire on the way. */
 const USABLE = 0.95
 /* No first frame within 5 s of the handshake: the page was put to sleep in between. A time-out of ours, not a decision of the server. */
 const STALE = 3502
-/* Our own `disconnect`, and a person without a session. */
-const ROUTINE: ReadonlySet<number> = new Set([disconnectedCodes.disconnectCalled, disconnectedCodes.unauthorized])
-
-export type RealtimeState = 'on' | 'connecting' | 'off'
-
-const STATES: Record<State, RealtimeState> = {
-  [State.Connected]: 'on',
-  [State.Connecting]: 'connecting',
-  [State.Disconnected]: 'off',
-}
+const OURS: number = disconnectedCodes.disconnectCalled
+const NO_SESSION: number = disconnectedCodes.unauthorized
 
 export interface ConnectionEvents {
-  state: (state: RealtimeState) => void
+  turned: (state: 'on' | 'connecting' | 'off', why: string) => void
+  /** Anything has come from the server, a ping included. */
+  heard: () => void
   joined: (circle: Circle, how: Joined) => void
   left: (circle: Circle) => void
   /** `kind/id`: the circle of an open record, joined or joined again. It keeps no history. */
@@ -60,6 +56,10 @@ export interface Connection {
   /** Closed until `resume`; what is closed for good stays so. */
   pause: () => void
   resume: () => void
+  /** Another try after a close for good; none where there is no session or no gate. */
+  revive: () => void
+  /** Asks the server for a sign of life. Returns how long to wait for it. */
+  probe: () => number
   /** When the server was last heard, a ping included. */
   heardAt: () => number
   /** When the last attempt began. */
@@ -160,6 +160,7 @@ export function createConnection(events: ConnectionEvents, { now }: Pick<Clock, 
 
   let heardAt = now()
   let triedAt = now()
+  let connectMs = 0
   const client = new Centrifuge(
     [
       { transport: 'websocket', endpoint: `${http.replace(/^http/u, 'ws')}/websocket` },
@@ -181,45 +182,55 @@ export function createConnection(events: ConnectionEvents, { now }: Pick<Clock, 
       pageEventTarget: new EventTarget(),
       ...listening(() => {
         heardAt = now()
+        events.heard()
       }),
     },
   )
 
-  let isReplacing = false
   function restart(): void {
     if (client.state === State.Disconnected) return
-    isReplacing = true
     client.disconnect()
-    isReplacing = false
     client.connect()
   }
 
+  let closedBy = 0
   client.on(
-    'state',
-    guarded(({ newState }) => {
-      if (!isReplacing) events.state(STATES[newState])
+    'connecting',
+    guarded(({ reason }) => {
+      events.turned('connecting', reason)
     }),
   )
   client.on(
     'disconnected',
     guarded(({ code, reason }) => {
-      if (code === STALE) client.connect()
-      else if (!ROUTINE.has(code) && !told.has(code)) {
-        told.add(code)
-        logger.warn(`the connection is closed for good, code ${String(code)}`, { reason })
+      closedBy = code
+      /* Ours: whoever has called it knows what comes next. */
+      if (code === OURS) return
+      if (code === STALE) {
+        client.connect()
+        return
       }
+      events.turned('off', `${String(code)} ${reason}`)
+      if (code === NO_SESSION || told.has(code)) return
+      told.add(code)
+      logger.warn(`the connection is closed for good, code ${String(code)}`, { reason })
     }),
   )
 
   /* While the answer to a connection is taken apart: its circles and what was missed come in one task. Later the server itself moves the
      connection between circles. */
   let isArriving = false
-  client.on('connected', () => {
-    isArriving = true
-    queueMicrotask(() => {
-      isArriving = false
-    })
-  })
+  client.on(
+    'connected',
+    guarded(({ transport }) => {
+      isArriving = true
+      queueMicrotask(() => {
+        isArriving = false
+      })
+      connectMs = now() - triedAt
+      events.turned('on', transport)
+    }),
+  )
 
   const items = new Map<string, Subscription>()
   let wanted: ReadonlySet<string> = new Set()
@@ -316,6 +327,16 @@ export function createConnection(events: ConnectionEvents, { now }: Pick<Clock, 
       if (!isPaused) return
       isPaused = false
       client.connect()
+    },
+    revive() {
+      if (closedBy === NO_SESSION) return
+      dropPass()
+      client.connect()
+    },
+    probe() {
+      /* There is no such call: the refusal is the answer. */
+      client.rpc('ping', {}).catch(() => {})
+      return Math.min(PROBE_MS.max, Math.max(PROBE_MS.min, 3 * connectMs))
     },
     heardAt: () => heardAt,
     triedAt: () => triedAt,

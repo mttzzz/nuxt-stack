@@ -28,7 +28,7 @@ useRealtime<Topics>({ shifts: ({ group }) => heard.value.push(group) })
     <UDashboardPanel>
       <template #header><UDashboardNavbar title="Заявки" /></template>
       <template #body>
-        <p data-testid="state">{{ state }}</p>
+        <p data-testid="state">{{ state.is }}</p>
         <p data-testid="version">{{ claims.data.value?.version }}</p>
         <p data-testid="heard">{{ heard.join() }}</p>
         <NuxtLink to="/item/17">Заявка</NuxtLink>

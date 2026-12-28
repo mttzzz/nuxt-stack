@@ -4,6 +4,7 @@ import {
   provideRealtime,
   reviveRealtime,
   seedRealtime,
+  realtimeSteps,
   useRealtimeClient,
   useRealtimeState,
 } from '@mttzzz/nuxt-stack/realtime/client'
@@ -16,6 +17,8 @@ import type { Topics } from '../../shared/topics'
 const probe = {
   applied: [] as number[],
   states: [] as string[],
+  phase: () => realtimeSteps().at(-1)?.phase,
+  steps: realtimeSteps,
   /** One of the messages the handler of the project cannot stand. */
   poison: 0,
   revive: reviveRealtime,
@@ -32,7 +35,7 @@ const session = shallowRef<SessionStore>({
   isPending: true,
   isRefetching: false,
   async refetch() {
-    const data = await $fetch('/api/session').catch(() => undefined)
+    const data = await $fetch('/api/auth/get-session').catch(() => undefined)
     if (data !== undefined) session.value = { ...session.value, data, isPending: false }
   },
 })
@@ -58,7 +61,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     },
   })
   const state = useRealtimeState()
-  watch(state, (next) => probe.states.push(next), { immediate: true, flush: 'sync' })
+  watch(state, (next) => probe.states.push(next.is), { immediate: true, flush: 'sync' })
 
   if (location.search.includes('seeded')) {
     void $fetch('/api/positions').then((positions) => {

@@ -18,6 +18,9 @@ const CONNECTIONS = 3
 const REST = 20
 /* The server has not said it. */
 const COST_MS = 25
+/* A person who has just come back waits for the data; a crowd that has does not come in one moment. */
+const BACK_MS = 5000
+const BACK_SPREAD_MS = 2000
 
 /** A message that does not say how many hear it. */
 export const AUDIENCE = 100
@@ -29,9 +32,12 @@ export interface Clock {
 }
 export const CLOCK: Clock = { now: () => Date.now(), random: () => Math.random() }
 
-/** How long each of `n` tabs may wait with a read that costs the server `cost` ms, and how long a query rests after a read. */
-function waitOf(n: number, cost: number): { spread: number; rest: number } {
+/** How long each of `n` tabs may wait with a read that costs the server `cost` ms, and how long a query rests after a read. `whose`: the
+ *  person of this tab has just acted, or has just come back. */
+function waitOf(n: number, cost: number, whose?: 'acted' | 'back'): { spread: number; rest: number } {
+  if (whose === 'acted') return { spread: 0, rest: 0 }
   const spread = (n * cost) / CONNECTIONS
+  if (whose === 'back') return { spread: Math.min(spread, BACK_SPREAD_MS), rest: REST * cost }
   return { spread, rest: Math.max(REST * cost, spread) }
 }
 
@@ -53,8 +59,12 @@ interface Leaving {
 }
 
 export interface Rereads {
-  /** The answers of these queries are out of date for everybody who has heard it, `n` tabs. */
-  mark: (concerns: (query: Query) => boolean, n?: number) => void
+  /** The answers of these queries are out of date for everybody who has heard it, `n` tabs. `isLoss`: it is not known what has changed,
+   *  so the screen is behind until they are read. */
+  mark: (concerns: (query: Query) => boolean, n?: number, isLoss?: boolean) => void
+  isBehind: () => boolean
+  /** The person looks at the page again. */
+  back: () => void
   /** Old from now on, but not read before somebody shows them again. */
   expire: (concerns: (query: Query) => boolean) => void
   /** When the last read of the query left. */
@@ -78,21 +88,29 @@ function readAgain(client: QueryClient, due: ReadonlySet<Query>): void {
 const isShownAhead = (client: QueryClient): boolean =>
   client.isMutating({ predicate: ({ options }) => options.onMutate !== undefined }) > 0
 
-export function createRereads(client: QueryClient, { now, random }: Clock = CLOCK): Rereads {
+export function createRereads(client: QueryClient, { now, random }: Clock = CLOCK, caughtUp = (): void => {}): Rereads {
   const cache = client.getQueryCache()
   const reads = new WeakMap<Query, { startedAt: number; endedAt: number; cost: number }>()
   const waiting = new Map<Query, Waiting>()
   const caused = new Set<Query>()
+  /* On the screen, and not read yet since a loss. */
+  const owed = new Set<Query>()
   let leaving: Leaving | undefined
   let isHeld = false
   let actedAt = Number.NEGATIVE_INFINITY
+  let backAt = Number.NEGATIVE_INFINITY
   let timer: ReturnType<typeof setTimeout> | undefined
+
+  function pay(query: Query): void {
+    if (owed.delete(query) && owed.size === 0) caughtUp()
+  }
 
   const stopReads = cache.subscribe((event) => {
     if (event.type === 'removed') {
       waiting.delete(event.query)
       caused.delete(event.query)
     }
+    if (event.type === 'removed' || (event.type === 'observerRemoved' && !event.query.isActive())) pay(event.query)
     if (event.type !== 'updated') return
     const { query, action } = event
     const at = now()
@@ -112,7 +130,11 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
       setTimeout(() => {
         if (leaving === own) leaving = undefined
       })
-    } else if (action.type === 'success' && action.manual !== true && read) read.endedAt = at
+    } else if (action.type === 'success' && action.manual !== true && read) {
+      read.endedAt = at
+      /* Not the answer that had left before the loss: that one is repeated. */
+      if (!waiting.has(query) && !caused.has(query)) pay(query)
+    }
   })
   const stopWrites = client.getMutationCache().subscribe((event) => {
     if (event.type === 'updated' && ['pending', 'success', 'error'].includes(event.action.type)) {
@@ -128,7 +150,8 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
       cost = COST_MS,
     } = reads.get(query) ?? {}
     const isOwn = at - actedAt < ACTED_MS && startedAt < actedAt
-    const { spread, rest } = isOwn ? { spread: 0, rest: 0 } : waitOf(n, cost)
+    const isBack = at - backAt < BACK_MS
+    const { spread, rest } = waitOf(n, cost, isOwn ? 'acted' : isBack ? 'back' : undefined)
     const known = waiting.get(query)
     const isOpen = known !== undefined && at < known.closesAt
     const openedAt = isOpen ? known.openedAt : at
@@ -169,18 +192,28 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
   function clear(): void {
     waiting.clear()
     caused.clear()
+    owed.clear()
     arm()
   }
 
   return {
-    mark(concerns, n = AUDIENCE) {
+    mark(concerns, n = AUDIENCE, isLoss = false) {
       const concerned = new Set(cache.findAll({ predicate: concerns }))
       if (concerned.size === 0) return
       /* At once: a page opened before the read has to know that what the cache holds is old. */
       void client.invalidateQueries({ predicate: (query) => concerned.has(query), refetchType: 'none' })
       const at = now()
       const part = random()
-      for (const query of concerned) plan(query, at, n, part)
+      for (const query of concerned) {
+        plan(query, at, n, part)
+        if (isLoss && query.isActive()) owed.add(query)
+      }
+      arm()
+    },
+    isBehind: () => owed.size > 0,
+    back() {
+      backAt = now()
+      for (const one of waiting.values()) one.dueAt = Math.min(one.dueAt, backAt + random() * BACK_SPREAD_MS)
       arm()
     },
     expire(concerns) {

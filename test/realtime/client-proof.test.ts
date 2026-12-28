@@ -12,7 +12,7 @@ let lost: number[]
 beforeEach(() => {
   page = startPage()
   lost = []
-  proof = createProof((n) => lost.push(n), page.clock)
+  proof = createProof({ lost: (n) => lost.push(n), judged() {} }, page.clock)
 })
 afterEach(() => {
   proof.stop()

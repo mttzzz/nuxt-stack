@@ -39,7 +39,7 @@ export async function until(done: () => boolean | Promise<boolean>, what = 'ус
   }
 }
 
-export async function startStand({ redis }: { redis?: string } = {}) {
+export async function startStand({ redis, build = {} }: { redis?: string; build?: Record<string, string> } = {}) {
   const [kit, dir] = await Promise.all([
     startRealtime({ portals: KEYS, ...(redis !== undefined && { redis }) }),
     installFixture({
@@ -47,7 +47,7 @@ export async function startStand({ redis }: { redis?: string } = {}) {
       project: ['@iconify-json', '@nuxt', '@tanstack', 'centrifuge', 'tailwindcss'],
     }),
   ])
-  await buildFixture(dir, {})
+  await buildFixture(dir, build)
   const app = spawnServer(dir, { REALTIME_GATE_URL: kit.gate, REALTIME_GATE_KEY: KEYS['my-app'] })
   const portal = await listeningUrl(app)
 
@@ -170,7 +170,7 @@ export async function startStand({ redis }: { redis?: string } = {}) {
     page.on('pageerror', (error) => problems.push(error.message))
     page.on('console', (message) => {
       if (!['warning', 'error'].includes(message.type()) || message.location().url.endsWith('/favicon.ico')) return
-      problems.push(message.text())
+      problems.push(`${message.text()} ${message.location().url}`)
     })
     if (isEager) {
       await page.addInitScript(() => {
@@ -185,7 +185,7 @@ export async function startStand({ redis }: { redis?: string } = {}) {
     }
     await prepare?.(page)
     await page.goto(`${origin}${path}`)
-    if (isOn) await page.waitForFunction(() => Reflect.get(window, 'probe')?.states.at(-1) === 'on')
+    if (isOn) await page.waitForFunction(() => Reflect.get(window, 'probe')?.phase() === 'live')
     return { page, context, user: person ?? '', problems }
   }
 

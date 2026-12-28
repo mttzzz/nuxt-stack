@@ -27,8 +27,14 @@ export interface Proof {
 /* The first read of a page may still be under way when the connection is up. A page that gives no positions is judged after it. */
 const JUDGE_MS = 3000
 
-/** `lost`: what was published cannot be had any more, for `n` tabs at the same moment. */
-export function createProof(lost: (n: number) => void, { now }: Pick<Clock, 'now'> = CLOCK): Proof {
+export interface ProofEvents {
+  /** What was published cannot be had any more, for `n` tabs at the same moment. */
+  lost: (n: number) => void
+  /** It is known where the tab stands. */
+  judged: () => void
+}
+
+export function createProof({ lost, judged }: ProofEvents, { now }: Pick<Clock, 'now'> = CLOCK): Proof {
   const stands = new Map<Circle, { offset: number; epoch: string | undefined }>()
   const audience = new Map<Circle, number>()
   const unproven = new Set<Circle>()
@@ -53,6 +59,7 @@ export function createProof(lost: (n: number) => void, { now }: Pick<Clock, 'now
     }
     if (isMissed) miss(1)
     else if (unproven.size === 0) provenFrom ??= 0
+    if (unproven.size === 0) judged()
   }
 
   /* The circles of a connection are joined one after another in one task. */
