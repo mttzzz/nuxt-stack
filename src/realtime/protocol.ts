@@ -41,7 +41,13 @@ export function circleOf(channel: string): Circle | undefined {
 /** A publication: a topic with its data, or a word of the package itself. */
 export type Frame =
   /** `n`: how many connections hear it, set by the gate; the tab spreads its reading by it. */
-  | { t: string; d?: unknown; n?: number }
+  | {
+      t: string
+      d?: unknown
+      n?: number
+      /** Set by `tell` when a `Told` goes to a list of circles: a tab that is in two of them applies it once. */
+      i?: string
+    }
   /** A publication was lost on the way: read again what is on the screen. */
   | { t: '@resync'; n?: number }
   /** The circles of the person have changed: the pass in the hands of the tab is of the former ones and is not to be used again. */
@@ -96,8 +102,8 @@ export interface GateCalls {
   move: { body: { user: string; join: readonly Circle[]; leave: readonly Circle[] }; answer: { ok: true } }
 }
 
-/** Of a read that a mark has caused: the server gives such reads their turn, a few at once, and an ordinary click goes past them. */
-export const MARK_READ_HEADER = 'x-realtime-read'
+/** On a read that a message has caused: such reads wait for each other on the server, and go past a cache. */
+export const REREAD_HEADER = 'x-realtime-read'
 
 /** `GET /api/realtime/token` of a portal; 401 without a session, 204 where the portal has no gate: the tab stays off and does
  *  not ask again; 503 while the gate is silent: ask later. */

@@ -4,7 +4,7 @@
 
 import { defineMiddleware } from 'nitro/h3'
 
-import { MARK_READ_HEADER } from '../protocol.ts'
+import { REREAD_HEADER } from '../protocol.ts'
 
 /* A read asks the database once or a few times over; the pool of a pod has ten connections. */
 const AT_ONCE = 3
@@ -47,7 +47,7 @@ function pass(): void {
 }
 
 export default defineMiddleware(async (event, next) => {
-  if (!event.req.headers.has(MARK_READ_HEADER)) return next()
+  if (!event.req.headers.has(REREAD_HEADER)) return next()
   if (!(await turn(event.req.signal))) return new Response(null, { status: GONE })
   try {
     return await next()
