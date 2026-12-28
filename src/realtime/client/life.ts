@@ -21,8 +21,8 @@ export interface Step {
   why: string
 }
 
-/* The server pings every 25 s. */
-const OVERDUE_MS = 30_000
+/* The server pings every 15 s (`../gate/centrifugo.json`). */
+const OVERDUE_MS = 20_000
 /* Heard so recently that there is nothing to ask. */
 const RECENT_MS = 1000
 /* A person who works in the page goes by what it shows, and must not wait for the ping to learn that nothing comes any more. */

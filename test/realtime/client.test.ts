@@ -408,10 +408,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       stand.network.isMute = true
       await stand.publish(tab.circle, { t: 'notice', d: { id: 1 } })
       const before = stand.network.connects.length
-      await tab.page.clock.runFor(25_000)
+      await tab.page.clock.runFor(15_000)
       expect(await tab.phase()).toBe('live')
       stand.network.isMute = false
-      await tab.page.clock.runFor(16_000)
+      await tab.page.clock.runFor(11_000)
       await until(() => stand.network.connects.length > before, 'новое подключение')
       await until(() => probe(tab.page, ({ applied }) => applied.length === 1), 'пропущенное')
     })

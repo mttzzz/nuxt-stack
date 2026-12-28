@@ -19,10 +19,10 @@ const heard = () => {
   heardAt = page.clock.now()
   life.heard()
 }
-/** The server pings, as it does every 25 s. */
+/** The server pings, as it does every 15 s. */
 async function live(ms: number): Promise<void> {
-  for (let left = ms; left > 0; left -= 25_000) {
-    await page.pass(Math.min(left, 25_000))
+  for (let left = ms; left > 0; left -= 15_000) {
+    await page.pass(Math.min(left, 15_000))
     heard()
   }
 }
@@ -143,7 +143,7 @@ describe('a return within the time of a ping: the server is asked', () => {
 test('silence is found without anybody coming', async () => {
   await live(60_000)
   expect(calls).toEqual([])
-  await page.pass(35_000)
+  await page.pass(25_000)
   expect(calls).toEqual(['restart'])
 })
 
