@@ -8,7 +8,7 @@ import { engines } from '../errors/helpers/browsers.ts'
 import { until } from '../jobs/until.ts'
 import { buildFixture, installFixture, removeFixture, stylesOf } from '../sentry/helpers/app.ts'
 import { type RunningServer, startServer } from '../server/helpers/fixture.ts'
-import { openStorage, storageEnv } from '../uploads/kit.ts'
+import { storageEnv, sweepVoice } from '../uploads/kit.ts'
 import { openVoiceDatabase, type VoiceTestDatabase } from './server-kit.ts'
 
 /* The menu, the pages and the server as one portal: a browser per person, real Postgres and S3, nothing answered by the test. */
@@ -77,9 +77,7 @@ beforeAll(async () => {
 }, 600_000)
 
 afterAll(async () => {
-  const storage = openStorage()
-  const { objects } = await storage.list({ prefix: 'nuxt-stack/voice/anna/' })
-  await storage.deleteMany(objects.map(({ key }) => key))
+  await sweepVoice()
   await Promise.all([database?.close(), dir && removeFixture(dir)])
 })
 
@@ -337,9 +335,11 @@ describe('a voice message', () => {
 
     /* The recording comes from the storage, another origin: the browser hides from the page why it was not taken. */
     const loads: string[] = []
+    const addresses: string[] = []
     page.on('response', async (response) => {
       const { url, headers } = { url: new URL(response.url()), headers: await response.allHeaders() }
       if (response.request().resourceType() !== 'media') return
+      if (headers.location) addresses.push(headers.location)
       const said = response.status() < 300 || response.status() === 302 ? '' : await response.text().catch(String)
       const { range = '-' } = response.request().headers()
       loads.push(
@@ -370,8 +370,15 @@ describe('a voice message', () => {
       heard = await players()
     }
     if (!heard.some(({ isHeard }) => isHeard)) {
-      const head = Buffer.from(sound.subarray(0, 400)).toString('base64')
-      throw new Error(`not heard: ${JSON.stringify({ heard, loads, bytes: sound.length, head }, undefined, 1)}`)
+      const answers = await Promise.all(
+        [...addresses, voice!.url].map(async (address) => {
+          const answer = await fetch(address, { headers: { range: 'bytes=0-' } })
+          const body = Buffer.from(await answer.arrayBuffer())
+          const said = body.subarray(0, 4).toString('hex') === '1a45dfa3' ? 'webm' : body.toString('utf8', 0, 500)
+          return [answer.status, new URL(address).host, Object.fromEntries(answer.headers), body.length, said]
+        }),
+      )
+      throw new Error(`not heard: ${JSON.stringify({ heard, loads, bytes: sound.length, answers }, undefined, 1)}`)
     }
     await context.close()
   })

@@ -200,6 +200,7 @@ test('every route of the parts is called with nothing written about it, and noth
       'PUT /api/voice/relay — not checked: takes only an upload its caller has just got a ticket for: the tests of `/voice` cover it',
     ],
   )
+  expect(table).toContain('DELETE /api/telegram/link — open: member, support, team, admin')
   /* What the walk put into the parts' tables is gone, and the stand's own launch is open again. */
   const [left] = await database.client`
     select (select count(*) from nuxt_stack_avatars.images)::int as pictures,

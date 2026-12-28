@@ -18,7 +18,7 @@ import { until } from '../jobs/until.ts'
 import { buildFixture, installFixture, removeFixture } from '../sentry/helpers/app.ts'
 import { type FakeSentry, startFakeSentry } from '../sentry/helpers/fake-sentry.ts'
 import { type RunningServer, startDev, startServer } from '../server/helpers/fixture.ts'
-import { openStorage, storageEnv } from '../uploads/kit.ts'
+import { openStorage, storageEnv, sweepVoice } from '../uploads/kit.ts'
 import { linesIn, openVoiceDatabase, type VoiceTestDatabase } from './server-kit.ts'
 
 /* A consumer's production build, its server, real Postgres and S3: the routes, the log, the tick of two pods and the command in the pod. */
@@ -60,9 +60,7 @@ beforeAll(async () => {
 afterAll(async () => {
   server?.kill('SIGKILL')
   await server?.exited
-  const storage = openStorage()
-  const { objects } = await storage.list({ prefix: 'nuxt-stack/voice/anna/' })
-  await storage.deleteMany(objects.map(({ key }) => key))
+  await sweepVoice()
   await Promise.all([database?.close(), sentry?.stop(), dir && removeFixture(dir)])
 })
 

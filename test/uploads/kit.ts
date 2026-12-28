@@ -17,6 +17,17 @@ export const openStorage = (acl: StorageAcl = 'private', host?: string): Storage
     acl,
   })
 
+const HOUR_MS = 3_600_000
+
+/** Takes away what earlier runs have left of `/voice`. Several test files put files of the same person into the one bucket and run side by side:
+ *  whatever is younger than an hour may be another's, in the middle of its test. */
+export async function sweepVoice(): Promise<void> {
+  const storage = openStorage()
+  const { objects } = await storage.list({ prefix: 'nuxt-stack/voice/' })
+  const isOld = (at: Date | null): boolean => at !== null && Date.now() - at.getTime() > HOUR_MS
+  await storage.deleteMany(objects.filter(({ lastModified }) => isOld(lastModified)).map(({ key }) => key))
+}
+
 export interface UploadsTestDatabase {
   url: string
   client: postgres.Sql

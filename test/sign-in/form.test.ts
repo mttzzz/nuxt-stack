@@ -478,9 +478,11 @@ describe.each(engines)('$name', ({ name, launch }) => {
         }),
       )
     const { page } = await open('/auth/signin')
+    await page.locator('h1 [data-title]').waitFor({ state: 'attached' })
     expect(await moved(page)).toEqual(['transform', 'transform'])
     expect(await page.getByRole('heading', { name: 'my-app.example', exact: true }).count()).toBe(1)
     expect((await page.locator('h1').textContent())?.trim()).toBe('my-app.example')
+    expect(await (await fetch(`${origin}/auth/signin`)).text()).not.toContain('data-title')
     const { page: still } = await open('/auth/signin', { reducedMotion: 'reduce' })
     expect(await moved(still)).toEqual([])
   })
