@@ -33,6 +33,9 @@ export interface SessionRead {
 export interface SessionReader {
   /** An error with status 401 means there is no session: it was deleted during renewal. Any other one means the read failed. */
   read: (headers: Headers) => Promise<SessionRead>
+  /** The sessions of many requests in one go, in their order: `sessionsTogether` of `/better-auth`. A change that a thousand tabs hear of
+   *  costs a thousand readings of a session without it. Nothing is renewed: a read that a message has caused is not a visit. */
+  readMany?: (headers: readonly Headers[]) => Promise<readonly SessionRead['response'][]>
   isBanned?: (user: SessionUser) => boolean
   /** Your own logging instead of a line in the log; called at most once a minute. */
   onReadFailure?: (failure: ReadFailure) => void
@@ -72,41 +75,63 @@ const QUICK_MS = 1_000
 
 /** During a rollout of the pooler a pooled connection is closed under the query, and the next one already goes to a live pod. The read may be
  *  repeated: it changes nothing but the time of the session. */
-async function readPatiently(readHeaders: SessionReader['read'], headers: Headers): Promise<SessionRead> {
+async function readPatiently<Found>(readFrom: () => Promise<Found>): Promise<Found> {
   const started = performance.now()
   try {
-    return await readHeaders(headers)
+    return await readFrom()
   } catch (error) {
     if (!isTransientPgError(error) || performance.now() - started > QUICK_MS) throw error
     await sleep(RETRY_MS)
-    return readHeaders(headers)
+    return readFrom()
   }
 }
 
-async function read(headers: Headers, path?: string): Promise<{ state: SessionState; cookies: string[] }> {
+function readerOf(): Registered {
   if (registered === undefined) {
     throw new Error('[nuxt-stack] читать сессию нечем: нужен плагин Nitro с defineSessionPlugin({ read })')
   }
-  const { read: readHeaders, isBanned, reportFailure } = registered
+  return registered
+}
+
+function stateOf(response: SessionRead['response'], { isBanned }: Registered): SessionState {
+  if (response === null || !isUser(response.user)) return { status: 'guest' }
+  const { user, session } = response
+  if (isBanned?.(user)) return { status: 'banned' }
+  const { id, token, impersonatedBy = null } = session
+  return { status: 'user', user, session: { id, token, impersonatedBy } }
+}
+
+async function read(headers: Headers, path?: string): Promise<{ state: SessionState; cookies: string[] }> {
+  const reader = readerOf()
   let found: SessionRead
   try {
-    found = await readPatiently(readHeaders, headers)
+    found = await readPatiently(() => reader.read(headers))
   } catch (cause) {
     if (isUnauthorized(cause)) return { state: { status: 'guest' }, cookies: [] }
-    reportFailure(cause, path)
+    reader.reportFailure(cause, path)
     return { state: { status: 'unavailable', cause }, cookies: [] }
   }
 
-  const { response } = found
+  const state = stateOf(found.response, reader)
   /* No cookies: for a guest, the read returns only the removal of a dead one. A request carrying it could be
      late, and its response would erase the new one already set by a sign-in or by "return from sign-in as".
      `/get-session` removes the dead one; the tab also uses it to check that the session has ended. */
-  if (response === null || !isUser(response.user)) return { state: { status: 'guest' }, cookies: [] }
-  const cookies = found.headers.getSetCookie()
-  const { user, session } = response
-  if (isBanned?.(user)) return { state: { status: 'banned' }, cookies }
-  const { id, token, impersonatedBy = null } = session
-  return { state: { status: 'user', user, session: { id, token, impersonatedBy } }, cookies }
+  return { state, cookies: state.status === 'guest' ? [] : found.headers.getSetCookie() }
+}
+
+export const canReadTogether = (): boolean => readerOf().readMany !== undefined
+
+/** Who came with each of these headers, all in one go. */
+export async function readSessionsTogether(headers: readonly Headers[], path?: string): Promise<SessionState[]> {
+  const reader = readerOf()
+  try {
+    const found = await readPatiently(() => reader.readMany!(headers))
+    if (found.length !== headers.length) throw new Error('readMany: ответов не столько, сколько заголовков')
+    return found.map((response) => stateOf(response, reader))
+  } catch (cause) {
+    reader.reportFailure(cause, path)
+    return headers.map(() => ({ status: 'unavailable', cause }))
+  }
 }
 
 /** Response headers: an h3 event has two sets of them, one for the endpoint's response and one for a rejection. */
@@ -128,6 +153,12 @@ export function requestSession(event: AccessEvent): Promise<SessionState> {
   const known = states.get(event) ?? readFor(event)
   states.set(event, known)
   return known
+}
+
+/** Reads it anew: while the event was waiting the session may have ended. */
+export function rereadSession(event: AccessEvent): Promise<SessionState> {
+  states.delete(event)
+  return requestSession(event)
 }
 
 /** A session known already, to a test or to `/avatars`, which keeps a verdict for a few seconds: no read will happen. */

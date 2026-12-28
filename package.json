@@ -16,7 +16,6 @@
   "sideEffects": [
     "./src/money/byn.css",
     "./src/realtime/gate/main.ts",
-    "./src/realtime/runtime/turns.ts",
     "./src/cli/index.ts",
     "./src/sentry/build/upload.ts",
     "./src/sentry/runtime/server/instrument.ts",
@@ -63,6 +62,7 @@
     "./live/redis": "./src/live/redis.ts",
     "./realtime": "./src/realtime/index.ts",
     "./realtime/client": "./src/realtime/client/index.ts",
+    "./realtime/read": "./src/realtime/read/index.ts",
     "./realtime/gate": "./src/realtime/gate/main.ts",
     "./realtime/gate/kit": "./src/realtime/gate/kit.ts",
     "./realtime/gate/centrifugo.json": "./src/realtime/gate/centrifugo.json",

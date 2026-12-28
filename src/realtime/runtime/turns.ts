@@ -1,108 +1,61 @@
-/* THE SECOND LOCK. Tabs spread their reading after a mark, and still a wrong number in a tab, or everybody coming back at once, must not
-   slow a click: the reads caused by marks take a part of the pool, the rest of them wait here in the order they came. One whose tab has
-   gone leaves the line.
+/* The reads caused by marks wait for their turn before anything else is done for them, see `../slots.ts`. And here it is seen what live queries
+   cost the portal and what they get, by their routes. */
 
-   And here it is seen what live messages cost the portal: every such read, by its route. */
+import { defineMiddleware, type H3Event } from 'nitro/h3'
 
-import { AsyncLocalStorage } from 'node:async_hooks'
-import { subscribe } from 'node:diagnostics_channel'
-
-import { defineMiddleware } from 'nitro/h3'
-
-import { isFields } from '../../errors/fields.ts'
-import { REREAD_HEADER } from '../protocol.ts'
-import { count, everyDelivery, observe } from '../stats.ts'
+import { countRun, metered } from '../meter.ts'
+import { isDear, keyOf } from '../pace.ts'
+import { REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
+import { holdPlace, slotsOf } from '../slots.ts'
+import { count } from '../stats.ts'
 import type { LabelsOf } from '../sums.ts'
 
-/* A read asks the database once or a few times over; the pool of a pod has ten connections. */
-const AT_ONCE = 3
 /* Nobody reads this answer. */
 const GONE = 499
 
-let running = 0
-const waiting = new Set<() => void>()
-
-/** `false`: the tab has gone before its turn came. */
-function turn(signal: AbortSignal): Promise<boolean> | boolean {
-  if (signal.aborted) return false
-  if (running < AT_ONCE) {
-    running += 1
-    return true
+/** A click or the first read of a live query: nothing holds it, and only its answer is counted. */
+function countAnswer({ context, res }: H3Event): LabelsOf<'reads'>[1] {
+  const { realtimeAnswer: answer } = context
+  if (!answer) {
+    count('answers', 1, res.status === 304 ? 'same' : 'whole')
+    return res.status === 304 ? 'same' : 'unknown'
   }
-  return new Promise((resolve) => {
-    const wait = new AbortController()
-    const go = (): void => {
-      wait.abort()
-      resolve(true)
-    }
-    waiting.add(go)
-    signal.addEventListener(
-      'abort',
-      () => {
-        waiting.delete(go)
-        resolve(false)
-      },
-      { once: true, signal: wait.signal },
-    )
-  })
-}
-
-/* The place goes straight to the next one: `running` stays as it is. */
-function pass(): void {
-  const [next] = waiting
-  if (next === undefined) {
-    running -= 1
-    return
-  }
-  waiting.delete(next)
-  next()
-}
-
-/* What the statements of a read take, as postgres.js tells of them: https://github.com/porsager/postgres#tracing. */
-const asking = new AsyncLocalStorage<{ databaseMs: number }>()
-const asked = new WeakMap<object, { read: { databaseMs: number }; at: number }>()
-subscribe('tracing:postgres:query:start', (query) => {
-  const read = asking.getStore()
-  if (read && isFields(query)) asked.set(query, { read, at: performance.now() })
-})
-subscribe('tracing:postgres:query:asyncEnd', (query) => {
-  const own = isFields(query) ? asked.get(query) : undefined
-  if (own) own.read.databaseMs += performance.now() - own.at
-})
-
-everyDelivery((seconds) => {
-  count('line_place_seconds', AT_ONCE * seconds)
-})
-
-declare module 'h3' {
-  interface H3EventContext {
-    /** How a read caused by a message was answered, when not by a whole answer of its own: for the metrics alone. */
-    realtimeAnswer?: LabelsOf<'answers'>[0]
-  }
+  count('answers', 1, answer.how)
+  count('answer_length', answer.sent, 'sent')
+  count('answer_length', answer.length - answer.sent, 'spared')
+  return answer.how === 'same' ? 'same' : answer.isChanged ? 'new' : 'unknown'
 }
 
 export default defineMiddleware(async (event, next) => {
-  const brought = event.req.headers.get(REREAD_HEADER)
-  if (brought === null) return next()
-  const cameAt = performance.now()
-  if (!(await turn(event.req.signal))) {
+  const { headers, signal } = event.req
+  if (!headers.has(REREAD_HEADER)) {
+    if (!headers.has(STATE_HEADER)) return next()
+    const answer = await next()
+    countAnswer(event)
+    return answer
+  }
+  const slots = slotsOf(isDear(keyOf(event.url)))
+  if (!(await slots.take(signal))) {
     count('answers', 1, 'gone')
     return new Response(null, { status: GONE })
   }
-  const startedAt = performance.now()
-  observe('line_wait', (startedAt - cameAt) / 1000)
-  const read = { databaseMs: 0 }
+  const giveBack = holdPlace(event, slots)
+  /* As it is declared, `/api/claims/:id`. */
+  const route = event.context.matchedRoute?.route ?? 'other'
+  let brought: LabelsOf<'reads'>[1] = 'unknown'
   try {
-    return await asking.run(read, async () => next())
+    return await metered(
+      async () => {
+        const answer = await next()
+        brought = countAnswer(event)
+        return answer
+      },
+      (cost) => {
+        /* The run that answers many has taken a place of its own, and counts itself. */
+        if (giveBack()) countRun(route)(cost)
+      },
+    )
   } finally {
-    pass()
-    const seconds = (performance.now() - startedAt) / 1000
-    /* As it is declared, `/api/claims/:id`. */
-    const route = event.context.matchedRoute?.route ?? 'other'
-    count('reads', 1, route, brought === 'new' || brought === 'same' ? brought : 'unknown')
-    count('read_seconds', seconds, route)
-    count('read_database_seconds', read.databaseMs / 1000, route)
-    count('line_busy_seconds', seconds)
-    count('answers', 1, event.res.status === 304 ? 'unchanged' : (event.context.realtimeAnswer ?? 'whole'))
+    count('reads', 1, route, brought)
   }
 })

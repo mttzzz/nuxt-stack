@@ -380,7 +380,7 @@ export function createGate(settings: Settings) {
       try {
         return Response.json(await calls[call](portal, body))
       } finally {
-        metrics.took(portal, call, (performance.now() - startedAt) / 1000)
+        metrics.took(portal, call === 'publish' ? 'publish' : 'other', (performance.now() - startedAt) / 1000)
       }
     } catch (error) {
       if (error instanceof Refusal) {

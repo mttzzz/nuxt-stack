@@ -19,15 +19,16 @@ import { currentAccess, isReadFailure, isSignedIn, type SessionStore, userOf } f
 import { firstScreen } from '../../deploy-guard/runtime/first-screen.client.ts'
 import { isFields } from '../../errors/fields.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
-import { type Circle, REREAD_HEADER } from '../protocol.ts'
+import { type Circle, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
 import type { LabelsOf } from '../sums.ts'
 import type { RealtimePositions, Told } from '../types.ts'
 import type { Connection, createConnection } from './connection.ts'
 import { trustConnection } from './freshness.ts'
+import { createKept } from './kept.ts'
 import { isOverdue, type Life, type Phase, type Step, watchLife } from './life.ts'
 import { isLiveQuery, isMadeOf, isOfRow } from './live.ts'
 import { createProof, type Proof } from './proof.ts'
-import { CLOCK, createRereads, type Rereads } from './rereads.ts'
+import { CLOCK, createRereads, type Leaving, type Rereads } from './rereads.ts'
 import { state } from './state.ts'
 import { sums } from './sums.ts'
 
@@ -84,29 +85,37 @@ function visitorOf(store: SessionStore): string | undefined {
   return isSignedIn(store) && isFields(session) ? `${userOf(store)?.id ?? ''} ${String(session.id)}` : undefined
 }
 
-const COST = /(?:^|,)\s*run;dur=(?<ms>[\d.]+)/u
+const REST = /(?:^|,)\s*rest;dur=(?<ms>[\d.]+)/u
 
-/* A read caused by a mark waits for its turn on the server behind those of a person, and no cache may answer it. What any read costs the
-   server is said in the answer. */
+/* A read caused by a mark waits for its turn on the server behind those of a person, and no cache may answer it. A read of a live query names
+   the state it has and is answered with what has changed. How long to rest before the next one is said in any answer. */
 function wrapFetch(): void {
   if (isWrapped) return
   isWrapped = true
   const { fetch: original } = globalThis
+  const kept = createKept()
   async function sent(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const leaving = rereads?.leaving()
     if (!leaving) return original(input, init)
-    const response = await (leaving.isCaused ? reread(leaving.brought, input, init) : original(input, init))
-    const { ms } = COST.exec(response.headers.get('server-timing') ?? '')?.groups ?? {}
-    if (ms !== undefined) leaving.setCost(Number(ms))
+    const response = await read(leaving, input, init)
+    const { ms } = REST.exec(response.headers.get('server-timing') ?? '')?.groups ?? {}
+    if (ms !== undefined) leaving.setRest(Number(ms))
     return response
   }
-  function reread(brought: string, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    const isRequest = input instanceof Request
-    if (new URL(isRequest ? input.url : input, location.href).origin !== location.origin) return original(input, init)
-    const headers = new Headers(init?.headers ?? (isRequest ? input.headers : undefined))
-    headers.set(REREAD_HEADER, brought)
-    /* An answer that has not changed still comes as an empty 304. */
-    return original(input, { ...init, headers, cache: 'no-cache' })
+  function read({ query, isCaused }: Leaving, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const request = input instanceof Request ? input : undefined
+    const { origin, href } = new URL(input instanceof Request ? input.url : input, location.href)
+    if (origin !== location.origin) return original(input, init)
+    const send = (held?: string): Promise<Response> => {
+      if (held === undefined && !isCaused) return original(input, init)
+      const headers = new Headers(init?.headers ?? request?.headers)
+      if (held !== undefined) headers.set(STATE_HEADER, held)
+      if (!isCaused) return original(input, { ...init, headers })
+      headers.set(REREAD_HEADER, '1')
+      /* An answer that has not changed still comes as an empty 304. */
+      return original(input, { ...init, headers, cache: 'no-cache' })
+    }
+    return isLiveQuery(query) ? kept.read(query, href, send) : send()
   }
   globalThis.fetch = Object.assign(sent, original)
 }
@@ -291,13 +300,12 @@ export function provideRealtime<Topics extends object = object>(
   function receive(circle: Circle, frame: unknown, offset: number | undefined, isMissed: boolean): void {
     if (!isFields(frame) || typeof frame.t !== 'string') return
     const { t: topic, d: data, i: id } = frame
-    const n = typeof frame.n === 'number' ? frame.n : undefined
-    proof?.heard(circle, offset, n)
+    proof?.heard(circle, offset)
     const age = isMissed ? undefined : ageOf(frame.s)
     if (age !== undefined) sums.observe('fresh', age / 1000, 'heard')
     if (topic === '@resync') {
       sums.count('losses', 1, 'told')
-      reading.mark(isLiveQuery, n, { isLoss: true })
+      reading.mark(isLiveQuery, { isLoss: true })
       judgeScreen()
       return
     }
@@ -311,14 +319,14 @@ export function provideRealtime<Topics extends object = object>(
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server sends what the common type of the topics says */
       attempt(topic, () => handler.apply(queries, data as never))
       /* An answer that left the server before the message would put the former data over it. */
-      reading.mark((query) => query.state.fetchStatus !== 'idle' && isMadeOf(query, topic), n)
+      reading.mark((query) => query.state.fetchStatus !== 'idle' && isMadeOf(query, topic))
       sums.count('marks', 1, 'applied')
     } else {
       const ids = idsOf(data)
       sums.count(
         'marks',
         1,
-        reading.mark((query) => isMadeOf(query, topic, ids), n, { age }),
+        reading.mark((query) => isMadeOf(query, topic, ids), { age }),
       )
     }
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion */
@@ -355,8 +363,8 @@ export function provideRealtime<Topics extends object = object>(
     if (connect === undefined || !isWanted()) return
     const proving = (proof = createProof(
       {
-        lost(n) {
-          reading.mark(isLiveQuery, n, { isLoss: true })
+        lost() {
+          reading.mark(isLiveQuery, { isLoss: true })
           judgeScreen()
         },
         judged: judgeScreen,
@@ -385,7 +393,7 @@ export function provideRealtime<Topics extends object = object>(
         message: receive,
         itemJoined(item) {
           /* Changed before the circle was joined, and nobody has told. */
-          reading.mark((query) => isOfItem(query, item), 1)
+          reading.mark((query) => isOfItem(query, item))
         },
       },
       CLOCK,

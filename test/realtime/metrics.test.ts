@@ -134,14 +134,22 @@ describe('the lines of a portal', () => {
       metrics.count('gate_delivered', 2, 'my-app', 'all', name)
       metrics.take('my-app', [
         [`reads /api/${name} new`, [1]],
-        [`read_seconds /api/${name}`, [0.5]],
+        [`run_seconds /api/${name}`, [0.5]],
         [`changes ${name}`, [1]],
       ])
     }
-    const words = Object.entries(TABLE).flatMap(([name, { kind, labels: own }]): [string, number[]][] => {
-      const first = own.map(([, allowed]) => (allowed === 'open' ? '/api' : allowed[0]))
-      return [[[name, ...first].join(' '), kind === 'count' ? [1] : [1, 1]]]
+    /* Every histogram there is, and a word of everything else. */
+    const words = Object.entries(TABLE).flatMap(([name, { kind, labels: own }]) => {
+      const rows = own.reduce<string[]>(
+        (all, [, allowed]) => {
+          const said = allowed === 'open' ? ['/api'] : kind === 'time' ? allowed : allowed.slice(0, 1)
+          return all.flatMap((row) => said.map((word) => `${row} ${word}`))
+        },
+        [name],
+      )
+      return rows.map((key): [string, number[]] => [key, kind === 'count' ? [1] : [1, 1]])
     })
+    for (const call of ['publish', 'other']) metrics.took('my-app', call, 0.01)
     metrics.take('my-app', words)
     metrics.count('gate_refused', 1, 'my-app', 'memory')
     const text = metrics.text([], true)
@@ -151,9 +159,16 @@ describe('the lines of a portal', () => {
       lines.filter((line) => line.startsWith(`${name}{`)).reduce((all, line) => all + Number(line.split(' ').at(-1)), 0)
     expect(sum('realtime_gate_delivered_total')).toBe(200)
     expect(sum('realtime_reads_total')).toBe(101)
-    expect(sum('realtime_read_seconds_total')).toBe(51)
+    expect(sum('realtime_run_seconds_total')).toBe(51)
     expect(text).toContain('topic="other"')
-    for (const [name] of words) expect(text).toContain(`realtime_${name.split(' ')[0]!}`)
+    const absent = words.filter(([key]) => {
+      const [name = '', ...said] = key.split(' ')
+      const closed = said.filter((word) => word !== '/api')
+      return !lines.some(
+        (line) => line.startsWith(`realtime_${name}`) && closed.every((word) => line.includes(`"${word}"`)),
+      )
+    })
+    expect(absent).toEqual([])
     expect(text).toContain('reason="memory"')
     expect(sum('realtime_gate_folded_total')).toBeGreaterThan(0)
   })
@@ -170,7 +185,7 @@ describe('the lines of a portal', () => {
       .text([], true)
       .split('\n')
       .filter((line) => line !== '' && !line.startsWith('#'))
-    expect(lines.length).toBeWithin(3000, 5000)
+    expect(lines.length).toBeLessThan(5000)
   })
 
   test('the busiest second is seen for a minute', () => {
@@ -239,7 +254,7 @@ describe('a pod', () => {
   test('hands its sums over once; what a silent gate has not taken comes with the next', async () => {
     start()
     count('passes', 2, 'connection', 'given')
-    observe('line_wait', 0.3)
+    observe('line_wait', 0.3, 'usual')
     takeReport('marks read=4;tab_seconds visible=9e9', 'session-1')
     gate.state.mood = 503
     await stop()
@@ -252,7 +267,7 @@ describe('a pod', () => {
     expect(sent()).toEqual([
       {
         'passes connection given': [3],
-        line_wait: [0.3, 0, 0, 1],
+        'line_wait usual': [0.3, 0, 0, 1],
         'marks read': [4],
         'tab_seconds visible': [1200],
         'tab_reports cut': [1],

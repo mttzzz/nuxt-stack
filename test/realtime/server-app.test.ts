@@ -65,7 +65,7 @@ beforeAll(async () => {
   kit = await startRealtime({ portals: { 'my-app': KEY } })
   dir = await installFixture({
     fixture: join(import.meta.dir, 'fixtures/server-app'),
-    project: ['@types', 'better-auth', 'drizzle-orm', 'postgres', 'typescript'],
+    project: ['@types', 'better-auth', 'drizzle-orm', 'postgres', 'typescript', 'zod'],
   })
   const migration = Bun.spawn(['bun', 'migrate.ts'], { cwd: dir, env: { ...process.env, POSTGRES_URL: database.url } })
   expect(await migration.exited).toBe(0)
@@ -344,6 +344,58 @@ test('without an address everything is silent, an address without a key stops th
   await expect(start({ REALTIME_GATE_KEY: '' })).rejects.toThrow('ключа портала REALTIME_GATE_KEY нет')
 })
 
+const readLive = async (pod: RunningServer, cookie: string, query: string, isCaused = true) => {
+  const response = await fetch(`${pod.origin}/api/live?${query}`, {
+    headers: { cookie, ...(isCaused && { [REREAD_HEADER]: '1' }) },
+  })
+  return { status: response.status, body: (await response.json()) as Record<string, unknown>, response }
+}
+
+test('those who wait share a run with their own sessions, which it does not renew; the pass does', async () => {
+  const all = await Promise.all([person('east'), person('east'), person('east')])
+  const { client } = database
+  const long = '5 days'
+  await client`update session set expires_at = now() + ${long}::interval, updated_at = now() - interval '2 days'`
+  const expiry = async () => {
+    const [row] = await client<{ days: number }[]>`
+      select (extract(epoch from expires_at - now()) / 86400)::float8 as days from session where user_id = ${all[0].id}`
+    return Math.round(row!.days)
+  }
+  /* The first run is of whoever came first: the rest are together in the next one. */
+  const early = readLive(first, all[0].cookie, 'team=east&slow=0.2')
+  await Bun.sleep(100)
+  const answers = await Promise.all(all.map(({ cookie }) => readLive(first, cookie, 'team=east&slow=0.2')))
+  expect((await early).status).toBe(200)
+  expect(answers.map(({ body }) => body)).toEqual(all.map(({ id }) => ({ people: 3, me: id, together: 3 })))
+  expect(answers[0]!.response.headers.getSetCookie()).toEqual([])
+  expect(await expiry()).toBe(5)
+
+  const forged = all[0].cookie.replace(/(?<token>session_token=[^.;]+)\.[^;]+/u, '$<token>.bm90IHNpZ25lZA%3D%3D')
+  const refused = await Promise.all([forged, ''].map((cookie) => readLive(first, cookie, 'team=east')))
+  expect(refused.map(({ status }) => status)).toEqual([401, 401])
+  await client`update session set expires_at = now() - interval '1 second' where user_id = ${all[1].id}`
+  expect((await readLive(first, all[1].cookie, 'team=east')).status).toBe(401)
+
+  /* A wall screen nobody touches: its tab asks for a pass every ten minutes. */
+  expect((await askPass(first, all[0].cookie)).status).toBe(200)
+  expect(await expiry()).toBe(7)
+})
+
+test('a pod told to stop answers those who wait for a run', async () => {
+  const [anna, boris] = await Promise.all([person('west'), person('west')])
+  const leaving = await start()
+  const one = readLive(leaving, anna.cookie, 'team=west&slow=0.4')
+  await Bun.sleep(200)
+  const waiting = [anna, boris].map(({ cookie }) => readLive(leaving, cookie, 'team=west&slow=0.4'))
+  await Bun.sleep(50)
+  const at = performance.now()
+  leaving.kill('SIGTERM')
+  expect((await Promise.all([one, ...waiting])).map(({ status }) => status)).toEqual([200, 200, 200])
+  expect(await leaving.exited).toBe(0)
+  /* Without the pause of four prices between two runs. */
+  expect(performance.now() - at).toBeLessThan(1_300)
+})
+
 test('reads caused by marks go three at a time, a click passes them, and who has gone leaves the line', async () => {
   const read = (signal?: AbortSignal) =>
     fetch(`${first.origin}/api/slow`, { headers: { [REREAD_HEADER]: '1' }, signal })
@@ -380,10 +432,9 @@ test('what a pod has done is at the gate when it leaves: reads, their price, the
   }
 
   /* Nine at once, three places, 100 ms each: the second three wait 100 ms, the third 200. */
-  const read = (path: string, brought: string) =>
-    fetch(pod.origin + path, { headers: { [REREAD_HEADER]: brought, cookie: anna.cookie } })
-  await Promise.all(Array.from({ length: 9 }, (_, at) => read('/api/slow?of=page', at < 4 ? 'same' : 'new')))
-  await read('/api/statement?ms=200', '1')
+  const read = (path: string) => fetch(pod.origin + path, { headers: { [REREAD_HEADER]: '1', cookie: anna.cookie } })
+  await Promise.all(Array.from({ length: 9 }, () => read('/api/slow?of=page')))
+  await read('/api/statement?ms=200')
   await fetch(`${pod.origin}/api/statement?ms=1`)
   const passes = await Promise.all([
     fetch(`${pod.origin}/api/realtime/token`, {
@@ -404,18 +455,18 @@ test('what a pod has done is at the gate when it leaves: reads, their price, the
   pod.kill('SIGTERM')
   expect(await pod.exited).toBe(0)
 
-  expect(await grown('realtime_reads_total', { route: '/api/slow', brought: 'same' })).toBe(4)
-  expect(await grown('realtime_reads_total', { route: '/api/slow', brought: 'new' })).toBe(5)
+  expect(await grown('realtime_reads_total', { route: '/api/slow' })).toBe(9)
+  expect(await grown('realtime_runs_total', { route: '/api/slow' })).toBe(9)
   expect(await grown('realtime_reads_total', { route: '/api/statement', brought: 'unknown' })).toBe(1)
-  expect(await grown('realtime_read_seconds_total', { route: '/api/slow' })).toBeWithin(0.85, 1.5)
-  expect(await grown('realtime_read_database_seconds_total', { route: '/api/slow' })).toBeLessThan(0.05)
-  expect(await grown('realtime_read_database_seconds_total', { route: '/api/statement' })).toBeWithin(0.19, 0.4)
-  expect(await grown('realtime_line_wait_seconds_count')).toBe(10)
+  expect(await grown('realtime_run_seconds_total', { route: '/api/slow' })).toBeWithin(0.85, 1.5)
+  expect(await grown('realtime_run_database_seconds_total', { route: '/api/slow' })).toBeLessThan(0.05)
+  expect(await grown('realtime_run_database_seconds_total', { route: '/api/statement' })).toBeWithin(0.19, 0.4)
+  expect(await grown('realtime_line_wait_seconds_count', { line: 'usual' })).toBe(10)
   expect(await grown('realtime_line_wait_seconds_sum')).toBeWithin(0.8, 1.3)
   expect(await grown('realtime_line_wait_seconds_bucket', { le: '0.1' })).toBe(4)
-  const busy = await grown('realtime_line_busy_seconds_total')
+  const busy = await grown('realtime_line_busy_seconds_total', { line: 'usual' })
   expect(busy).toBeWithin(1.05, 2)
-  expect(await grown('realtime_line_place_seconds_total')).toBeGreaterThan(busy)
+  expect(await grown('realtime_line_place_seconds_total', { line: 'usual' })).toBeGreaterThan(busy)
   expect(await grown('realtime_answers_total', { how: 'whole' })).toBe(10)
   expect(await grown('realtime_passes_total', { of: 'connection', result: 'given' })).toBe(1)
   expect(await grown('realtime_passes_total', { result: 'refused' })).toBe(1)

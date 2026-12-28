@@ -8,7 +8,7 @@ export default defineHandler(async (event) => {
   stand.reads.push({
     name,
     user: userOf(headers) ?? '',
-    isCaused: headers.has('x-realtime-read'),
+    isCaused: headers.get('x-realtime-read') === '1',
     cache: headers.get('cache-control'),
   })
   const version = stand.reads.length

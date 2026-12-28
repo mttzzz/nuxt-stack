@@ -6,6 +6,7 @@
 
 import type { Response } from '@playwright/test'
 
+import { STATE_HEADER } from '../../../realtime/protocol.ts'
 import type { TestStack } from '../../stack/index.ts'
 import { type Reads, READS_PATH, ROUTE_HEADER } from '../../stack/reads.ts'
 import type { Address } from '../addresses.ts'
@@ -60,6 +61,16 @@ export interface LiveWalk {
   open: () => Promise<InspectWindow>
   pool: number
   deadline: number
+}
+
+/** What the page got, not what has travelled: a live read is answered with what has changed since the former answer. */
+export async function wholeAnswer(
+  response: { headers: () => Record<string, string>; json: () => Promise<unknown>; url: () => string },
+  request: { get: (url: string) => Promise<{ json: () => Promise<unknown> }> },
+): Promise<unknown> {
+  const { [STATE_HEADER]: state } = response.headers()
+  const isWhole = state === undefined || state.startsWith('whole ')
+  return (isWhole ? response : await request.get(response.url())).json()
 }
 
 function collect(value: unknown, into: Set<string>): void {
@@ -119,7 +130,8 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     await until(window.isQuiet, MARK_MS)
     window.page.off('response', take)
     const shown = new Set<string>()
-    for (const response of responses) collect(await response.json().catch(() => undefined), shown)
+    const { request } = window.page.context()
+    for (const response of responses) collect(await wholeAnswer(response, request).catch(() => undefined), shown)
     return {
       read,
       routes: new Set(responses.map((response) => response.headers()[ROUTE_HEADER]!)),

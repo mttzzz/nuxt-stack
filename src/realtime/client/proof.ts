@@ -4,7 +4,7 @@
 
 import type { Circle, Position } from '../protocol.ts'
 import type { RealtimePositions } from '../types.ts'
-import { AUDIENCE, CLOCK, type Clock } from './rereads.ts'
+import { CLOCK, type Clock } from './rereads.ts'
 import { sums } from './sums.ts'
 
 export interface Joined {
@@ -16,8 +16,8 @@ export interface Joined {
 
 export interface Proof {
   joined: (circle: Circle, how: Joined) => void
-  /** A message of the circle: where it stands, and how many hear it. */
-  heard: (circle: Circle, offset: number | undefined, n: number | undefined) => void
+  /** A message of the circle: where it stands. */
+  heard: (circle: Circle, offset: number | undefined) => void
   left: (circle: Circle) => void
   seed: (positions: RealtimePositions) => void
   /** Reads that left after this moment lack nothing the circles have told; `undefined`: not known yet. */
@@ -29,24 +29,23 @@ export interface Proof {
 const JUDGE_MS = 3000
 
 export interface ProofEvents {
-  /** What was published cannot be had any more, for `n` tabs at the same moment. */
-  lost: (n: number) => void
+  /** What was published cannot be had any more. */
+  lost: () => void
   /** It is known where the tab stands. */
   judged: () => void
 }
 
-export function createProof({ lost, judged }: ProofEvents, { now }: Pick<Clock, 'now'> = CLOCK): Proof {
+export function createProof({ lost, judged }: ProofEvents, { now }: Clock = CLOCK): Proof {
   const stands = new Map<Circle, { offset: number; epoch: string | undefined }>()
-  const audience = new Map<Circle, number>()
   const unproven = new Set<Circle>()
   let seeds: RealtimePositions | undefined
   let provenFrom: number | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  function miss(n: number, reason: 'start' | 'history'): void {
+  function miss(reason: 'start' | 'history'): void {
     sums.count('losses', 1, reason)
     provenFrom = now()
-    lost(n)
+    lost()
   }
 
   /** The circles joined so far against the positions; without them only when there is nothing more to wait for. */
@@ -59,7 +58,7 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Pick<Clock, 
       unproven.delete(circle)
       if (seed === undefined || stand?.epoch !== seed.epoch || stand.offset > seed.offset) isMissed = true
     }
-    if (isMissed) miss(1, 'start')
+    if (isMissed) miss('start')
     else if (unproven.size === 0) provenFrom ??= 0
     if (unproven.size === 0) judged()
   }
@@ -82,7 +81,6 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Pick<Clock, 
 
   return {
     joined(circle, { position, wasRecovering, recovered }) {
-      const before = stands.get(circle)
       stands.set(circle, { offset: position?.offset ?? 0, epoch: position?.epoch })
       if (!wasRecovering) {
         unproven.add(circle)
@@ -90,19 +88,14 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Pick<Clock, 
         return
       }
       unproven.delete(circle)
-      if (recovered) return
-      /* The same stream: this tab was away for longer than the history is kept, alone. A new one: the server has lost the history, and
-         everybody who hears the circle is about to read. */
-      miss(before?.epoch === position?.epoch ? 1 : Math.max(AUDIENCE, ...audience.values()), 'history')
+      if (!recovered) miss('history')
     },
-    heard(circle, offset, n) {
-      if (n !== undefined) audience.set(circle, n)
+    heard(circle, offset) {
       const stand = stands.get(circle)
       if (stand && offset !== undefined && offset > stand.offset) stand.offset = offset
     },
     left(circle) {
       stands.delete(circle)
-      audience.delete(circle)
       unproven.delete(circle)
     },
     seed(positions) {

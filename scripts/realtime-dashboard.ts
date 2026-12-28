@@ -32,11 +32,13 @@ const partOfTabs = (state: string): string =>
   `${SOCKETS} * ((${rate('tab_seconds_total', { more: `state="${state}"`, over: TAB })}) or vector(0)) / (${OWN_TIME})`
 const TABS = `${SOCKETS} * (1 + ((${rate('tab_seconds_total', { more: 'state="asleep"', over: TAB })}) or vector(0)) / (${OWN_TIME})) or ${SOCKETS}`
 const OLD_PART = `(${orZero(rate('tab_old_seconds_total', { over: TAB }))}) / ${rate('tab_seconds_total', { more: 'state="visible"', over: TAB })}`
-const LINE_PART = `${rate('line_busy_seconds_total')} / ${rate('line_place_seconds_total')}`
-const idleReads = (by = ''): string => {
-  const of = (more: string): string => rate('reads_total', { more, by, over: '1h' })
-  return `${by ? `(${of('brought="same"')} or 0 * ${of('brought=~"same|new"')})` : `((${of('brought="same"')}) or vector(0))`} / ${of('brought=~"same|new"')}`
-}
+const linePart = (line: 'usual' | 'dear', by = ''): string =>
+  `${rate('line_busy_seconds_total', { more: `line="${line}"`, by })} / ${rate('line_place_seconds_total', { more: `line="${line}"`, by })}`
+/* The sessions of many are read together too, and that is no answer to a read. */
+const RUNS = 'route!="sessions"'
+const GAIN = `${rate('reads_total')} / ${rate('runs_total', { more: RUNS })}`
+const hourly = (name: string, more = ''): string =>
+  `sum by (portal, route) (increase_pure(realtime_${name}{${labelsOf(more)}}[1h]))`
 const mean = (name: string, more = ''): string =>
   `${rate(`${name}_sum`, { more, over: POD })} / ${rate(`${name}_count`, { more, over: POD })}`
 
@@ -108,14 +110,14 @@ export const ROWS: readonly Row[] = [
         type: 'stat',
         title: 'Изменение видно через',
         description:
-          'Половина изменений быстрее этого: от записи в базу до чужого экрана, вместе с чтением и отрисовкой. Цель для небольшого круга людей: до 0,5 секунды. Когда изменение касается тысячи вкладок, они читают по очереди, и 10 секунд это задумано.',
+          'Половина изменений быстрее этого: от записи в базу до чужого экрана, вместе с чтением и отрисовкой. Цель: до 0,5 секунды. Тяжёлый запрос перечитывается реже: отчёт, который считается секунду, обновляется раз в 4 секунды, это задумано.',
         queries: [[quantile(0.5, 'fresh', 'stage="screen"', TAB)]],
         unit: 's',
         decimals: 1,
         steps: [
           [null, 'green'],
           [1.5, 'yellow'],
-          [15, 'red'],
+          [5, 'red'],
         ],
       },
       {
@@ -134,24 +136,19 @@ export const ROWS: readonly Row[] = [
       },
       {
         type: 'stat',
-        title: 'Перечитано впустую',
+        title: 'Ответов за один запрос',
         description:
-          'Доля перечитываний за час, которые не принесли ничего нового: работа базы и трафик зря. Больше половины: круг людей или список таблиц у запроса слишком широкий.',
-        queries: [[idleReads()]],
-        unit: 'percentunit',
-        decimals: 0,
-        steps: [
-          [null, 'green'],
-          [0.5, 'yellow'],
-          [0.8, 'red'],
-        ],
+          'Скольким вкладкам хватило одного запроса к базе. Кто спрашивает одно и то же, ждёт общего ответа: чем больше число, тем больше работы сбережено. Единица: каждый считает сам для себя.',
+        queries: [[GAIN]],
+        decimals: 1,
+        steps: [[null, 'blue']],
       },
       {
         type: 'stat',
         title: 'Занято мест в очереди',
         description:
-          'Перечитывания из-за сообщений идут на сервере по три сразу, остальные ждут, чтобы не мешать кликам. Здесь видно, какая часть мест занята. Ближе к 100 % экраны начинают отставать.',
-        queries: [[LINE_PART]],
+          'Запросы из-за сообщений идут на сервере по три сразу, остальные ждут, чтобы не мешать кликам. Здесь видно, какая часть мест занята. Ближе к 100 % экраны начинают отставать.',
+        queries: [[linePart('usual')]],
         unit: 'percentunit',
         decimals: 0,
         steps: [
@@ -365,7 +362,7 @@ export const ROWS: readonly Row[] = [
         type: 'timeseries',
         title: 'От записи до чужого экрана',
         description:
-          'Половина изменений быстрее нижней линии, 99 из 100 быстрее верхней. Цель для небольшого круга: 0,5 и 1,5 секунды (черта). Замеряется одно сообщение портала в 10 секунд, только на видимых вкладках и не у того, кто изменил сам.',
+          'Половина изменений быстрее нижней линии, 99 из 100 быстрее верхней. Цель: 0,5 и 1,5 секунды (черта). Замеряется одно сообщение портала в 10 секунд, только на видимых вкладках и не у того, кто изменил сам.',
         queries: [
           [quantile(0.5, 'fresh', 'stage="screen"', TAB), 'половина'],
           [quantile(0.95, 'fresh', 'stage="screen"', TAB), '95 из 100'],
@@ -381,7 +378,7 @@ export const ROWS: readonly Row[] = [
         type: 'timeseries',
         title: 'Где уходит время, половина изменений',
         description:
-          'Всё от записи в базу. Сервер сообщил, вкладка услышала, новое на экране. Большой разрыв между первым и вторым: сеть. Между вторым и третьим: очередь чтений, само чтение и отрисовка.',
+          'Всё от записи в базу. Сервер сообщил, вкладка услышала, новое на экране. Большой разрыв между первым и вторым: сеть. Между вторым и третьим: ожидание общего ответа, само чтение и отрисовка.',
         queries: [
           [quantile(0.5, 'fresh', 'stage="told"', POD), 'сервер сообщил'],
           [quantile(0.5, 'fresh', 'stage="heard"', TAB), 'вкладка услышала'],
@@ -436,53 +433,60 @@ export const ROWS: readonly Row[] = [
     panels: [
       {
         type: 'timeseries',
+        title: 'Ответы вкладкам и запросы к базе, в секунду',
+        description:
+          'Чтения, вызванные сообщениями, и сколько раз ради них считали на самом деле. Расстояние между линиями и есть выигрыш общего ответа.',
+        queries: [
+          [rate('reads_total'), 'ответы вкладкам'],
+          [rate('runs_total', { more: RUNS }), 'запросы к базе'],
+        ],
+      },
+      {
+        type: 'timeseries',
         title: 'Перечитывания по адресам, в секунду',
         description: 'Чтения, вызванные сообщениями, а не людьми. Десять самых частых адресов.',
         queries: [[`topk(10, ${rate('reads_total', { by: 'route' })})`, '{{route}}']],
         isStacked: true,
       },
       {
-        type: 'timeseries',
-        title: 'Сколько соединений базы они занимают',
-        description:
-          'В среднем, все порталы и поды вместе, с ожиданием свободного соединения. У пода их десять; больше трёх на под очередь не даст.',
-        queries: [[`topk(10, ${rate('read_database_seconds_total', { by: 'route' })})`, '{{route}}']],
-        isStacked: true,
-        decimals: 2,
-      },
-      {
         type: 'table',
         title: 'Цена адресов за час',
         description:
-          'Сколько раз адрес перечитан, какая доля чтений впустую, сколько занимает одно чтение на сервере и сколько из него база. Дорогие и пустые сверху списка первыми просят внимания.',
+          'Сколько раз адрес перечитан, сколько ответов дал один запрос, какая доля чтений не принесла нового, сколько длится один запрос и сколько из него база. Внимания просят частые, где один запрос даёт один ответ, и те, что почти всегда впустую: у них слишком широкий круг людей или список таблиц.',
         queries: [
-          [`sum by (portal, route) (increase_pure(realtime_reads_total{${PORTAL}}[1h]))`],
+          [hourly('reads_total')],
+          [`${hourly('reads_total')} / ${hourly('runs_total', RUNS)}`],
           [
-            `(sum by (portal, route) (increase_pure(realtime_reads_total{${PORTAL}, brought="same"}[1h])) or 0 * sum by (portal, route) (increase_pure(realtime_reads_total{${PORTAL}, brought=~"same|new"}[1h]))) / sum by (portal, route) (increase_pure(realtime_reads_total{${PORTAL}, brought=~"same|new"}[1h]))`,
+            `(${hourly('reads_total', 'brought="same"')} or 0 * ${hourly('reads_total', 'brought=~"same|new"')}) / ${hourly('reads_total', 'brought=~"same|new"')}`,
           ],
-          [
-            `sum by (portal, route) (increase_pure(realtime_read_seconds_total{${PORTAL}}[1h])) / sum by (portal, route) (increase_pure(realtime_reads_total{${PORTAL}}[1h]))`,
-          ],
-          [
-            `sum by (portal, route) (increase_pure(realtime_read_database_seconds_total{${PORTAL}}[1h])) / sum by (portal, route) (increase_pure(realtime_reads_total{${PORTAL}}[1h]))`,
-          ],
+          [`${hourly('run_seconds_total', RUNS)} / ${hourly('runs_total', RUNS)}`],
+          [`${hourly('run_database_seconds_total', RUNS)} / ${hourly('runs_total', RUNS)}`],
         ],
         columns: [
           ['Чтений', 'short'],
+          ['Ответов за запрос', 'short'],
           ['Впустую', 'percentunit'],
-          ['Одно чтение', 's'],
+          ['Один запрос', 's'],
           ['Из него база', 's'],
         ],
       },
       {
         type: 'timeseries',
-        title: 'Очередь перечитываний: занято мест',
-        description: 'Какая часть мест очереди занята, по порталам. Черта на 80 %: дальше чтения копятся.',
+        title: 'Сколько соединений базы они занимают',
+        description:
+          'В среднем, все порталы и поды вместе, с ожиданием свободного соединения. sessions: проверка входа, сразу у многих. У пода десять соединений; больше четырёх на под очереди не дадут.',
+        queries: [[`topk(10, ${rate('run_database_seconds_total', { by: 'route' })})`, '{{route}}']],
+        isStacked: true,
+        decimals: 2,
+      },
+      {
+        type: 'timeseries',
+        title: 'Очередь запросов: занято мест',
+        description:
+          'Обычных запросов идёт три сразу, для тех, что дольше 0,2 секунды, есть одно своё место. Черта на 80 %: дальше запросы копятся. Тяжёлая очередь бывает полной и в здоровом портале.',
         queries: [
-          [
-            `${rate('line_busy_seconds_total', { by: 'portal' })} / ${rate('line_place_seconds_total', { by: 'portal' })}`,
-            '{{portal}}',
-          ],
+          [linePart('usual', 'portal'), '{{portal}}'],
+          [linePart('dear', 'portal'), '{{portal}}, тяжёлые'],
         ],
         unit: 'percentunit',
         max: 1,
@@ -493,25 +497,38 @@ export const ROWS: readonly Row[] = [
       },
       {
         type: 'timeseries',
-        title: 'Очередь перечитываний: сколько ждут',
-        description: 'Сколько чтение стоит в очереди, прежде чем сервер за него взялся.',
+        title: 'Сколько ждут ответа',
+        description:
+          'Общего ответа: от вопроса вкладки до начала запроса, который ей ответит. Он всегда начинается после вопроса, поэтому не бывает старым. Место: сколько запрос стоял в очереди.',
         queries: [
-          [quantile(0.5, 'line_wait', '', POD), 'половина'],
-          [quantile(0.95, 'line_wait', '', POD), '95 из 100'],
+          [quantile(0.5, 'line_wait', 'line="run"', POD), 'общего ответа, половина'],
+          [quantile(0.95, 'line_wait', 'line="run"', POD), 'общего ответа, 95 из 100'],
+          [quantile(0.95, 'line_wait', 'line="usual"', POD), 'места, 95 из 100'],
+          [quantile(0.95, 'line_wait', 'line="dear"', POD), 'места для тяжёлых, 95 из 100'],
         ],
         unit: 's',
       },
       {
         type: 'timeseries',
-        title: 'Как отвечено на перечитывания, в секунду',
+        title: 'Как отвечено живым запросам, в секунду',
         description:
-          'Полный ответ, «не изменилось» без тела, ответ, посчитанный сразу для многих, только изменённые строки. Вкладка ушла: закрыта раньше, чем подошла очередь.',
+          'Не изменилось: пустой ответ. Разница: только изменённые строки. Целиком: вкладка спрашивает впервые, или разница не короче. Под не знал: прежний ответ этой вкладки он не помнит, после выкатки или от другого пода. Вкладка ушла раньше, чем подошла очередь. Клики людей тоже здесь.',
         queries: named((more) => rate('answers_total', { more }), 'how', {
-          whole: 'полный ответ',
-          unchanged: 'не изменилось',
-          shared: 'один на многих',
-          rows: 'только строки',
+          same: 'не изменилось',
+          difference: 'разница',
+          whole: 'целиком',
+          forgotten: 'целиком, под не знал',
           gone: 'вкладка ушла',
+        }),
+        isStacked: true,
+      },
+      {
+        type: 'timeseries',
+        title: 'Ответы: отправлено и сбережено, знаков в секунду',
+        description: 'Знаки ответов до сжатия. Сбережено то, что у вкладки уже было и поэтому не отправлено.',
+        queries: named((more) => rate('answer_length_total', { more }), 'part', {
+          sent: 'отправлено',
+          spared: 'сбережено',
         }),
         isStacked: true,
       },
@@ -771,15 +788,15 @@ export const ALERTS: readonly Alert[] = [
     above: 30,
     for: '5m',
     says: 'Об изменениях в базе портала {{ $labels.portal }} никто не сообщает, через 10 минут все вкладки перечитают всё разом; смотреть журнал подов портала.',
-    why: 'Usually a quarter of a second. After ten minutes the reader gives up and everybody reads everything.',
+    why: 'Usually a quarter of a second. After ten minutes the reader gives up and everybody is told to read everything.',
   },
   {
-    title: 'Живые обновления: очередь перечитываний забита',
-    query: `${byPortal('line_busy_seconds_total', '10m')} / ${byPortal('line_place_seconds_total', '10m')}`,
+    title: 'Живые обновления: очередь запросов забита',
+    query: `${byPortal('line_busy_seconds_total', '10m', 'line="usual"')} / ${byPortal('line_place_seconds_total', '10m', 'line="usual"')}`,
     above: 0.8,
     for: '15m',
-    says: 'Экраны портала {{ $labels.portal }} отстают, хотя клики не страдают; смотреть «Цена адресов за час»: самый дорогой или пустой адрес.',
-    why: 'Three places a pod. In the experiments ten changes a second with a spread by the audience came to it, and reads then waited for seconds.',
+    says: 'Экраны портала {{ $labels.portal }} отстают, хотя клики не страдают; смотреть «Цена адресов за час»: частые адреса, где один запрос даёт один ответ.',
+    why: 'Three places a pod. A shared query takes a quarter of one place at most, however many read it; one that is not shared may take all three when many do, the pace allows it. The line of dear ones is full with four reports, and that is no fault.',
   },
   {
     title: 'Живые обновления: мало места для соединений',

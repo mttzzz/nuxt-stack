@@ -11,7 +11,7 @@ const CALL_BOUNDS = [0.0025, 0.01, 0.05, 0.25, 1]
    and above it a new one is counted as `other`; above the whole nothing new is shown at all. So an incident, whose words have not been said
    before, still finds room. */
 const LINES_MAX = 300
-const OPEN_PART = 0.73
+const OPEN_PART = 0.5
 /* Whoever scrapes writes nothing at all of a pod with more than 5,000. */
 const ALL_LINES_MAX = 4800
 const OTHER = 'other'

@@ -92,6 +92,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 
 - `staleTime` and `refetchOnReturn` are required: there is no value that is right for everyone. `refetchOnReturn` is `true` (stale ones), `false` or a threshold in ms;
   whatever `invalidateQueries` has marked is always re-read.
+- With `stack.realtime` a query with `meta.live` goes by these two only while there is no live connection: [live data](realtime.md#live-of-a-query).
 - Only reads are retried: a break, a deadline and 502–504, up to four times with pauses of 1–2–4–8 s and jitter; with `retries: 0` the button decides. Writes are not
   retried. A query's own limit: `retry: (count, error) => count < 2 && shouldRetry(count, error)`.
 - Without a network, reads and writes fail immediately: a write is not queued and does not go out later on its own, and a failed read is re-read when the network is back.

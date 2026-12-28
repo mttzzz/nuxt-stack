@@ -25,7 +25,7 @@ export interface Entry {
   most?: number
 }
 
-const BROUGHT = ['new', 'same', 'unknown'] as const
+const LINES = ['usual', 'dear'] as const
 
 export const TABLE = {
   tab_seconds: {
@@ -80,31 +80,44 @@ export const TABLE = {
   },
   reads: {
     kind: 'count',
-    help: 'Reads caused by messages. brought: what the former such read of the same query had brought.',
+    help: 'Reads caused by messages. brought: set against the state the tab has named; unknown: it had none, or the answer has no state.',
     labels: [
       ['route', OPEN],
-      ['brought', BROUGHT],
+      ['brought', ['new', 'same', 'unknown']],
     ],
   },
-  read_seconds: {
+  runs: {
     kind: 'count',
-    help: 'Time of these reads on the server, without the wait in the line.',
+    help: 'Times the work for these reads was done: one run may answer many. sessions: the sessions of many read together.',
     labels: [['route', OPEN]],
   },
-  read_database_seconds: {
+  run_seconds: { kind: 'count', help: 'Time of these runs, without the wait for a turn.', labels: [['route', OPEN]] },
+  run_database_seconds: {
     kind: 'count',
-    help: 'Time of the statements of these reads, the wait for a free connection included; those at the same time are added up.',
+    help: 'Time of the statements of these runs, the wait for a free connection included; those at the same time are added up.',
     labels: [['route', OPEN]],
   },
   answers: {
     kind: 'count',
-    help: 'How these reads were answered. gone: the tab had left before its turn.',
-    /* `event.context.realtimeAnswer = 'shared'` in a handler says it for that answer; a 304 says it by itself. */
-    labels: [['how', ['whole', 'unchanged', 'shared', 'rows', 'gone']]],
+    help: 'How reads of live queries were answered, clicks among them. forgotten: whole, because the pod did not know the state of the tab. gone: the tab had left before its turn.',
+    labels: [['how', ['same', 'difference', 'whole', 'forgotten', 'gone']]],
   },
-  line_wait: { kind: 'time', help: 'How long these reads waited for their turn.', labels: [] },
-  line_busy_seconds: { kind: 'count', help: 'Seconds the places of the line were taken.', labels: [] },
-  line_place_seconds: { kind: 'count', help: 'Seconds all the places of the line were there.', labels: [] },
+  answer_length: {
+    kind: 'count',
+    help: 'Characters of the answers to reads with a state, before compression: sent, and spared by a difference or by no answer at all.',
+    labels: [['part', ['sent', 'spared']]],
+  },
+  line_wait: {
+    kind: 'time',
+    help: 'How long a read caused by a message, or a run, waited for a place; run: a read for the run that answers it.',
+    labels: [['line', [...LINES, 'run']]],
+  },
+  line_busy_seconds: { kind: 'count', help: 'Seconds the places of the line were taken.', labels: [['line', LINES]] },
+  line_place_seconds: {
+    kind: 'count',
+    help: 'Seconds all the places of the line were there.',
+    labels: [['line', LINES]],
+  },
   changes: {
     kind: 'count',
     help: 'Lines of the log of changes that were told, before they were merged into messages.',

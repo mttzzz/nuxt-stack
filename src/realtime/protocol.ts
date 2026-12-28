@@ -110,12 +110,17 @@ export interface GateCalls {
   stats: { body: { sums: readonly Sum[] }; answer: { ok: true } }
 }
 
-/** On a read that a message has caused: such reads wait for each other on the server, and go past a cache. Its value is what the former
- *  such read of the same query has brought: `new`, `same`, or `1` when there was none. */
+/** On a read that a message has caused: such reads wait for each other on the server, and go past a cache. */
 export const REREAD_HEADER = 'x-realtime-read'
 
 /** What a tab has counted since the last time (`textOf` in `sums.ts`), beside its question for a pass. */
 export const REPORT_HEADER = 'x-realtime-report'
+
+/** On a read of a live query: the state of the answer the tab has, `none` when it has none. On the answer: what has come, `same`,
+ *  `difference` or `whole`, and the state it leads to. */
+export const STATE_HEADER = 'x-realtime-state'
+/** The tab has no state yet and will come again. */
+export const NO_STATE = 'none'
 
 /** `GET /api/realtime/token` of a portal; 401 without a session, 204 where the portal has no gate: the tab stays off and does
  *  not ask again; 503 while the gate is silent: ask later. */
