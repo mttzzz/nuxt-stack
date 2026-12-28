@@ -1,6 +1,7 @@
 /* THE LIFE OF THE CONNECTION, one machine for all browsers:
 
-     parked    closed: the page is frozen, or lies in the cache of the browser
+     parked    closed: the page is frozen, or lies in the cache of the browser, or has been out of sight for a while and another tab of the
+               browser is connected instead
      dialing   an attempt, or the pause before the next one
      live      the server has been heard within the time of a ping
      checking  a person or the network has come back, and the server is asked whether it is there
@@ -8,9 +9,13 @@
 
    The events of the browser are hints. An iPhone does not send some of them, `onLine` lies, and a socket that has died in a sleep or in
    another network stays `OPEN`. So every sign of a return is one and the same poke, and what decides is the wall clock against the last
-   thing heard. */
+   thing heard.
+
+   The place of the browser (`./place.ts`) belongs to the tab seen last, and only its holder stays connected out of sight. A tab that is
+   seen is connected with the place or without it: of two windows side by side one has none. */
 
 import type { Connection } from './connection.ts'
+import type { Place, PlaceEvents } from './place.ts'
 import type { Clock } from './rereads.ts'
 
 export type Phase = 'parked' | 'dialing' | 'live' | 'checking' | 'closed'
@@ -21,8 +26,8 @@ export interface Step {
   why: string
 }
 
-/* The server pings every 25 s. */
-const OVERDUE_MS = 30_000
+/* The server pings every 15 s (`../gate/centrifugo.json`). */
+const OVERDUE_MS = 20_000
 /* Heard so recently that there is nothing to ask. */
 const RECENT_MS = 1000
 /* A person who works in the page goes by what it shows, and must not wait for the ping to learn that nothing comes any more. */
@@ -30,12 +35,20 @@ const TOUCHED_MS = 10_000
 /* An attempt that has not come through by now may hang, and the pause before the next one is up to half a minute. */
 const ATTEMPT_MS = 5000
 const REVIVE_MS = 5 * 60_000
+/* Whoever goes back and forth between two tabs finds both of them connected. */
+const AWAY_MS = 60_000
 /* A sleep without any event shows only in a timer that is late. A tab nobody looks at does without. */
 const TICK_MS = 5000
 const LATE_MS = 10_000
 
 /* Also when the clock has been put back: nothing is known then. */
 const isOlder = (at: number, ms: number, now: number): boolean => now - at > ms || at > now
+
+const isSeen = (): boolean => document.visibilityState !== 'hidden'
+
+/* Then somebody has to hear it even when nobody looks. Chrome does not freeze such a page anyway; any other one is not frozen while it
+   waits for a lock, so there no tab waits. */
+const mayNotify = (): boolean => typeof Notification !== 'undefined' && Notification.permission === 'granted'
 
 /** The server has been silent for longer than it can be. */
 export const isOverdue = (heardAt: number, now: number): boolean => isOlder(heardAt, OVERDUE_MS, now)
@@ -51,13 +64,24 @@ export interface Life {
   turned: (state: 'on' | 'connecting' | 'off', why: string) => void
   /** Anything has come from the server, a ping included. */
   heard: () => void
+  /** Of the tabs of the browser that hear a message this one goes first. */
+  isFirst: () => boolean
   stop: () => void
 }
 
 export type Link = Pick<Connection, 'restart' | 'pause' | 'resume' | 'revive' | 'probe' | 'heardAt' | 'triedAt'>
 
-export function watchLife(link: () => Link | undefined, { step, back }: LifeEvents, { now }: Pick<Clock, 'now'>): Life {
+export function watchLife(
+  link: () => Link | undefined,
+  { step, back }: LifeEvents,
+  { now }: Pick<Clock, 'now'>,
+  placeOf: (events: PlaceEvents) => Place | undefined = () => undefined,
+): Life {
   let phase: Phase | undefined
+  let hiddenAt: number | undefined
+  let resting: ReturnType<typeof setTimeout> | undefined
+  /* Frozen, or in the cache of the browser: it could hear nothing with the place. */
+  let isAside = false
   let closedAt = now()
   let tickedAt = now()
   let ticking: ReturnType<typeof setInterval> | undefined
@@ -75,9 +99,40 @@ export function watchLife(link: () => Link | undefined, { step, back }: LifeEven
     link()?.restart()
   }
 
+  function park(why: string): void {
+    if (phase === 'closed' || phase === 'parked') return
+    enter('parked', why)
+    link()?.pause()
+  }
+
+  const place = placeOf({
+    won() {
+      if (!isSeen()) poke('place')
+    },
+    lost() {
+      if (isSeen()) return
+      stand()
+      rest()
+    },
+  })
+
+  /** Says to the other tabs what this one is. A connection closed for good hears nothing, and gives way. */
+  function stand(): void {
+    if (phase === 'closed') return
+    if (isSeen()) place?.take()
+    else if (!isAside && mayNotify()) place?.queue()
+  }
+
+  /** By the wall clock too: the tabs of a computer that wakes up do not connect all together. */
+  function rest(): boolean {
+    if (!place || place.isMine() || hiddenAt === undefined || !isOlder(hiddenAt, AWAY_MS, now())) return false
+    park('out of sight')
+    return true
+  }
+
   function poke(why: string): void {
     const own = link()
-    if (!own) return
+    if (!own || rest()) return
     if (phase === 'parked') own.resume()
     else if (phase === 'closed') {
       if (isOlder(closedAt, REVIVE_MS, now())) own.revive()
@@ -97,10 +152,16 @@ export function watchLife(link: () => Link | undefined, { step, back }: LifeEven
     back(why)
   }
 
-  function park(why: string): void {
-    if (phase === 'closed' || phase === 'parked') return
-    enter('parked', why)
-    link()?.pause()
+  function putAside(why: string): void {
+    isAside = true
+    place?.leave()
+    park(why)
+  }
+
+  function takeUp(why: string): void {
+    isAside = false
+    stand()
+    comeBack(why)
   }
 
   function tick(): void {
@@ -113,7 +174,15 @@ export function watchLife(link: () => Link | undefined, { step, back }: LifeEven
 
   function look(): void {
     clearInterval(ticking)
-    if (document.visibilityState === 'hidden') return
+    clearTimeout(resting)
+    if (isSeen()) isAside = false
+    stand()
+    if (!isSeen()) {
+      hiddenAt ??= now()
+      resting = setTimeout(rest, AWAY_MS + 1)
+      return
+    }
+    hiddenAt = undefined
     tickedAt = now()
     ticking = setInterval(tick, TICK_MS)
   }
@@ -136,13 +205,17 @@ export function watchLife(link: () => Link | undefined, { step, back }: LifeEven
   }
   listen(document, 'visibilitychange', (why) => {
     look()
-    if (document.visibilityState !== 'hidden') comeBack(why)
+    if (isSeen()) comeBack(why)
   })
-  listen(document, 'freeze', park)
-  listen(window, 'pagehide', park)
-  listen(document, 'resume', comeBack)
-  listen(window, 'pageshow', comeBack)
-  listen(window, 'focus', poke)
+  listen(document, 'freeze', putAside)
+  listen(window, 'pagehide', putAside)
+  listen(document, 'resume', takeUp)
+  listen(window, 'pageshow', takeUp)
+  /* Of two windows side by side the holder may be long gone out of sight. */
+  listen(window, 'focus', (why) => {
+    stand()
+    poke(why)
+  })
   listen(window, 'online', poke)
   listen(window, 'pointerdown', touch)
   listen(window, 'keydown', touch)
@@ -156,13 +229,23 @@ export function watchLife(link: () => Link | undefined, { step, back }: LifeEven
       if (state === 'off') {
         if (phase === 'parked') return
         closedAt = now()
+        place?.leave()
         enter('closed', why)
-      } else enter(state === 'on' ? 'live' : 'dialing', why)
+        return
+      }
+      const wasClosed = phase === 'closed'
+      enter(state === 'on' ? 'live' : 'dialing', why)
+      if (wasClosed) stand()
+      /* The SDK has lost the connection of a tab that needs none any more. It is still at it: closed in its next step. */
+      if (state === 'connecting') queueMicrotask(rest)
     },
     heard() {
       if (phase === 'checking') enter('live', 'answered')
     },
+    isFirst: () => place?.isMine() ?? true,
     stop() {
+      place?.leave()
+      clearTimeout(resting)
       clearInterval(ticking)
       clearTimeout(deadline)
       listeners.abort()
