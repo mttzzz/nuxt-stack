@@ -15,7 +15,7 @@ interface Failure {
 export interface Reply {
   error?: Failure
   broadcast?: { responses: { error?: Failure; result?: Partial<Position> }[] }
-  history?: Partial<Position>
+  history?: Partial<Position> & { publications?: { data: Record<string, unknown> }[] }
   channels?: { channels: Record<string, { num_clients: number }> }
   info?: { nodes: unknown[] }
 }
@@ -29,7 +29,7 @@ export type Centrifugo = ReturnType<typeof createCentrifugo>
 const PAUSE_MS = 25
 
 /* No portal has such a name. */
-const PROBE = 'all:-'
+export const PROBE = 'all:-'
 
 export const failureOf = ({ error, broadcast }: Reply): Failure | undefined =>
   error ?? broadcast?.responses.find((response) => response.error !== undefined)?.error
@@ -47,7 +47,16 @@ interface Tried {
   reason?: string
 }
 
+/** What the answers say of the engine behind the nodes, its Valkey. A node that is silent says nothing of it. */
+export interface EngineWatch {
+  /** It has refused a call. */
+  failed: () => void
+  /** It has carried one out. */
+  carried: () => void
+}
+
 export function createCentrifugo({ url, apiKey, nodes }: { url: string; apiKey: string; nodes: number }) {
+  let engine: EngineWatch | undefined
   const failures = createLogThrottle(60_000)
   /* While nobody answers a call is tried once: otherwise each would hold its caller for the whole time allowed. */
   let isDown = false
@@ -134,9 +143,11 @@ export function createCentrifugo({ url, apiKey, nodes }: { url: string; apiKey: 
         const { attempt, replies, failure } = tried
         flying.delete(attempt)
         reason = tried.reason ?? `ошибка ${String(failure?.code)}`
+        if (replies !== undefined && failure?.temporary === true) engine?.failed()
         if (replies !== undefined && failure?.temporary !== true) {
           isDown = false
           isUp = true
+          engine?.carried()
           if (failure !== undefined) tell(reason)
           return replies
         }
@@ -156,6 +167,9 @@ export function createCentrifugo({ url, apiKey, nodes }: { url: string; apiKey: 
 
   return {
     batch,
+    watchEngine(watch: EngineWatch): void {
+      engine = watch
+    },
     /** How many connections are in every channel that fits the pattern. `isWhole`: all nodes have answered. A node that has
      *  lost the others, and after a failure of Valkey each of them has, answers for itself alone and without an error; it
      *  is known by the nodes it counts before and after the question. */
@@ -182,7 +196,11 @@ export function createCentrifugo({ url, apiKey, nodes }: { url: string; apiKey: 
       } catch {
         isUp = false
       }
-      if (isUp) isDown = false
+      if (isUp) {
+        isDown = false
+        /* That it is away counts only when a call was refused: to a gate nobody calls nothing was lost. */
+        engine?.carried()
+      }
       return isUp
     },
     isUp: (): boolean => isUp,
