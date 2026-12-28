@@ -1,7 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { join } from 'node:path'
 
+import { RedisClient } from 'bun'
+
 import { CENTRIFUGO_CONFIG, centrifugoProgram, type RealtimeKit, startRealtime } from '../../src/realtime/gate/kit.ts'
+import { createLimits } from '../../src/realtime/gate/limits.ts'
 import { CIRCLE_KINDS, type Circle, MESSAGE_BYTES_MAX } from '../../src/realtime/protocol.ts'
 import { ask, closeTabs, intruder, KEYS, openTab, type Portal, REDIS, until } from './gate-helpers.ts'
 
@@ -336,6 +339,60 @@ test('a portal in a loop has its share and no more, and the neighbour does not n
   expect(passed).toBeLessThan(100)
   expect(refused).toBeGreaterThan(passed)
   expect(times.toSorted((a, b) => a - b)[Math.floor(times.length / 2)]!).toBeLessThan(8)
+})
+
+test('Valkey keeps what the gate counts', async () => {
+  const redis = new RedisClient(REDIS)
+  /* As in the cluster. */
+  await redis.send('CONFIG', ['SET', 'stream-node-max-bytes', '1024'])
+  const [one, busy] = [crypto.randomUUID(), crypto.randomUUID()]
+  const frame = { t: 'claims', d: { ids: [crypto.randomUUID()] } }
+  const payload = JSON.stringify(frame).length
+  await ask(kit, 'publish', { messages: [{ to: [`group/${one}`], frame }] })
+  for (let at = 0; at < 3; at += 1) {
+    await ask(kit, 'publish', { messages: Array.from({ length: 50 }, () => ({ to: [`group/${busy}`], frame })) })
+  }
+  for (const [name, count] of [
+    [one, 1],
+    [busy, 150],
+  ] as const) {
+    let bytes = 0
+    for (const key of await redis.keys(`*group:my-app.${name}`))
+      bytes += Number(await redis.send('MEMORY', ['USAGE', key]))
+    const limits = createLimits()
+    limits.keep(
+      'my-app',
+      Array.from({ length: count }, () => ({ channel: name, payload, hasHistory: true, hasKey: false })),
+    )
+    /* Never less than there is, and not much more. */
+    expect(limits.kept().get('my-app')! / bytes).toBeWithin(1, 1.5)
+  }
+  redis.close()
+})
+
+/* The requests and the answers of the page "Without the package" in `docs/realtime.md`, letter by letter: when this test has
+   to be changed, so has the page. */
+test('a caller in another language: bare requests and answers', async () => {
+  const post = async (call: string, body: string): Promise<string> => {
+    const response = await fetch(`${kit.gate}/v1/${call}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${KEYS['my-app']}`, 'content-type': 'application/json' },
+      body,
+    })
+    return `${response.status} ${await response.text()}`
+  }
+  expect(
+    await post(
+      'publish',
+      '{"messages":[{"to":["user/bare-17","group/bare"],"frame":{"t":"orders","d":{"ids":["42"]}},"key":"order-42-paid"}]}',
+    ),
+  ).toMatch(/^200 \{"published":\[\{"offset":1,"epoch":"\w+"\}\]\}$/u)
+  expect(await post('token', '{"user":"bare-17","circles":["all","user/bare-17","group/bare"],"seconds":600}')).toMatch(
+    /^200 \{"token":"[\w-]+\.[\w-]+\.[\w-]+"\}$/u,
+  )
+  expect(await post('present', '{"user":"bare-17"}')).toBe('200 {"isPresent":false}')
+  expect(await post('disconnect', '{"user":"bare-17"}')).toBe('200 {"ok":true}')
+  expect(await post('disconnect', '{"user":17}')).toBe('422 {"message":"user: нужен id человека, строкой"}')
 })
 
 describe('refusals', () => {

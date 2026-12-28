@@ -171,6 +171,8 @@ test('told to stop, the gate leaves the cluster first and still answers', async 
 
 test('without Redis it refuses in time and in one line of the log, and heals by itself', async () => {
   await openTab(kit, { user: 'secret-person', circles: ['group/r', 'user/secret-person'] })
+  const isPresent = (user: string) => ask(kit, 'present', { user })
+  expect((await isPresent('nobody')).body).toEqual({ isPresent: false })
   redis.take()
   const startedAt = performance.now()
   const say = () =>
@@ -179,9 +181,9 @@ test('without Redis it refuses in time and in one line of the log, and heals by 
   expect(performance.now() - startedAt).toBeLessThan(3000)
   expect(first.status === 503 || first.body.published[0] === false).toBe(true)
   for (let at = 0; at < 5; at += 1) await say()
-  /* Not `false`: it is not known. By now each node believes it is alone and answers for itself. */
+  /* By now each node believes it is alone and answers for itself. */
   await Bun.sleep(8000)
-  expect((await ask(kit, 'present', { user: 'secret-person' })).status).toBe(503)
+  expect((await isPresent('nobody')).status).toBe(503)
 
   const lines = kit.gateProcess
     .output()
@@ -203,4 +205,28 @@ test('without Redis it refuses in time and in one line of the log, and heals by 
     20_000,
   )
   await until(async () => (await ask(kit, 'present', { user: 'secret-person' })).body.isPresent, 'виден', 20_000)
+})
+
+/* The gate has not seen the failure: nobody called it meanwhile. */
+test('through a failure of Redis `present` never says that a person with a tab is not there', async () => {
+  const circles: Circle[] = ['user/there']
+  await openTab(kit, { user: 'there', circles })
+  const answers: unknown[] = []
+  const watch = async (ms: number): Promise<void> => {
+    const end = performance.now() + ms
+    while (performance.now() < end) {
+      const { status, body } = await ask(kit, 'present', { user: 'there' })
+      answers.push(status === 503 ? 'unknown' : body.isPresent)
+      await Bun.sleep(20)
+    }
+  }
+  /* A count may be a second old, from before the tab. */
+  await until(async () => (await ask(kit, 'present', { user: 'there' })).body.isPresent, 'виден', 3000)
+  redis.take()
+  await Bun.sleep(12_000)
+  redis.giveBack()
+  await watch(5000)
+  expect(answers).not.toContain(false)
+  expect(answers.at(-1)).toBe(true)
+  expect((await ask(kit, 'present', { user: 'nobody' })).body).toEqual({ isPresent: false })
 })

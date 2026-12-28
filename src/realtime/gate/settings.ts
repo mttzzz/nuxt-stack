@@ -1,17 +1,22 @@
 /* The settings of the gate, only from the environment. A mistake in them stops the start, in words and without the values. */
 
 import { isPortal } from '../protocol.ts'
+import { KEPT_MIB_MAX, type Limit } from './limits.ts'
 
 export interface Settings {
   port: number
   /** Address of the server API of Centrifugo, both nodes behind it. */
   centrifugo: string
   apiKey: string
+  /** How many nodes there are: fewer in a count, and somebody is missing in it. */
+  nodes: number
   tokenSecret: string
   /** Portals and SHA-256 of their keys: one, or two while a key is being changed. */
   keys: ReadonlyMap<string, readonly Buffer[]>
   /** `from>to`: which portal may publish to the circles of which other one. */
   pairs: ReadonlySet<string>
+  /** For those to whom the common limits do not fit. */
+  limits: ReadonlyMap<string, Partial<Limit>>
 }
 
 const KEY = 'GATE_KEY_'
@@ -54,6 +59,21 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
     }
   }
 
+  const limits = new Map<string, Partial<Limit>>()
+  for (const each of list(env.GATE_LIMITS)) {
+    const { portal, name, value } =
+      /^(?<portal>[^:]+):(?<name>rate|kept)=(?<value>[1-9]\d{0,5})$/u.exec(each)?.groups ?? {}
+    if (portal === undefined || name === undefined || !keys.has(portal)) {
+      throw new Error(`GATE_LIMITS: «${each}» — нужно «портал:rate=2000» или «портал:kept=20», портал с ключом`)
+    }
+    if (name === 'kept' && Number(value) > KEPT_MIB_MAX) {
+      throw new Error(`GATE_LIMITS: «${each}» — на все порталы вместе ${String(KEPT_MIB_MAX)} МиБ`)
+    }
+    limits.set(portal, { ...limits.get(portal), [name]: Number(value) })
+  }
+
+  const nodes = Number(env.GATE_CENTRIFUGO_NODES ?? 2)
+  if (!Number.isInteger(nodes) || nodes < 1) throw new Error('GATE_CENTRIFUGO_NODES: нужно число узлов')
   const centrifugo = env.GATE_CENTRIFUGO_URL ?? ''
   if (!URL.canParse(centrifugo)) throw new Error('GATE_CENTRIFUGO_URL: нужен адрес внутреннего порта Centrifugo')
   const port = Number(env.PORT ?? 3000)
@@ -64,7 +84,9 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
     centrifugo: new URL(centrifugo).origin,
     apiKey: secret('GATE_CENTRIFUGO_KEY'),
     tokenSecret: secret('GATE_TOKEN_SECRET'),
+    nodes,
     keys,
     pairs,
+    limits,
   }
 }

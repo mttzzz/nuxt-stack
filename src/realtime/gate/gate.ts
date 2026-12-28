@@ -124,12 +124,12 @@ export type Gate = ReturnType<typeof createGate>
 
 export function createGate(settings: Settings) {
   const { keys, pairs, tokenSecret } = settings
-  const centrifugo = createCentrifugo({ url: settings.centrifugo, apiKey: settings.apiKey })
+  const centrifugo = createCentrifugo({ url: settings.centrifugo, apiKey: settings.apiKey, nodes: settings.nodes })
   const audience = createAudience(centrifugo)
   const metrics = createMetrics()
   let hasAnswered = false
   const known = [...keys].flatMap(([portal, own]) => own.map((digest) => ({ portal, digest })))
-  const limits = createLimits()
+  const limits = createLimits(settings.limits)
 
   /** Every known key is compared, whichever fits: the time of an answer tells nothing about them. */
   function portalOf(request: Request): string {
@@ -141,9 +141,8 @@ export function createGate(settings: Settings) {
     return found
   }
 
-  /* Publications have a bucket of their own: a loop that publishes does not leave the people of its portal without passes. */
   function take(portal: string, call: Call, units: number): void {
-    if (!limits.take(call === 'publish' ? portal : `${portal} people`, units)) {
+    if (!limits.take(portal, call === 'publish' ? 'publish' : 'people', units)) {
       throw new Refusal(429, 'rate', 'Слишком много вызовов: портал исчерпал свою долю')
     }
   }
@@ -259,13 +258,10 @@ export function createGate(settings: Settings) {
     async present(portal, { user }) {
       const person = personOf(portal, user)
       take(portal, 'present', LIGHT)
-      const counts = await audience.now(portal)
+      const { counts, isWhole } = await audience.now(portal)
       const isPresent = (counts.get(`user:${person}`) ?? 0) > (counts.get(`${VISIT}:${person}`) ?? 0)
-      if (!isPresent) {
-        /* Without Valkey between them a node tells of its own tabs only, and nobody would know. */
-        const [reply] = await centrifugo.batch([{ history: { channel: `user:${person}` } }])
-        if (reply?.error !== undefined || centrifugo.isShaky()) throw new Unreachable('present')
-      }
+      /* A tab that is seen is there, whoever is missing in the count. One that is not seen may be on a node not heard. */
+      if (!isPresent && !isWhole) throw new Unreachable('present')
       return { isPresent }
     },
     async disconnect(portal, { user }) {

@@ -11,12 +11,16 @@ const USABLE_MS = 60_000
 /* A list of people asked about one after another costs one count. */
 const NOW_MS = 1_000
 
-type Counts = ReadonlyMap<string, number>
+interface Count {
+  counts: ReadonlyMap<string, number>
+  /** Nobody is missing in it. */
+  isWhole: boolean
+}
 
 interface Known {
-  counts?: Counts
+  last?: Count
   at: number
-  asking?: Promise<Counts> | undefined
+  asking?: Promise<Count> | undefined
 }
 
 export function createAudience(centrifugo: Pick<Centrifugo, 'channels'>) {
@@ -28,13 +32,13 @@ export function createAudience(centrifugo: Pick<Centrifugo, 'channels'>) {
     return known
   }
 
-  async function count(portal: string, known: Known): Promise<Counts> {
+  async function count(portal: string, known: Known): Promise<Count> {
     /* The time of the question: whoever has come or gone after it is not in the answer. */
     const at = performance.now()
     try {
-      known.counts = await centrifugo.channels(`{all:${portal},*:${portal}.*}`)
+      known.last = await centrifugo.channels(`{all:${portal},*:${portal}.*}`)
       known.at = at
-      return known.counts
+      return known.last
     } finally {
       known.asking = undefined
     }
@@ -50,15 +54,15 @@ export function createAudience(centrifugo: Pick<Centrifugo, 'channels'>) {
         const asking = (known.asking ??= count(portal, known)).catch(() => {})
         if (age > USABLE_MS) await asking
       }
-      if (known.counts === undefined) return undefined
+      if (known.last === undefined) return undefined
       let sum = 0
-      for (const channel of channels) sum += known.counts.get(channel) ?? 0
+      for (const channel of channels) sum += known.last.counts.get(channel) ?? 0
       return sum
     },
     /** Not older than a second, or a failure. */
-    async now(portal: string): Promise<Counts> {
+    async now(portal: string): Promise<Count> {
       const known = knownOf(portal)
-      if (known.counts !== undefined && performance.now() - known.at < NOW_MS) return known.counts
+      if (known.last !== undefined && performance.now() - known.at < NOW_MS) return known.last
       return await (known.asking ??= count(portal, known))
     },
   }

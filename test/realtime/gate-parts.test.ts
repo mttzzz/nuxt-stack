@@ -33,10 +33,14 @@ describe('settings', () => {
     ['no key', { GATE_KEY_OTHER: '' }, 'GATE_KEY_OTHER'],
     ['one key for two portals', { GATE_KEY_OTHER: hash('two') }, 'GATE_KEY_OTHER'],
     ['a pair with a portal that is not there', { GATE_PAIRS: 'my-app>othr' }, 'GATE_PAIRS'],
+    ['a limit of a portal that is not there', { GATE_LIMITS: 'othr:rate=10' }, 'GATE_LIMITS'],
+    ['an unknown limit', { GATE_LIMITS: 'other:size=10' }, 'GATE_LIMITS'],
+    ['a share above that of all', { GATE_LIMITS: 'other:kept=41' }, 'GATE_LIMITS'],
+    ['no nodes', { GATE_CENTRIFUGO_NODES: '0' }, 'GATE_CENTRIFUGO_NODES'],
     ['a short secret', { GATE_TOKEN_SECRET: 'short-secret' }, 'GATE_TOKEN_SECRET'],
     ['no key of Centrifugo', { GATE_CENTRIFUGO_KEY: undefined }, 'GATE_CENTRIFUGO_KEY'],
     ['no address', { GATE_CENTRIFUGO_URL: 'centrifugo' }, 'GATE_CENTRIFUGO_URL'],
-  ])('%s stops the start, and the words do not hold the value', (_what, wrong, name) => {
+  ])('%s stops the start, and the words do not hold a secret', (_what, wrong, name) => {
     let message = ''
     try {
       readSettings({ ...env, ...wrong })
@@ -45,7 +49,7 @@ describe('settings', () => {
     }
     expect(message).toStartWith(name)
     for (const value of Object.values(wrong)) {
-      if (value !== undefined && value.length > 11 && name !== 'GATE_PAIRS') expect(message).not.toContain(value)
+      if (/KEY|SECRET/u.test(name) && value !== undefined && value !== '') expect(message).not.toContain(value)
     }
   })
 })
@@ -66,12 +70,12 @@ describe('what Valkey has to keep', () => {
   test('a portal over its share is refused, its neighbour is not, and after five minutes it may again', () => {
     setSystemTime(new Date('2026-01-01T00:00:00Z'))
     const limits = createLimits()
-    /* 4.5 KB for a channel with one message: 2,250 of them are 10 MiB. */
-    expect(limits.keep('my-app', messages(2000))).toBe(true)
-    expect(limits.keep('my-app', messages(3000))).toBe(false)
-    expect(limits.keep('other', messages(2000))).toBe(true)
+    /* 1.7 KB for a channel with one message: 6,300 of them are 10 MiB. */
+    expect(limits.keep('my-app', messages(6000))).toBe(true)
+    expect(limits.keep('my-app', messages(8000))).toBe(false)
+    expect(limits.keep('other', messages(6000))).toBe(true)
     setSystemTime(new Date('2026-01-01T00:05:01Z'))
-    expect(limits.keep('my-app', messages(2000))).toBe(true)
+    expect(limits.keep('my-app', messages(6000))).toBe(true)
     expect(limits.kept().get('other')).toBe(0)
   })
 
@@ -91,9 +95,21 @@ describe('what Valkey has to keep', () => {
     expect(limits.kept().get('my-app')).toBe(150_000)
   })
 
+  test('a portal named in the settings has limits of its own', () => {
+    const { limits: special } = readSettings({ ...env, GATE_LIMITS: 'my-app:rate=10 my-app:kept=1 other:kept=20' })
+    const limits = createLimits(special)
+    expect(limits.keep('my-app', messages(1000))).toBe(false)
+    expect(limits.keep('other', messages(10_000))).toBe(true)
+    expect(limits.keep('third', messages(10_000))).toBe(false)
+    for (const portal of ['my-app', 'other']) expect(limits.take(portal, 'publish', 60)).toBe(true)
+    expect(limits.take('my-app', 'publish', 1)).toBe(false)
+    expect(limits.take('my-app', 'people', 1)).toBe(true)
+    expect(limits.take('other', 'publish', 1)).toBe(true)
+  })
+
   test('all together have a limit too', () => {
     const limits = createLimits()
-    const answers = ['a', 'b', 'c', 'd', 'e'].map((portal) => limits.keep(portal, messages(2000)))
+    const answers = ['a', 'b', 'c', 'd', 'e'].map((portal) => limits.keep(portal, messages(6000)))
     expect(answers).toEqual([true, true, true, true, false])
   })
 })

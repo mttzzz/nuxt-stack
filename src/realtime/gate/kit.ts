@@ -243,6 +243,7 @@ export async function startRealtime({
         PORT: String(port),
         GATE_CENTRIFUGO_URL: local(api.port),
         GATE_CENTRIFUGO_KEY: apiKey,
+        GATE_CENTRIFUGO_NODES: String(nodes.length),
         GATE_TOKEN_SECRET: tokenSecret,
         GATE_PAIRS: pairs.join(' '),
         ...Object.fromEntries(
