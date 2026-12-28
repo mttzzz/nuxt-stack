@@ -20,7 +20,6 @@ import {
 } from './board-icons.ts'
 import { useProfileContext } from './context.ts'
 import { excessOf } from './excess.ts'
-import { wordsOf } from './face.ts'
 import type { ProfileFact, ProfilePerson, TextRow } from './types.ts'
 import { usePointed } from './use-pointed.ts'
 import { useWrite } from './use-write.ts'
@@ -126,9 +125,6 @@ function photoSaved(next: string | null): void {
 
 /* The corner is of «Выйти»: neither the name nor its form comes under it. A press meant for «Сохранить» that came twice would sign out. */
 const corner = computed(() => (exit && !isVisit.value ? 'pe-24 @max-[339px]:pe-12' : undefined))
-
-/* A long value takes the whole line of a narrow head. */
-const LONG = 22
 </script>
 
 <template>
@@ -294,22 +290,21 @@ const LONG = 22
         </p>
       </div>
 
-      <!-- A narrow head sets the facts two in a row: it must not take the whole screen. -->
+      <!-- A narrow head sets the facts two in a row, it must not take the whole screen; one that is wider than a half has its own line. -->
       <dl
         v-if="facts.length > 0"
-        class="col-span-2 grid min-w-0 grid-flow-dense gap-x-4 gap-y-3 @min-[400px]:flex @min-[400px]:flex-wrap @min-[400px]:gap-x-8 @min-[640px]:col-span-1 @min-[640px]:col-start-2 @min-[640px]:mt-4 @min-[640px]:grid @min-[640px]:max-w-2xl"
-        :class="facts.length > 1 ? 'grid-cols-2' : 'grid-cols-1'"
+        class="col-span-2 flex min-w-0 flex-wrap gap-x-4 gap-y-3 @min-[400px]:gap-x-8 @min-[640px]:col-span-1 @min-[640px]:col-start-2 @min-[640px]:mt-4 @min-[640px]:grid @min-[640px]:max-w-2xl @min-[640px]:grid-flow-dense"
+        :class="facts.length > 1 && '@min-[640px]:grid-cols-2'"
       >
         <div
           v-for="row in facts"
           :key="row.id"
           :data-row="row.id"
-          class="flex min-w-0 flex-col items-start rounded-lg transition-[background-color,box-shadow] duration-700 motion-reduce:transition-none"
-          :class="[
-            (wordsOf(row)?.length ?? 0) > LONG && facts.length > 1 && 'col-span-2 @min-[400px]:col-span-1',
+          class="flex max-w-full min-w-[calc(50%-0.5rem)] flex-col items-start rounded-lg @min-[400px]:min-w-0 transition-[background-color,box-shadow] duration-700 motion-reduce:transition-none"
+          :class="
             pointed === row.id &&
-              'bg-primary/8 shadow-[0_0_0_0.375rem_color-mix(in_oklab,var(--ui-primary)_8%,transparent)]',
-          ]"
+            'bg-primary/8 shadow-[0_0_0_0.375rem_color-mix(in_oklab,var(--ui-primary)_8%,transparent)]'
+          "
         >
           <dt class="text-xs text-toned">{{ row.label }}</dt>
           <dd class="mt-0.5 flex max-w-full min-w-0 flex-col items-start">

@@ -5,6 +5,9 @@
 Роботу: можно
 
 - **`/profile`: an address may name a fact of the head.** `?row=phone` brings it into sight and lights it; one that is empty and `needed` opens its field. Send people there from a form that cannot go on without it.
+- **`/profile`: `chat` takes words of the portal's own** (`:chat="{ title: 'Чат с разработчиками', write: 'Написать разработчикам' }"`), where «поддержка» is somebody else.
+- `/profile`: the pencil of a fact no longer drops to a line of its own in a narrow head.
+- In the drawer of a phone `<VoiceMenu>` draws no second line above itself. The cross of a notice answers a finger 10 px around it.
 - **`<VoiceMenu greeting="…">`** adds a sentence of the portal's own to the greeting of an empty chat, for a portal whose people have another correspondence beside this one.
 
 ## 3.21.2

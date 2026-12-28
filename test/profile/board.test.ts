@@ -653,6 +653,26 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       })
     })
 
+    test('the pencil of a fact stays on the line of its value while the head has room for both', async () => {
+      for (const width of [320, 344, 360, 375, 390, 414]) {
+        await open('/?portal=shipping', { width, height: 844 })
+        const apart = await head()
+          .locator('[data-row=phone] button')
+          .evaluate((button) => {
+            const range = document.createRange()
+            range.selectNodeContents(button.querySelector('.whitespace-pre-line')!)
+            const [words, icon] = [
+              range.getBoundingClientRect(),
+              button.querySelector('svg, .iconify')!.getBoundingClientRect(),
+            ]
+            return icon.top >= words.bottom
+          })
+        const over = await head().evaluate((element) => element.scrollWidth - element.clientWidth)
+        expect([width, apart, over]).toEqual([width, false, 0])
+        if (width !== 414) await context.close()
+      }
+    })
+
     describe('an address that names a fact of the head', () => {
       const field = (): Locator => head().getByRole('textbox', { name: 'Телефон' })
       const fact = (): Locator => head().locator('[data-row=phone]')
@@ -762,6 +782,15 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await dialog().waitFor({ state: 'detached' })
       await chat().getByRole('button', { name: 'Написать поддержке' }).click()
       await dialog().getByRole('textbox', { name: 'Сообщение' }).waitFor()
+    })
+
+    test('says the words of the portal where «поддержка» is somebody else', async () => {
+      await open('/?portal=money&ours')
+      await chat().locator('li').first().waitFor()
+      expect(await chat().innerText()).not.toMatch(/поддерж/iu)
+      await chat().getByRole('button', { name: 'Чат с разработчиками: открыть, новых: 1' }).waitFor()
+      await chat().getByRole('button', { name: 'Написать разработчикам' }).click()
+      await dialog().waitFor()
     })
 
     test('keeps its height while it loads, and nothing moves when it has', async () => {

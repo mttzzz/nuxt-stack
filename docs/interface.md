@@ -183,6 +183,8 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 - `UError` takes its text from the error, and for a 404 it is English: pass your own words.
 - `USelectMenu` with a hundred items or more must have `virtualize`: without it every checkbox re-renders the whole list. It assigns the row height rather than
   measuring it, so keep the title there to one line and show it in full in a tooltip.
+- `UTree` with `virtualize` gives the search by letters an empty text for every row: Space scrolls the list to the top, a letter throws. Name the text:
+  `:virtualize="{ estimateSize, textContent: (item) => item.label }"` (seen in Nuxt UI 4.13).
 - A replacement changes the markup: move tests that look for `button` or `table` by tag to role and name.
 - `UTable` is heavy: about 30 KB gzip on a page that did not have it yet.
 - Page weight: check the critical path budget if the component gets into the first screen.
@@ -241,6 +243,8 @@ keyboard does not cover the field, the header does not slide past the edge, noth
   by `(max-width: 767px), (pointer: coarse) and (max-height: 500px)`.
 - **Lists and panels on Reka** (`UPopover`, `USelectMenu`) measure space by `visualViewport`, and a rotated iPhone reports there as covered only the
   one strip above the keys: `--reka-*-available-height` is larger than the real one. A field inside such a panel is more reliable in a modal.
+- A popover with a search on a phone held sideways gets a list of a few pixels, or hides its own field under the keyboard. Below 500 px of height give it
+  `avoidCollisions: false`, a `sideOffset` that puts it 4 px from the top and `max-height: calc(100dvh - 8px)`.
 - **`USlideover` with its own `top` and `bottom`**: the default height is `var(--view-h)`, and the panel will stick out of the window. Add `h-auto`.
 - `maximum-scale=1` and `user-scalable=no` can be removed: they prevent zooming the page on Android, and the iPhone, which without them would zoom in on
   a field with small text, is stopped by the package itself.

@@ -214,6 +214,16 @@ describe.each(engines)('$name', ({ launch }) => {
     await press('Уведомить')
     await page.getByText('Уведомление', { exact: true }).waitFor()
     await page.waitForTimeout(400)
+    /* A finger that misses the small cross by eight pixels closes the notice all the same. */
+    const hits = await page
+      .locator('[data-slot="close"]')
+      .last()
+      .evaluate((element) => {
+        const { left, right, top, bottom } = element.getBoundingClientRect()
+        const middle = (top + bottom) / 2
+        return [left - 8, right + 8].map((x) => element.contains(document.elementFromPoint(x, middle)))
+      })
+    expect(hits).toEqual([true, true])
     expect(await seen(page.locator('[data-slot="base"], li').filter({ hasText: 'Уведомление' }).last())).toEqual(clear)
 
     for (const button of ['Во весь экран', 'Сбоку']) {

@@ -8,7 +8,7 @@ import { ChatIcon, ChevronIcon } from './board-icons.ts'
 import { useProfileContext } from './context.ts'
 
 defineSlots<{ open?: () => unknown; badge?: () => unknown; default?: () => unknown; field?: () => unknown }>()
-const { isVisit } = useProfileContext()
+const { isVisit, chat } = useProfileContext()
 </script>
 
 <template>
@@ -19,7 +19,7 @@ const { isVisit } = useProfileContext()
     <slot name="open" />
     <header class="pointer-events-none relative flex items-center gap-2 px-5 pt-4">
       <ChatIcon class="size-4 shrink-0 text-muted" />
-      <h3 class="min-w-0 flex-1 truncate text-sm font-medium text-toned">Чат с поддержкой</h3>
+      <h3 class="min-w-0 flex-1 truncate text-sm font-medium text-toned">{{ chat.title }}</h3>
       <slot name="badge" />
       <ChevronIcon
         class="-me-1 size-4 shrink-0 text-dimmed transition-[translate,color] duration-150 group-hover/tile:translate-x-0.5 group-hover/tile:text-toned motion-reduce:transition-none"

@@ -250,6 +250,8 @@ whatever happens once is claimed in the database. Each step stands alone:
    is `/?voice=<message id>`, which opens the panel on the message. A redirect of `/` that runs before the
    page is drawn (a route middleware) keeps the query; one the page makes once it is drawn need not. `tell` only hands over
    (a row of a job queue, say): the transaction is open while it runs.
+   A project without a queue whose mail goes through a gateway that queues by itself may send inside `tell`, with an `AbortSignal` of some
+   ten seconds: the price is a second letter if the commit fails after the gateway has taken the first.
 2. **Done.** Each entry with `answers` fulfils its messages, once per message and entry: state `done` and a reply of the team with the
    entry. A message the author has written into and nobody has answered stays `open`; the reply still comes. An unknown number is one warning.
 3. **Remind.** An `open` message whose log line is an hour old prints it again.

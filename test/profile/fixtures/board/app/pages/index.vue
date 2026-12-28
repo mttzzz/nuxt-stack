@@ -29,6 +29,12 @@ const person = computed(() => ({
     ),
   }),
 }))
+/* `?ours`: a portal whose «поддержка» is somebody else. */
+const hasChat = Boolean(portal.chat && useRuntimeConfig().public.hasVoice)
+const chat =
+  hasChat && route.query.ours !== undefined
+    ? { title: 'Чат с разработчиками', write: 'Написать разработчикам' }
+    : hasChat
 const isVisit = computed(() => route.query.visit !== undefined)
 const exit = write('exit')
 /* `?late`: the data of the person come after the page itself is on the screen, as from a query. */
@@ -47,7 +53,7 @@ const PRICES = [
     :person="person"
     :sections="sections"
     :accounts="portal.accounts"
-    :chat="portal.chat && useRuntimeConfig().public.hasVoice"
+    :chat="chat"
     :exit="isVisit ? undefined : exit"
   >
     <template #row-plans>

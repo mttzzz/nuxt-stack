@@ -259,9 +259,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- The drawer of a phone has a line above its footer already. -->
   <div
     :class="
-      bar ? 'flex flex-none items-center gap-1' : 'flex w-full min-w-0 flex-col gap-0.5 border-t border-default pt-2'
+      bar
+        ? 'flex flex-none items-center gap-1'
+        : 'flex w-full min-w-0 flex-col gap-0.5 border-t border-default pt-2 in-[[role=dialog]]:border-t-0 in-[[role=dialog]]:pt-0'
     "
     data-nuxt-stack-voice
   >

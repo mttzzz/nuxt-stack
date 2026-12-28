@@ -158,6 +158,8 @@ const THEME: Theme = {
     ],
   },
   /* The area of the notices is 16 px taller than they are and would take the clicks there; the notices themselves have their own `pointer-events-auto`. */
+  /* The cross of a notice is 20 px: a finger gets the room around it. */
+  toast: { slots: { close: 'relative after:absolute after:-inset-2.5' } },
   toaster: { slots: { viewport: 'pointer-events-none' } },
 }
 

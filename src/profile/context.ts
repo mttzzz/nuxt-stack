@@ -19,11 +19,15 @@ import {
   watch,
 } from 'vue'
 
+import type { ProfileChatWords } from './types.ts'
+
 export interface ProfileContext {
   /** An «enter as» visit: everything is seen, nothing is changed. */
   isVisit: Readonly<Ref<boolean>>
   /** The address the person signs in with. */
   email: ComputedRef<string | undefined>
+  /** The words on the tile of the chat. */
+  chat: ComputedRef<ProfileChatWords>
   /** The open section. */
   section: ComputedRef<string | undefined>
   /** The row the section was opened for: it is scrolled to and lit, and with `isEditing` its field is open. */
@@ -46,6 +50,7 @@ export function provideProfile(
   isVisit: Readonly<Ref<boolean>>,
   isThere: (section: string) => boolean,
   email: () => string | undefined,
+  chat: () => boolean | ProfileChatWords,
 ): ProfileContext {
   const route = useRoute()
   const router = useRouter()
@@ -68,6 +73,10 @@ export function provideProfile(
   const context: ProfileContext = {
     isVisit,
     email: computed(email),
+    chat: computed(() => {
+      const words = chat()
+      return typeof words === 'object' ? words : { title: 'Чат с поддержкой', write: 'Написать поддержке' }
+    }),
     section: named,
     row: computed(() => textOf(route.query.row)),
     isEditing: readonly(isEditing),

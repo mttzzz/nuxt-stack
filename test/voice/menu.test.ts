@@ -1356,6 +1356,21 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(await isLoaded('Что мешает или чего')).toBe(true)
   })
 
+  test('one line stands above the two of the menu, in the drawer of a phone too', async () => {
+    const lineOf = (): Promise<string> =>
+      page
+        .locator('[data-nuxt-stack-voice]:visible')
+        .first()
+        .evaluate((element) => getComputedStyle(element).borderTopWidth)
+    await open('/transactions', { api: quiet() })
+    expect(await lineOf()).toBe('1px')
+    await context.close()
+    await open('/transactions', { api: quiet(), viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    await page.locator('[data-slot=toggle]:visible').first().click()
+    await page.getByRole('dialog').first().waitFor()
+    expect(await lineOf()).toBe('0px')
+  })
+
   test('openVoice from the drawer of a phone: the panel is over the drawer', async () => {
     await open('/transactions?own=', {
       api: quiet(),
