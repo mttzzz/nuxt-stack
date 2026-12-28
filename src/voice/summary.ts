@@ -30,7 +30,7 @@ export function useVoiceSummary() {
     queryFn: ({ signal }) => request<VoiceSummary>('/api/voice', { signal }),
     staleTime: SUMMARY_STALE_MS,
     /* A menu without its dots is no reason for the strip over the page. */
-    meta: { ownFailure: true },
+    meta: { ownFailure: true, live: 'a dot in the menu, read again when it is drawn' },
   })
 }
 
