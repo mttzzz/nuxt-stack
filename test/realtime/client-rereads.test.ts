@@ -102,6 +102,17 @@ describe('what is read', () => {
     expect(reads).toEqual(['list'])
   })
 
+  test('under a stream of changes a slow read still comes to its end', async () => {
+    show('list', ['claims'], { takes: 3000 })
+    await rested()
+    const before = client.getQueryState(['list'])!.dataUpdateCount
+    for (let turn = 0; turn < 200; turn += 1) {
+      mark('claims')
+      await page.pass(100)
+    }
+    expect(client.getQueryState(['list'])!.dataUpdateCount - before).toBeGreaterThanOrEqual(3)
+  })
+
   test('the mark is on the query at once, before the read', async () => {
     show('list', ['claims'])
     await rested()
@@ -206,6 +217,27 @@ describe('when it is read', () => {
 })
 
 describe('a tab nobody looks at', () => {
+  test('a person who has come back does not wait as long as a crowd', async () => {
+    show('list', ['claims'], { cost: 100 })
+    await rested()
+    page.luck.part = 1
+    page.show(false)
+    /* 1500 * 100 / 3 = 50 s. */
+    mark('claims', { n: 1500 })
+    page.show(true)
+    rereads.back()
+    await page.pass(1900)
+    expect(reads).toEqual([])
+    await page.pass(200)
+    expect(reads).toEqual(['list!'])
+
+    await rested()
+    rereads.back()
+    mark('claims', { n: 1500 })
+    await page.pass(2400)
+    expect(reads).toEqual(['list!'])
+  })
+
   test('reads nothing, however long, and what is overdue at once when it is shown', async () => {
     show('list', ['claims'])
     show('other', ['orders'])

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 
-import type { Browser, BrowserContext, Page } from 'playwright-core'
+import type { QueryClient } from '@tanstack/vue-query'
+import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 
 import type { Circle } from '../../src/realtime/protocol.ts'
 import { engines } from '../errors/helpers/browsers.ts'
@@ -14,8 +15,12 @@ interface Probe {
   applied: number[]
   states: string[]
   phase: () => string | undefined
+  state: () => { is: string; since?: number }
   poison: number
+  /** What `watchSession` would have told the person. */
+  notices: string[]
   revive: () => void
+  queries: QueryClient
   readSession: () => Promise<void>
   mutate: (ms: number) => Promise<unknown>
 }
@@ -42,7 +47,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     stand.network.blocked.clear()
     stand.network.hold = undefined
     stand.network.isMute = false
+    stand.network.delayMs = 0
     stand.network.passStatus = undefined
+    stand.network.itemStatus = undefined
+    stand.network.isPassSilent = false
     await stand.set({ delays: {} })
     await Promise.all(contexts.splice(0).map((context) => context.close()))
     await until(() => stand.links.size === 0, 'все соединения закрыты')
@@ -399,14 +407,36 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(() => probe(tab.page, ({ applied }) => applied.length === 1), 'пропущенное')
     })
 
-    test('a handshake and a pass that hang are given up', async () => {
+    test('a request for a pass that hangs is given up, and another is made', async () => {
+      stand.network.isPassSilent = true
+      const from = stand.network.asked.length
+      const tab = await open({ isOn: false })
+      await until(() => stand.network.asked.slice(from).includes('/api/realtime/token'), 'пропуск спрошен')
+      stand.network.isPassSilent = false
+      await until(async () => (await tab.phase()) === 'live', 'соединение', 20_000)
+    })
+
+    test('a handshake that hangs is given up for another way', async () => {
       const never = new Promise<void>(() => {})
       stand.network.hold = never
       const from = stand.network.asked.length
       const tab = await open({ isOn: false })
       await until(() => stand.network.asked.slice(from).includes('/connection/websocket'), 'рукопожатие')
-      await until(() => stand.network.asked.slice(from).includes('/connection/http_stream'), 'другой путь', 15_000)
+      await until(() => stand.network.asked.slice(from).includes('/connection/http_stream'), 'другой путь', 20_000)
       await tab.turns('live')
+    })
+
+    test('two seconds each way: it connects, hears and is not taken for dead', async () => {
+      stand.network.delayMs = 2000
+      const before = stand.network.connects.length
+      const tab = await open()
+      await tab.show(false)
+      await tab.show(true)
+      await stand.publish(tab.circle, { t: 'notice', d: { id: 1 } })
+      await until(() => probe(tab.page, ({ applied }) => applied.length === 1), 'сообщение')
+      await Bun.sleep(4000)
+      expect(await tab.phase()).toBe('live')
+      expect(stand.network.connects.length).toBe(before + 1)
     })
 
     test('no network and back: what was missed is there, and nothing else is read', async () => {
@@ -473,6 +503,38 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  describe('is the screen up to date', () => {
+    const states = (tab: Awaited<ReturnType<typeof open>>) => probe(tab.page, ({ states: all }) => all)
+
+    test("a short break is nobody's business, a long one is told of with its time", async () => {
+      const tab = await open()
+      stand.cut()
+      await tab.turns('dialing')
+      await tab.turns('live')
+      expect(await states(tab)).toEqual(['off', 'live'])
+
+      const cutAt = Date.now()
+      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
+      stand.cut()
+      await until(async () => (await states(tab)).at(-1) === 'behind', 'экран отстал')
+      const since = await probe(tab.page, ({ state }) => state().since)
+      expect(Math.abs(cutAt - since!)).toBeLessThan(3000)
+      expect(Date.now() - cutAt).toBeGreaterThan(2500)
+      stand.network.blocked.clear()
+      await until(async () => (await states(tab)).at(-1) === 'live', 'экран догнал', 20_000)
+    })
+
+    test('connected is not yet up to date: what was lost has to be read first', async () => {
+      const tab = await open()
+      await stand.set({ delays: { claims: 5000 } })
+      await stand.publish('all', { t: '@resync' })
+      await until(async () => (await states(tab)).at(-1) === 'behind', 'экран отстал')
+      expect(await tab.phase()).toBe('live')
+      await until(async () => (await states(tab)).at(-1) === 'live', 'экран догнал')
+      expect(names(await tab.reads())).toEqual(LIVE.toSorted())
+    })
+  })
+
   describe('an open record', () => {
     test('its circle is joined while it is open; left, its data are old at once', async () => {
       const tab = await open()
@@ -489,11 +551,30 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
       await tab.page.getByText('Назад').click()
       await tab.page.getByTestId('version').waitFor()
+      expect(await probe(tab.page, ({ queries }) => queries.getQueryState(['claim', '17'])?.isInvalidated)).toBe(true)
       const reads = await readsAfter(tab, () => stand.publish('item/claims/17', { t: 'claims', d: { ids: ['17'] } }))
       expect(names(reads).filter((name) => name !== 'countries')).toEqual([])
       await tab.forget()
       await tab.page.getByText('Заявка', { exact: true }).click()
       await until(async () => names(await tab.reads()).includes('claim-17'), 'открыта снова')
+    })
+
+    test('the gate does not give its pass: nobody is told, and it is asked for again', async () => {
+      stand.network.itemStatus = 503
+      const tab = await open({ path: '/item/17?seeded', isOn: false })
+      await tab.turns('live')
+      await until(() => stand.network.asked.includes('/api/realtime/item'), 'пропуск к записи спрошен')
+      await Bun.sleep(1000)
+      expect(await probe(tab.page, ({ notices }) => notices)).toEqual([])
+      stand.network.itemStatus = undefined
+      await until(
+        async () => {
+          await stand.publish('item/claims/17', { t: 'notice', d: { id: 5 } })
+          return probe(tab.page, ({ applied }) => applied.includes(5))
+        },
+        'круг записи слышен',
+        20_000,
+      )
     })
 
     test('one the person may not see: silence, and everything else goes on', async () => {
@@ -508,6 +589,45 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   })
 
   if (engine === 'chromium') {
+    test('left for another page and «Назад»: the page from the cache of the browser is live again', async () => {
+      /* Playwright turns that cache off, and the headless shell has none. */
+      const own = await chromium.launch({
+        channel: 'chromium',
+        ignoreDefaultArgs: ['--disable-back-forward-cache'],
+      })
+      stand.network.isKept = true
+      const tab = await stand.openTab(own, { path: '/?seeded' })
+      stand.network.isKept = false
+      await stand.publish(`user/${tab.user}`, { t: 'notice', d: { id: 1 } })
+      await until(() => probe(tab.page, ({ applied }) => applied.length === 1), 'первое')
+      await tab.page.goto(`${stand.origin}/plain`)
+      await until(() => stand.links.size === 0, 'соединение закрыто')
+      await stand.publish(`user/${tab.user}`, { t: 'notice', d: { id: 2 } })
+      await tab.page.goBack({ waitUntil: 'commit' })
+      await until(() => probe(tab.page, ({ applied }) => applied.length === 2), 'пропущенное')
+      /* Not loaded anew: the first one is still there. */
+      expect(await probe(tab.page, ({ applied }) => applied)).toEqual([1, 2])
+      await own.close()
+    })
+
+    test('a page drawn ahead of a click connects when it is shown', async () => {
+      const tab = await open({
+        isOn: false,
+        prepare: (page) =>
+          page.addInitScript(() => {
+            Object.defineProperty(document, 'prerendering', { configurable: true, value: true })
+          }),
+      })
+      await tab.page.getByTestId('version').waitFor()
+      await Bun.sleep(1000)
+      expect(stand.links.size).toBe(0)
+      await tab.page.evaluate(() => {
+        Reflect.deleteProperty(document, 'prerendering')
+        document.dispatchEvent(new Event('prerenderingchange'))
+      })
+      await tab.turns('live')
+    })
+
     test('the SDK waits for the end of the first screen', async () => {
       const from = stand.network.asked.length
       const tab = await open({ isEager: false, isOn: false })

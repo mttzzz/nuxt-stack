@@ -59,11 +59,19 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
     hold: undefined as Promise<void> | undefined,
     /** Nothing passes, and nobody is told: a socket that has died in a sleep. */
     isMute: false,
+    /** The page may lie in the cache of the browser: to a person who has signed in it goes with `no-store`. */
+    isKept: false,
+    /** One way, for every frame: a phone on the edge of its network. */
+    delayMs: 0,
     connects: [] as Connect[],
     /** Requests by path, those to the portal too. */
     asked: [] as string[],
     /** The answer of the portal to the pass. */
     passStatus: undefined as number | undefined,
+    /** The same for the pass of a record alone. */
+    itemStatus: undefined as number | undefined,
+    /** The request for a pass hangs. */
+    isPassSilent: false,
     /** Sizes of the frames that went to the tab. */
     frames: [] as number[],
   }
@@ -74,8 +82,10 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
     async fetch(request, server) {
       const url = new URL(request.url)
       network.asked.push(url.pathname)
-      if (network.passStatus !== undefined && url.pathname.startsWith('/api/realtime/')) {
-        return Response.json({ message: 'нет' }, { status: network.passStatus })
+      if (url.pathname.startsWith('/api/realtime/')) {
+        if (network.isPassSilent) return new Promise<Response>(() => {})
+        const status = network.passStatus ?? (url.pathname.endsWith('/item') ? network.itemStatus : undefined)
+        if (status !== undefined) return Response.json({ message: 'нет' }, { status })
       }
       const isLive = url.pathname.startsWith('/connection/')
       if (isLive && network.blocked.has(url.pathname.split('/')[2]!)) return new Response(null, { status: 403 })
@@ -95,7 +105,10 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
         redirect: 'manual',
         signal: request.signal,
       }).catch(() => undefined)
-      return answer ? new Response(answer.body, answer) : new Response(null, { status: 502 })
+      if (!answer) return new Response(null, { status: 502 })
+      const response = new Response(answer.body, answer)
+      if (network.isKept) response.headers.delete('cache-control')
+      return response
     },
     websocket: {
       open(socket) {
@@ -107,7 +120,8 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
         upstream.addEventListener('message', ({ data }) => {
           if (network.isMute) return
           network.frames.push(String(data).length)
-          socket.send(String(data))
+          if (network.delayMs > 0) setTimeout(() => socket.send(String(data)), network.delayMs)
+          else socket.send(String(data))
         })
         upstream.addEventListener('close', ({ code, reason }) => {
           if (!network.isMute) socket.close(code === 1006 ? 1012 : code, reason)
@@ -121,8 +135,12 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
           if (connect) network.connects.push({ token: connect.token ?? '', isRecovering: connect.subs !== undefined })
         }
         const { upstream, early } = socket.data
-        if (upstream.readyState === WebSocket.OPEN) upstream.send(message)
-        else early.push(message)
+        const send = (): void => {
+          if (upstream.readyState === WebSocket.OPEN) upstream.send(message)
+          else early.push(message)
+        }
+        if (network.delayMs > 0) setTimeout(send, network.delayMs)
+        else send()
       },
       close(socket) {
         links.delete(socket)

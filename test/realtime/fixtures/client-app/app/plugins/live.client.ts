@@ -1,4 +1,4 @@
-import { provideAccess, type SessionStore } from '@mttzzz/nuxt-stack/access/client'
+import { provideAccess, type SessionStore, watchSession } from '@mttzzz/nuxt-stack/access/client'
 import { createQueryClient } from '@mttzzz/nuxt-stack/query'
 import {
   provideRealtime,
@@ -17,8 +17,10 @@ import type { Topics } from '../../shared/topics'
 const probe = {
   applied: [] as number[],
   states: [] as string[],
+  notices: [] as string[],
   phase: () => realtimeSteps().at(-1)?.phase,
   steps: realtimeSteps,
+  state: () => useRealtimeState().value,
   /** One of the messages the handler of the project cannot stand. */
   poison: 0,
   revive: reviveRealtime,
@@ -42,6 +44,7 @@ const session = shallowRef<SessionStore>({
 
 export default defineNuxtPlugin((nuxtApp) => {
   provideAccess({ session, abilities: {} })
+  watchSession({ unavailable: (kind) => probe.notices.push(kind), ended: () => {} })
   /* The rules of a project that trusts nothing: whatever is not proven fresh is read at every occasion. */
   const queryClient = createQueryClient({ staleTime: 0, refetchOnReturn: true, retries: 0 })
   nuxtApp.vueApp.use(VueQueryPlugin, { queryClient })

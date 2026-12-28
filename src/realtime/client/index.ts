@@ -197,7 +197,7 @@ export function provideRealtime<Topics extends object = object>(
       clearTimeout(grace)
       grace = undefined
       behindSince = undefined
-      state.value = { is: 'live' }
+      if (state.value.is !== 'live') state.value = { is: 'live' }
       return
     }
     const since = (behindSince ??= phase === 'live' ? CLOCK.now() : (connection?.heardAt() ?? CLOCK.now()))
