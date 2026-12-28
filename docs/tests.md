@@ -151,6 +151,8 @@ beforeAll(truncateAll)
 - If the `drizzle` directory or a file from `migrate` changed, the stand restarts with migrations applied, without a build. If migrations are kept somewhere else, name the directory in
   `buildInputs`: the stand will notice it too, but at the cost of a build.
 - The news of `stack.voice` in `changelog` are a source like the rest; a folder of another name goes into `buildInputs`.
+- With `server/realtime.ts` the stand has real live messages: the gate and Centrifugo start with its server and go down with it, by `test:down` after a killed run
+  too. See [live data](realtime.md#tests-and-nuxt-dev).
 - If the build, the migrations or the server failed, `assertReady()` refuses with the exit code and the end of the log, once per run: after that, a line pointing to
   `.tmp/test-stack/server.log`, which has the whole log.
 - The run probes the lane's Postgres and Redis before the build and waits 15 seconds. It waits up to three minutes for the neighbors from `readiness`: a service may become ready only

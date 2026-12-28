@@ -14,19 +14,26 @@ const peers = [...new Set(Object.keys(manifest.peerDependencies).map((name) => n
   (name) => !INSTALLED.has(name),
 )
 
-let dir: string | undefined
+const projects: string[] = []
 afterAll(async () => {
-  if (dir) await removeFixture(dir)
+  await Promise.all(projects.map((dir) => removeFixture(dir)))
 })
 
-/* The files of a project that the examples of one page of the docs make. A block nobody knows fails the test: a new example gets its
+const read = (path: string): Promise<string> => Bun.file(join(REPO, path)).text()
+
+const blocksOf = (docs: string): { lang: string; code: string }[] =>
+  Array.from(
+    docs.matchAll(/^```(?<lang>ts|vue)\n(?<code>.*?)^```$/gmsu),
+    ({ groups }) => groups as { lang: string; code: string },
+  )
+
+/* The files of a project that the examples of `docs/profile.md` make. A block nobody knows fails the test: a new example gets its
    place here. */
-function filesOf(docs: string): Record<string, string> {
+function filesOfProfile(docs: string): Record<string, string> {
   const files: Record<string, string> = {}
   let page = ''
   let devices = ''
-  for (const { groups } of docs.matchAll(/^```(?<lang>ts|vue)\n(?<code>.*?)^```$/gmsu)) {
-    const { lang, code } = groups as { lang: string; code: string }
+  for (const { lang, code } of blocksOf(docs)) {
     const script = /<script setup lang="ts">\n(?<body>.*?)<\/script>/su.exec(code)?.groups!['body']
     if (script !== undefined) page = script
     /* A template alone and the config line: nothing to check against types. */
@@ -55,25 +62,52 @@ ${code}}
   return files
 }
 
-async function run(...args: string[]): Promise<string> {
-  const child = Bun.spawn(['bun', ...args], { cwd: dir!, stdout: 'pipe', stderr: 'pipe' })
-  const [stdout, stderr, code] = await Promise.all([
-    Bun.readableStreamToText(child.stdout),
-    Bun.readableStreamToText(child.stderr),
-    child.exited,
-  ])
-  return code === 0 ? '' : `code ${code}\n${stdout}${stderr}`
+/* The pages of live data give each example as a whole file, named in its first line: the config of the project is one of them. */
+function filesByName(docs: string): Record<string, string> {
+  const files: Record<string, string> = {}
+  for (const { code } of blocksOf(docs)) {
+    const path = /^\/\/ (?<path>\S+\.ts)\n/u.exec(code)?.groups!['path']
+    if (path === undefined) throw new Error(`an example of the docs without the name of its file:\n${code}`)
+    if (path in files) throw new Error(`a second example of ${path}, one of the two would go unchecked:\n${code}`)
+    files[path] = code
+  }
+  return files
+}
+
+/** Writes the files into the fixture and answers what the type check of each TypeScript project says: nothing when all is well. */
+async function check(fixture: string, files: Record<string, string>, configs: readonly string[]): Promise<string> {
+  const dir = await installFixture({
+    fixture: join(import.meta.dir, 'fixtures', fixture),
+    project: ['@types', 'typescript', ...peers],
+  })
+  projects.push(dir)
+  await Promise.all(Object.entries(files).map(([path, text]) => Bun.write(join(dir, path), text)))
+
+  async function run(...args: string[]): Promise<string> {
+    const child = Bun.spawn(['bun', ...args], { cwd: dir, stdout: 'pipe', stderr: 'pipe' })
+    const [stdout, stderr, code] = await Promise.all([
+      Bun.readableStreamToText(child.stdout),
+      Bun.readableStreamToText(child.stderr),
+      child.exited,
+    ])
+    return code === 0 ? '' : `code ${code}\n${stdout}${stderr}`
+  }
+
+  const said = [await run('--bun', 'node_modules/nuxt/bin/nuxt.mjs', 'prepare')]
+  /* One heavy check at a time. */
+  for (const config of configs) said.push(await run('check', '-p', config))
+  return said.join('')
 }
 
 test('the examples of docs/profile.md type-check in a project', async () => {
-  dir = await installFixture({
-    fixture: join(import.meta.dir, 'fixtures/docs'),
-    project: ['@types', 'typescript', ...peers],
-  })
-  const files = filesOf(await Bun.file(join(REPO, 'docs/profile.md')).text())
-  await Promise.all(Object.entries(files).map(([path, text]) => Bun.write(join(dir!, path), text)))
-  expect(await run('--bun', 'node_modules/nuxt/bin/nuxt.mjs', 'prepare')).toBe('')
-  for (const name of ['app', 'server']) {
-    expect(await run('check', '-p', `.nuxt/tsconfig.${name}.json`)).toBe('')
-  }
+  const files = filesOfProfile(await read('docs/profile.md'))
+  expect(await check('docs', files, ['.nuxt/tsconfig.app.json', '.nuxt/tsconfig.server.json'])).toBe('')
+})
+
+test('the examples of docs/realtime.md and docs/realtime-gate.md type-check in a project', async () => {
+  const pages = await Promise.all([read('docs/realtime.md'), read('docs/realtime-gate.md')])
+  const files = filesByName(pages.join('\n'))
+  const configs = ['app', 'server', 'shared', 'node'].map((name) => `.nuxt/tsconfig.${name}.json`)
+  /* `scripts/` and `test/` are in none of Nuxt's. */
+  expect(await check('realtime-docs', files, [...configs, 'tsconfig.scripts.json'])).toBe('')
 })
