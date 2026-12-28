@@ -265,6 +265,32 @@ describe('the edges', () => {
     expect(at('b').height).toBe(100)
   })
 
+  test('two columns: short tiles stay under the head, the chat beside them takes the rest', () => {
+    const wide = gridOf(920, 3)
+    const tile = (id: string, regular: number): Measured => ({
+      id,
+      regular,
+      wide: regular,
+      compact: regular,
+      isRoomy: false,
+      isWide: false,
+    })
+    const heights: Record<string, number> = { [PERSON]: 126, a: 166, b: 168, [CHAT]: 274 }
+    const heightOf = (id: string): number => heights[id]!
+    const of = pack({
+      person: { regular: 126, wide: 126 },
+      chat: 274,
+      hero: undefined,
+      tiles: [tile('a', 166), tile('b', 168)],
+      isLed: false,
+      grid: wide,
+    })
+    const { places } = placesOf(of, wide, heightOf, floorsOf(of, wide, heightOf))
+    expect(of.side).toEqual([CHAT])
+    expect(endOf(places.get(CHAT)!)).toBe(endOf(places.get('b')!))
+    expect(places.get('b')!.height).toBe(168)
+  })
+
   test('the head has no edge, and a chat with no tile beside it keeps its own height or goes to the end of the head', () => {
     const short = place(layout([], [CHAT]), { [PERSON]: 134, [CHAT]: 274 })
     expect([short(PERSON).height, short(CHAT).height]).toEqual([134, 274])

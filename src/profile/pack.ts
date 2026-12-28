@@ -75,6 +75,8 @@ export interface Layout {
   side: string[] | undefined
 }
 
+/* The chat fills this much below it with more of the conversation: a column it leads may be that much shorter for nothing. */
+const CHAT_ROOM = 120
 /* More tiles than this are not tried in every way: the rest go where it is lowest. */
 const TRIED = 9
 
@@ -91,6 +93,8 @@ interface Search {
   starts: readonly number[]
   gap: number
   heightOf: (tile: Measured) => number
+  /** How much shorter the last column may be without a loss. */
+  spare?: number
   /** The first two columns may be one wide column. */
   isPair?: boolean
   isLed?: boolean
@@ -98,7 +102,7 @@ interface Search {
 
 function best(
   tiles: readonly Measured[],
-  { starts, gap, heightOf, isPair = false, isLed = false }: Search,
+  { starts, gap, heightOf, spare = 0, isPair = false, isLed = false }: Search,
 ): Found | undefined {
   const count = Math.min(tiles.length, TRIED)
   const columns = starts.length
@@ -138,7 +142,10 @@ function best(
     }
     /* Squares: the room left under the columns is the same however the tiles stand, what differs is how evenly it is shared. */
     let squares = 0
-    for (const sum of sums) squares += (height - (sum - gap)) ** 2
+    for (let column = 0; column < columns; column += 1) {
+      const short = height - (sums[column]! - gap)
+      squares += Math.max(0, short - (column === columns - 1 ? spare : 0)) ** 2
+    }
     const empty = Math.sqrt(squares / columns) / height
     /* The earlier a tile in the order, the more its distance from the top left costs. */
     let cost = empty
@@ -220,6 +227,7 @@ export function pack({
     starts: most === 3 ? [under, under, beside] : [under, beside],
     gap,
     heightOf: ({ regular }) => regular,
+    spare: chat === undefined ? 0 : CHAT_ROOM,
     isPair: most === 3,
     isLed,
   })
