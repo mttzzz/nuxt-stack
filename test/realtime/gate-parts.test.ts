@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
 import { cp, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { createGate } from '../../src/realtime/gate/gate.ts'
 import { createLimits } from '../../src/realtime/gate/limits.ts'
 import { readSettings } from '../../src/realtime/gate/settings.ts'
 
@@ -95,6 +96,38 @@ describe('what Valkey has to keep', () => {
     const answers = ['a', 'b', 'c', 'd', 'e'].map((portal) => limits.keep(portal, messages(2000)))
     expect(answers).toEqual([true, true, true, true, false])
   })
+})
+
+test('a move that was not carried out whole ends in a disconnection', async () => {
+  const commands: Record<string, object>[] = []
+  using centrifugo = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const { commands: asked } = await request.json()
+      commands.push(...asked)
+      return Response.json({
+        replies: asked.map((command: object) => ('subscribe' in command ? { error: { code: 102, message: '' } } : {})),
+      })
+    },
+  })
+  const error = spyOn(console, 'error').mockImplementation(() => {})
+  const gate = createGate(readSettings({ ...env, GATE_CENTRIFUGO_URL: centrifugo.url.href }))
+  const answer = await gate.answer(
+    new Request('http://gate/v1/move', {
+      method: 'POST',
+      headers: { authorization: 'Bearer one' },
+      body: JSON.stringify({ user: '1', join: ['group/a'], leave: ['group/b'] }),
+    }),
+  )
+  error.mockRestore()
+  expect(answer.status).toBe(200)
+  /* The new before the old, and at the end back with a new pass. */
+  expect(commands.map((command) => Object.keys(command)[0])).toEqual([
+    'subscribe',
+    'unsubscribe',
+    'broadcast',
+    'disconnect',
+  ])
 })
 
 test('the gate is built into one file where nothing is installed, and starts from it', async () => {

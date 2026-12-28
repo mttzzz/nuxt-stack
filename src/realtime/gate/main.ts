@@ -13,6 +13,8 @@ let isLeaving = false
 
 const server = Bun.serve({
   port: settings.port,
+  /* The longest there is: a portal keeps its connections, and one closed under a call would lose it. */
+  idleTimeout: 255,
   /* Above the limit of the gate itself: Bun refuses without a word. */
   maxRequestBodySize: 8 * 1024 * 1024,
   routes: {
