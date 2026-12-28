@@ -234,9 +234,9 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
 | `'changes with a release'` | never: a sentence says why the query is not live           |
 | with `every: 300` beside   | the same, but not more often than once in 300 s            |
 
-- **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old until a reload:
-  while the connection is on and nothing was missed, a live query is read for no other reason, not on return to the tab, not when its page is opened again. Its
-  `staleTime` and `refetchOnReturn` hold only without a connection; `refetchOnMount: 'always'` and `staleTime: 'static'` stay.
+- **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old on the screen:
+  while the connection is on and nothing was missed, a live query is read for no other reason. Only data older than ten minutes are asked for anew on return to the
+  tab or when the page is opened again. Its `staleTime` and `refetchOnReturn` hold without a connection; `refetchOnMount: 'always'` and `staleTime: 'static'` stay.
 - Copy a row into a form when it opens (`useEditForm`), never `v-model` on query data: the next read replaces it.
 
 **When it is read again:** at once after a quiet time. Under a stream of changes a query rests between two reads as long as the pod says with each answer

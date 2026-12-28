@@ -1,5 +1,8 @@
 /* WHILE THE CONNECTION IS ON AND NOTHING WAS MISSED, the data of a live query are fresh until a mark says otherwise: a return to the tab,
-   a page opened again, the network that is back read nothing. Without the connection the rules of the project hold as they are. */
+   a page opened again, the network that is back read nothing. Without the connection the rules of the project hold as they are.
+
+   Not for ever: a table that `live` has forgotten sends no mark, and what is older than ten minutes is asked for at the next such moment. An
+   answer that is still the same comes back empty. */
 
 import type { Query, QueryClient, QueryObserverOptions } from '@tanstack/vue-query'
 
@@ -14,6 +17,8 @@ export interface Trust {
   isReturning: () => boolean
 }
 
+const TRUSTED_MS = 10 * 60_000
+
 type Decision = QueryObserverOptions['refetchOnWindowFocus']
 type StaleTime = QueryObserverOptions['staleTime']
 
@@ -27,7 +32,7 @@ export function trustConnection(client: QueryClient, { isSure, isComing, isRetur
   function whenReturned(decision: Decision, staleTime: StaleTime, isAwaited: () => boolean) {
     const decide = (query: Query) => (typeof decision === 'function' ? decision(query) : decision)
     return (query: Query): ReturnType<typeof decide> => {
-      if (isSure(query)) return false
+      if (isSure(query)) return query.isStaleByTime(TRUSTED_MS) && decide(query)
       if (!isAwaited()) return decide(query)
       postponed.set(query, () => {
         const answer = decide(query) ?? true
@@ -49,7 +54,10 @@ export function trustConnection(client: QueryClient, { isSure, isComing, isRetur
     const { staleTime } = full
     if (!isLive(full.meta) || staleTime === 'static') return full
     return Object.assign(full, {
-      staleTime: (query: Query) => (isSure(query) ? Number.POSITIVE_INFINITY : (staleTimeOf(staleTime, query) ?? 0)),
+      staleTime(query: Query) {
+        const own = staleTimeOf(staleTime, query) ?? 0
+        return isSure(query) && own !== 'static' ? Math.max(own, TRUSTED_MS) : own
+      },
       refetchOnWindowFocus: whenReturned(full.refetchOnWindowFocus, staleTime, isComing),
       refetchOnReconnect: whenReturned(full.refetchOnReconnect, staleTime, isReturning),
     })
