@@ -201,6 +201,7 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
       if (query.state.fetchStatus !== 'idle') owe(query)
     }
     if (due.size > 0) readAgain(client, due)
+    if (owed.size > 0) changed()
     arm()
   }
 

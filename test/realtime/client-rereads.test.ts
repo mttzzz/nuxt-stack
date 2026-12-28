@@ -12,12 +12,15 @@ let page: ReturnType<typeof startPage>
 let client: QueryClient
 let rereads: Rereads
 let reads: string[]
+/** What was known each time the state of the screen was said to have changed. */
+let told: boolean[]
 const stops: (() => void)[] = []
 
 beforeEach(() => {
   page = startPage()
   client = createQueryClient({ staleTime: Number.POSITIVE_INFINITY, refetchOnReturn: false, retries: 0 })
-  rereads = createRereads(client, page.clock)
+  told = []
+  rereads = createRereads(client, page.clock, () => told.push(rereads.isBehind()))
   reads = []
 })
 afterEach(() => {
@@ -249,7 +252,9 @@ describe('is the screen behind?', () => {
     void client.refetchQueries({ queryKey: ['list'] })
     await page.pass(500)
     mark('claims')
-    await page.pass(1700)
+    await page.pass(1000)
+    expect(told).toEqual([true])
+    await page.pass(700)
     expect(reads).toEqual(['list', 'list!'])
     expect(rereads.isBehind()).toBe(true)
     await page.pass(2000)

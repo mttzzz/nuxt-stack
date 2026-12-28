@@ -465,11 +465,15 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('the network is back after the page has stopped waiting for it: nothing is read twice', async () => {
       const tab = await open()
+      /* Offline as played in WebKit lets sockets through. */
+      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
       await tab.context.setOffline(true)
+      stand.cut()
       await tab.turns('dialing')
       await stand.publish('group/team', { t: 'claims' })
       await Bun.sleep(3500)
       await tab.forget()
+      stand.network.blocked.clear()
       await tab.context.setOffline(false)
       await tab.turns('live')
       await Bun.sleep(1500)
