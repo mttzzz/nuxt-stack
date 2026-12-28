@@ -11,6 +11,7 @@ import type { DeployGuardOptions } from './deploy-guard/types.ts'
 import { setupFetch } from './errors/setup.ts'
 import { type OpenPages, setupOpenPages } from './open-pages/setup.ts'
 import { setupReadNotice } from './query/setup.ts'
+import { setupRealtime } from './realtime/setup.ts'
 import { setupSentry } from './sentry/setup.ts'
 import type { PublicSentryConfig, SentryOptions } from './sentry/types.ts'
 import { setupBootCheck } from './server/boot-check.ts'
@@ -65,6 +66,8 @@ export interface ModuleOptions {
   avatars?: boolean
   /** A person connects their own Telegram: needs `server/telegram.ts` with `defineTelegramLink`. See `docs/telegram.md`. */
   telegram?: boolean
+  /** Live messages through the gate in front of Centrifugo: needs `server/realtime.ts` with `defineRealtime`. See `docs/realtime.md`. */
+  realtime?: boolean
   /** The styles of `/profile/board`, the one page of a person. See `docs/profile.md`. */
   profile?: boolean
 }
@@ -121,6 +124,7 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.voice) setupVoice(options.voice, options.sentry ? options.sentry.project : undefined, nuxt)
     if (options.avatars) setupAvatars(nuxt)
     if (options.telegram) setupTelegram(nuxt)
+    if (options.realtime) setupRealtime(nuxt)
   },
 })
 

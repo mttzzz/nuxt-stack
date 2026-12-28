@@ -14,6 +14,8 @@ import { defineAuthenticatedEventHandler, defineSessionPlugin } from '../../src/
 import { defineAvatars } from '../../src/avatars/index.ts'
 import { avatarsSchema } from '../../src/avatars/migrate.ts'
 import { ROUTES as AVATAR_ROUTES } from '../../src/avatars/route-table.ts'
+import { defineRealtime } from '../../src/realtime/index.ts'
+import { REALTIME_ROUTE, ROUTES as REALTIME_ROUTES } from '../../src/realtime/route-table.ts'
 import { createStorage } from '../../src/storage/index.ts'
 import { defineTelegramLink } from '../../src/telegram/link/index.ts'
 import { telegramSchema } from '../../src/telegram/link/migrate.ts'
@@ -26,7 +28,7 @@ import { defineVoice } from '../../src/voice/server.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 import { redirectBotApi, startBotApi } from '../telegram/fake-bot-api.ts'
 
-/* A PORTAL WITH THE PACKAGE'S PARTS: the real routes of `/avatars` and `/voice` over their real tables. The table is given the people and the
+/* A PORTAL WITH THE PACKAGE'S PARTS: the real routes of `/avatars`, `/realtime`, `/telegram/link` and `/voice` over their real tables. The table is given the people and the
    records of people, and nothing about a single route. */
 
 setDefaultTimeout(60_000)
@@ -141,7 +143,9 @@ function createPortal({ mayEdit = PICTURES }: Portal = {}): H3 {
     ),
   })
   const telegram = defineTelegramLink({ db, bot: () => ({ token: 'token-of-a-test', name: 'my_portal_bot' }) })
+  const realtime = defineRealtime({ items: { client: (user, id) => id === user.id } })
   const app = new H3({ silent: true })
+  for (const [method, path, name] of REALTIME_ROUTES) app.on(method, REALTIME_ROUTE + path, realtime.routes[name])
   for (const [method, path, name] of AVATAR_ROUTES) app.on(method, `/api/avatars${path}`, avatars.routes[name])
   for (const [method, path, name] of TELEGRAM_ROUTES) app.on(method, `/api/telegram/link${path}`, telegram.routes[name])
   for (const [method, path, name] of VOICE_ROUTES) app.on(method, `/api/voice${path}`, voice.routes[name])
@@ -191,6 +195,7 @@ test('every route of the parts is called with nothing written about it, and noth
   const table = await tableOf(createPortal())
   expect(table.split('\n').filter((line) => / — .*(?:not checked|not described|no valid request)/u.test(line))).toEqual(
     [
+      'POST /api/realtime/item — not checked: whose records may be joined is said by `items` of the project: a body of its own in `bodies`, and a test of the rule',
       'POST /api/telegram/link/webhook — not checked: Telegram alone calls it, with a secret header: the tests of `/telegram/link` cover it',
       'PUT /api/voice/relay — not checked: takes only an upload its caller has just got a ticket for: the tests of `/voice` cover it',
     ],
@@ -203,13 +208,15 @@ test('every route of the parts is called with nothing written about it, and noth
       (select array_agg(version) from nuxt_stack_voice.announcements where ended_at is null) as open`
   expect(left).toEqual({ pictures: 0, messages: 0, chats: 0, open: ['2030.01.01-1'] })
   expect(table).toMatchInlineSnapshot(`
-    "Endpoints 28, not checked 2, without a valid request 0, fields not described 0
+    "Endpoints 30, not checked 3, without a valid request 0, fields not described 0
 
     GET /api/avatars/:file — own: member, support, team, admin
     DELETE /api/avatars/mine — open: member, support, team, admin
     PUT /api/avatars/mine — open: member, support, team, admin
     DELETE /api/avatars/of/:owner — own: team, admin; foreign: team, admin; an administrator: admin
     PUT /api/avatars/of/:owner — own: team, admin; foreign: team, admin; an administrator: admin
+    POST /api/realtime/item — not checked: whose records may be joined is said by \`items\` of the project: a body of its own in \`bodies\`, and a test of the rule
+    GET /api/realtime/token — open: member, support, team, admin
     DELETE /api/telegram/link — open: member, support, team, admin
     GET /api/telegram/link — open: member, support, team, admin
     POST /api/telegram/link/invite — open: member, support, team, admin

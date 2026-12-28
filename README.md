@@ -40,6 +40,7 @@ The rest are only for what you connect:
 | `/lists`                                                                                                     | `drizzle-orm`, `zod`                      |
 | `/sessions`, `/operations`                                                                                   | `drizzle-orm`                             |
 | `/checks`, `/flows`, `/uploads`                                                                              | `drizzle-orm`                             |
+| `/realtime/changes`, `/realtime/changes/migrate`                                                             | `drizzle-orm`                             |
 | `/avatars`, `/avatars/migrate`                                                                               | `drizzle-orm`                             |
 | `/telegram/link`, `/telegram/link/migrate`                                                                   | `drizzle-orm`                             |
 | `/telegram/client`                                                                                           | `@tanstack/vue-query`                     |

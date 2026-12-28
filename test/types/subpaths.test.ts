@@ -61,7 +61,8 @@ const SHARED = new Set([
 const subpaths = Object.keys(manifest.exports).filter(
   (name) => !['.', './package.json'].includes(name) && !name.endsWith('.css'),
 )
-const isTest = (name: string): boolean => name.startsWith('./test/') || name.startsWith('./cli/')
+/* The gate is a program of its own, and its kit runs beside a portal, not in it. */
+const isTest = (name: string): boolean => /^\.\/(?:test|cli|realtime\/gate)(?:\/|$)/u.test(name)
 const browserOnly = new Set(BROWSER.filter((name) => !SHARED.has(name)))
 /* A TypeScript project, a file it sees, and the subpaths in it. */
 const places: [name: string, file: string, names: string[]][] = [

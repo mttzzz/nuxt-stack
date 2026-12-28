@@ -1,0 +1,73 @@
+{
+  "log": { "level": "info" },
+  "http_server": { "port": 8000, "internal_port": "9000" },
+  "health": { "enabled": true },
+  "prometheus": { "enabled": true },
+  "usage_stats": { "disabled": true },
+  "shutdown": { "timeout": "20s" },
+  "engine": {
+    "type": "redis",
+    "redis": {
+      "prefix": "realtime",
+      "startup_wait_timeout": "1m",
+      "detect_lost_writes": true
+    }
+  },
+  "client": {
+    "token": { "issuer": "realtime-gate", "audience": "centrifugo" },
+    "disallow_anonymous_connection_tokens": true,
+    "stale_close_delay": "5s",
+    "channel_limit": 256,
+    "connection_limit": 5000,
+    "user_connection_limit": 20,
+    "connection_rate_limit": 1000,
+    "rate_limit": {
+      "action": "disconnect",
+      "client_command": {
+        "enabled": true,
+        "total": {
+          "enabled": true,
+          "buckets": [
+            { "interval": "1s", "rate": 100 },
+            { "interval": "1m", "rate": 600 }
+          ]
+        }
+      }
+    }
+  },
+  "http_stream": { "enabled": true },
+  "sse": { "enabled": true },
+  "emulation": { "handler_prefix": "/connection/emulation" },
+  "channel": {
+    "history_meta_ttl": "24h",
+    "history_meta_ttl_initial": "1h",
+    "namespaces": [
+      {
+        "name": "all",
+        "history_size": 100,
+        "history_ttl": "300s",
+        "force_recovery": true
+      },
+      {
+        "name": "user",
+        "history_size": 100,
+        "history_ttl": "300s",
+        "force_recovery": true
+      },
+      {
+        "name": "session",
+        "history_size": 100,
+        "history_ttl": "300s",
+        "force_recovery": true
+      },
+      {
+        "name": "group",
+        "history_size": 100,
+        "history_ttl": "300s",
+        "force_recovery": true
+      },
+      { "name": "item" },
+      { "name": "visit" }
+    ]
+  }
+}
