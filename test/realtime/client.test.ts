@@ -33,6 +33,9 @@ beforeAll(async () => {
 }, 180_000)
 afterAll(() => stand?.stop())
 
+/** Two passes of one second may be the same text: from now on a new one is told from the former. */
+const nextSecond = (): Promise<void> => Bun.sleep(1010 - (Date.now() % 1000))
+
 const LIVE = ['claims', 'user', 'shifts', 'notices']
 const names = (reads: { name: string }[]): string[] => reads.map(({ name }) => name).toSorted()
 
@@ -245,6 +248,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   describe('the pass', () => {
     test('an expired one is never sent', async () => {
       const tab = await open({ prepare: (page) => page.clock.install() })
+      await nextSecond()
       const before = stand.network.connects.length
       const { token } = stand.network.connects.at(-1)!
       stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
@@ -282,6 +286,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('the circles have changed: new ones are heard at once, and a break brings a tab back into them', async () => {
       const tab = await open()
+      await nextSecond()
       const { token } = stand.network.connects.at(-1)!
       await stand.call('move', { user: tab.user, join: ['group/new'], leave: ['group/team'] })
       expect(names(await readsAfter(tab, () => stand.publish('group/new', { t: 'claims' })))).toContain('claims')
@@ -293,6 +298,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('the circles changed while the tab was away: it does not stay in the former ones', async () => {
       const tab = await open()
+      await nextSecond()
       const release = Promise.withResolvers<void>()
       stand.network.hold = release.promise
       stand.cut()
@@ -307,6 +313,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('rights have changed: it comes back with a new pass and reads the screen again', async () => {
       const tab = await open()
+      await nextSecond()
       const { token } = stand.network.connects.at(-1)!
       await stand.call('disconnect', { user: tab.user })
       await until(() => stand.network.connects.at(-1)!.token !== token, 'новый пропуск')
