@@ -245,8 +245,10 @@ const openDevLogin = (address: string): unknown =>
           :style="{ '--chars': title.length, ...(gradient && { '--from': gradient[0], '--to': gradient[1] }) }"
         >
           {{ title }}
-          <!-- The words once more for the light to fall on: a "text" of CSS, so neither a reader nor a search of the page meets them twice. -->
+          <!-- The words once more for the light to fall on: a "text" of CSS, so neither a reader nor a search of the page meets them twice.
+               The server draws the words alone. -->
           <span
+            v-if="isStarted"
             class="shine"
             aria-hidden="true"
           >

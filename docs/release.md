@@ -44,7 +44,7 @@ interface CompareResult {
 }
 ```
 
-`kind` is `status`, `header`, `page`, `styles` (the same styles in a different order), `file-new`, `file-gone`, `file-changed` and `file-overwritten`: different content
+`kind` is `status`, `header`, `page` (one change for each place), `script` (the code of an inline script of the package, `data-nuxt-stack`: no word of the page), `styles` (the same styles in a different order), `file-new`, `file-gone`, `file-changed` and `file-overwritten`: different content
 under the former name. The last is worse than a new name — the browser keeps such a file for a year, and for a returning person the old one will be applied over the
 new ones.
 
