@@ -179,7 +179,9 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
     const known = waiting.get(query)
     const isOpen = known !== undefined && at < known.closesAt
     const openedAt = isOpen ? known.openedAt : at
-    const closesAt = Math.min(at + (isOwn ? MERGE_OWN_MS : MERGE_MS), openedAt + MERGE_MAX_MS)
+    /* What a tab has missed comes in one task, and whoever has just come back looks at the former data meanwhile. */
+    const merge = isOwn ? MERGE_OWN_MS : isBack ? 0 : MERGE_MS
+    const closesAt = Math.min(at + merge, openedAt + MERGE_MAX_MS)
     const delay = isOpen ? Math.min(known.delay, part * spread) : part * spread
     const rested = isOwn || endedAt > at ? 0 : endedAt + Math.max(rest, pauseOf(query))
     const dueAt = Math.max(closesAt + delay, rested)

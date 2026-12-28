@@ -25,13 +25,16 @@ import type { Connection, createConnection } from './connection.ts'
 import { trustConnection } from './freshness.ts'
 import { isOverdue, type Life, type Phase, type Step, watchLife } from './life.ts'
 import { isLiveQuery, isMadeOf, isOfRow } from './live.ts'
+import { createPlace } from './place.ts'
 import { createProof, type Proof } from './proof.ts'
 import { CLOCK, createRereads, type Rereads } from './rereads.ts'
+import { ringOnce } from './ring.ts'
 import { state } from './state.ts'
 
 export type { Changed, Live, RealtimePositions, Told } from '../types.ts'
 export type { Step as RealtimeStep } from './life.ts'
 export { type RealtimeState, useRealtimeState } from './state.ts'
+export { useUnread } from './unread.ts'
 
 type QueryClient = ReturnType<typeof useQueryClient>
 
@@ -40,6 +43,8 @@ export type RealtimeHandlers<Topics extends object> = {
   [Topic in keyof Topics as Topics[Topic] extends Told<object> ? Topic : never]: {
     /** Once for each message, in the order of its circle. The queries it writes into name the topic in their `live`. */
     apply: (client: QueryClient, data: Topics[Topic]) => void
+    /** A sound, a notification: in one tab of the browser, however many hear the message. */
+    ring?: (data: Topics[Topic]) => void
   }
 }
 
@@ -163,7 +168,9 @@ export function provideRealtime<Topics extends object = object>(
   if (!isBrowser) return
   const { session } = currentAccess()
   const queries = useQueryClient()
-  const applied = new Map<string, { apply: (client: QueryClient, data: never) => void }>(Object.entries(handlers ?? {}))
+  const applied = new Map<string, { apply: (client: QueryClient, data: never) => void; ring?: (data: never) => void }>(
+    Object.entries(handlers ?? {}),
+  )
   const reading = (rereads = createRereads(queries, CLOCK, judgeScreen))
   wrapFetch()
 
@@ -188,9 +195,11 @@ export function provideRealtime<Topics extends object = object>(
       )
     },
     isComing: () => patience !== undefined,
+    /* A tab out of sight reads when it is shown, whatever has become of its connection meanwhile. */
     isReturning() {
       if (wasLive && phase === 'dialing') awaitConnection()
-      return patience !== undefined
+      const isLater = wasLive && phase !== 'closed' && document.visibilityState === 'hidden'
+      return isLater || patience !== undefined
     },
   })
 
@@ -207,6 +216,12 @@ export function provideRealtime<Topics extends object = object>(
 
   function judgeScreen(): void {
     if (!wasLive) return
+    if (phase === 'parked') {
+      /* Nobody looks. Whoever comes back waits for the connection as after any break. */
+      clearTimeout(grace)
+      grace = undefined
+      return
+    }
     if (phase === 'live' && proof?.provenFrom() !== undefined && !reading.isBehind()) {
       clearTimeout(grace)
       grace = undefined
@@ -230,7 +245,7 @@ export function provideRealtime<Topics extends object = object>(
       queueMicrotask(() => {
         /* The library learns of a lost network by a read that has failed, and of its return only by an event. */
         if (phase === 'live') onlineManager.setOnline(true)
-        settle()
+        if (phase !== 'parked') settle()
       })
     }
     if (phase === 'live') wasLive = true
@@ -257,6 +272,16 @@ export function provideRealtime<Topics extends object = object>(
     if (handler) {
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server sends what the common type of the topics says */
       attempt(topic, () => handler.apply(queries, data as never))
+      const { ring } = handler
+      if (ring) {
+        /* Of the message, not of the tab. The circle of an open record keeps no numbers. */
+        const name =
+          typeof id === 'string' ? id : offset && `${circle} ${proof?.epochOf(circle) ?? ''} ${String(offset)}`
+        /* oxlint-disable-next-line typescript/no-unsafe-type-assertion */
+        const sound = (): void => attempt(topic, () => ring(data as never))
+        if (name) void ringOnce(name, life?.isFirst() ?? true, sound)
+        else sound()
+      }
       /* An answer that left the server before the message would put the former data over it. */
       reading.mark((query) => query.state.fetchStatus !== 'idle' && isMadeOf(query, topic), n)
     } else {
@@ -317,6 +342,7 @@ export function provideRealtime<Topics extends object = object>(
         },
       },
       CLOCK,
+      (events) => createPlace(`nuxt-stack:realtime:${whose}`, events),
     ))
     connection = connect(
       {
