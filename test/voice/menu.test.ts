@@ -1026,12 +1026,23 @@ describe.each(engines)('$name', ({ name, launch }) => {
 
   test('read again while open, one at a time and silent on failure; not when shut', async () => {
     await open('/transactions?watch', { api: quiet() })
+    /* What the page has got by now: a slow answer holds the clock of the next read, and a failure its retry. */
+    const answers: number[] = []
+    context.on('requestfinished', async (request) => {
+      if (request.method() !== 'GET' || new URL(request.url()).pathname !== MESSAGE) return
+      answers.push((await request.response())!.status())
+    })
+    const answered = async (): Promise<void> => {
+      await until(() => answers.length, reads(MESSAGE))
+      await page.waitForTimeout(300)
+    }
     await openPanel()
     await until(() => bubbles().count(), 3)
+    await answered()
     const first = reads(MESSAGE)
     await page.clock.fastForward(15_000)
     await until(() => reads(MESSAGE), first + 1)
-    await page.waitForTimeout(300)
+    await answered()
     const held = Promise.withResolvers<void>()
     api.fault = (method, path) => (method === 'GET' && path === MESSAGE ? held.promise : undefined)
     await page.clock.fastForward(15_000)
@@ -1041,17 +1052,21 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(reads(MESSAGE)).toBe(first + 2)
     api.fault = (method, path) => (method === 'GET' && path === MESSAGE ? 'gateway' : undefined)
     held.resolve()
-    await page.waitForTimeout(300)
+    await answered()
     await page.clock.fastForward(15_000)
-    await until(() => reads(MESSAGE) > first + 2, true)
+    await until(() => answers.includes(503), true)
     await page.clock.runFor(1000)
     await page.waitForTimeout(300)
     expect(await panel().getByRole('alert').count()).toBe(0)
     expect(await page.evaluate(() => (window as unknown as { notes: string[] }).notes)).toEqual([])
-    /* The retries of the failed read are answered: what comes after the panel is shut is a read of its own. */
+    /* The failed read is tried anew until it is answered, panel or no panel: what comes after that would be a read of its own. */
     api.fault = undefined
-    await page.clock.fastForward(15_000)
-    await page.waitForTimeout(500)
+    await until(async () => {
+      if (answers.length === reads(MESSAGE) && answers.at(-1) === 200) return true
+      await page.clock.fastForward(8000)
+      return false
+    }, true)
+    await answered()
     await closed()
     const shut = reads(MESSAGE)
     await page.clock.fastForward(60_000)

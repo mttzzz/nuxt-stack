@@ -19,7 +19,7 @@ setDefaultTimeout(60_000)
 let database: TestDatabase
 let db: ReturnType<typeof drizzle>
 beforeAll(async () => {
-  database = await openTestDatabase(175)
+  database = await openTestDatabase(176)
   await database.client`drop schema if exists nuxt_stack_realtime, nuxt_stack_voice, nuxt_stack_uploads, nuxt_stack_operations cascade`
   await voiceSchema().run(database.client, () => {})
   const said: string[] = []
