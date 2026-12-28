@@ -50,7 +50,7 @@ export function takeReport(text: string | null, session: string): void {
 }
 
 /** Returns the end: the last sums are handed over. */
-export function startStats(gate: Gate): () => Promise<void> {
+export function startStats(gate: Gate, everyMs = EVERY_MS): () => Promise<void> {
   let last = performance.now()
   let quietUntil = 0
   isOn = true
@@ -80,7 +80,7 @@ export function startStats(gate: Gate): () => Promise<void> {
     (running ??= deliver().finally(() => {
       running = undefined
     }))
-  const timer = setInterval(() => void run(), EVERY_MS)
+  const timer = setInterval(() => void run(), everyMs)
   timer.unref()
   return async () => {
     clearInterval(timer)

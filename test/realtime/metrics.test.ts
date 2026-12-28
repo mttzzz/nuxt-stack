@@ -158,6 +158,21 @@ describe('the lines of a portal', () => {
     expect(sum('realtime_gate_folded_total')).toBeGreaterThan(0)
   })
 
+  test('many portals share what one pod may show at all', () => {
+    const metrics = createMetrics(40)
+    for (let portal = 0; portal < 40; portal += 1) {
+      for (let at = 0; at < 26 * 26; at += 1) {
+        const name = String.fromCodePoint(97 + (at % 26), 97 + Math.floor(at / 26))
+        metrics.count('gate_delivered', 1, `portal-${String(portal)}`, 'all', name)
+      }
+    }
+    const lines = metrics
+      .text([], true)
+      .split('\n')
+      .filter((line) => line !== '' && !line.startsWith('#'))
+    expect(lines.length).toBeWithin(3000, 5000)
+  })
+
   test('the busiest second is seen for a minute', () => {
     let at = 1_000_000
     const peaks = createPeaks(() => at)
@@ -215,9 +230,9 @@ describe('a pod', () => {
   let stop: () => Promise<void>
   const sent = () =>
     gate.requests.filter(({ call }) => call === 'stats').map(({ body }) => Object.fromEntries(body.sums))
-  const start = () => {
+  const start = (everyMs?: number) => {
     gate = startFakeGate()
-    stop = startStats({ url: gate.url, key: 'k' })
+    stop = startStats({ url: gate.url, key: 'k' }, everyMs)
   }
   afterEach(() => gate.stop())
 
@@ -250,12 +265,12 @@ describe('a pod', () => {
   })
 
   test('is quiet when the gate does not know the call: neither a question nor a sum', async () => {
-    start()
+    start(10)
     gate.state.mood = 404
-    count('passes', 1, 'connection', 'given')
-    await stop()
-    expect(sent()).toHaveLength(1)
-    count('passes', 1, 'connection', 'given')
+    for (let turn = 0; turn < 20; turn += 1) {
+      count('passes', 1, 'connection', 'given')
+      await Bun.sleep(10)
+    }
     await stop()
     expect(sent()).toHaveLength(1)
   })

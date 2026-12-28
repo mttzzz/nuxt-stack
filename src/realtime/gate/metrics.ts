@@ -7,10 +7,13 @@ import { BOUNDS } from '../sums.ts'
 
 const CALL_BOUNDS = [0.0025, 0.01, 0.05, 0.25, 1]
 
-/* A table, a topic or a route may be new every day, and every one costs lines for ninety days. Above the first number a new one is counted
-   as `other`; above the second nothing new is shown at all. So an incident, whose words have not been said before, still finds room. */
-const OPEN_LINES_MAX = 220
+/* A table, a topic or a route may be new every day, and every one costs lines for ninety days. A part of what a portal may have is for them,
+   and above it a new one is counted as `other`; above the whole nothing new is shown at all. So an incident, whose words have not been said
+   before, still finds room. */
 const LINES_MAX = 300
+const OPEN_PART = 0.73
+/* Whoever scrapes writes nothing at all of a pod with more than 5,000. */
+const ALL_LINES_MAX = 4800
 const OTHER = 'other'
 const WORD = /^[\w@/[\]:.*~-]{1,100}$/u
 /* An address that was not declared but visited: `/claims/17`. */
@@ -78,7 +81,8 @@ export interface Gauge {
   values: Iterable<readonly [portal: string, value: number]>
 }
 
-export function createMetrics() {
+export function createMetrics(portalCount = 1) {
+  const linesMax = Math.min(LINES_MAX, Math.floor(ALL_LINES_MAX / portalCount))
   const portals = new Map<string, Portal>()
 
   function portalOf(portal: string): Portal {
@@ -98,11 +102,11 @@ export function createMetrics() {
     const lines = linesOf(entry)
     const at = entry.labels.findIndex(([, allowed]) => allowed === OPEN)
     const isNamed = at >= 0 && words[at] !== OTHER
-    if (isNamed && own.openLines + lines > OPEN_LINES_MAX) {
+    if (isNamed && own.openLines + lines > linesMax * OPEN_PART) {
       count('gate_folded', 1, portal)
       return seriesOf(portal, name, entry, words.with(at, OTHER))
     }
-    if (own.lines + lines > LINES_MAX && name !== 'gate_folded') {
+    if (own.lines + lines > linesMax && name !== 'gate_folded') {
       count('gate_folded', 1, portal)
       return undefined
     }

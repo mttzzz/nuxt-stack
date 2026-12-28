@@ -132,7 +132,7 @@ export function createGate(settings: Settings) {
   const { keys, pairs, tokenSecret } = settings
   const centrifugo = createCentrifugo({ url: settings.centrifugo, apiKey: settings.apiKey, nodes: settings.nodes })
   const audience = createAudience(centrifugo)
-  const metrics = createMetrics()
+  const metrics = createMetrics(keys.size)
   const delivered = createPeaks()
   const passes = createPeaks()
   const stamped = new Map<string, number>()

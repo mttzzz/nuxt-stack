@@ -110,6 +110,14 @@ export const TABLE = {
     help: 'Lines of the log of changes that were told, before they were merged into messages.',
     labels: [['table', OPEN]],
   },
+  told_everybody: {
+    kind: 'count',
+    help: 'Tables whose change went to everybody because it was not known whom it concerns. any: truncate or a failed trigger, circles: circlesOf failed, column: a trigger of another version, many: over the bound, full: the gate had no room.',
+    labels: [
+      ['table', OPEN],
+      ['reason', ['any', 'circles', 'column', 'many', 'full']],
+    ],
+  },
   resyncs: {
     kind: 'count',
     help: 'Orders to read everything again. debt: the gate was away, late: the reader of the log was, foreign: another database.',

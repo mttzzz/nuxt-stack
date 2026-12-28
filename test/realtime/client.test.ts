@@ -648,6 +648,24 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       })
     })
 
+    test('what was missed in a break is not counted as a message that was slow', async () => {
+      await stand.kit.gateProcess.kill()
+      await stand.kit.gateProcess.start()
+      const [tab, neighbour] = [await open(), await open()]
+      await reports(tab, neighbour)
+      await tab.emit('freeze')
+      await until(() => stand.links.size === 1, 'одна уснула')
+      await stand.publish('group/team', { t: 'claims' })
+      await Bun.sleep(1500)
+      await tab.emit('resume')
+      await tab.turns('live')
+      await until(async () => names(await tab.reads()).includes('claims'), 'пропущенное')
+      /* That of the neighbour, who has heard it at once. */
+      const [seconds = 0, ...counts] = (await reports(tab, neighbour)).get('fresh heard') ?? []
+      expect(counts.reduce((sum, each) => sum + each, 0)).toBe(1)
+      expect(seconds).toBeLessThan(0.5)
+    })
+
     test('how long it was behind', async () => {
       const tab = await open()
       await reports(tab)
@@ -698,6 +716,16 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(sum('hidden')).toBeWithin(1.2, lived - 1.4)
       /* One tab for all this time, though two have counted it. */
       expect(sum('asleep')).toBeWithin(2.8, lived + 0.1)
+
+      /* Awake again, it does not count the same time once more. */
+      expect(lived).toBeGreaterThan(5)
+      await asleep!.evaluate(() => document.dispatchEvent(new Event('resume')))
+      await until(() => stand.links.size === 3, 'проснулась')
+      const from = stand.network.reports.length
+      await probe(asleep!, ({ revive }) => revive())
+      stand.cut()
+      await until(() => stand.network.reports.length > from, 'отчёт проснувшейся')
+      expect(new Map(sumsOf(stand.network.reports[from]!)).get('tab_seconds visible')![0]).toBeLessThan(4)
     })
 
     test('a tab that is closed leaves its sums to the next one', async () => {
