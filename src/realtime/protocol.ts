@@ -43,7 +43,9 @@ export type Frame =
   /** `n`: how many connections hear it, set by the gate; the tab spreads its reading by it. */
   | { t: string; d?: unknown; n?: number }
   /** A publication was lost on the way: read again what is on the screen. */
-  | { t: '@resync' }
+  | { t: '@resync'; n?: number }
+  /** The circles of the person have changed: the pass in the hands of the tab is of the former ones and is not to be used again. */
+  | { t: '@pass' }
 
 /** Rows of a table have changed: `t` is the name of the table. Without `ids` there are too many to be named. */
 export interface RowsChanged {
@@ -67,21 +69,27 @@ export interface GateCalls {
       messages: readonly {
         to: readonly Circle[]
         frame: Frame
-        /** The same key within five minutes is written once: a repeat after a lost answer, two pods reading one table. */
+        /** The same key within five minutes is written once: a repeat after a lost answer. */
         key?: string | undefined
         /** Another portal's circles: only a pair named in the settings of the gate. */
         portal?: string | undefined
       }[]
     }
-    /** In the order of the messages. */
-    answer: { published: boolean[] }
+    /** In the order of the messages: where each now stands in its first circle; `false`: not written. */
+    answer: { published: (Position | false)[] }
   }
   /** A pass for a connection: the circles are joined by the server. */
-  token: { body: { user: string; circles: readonly Circle[]; seconds: number }; answer: { token: string } }
+  token: {
+    /** `isVisit`: an "enter as" visit, which `present` does not count. */
+    body: { user: string; circles: readonly Circle[]; seconds: number; isVisit?: boolean }
+    answer: { token: string }
+  }
   /** A pass for one `item`, joined by the tab. */
   itemToken: { body: { user: string; circle: Circle; seconds: number }; answer: { token: string; channel: string } }
   /** Asked before the data are read; a circle that did not answer in time is absent. */
   positions: { body: { circles: readonly Circle[] }; answer: { positions: Partial<Record<Circle, Position>> } }
+  /** Has the person a tab open? When it cannot be known the answer is a refusal, not `false`. */
+  present: { body: { user: string }; answer: { isPresent: boolean } }
   /** Every connection of the person is closed and comes back with a new pass, or does not when there is no session. */
   disconnect: { body: { user: string }; answer: { ok: true } }
   /** Live connections of the person are moved between circles, without a break. */
