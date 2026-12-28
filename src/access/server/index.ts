@@ -118,6 +118,16 @@ export async function refuseUnstorable<Event extends AccessEvent, Result>(
   }
 }
 
+/* What a read has cost here, the read of the session included: a tab spreads the reads that a live message causes by it. The network and the
+   turn such a read waits for are not in it. */
+async function timed<Result>({ req, res }: H3Event, run: () => Promise<Result>): Promise<Result> {
+  if (req.method !== 'GET') return run()
+  const startedAt = performance.now()
+  const result = await run()
+  res.headers.append('server-timing', `run;dur=${(performance.now() - startedAt).toFixed(1)}`)
+  return result
+}
+
 type AccessHandler<Result> = EventHandlerWithFetch<EventHandlerRequest, Promise<Result>>
 
 /* `defineHandler` is from `nitro/h3`: the `nuxt/server` wrapper holds the request body in memory to the end, and file upload would need its
@@ -128,14 +138,14 @@ export function defineProtectedEventHandler<Result>(
   ability: Ability,
   handler: (event: ProtectedEvent) => Result | Promise<Result>,
 ): AccessHandler<Result> {
-  return defineHandler(async (event) => refuseUnstorable(await protect(event, ability), handler))
+  return defineHandler((event) => timed(event, async () => refuseUnstorable(await protect(event, ability), handler)))
 }
 
 /** A handler for anyone signed in: the resource itself decides access. */
 export function defineAuthenticatedEventHandler<Result>(
   handler: (event: ProtectedEvent) => Result | Promise<Result>,
 ): AccessHandler<Result> {
-  return defineHandler(async (event) => refuseUnstorable(await authenticate(event), handler))
+  return defineHandler((event) => timed(event, async () => refuseUnstorable(await authenticate(event), handler)))
 }
 
 declare module 'nuxt/schema' {

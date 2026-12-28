@@ -7,7 +7,7 @@ import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 import { until } from '../jobs/until.ts'
 import { buildFixture, installFixture, removeFixture } from '../sentry/helpers/app.ts'
 import { type RunningServer, startServer } from '../server/helpers/fixture.ts'
-import { openSocket } from './server-socket.ts'
+import { type Heard, openSocket } from './server-socket.ts'
 
 /* Two pods of a consumer's production build with the package's sign-in on Postgres, the real gate and the real Centrifugo. */
 
@@ -39,6 +39,7 @@ beforeAll(async () => {
   database = await openTestDatabase(175)
   await database.client.unsafe(`
     set client_min_messages = warning;
+    drop schema if exists nuxt_stack_realtime cascade;
     drop table if exists "user", "session", "account", "verification", "members";
     create table "user" (
       id text primary key, name text not null, email text not null unique, email_verified boolean not null, image text,
@@ -65,6 +66,8 @@ beforeAll(async () => {
     fixture: join(import.meta.dir, 'fixtures/server-app'),
     project: ['@types', 'better-auth', 'drizzle-orm', 'postgres', 'typescript'],
   })
+  const migration = Bun.spawn(['bun', 'migrate.ts'], { cwd: dir, env: { ...process.env, POSTGRES_URL: database.url } })
+  expect(await migration.exited).toBe(0)
   await buildFixture(dir, {})
   ;[first, second] = await Promise.all([start(), start()])
   cleanups.length = 0
@@ -124,6 +127,10 @@ const tell = async (pod: RunningServer, ...args: unknown[]): Promise<number> => 
   return ((await response.json()) as { ms: number }).ms
 }
 
+/** Without the changed rows of the people themselves. */
+const told = ({ heard }: { heard: readonly Heard[] }): Heard[] =>
+  heard.filter(({ frame }) => frame.t !== 'members' && frame.t !== 'user')
+
 test('the types of a project: what may be told and to whom', async () => {
   const check = Bun.spawn(['bun', 'check', '-p', '.nuxt/tsconfig.server.json'], {
     cwd: dir,
@@ -148,18 +155,17 @@ test('what one pod tells reaches the tab whose pass another one gave, in its cir
   await tell(second, `user/${boris.id}`, 'notice', { id: '1', unread: 1 }, { key: 'once' })
   await tell(first, 'all', 'settings', { last: true })
   await Promise.all([hers, his].map(({ heard }) => until('the last', async () => heard.find(({ frame }) => frame.d))))
-  await until('the end', async () => (his.heard.length >= 3 ? true : undefined))
+  await until('the end', async () => (told(his).length >= 3 ? true : undefined))
 
-  expect(hers.heard.map(({ circle, frame }) => `${circle} ${frame.t}`).toSorted()).toEqual([
-    'all settings',
-    'all settings',
-    'group/north shifts',
-    `user/${anna.id} shifts`,
-  ])
+  expect(
+    told(hers)
+      .map(({ circle, frame }) => `${circle} ${frame.t}`)
+      .toSorted(),
+  ).toEqual(['all settings', 'all settings', 'group/north shifts', `user/${anna.id} shifts`])
   const [one, two] = hers.heard.filter(({ frame }) => frame.t === 'shifts')
   expect(one!.frame.i).toBeString()
   expect(two!.frame.i).toBe(one!.frame.i)
-  expect(his.heard.map(({ circle, frame }) => `${circle} ${frame.t}`)).toEqual([
+  expect(told(his).map(({ circle, frame }) => `${circle} ${frame.t}`)).toEqual([
     'all settings',
     `user/${boris.id} notice`,
     'all settings',
@@ -190,7 +196,27 @@ test('the gate is down for a while: the writes go on, and whoever was told of so
     his.hears('settings', 'all'),
   ])
   /* What does not concern him has not made him read everything. */
-  expect(his.heard.map(({ frame }) => frame.t)).toEqual(['settings'])
+  expect(told(his).map(({ frame }) => frame.t)).toEqual(['settings'])
+})
+
+test('a row changed by hand tells of itself, and one changed while the gate was down does when it is back', async () => {
+  const anna = await person('north')
+  const hers = await open(first, anna.cookie)
+  const { client } = database
+  const mark = (name: string) =>
+    until(name, async () => hers.heard.find(({ frame }) => frame.t === name && JSON.stringify(frame).includes(anna.id)))
+  await client`update "user" set name = 'Anna' where id = ${anna.id}`
+  expect(await mark('user')).toMatchObject({ circle: `user/${anna.id}`, frame: { d: { ids: [anna.id] } } })
+
+  hers.heard.length = 0
+  await kit.gateProcess.kill()
+  try {
+    await client`update "user" set name = 'Anna K.' where id = ${anna.id}`
+    await Bun.sleep(1_500)
+  } finally {
+    await kit.gateProcess.start()
+  }
+  await mark('user')
 })
 
 test('a session that has ended closes the socket and gets no pass, though the cookie of the cache still lets it in', async () => {
@@ -262,7 +288,7 @@ test('a person who has moved hears the new circle at once, and the tab is told t
   await tell(first, 'group/north', 'shifts', { group: 'north', days: [] })
   await tell(first, 'group/south', 'shifts', { group: 'south', days: [] })
   await hers.hears('shifts', 'group/south')
-  expect(hers.heard.map(({ circle }) => circle)).not.toContain('group/north')
+  expect(told(hers).map(({ circle }) => circle)).not.toContain('group/north')
 })
 
 test('the first read takes the positions of all the circles', async () => {

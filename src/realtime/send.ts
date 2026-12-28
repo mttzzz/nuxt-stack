@@ -186,6 +186,8 @@ export function createSender() {
 
   return {
     call,
+    /** Not worth asking now: a page would wait for nothing. */
+    isSilent: (): boolean => isSilent,
 
     /** For the reader of changed tables, which sends the same again after a failure and owes nothing here. */
     async deliver(messages: readonly Message[]): Promise<void> {

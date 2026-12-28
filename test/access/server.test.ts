@@ -229,6 +229,23 @@ describe('чтение сессии', () => {
   })
 })
 
+test('a read says what it has cost the server, beside what the handler says itself; a write does not', async () => {
+  const handler = defineAuthenticatedEventHandler(async ({ res }) => {
+    res.headers.set('server-timing', 'own;dur=1')
+    await Bun.sleep(30)
+    return new Response('{}')
+  })
+  const app = new H3({ silent: true }).all('/api/x', handler)
+  const timing = async (method: string) => {
+    const response = await app.fetch(new Request('http://app.example.com/api/x', { method }))
+    return response.headers.get('server-timing')
+  }
+  const [own, run] = (await timing('GET'))!.split(', ')
+  expect(own).toBe('own;dur=1')
+  expect(Number(/^run;dur=(?<ms>[\d.]+)$/u.exec(run!)!.groups!.ms)).toBeWithin(29, 200)
+  expect(await timing('POST')).toBe('own;dur=1')
+})
+
 test('продлённая cookie уходит и с готовым Response ручки, и с её собственным отказом', async () => {
   const file = defineAuthenticatedEventHandler(() =>
     Response.json({ ok: true }, { headers: { 'set-cookie': 'own=1' } }),
