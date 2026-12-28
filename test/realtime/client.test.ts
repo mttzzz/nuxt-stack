@@ -890,9 +890,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('the gate does not give its pass: nobody is told, and it is asked for again', async () => {
       stand.network.itemStatus = 503
+      const from = stand.network.asked.length
       const tab = await open({ path: '/item/17?seeded', isOn: false })
       await tab.turns('live')
-      await until(() => stand.network.asked.includes('/api/realtime/item'), 'пропуск к записи спрошен')
+      await until(() => stand.network.asked.slice(from).includes('/api/realtime/item'), 'пропуск к записи спрошен')
       await Bun.sleep(1000)
       expect(await probe(tab.page, ({ notices }) => notices)).toEqual([])
       stand.network.itemStatus = undefined
@@ -907,12 +908,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
 
     test('one the person may not see: silence, and everything else goes on', async () => {
+      const from = stand.network.asked.length
+      const asked = (): number => stand.network.asked.slice(from).filter((path) => path === '/api/realtime/item').length
       const tab = await open({ path: '/item/13?seeded', isOn: false })
       await tab.turns('live')
-      await until(() => stand.network.asked.includes('/api/realtime/item'), 'пропуск к записи спрошен')
-      const asked = stand.network.asked.filter((path) => path === '/api/realtime/item').length
+      await until(() => asked() > 0, 'пропуск к записи спрошен')
       await Bun.sleep(2000)
-      expect(stand.network.asked.filter((path) => path === '/api/realtime/item').length).toBe(asked)
+      expect(asked()).toBe(1)
       expect(await tab.phase()).toBe('live')
     })
   })
