@@ -365,6 +365,9 @@ describe('the edges', () => {
     expect(chosen([measured('call', 240), measured('device', 120)])).toBe(2)
     expect(chosen([measured('call', 240), measured('device', 120, LINE * 5)])).toBe(3)
     expect(chosen([measured('a', 168), measured('b', 168)])).toBe(3)
+    /* What the grid has added to a tile is seen as empty with the rest: 176 px of words in 240. */
+    const loose = { ...measured('b', 192), loose: 16 }
+    expect(chosen([measured('a', 240), loose])).toBe(2)
   })
 
   test('a pair on a phone is there to make the page shorter: not beside a hole that costs more than it saves', () => {
@@ -375,6 +378,12 @@ describe('the edges', () => {
       ).lower
     expect(lowerOf(192, 192).map((ids) => ids.length)).toEqual([1, 1])
     expect(lowerOf(264, 120)).toEqual([])
+    /* More than a line is seen whole: 70 px of emptiness are not worth the few the pair saves. */
+    const uneven = [
+      { ...measured('a', 198), regular: 170 },
+      { ...measured('b', 128), regular: 124 },
+    ]
+    expect(packed(540, uneven).lower).toEqual([])
     /* The third stands at the full width: the two are a pair. */
     expect(lowerOf(192, 192, 96).flat()).toHaveLength(2)
   })

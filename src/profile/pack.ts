@@ -62,6 +62,8 @@ export interface Measured {
   isWide: boolean
   /** How much higher than its content it can be and still be full. */
   more: number
+  /** What the grid of a line has added to its content already: at the end of a column it is seen as empty too. */
+  loose?: number
 }
 
 export interface Sizes {
@@ -134,8 +136,9 @@ function best(
   const way = Array.from({ length: count }, () => 0)
   const tops = new Float64Array(count)
   const sums = new Float64Array(columns)
-  /* What the things of each column can fill. */
+  /* What the things of each column can fill, and what is loose already in the last of them. */
   const filled = new Float64Array(columns)
+  const loose = new Float64Array(columns)
   let found: { cost: number; height: number; hole: number; way: number[]; isSingle: boolean } | undefined
 
   const lowest = (): number => {
@@ -155,9 +158,11 @@ function best(
     sums.set(starts)
     if (fills) filled.set(fills)
     else filled.fill(0)
+    loose.fill(0)
     for (let at = 0; at < count; at += 1) {
       const column = way[at]!
       filled[column]! += tiles[at]!.more
+      loose[column] = tiles[at]!.loose ?? 0
       tops[at] = sums[column]!
       sums[column]! += (isSingle && column === 0 ? tiles[at]!.wide : heightOf(tiles[at]!)) + gap
     }
@@ -179,7 +184,7 @@ function best(
     for (let column = 0; column < columns; column += 1) {
       const short = height - (sums[column]! - gap) - (column < headed ? air : 0)
       /* Less than a line is no hole. Of two ways without one, the evener. */
-      const hole = Math.max(0, short - filled[column]! - LINE)
+      const hole = Math.max(0, short + loose[column]! - filled[column]! - LINE)
       squares += hole ** 2 + (short / 8) ** 2
       most = Math.max(most, hole)
     }
@@ -259,7 +264,9 @@ export function pack({
       if (small.length < 2) continue
       const found = best(small, { starts: [gap, gap], gap, heightOf: ({ compact }) => compact })
       if (!found) continue
-      const length = found.height + found.hole * 2 + lengthOf(out)
+      /* Up to a line it is no hole; past that all of it is seen, the first line too. */
+      const empty = found.hole > 0 ? found.hole + LINE : 0
+      const length = found.height + empty * 2 + lengthOf(out)
       if (length < shortest) [pair, shortest] = [{ found, small }, length]
     }
     if (!pair) return oneColumn([...top, ...others.map(({ id }) => id)])

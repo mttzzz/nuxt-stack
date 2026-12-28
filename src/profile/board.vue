@@ -144,15 +144,20 @@ function layoutIn(most: Columns): Layout {
   const now = gridOf(width.value, most)
   const heightOf = (id: string, size: Size): number => heightAt(id, widthOf(size, now))
   const tileOf = (id: string, size: Size): number => tileHeight(heightOf(id, size), most)
-  const tiles: Measured[] = plan.value.map(({ id, isRoomy, isWide, lines }) => ({
-    id,
-    isRoomy,
-    isWide,
-    more: roomOf(lines),
-    regular: tileOf(id, 'regular'),
-    wide: most === 3 ? tileOf(id, 'wide') : 0,
-    compact: most === 1 ? tileOf(id, 'compact') : 0,
-  }))
+  const tiles: Measured[] = plan.value.map(({ id, isRoomy, isWide, lines }) => {
+    const natural = heightOf(id, 'regular')
+    const regular = tileHeight(natural, most)
+    return {
+      id,
+      isRoomy,
+      isWide,
+      more: roomOf(lines),
+      loose: regular - natural,
+      regular,
+      wide: most === 3 ? tileOf(id, 'wide') : 0,
+      compact: most === 1 ? tileOf(id, 'compact') : 0,
+    }
+  })
   const [first, second] = plan.value
   const isMain = byId.value.get(first?.id ?? '')?.isMain === true
   const hero = first?.weight === 'hero' && first.isWide ? tiles[0] : undefined
