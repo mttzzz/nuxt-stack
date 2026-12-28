@@ -779,11 +779,11 @@ export const ALERTS: readonly Alert[] = [
   },
   {
     title: 'Живые обновления: портал теряет сообщения',
-    query: `sum by (portal) (increase_pure({__name__=~"realtime_(gate|calls)_lost_total", ${OURS}, why!~"refused|full"}[10m]))`,
-    above: 20,
+    query: `sum by (portal) (increase_pure({__name__=~"realtime_(gate|calls)_lost_total", ${OURS}, why!~"refused|full"}[2m]))`,
+    above: 4,
     for: '5m',
     says: 'Вкладки портала {{ $labels.portal }} узнают об изменениях с опозданием и перечитывают весь экран; смотреть журнал подов портала и сеть до шлюза.',
-    why: 'A rollout loses a few calls and is over in a minute; twenty in ten minutes for five more is not a rollout.',
+    why: 'A failover of Valkey loses three hundred first calls in 4 s, and the repeats bring all of them: a longer window outlives `for` and rings for nothing.',
   },
   {
     title: 'Живые обновления: портал упёрся в свою долю',
