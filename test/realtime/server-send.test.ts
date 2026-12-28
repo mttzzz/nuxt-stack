@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, expect, spyOn, test } from 'bun:test'
 
 import { type Changed, defineRealtime, type Told } from '../../src/realtime/index.ts'
-import { logger } from '../../src/realtime/send.ts'
+import { createSender, logger } from '../../src/realtime/send.ts'
 import { until } from '../jobs/until.ts'
 import { startFakeGate } from './server-gate.ts'
 
@@ -156,6 +156,30 @@ test('a long list goes in calls the gate takes', async () => {
     [1_000],
     [500],
   ])
+})
+
+test('the reader of tables: a wrong message is refused alone, and a silent gate is a failure to be repeated', async () => {
+  const { deliver } = createSender()
+  const messages = ['claims', 'wrong', 'partners'].map((t) => ({ to: ['group/7'] as const, frame: { t } }))
+  gate.state.mood = 'strict'
+  await deliver(messages)
+  expect(gate.requests.slice(1).map(({ body }) => body.messages.map(({ frame }: any) => frame.t))).toEqual([
+    ['claims'],
+    ['wrong'],
+    ['partners'],
+  ])
+  expect(errors.mock.calls.map(([message]) => message)).toEqual([
+    'шлюз отказал: claims,wrong,partners',
+    'шлюз отказал: wrong',
+  ])
+
+  gate.state.mood = 503
+  await expect(deliver(messages)).rejects.toThrow('шлюз не принял')
+  gate.state.mood = 'up'
+  gate.requests.length = 0
+  await Bun.sleep(700)
+  /* The reader sends them again itself. */
+  expect(gate.requests).toEqual([])
 })
 
 test('a refusal is a defect of the portal: loud, once, and not sent again', async () => {

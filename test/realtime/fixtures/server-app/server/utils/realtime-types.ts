@@ -16,6 +16,14 @@ export function compiled(portal: typeof realtime, id: string, circle: string) {
   void portal.tell('all', 'settings')
   void portal.tell(`item/claim/${id}`, 'settings', {}, { key: id })
 
+  /* `changed` of the package's own parts. */
+  const people: string[] = [id, 'team']
+  void portal.tell(
+    people.map((each) => (each === 'team' ? 'group/voice-team' : (`user/${each}` as const))),
+    'notice',
+    { id, unread: 1 },
+  )
+
   // @ts-expect-error a topic takes its own data
   void portal.tell(`group/${id}`, 'shifts', { id, unread: 1 })
   // @ts-expect-error nothing beside its own data
