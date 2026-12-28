@@ -79,10 +79,10 @@ function visitorOf(store: SessionStore): string | undefined {
   return isSignedIn(store) && isFields(session) ? `${userOf(store)?.id ?? ''} ${String(session.id)}` : undefined
 }
 
-const COST = /(?:^|,)\s*run;dur=(?<ms>[\d.]+)/u
+const REST = /(?:^|,)\s*rest;dur=(?<ms>[\d.]+)/u
 
 /* A read caused by a mark waits for its turn on the server behind those of a person, and no cache may answer it. A read of a live query names
-   the state it has and is answered with what has changed. What any read costs the server is said in the answer. */
+   the state it has and is answered with what has changed. How long to rest before the next one is said in any answer. */
 function wrapFetch(): void {
   if (isWrapped) return
   isWrapped = true
@@ -92,8 +92,8 @@ function wrapFetch(): void {
     const leaving = rereads?.leaving()
     if (!leaving) return original(input, init)
     const response = await read(leaving, input, init)
-    const { ms } = COST.exec(response.headers.get('server-timing') ?? '')?.groups ?? {}
-    if (ms !== undefined) leaving.setCost(Number(ms))
+    const { ms } = REST.exec(response.headers.get('server-timing') ?? '')?.groups ?? {}
+    if (ms !== undefined) leaving.setRest(Number(ms))
     return response
   }
   function read({ query, isCaused }: Leaving, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -250,10 +250,9 @@ export function provideRealtime<Topics extends object = object>(
   function receive(circle: Circle, frame: unknown, offset: number | undefined): void {
     if (!isFields(frame) || typeof frame.t !== 'string') return
     const { t: topic, d: data, i: id } = frame
-    const n = typeof frame.n === 'number' ? frame.n : undefined
-    proof?.heard(circle, offset, n)
+    proof?.heard(circle, offset)
     if (topic === '@resync') {
-      reading.mark(isLiveQuery, n, true)
+      reading.mark(isLiveQuery, true)
       judgeScreen()
       return
     }
@@ -267,10 +266,10 @@ export function provideRealtime<Topics extends object = object>(
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server sends what the common type of the topics says */
       attempt(topic, () => handler.apply(queries, data as never))
       /* An answer that left the server before the message would put the former data over it. */
-      reading.mark((query) => query.state.fetchStatus !== 'idle' && isMadeOf(query, topic), n)
+      reading.mark((query) => query.state.fetchStatus !== 'idle' && isMadeOf(query, topic))
     } else {
       const ids = idsOf(data)
-      reading.mark((query) => isMadeOf(query, topic, ids), n)
+      reading.mark((query) => isMadeOf(query, topic, ids))
     }
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion */
     for (const listener of listeners.get(topic) ?? []) attempt(topic, () => listener(data as never))
@@ -306,8 +305,8 @@ export function provideRealtime<Topics extends object = object>(
     if (connect === undefined || !isWanted()) return
     const proving = (proof = createProof(
       {
-        lost(n) {
-          reading.mark(isLiveQuery, n, true)
+        lost() {
+          reading.mark(isLiveQuery, true)
           judgeScreen()
         },
         judged: judgeScreen,
@@ -336,7 +335,7 @@ export function provideRealtime<Topics extends object = object>(
         message: receive,
         itemJoined(item) {
           /* Changed before the circle was joined, and nobody has told. */
-          reading.mark((query) => isOfItem(query, item), 1)
+          reading.mark((query) => isOfItem(query, item))
         },
       },
       CLOCK,

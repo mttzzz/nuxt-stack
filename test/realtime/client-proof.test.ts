@@ -6,13 +6,21 @@ import { startPage } from './client-page.ts'
 
 let page: ReturnType<typeof startPage>
 let proof: Proof
-/** For how many tabs what was published is lost. */
-let lost: number[]
+/** How many times something published was lost. */
+let lost: number
 
 beforeEach(() => {
   page = startPage()
-  lost = []
-  proof = createProof({ lost: (n) => lost.push(n), judged() {} }, page.clock)
+  lost = 0
+  proof = createProof(
+    {
+      lost() {
+        lost += 1
+      },
+      judged() {},
+    },
+    page.clock,
+  )
 })
 afterEach(() => {
   proof.stop()
@@ -28,7 +36,7 @@ test('nothing published between the reading and the joining: nothing is read aga
   proof.joined('all', joined(at(5)))
   proof.joined('user/1', joined(at(0)))
   await page.pass(10_000)
-  expect(lost).toEqual([])
+  expect(lost).toBe(0)
   expect(proof.provenFrom()).toBe(0)
 })
 
@@ -40,26 +48,26 @@ test.each([
   proof.joined('all', joined(position))
   proof.joined('user/1', joined(at(3)))
   await page.pass(10_000)
-  expect(lost).toEqual([1])
+  expect(lost).toBe(1)
   expect(proof.provenFrom()).toBeGreaterThan(0)
 })
 
 test('positions that come after the connection are compared with what was heard meanwhile', async () => {
   proof.joined('all', joined(at(5)))
-  proof.heard('all', 6, 3)
+  proof.heard('all', 6)
   await page.pass(1000)
   proof.seed({ all: at(5) })
   await page.settle()
-  expect(lost).toEqual([1])
+  expect(lost).toBe(1)
 })
 
 test('no positions at all: read again once, when the first read of a slow page has had its time', async () => {
   proof.joined('all', joined(at(5)))
   await page.pass(2900)
-  expect(lost).toEqual([])
+  expect(lost).toBe(0)
   expect(proof.provenFrom()).toBeUndefined()
   await page.pass(10_000)
-  expect(lost).toEqual([1])
+  expect(lost).toBe(1)
 })
 
 test('a circle joined on the way was in no positions: read again once', async () => {
@@ -68,21 +76,21 @@ test('a circle joined on the way was in no positions: read again once', async ()
   await page.settle()
   proof.joined('group/7', joined(at(1)))
   await page.pass(10_000)
-  expect(lost).toEqual([1])
+  expect(lost).toBe(1)
 })
 
-test('after a break: recovered is trusted; not recovered is one tab that was away, or everybody when the history is a new one', async () => {
+test('after a break: recovered is trusted, not recovered is lost, whether the history is the same or a new one', async () => {
   proof.seed({ all: at(5) })
   proof.joined('all', joined(at(5)))
   await page.settle()
-  proof.heard('all', 6, 1500)
+  proof.heard('all', 6)
   proof.joined('all', back(at(9), true))
   await page.settle()
-  expect(lost).toEqual([])
+  expect(lost).toBe(0)
   expect(proof.provenFrom()).toBe(0)
 
   proof.joined('all', back(at(400), false))
-  expect(lost).toEqual([1])
+  expect(lost).toBe(1)
   proof.joined('all', back(at(0, 'b'), false))
-  expect(lost).toEqual([1, 1500])
+  expect(lost).toBe(2)
 })

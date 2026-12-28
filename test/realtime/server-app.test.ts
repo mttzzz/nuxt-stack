@@ -64,7 +64,7 @@ beforeAll(async () => {
   kit = await startRealtime({ portals: { 'my-app': KEY } })
   dir = await installFixture({
     fixture: join(import.meta.dir, 'fixtures/server-app'),
-    project: ['@types', 'better-auth', 'drizzle-orm', 'postgres', 'typescript'],
+    project: ['@types', 'better-auth', 'drizzle-orm', 'postgres', 'typescript', 'zod'],
   })
   const migration = Bun.spawn(['bun', 'migrate.ts'], { cwd: dir, env: { ...process.env, POSTGRES_URL: database.url } })
   expect(await migration.exited).toBe(0)
@@ -341,6 +341,58 @@ test('without an address everything is silent, an address without a key stops th
   expect(answers.map(({ status }) => status)).toEqual([204, 204, 403, 401])
 
   await expect(start({ REALTIME_GATE_KEY: '' })).rejects.toThrow('ключа портала REALTIME_GATE_KEY нет')
+})
+
+const readLive = async (pod: RunningServer, cookie: string, query: string, isCaused = true) => {
+  const response = await fetch(`${pod.origin}/api/live?${query}`, {
+    headers: { cookie, ...(isCaused && { [REREAD_HEADER]: '1' }) },
+  })
+  return { status: response.status, body: (await response.json()) as Record<string, unknown>, response }
+}
+
+test('those who wait share a run with their own sessions, which it does not renew; the pass does', async () => {
+  const all = await Promise.all([person('east'), person('east'), person('east')])
+  const { client } = database
+  const long = '5 days'
+  await client`update session set expires_at = now() + ${long}::interval, updated_at = now() - interval '2 days'`
+  const expiry = async () => {
+    const [row] = await client<{ days: number }[]>`
+      select (extract(epoch from expires_at - now()) / 86400)::float8 as days from session where user_id = ${all[0].id}`
+    return Math.round(row!.days)
+  }
+  /* The first run is of whoever came first: the rest are together in the next one. */
+  const early = readLive(first, all[0].cookie, 'team=east&slow=0.2')
+  await Bun.sleep(100)
+  const answers = await Promise.all(all.map(({ cookie }) => readLive(first, cookie, 'team=east&slow=0.2')))
+  expect((await early).status).toBe(200)
+  expect(answers.map(({ body }) => body)).toEqual(all.map(({ id }) => ({ people: 3, me: id, together: 3 })))
+  expect(answers[0]!.response.headers.getSetCookie()).toEqual([])
+  expect(await expiry()).toBe(5)
+
+  const forged = all[0].cookie.replace(/(?<token>session_token=[^.;]+)\.[^;]+/u, '$<token>.bm90IHNpZ25lZA%3D%3D')
+  const refused = await Promise.all([forged, ''].map((cookie) => readLive(first, cookie, 'team=east')))
+  expect(refused.map(({ status }) => status)).toEqual([401, 401])
+  await client`update session set expires_at = now() - interval '1 second' where user_id = ${all[1].id}`
+  expect((await readLive(first, all[1].cookie, 'team=east')).status).toBe(401)
+
+  /* A wall screen nobody touches: its tab asks for a pass every ten minutes. */
+  expect((await askPass(first, all[0].cookie)).status).toBe(200)
+  expect(await expiry()).toBe(7)
+})
+
+test('a pod told to stop answers those who wait for a run', async () => {
+  const [anna, boris] = await Promise.all([person('west'), person('west')])
+  const leaving = await start()
+  const one = readLive(leaving, anna.cookie, 'team=west&slow=0.4')
+  await Bun.sleep(200)
+  const waiting = [anna, boris].map(({ cookie }) => readLive(leaving, cookie, 'team=west&slow=0.4'))
+  await Bun.sleep(50)
+  const at = performance.now()
+  leaving.kill('SIGTERM')
+  expect((await Promise.all([one, ...waiting])).map(({ status }) => status)).toEqual([200, 200, 200])
+  expect(await leaving.exited).toBe(0)
+  /* Without the pause of four prices between two runs. */
+  expect(performance.now() - at).toBeLessThan(1_300)
 })
 
 test('reads caused by marks go three at a time, a click passes them, and who has gone leaves the line', async () => {

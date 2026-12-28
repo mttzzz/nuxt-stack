@@ -229,20 +229,21 @@ describe('чтение сессии', () => {
   })
 })
 
-test('a read says what it has cost the server, beside what the handler says itself; a write does not', async () => {
+test('a read says what it has cost and how long to rest, beside what the handler says itself; a write does not', async () => {
   const handler = defineAuthenticatedEventHandler(async ({ res }) => {
     res.headers.set('server-timing', 'own;dur=1')
     await Bun.sleep(30)
     return new Response('{}')
   })
-  const app = new H3({ silent: true }).all('/api/x', handler)
+  const app = new H3({ silent: true }).all('/api/timed', handler)
   const timing = async (method: string) => {
-    const response = await app.fetch(new Request('http://app.example.com/api/x', { method }))
+    const response = await app.fetch(new Request('http://app.example.com/api/timed', { method }))
     return response.headers.get('server-timing')
   }
-  const [own, run] = (await timing('GET'))!.split(', ')
+  const [own, run, rest] = (await timing('GET'))!.split(', ')
   expect(own).toBe('own;dur=1')
   expect(Number(/^run;dur=(?<ms>[\d.]+)$/u.exec(run!)!.groups!.ms)).toBeWithin(29, 200)
+  expect(Number(/^rest;dur=(?<ms>\d+)$/u.exec(rest!)!.groups!.ms)).toBeWithin(116, 800)
   expect(await timing('POST')).toBe('own;dur=1')
 })
 
