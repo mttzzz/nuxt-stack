@@ -1,0 +1,311 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { join } from 'node:path'
+
+import { sql } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/postgres-js'
+import postgres from 'postgres'
+
+import {
+  type Changes,
+  type ChangesMessage,
+  createChanges,
+  defineTables,
+  type Tables,
+  watch,
+} from '../../src/realtime/changes/index.ts'
+import { mergeChanges } from '../../src/realtime/changes/merge.ts'
+import { realtimeSchema } from '../../src/realtime/changes/migrate.ts'
+import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
+import { until } from '../jobs/until.ts'
+import { claims, createTables, tables } from './changes-tables.ts'
+
+/* The pods that read the log: real Postgres, real transactions at once. The gate is an array. */
+
+setDefaultTimeout(60_000)
+
+let database: TestDatabase
+let neighbour: TestDatabase
+const pods: { changes: Changes; client: postgres.Sql }[] = []
+let told: ChangesMessage[] = []
+let queries = 0
+
+type Publish = (messages: readonly ChangesMessage[]) => Promise<void>
+const take: Publish = async (messages) => {
+  await Bun.sleep(3)
+  told.push(...messages)
+}
+
+function pod(publish: Publish = take, list: Tables = tables): Changes {
+  const client = postgres(database.url, {
+    max: 3,
+    prepare: false,
+    onnotice: () => {},
+    debug: () => {
+      queries += 1
+    },
+  })
+  const changes = createChanges({ tables: list, db: drizzle({ client }), publish })
+  pods.push({ changes, client })
+  changes.start()
+  return changes
+}
+
+const idsTold = (): string[] =>
+  told.flatMap(({ to, frame }) =>
+    to.some((circle) => circle.startsWith('group/')) && 'd' in frame ? (frame.d as { ids: string[] }).ids : [],
+  )
+const hears = (count: number): Promise<true> =>
+  until(`${String(count)} messages`, async () => (told.length >= count ? true : undefined))
+
+/* A write of another program: the pods are not woken by it. */
+let other: Bun.SQL
+
+beforeAll(async () => {
+  database = await openTestDatabase(172)
+  neighbour = await openTestDatabase(173)
+  other = new Bun.SQL(database.url, { max: 20, prepare: false })
+})
+afterAll(() => Promise.all([database.client.end(), neighbour.client.end(), other.end()]))
+beforeEach(async () => {
+  await createTables(database)
+  await realtimeSchema({ tables }).run(database.client, () => {})
+  told = []
+})
+afterEach(async () => {
+  await Promise.all(pods.splice(0).map(({ changes, client }) => changes.stop().then(() => client.end())))
+})
+
+describe('nothing is lost, nothing is invented', () => {
+  test('a row that moved is told to both circles, and the record itself once', async () => {
+    await other`insert into claims (id, partner_id) values (17, 7)`
+    pod()
+    await hears(1)
+    expect(told).toEqual([{ to: ['item/claims/17', 'group/partner-7'], frame: { t: 'claims', d: { ids: ['17'] } } }])
+    told = []
+    await other`update claims set partner_id = 8`
+    await hears(1)
+    expect(told).toHaveLength(1)
+    expect(told[0]?.frame).toEqual({ t: 'claims', d: { ids: ['17'] } })
+    expect(told[0]?.to.toSorted()).toEqual(['group/partner-7', 'group/partner-8', 'item/claims/17'])
+  })
+
+  test('a transaction that commits late is told after it, a rolled back one never; a long one of another database holds nobody', async () => {
+    pod()
+    const isFree = Promise.withResolvers<void>()
+    const open = Promise.withResolvers<void>()
+    const foreign = neighbour.client.begin(async (tx) => {
+      await tx`select pg_current_xact_id()`
+      open.resolve()
+      await isFree.promise
+    })
+    await open.promise
+    const late = database.client.begin(async (tx) => {
+      await tx`insert into claims (id, partner_id) values (1, 1)`
+      await isFree.promise
+    })
+    await until('the late one has written', async () => {
+      const [row] = await other`select count(*)::int as n from pg_stat_activity
+        where datname = current_database() and state = 'idle in transaction'`
+      return row.n > 0 ? true : undefined
+    })
+    await other`insert into claims (id, partner_id) values (2, 1)`
+    await other
+      .begin(async (tx) => {
+        await tx`insert into claims (id, partner_id) values (3, 1)`
+        throw new Error('back')
+      })
+      .catch(() => {})
+    await until('the second', async () => (idsTold().includes('2') ? true : undefined))
+    expect(idsTold()).toEqual(['2'])
+
+    isFree.resolve()
+    await Promise.all([late, foreign])
+    await until('the late one', async () => (idsTold().includes('1') ? true : undefined))
+    await Bun.sleep(600)
+    expect(idsTold()).toEqual(['2', '1'])
+  })
+
+  test('three pods and twelve writers: every row is told once', async () => {
+    /* Without the circles of the records: a crowd of circles would share a message without ids. */
+    const groups = defineTables({ claims: watch(claims, ['id', 'partnerId'], (row) => [`group/${row.partnerId}`]) })
+    for (let index = 0; index < 3; index += 1) pod(take, groups)
+    const expected: string[] = []
+    await Promise.all(
+      Array.from({ length: 12 }, async (_, writer) => {
+        for (let index = 0; index < 40; index += 1) {
+          const id = writer * 1000 + index
+          const isLost = index % 7 === 3
+          await other
+            .begin(async (tx) => {
+              await tx`insert into claims (id, partner_id) values (${id}, ${writer})`
+              await Bun.sleep(Math.random() * 30)
+              if (isLost) throw new Error('back')
+            })
+            .catch(() => {})
+          if (!isLost) expected.push(String(id))
+        }
+      }),
+    )
+    await until('all of them', async () => (idsTold().length >= expected.length ? true : undefined))
+    await Bun.sleep(600)
+    expect(idsTold().toSorted()).toEqual(expected.toSorted())
+  })
+
+  test('a pod killed while it tells: another one repeats the pass', async () => {
+    const doomed = Bun.spawn(['bun', join(import.meta.dir, 'changes-pod.ts'), database.url], { stdout: 'pipe' })
+    await other`insert into claims (id, partner_id) values (1, 1)`
+    const { value } = await doomed.stdout.getReader().read()
+    expect(new TextDecoder().decode(value)).toContain('"ids":["1"]')
+    pod()
+    await Bun.sleep(500)
+    expect(told).toEqual([])
+    doomed.kill('SIGKILL')
+    await hears(1)
+    expect(idsTold()).toEqual(['1'])
+  })
+
+  test('the gate is silent: the changes wait and are told when it is back, nothing twice', async () => {
+    let isDown = true
+    pod((messages) => (isDown ? Promise.reject(new Error('503')) : take(messages)))
+    await other`insert into claims (id, partner_id) values (1, 1)`
+    await Bun.sleep(700)
+    await other`insert into claims (id, partner_id) values (2, 1)`
+    isDown = false
+    await until('both', async () => (idsTold().length >= 2 ? true : undefined))
+    await Bun.sleep(400)
+    expect(idsTold()).toEqual(['1', '2'])
+  })
+})
+
+describe('the log', () => {
+  const lines = async (): Promise<number> =>
+    (await database.client<Array<{ n: number }>>`select count(*)::int as n from nuxt_stack_realtime.log`)[0]?.n ?? 0
+  const age = (): Promise<unknown> =>
+    database.client`update nuxt_stack_realtime.reader set turned_at = now() - interval '11 minutes'`
+
+  test('what was told is kept for one turn and deleted at the next; what was not is kept', async () => {
+    let isDown = false
+    pod((messages) => (isDown ? Promise.reject(new Error('503')) : take(messages)))
+    await other`insert into claims (id, partner_id) values (1, 1)`
+    await hears(1)
+    await age()
+    await Bun.sleep(600)
+    expect(await lines()).toBe(1)
+    isDown = true
+    await other`insert into claims (id, partner_id) values (2, 1)`
+    await age()
+    await until('the first is deleted', async () => ((await lines()) === 1 ? true : undefined))
+    isDown = false
+    await until('the second is told', async () => (idsTold().includes('2') ? true : undefined))
+    expect(idsTold()).toEqual(['1', '2'])
+  })
+
+  test('nobody has read for longer than a turn: everybody reads again, once', async () => {
+    await other`insert into claims (id, partner_id) values (1, 1)`
+    await database.client`update nuxt_stack_realtime.reader set saved_at = now() - interval '1 hour', turned_at = now() - interval '1 hour'`
+    pod()
+    pod()
+    await hears(1)
+    await Bun.sleep(600)
+    expect(told).toEqual([{ to: ['all'], frame: { t: '@resync' } }])
+    await other`insert into claims (id, partner_id) values (2, 1)`
+    await hears(2)
+    expect(idsTold()).toEqual(['2'])
+  })
+
+  test('a copy of the database on another server, where transactions are numbered anew', async () => {
+    await other`insert into claims (id, partner_id) values (1, 1)`
+    await database.client`update nuxt_stack_realtime.log set tx = '900000000001'`
+    await database.client`update nuxt_stack_realtime.reader set cursor = '900000000000:900000000000:', past = '900000000000:900000000000:'`
+    pod()
+    await hears(1)
+    expect(told).toEqual([{ to: ['all'], frame: { t: '@resync' } }])
+    expect(await lines()).toBe(0)
+    await other`insert into claims (id, partner_id) values (2, 1)`
+    await hears(2)
+    expect(idsTold()).toEqual(['2'])
+  })
+})
+
+describe('the pod itself', () => {
+  test('its own write is told at once, inside a transaction after its end; the queries of the reader wake nobody', async () => {
+    pod()
+    const db = drizzle({ client: pods[0]!.client })
+    await Bun.sleep(400)
+    const waits: number[] = []
+    for (let id = 1; id <= 20; id += 1) {
+      const heard = told.length
+      const startedAt = performance.now()
+      if (id % 2 === 0) await db.insert(claims).values({ id, partnerId: 1 })
+      else
+        await db.transaction(async (tx) => {
+          await tx.insert(claims).values({ id, partnerId: 1 })
+          await tx.execute(sql`select 1`)
+        })
+      const committedAt = performance.now()
+      while (told.length === heard && performance.now() - startedAt < 1000) await Bun.sleep(1)
+      waits.push(performance.now() - committedAt)
+      await Bun.sleep(130)
+    }
+    expect(waits.toSorted((a, b) => a - b)[15]).toBeLessThan(60)
+
+    queries = 0
+    await Bun.sleep(1000)
+    expect(queries).toBeLessThanOrEqual(5)
+  })
+
+  test('`onRows`: every pod hears of the ids, at the start of "any row", also when the gate is silent', async () => {
+    const heard: (readonly string[] | undefined)[][] = [[], []]
+    const down: Publish = () => Promise.reject(new Error('503'))
+    for (const list of heard)
+      pod(down).onRows('claims', (ids) => {
+        list.push(ids?.toSorted())
+      })
+    await until('the start', async () => (heard.every((list) => list.length === 1) ? true : undefined))
+    await other`insert into claims (id, partner_id) values (1, 1), (2, 1)`
+    await other`insert into members (group_id, user_id) values ('a', 'b')`
+    await until('both', async () => (heard.every((list) => list.length === 2) ? true : undefined))
+    await other`truncate claims`
+    await until('all', async () => (heard.every((list) => list.length === 3) ? true : undefined))
+    expect(heard).toEqual([
+      [undefined, ['1', '2'], undefined],
+      [undefined, ['1', '2'], undefined],
+    ])
+  })
+})
+
+describe('what one pass says', () => {
+  const rows = (count: number, partner = (_: number): number => 7) =>
+    Array.from({ length: count }, (_, id) => ({ id, partnerId: partner(id) }))
+  const wrong: unknown[] = []
+  const say = (...lines: Parameters<typeof mergeChanges>[1]): ChangesMessage[] =>
+    mergeChanges(tables, lines, (_, error) => wrong.push(error))
+
+  test('fifty ids are named, more are not', () => {
+    const groups = (count: number): unknown[] =>
+      say(['claims', rows(count)])
+        .filter(({ to }) => to.includes('group/partner-7'))
+        .map(({ frame }) => 'd' in frame)
+    expect([groups(50), groups(51)]).toEqual([[true], [false]])
+  })
+
+  test('a crowd of circles shares one message without ids, and stays the crowd it is', () => {
+    const [only, ...rest] = say(['claims', rows(200)])
+    expect(rest).toEqual([])
+    expect(only?.frame).toEqual({ t: 'claims' })
+    expect(only?.to).toHaveLength(201)
+  })
+
+  test('everybody is told when nobody knows whom: any row, a column of another version, a circle that is none', () => {
+    const everybody: ChangesMessage[] = [{ to: ['all'], frame: { t: 'claims' } }]
+    expect(say(['claims', rows(2)], ['claims', null])).toEqual(everybody)
+    expect(say(['claims', [{ id: 1 }]])).toEqual(everybody)
+    expect(wrong).toEqual([])
+    const broken = defineTables({ claims: watch(claims, ['title'], (row) => [`group/${row.title}`]) })
+    expect(mergeChanges(broken, [['claims', [{ title: 'two words' }]]], (_, error) => wrong.push(error))).toEqual(
+      everybody,
+    )
+    expect(String(wrong[0])).toContain('"group/two words" is not a circle')
+    expect(say(['gone', null], ['visits', null])).toEqual([])
+  })
+})
