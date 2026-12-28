@@ -1,10 +1,12 @@
 /* A release candidate on the projects that use the package: `bun scripts/consumers.ts <commit> <project directory>…`. Each one is taken
    from the main branch into a temporary copy, the candidate is put into its node_modules, and the project
    checks itself. A red check is repeated with the previous version: what was broken before us is not ours.
-   Logs: `.tmp/consumers/<project>/`. The project runs its integration and browser tests itself. */
+   `<project directory>=https://site` also builds the project and compares it with its site: what a visitor would get another way is red, for
+   a version whose changelog lets a robot install it must not do that. Logs: `.tmp/consumers/<project>/`. The project runs its integration and browser tests itself. */
 import { mkdir, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
+import type { CompareResult } from '../src/cli/compare.ts'
 import { forEachPooled } from '../src/storage/pooled.ts'
 
 const CHECKS = ['typecheck', 'lint', 'lint:vue', 'test:unit', 'test:component']
@@ -75,7 +77,23 @@ function errorsOf(output: string): Set<string> {
   )
 }
 
-async function check(project: string, commit: string): Promise<string[]> {
+/* Files of a build change with nearly every version; these are what a visitor sees or a search engine reads. */
+const SEEN = new Set(['status', 'header', 'page', 'file-overwritten'])
+/* As a rollout builds: the token is for the marks of Sentry in the files. */
+const BUILD_AND_COMPARE =
+  'rm -rf .tmp/compare; SENTRY_AUTH_TOKEN=none SENTRY_DEFERRED_UPLOAD_FILE=.tmp/maps.json bun run build && bun run nuxt-stack compare "$1"; cat .tmp/compare/result.json'
+
+async function compared(copy: string, site: string, log: string): Promise<string[]> {
+  const { output } = await run(copy, 'lane', 'exec', '--gib', '4', '--', 'sh', '-c', BUILD_AND_COMPARE, '-', site)
+  await Bun.write(log, output)
+  const json = /^\{\s*"verdict"[^]*^\}/mu.exec(Bun.stripANSI(output))?.[0]
+  if (json === undefined) return ['the comparison left no result']
+  const { verdict, problem, changes }: CompareResult = JSON.parse(json)
+  if (verdict === 'unknown' || verdict === 'unbuilt') return [problem ?? verdict]
+  return changes.flatMap(({ kind, text, paths }) => (SEEN.has(kind) ? [`${kind} ${paths.join(', ')}: ${text}`] : []))
+}
+
+async function check(project: string, commit: string, site?: string): Promise<string[]> {
   const name = basename(project)
   const logs = join(ROOT, '.tmp/consumers', name)
   await rm(logs, { recursive: true, force: true })
@@ -99,11 +117,17 @@ async function check(project: string, commit: string): Promise<string[]> {
       const { isGreen, errors } = await verify(script, 'candidate')
       if (!isGreen) red.set(script, errors)
     }
+    const seen = site === undefined ? [] : await compared(copy, site, join(logs, 'compare.txt'))
     await assertInstalled(copy, commit)
-    if (red.size === 0) return [`✓ ${name}: ${CHECKS.filter((item) => scripts[item] !== undefined).join(', ')}`]
+    const changed = seen.map((line) => `✗ ${name}: a visitor gets another thing: ${line}`)
+    if (red.size === 0) {
+      const passed = CHECKS.filter((item) => scripts[item] !== undefined)
+      if (site !== undefined && seen.length === 0) passed.push('compare')
+      return [`✓ ${name}: ${passed.join(', ')}`, ...changed]
+    }
     /* The version of the project again, over the candidate. */
     await must(copy, 'lane', 'exec', '--', 'bun', 'install', '--frozen-lockfile', '--force')
-    const lines: string[] = []
+    const lines = changed
     for (const [script, errors] of red) {
       const before = await verify(script, version)
       const added = [...errors.difference(before.errors)]
@@ -125,8 +149,11 @@ const commit = (await must(ROOT, 'git', 'rev-parse', '--short', ref)).trim()
 const print = (line: string) => process.stdout.write(`${line}\n`)
 print(`кандидат ${commit}`)
 let isBroken = false
-await forEachPooled(projects, AT_ONCE, async (project) => {
-  const lines = await check(project, commit).catch((error: unknown) => [`✗ ${basename(project)}: ${String(error)}`])
+await forEachPooled(projects, AT_ONCE, async (argument) => {
+  const [project = '', site] = argument.split('=')
+  const lines = await check(project, commit, site).catch((error: unknown) => [
+    `✗ ${basename(project)}: ${String(error)}`,
+  ])
   isBroken ||= lines.some((line) => line.startsWith('✗'))
   print(lines.join('\n'))
 })

@@ -63,7 +63,8 @@ export interface Rereads {
   /** The answers of these queries are out of date for everybody who has heard it, `n` tabs. `isLoss`: it is not known what has changed,
    *  so the screen is behind until they are read. */
   mark: (concerns: (query: Query) => boolean, n?: number, isLoss?: boolean) => void
-  /** Something live on the screen could not be read, or has not been since a loss: an open connection does not prove that a page can read. */
+  /** Something live on the screen is known to be old and has not been read since: an open connection does not prove that a page can read.
+   *  A change that still waits for its turn does not count. */
   isBehind: () => boolean
   /** The page has got its first answer, or asks for nothing. */
   firstRead: () => Promise<void>
@@ -94,11 +95,12 @@ const isShownAhead = (client: QueryClient): boolean =>
 
 export function createRereads(client: QueryClient, { now, random }: Clock = CLOCK, changed = (): void => {}): Rereads {
   const cache = client.getQueryCache()
-  const reads = new WeakMap<Query, { startedAt: number; endedAt: number; cost: number }>()
+  const reads = new WeakMap<Query, { number: number; startedAt: number; endedAt: number; cost: number }>()
   const waiting = new Map<Query, Waiting>()
   const caused = new Set<Query>()
-  /* On the screen, and what the server says now is not known. */
-  const owed = new Set<Query>()
+  /* On the screen, and what the server says now is not known: the number of the last read that had left by then. Only a later one tells. */
+  const owed = new Map<Query, number>()
+  let lastRead = 0
   let leaving: Leaving | undefined
   let isHeld = false
   let actedAt = Number.NEGATIVE_INFINITY
@@ -107,6 +109,10 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
 
   function pay(query: Query): void {
     if (owed.delete(query) && owed.size === 0) changed()
+  }
+
+  function owe(query: Query): void {
+    if (!owed.has(query)) owed.set(query, lastRead)
   }
 
   const stopReads = cache.subscribe((event) => {
@@ -121,7 +127,14 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
     const read = reads.get(query)
     if (action.type === 'fetch') {
       waiting.delete(query)
-      const started = { endedAt: Number.NEGATIVE_INFINITY, cost: COST_MS, ...read, startedAt: at }
+      /* On a connection that has died without a word a read hangs, for a minute in some browsers: whoever has asked for it, the screen is
+         old until it is answered. */
+      if (query.state.isInvalidated && query.isActive() && isLiveQuery(query)) {
+        owe(query)
+        changed()
+      }
+      lastRead += 1
+      const started = { endedAt: Number.NEGATIVE_INFINITY, cost: COST_MS, ...read, number: lastRead, startedAt: at }
       reads.set(query, started)
       /* The library calls `queryFn` right after this event, and `$fetch` in it sends the request in the same task. */
       const own: Leaving = {
@@ -136,11 +149,15 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
       })
     } else if (action.type === 'success' && action.manual !== true && read) {
       read.endedAt = at
-      /* Not the answer that had left before the loss: that one is repeated. */
-      if (!waiting.has(query) && !caused.has(query)) pay(query)
-    } else if (action.type === 'error' && isOutage(action.error) && query.isActive() && isLiveQuery(query)) {
-      owed.add(query)
-      changed()
+      const since = owed.get(query)
+      if (since !== undefined && read.number > since) pay(query)
+    } else if (action.type === 'error') {
+      /* A refusal is an answer, and the page speaks of it itself. */
+      if (!isOutage(action.error)) pay(query)
+      else if (query.isActive() && isLiveQuery(query)) {
+        owe(query)
+        changed()
+      }
     }
   })
   const stopWrites = client.getMutationCache().subscribe((event) => {
@@ -178,9 +195,13 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
       if (momentOf(one, at) > at) continue
       due.add(query)
       waiting.delete(query)
-      if (query.isActive()) caused.add(query)
+      if (!query.isActive()) continue
+      caused.add(query)
+      /* One that is on its way already has left too early. */
+      if (query.state.fetchStatus !== 'idle') owe(query)
     }
     if (due.size > 0) readAgain(client, due)
+    if (owed.size > 0) changed()
     arm()
   }
 
@@ -213,7 +234,7 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
       const part = random()
       for (const query of concerned) {
         plan(query, at, n, part)
-        if (isLoss && query.isActive()) owed.add(query)
+        if (isLoss && query.isActive()) owed.set(query, lastRead)
       }
       arm()
     },

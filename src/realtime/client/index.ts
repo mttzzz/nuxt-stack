@@ -188,7 +188,22 @@ export function provideRealtime<Topics extends object = object>(
       )
     },
     isComing: () => patience !== undefined,
+    isReturning() {
+      if (wasLive && phase === 'dialing') awaitConnection()
+      return patience !== undefined
+    },
   })
+
+  /** What it brings goes first, or the same would be read twice. */
+  function awaitConnection(): void {
+    clearTimeout(patience)
+    reading.hold(true)
+    patience = setTimeout(() => {
+      patience = undefined
+      reading.hold(false)
+      settle()
+    }, PATIENCE_MS)
+  }
 
   function judgeScreen(): void {
     if (!wasLive) return
@@ -208,23 +223,17 @@ export function provideRealtime<Topics extends object = object>(
     phase = next.phase
     clearTimeout(patience)
     patience = undefined
-    const isComing = wasLive && (phase === 'dialing' || phase === 'checking')
-    reading.hold(isComing)
-    if (isComing) {
-      patience = setTimeout(() => {
-        patience = undefined
-        reading.hold(false)
+    if (wasLive && (phase === 'dialing' || phase === 'checking')) awaitConnection()
+    else {
+      reading.hold(false)
+      /* What was missed comes with the connection, in the same task: read before it, the same would be read twice. */
+      queueMicrotask(() => {
+        /* The library learns of a lost network by a read that has failed, and of its return only by an event. */
+        if (phase === 'live') onlineManager.setOnline(true)
         settle()
-      }, PATIENCE_MS)
-    } else {
-      /* What was missed comes with the connection, in the same task. */
-      queueMicrotask(settle)
+      })
     }
-    if (phase === 'live') {
-      wasLive = true
-      /* The library learns of a lost network by a read that has failed, and of its return only by an event. */
-      onlineManager.setOnline(true)
-    }
+    if (phase === 'live') wasLive = true
     queueMicrotask(judgeScreen)
   }
 

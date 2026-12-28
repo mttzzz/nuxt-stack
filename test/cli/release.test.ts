@@ -344,6 +344,71 @@ describe('compare: каждое отличие названо, и лишних �
     ])
   })
 
+  test('the code of a script of the package is a kind of its own, and each place of a page is named', async () => {
+    live.spoil = (path, answer) => {
+      if (path !== '/about') return
+      rewrite(answer, (html) =>
+        html
+          .replace('<script data-nuxt-stack="sentry-early-beacon">', '$&/* former */')
+          .replace('О портале', 'О портали')
+          .replace('</body>', '<i>хвост</i></body>'),
+      )
+    }
+    expect(await changes()).toEqual([
+      {
+        kind: 'script',
+        text: expect.stringMatching(/^скрипт пакета sentry-early-beacon: .*former/u),
+        paths: ['/about'],
+      },
+      { kind: 'page', text: expect.stringMatching(/О портали.*→.*О портале/u), paths: ['/about'] },
+      { kind: 'page', text: expect.stringMatching(/<i>хвост.*→ «/u), paths: ['/about'] },
+    ])
+  })
+
+  test('marks of Vue are no difference, words beside them are', async () => {
+    const marked = (mark: string, word: string) => `<b data-v-${mark} class="x">${word}</b>`
+    for (const [side, mark, tail] of [
+      [live, '63d6945c', ''],
+      [next, '67d5e40d', ' <!---->'],
+    ] as const) {
+      side.spoil = (path, answer) => {
+        if (path !== '/about') return
+        const words = `${marked(mark, 'Слово')}${tail}${marked(mark, mark)}`
+        rewrite(answer, (html) => html.replace('</body>', `${words}</body>`))
+      }
+    }
+    expect(await changes()).toEqual([
+      { kind: 'page', text: expect.stringMatching(/>63d6945c.*→.*>67d5e40d/u), paths: ['/about'] },
+    ])
+  })
+
+  test('files to fetch ahead are a kind of their own, a link to anything else is the page', async () => {
+    live.spoil = (path, answer) => {
+      if (path !== '/about') return
+      const ahead = '<link rel="prefetch" as="script" crossorigin href="/_nuxt/former.js">'
+      rewrite(answer, (html) => html.replace('</head>', `${ahead}<link rel="preload" href="/other.svg"></head>`))
+    }
+    const found = (await changes()).filter(({ kind }) => kind === 'ahead' || kind === 'page')
+    expect(found).toEqual([
+      {
+        kind: 'ahead',
+        text: expect.stringMatching(/^файлов сборки, которые браузер берёт заранее: \d+ → \d+$/u),
+        paths: ['/about'],
+      },
+      { kind: 'page', text: 'текст: «<link rel="preload" href="/other.svg">» → «»', paths: ['/about'] },
+    ])
+  })
+
+  test('a script of the package that is not there any more is a difference of the page', async () => {
+    live.spoil = (path, answer) => {
+      if (path === '/about')
+        rewrite(answer, (html) => html.replace(/<script data-nuxt-stack="sentry-early-beacon">.*?<\/script>/su, ''))
+    }
+    expect(await changes()).toEqual([
+      { kind: 'page', text: expect.stringContaining('data-nuxt-stack="sentry-early-beacon"'), paths: ['/about'] },
+    ])
+  })
+
   test('файл сборки под новым именем', async () => {
     const html = await (await fetch(next.url)).text()
     const entry = /<script type="module" src="(?<path>[^"]+)"/u.exec(html)?.groups?.path ?? ''
@@ -372,7 +437,7 @@ describe('compare: каждое отличие названо, и лишних �
     }
     const lost = await changes()
     expect(lost).toHaveLength(3)
-    expect(lost).toContainEqual({ kind: 'page', text: expect.stringContaining('/_nuxt/<файл>.js'), paths: ['/about'] })
+    expect(lost).toContainEqual({ kind: 'page', text: expect.stringContaining('/_nuxt/[файл].js'), paths: ['/about'] })
   })
 
   test('под прежним именем другое содержимое — своя строка: такой файл браузер не переспросит', async () => {

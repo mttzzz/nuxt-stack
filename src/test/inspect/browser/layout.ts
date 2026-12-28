@@ -7,6 +7,7 @@ import {
   heightOf,
   holdersOf,
   isCutter,
+  isForeign,
   isScroller,
   isShown,
   isTransparent,
@@ -258,6 +259,26 @@ const CAPTION = 'h1,h2,[role="tab"],button,[data-slot="title"],[data-slot="label
 /* In a table and in a select list an ellipsis is legitimate: the full value is visible in the card and in the open list. */
 const SHORT_BY_DESIGN = 'td,th,[role="listbox"],[role="combobox"],[aria-haspopup="listbox"]'
 
+/* `overflow` says nothing on an inline element: its words go on past it. */
+const clipsItself = (element: Element): boolean => {
+  const { display, overflowX } = styleOf(element)
+  return display !== 'inline' && overflowX !== 'visible'
+}
+
+/* The boxes of the words the element itself may cut. A part that clips its own words (a running line) counts by its box. */
+function* wordBoxes(element: Element): Generator<Rect> {
+  const range = document.createRange()
+  for (const child of element.childNodes) {
+    if (child instanceof globalThis.Text) {
+      range.selectNodeContents(child)
+      yield* range.getClientRects()
+    } else if (child instanceof Element && !isForeign(child)) {
+      if (!clipsItself(child)) yield* wordBoxes(child)
+      else if (child.textContent?.trim()) yield child.getBoundingClientRect()
+    }
+  }
+}
+
 /* The room for the words of the element, and how far they go past it. `scrollWidth` would also count what is drawn over them:
    a veil, a badge. */
 function wordsIn(element: Element): { room: number; over: number } {
@@ -265,13 +286,8 @@ function wordsIn(element: Element): { room: number; over: number } {
   const style = styleOf(element)
   const left = box.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft)
   const right = box.right - Number.parseFloat(style.borderRightWidth) - Number.parseFloat(style.paddingRight)
-  const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
-  const range = document.createRange()
   let over = 0
-  while (words.nextNode()) {
-    range.selectNodeContents(words.currentNode)
-    for (const rect of range.getClientRects()) over = Math.max(over, rect.right - right, left - rect.left)
-  }
+  for (const rect of wordBoxes(element)) over = Math.max(over, rect.right - right, left - rect.left)
   return { room: right - left, over }
 }
 
@@ -283,6 +299,7 @@ const captionTruncated: Rule = ({ texts }, add) => {
       const { textOverflow, overflowX, position } = styleOf(element)
       /* A caption kept for a screen reader only. */
       if (position === 'absolute' && element.clientWidth <= 1) return false
+      if (isForeign(element)) return false
       return textOverflow === 'ellipsis' && overflowX !== 'visible' && wordsIn(element).over > 2
     })
     /* A list row or a card made of several texts is not a caption. */

@@ -48,7 +48,8 @@ A change that moves what a project has recorded (the snapshot of `accessTable`, 
 `consumers.ts` does not run that test: such a version is «можно, кроме тех, у кого …».
 A project skips versions the same way. Small fixes are gathered into one release, and a part that is not ready moves to the next one instead of holding this one.
 
-1. Before the tag: `bun scripts/consumers.ts <commit> $(scripts/lagging.sh <checkouts> --dirs)` — types, linter and unit tests of each project. Then the project
+1. Before the tag: `bun scripts/consumers.ts <commit> $(scripts/lagging.sh <checkouts> --dirs)` — types, linter and unit tests of each project; with
+   `<directory>=https://site` also what a visitor of that site would get, which the robot stops on. Then the project
    that asked for the change runs the commit through its full checks; if nobody asked for the release, choose the project that runs it yourself.
 2. If what people see changes, show a "now / after" comparison before the tag and get approval. One for all projects: part of what they see is shared.
    Approval of the previous version does not extend to this one.

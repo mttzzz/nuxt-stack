@@ -164,6 +164,25 @@ pill fades out with an animation, let the count hide the pill only and keep the 
 the filters: `filters.apiFilters` is the request parameters, `filters.addressFilters` is what to write into the address, `parseFilters` /
 `serializeFilters` / `filterLabel` / `foreignQuery` are the same thing in the form of functions.
 
+## The key of a row
+
+`UTable` ties everything a person is in the middle of to the key of a row: an open menu, a tick, an expanded row, a word being typed. By default
+the key in Nuxt UI is the place in the list, and a new row on top hands all of it to a neighbour. The package makes it the row's own `id`:
+
+| The row                               | Its key                              |
+| ------------------------------------- | ------------------------------------ |
+| has an `id`, a string or a number     | the `id`                             |
+| has none                              | its place in the list, as in Nuxt UI |
+| stands under another (`get-sub-rows`) | `<key of the parent>.<id>`           |
+| the second one with the same `id`     | `<id>~2`: both are shown             |
+
+- **The id has another name?** Give it: `:get-row-id="({ partner }) => String(partner.id)"`. Needed wherever a row has a menu, a field, a switch, a tick or
+  an expansion.
+- `row-selection`, `expanded` and `row-pinning` are kept by the key: `{ [order.id]: true }`, not `{ 0: true }`. The number of a row is `row.index`, not `row.id`.
+- Two rows of one record (a list joined with something) are told apart by their order only: when the first goes, the second takes its key. If they are different things
+  to a person, give them a key of their own: ``:get-row-id="({ id, tag }) => `${id}-${tag}`"``.
+- A row of the next page is another row: its fields and menus are made anew, nothing is left of the previous one.
+
 ## Filter bar
 
 ```vue

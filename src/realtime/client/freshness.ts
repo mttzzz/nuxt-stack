@@ -10,6 +10,8 @@ export interface Trust {
   isSure: (query: Query) => boolean
   /** The connection is on its way back and will tell in a moment. */
   isComing: () => boolean
+  /** The same when the network is back: only now has its attempt a chance, so the wait begins anew. */
+  isReturning: () => boolean
 }
 
 type Decision = QueryObserverOptions['refetchOnWindowFocus']
@@ -19,14 +21,14 @@ const staleTimeOf = (staleTime: StaleTime, query: Query) =>
   typeof staleTime === 'function' ? staleTime(query) : staleTime
 
 /** Returns what to call when the connection is back, or is not waited for any longer. */
-export function trustConnection(client: QueryClient, { isSure, isComing }: Trust): () => void {
+export function trustConnection(client: QueryClient, { isSure, isComing, isReturning }: Trust): () => void {
   const postponed = new Map<Query, () => void>()
 
-  function whenReturned(decision: Decision, staleTime: StaleTime) {
+  function whenReturned(decision: Decision, staleTime: StaleTime, isAwaited: () => boolean) {
     const decide = (query: Query) => (typeof decision === 'function' ? decision(query) : decision)
     return (query: Query): ReturnType<typeof decide> => {
       if (isSure(query)) return false
-      if (!isComing()) return decide(query)
+      if (!isAwaited()) return decide(query)
       postponed.set(query, () => {
         const answer = decide(query) ?? true
         if (answer === false || (answer !== 'always' && !query.isStaleByTime(staleTimeOf(staleTime, query)))) return
@@ -48,8 +50,8 @@ export function trustConnection(client: QueryClient, { isSure, isComing }: Trust
     if (!isLive(full.meta) || staleTime === 'static') return full
     return Object.assign(full, {
       staleTime: (query: Query) => (isSure(query) ? Number.POSITIVE_INFINITY : (staleTimeOf(staleTime, query) ?? 0)),
-      refetchOnWindowFocus: whenReturned(full.refetchOnWindowFocus, staleTime),
-      refetchOnReconnect: whenReturned(full.refetchOnReconnect, staleTime),
+      refetchOnWindowFocus: whenReturned(full.refetchOnWindowFocus, staleTime, isComing),
+      refetchOnReconnect: whenReturned(full.refetchOnReconnect, staleTime, isReturning),
     })
   }
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion */

@@ -50,6 +50,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     stand.network.delayMs = 0
     stand.network.passStatus = undefined
     stand.network.itemStatus = undefined
+    stand.network.isCaptive = false
     stand.network.isPassSilent = false
     stand.network.areReadsDown = false
     await stand.set({ delays: {} })
@@ -417,6 +418,17 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await until(async () => (await tab.phase()) === 'live', 'соединение', 20_000)
     })
 
+    test('a network that answers everything with its own page: tried again until the server itself speaks', async () => {
+      stand.network.isCaptive = true
+      const from = stand.network.asked.length
+      const tab = await open({ isOn: false })
+      await until(() => stand.network.asked.slice(from).includes('/api/realtime/token'), 'пропуск спрошен')
+      await Bun.sleep(500)
+      expect(await tab.phase()).toBe('dialing')
+      stand.network.isCaptive = false
+      await until(async () => (await tab.phase()) === 'live', 'соединение', 20_000)
+    })
+
     test('a handshake that hangs is given up for another way', async () => {
       const never = new Promise<void>(() => {})
       stand.network.hold = never
@@ -449,6 +461,25 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await tab.turns('live')
       await Bun.sleep(1500)
       expect(names(await tab.reads()).filter((name) => name !== 'countries')).toEqual(['claims'])
+    })
+
+    test('the network is back after the page has stopped waiting for it: nothing is read twice', async () => {
+      const tab = await open()
+      /* Offline as played in WebKit lets sockets through. */
+      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
+      await tab.context.setOffline(true)
+      stand.cut()
+      await tab.turns('dialing')
+      await stand.publish('group/team', { t: 'claims' })
+      await Bun.sleep(3500)
+      await tab.forget()
+      stand.network.blocked.clear()
+      await tab.context.setOffline(false)
+      await tab.turns('live')
+      await Bun.sleep(1500)
+      const reads = names(await tab.reads()).filter((name) => name !== 'countries')
+      expect(reads).toContain('claims')
+      expect(reads).toEqual([...new Set(reads)])
     })
 
     test('the gate and Centrifugo are down: the person sees nothing of it', async () => {
@@ -537,6 +568,15 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   })
 
   describe('a page that cannot read', () => {
+    test('a read after a change hangs: the person is told that the screen is old, though the connection is on', async () => {
+      const tab = await open()
+      await stand.set({ delays: { claims: 6000 } })
+      await stand.publish(tab.circle, { t: 'claims' })
+      await until(async () => (await probe(tab.page, ({ state }) => state().is)) === 'behind', 'экран отстал')
+      expect(await tab.phase()).toBe('live')
+      await until(async () => (await probe(tab.page, ({ state }) => state().is)) === 'live', 'экран догнал')
+    })
+
     test('has no connection before its first answer', async () => {
       stand.network.areReadsDown = true
       const tab = await open({ isOn: false })

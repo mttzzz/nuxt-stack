@@ -14,7 +14,7 @@ import { until } from '../jobs/until.ts'
 import { buildFixture, installFixture, removeFixture } from '../sentry/helpers/app.ts'
 import { type RunningServer, startServer } from '../server/helpers/fixture.ts'
 import { type BotRequest, type FakeBotApi, json, ok, startBotApi } from '../telegram/fake-bot-api.ts'
-import { openStorage, storageEnv } from '../uploads/kit.ts'
+import { storageEnv, sweepVoice } from '../uploads/kit.ts'
 
 /* The whole profile as one portal: a browser per person, a real Better Auth on Postgres, the lane's storage and a fake Bot API. Nothing is
    answered by the test but Telegram. */
@@ -114,9 +114,7 @@ afterAll(async () => {
   server?.kill('SIGKILL')
   await server?.exited
   api?.stop()
-  const storage = openStorage()
-  const { objects } = await storage.list({ prefix: 'nuxt-stack/voice/anna/' })
-  await storage.deleteMany(objects.map(({ key }) => key))
+  await sweepVoice()
   await Promise.all([database?.client.end(), dir && removeFixture(dir)])
 })
 

@@ -12,12 +12,15 @@ let page: ReturnType<typeof startPage>
 let client: QueryClient
 let rereads: Rereads
 let reads: string[]
+/** What was known each time the state of the screen was said to have changed. */
+let told: boolean[]
 const stops: (() => void)[] = []
 
 beforeEach(() => {
   page = startPage()
   client = createQueryClient({ staleTime: Number.POSITIVE_INFINITY, refetchOnReturn: false, retries: 0 })
-  rereads = createRereads(client, page.clock)
+  told = []
+  rereads = createRereads(client, page.clock, () => told.push(rereads.isBehind()))
   reads = []
 })
 afterEach(() => {
@@ -213,6 +216,79 @@ describe('when it is read', () => {
     expect(reads).toEqual([])
     await page.pass(200)
     expect(reads).toEqual(['list!'])
+  })
+})
+
+describe('is the screen behind?', () => {
+  test('from the moment a read has left until it is answered, not while a change waits for its turn', async () => {
+    show('list', ['claims'], { takes: 8000 })
+    await rested()
+    page.luck.part = 1
+    mark('claims', { n: 1500 })
+    await page.pass(12_000)
+    expect(rereads.isBehind()).toBe(false)
+    await page.pass(1000)
+    expect(reads).toEqual(['list!'])
+    expect(rereads.isBehind()).toBe(true)
+    await page.pass(8000)
+    expect(rereads.isBehind()).toBe(false)
+  })
+
+  test('whoever reads it: a return to the tab too', async () => {
+    show('list', ['claims'], { takes: 8000 })
+    await rested()
+    mark('claims')
+    void client.refetchQueries({ queryKey: ['list'] })
+    await page.pass(1000)
+    expect(reads).toEqual(['list'])
+    expect(rereads.isBehind()).toBe(true)
+    await page.pass(8000)
+    expect(rereads.isBehind()).toBe(false)
+  })
+
+  test('the answer to a read that had left before the change does not count', async () => {
+    show('list', ['claims'], { takes: 2000 })
+    await rested()
+    void client.refetchQueries({ queryKey: ['list'] })
+    await page.pass(500)
+    mark('claims')
+    await page.pass(1000)
+    expect(told).toEqual([true])
+    await page.pass(700)
+    expect(reads).toEqual(['list', 'list!'])
+    expect(rereads.isBehind()).toBe(true)
+    await page.pass(2000)
+    expect(rereads.isBehind()).toBe(false)
+  })
+
+  test('under a stream of changes every answer counts', async () => {
+    show('list', ['claims'], { takes: 1000 })
+    await rested()
+    let answered = 0
+    for (let turn = 0; turn < 100; turn += 1) {
+      mark('claims')
+      await page.pass(100)
+      if (!rereads.isBehind()) answered += 1
+    }
+    expect(answered).toBeGreaterThan(20)
+  })
+
+  test('a refusal is an answer, no answer is not', async () => {
+    let status = 403
+    const observer = new QueryObserver(client, {
+      queryKey: ['one'],
+      queryFn: () => Promise.reject(Object.assign(new Error('no'), { status })),
+      meta: { live: ['claims'] },
+    })
+    stops.push(observer.subscribe(() => {}))
+    await rested()
+    mark('claims')
+    await page.pass(1000)
+    expect(rereads.isBehind()).toBe(false)
+    status = 503
+    mark('claims')
+    await page.pass(1000)
+    expect(rereads.isBehind()).toBe(true)
   })
 })
 

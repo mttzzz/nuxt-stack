@@ -25,6 +25,8 @@ export interface Step {
 const OVERDUE_MS = 30_000
 /* Heard so recently that there is nothing to ask. */
 const RECENT_MS = 1000
+/* A person who works in the page goes by what it shows, and must not wait for the ping to learn that nothing comes any more. */
+const TOUCHED_MS = 10_000
 /* An attempt that has not come through by now may hang, and the pause before the next one is up to half a minute. */
 const ATTEMPT_MS = 5000
 const REVIVE_MS = 5 * 60_000
@@ -127,6 +129,11 @@ export function watchLife(link: () => Link | undefined, { step, back }: LifeEven
       { signal },
     )
   }
+  /* Only a connection that is believed: an attempt under way is left alone, or the clicks of a crowd would cut off its return. */
+  function touch(why: string): void {
+    const own = link()
+    if (phase === 'live' && own && isOlder(own.heardAt(), TOUCHED_MS, now())) poke(why)
+  }
   listen(document, 'visibilitychange', (why) => {
     look()
     if (document.visibilityState !== 'hidden') comeBack(why)
@@ -137,6 +144,8 @@ export function watchLife(link: () => Link | undefined, { step, back }: LifeEven
   listen(window, 'pageshow', comeBack)
   listen(window, 'focus', poke)
   listen(window, 'online', poke)
+  listen(window, 'pointerdown', touch)
+  listen(window, 'keydown', touch)
   /* Not in Safari and Firefox. */
   const network: unknown = Reflect.get(navigator, 'connection')
   if (network instanceof EventTarget) listen(network, 'change', poke)

@@ -68,6 +68,8 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
     asked: [] as string[],
     /** The answer of the portal to the pass. */
     passStatus: undefined as number | undefined,
+    /** Everything about the connection is answered with the page of a foreign network. */
+    isCaptive: false,
     /** The same for the pass of a record alone. */
     itemStatus: undefined as number | undefined,
     /** The request for a pass hangs. */
@@ -84,6 +86,9 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
     async fetch(request, server) {
       const url = new URL(request.url)
       network.asked.push(url.pathname)
+      if (network.isCaptive && /^\/(?:api\/realtime|connection)\//u.test(url.pathname)) {
+        return new Response('<!doctype html><p>Wi-Fi</p>', { headers: { 'content-type': 'text/html' } })
+      }
       if (url.pathname.startsWith('/api/realtime/')) {
         if (network.isPassSilent) return new Promise<Response>(() => {})
         const status = network.passStatus ?? (url.pathname.endsWith('/item') ? network.itemStatus : undefined)

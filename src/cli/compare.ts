@@ -79,16 +79,29 @@ const EXPECTED: readonly [RegExp, string][] = [
   [/\n\/\/# debugId=[\da-f-]{36}$/gu, ''],
 ]
 
+/* What Vue leaves for itself where an element may come: nobody sees it, nor the space before it. */
+const VUE_MARKS = /\s*<!--[[\]]?-->/gu
+/* The mark of a component's own styles. It is made of the source, so any edit of the component changes it, together with the styles. */
+const STYLE_MARKS = /(?<= data-v-)[\da-f]{8}(?=[\s=>])/gu
+
 /* A file link in a page, style or script: a path from the root or from the file itself, and for Vite's
  * workers and images a bare name. */
 const FILE_LINK =
   /(?<=["'`(\s,=])(?:\.{1,2})?\/[^"'`()\s\\<>,?#]+\.[a-z][\da-z]{1,10}(?=["'`)\s,?#])|(?<=\bnew URL\(["'`])[\w@.-]+\.[a-z][\da-z]{1,10}(?=["'`])/giu
+/* What the package puts into every page itself, under a name. */
+const OWN_SCRIPTS = /(?<=<script data-nuxt-stack="(?<name>[\w-]+)">)[^]*?(?=<\/script>)/gu
+/* What the browser may fetch ahead: files of the build, which are compared as files. How many they are is a matter of speed, not of the page. */
+const AHEAD = /<link\b(?=[^>]*\brel="?(?:modulepreload|prefetch|preload)\b)(?=[^>]*\bhref="?\/_nuxt\/)[^>]*>/giu
 const STYLES = /<link\b[^>]*\brel="?stylesheet\b[^>]*>|<style\b[^>]*>[^]*?<\/style>/giu
 
 export type ChangeKind =
   | 'status'
   | 'header'
   | 'page'
+  /** The code of a script of the package inside the page: no word and no element of the page itself. */
+  | 'script'
+  /** Files of the build the browser is told to fetch ahead: more, fewer or others. */
+  | 'ahead'
   /** The same styles in a different order: among equal rules a different one wins. */
   | 'styles'
   | 'file-new'
@@ -186,7 +199,18 @@ const linksIn = (text: string, path: string): string[] =>
 const withoutNewNames = (html: string, links: readonly string[], others: readonly string[]): string =>
   links
     .filter((link) => link.startsWith('/_nuxt/') && !others.includes(link))
-    .reduce((text, link) => text.replaceAll(link, `/_nuxt/<файл>${extname(link)}`), html)
+    .reduce((text, link) => text.replaceAll(link, `/_nuxt/[файл]${extname(link)}`), html)
+
+const styleMarksIn = (html: string): Set<string> => new Set(Array.from(html.matchAll(STYLE_MARKS), ([mark]) => mark))
+
+/** The page as a person gets it; `others`: the marks of the other side. A component both sides have the same keeps its mark. */
+const asSeen = (html: string, others: ReadonlySet<string>): string =>
+  html.replaceAll(VUE_MARKS, '').replaceAll(STYLE_MARKS, (mark) => (others.has(mark) ? mark : '[стили]'))
+
+const quoted = (text: string): string => {
+  const words = text.replaceAll(/\s+/gu, ' ')
+  return `«${words.length > 200 ? `${words.slice(0, 200)}…` : words}»`
+}
 
 /** The place where the texts diverge: the identical beginning and end are cut off. */
 function difference(was: string, now: string): string {
@@ -195,11 +219,54 @@ function difference(was: string, now: string): string {
   while (start < shortest && was[start] === now[start]) start += 1
   let end = 0
   while (end < shortest - start && was.at(-1 - end) === now.at(-1 - end)) end += 1
-  const pieces = [was, now].map((text) => {
-    const piece = text.slice(Math.max(0, start - 40), text.length - end + 20).replaceAll(/\s+/gu, ' ')
-    return `«${piece.length > 200 ? `${piece.slice(0, 200)}…` : piece}»`
-  })
-  return pieces.join(' → ')
+  return [was, now].map((text) => quoted(text.slice(Math.max(0, start - 40), text.length - end + 20))).join(' → ')
+}
+
+/* Pages of one portal differ in a few places; where nearly everything is another, the first and the last place say enough. */
+const MAX_CELLS = 4_000_000
+
+/** Every place where two pages diverge, by elements: a second difference must not hide behind the first. */
+function differences(was: string, now: string): string[] {
+  const [a, b] = [was.split(/(?=<)/u), now.split(/(?=<)/u)]
+  let start = 0
+  while (start < a.length && start < b.length && a[start] === b[start]) start += 1
+  let end = 0
+  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end += 1
+  const [left, right] = [a.slice(start, a.length - end), b.slice(start, b.length - end)]
+  const width = right.length + 1
+  if ((left.length + 1) * width > MAX_CELLS) return [difference(was, now)]
+  /* The longest common subsequence of what is left between the equal ends. */
+  const common = new Uint32Array((left.length + 1) * width)
+  for (let y = left.length - 1; y >= 0; y -= 1) {
+    for (let x = right.length - 1; x >= 0; x -= 1) {
+      common[y * width + x] =
+        left[y] === right[x]
+          ? common[(y + 1) * width + x + 1]! + 1
+          : Math.max(common[(y + 1) * width + x]!, common[y * width + x + 1]!)
+    }
+  }
+  const found: string[] = []
+  let [y, x, gone, come] = [0, 0, '', '']
+  const close = (): void => {
+    if (gone !== '' || come !== '') found.push(difference(gone, come))
+    gone = ''
+    come = ''
+  }
+  while (y < left.length || x < right.length) {
+    if (y < left.length && x < right.length && left[y] === right[x]) {
+      close()
+      y += 1
+      x += 1
+    } else if (x === right.length || (y < left.length && common[(y + 1) * width + x]! >= common[y * width + x + 1]!)) {
+      gone += left[y]!
+      y += 1
+    } else {
+      come += right[x]!
+      x += 1
+    }
+  }
+  close()
+  return found
 }
 
 const orderOf = (styles: readonly string[]): string =>
@@ -208,14 +275,27 @@ const orderOf = (styles: readonly string[]): string =>
 /** What changed in the page text. Style order is reported separately: it is hard to spot by eye in the text,
  * yet it decides conflicts between equal rules. */
 function pageChanges(was: string, now: string): [ChangeKind, string][] {
-  const [before, after] = [was.match(STYLES) ?? [], now.match(STYLES) ?? []]
-  const isReordered = before.join('') !== after.join('') && before.toSorted().join('') === after.toSorted().join('')
-  if (!isReordered) return [['page', `текст: ${difference(was, now)}`]]
-  const [rest, nextRest] = [was.replaceAll(STYLES, ''), now.replaceAll(STYLES, '')]
-  return [
-    ['styles', `порядок стилей: ${difference(orderOf(before), orderOf(after))}`],
-    ...(rest === nextRest ? [] : pageChanges(rest, nextRest)),
-  ]
+  const changes: [ChangeKind, string][] = []
+  const nextScripts = new Map(Array.from(now.matchAll(OWN_SCRIPTS), ({ groups, 0: code }) => [groups?.name, code]))
+  for (const { groups, 0: code } of was.matchAll(OWN_SCRIPTS)) {
+    const next = nextScripts.get(groups?.name)
+    if (next !== undefined && next !== code) {
+      changes.push(['script', `скрипт пакета ${groups?.name ?? ''}: ${difference(code, next)}`])
+    }
+  }
+  /* A script that has come, gone or moved is still seen: its tag stays. */
+  let [rest, nextRest] = [was.replaceAll(OWN_SCRIPTS, ''), now.replaceAll(OWN_SCRIPTS, '')]
+  const [ahead, nextAhead] = [rest.match(AHEAD) ?? [], nextRest.match(AHEAD) ?? []]
+  if (ahead.toSorted().join('') !== nextAhead.toSorted().join('')) {
+    changes.push(['ahead', `файлов сборки, которые браузер берёт заранее: ${ahead.length} → ${nextAhead.length}`])
+  }
+  ;[rest, nextRest] = [rest.replaceAll(AHEAD, ''), nextRest.replaceAll(AHEAD, '')]
+  const [before, after] = [rest.match(STYLES) ?? [], nextRest.match(STYLES) ?? []]
+  if (before.join('') !== after.join('') && before.toSorted().join('') === after.toSorted().join('')) {
+    changes.push(['styles', `порядок стилей: ${difference(orderOf(before), orderOf(after))}`])
+    ;[rest, nextRest] = [rest.replaceAll(STYLES, ''), nextRest.replaceAll(STYLES, '')]
+  }
+  return [...changes, ...differences(rest, nextRest).map((text): [ChangeKind, string] => ['page', `текст: ${text}`])]
 }
 
 /** Crawls both sides, starting from the named paths and then following file links. */
@@ -313,7 +393,8 @@ async function compareSides(
       } else if (!was.isText || !now.isText) add(path, 'file-changed', 'другое содержимое')
       else if (was.isFile) add(path, 'file-changed', `другое содержимое: ${difference(before, after)}`)
       else {
-        const [text, nextText] = [withoutNewNames(before, links, nextLinks), withoutNewNames(after, nextLinks, links)]
+        const text = withoutNewNames(asSeen(before, styleMarksIn(after)), links, nextLinks)
+        const nextText = withoutNewNames(asSeen(after, styleMarksIn(before)), nextLinks, links)
         if (text !== nextText) for (const change of pageChanges(text, nextText)) add(path, ...change)
       }
     }
