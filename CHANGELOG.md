@@ -4,6 +4,9 @@
 
 Роботу: можно
 
+- **`/query`: `readStateOf(query, words)`**, what a section of the profile says of its own read: it waits, or the failure with «Повторить». The
+  example of `docs/profile.md` («Devices») put it together from `isPending`, `failureCount` and `isError`, and between two attempts of an
+  outage none of them held: an opened section closed by itself. Whoever has copied it, or gives `failure` without `isLoading`, takes the helper.
 - **`/telegram/link`, a portal that sends by itself** (buttons, files): `telegram.note(person, 'sent' | 'blocked')` tells what became of the message; without it the row of the profile says «Ещё ни одно сообщение не дошло» for ever.
 - **`/telegram/client`: `useTelegramRead()`**, the read behind the row, for `useAnswered`: the row alone does not tell «not read yet» from «no bot here».
 - `/telegram/link`: `webhookSecret(token)` for a program that owns the bot's webhook and hands updates over. What it is made of does not change.

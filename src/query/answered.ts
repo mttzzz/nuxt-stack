@@ -25,3 +25,33 @@ export function useAnswered(...reads: readonly Read[]): Readonly<Ref<boolean>> {
   )
   return readonly(isAnswered)
 }
+
+/** What `useQuery` returns, as far as `readStateOf` needs it. */
+export interface StatedRead {
+  data: MaybeRefOrGetter<unknown>
+  error: MaybeRefOrGetter<unknown>
+  refetch: () => unknown
+}
+
+export interface ReadState {
+  isLoading?: boolean
+  failure?: { text: string; retry: () => unknown }
+}
+
+/**
+ * What a place without its data says: that they are on their way, or what went wrong. One of the two always holds until the data are there, so
+ * the place never falls silent: between the attempts of a read there is neither an error nor `failureCount === 0`, and a section of `/profile`
+ * that says nothing is taken away, closed under the person's eyes. `text` that answers `undefined` leaves the failure to somebody else
+ * (the strip of `/query/notice`), and the place goes on waiting. Call it in a `computed` or a template.
+ */
+export function readStateOf(
+  { data, error, refetch }: StatedRead,
+  text: string | ((error: unknown) => string | undefined),
+): ReadState {
+  if (toValue(data) !== undefined) return {}
+  const reason = toValue(error)
+  const words = reason === null || typeof text === 'string' ? text : text(reason)
+  return reason === null || typeof words !== 'string'
+    ? { isLoading: true }
+    : { failure: { text: words, retry: () => refetch() } }
+}

@@ -107,6 +107,8 @@ export default defineNuxtPlugin((nuxtApp) => {
   the change to the read in flight and considered its response fresh. `refetchQueries` and `refetch` make no such promise: signal someone else's change by marking the query stale (`invalidateQueries`).
 - `useAnswered(...queries)` — a ref that becomes `true` at the first answer of every read, a failure among them, and stays so: for a page laid out by what several reads
   bring. `isPending` comes back at each new attempt of a read without data and would take the page away.
+- `readStateOf(query, words)` — `{ isLoading }` or `{ failure: { text, retry } }` of a read without data, never neither: for a section of `/profile` and any place that
+  must not fall silent between the attempts of an outage.
 - `retryRead(() => $fetch(url), { signal, retries })` — the same retry for reads outside vue-query; it waits for a visible tab and for the network.
   `onUnauthorized` knows nothing about such reads.
 

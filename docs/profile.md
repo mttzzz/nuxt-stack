@@ -129,19 +129,10 @@ A section has `id`, `title`, `icon`, `rows`, and may have `hint`, `ofAccount`, `
 height), `failure` (words and «Повторить») and `onOpen` (called at each opening: what is dear is asked for then). A section whose rows are
 all empty chips is absent. Row `id`s are unique in the whole profile: they stand in the address.
 
-A list read by a query of its own may be refused or fail. Draw the board all the same and give the section both sides of it, or a page whose
-only section is the devices stays blank:
-
-```ts
-{
-  id: 'security',
-  title: 'Где вы вошли',
-  icon: 'i-lucide-monitor-smartphone',
-  isLoading: devices.isPending.value && devices.failureCount.value === 0,
-  failure: devices.isError.value ? { text: 'Не удалось загрузить устройства', retry: () => devices.refetch() } : undefined,
-  rows: devices.data.value ? [devicesRow({ sessions: devices.data.value, end, endOthers })] : [],
-}
-```
+A list read by a query of its own may be refused or fail. Draw the board all the same, or a page whose only section is the devices stays
+blank, and let `readStateOf` from `/query` say what the section is at (the example is in «Devices»). **Not `isPending`, `isError` and
+`failureCount` put together by hand:** between two attempts of a read there is neither a first wait nor an error, a section that says nothing
+is absent, and the one that is open closes under the person's eyes.
 
 | Row        | In the opened section                                | What the tile may show                                              |
 | ---------- | ---------------------------------------------------- | ------------------------------------------------------------------- |
@@ -246,28 +237,36 @@ In the page above:
 
 ```ts
 import { devicesRow } from '@mttzzz/nuxt-stack/profile/devices'
+import { readStateOf } from '@mttzzz/nuxt-stack/query'
 
-const { data: list, refetch: refetchDevices } = useQuery({
-  queryKey: ['devices'],
-  queryFn: () => request('/api/profile/sessions'),
-})
+const sessions = useQuery({ queryKey: ['devices'], queryFn: () => request('/api/profile/sessions') })
 /* A device signed out elsewhere answers 404: the list is read again whatever the answer, or its line could never go. */
 async function signOutOf(address: string) {
   try {
     await $fetch(address, { method: 'DELETE' })
   } finally {
-    await refetchDevices()
+    await sessions.refetch()
   }
 }
-const devices = computed(() =>
-  devicesRow({
-    sessions: list.value ?? [],
-    end: (id) => signOutOf(`/api/profile/sessions/${id}`),
-    endOthers: () => signOutOf('/api/profile/sessions'),
-  }),
-)
+const entrance = computed<ProfileSection>(() => ({
+  id: 'security',
+  title: 'Где вы вошли',
+  icon: 'i-lucide-monitor-smartphone',
+  ...readStateOf(sessions, 'Устройства не загрузились'),
+  rows: sessions.data.value
+    ? [
+        devicesRow({
+          sessions: sessions.data.value,
+          end: (id) => signOutOf(`/api/profile/sessions/${id}`),
+          endOthers: () => signOutOf('/api/profile/sessions'),
+        }),
+      ]
+    : [],
+}))
 ```
 
+- Instead of words `readStateOf` takes a function of the error: `(error) => failureText(error, { fallback: '…' })`. One that answers
+  `undefined` leaves an outage to the strip over the page, and the section goes on waiting.
 - The time is that of the last prolonging of the session, which Better Auth does once per `session.updateAge` (a day by default).
 - Windows 10 and 11 and the versions of macOS and Android are told apart only with the `platformVersion` column (see sessions.md).
 - The row's `id` is `devices`; spread it to add `quick: true` or another `label`.

@@ -31,8 +31,10 @@ function filesOf(docs: string): Record<string, string> {
     if (script !== undefined) page = script
     /* A template alone and the config line: nothing to check against types. */
     else if (lang === 'vue' || code.startsWith('// nuxt.config.ts')) continue
-    else if (code.includes('devicesRow(')) devices = code
-    else if (code.startsWith('// server/')) {
+    else if (code.includes('devicesRow(')) {
+      if (devices !== '') throw new Error(`a second example of devices, one of the two would go unchecked:\n${code}`)
+      devices = code
+    } else if (code.startsWith('// server/')) {
       for (const file of code.split(/^(?=\/\/ server\/)/mu)) files[file.slice(3, file.indexOf('\n'))] = file
     } else if (code.includes('shallowRef(await')) files['app/docs/own-data.ts'] = `${code}export {}\n`
     else if (code.startsWith('save: async'))
