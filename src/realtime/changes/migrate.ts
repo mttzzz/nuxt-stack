@@ -1,0 +1,145 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+
+import { getColumns } from 'drizzle-orm'
+import type postgres from 'postgres'
+
+import type { MigrationStep } from '../../migrate/index.ts'
+import { isLockTimeout } from '../../postgres/sql-state.ts'
+import { LOG, READER, SCHEMA_NAME } from './schema.ts'
+import { type Tables, type Watched, watchedOf } from './tables.ts'
+import { addressOf, bodyOf, createFunction, functionOf, TRIGGERS } from './triggers.ts'
+
+const INSTALL = `
+  create schema ${SCHEMA_NAME};
+  create table ${LOG} (
+    tx xid8 not null default pg_current_xact_id(),
+    tab text not null,
+    rows jsonb
+  );
+  create index on ${LOG} (tx);
+  create table ${READER} (
+    one boolean primary key default true check (one),
+    cursor pg_snapshot not null default pg_current_snapshot(),
+    saved_at timestamptz not null default now(),
+    past pg_snapshot not null default pg_current_snapshot(),
+    turned_at timestamptz not null default now()
+  );
+  insert into ${READER} default values;
+`
+
+/* A trigger waits for everybody who is writing to the table, and everybody after waits for it: a short try, many times. A second would
+   not do, autovacuum gives way only after that. */
+const PATIENCE = `set local lock_timeout = '2s'`
+const TRIES = 20
+const PAUSE_MS = 500
+
+async function patiently(client: postgres.Sql, statements: readonly string[], tries = TRIES): Promise<void> {
+  try {
+    await client.begin((sql) => sql.unsafe([PATIENCE, ...statements].join(';\n')))
+  } catch (error) {
+    if (tries <= 1 || !isLockTimeout(error)) throw error
+    await sleep(PAUSE_MS)
+    await patiently(client, statements, tries - 1)
+  }
+}
+
+/* Asked of the database: a body with the name of a lost column would be created without a word and would fail at the first write. */
+async function refuseUnknown(client: postgres.Sql, watched: readonly (readonly [string, Watched])[]): Promise<void> {
+  const found = await client<Array<{ address: string; names: string[] | null }>>`
+    select address, (
+      select array_agg(attname::text) from pg_attribute
+      where attrelid = to_regclass(address) and attnum > 0 and not attisdropped
+    ) as names
+    from unnest(${watched.map(([, entry]) => addressOf(entry))}::text[]) as address`
+  const columnsOf = new Map(found.map(({ address, names }) => [address, names]))
+  const lost = watched.flatMap(([name, entry]) => {
+    const known = columnsOf.get(addressOf(entry))
+    if (!known) return [`${name}: the database has no table ${addressOf(entry)}`]
+    return Object.values(getColumns(entry.table))
+      .filter((column) => !known.includes(column.name))
+      .map((column) => `${name}: the table ${addressOf(entry)} has no column "${column.name}"`)
+  })
+  if (lost.length > 0) throw new Error(`the watched tables are not what the schema says:\n${lost.join('\n')}`)
+}
+
+/**
+ * Migrator step: brings the triggers of the watched tables to `tables`, the same list as in `defineRealtime`; without a difference it
+ * changes nothing and says nothing. `appRole` is the role of the pods when it is not the migrator's. Whoever else writes into a watched
+ * table needs no rights here: the triggers act for the migrator.
+ */
+export function realtimeSchema({ tables, appRole }: { tables: Tables; appRole?: string }): MigrationStep {
+  return {
+    name: 'realtime',
+    async run(client, log) {
+      const watched = watchedOf(tables)
+      await refuseUnknown(client, watched)
+      const [found] = await client<Array<{ installed: boolean }>>`select to_regclass(${LOG}) is not null as installed`
+      if (found?.installed !== true) {
+        await client.begin((sql) => sql.unsafe(INSTALL))
+        log('schema installed')
+      }
+
+      const functions = await client<Array<{ name: string; body: string }>>`
+        select proname as name, prosrc as body from pg_proc where pronamespace = ${SCHEMA_NAME}::regnamespace`
+      const bodies = new Map(functions.map(({ name, body }) => [name, body]))
+      const stale = watched
+        .map(([name, entry]) => ({ name, body: bodyOf(name, entry) }))
+        .filter(({ name, body }) => bodies.get(name) !== body)
+      if (stale.length > 0) {
+        await client.begin((sql) => sql.unsafe(stale.map(({ name, body }) => createFunction(name, body)).join('\n')))
+        log(`functions: ${stale.map(({ name }) => name).join(', ')}`)
+      }
+
+      const triggers = await client<
+        Array<{ trigger: string; address: string; name: string; tab: string; on: boolean }>
+      >`
+        select tgname as trigger, tgrelid::regclass::text as address, proname as name, tgrelid::text as tab,
+          tgenabled = 'O' as on
+        from pg_trigger join pg_proc on pg_proc.oid = tgfoid
+        where pronamespace = ${SCHEMA_NAME}::regnamespace`
+      const ids = await client<Array<{ name: string; tab: string }>>`
+        select name, to_regclass(address)::oid::text as tab
+        from unnest(${watched.map(([name]) => name)}::text[], ${watched.map(([, entry]) => addressOf(entry))}::text[])
+          as wanted (name, address)`
+      const tabOf = new Map(ids.map(({ name, tab }) => [name, tab]))
+
+      /* One table after another, each in a transaction of its own: no two tables are held at once. */
+      for (const [name, entry] of watched) {
+        const missing = TRIGGERS.filter(
+          (wanted) =>
+            !triggers.some(
+              (has) => has.on && has.trigger === wanted.name && has.name === name && has.tab === tabOf.get(name),
+            ),
+        )
+        if (missing.length === 0) continue
+        // oxlint-disable-next-line no-await-in-loop -- one after another on purpose
+        await patiently(
+          client,
+          missing.map((trigger) => trigger.create(name, addressOf(entry))),
+        )
+        log(`${name} is watched`)
+      }
+
+      const kept = new Set(tabOf.values())
+      const left = Map.groupBy(
+        triggers.filter(({ tab }) => !kept.has(tab)),
+        ({ address }) => address,
+      )
+      for (const [address, own] of left) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another on purpose
+        await patiently(
+          client,
+          own.map(({ trigger }) => `drop trigger if exists ${trigger} on ${address}`),
+        )
+        log(`${address} is not watched any more`)
+      }
+      const unused = [...bodies.keys()].filter((name) => !tabOf.has(name))
+      if (unused.length > 0)
+        await client.unsafe(unused.map((name) => `drop function ${functionOf(name)}();`).join('\n'))
+
+      if (appRole === undefined) return
+      await client`grant usage on schema ${client(SCHEMA_NAME)} to ${client(appRole)}`
+      await client`grant select, insert, update, delete on all tables in schema ${client(SCHEMA_NAME)} to ${client(appRole)}`
+    },
+  }
+}

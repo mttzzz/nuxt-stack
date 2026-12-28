@@ -3,7 +3,8 @@ import type { GateCalls } from '../../src/realtime/protocol.ts'
 /* A gate that fails as the test says: silence, a refusal, a restart. What it does with a message is proven with the real one
    (server-app.test.ts). */
 
-export type GateMood = 'up' | 'silent' | number
+/** `strict`: one message of the topic `wrong` is enough to refuse the call. */
+export type GateMood = 'up' | 'silent' | 'strict' | number
 
 export interface GateRequest {
   call: keyof GateCalls
@@ -23,7 +24,10 @@ export function startFakeGate() {
       requests.push({ call, key: request.headers.get('authorization'), body })
       const { mood } = state
       if (mood === 'silent') return new Promise<Response>(() => {})
-      if (mood !== 'up') return Response.json({ message: 'не принято' }, { status: mood })
+      if (mood === 'strict' && JSON.stringify(body).includes('"wrong"')) {
+        return Response.json({ message: 'такой темы быть не может' }, { status: 422 })
+      }
+      if (typeof mood === 'number') return Response.json({ message: 'не принято' }, { status: mood })
       return Response.json(call === 'publish' ? { published: body.messages!.map(() => true) } : { ok: true })
     },
   })

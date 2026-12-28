@@ -34,7 +34,9 @@ const pass = <Result>(work: (context: ProtectedEvent['context'], event: H3Event)
     /* An event of its own, or the session read by a middleware from the cookie would be the answer. The cookies of a renewal go into the
        answer of the real one. */
     const read = await authenticate({ req: { headers: withoutCachedSession(req) }, res, url, context })
-    return refuseUnstorable(event, () => work(read.context, event))
+    const answer = await refuseUnstorable(event, () => work(read.context, event))
+    if (answer === undefined) res.status = 204
+    return answer
   })
 
 function answerOf<Call extends keyof GateCalls>(reply: Reply<Call>): GateCalls[Call]['answer'] {

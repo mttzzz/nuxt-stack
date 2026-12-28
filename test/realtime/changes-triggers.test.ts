@@ -1,0 +1,315 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+
+import { integer, pgTable, text } from 'drizzle-orm/pg-core'
+import postgres from 'postgres'
+
+import { defineTables, type Tables, watch } from '../../src/realtime/changes/index.ts'
+import { realtimeSchema } from '../../src/realtime/changes/migrate.ts'
+import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
+import { claims, createTables, tables, visits } from './changes-tables.ts'
+
+/* What the triggers write into the log, and the migrator step that keeps them, over a real Postgres. */
+
+setDefaultTimeout(60_000)
+
+let database: TestDatabase
+let client: postgres.Sql
+const warnings: string[] = []
+
+async function install(list: Tables = tables, appRole?: string): Promise<string[]> {
+  const said: string[] = []
+  await realtimeSchema({ tables: list, ...(appRole && { appRole }) }).run(client, (line) => said.push(line))
+  return said
+}
+
+type Line = [tab: string, rows: Record<string, unknown>[] | null]
+/** The log since the last call, the rows of a statement in the order of their text. */
+async function told(): Promise<Line[]> {
+  const lines = await client<Array<{ tab: string; rows: Record<string, unknown>[] | null }>>`
+    with gone as (delete from nuxt_stack_realtime.log returning *) select tab, rows from gone order by tx`
+  return lines.map(({ tab, rows }) => [
+    tab,
+    rows?.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) ?? null,
+  ])
+}
+
+beforeAll(async () => {
+  database = await openTestDatabase(171)
+  client = postgres(database.url, {
+    max: 1,
+    prepare: false,
+    onnotice: ({ severity, message }) => severity === 'WARNING' && warnings.push(message ?? ''),
+  })
+})
+afterAll(() => Promise.all([client.end(), database.client.end()]))
+beforeEach(async () => {
+  await createTables(database)
+  await install()
+  warnings.length = 0
+})
+
+describe('what a statement says', () => {
+  test('insert, update and delete name the rows once, a statement is one line', async () => {
+    await client`insert into claims (id, partner_id) values (1, 7), (2, 7), (3, 8)`
+    await client`update claims set title = 'x' where partner_id = 7`
+    await client`delete from claims where id = 3`
+
+    expect(await told()).toEqual([
+      [
+        'claims',
+        [
+          { id: 1, partnerId: 7 },
+          { id: 2, partnerId: 7 },
+          { id: 3, partnerId: 8 },
+        ],
+      ],
+      [
+        'claims',
+        [
+          { id: 1, partnerId: 7 },
+          { id: 2, partnerId: 7 },
+        ],
+      ],
+      ['claims', [{ id: 3, partnerId: 8 }]],
+    ])
+  })
+
+  test('a row that moves tells of both places, a changed key of both rows', async () => {
+    await client`insert into claims (id, partner_id) values (1, 7)`
+    await told()
+    await client`update claims set partner_id = 8`
+    await client`update claims set id = 2`
+
+    expect(await told()).toEqual([
+      [
+        'claims',
+        [
+          { id: 1, partnerId: 7 },
+          { id: 1, partnerId: 8 },
+        ],
+      ],
+      [
+        'claims',
+        [
+          { id: 1, partnerId: 8 },
+          { id: 2, partnerId: 8 },
+        ],
+      ],
+    ])
+  })
+
+  test('an update that changes nothing, or noise alone, says nothing; among many only the changed row is named', async () => {
+    await client`insert into claims (id, partner_id, extra) select i, 7, '{"a": 1}' from generate_series(1, 300) i`
+    await told()
+    await client`update claims set title = title, extra = '{"a": 1}'`
+    await client`update claims set synced_at = now(), updated_at = now()`
+    expect(await told()).toEqual([])
+
+    await client`update claims set updated_at = now(), title = case when id = 5 then 'new' else title end`
+    await client`update claims set extra = '{"a": 2}' where id = 6`
+    expect(await told()).toEqual([
+      ['claims', [{ id: 5, partnerId: 7 }]],
+      ['claims', [{ id: 6, partnerId: 7 }]],
+    ])
+    expect(warnings).toEqual([])
+  })
+
+  test('without the key among the columns a bulk change stays one value for a group', async () => {
+    await client`insert into members (group_id, user_id) select 'g' || i % 2, i::text from generate_series(1, 5000) i`
+    await client`update members set role = 'head' where group_id = 'g1'`
+
+    expect(await told()).toEqual([
+      ['members', [{ groupId: 'g0' }, { groupId: 'g1' }]],
+      ['members', [{ groupId: 'g1' }]],
+    ])
+  })
+
+  test('the limit: 200 rows are named, 201 are "any row"; of values, not of rows, when both sides differ', async () => {
+    await client`insert into claims (id, partner_id) select i, 7 from generate_series(1, 200) i`
+    await client`insert into claims (id, partner_id) select i, 7 from generate_series(201, 401) i`
+    await client`update claims set title = 'x' where id <= 200`
+    await client`update claims set title = 'y' where id <= 201`
+    await client`update claims set partner_id = 8 where id <= 101`
+
+    expect((await told()).map(([, rows]) => rows?.length ?? null)).toEqual([200, null, 200, null, null])
+  })
+
+  test('truncate is "any row", a statement without rows is nothing', async () => {
+    await client`delete from claims`
+    await client`update claims set title = 'x'`
+    await client`insert into claims (id, partner_id) select 1, 1 where false`
+    await client`truncate claims`
+    expect(await told()).toEqual([['claims', null]])
+  })
+
+  test('an upsert tells of the inserted and of the changed', async () => {
+    await client`insert into claims (id, partner_id) values (1, 7)`
+    await told()
+    await client`insert into claims (id, partner_id) values (1, 8), (2, 9) on conflict (id) do update set partner_id = excluded.partner_id`
+    const values = (await told()).flatMap(([, rows]) => rows)
+    expect(values).toHaveLength(3)
+    expect(values).toContainEqual({ id: 1, partnerId: 7 })
+    expect(values).toContainEqual({ id: 1, partnerId: 8 })
+    expect(values).toContainEqual({ id: 2, partnerId: 9 })
+  })
+
+  test('a table with no primary key tells of every update', async () => {
+    await install({ visits: watch(visits, ['page'], () => ['all']) })
+    await client`insert into visits values ('/a', 1), ('/b', 1)`
+    await client`update visits set count = 2 where page = '/a'`
+    expect(await told()).toEqual([
+      ['visits', [{ page: '/a' }, { page: '/b' }]],
+      ['visits', [{ page: '/a' }]],
+    ])
+  })
+})
+
+describe('a write never fails because of the log', () => {
+  test('a program with a role of its own, which knows nothing of the log', async () => {
+    await client.unsafe(`do $$ begin create role realtime_stranger; exception when duplicate_object then null; end $$`)
+    await client`grant select, insert, update on claims to realtime_stranger`
+    await client.begin(async (sql) => {
+      await sql`set local role realtime_stranger`
+      await sql`insert into claims (id, partner_id) values (1, 7)`
+      await sql`update claims set title = 'x'`
+    })
+    expect(await told()).toHaveLength(2)
+    expect(warnings).toEqual([])
+    await client`drop owned by realtime_stranger`
+    await client`drop role realtime_stranger`
+  })
+
+  test('the log is gone: the row is written, the server says why nobody hears of it', async () => {
+    await client`drop table nuxt_stack_realtime.log`
+    await client`insert into claims (id, partner_id) values (1, 7)`
+    expect(await client`select id from claims`).toHaveLength(1)
+    expect(warnings.at(-1)).toContain('the change is not told')
+  })
+
+  test('the log is locked by somebody: a second or two, not for ever', async () => {
+    const locked = Promise.withResolvers<void>()
+    const free = Promise.withResolvers<void>()
+    const holder = database.client.begin(async (sql) => {
+      await sql`lock table nuxt_stack_realtime.log in access exclusive mode`
+      locked.resolve()
+      await free.promise
+    })
+    await locked.promise
+    const startedAt = performance.now()
+    await client`insert into claims (id, partner_id) values (1, 7)`
+    expect(performance.now() - startedAt).toBeLessThan(4000)
+    free.resolve()
+    await holder
+    expect(await client`select id from claims`).toHaveLength(1)
+  })
+
+  test('columns come and go under a session that has written already', async () => {
+    await client`insert into claims (id, partner_id) values (1, 7)`
+    await client`update claims set title = 'a'`
+    await client`alter table claims add column note text`
+    await client`update claims set title = 'b'`
+    await client`alter table claims drop column note`
+    await client`update claims set title = 'c'`
+    expect(await told()).toEqual(Array.from({ length: 4 }, () => ['claims', [{ id: 1, partnerId: 7 }]]))
+
+    /* Compared by the trigger: until the step runs again every change is "any row". */
+    await client`alter table claims drop column extra`
+    await client`update claims set title = 'd'`
+    expect(await told()).toEqual([['claims', null]])
+  })
+
+  test('a watched column renamed past the schema: writes go on, the step refuses in words', async () => {
+    await client`alter table claims rename column partner_id to partner`
+    await client`insert into claims (id, partner) values (1, 7)`
+    expect(await told()).toEqual([['claims', null]])
+    await expect(install()).rejects.toThrow('claims: the table "claims" has no column "partner_id"')
+  })
+})
+
+describe('the migrator step', () => {
+  const count = async (): Promise<number> =>
+    (await client`select 1 from pg_trigger where tgname like 'nuxt_stack_realtime%'`).length
+
+  test('a second run is silent, a changed list changes what differs and removes the rest', async () => {
+    expect(await install()).toEqual([])
+    expect(await count()).toBe(8)
+
+    const narrower = defineTables({ requests: watch(claims, ['partnerId'], () => ['all']), members: 'nobody' })
+    expect(await install(narrower)).toEqual([
+      'functions: requests',
+      'requests is watched',
+      'members is not watched any more',
+    ])
+    expect(await count()).toBe(4)
+    expect(
+      await client`select proname from pg_proc where pronamespace = 'nuxt_stack_realtime'::regnamespace`,
+    ).toHaveLength(1)
+    await client`insert into claims (id, partner_id) values (1, 7)`
+    expect(await told()).toEqual([['requests', [{ partnerId: 7 }]]])
+  })
+
+  test('a trigger switched off or dropped by hand is put back', async () => {
+    await client`alter table claims disable trigger nuxt_stack_realtime_update`
+    await client`drop trigger nuxt_stack_realtime_insert on claims`
+    expect(await install()).toEqual(['claims is watched'])
+    await client`insert into claims (id, partner_id) values (1, 7)`
+    await client`update claims set title = 'x'`
+    expect(await told()).toHaveLength(2)
+  })
+
+  test('a table held by a long write does not hold the writers behind the migrator for long', async () => {
+    await createTables(database)
+    const locked = Promise.withResolvers<void>()
+    const free = Promise.withResolvers<void>()
+    const holder = database.client.begin(async (sql) => {
+      await sql`insert into claims (id, partner_id) values (1, 7)`
+      locked.resolve()
+      await free.promise
+    })
+    await locked.promise
+    const installed = install()
+    await Bun.sleep(300)
+    const startedAt = performance.now()
+    await database.client`insert into claims (id, partner_id) values (2, 7)`
+    expect(performance.now() - startedAt).toBeLessThan(2500)
+    free.resolve()
+    await Promise.all([holder, installed])
+    expect(await count()).toBe(8)
+  })
+
+  test('names that need quotes, and a table of another schema', async () => {
+    await client.unsafe(`drop schema if exists "Old site" cascade; create schema "Old site";
+      create table "Old site"."user's ""list""" (id int primary key, "Full name" text)`)
+    const { pgSchema } = await import('drizzle-orm/pg-core')
+    const people = pgSchema('Old site').table(`user's "list"`, {
+      id: integer('id').primaryKey(),
+      name: text('Full name'),
+    })
+    await install({ people: watch(people, ['id', 'name'], () => ['all']) })
+    await client.unsafe(`insert into "Old site"."user's ""list""" values (1, 'it''s')`)
+    expect(await told()).toEqual([['people', [{ id: 1, name: "it's" }]]])
+    await client`drop schema "Old site" cascade`
+  })
+
+  test('the list refuses what cannot be', () => {
+    expect(() => defineTables({ claims: ' ' })).toThrow('say why nobody hears of it')
+    expect(() => defineTables({ 'a b': 'x' })).toThrow('not a name')
+    const entry = watch(claims, ['id'], () => ['all'])
+    expect(() => defineTables({ one: entry, two: entry })).toThrow('two and one are one table')
+  })
+})
+
+/* The types: only the named columns, and only those whose value can stand in a name. */
+const typed = pgTable('typed', { id: integer('id').primaryKey(), extra: text('extra') })
+watch(typed, ['id'], (row) => {
+  const id: number = row.id
+  // @ts-expect-error -- not named
+  void row.extra
+  return [`item/typed/${id}`]
+})
+// @ts-expect-error -- a date cannot stand in a name
+watch(claims, ['updatedAt'], () => ['all'])
+// @ts-expect-error -- no such column
+watch(claims, ['lost'], () => ['all'])
+// @ts-expect-error -- not a circle
+watch(claims, ['id'], (row) => [`claims/${row.id}`])

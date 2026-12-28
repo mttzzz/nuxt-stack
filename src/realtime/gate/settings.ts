@@ -8,8 +8,8 @@ export interface Settings {
   centrifugo: string
   apiKey: string
   tokenSecret: string
-  /** Portals and their keys: one, or two while a key is being changed. */
-  keys: ReadonlyMap<string, readonly string[]>
+  /** Portals and SHA-256 of their keys: one, or two while a key is being changed. */
+  keys: ReadonlyMap<string, readonly Buffer[]>
   /** `from>to`: which portal may publish to the circles of which other one. */
   pairs: ReadonlySet<string>
 }
@@ -26,7 +26,7 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
     return value
   }
 
-  const keys = new Map<string, string[]>()
+  const keys = new Map<string, Buffer[]>()
   const owners = new Map<string, string>()
   for (const [name, value] of Object.entries(env)) {
     if (!name.startsWith(KEY)) continue
@@ -34,12 +34,15 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
     if (!isPortal(portal)) throw new Error(`${name}: так портал назвать нельзя`)
     const own = list(value)
     if (own.length === 0 || own.length > 2) throw new Error(`${name}: нужен один ключ, а на время замены два`)
-    for (const key of own) {
-      if (key.length < SECRET_MIN) throw new Error(`${name}: ключ короче ${String(SECRET_MIN)} знаков`)
-      if (owners.has(key)) throw new Error(`${name}: такой ключ уже есть у портала ${owners.get(key)!}`)
-      owners.set(key, portal)
+    for (const hash of own) {
+      if (!/^[\da-f]{64}$/u.test(hash)) throw new Error(`${name}: нужен SHA-256 ключа, 64 знака 0-9 и a-f`)
+      if (owners.has(hash)) throw new Error(`${name}: такой ключ уже есть у портала ${owners.get(hash)!}`)
+      owners.set(hash, portal)
     }
-    keys.set(portal, own)
+    keys.set(
+      portal,
+      own.map((hash) => Buffer.from(hash, 'hex')),
+    )
   }
   if (keys.size === 0) throw new Error(`нет ни одного портала: ключ каждого задаётся в ${KEY}<ПОРТАЛ>`)
 

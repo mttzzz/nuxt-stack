@@ -1,6 +1,8 @@
 import { type Changed, defineRealtime, type Told } from '@mttzzz/nuxt-stack/realtime'
 
 import type realtime from '../realtime'
+import { tables } from '../realtime-tables'
+import { db } from './db'
 
 /* Never called: what a portal may write and, under each `@ts-expect-error`, what it may not. */
 
@@ -15,6 +17,14 @@ export function compiled(portal: typeof realtime, id: string, circle: string) {
   void portal.tell([`group/${id}`, `user/${id}`], 'notice', { id, unread: 1 }, { key: id })
   void portal.tell('all', 'settings')
   void portal.tell(`item/claim/${id}`, 'settings', {}, { key: id })
+
+  /* `changed` of the package's own parts. */
+  const people: string[] = [id, 'team']
+  void portal.tell(
+    people.map((each) => (each === 'team' ? 'group/voice-team' : (`user/${each}` as const))),
+    'notice',
+    { id, unread: 1 },
+  )
 
   // @ts-expect-error a topic takes its own data
   void portal.tell(`group/${id}`, 'shifts', { id, unread: 1 })
@@ -35,6 +45,11 @@ export function compiled(portal: typeof realtime, id: string, circle: string) {
 }
 
 defineRealtime<Topics>({})
+defineRealtime<Topics>({ db, tables })
+// @ts-expect-error changes are read from the database
+defineRealtime<Topics>({ tables })
+// @ts-expect-error a table and a topic of one name
+defineRealtime<Topics>({ db, tables: { ...tables, shifts: 'nobody looks at it live' } })
 defineRealtime<Topics, 'settings'>({ toAll: { settings: 'the menu of everybody' } })
 // @ts-expect-error the reason has to be given
 defineRealtime<Topics, 'settings'>({})

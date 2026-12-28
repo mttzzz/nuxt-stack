@@ -4,7 +4,9 @@ import { definePlugin } from 'nitro'
 
 import realtime from '#nuxt-stack/realtime/project'
 
-export default definePlugin(() => {
+export default definePlugin((app) => {
   if (import.meta.prerender) return
   realtime.start()
+  /* Awaited by the shutdown before it closes the project's pool. */
+  app.hooks.hook('shutdown', ({ waitUntil }) => waitUntil(realtime.stop()))
 })

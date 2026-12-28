@@ -1,0 +1,197 @@
+import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
+import { connect, createServer, type Socket } from 'node:net'
+
+import { type RealtimeKit, startRealtime } from '../../src/realtime/gate/kit.ts'
+import type { Circle } from '../../src/realtime/protocol.ts'
+import { ask, closeTabs, KEYS, openTab, REDIS, type Tab, until } from './gate-helpers.ts'
+
+/* Something dies while a portal publishes: a node of Centrifugo, the gate, Redis. */
+
+setDefaultTimeout(60_000)
+
+/** Redis that can be taken away. */
+async function detachableRedis() {
+  const { hostname, port } = new URL(REDIS)
+  const sockets = new Set<Socket>()
+  let isGone = false
+  const server = createServer((socket) => {
+    if (isGone) {
+      socket.destroy()
+      return
+    }
+    const up = connect(Number(port), hostname)
+    for (const [end, other] of [
+      [socket, up],
+      [up, socket],
+    ] as const) {
+      sockets.add(end)
+      end.on('error', () => {})
+      end.on('close', () => {
+        sockets.delete(end)
+        other.destroy()
+      })
+    }
+    socket.pipe(up).pipe(socket)
+  })
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address() as { port: number }
+  return {
+    url: `redis://127.0.0.1:${address.port}`,
+    take() {
+      isGone = true
+      for (const socket of sockets) socket.destroy()
+    },
+    giveBack() {
+      isGone = false
+    },
+    close: () => server.close(),
+  }
+}
+
+let redis: Awaited<ReturnType<typeof detachableRedis>>
+let kit: RealtimeKit
+beforeAll(async () => {
+  redis = await detachableRedis()
+  kit = await startRealtime({ portals: KEYS, redis: redis.url })
+})
+afterAll(async () => {
+  await kit?.stop()
+  redis?.close()
+})
+afterEach(closeTabs)
+
+const topics = ({ heard }: Tab): string[] => heard.map(({ frame }) => frame.t)
+
+/** Publishes numbered messages one after another until told to stop; whatever is not written is said again with its key. */
+function talk(circle: Circle, name: string) {
+  const state = { isOn: true }
+  let repeats = 0
+  let slowest = 0
+  const statuses = new Set<number>()
+  const said: string[] = []
+  const done = (async () => {
+    for (let at = 0; state.isOn; at += 1) {
+      const t = `${name}-${at}`
+      for (;;) {
+        const startedAt = performance.now()
+        const answer = await ask(kit, 'publish', { messages: [{ to: [circle], frame: { t }, key: t }] }).catch(
+          () => undefined,
+        )
+        slowest = Math.max(slowest, performance.now() - startedAt)
+        if (answer !== undefined) statuses.add(answer.status)
+        if (answer?.status === 200 && answer.body.published[0] !== false) break
+        repeats += 1
+        await Bun.sleep(20)
+      }
+      said.push(t)
+      await Bun.sleep(10)
+    }
+  })()
+  return {
+    said,
+    async stop() {
+      state.isOn = false
+      await done
+      return { repeats, slowest, statuses: [...statuses] }
+    },
+  }
+}
+
+test('a killed node loses nothing: every tab hears every message once', async () => {
+  const circle: Circle = 'group/killed'
+  const tabs = await Promise.all(
+    Array.from({ length: 10 }, (_, at) => openTab(kit, { user: `${at}`, circles: [circle] })),
+  )
+  const speaker = talk(circle, 'k')
+  await Bun.sleep(200)
+  await kit.nodes[0]!.kill()
+  await Bun.sleep(1000)
+  await kit.nodes[0]!.start()
+  await Bun.sleep(200)
+  const { repeats, slowest } = await speaker.stop()
+  expect(tabs.filter(({ breaks }) => breaks.length > 0).length).toBeGreaterThan(0)
+  for (const tab of tabs) await until(() => tab.heard.length >= speaker.said.length, 'всё сказанное')
+  for (const tab of tabs) expect(topics(tab)).toEqual(speaker.said)
+  /* The gate itself went to the living node: the portal has not noticed. */
+  expect(repeats).toBe(0)
+  expect(slowest).toBeLessThan(700)
+})
+
+test('a node that hangs costs one attempt, and nothing is written twice', async () => {
+  const circle: Circle = 'group/hung'
+  const [hung, living] = kit.nodes
+  const tab = await openTab(kit, {
+    user: '1',
+    circles: [circle],
+    transports: [{ transport: 'websocket', endpoint: `${living!.url.replace('http', 'ws')}/connection/websocket` }],
+  })
+  process.kill(hung!.pid, 'SIGSTOP')
+  try {
+    const startedAt = performance.now()
+    const answers = await Promise.all(
+      Array.from({ length: 6 }, (_, at) =>
+        ask(kit, 'publish', { messages: [{ to: [circle], frame: { t: `h-${at}` }, key: `h-${at}` }] }),
+      ),
+    )
+    expect(performance.now() - startedAt).toBeLessThan(2500)
+    expect(answers.map(({ status }) => status)).toEqual(answers.map(() => 200))
+  } finally {
+    process.kill(hung!.pid, 'SIGCONT')
+  }
+  await Bun.sleep(300)
+  expect(topics(tab).toSorted()).toEqual(['h-0', 'h-1', 'h-2', 'h-3', 'h-4', 'h-5'])
+})
+
+test('the gate restarted under load answers every call or is silent, and a repeat puts all in place', async () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+  const tabs = await Promise.all(names.map((name) => openTab(kit, { user: '2', circles: [`group/${name}`] })))
+  const speakers = names.map((name) => talk(`group/${name}`, name))
+  await Bun.sleep(200)
+  await kit.gateProcess.kill('SIGTERM')
+  await kit.gateProcess.start()
+  await Bun.sleep(200)
+  for (const [at, speaker] of speakers.entries()) {
+    const { statuses } = await speaker.stop()
+    expect(statuses).toEqual([200])
+    await until(() => tabs[at]!.heard.length >= speaker.said.length, 'всё сказанное')
+    expect(topics(tabs[at]!)).toEqual(speaker.said)
+  }
+})
+
+test('without Redis it refuses in time and in one line of the log, and heals by itself', async () => {
+  await openTab(kit, { user: 'secret-person', circles: ['group/r', 'user/secret-person'] })
+  redis.take()
+  const startedAt = performance.now()
+  const say = () =>
+    ask(kit, 'publish', { messages: [{ to: ['group/r'], frame: { t: 'secret-topic', d: 'secret-text' } }] })
+  const first = await say()
+  expect(performance.now() - startedAt).toBeLessThan(3000)
+  expect(first.status === 503 || first.body.published[0] === false).toBe(true)
+  for (let at = 0; at < 5; at += 1) await say()
+  /* Not `false`: it is not known. By now each node believes it is alone and answers for itself. */
+  await Bun.sleep(8000)
+  expect((await ask(kit, 'present', { user: 'secret-person' })).status).toBe(503)
+
+  const lines = kit.gateProcess
+    .output()
+    .split('\n')
+    .filter((line) => line.includes('Centrifugo'))
+  expect(lines).toHaveLength(1)
+  expect(kit.gateProcess.output()).not.toMatch(/secret|a{40}/u)
+  const metrics = await fetch(`${kit.gate}/metrics`)
+  expect(await metrics.text()).toMatch(/^realtime_gate_lost_total\{portal="my-app"\} [1-9]/mu)
+
+  /* The gate stays in the cluster and says what is wrong. */
+  expect((await fetch(`${kit.gate}/health/ready`)).status).toBe(200)
+  expect(await (await fetch(`${kit.gate}/metrics`)).text()).toContain('realtime_gate_centrifugo_up 0\n')
+
+  redis.giveBack()
+  await until(
+    async () => (await say()).body.published?.[0] !== false && (await say()).status === 200,
+    'снова пишется',
+    20_000,
+  )
+  await until(async () => (await ask(kit, 'present', { user: 'secret-person' })).body.isPresent, 'виден', 20_000)
+})

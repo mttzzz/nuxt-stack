@@ -22,16 +22,20 @@ function turn(signal: AbortSignal): Promise<boolean> | boolean {
     return true
   }
   return new Promise((resolve) => {
-    const leave = (): void => {
-      waiting.delete(go)
-      resolve(false)
-    }
+    const wait = new AbortController()
     const go = (): void => {
-      signal.removeEventListener('abort', leave)
+      wait.abort()
       resolve(true)
     }
     waiting.add(go)
-    signal.addEventListener('abort', leave, { once: true })
+    signal.addEventListener(
+      'abort',
+      () => {
+        waiting.delete(go)
+        resolve(false)
+      },
+      { once: true, signal: wait.signal },
+    )
   })
 }
 

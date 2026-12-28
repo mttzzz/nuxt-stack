@@ -95,7 +95,7 @@ export function createSender() {
 
   function owe(to: readonly Circle[], frame: Frame): void {
     for (const circle of to) {
-      if (circle === 'all') debt.marks.add(JSON.stringify(frame))
+      if (circle === 'all') debt.marks.add(JSON.stringify({ ...frame, i: undefined }))
       else debt.circles.add(circle)
     }
     if (debt.circles.size > OWED_CIRCLES_MAX || debt.marks.size > OWED_MARKS_MAX) {
@@ -186,6 +186,8 @@ export function createSender() {
 
   return {
     call,
+    /** Not worth asking now: a page would wait for nothing. */
+    isSilent: (): boolean => isSilent,
 
     /** For the reader of changed tables, which sends the same again after a failure and owes nothing here. */
     async deliver(messages: readonly Message[]): Promise<void> {

@@ -6,6 +6,8 @@ import type { EventHandler } from 'nitro/h3'
 import type { SessionUser } from '../access/index.ts'
 import type { RequestSession } from '../access/server/index.ts'
 import { withDeadline } from '../server/deadline.ts'
+import { type ChangesDatabase, createChanges, type OnRows } from './changes/index.ts'
+import type { Tables } from './changes/tables.ts'
 import { gateFromEnv } from './gate-client.ts'
 import { type Circle, type Frame, isCircle } from './protocol.ts'
 import type { RouteName } from './route-table.ts'
@@ -34,18 +36,27 @@ export type RealtimeOptions<Topics extends object, ToAll extends keyof Topics & 
   circles?: (visitor: Visitor) => readonly Circle[] | Promise<readonly Circle[]>
   /** Who may join `item/<kind>/<id>`, a record that is open. */
   items?: ItemRules
-} & ([ToAll] extends [never]
-  ? { toAll?: undefined }
-  : {
-      /** Topics that every tab of the portal hears, and why. */
-      toAll: Readonly<Record<ToAll, string>>
-    })
+} & (
+  | { tables?: undefined; db?: undefined }
+  | {
+      /** Every table of the project, `defineTables`: changed rows tell of themselves. Its names are topics too, so no topic repeats one. */
+      tables: Tables & { readonly [Topic in keyof Topics]?: never }
+      /** The project's drizzle instance. */
+      db: ChangesDatabase
+    }
+) &
+  ([ToAll] extends [never]
+    ? { toAll?: undefined }
+    : {
+        /** Topics that every tab of the portal hears, and why. */
+        toAll: Readonly<Record<ToAll, string>>
+      })
 
 type CircleFor<Topic, ToAll> = [Topic] extends [ToAll] ? Circle : Exclude<Circle, 'all'>
 type OneOrMany<Item> = Item | readonly Item[]
 
 export interface TellOptions {
-  /** Written once within five minutes, whoever repeats it: two pods that read one table. */
+  /** Written once within five minutes, whoever repeats it: a job that runs again, two pods with one task. */
   key?: string
 }
 
@@ -69,10 +80,17 @@ export interface Realtime<Topics extends object = Record<string, object>, ToAll 
   isPresent: (person: string) => Promise<boolean | undefined>
   /** The person's connections go from circle to circle without a break. */
   move: (person: string, circles: { join?: readonly Circle[]; leave?: readonly Circle[] }) => Promise<void>
+  /**
+   * Rows of a watched table have changed, whoever changed them: on every pod, for what it keeps in its memory. Without ids: any row may
+   * have.
+   */
+  onRows: (table: string, run: OnRows) => void
   /** Everything told so far has left, or is said in the log to be lost. A step of the graceful shutdown before the pools. */
   idle: () => Promise<void>
-  /** The module's: checks the settings when the server starts. */
+  /** The module's: checks the settings and starts reading the changes of tables with the server. */
   start: () => void
+  /** The module's: no more changes are read; waits for the reading under way. */
+  stop: () => Promise<void>
   /** The module's: the handler of each route. */
   routes: Record<RouteName, EventHandler>
 }
@@ -89,8 +107,9 @@ export interface Realtime<Topics extends object = Record<string, object>, ToAll 
 export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topics> = never>(
   options: RealtimeOptions<Topics, ToAll>,
 ): Realtime<Topics, ToAll> {
-  const { circles, items = {}, toAll = {} } = options
+  const { circles, items = {}, toAll = {}, tables, db } = options
   const sender = createSender()
+  const changes = tables && db && createChanges({ tables, db, publish: (messages) => sender.deliver(messages) })
 
   const circlesOf: CirclesOf = async (visitor) => [
     ...new Set<Circle>([
@@ -103,7 +122,12 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
 
   return {
     async tell(to, topic, ...[data, { key } = {}]) {
-      const frame: Extract<Frame, { d?: unknown }> = { t: topic, ...(data && { d: data }) }
+      const frame: Extract<Frame, { d?: unknown }> = {
+        t: topic,
+        ...(data && { d: data }),
+        /* A tab may be in two of the circles. */
+        ...(Array.isArray(to) && to.length > 1 && { i: Math.random().toString(36).slice(2, 10) }),
+      }
       /* Checked with a gate or without: a test of the project finds the defect. */
       const isAllowed = (circle: unknown): circle is Circle =>
         isCircle(circle) && (circle !== 'all' || Object.hasOwn(toAll, topic))
@@ -119,7 +143,7 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
 
     async positions(visitor) {
       const gate = gateFromEnv()
-      if (!gate) return {}
+      if (!gate || sender.isSilent()) return {}
       try {
         const asked = sender.call(gate, 'positions', { circles: await circlesOf(visitor) })
         const reply = await withDeadline(asked, WAIT_MS)
@@ -141,8 +165,21 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
     move: (person, { join = [], leave = [] }) => sender.move(person, join, leave),
     idle: () => sender.idle(),
 
+    onRows(table, run) {
+      /* A name with a mistake in it would never be heard of. */
+      if (typeof tables?.[table] !== 'object')
+        throw new Error(`[nuxt-stack] onRows: таблица ${table} не под наблюдением`)
+      changes?.onRows(table, run)
+    },
+
     start() {
       if (!gateFromEnv()) logger.info('живых сообщений нет: не задан REALTIME_GATE_URL')
+      /* Without a gate too: the log of changes is cleaned, and the memory of the pod hears of them. */
+      changes?.start()
+    },
+
+    async stop() {
+      await changes?.stop()
     },
 
     routes: createRoutes(items, circlesOf, sender),
