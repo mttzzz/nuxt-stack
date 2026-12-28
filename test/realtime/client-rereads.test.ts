@@ -216,6 +216,65 @@ describe('when it is read', () => {
   })
 })
 
+describe('is the screen behind?', () => {
+  test('from the moment a read has left until it is answered, not while a change waits for its turn', async () => {
+    show('list', ['claims'], { takes: 8000 })
+    await rested()
+    page.luck.part = 1
+    mark('claims', { n: 1500 })
+    await page.pass(12_000)
+    expect(rereads.isBehind()).toBe(false)
+    await page.pass(1000)
+    expect(reads).toEqual(['list!'])
+    expect(rereads.isBehind()).toBe(true)
+    await page.pass(8000)
+    expect(rereads.isBehind()).toBe(false)
+  })
+
+  test('the answer to a read that had left before the change does not count', async () => {
+    show('list', ['claims'], { takes: 2000 })
+    await rested()
+    void client.refetchQueries({ queryKey: ['list'] })
+    await page.pass(500)
+    mark('claims')
+    await page.pass(1700)
+    expect(reads).toEqual(['list', 'list!'])
+    expect(rereads.isBehind()).toBe(true)
+    await page.pass(2000)
+    expect(rereads.isBehind()).toBe(false)
+  })
+
+  test('under a stream of changes every answer counts', async () => {
+    show('list', ['claims'], { takes: 1000 })
+    await rested()
+    let answered = 0
+    for (let turn = 0; turn < 100; turn += 1) {
+      mark('claims')
+      await page.pass(100)
+      if (!rereads.isBehind()) answered += 1
+    }
+    expect(answered).toBeGreaterThan(20)
+  })
+
+  test('a refusal is an answer, no answer is not', async () => {
+    let status = 403
+    const observer = new QueryObserver(client, {
+      queryKey: ['one'],
+      queryFn: () => Promise.reject(Object.assign(new Error('no'), { status })),
+      meta: { live: ['claims'] },
+    })
+    stops.push(observer.subscribe(() => {}))
+    await rested()
+    mark('claims')
+    await page.pass(1000)
+    expect(rereads.isBehind()).toBe(false)
+    status = 503
+    mark('claims')
+    await page.pass(1000)
+    expect(rereads.isBehind()).toBe(true)
+  })
+})
+
 describe('a tab nobody looks at', () => {
   test('a person who has come back does not wait as long as a crowd', async () => {
     show('list', ['claims'], { cost: 100 })

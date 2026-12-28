@@ -549,6 +549,15 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   })
 
   describe('a page that cannot read', () => {
+    test('a read after a change hangs: the person is told that the screen is old, though the connection is on', async () => {
+      const tab = await open()
+      await stand.set({ delays: { claims: 6000 } })
+      await stand.publish(tab.circle, { t: 'claims' })
+      await until(async () => (await probe(tab.page, ({ state }) => state().is)) === 'behind', 'экран отстал')
+      expect(await tab.phase()).toBe('live')
+      await until(async () => (await probe(tab.page, ({ state }) => state().is)) === 'live', 'экран догнал')
+    })
+
     test('has no connection before its first answer', async () => {
       stand.network.areReadsDown = true
       const tab = await open({ isOn: false })
