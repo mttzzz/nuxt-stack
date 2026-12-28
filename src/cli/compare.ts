@@ -199,13 +199,13 @@ const linksIn = (text: string, path: string): string[] =>
 const withoutNewNames = (html: string, links: readonly string[], others: readonly string[]): string =>
   links
     .filter((link) => link.startsWith('/_nuxt/') && !others.includes(link))
-    .reduce((text, link) => text.replaceAll(link, `/_nuxt/<файл>${extname(link)}`), html)
+    .reduce((text, link) => text.replaceAll(link, `/_nuxt/[файл]${extname(link)}`), html)
 
 const styleMarksIn = (html: string): Set<string> => new Set(Array.from(html.matchAll(STYLE_MARKS), ([mark]) => mark))
 
 /** The page as a person gets it; `others`: the marks of the other side. A component both sides have the same keeps its mark. */
 const asSeen = (html: string, others: ReadonlySet<string>): string =>
-  html.replaceAll(VUE_MARKS, '').replaceAll(STYLE_MARKS, (mark) => (others.has(mark) ? mark : '<стили>'))
+  html.replaceAll(VUE_MARKS, '').replaceAll(STYLE_MARKS, (mark) => (others.has(mark) ? mark : '[стили]'))
 
 const quoted = (text: string): string => {
   const words = text.replaceAll(/\s+/gu, ' ')

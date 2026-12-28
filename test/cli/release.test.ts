@@ -395,9 +395,8 @@ describe('compare: каждое отличие названо, и лишних �
         text: expect.stringMatching(/^файлов сборки, которые браузер берёт заранее: \d+ → \d+$/u),
         paths: ['/about'],
       },
-      { kind: 'page', text: expect.stringMatching(/other\.svg/u), paths: ['/about'] },
+      { kind: 'page', text: 'текст: «<link rel="preload" href="/other.svg">» → «»', paths: ['/about'] },
     ])
-    expect(found[1]?.text).not.toContain('former')
   })
 
   test('a script of the package that is not there any more is a difference of the page', async () => {
