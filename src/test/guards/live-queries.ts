@@ -28,7 +28,7 @@ function opening(bare: string, offset: number): number {
 }
 
 /** What stands between the commas of the brackets that open at `open`. */
-function partsOf({ code, bare }: Source, open: number): Value[] {
+export function partsOf({ code, bare }: Source, open: number): Value[] {
   const parts: Value[] = []
   for (let start = open + 1; start < bare.length;) {
     const end = valueEnd(bare, start)
@@ -41,7 +41,7 @@ function partsOf({ code, bare }: Source, open: number): Value[] {
 }
 
 /** The value of a key of the object that opens at `open`; a shorthand is its own value. */
-function valueOf(source: Source, open: number, key: string): Value | undefined {
+export function valueOf(source: Source, open: number, key: string): Value | undefined {
   for (const { start, text } of partsOf(source, open)) {
     const found = new RegExp(String.raw`^(?:async\s+)?${key}(?<colon>\s*:\s*)?(?![\w$])`, 'u').exec(text)
     if (found)
@@ -52,7 +52,7 @@ function valueOf(source: Source, open: number, key: string): Value | undefined {
   return undefined
 }
 
-const literal = (text: string): string | undefined => QUOTED.exec(text)?.groups?.text
+export const literal = (text: string): string | undefined => QUOTED.exec(text)?.groups?.text
 
 /** Tables that tell of their changes, and topics that are told. */
 function heard(project: Checkout): Set<string> {

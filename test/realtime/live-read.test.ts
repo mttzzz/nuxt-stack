@@ -16,7 +16,7 @@ import {
 import { listRead } from '../../src/lists/index.ts'
 import { createPostgresClient } from '../../src/postgres/client.ts'
 import { type Push, REREAD_HEADER, STATE_HEADER } from '../../src/realtime/protocol.ts'
-import { defineLiveRead, nameIn } from '../../src/realtime/read/index.ts'
+import { defineLiveRead, idIn, nameIn } from '../../src/realtime/read/index.ts'
 import { hear, startPushes, stopPushes } from '../../src/realtime/read/push.ts'
 import { startStats } from '../../src/realtime/stats.ts'
 import { createLogger } from '../../src/sentry/runtime/logger.ts'
@@ -473,6 +473,15 @@ describe('parameters', () => {
     expect((await ask('vera', { query: '?min=31' })).body).toMatchObject({ data: [], totalItems: 0 })
     expect(await ask('anna', { query: '?limit=x' })).toMatchObject({ status: 400 })
   })
+})
+
+test('the name in a circle, and the id in a name that is made of more', () => {
+  expect([nameIn('user/17'), nameIn('group/office-7'), idIn('group/office-7', 'group/office-')]).toEqual([
+    '17',
+    'office-7',
+    '7',
+  ])
+  expect(() => idIn('group/staff', 'group/office-')).toThrow('group/staff')
 })
 
 describe('lists of one’s own', () => {

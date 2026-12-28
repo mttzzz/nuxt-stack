@@ -110,8 +110,14 @@ const GATHER_MS = 10
 const TRIES = 3
 const READ_ONLY = '25006'
 
-/** The name in a circle: of `user/17` it is `17`. */
+/** All that stands after the kind: of `user/17` it is `17`, of `group/office-7` it is `office-7`, see `idIn`. */
 export const nameIn = (circle: Circle): string => circle.slice(circle.indexOf('/') + 1)
+
+/** The id in a circle whose name is made of more than that: `idIn('group/office-7', 'group/office-')` is `7`. */
+export function idIn(circle: Circle, start: Exclude<Circle, 'all'>): string {
+  if (!circle.startsWith(start)) throw new Error(`[nuxt-stack] idIn: ${circle} — не «${start}…»`)
+  return circle.slice(start.length)
+}
 
 interface Waiting<Query, Scope> {
   user: SessionUser
@@ -150,7 +156,7 @@ function parsed<Query>(event: H3Event, parser: QueryParser<Query> | undefined): 
  *       access: viewClaims,
  *       query: z.object({ page: z.coerce.number().default(0) }),
  *       scope: ({ user }) => `group/office-${user.office}` as const,
- *       read: ({ db, scope, query }) => claimsOf(db, nameIn(scope), query.page),
+ *       read: ({ db, scope, query }) => claimsOf(db, idIn(scope, 'group/office-'), query.page),
  *     })
  */
 export function defineLiveRead<

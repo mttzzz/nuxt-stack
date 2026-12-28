@@ -1267,6 +1267,17 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       },
       says: 'server/plugins/auth.ts:1: defineLiveRead without readMany',
     },
+    ...[
+      ["['order']", 'order'],
+      ["['orders', 'admins']", 'admins'],
+    ].map(([tables = '', name = '']) => ({
+      rule: 'what is pushed is made of tables that tell of their changes',
+      changes: {
+        ...live(''),
+        'server/api/live.get.ts': `export default defineLiveRead({\n  db,\n  pushedOn: ${tables},\n  read,\n})\n`,
+      },
+      says: `server/api/live.get.ts:3: pushedOn: ${name} tells nobody of its changes`,
+    })),
   ],
   liveTables: [
     {
