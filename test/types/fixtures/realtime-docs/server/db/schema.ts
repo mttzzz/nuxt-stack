@@ -8,7 +8,7 @@ export const claims = pgTable('claims', {
   syncedAt: timestamp(),
 })
 export const claimFiles = pgTable('claim_files', { id: text().primaryKey(), claimId: text().notNull() })
-export const partners = pgTable('partners', { id: text().primaryKey() })
+export const claimViews = pgTable('claim_views', { userId: text().notNull(), claimId: text().notNull() })
 export const members = pgTable('members', { userId: text().notNull(), partnerId: text().notNull() })
 export const notices = pgTable('notices', { id: text().primaryKey(), title: text().notNull() })
 export const auditLog = pgTable('audit_log', { id: text().primaryKey() })
