@@ -171,6 +171,8 @@ const PROPS = {
   /* For a collapsed menu: an icon says its words, and a group opens by a press. Its own `popover` opens on hover, which a finger and the
      keyboard do not have. */
   navigationMenu: { tooltip: true, popover: { mode: 'click' } },
+  /* The place for the key of a row, which is a function: `runtime/table-rows.ts` puts it here. */
+  table: {},
 }
 
 function addProps(nuxt: Nuxt): void {
@@ -192,6 +194,8 @@ export function setupInterface(nuxt: Nuxt, { hasThumbs, without }: { hasThumbs: 
   const runtime = createResolver(import.meta.url)
   addPlugin({ src: runtime.resolve('./runtime/number-field.client.ts'), mode: 'client' })
   if (!hasNuxtModule('@nuxt/ui', nuxt)) return
+  /* On the server too: a page rendered there has to have the same rows. */
+  addPlugin(runtime.resolve('./runtime/table-rows.ts'))
   addPlugin({ src: runtime.resolve('./runtime/reveal-active.client.ts'), mode: 'client' })
   addPlugin({ src: runtime.resolve('./runtime/collapsed-menu.client.ts'), mode: 'client' })
   addPlugin({ src: runtime.resolve('./runtime/quiet-links.client.ts'), mode: 'client' })
