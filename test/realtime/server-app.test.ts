@@ -472,6 +472,12 @@ test('reads caused by marks go three at a time, a click passes them, and who has
 
 test('what a pod has done is at the gate when it leaves: reads, their price, the line, passes, reports of tabs, the log', async () => {
   const anna = await person('north')
+  /* Told after the first look at the metrics, her own row would be one change more. */
+  await until('the log is told', async () => {
+    const [untold] = await database.client`
+      select from nuxt_stack_realtime.log, nuxt_stack_realtime.reader where not pg_visible_in_snapshot(tx, cursor) limit 1`
+    return untold === undefined ? true : undefined
+  })
   /* They hand over what the tests above have done, and leave the log to this one. */
   for (const other of [first, second]) other.kill('SIGTERM')
   await Promise.all([first.exited, second.exited])
