@@ -27,18 +27,11 @@ import { isOverdue, type Life, type Phase, type Step, watchLife } from './life.t
 import { isLiveQuery, isMadeOf, isOfRow } from './live.ts'
 import { createProof, type Proof } from './proof.ts'
 import { CLOCK, createRereads, type Rereads } from './rereads.ts'
+import { state } from './state.ts'
 
 export type { Changed, Live, RealtimePositions, Told } from '../types.ts'
 export type { Step as RealtimeStep } from './life.ts'
-
-/** Is what is on the screen up to date? */
-export interface RealtimeState {
-  /** `behind`: the connection is lost, or what was missed is still being read; `off`: there are no live messages here, or not yet, and the
-   *  page lives by its own rules. */
-  is: 'live' | 'behind' | 'off'
-  /** `behind`: since when, by `Date.now()`. */
-  since?: number
-}
+export { type RealtimeState, useRealtimeState } from './state.ts'
 
 type QueryClient = ReturnType<typeof useQueryClient>
 
@@ -66,7 +59,6 @@ const STEPS_MAX = 100
 
 /* One connection for a tab, whoever asks. Nothing of this is touched on the server, where it would be shared by all visitors. */
 const isBrowser = typeof window !== 'undefined'
-const state = shallowRef<RealtimeState>({ is: 'off' })
 const steps: Step[] = []
 const client = shallowRef<Centrifuge>()
 const listeners = new Map<string, Set<Listener>>()
@@ -414,9 +406,6 @@ export function useItem(item: MaybeRefOrGetter<`${string}/${string}` | undefined
     { immediate: true },
   )
 }
-
-/** For a quiet mark on the page, «данные на 14:02»: not of the connection, but of what the person sees. Nothing has to be said. */
-export const useRealtimeState = (): Readonly<Ref<RealtimeState>> => shallowReadonly(state)
 
 /** The last steps of the connection, for tests and for a look into a tab that misbehaves. */
 export const realtimeSteps = (): readonly Step[] => steps

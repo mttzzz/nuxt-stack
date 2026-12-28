@@ -8,8 +8,9 @@ import { createLogger } from '../../sentry/runtime/logger.ts'
 import { createLogThrottle } from '../../sentry/runtime/utils/log-throttle.ts'
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
 import { type ChangesMessage, idsByTable, type LogRow, mergeChanges } from './merge.ts'
-import { LOG, READER } from './schema.ts'
-import type { Tables } from './tables.ts'
+import { LOG, READER, SCHEMA_NAME } from './schema.ts'
+import { type Tables, watchedOf } from './tables.ts'
+import { TRIGGERS } from './triggers.ts'
 
 /* THE READER OF THE LOG. Every pod looks for something new, one at a time tells it: under an advisory lock of a transaction, which a
    dead pod lets go with its connection. The pass is told first and marked after, so a pod that dies in between repeats it.
@@ -80,6 +81,8 @@ export interface Changes<Name extends string = string> {
   start: () => void
   /** Resolves when the pass under way is over. */
   stop: () => Promise<void>
+  /** Names of the watched tables that have no triggers: nobody will hear of them. */
+  missing: () => Promise<string[]>
   /** Looks at once instead of at the next poll. Called by the reader itself after every write of this process. */
   wake: () => void
   /** Rows of the table have changed, on this very pod, whoever changed them: for what it keeps in its memory. Without ids: any row. */
@@ -306,6 +309,18 @@ export function createChanges<List extends Tables>({
       deafen?.()
       rouse?.()
       await running
+    },
+    async missing() {
+      const answer = await rowOf<{ names: string[] | null }>(
+        db.execute(sql`
+          select array_agg(name) as names from (
+            select proname::text as name from pg_trigger join pg_proc on pg_proc.oid = tgfoid
+            where pronamespace = to_regnamespace(${SCHEMA_NAME}) and tgenabled = 'O'
+            group by proname having count(*) = ${TRIGGERS.length}
+          ) as whole`),
+      )
+      const known = new Set(answer?.names)
+      return watchedOf(tables).flatMap(([name]) => (known.has(name) ? [] : [name]))
     },
     wake,
     onRows(table, handler) {

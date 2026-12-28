@@ -33,6 +33,10 @@ export interface Watched {
   columns: readonly string[]
   noise: readonly string[]
   circlesOf: (row: Readonly<Record<string, unknown>>) => readonly Circle[]
+  /** Of the package's own tables: what the messages say instead of the name, so that several tables are one word. */
+  word?: string
+  /** Of the package's own tables: the named columns are those of `table`, whose key stands in the column `key` of this one. */
+  of?: { table: PgTable; key: string }
 }
 
 /** The key is the name of the table in `meta.live` of a query. A sentence instead of `watch` says why nobody hears of the table. */
@@ -58,6 +62,14 @@ export function watch<Table extends PgTable, const Names extends readonly [Namea
   }
 }
 
+/** A table whose rows belong to those of another one, a reply to its message: it tells whom that row tells, under the same word. */
+export const watchOf = <Table extends PgTable>(
+  table: Table,
+  key: ColumnOf<Table>,
+  { table: owner, columns, circlesOf }: Watched,
+  { word, noise = [] }: WatchOptions<ColumnOf<Table>> & { word: string },
+): Watched => ({ table, columns, noise, circlesOf, word, of: { table: owner, key } })
+
 export const isWatched = (entry: Watched | string): entry is Watched => typeof entry !== 'string'
 
 /** The watched ones of the list with their names. */
@@ -65,7 +77,8 @@ export const watchedOf = (tables: Tables): [name: string, entry: Watched][] =>
   Object.entries(tables).filter((pair): pair is [string, Watched] => isWatched(pair[1]))
 
 /** The column of a primary key of one column, by its name in the code: the `ids` of a message are its values. */
-export function idOf({ table, columns }: Watched): string | undefined {
+export function idOf({ table, columns, of }: Watched): string | undefined {
+  if (of) return undefined
   const keys = primaryKeyOf(table)
   const found = Object.entries(getColumns(table)).find(([, column]) => column.name === keys[0])?.[0]
   return keys.length === 1 && found !== undefined && columns.includes(found) ? found : undefined

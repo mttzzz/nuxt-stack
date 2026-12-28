@@ -2,6 +2,9 @@
 
 export const TELEGRAM_ROUTE = '/api/telegram/link'
 
+/** The word by which live messages name the row of a person (`meta.live`). No table of a project can be called so. */
+export const LIVE = 'nuxt-stack/telegram'
+
 /** Where a person's messages go. */
 export interface TelegramState {
   /** `blocked`: the person has stopped the bot. */

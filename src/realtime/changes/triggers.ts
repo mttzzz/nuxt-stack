@@ -1,5 +1,5 @@
 import { getColumns } from 'drizzle-orm'
-import { getTableConfig } from 'drizzle-orm/pg-core'
+import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core'
 
 import { LOG, SCHEMA_NAME, VALUES_MAX } from './schema.ts'
 import { idOf, primaryKeyOf, type Watched } from './tables.ts'
@@ -9,7 +9,7 @@ import { idOf, primaryKeyOf, type Watched } from './tables.ts'
 export const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`
 const text = (value: string): string => `'${value.replaceAll("'", "''")}'`
 
-export function addressOf({ table }: Watched): string {
+export function addressOf(table: PgTable): string {
   const { schema, name } = getTableConfig(table)
   return schema === undefined ? quoted(name) : `${quoted(schema)}.${quoted(name)}`
 }
@@ -29,9 +29,11 @@ const isPlain = (dataType: string): boolean => /^(?:number|boolean)\b/u.test(dat
 
 /** The body of the function: its text in the database is compared with this one. */
 export function bodyOf(name: string, watched: Watched): string {
+  const { of, word = name } = watched
   const columns = getColumns(watched.table)
+  const owned = getColumns(of?.table ?? watched.table)
   const named = watched.columns.map((key, index) => {
-    const column = columns[key]!
+    const column = owned[key]!
     return { key, alias: `v${String(index)}`, sql: `${quoted(column.name)}${isPlain(column.dataType) ? '' : '::text'}` }
   })
   const compared = Object.entries(columns)
@@ -43,25 +45,33 @@ export function bodyOf(name: string, watched: Watched): string {
   const whole = (side: string): string => `row(${compared.map((column) => `${side}.${column}`).join(', ')})`
   /* Rows with a key differ all, and a changed one gives two values: there is no need to look at more of them than may be named. */
   const enough = idOf(watched) === undefined ? '' : ` limit ${String(2 * VALUES_MAX + 2)}`
-  const values = (side: string): string => named.map(({ alias, sql }) => `${side}.${sql} as ${alias}`).join(', ')
   const aliases = named.map(({ alias }) => alias).join(', ')
+  /* What is taken of the changed rows themselves: the named columns, or the key of the row they belong to. */
+  const taken = of ? [{ alias: 'owner', sql: quoted(columns[of.key]!.name) }] : named
+  const takenAliases = taken.map(({ alias }) => alias).join(', ')
+  const values = (side: string): string => taken.map(({ alias, sql }) => `${side}.${sql} as ${alias}`).join(', ')
+  const found = (rows: string): string =>
+    of
+      ? `(select ${named.map(({ alias, sql }) => `o.${sql} as ${alias}`).join(', ')} from (${rows}) as own
+          join ${addressOf(of.table)} o on o.${quoted(primaryKeyOf(of.table)[0]!)} = own.owner)`
+      : `(${rows}${enough})`
 
   const say = (rows: string): string => `insert into ${LOG} (tab, rows)
-      select ${text(name)}, case when count(*) <= ${String(VALUES_MAX)} then
+      select ${text(word)}, case when count(*) <= ${String(VALUES_MAX)} then
         jsonb_agg(jsonb_build_object(${named.map(({ key, alias }) => `${text(key)}, ${alias}`).join(', ')})) end
-      from (select distinct ${aliases} from (${rows}${enough}) as found limit ${String(VALUES_MAX + 1)}) as told
+      from (select distinct ${aliases} from ${found(rows)} as found limit ${String(VALUES_MAX + 1)}) as told
       having count(*) > 0;`
 
   /* A full join cannot be made by a nested loop: the plan kept since a statement of one row stays good for one of ten thousand. */
   const pairs = `from old_rows o full join new_rows n on ${keys.map((key) => `o.${key} = n.${key}`).join(' and ')}`
   const sides = (['o', 'n'] as const)
-    .map((side) => `(${side}.${keys[0] ?? ''} is not null, ${named.map(({ sql }) => `${side}.${sql}`).join(', ')})`)
+    .map((side) => `(${side}.${keys[0] ?? ''} is not null, ${taken.map(({ sql }) => `${side}.${sql}`).join(', ')})`)
     .join(', ')
   const updated =
     keys.length === 0
       ? `select ${values('o')} from old_rows o union all select ${values('n')} from new_rows n`
-      : `select ${aliases} ${pairs}
-        cross join lateral (values ${sides}) as side (here, ${aliases})
+      : `select ${takenAliases} ${pairs}
+        cross join lateral (values ${sides}) as side (here, ${takenAliases})
         where here and record_image_ne(${whole('o')}, ${whole('n')})`
 
   return `
@@ -75,13 +85,13 @@ begin
     elsif tg_op = 'DELETE' then
       ${say(`select ${values('o')} from old_rows o`)}
     else
-      insert into ${LOG} (tab) values (${text(name)});
+      insert into ${LOG} (tab) values (${text(word)});
     end if;
   exception when others then
     /* A write never fails because of the log. A column that is gone: say that anything may have changed. */
     raise warning '${SCHEMA_NAME}: %', sqlerrm;
     begin
-      insert into ${LOG} (tab) values (${text(name)});
+      insert into ${LOG} (tab) values (${text(word)});
     exception when others then
       raise warning '${SCHEMA_NAME}: the change is not told: %', sqlerrm;
     end;

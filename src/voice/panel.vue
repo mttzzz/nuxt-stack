@@ -22,6 +22,7 @@ import { title } from '#nuxt-stack/voice/chat'
 import { createFailureText } from '../errors/index.ts'
 import { rememberSaid } from '../errors/said.ts'
 import { OWN_VISIT } from '../people/visit.ts'
+import { useRealtimeState } from '../realtime/client/state.ts'
 import About, { type AttachedLine } from './about.vue'
 import BubbleRow from './bubble.vue'
 import { type Bubble, destinationOf, faceOf, feedRows, firstUnread, lastSaid, quoteWords } from './chat.ts'
@@ -44,7 +45,7 @@ import {
 import { ReplyIcon, ScreenIcon, TagIcon } from './icons.ts'
 import { canRecord } from './recorder.ts'
 import { useSlow } from './slow.ts'
-import { CONTEXT_MAX, type VoiceAttachment, type VoiceMessage, type VoiceSummary } from './types.ts'
+import { CONTEXT_MAX, LIVE, type VoiceAttachment, type VoiceMessage, type VoiceSummary } from './types.ts'
 
 const {
   pages,
@@ -72,7 +73,7 @@ const {
 }>()
 const isOpen = defineModel<boolean>('open', { required: true })
 
-/* While the panel is open and the tab in sight, the messages are read again this often: four times a minute, the most a page at rest may
+/* While the panel is open and the tab in sight, the messages are read again this often, unless live messages tell of every change: four times a minute, the most a page at rest may
    read one address (`nuxt-stack inspect`). */
 const POLL_MS = 15_000
 
@@ -99,13 +100,15 @@ watch(
   },
 )
 
+const realtime = useRealtimeState()
+const isTold = computed(() => realtime.value.is === 'live' && summary.data.value?.isTold === true)
 const messages = useQuery({
   queryKey: voiceKeys.messages,
   queryFn: ({ signal }) => request<VoiceMessage[]>('/api/voice/messages', { signal }),
   enabled: isOpen,
-  refetchInterval: POLL_MS,
+  refetchInterval: computed(() => (isTold.value ? false : POLL_MS)),
   refetchOnMount: 'always',
-  meta: { ownFailure: true, live: 'the open chat asks by itself' },
+  meta: { ownFailure: true, live: [LIVE.messages] },
 })
 const list = computed(() => messages.data.value ?? [])
 /* What an earlier visit has left joins the queue a moment later. */

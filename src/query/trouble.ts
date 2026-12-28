@@ -104,6 +104,12 @@ const isEnabled = (query: Query): boolean =>
     ({ options: { enabled } }) => (typeof enabled === 'function' ? enabled(query) : enabled) !== false,
   )
 
+/* Such a read comes back by its own clock: asked by the strip as well, it would only add to what a server that lies is sent. */
+const isPolled = (query: Query): boolean =>
+  query.observers.some(({ options: { refetchInterval: every } }) =>
+    Boolean(typeof every === 'function' ? every(query) : every),
+  )
+
 /**
  * Reads on the screen that an outage has left without an answer, whoever has named it: the strip, the page in its own words or nobody
  * (`ownFailure`). They come back by themselves all the same. `before`: the previous answer; a read being tried anew stays in it.
@@ -115,7 +121,7 @@ export function failedReads(client: QueryClient, before: ReadonlySet<Query | Dir
     .getQueryCache()
     .getAll()
     .filter((query) => {
-      if (!query.isActive() || !isEnabled(query)) return false
+      if (!query.isActive() || !isEnabled(query) || isPolled(query)) return false
       const { status, error, fetchStatus } = query.state
       return status === 'error' ? isOutage(error) : before.has(query) && status === 'pending' && fetchStatus !== 'idle'
     })

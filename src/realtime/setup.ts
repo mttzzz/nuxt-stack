@@ -8,7 +8,8 @@ import type { Nuxt } from 'nuxt/schema'
 
 import { REALTIME_ROUTE, ROUTES } from './route-table.ts'
 
-export function setupRealtime(nuxt: Nuxt): void {
+/** `parts`: which of the package's own parts the portal has switched on. */
+export function setupRealtime(nuxt: Nuxt, parts: readonly ('voice' | 'telegram')[]): void {
   const server = join(nuxt.options.serverDir, 'realtime.ts')
   if (!existsSync(server)) {
     throw new Error(
@@ -17,6 +18,10 @@ export function setupRealtime(nuxt: Nuxt): void {
   }
   nuxt.hook('nitro:init', ({ options }) => {
     options.virtual['#nuxt-stack/realtime/project'] = `export { default } from ${JSON.stringify(server)}`
+    options.virtual['#nuxt-stack/realtime/parts'] = [
+      ...parts.map((part) => `import ${part} from '#nuxt-stack/${part}/project'`),
+      `export const parts = [${parts.map((part) => `${part}.live`).join(', ')}]`,
+    ].join('\n')
     for (const [method, path, name] of ROUTES) {
       const handler = `#nuxt-stack/realtime/route/${name}`
       options.virtual[handler] =
