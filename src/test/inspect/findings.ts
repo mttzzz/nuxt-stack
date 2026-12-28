@@ -49,6 +49,8 @@ export interface Report {
   stale: string[]
   /** Crawl steps that found nothing to do on any page: the portal has, say, no tabs, or the inspection did not recognize them. */
   untried?: string[]
+  /** Crawl only, with live messages: worth a look, no defect. */
+  notes?: string[]
 }
 
 /** Entry of the known findings file; the entry name is the cause's `key`, `*` in it means any page. */

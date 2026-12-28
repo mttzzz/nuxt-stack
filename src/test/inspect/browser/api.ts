@@ -39,6 +39,18 @@ export interface Spot {
   maxLength: number
 }
 
+/** A query with tables in `meta.live`. */
+export interface LiveRead {
+  hash: string
+  /** Its key as JSON. */
+  key: string
+  live: (string | [table: string, id: string])[]
+  /** How many times it has been answered. */
+  answers: number
+  /** A message has marked it, and it will be read again. */
+  isMarked: boolean
+}
+
 export interface Edges {
   left: number
   top: number
@@ -114,6 +126,13 @@ export interface PageApi {
   silentReads: () => string[]
   /** Where the project has live messages: reads on the screen that name neither their tables nor a reason not to be live. */
   unnamedReads: () => string[]
+
+  /** `provideRealtime` has been called: somebody hears of the tables. */
+  isListening: () => boolean
+  /** The reads on the screen that name their tables. */
+  liveReads: () => LiveRead[]
+  /** Reads one of them again, by its `hash`; `false`: another query has read at the same moment, whose requests cannot be told apart. */
+  rereadAlone: (hash: string) => Promise<boolean>
 
   /** Rules that have a deliberate breakage. */
   plants: () => string[]

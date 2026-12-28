@@ -43,10 +43,12 @@ export function setupSearch(open: readonly string[], nuxt: Nuxt): void {
   })
 }
 
-/** Installs the package's entry into the production build and passes the settings to it. */
+/** Installs the package's entry into the production build and passes the settings to it. `relay`: a file that wraps the sockets, for the
+ *  build of a test stand (`src/test/stack/setup.ts`). */
 export function setupServer(
   { idleTimeoutSeconds = 255, bodyLimitsMb = {}, websocket = false }: ServerOptions,
   nuxt: Nuxt,
+  relay?: string,
 ): void {
   const { nitro } = nuxt.options
   /* Without the flag Nitro does not start sockets in dev. */
@@ -80,10 +82,12 @@ export function setupServer(
     }
 
     /* What the project did not enable is not imported into the build. */
+    const sockets = websocket === false ? 'undefined' : `createSockets(${JSON.stringify(websocket)})`
     options.virtual['#nuxt-stack/server'] = [
-      websocket === false
-        ? 'export const sockets = undefined'
-        : `import { createSockets } from ${JSON.stringify(pathOf('./websocket.ts'))}\nexport const sockets = createSockets(${JSON.stringify(websocket)})`,
+      websocket === false ? '' : `import { createSockets } from ${JSON.stringify(pathOf('./websocket.ts'))}`,
+      relay === undefined
+        ? `export const sockets = ${sockets}`
+        : `import { withRelay } from ${JSON.stringify(relay)}\nexport const sockets = withRelay(${sockets})`,
       /* An internal Nitro module: publicly Nitro exposes only `defineTask` and `runTask`. */
       options.experimental.tasks
         ? `export { startScheduleRunner } from ${JSON.stringify(join(runtimeDir, 'internal/task.mjs'))}`

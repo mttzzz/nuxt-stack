@@ -10,6 +10,7 @@ import type { TestStack } from '../stack/index.ts'
 import { type Address, findAddresses } from './addresses.ts'
 import type { Finding } from './browser/api.ts'
 import { type Report, readKnown, reportOf, REPORTS, type Seen, updateKnown, writeJson } from './findings.ts'
+import { openProof } from './live/proof.ts'
 import { photographer, type Photograph } from './pictures.ts'
 import { checkRules } from './selfcheck.ts'
 import { ofPage, ofRequest } from './steps/finding.ts'
@@ -70,6 +71,7 @@ export async function walk<Who>(
   const chosen = steps.filter((step) => !isQuick || step.isQuick)
   const seen: Seen[] = []
   const troubles: string[] = []
+  const notes: string[] = []
   const tried = new Set<string>()
   const file = join(REPORTS, 'pages.json')
   const pictures = join(REPORTS, 'pictures', 'pages')
@@ -98,7 +100,11 @@ export async function walk<Who>(
     return session
   }
 
-  const windowOf = async (kind: WindowKind, who: Who | undefined, photograph?: Photograph): Promise<InspectWindow> =>
+  const windowOf = async (
+    kind: WindowKind,
+    who: Who | undefined,
+    { photograph, isLive = false }: { photograph?: Photograph; isLive?: boolean } = {},
+  ): Promise<InspectWindow> =>
     openWindow(browser, {
       origin,
       foreign,
@@ -106,10 +112,11 @@ export async function walk<Who>(
       ...(theme !== undefined && { theme }),
       ...(who !== undefined && signIn !== undefined && { session: await sessionFor(who) }),
       photograph,
+      isLive,
     })
   const photograph = photographer(pictures, known)
   const open = (kind: WindowKind, asGuest: boolean): Promise<InspectWindow> =>
-    windowOf(kind, asGuest ? undefined : main, photograph)
+    windowOf(kind, asGuest ? undefined : main, { photograph })
   const note = (page: string, step: string, found: readonly Finding[]): void => {
     seen.push(...found.map((finding) => ({ ...finding, page, step, look: 'nuxt-stack inspect' })))
   }
@@ -156,6 +163,39 @@ export async function walk<Who>(
     await closeQuietly(window)
   }
 
+  /* After everything else: a change made here would read the open pages again. */
+  async function proveLive(addresses: readonly Address[], deadline: number): Promise<void> {
+    const proof = await openProof(stack)
+    if (proof === undefined) return
+    const began = Date.now()
+    const own = addresses.filter(({ page }) => !page.includes('['))
+    const visitors: [role: string, who: Who | undefined, addresses: readonly Address[]][] = [
+      ['', main, addresses],
+      ...(isWhole ? others.map(([role, who]): [string, Who, readonly Address[]] => [role, who, own]) : []),
+    ]
+    try {
+      for (const [role, who, theirs] of visitors) {
+        const { length } = proof.report.seen
+        await proof.walk({
+          role,
+          addresses: theirs,
+          open: () => windowOf('компьютер', who, { isLive: true }),
+          pool: POOL,
+          deadline,
+        })
+        for (const { page, finding } of proof.report.seen.slice(length)) {
+          const look = `nuxt-stack inspect --only '${page}'`
+          seen.push({ ...finding, page, step: role === '' ? 'живые данные' : `живые данные, роль ${role}`, look })
+        }
+      }
+    } finally {
+      troubles.push(...proof.report.troubles)
+      notes.push(...proof.report.notes)
+      await proof.close()
+      log(`Живые данные: ${Math.round((Date.now() - began) / 1000)} с`)
+    }
+  }
+
   /* Signing in belongs to the project and may never end, so opening the windows is under the deadline too. */
   async function scout(): Promise<{ addresses: Address[]; missing: string[] }> {
     const scouts = await Promise.all(Array.from({ length: isWhole ? POOL : 1 }, () => windowOf('компьютер', main)))
@@ -183,7 +223,8 @@ export async function walk<Who>(
   let done = 0
   const report = (isComplete: boolean): Report => {
     const untried = chosen.map(({ name }) => name).filter((name) => !tried.has(name))
-    const result = reportOf(seen, known, { by: 'inspect', isComplete, pages: done, failures: troubles, untried })
+    const run = { isComplete, pages: done, failures: troubles, untried, ...(notes.length > 0 && { notes }) }
+    const result = reportOf(seen, known, { by: 'inspect', ...run })
     writeJson(file, result)
     return result
   }
@@ -225,6 +266,13 @@ export async function walk<Who>(
           troubles.push(`${name}: ${reasonOf(error)}`),
         ),
       ),
+    )
+  }
+  if (!isQuick) {
+    const inner = addresses.filter(({ page }) => insiders.has(page))
+    const rest = Math.max(deadline - Date.now(), limits.restMs)
+    await within(rest, proveLive(inner, deadline), 'живые данные').catch((error: unknown) =>
+      troubles.push(reasonOf(error)),
     )
   }
   const isComplete = isWhole && troubles.length === 0

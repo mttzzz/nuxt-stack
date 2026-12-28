@@ -1,0 +1,14 @@
+{
+  "name": "nuxt-stack-inspect-live-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mttzzz/nuxt-stack": "*",
+    "@tanstack/vue-query": "*",
+    "centrifuge": "*",
+    "drizzle-orm": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "postgres": "*"
+  }
+}

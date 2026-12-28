@@ -18,6 +18,7 @@ import { setupBootCheck } from './server/boot-check.ts'
 import { setupHeaders, setupSearch, setupServer } from './server/setup.ts'
 import type { HeadersOptions, ServerOptions } from './server/types.ts'
 import { setupTelegram } from './telegram/link/setup.ts'
+import { isStandBuild, RELAY, setupReads } from './test/stack/setup.ts'
 import { setupVersion } from './version/setup.ts'
 import { setupUnknownApi } from './version/unknown-api.ts'
 import { relayLimit, setupChatWords, setupVoice, type VoiceModuleOptions } from './voice/setup.ts'
@@ -116,7 +117,11 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.server !== false) {
       const server = options.server ?? {}
       const relay = options.voice ? relayLimit(nuxt.options.app.baseURL) : {}
-      setupServer({ ...server, bodyLimitsMb: { ...relay, ...server.bodyLimitsMb } }, nuxt)
+      setupServer(
+        { ...server, bodyLimitsMb: { ...relay, ...server.bodyLimitsMb } },
+        nuxt,
+        options.realtime && isStandBuild() ? RELAY : undefined,
+      )
     }
     if (options.openPages !== undefined) setupOpenPages(options.openPages, Boolean(options.access), nuxt)
     setupSignInReturn()
@@ -124,11 +129,13 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.voice) setupVoice(options.voice, options.sentry ? options.sentry.project : undefined, nuxt)
     if (options.avatars) setupAvatars(nuxt)
     if (options.telegram) setupTelegram(nuxt)
-    if (options.realtime)
+    if (options.realtime) {
       setupRealtime(
         nuxt,
         (['voice', 'telegram'] as const).filter((part) => options[part]),
       )
+      if (isStandBuild()) setupReads(nuxt)
+    }
   },
 })
 
