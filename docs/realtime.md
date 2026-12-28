@@ -52,7 +52,7 @@ import type { Changed, Told } from '@mttzzz/nuxt-stack/realtime'
 export interface Topics {
   import: Changed<{ percent: number }> // a mark: what is made of it is read again; its data are for `useRealtime`
   menu: Changed // a mark for everybody
-  notice: Told<{ id: string; title: string; unread: number }> // data that come to the tab by themselves
+  notice: Told<{ id: string; title: string }> // data that come to the tab by themselves: for the sound and the toast
 }
 ```
 
@@ -113,7 +113,8 @@ export const tables = defineTables({
   claimFiles: watch(claimFiles, ['claimId'], (row) => [`item/claims/${row.claimId}`, 'group/staff']),
   claimViews: watch(claimViews, ['userId'], (row) => [`user/${row.userId}`]),
   members: watch(members, ['userId', 'partnerId'], (row) => [`user/${row.userId}`, `group/partner-${row.partnerId}`]),
-  notices: 'told as data: the topic notice',
+  // The list of a person's notices and their count: a notice read on the phone goes out on the computer.
+  notices: watch(notices, ['userId'], (row) => [`user/${row.userId}`]),
   sessions: 'no page shows them live',
   auditLog: 'nobody looks at it live',
 })
@@ -143,13 +144,21 @@ import { provideRealtime } from '@mttzzz/nuxt-stack/realtime/client'
 import type { Topics } from '#shared/types/realtime'
 
 export default defineNuxtPlugin(() => {
+  const toast = useToast()
   provideRealtime<Topics>({
     // One handler for each `Told` topic, none for a `Changed` one.
     notice: {
-      // In every tab that hears it: the data go into the queries, no request follows.
-      apply: (client, { unread }) => client.setQueryData(['notices', 'unread'], { unread }),
-      // In one tab of the browser: the sound.
-      ring: ({ title }) => new Notification(title),
+      // In every tab that hears it: for data that go into queries with no request. None here, the queries read by their table.
+      apply: () => {},
+      // In one tab of the browser: the system's notification where the page may show one, else a toast.
+      ring: ({ title }) => {
+        try {
+          if (Notification.permission === 'granted') return new Notification(title)
+        } catch {
+          // Android Chrome throws here, and a tab on an iPhone has no `Notification` at all.
+        }
+        return toast.add({ title })
+      },
     },
   })
 })
@@ -174,10 +183,16 @@ export const claimQuery = (id: string) =>
     meta: { live: [['claims', id], 'claimFiles'] }, // one row by its id, and a table
   })
 
+export const noticesQuery = queryOptions({
+  queryKey: ['notices'],
+  queryFn: ({ signal }) => $fetch('/api/notices', { signal }),
+  meta: { live: ['notices'] },
+})
+
 export const unreadQuery = queryOptions({
   queryKey: ['notices', 'unread'],
   queryFn: ({ signal }) => $fetch<{ unread: number }>('/api/notices/unread', { signal }),
-  meta: { live: ['notice'] }, // the topic that writes into it
+  meta: { live: ['notices'] }, // a number is a query: two messages with numbers may arrive either way
 })
 ```
 
@@ -443,8 +458,9 @@ export default defineLiveRead({
 
 ## Notices, topics and unread counts
 
-A changed row needs no `tell`: it is for a progress, a line of a chat, a notice. A `Changed` topic is a mark, the queries with it in `live` are read again. A
-`Told` topic is the data themselves, for `apply`: only what is written once, belongs to its reader and needs no order.
+A changed row needs no `tell`: it is for a progress, a line of a chat, the sound of a notice. A `Changed` topic is a mark, the queries with it in `live` are read
+again. A `Told` topic is the data themselves, for `apply` and `ring`: only what is written once, belongs to its reader and needs no order. A count is none of
+these.
 
 ```ts
 // server/utils/notify.ts
@@ -465,7 +481,9 @@ export async function notify(userId: string, notice: Topics['notice'], other: ()
   read their screens again (the data of a `Told` are lost), a topic for `all` goes as it was. A script ends with `await realtime.idle()`.
 - `all` is taken only with a topic of `toAll`. A topic is never named like a table. The data of a topic only grow: an old tab passes over what it does not know.
 - `apply` runs once for each message, in every tab that hears it. `ring` runs once in a browser for each, in the tab seen last if it can: a sound, a
-  `Notification`. A message to an open record alone (`item/…`) rings in each tab that has it open.
+  `Notification`, a toast. A message to an open record alone (`item/…`) rings in each tab that has it open.
+- **A system notification needs permission,** asked from a click of the person (`Notification.requestPermission()`). On a phone a real one is shown by a service
+  worker (`showNotification`), on an iPhone only for a site on the Home Screen: the package brings neither a worker nor Web Push.
 - **The number in the title:** `useUnread(useQuery({ ...unreadQuery, select: ({ unread }) => unread }))`, the newest number any tab of the browser knows.
 
 ## Opened records
