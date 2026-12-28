@@ -1,5 +1,13 @@
 # Changes
 
+## 3.23.0
+
+Роботу: можно
+
+- **`/telegram/link`, a portal that sends by itself** (buttons, files): `telegram.note(person, 'sent' | 'blocked')` tells what became of the message; without it the row of the profile says «Ещё ни одно сообщение не дошло» for ever.
+- **`/telegram/client`: `useTelegramRead()`**, the read behind the row, for `useAnswered`: the row alone does not tell «not read yet» from «no bot here».
+- `/telegram/link`: `webhookSecret(token)` for a program that owns the bot's webhook and hands updates over. What it is made of does not change.
+
 ## 3.22.0
 
 Роботу: можно, кроме тех, у кого `defineVoice` — чат в меню называется иначе, свои тексты и тесты с прежним именем надо поправить

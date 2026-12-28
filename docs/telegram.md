@@ -80,7 +80,8 @@ const telegram = useTelegramRow({ label: 'Telegram', without: 'Сообщени�
 ```
 
 `useTelegramRow` gives the `TelegramRow` of `/profile`, `undefined` while it is read and where there is no bot. Its `last` says when a
-message last reached the chat, in the person's zone. A live signal of the project invalidates `telegramLinkKey`.
+message last reached the chat, in the person's zone. A live signal of the project invalidates `telegramLinkKey`. The state decides the
+order of the tiles, so draw the board after it: `useAnswered(useTelegramRead(), devices)` (`useTelegramRead` is from the same place).
 
 ### The webhook
 
@@ -112,6 +113,10 @@ if (await telegram.handle(update)) return { ok: true } // ours: done
 Everything else is the project's. It throws when the database fails: answer 5xx. For the bot to be told of its stops, keep
 `my_chat_member` in `allowed_updates`.
 
+**A bot whose webhook belongs to another program** hands the private messages and `my_chat_member` over by a POST to
+`/api/telegram/link/webhook` with the header `x-telegram-bot-api-secret-token: webhookSecret(token)`: `webhookSecret` of
+`/telegram/link`, or by hand the hex of `hmac(sha256, key = token, 'nuxt-stack telegram webhook')`. These words do not change.
+
 ### For the project's own code
 
 ```ts
@@ -119,6 +124,7 @@ const telegram = … // the default export of server/telegram.ts
 
 await telegram.send(person, html) // 'sent' | 'blocked' | 'none' | 'failed'
 await telegram.send(persons, html) // { [person]: outcome }
+await telegram.note(person, 'sent') // or 'blocked': of a message the project has sent by itself
 await telegram.read(person) // { state: 'off' | 'on' | 'blocked', account?, deliveredAt? }
 await telegram.link(person, chat, tx?) // a number typed by an administrator
 await telegram.unlink(person, tx?) // answers the chat it was
@@ -130,6 +136,7 @@ await telegram.move(from, to, tx?) // two logins are one person
   message. A short «too many requests» (up to 5 s) is waited out. A stopped bot is remembered and forgotten at the next delivery.
   Send after your transaction commits: inside one that has changed the link, the message goes to the former chat and what it told of the
   chat is not written down.
+- A message with buttons or a file goes past `send`: tell `note` what became of it, or the row says «Ещё ни одно сообщение не дошло» for ever.
 - `link` is not proven until a message reaches the chat: the row says «Ещё ни одно сообщение не дошло».
 - `move`: of the two chats a working one beats a stopped one, then the one a message has reached, then the later.
 - `changed` is called after writes the package commits itself; after a call with your `tx`, tell the tabs yourself once it commits.

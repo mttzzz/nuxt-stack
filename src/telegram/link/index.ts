@@ -14,12 +14,13 @@ export { escapeHtml } from '../html.ts'
 export type { TelegramBot, TelegramDatabase, TelegramLinkOptions, TransactionOf } from './options.ts'
 export type { TelegramOutcome } from './send.ts'
 export type { TelegramState } from './types.ts'
+export { webhookSecret } from './webhook.ts'
 export type { TelegramWords } from './words.ts'
 
 export interface TelegramLink<Db extends TelegramDatabase = TelegramDatabase>
   extends
     Pick<Store<Db>, 'read' | 'link' | 'unlink' | 'move' | 'forget'>,
-    Pick<Sender, 'send'>,
+    Pick<Sender, 'send' | 'note'>,
     Pick<Webhook, 'handle' | 'register'> {
   /** The module's: a ready pod of a rollout notes that it serves, and tells Telegram where the updates go (`register`). */
   served: Store<Db>['served']
@@ -43,6 +44,7 @@ export function defineTelegramLink<Db extends TelegramDatabase>(options: Telegra
   const { handle, register } = webhook
   return {
     send: sender.send,
+    note: sender.note,
     read,
     link,
     unlink,

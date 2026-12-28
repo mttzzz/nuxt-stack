@@ -19,7 +19,7 @@ import postgres from 'postgres'
 
 import { defineSessionPlugin } from '../../src/access/server/index.ts'
 import { lastWords } from '../../src/telegram/client.ts'
-import { defineTelegramLink, type TelegramLinkOptions } from '../../src/telegram/link/index.ts'
+import { defineTelegramLink, type TelegramLinkOptions, webhookSecret } from '../../src/telegram/link/index.ts'
 import { telegramSchema } from '../../src/telegram/link/migrate.ts'
 import { ROUTES } from '../../src/telegram/link/route-table.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
@@ -376,6 +376,10 @@ describe('«Старт»', () => {
   })
 })
 
+test('the secret of the webhook is a contract with programs that make it by themselves', () => {
+  expect(webhookSecret('1:token')).toBe('1e3998c96fd5373a7110c881e826c0952528e120bd97c1120aaa2535600db84b')
+})
+
 describe('the rest of what comes', () => {
   test('/stop disconnects every login of the chat, once', async () => {
     await addPeople('anna', 'boris', 'vera')
@@ -479,6 +483,23 @@ describe('sending', () => {
     /* Nothing new: no signal. */
     await telegram.send('anna', 'x')
     expect(signals).toHaveLength(3)
+  })
+
+  test('what became of a message the project has sent by itself is told, and keeps the name of the chat', async () => {
+    await addPeople('anna')
+    await telegram.link('anna', 11)
+    signals = []
+    await telegram.note('anna', 'sent')
+    const { deliveredAt } = await telegram.read('anna')
+    expect(deliveredAt).toBeString()
+    await telegram.send('anna', 'x')
+    await telegram.note('anna', 'blocked')
+    expect(await telegram.read('anna')).toMatchObject({ state: 'blocked', account: '@user11' })
+    await telegram.note('anna', 'sent')
+    expect(await telegram.read('anna')).toMatchObject({ state: 'on', account: '@user11' })
+    /* A person without a chat is nobody's business. */
+    await telegram.note('nobody', 'sent')
+    expect(signals).toEqual(['anna', 'anna', 'anna'])
   })
 
   test('Telegram’s «too many requests» is waited out when it is short', async () => {

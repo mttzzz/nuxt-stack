@@ -48,6 +48,8 @@ export interface Sender {
     (person: string, html: string): Promise<TelegramOutcome>
     (persons: readonly string[], html: string): Promise<Record<string, TelegramOutcome>>
   }
+  /** What became of a message the project has sent to this person by itself (with buttons, a file): the row of the profile says it. */
+  note: (person: string, outcome: 'sent' | 'blocked') => Promise<void>
 }
 
 export function createSender<Db extends TelegramDatabase>({ db, bot, changed }: TelegramLinkOptions<Db>): Sender {
@@ -71,7 +73,10 @@ export function createSender<Db extends TelegramDatabase>({ db, bot, changed }: 
   }
 
   /* The outcome stands whether or not it is written down. `delivered`: what Telegram said of the chat; without it the chat is blocked. */
-  async function note(chat: string, delivered: { username: string | null; firstName: string | null } | undefined) {
+  async function noteChat(
+    chat: string,
+    delivered: { username?: string | null; firstName?: string | null } | undefined,
+  ): Promise<void> {
     try {
       const rows = await db
         .select({ person: links.person, deliveredAt: links.deliveredAt, blockedAt: links.blockedAt })
@@ -98,6 +103,15 @@ export function createSender<Db extends TelegramDatabase>({ db, bot, changed }: 
     }
   }
 
+  async function note(person: string, outcome: 'sent' | 'blocked'): Promise<void> {
+    try {
+      const [own] = await db.select({ chat: links.chat }).from(links).where(eq(links.person, person))
+      if (own) await noteChat(own.chat, outcome === 'sent' ? {} : undefined)
+    } catch (error) {
+      logger.warn('что стало с сообщением, не записано', { error: kindOf(error) })
+    }
+  }
+
   async function post(token: string, chat: string, html: string): Promise<'sent' | 'blocked' | 'failed'> {
     const message = {
       chat_id: chat,
@@ -117,14 +131,14 @@ export function createSender<Db extends TelegramDatabase>({ db, bot, changed }: 
       })
     } catch (error) {
       if (isGone(error)) {
-        await note(chat, undefined)
+        await noteChat(chat, undefined)
         return 'blocked'
       }
       report(error, 'сообщение не отправлено')
       return 'failed'
     }
     const seen = isFields(result) && isFields(result.chat) ? result.chat : {}
-    await note(chat, { username: textOf(seen.username), firstName: textOf(seen.first_name) })
+    await noteChat(chat, { username: textOf(seen.username), firstName: textOf(seen.first_name) })
     return 'sent'
   }
 
@@ -153,5 +167,5 @@ export function createSender<Db extends TelegramDatabase>({ db, bot, changed }: 
     return typeof to === 'string' ? outcomes[to]! : outcomes
   }
 
-  return { signal, report, post, send }
+  return { signal, report, post, send, note }
 }

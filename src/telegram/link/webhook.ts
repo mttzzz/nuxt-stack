@@ -19,8 +19,8 @@ import { DEFAULT_WORDS, type TelegramWords } from './words.ts'
 const PAUSES_MS = [1_000, 10_000, 60_000]
 
 /** What Telegram sends in `x-telegram-bot-api-secret-token`: made of the token, so there is nothing more to keep, and both pods of a
- *  rollout make the same one. */
-const secretOf = (token: string): string =>
+ *  rollout make the same one. The words are a contract: another program that owns the bot's webhook makes the same secret to hand updates over. */
+export const webhookSecret = (token: string): string =>
   createHmac('sha256', token).update('nuxt-stack telegram webhook').digest('hex')
 
 const digest = (text: string): Uint8Array => createHash('sha256').update(text).digest()
@@ -174,7 +174,7 @@ export function createWebhook<Db extends TelegramDatabase>(
         'setWebhook',
         {
           url: `${site.replace(/\/+$/u, '')}${TELEGRAM_ROUTE}/webhook`,
-          secret_token: secretOf(token),
+          secret_token: webhookSecret(token),
           allowed_updates: ['message', 'my_chat_member'],
         },
         { budgetMs: BUDGET_MS },
@@ -190,7 +190,7 @@ export function createWebhook<Db extends TelegramDatabase>(
   }
 
   return {
-    isFromTelegram: (given, token) => given !== null && timingSafeEqual(digest(given), digest(secretOf(token))),
+    isFromTelegram: (given, token) => given !== null && timingSafeEqual(digest(given), digest(webhookSecret(token))),
     handle,
     answer,
     register: () => register(),
