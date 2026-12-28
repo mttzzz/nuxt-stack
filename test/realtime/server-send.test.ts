@@ -48,7 +48,9 @@ test('a message goes to its circles with the key of the portal, and is counted f
   void realtime.tell('all', 'settings')
   await realtime.idle()
 
-  expect(gate.requests).toEqual([
+  /* Two calls at once: nobody promises which comes first. */
+  const topicOf = ({ body }: (typeof gate.requests)[number]): string => body.messages[0].frame.t
+  expect(gate.requests.toSorted((one, other) => topicOf(other).localeCompare(topicOf(one)))).toEqual([
     {
       call: 'publish',
       key: 'Bearer key-of-a-test',

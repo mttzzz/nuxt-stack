@@ -2,6 +2,8 @@ import { setUser } from '@sentry/bun'
 import { defineHandler, type EventHandlerRequest, type EventHandlerWithFetch, type H3Event, HTTPError } from 'nitro/h3'
 
 import { isUnstorableText } from '../../postgres/sql-state.ts'
+import { answerByState } from '../../realtime/answer.ts'
+import { keyOf, notePrice, noteReader, timingOf } from '../../realtime/pace.ts'
 import { createLogger } from '../../sentry/runtime/logger.ts'
 import { deliberateHttpError } from '../../sentry/runtime/utils/http-error.ts'
 import { requestUser } from '../../sentry/runtime/utils/request-user.ts'
@@ -118,14 +120,18 @@ export async function refuseUnstorable<Event extends AccessEvent, Result>(
   }
 }
 
-/* What a read has cost here, the read of the session included: a tab spreads the reads that a live message causes by it. The network and the
-   turn such a read waits for are not in it. */
-async function timed<Result>({ req, res }: H3Event, run: () => Promise<Result>): Promise<Result> {
+/* A tab that a live message has caused to read is told how long to rest before the next time, by what the read costs, the session included,
+   and by how many people read the same. */
+async function timed<Result>(event: H3Event, run: () => Promise<Result>): Promise<Result> {
+  const { req, res, url, context } = event
   if (req.method !== 'GET') return run()
+  const key = keyOf(url)
   const startedAt = performance.now()
   const result = await run()
-  res.headers.append('server-timing', `run;dur=${(performance.now() - startedAt).toFixed(1)}`)
-  return result
+  notePrice(key, performance.now() - startedAt)
+  if (context.user) noteReader(key, context.user.id)
+  res.headers.append('server-timing', timingOf(key, false))
+  return answerByState(event, result)
 }
 
 type AccessHandler<Result> = EventHandlerWithFetch<EventHandlerRequest, Promise<Result>>

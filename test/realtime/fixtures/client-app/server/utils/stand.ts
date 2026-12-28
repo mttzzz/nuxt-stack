@@ -11,6 +11,8 @@ export const stand = {
   delays: {} as Record<string, number>,
   passes: 0,
   sessions: {} as Record<string, string>,
+  /** What `/api/rows` answers. */
+  rows: [] as object[],
 }
 
 export const userOf = (headers: Headers): string | undefined =>

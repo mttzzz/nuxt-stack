@@ -43,7 +43,7 @@ const tables = defineTables({
 let database: TestDatabase
 let client: postgres.Sql
 beforeAll(async () => {
-  database = await openTestDatabase(177)
+  database = await openTestDatabase(180)
   client = database.client
 })
 afterAll(() => client.end())

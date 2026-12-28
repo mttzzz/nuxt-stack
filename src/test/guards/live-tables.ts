@@ -9,6 +9,8 @@ interface Entry {
   place: string
   /** The table inside `watch(…)`; without it there is a sentence. */
   watched: string | undefined
+  /** What stands instead of `watch(…)`, without its quotes. */
+  sentence: string
 }
 
 /* Entries of `defineTables({ … })`, by name. What is not written out, `...others`, has no name and is not found. */
@@ -26,7 +28,9 @@ function entriesOf(project: Checkout): Map<string, Entry> | undefined {
         if (name !== undefined) {
           const watched = /:\s*watch\s*\(\s*(?<table>[\w$.]+)/u.exec(text)?.groups?.table
           const offset = start + text.indexOf(`${quote}${name}`)
-          entries.set(name, { place: `${file}:${String(lineOf(source.code, offset))}`, watched })
+          const value = text.slice(text.indexOf(':') + 1).trim()
+          const sentence = value.replace(/^(?<quote>["'`])(?<said>.*)\k<quote>$/su, '$<said>')
+          entries.set(name, { place: `${file}:${String(lineOf(source.code, offset))}`, watched, sentence })
         }
         start = end + 1
       }
@@ -40,6 +44,27 @@ export function declaredTables(project: Checkout): Map<string, 'watched' | 'name
   const entries = entriesOf(project)
   return (
     entries && new Map([...entries].map(([name, { watched }]) => [name, watched === undefined ? 'named' : 'watched']))
+  )
+}
+
+/* `pgTable('claim_files', …)`: the name the database has. */
+const DB_NAME = /^\s*(?<quote>["'`])(?<db>[\w$-]+)\k<quote>/u
+
+/** The tables the list says nobody hears of: the name in the database → the sentence. */
+export function excusedTables(project: Checkout): Map<string, string> {
+  const names = new Map(
+    project.files('server/**/*.ts').flatMap((file) => {
+      const { bare, code } = project.source(file)
+      return [...bare.matchAll(TABLE)].map((found): [string, string | undefined] => [
+        found.groups!.name!,
+        DB_NAME.exec(code.slice(found.index + found[0].length))?.groups?.db,
+      ])
+    }),
+  )
+  return new Map(
+    [...(entriesOf(project) ?? [])]
+      .filter(([, { watched }]) => watched === undefined)
+      .map(([name, { sentence }]) => [names.get(name) ?? name, sentence]),
   )
 }
 

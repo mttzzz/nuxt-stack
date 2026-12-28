@@ -165,7 +165,8 @@ export async function walk<Who>(
 
   /* After everything else: a change made here would read the open pages again. */
   async function proveLive(addresses: readonly Address[], deadline: number): Promise<void> {
-    const proof = await openProof(stack)
+    const limit = Math.max(deadline - Date.now(), limits.restMs)
+    const proof = await within(limit, openProof(stack), 'живые данные')
     if (proof === undefined) return
     const began = Date.now()
     const own = addresses.filter(({ page }) => !page.includes('['))
@@ -173,25 +174,29 @@ export async function walk<Who>(
       ['', main, addresses],
       ...(isWhole ? others.map(([role, who]): [string, Who, readonly Address[]] => [role, who, own]) : []),
     ]
-    try {
+    async function prove(live: NonNullable<typeof proof>): Promise<void> {
       for (const [role, who, theirs] of visitors) {
-        const { length } = proof.report.seen
-        await proof.walk({
+        const { length } = live.report.seen
+        await live.walk({
           role,
           addresses: theirs,
           open: () => windowOf('компьютер', who, { isLive: true }),
           pool: POOL,
           deadline,
         })
-        for (const { page, finding } of proof.report.seen.slice(length)) {
+        for (const { page, finding } of live.report.seen.slice(length)) {
           const look = `nuxt-stack inspect --only '${page}'`
           seen.push({ ...finding, page, step: role === '' ? 'живые данные' : `живые данные, роль ${role}`, look })
         }
       }
+    }
+    /* The deadline is inside: the process ends right after the walk, and a change standing then is put back first. */
+    try {
+      await within(limit, prove(proof), 'живые данные')
     } finally {
       troubles.push(...proof.report.troubles)
       notes.push(...proof.report.notes)
-      await proof.close()
+      await within(limits.closeMs, proof.close())
       log(`Живые данные: ${Math.round((Date.now() - began) / 1000)} с`)
     }
   }
@@ -270,10 +275,7 @@ export async function walk<Who>(
   }
   if (!isQuick) {
     const inner = addresses.filter(({ page }) => insiders.has(page))
-    const rest = Math.max(deadline - Date.now(), limits.restMs)
-    await within(rest, proveLive(inner, deadline), 'живые данные').catch((error: unknown) =>
-      troubles.push(reasonOf(error)),
-    )
+    await proveLive(inner, deadline).catch((error: unknown) => troubles.push(reasonOf(error)))
   }
   const isComplete = isWhole && troubles.length === 0
   if (isUpdate) updateKnown(seen, known, { by: 'inspect', isComplete })
