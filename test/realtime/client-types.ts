@@ -32,8 +32,11 @@ export function compiled(take: (text: string) => void): void {
       },
     },
   })
-  // @ts-expect-error a `Told` has to be applied
+  provideRealtime<Topics>({ notice: { ring: ({ title }) => take(title) } })
+  // @ts-expect-error a `Told` has to be handled
   provideRealtime<Topics>({})
+  // @ts-expect-error neither applied nor rung
+  provideRealtime<Topics>({ notice: {} })
   // @ts-expect-error a `Changed` is read again, not applied
   provideRealtime<Topics>({ notice, shifts: notice })
   provideRealtime()

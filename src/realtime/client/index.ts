@@ -42,14 +42,18 @@ export { useUnread } from './unread.ts'
 
 type QueryClient = ReturnType<typeof useQueryClient>
 
-/** What to do with the data that come by themselves, for each `Told` of the topics. */
+interface Handler<Data> {
+  /** Once for each message, in the order of its circle. The queries it writes into name the topic in their `live`. */
+  apply: (client: QueryClient, data: Data) => void
+  /** A sound, a notification: in one tab of the browser, however many hear the message. */
+  ring: (data: Data) => void
+}
+
+/** What to do with the data that come by themselves, for each `Told` of the topics: `apply`, `ring` or both. */
 export type RealtimeHandlers<Topics extends object> = {
-  [Topic in keyof Topics as Topics[Topic] extends Told<object> ? Topic : never]: {
-    /** Once for each message, in the order of its circle. The queries it writes into name the topic in their `live`. */
-    apply: (client: QueryClient, data: Topics[Topic]) => void
-    /** A sound, a notification: in one tab of the browser, however many hear the message. */
-    ring?: (data: Topics[Topic]) => void
-  }
+  [Topic in keyof Topics as Topics[Topic] extends Told<object> ? Topic : never]:
+    | (Pick<Handler<Topics[Topic]>, 'apply'> & Partial<Handler<Topics[Topic]>>)
+    | (Pick<Handler<Topics[Topic]>, 'ring'> & Partial<Handler<Topics[Topic]>>)
 }
 
 /* The server sends what the common type of the topics says. */
@@ -227,9 +231,7 @@ export function provideRealtime<Topics extends object = object>(
   if (!isBrowser) return
   const { session } = currentAccess()
   const queries = useQueryClient()
-  const applied = new Map<string, { apply: (client: QueryClient, data: never) => void; ring?: (data: never) => void }>(
-    Object.entries(handlers ?? {}),
-  )
+  const applied = new Map<string, Partial<Handler<never>>>(Object.entries(handlers ?? {}))
   const reading = (rereads = createRereads(queries, CLOCK, judgeScreen))
   wrapFetch()
   pushes = createPushes({
@@ -351,7 +353,7 @@ export function provideRealtime<Topics extends object = object>(
     const handler = applied.get(topic)
     if (handler) {
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server sends what the common type of the topics says */
-      attempt(topic, () => handler.apply(queries, data as never))
+      attempt(topic, () => handler.apply?.(queries, data as never))
       const { ring } = handler
       if (ring) {
         /* Of the message, not of the tab. The circle of an open record keeps no numbers. */

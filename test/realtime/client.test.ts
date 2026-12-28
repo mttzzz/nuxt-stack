@@ -15,6 +15,7 @@ setDefaultTimeout(60_000)
 
 interface Probe {
   applied: number[]
+  rang: number[]
   states: string[]
   phase: () => string | undefined
   state: () => { is: string; since?: number }
@@ -333,6 +334,14 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await probe(tab.page, ({ applied }) => applied)).toEqual([1, 3])
       expect(await tab.phase()).toBe('live')
       expect(await tab.reads()).toEqual([])
+    })
+
+    test('a topic that only rings', async () => {
+      const tab = await open()
+      await stand.publish(tab.circle, { t: 'bell', d: { id: 7 } })
+      await until(() => probe(tab.page, ({ rang }) => rang.length === 1), 'звонок')
+      expect(await probe(tab.page, ({ rang, applied }) => [rang, applied])).toEqual([[7], []])
+      expect(tab.problems).toEqual([])
     })
 
     test('sent to two circles of one tab, it is applied once', async () => {
@@ -792,11 +801,14 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await stand.publish(tab.circle, { t: 'notice', d: { id: 1 } })
       await stand.publish(tab.circle, { t: '@resync' })
       await Bun.sleep(1000)
+      /* The return asks for a pass of its own, and tells with it. */
+      const from = stand.network.reports.length
       await tab.emit('freeze')
       await tab.emit('resume')
       await tab.turns('live')
-      const said = await reports(tab)
-      expect(Object.fromEntries([...said].filter(([key]) => /^(?:marks|connects|losses)/u.test(key)))).toEqual({
+      await reports(tab)
+      const said = stand.network.reports.slice(from).flatMap(sumsOf)
+      expect(Object.fromEntries(said.filter(([key]) => /^(?:marks|connects|losses)/u.test(key)))).toEqual({
         'marks read': [1],
         'marks merged': [1],
         'marks idle': [1],

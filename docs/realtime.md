@@ -148,8 +148,6 @@ export default defineNuxtPlugin(() => {
   provideRealtime<Topics>({
     // One handler for each `Told` topic, none for a `Changed` one.
     notice: {
-      // In every tab that hears it: for data that go into queries with no request. None here, the queries read by their table.
-      apply: () => {},
       // In one tab of the browser: the system's notification where the page may show one, else a toast.
       ring: ({ title }) => {
         try {
@@ -245,7 +243,7 @@ A tab hears the circles of the moment its pass was given, up to 10 minutes, with
 screens show, not who hears them. So the code that changes a right or ends a session says so, after the commit:
 
 - **The person moves** (another office, role, partner): `realtime.move(id, { join: ['group/partner-7'], leave: ['group/partner-3'] })`, without a break.
-  `leave: ['item/claims/17']` takes an open record away.
+  `leave: ['item/claims/17']` takes an open record away. After any `leave` the person's tabs read all their live queries again at once.
 - **Anything else:** `realtime.end(id)` closes the person's connections; they come back with a new pass if there is a session, read past Better Auth's `cookieCache`.
 - **Where sessions end, call `end`:** `onEnded: ({ userId, sessions }) => realtime.end([userId, ...sessions.map((one) => one.userId)])` of `createSessions`, and
   Better Auth's `databaseHooks.session.delete.after`.
@@ -281,7 +279,8 @@ screens show, not who hears them. So the code that changes a right or ends a ses
   wait. A hidden tab reads when shown. A read in flight is repeated after it. While a mutation with `onMutate` runs, nothing is read over what it shows.
 - A caused read carries `x-realtime-read: 1` and goes past the browser's cache. A pod runs three at once, no more than one of them dearer than 200 ms; the rest
   wait in order, and an ordinary request never waits behind them. The header goes on what `queryFn` sends at once: a request after an awaited one counts as
-  ordinary. Pass `signal`.
+  ordinary. Every page of an infinite query has it. Pass `signal`.
+- One that ends without an answer (`cancelQueries` in `onMutate`, a server that is down) is made again: after the mutation, or in half a minute.
 
 **Only what has changed travels.** A read of a live query names the state the tab has (`x-realtime-state`), and the server answers «the same» (204), the difference
 or the whole. `queryFn` gets the whole answer as ever. This saves traffic, not the query.
@@ -480,8 +479,9 @@ export async function notify(userId: string, notice: Topics['notice'], other: ()
 - `tell` takes one circle or a list, never throws and holds the caller for 150 ms at most. What the gate has not taken is made up for when it is back: the circles
   read their screens again (the data of a `Told` are lost), a topic for `all` goes as it was. A script ends with `await realtime.idle()`.
 - `all` is taken only with a topic of `toAll`. A topic is never named like a table. The data of a topic only grow: an old tab passes over what it does not know.
-- `apply` runs once for each message, in every tab that hears it. `ring` runs once in a browser for each, in the tab seen last if it can: a sound, a
-  `Notification`, a toast. A message to an open record alone (`item/…`) rings in each tab that has it open.
+- A `Told` topic has `apply`, `ring` or both. `apply` runs once for each message, in every tab that hears it: for data that go into queries
+  with no request. `ring` runs once in a browser for each, in the tab seen last if it can: a sound, a `Notification`, a toast. A message to an open record alone
+  (`item/…`) rings in each tab that has it open.
 - **A system notification needs permission,** asked from a click of the person (`Notification.requestPermission()`). On a phone a real one is shown by a service
   worker (`showNotification`), on an iPhone only for a site on the Home Screen: the package brings neither a worker nor Web Push.
 - **The number in the title:** `useUnread(useQuery({ ...unreadQuery, select: ({ unread }) => unread }))`, the newest number any tab of the browser knows.
