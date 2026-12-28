@@ -1,0 +1,48 @@
+import { queryOptions } from '@tanstack/vue-query'
+
+import { provideRealtime, useRealtime } from '../../src/realtime/client/index.ts'
+import type { Changed, Told } from '../../src/realtime/types.ts'
+
+/* Never called: what a portal may write and, under each `@ts-expect-error`, what it may not. */
+
+interface Topics {
+  shifts: Changed<{ groupId: string }>
+  notice: Told<{ id: string; title: string }>
+  bump: Changed
+}
+
+const notice = { apply: (_client: unknown, _data: { id: string; title: string }) => {} }
+
+export function compiled(take: (text: string) => void): void {
+  useRealtime<Topics>({
+    shifts: ({ groupId }) => {
+      take(groupId)
+    },
+    notice: ({ title }) => {
+      take(title)
+    },
+  })
+  // @ts-expect-error no such topic
+  useRealtime<Topics>({ nothing: () => {} })
+
+  provideRealtime<Topics>({
+    notice: {
+      apply: (_client, { title }) => {
+        take(title)
+      },
+    },
+  })
+  // @ts-expect-error a `Told` has to be applied
+  provideRealtime<Topics>({})
+  // @ts-expect-error a `Changed` is read again, not applied
+  provideRealtime<Topics>({ notice, shifts: notice })
+  provideRealtime()
+  provideRealtime<{ shifts: Changed }>()
+  provideRealtime<Topics>({ notice }, { url: 'https://live.example.com' })
+
+  const read = { queryKey: ['a'], queryFn: () => 1 }
+  queryOptions({ ...read, meta: { live: ['claims', ['users', '7']], every: 5, ownFailure: true } })
+  queryOptions({ ...read, meta: { live: 'changes with a release' } })
+  // @ts-expect-error a table is a word
+  queryOptions({ ...read, meta: { live: [7] } })
+}

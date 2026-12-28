@@ -1,0 +1,42 @@
+import type { Query, QueryMeta } from '@tanstack/vue-query'
+
+import type { Live } from '../types.ts'
+
+declare module '@tanstack/vue-query' {
+  interface Register {
+    queryMeta: {
+      /** The tables the answer is made of (all that the endpoint reads), or a sentence saying why it is not live. */
+      live?: Live
+      /** With `live`: a change is read again not more often than once in so many seconds. */
+      every?: number
+      [other: string]: unknown
+    }
+  }
+}
+
+/* `query.meta` is of whoever came last, and a component may have named its own `ownFailure` over the shared options. */
+const metasOf = (query: Query): (QueryMeta | undefined)[] => [
+  query.meta,
+  ...query.observers.map(({ options }) => options.meta),
+]
+
+export const isLive = (meta: QueryMeta | undefined): boolean => Array.isArray(meta?.live)
+
+export const isLiveQuery = (query: Query): boolean => metasOf(query).some(isLive)
+
+const partsOf = (query: Query): Exclude<Live, string>[number][] =>
+  metasOf(query).flatMap((meta) => (typeof meta?.live === 'object' ? meta.live : []))
+
+/** Is the answer made of the table, or of one of its changed rows? Without `ids` any row may have changed. */
+export const isMadeOf = (query: Query, table: string, ids?: readonly string[]): boolean =>
+  partsOf(query).some((part) =>
+    typeof part === 'string' ? part === table : part[0] === table && (ids === undefined || ids.includes(part[1])),
+  )
+
+/** Does it name this very row? */
+export const isOfRow = (query: Query, table: string, id: string): boolean =>
+  partsOf(query).some((part) => typeof part !== 'string' && part[0] === table && part[1] === id)
+
+/** The wish of the project, in ms. */
+export const pauseOf = (query: Query): number =>
+  1000 * Math.max(0, ...metasOf(query).map((meta) => (typeof meta?.every === 'number' ? meta.every : 0)))

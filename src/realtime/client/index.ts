@@ -1,0 +1,429 @@
+/* LIVE MESSAGES IN THE TAB. A query names the tables it is made of (`meta: { live: ['claims'] }`), and is read again when they change; the
+   page does nothing else. The connection is an improvement, never the only way: without it, or before it, every page works by its own
+   rules, and none of its failures is told to the person. */
+
+import { focusManager, onlineManager, type Query, useQueryClient } from '@tanstack/vue-query'
+import type { Centrifuge } from 'centrifuge'
+import {
+  getCurrentScope,
+  type MaybeRefOrGetter,
+  onScopeDispose,
+  type Ref,
+  shallowReadonly,
+  shallowRef,
+  toValue,
+  watch,
+} from 'vue'
+
+import { currentAccess, isReadFailure, isSignedIn, type SessionStore, userOf } from '../../access/client/store.ts'
+import { firstScreen } from '../../deploy-guard/runtime/first-screen.client.ts'
+import { isFields } from '../../errors/fields.ts'
+import { createLogger } from '../../sentry/runtime/client-logger.ts'
+import { type Circle, REREAD_HEADER } from '../protocol.ts'
+import type { RealtimePositions, Told } from '../types.ts'
+import type { Connection, createConnection } from './connection.ts'
+import { trustConnection } from './freshness.ts'
+import { isOverdue, type Life, type Phase, type Step, watchLife } from './life.ts'
+import { isLiveQuery, isMadeOf, isOfRow } from './live.ts'
+import { createProof, type Proof } from './proof.ts'
+import { CLOCK, createRereads, type Rereads } from './rereads.ts'
+
+export type { Changed, Live, RealtimePositions, Told } from '../types.ts'
+export type { Step as RealtimeStep } from './life.ts'
+
+/** Is what is on the screen up to date? */
+export interface RealtimeState {
+  /** `behind`: the connection is lost, or what was missed is still being read; `off`: there are no live messages here, or not yet, and the
+   *  page lives by its own rules. */
+  is: 'live' | 'behind' | 'off'
+  /** `behind`: since when, by `Date.now()`. */
+  since?: number
+}
+
+type QueryClient = ReturnType<typeof useQueryClient>
+
+/** What to do with the data that come by themselves, for each `Told` of the topics. */
+export type RealtimeHandlers<Topics extends object> = {
+  [Topic in keyof Topics as Topics[Topic] extends Told<object> ? Topic : never]: {
+    /** Once for each message, in the order of its circle. The queries it writes into name the topic in their `live`. */
+    apply: (client: QueryClient, data: Topics[Topic]) => void
+  }
+}
+
+/* The server sends what the common type of the topics says. */
+type Listener = (data: never) => void
+
+const logger = createLogger('realtime')
+
+/* What a page waits for is the connection first: it says what has been missed. Longer than this the person does not wait. */
+const PATIENCE_MS = 3000
+/* A break that is over sooner is nobody's business. */
+const BEHIND_MS = 3000
+/* The code of the SDK did not come: a rollout, a lost network. */
+const LOAD_AGAIN_MS = 30_000
+const SEEN_MAX = 200
+const STEPS_MAX = 100
+
+/* One connection for a tab, whoever asks. Nothing of this is touched on the server, where it would be shared by all visitors. */
+const isBrowser = typeof window !== 'undefined'
+const state = shallowRef<RealtimeState>({ is: 'off' })
+const steps: Step[] = []
+const client = shallowRef<Centrifuge>()
+const listeners = new Map<string, Set<Listener>>()
+const openItems = new Map<string, number>()
+let connection: Connection | undefined
+let proof: Proof | undefined
+/* Given with the first read, before the connection is there. */
+let seeds: RealtimePositions | undefined
+let rereads: Rereads | undefined
+let isWrapped = false
+
+const setItems = (): void => connection?.setItems(openItems.keys())
+
+/** `undefined`: nobody. Another session of the same person has circles of its own. */
+function visitorOf(store: SessionStore): string | undefined {
+  const session: unknown = isFields(store.data) ? store.data.session : undefined
+  return isSignedIn(store) && isFields(session) ? `${userOf(store)?.id ?? ''} ${String(session.id)}` : undefined
+}
+
+const COST = /(?:^|,)\s*run;dur=(?<ms>[\d.]+)/u
+
+/* A read caused by a mark waits for its turn on the server behind those of a person, and no cache may answer it. What any read costs the
+   server is said in the answer. */
+function wrapFetch(): void {
+  if (isWrapped) return
+  isWrapped = true
+  const { fetch: original } = globalThis
+  async function sent(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const leaving = rereads?.leaving()
+    if (!leaving) return original(input, init)
+    const response = await (leaving.isCaused ? reread(input, init) : original(input, init))
+    const { ms } = COST.exec(response.headers.get('server-timing') ?? '')?.groups ?? {}
+    if (ms !== undefined) leaving.setCost(Number(ms))
+    return response
+  }
+  function reread(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const isRequest = input instanceof Request
+    if (new URL(isRequest ? input.url : input, location.href).origin !== location.origin) return original(input, init)
+    const headers = new Headers(init?.headers ?? (isRequest ? input.headers : undefined))
+    headers.set(REREAD_HEADER, '1')
+    /* An answer that has not changed still comes as an empty 304. */
+    return original(input, { ...init, headers, cache: 'no-cache' })
+  }
+  globalThis.fetch = Object.assign(sent, original)
+}
+
+const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+
+/** The SDK comes with it. `undefined`: not needed any more. */
+async function loadConnection(isWanted: () => boolean): Promise<typeof createConnection | undefined> {
+  while (isWanted()) {
+    try {
+      /* oxlint-disable-next-line no-await-in-loop -- again and again, until it is there */
+      const loaded = await import('./connection.ts')
+      return loaded.createConnection
+    } catch {
+      /* oxlint-disable-next-line no-await-in-loop */
+      await wait(LOAD_AGAIN_MS)
+    }
+  }
+  return undefined
+}
+
+function note(next: Step): void {
+  steps.push(next)
+  if (steps.length > STEPS_MAX) steps.shift()
+}
+
+function isOfItem(query: Query, item: string): boolean {
+  const at = item.indexOf('/')
+  return isOfRow(query, item.slice(0, at), item.slice(at + 1))
+}
+
+function attempt(topic: string, work: () => void): void {
+  try {
+    work()
+  } catch (error) {
+    logger.error(`${topic}: the handler of the project has thrown`, error)
+  }
+}
+
+const idsOf = (data: unknown): string[] | undefined =>
+  isFields(data) && Array.isArray(data.ids) ? data.ids.map(String) : undefined
+
+export interface RealtimeClientOptions {
+  /** Where the connection is, `https://live.example.com`: for a page that does not stand on the portal's own host. */
+  url?: string
+}
+
+/**
+ * Once, in a plugin after those of the session and of vue-query (or in the layout): connects the tab of a signed-in person and keeps every
+ * query with `meta.live` fresh.
+ */
+export function provideRealtime<Topics extends object = object>(
+  ...[handlers, { url } = {}]: [keyof RealtimeHandlers<Topics>] extends [never]
+    ? [handlers?: Record<string, never>, options?: RealtimeClientOptions]
+    : [handlers: RealtimeHandlers<Topics>, options?: RealtimeClientOptions]
+): void {
+  if (!isBrowser) return
+  const { session } = currentAccess()
+  const queries = useQueryClient()
+  const applied = new Map<string, { apply: (client: QueryClient, data: never) => void }>(Object.entries(handlers ?? {}))
+  const reading = (rereads = createRereads(queries, CLOCK, judgeScreen))
+  wrapFetch()
+
+  let visitor: string | undefined
+  let life: Life | undefined
+  let phase: Phase | undefined
+  let patience: ReturnType<typeof setTimeout> | undefined
+  let grace: ReturnType<typeof setTimeout> | undefined
+  let behindSince: number | undefined
+  let wasLive = false
+
+  const settle = trustConnection(queries, {
+    isSure(query) {
+      const from = proof?.provenFrom()
+      return (
+        phase === 'live' &&
+        connection !== undefined &&
+        from !== undefined &&
+        !query.state.isInvalidated &&
+        (reading.startedAt(query) ?? 0) >= from &&
+        !isOverdue(connection.heardAt(), CLOCK.now())
+      )
+    },
+    isComing: () => patience !== undefined,
+  })
+
+  function judgeScreen(): void {
+    if (!wasLive) return
+    if (phase === 'live' && proof?.provenFrom() !== undefined && !reading.isBehind()) {
+      clearTimeout(grace)
+      grace = undefined
+      behindSince = undefined
+      if (state.value.is !== 'live') state.value = { is: 'live' }
+      return
+    }
+    const since = (behindSince ??= phase === 'live' ? CLOCK.now() : (connection?.heardAt() ?? CLOCK.now()))
+    if (state.value.is !== 'behind') grace ??= setTimeout(() => (state.value = { is: 'behind', since }), BEHIND_MS)
+  }
+
+  function step(next: Step): void {
+    note(next)
+    phase = next.phase
+    clearTimeout(patience)
+    patience = undefined
+    const isComing = wasLive && (phase === 'dialing' || phase === 'checking')
+    reading.hold(isComing)
+    if (isComing) {
+      patience = setTimeout(() => {
+        patience = undefined
+        reading.hold(false)
+        settle()
+      }, PATIENCE_MS)
+    } else {
+      /* What was missed comes with the connection, in the same task. */
+      queueMicrotask(settle)
+    }
+    if (phase === 'live') {
+      wasLive = true
+      /* The library learns of a lost network by a read that has failed, and of its return only by an event. */
+      onlineManager.setOnline(true)
+    }
+    queueMicrotask(judgeScreen)
+  }
+
+  const seen = new Set<string>()
+  function receive(circle: Circle, frame: unknown, offset: number | undefined): void {
+    if (!isFields(frame) || typeof frame.t !== 'string') return
+    const { t: topic, d: data, i: id } = frame
+    const n = typeof frame.n === 'number' ? frame.n : undefined
+    proof?.heard(circle, offset, n)
+    if (topic === '@resync') {
+      reading.mark(isLiveQuery, n, true)
+      judgeScreen()
+      return
+    }
+    if (typeof id === 'string') {
+      if (seen.has(id)) return
+      seen.add(id)
+      if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value!)
+    }
+    const handler = applied.get(topic)
+    if (handler) {
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server sends what the common type of the topics says */
+      attempt(topic, () => handler.apply(queries, data as never))
+      /* An answer that left the server before the message would put the former data over it. */
+      reading.mark((query) => query.state.fetchStatus !== 'idle' && isMadeOf(query, topic), n)
+    } else {
+      const ids = idsOf(data)
+      reading.mark((query) => isMadeOf(query, topic, ids), n)
+    }
+    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion */
+    for (const listener of listeners.get(topic) ?? []) attempt(topic, () => listener(data as never))
+  }
+
+  function close(): void {
+    note({ at: CLOCK.now(), phase: 'closed', why: 'nobody' })
+    life?.stop()
+    connection?.close()
+    proof?.stop()
+    for (const timer of [patience, grace]) clearTimeout(timer)
+    life = connection = proof = client.value = patience = grace = phase = behindSince = undefined
+    wasLive = false
+    state.value = { is: 'off' }
+    reading.clear()
+    reading.hold(false)
+    settle()
+    seen.clear()
+  }
+
+  async function open(whose: string): Promise<void> {
+    const isWanted = (): boolean => visitor === whose
+    /* A page drawn ahead of a click that may never come. */
+    if (Reflect.get(document, 'prerendering') === true) {
+      await new Promise((resolve) => {
+        document.addEventListener('prerenderingchange', resolve, { once: true })
+      })
+    }
+    await firstScreen()
+    /* A page that cannot read has no use for messages about what to read. */
+    await reading.firstRead()
+    const connect = await loadConnection(isWanted)
+    if (connect === undefined || !isWanted()) return
+    const proving = (proof = createProof(
+      {
+        lost(n) {
+          reading.mark(isLiveQuery, n, true)
+          judgeScreen()
+        },
+        judged: judgeScreen,
+      },
+      CLOCK,
+    ))
+    if (seeds) proving.seed(seeds)
+    const living = (life = watchLife(
+      () => connection,
+      {
+        step,
+        back(why) {
+          reading.back()
+          /* The library knows of a return by `visibilitychange` alone. */
+          if (why !== 'visibilitychange') focusManager.onFocus()
+        },
+      },
+      CLOCK,
+    ))
+    connection = connect(
+      {
+        turned: living.turned,
+        heard: living.heard,
+        joined: proving.joined,
+        left: proving.left,
+        message: receive,
+        itemJoined(item) {
+          /* Changed before the circle was joined, and nobody has told. */
+          reading.mark((query) => isOfItem(query, item), 1)
+        },
+      },
+      CLOCK,
+      url,
+    )
+    client.value = connection.client
+    setItems()
+  }
+
+  const stopSession = watch(
+    () => session.value,
+    (store) => {
+      /* Neither is an answer: nobody has signed out because of them. */
+      if (store.isPending || isReadFailure(store)) return
+      const next = visitorOf(store)
+      if (next === visitor) return
+      if (visitor !== undefined) {
+        close()
+        seeds = undefined
+      }
+      visitor = next
+      if (next !== undefined) void open(next)
+    },
+    { immediate: true, flush: 'sync' },
+  )
+
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      stopSession()
+      visitor = undefined
+      close()
+      reading.stop()
+      rereads = undefined
+    })
+  }
+}
+
+/** The positions that came with the first read of the page (`realtime.positions` on the server), as soon as they are here: without them the
+ *  tab reads its screen once more after it has connected. */
+export function seedRealtime(positions: RealtimePositions): void {
+  if (!isBrowser) return
+  seeds = { ...positions, ...seeds }
+  proof?.seed(positions)
+}
+
+/**
+ * Every message of these topics while the component lives. For what is not a query: a sound, a mark, a progress.
+ *
+ *     useRealtime<Topics>({ shifts: ({ groupId }) => { … } })
+ */
+export function useRealtime<Topics extends object>(heard: {
+  [Topic in keyof Topics]?: (data: Topics[Topic]) => void
+}): void {
+  if (!isBrowser) return
+  for (const [topic, listener] of Object.entries<Listener | undefined>(heard)) {
+    if (!listener) continue
+    const others = listeners.get(topic) ?? new Set()
+    listeners.set(topic, others.add(listener))
+    onScopeDispose(() => {
+      others.delete(listener)
+    })
+  }
+}
+
+/** An open record, `kind/id`: its changes are heard while the component lives. The queries that show it name the row, `['claims', id]`. */
+export function useItem(item: MaybeRefOrGetter<`${string}/${string}` | undefined>): void {
+  if (!isBrowser) return
+  watch(
+    () => toValue(item),
+    (current, _former, onCleanup) => {
+      if (current === undefined) return
+      openItems.set(current, (openItems.get(current) ?? 0) + 1)
+      setItems()
+      onCleanup(() => {
+        const left = openItems.get(current)! - 1
+        if (left > 0) openItems.set(current, left)
+        else {
+          openItems.delete(current)
+          /* From now on nobody tells of the record: shown again, it is read again. */
+          rereads?.expire((query) => isOfItem(query, current))
+        }
+        setItems()
+      })
+    },
+    { immediate: true },
+  )
+}
+
+/** For a quiet mark on the page, «данные на 14:02»: not of the connection, but of what the person sees. Nothing has to be said. */
+export const useRealtimeState = (): Readonly<Ref<RealtimeState>> => shallowReadonly(state)
+
+/** The last steps of the connection, for tests and for a look into a tab that misbehaves. */
+export const realtimeSteps = (): readonly Step[] => steps
+
+/** The client of the SDK, for channels of the project's own; another person and another session have another one. */
+export const useRealtimeClient = (): Readonly<Ref<Centrifuge | undefined>> => shallowReadonly(client)
+
+/** The server has closed the connection for good, or the person's circles are known to have changed: a new pass, and a new attempt if there
+ *  is no connection. */
+export const reviveRealtime = (): void => connection?.renew()

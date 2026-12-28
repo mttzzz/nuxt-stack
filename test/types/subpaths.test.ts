@@ -37,6 +37,7 @@ const BROWSER = [
   './people',
   './sessions/device',
   './live/client',
+  './realtime/client',
   './money',
   './operations/client',
   './uploads/client',

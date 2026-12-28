@@ -1,0 +1,351 @@
+/* THE CONNECTION to Centrifugo, and the pass for it. This file alone brings the SDK, so it is loaded on its own, after the first screen.
+
+   An exception in a handler of an event stops the SDK for good, so every one of them is guarded. */
+
+import {
+  Centrifuge,
+  disconnectedCodes,
+  type Options,
+  State,
+  type SubscribedContext,
+  type Subscription,
+  UnauthorizedError,
+} from 'centrifuge'
+
+import { describeFailure, timeoutSignal } from '../../errors/index.ts'
+import { rememberSaid } from '../../errors/said.ts'
+import { createLogger } from '../../sentry/runtime/client-logger.ts'
+import { channelOf, type Circle, circleOf, type RealtimeItemPass, type RealtimePass } from '../protocol.ts'
+import type { Joined } from './proof.ts'
+import type { Clock } from './rereads.ts'
+
+const logger = createLogger('realtime')
+
+const RECONNECT_MS = { min: 1000, max: 30_000 }
+/* On a slow phone: the name, TLS, the handshake and the first answer with all that was missed. */
+const CONNECT_MS = 15_000
+/* A live server answers in one round trip; a slow link is known by how long it took to connect. */
+const PROBE_MS = { min: 5000, max: 15_000 }
+const PASS_MS = 10_000
+/* In its last part a pass would expire on the way. */
+const USABLE = 0.95
+/* No first frame within 5 s of the handshake: the page was put to sleep in between. A time-out of ours, not a decision of the server. */
+const STALE = 3502
+const OURS: number = disconnectedCodes.disconnectCalled
+const NO_SESSION: number = disconnectedCodes.unauthorized
+
+export interface ConnectionEvents {
+  turned: (state: 'on' | 'connecting' | 'off', why: string) => void
+  /** Anything has come from the server, a ping included. */
+  heard: () => void
+  joined: (circle: Circle, how: Joined) => void
+  left: (circle: Circle) => void
+  /** `kind/id`: the circle of an open record, joined or joined again. It keeps no history. */
+  itemJoined: (item: string) => void
+  message: (circle: Circle, frame: unknown, offset: number | undefined) => void
+}
+
+export interface Connection {
+  client: Centrifuge
+  /** The circles of open records, all of them. */
+  setItems: (items: Iterable<string>) => void
+  /** The present attempt or connection is given up for a new one, now. Nothing when it is closed for good. */
+  restart: () => void
+  /** The pass in hand is not used any more: a live connection stays, everything else starts at once with a new one. */
+  renew: () => void
+  /** Closed until `resume`; what is closed for good stays so. */
+  pause: () => void
+  resume: () => void
+  /** Another try after a close for good; none where there is no session or no gate. */
+  revive: () => void
+  /** Asks the server for a sign of life. Returns how long to wait for it. */
+  probe: () => number
+  /** When the server was last heard, a ping included. */
+  heardAt: () => number
+  /** When the last attempt began. */
+  triedAt: () => number
+  close: () => void
+}
+
+type Request = <T>(url: string, options: { method?: 'POST'; body?: object; signal: AbortSignal }) => Promise<T>
+/* Nuxt puts its `$fetch` into `globalThis`; the package has neither its auto-import nor its type. */
+const request: Request = (url, options) => (Reflect.get(globalThis, '$fetch') as Request)(url, options)
+
+async function ask<Pass>(path: string, item?: string): Promise<Pass> {
+  try {
+    const pass = await request<Pass | undefined>(`/api/realtime/${path}`, {
+      ...(item !== undefined && { method: 'POST', body: { item } }),
+      signal: timeoutSignal(PASS_MS),
+    })
+    if (pass) return pass
+  } catch (error) {
+    /* It is the tab that has asked, not the person: `watchSession` must not speak of it. */
+    rememberSaid(error)
+    const { status } = describeFailure(error)
+    if (status !== 401 && status !== 403) throw error
+  }
+  /* No session, no right or no gate at all: the SDK stops asking. */
+  throw new UnauthorizedError('')
+}
+
+const howJoined = ({ streamPosition, wasRecovering, recovered }: SubscribedContext): Joined => ({
+  position: streamPosition,
+  wasRecovering,
+  recovered,
+})
+
+/* Pings are not among the events of the SDK, and only they tell a silent connection from a dead one. */
+function listening(heard: () => void): Partial<Options> {
+  return {
+    websocket: class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols)
+        this.addEventListener('message', heard)
+      }
+    },
+    eventsource: class extends EventSource {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init)
+        this.addEventListener('message', heard)
+      }
+    },
+    async fetch(...args: Parameters<typeof fetch>) {
+      const response = await fetch(...args)
+      if (!response.body) return response
+      const heed = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          heard()
+          controller.enqueue(chunk)
+        },
+      })
+      return new Response(response.body.pipeThrough(heed), response)
+    },
+  }
+}
+
+const guarded =
+  <Context>(work: (context: Context) => void) =>
+  (context: Context): void => {
+    try {
+      work(context)
+    } catch (error) {
+      logger.error('a message was not taken', error)
+    }
+  }
+
+/* A code is told once: `renew` may bring the same refusal again and again. */
+const told = new Set<number>()
+
+export function createConnection(
+  events: ConnectionEvents,
+  { now }: Pick<Clock, 'now'>,
+  url = globalThis.location.origin,
+): Connection {
+  const http = `${url}/connection`
+
+  /* THE PASS. The SDK learns that its pass has expired only from a refusal, and its timer of renewal stands still while the computer
+     sleeps, so before EVERY attempt (`getData` is asked then) the pass is looked at by the wall clock. It is never taken from the SDK
+     by `setToken('')`: an attempt under way would go out without any pass, and the refusal to that is for good (3501). */
+  let pass = { token: '', spentAt: 0 }
+  let asked = 0
+  async function issue(): Promise<string> {
+    asked += 1
+    const own = asked
+    const { token, seconds } = await ask<RealtimePass>('token')
+    /* An answer that has been overtaken, or was given before the pass was dropped. */
+    if (own === asked) pass = { token, spentAt: now() + seconds * 1000 * USABLE }
+    return token
+  }
+  function dropPass(): void {
+    asked += 1
+    pass.spentAt = 0
+  }
+
+  let heardAt = now()
+  let triedAt = now()
+  let connectMs = 0
+  const client = new Centrifuge(
+    [
+      { transport: 'websocket', endpoint: `${http.replace(/^http/u, 'ws')}/websocket` },
+      { transport: 'http_stream', endpoint: `${http}/http_stream` },
+      { transport: 'sse', endpoint: `${http}/sse` },
+    ],
+    {
+      emulationEndpoint: `${http}/emulation`,
+      getToken: issue,
+      async getData() {
+        triedAt = now()
+        if (triedAt >= pass.spentAt) await issue()
+        if (client.state === State.Connecting) client.setToken(pass.token)
+      },
+      minReconnectDelay: RECONNECT_MS.min,
+      maxReconnectDelay: RECONNECT_MS.max,
+      timeout: CONNECT_MS,
+      /* The life of the page has one owner, `./life.ts`. */
+      pageEventTarget: new EventTarget(),
+      ...listening(() => {
+        heardAt = now()
+        events.heard()
+      }),
+    },
+  )
+
+  function restart(): void {
+    if (client.state === State.Disconnected) return
+    client.disconnect()
+    client.connect()
+  }
+
+  let closedBy = 0
+  client.on(
+    'connecting',
+    guarded(({ reason }) => {
+      events.turned('connecting', reason)
+    }),
+  )
+  client.on(
+    'disconnected',
+    guarded(({ code, reason }) => {
+      closedBy = code
+      /* Ours: whoever has called it knows what comes next. */
+      if (code === OURS) return
+      if (code === STALE) {
+        client.connect()
+        return
+      }
+      events.turned('off', `${String(code)} ${reason}`)
+      if (code === NO_SESSION || told.has(code)) return
+      told.add(code)
+      logger.warn(`the connection is closed for good, code ${String(code)}`, { reason })
+    }),
+  )
+
+  /* While the answer to a connection is taken apart: its circles and what was missed come in one task. Later the server itself moves the
+     connection between circles. */
+  let isArriving = false
+  client.on(
+    'connected',
+    guarded(({ transport }) => {
+      isArriving = true
+      queueMicrotask(() => {
+        isArriving = false
+      })
+      connectMs = now() - triedAt
+      events.turned('on', transport)
+    }),
+  )
+
+  const items = new Map<string, Subscription>()
+  let wanted: ReadonlySet<string> = new Set()
+  /* The tab is told no names of channels, and every connection is in `all:<portal>`. */
+  let portal: string | undefined
+
+  function arrange(): void {
+    for (const [item, subscription] of items) {
+      if (wanted.has(item)) continue
+      items.delete(item)
+      subscription.unsubscribe()
+      client.removeSubscription(subscription)
+    }
+    if (portal === undefined) return
+    for (const item of wanted) {
+      if (items.has(item)) continue
+      const circle = `item/${item}` as const
+      const subscription = client.newSubscription(channelOf(portal, circle), {
+        getToken: async () => (await ask<RealtimeItemPass>('item', item)).token,
+      })
+      items.set(item, subscription)
+      subscription.on(
+        'subscribed',
+        guarded(() => {
+          events.itemJoined(item)
+        }),
+      )
+      subscription.on(
+        'publication',
+        guarded(({ data, offset }) => {
+          events.message(circle, data, offset)
+        }),
+      )
+      subscription.subscribe()
+    }
+  }
+
+  client.on(
+    'subscribed',
+    guarded((context) => {
+      const circle = circleOf(context.channel)
+      if (circle === undefined) return
+      if (!isArriving) dropPass()
+      events.joined(circle, howJoined(context))
+      if (circle !== 'all' || portal !== undefined) return
+      portal = context.channel.slice('all:'.length)
+      arrange()
+    }),
+  )
+  client.on(
+    'unsubscribed',
+    guarded(({ channel }) => {
+      const circle = circleOf(channel)
+      if (circle === undefined) return
+      if (!isArriving) dropPass()
+      events.left(circle)
+    }),
+  )
+  client.on(
+    'publication',
+    guarded(({ channel, data, offset }) => {
+      const circle = circleOf(channel)
+      if (circle === undefined) return
+      if (data?.t === '@pass') {
+        dropPass()
+        /* Among what was missed: the server has moved the connection the tab had, and this one was opened with the former pass. */
+        if (isArriving) queueMicrotask(restart)
+      }
+      events.message(circle, data, offset)
+    }),
+  )
+
+  let isPaused = false
+  client.connect()
+
+  return {
+    client,
+    setItems(next) {
+      wanted = new Set(next)
+      arrange()
+    },
+    restart,
+    renew() {
+      dropPass()
+      if (client.state === State.Connecting) restart()
+      else if (!isPaused) client.connect()
+    },
+    pause() {
+      if (client.state === State.Disconnected) return
+      isPaused = true
+      client.disconnect()
+    },
+    resume() {
+      if (!isPaused) return
+      isPaused = false
+      client.connect()
+    },
+    revive() {
+      if (closedBy === NO_SESSION) return
+      dropPass()
+      client.connect()
+    },
+    probe() {
+      /* There is no such call: the refusal is the answer. */
+      client.rpc('ping', {}).catch(() => {})
+      return Math.min(PROBE_MS.max, Math.max(PROBE_MS.min, 3 * connectMs))
+    },
+    heardAt: () => heardAt,
+    triedAt: () => triedAt,
+    close() {
+      client.removeAllListeners()
+      client.disconnect()
+    },
+  }
+}

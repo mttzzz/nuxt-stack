@@ -78,6 +78,15 @@ const egress = (...rules: string[]): Changes =>
 const SCREEN = 'app/pages/screen.vue'
 const screen = (markup: string): Changes => ({ [SCREEN]: `<template>\n  ${markup}\n</template>\n` })
 
+/** A portal with live messages, and a file of its reads. */
+const live = (reads: string): Changes => ({
+  ...edit('nuxt.config.ts', '  stack: {\n', '  stack: {\n    realtime: true,\n'),
+  'server/live-tables.ts':
+    "export const tables = defineTables({ orders: watch(orders, ['id'], () => []), admins: 'changed by a command' })\n",
+  'shared/topics.ts': 'export interface Topics {\n  notice: Told<{ id: string }>\n}\n',
+  'app/queries/orders.ts': reads,
+})
+
 interface Red {
   rule: string
   changes: Changes
@@ -1228,6 +1237,19 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'bun.lock: @example/kit is 5a6b7c8, but the archive is example-kit-1f2e3d4',
     },
   ],
+  liveQueries: [
+    ['queryKey: [1], queryFn: () => 1', "meta: { live: ['orders'] }"],
+    ['queryKey: [1],\n  async queryFn() {\n    return { meta: { live: 1 } }\n  },\n', "meta: { live: ['orders'] }"],
+    ["queryFn, meta: { ownFailure: true, note: 'live' }", "meta: { live: ['orders'] }"],
+    ["queryFn: () => 1, meta: { live: '' }", 'live is empty'],
+    ["queryFn: () => 1, meta: { live: ['orders', 'admins'] }", 'admins tells nobody of its changes'],
+    ["queryFn: () => 1, meta: { live: [['order', id]] }", 'order tells nobody of its changes'],
+    ["queryFn: () => 1, refetchInterval: 5000, meta: { live: ['orders'] }", 'refetchInterval beside live'],
+  ].map(([read = '', says = '']) => ({
+    rule: 'every read names its tables, or a sentence says why not',
+    changes: live(`export const orders = (id: string) => queryOptions({ ${read} })\n`),
+    says,
+  })),
   manifestReload: [
     "nuxtApp.hook('app:manifest:update', () => reloadNuxtApp())\n",
     "nuxtApp.hooks.hook('app:manifest:update', reloadNuxtApp)\n",
@@ -2186,6 +2208,33 @@ it('migrations: миграция есть — зелёный, в схему до
   writeFileSync(schema, readFileSync(schema, 'utf8').replace('meta: jsonb(),', 'meta: jsonb(),\n  note: text(),'))
   expect(await check()).toBe('drizzle.config.ts: схема ушла от миграций — bun run db:generate')
   project.remove()
+})
+
+it.each([
+  [
+    'tables, rows and topics',
+    "queryOptions({ queryFn: () => 1, meta: { live: ['orders', ['orders', id], 'notice'] } })",
+  ],
+  [
+    'a sentence',
+    "queryOptions({ queryFn: () => 1, refetchInterval: 5000, meta: { live: 'the stock exchange asks us to poll' } })",
+  ],
+  [
+    'made elsewhere',
+    "queryOptions({ queryFn: () => 1, meta: { live } })\nqueryOptions({ queryFn: () => 1, meta: liveOf('orders') })",
+  ],
+  [
+    'a type and a word',
+    "interface Options {\n  queryFn: () => 1\n}\n// { queryFn: 1 }\nconst text = '{ queryFn: 1 }'\nquery.queryFn()",
+  ],
+])('liveQueries is silent: %s', async (_, reads) => {
+  for (const check of Object.values(rulesOf('liveQueries', broken.change(live(reads)))))
+    expect(await check()).toEqual([])
+})
+
+it('liveQueries asks for nothing where there are no live messages', async () => {
+  const project = broken.change({ 'app/queries/orders.ts': 'queryOptions({ queryFn: () => 1 })\n' })
+  for (const check of Object.values(rulesOf('liveQueries', project))) expect(await check()).toEqual([])
 })
 
 it('mutationFrames без настроек не проверяет ничего', () => {

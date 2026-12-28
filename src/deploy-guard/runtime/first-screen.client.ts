@@ -7,6 +7,8 @@ const FIRST_SCREEN_MS = 3000
 /* A page still at work by then is not disturbed, but a tab that is never idle does not wait for ever. */
 const IDLE_WAIT_MS = 2000
 
+/* The plugin is not everywhere: neither in `nuxt dev` nor with `deployGuard: false`. */
+let isAwaited = false
 let isShown = false
 let show: () => void
 const shown = new Promise<void>((resolve) => {
@@ -14,7 +16,7 @@ const shown = new Promise<void>((resolve) => {
 })
 
 /** `undefined`: nothing to wait for. */
-export const firstScreen = (): Promise<void> | undefined => (isShown ? undefined : shown)
+export const firstScreen = (): Promise<void> | undefined => (isAwaited && !isShown ? shown : undefined)
 
 function start(): void {
   isShown = true
@@ -25,6 +27,7 @@ function start(): void {
 export default defineNuxtPlugin({
   enforce: 'pre',
   setup(nuxtApp) {
+    isAwaited = true
     nuxtApp.hook('link:prefetch', firstScreen)
     nuxtApp.hook('app:mounted', () => {
       setTimeout(() => {

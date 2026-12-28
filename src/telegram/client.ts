@@ -47,7 +47,7 @@ export const useTelegramRead = () =>
     queryKey: telegramLinkKey,
     queryFn: ({ signal }) => request<TelegramLinkState>(TELEGRAM_ROUTE, { signal }),
     /* A row that did not come is no reason for the strip over the page. */
-    meta: { ownFailure: true },
+    meta: { ownFailure: true, live: 'only the person changes it, in this very row' },
   })
 
 /** The row for a section of the profile; `undefined` while it is read and where there is no bot. */

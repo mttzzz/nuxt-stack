@@ -30,7 +30,7 @@ const summary = useVoiceSummary()
 const messages = useQuery({
   queryKey: voiceKeys.messages,
   queryFn: ({ signal }) => request<VoiceMessage[]>('/api/voice/messages', { signal }),
-  meta: { ownFailure: true },
+  meta: { ownFailure: true, live: 'the chat asks by itself while it is open' },
 })
 
 /* A server that keeps silent is not waited for without a word. */

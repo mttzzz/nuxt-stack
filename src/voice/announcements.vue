@@ -17,7 +17,11 @@ import type { NewsEntry, VoiceLaunch } from './types.ts'
 
 const client = useQueryClient()
 const failureText = createFailureText()
-const launches = useQuery({ queryKey: launchesKey, queryFn: ({ signal }) => readLaunches(signal) })
+const launches = useQuery({
+  queryKey: launchesKey,
+  queryFn: ({ signal }) => readLaunches(signal),
+  meta: { live: 'changed on this page alone' },
+})
 
 const refusal = computed(() => {
   const error = launches.error.value
