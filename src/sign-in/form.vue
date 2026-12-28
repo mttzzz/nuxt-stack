@@ -245,6 +245,16 @@ const openDevLogin = (address: string): unknown =>
           :style="{ '--chars': title.length, ...(gradient && { '--from': gradient[0], '--to': gradient[1] }) }"
         >
           {{ title }}
+          <!-- The words once more for the light to fall on: a "text" of CSS, so neither a reader nor a search of the page meets them twice. -->
+          <span
+            class="shine"
+            aria-hidden="true"
+          >
+            <span
+              class="lit"
+              :data-title="title"
+            />
+          </span>
         </h1>
       </slot>
 
@@ -633,6 +643,8 @@ const openDevLogin = (address: string): unknown =>
   --shine: rgb(0 0 0 / 35%);
   --spread: 70px;
 
+  position: relative;
+  overflow: hidden;
   /* The background is the letters themselves: without spare room, the descenders of «р» and «у» below the line would be cut off. */
   margin: 0 0 -0.2em;
   padding-bottom: 0.2em;
@@ -643,20 +655,34 @@ const openDevLogin = (address: string): unknown =>
   white-space: nowrap;
   user-select: none;
   color: transparent;
-  background-image:
-    linear-gradient(
-      90deg,
-      transparent calc(50% - var(--spread)),
-      var(--shine) 50%,
-      transparent calc(50% + var(--spread))
-    ),
-    linear-gradient(90deg, var(--from), var(--to));
-  background-size:
-    calc(200% + var(--spread) * 2 + 2px) 100%,
-    100% 100%;
-  background-repeat: no-repeat;
+  background-image: linear-gradient(90deg, var(--from), var(--to));
   background-clip: text;
-  animation: shimmer 6s ease-in-out infinite alternate;
+}
+
+/* A beam of light goes over the letters and back, and only `transform` moves: the graphics card does it alone, while a moving background
+   would have the letters drawn anew sixty times a second for as long as the page is open. The beam is a mask at the left edge of a strip,
+   and the lit letters inside go the other way by as much, so they stand still. */
+.shine,
+.lit {
+  position: absolute;
+  inset: 0;
+}
+
+.shine {
+  --beam: linear-gradient(90deg, transparent, #000, transparent) 0 0 / calc(var(--spread) * 2) 100% no-repeat;
+
+  -webkit-mask: var(--beam);
+  mask: var(--beam);
+  animation: beam 6s ease-in-out infinite alternate;
+}
+
+.lit {
+  color: var(--shine);
+  animation: letters 6s ease-in-out infinite alternate;
+}
+
+.lit::before {
+  content: attr(data-title);
 }
 
 .dark .wordmark {
@@ -665,25 +691,29 @@ const openDevLogin = (address: string): unknown =>
   --shine: rgb(255 255 255 / 95%);
 }
 
-@keyframes shimmer {
+@keyframes beam {
   from {
-    background-position:
-      100% 0,
-      0 0;
+    transform: translateX(calc(var(--spread) * -2 - 1px));
   }
 
   to {
-    background-position:
-      0 0,
-      0 0;
+    transform: translateX(calc(100% + 1px));
+  }
+}
+
+@keyframes letters {
+  from {
+    transform: translateX(calc(var(--spread) * 2 + 1px));
+  }
+
+  to {
+    transform: translateX(calc(-100% - 1px));
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wordmark {
-    background-image: linear-gradient(90deg, var(--from), var(--to));
-    background-size: 100% 100%;
-    animation: none;
+  .shine {
+    display: none;
   }
 }
 </style>

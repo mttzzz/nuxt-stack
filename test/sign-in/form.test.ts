@@ -464,4 +464,24 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(Number.parseFloat(style.fontSize)).toBeGreaterThan(60)
     expect(await page.getByText('dev@example.com').count()).toBe(0)
   })
+
+  test('the light goes over the name without drawing it anew, stands for whoever asked for no motion, and is not read twice', async () => {
+    /* What the endless animations of the page change. */
+    const moved = (page: Page): Promise<string[]> =>
+      page.evaluate(() =>
+        document.getAnimations().flatMap(({ effect }) => {
+          if (!(effect instanceof KeyframeEffect) || effect.getComputedTiming().endTime !== Infinity) return []
+          const own = new Set(['offset', 'computedOffset', 'easing', 'composite'])
+          return [...new Set(effect.getKeyframes().flatMap((frame) => Object.keys(frame)))].filter(
+            (key) => !own.has(key),
+          )
+        }),
+      )
+    const { page } = await open('/auth/signin')
+    expect(await moved(page)).toEqual(['transform', 'transform'])
+    expect(await page.getByRole('heading', { name: 'my-app.example', exact: true }).count()).toBe(1)
+    expect((await page.locator('h1').textContent())?.trim()).toBe('my-app.example')
+    const { page: still } = await open('/auth/signin', { reducedMotion: 'reduce' })
+    expect(await moved(still)).toEqual([])
+  })
 })

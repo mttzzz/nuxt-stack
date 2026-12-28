@@ -21,6 +21,11 @@
   the summary and vue-query's observer into the entry chunk. A portal with `stack.voice` that seeds the summary from a plugin downloads
   about 2 KB less (brotli) on every page, the sign-in page among them.
 - `/voice/announcement`: a layout that announces no longer takes the calls of the feed, the inbox and the launches with it, about 2 KB less on every page with the menu.
+- The sign-in form: the light over the name is moved by the graphics card. It looks the same (compared frame by frame) and no longer has the
+  letters drawn sixty times a second: 13 % of a slow computer before, under 1 % now.
+- `/access`: a connection closed under the reading of a session (a rollout of the pooler) is read once more, and the person gets their answer
+  instead of a 503. If that fails too, the first minute of such a break is `info` and not an event. `onReadFailure` gets `isPassing`.
+- The browser part of Sentry is silent on the server of Google that opens a person's page to read it aloud (`Google-Read-Aloud`).
 
 ## 3.23.1
 

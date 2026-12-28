@@ -1,3 +1,6 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+
+import { isTransientPgError } from '../../postgres/transient.ts'
 import type { SessionUser } from '../index.ts'
 import { isUser } from '../user.ts'
 import { createFailureReporter, type ReadFailure, type ReportFailure } from './failure.ts'
@@ -62,6 +65,24 @@ const isUnauthorized = (error: unknown): boolean =>
   error !== null &&
   (('statusCode' in error && error.statusCode === 401) || ('status' in error && error.status === 401))
 
+const RETRY_MS = 100
+/* A read that has waited longer than this has met a database that is down, not a connection that was closed under it: another wait would only
+   hold the person and the pool. */
+const QUICK_MS = 1_000
+
+/** During a rollout of the pooler a pooled connection is closed under the query, and the next one already goes to a live pod. The read may be
+ *  repeated: it changes nothing but the time of the session. */
+async function readPatiently(readHeaders: SessionReader['read'], headers: Headers): Promise<SessionRead> {
+  const started = performance.now()
+  try {
+    return await readHeaders(headers)
+  } catch (error) {
+    if (!isTransientPgError(error) || performance.now() - started > QUICK_MS) throw error
+    await sleep(RETRY_MS)
+    return readHeaders(headers)
+  }
+}
+
 async function read(headers: Headers, path?: string): Promise<{ state: SessionState; cookies: string[] }> {
   if (registered === undefined) {
     throw new Error('[nuxt-stack] читать сессию нечем: нужен плагин Nitro с defineSessionPlugin({ read })')
@@ -69,7 +90,7 @@ async function read(headers: Headers, path?: string): Promise<{ state: SessionSt
   const { read: readHeaders, isBanned, reportFailure } = registered
   let found: SessionRead
   try {
-    found = await readHeaders(headers)
+    found = await readPatiently(readHeaders, headers)
   } catch (cause) {
     if (isUnauthorized(cause)) return { state: { status: 'guest' }, cookies: [] }
     reportFailure(cause, path)
