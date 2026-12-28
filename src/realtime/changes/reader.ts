@@ -111,7 +111,8 @@ interface State {
   bytes: number
   age: number | null
   behind: number | null
-  /** The transaction that keeps old rows of the whole server from being cleaned, `pid` and its number. */
+  /** The number of the transaction that keeps old rows of the whole server from being cleaned. While it is open, the snapshots of all the
+   *  others begin with it, so its own backend comes first. */
   holding: string | null
   holder: Exclude<LabelsOf<'log_horizon_seconds'>[0], 'nobody'> | null
 }
@@ -366,11 +367,14 @@ export function createChanges<List extends Tables>({
           extract(epoch from clock_timestamp() - (select at from ${unseenBy(sql`cursor`)} order by tx limit 1))::float8 as behind,
           oldest.*
         from ${reader} left join lateral (
-          select concat_ws(' ', pid, case when age(backend_xid) >= age(backend_xmin) then backend_xid else coalesce(backend_xmin, backend_xid) end) as holding,
+          select held::text as holding,
             case when datname is null then 'replica' when datname = current_database() then 'own' else 'neighbour' end as holder
-          from pg_stat_activity
-          where coalesce(backend_xmin, backend_xid) is not null and pid <> pg_backend_pid()
-          order by greatest(age(backend_xmin), age(backend_xid)) desc limit 1
+          from (
+            select *, case when age(backend_xid) >= age(backend_xmin) then backend_xid else coalesce(backend_xmin, backend_xid) end as held
+            from pg_stat_activity where pid <> pg_backend_pid()
+          ) as activity
+          where held is not null
+          order by age(held) desc, (backend_xid is not distinct from held) desc, xact_start limit 1
         ) as oldest on true
         limit 1`),
     )

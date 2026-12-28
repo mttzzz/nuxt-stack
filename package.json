@@ -16,6 +16,7 @@
   "sideEffects": [
     "./src/money/byn.css",
     "./src/realtime/gate/main.ts",
+    "./src/realtime/runtime/turns.ts",
     "./src/cli/index.ts",
     "./src/sentry/build/upload.ts",
     "./src/sentry/runtime/server/instrument.ts",

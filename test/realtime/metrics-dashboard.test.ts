@@ -41,6 +41,8 @@ test('every query asks for a metric that is there, by labels and words it has', 
       /^realtime_gate_(?:lost|folded)_total$|reason="(?:rate|memory|size|pair|path)"|transport="(?:sse|http_stream)"|kind="item"/u
     const missing = new Set<string>()
     for (const query of queries) {
+      /* A counter appears together with its first value, and `increase` does not count that one. */
+      expect(query).not.toContain('increase(')
       for (const { groups } of query.matchAll(/(?<name>(?:realtime|centrifugo)_\w+)\{(?<labels>[^}]*)\}/gu)) {
         const { name = '', labels = '' } = groups ?? {}
         if (name.startsWith('centrifugo_')) expect(labels).toContain('job="realtime"')

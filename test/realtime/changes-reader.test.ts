@@ -416,9 +416,10 @@ test('the metrics: how far the reader is behind while the gate is silent, the si
   try {
     await other`insert into claims (id, partner_id) select n, 1 from generate_series(1, 3) as n`
     await other`update claims set partner_id = 2 where id = 1`
-    await changes.measure()
-    await Bun.sleep(1200)
-    await changes.measure()
+    for (let look = 0; look < 8; look += 1) {
+      await changes.measure()
+      await Bun.sleep(300)
+    }
     isFree.resolve()
     await hears(1)
     await until('both are told', async () => (idsTold().filter((id) => id === '1').length >= 2 ? true : undefined))
@@ -430,14 +431,17 @@ test('the metrics: how far the reader is behind while the gate is silent, the si
     await gate.stop()
   }
   const said: Record<string, number[]> = Object.fromEntries(gate.requests.flatMap(({ body }) => body.sums))
-  /* Looked at twice: at once and after 1.2 s. */
-  expect(said.log_behind![0]).toBeWithin(1.2, 2)
-  expect(said['log_horizon_seconds neighbour']![1]).toBe(2)
-  expect(said['log_horizon_seconds neighbour']![0]).toBeWithin(1.2, 1.6)
-  expect(said.log_bytes![0]).toBeGreaterThan(2 * 8192)
-  expect(said.log_age_seconds![0]).toBeWithin(1.2, 2)
+  /* Eight looks, 300 ms apart: 0, 0.3 … 2.1 s. */
+  const [behind = 0, ...counts] = said.log_behind!
+  expect(counts.reduce((sum, each) => sum + each, 0)).toBe(8)
+  expect(behind).toBeWithin(8.4, 14)
+  expect(said.log_age_seconds![0]).toBeWithin(8.4, 14)
+  expect(said.log_bytes![0]! / 8).toBeGreaterThan(2 * 8192)
+  /* The server is shared with other runs, and one of theirs may be older and end in the middle: the age then begins anew, once. */
+  expect(said['log_horizon_seconds nobody']).toBeUndefined()
+  expect(said['log_horizon_seconds neighbour']![0]).toBeWithin(3, 14)
   expect(said['changes claims']).toEqual([2])
-  expect(said['fresh told']![0]).toBeWithin(1.2, 5)
+  expect(said['fresh told']![0]).toBeWithin(2.4, 8)
 })
 
 describe('what one pass says', () => {

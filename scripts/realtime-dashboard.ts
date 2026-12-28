@@ -17,6 +17,9 @@ const rate = (name: string, { more = '', by = '', over = POD } = {}): string =>
   `sum${by && ` by (${by})`} (rate(realtime_${name}{${labelsOf(more)}}[${over}]))`
 const quantile = (part: number, name: string, more: string, over: string): string =>
   `histogram_quantile(${String(part)}, ${rate(`${name}_seconds_bucket`, { more, by: 'le', over })})`
+/** For what happens rarely. A counter that has never been there comes with its first value, and `rate` does not see that one. */
+const perMinute = (name: string, { more = '', over = POD } = {}): string =>
+  `sum(increase_pure(realtime_${name}{${labelsOf(more)}}[${over}])) / ${over.slice(0, -1)}`
 /** Zero instead of a gap: nothing has gone wrong yet. */
 const orZero = (query: string): string => `(${query}) or vector(0)`
 
@@ -161,7 +164,7 @@ export const ROWS: readonly Row[] = [
           'Сообщения, которые не удалось записать, и вызовы порталов, на которые сервер живых сообщений не ответил. Вкладки после этого перечитывают экран сами, данные не пропадают.',
         queries: [
           [
-            `((sum(increase(realtime_gate_lost_total{${PORTAL}}[1h]))) or vector(0)) + ((sum(increase(realtime_calls_lost_total{${PORTAL}}[1h]))) or vector(0))`,
+            `((sum(increase_pure(realtime_gate_lost_total{${PORTAL}}[1h]))) or vector(0)) + ((sum(increase_pure(realtime_calls_lost_total{${PORTAL}}[1h]))) or vector(0))`,
           ],
         ],
         decimals: 0,
@@ -319,7 +322,7 @@ export const ROWS: readonly Row[] = [
         title: 'Таблицы и темы за час',
         description: 'Сколько написано, скольким вкладкам доставлено и сколько это байт. Сверху самые дорогие.',
         queries: (['delivered_bytes', 'delivered', 'published'] as const).map((name) => [
-          `sum by (portal, topic) (increase(realtime_gate_${name}_total{${PORTAL}}[1h]))`,
+          `sum by (portal, topic) (increase_pure(realtime_gate_${name}_total{${PORTAL}}[1h]))`,
         ]),
         columns: [
           ['Байты', 'bytes'],
@@ -421,7 +424,7 @@ export const ROWS: readonly Row[] = [
         type: 'timeseries',
         title: 'Сколько раз вкладки отставали, в час',
         description: 'Сколько раз за час вкладки показывали эту пометку.',
-        queries: [[orZero(`sum(increase(realtime_behind_seconds_count{${PORTAL}}[1h]))`), 'раз']],
+        queries: [[orZero(`sum(increase_pure(realtime_behind_seconds_count{${PORTAL}}[1h]))`), 'раз']],
       },
     ],
   },
@@ -450,15 +453,15 @@ export const ROWS: readonly Row[] = [
         description:
           'Сколько раз адрес перечитан, какая доля чтений впустую, сколько занимает одно чтение на сервере и сколько из него база. Дорогие и пустые сверху списка первыми просят внимания.',
         queries: [
-          [`sum by (portal, route) (increase(realtime_reads_total{${PORTAL}}[1h]))`],
+          [`sum by (portal, route) (increase_pure(realtime_reads_total{${PORTAL}}[1h]))`],
           [
-            `(sum by (portal, route) (increase(realtime_reads_total{${PORTAL}, brought="same"}[1h])) or 0 * sum by (portal, route) (increase(realtime_reads_total{${PORTAL}, brought=~"same|new"}[1h]))) / sum by (portal, route) (increase(realtime_reads_total{${PORTAL}, brought=~"same|new"}[1h]))`,
+            `(sum by (portal, route) (increase_pure(realtime_reads_total{${PORTAL}, brought="same"}[1h])) or 0 * sum by (portal, route) (increase_pure(realtime_reads_total{${PORTAL}, brought=~"same|new"}[1h]))) / sum by (portal, route) (increase_pure(realtime_reads_total{${PORTAL}, brought=~"same|new"}[1h]))`,
           ],
           [
-            `sum by (portal, route) (increase(realtime_read_seconds_total{${PORTAL}}[1h])) / sum by (portal, route) (increase(realtime_reads_total{${PORTAL}}[1h]))`,
+            `sum by (portal, route) (increase_pure(realtime_read_seconds_total{${PORTAL}}[1h])) / sum by (portal, route) (increase_pure(realtime_reads_total{${PORTAL}}[1h]))`,
           ],
           [
-            `sum by (portal, route) (increase(realtime_read_database_seconds_total{${PORTAL}}[1h])) / sum by (portal, route) (increase(realtime_reads_total{${PORTAL}}[1h]))`,
+            `sum by (portal, route) (increase_pure(realtime_read_database_seconds_total{${PORTAL}}[1h])) / sum by (portal, route) (increase_pure(realtime_reads_total{${PORTAL}}[1h]))`,
           ],
         ],
         columns: [
@@ -601,9 +604,9 @@ export const ROWS: readonly Row[] = [
         description:
           'Не записано: сервер живых сообщений не подтвердил. Не ответили: портал не дождался. Отказано: ошибка в самом портале, повторять бесполезно.',
         queries: [
-          [orZero(`60 * ${rate('gate_lost_total')}`), 'не записано'],
-          [orZero(`60 * ${rate('calls_lost_total', { more: 'why="silent"' })}`), 'не ответили'],
-          [orZero(`60 * ${rate('calls_lost_total', { more: 'why="refused"' })}`), 'отказано'],
+          [orZero(perMinute('gate_lost_total')), 'не записано'],
+          [orZero(perMinute('calls_lost_total', { more: 'why="silent"' })), 'не ответили'],
+          [orZero(perMinute('calls_lost_total', { more: 'why="refused"' })), 'отказано'],
         ],
       },
       {
@@ -611,7 +614,7 @@ export const ROWS: readonly Row[] = [
         title: 'Просьбы перечитать весь экран, в час',
         description:
           'Почему сервер просит всех прочитать всё заново: возвращает долг после молчания, журнал не читали больше 10 минут, база подменена копией.',
-        queries: named((more) => `sum(increase(realtime_resyncs_total{${labelsOf(more)}}[1h]))`, 'reason', {
+        queries: named((more) => `sum(increase_pure(realtime_resyncs_total{${labelsOf(more)}}[1h]))`, 'reason', {
           debt: 'долг после молчания',
           late: 'журнал не читали',
           foreign: 'другая база',
@@ -622,7 +625,7 @@ export const ROWS: readonly Row[] = [
         title: 'Вкладки перечитали весь экран, в час',
         description:
           'По просьбе сервера; после долгого отсутствия, когда история уже стёрта; из-за изменения между первым чтением и соединением.',
-        queries: named((more) => `sum(increase(realtime_losses_total{${labelsOf(more)}}[1h]))`, 'reason', {
+        queries: named((more) => `sum(increase_pure(realtime_losses_total{${labelsOf(more)}}[1h]))`, 'reason', {
           told: 'по просьбе сервера',
           history: 'слишком долго не было',
           start: 'изменилось при открытии',
@@ -634,7 +637,7 @@ export const ROWS: readonly Row[] = [
         title: 'Почему соединялись заново, в минуту',
         description:
           'Обрыв сети; тишина вместо ответа; человек вернулся к вкладке; выкатка сервера; сменились права. Первые соединения новых вкладок не в счёт.',
-        queries: named((more) => `60 * ${rate('connects_total', { more, over: TAB })}`, 'reason', {
+        queries: named((more) => perMinute('connects_total', { more, over: TAB }), 'reason', {
           network: 'обрыв сети',
           silence: 'тишина',
           return: 'возвращение к вкладке',
@@ -670,7 +673,7 @@ export const ROWS: readonly Row[] = [
         title: 'Пропуска, которых не дали, в минуту',
         description:
           'Отказано: вход закончился или нет права на запись, это обычное дело. Нет ответа и сбой: вкладки остаются без живых обновлений.',
-        queries: named((more) => `60 * ${rate('passes_total', { more })}`, 'result', {
+        queries: named((more) => perMinute('passes_total', { more }), 'result', {
           refused: 'отказано',
           silent: 'нет ответа',
           failed: 'сбой портала',
@@ -681,7 +684,7 @@ export const ROWS: readonly Row[] = [
         title: 'Отказы порталам, в минуту',
         description:
           'Частота и память: портал превысил свою долю, скорее всего зациклился. Ключ, форма, размер, чужой портал: ошибка в портале.',
-        queries: named((more) => `60 * ${rate('gate_refused_total', { more })}`, 'reason', {
+        queries: named((more) => perMinute('gate_refused_total', { more }), 'reason', {
           rate: 'слишком часто',
           memory: 'не вмещается в память',
           size: 'слишком большое',
@@ -706,7 +709,7 @@ export const ROWS: readonly Row[] = [
         title: 'Отчёты вкладок, в минуту',
         description:
           'Урезано: вкладка сказала больше, чем могла прожить, или слова, которых мы не знаем (старая сборка). Много урезанных: цифрам вкладок верить меньше.',
-        queries: named((more) => `60 * ${rate('tab_reports_total', { more })}`, 'result', {
+        queries: named((more) => perMinute('tab_reports_total', { more }), 'result', {
           taken: 'принято',
           cut: 'урезано',
           refused: 'отброшено',
