@@ -94,7 +94,8 @@ A mistake in any of them stops the start and names the variable.
 | `CENTRIFUGO_CLIENT_CONNECTION_LIMIT`                               | connections of a node, 5,000 when not given |
 | `GOMEMLIMIT`                                                       | 80 % of the memory limit                    |
 
-**Changing a portal's key:** a second hash in `GATE_KEY_…`, then the new key in the portal, then the first hash away. **Changing the secret of the passes:** the new
+**Changing a portal's key:** a second hash in `GATE_KEY_…`, and only when no gate pod of the former release is left (a leaving one refuses the
+new key) the new key in the portal, then the first hash away. **Changing the secret of the passes:** the new
 one in Centrifugo with the former as the previous one, then the new one in the gate, and an hour later (the longest pass) the former away.
 
 ## Valkey
