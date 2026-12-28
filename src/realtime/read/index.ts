@@ -133,6 +133,8 @@ const sessionsLine = createLine<Headers, Map<Headers, SessionState>>({
     const states = await metered(() => readSessionsTogether(headers), countRun('sessions'))
     return new Map(headers.map((one, index) => [one, states[index]!]))
   },
+  /* Marks have caused these too. Nobody waits here who holds a place himself, and no run waits for a session: no circle. */
+  slotsOf: () => slotsOf(false),
 })
 
 /* The session as it is at this moment, for a read that a mark has caused. A portal that cannot read them together reads one by one, among the
