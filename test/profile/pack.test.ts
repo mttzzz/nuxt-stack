@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'bun:test'
 
-import { CHAT, type Grid, gridOf, type Layout, type Measured, pack, PERSON, placesOf } from '../../src/profile/pack.ts'
+import {
+  CHAT,
+  floorsOf,
+  type Grid,
+  gridOf,
+  type Layout,
+  type Measured,
+  pack,
+  PERSON,
+  placesOf,
+} from '../../src/profile/pack.ts'
 
 /* A plain generator: the same heights in every run. */
 const heightsOf = (seed: number) => {
@@ -98,8 +108,9 @@ describe('the composition', () => {
           const [layout, tiles] = layoutOf(grid, count, seed)
           const heights = new Map(tiles.map(({ id, regular }) => [id, regular]))
           const height = (id: string): number => heights.get(id) ?? 200
-          const { places, width: board, height: total } = placesOf(layout, grid, height)
-          const boxes = [...places].map(([id, place]) => ({ id, ...place, height: height(id) }))
+          const { places, width: board, height: total } = placesOf(layout, grid, height, floorsOf(layout, grid, height))
+          const boxes = [...places].map(([id, place]) => ({ id, ...place }))
+          for (const box of boxes) expect(box.height).toBeGreaterThanOrEqual(height(box.id))
           expect(board).toBeLessThanOrEqual(width)
           for (const box of boxes) {
             expect(box.left + box.width).toBeLessThanOrEqual(board)
@@ -178,5 +189,124 @@ describe('the composition', () => {
     expect(lower.map((column) => column.length)).toEqual([2, 2])
     /* What matters more stands higher. */
     expect(lower[0]![0]).toBe('s0')
+  })
+})
+
+describe('the edges', () => {
+  const grid = gridOf(1232, 6)
+  const layout = (lower: string[][], side: string[] | undefined, top = [PERSON]): Layout => ({
+    columns: 3,
+    top,
+    topSize: 'wide',
+    lower,
+    lowerSize: lower.length === 1 ? 'wide' : 'regular',
+    side,
+  })
+  const place = (of: Layout, heights: Record<string, number>, floors?: ReadonlyMap<string, number>) => {
+    const heightOf = (id: string): number => heights[id]!
+    const { places } = placesOf(of, grid, heightOf, floors ?? floorsOf(of, grid, heightOf))
+    return (id: string) => places.get(id)!
+  }
+  const endOf = ({ top, height }: { top: number; height: number }): number => top + height
+
+  test('the chat goes down to the line of the tiles, and tiles that nearly agree are one row', () => {
+    const at = place(layout([['a'], ['b']], [CHAT]), { [PERSON]: 134, a: 166, b: 168, [CHAT]: 274 })
+    expect([at('a').height, at('b').height]).toEqual([168, 168])
+    expect(endOf(at(CHAT))).toBe(endOf(at('a')))
+  })
+
+  test('a longer column beside takes the tiles down with it', () => {
+    const at = place(layout([['a', 'c'], ['b']], [CHAT, 'd']), {
+      [PERSON]: 180,
+      a: 100,
+      b: 232,
+      c: 100,
+      d: 168,
+      [CHAT]: 274,
+    })
+    expect([endOf(at('c')), endOf(at('b'))]).toEqual([458, 458])
+    /* Not a row: one goes on where the other ends. */
+    expect(at('a').height).toBe(100)
+    expect([at(CHAT).height, endOf(at('d'))]).toEqual([274, 458])
+  })
+
+  test('a row of tiles that nearly agree is level also when more tiles stand under it', () => {
+    const at = place(
+      layout(
+        [
+          ['a', 'c'],
+          ['b', 'd'],
+        ],
+        undefined,
+      ),
+      { [PERSON]: 100, a: 160, b: 170, c: 120, d: 200 },
+    )
+    expect([at('a').height, at('b').height]).toEqual([170, 170])
+    expect(at('c').top).toBe(at('d').top)
+  })
+
+  test('tiles that differ much keep their heights, only the ends are level', () => {
+    const at = place(
+      layout(
+        [
+          ['a', 'c'],
+          ['b', 'd'],
+        ],
+        undefined,
+      ),
+      { [PERSON]: 100, a: 100, b: 180, c: 180, d: 90 },
+    )
+    expect([at('a').height, at('b').height]).toEqual([100, 180])
+    expect(endOf(at('c'))).toBe(endOf(at('d')))
+  })
+
+  test('a hole is not made: a tile much too short ends where its content does', () => {
+    const at = place(layout([['a'], ['b']], undefined), { [PERSON]: 100, a: 400, b: 100 })
+    expect(at('b').height).toBe(100)
+  })
+
+  test('the head has no edge, and a chat with no tile beside it keeps its own height or goes to the end of the head', () => {
+    const short = place(layout([], [CHAT]), { [PERSON]: 134, [CHAT]: 274 })
+    expect([short(PERSON).height, short(CHAT).height]).toEqual([134, 274])
+  })
+
+  test('a height that changes later moves the ends, never what stands above', () => {
+    const of = layout(
+      [
+        ['a', 'c'],
+        ['b', 'd'],
+      ],
+      [CHAT, 'e'],
+    )
+    const heights: Record<string, number> = { [PERSON]: 134, a: 160, b: 170, c: 150, d: 120, e: 100, [CHAT]: 274 }
+    const floors = floorsOf(of, grid, (id) => heights[id]!)
+    const before = place(of, heights, floors)
+    for (const [id, height] of [
+      ['c', 220],
+      ['c', 90],
+      ['d', 200],
+      ['e', 60],
+    ] as const) {
+      const after = place(of, { ...heights, [id]: height }, floors)
+      for (const other of [PERSON, 'a', 'b', 'c', 'd', 'e', CHAT]) expect(after(other).top).toBe(before(other).top)
+      expect(new Set(['c', 'd', 'e'].map((last) => endOf(after(last)))).size).toBe(1)
+    }
+  })
+
+  test('a pair on a phone ends level too', () => {
+    const phone = gridOf(358, 4)
+    const of: Layout = {
+      columns: 1,
+      top: [PERSON, CHAT],
+      topSize: 'regular',
+      lower: [['a', 'c'], ['b']],
+      lowerSize: 'compact',
+      side: undefined,
+    }
+    const heights: Record<string, number> = { [PERSON]: 200, [CHAT]: 234, a: 100, b: 180, c: 100 }
+    const heightOf = (id: string): number => heights[id]!
+    const { places } = placesOf(of, phone, heightOf, floorsOf(of, phone, heightOf))
+    expect(endOf(places.get('b')!)).toBe(endOf(places.get('c')!))
+    expect(places.get(CHAT)!.height).toBe(234)
   })
 })

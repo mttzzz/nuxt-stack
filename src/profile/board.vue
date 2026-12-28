@@ -36,7 +36,18 @@ import { isVisiting } from '../access/client/store.ts'
 import { EyeIcon } from './board-icons.ts'
 import { provideProfile } from './context.ts'
 import { arrange, isShown, saidBy } from './face.ts'
-import { CHAT, gridOf, type Layout, type Measured, pack, PERSON, placesOf, type Size, widthOf } from './pack.ts'
+import {
+  CHAT,
+  floorsOf,
+  gridOf,
+  type Layout,
+  type Measured,
+  pack,
+  PERSON,
+  placesOf,
+  type Size,
+  widthOf,
+} from './pack.ts'
 import PersonHead from './person-head.vue'
 import Tile from './tile.vue'
 import type { ProfileAccount, ProfilePerson, ProfileSection } from './types.ts'
@@ -80,22 +91,28 @@ const width = shallowRef(0)
 const plan = shallowRef(arrange(person, sections))
 const weights = computed(() => new Map(plan.value.map(({ id, weight }) => [id, weight])))
 const grid = computed(() => gridOf(width.value, shown.value.length + (chat ? 1 : 0)))
-const found = shallowRef<{ layout: Layout; most: number; unit: number }>()
+const found = shallowRef<{ layout: Layout; floors: ReadonlyMap<string, number>; most: number; unit: number }>()
 const heights = shallowReactive(new Map<string, number>())
 
 const itemOf = (id: string): HTMLElement | null | undefined =>
   root.value?.querySelector<HTMLElement>(`[data-profile-item="${CSS.escape(id)}"]`)
 
-/* The height a thing would have at a width: it is drawn by its own box, so it is measured where it is. */
-function heightAt(id: string, at: number): number {
-  const item = itemOf(id)
-  if (!item) return 0
-  const held = item.style.width
-  item.style.width = `${at}px`
+/* The height the content of a thing asks for, at a width or at the one it has: it is drawn by its own box, so it is measured where it is,
+   without the height its place gives it. */
+function naturalOf(item: HTMLElement, at?: number): number {
+  const { width: heldWidth, height: heldHeight } = item.style
+  if (at !== undefined) item.style.width = `${at}px`
+  item.style.height = ''
   const height = item.offsetHeight
-  item.style.width = held
+  item.style.width = heldWidth
+  item.style.height = heldHeight
   return height
 }
+function heightAt(id: string, at: number): number {
+  const item = itemOf(id)
+  return item ? naturalOf(item, at) : 0
+}
+const heightNow = (id: string): number => heights.get(id) ?? 0
 function settle(): void {
   if (width.value === 0) return
   plan.value = arrange(person, sections)
@@ -123,7 +140,7 @@ function settle(): void {
   })
   /* The heights at the chosen widths, so that the first places are right before the observer has spoken. */
   for (const [id, place] of placesOf(layout, now, () => 0).places) heights.set(id, heightAt(id, place.width))
-  found.value = { layout, most: now.most, unit: now.unit }
+  found.value = { layout, floors: floorsOf(layout, now, heightNow), most: now.most, unit: now.unit }
 }
 
 /* A unit this close to the one the places were found for keeps them. */
@@ -139,19 +156,33 @@ function resize(): void {
   }
   const before = found.value
   if (!before || grid.value.most !== before.most || Math.abs(grid.value.unit - before.unit) > SAME) settle()
+  /* The chat has a height for a phone and one for the rest, whatever it says. */
+  else heights.set(CHAT, heightAt(CHAT, grid.value.unit))
 }
 
+/* What is watched has the height of its content: watching a height set here would answer to itself, which a browser reports as an error. */
+const watchedIn = (item: HTMLElement): HTMLElement | null =>
+  item.dataset.profileItem === PERSON ? item : item.querySelector<HTMLElement>('[data-profile-content]')
 let observer: ResizeObserver | undefined
 const observe = (): ResizeObserver =>
   (observer ??= new ResizeObserver((entries) => {
     for (const { target } of entries) {
       if (target === ruler.value) resize()
-      else if (target instanceof HTMLElement) heights.set(target.dataset.profileItem!, target.offsetHeight)
+      else if (target instanceof HTMLElement) {
+        const id = target.closest<HTMLElement>('[data-profile-item]')?.dataset.profileItem
+        if (id !== undefined) heights.set(id, target.offsetHeight)
+      }
     }
   }))
 const vItem: Directive<HTMLElement> = {
-  mounted: (element) => observe().observe(element),
-  unmounted: (element) => observer?.unobserve(element),
+  mounted(item) {
+    const watched = watchedIn(item)
+    if (watched) observe().observe(watched)
+  },
+  beforeUnmount(item) {
+    const watched = watchedIn(item)
+    if (watched) observer?.unobserve(watched)
+  },
 }
 /* Before the first paint: the first thing seen is the board itself. */
 onMounted(() => {
@@ -170,10 +201,13 @@ const order = computed(() => {
   const placed = [...layout.top, ...layout.lower.flat(), ...(layout.side ?? [])].filter((id) => all.includes(id))
   return [...placed, ...all.filter((id) => !placed.includes(id))]
 })
-const placing = computed(() => found.value && placesOf(found.value.layout, grid.value, (id) => heights.get(id) ?? 0))
+const placing = computed(() => found.value && placesOf(found.value.layout, grid.value, heightNow, found.value.floors))
+const chatRoom = computed(() => Math.max(0, (placing.value?.places.get(CHAT)?.height ?? 0) - heightNow(CHAT)))
 function styleOf(id: string): Record<string, string> | undefined {
   const place = placing.value?.places.get(id)
-  return place && { left: `${place.left}px`, top: `${place.top}px`, width: `${place.width}px` }
+  if (!place) return undefined
+  const { left, top, width: wide, height } = place
+  return { left: `${left}px`, top: `${top}px`, width: `${wide}px`, ...(id !== PERSON && { height: `${height}px` }) }
 }
 
 const opened = computed(() => sections.find(({ id }) => id === context.section.value))
@@ -259,6 +293,7 @@ const returnTo = (id: string): HTMLElement | undefined =>
         <component
           :is="ChatTile"
           v-else-if="id === CHAT"
+          :room="chatRoom"
         />
         <Tile
           v-else-if="byId.has(id)"

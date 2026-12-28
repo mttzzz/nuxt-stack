@@ -56,6 +56,21 @@ const CHATS: Record<string, () => VoiceMessage[]> = {
   ],
 }
 CHATS.stress = CHATS.money!
+CHATS.crew = () => [
+  message(
+    6,
+    'Не видно, кто принял груз',
+    at(9, 0, 1),
+    Array.from({ length: 8 }, (_, index) =>
+      reply(
+        10 + index,
+        index % 2 === 0 ? 'team' : 'person',
+        `Строка ${String(index + 1)} переписки`,
+        at(10 + index, 0, 1),
+      ),
+    ),
+  ),
+]
 
 const FACE = Bun.file(join(import.meta.dir, 'fixtures/board/public/face.svg'))
 

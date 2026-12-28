@@ -103,7 +103,7 @@ function connect(row: string): void {
 
 <template>
   <article
-    class="group/tile @container relative flex min-w-0 flex-col overflow-clip rounded-2xl ring transition-[translate,box-shadow,background-color] duration-150 hover:shadow-md has-[.tile-open:active]:translate-y-0 has-[.tile-open:active]:shadow-xs has-[.tile-open:focus-visible]:outline-2 has-[.tile-open:focus-visible]:outline-offset-2 has-[.tile-open:focus-visible]:outline-primary motion-safe:hover:-translate-y-0.5 motion-reduce:transition-none"
+    class="group/tile @container relative flex h-full min-w-0 flex-col overflow-clip rounded-2xl ring transition-[translate,box-shadow,background-color] duration-150 hover:shadow-md has-[.tile-open:active]:translate-y-0 has-[.tile-open:active]:shadow-xs has-[.tile-open:focus-visible]:outline-2 has-[.tile-open:focus-visible]:outline-offset-2 has-[.tile-open:focus-visible]:outline-primary motion-safe:hover:-translate-y-0.5 motion-reduce:transition-none"
     :class="[
       weight === 'quiet'
         ? 'ring-default hover:bg-default dark:hover:bg-elevated/50'
@@ -123,243 +123,251 @@ function connect(row: string): void {
       @click="open(section.id)"
     />
 
-    <!-- Half a phone's screen: the sign and the arrow on one line, the title under them at its full width. -->
-    <header
-      class="pointer-events-none relative flex items-center gap-2 px-5 pt-4 @max-[283px]:flex-wrap @max-[283px]:px-3.5 @max-[283px]:pt-3.5"
-    >
-      <UIcon
-        :name="section.icon"
-        class="size-4 shrink-0 text-muted"
-      />
-      <h3
-        class="line-clamp-2 min-w-0 flex-1 text-sm font-medium wrap-anywhere text-toned @max-[283px]:order-last @max-[283px]:basis-full"
-      >
-        {{ section.title }}
-      </h3>
-      <AccountSwitch
-        v-if="accounts && account"
-        v-model="account"
-        :accounts="accounts"
-        class="pointer-events-auto -my-1 hidden max-w-[45%] shrink-0 @min-[640px]:inline-flex"
-      />
-      <span
-        v-if="face.amount"
-        class="shrink-0 text-xs text-muted tabular-nums @max-[283px]:hidden"
-        >{{ face.amount }}</span
-      >
-      <UBadge
-        v-if="face.news"
-        size="sm"
-        class="shrink-0 rounded-full tabular-nums"
-      >
-        {{ face.news }}<span class="sr-only"> новых</span>
-      </UBadge>
-      <ChevronIcon
-        class="-me-1 ms-auto size-4 shrink-0 text-dimmed transition-[translate,color] duration-150 group-hover/tile:translate-x-0.5 group-hover/tile:text-toned motion-reduce:transition-none"
-      />
-    </header>
-
+    <!-- As high as what it says, whatever the height of the tile: the board places the tiles by it. -->
     <div
-      ref="body"
-      class="pointer-events-none relative flex min-w-0 flex-col gap-4 px-5 pt-3 pb-5 @max-[283px]:px-3.5 @max-[283px]:pt-2.5 @max-[283px]:pb-3.5"
-      :class="
-        isSplit &&
-        !isBlank &&
-        !section.failure &&
-        '@min-[640px]:grid @min-[640px]:grid-cols-2 @min-[640px]:items-center @min-[640px]:gap-10'
-      "
-      :style="floor ? { minHeight: `${floor}px` } : undefined"
+      class="flex min-w-0 flex-col"
+      data-profile-content
     >
-      <div
-        v-if="isBlank"
-        class="flex flex-col gap-3"
-        role="status"
+      <!-- Half a phone's screen: the sign and the arrow on one line, the title under them at its full width. -->
+      <header
+        class="pointer-events-none relative flex items-center gap-2 px-5 pt-4 @max-[283px]:flex-wrap @max-[283px]:px-3.5 @max-[283px]:pt-3.5"
       >
-        <USkeleton class="h-8 w-32 max-w-full" />
-        <USkeleton class="h-4 w-48 max-w-full" />
-        <USkeleton class="h-4 w-40 max-w-full" />
-        <span class="sr-only">{{ section.title }}: загружается</span>
-      </div>
-      <div
-        v-else-if="section.failure"
-        class="flex flex-col items-start gap-3"
-      >
-        <p class="text-sm text-pretty wrap-anywhere text-toned">{{ section.failure.text }}</p>
-        <UButton
-          label="Повторить"
-          color="neutral"
-          variant="outline"
-          size="sm"
-          loading-auto
-          class="pointer-events-auto max-sm:min-h-10 pointer-coarse:min-h-10"
-          @click="() => section.failure?.retry()"
+        <UIcon
+          :name="section.icon"
+          class="size-4 shrink-0 text-muted"
         />
-      </div>
-      <template v-else>
-        <div
-          v-if="accounts && account"
-          class="@min-[640px]:hidden"
+        <h3
+          class="line-clamp-2 min-w-0 flex-1 text-sm font-medium wrap-anywhere text-toned @max-[283px]:order-last @max-[283px]:basis-full"
         >
-          <AccountSwitch
-            v-model="account"
-            :accounts="accounts"
-            class="pointer-events-auto self-start"
+          {{ section.title }}
+        </h3>
+        <AccountSwitch
+          v-if="accounts && account"
+          v-model="account"
+          :accounts="accounts"
+          class="pointer-events-auto -my-1 hidden max-w-[45%] shrink-0 @min-[640px]:inline-flex"
+        />
+        <span
+          v-if="face.amount"
+          class="shrink-0 text-xs text-muted tabular-nums @max-[283px]:hidden"
+          >{{ face.amount }}</span
+        >
+        <UBadge
+          v-if="face.news"
+          size="sm"
+          class="shrink-0 rounded-full tabular-nums"
+        >
+          {{ face.news }}<span class="sr-only"> новых</span>
+        </UBadge>
+        <ChevronIcon
+          class="-me-1 ms-auto size-4 shrink-0 text-dimmed transition-[translate,color] duration-150 group-hover/tile:translate-x-0.5 group-hover/tile:text-toned motion-reduce:transition-none"
+        />
+      </header>
+
+      <div
+        ref="body"
+        class="pointer-events-none relative flex min-w-0 flex-col gap-4 px-5 pt-3 pb-5 @max-[283px]:px-3.5 @max-[283px]:pt-2.5 @max-[283px]:pb-3.5"
+        :class="
+          isSplit &&
+          !isBlank &&
+          !section.failure &&
+          '@min-[640px]:grid @min-[640px]:grid-cols-2 @min-[640px]:items-center @min-[640px]:gap-10'
+        "
+        :style="floor ? { minHeight: `${floor}px` } : undefined"
+      >
+        <div
+          v-if="isBlank"
+          class="flex flex-col gap-3"
+          role="status"
+        >
+          <USkeleton class="h-8 w-32 max-w-full" />
+          <USkeleton class="h-4 w-48 max-w-full" />
+          <USkeleton class="h-4 w-40 max-w-full" />
+          <span class="sr-only">{{ section.title }}: загружается</span>
+        </div>
+        <div
+          v-else-if="section.failure"
+          class="flex flex-col items-start gap-3"
+        >
+          <p class="text-sm text-pretty wrap-anywhere text-toned">{{ section.failure.text }}</p>
+          <UButton
+            label="Повторить"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            loading-auto
+            class="pointer-events-auto max-sm:min-h-10 pointer-coarse:min-h-10"
+            @click="() => section.failure?.retry()"
           />
         </div>
-        <p
-          v-if="face.amount"
-          class="-mb-2 hidden text-xs text-muted tabular-nums @max-[283px]:block"
-        >
-          {{ face.amount }}
-        </p>
-
-        <div
-          v-if="hasPicture"
-          class="flex min-w-0 flex-col gap-4"
-        >
-          <TileFigure
-            v-if="section.summary"
-            :summary="section.summary"
-            :is-hero="weight === 'hero'"
-            :is-halved="isSplit"
-          />
-          <Connection
-            v-if="face.main?.kind === 'telegram' && !isAsking"
-            :row="face.main"
-            :icon="section.icon"
-          />
-          <TileThings
-            v-else-if="face.main?.kind === 'list'"
-            :row="face.main"
-          />
+        <template v-else>
           <div
-            v-else-if="face.main?.kind === 'own'"
-            inert
+            v-if="accounts && account"
+            class="@min-[640px]:hidden"
           >
-            <slot
-              :name="`row-${face.main.id}`"
-              :is-tile="true"
+            <AccountSwitch
+              v-model="account"
+              :accounts="accounts"
+              class="pointer-events-auto self-start"
             />
           </div>
-          <div
-            v-else-if="face.main?.kind === 'password'"
-            class="min-w-0"
+          <p
+            v-if="face.amount"
+            class="-mb-2 hidden text-xs text-muted tabular-nums @max-[283px]:block"
           >
-            <p
-              class="text-base/6 font-semibold tracking-[0.3em] text-highlighted"
-              aria-hidden="true"
+            {{ face.amount }}
+          </p>
+
+          <div
+            v-if="hasPicture"
+            class="flex min-w-0 flex-col gap-4"
+          >
+            <TileFigure
+              v-if="section.summary"
+              :summary="section.summary"
+              :is-hero="weight === 'hero'"
+              :is-halved="isSplit"
+            />
+            <Connection
+              v-if="face.main?.kind === 'telegram' && !isAsking"
+              :row="face.main"
+              :icon="section.icon"
+            />
+            <TileThings
+              v-else-if="face.main?.kind === 'list'"
+              :row="face.main"
+            />
+            <div
+              v-else-if="face.main?.kind === 'own'"
+              inert
             >
-              ••••••••
-            </p>
-            <p class="mt-0.5 text-sm text-pretty wrap-anywhere text-muted">{{ face.main.value ?? face.main.label }}</p>
-          </div>
-
-          <div
-            v-for="row in face.chips"
-            :key="row.id"
-            class="min-w-0"
-          >
-            <p class="text-xs text-muted">{{ row.label }}</p>
-            <p class="mt-1.5 flex flex-wrap gap-1.5">
-              <UBadge
-                v-for="item in row.items.slice(0, 3)"
-                :key="item.id"
-                color="neutral"
-                variant="subtle"
-                :label="item.label"
-                class="max-w-full"
-                :ui="{ label: 'truncate' }"
+              <slot
+                :name="`row-${face.main.id}`"
+                :is-tile="true"
               />
-              <UBadge
-                v-if="row.items.length > 3"
-                color="neutral"
-                variant="outline"
-                :label="`+${row.items.length - 3}`"
-              />
-            </p>
-          </div>
-
-          <div
-            v-for="row in face.statements"
-            :key="row.id"
-            class="min-w-0"
-          >
-            <p class="text-xs text-muted">{{ row.label }}</p>
-            <p
-              class="-mx-1 mt-0.5 line-clamp-2 w-fit max-w-[calc(100%+0.5rem)] rounded-md px-1 text-sm font-medium text-pretty wrap-anywhere text-highlighted"
-              :class="saved === row.id && 'nuxt-stack-lit'"
+            </div>
+            <div
+              v-else-if="face.main?.kind === 'password'"
+              class="min-w-0"
             >
-              {{ wordsOf(row)
-              }}<CheckIcon
-                v-if="saved === row.id"
-                class="ms-1.5 inline-block size-4 align-[-0.15em] text-success"
-              />
-            </p>
-          </div>
-        </div>
-
-        <p
-          v-if="face.note"
-          class="text-sm text-pretty wrap-anywhere text-toned"
-        >
-          {{ face.note }}
-        </p>
-
-        <div
-          v-if="hasAside"
-          class="flex min-w-0 flex-col gap-3"
-          :class="face.attention && ['order-first', isSplit && '@min-[640px]:order-none']"
-        >
-          <Connection
-            v-if="face.main?.kind === 'telegram' && isAsking"
-            :row="face.main"
-            :icon="section.icon"
-            is-wordless
-          />
-          <!-- What is half done for one account must not be finished for another: they have rows of the same ids. -->
-          <TileAttention
-            v-if="face.attention"
-            :key="`${account}:${face.attention.row.id}`"
-            :attention="face.attention"
-            :section="section.id"
-            @connect="connect(face.attention.row.id)"
-          />
-          <!-- What is pressed stands under a hairline, apart from what is read. -->
-          <div
-            v-if="face.quick.length > 0"
-            class="flex min-w-0 flex-col gap-3"
-            :class="
-              hasPicture && ['border-t border-default pt-3', isSplit && '@min-[640px]:border-t-0 @min-[640px]:pt-0']
-            "
-          >
-            <TileQuick
-              v-for="row in face.quick"
-              :key="`${account}:${row.id}`"
-              :row="row"
-              :section="section.id"
-            >
-              <template
-                v-for="(_, name) in $slots"
-                #[name]="slot"
+              <p
+                class="text-base/6 font-semibold tracking-[0.3em] text-highlighted"
+                aria-hidden="true"
               >
-                <slot
-                  :name="name"
-                  v-bind="slot"
-                />
-              </template>
-            </TileQuick>
-          </div>
-        </div>
-      </template>
-    </div>
+                ••••••••
+              </p>
+              <p class="mt-0.5 text-sm text-pretty wrap-anywhere text-muted">
+                {{ face.main.value ?? face.main.label }}
+              </p>
+            </div>
 
-    <p
-      v-if="unopened ?? noWindow"
-      role="alert"
-      class="relative px-5 pb-4 text-sm text-pretty text-error @max-[283px]:px-3.5"
-    >
-      {{ unopened ?? noWindow }}
-    </p>
+            <div
+              v-for="row in face.chips"
+              :key="row.id"
+              class="min-w-0"
+            >
+              <p class="text-xs text-muted">{{ row.label }}</p>
+              <p class="mt-1.5 flex flex-wrap gap-1.5">
+                <UBadge
+                  v-for="item in row.items.slice(0, 3)"
+                  :key="item.id"
+                  color="neutral"
+                  variant="subtle"
+                  :label="item.label"
+                  class="max-w-full"
+                  :ui="{ label: 'truncate' }"
+                />
+                <UBadge
+                  v-if="row.items.length > 3"
+                  color="neutral"
+                  variant="outline"
+                  :label="`+${row.items.length - 3}`"
+                />
+              </p>
+            </div>
+
+            <div
+              v-for="row in face.statements"
+              :key="row.id"
+              class="min-w-0"
+            >
+              <p class="text-xs text-muted">{{ row.label }}</p>
+              <p
+                class="-mx-1 mt-0.5 line-clamp-2 w-fit max-w-[calc(100%+0.5rem)] rounded-md px-1 text-sm font-medium text-pretty wrap-anywhere text-highlighted"
+                :class="saved === row.id && 'nuxt-stack-lit'"
+              >
+                {{ wordsOf(row)
+                }}<CheckIcon
+                  v-if="saved === row.id"
+                  class="ms-1.5 inline-block size-4 align-[-0.15em] text-success"
+                />
+              </p>
+            </div>
+          </div>
+
+          <p
+            v-if="face.note"
+            class="text-sm text-pretty wrap-anywhere text-toned"
+          >
+            {{ face.note }}
+          </p>
+
+          <div
+            v-if="hasAside"
+            class="flex min-w-0 flex-col gap-3"
+            :class="face.attention && ['order-first', isSplit && '@min-[640px]:order-none']"
+          >
+            <Connection
+              v-if="face.main?.kind === 'telegram' && isAsking"
+              :row="face.main"
+              :icon="section.icon"
+              is-wordless
+            />
+            <!-- What is half done for one account must not be finished for another: they have rows of the same ids. -->
+            <TileAttention
+              v-if="face.attention"
+              :key="`${account}:${face.attention.row.id}`"
+              :attention="face.attention"
+              :section="section.id"
+              @connect="connect(face.attention.row.id)"
+            />
+            <!-- What is pressed stands under a hairline, apart from what is read. -->
+            <div
+              v-if="face.quick.length > 0"
+              class="flex min-w-0 flex-col gap-3"
+              :class="
+                hasPicture && ['border-t border-default pt-3', isSplit && '@min-[640px]:border-t-0 @min-[640px]:pt-0']
+              "
+            >
+              <TileQuick
+                v-for="row in face.quick"
+                :key="`${account}:${row.id}`"
+                :row="row"
+                :section="section.id"
+              >
+                <template
+                  v-for="(_, name) in $slots"
+                  #[name]="slot"
+                >
+                  <slot
+                    :name="name"
+                    v-bind="slot"
+                  />
+                </template>
+              </TileQuick>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <p
+        v-if="unopened ?? noWindow"
+        role="alert"
+        class="relative px-5 pb-4 text-sm text-pretty text-error @max-[283px]:px-3.5"
+      >
+        {{ unopened ?? noWindow }}
+      </p>
+    </div>
 
     <component
       :is="TelegramWindow"

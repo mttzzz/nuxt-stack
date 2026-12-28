@@ -844,6 +844,101 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  describe('the edges', () => {
+    const endsOf = async (): Promise<number[]> => {
+      const ends = new Map<number, number>()
+      for (const { left, top, height } of await boxes()) ends.set(left, Math.max(ends.get(left) ?? 0, top + height))
+      return [...ends.values()]
+    }
+    /* What a tile says is never cut by the height of its place. */
+    const cut = (): Promise<(string | null)[]> =>
+      board().evaluate((root) =>
+        [...root.querySelectorAll<HTMLElement>('[data-profile-content]')]
+          .filter((content) => content.offsetHeight > content.parentElement!.clientHeight)
+          .map((content) => content.parentElement!.getAttribute('data-profile-tile')),
+      )
+
+    test.each(['crew', 'money', 'shipping', 'offers', 'certs', 'report', 'stress'])(
+      'the columns of %s end on one line, and every tile fills its place',
+      async (portal) => {
+        for (const width of [1440, 800]) {
+          await open(`/?portal=${portal}`, { width })
+          await chat().locator('li').first().waitFor()
+          await still()
+          const ends = await endsOf()
+          expect([width, Math.max(...ends) - Math.min(...ends)]).toEqual([width, 0])
+          const drawn = await board().evaluate((root) =>
+            [...root.querySelectorAll<HTMLElement>('[data-profile-tile], [data-profile-chat]')].map(
+              (one) => one.closest<HTMLElement>('[data-profile-item]')!.offsetHeight - one.offsetHeight,
+            ),
+          )
+          expect(new Set(drawn)).toEqual(new Set([0]))
+          expect(await cut()).toEqual([])
+          if (width === 1440) await context.close()
+        }
+      },
+    )
+
+    test('a window made narrower and wider again measures the content, not the heights it had given', async () => {
+      const [wide, narrow] = [1440, 800]
+      const at = async (width: number): Promise<Box[]> => {
+        await page.setViewportSize({ width, height: 900 })
+        await still()
+        return boxes()
+      }
+      await open('/?portal=shipping', { width: narrow })
+      await chat().locator('li').first().waitFor()
+      const fresh = await at(narrow)
+      await context.close()
+      await open('/?portal=shipping', { width: wide })
+      await chat().locator('li').first().waitFor()
+      const before = await at(wide)
+      expect(await at(narrow)).toEqual(fresh)
+      expect(await at(wide)).toEqual(before)
+    })
+
+    test('a higher chat shows more lines, each of them whole', async () => {
+      await open('/?portal=crew')
+      await until(() => chat().locator('li').count(), 4)
+      await still()
+      const [frame, first] = await Promise.all([
+        chat().locator('header').boundingBox(),
+        chat().locator('li').first().boundingBox(),
+      ])
+      expect(first!.y).toBeGreaterThanOrEqual(frame!.y + frame!.height)
+    })
+
+    test('a tile whose content grows or shrinks takes the line with it', async () => {
+      await open('/?portal=crew')
+      await chat().locator('li').first().waitFor()
+      /* How far the line of all columns is from the end of what this tile says. */
+      const isLed = async (): Promise<boolean> => {
+        const ends = await endsOf()
+        const [own, content] = await Promise.all([
+          boxes().then((all) => all.find(({ id }) => id === 'devices')!),
+          tile('devices')
+            .locator('[data-profile-content]')
+            .evaluate((element: HTMLElement) => element.offsetHeight),
+        ])
+        return ends.every((end) => end === own.top + content)
+      }
+      const before = await endsOf()
+      const say = (px: number): Promise<void> =>
+        tile('devices')
+          .locator('[data-profile-content]')
+          .evaluate((content, height) => {
+            const more = content.querySelector('[data-more]') ?? content.appendChild(document.createElement('div'))
+            more.setAttribute('data-more', '')
+            more.setAttribute('style', `flex: none; height: ${height}px`)
+          }, px)
+      await say(100)
+      await until(isLed, true)
+      expect(await cut()).toEqual([])
+      await say(0)
+      await until(endsOf, before)
+    })
+  })
+
   describe('the main section of the portal', () => {
     test('stands first, above what asks for attention, and on a phone both stand above the chat', async () => {
       const first = async (count: number): Promise<string[]> => (await boxes()).slice(0, count).map(({ id }) => id)

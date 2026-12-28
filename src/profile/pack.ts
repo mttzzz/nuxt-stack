@@ -1,5 +1,5 @@
 /* THE COMPOSITION. The main column holds the head and the hero, wide, and splits in two under them; the column beside it starts with the
-   chat. Every tile keeps the height its content gives it. Which tile stands in which column is found by trying all the ways on the
+   chat. A tile is as high as its content, and the columns end on one line (`placesOf`). Which tile stands in which column is found by trying all the ways on the
    measured heights and keeping the one that leaves the least empty room under the columns, with what matters nearer the top left. */
 
 /** The head and the chat in a layout, beside the ids of sections. */
@@ -235,6 +235,7 @@ export interface Place {
   left: number
   top: number
   width: number
+  height: number
 }
 
 export interface Placing {
@@ -243,26 +244,97 @@ export interface Placing {
   height: number
 }
 
-/** Where everything of a layout stands, by the heights the things have now. */
-export function placesOf(layout: Layout, grid: Grid, heightOf: (id: string) => number): Placing {
+/* Tiles side by side that differ less than this look like a mistake: they take one height. */
+const NEAR = 28
+/* More room than this at the end of a tile is a hole in it: its column ends where its content does. */
+const STRETCH = 120
+
+type HeightOf = (id: string) => number
+
+interface Column {
+  ids: readonly string[]
+  left: number
+  from: number
+  width: number
+}
+
+const endOf = ({ ids, from }: Pick<Column, 'ids' | 'from'>, gap: number, heightOf: HeightOf): number =>
+  ids.reduce((top, id) => top + heightOf(id) + gap, from) - gap
+
+/** The columns that stand side by side and end on one line, and what stands above them. */
+function columnsOf(layout: Layout, grid: Grid, heightOf: HeightOf): { above: Column | undefined; beside: Column[] } {
   const { unit, gap } = grid
   const main = layout.columns === 3 ? widthOf('wide', grid) : unit
-  const places = new Map<string, Place>()
-  let height = 0
-  const stack = (ids: readonly string[], left: number, from: number, width: number): number => {
-    let top = from
-    for (const id of ids) {
-      places.set(id, { left, top, width })
-      top += heightOf(id) + gap
-    }
-    height = Math.max(height, top - gap)
-    return top
-  }
-  const under = stack(layout.top, 0, 0, widthOf(layout.topSize, grid))
+  const top: Column = { ids: layout.top, left: 0, from: 0, width: widthOf(layout.topSize, grid) }
+  const under = endOf(top, gap, heightOf) + gap
+  const width =
+    layout.lower.length > 1
+      ? Math.floor((main - gap * (layout.lower.length - 1)) / layout.lower.length)
+      : widthOf(layout.lowerSize, grid)
+  const lower = layout.lower.map((ids, at) => ({ ids, left: at * (width + gap), from: under, width }))
+  const side = layout.side && { ids: layout.side, left: main + gap, from: 0, width: unit }
+  /* A plain stack on top is a column of its own when nothing stands under it. */
+  return lower.length > 0
+    ? { above: top, beside: [...lower, ...(side ? [side] : [])] }
+    : { above: undefined, beside: [top, ...(side ? [side] : [])] }
+}
+
+/** What is higher than its content from the start and stays so while the person works, or what stands under it would move: tiles of one
+    row that nearly agree, and the chat, which has more to say when there is room. */
+export function floorsOf(layout: Layout, grid: Grid, heightOf: HeightOf): Map<string, number> {
+  const { gap } = grid
+  const floors = new Map<string, number>()
+  const floored: HeightOf = (id) => Math.max(heightOf(id), floors.get(id) ?? 0)
   if (layout.lower.length > 1) {
-    const width = Math.floor((main - gap * (layout.lower.length - 1)) / layout.lower.length)
-    for (const [at, ids] of layout.lower.entries()) stack(ids, at * (width + gap), under, width)
-  } else stack(layout.lower[0] ?? [], 0, under, widthOf(layout.lowerSize, grid))
-  if (layout.side) stack(layout.side, main + gap, 0, unit)
-  return { places, width: layout.side ? main + gap + unit : main, height: Math.max(0, height) }
+    for (let row = 0; ; row += 1) {
+      const ids = layout.lower.map((column) => column[row])
+      const isLast = layout.lower.map((column) => row === column.length - 1)
+      /* A row ends all the columns or none: the last tile of a shorter one goes on to the line. */
+      if (!ids.every((id) => id !== undefined) || new Set(isLast).size > 1) break
+      const heights = ids.map(heightOf)
+      const most = Math.max(...heights)
+      if (most - Math.min(...heights) > NEAR) break
+      for (const id of ids) floors.set(id, most)
+    }
+  }
+  if (layout.side?.includes(CHAT)) {
+    const { beside } = columnsOf(layout, grid, floored)
+    const line = Math.max(...beside.map((column) => endOf(column, gap, floored)))
+    const own = endOf(beside.at(-1)!, gap, floored)
+    floors.set(CHAT, heightOf(CHAT) + line - own)
+  }
+  return floors
+}
+
+/** Where everything of a layout stands, by the heights the things have now. Columns side by side end on one line: the last tile of each
+    goes down to it, so that nothing above moves when a height changes. */
+export function placesOf(
+  layout: Layout,
+  grid: Grid,
+  heightOf: HeightOf,
+  floors?: ReadonlyMap<string, number>,
+): Placing {
+  const { gap } = grid
+  const floored: HeightOf = (id) => Math.max(heightOf(id), floors?.get(id) ?? 0)
+  const { above, beside } = columnsOf(layout, grid, floored)
+  const line = Math.max(...beside.map((column) => endOf(column, gap, floored)))
+  const places = new Map<string, Place>()
+  const stack = (column: Column, room: number): void => {
+    let top = column.from
+    for (const [at, id] of column.ids.entries()) {
+      const height = floored(id) + (at === column.ids.length - 1 ? room : 0)
+      places.set(id, { left: column.left, top, width: column.width, height })
+      top += height + gap
+    }
+  }
+  if (above) stack(above, 0)
+  for (const column of beside) {
+    const last = column.ids.at(-1)
+    const room = line - endOf(column, gap, floored)
+    /* The head is words on the page, it has no edge to be level. */
+    const isElastic = last !== PERSON && (last === CHAT || room <= STRETCH)
+    stack(column, isElastic ? room : 0)
+  }
+  const width = Math.max(...[...places.values()].map((place) => place.left + place.width))
+  return { places, width, height: Math.max(0, line) }
 }

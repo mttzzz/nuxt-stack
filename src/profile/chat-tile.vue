@@ -15,7 +15,12 @@ import { SendArrowIcon } from './board-icons.ts'
 import ChatFrame from './chat-frame.vue'
 import { nounOf } from './face.ts'
 
+const { room = 0 } = defineProps<{ /** What its place has above its own height, px. */ room?: number | undefined }>()
+
 const LINES = 3
+/* A bubble of one line with the gap after it. */
+const LINE_PX = 38
+const most = computed(() => LINES + Math.floor(room / LINE_PX))
 
 const summary = useVoiceSummary()
 /* The same words the panel keeps: what is read there is read here. */
@@ -60,7 +65,7 @@ const lines = computed(() =>
       })),
     ])
     .toSorted((one, other) => Date.parse(one.at) - Date.parse(other.at))
-    .slice(-LINES),
+    .slice(-most.value),
 )
 const last = computed(() => {
   const at = lines.value.at(-1)?.at
@@ -138,7 +143,7 @@ const name = computed(() =>
                 ? 'self-end rounded-br-md bg-primary/10 text-highlighted'
                 : 'self-start rounded-bl-md bg-elevated text-default',
               line.isNew && 'font-medium text-highlighted',
-              lines.length === LINES && at === 0 && 'max-sm:hidden',
+              most === LINES && lines.length === LINES && at === 0 && 'max-sm:hidden',
             ]"
           >
             <span

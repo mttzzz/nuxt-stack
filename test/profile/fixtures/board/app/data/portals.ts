@@ -606,7 +606,36 @@ export function portalOf(query: URLSearchParams): Portal {
     }
   }
 
-  const makers: Record<string, () => Portal> = { money, shipping, offers, certs, report, gate, stress, firms }
+  /* Two tiles under the head and a long conversation beside them. */
+  const crew = (): Portal => {
+    const portal = shipping()
+    portal.person = person({
+      name: 'Петров Кирилл',
+      email: 'kirill.petrov@example.com',
+      image: '/face.svg',
+      words: ['Администратор'],
+      naming: naming(['last', 'Фамилия', 'Петров'], ['first', 'Имя', 'Кирилл']),
+      facts: [
+        text('phone', 'Телефон', '+375 29 000-00-00', { type: 'tel' }),
+        link('login', 'Почта для входа', '/access', { value: 'kirill.petrov@example.com' }),
+      ],
+    })
+    portal.sections = [
+      {
+        id: 'notify',
+        title: 'Уведомления',
+        icon: 'i-lucide-bell',
+        rows: [telegram({ account: '@kirill_p', last: 'Последнее сообщение дошло сегодня' })],
+      },
+      {
+        ...devices(['Edge на Windows', 'Сейчас', PC, true], ['Edge на Windows', 'Вчера в 18:10', PC]),
+        title: 'Вход и устройства',
+      },
+    ]
+    return portal
+  }
+
+  const makers: Record<string, () => Portal> = { crew, money, shipping, offers, certs, report, gate, stress, firms }
   state = reactive((makers[key] ?? money)())
   later(state, query)
   /* For the test: what a portal's own reads would change. */

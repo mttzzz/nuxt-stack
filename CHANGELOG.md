@@ -1,5 +1,11 @@
 # Changes
 
+## 3.21.1
+
+Роботу: можно
+
+- **`/profile`: the columns of the board end on one line.** The chat goes down to the end of the tiles beside it and shows more lines when there is room, tiles of one row that nearly agree take one height, and the last tile of a shorter column goes down to the line. What stands above never moves for it.
+
 ## 3.21.0
 
 Роботу: можно

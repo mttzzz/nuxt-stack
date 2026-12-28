@@ -3,7 +3,7 @@
 A portal describes in data what it knows of a person and what can be changed; the package draws it. A new setting is one more row, a new
 subject one more section: no page is laid out again. What is not described is absent, never greyed out.
 
-The person stands large on top, the chat with the team beside, the sections are tiles of the height their content gives them. A tile opens
+The person stands large on top, the chat with the team beside, the sections are tiles as high as their content, level at the end. A tile opens
 where it stands, growing over its neighbours (a drawer on a phone). The tab needs `@nuxt/ui`; the chat also `@tanstack/vue-query` and
 `stack.voice`.
 
@@ -153,6 +153,9 @@ main one, asks or sums up richly, is large. On a phone the chat stands after the
 Places are found when the page opens and when its width or its set of sections changes, never while the person works: a cured request does
 not move its tile. So draw the board once everything whose rows decide the order is read (the state of Telegram, the devices, a balance): what comes later grows in the
 place it was given.
+
+The columns end on one line: the chat takes the difference first (and shows more of the conversation), then the last tile of a column,
+unless it would be mostly empty. A tile you draw yourself (`own`) is as high as what it says; the rest of its place stays clear.
 
 ## Addresses
 
