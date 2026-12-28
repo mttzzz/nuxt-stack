@@ -1,6 +1,10 @@
 # Changes
 
-## Live data (`stack.realtime`)
+## 3.25.0
+
+Роботу: можно
+
+Live data on every page, `stack.realtime`. Nothing changes until a project turns it on, but for the header `Server-Timing` on the answers to a `GET`.
 
 - **Every query on a signed-in person's screen renews itself** when a row it is made of changes, whoever has changed it: a page, a job, a migration, SQL by hand.
   `stack.realtime` with `server/realtime.ts` (`/realtime`), the list of tables and the migrator step `realtimeSchema` (`/realtime/changes`), `provideRealtime` in
