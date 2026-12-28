@@ -195,12 +195,13 @@ describe('a write never fails because of the log', () => {
 
   test('a transaction of many statements takes one number: past 64 every reader of the server would look them up', async () => {
     const numbers = await client.begin(async (sql) => {
-      const [before] = await sql`select pg_current_xact_id()::text::bigint as id`
       for (let id = 1; id <= 20; id += 1) await sql`insert into claims (id, partner_id) values (${id}, 7)`
-      const [after] = await sql`select pg_snapshot_xmax(pg_current_snapshot())::text::bigint as id`
-      return Number(after!.id) - Number(before!.id)
+      const [row] = await sql`
+        select subxact_count as count from pg_stat_get_backend_idset() as id, pg_stat_get_backend_subxact(id)
+        where pg_stat_get_backend_pid(id) = pg_backend_pid()`
+      return row!.count
     })
-    expect(numbers).toBeLessThan(10)
+    expect(numbers).toBe(0)
     expect(await told()).toHaveLength(20)
   })
 
@@ -208,7 +209,7 @@ describe('a write never fails because of the log', () => {
     const locked = Promise.withResolvers<void>()
     const free = Promise.withResolvers<void>()
     const holder = database.client.begin(async (sql) => {
-      await sql`lock table nuxt_stack_realtime.log in access exclusive mode`
+      await sql`lock table nuxt_stack_realtime.log in share mode`
       locked.resolve()
       await free.promise
     })
