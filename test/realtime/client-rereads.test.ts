@@ -291,6 +291,16 @@ describe('a tab nobody looks at', () => {
     expect(reads).toEqual(['list!', 'list!'])
   })
 
+  test('what it has missed is not put off to be merged when a person has come back', async () => {
+    show('list', ['claims'])
+    await rested()
+    rereads.back()
+    mark('claims')
+    mark('claims')
+    await page.pass(10)
+    expect(reads).toEqual(['list!'])
+  })
+
   test('reads nothing, however long, and what is overdue at once when it is shown', async () => {
     show('list', ['claims'])
     show('other', ['orders'])

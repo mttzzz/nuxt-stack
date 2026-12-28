@@ -46,6 +46,13 @@ const PLUGIN = 'app/plugins/reload.client.ts'
 const RESET = 'lanes/db-reset.sql'
 const USERS = 'server/db/users.ts'
 const LIVE_TABLES = 'server/realtime-tables.ts'
+const SCHEMA = 'server/db/schema.ts'
+const REWRITTEN = `export const sync = (rows: Item[]) =>
+  db.transaction(async (tx) => {
+    await tx.delete(items).where(eq(items.orderId, 1))
+    if (rows.length > 0) { await tx.insert(items).values(rows) }
+  })
+`
 
 /** A project with a single step in pre-push; `scripts` are appended to the shared ones, `own` are its own checks in `package.json`. */
 function oneStep(run: string, scripts: Record<string, string> = {}, own: string[] = ['test:project']): Changes {
@@ -1285,6 +1292,27 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: edit(LIVE_TABLES, 'watch(items,', 'watch(orders,'),
       says: 'server/realtime-tables.ts:9: items watches orders: one word for both',
     },
+    {
+      rule: 'a stamp of a program is noise, or a page shows it',
+      changes: edit(SCHEMA, 'orderId: integer()', 'syncedAt: timestamp(), orderId: integer()'),
+      says: "server/realtime-tables.ts:9: items.syncedAt reads like a stamp of a program, and every new one is told as a change: watch(…, { noise: ['syncedAt'] })",
+    },
+    {
+      rule: 'a stamp of a program is noise, or a page shows it',
+      changes: edit(SCHEMA, 'orderId: integer()', "seen: timestamp('last_seen_at'), orderId: integer()"),
+      says: 'items.seen reads like a stamp of a program',
+    },
+    {
+      rule: 'a stamp of a program is noise, or a page shows it',
+      changes: {},
+      options: { liveTables: { shown: { 'items.syncedAt': 'the list says how old it is' } } },
+      says: 'items.syncedAt',
+    },
+    {
+      rule: 'a watched table is not emptied to be filled again',
+      changes: { 'server/utils/sync.ts': REWRITTEN },
+      says: 'server/utils/sync.ts:4: items is deleted and inserted again, which tells of every row though none has changed',
+    },
   ],
   manifestReload: [
     "nuxtApp.hook('app:manifest:update', () => reloadNuxtApp())\n",
@@ -2513,6 +2541,42 @@ it('themeSwitch: a place with a reason is left alone', async () => {
   const rules = rulesOf('themeSwitch', root, {
     themeSwitch: { except: { [SCREEN]: 'the theme comes from the host app' } },
   })
+  for (const check of Object.values(rules)) expect(await check()).toEqual([])
+})
+
+it.each<[string, Changes, object?]>([
+  [
+    'a stamp named as noise',
+    {
+      ...edit(SCHEMA, 'orderId: integer()', "syncedAt: timestamp('synced_at'), orderId: integer()"),
+      ...edit(LIVE_TABLES, 'row.orderId}`]),', "row.orderId}`], { noise: ['syncedAt'] }),"),
+    },
+  ],
+  [
+    'a stamp a page shows',
+    edit(SCHEMA, 'orderId: integer()', 'syncedAt: timestamp(), orderId: integer()'),
+    { shown: { 'items.syncedAt': 'the list says how old it is' } },
+  ],
+  [
+    'a stamp of a table nobody watches',
+    edit('server/db/users.ts', "pgTable('contacts', {", "pgTable('contacts', { syncedAt: text(),"),
+  ],
+  [
+    'deleted in one function and inserted in another, or only deleted',
+    {
+      'server/utils/sync.ts': `export const drop = async () => {
+  await db.delete(items)
+}
+export async function add(rows: Item[]): Promise<void> {
+  await db.insert(items).values(rows)
+}
+`,
+    },
+  ],
+  ['a table nobody watches is written anew', { 'server/utils/sync.ts': REWRITTEN.replaceAll('(items)', '(contacts)') }],
+  ['a table written anew on purpose', { 'server/utils/sync.ts': REWRITTEN }, { rewritten: { items: 'once a year' } }],
+])('liveTables is silent: %s', async (_, changes, liveTables) => {
+  const rules = rulesOf('liveTables', broken.change(changes), { liveTables })
   for (const check of Object.values(rules)) expect(await check()).toEqual([])
 })
 

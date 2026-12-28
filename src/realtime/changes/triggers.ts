@@ -92,6 +92,9 @@ export function bodyOf(name: string, watched: Watched): string {
         cross join lateral (values ${sides}) as side (here, ${takenAliases})
         where here and record_image_ne(${whole('o')}, ${whole('n')})`
 
+  /* A write never fails because of the log: whatever can go wrong with it is found out in a block of its own, and then the line is written
+     outside of any. A line written inside would give every statement a number of a transaction of its own, and past 64 of them in one
+     transaction every reader of the server looks them up one by one. */
   return `
 /* ${OPTIONS} */
 declare
@@ -99,11 +102,18 @@ declare
   told jsonb;
 begin
   begin
+    lock table ${LOG} in row exclusive mode;
+    perform tab, rows from ${LOG} limit 0;
     /* The part has been taken out of the application, or nobody runs it: the log would grow for ever. Whoever comes back is told to read
        everything again. */
     if exists (select from ${READER} where turned_at < now() - interval '1 hour') then
       return null;
     end if;
+  exception when others then
+    raise warning '${SCHEMA_NAME}: the change is not told: %', sqlerrm;
+    return null;
+  end;
+  begin
     if tg_op = 'INSERT' then
       ${say(`select ${values('n')} from new_rows n`)}
     elsif tg_op = 'UPDATE' then
@@ -111,18 +121,15 @@ begin
     elsif tg_op = 'DELETE' then
       ${say(`select ${values('o')} from old_rows o`)}
     end if;
-    if amount > 0 then
-      insert into ${LOG} (tab, rows) values (${text(word)}, told);
-    end if;
   exception when others then
-    /* A write never fails because of the log. A column that is gone: say that anything may have changed. */
+    /* A column that is gone: say that anything may have changed. */
     raise warning '${SCHEMA_NAME}: %', sqlerrm;
-    begin
-      insert into ${LOG} (tab) values (${text(word)});
-    exception when others then
-      raise warning '${SCHEMA_NAME}: the change is not told: %', sqlerrm;
-    end;
+    amount := 1;
+    told := null;
   end;
+  if amount > 0 then
+    insert into ${LOG} (tab, rows) values (${text(word)}, told);
+  end if;
   return null;
 end
 `
