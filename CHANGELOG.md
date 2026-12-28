@@ -4,6 +4,12 @@
 
 Роботу: можно
 
+- **A page that names an outage itself comes back by itself.** Words from `failureText`, or `ownFailure` on the query, silence the strip, and with
+  it went the asking anew: such a page stayed with its words after the server was back, until somebody pressed a button. Now only the words
+  are silenced. Nothing to do; a detour through `isOutage` made for this may stay.
+- `/version`: a tab forgotten for days renews itself. Half a day old or more, hidden for ten minutes, with nothing typed on the page, no open
+  window, no sound, no write and nothing held, it loads the new build at a random moment within half an hour. It used to stay on the build it
+  was opened with, and no cure ever reached it. `canReload` is asked with the reason `hidden`.
 - The page inspection, a new finding «вечная перерисовка»: an animation without an end that changes anything but `transform` and `opacity`.
   The browser draws it sixty times a second for as long as it is on the screen: a shimmer by `background-position` in a menu took a quarter
   of a slow computer on every page. Move a veil by `transform` instead.

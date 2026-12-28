@@ -1,8 +1,8 @@
 import { type Query, type QueryClient, VUE_QUERY_CLIENT } from '@tanstack/vue-query'
 import { getCurrentInstance, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
-import { directReads } from '../errors/direct-reads.ts'
-import { isHung, isWaiting, type ReadTrouble, readTrouble } from './trouble.ts'
+import { type DirectRead, directReads } from '../errors/direct-reads.ts'
+import { failedReads, isHung, isWaiting, type ReadTrouble, readTrouble } from './trouble.ts'
 
 /* The page gets time to report the failure itself, and the strip time to notice that a read has recovered. The
    clock runs only while there is a failed or unanswered read. */
@@ -57,6 +57,8 @@ export function useReadNotice() {
   const isRetrying = ref(false)
 
   let trouble: ReadTrouble | undefined
+  /* What is asked again, with words of the strip or without them: a page that has named its failure itself still has to come back. */
+  let failed: ReadonlySet<Query | DirectRead> = new Set()
   let looking: ReturnType<typeof setTimeout> | undefined
   let waiting: ReturnType<typeof setTimeout> | undefined
   let pause = AGAIN_MS
@@ -80,8 +82,9 @@ export function useReadNotice() {
     looking = undefined
     if (client === undefined || listeners.signal.aborted) return
     trouble = readTrouble(client, trouble)
-    if (trouble !== undefined || isWaiting(client)) lookLater()
-    if (trouble === undefined) {
+    failed = failedReads(client, failed)
+    if (trouble !== undefined || failed.size > 0 || isWaiting(client)) lookLater()
+    if (trouble === undefined && failed.size === 0) {
       hush()
       return
     }
@@ -90,10 +93,10 @@ export function useReadNotice() {
       return
     }
     /* Slow is not a failure yet. */
-    const color = trouble.isSlow && navigator.onLine ? 'warning' : 'error'
-    words.value = { title: titleOf(trouble), detail: detailOf(trouble), color }
+    const color = trouble?.isSlow && navigator.onLine ? 'warning' : 'error'
+    words.value = trouble && { title: titleOf(trouble), detail: detailOf(trouble), color }
     /* We don't abort a slow read ourselves: a half-minute report would never finish. */
-    if (trouble.isSlow) return
+    if (failed.size === 0 && trouble?.isSlow) return
     /* It failed for everyone together: the jitter keeps all tabs from asking in the same second. */
     waiting ??= setTimeout(() => void again(), pause * (0.8 + Math.random() * 0.4))
   }
@@ -107,13 +110,12 @@ export function useReadNotice() {
     if (client === undefined) return
     /* Reads fail at different times, and the inspection was up to a second ago: what failed after it would be left unasked. */
     trouble = readTrouble(client, trouble)
+    failed = failedReads(client, failed)
     /* Keep our own lists: while we wait, the next inspection will replace `trouble`. */
     const { queries = [], slow = [], reads = [], slowReads = [] } = trouble ?? {}
+    const all = new Set([...queries, ...reads, ...failed, ...(isAsked ? [...slow, ...slowReads] : [])])
     readAt = Date.now()
-    await Promise.allSettled([
-      ...[...queries, ...(isAsked ? slow : [])].map((query) => ask(query, isCut(query))),
-      ...[...reads, ...(isAsked ? slowReads : [])].map((one) => one.retry(isAsked)),
-    ])
+    await Promise.allSettled([...all].map((one) => ('state' in one ? ask(one, isCut(one)) : one.retry(isAsked))))
     look()
   }
   async function again(): Promise<void> {
@@ -124,10 +126,12 @@ export function useReadNotice() {
        so a minutes-long report will fit between them. */
     await read(isHung)
   }
+  /* Of several headers only the one in sight asks. */
+  const hasTrouble = (): boolean => words.value !== undefined || waiting !== undefined
   function comeBack(): void {
     const isRecent = Date.now() - readAt < MIN_GAP_MS
     /* People switch tabs faster than a long report can arrive: we don't abort the one in flight. */
-    if (words.value !== undefined && document.visibilityState === 'visible' && !isRecent) void read(() => false)
+    if (hasTrouble() && document.visibilityState === 'visible' && !isRecent) void read(() => false)
   }
   async function retry(): Promise<void> {
     isRetrying.value = true
@@ -150,7 +154,7 @@ export function useReadNotice() {
     window.addEventListener(
       'online',
       () => {
-        if (words.value !== undefined) void read(() => true, true)
+        if (hasTrouble()) void read(() => true, true)
       },
       { signal },
     )

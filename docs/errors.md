@@ -123,7 +123,8 @@ it has stopped updating — «Данные не обновляются с 12:40�
 - **Does not wait for the retries to end.** If the first failure has already happened and there is no data, it says so after three seconds. If there is no failure but the server is silent for ten seconds — «Сервер
   отвечает дольше обычного»: it does not abort such a request by itself, and «Повторить» sends it again.
 - **After a refusal it asks on its own:** after half a minute, then less and less often, down to once every five minutes. If its previous request has gone silent, it aborts it and sends
-  a new one.
+  a new one. This holds for every read on the screen that an outage has left without an answer, also when the strip itself is silent: the page has named the failure
+  through `failureText`, or the query carries `ownFailure`.
 - A page that showed the error through `failureText` will not hear about it a second time. If you report it in your own words bypassing `failureText`, or the read is
   unimportant (a counter in the menu) — `meta: { ownFailure: true }` on the query, `ownFailure: true` on the select.
 - The strip trusts the call to `failureText`, not whether the words are visible. Compute them only where you will show them: `error && !data`. A `computed` that

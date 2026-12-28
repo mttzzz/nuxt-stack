@@ -9,6 +9,7 @@ import { isRead } from '../../request-kind.ts'
 import { announce, countWrite, holds, state, writes } from '../state.ts'
 import { BUILD_HEADER, createBuildWatch } from '../watch.ts'
 import { holdPage } from './hold-page.ts'
+import { retiring } from './retire.ts'
 
 const POLL_INTERVAL_MS = 60_000
 /* A reload hit an old pod: the next one is no sooner than this, else a navigation the app itself makes on opening would loop. */
@@ -122,6 +123,8 @@ export default defineNuxtPlugin((nuxtApp) => {
     announce()
   }
 
+  const forgotten = retiring({ watch, isSaving, request, reload })
+
   function tick(): void {
     const build = watch.newBuild()
     /* The project has already been told: there is nothing more to ask. */
@@ -129,7 +132,10 @@ export default defineNuxtPlugin((nuxtApp) => {
       void watch.poll()
     }
   }
-  setInterval(tick, POLL_INTERVAL_MS)
+  setInterval(() => {
+    tick()
+    void forgotten.tick()
+  }, POLL_INTERVAL_MS)
   document.addEventListener('visibilitychange', tick)
 
   const api = `${location.origin}${app.baseURL}api/`
@@ -164,7 +170,9 @@ export default defineNuxtPlugin((nuxtApp) => {
   router.afterEach((to, from, failure) => {
     /* Only to a different page: search, filters and panels are kept in the query. */
     if (failure !== undefined && failure !== null) return
-    if (to.path === from.path || watch.newBuild() === undefined || !mayLeave()) return
+    if (to.path === from.path) return
+    forgotten.moved()
+    if (watch.newBuild() === undefined || !mayLeave()) return
     holdPage(to, from, reload)
   })
 })

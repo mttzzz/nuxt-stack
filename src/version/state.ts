@@ -1,7 +1,8 @@
 /* Shared by `useNewVersion` from project code and the package's client plugin: which of them runs first is not defined. */
 import type { BuildStatus } from './watch.ts'
 
-export type ReloadReason = 'navigation' | 'error'
+/** `hidden`: nobody has looked at the tab for a while, and it is half a day old or more. */
+export type ReloadReason = 'navigation' | 'error' | 'hidden'
 
 export interface NewVersionOptions {
   /**
