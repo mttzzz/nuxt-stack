@@ -15,6 +15,7 @@
   "type": "module",
   "sideEffects": [
     "./src/money/byn.css",
+    "./src/realtime/gate/main.ts",
     "./src/cli/index.ts",
     "./src/sentry/build/upload.ts",
     "./src/sentry/runtime/server/instrument.ts",
@@ -59,6 +60,9 @@
     "./live": "./src/live/server.ts",
     "./live/client": "./src/live/client.ts",
     "./live/redis": "./src/live/redis.ts",
+    "./realtime/gate": "./src/realtime/gate/main.ts",
+    "./realtime/gate/kit": "./src/realtime/gate/kit.ts",
+    "./realtime/gate/centrifugo.json": "./src/realtime/gate/centrifugo.json",
     "./operations": "./src/operations/index.ts",
     "./operations/client": "./src/operations/client.ts",
     "./operations/migrate": "./src/operations/migrate.ts",
