@@ -17,7 +17,9 @@ import { listRead } from '../../src/lists/index.ts'
 import { createPostgresClient } from '../../src/postgres/client.ts'
 import { REREAD_HEADER, STATE_HEADER } from '../../src/realtime/protocol.ts'
 import { defineLiveRead, nameIn } from '../../src/realtime/read/index.ts'
+import { startStats } from '../../src/realtime/stats.ts'
 import { openTestDatabase } from '../jobs/database.ts'
+import { startFakeGate } from './server-gate.ts'
 
 /* Live reads on a real h3 and a real Postgres: what each of many who ask at once gets, and what it costs. */
 
@@ -25,7 +27,8 @@ const rows = pgTable('rows', { id: integer().primaryKey(), team: text().notNull(
 const marks = pgTable('marks', { person: text().notNull(), row: integer().notNull() })
 
 /* Of a portal that keeps no rows in the memory of its pods. */
-await mock.module('#nuxt-stack/realtime/project', () => ({ default: { caughtUp: () => Promise.resolve() } }))
+let catchingUpMs = 0
+await mock.module('#nuxt-stack/realtime/project', () => ({ default: { caughtUp: () => Bun.sleep(catchingUpMs) } }))
 const { default: turns } = await import('../../src/realtime/runtime/turns.ts')
 
 const database = await openTestDatabase(177)
@@ -527,4 +530,99 @@ test('three who wait for a run do not hold the places it waits for itself', asyn
   gate.resolve()
   expect((await live).map(({ status }) => status)).toEqual(Array.from({ length: 50 }, () => 200))
   await Promise.all(line)
+})
+
+describe('what is told of it', () => {
+  /** The sums of what happens while `work` runs. */
+  async function said(work: () => Promise<unknown>): Promise<Record<string, number[]>> {
+    const gate = startFakeGate()
+    const stop = startStats({ url: gate.url, key: 'k' })
+    try {
+      await work()
+      await stop()
+    } finally {
+      await gate.stop()
+    }
+    return Object.fromEntries(gate.requests.flatMap(({ body }) => body.sums))
+  }
+
+  test('forty reads and two runs: the work is counted once a run, and each read says how long it waited for it', async () => {
+    const ask = serve(
+      defineLiveRead({
+        db,
+        access: view,
+        scope: ({ user }) => teamOf(user),
+        async read({ db: tx }) {
+          await tx.execute(sql`select pg_sleep(0.1)`)
+          return { ok: true }
+        },
+      }),
+      '/:id',
+    )
+    const sums = await said(async () => {
+      const first = ask('anna', { query: '/17' })
+      await Bun.sleep(50)
+      await Promise.all([first, ...Array.from({ length: 39 }, () => ask('anna', { query: '/17' }))])
+    })
+    const [route = ''] = Object.keys(sums).flatMap(
+      (key) => /^runs (?<route>\/api\/live-\d+\/:id)$/u.exec(key)?.[1] ?? [],
+    )
+    expect(sums[`reads ${route} unknown`]).toEqual([40])
+    expect(sums[`runs ${route}`]).toEqual([2])
+    expect(sums[`run_seconds ${route}`]![0]).toBeWithin(0.2, 0.4)
+    expect(sums[`run_database_seconds ${route}`]![0]).toBeWithin(0.19, 0.4)
+    const [waited = 0, ...counts] = sums['line_wait run']!
+    expect(counts.reduce((sum, each) => sum + each, 0)).toBe(40)
+    /* The first runs at once, the others wait for the end of its run and for the pace after it. */
+    expect(waited).toBeGreaterThan(39 * 0.05)
+    expect(sums['runs sessions']![0]).toBeWithin(2, 12)
+    expect(sums['line_busy_seconds usual']![0]).toBeWithin(0.2, 0.45)
+  })
+
+  test('what a read waits for the memory of the pod is a part of its wait', async () => {
+    const ask = serve(defineAuthenticatedEventHandler(() => ({ ok: true })))
+    catchingUpMs = 200
+    const sums = await said(() => ask('anna'))
+    catchingUpMs = 0
+    const [waited = 0, ...counts] = sums['line_wait usual']!
+    expect(waited).toBeWithin(0.19, 0.3)
+    expect(counts.reduce((sum, each) => sum + each, 0)).toBe(1)
+  })
+
+  test('the same, a difference, the whole and a state nobody knows, with what was sent and what was spared', async () => {
+    let title = 'a'.repeat(50)
+    const make = () => ({
+      rows: Array.from({ length: 40 }, (_, id) => ({ id, title: id === 3 ? title : 'x'.repeat(50) })),
+    })
+    const ask = serve(defineLiveRead({ db, access: view, scope: ({ user }) => teamOf(user), read: async () => make() }))
+    const length = JSON.stringify(make().rows).length
+    const sums = await said(async () => {
+      const read = async (state: string, isCaused = true) => {
+        const { response } = await ask('anna', { state, isCaused })
+        const [way = '', name = ''] = response.headers.get(STATE_HEADER)!.split(' ')
+        return { way, name }
+      }
+      const { name } = await read('none')
+      expect((await read(name)).way).toBe('same')
+      title = 'b'.repeat(50)
+      expect((await read(name)).way).toBe('difference')
+      expect((await read('somebody-else')).way).toBe('whole')
+      expect((await read('none', false)).way).toBe('whole')
+    })
+    /* Four of them were caused by a message; the last one is a click, and only its answer counts. */
+    const reads = Object.entries(sums).flatMap(([key, [n]]) =>
+      key.startsWith('reads ') ? [`${key.split(' ')[2]!} ${String(n)}`] : [],
+    )
+    expect(reads.toSorted()).toEqual(['new 2', 'same 1', 'unknown 1'])
+    expect([
+      sums['answers same'],
+      sums['answers difference'],
+      sums['answers whole'],
+      sums['answers forgotten'],
+    ]).toEqual([[1], [1], [2], [1]])
+    const [sent, spared] = ['sent', 'spared'].map((part) => sums[`answer_length ${part}`]![0]! / length)
+    /* Three whole ones and a row; one whole one and one without a row are spared. */
+    expect(sent!).toBeWithin(2.95, 3.15)
+    expect(spared!).toBeWithin(1.85, 2.02)
+  })
 })

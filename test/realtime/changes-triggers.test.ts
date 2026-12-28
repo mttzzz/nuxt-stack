@@ -222,6 +222,30 @@ describe('a write never fails because of the log', () => {
     expect(await client`select id from claims`).toHaveLength(1)
   })
 
+  test.each([
+    ['without the time of a change', ['alter table nuxt_stack_realtime.log drop column at']],
+    [
+      'without its server and its pace',
+      [
+        'alter table nuxt_stack_realtime.reader drop column server',
+        'alter table nuxt_stack_realtime.reader drop column free_at',
+      ],
+    ],
+  ])('an installation of an earlier commit, %s, comes to the same shape', async (_, statements) => {
+    const shape = async () =>
+      await client`
+        select table_name, column_name, data_type, is_nullable, column_default from information_schema.columns
+        where table_schema = 'nuxt_stack_realtime' order by table_name, column_name`
+    await install()
+    const whole = Array.from(await shape())
+    for (const statement of statements) await client.unsafe(statement)
+    expect(await install()).toEqual([expect.stringMatching(/^columns: /u)])
+    expect(Array.from(await shape())).toEqual(whole)
+    expect(await install()).toEqual([])
+    await client`insert into claims (id, partner_id) values (1, 1)`
+    expect(await told()).toHaveLength(1)
+  })
+
   test('columns come and go under a session that has written already', async () => {
     await client`insert into claims (id, partner_id) values (1, 7)`
     await client`update claims set title = 'a'`

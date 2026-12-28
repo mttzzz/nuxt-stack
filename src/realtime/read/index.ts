@@ -26,9 +26,11 @@ import { hasSqlState } from '../../postgres/sql-state.ts'
 import { answerFrom } from '../answer.ts'
 import type { ChangesDatabase } from '../changes/reader.ts'
 import { merged, stateOf, type State } from '../difference.ts'
+import { countRun, metered } from '../meter.ts'
 import { gapOf, isDear, keyOf, notePrice, noteReader, readersOf, timingOf } from '../pace.ts'
 import { type Circle, isCircle, REREAD_HEADER } from '../protocol.ts'
 import { givePlaceBack, slotsOf } from '../slots.ts'
+import { observe } from '../stats.ts'
 import { createLine, RUN_MS } from './line.ts'
 import type { TransactionOf } from './transaction.ts'
 
@@ -92,11 +94,14 @@ interface Waiting<Query, Scope> {
   user: SessionUser
   scope: Scope
   query: Query
+  /** For the metrics: the address as it is declared, and since when it waits. */
+  route: string
+  since: number
 }
 
 const sessionsLine = createLine<Headers, Map<Headers, SessionState>>({
   async run(headers) {
-    const states = await readSessionsTogether(headers)
+    const states = await metered(() => readSessionsTogether(headers), countRun('sessions'))
     return new Map(headers.map((one, index) => [one, states[index]!]))
   },
 })
@@ -112,7 +117,7 @@ async function renewSession(event: H3Event): Promise<void> {
   const slots = slotsOf(false)
   await slots.take()
   try {
-    await rereadSession(event)
+    await metered(() => rereadSession(event), countRun('sessions'))
   } finally {
     slots.release()
   }
@@ -211,7 +216,11 @@ export function defineLiveRead<
   /* Whoever waits in person never waits for the pace of the crowd, and does not hurry the crowd either. */
   const personal = createLine<Item, AnswerOf>({ run, max })
   const crowd = createLine<Item, AnswerOf>({
-    run,
+    async run(items, key) {
+      const now = performance.now()
+      for (const { since } of items) observe('line_wait', (now - since) / 1000, 'run')
+      return await metered(() => run(items, key), countRun(items[0]!.route))
+    },
     max,
     /* The next hundred is another one. */
     gapOf: options.readMany ? undefined : gapOf,
@@ -225,7 +234,7 @@ export function defineLiveRead<
     const scope = options.scope ? options.scope({ user, session, query }) : (`user/${user.id}` as Scope)
     if (!isCircle(scope))
       throw new Error(`[nuxt-stack] ${event.url.pathname}: scope ответил не кругом: ${String(scope)}`)
-    return { user, scope, query }
+    return { user, scope, query, route: event.context.matchedRoute?.route ?? 'other', since: performance.now() }
   }
   const keyFor = ({ scope }: Item, event: H3Event): string => `${options.readMany ? 'each' : scope} ${keyOf(event.url)}`
 

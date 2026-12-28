@@ -20,8 +20,9 @@ export type Fate = 'told' | 'full' | 'lost' | 'refused'
 export type LogRow = readonly [
   tab: string,
   rows: readonly Readonly<Record<string, unknown>>[] | null,
-  /** Of the whole table in this pass: how many times it was written to. */
+  /** Of the whole table in this pass: how many times it was written to, and how many ms ago the first of them was. */
   lines?: number,
+  age?: number,
 ]
 
 /** Why a table is told to everybody. `any`: a truncate, or a trigger that has failed; `circles`: `circlesOf` has; `column`: a trigger of

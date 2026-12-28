@@ -494,6 +494,6 @@ describe('refusals', () => {
     const text = await response.text()
     expect(text).toMatch(/^realtime_gate_refused_total\{portal="",reason="key"\} [1-9]/mu)
     expect(text).toMatch(/^realtime_gate_refused_total\{portal="my-app",reason="shape"\} [1-9]/mu)
-    expect(text).toMatch(/^realtime_gate_published_total\{portal="other"\} [1-9]/mu)
+    expect(text).toMatch(/^realtime_gate_published_total\{portal="other",kind="\w+",topic="\w+"\} [1-9]/mu)
   })
 })

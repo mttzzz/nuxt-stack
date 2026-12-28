@@ -117,18 +117,9 @@ portal or 40 MiB for all, so 128 MiB of `maxmemory` is enough for two gates. A p
 - A publication with a `key` is written once in five minutes, however often it is repeated; without one it may come twice when a node dies.
 - History: `all`, `user`, `session`, `group` keep 100 messages for 5 minutes, `item` none. A person has 20 connections on a node, a node 5,000.
 
-## Metrics of the gate, `/metrics`
+## Metrics, `/metrics`
 
-| Metric                                | Labels             | Meaning                                                                                     |
-| ------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------- |
-| `realtime_gate_published_total`       | `portal`           | publications written, one for each channel                                                  |
-| `realtime_gate_lost_total`            | `portal`           | publications that Centrifugo has not confirmed                                              |
-| `realtime_gate_refused_total`         | `portal`, `reason` | calls refused: `key` (no portal), `pair`, `shape`, `size`, `rate`, `memory`, `path`         |
-| `realtime_gate_call_duration_seconds` | `portal`, `call`   | histogram of the calls whose body was read                                                  |
-| `realtime_gate_kept_bytes`            | `portal`           | what the portal's publications of five minutes take in Valkey, by the count of this process |
-| `realtime_gate_centrifugo_up`         |                    | the last call or probe was carried out                                                      |
-
-Worth an alert: `centrifugo_up` at 0 for a minute; `lost` growing; `refused` with `rate` or `memory`: a portal in a loop, or one that has outgrown its share.
+The gate shows its own numbers and those the portals and their tabs hand over: [realtime-metrics.md](realtime-metrics.md), with the dashboard and the alerts.
 
 ## The real thing in tests
 

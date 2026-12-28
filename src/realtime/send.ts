@@ -12,6 +12,7 @@ import type { Fate } from './changes/merge.ts'
 import { callGate, FULL, type Gate, gateFromEnv, isBarred, type Reply } from './gate-client.ts'
 import { CALL_MS, DELIVER_MS, QUESTION_MS, WAIT_MS } from './patience.ts'
 import { type Circle, type Frame, type GateCalls, isCircle, MESSAGE_BYTES_MAX } from './protocol.ts'
+import { count } from './stats.ts'
 
 /* A burst of losses is paid at once; while the gate is silent the pause doubles up to the second number. */
 const FIRST_PAUSE_MS = 500
@@ -116,6 +117,14 @@ export function createSender() {
   ): Promise<Reply<Call>> {
     const reply = await callGate(gate, name, body, ms)
     if (reply.is === 'done') askAgainAt = unanswered = 0
+    else {
+      const isFull = reply.status === FULL
+      count(
+        'calls_lost',
+        1,
+        isFull ? 'full' : isBarred(reply.status) ? 'barred' : reply.is === 'lost' ? 'silent' : 'refused',
+      )
+    }
     if (reply.is === 'lost' && !isBarred(reply.status)) {
       const suppressed = losses('')
       if (suppressed !== undefined)
@@ -183,6 +192,7 @@ export function createSender() {
     for (const { message, fate } of sent) {
       if (fate === 'lost' || fate === 'full') owe(message.to, message.frame, message.key)
     }
+    if (sent.some(({ message, fate }) => fate === 'told' && message.frame.t === '@resync')) count('resyncs', 1, 'debt')
     fullInARow = sent.some(({ fate }) => fate === 'full') ? fullInARow + 1 : 0
     if (fullInARow >= FULL_MAX) oweEverybody()
     let isLost = sent.some((part) => isUnheard(part))
@@ -271,16 +281,27 @@ export function createSender() {
     },
 
     /** For the reader of changed tables: what has become of every message. What is lost is said again with the same key while there is time;
-     *  nothing is owed here. */
-    async deliver(messages: readonly Message[], ms = DELIVER_MS): Promise<Fate[]> {
+     *  nothing is owed here. `ages`: by topic, how many ms ago the oldest of its changes was made. */
+    async deliver(
+      messages: readonly Message[],
+      ms = DELIVER_MS,
+      ages: ReadonlyMap<string, number> = new Map(),
+    ): Promise<Fate[]> {
       const gate = gateFromEnv()
       if (!gate) return messages.map(() => 'lost')
-      const deadline = performance.now() + ms
+      const startedAt = performance.now()
+      const deadline = startedAt + ms
+      /* Said again, it is older by the time that has passed. */
+      const aged = (part: Part): Part => {
+        const age = ages.get(part.message.frame.t)
+        if (age === undefined) return part
+        return { ...part, message: { ...part.message, age: Math.round(age + performance.now() - startedAt) } }
+      }
       const fates = messages.map((): Fate => 'told')
       let left = partsOf(messages.map((message) => ({ ...message, key: message.key ?? crypto.randomUUID() })))
       for (let pause = REPEAT_MS; ; pause *= 2) {
         /* oxlint-disable-next-line no-await-in-loop -- the repeats go one after another */
-        const sent = await publish(gate, left, Math.min(deadline - performance.now(), CALL_MS))
+        const sent = await publish(gate, left.map(aged), Math.min(deadline - performance.now(), CALL_MS))
         left = sent.filter(({ fate }) => fate === 'lost')
         for (const { at, fate } of sent) if (fate !== 'lost') fates[at] = worst(fates[at]!, fate)
         /* A gate that does not let this pod in will not in a second either: another pod may be let in. */

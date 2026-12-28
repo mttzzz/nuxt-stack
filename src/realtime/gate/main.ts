@@ -21,7 +21,8 @@ const server = Bun.serve({
     '/health/live': new Response('ok'),
     '/health/ready': async () =>
       !isLeaving && (await gate.isReady()) ? new Response('ok') : new Response('not ready', { status: 503 }),
-    '/metrics': () => new Response(gate.metrics(), { headers: { 'content-type': 'text/plain; version=0.0.4' } }),
+    '/metrics': async () =>
+      new Response(await gate.metrics(), { headers: { 'content-type': 'text/plain; version=0.0.4' } }),
   },
   async fetch(request) {
     const response = await gate.answer(request)

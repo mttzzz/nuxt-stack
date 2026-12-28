@@ -10,7 +10,8 @@ export function startPage() {
   const page = { visibilityState: 'visible' }
   const document = Object.assign(new EventTarget(), page)
   const window = new EventTarget()
-  Object.assign(globalThis, { document, window })
+  const requestAnimationFrame = (draw: () => void) => setTimeout(draw, 16)
+  Object.assign(globalThis, { document, window, requestAnimationFrame })
   jest.useFakeTimers()
   let at = START
   const clock: Clock = { now: () => at }
@@ -46,6 +47,7 @@ export function startPage() {
       jest.useRealTimers()
       Reflect.deleteProperty(globalThis, 'document')
       Reflect.deleteProperty(globalThis, 'window')
+      Reflect.deleteProperty(globalThis, 'requestAnimationFrame')
     },
   }
 }

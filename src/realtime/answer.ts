@@ -4,7 +4,7 @@
 import type { H3Event } from 'nitro/h3'
 
 import { differenceOf, lengthOf, type Print, printOf, type State, stateOf, textOf } from './difference.ts'
-import { STATE_HEADER } from './protocol.ts'
+import { NO_STATE, STATE_HEADER } from './protocol.ts'
 
 /* An answer longer than this is sent as it is: to take it apart would hold the pod. */
 const LENGTH_MAX = 1_000_000
@@ -14,6 +14,21 @@ const LENGTH_MIN = 300
 const STATES_MAX = 5_000
 const ROWS_MAX = 1_000_000
 const KEPT_MS = 60 * 60_000
+
+declare module 'h3' {
+  interface H3EventContext {
+    /** What a read with a state was answered with, for the metrics (`runtime/turns.ts`): this file is in portals without them too. Lengths are
+     *  of the JSON, before compression. */
+    realtimeAnswer?: {
+      /** `forgotten`: the whole, because the state is not known to this pod. */
+      how: 'same' | 'difference' | 'whole' | 'forgotten'
+      length: number
+      sent: number
+      /** The tab has had another answer before. */
+      isChanged: boolean
+    }
+  }
+}
 
 const prints = new Map<string, { print: Print; rows: number; at: number }>()
 let rowsKept = 0
@@ -40,7 +55,7 @@ function remember(state: State): void {
 }
 
 /** What the handler returns for an answer whose state is known. Without a state in the request: the whole. */
-export function answerFrom({ req, res }: H3Event, state: State): string | null {
+export function answerFrom({ req, res, context }: H3Event, state: State): string | null {
   const { headers } = res
   const named = req.headers.get(STATE_HEADER)
   const length = lengthOf(state)
@@ -50,6 +65,13 @@ export function answerFrom({ req, res }: H3Event, state: State): string | null {
     if (length >= LENGTH_MIN) remember(state)
     const way = named === state.name ? 'same' : difference === undefined ? 'whole' : 'difference'
     headers.set(STATE_HEADER, `${way} ${state.name}`)
+    const isForgotten = way === 'whole' && !former && named !== NO_STATE
+    context.realtimeAnswer = {
+      how: isForgotten ? 'forgotten' : way,
+      length,
+      sent: way === 'same' ? 0 : (difference?.length ?? length),
+      isChanged: way !== 'same' && named !== NO_STATE,
+    }
     /* Kept by the browser, it would be taken for the answer by the next one who asks for this address. */
     if (way !== 'whole') headers.set('cache-control', 'no-store')
     if (way === 'same') {

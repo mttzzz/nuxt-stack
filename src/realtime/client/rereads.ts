@@ -4,7 +4,9 @@
 import type { Query, QueryClient } from '@tanstack/vue-query'
 
 import { isOutage } from '../../errors/index.ts'
+import type { LabelsOf } from '../sums.ts'
 import { isLiveQuery, pauseOf } from './live.ts'
+import { sums } from './sums.ts'
 
 /* What comes together is one read. */
 const MERGE_MS = 30
@@ -13,6 +15,8 @@ const ACTED_MS = 3000
 const BACK_MS = 5000
 /* The pod has not said it: the handler does without the wrappers of the package. */
 const REST_MS = 500
+/* The clock has been changed, or the computer slept. */
+const SHOWN_MAX_MS = 10 * 60_000
 
 /** Given from outside, so that an hour of sleep can be played in a test. The wall clock: the other one stands still while a laptop sleeps. */
 export interface Clock {
@@ -37,8 +41,12 @@ export interface Leaving {
 }
 
 export interface Rereads {
-  /** The answers of these queries are out of date. `isLoss`: it is not known what has changed, so the screen is behind until they are read. */
-  mark: (concerns: (query: Query) => boolean, isLoss?: boolean) => void
+  /** The answers of these queries are out of date. `isLoss`: it is not known what has changed, so the screen is behind until they are read.
+   *  `age`: how many ms ago the change was committed. Answers with what came of it. */
+  mark: (
+    concerns: (query: Query) => boolean,
+    change?: { isLoss?: boolean; age?: number | undefined },
+  ) => Exclude<LabelsOf<'marks'>[0], 'applied'>
   /** Something live on the screen is known to be old and has not been read since: an open connection does not prove that a page can read.
    *  A change that still waits for its turn does not count. */
   isBehind: () => boolean
@@ -68,6 +76,8 @@ function readAgain(client: QueryClient, due: ReadonlySet<Query>): void {
 const isShownAhead = (client: QueryClient): boolean =>
   client.isMutating({ predicate: ({ options }) => options.onMutate !== undefined }) > 0
 
+const isWatched = (): boolean => document.visibilityState !== 'hidden'
+
 export function createRereads(client: QueryClient, { now }: Clock = CLOCK, changed = (): void => {}): Rereads {
   const cache = client.getQueryCache()
   const reads = new WeakMap<Query, { number: number; startedAt: number; endedAt: number; rest: number }>()
@@ -77,6 +87,10 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
   const caused = new Set<Query>()
   /* On the screen, and what the server says now is not known: the number of the last read that had left by then. Only a later one tells. */
   const owed = new Map<Query, number>()
+  /* What a person looks at and is known to be old, for the metrics: when it was heard, the last read that had left by then, and how old the
+     change was. Of the changes one read will bring the first one counts. */
+  const old = new Map<Query, { heardAt: number; read: number; age: number | undefined }[]>()
+  let oldSince = 0
   let lastRead = 0
   let leaving: Leaving | undefined
   let isHeld = false
@@ -92,13 +106,46 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
     if (!owed.has(query)) owed.set(query, lastRead)
   }
 
+  function grow(query: Query, at: number, age: number | undefined): void {
+    if (!isWatched() || !query.isActive()) return
+    if (old.size === 0) oldSince = at
+    const own = old.get(query) ?? []
+    old.set(query, own)
+    const { number = 0 } = reads.get(query) ?? {}
+    if (own.at(-1)?.read !== number) own.push({ heardAt: at, read: number, age })
+  }
+
+  /** The read of this number, or any, has brought what there was; without a number nobody waits for it any more. */
+  function renew(query: Query, at: number, number?: number): void {
+    const own = old.get(query)
+    if (own === undefined) return
+    const left = number === undefined ? [] : own.filter(({ read }) => read >= number)
+    if (left.length === own.length) return
+    const [first] = own
+    if (left.length > 0) old.set(query, left)
+    else old.delete(query)
+    if (old.size === 0) sums.count('tab_old_seconds', (at - oldSince) / 1000)
+    if (number === undefined || first?.age === undefined) return
+    const { heardAt, age } = first
+    /* Drawn, and not only received: a long table takes longer than its answer. */
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        const ms = now() - heardAt
+        if (ms >= 0 && ms < SHOWN_MAX_MS) sums.observe('fresh', (age + ms) / 1000, 'screen')
+      })
+    })
+  }
+
   const stopReads = cache.subscribe((event) => {
     if (event.type === 'removed') {
       waiting.delete(event.query)
       overtaken.delete(event.query)
       caused.delete(event.query)
     }
-    if (event.type === 'removed' || (event.type === 'observerRemoved' && !event.query.isActive())) pay(event.query)
+    if (event.type === 'removed' || (event.type === 'observerRemoved' && !event.query.isActive())) {
+      pay(event.query)
+      renew(event.query, now())
+    }
     if (event.type !== 'updated') return
     const { query, action } = event
     const at = now()
@@ -129,13 +176,16 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
       })
     } else if (action.type === 'success' && action.manual !== true && read) {
       read.endedAt = at
+      renew(query, at, read.number)
       const since = owed.get(query)
       if (since !== undefined && read.number > since) pay(query)
       repeat(query, at)
     } else if (action.type === 'error') {
       /* A refusal is an answer, and the page speaks of it itself. */
-      if (!isOutage(action.error)) pay(query)
-      else if (query.isActive() && isLiveQuery(query)) {
+      if (!isOutage(action.error)) {
+        pay(query)
+        renew(query, at)
+      } else if (query.isActive() && isLiveQuery(query)) {
         owe(query)
         changed()
       }
@@ -149,6 +199,10 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
     }
   })
 
+  /** The person of this tab has just acted, and the query has not been read since. */
+  const isOwn = (query: Query, at: number): boolean =>
+    at - actedAt < ACTED_MS && (reads.get(query)?.startedAt ?? Number.NEGATIVE_INFINITY) < actedAt
+
   function plan(query: Query, at: number): void {
     const {
       startedAt = Number.NEGATIVE_INFINITY,
@@ -161,9 +215,8 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
       if (query.isActive()) owe(query)
       return
     }
-    const isOwn = at - actedAt < ACTED_MS && startedAt < actedAt
     const isBack = at - backAt < BACK_MS && startedAt < backAt
-    const rested = isOwn || isBack || endedAt > at ? 0 : endedAt + Math.max(rest, pauseOf(query))
+    const rested = isOwn(query, at) || isBack || endedAt > at ? 0 : endedAt + Math.max(rest, pauseOf(query))
     const dueAt = Math.max(at + (isBack ? 0 : MERGE_MS), rested)
     const known = waiting.get(query)
     /* The read that waits already will bring this change too. */
@@ -200,29 +253,40 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
     timer = setTimeout(readDue, Math.max(0, dueAt - at))
   }
 
-  document.addEventListener('visibilitychange', arm)
+  function seen(): void {
+    if (!isWatched()) for (const query of old.keys()) renew(query, now())
+    arm()
+  }
+  document.addEventListener('visibilitychange', seen)
 
   function clear(): void {
     waiting.clear()
     overtaken.clear()
     caused.clear()
     owed.clear()
+    old.clear()
     arm()
   }
 
   return {
-    mark(concerns, isLoss = false) {
+    mark(concerns, { isLoss = false, age } = {}) {
       const concerned = new Set(cache.findAll({ predicate: concerns }))
-      if (concerned.size === 0) return
+      if (concerned.size === 0) return 'idle'
       /* At once: a page opened before the read has to know that what the cache holds is old. */
       void client.invalidateQueries({ predicate: (query) => concerned.has(query), refetchType: 'none' })
       const at = now()
+      const shown = [...concerned].filter((query) => query.isActive())
+      const isAwaited = shown.every((query) => waiting.has(query) || overtaken.has(query))
+      const outcome = shown.length === 0 ? 'idle' : isAwaited ? 'merged' : 'read'
       for (const query of concerned) {
+        /* Whoever has made the change does not count: it is about the screen of another person. */
+        if (!isOwn(query, at)) grow(query, at, age)
         plan(query, at)
         if (isLoss && query.isActive()) owed.set(query, lastRead)
       }
       if (owed.size > 0) changed()
       arm()
+      return outcome
     },
     isBehind: () => owed.size > 0,
     firstRead: () =>
@@ -257,7 +321,7 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
       clear()
       stopReads()
       stopWrites()
-      document.removeEventListener('visibilitychange', arm)
+      document.removeEventListener('visibilitychange', seen)
     },
   }
 }

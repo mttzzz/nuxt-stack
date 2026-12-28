@@ -4,15 +4,13 @@
 import type { Query } from '@tanstack/vue-query'
 
 import { applied, type Difference, type State, stateOf, textOf } from '../difference.ts'
-import { STATE_HEADER } from '../protocol.ts'
+import { NO_STATE, STATE_HEADER } from '../protocol.ts'
 
 /** Taken apart only when the first difference comes. */
 type Answer = { name: string; text: string } | { name: string; state: State }
 
 /* A query reads one address, seldom two. One whose address has the time in it would keep every answer. */
 const ADDRESSES_MAX = 4
-/** The tab has no state yet and will come again. */
-const NONE = 'none'
 
 /* The text can be of another state than its name says: written by a serializer of the project's own. */
 function stateBy(answer: Answer): State | undefined {
@@ -71,7 +69,7 @@ export function createKept(): Kept {
       pushed.delete(query)
       if (isPushed && former) return response(textBy(former), url)
       if (former === undefined && known?.has(url)) return send()
-      const answer = await send(former?.name ?? NONE)
+      const answer = await send(former?.name ?? NO_STATE)
       const [way, name] = (answer.headers.get(STATE_HEADER) ?? '').split(' ')
       if (name === undefined) return answer
       if (way === 'whole') {

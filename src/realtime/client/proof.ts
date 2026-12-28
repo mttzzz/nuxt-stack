@@ -5,6 +5,7 @@
 import type { Circle, Position } from '../protocol.ts'
 import type { RealtimePositions } from '../types.ts'
 import { CLOCK, type Clock } from './rereads.ts'
+import { sums } from './sums.ts'
 
 export interface Joined {
   position: Position | undefined
@@ -43,7 +44,8 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Clock = CLOC
   let provenFrom: number | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  function miss(): void {
+  function miss(reason: 'start' | 'history'): void {
+    sums.count('losses', 1, reason)
     provenFrom = now()
     lost()
   }
@@ -58,7 +60,7 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Clock = CLOC
       unproven.delete(circle)
       if (seed === undefined || stand?.epoch !== seed.epoch || stand.offset > seed.offset) isMissed = true
     }
-    if (isMissed) miss()
+    if (isMissed) miss('start')
     else if (unproven.size === 0) provenFrom ??= 0
     if (unproven.size === 0) judged()
   }
@@ -88,7 +90,7 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Clock = CLOC
         return
       }
       unproven.delete(circle)
-      if (!recovered) miss()
+      if (!recovered) miss('history')
     },
     heard(circle, offset) {
       const stand = stands.get(circle)
