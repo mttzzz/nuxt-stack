@@ -61,6 +61,7 @@
     "./live/client": "./src/live/client.ts",
     "./live/redis": "./src/live/redis.ts",
     "./realtime": "./src/realtime/index.ts",
+    "./realtime/client": "./src/realtime/client/index.ts",
     "./realtime/gate": "./src/realtime/gate/main.ts",
     "./realtime/gate/kit": "./src/realtime/gate/kit.ts",
     "./realtime/gate/centrifugo.json": "./src/realtime/gate/centrifugo.json",
@@ -156,6 +157,7 @@
     "acorn": "^8.19.2",
     "axe-core": "4.14.1",
     "better-auth": "1.7.31",
+    "centrifuge": "^5.9.1",
     "crossws": "^0.4.17",
     "drizzle-kit": "1.0.0-rc.6",
     "drizzle-orm": "1.0.0-rc.6",
@@ -187,6 +189,7 @@
     "@tanstack/vue-query": "^5.108.0",
     "axe-core": "^4.14.0",
     "better-auth": "^1.7.31",
+    "centrifuge": "^5.9.0",
     "crossws": "^0.4.17",
     "drizzle-orm": ">=1.0.0-rc.6",
     "ioredis": "^6.2.0",
@@ -225,6 +228,9 @@
       "optional": true
     },
     "better-auth": {
+      "optional": true
+    },
+    "centrifuge": {
       "optional": true
     },
     "crossws": {

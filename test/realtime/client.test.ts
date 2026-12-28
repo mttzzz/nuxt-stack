@@ -1,0 +1,500 @@
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+
+import type { Browser, BrowserContext, Page } from 'playwright-core'
+
+import type { Circle } from '../../src/realtime/protocol.ts'
+import { engines } from '../errors/helpers/browsers.ts'
+import { type Stand, startStand, until } from './client-stand.ts'
+
+/* A portal's production build in the engines, against the real gate and the real Centrifugo. */
+
+setDefaultTimeout(60_000)
+
+interface Probe {
+  applied: number[]
+  states: string[]
+  poison: number
+  revive: () => void
+  readSession: () => Promise<void>
+  mutate: (ms: number) => Promise<unknown>
+}
+const probe = <Result>(page: Page, read: (probe: Probe) => Result): Promise<Result> =>
+  page.evaluate(`(${String(read)})(window.probe)`)
+
+let stand: Stand
+beforeAll(async () => {
+  stand = await startStand()
+}, 180_000)
+afterAll(() => stand?.stop())
+
+const LIVE = ['claims', 'user', 'shifts', 'notices']
+const names = (reads: { name: string }[]): string[] => reads.map(({ name }) => name).toSorted()
+
+describe.each(engines)('$name', ({ name: engine, launch }) => {
+  let browser: Browser
+  const contexts: BrowserContext[] = []
+  beforeAll(async () => {
+    browser = await launch()
+  })
+  afterAll(() => browser.close())
+  afterEach(async () => {
+    stand.network.blocked.clear()
+    stand.network.hold = undefined
+    stand.network.isMute = false
+    stand.network.passStatus = undefined
+    await stand.set({ delays: {} })
+    await Promise.all(contexts.splice(0).map((context) => context.close()))
+    await until(() => stand.links.size === 0, 'все соединения закрыты')
+  })
+
+  async function open(options: Parameters<Stand['openTab']>[1] = {}) {
+    const tab = await stand.openTab(browser, { path: '/?seeded', ...options })
+    contexts.push(tab.context)
+    let from = 0
+    const own = {
+      ...tab,
+      circle: `user/${tab.user}` as Circle,
+      /** Read since the last `forget`. */
+      reads: async () => (await stand.reads(tab.user)).slice(from),
+      async forget() {
+        from = (await stand.reads(tab.user)).length
+      },
+      state: () => probe(tab.page, ({ states }) => states.at(-1)),
+      states: (next: string) => until(async () => (await own.state()) === next, `состояние ${next}`),
+      emit: (type: string) =>
+        tab.page.evaluate((event) => {
+          if (event === 'freeze' || event === 'resume') document.dispatchEvent(new Event(event))
+          else if (event.startsWith('page')) window.dispatchEvent(new PageTransitionEvent(event, { persisted: true }))
+          else window.dispatchEvent(new Event(event))
+        }, type),
+      show: (isShown: boolean) =>
+        tab.page.evaluate(
+          (visibility) => {
+            Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+            document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+          },
+          isShown ? 'visible' : 'hidden',
+        ),
+    }
+    if (options.isOn !== false) {
+      /* The first reads and what the connection brings are over. */
+      await until(async () => (await own.reads()).length >= 5, 'первые чтения')
+      await Bun.sleep(100)
+      await own.forget()
+    }
+    return own
+  }
+
+  /** The requests a tab makes after one message. */
+  async function readsAfter(tab: Awaited<ReturnType<typeof open>>, send: () => Promise<unknown>, ms = 1500) {
+    await tab.forget()
+    await send()
+    await Bun.sleep(ms)
+    return tab.reads()
+  }
+
+  describe('a change', () => {
+    test('one message costs one read of each query that names the table, marked for the server and past the caches', async () => {
+      const tab = await open()
+      const reads = await readsAfter(tab, () => stand.publish('all', { t: 'claims', d: { ids: ['17'] } }))
+      expect(reads).toEqual([{ name: 'claims', user: tab.user, isCaused: true, cache: 'max-age=0' }])
+
+      expect(
+        names(await readsAfter(tab, () => stand.publish('group/team', { t: 'users', d: { ids: ['7'] } }))),
+      ).toEqual(['user'])
+      expect(await readsAfter(tab, () => stand.publish('group/team', { t: 'users', d: { ids: ['8'] } }))).toEqual([])
+      expect(await readsAfter(tab, () => stand.publish(tab.circle, { t: 'unheard-of' }))).toEqual([])
+      expect(tab.problems).toEqual([])
+    })
+
+    test('a lost message: everything live is read again, and nothing else', async () => {
+      const tab = await open()
+      expect(names(await readsAfter(tab, () => stand.publish('all', { t: '@resync' })))).toEqual(LIVE.toSorted())
+    })
+
+    test('a read in flight is repeated once', async () => {
+      const tab = await open()
+      await stand.set({ delays: { claims: 1000 } })
+      await stand.publish(tab.circle, { t: 'claims' })
+      await until(async () => (await tab.reads()).length === 1, 'чтение ушло')
+      await stand.publish(tab.circle, { t: 'claims' })
+      await Bun.sleep(3500)
+      expect(names(await tab.reads())).toEqual(['claims', 'claims'])
+    })
+
+    test('a hidden tab reads nothing until it is shown', async () => {
+      const tab = await open()
+      await tab.show(false)
+      const reads = await readsAfter(tab, async () => {
+        await stand.publish(tab.circle, { t: 'claims' })
+        await stand.publish(tab.circle, { t: 'claims' })
+      })
+      expect(reads).toEqual([])
+      await tab.show(true)
+      await until(async () => names(await tab.reads()).includes('claims'), 'чтение после показа')
+      await Bun.sleep(500)
+      expect(names(await tab.reads())).toEqual(['claims', 'countries'])
+    })
+
+    test('a component hears every message of its topic', async () => {
+      const tab = await open()
+      await stand.publish(tab.circle, { t: 'shifts', d: { group: 'a' } })
+      await stand.publish(tab.circle, { t: 'shifts', d: { group: 'b' } })
+      await tab.page.getByText('a,b', { exact: true }).waitFor()
+      await until(async () => names(await tab.reads()).join() === 'shifts', 'и запрос перечитан')
+    })
+  })
+
+  describe('while the connection is on, nothing is read twice', () => {
+    test('returns to the tab, the network and walks between pages cost no request', async () => {
+      const tab = await open()
+      for (let turn = 0; turn < 5; turn += 1) {
+        await tab.show(false)
+        await tab.show(true)
+        await tab.page.getByText('Дальше').click()
+        await tab.page.getByText('Назад').click()
+        await tab.page.getByTestId('version').waitFor()
+      }
+      const reads = await tab.reads()
+      /* What is said not to be live goes by the rules of the project: `staleTime: 0`. */
+      expect(names(reads).filter((name) => name !== 'countries')).toEqual([])
+      expect(reads.length).toBe(10)
+    })
+
+    test('without it the rules of the project hold', async () => {
+      const tab = await open()
+      stand.network.passStatus = 401
+      stand.cut(3500)
+      await tab.states('off')
+      await tab.show(false)
+      await tab.show(true)
+      await until(async () => (await tab.reads()).length >= 5, 'чтения по возврату')
+      expect(names(await tab.reads())).toEqual([...LIVE, 'countries'].toSorted())
+    })
+
+    test('a page that gives no positions is read once more, one that gives them is not', async () => {
+      const seeded = await open()
+      const plain = await open({ path: '/' })
+      await Bun.sleep(4500)
+      expect(await seeded.reads()).toEqual([])
+      expect(names(await plain.reads())).toEqual(LIVE.toSorted())
+    })
+
+    test('published between the reading and the connection: read again', async () => {
+      const release = Promise.withResolvers<void>()
+      stand.network.hold = release.promise
+      const tab = await open({ isOn: false })
+      await until(async () => (await tab.reads()).length === 5, 'первые чтения')
+      await Bun.sleep(300)
+      await stand.publish('group/team', { t: 'claims' })
+      release.resolve()
+      await tab.states('on')
+      await until(async () => (await tab.reads()).length === 9, 'экран перечитан')
+    })
+  })
+
+  describe('data that come by themselves', () => {
+    test('once and in order; one handler that throws stops nothing', async () => {
+      const tab = await open()
+      await probe(tab.page, (own) => {
+        own.poison = 2
+      })
+      for (const id of [1, 2, 3]) await stand.publish(tab.circle, { t: 'notice', d: { id } })
+      await until(() => probe(tab.page, ({ applied }) => applied.length === 2), 'сообщения')
+      expect(await probe(tab.page, ({ applied }) => applied)).toEqual([1, 3])
+      expect(await tab.state()).toBe('on')
+      expect(await tab.reads()).toEqual([])
+    })
+
+    test('sent to two circles of one tab, it is applied once', async () => {
+      const tab = await open()
+      await stand.publish([tab.circle, 'group/team'], { t: 'notice', d: { id: 1 }, i: 'one' })
+      await stand.publish(tab.circle, { t: 'notice', d: { id: 2 } })
+      await until(() => probe(tab.page, ({ applied }) => applied.includes(2)), 'второе')
+      await Bun.sleep(200)
+      expect((await probe(tab.page, ({ applied }) => applied)).toSorted()).toEqual([1, 2])
+    })
+
+    test('after a break what was missed comes once and in order, and only what has changed is read', async () => {
+      const tab = await open()
+      await stand.publish(tab.circle, { t: 'notice', d: { id: 1 } })
+      await until(() => probe(tab.page, ({ applied }) => applied.length === 1), 'первое')
+      stand.cut()
+      for (const id of [2, 3, 4]) await stand.publish(tab.circle, { t: 'notice', d: { id } })
+      await stand.publish('group/team', { t: 'claims' })
+      await until(() => probe(tab.page, ({ applied }) => applied.length === 4), 'пропущенное')
+      await stand.publish(tab.circle, { t: 'notice', d: { id: 5 } })
+      await until(() => probe(tab.page, ({ applied }) => applied.length === 5), 'новое')
+      await Bun.sleep(1000)
+      expect(await probe(tab.page, ({ applied }) => applied)).toEqual([1, 2, 3, 4, 5])
+      expect(names(await tab.reads())).toEqual(['claims'])
+    })
+  })
+
+  describe('the pass', () => {
+    test('an expired one is never sent', async () => {
+      const tab = await open({ prepare: (page) => page.clock.install() })
+      const before = stand.network.connects.length
+      const { token } = stand.network.connects.at(-1)!
+      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
+      stand.cut()
+      await tab.states('connecting')
+      /* The timer of renewal stood still with the computer. */
+      await tab.page.clock.fastForward(11 * 60_000)
+      stand.network.blocked.clear()
+      await tab.emit('focus')
+      await tab.page.clock.runFor(35_000)
+      await tab.states('on')
+      const sent = stand.network.connects.slice(before).map((connect) => connect.token)
+      expect(sent.length).toBeGreaterThan(0)
+      expect(sent).not.toContain(token)
+    })
+
+    test('dropped in the middle of an attempt: no attempt goes without one, and the connection is with the new', async () => {
+      const release = Promise.withResolvers<void>()
+      stand.network.hold = release.promise
+      const before = stand.network.connects.length
+      const passes = () => stand.network.asked.filter((path) => path === '/api/realtime/token').length
+      const asked = passes()
+      const tab = await open({ isOn: false })
+      await until(() => passes() === asked + 1, 'пропуск выдан')
+      await Bun.sleep(300)
+      await probe(tab.page, ({ revive }) => {
+        revive()
+      })
+      await until(() => passes() === asked + 2, 'второй пропуск')
+      release.resolve()
+      await tab.states('on')
+      const sent = stand.network.connects.slice(before).map(({ token }) => token)
+      expect(sent).not.toContain('')
+      expect(await probe(tab.page, ({ states }) => states)).not.toContain('off,off')
+    })
+
+    test('the circles have changed: new ones are heard at once, and a break brings a tab back into them', async () => {
+      const tab = await open()
+      const { token } = stand.network.connects.at(-1)!
+      await stand.call('move', { user: tab.user, join: ['group/new'], leave: ['group/team'] })
+      expect(names(await readsAfter(tab, () => stand.publish('group/new', { t: 'claims' })))).toContain('claims')
+      stand.cut()
+      await tab.states('connecting')
+      await tab.states('on')
+      expect(stand.network.connects.at(-1)!.token).not.toBe(token)
+    })
+
+    test('the circles changed while the tab was away: it does not stay in the former ones', async () => {
+      const tab = await open()
+      const release = Promise.withResolvers<void>()
+      stand.network.hold = release.promise
+      stand.cut()
+      await tab.states('connecting')
+      const before = stand.network.connects.length
+      await stand.call('move', { user: tab.user, join: ['group/new'], leave: ['group/team'] })
+      release.resolve()
+      await until(() => stand.network.connects.length >= before + 2, 'второе подключение, с новым пропуском')
+      const [first, second] = stand.network.connects.slice(before)
+      expect(second!.token).not.toBe(first!.token)
+    })
+
+    test('rights have changed: it comes back with a new pass and reads the screen again', async () => {
+      const tab = await open()
+      const { token } = stand.network.connects.at(-1)!
+      await stand.call('disconnect', { user: tab.user })
+      await until(() => stand.network.connects.at(-1)!.token !== token, 'новый пропуск')
+      await until(async () => (await tab.reads()).length >= 4, 'экран перечитан')
+      expect(names(await tab.reads())).toEqual(LIVE.toSorted())
+    })
+  })
+
+  describe('closed by the server', () => {
+    test('3502, a first frame that came too late, comes back by itself', async () => {
+      const tab = await open()
+      const before = stand.network.connects.length
+      stand.cut(3502)
+      await until(() => stand.network.connects.length > before, 'новое подключение')
+      await tab.states('on')
+      expect(tab.problems).toEqual([])
+    })
+
+    test('any other final code stays closed, is told once, and can be revived', async () => {
+      const tab = await open()
+      stand.cut(3503, 'force disconnect')
+      await tab.states('off')
+      const before = stand.network.connects.length
+      await tab.emit('focus')
+      await tab.show(true)
+      await Bun.sleep(2500)
+      expect(stand.network.connects.length).toBe(before)
+
+      await probe(tab.page, ({ revive }) => {
+        revive()
+      })
+      await tab.states('on')
+      stand.cut(3503, 'force disconnect')
+      await tab.states('off')
+      const told = tab.problems.filter((text) => text.includes('3503'))
+      expect(told).toHaveLength(1)
+      expect(told[0]).toContain('[realtime]')
+    })
+  })
+
+  describe('the person', () => {
+    test('nobody signed in: neither the SDK nor a request; signing out closes at once, another person has a connection of their own', async () => {
+      const guest = await open({ user: null, isOn: false })
+      await Bun.sleep(1000)
+      expect(await probe(guest.page, ({ states }) => states)).toEqual(['off'])
+      expect(stand.links.size).toBe(0)
+
+      const tab = await open()
+      const [link] = stand.links
+      await tab.context.clearCookies()
+      await probe(tab.page, ({ readSession }) => readSession())
+      expect(await tab.state()).toBe('off')
+      await until(() => !stand.links.has(link!), 'соединение закрыто')
+
+      await tab.context.addCookies([{ name: 'user', value: 'another', url: stand.origin }])
+      await probe(tab.page, ({ readSession }) => readSession())
+      await tab.states('on')
+      expect(await readsAfter(tab, () => stand.publish(tab.circle, { t: 'claims' }))).toEqual([])
+      await stand.publish('user/another', { t: 'notice', d: { id: 9 } })
+      await until(() => probe(tab.page, ({ applied }) => applied.includes(9)), 'сообщение нового человека')
+    })
+
+    test.each([
+      ['no gate', 204],
+      ['no session', 401],
+    ])('%s: off, and not asked again', async (_name, status) => {
+      stand.network.passStatus = status
+      const from = stand.network.asked.length
+      const tab = await open({ isOn: false })
+      await tab.states('off')
+      await until(() => stand.network.asked.slice(from).includes('/api/realtime/token'), 'пропуск спрошен')
+      await Bun.sleep(4000)
+      expect(stand.network.asked.slice(from).filter((path) => path === '/api/realtime/token')).toHaveLength(1)
+    })
+  })
+
+  describe('a bad network', () => {
+    test.each([
+      ['sockets', ['websocket'], '/connection/http_stream'],
+      ['sockets and streams', ['websocket', 'http_stream'], '/connection/sse'],
+    ])('%s do not get through: the next way is taken, and it hears', async (_name, blocked, path) => {
+      stand.network.blocked = new Set(blocked)
+      const from = stand.network.asked.length
+      const tab = await open()
+      expect(stand.network.asked.slice(from)).toContain(path)
+      expect(names(await readsAfter(tab, () => stand.publish(tab.circle, { t: 'claims' })))).toEqual(['claims'])
+      await tab.page.goto('about:blank')
+    })
+
+    test('no network and back: what was missed is there, and nothing else is read', async () => {
+      const tab = await open()
+      await tab.context.setOffline(true)
+      await tab.states('connecting')
+      await stand.publish('group/team', { t: 'claims' })
+      await tab.context.setOffline(false)
+      await tab.states('on')
+      await Bun.sleep(1500)
+      expect(names(await tab.reads()).filter((name) => name !== 'countries')).toEqual(['claims'])
+    })
+
+    test('the gate and Centrifugo are down: the person sees nothing of it', async () => {
+      stand.network.passStatus = 503
+      const tab = await open({ isOn: false })
+      await tab.page.getByTestId('version').waitFor()
+      await Bun.sleep(5000)
+      expect(await tab.state()).toBe('connecting')
+      expect(await tab.page.locator('[role=alert], [data-slot=toast]').count()).toBe(0)
+      expect(await tab.page.getByText(/не удалось|нет связи|недоступ/iu).count()).toBe(0)
+      stand.network.passStatus = undefined
+      await tab.emit('focus')
+      await tab.states('on')
+    })
+  })
+
+  describe('the life of the page', () => {
+    test.each([
+      ['frozen', ['freeze'], ['resume']],
+      ['put into the cache of the browser', ['pagehide'], ['pageshow']],
+      ['both', ['pagehide', 'freeze'], ['resume', 'pageshow']],
+    ])('%s: closed, then one new connection that brings what was missed', async (_name, leave, comeBack) => {
+      const tab = await open()
+      for (const event of leave) await tab.emit(event)
+      await until(() => stand.links.size === 0, 'соединение закрыто')
+      await stand.publish('group/team', { t: 'claims' })
+      const before = stand.network.connects.length
+      for (const event of comeBack) await tab.emit(event)
+      await tab.states('on')
+      await until(async () => (await tab.reads()).length > 0, 'пропущенное')
+      await Bun.sleep(500)
+      expect(stand.network.connects.slice(before)).toMatchObject([{ isRecovering: true }])
+      expect(names(await tab.reads())).toEqual(['claims'])
+    })
+
+    test('a laptop that has slept: the dead socket is not believed, and the screen is read once', async () => {
+      const tab = await open({ prepare: (page) => page.clock.install() })
+      stand.network.isMute = true
+      await stand.publish('group/team', { t: 'claims' })
+      const before = stand.network.connects.length
+      /* Two minutes: within the life of the history. The clock goes on, no timer has fired yet. */
+      await tab.page.clock.pauseAt((await tab.page.evaluate(() => Date.now())) + 1)
+      await tab.page.clock.setSystemTime((await tab.page.evaluate(() => Date.now())) + 120_000)
+      stand.network.isMute = false
+      await tab.show(false)
+      await tab.show(true)
+      await tab.page.clock.runFor(2000)
+      await tab.states('on')
+      await tab.page.clock.runFor(2000)
+      expect(stand.network.connects.slice(before)).toMatchObject([{ isRecovering: true }])
+      await until(async () => (await tab.reads()).length > 0, 'пропущенное')
+      expect(names(await tab.reads()).filter((name) => name !== 'countries')).toEqual(['claims'])
+    })
+  })
+
+  describe('an open record', () => {
+    test('its circle is joined while it is open; left, its data are old at once', async () => {
+      const tab = await open()
+      await tab.page.getByText('Заявка', { exact: true }).click()
+      await until(async () => names(await tab.reads()).filter((name) => name === 'claim-17').length === 2, 'до и после')
+      expect(
+        names(await readsAfter(tab, () => stand.publish('item/claims/17', { t: 'claims', d: { ids: ['17'] } }))),
+      ).toEqual(['claim-17'])
+      stand.cut()
+      await tab.states('connecting')
+      await tab.forget()
+      await tab.states('on')
+      await until(async () => names(await tab.reads()).join() === 'claim-17', 'после разрыва')
+
+      await tab.page.getByText('Назад').click()
+      await tab.page.getByTestId('version').waitFor()
+      const reads = await readsAfter(tab, () => stand.publish('item/claims/17', { t: 'claims', d: { ids: ['17'] } }))
+      expect(names(reads).filter((name) => name !== 'countries')).toEqual([])
+      await tab.forget()
+      await tab.page.getByText('Заявка', { exact: true }).click()
+      await until(async () => names(await tab.reads()).includes('claim-17'), 'открыта снова')
+    })
+
+    test('one the person may not see: silence, and everything else goes on', async () => {
+      const tab = await open({ path: '/item/13?seeded', isOn: false })
+      await tab.states('on')
+      await until(() => stand.network.asked.includes('/api/realtime/item'), 'пропуск к записи спрошен')
+      const asked = stand.network.asked.filter((path) => path === '/api/realtime/item').length
+      await Bun.sleep(2000)
+      expect(stand.network.asked.filter((path) => path === '/api/realtime/item').length).toBe(asked)
+      expect(await tab.state()).toBe('on')
+    })
+  })
+
+  if (engine === 'chromium') {
+    test('the SDK waits for the end of the first screen', async () => {
+      const from = stand.network.asked.length
+      const tab = await open({ isEager: false, isOn: false })
+      await tab.page.getByTestId('version').waitFor()
+      await Bun.sleep(2000)
+      const early = stand.network.asked.slice(from)
+      expect(early).not.toContain('/api/realtime/token')
+      await tab.states('on')
+      const late = stand.network.asked.slice(from + early.length)
+      expect(late.filter((path) => path.startsWith('/_nuxt/')).length).toBeGreaterThan(0)
+    })
+  }
+})

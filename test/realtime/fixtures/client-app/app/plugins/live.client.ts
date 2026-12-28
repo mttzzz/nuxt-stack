@@ -1,0 +1,69 @@
+import { provideAccess, type SessionStore } from '@mttzzz/nuxt-stack/access/client'
+import { createQueryClient } from '@mttzzz/nuxt-stack/query'
+import {
+  provideRealtime,
+  reviveRealtime,
+  seedRealtime,
+  useRealtimeClient,
+  useRealtimeState,
+} from '@mttzzz/nuxt-stack/realtime/client'
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { shallowRef, watch } from 'vue'
+
+import type { Topics } from '../../shared/topics'
+
+/* What the test sees and does in the page. */
+const probe = {
+  applied: [] as number[],
+  states: [] as string[],
+  /** One of the messages the handler of the project cannot stand. */
+  poison: 0,
+  revive: reviveRealtime,
+  readSession: () => session.value.refetch(),
+  client: useRealtimeClient(),
+  mutate: undefined as undefined | ((ms: number) => Promise<unknown>),
+  queries: undefined as unknown,
+}
+Object.assign(globalThis, { probe })
+
+const session = shallowRef<SessionStore>({
+  data: null,
+  error: null,
+  isPending: true,
+  isRefetching: false,
+  async refetch() {
+    const data = await $fetch('/api/session').catch(() => undefined)
+    if (data !== undefined) session.value = { ...session.value, data, isPending: false }
+  },
+})
+
+export default defineNuxtPlugin((nuxtApp) => {
+  provideAccess({ session, abilities: {} })
+  /* The rules of a project that trusts nothing: whatever is not proven fresh is read at every occasion. */
+  const queryClient = createQueryClient({ staleTime: 0, refetchOnReturn: true, retries: 0 })
+  nuxtApp.vueApp.use(VueQueryPlugin, { queryClient })
+  probe.queries = queryClient
+  probe.mutate = (ms) =>
+    queryClient
+      .getMutationCache()
+      .build(queryClient, { mutationFn: () => new Promise((resolve) => setTimeout(resolve, ms)), onMutate: () => 1 })
+      .execute(undefined)
+
+  provideRealtime<Topics>({
+    notice: {
+      apply(_client, { id }) {
+        if (id === probe.poison) throw new Error('poison')
+        probe.applied.push(id)
+      },
+    },
+  })
+  const state = useRealtimeState()
+  watch(state, (next) => probe.states.push(next), { immediate: true, flush: 'sync' })
+
+  if (location.search.includes('seeded')) {
+    void $fetch('/api/positions').then((positions) => {
+      seedRealtime(positions)
+    })
+  }
+  void session.value.refetch()
+})
