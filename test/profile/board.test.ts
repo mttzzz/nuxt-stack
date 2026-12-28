@@ -653,6 +653,39 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       })
     })
 
+    test.each(['gate', 'shipping', 'money'])(
+      'the form of the name of %s keeps clear of «Выйти», also for a press that comes twice',
+      async (portal) => {
+        const exit = (): Locator => head().getByRole('button', { name: 'Выйти' })
+        for (const width of [320, 360, 390, 414, 480, 600, 768, 1024, 1280]) {
+          await open(`/?portal=${portal}`, { width })
+          const corner = (await exit().boundingBox())!
+          await head()
+            .getByRole('button', { name: /Изменить имя/u })
+            .click()
+          await until(() => exit().count(), 0)
+          const under = await head()
+            .locator('form')
+            .evaluate((form, { x, y, width: wide, height }) => {
+              const controls = [...form.querySelectorAll('input, button')]
+              return controls
+                .filter((one) => {
+                  const box = one.getBoundingClientRect()
+                  const isOver = box.right > x && box.left < x + wide && box.bottom > y && box.top < y + height
+                  const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+                  return isOver || !one.contains(at)
+                })
+                .map((one) => one.getAttribute('aria-label') ?? one.textContent)
+            }, corner)
+          expect([width, under]).toEqual([width, []])
+          await head().getByRole('button', { name: 'Сохранить' }).dblclick()
+          await exit().waitFor()
+          expect(await writes()).toEqual([])
+          if (width !== 1280) await context.close()
+        }
+      },
+    )
+
     test('«Выйти» calls the portal', async () => {
       await open('/?portal=gate')
       await head().getByRole('button', { name: 'Выйти' }).click()

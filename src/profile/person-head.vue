@@ -109,6 +109,9 @@ function photoSaved(next: string | null): void {
   void person.onPhoto?.(next)
 }
 
+/* The corner is of «Выйти»: neither the name nor its form comes under it. A press meant for «Сохранить» that came twice would sign out. */
+const corner = computed(() => (exit && !isVisit.value ? 'pe-24 @max-[339px]:pe-12' : undefined))
+
 /* A long value takes the whole line of a narrow head. */
 const LONG = 22
 </script>
@@ -150,6 +153,7 @@ const LONG = 22
         <form
           v-if="isNaming && person.naming"
           class="flex flex-wrap items-center gap-2"
+          :class="corner"
           @submit.prevent="saveName"
           @keydown.esc.stop.prevent="closeName"
         >
@@ -182,7 +186,7 @@ const LONG = 22
         <h2
           v-else
           class="text-xl/7 font-semibold tracking-tight text-balance text-highlighted @max-[339px]:text-lg/6 @min-[640px]:text-2xl/8"
-          :class="exit && !isVisit && 'pe-24 @max-[339px]:pe-12'"
+          :class="corner"
         >
           <!-- The pencil goes after the last word, however many lines the name takes. -->
           <button
@@ -313,9 +317,10 @@ const LONG = 22
         </div>
       </dl>
     </div>
-    <!-- The way out stands in the corner of the head and is the last thing of it for the keyboard. -->
+    <!-- The way out stands in the corner of the head and is the last thing of it for the keyboard. Gone while the name is typed: it would take
+         what is typed along. -->
     <UButton
-      v-if="exit && !isVisit"
+      v-if="exit && !isVisit && !isNaming"
       color="neutral"
       variant="ghost"
       :icon="ExitIcon"
