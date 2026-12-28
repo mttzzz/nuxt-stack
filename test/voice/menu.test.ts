@@ -5,6 +5,7 @@ import type { Browser, BrowserContext, BrowserContextOptions, Locator, Page } fr
 import type { App } from 'vue'
 
 import { OWN_VISIT } from '../../src/people/visit.ts'
+import { measureFirstScreen } from '../../src/test/e2e/first-screen.ts'
 import type { SendBody, VoiceMessage, VoiceSummary } from '../../src/voice/types.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { messageOf, NEWS, summaryOf } from './menu.samples.ts'
@@ -1546,6 +1547,19 @@ describe.each(engines)('$name', ({ name, launch }) => {
   })
 
   if (name === 'chromium') {
+    /* The fixture's plugin calls `seedVoice` and its pages `openVoice`, as a portal does: `?plain` is such a page without the menu. */
+    test('what a portal calls on every page does not bring the reading of voice with it', async () => {
+      context = await browser.newContext()
+      await serveApi(context, apiOf(), fixture.origin)
+      /* The first screen only: once idle, the links of the menu fetch the layout with it ahead. */
+      const { files } = await measureFirstScreen(await context.newPage(), `${fixture.origin}/transactions?plain`, 'h1')
+      const loaded = await Promise.all(
+        files.filter(({ kind }) => kind === 'js').map(async ({ url }) => (await fetch(url)).text()),
+      )
+      expect(loaded.length).toBeGreaterThan(0)
+      expect(loaded.filter((text) => text.includes('/api/voice/seen'))).toEqual([])
+    })
+
     test('the first screen gets only the menu itself', async () => {
       const weigh = async (path: string): Promise<number> => {
         await open(path)

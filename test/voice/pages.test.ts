@@ -18,8 +18,10 @@ setDefaultTimeout(120_000)
 let dir: string
 let server: ReturnType<typeof spawnServer>
 let origin: string
-/* The files of the build that hold the announcement window: none of them belongs to the first screen. */
+/* The files of the build that hold the announcement window, and those with the calls of the pages: none of them belongs to the first screen
+   of a portal that announces. */
 let windowFiles: string[]
+let callFiles: string[]
 
 beforeAll(async () => {
   dir = await installFixture({
@@ -33,6 +35,7 @@ beforeAll(async () => {
   windowFiles = names.filter((_, index) =>
     /Что нового ·|\\u0427\\u0442\\u043e \\u043d\\u043e\\u0432\\u043e\\u0433\\u043e \\xb7/u.test(texts[index]!),
   )
+  callFiles = names.filter((_, index) => texts[index]!.includes('/api/voice/inbox'))
   server = spawnServer(dir, { NUXT_TEST_MODE: '1' })
   origin = await listeningUrl(server)
 })
@@ -406,12 +409,13 @@ describe.each(engines)('$name', ({ launch }) => {
     test('a second after the first screen, once; its code is not in the first screen', async () => {
       const files: string[] = []
       expect(windowFiles.length).toBeGreaterThan(0)
+      expect(callFiles.length).toBeGreaterThan(0)
       await open('/', {}, DESK, async (opened) => {
         opened.on('request', (request) => files.push(new URL(request.url()).pathname.split('/').at(-1)!))
       })
       await page.getByRole('button', { name: 'Открыть своё окно' }).waitFor()
       await page.waitForTimeout(1500)
-      expect(files.filter((name) => windowFiles.includes(name))).toEqual([])
+      expect(files.filter((name) => windowFiles.includes(name) || callFiles.includes(name))).toEqual([])
       await context.close()
 
       await open('/', { summary: { announcement: announcement(second!) } })

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { openVoice } from '@mttzzz/nuxt-stack/voice/client'
+import { useQuery } from '@tanstack/vue-query'
 
+/* A portal's pages read through vue-query: its code is theirs, not the menu's. */
+useQuery({ queryKey: ['fixture'], queryFn: () => null, enabled: false })
 const route = useRoute()
 const TITLES: Record<string, string> = {
   '/': 'Главная',
