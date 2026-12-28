@@ -46,8 +46,14 @@ const LOG_WINDOW_MS = 10 * 60_000
 
 const log = sql.raw(LOG)
 const reader = sql.raw(READER)
-const unseenBy = (cursor: ReturnType<typeof sql>) =>
-  sql`tx >= pg_snapshot_xmin(${cursor}) and not pg_visible_in_snapshot(tx, ${cursor})`
+/* What `cursor` does not see: a transaction that began after it, or was open in it, never both. Two ranges of the index and not
+   `pg_visible_in_snapshot` from `xmin` on: a transaction that stays open anywhere on the server holds `xmin`, and every look would go through
+   all that was written since. */
+const unseenBy = (cursor: ReturnType<typeof sql>) => sql`(
+  select tx, tab, rows from ${log} where tx >= pg_snapshot_xmax(${cursor})
+  union all
+  select tx, tab, rows from ${log} where tx = any(array(select pg_snapshot_xip(${cursor})))
+) as unseen`
 
 /* One text of JSON instead of rows: a statement repeated a hundred times is one line, and the driver has nothing to interpret.
 
@@ -57,13 +63,16 @@ const linesUnseenBy = (cursor: ReturnType<typeof sql>) => sql`(
   select json_agg(json_build_array(tab, rows))::text from (
     select distinct tab, case when total <= ${sql.raw(String(PASS_MAX))} then rows end as rows from (
       select tab, rows, sum(coalesce(jsonb_array_length(rows), 1)) over (partition by tab) as total
-      from (select tab, rows from ${log} where ${unseenBy(cursor)} order by tx) as unseen
+      from (select tab, rows from ${unseenBy(cursor)} order by tx) as ordered
     ) as found
   ) as line
 )`
 
-/* A copy of the database in another server: its transactions are numbered anew, and the snapshots of the former one mean nothing. */
-const isForeign = sql`pg_snapshot_xmax(cursor) > pg_snapshot_xmax(pg_current_snapshot())`
+/* The numbers of transactions have gone back, and the snapshot means nothing. Of the cursor in the table only in a copy of the database on
+   another server: a failover that loses the last writes takes the cursor back with them. */
+const isAhead = (cursor: ReturnType<typeof sql>) =>
+  sql`coalesce(pg_snapshot_xmax(${cursor}) > pg_snapshot_xmax(pg_current_snapshot()), false)`
+const isForeign = isAhead(sql`cursor`)
 
 export type ChangesDatabase = Pick<PgAsyncDatabase<PgQueryResultHKT, AnyRelations>, 'execute' | 'transaction'>
 
@@ -87,6 +96,8 @@ export interface Changes<Name extends string = string> {
   wake: () => void
   /** Rows of the table have changed, on this very pod, whoever changed them: for what it keeps in its memory. Without ids: any row. */
   onRows: (table: Name, run: OnRows) => void
+  /** The handlers of `onRows` on this pod have run for everything committed before the call. Rejects when the database does not answer. */
+  caughtUp: () => Promise<void>
 }
 
 interface Look {
@@ -95,6 +106,10 @@ interface Look {
   isTurn: boolean
   /** Milliseconds since the last pass that told something. */
   age: number
+  /** The same of the pod's own cursor. */
+  isAhead: boolean
+  /** When the server was started: another one after a failover. */
+  server: string
   snapshot: string
   lines: string | null
 }
@@ -159,12 +174,14 @@ export function createChanges<List extends Tables>({
 
   const listeners = new Map<string, OnRows[]>()
   /* The cursor of `onRows`: what this very pod has seen. */
-  let seen: { snapshot: string; at: number } | undefined
+  let seen: { snapshot: string; server: string; at: number } | undefined
 
-  function tellPod({ snapshot, lines }: Look): void {
-    const isLost = seen === undefined || performance.now() - seen.at > TURN_MS
+  /* After a failover the cursor in the memory may be ahead of the database, and not for long: once the new server has given as many numbers
+     as were lost, only its start tells that they are other transactions. */
+  function tellPod({ snapshot, server, isAhead: isBeyond, lines }: Look): void {
+    const isLost = seen?.server !== server || isBeyond || performance.now() - seen.at > TURN_MS
     const changed = isLost ? undefined : idsByTable(tables, parse(lines))
-    seen = { snapshot, at: performance.now() }
+    seen = { snapshot, server, at: performance.now() }
     for (const [name, handlers] of listeners) {
       if (changed?.has(name) === false) continue
       for (const handler of handlers) {
@@ -178,19 +195,36 @@ export function createChanges<List extends Tables>({
   }
 
   /* The one query of an idle pod. */
-  const look = () => {
+  async function look(): Promise<Look> {
     const own = sql`${listeners.size > 0 ? (seen?.snapshot ?? null) : null}::text::pg_snapshot`
-    return rowOf<Look>(
+    const found = await rowOf<Look>(
       db.execute(sql`
-        select (select true from ${log} where ${unseenBy(sql`cursor`)} order by tx limit 1) is not null as "isNew",
+        select (select true from ${unseenBy(sql`cursor`)} order by tx limit 1) is not null as "isNew",
           saved_at < now() - ${SAVE}::interval or ${isForeign} as "isDue",
           turned_at < now() - ${TURN}::interval as "isTurn",
           (extract(epoch from now() - saved_at) * 1000)::float8 as age,
+          ${isAhead(own)} as "isAhead", pg_postmaster_start_time()::text as server,
           pg_current_snapshot()::text as snapshot,
           ${linesUnseenBy(own)} as lines
         from ${reader} limit 1`),
     )
+    if (found === undefined) throw new Error(`${READER} is empty`)
+    if (listeners.size > 0) tellPod(found)
+    return found
   }
+
+  /* One look after another, or an older one would take the cursor of `onRows` back. Whoever asks while one is under way shares the next. */
+  let last: Promise<Look | void> = Promise.resolve()
+  let coming: Promise<Look> | undefined
+  const lookAnew = (): Promise<Look> =>
+    (coming ??= last
+      .catch(() => {})
+      .then(() => {
+        coming = undefined
+        const own = look()
+        last = own
+        return own
+      }))
 
   /* What was told by the turn before is deleted. While the gate is silent the cursor stands still and the log would grow without an end: what
      has come by now then goes at the next turn, told or not, everybody will be asked to read again. One pod does it, the rest pass by. */
@@ -251,9 +285,7 @@ export function createChanges<List extends Tables>({
 
   /** One look and what it asks for; answers how long to wait before the next one, and whether a write may cut that short. */
   async function round(): Promise<{ ms: number; isFirm?: boolean }> {
-    const found = await look()
-    if (found === undefined) throw new Error(`${READER} is empty`)
-    if (listeners.size > 0) tellPod(found)
+    const found = await lookAnew()
     if (found.isTurn) await turn()
     if (!found.isNew && !found.isDue) return { ms: POLL_MS }
     if (found.age < PACE_MS) return { ms: PACE_MS - found.age, isFirm: true }
@@ -325,6 +357,9 @@ export function createChanges<List extends Tables>({
     wake,
     onRows(table, handler) {
       listeners.set(table, [...(listeners.get(table) ?? []), handler])
+    },
+    async caughtUp() {
+      if (listeners.size > 0) await lookAnew()
     },
   }
 }

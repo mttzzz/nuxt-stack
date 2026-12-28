@@ -295,6 +295,106 @@ describe('the pod itself', () => {
   })
 })
 
+describe('a place in the log', () => {
+  /** A pod whose first look is answered as another server would have answered it, before a failover that has lost its last writes. */
+  function survivor(former: { ahead: number; server?: string }) {
+    const client = postgres(database.url, { max: 3, prepare: false, onnotice: () => {} })
+    const db = drizzle({ client })
+    let isFirst = true
+    const changes: Changes = createChanges<Tables>({
+      tables,
+      publish: take,
+      db: {
+        transaction: db.transaction.bind(db),
+        execute: (async (query: Parameters<typeof db.execute>[0]) => {
+          const answer = await db.execute<{ snapshot?: string; server?: string }>(query)
+          const [row] = answer
+          if (isFirst && row?.snapshot !== undefined) {
+            isFirst = false
+            const beyond = String(BigInt(row.snapshot.split(':')[1]!) + BigInt(former.ahead))
+            Object.assign(row, { snapshot: `${beyond}:${beyond}:` }, former.server && { server: former.server })
+          }
+          return answer
+        }) as typeof db.execute,
+      },
+    })
+    pods.push({ changes, client })
+    const heard: (readonly string[] | undefined)[] = []
+    changes.onRows('claims', (ids) => heard.push(ids))
+    return { changes, heard }
+  }
+
+  test('a failover has lost the last writes: what the pod keeps is dropped whole, and it hears of the later ones', async () => {
+    const { changes, heard } = survivor({ ahead: 1_000_000 })
+    await changes.caughtUp()
+    await other`insert into claims (id, partner_id) values (1, 1)`
+    await changes.caughtUp()
+    await other`insert into claims (id, partner_id) values (2, 1)`
+    await changes.caughtUp()
+    expect(heard).toEqual([undefined, undefined, ['2']])
+  })
+
+  test('the new server has given more numbers than were lost before the pod is back', async () => {
+    const { changes, heard } = survivor({ ahead: 5, server: '2020-01-01 00:00:00+00' })
+    await changes.caughtUp()
+    for (let id = 1; id <= 20; id += 1) await other`insert into claims (id, partner_id) values (${id}, 1)`
+    await changes.caughtUp()
+    await other`insert into claims (id, partner_id) values (21, 1)`
+    await changes.caughtUp()
+    expect(heard).toEqual([undefined, undefined, ['21']])
+  })
+
+  test('`caughtUp`: whatever was committed before the call has been heard, by all who ask at once in two looks', async () => {
+    const changes = pod()
+    const heard = new Set<string>()
+    changes.onRows('claims', (ids) => {
+      for (const id of ids ?? []) heard.add(id)
+    })
+    await changes.caughtUp()
+    for (let id = 1; id <= 30; id += 1) {
+      await other`insert into claims (id, partner_id) values (${id}, 1)`
+      await changes.caughtUp()
+      expect(heard.has(String(id))).toBe(true)
+    }
+    await Bun.sleep(400)
+    queries = 0
+    await Promise.all(Array.from({ length: 100 }, () => changes.caughtUp()))
+    expect(queries).toBeLessThanOrEqual(3)
+  })
+
+  test('a transaction left open on the server does not make every look go through what was told since', async () => {
+    const isFree = Promise.withResolvers<void>()
+    const open = Promise.withResolvers<void>()
+    const foreign = neighbour.client.begin(async (tx) => {
+      await tx`select pg_current_xact_id()`
+      open.resolve()
+      await isFree.promise
+    })
+    await open.promise
+    try {
+      /* Each line in a transaction of its own, as writes are. */
+      await database.client.unsafe(`do $$ begin for i in 1..5000 loop
+        insert into nuxt_stack_realtime.log (tab, rows) values ('claims', '[{"id": 1, "partnerId": 1}]'); commit; end loop; end $$`)
+      const changes = pod()
+      changes.onRows('claims', () => {})
+      await hears(1)
+      const passed = async (): Promise<number> => {
+        /* A connection tells its counts once a second at most. */
+        await Bun.sleep(1500)
+        const [row] =
+          await other`select idx_tup_read::int as n from pg_stat_user_indexes where schemaname = 'nuxt_stack_realtime' and relname = 'log'`
+        return row.n
+      }
+      const before = await passed()
+      await Bun.sleep(1500)
+      expect((await passed()) - before).toBeLessThan(5000)
+    } finally {
+      isFree.resolve()
+      await foreign
+    }
+  })
+})
+
 describe('what one pass says', () => {
   const rows = (count: number, partner = (_: number): number => 7) =>
     Array.from({ length: count }, (_, id) => ({ id, partnerId: partner(id) }))
