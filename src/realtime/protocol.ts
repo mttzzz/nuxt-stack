@@ -68,7 +68,7 @@ export interface Position {
 }
 
 /* THE GATE. `POST <gate>/v1/<call>` with `authorization: Bearer <key of the portal>`. A refusal is a status (401, 403, 413,
-   422) with `{ message }`, and is never worth repeating; 5xx and silence are. */
+   422, 429 with `retry-after`) with `{ message }`, and is never worth repeating; 5xx and silence are. */
 export interface GateCalls {
   publish: {
     body: {
