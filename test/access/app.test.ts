@@ -227,7 +227,7 @@ describe('сервер', () => {
     expect(events[0]?.user).toMatchObject({ id: person.id, email: person.email, username: person.name })
   })
 
-  test('база пропала: 503 с Retry-After и одно предупреждение на все запросы; вернулась — работает без перезапуска', async () => {
+  test('база пропала: 503 с Retry-After, первую минуту без событий; вернулась — работает без перезапуска', async () => {
     const own = await startOwn()
     const person = await signUp({ permissions: ['viewReports'] })
     await own.database.cut()
@@ -242,9 +242,7 @@ describe('сервер', () => {
     expect((await send('/api/journal', person, own)).status).toBe(200)
     expect((await send('/api/reports', {}, own)).status).toBe(401)
     expect((await send('/api/auth/get-session', person, own)).status).toBe(500)
-    expect(await serverEvents(own)).toMatchObject([
-      { level: 'warning', message: expect.stringContaining('сессию не прочитать') },
-    ])
+    expect(await serverEvents(own)).toEqual([])
 
     await own.database.restore()
     await until(async () => (await send('/api/reports', person, own)).ok)

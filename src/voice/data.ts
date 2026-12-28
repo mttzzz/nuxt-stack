@@ -110,15 +110,6 @@ export const launch = (version: string): Promise<VoiceLaunch[]> =>
 export const withdraw = (id: number): Promise<VoiceLaunch[]> =>
   request<VoiceLaunch[]>(`/api/voice/announcements/${String(id)}/withdraw`, { method: 'POST', timeout: WRITE_MS })
 
-/** `true` for exactly one tab of a person: that one shows the window. */
-export const claimShown = async (id: number): Promise<boolean> =>
-  (
-    await request<{ show: boolean }>(`/api/voice/announcements/${String(id)}/shown`, {
-      method: 'POST',
-      timeout: WRITE_MS,
-    })
-  ).show
-
 /* Some rows below the last one, so that the next page is there before the person scrolls to the end. */
 const AHEAD = '600px'
 

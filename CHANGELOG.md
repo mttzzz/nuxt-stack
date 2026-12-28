@@ -1,5 +1,32 @@
 # Changes
 
+## 3.24.0
+
+Роботу: можно
+
+- **A page that names an outage itself comes back by itself.** Words from `failureText`, or `ownFailure` on the query, silence the strip, and with
+  it went the asking anew: such a page stayed with its words after the server was back, until somebody pressed a button. Now only the words
+  are silenced. Nothing to do; a detour through `isOutage` made for this may stay.
+- `/version`: a tab forgotten for days renews itself. Half a day old or more, hidden for ten minutes, with nothing typed on the page, no open
+  window, no sound, no write and nothing held, it loads the new build at a random moment within half an hour. It used to stay on the build it
+  was opened with, and no cure ever reached it. `canReload` is asked with the reason `hidden`.
+- The page inspection, a new finding «вечная перерисовка»: an animation without an end that changes anything but `transform` and `opacity`.
+  The browser draws it sixty times a second for as long as it is on the screen: a shimmer by `background-position` in a menu took a quarter
+  of a slow computer on every page. Move a veil by `transform` instead.
+- «подпись усечена» judges the words, not the box: a veil or a badge drawn over a caption is not a cut caption.
+- `/profile`: a failure that heals by itself no longer takes the focus to its tile. It goes there only from «Повторить», focused or pressed:
+  one who only read the page got a focus ring out of nowhere, and Space opened the section instead of scrolling. The same in the chat.
+- `/profile`: words of a failure given for the opened section alone no longer stay on the tile, beside the strip, once it is closed.
+- `/voice`: what a portal calls on every page (`seedVoice`, `voiceKeys`, `openVoice` of `/voice/client`) no longer brings the reading of
+  the summary and vue-query's observer into the entry chunk. A portal with `stack.voice` that seeds the summary from a plugin downloads
+  about 2 KB less (brotli) on every page, the sign-in page among them.
+- `/voice/announcement`: a layout that announces no longer takes the calls of the feed, the inbox and the launches with it, about 2 KB less on every page with the menu.
+- The sign-in form: the light over the name is moved by the graphics card. It looks the same (compared frame by frame) and no longer has the
+  letters drawn sixty times a second: 13 % of a slow computer before, under 1 % now.
+- `/access`: a connection closed under the reading of a session (a rollout of the pooler) is read once more, and the person gets their answer
+  instead of a 503. If that fails too, the first minute of such a break is `info` and not an event. `onReadFailure` gets `isPassing`.
+- The browser part of Sentry is silent on the server of Google that opens a person's page to read it aloud (`Google-Read-Aloud`).
+
 ## 3.23.1
 
 Роботу: можно

@@ -1,13 +1,22 @@
-/* «ЧТО НОВОГО» AND «СКАЗАТЬ, ЧТО НЕУДОБНО» IN THE TAB: the keys of the cache and what both parts of the tab share. The menu takes it into
-   the first screen, so only what the menu itself asks lives here: the calls of the panel and of the pages are in their own files. */
+/* WHAT A PORTAL AND THE PARTS IMPORT FROM THE TAB SIDE OF VOICE. No code of its own: a bundler puts a file that has any whole into the
+   chunk of whoever imports from it, and a portal imports from here on every page (a plugin that calls `seedVoice`, its own search). What
+   that takes is in `./every-page.ts`, what reads the summary in `./summary.ts`. */
 
-import { type QueryClient, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { nextTick } from 'vue'
-
-import { rememberSaid } from '../errors/said.ts'
-import { compareVersions, type NewsCard, type VoiceSummary } from './types.ts'
-
+export { answerOpenVoice, openVoice, seedVoice, voiceKeys } from './every-page.ts'
+export {
+  isNewsUnseen,
+  newsAddress,
+  newsAnchor,
+  reachableNews,
+  reachableTotal,
+  request,
+  useVoiceSeen,
+  useVoiceSummary,
+  type VoicePage,
+  voicePageOf,
+} from './summary.ts'
 export type { VoiceAttachment, VoiceSummary } from './types.ts'
+<<<<<<< HEAD
 
 /** The summary is the root: invalidating it (a live signal of the project) reads again everything of voice that is on screen. */
 export const voiceKeys = {
@@ -142,3 +151,5 @@ export function useVoiceSeen(): (version: string) => Promise<void> {
     }
   }
 }
+=======
+>>>>>>> d4344bec

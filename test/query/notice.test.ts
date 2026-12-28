@@ -455,6 +455,42 @@ describe.each(engines)('$name', ({ launch }) => {
       await strip().waitFor({ state: 'detached' })
     })
 
+    /* The page speaks, the strip is silent, and nobody presses anything: it used to stay with its words for good. */
+    test.each(['/?own', '/?known'])(
+      '%s: the page has named the failure itself, or nobody -> it comes back all the same',
+      async (path) => {
+        await open(path, say(500))
+        await pass(20_000)
+        expect(reads).toBe(1)
+        await pass(20_000)
+        expect(reads).toBe(2)
+        await pass(40_000)
+        expect(reads).toBe(2)
+        expect(await strip().count()).toBe(0)
+        answer = say(200)
+        await page.clock.runFor(40_000)
+        await page.getByText('Заказ 1').waitFor()
+        expect(reads).toBe(3)
+        await pass(10 * 60_000)
+        expect(reads).toBe(3)
+      },
+    )
+
+    test('the page has named it, the person comes back to the tab -> asked at once', async () => {
+      await open('/?own', say(500))
+      await page.getByText('Заказы не загрузились').waitFor()
+      await pass(10_000)
+      answer = say(200)
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await page.getByText('Заказ 1').waitFor()
+    })
+
+    test.each([403, 404])('a refusal on the merits (%d) is not asked about again', async (status) => {
+      await open('/?own', say(status))
+      await pass(10 * 60_000)
+      expect(reads).toBe(1)
+    })
+
     test('вкладка в фоне не спрашивает', async () => {
       await open('/', say(500))
       await strip().waitFor()

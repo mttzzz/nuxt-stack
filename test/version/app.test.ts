@@ -136,6 +136,80 @@ describe('опрос', () => {
   })
 })
 
+describe('a tab nobody has looked at', () => {
+  const HOUR = 3_600_000
+  /* The dice of the spread always fall the right way. */
+  const always = (tab: Tab): Promise<void> =>
+    tab.page.evaluate(() => {
+      Math.random = () => 0
+    })
+  /** Half a day later, hidden for a quarter of an hour and one tick more. */
+  async function forget(tab: Tab): Promise<void> {
+    await always(tab)
+    await tab.page.clock.fastForward(12 * HOUR)
+    await tab.show(false)
+    await tab.page.clock.fastForward(15 * 60_000)
+    await tab.pass(60_000)
+  }
+
+  test('half a day old, it loads the new build out of sight', async () => {
+    const tab = await open()
+    fleet.deploy('b')
+    await forget(tab)
+    await loaded(tab, 2)
+    expect(await release(tab)).toBe('b')
+  })
+
+  test('a young one, one just hidden, one in sight and one without a new build stay', async () => {
+    const [young, justHidden, inSight, current] = [await open(), await open(), await open(), await open()]
+    await forget(current)
+    /* Its question is answered before the rollout. */
+    await settle()
+    fleet.deploy('b')
+    await always(young)
+    await young.show(false)
+    await young.page.clock.fastForward(11 * HOUR)
+    await young.pass(120_000)
+    await always(justHidden)
+    await justHidden.page.clock.fastForward(12 * HOUR)
+    await justHidden.show(false)
+    await justHidden.pass(5 * 60_000)
+    await always(inSight)
+    await inSight.page.clock.fastForward(13 * HOUR)
+    await inSight.pass(120_000)
+    await settle()
+    for (const tab of [young, justHidden, inSight, current]) expect(tab.documents).toEqual(['/'])
+  })
+
+  test('something typed, an open window, a refusal of the project: it stays', async () => {
+    const [typed, opened, refused] = [await open(), await open(), await open()]
+    await typed.page.locator('input').first().fill('Черновик')
+    await opened.page.evaluate(() =>
+      document.body.append(Object.assign(document.createElement('div'), { role: 'dialog' })),
+    )
+    /* What was ticked belongs to the former page: on this one only `canReload` stands in the way. */
+    await refused.page.getByTestId('busy').check()
+    await refused.click('/about')
+    await refused.see('about')
+    fleet.deploy('b')
+    for (const tab of [typed, opened, refused]) await forget(tab)
+    await settle()
+    for (const tab of [typed, opened, refused]) expect(tab.documents).toEqual(['/'])
+    expect(refused.reports).toContain('asked:hidden')
+  })
+
+  test('woken without a network it does not load: the page would be lost', async () => {
+    const tab = await open()
+    await learn(tab)
+    await tab.page.route(tab.page.url(), (route) =>
+      route.request().method() === 'HEAD' ? route.abort('internetdisconnected') : route.fallback(),
+    )
+    await forget(tab)
+    await settle()
+    expect(tab.documents).toEqual(['/'])
+  })
+})
+
 /** Which pages of this kind were rendered, in order and in which build. */
 const setups = (tab: Tab, page: string) => tab.reports.filter((event) => event.startsWith(`${page}-setup`))
 

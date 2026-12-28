@@ -99,6 +99,33 @@ export const isWaiting = (client: QueryClient): boolean =>
     .some((query) => query.isActive() && isUnanswered(query) && isExpected(query)) ||
     [...directReads].some((read) => read.asking?.() !== undefined))
 
+const isEnabled = (query: Query): boolean =>
+  query.observers.some(
+    ({ options: { enabled } }) => (typeof enabled === 'function' ? enabled(query) : enabled) !== false,
+  )
+
+/**
+ * Reads on the screen that an outage has left without an answer, whoever has named it: the strip, the page in its own words or nobody
+ * (`ownFailure`). They come back by themselves all the same. `before`: the previous answer; a read being tried anew stays in it.
+ */
+export function failedReads(client: QueryClient, before: ReadonlySet<Query | DirectRead>): Set<Query | DirectRead> {
+  const isOutage = judges.get(client)
+  if (isOutage === undefined) return new Set()
+  const queries = client
+    .getQueryCache()
+    .getAll()
+    .filter((query) => {
+      if (!query.isActive() || !isEnabled(query)) return false
+      const { status, error, fetchStatus } = query.state
+      return status === 'error' ? isOutage(error) : before.has(query) && status === 'pending' && fetchStatus !== 'idle'
+    })
+  const reads = [...directReads].filter((read) => {
+    const error = read.error()
+    return error === undefined ? before.has(read) && read.asking?.() !== undefined : isOutage(error)
+  })
+  return new Set([...queries, ...reads])
+}
+
 /** `before`: what has already been said. */
 export function readTrouble(client: QueryClient, before?: ReadTrouble): ReadTrouble | undefined {
   const isOutage = judges.get(client)

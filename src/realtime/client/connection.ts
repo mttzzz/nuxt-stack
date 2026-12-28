@@ -23,7 +23,7 @@ const logger = createLogger('realtime')
 
 const RECONNECT_MS = { min: 1000, max: 30_000 }
 /* On a slow phone: the name, TLS, the handshake and the first answer with all that was missed. */
-const CONNECT_MS = 15_000
+const CONNECT_MS = 20_000
 /* A live server answers in one round trip; a slow link is known by how long it took to connect. */
 const PROBE_MS = { min: 5000, max: 15_000 }
 const PASS_MS = 10_000

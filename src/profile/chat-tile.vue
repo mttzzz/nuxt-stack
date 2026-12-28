@@ -53,9 +53,7 @@ const LOST = { text: 'Не получается загрузить перепи�
 const { failure, isRetrying, retry } = useRetry({
   failure: () => (isLost.value ? LOST : undefined),
   isWaiting: () => messages.isPending.value && !isLost.value,
-  onCured() {
-    if (document.activeElement === document.body) opener.value?.focus({ preventScroll: true })
-  },
+  focus: { from: useTemplateRef<HTMLElement>('lost'), to: opener },
 })
 
 const lines = computed(() =>
@@ -119,6 +117,7 @@ const name = computed(() => (unread.value > 0 ? `${title}: открыть, но�
     >
       <div
         v-if="failure"
+        ref="lost"
         class="flex flex-col items-start gap-3 self-stretch"
       >
         <p

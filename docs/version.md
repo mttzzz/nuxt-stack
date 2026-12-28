@@ -42,6 +42,9 @@ useNewVersion({
 - If rendering breaks (setup, render, a component update or load) while there is a new build, the page reloads, once per build and only if
   `useNewVersion` has been called. After such an error the pods are checked immediately, even if a poll has just run. An error from an event handler, a `watch` or a hook, and a request failure (`describeFailure(error).kind` is not `bug`), do not
   reload the page: `notify` remains. The same goes for an error that `<NuxtErrorBoundary>` showed as a block: what was typed next to it stays intact.
+- A tab half a day old or more that has been hidden for ten minutes loads the new build by itself, at a random moment within half an hour. It
+  stays if something was typed on the page, a window is open, a sound is playing, a write is on its way, `holds` or `canReload('hidden')` say no,
+  or the pods do not answer. So it happens twice a day at most, however often you roll out.
 - `await whenBuildChecked()` is `'current'` or `'outdated'`, a fresh answer for code that gets data from the server bypassing requests (a socket). If
   `latest.json` names a different build but all pods answer with the tab's build (the rollout was rolled back), it is `'current'`.
 

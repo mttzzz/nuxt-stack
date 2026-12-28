@@ -79,6 +79,12 @@ export const DEFECTS: Record<string, Defect> = {
       <p>Карточка клиента</p>
     </main>`,
   },
+  '/endless-repaint': {
+    rule: 'вечная перерисовка',
+    html: `<main><style>@keyframes shimmer{from{background-position:0}to{background-position:200px}}</style>
+      <h1>Ответ помощника</h1>
+      <p style="background:linear-gradient(90deg,#fff,#eee);animation:shimmer 2s linear infinite">Собираю отчёт за месяц</p></main>`,
+  },
   '/chart-label': {
     rule: 'текст обрезан',
     html: `<main><h1>Выручка по месяцам</h1><svg width="300" height="80"><text x="20" y="40" text-anchor="end">200 тыс.</text></svg></main>`,
@@ -275,6 +281,12 @@ export const CORRECT: Record<string, string> = {
   /* A two-line caption at any width is intentional. */
   '/ok-caption': '<main><h1>Быстрые действия</h1><button style="width:110px;height:60px">Новый заказ</button></main>',
   /* Shortened, and the whole of it is in a tooltip of Nuxt UI. */
+  /* A veil that runs over the words is wider than they are. */
+  '/ok-veiled-caption': `<main><style>.veil::after{content:'';position:absolute;inset:0;width:200%;animation:veil 2s linear infinite}@keyframes veil{to{transform:translateX(50%)}}</style>
+    <h1 class="veil" style="position:relative;width:200px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Новый заказ</h1></main>`,
+  /* The width is named in the animation and does not change. */
+  '/ok-endless': `<main><style>@keyframes run{0%,to{width:50%}0%{transform:translateX(-100%)}to{transform:translateX(200%)}}</style>
+    <h1>Отправка файлов</h1><div style="overflow:hidden;width:200px"><div style="height:4px;background:#36c;animation:run 2s linear infinite"></div></div></main>`,
   '/ok-tooltip-caption': `<main><h1>Заказы</h1><button data-state="closed" data-grace-area-trigger style="width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Отправить заказ на склад</button></main>`,
   /* A line of the field is kept free for the button. */
   '/ok-button-under-text': `<main>

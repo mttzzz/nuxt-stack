@@ -12,7 +12,7 @@ import { BLOCKED_CHUNK_TITLES } from '../runtime/utils/chunk-report.ts'
 
    The application uses the same sending for errors that happened before the SDK arrived
    (runtime/plugin.client.ts): `__nuxtStackSentry`. If it is absent, the document is silent
-   (test stand, disabled route) or the SDK is already in place.
+   (test stand, disabled route, a robot) or the SDK is already in place.
 
    Strings longer than 5000 characters are truncated: the browser would not send an envelope heavier
    than 64 KB at all. The same 64 KB are the limit for all background requests in flight together,
@@ -43,6 +43,9 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
   const config = {
     ...options,
     localHosts: LOCAL_HOSTS,
+    /* A server of Google opens the page a person listens to in Chrome on Android, without their session and with a renderer that refuses
+       service workers. `navigator.webdriver` is no such sign: tests of a project look at what a driven browser reports. */
+    robot: 'Google-Read-Aloud',
     sdk: { name: 'nuxt-stack.early-beacon', version },
     /* Watchdog report fields that are searched by: they are also sent as tags. */
     loadTags: [
@@ -75,7 +78,11 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
   function matches(source) {
     return new RegExp(source).test(loc.pathname);
   }
-  if (c.localHosts.indexOf(loc.hostname) !== -1 || c.disabledRoutes.some(matches)) {
+  if (
+    c.localHosts.indexOf(loc.hostname) !== -1 ||
+    c.disabledRoutes.some(matches) ||
+    w.navigator.userAgent.indexOf(c.robot) !== -1
+  ) {
     return;
   }
   function cut(text, max) {

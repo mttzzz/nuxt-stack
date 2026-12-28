@@ -22,7 +22,11 @@ type SendBeacon = (url: string, body: string) => boolean
 /* The script runs in a separate global that has only `window`: access to anything else is a ReferenceError, not someone else's value. */
 function open(
   options: Partial<EarlyBeaconOptions> = {},
-  { page = PAGE, sendBeacon = () => true }: { page?: string; sendBeacon?: SendBeacon | null } = {},
+  {
+    page = PAGE,
+    sendBeacon = () => true,
+    userAgent = 'Старый браузер',
+  }: { page?: string; sendBeacon?: SendBeacon | null; userAgent?: string } = {},
 ) {
   const listeners = new Map<string, (event: { detail: unknown }) => void>()
   const beacon = mock(sendBeacon ?? (() => true))
@@ -32,7 +36,7 @@ function open(
   const { href, hostname, pathname } = new URL(page)
   const window: Pick<Window, '__nuxtStackSentry'> & Record<string, unknown> = {
     location: { href, hostname, pathname },
-    navigator: { userAgent: 'Старый браузер', sendBeacon: sendBeacon === null ? undefined : beacon },
+    navigator: { userAgent, sendBeacon: sendBeacon === null ? undefined : beacon },
     crypto,
     fetch: fetchMock,
     addEventListener: (type: string, listener: (event: { detail: unknown }) => void) => listeners.set(type, listener),
@@ -227,6 +231,20 @@ describe('где скрипт молчит', () => {
     tab.chunk(UNSUPPORTED)
     tab.timeout(LOAD_TIMEOUT)
     expect(tab.events()).toEqual([])
+  })
+
+  test('the server of Google that reads a page aloud, and not the phone it reads for', () => {
+    const phone =
+      'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36'
+    const [robot, person] = [`${phone} (compatible; Google-Read-Aloud)`, phone].map((userAgent) =>
+      open({}, { userAgent }),
+    )
+    robot!.chunk(UNSUPPORTED)
+    person!.chunk(UNSUPPORTED)
+
+    expect([robot!.events().length, person!.events().length]).toEqual([0, 1])
+    /* The application takes a document without a sender for a silent one, and does not load the SDK. */
+    expect(robot!.window.__nuxtStackSentry).toBeUndefined()
   })
 
   test('отключённый маршрут — и только он', () => {
