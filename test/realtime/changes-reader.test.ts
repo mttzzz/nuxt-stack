@@ -294,14 +294,19 @@ describe('the log', () => {
     pod()
     await other`insert into claims (id, partner_id) values (1, 1)`
     await until('told', async () => (idsTold().includes('1') ? true : undefined))
-    const seen = new Set<number>()
-    await database.client`drop trigger refuse on nuxt_stack_realtime.log`
-    await until('cleaned', async () => {
-      const left = await lines()
-      seen.add(left)
-      return left < 20 ? true : undefined
-    })
-    expect([...seen].filter((left) => left > 20 && left < 49_000).length).toBeGreaterThan(0)
+    /* How many rows each statement deletes. */
+    await database.client.unsafe(`
+      drop trigger refuse on nuxt_stack_realtime.log;
+      create table nuxt_stack_realtime.portions (rows int);
+      create function nuxt_stack_realtime.note() returns trigger language plpgsql as
+        'begin insert into nuxt_stack_realtime.portions select count(*) from gone; return null; end';
+      create trigger note after delete on nuxt_stack_realtime.log referencing old table as gone
+        for each statement execute function nuxt_stack_realtime.note()`)
+    await until('cleaned', async () => ((await lines()) < 20 ? true : undefined))
+    const portions = await database.client<
+      { rows: number }[]
+    >`select rows from nuxt_stack_realtime.portions where rows > 0`
+    expect(portions.map(({ rows }) => rows)).toEqual([20_000, 20_000, 10_000])
   })
 
   test('the part is taken out by one command, and nothing of it is left on the tables', async () => {

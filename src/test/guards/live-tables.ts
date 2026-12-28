@@ -1,6 +1,6 @@
 import { at, type Checkout } from './checkout.ts'
-import { defineGuard } from './guard.ts'
-import { findCalls, lineOf, valueEnd } from './source.ts'
+import { defineGuard, type Exceptions, staleExceptions } from './guard.ts'
+import { closing, findCalls, lineOf, valueEnd } from './source.ts'
 
 /* `export const claims = pgTable(…)`, `snakeCase.table(…)`, `schema.table(…)`. */
 const TABLE = /\bconst\s+(?<name>[\w$]+)\s*=\s*(?:pgTable|[\w$]+\.table)\s*\(/gu
@@ -9,8 +9,8 @@ interface Entry {
   place: string
   /** The table inside `watch(…)`; without it there is a sentence. */
   watched: string | undefined
-  /** What stands instead of `watch(…)`, without its quotes. */
-  sentence: string
+  /** The code of the entry: `watch(…)`, or the sentence without its quotes. */
+  value: string
 }
 
 /* Entries of `defineTables({ … })`, by name. What is not written out, `...others`, has no name and is not found. */
@@ -28,9 +28,11 @@ function entriesOf(project: Checkout): Map<string, Entry> | undefined {
         if (name !== undefined) {
           const watched = /:\s*watch\s*\(\s*(?<table>[\w$.]+)/u.exec(text)?.groups?.table
           const offset = start + text.indexOf(`${quote}${name}`)
-          const value = text.slice(text.indexOf(':') + 1).trim()
-          const sentence = value.replace(/^(?<quote>["'`])(?<said>.*)\k<quote>$/su, '$<said>')
-          entries.set(name, { place: `${file}:${String(lineOf(source.code, offset))}`, watched, sentence })
+          const value = text
+            .slice(text.indexOf(':') + 1)
+            .trim()
+            .replace(/^(?<quote>["'`])(?<said>.*)\k<quote>$/su, '$<said>')
+          entries.set(name, { place: `${file}:${String(lineOf(source.code, offset))}`, watched, value })
         }
         start = end + 1
       }
@@ -47,43 +49,119 @@ export function declaredTables(project: Checkout): Map<string, 'watched' | 'name
   )
 }
 
+interface Table {
+  place: string
+  /** The code between the brackets of `pgTable(…)`. */
+  text: string
+}
+
+const tablesOf = (project: Checkout): Map<string, Table> =>
+  new Map(
+    project.files('server/**/*.ts').flatMap((file) => {
+      const source = project.source(file)
+      return [...source.bare.matchAll(TABLE)].map((found): [string, Table] => {
+        const open = found.index + found[0].length
+        const place = `${file}:${String(lineOf(source.code, found.index))}`
+        return [found.groups?.name ?? '', { place, text: source.code.slice(open, closing(source.bare, open - 1)) }]
+      })
+    }),
+  )
+
 /* `pgTable('claim_files', …)`: the name the database has. */
 const DB_NAME = /^\s*(?<quote>["'`])(?<db>[\w$-]+)\k<quote>/u
 
 /** The tables the list says nobody hears of: the name in the database → the sentence. */
 export function excusedTables(project: Checkout): Map<string, string> {
-  const names = new Map(
-    project.files('server/**/*.ts').flatMap((file) => {
-      const { bare, code } = project.source(file)
-      return [...bare.matchAll(TABLE)].map((found): [string, string | undefined] => [
-        found.groups!.name!,
-        DB_NAME.exec(code.slice(found.index + found[0].length))?.groups?.db,
-      ])
-    }),
-  )
+  const tables = tablesOf(project)
   return new Map(
     [...(entriesOf(project) ?? [])]
       .filter(([, { watched }]) => watched === undefined)
-      .map(([name, { sentence }]) => [names.get(name) ?? name, sentence]),
+      .map(([name, { value }]) => [DB_NAME.exec(tables.get(name)?.text ?? '')?.groups?.db ?? name, value]),
   )
 }
 
-const tablesOf = (project: Checkout): Map<string, string> =>
-  new Map(
-    project.files('server/**/*.ts').flatMap((file) => {
-      const source = project.source(file)
-      return [...source.bare.matchAll(TABLE)].map(({ groups, index }): [string, string] => [
-        groups?.name ?? '',
-        `${file}:${String(lineOf(source.code, index))}`,
-      ])
+/* `syncedAt: timestamp('synced_at')`, `lastSeenAt: timestamp()`: what a program notes of its own work. */
+const COLUMN = /(?<![\w$.])(?<key>[\w$]+)\s*:\s*[\w$.]+\(\s*(?:["'](?<name>\w+)["'])?/gu
+const STAMP = /(?:^|_)(?:synced|checked|seen)_at$/u
+const snake = (key: string): string => key.replaceAll(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`)
+
+const stampsOf = ({ text }: Table): string[] =>
+  [...text.matchAll(COLUMN)].flatMap(({ groups }) => {
+    const { key = '', name = snake(key) } = groups ?? {}
+    return STAMP.test(name) || STAMP.test(snake(key)) ? [key] : []
+  })
+
+const noiseOf = ({ value }: Entry): string => /\bnoise\s*:\s*\[(?<list>[^\]]*)\]/u.exec(value)?.groups?.list ?? ''
+
+/** Stamps of the watched tables that are not named as noise, `orders.syncedAt`, with the place of the entry. */
+function loudStamps(project: Checkout): Map<string, string> {
+  const tables = tablesOf(project)
+  return new Map(
+    [...(entriesOf(project) ?? [])].flatMap(([name, entry]) => {
+      const table = tables.get(name)
+      if (entry.watched === undefined || table === undefined) return []
+      const noise = noiseOf(entry)
+      return stampsOf(table)
+        .filter((key) => !new RegExp(String.raw`["']${key}["']`, 'u').test(noise))
+        .map((key): [string, string] => [`${name}.${key}`, entry.place])
     }),
   )
+}
+
+/* `tx.delete(orders)` and further on `tx.insert(orders)` in one function. */
+const REWRITE = /\.\s*(?<what>delete|insert)\s*\(\s*(?<table>[\w$]+)/gu
+
+/* `if (…)` and the like open a block of the same function. */
+const BLOCK = /\b(?:if|for|for\s+await|while|switch|catch)\s*\([^{}]*\)\s*$/u
+const FUNCTION = /(?:=>|\))\s*(?::[^{};=]*)?$/u
+
+/** Where the body of the innermost function around `offset` opens. */
+function functionAround(bare: string, offset: number): number {
+  for (let depth = 0, index = offset; index >= 0; index -= 1) {
+    if (bare[index] === '}') depth += 1
+    else if (bare[index] === '{') {
+      if (depth > 0) depth -= 1
+      else {
+        const before = bare.slice(Math.max(0, index - 200), index)
+        if (FUNCTION.test(before) && !BLOCK.test(before)) return index
+      }
+    }
+  }
+  return 0
+}
+
+/** Watched tables that one function empties and fills again: `orders`, with the places. */
+function rewritten(project: Checkout): Map<string, string[]> {
+  const watched = new Set([...(entriesOf(project) ?? [])].flatMap(([name, entry]) => (entry.watched ? [name] : [])))
+  const found = new Map<string, string[]>()
+  if (watched.size === 0) return found
+  for (const file of project.files('server/**/*.ts')) {
+    const { bare, code } = project.source(file)
+    const deleted = new Set<string>()
+    for (const { index, groups } of bare.matchAll(REWRITE)) {
+      const { what, table = '' } = groups ?? {}
+      if (!watched.has(table)) continue
+      const own = `${table} ${String(functionAround(bare, index))}`
+      if (what === 'delete') deleted.add(own)
+      else if (deleted.delete(own))
+        found.set(table, [...(found.get(table) ?? []), `${file}:${String(lineOf(code, index))}`])
+    }
+  }
+  return found
+}
+
+export interface LiveTablesOptions {
+  /** Stamps a page shows, so that a change of them is a change, and why: `{ 'orders.checkedAt': 'the list says how old the answer is' }`. */
+  shown?: Exceptions
+  /** Tables that are emptied and filled again on purpose, and why. */
+  rewritten?: Exceptions
+}
 
 /**
  * Every table is live, or somebody has said why not. A new table that is in no list changes in silence: its pages show the old rows until they
  * are reloaded, and nothing fails.
  */
-export const liveTablesGuard = defineGuard('Live tables', (project) => ({
+export const liveTablesGuard = defineGuard('Live tables', (project, options: LiveTablesOptions = {}) => ({
   async 'every table is watched, or a sentence says why not'() {
     const entries = entriesOf(project)
     if (entries === undefined) {
@@ -95,7 +173,7 @@ export const liveTablesGuard = defineGuard('Live tables', (project) => ({
     return [...tablesOf(project)]
       .filter(([name]) => !entries.has(name))
       .map(
-        ([name, place]) =>
+        ([name, { place }]) =>
           `${place}: ${name} is not in defineTables: watch(${name}, …), or a sentence why nobody hears of it`,
       )
   },
@@ -106,5 +184,35 @@ export const liveTablesGuard = defineGuard('Live tables', (project) => ({
       const table = watched?.split('.').at(-1)
       return table === undefined || table === name ? [] : [`${place}: ${name} watches ${table}: one word for both`]
     })
+  },
+  /* A sync that rewrites equal rows with a new stamp tells everybody of all of them. Not silent by itself: a page may show it. */
+  'a stamp of a program is noise, or a page shows it'() {
+    const { shown = {} } = options
+    const stamps = loudStamps(project)
+    return [
+      ...[...stamps]
+        .filter(([name]) => !(name in shown))
+        .map(
+          ([name, place]) =>
+            `${place}: ${name} reads like a stamp of a program, and every new one is told as a change: watch(…, { noise: ['${name.split('.')[1]!}'] }), or liveTables: { shown: { '${name}': 'where it is seen' } }`,
+        ),
+      ...staleExceptions(shown, stamps.keys()),
+    ]
+  },
+  /* Equal rows written anew cannot be told from new ones. */
+  'a watched table is not emptied to be filled again'() {
+    const { rewritten: known = {} } = options
+    const found = rewritten(project)
+    return [
+      ...[...found]
+        .filter(([name]) => !(name in known))
+        .flatMap(([name, places]) =>
+          places.map(
+            (place) =>
+              `${place}: ${name} is deleted and inserted again, which tells of every row though none has changed: delete what is gone, and insert … on conflict do update … where it is distinct`,
+          ),
+        ),
+      ...staleExceptions(known, found.keys()),
+    ]
   },
 }))

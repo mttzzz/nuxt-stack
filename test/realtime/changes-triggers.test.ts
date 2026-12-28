@@ -186,18 +186,37 @@ describe('a write never fails because of the log', () => {
     expect(warnings.at(-1)).toContain('the change is not told')
   })
 
-  test('the log is locked by somebody: a second or two, not for ever', async () => {
+  test('the log is not what the function was written for: the row is written all the same', async () => {
+    await client`alter table nuxt_stack_realtime.log rename column rows to lines`
+    await client`insert into claims (id, partner_id) values (1, 7)`
+    expect(await client`select id from claims`).toHaveLength(1)
+    expect(warnings.at(-1)).toContain('the change is not told')
+  })
+
+  test('a transaction of many statements takes one number: past 64 every reader of the server would look them up', async () => {
+    const numbers = await client.begin(async (sql) => {
+      for (let id = 1; id <= 20; id += 1) await sql`insert into claims (id, partner_id) values (${id}, 7)`
+      const [row] = await sql`
+        select subxact_count as count from pg_stat_get_backend_idset() as id, pg_stat_get_backend_subxact(id)
+        where pg_stat_get_backend_pid(id) = pg_backend_pid()`
+      return row!.count
+    })
+    expect(numbers).toBe(0)
+    expect(await told()).toHaveLength(20)
+  })
+
+  test('the log is locked by somebody: a second, not for ever', async () => {
     const locked = Promise.withResolvers<void>()
     const free = Promise.withResolvers<void>()
     const holder = database.client.begin(async (sql) => {
-      await sql`lock table nuxt_stack_realtime.log in access exclusive mode`
+      await sql`lock table nuxt_stack_realtime.log in share mode`
       locked.resolve()
       await free.promise
     })
     await locked.promise
     const startedAt = performance.now()
     await client`insert into claims (id, partner_id) values (1, 7)`
-    expect(performance.now() - startedAt).toBeLessThan(4000)
+    expect(performance.now() - startedAt).toBeLessThan(2000)
     free.resolve()
     await holder
     expect(await client`select id from claims`).toHaveLength(1)
