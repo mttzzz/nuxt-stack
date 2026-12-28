@@ -3,7 +3,8 @@
    breakdown, `?known` — announced that it will report it, `?menu` — a read next to it succeeded,
    `?quiet` — and it is unimportant, `?wrapped` — the project wraps the request error in its own,
    `?counter` — an unimportant counter that mounted later also needs the same read, `?menu=asks` — the read
-   next to it calls the server, `?fresh` — does not trust what was read earlier and waits for a new response. */
+   next to it calls the server, `?fresh` — does not trust what was read earlier and waits for a new response,
+   `?polled` — reads by a clock of its own. */
 import { createFailureText, describeFailure } from '@mttzzz/nuxt-stack/errors'
 import { useQuery } from '@tanstack/vue-query'
 
@@ -19,6 +20,7 @@ const { data, error, isFetchedAfterMount } = useQuery({
         })
       : read(signal),
   refetchOnMount: 'fresh' in route.query ? 'always' : undefined,
+  refetchInterval: 'polled' in route.query && 15_000,
   meta: { ownFailure: 'known' in route.query },
 })
 if ('counter' in route.query) {

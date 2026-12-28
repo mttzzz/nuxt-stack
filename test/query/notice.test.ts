@@ -476,6 +476,18 @@ describe.each(engines)('$name', ({ launch }) => {
       },
     )
 
+    test('a read with a clock of its own is not asked for beside it', async () => {
+      await open('/?own&polled', say(500))
+      const counts: number[] = []
+      for (let at = 0; at < 8; at += 1) {
+        await pass(15_500)
+        /* The clock is of the page, the answer is of the network. */
+        await page.waitForTimeout(50)
+        counts.push(reads)
+      }
+      expect(counts).toEqual([2, 3, 4, 5, 6, 7, 8, 9])
+    })
+
     test('the page has named it, the person comes back to the tab -> asked at once', async () => {
       await open('/?own', say(500))
       await page.getByText('Заказы не загрузились').waitFor()
