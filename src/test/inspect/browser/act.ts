@@ -1,6 +1,6 @@
 /* What the inspection uses to touch the page: find a field, read the screen, lower the keyboard. */
 
-import type { Edges, Finding, PageApi, Spot } from './api.ts'
+import type { LiveRead, Edges, Finding, PageApi, Spot } from './api.ts'
 import {
   ancestorsOf,
   elementAt,
@@ -302,7 +302,15 @@ export const leave: PageApi['leave'] = () => {
 
 interface Read {
   queryKey: readonly unknown[]
-  state: { error: unknown; fetchFailureReason: unknown }
+  queryHash: string
+  state: {
+    error: unknown
+    fetchFailureReason: unknown
+    dataUpdateCount: number
+    isInvalidated: boolean
+    fetchStatus: string
+  }
+  fetch: () => Promise<unknown>
   observers: {
     options: { enabled?: boolean | ((read: Read) => boolean); meta?: { ownFailure?: unknown; live?: unknown } }
   }[]
@@ -315,16 +323,49 @@ const queryClient = () => nuxtApp()?.vueApp?._context.provides.VUE_QUERY_CLIENT 
 const isOn = (read: Read, { options: { enabled } }: Read['observers'][number]): boolean =>
   (typeof enabled === 'function' ? enabled(read) : enabled) !== false
 
+const allReads = (): Read[] => queryClient()?.getQueryCache().getAll() ?? []
+const isOnScreen = (read: Read): boolean => read.observers.some((observer) => isOn(read, observer))
+
+/* Put there by `provideRealtime`: without it nobody would hear of the tables. */
+export const isListening: PageApi['isListening'] = () =>
+  Reflect.get(queryClient() ?? {}, Symbol.for('nuxt-stack:live')) === true
+
+export const liveReads: PageApi['liveReads'] = () =>
+  allReads().flatMap((read) => {
+    const live = read.observers.flatMap(({ options: { meta } }) =>
+      Array.isArray(meta?.live) ? (meta.live as LiveRead['live']) : [],
+    )
+    if (live.length === 0 || !isOnScreen(read)) return []
+    const { queryHash: hash, queryKey, state } = read
+    return [
+      { hash, key: JSON.stringify(queryKey), live, answers: state.dataUpdateCount, isMarked: state.isInvalidated },
+    ]
+  })
+
+export const rereadAlone: PageApi['rereadAlone'] = async (hash) => {
+  const isReading = ({ state }: Read): boolean => state.fetchStatus === 'fetching'
+  if (allReads().some(isReading)) {
+    await new Promise((done) => {
+      setTimeout(done, 20)
+    })
+    return false
+  }
+  const others = allReads().filter((read) => read.queryHash !== hash)
+  const before = others.map(({ state }) => state.dataUpdateCount)
+  /* A failure of the read is seen in its answer. */
+  await allReads()
+    .find((read) => read.queryHash === hash)
+    ?.fetch()
+    .catch(() => {})
+  return !others.some((read, index) => isReading(read) || read.state.dataUpdateCount !== before[index])
+}
+
 export const unnamedReads: PageApi['unnamedReads'] = () => {
-  const client = queryClient()
-  /* Put there by `provideRealtime`: without it nobody would hear of the tables. */
-  if (!client || Reflect.get(client, Symbol.for('nuxt-stack:live')) !== true) return []
-  return client
-    .getQueryCache()
-    .getAll()
+  if (!isListening()) return []
+  return allReads()
     .filter(
       (read) =>
-        read.observers.some((observer) => isOn(read, observer)) &&
+        isOnScreen(read) &&
         !read.observers.some(({ options: { meta } }) => meta?.live !== undefined && meta.live !== ''),
     )
     .map(({ queryKey }) => queryKey.filter((part) => typeof part === 'string').join('/'))
@@ -332,7 +373,7 @@ export const unnamedReads: PageApi['unnamedReads'] = () => {
 
 /* The mark is read the way the strip of the package reads it: someone who shows the read and has not marked it expects words. */
 export const silentReads: PageApi['silentReads'] = () => {
-  return (queryClient()?.getQueryCache().getAll() ?? []).flatMap((read) => {
+  return allReads().flatMap((read) => {
     const { request } = (read.state.error ?? read.state.fetchFailureReason ?? {}) as { request?: unknown }
     const isExpected = read.observers.some(
       (observer) => isOn(read, observer) && observer.options.meta?.ownFailure !== true,

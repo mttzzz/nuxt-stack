@@ -48,6 +48,14 @@ export interface WindowOptions {
   hasClock?: boolean
   /** The phone keyboard is fake. */
   hasKeyboard?: boolean
+  /** Connects to the live messages of the stand. Without it a change made for one page would read all the others again. */
+  isLive?: boolean
+}
+
+/** What a live window has heard of: a table, and which of its rows. */
+export interface Heard {
+  word: string
+  ids: readonly string[] | undefined
 }
 
 export interface InspectWindow {
@@ -57,6 +65,10 @@ export interface InspectWindow {
   /** Page errors, server refusals and foreign addresses since the last open. */
   complaints: { rule: string; text: string }[]
   faults: Faults
+  /** Messages about tables since the connection. */
+  heard: Heard[]
+  /** The connection to the live messages is there. */
+  isConnected: () => boolean
   open: (path: string, options?: { isReady?: boolean }) => Promise<void>
   /** Waits until the page settles. */
   ready: () => Promise<void>
@@ -82,11 +94,18 @@ export interface InspectWindow {
   close: () => Promise<void>
 }
 
+/* A line of the protocol of Centrifugo. */
+interface ServerFrame {
+  connect?: object
+  push?: { pub?: { data?: { t?: string; d?: { ids?: string[] } } } }
+}
+
 const REFUSAL = {
   status: 500,
   contentType: 'application/json',
   body: '{"error":true,"status":500,"message":"Internal Server Error"}',
 }
+const PASS = '/api/realtime/token'
 const NO_SOURCE = /^Failed to load resource:/u
 const isRead = (method: string): boolean => ['GET', 'HEAD', 'OPTIONS'].includes(method)
 /** What of the page code returns findings with an element on the page. */
@@ -118,7 +137,7 @@ export async function sessionOf(
 }
 
 export async function openWindow(browser: Browser, options: WindowOptions): Promise<InspectWindow> {
-  const { origin, foreign, device, session, photograph, theme = 'light', zone, hasClock, hasKeyboard } = options
+  const { origin, foreign, device, session, photograph, theme = 'light', zone, hasClock, hasKeyboard, isLive } = options
   const context = await browser.newContext({
     ...device,
     ...contextOptions(origin, zone),
@@ -146,6 +165,23 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     complain('сервер отказал', `${response.status()} ${response.request().method()} ${pathname}`)
   })
 
+  const heard: Heard[] = []
+  let isConnected = false
+  page.on('websocket', (socket) => {
+    if (!new URL(socket.url()).pathname.endsWith('/connection/websocket')) return
+    socket.on('framereceived', ({ payload }) => {
+      for (const line of String(payload).split('\n')) {
+        const { connect, push }: ServerFrame = JSON.parse(line)
+        if (connect) isConnected = true
+        const frame = push?.pub?.data
+        if (frame?.t !== undefined) heard.push({ word: frame.t, ids: frame.d?.ids })
+      }
+    })
+    socket.on('close', () => {
+      isConnected = false
+    })
+  })
+
   /* Both the answers of the API and the code of the page. */
   const waiting = new Set<unknown>()
   page.on('request', (request) => void waiting.add(request))
@@ -158,6 +194,8 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     const method = request.method()
     const isSession = pathname.startsWith('/api/auth/')
     if (isSession && faults.session && pathname.endsWith('/get-session')) return route.fulfill(REFUSAL)
+    /* Not a read of the page: nobody waits for it, and a portal without a gate answers so. */
+    if (pathname === PASS) return isLive ? route.continue() : route.fulfill({ status: 204 })
     asked.push(`${method} ${pathname}${search}`)
     if (!isRead(method) && faults.writes) {
       if (faults.writes === 'drop') return route.abort('internetdisconnected')
@@ -201,6 +239,8 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     asked,
     complaints,
     faults: {},
+    heard,
+    isConnected: () => isConnected,
     ready,
     isQuiet: () => waiting.size === 0,
     async moved(from) {

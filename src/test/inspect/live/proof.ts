@@ -1,0 +1,383 @@
+/* THE PROOF THAT A PAGE IS LIVE. The guards hold what is declared; here it is checked that the declared is true:
+   - the tables the server has asked for an answer are the tables its query names;
+   - a changed row of each of them reaches the tab. Most rows only flicker, changed and put back in one transaction: every trigger tells
+     of them, and nobody can see a difference. A row the tab has not heard of may be none of the person's business, so the server itself is
+     asked: the row is changed for a moment, and another answer to the same read means the person sees it and was not told. */
+
+import type { Response } from '@playwright/test'
+
+import type { TestStack } from '../../stack/index.ts'
+import { type Reads, READS_PATH, ROUTE_HEADER } from '../../stack/reads.ts'
+import type { Address } from '../addresses.ts'
+import type { Finding, LiveRead } from '../browser/api.ts'
+import { ofRequest } from '../steps/finding.ts'
+import { limits, until, within } from '../wait.ts'
+import type { InspectWindow } from '../window.ts'
+import { createRows, type Row } from './rows.ts'
+import { readTables, type Table } from './tables.ts'
+
+/* The first screen is waited for, then the SDK, the pass and the connection. */
+const CONNECT_MS = 20_000
+/* From the server's word that it has told to the frame in the tab. */
+const FRAME_MS = 400
+const MARK_MS = 2_000
+/* Other tabs of the walk touch rows, and this page reads again because of them. */
+const ALONE_MS = 5_000
+/* Rows asked about one at a time: where the messages do not name them, and where the tab has not heard. */
+const SINGLE_ROWS = 4
+const SILENT_ROWS = 3
+
+/** What a read of the page is answered with. */
+interface Answer {
+  read: LiveRead
+  routes: Set<string>
+  urls: Set<string>
+  /** Every value in the bodies. */
+  shown: Set<string>
+}
+interface Pair {
+  answer: Answer
+  table: Table
+  rows: readonly Row[]
+  isShown: boolean
+  /** Those of them that were touched so that it can be said which the tab was told of. */
+  asked: readonly Row[]
+  /** Rows the tab was told of. */
+  told: Set<Row>
+}
+
+export interface LiveReport {
+  seen: { page: string; finding: Finding }[]
+  /** Could not be checked, and why: the walk is not whole. */
+  troubles: Set<string>
+  /** Worth a look, no defect. */
+  notes: Set<string>
+}
+
+export interface LiveWalk {
+  role: string
+  addresses: readonly Address[]
+  open: () => Promise<InspectWindow>
+  pool: number
+  deadline: number
+}
+
+function collect(value: unknown, into: Set<string>): void {
+  if (typeof value === 'object' && value !== null) for (const each of Object.values(value)) collect(each, into)
+  else if (typeof value === 'string' || typeof value === 'number') into.add(String(value))
+}
+
+const wordOf = (part: LiveRead['live'][number]): string => (typeof part === 'string' ? part : part[0])
+/** The key of a query, short enough for a line. */
+const nameOf = ({ key }: LiveRead): string => (key.length > 100 ? `${key.slice(0, 100)}…` : key)
+
+/** Has the tab heard of the row, and does the read name it? */
+const isToldOf = ({ heard }: InspectWindow, { live }: LiveRead, { table: { word }, id }: Row): boolean =>
+  heard.some(
+    (message) =>
+      message.word === word &&
+      (message.ids === undefined || id === undefined || message.ids.includes(id)) &&
+      live.some((part) =>
+        typeof part === 'string' ? part === word : part[0] === word && (id === undefined || part[1] === id),
+      ),
+  )
+
+/** `undefined`: the portal has no live messages, or its stand was not built by `defineTestStack`. */
+export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
+  const askServer = async (): Promise<Reads | undefined> => {
+    const response = await fetch(`${stack.host}${READS_PATH}`)
+    const isOurs = response.ok && response.headers.get('content-type')?.includes('json') === true
+    return isOurs ? ((await response.json()) as Reads) : undefined
+  }
+  if ((await askServer().catch(() => undefined)) === undefined) return undefined
+  const { default: postgres } = await import('postgres')
+  const sql = postgres(stack.previewEnv().POSTGRES_URL!, { max: 4, onnotice: () => {} })
+  const tables = await readTables(sql)
+  const rows = createRows(sql)
+  const report: LiveReport = { seen: [], troubles: new Set(), notes: new Set() }
+  /* A read of the menu is on every page: once for each role is enough. */
+  const proven = new Set<string>()
+  let turn: Promise<unknown> = Promise.resolve()
+  /** One tab touches rows at a time: another's change must not pass for its own. */
+  function inTurn(work: () => Promise<void>): Promise<void> {
+    const mine = turn.then(work)
+    turn = mine.catch(() => {})
+    return mine
+  }
+
+  /** Reads the query again by itself: whatever is requested meanwhile is its own. */
+  async function ask(window: InspectWindow, read: LiveRead): Promise<Answer> {
+    const responses: Response[] = []
+    const take = (response: Response): void => {
+      if (response.headers()[ROUTE_HEADER] !== undefined) responses.push(response)
+    }
+    window.page.on('response', take)
+    await until(async () => {
+      responses.length = 0
+      return window.call('rereadAlone', read.hash)
+    }, ALONE_MS)
+    await until(window.isQuiet, MARK_MS)
+    window.page.off('response', take)
+    const shown = new Set<string>()
+    for (const response of responses) collect(await response.json().catch(() => undefined), shown)
+    return {
+      read,
+      routes: new Set(responses.map((response) => response.headers()[ROUTE_HEADER]!)),
+      urls: new Set(responses.map((response) => response.url())),
+      shown,
+    }
+  }
+
+  async function madeOf({ routes }: Pick<Answer, 'routes'>, asked: Reads) {
+    const words = new Map<string, string>()
+    let isKnown = true
+    for (const route of routes) {
+      for (const text of asked[route] ?? []) {
+        const { words: found, notes } = await tables.madeOf(text)
+        for (const note of notes) report.notes.add(`${route}: ${note}`)
+        if (notes.length > 0) isKnown = false
+        for (const [word, through] of found) {
+          if (tables.watched.has(word))
+            words.set(word, `${route}${through === undefined ? '' : `, функция ${through}`}`)
+        }
+      }
+    }
+    return { words, isKnown }
+  }
+
+  /** The tables the server has read against the ones the query names; answers with the named that are not read. */
+  async function compare(window: InspectWindow, page: string, answer: Answer, asked: Reads): Promise<string[]> {
+    const { read, routes } = answer
+    const named = new Set(read.live.map(wordOf))
+    const { words, isKnown } = await madeOf(answer, asked)
+    let missing = [...words.keys()].filter((word) => !named.has(word))
+    if (missing.length > 0) {
+      /* A read of somebody else at the same moment does not come twice. */
+      const again = await ask(window, read)
+      const own = await madeOf({ routes: routes.intersection(again.routes) }, asked)
+      missing = missing.filter((word) => own.words.has(word))
+    }
+    for (const word of missing) {
+      const what = `её читает ${words.get(word)!}: изменится — страница не узнает; впишите в meta.live`
+      report.seen.push({ page, finding: ofRequest('таблица не названа в live', `${word} ← ${nameOf(read)}`, what) })
+    }
+    if (words.size === 0 || !isKnown) return []
+    const idle = [...named].filter((word) => tables.watched.has(word) && !words.has(word))
+    for (const word of idle) {
+      report.notes.add(`${nameOf(read)}: названа ${word}, а ответ её не читает — лишние перечитывания`)
+    }
+    return idle
+  }
+
+  /** Touches the rows, and waits until the tab can have heard. `false`: nobody tells of changes. */
+  async function touch(window: InspectWindow, groups: readonly (readonly Row[])[], isEnough: () => boolean) {
+    window.heard.length = 0
+    const { tx, refused } = await rows.touch(groups)
+    for (const { word } of refused) report.notes.add(`${word}: ни один столбец не дал себя изменить, проверить нечем`)
+    if (tx === undefined) return true
+    if (!(await rows.isTold(tx))) {
+      report.troubles.add('живые данные: сервер стенда не рассказывает об изменениях таблиц, смотрите его журнал')
+      return false
+    }
+    await until(isEnough, FRAME_MS)
+    if (window.heard.some(({ word }) => word === '@resync') || !window.isConnected()) {
+      report.troubles.add('живые данные: связь вкладки оборвалась во время проверки')
+      return false
+    }
+    return true
+  }
+
+  async function hear(window: InspectWindow, pairs: readonly Pair[]): Promise<boolean> {
+    const note = (): boolean => {
+      for (const { answer, rows: own, told } of pairs) {
+        for (const row of own) if (isToldOf(window, answer.read, row)) told.add(row)
+      }
+      return pairs.every(({ rows: own, told }) => own.length === told.size)
+    }
+    const groups = [...Map.groupBy(pairs, ({ table }) => table).values()].map((same) => [
+      ...new Map(same.flatMap(({ rows: own }) => own.map((row) => [JSON.stringify(row.json), row] as const))).values(),
+    ])
+    if (!(await touch(window, groups, note))) return false
+    /* A message that names no rows says nothing of which of them was heard: a row of each such table at a time. */
+    const unnamed = new Set(window.heard.filter(({ ids }) => ids === undefined).map(({ word }) => word))
+    const vague = pairs.filter(({ table, rows: own }) => unnamed.has(table.word) && own.length > 1)
+    for (const pair of vague) {
+      pair.told.clear()
+      pair.asked = pair.rows.slice(0, SINGLE_ROWS)
+    }
+    const queues = Array.from(
+      Map.groupBy(vague, ({ table }) => table).values(),
+      (same) => new Map(same.flatMap(({ asked }) => asked.map((row) => [JSON.stringify(row.json), row] as const))),
+    )
+    while (queues.some(({ size }) => size > 0)) {
+      const turns = queues.flatMap((queue) => {
+        const [first] = queue
+        if (first) queue.delete(first[0])
+        return first ? [first] : []
+      })
+      const isHeard = (key: string, { answer, asked, told }: Pair): boolean => {
+        const row = asked.find(({ json }) => JSON.stringify(json) === key)
+        if (row && isToldOf(window, answer.read, row)) told.add(row)
+        return row === undefined || told.has(row)
+      }
+      const isEnough = (): boolean =>
+        turns.every(([key, { table }]) =>
+          vague.filter((pair) => pair.table === table).every((pair) => isHeard(key, pair)),
+        )
+      const single = turns.map(([, row]) => [row])
+      if (!(await touch(window, single, isEnough))) return false
+      isEnough()
+    }
+    return true
+  }
+
+  /** Rows the tab has not heard of: does the person see them? */
+  async function doubt(window: InspectWindow, page: string, pair: Pair): Promise<void> {
+    const { answer, table, asked, told, isShown } = pair
+    const silent = asked.filter((row) => !told.has(row)).slice(0, SILENT_ROWS)
+    if (silent.length === 0) return
+    const { request } = window.page.context()
+    const answers = (): Promise<string[]> =>
+      Promise.all(
+        Array.from(answer.urls, async (url) => {
+          const response = await request.get(url)
+          return response.ok() ? await response.text() : ''
+        }),
+      )
+    const before = await answers()
+    const again = await answers()
+    if (before.some((body, index) => body === '' || body !== again[index])) {
+      report.notes.add(`${nameOf(answer.read)}: ответ сам по себе каждый раз другой, о ${table.word} не судим`)
+      return
+    }
+    for (const row of silent) {
+      let where = ''
+      const { by, tx } = await rows.show(row, answer.shown, async () => {
+        const after = await answers()
+        const at = after.findIndex((body, index) => body !== '' && body !== before[index])
+        where = [...answer.urls][at] ?? ''
+        return at !== -1
+      })
+      /* The next one to touch must not hear of this. */
+      if (tx !== undefined) await rows.isTold(tx)
+      if (!by) continue
+      const which = `${table.word}${row.id === undefined ? '' : ` ${row.id}`}, ${by.what}`
+      const url = new URL(where)
+      const what = `изменилась строка ${which}: ответ ${url.pathname}${url.search} уже другой, а вкладке не сказали`
+      const key = `${table.word} ← ${nameOf(answer.read)}`
+      report.seen.push({ page, finding: ofRequest('страница не узнаёт об изменении', key, what) })
+      return
+    }
+    if (told.size === 0) {
+      const why = isShown ? 'тронутых строк' : 'строк, взятых наугад,'
+      report.notes.add(
+        `${nameOf(answer.read)}: ни одной из ${why} ${table.word} в ответе не видно, говорить о них и не надо`,
+      )
+    }
+  }
+
+  async function provePage(window: InspectWindow, { page }: Address, role: string): Promise<void> {
+    const isNew = ({ key }: LiveRead): boolean => {
+      const id = ofRequest('', `${role} ${key}`).kind
+      if (proven.has(id)) return false
+      proven.add(id)
+      return true
+    }
+    const reads = (await window.call('liveReads')).filter(isNew)
+    if (reads.length === 0) return
+    const answers: Answer[] = []
+    for (const read of reads) {
+      const answer = await ask(window, read)
+      if (answer.routes.size > 0) answers.push(answer)
+      else report.notes.add(`${nameOf(read)}: чтение не дошло до /api, из чего ответ — неизвестно`)
+    }
+    const asked = (await askServer()) ?? {}
+
+    const named: { answer: Answer; table: Table | undefined }[] = []
+    for (const answer of answers) {
+      const idle = await compare(window, page, answer, asked)
+      const words = new Set(answer.read.live.map(wordOf)).difference(new Set(idle))
+      named.push(...Array.from(words, (word) => ({ answer, table: tables.watched.get(word) })))
+    }
+    const pairs = (
+      await Promise.all(
+        named.map(async ({ answer, table }): Promise<Pair[]> => {
+          if (!table) return []
+          const found = await rows.find(table, answer.shown)
+          if (found.rows.length > 0) return [{ answer, table, ...found, asked: found.rows, told: new Set() }]
+          report.notes.add(`${table.word}: на стенде нет ни одной строки, проверить нечем`)
+          return []
+        }),
+      )
+    ).flat()
+    if (pairs.length === 0) return
+
+    await inTurn(async () => {
+      const before = new Map((await window.call('liveReads')).map((read) => [read.hash, read.answers]))
+      if (!(await hear(window, pairs))) return
+      const awaited = new Set(pairs.filter(({ told }) => told.size > 0).map(({ answer }) => answer.read.hash))
+      const deaf = async (): Promise<LiveRead[]> =>
+        (await window.call('liveReads')).filter(
+          ({ hash, answers: now, isMarked }) => awaited.has(hash) && !isMarked && now <= (before.get(hash) ?? 0),
+        )
+      await until(async () => (await deaf()).length === 0, MARK_MS)
+      for (const read of await deaf()) {
+        report.seen.push({ page, finding: ofRequest('страница услышала, но не перечитала', nameOf(read)) })
+      }
+      for (const pair of pairs) await doubt(window, page, pair)
+    })
+  }
+
+  return {
+    report,
+    async walk({ role, addresses, open, pool, deadline }: LiveWalk): Promise<void> {
+      const queue = [...addresses]
+      let isListening = false
+      async function tab(): Promise<void> {
+        const window = await open()
+        let isOpen = false
+        for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+          const { page, path } = next
+          if (Date.now() > deadline) {
+            report.troubles.add('живые данные: срок обхода вышел')
+            break
+          }
+          try {
+            await within(
+              limits.stepMs,
+              (async () => {
+                /* As a person goes from page to page: the connection stays. */
+                if (isOpen) {
+                  await window.call('push', path)
+                  await window.ready()
+                } else await window.open(path)
+                isOpen = true
+                if (window.path() !== path) return
+                isListening ||= await window.call('isListening')
+                if (!isListening || (await window.call('liveReads')).length === 0) return
+                if (!(await until(window.isConnected, CONNECT_MS)))
+                  throw new Error('вкладка не подключилась к живым сообщениям')
+                await provePage(window, next, role)
+              })(),
+            )
+          } catch (error) {
+            report.troubles.add(
+              `${page}, живые данные: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`,
+            )
+            isOpen = false
+          }
+        }
+        await within(limits.closeMs, window.close()).catch(() => {})
+      }
+      await Promise.all(Array.from({ length: Math.min(pool, addresses.length) }, tab))
+      if (!isListening && addresses.length > 0) {
+        const what = '`stack.realtime` включён, а `provideRealtime` не вызван ни на одной странице'
+        report.seen.push({
+          page: addresses[0]!.page,
+          finding: ofRequest('вкладка не слушает живые сообщения', 'provideRealtime', what),
+        })
+      }
+    },
+    close: () => sql.end({ timeout: 1 }),
+  }
+}

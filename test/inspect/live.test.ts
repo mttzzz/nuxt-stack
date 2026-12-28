@@ -1,0 +1,175 @@
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { readdirSync } from 'node:fs'
+import { mkdir, symlink } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { type Browser, chromium } from '@playwright/test'
+import postgres from 'postgres'
+
+import type { Report } from '../../src/test/inspect/findings.ts'
+import { until } from '../../src/test/inspect/wait.ts'
+import { type InspectOptions, walk } from '../../src/test/inspect/walk.ts'
+import { stackAddress } from '../../src/test/stack/address.ts'
+import { isGate, RELAY_KEY, startGate } from '../../src/test/stack/gate.ts'
+import type { TestStack } from '../../src/test/stack/index.ts'
+import { processesOf } from '../../src/test/stack/processes.ts'
+import { READS_PATH, ROUTE_HEADER } from '../../src/test/stack/reads.ts'
+import { buildFixture, installFixture, removeFixture } from '../sentry/helpers/app.ts'
+import { freePort, runCli, type Running, startCli } from '../stack/helpers/process.ts'
+
+/* A portal on its own stand, as `nuxt-stack inspect` meets it: the build, the migrator, the gate and Centrifugo are started by the stand. */
+setDefaultTimeout(300_000)
+
+const saved = { cwd: process.cwd(), dbBase: process.env.HOSTSTACK_DB_BASE }
+const dbBase = `${saved.dbBase ?? 'nuxt_stack'}_live`
+let dir: string
+let browser: Browser
+let stack: TestStack
+let sql: postgres.Sql
+let env: Record<string, string>
+let holder: Running
+
+beforeAll(async () => {
+  dir = await installFixture({
+    fixture: join(import.meta.dir, 'fixtures/live'),
+    project: ['@tanstack', 'centrifuge', 'drizzle-orm', 'postgres', 'typescript', '@types'],
+  })
+  await mkdir(join(dir, 'node_modules/.bin'))
+  await symlink(join(dir, 'node_modules/nuxt/bin/nuxt.mjs'), join(dir, 'node_modules/.bin/nuxt'))
+  await Bun.write(join(dir, '.env.test'), 'BETTER_AUTH_SECRET=dummy\n')
+  env = { HOSTSTACK_DB_BASE: dbBase, FIXTURE_PORT: String(await freePort()) }
+  holder = startCli(dir, ['test:server'], env)
+  await holder.printed('preview ready')
+  Object.assign(process.env, env)
+  process.chdir(dir)
+  /* Of the package as the portal has it: the stand is accepted by the fingerprint of its sources. */
+  stack = ((await import(join(dir, 'test/stack.ts'))) as { default: TestStack }).default
+  await stack.assertReady()
+  sql = postgres(stack.postgresUrl, { max: 1, onnotice: () => {} })
+  browser = await chromium.launch()
+}, 300_000)
+
+afterAll(async () => {
+  await browser?.close()
+  await sql?.end()
+  await runCli(dir, ['test:down'], env)
+  process.chdir(saved.cwd)
+  if (saved.dbBase === undefined) delete process.env.HOSTSTACK_DB_BASE
+  else process.env.HOSTSTACK_DB_BASE = saved.dbBase
+  await removeFixture(dir)
+  const admin = postgres(stackAddress(0, '').postgresUrlFor('postgres'), { max: 1, onnotice: () => {} })
+  await admin.unsafe(`drop database if exists "${dbBase}_w1" with (force)`)
+  await admin.end()
+})
+
+async function inspect(options: InspectOptions = {}, cookie = ''): Promise<Report> {
+  return walk(
+    browser,
+    {
+      stack,
+      signIn: (context, user) =>
+        context.addCookies(
+          [`user=${user}`, cookie].filter(Boolean).map((pair) => {
+            const [name = '', value = ''] = pair.split('=')
+            return { name, value, url: stack.host }
+          }),
+        ),
+      roles: { админ: 'admin', менеджер: 'manager' },
+    },
+    { steps: [], ...options },
+  )
+}
+
+const data = async (): Promise<unknown> => {
+  const names = ['people', 'partners', 'claims', 'comments', 'payments', 'tasks', 'teams', 'drafts', 'audit']
+  /* When a row was last written is the business of the trigger of the project. */
+  const rows = names.map(async (name) => [
+    name,
+    await sql.unsafe(`select to_jsonb(t) - 'updated_at' as row from ${name} t order by 1`).then((found) => [...found]),
+  ])
+  return Object.fromEntries(await Promise.all(rows))
+}
+
+const LIES = [
+  /* A manager sees every claim and hears of the own ones alone; the number of claims is a sight of them too. */
+  'страница не узнаёт об изменении | * | claims ← ["claims"]: менеджер',
+  'страница не узнаёт об изменении | * | claims ← ["overview"]: менеджер',
+  'страница не узнаёт об изменении | * | claims ← ["paid"]: менеджер',
+  /* A circle nobody is in. */
+  'страница не узнаёт об изменении | * | partners ← ["partners"]: админ, менеджер',
+  'страница не узнаёт об изменении | * | people ← ["people"]: менеджер',
+  /* A table of links, whose messages do not say which row it was: one's own is heard, another's is not. */
+  'страница не узнаёт об изменении | * | teams ← ["teams"]: админ, менеджер',
+  'страница услышала, но не перечитала | * | ["people"]: админ',
+  /* A view, a join, a function. */
+  'таблица не названа в live | * | comments ← ["overview"]: админ, менеджер',
+  'таблица не названа в live | * | partners ← ["claims"]: админ, менеджер',
+  'таблица не названа в live | * | payments ← ["paid"]: админ, менеджер',
+]
+const SILENT = 'живые данные'
+const linesOf = ({ causes }: Report): string[] =>
+  causes.map(
+    ({ key, steps }) =>
+      `${key}: ${steps.map((step) => (step === SILENT ? 'админ' : step.replace(`${SILENT}, роль `, ''))).join(', ')}`,
+  )
+
+describe('живые данные', () => {
+  test('каждая ложь найдена, о честных страницах молчит, данные стенда прежние', async () => {
+    const before = await data()
+    const report = await inspect()
+    expect(report.failures).toEqual([])
+    expect(linesOf(report)).toEqual(LIES)
+    expect(report.causes.map(({ text }) => text)).toEqual(
+      expect.arrayContaining([
+        'страница не узнаёт об изменении: claims ← ["paid"] — изменилась строка claims 3, прибавилась такая же: ответ /api/paid уже другой, а вкладке не сказали',
+        'таблица не названа в live: payments ← ["paid"] — её читает GET /api/paid, функция paid: изменится — страница не узнает; впишите в meta.live',
+      ]),
+    )
+    expect(report).toMatchObject({
+      isComplete: true,
+      notes: [
+        'drafts: на стенде нет ни одной строки, проверить нечем',
+        '["tasks"]: названа people, а ответ её не читает — лишние перечитывания',
+      ],
+    })
+    expect(await data()).toEqual(before)
+  })
+
+  test('a portal that listens to nobody is told so', async () => {
+    const report = await inspect({ only: '/partners' }, 'deaf=1')
+    expect(report.failures).toEqual([])
+    expect(linesOf(report)).toEqual(['вкладка не слушает живые сообщения | * | provideRealtime: админ'])
+  })
+})
+
+describe('стенд', () => {
+  const gates = (): number => processesOf(dir).filter(({ argv }) => isGate(argv)).length
+
+  test('a gate of the project is left to it, and a portal without live messages gets none', async () => {
+    expect(await startGate(dir, { REALTIME_GATE_URL: 'http://127.0.0.1:1' })).toEqual({})
+    expect(await startGate(join(dir, 'app'), {})).toEqual({})
+  })
+
+  test('the gate goes down with the stand, after a kill of its holder too', async () => {
+    expect(gates()).toBe(2)
+    holder.kill('SIGKILL')
+    expect(await until(() => !processesOf(dir).some(({ pid }) => pid === holder.pid), 5_000)).toBe(true)
+    await runCli(dir, ['test:down'], env)
+    expect(gates()).toBe(0)
+  })
+
+  /* The last one: it takes the place of the stand's build. */
+  test('a production build has nothing of the stand', async () => {
+    const marks = [READS_PATH, ROUTE_HEADER, RELAY_KEY, 'tracing:postgres:query:start']
+    const found = async (): Promise<string[]> => {
+      const files = readdirSync(join(dir, '.output'), { recursive: true, withFileTypes: true }).filter((entry) =>
+        entry.isFile(),
+      )
+      const texts = await Promise.all(files.map(({ parentPath, name }) => Bun.file(join(parentPath, name)).text()))
+      return marks.filter((mark) => texts.some((text) => text.includes(mark)))
+    }
+    expect(await found()).toEqual(marks)
+    await buildFixture(dir, {})
+    expect(await found()).toEqual([])
+  })
+})

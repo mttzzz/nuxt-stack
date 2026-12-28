@@ -1,0 +1,22 @@
+import { defineTables, watch } from '@mttzzz/nuxt-stack/realtime/changes'
+
+import { claims, comments, drafts, partners, payments, people, tasks, teams } from './utils/schema'
+
+export const tables = defineTables({
+  people: watch(people, ['id'], () => ['group/staff']),
+  /* Who answers for a claim hears of it, and the staff. */
+  claims: watch(claims, ['id', 'managerId'], ({ id, managerId }) => [
+    'group/staff',
+    `user/${managerId}`,
+    `item/claims/${String(id)}`,
+  ]),
+  /* Nobody is in the circle of a partner. */
+  partners: watch(partners, ['id'], ({ id }) => [`group/partner-${String(id)}`]),
+  /* Without its own key: a message does not say which of them. */
+  comments: watch(comments, ['claimId'], ({ claimId }) => ['group/staff', `item/claims/${String(claimId)}`]),
+  payments: watch(payments, ['id'], () => ['group/staff']),
+  tasks: watch(tasks, ['id', 'person'], ({ person }) => [`user/${person}`]),
+  teams: watch(teams, ['person'], ({ person }) => [`user/${person}`]),
+  drafts: watch(drafts, ['id'], () => ['group/staff']),
+  audit: 'nobody looks at it live',
+})

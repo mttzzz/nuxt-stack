@@ -17,7 +17,7 @@ async function loadPages(): Promise<PagesOptions<unknown>> {
   return pages
 }
 
-function print({ pages, causes, failures, stale, untried = [] }: Report, isUpdate: boolean): void {
+function print({ pages, causes, failures, stale, untried = [], notes = [] }: Report, isUpdate: boolean): void {
   const fresh = newOf(causes)
   const lines = [`\nСтраниц ${pages}, находок ${causes.length}, новых ${fresh.length} — ${REPORTS}/pages.json`]
   for (const { text, weight, pages: where, look, picture } of fresh) {
@@ -27,6 +27,7 @@ function print({ pages, causes, failures, stale, untried = [] }: Report, isUpdat
   lines.push(...failures.map((failure) => `! не осмотрено — ${failure}`))
   if (untried.length > 0)
     lines.push(`Проверять было нечего: ${untried.join(', ')}. Есть на портале — значит, осмотр этого не узнал`)
+  if (notes.length > 0) lines.push('О живых данных, не находки:', ...notes.map((note) => `- ${note}`))
   if (stale.length > 0)
     lines.push(`Больше не встречаются, уберите из ${KNOWN_FILE}:`, ...stale.map((key) => `- ${key}`))
   if (isUpdate) lines.push(`Записано в ${KNOWN_FILE}: впишите причины новым записям`)

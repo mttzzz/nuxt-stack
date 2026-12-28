@@ -9,6 +9,7 @@ import { readEnvTest } from '../env.ts'
 import { stackAddress, type StackAddress } from './address.ts'
 import { hashInputs, SERVER_ENTRY, testBuild } from './build.ts'
 import { ensureDatabase } from './database.ts'
+import { isGate, startGate } from './gate.ts'
 import { checkHealth, type Health, READINESS_PATH } from './health.ts'
 import {
   argvOf,
@@ -212,7 +213,7 @@ export function defineTestStack(options: TestStackOptions): TestStack {
   /** Sources the stand is being built from right now. */
   const sourcesInBuild = (): string | undefined => findIn(standBuildOf)
   const dropHeldStand = (): Promise<void> =>
-    terminate(root, (argv, pid) => heldPortOf(argv) !== undefined || isServer(argv, pid))
+    terminate(root, (argv, pid) => heldPortOf(argv) !== undefined || isServer(argv, pid) || isGate(argv))
 
   /* `drizzle` is the directory of the package's migrator, unless it was given another; a file from the command is the migrator itself. */
   const migrationsHash = (): string => hashInputs(root, ['drizzle', ...options.migrate])
@@ -324,7 +325,10 @@ export function defineTestStack(options: TestStackOptions): TestStack {
     if (code !== 0) throw new Error(`${options.migrate.join(' ')} упал с кодом ${code}`)
     writeFileSync(join(root, MIGRATED), migrations)
 
-    if ((await health()).state === 'absent') startPreview((await options.prepare?.(address)) ?? {})
+    if ((await health()).state === 'absent') {
+      const prepared = (await options.prepare?.(address)) ?? {}
+      startPreview({ ...(await startGate(root, { ...previewEnv(), ...prepared })), ...prepared })
+    }
     await waitUntilReady()
   }
 
@@ -522,7 +526,11 @@ export function defineTestStack(options: TestStackOptions): TestStack {
       await terminate(
         root,
         (argv, pid) =>
-          isTestServer(argv) || isPreview(argv) || isBrowser(argv) || standBuildOf(argv, pid) !== undefined,
+          isTestServer(argv) ||
+          isPreview(argv) ||
+          isBrowser(argv) ||
+          isGate(argv) ||
+          standBuildOf(argv, pid) !== undefined,
       )
       console.log('[test:down] сервер тестов и браузеры сняты')
     },
