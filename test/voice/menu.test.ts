@@ -281,6 +281,16 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await openCard()
     expect(await card().getByRole('listitem').count()).toBe(4)
     expect(await card().locator('[data-voice-unseen]').count()).toBe(4)
+
+    /* Read on another device meanwhile: the marks go, the card stays as high as it is. */
+    api.summary = summaryOf({ seen: NEWS[0]!.version })
+    await page.evaluate(() => (globalThis as unknown as { signal: () => Promise<void> }).signal())
+    await until(() => card().locator('[data-voice-unseen]').count(), 0)
+    expect(await card().getByRole('listitem').count()).toBe(4)
+    await page.keyboard.press('Escape')
+    await card().waitFor({ state: 'detached' })
+    await openCard()
+    expect(await card().getByRole('listitem').count()).toBe(3)
   })
 
   test('a refused mark brings the dot back without a word', async () => {

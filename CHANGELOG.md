@@ -34,6 +34,7 @@ Live data on every page, `stack.realtime`. Nothing changes until a project turns
 - **The test stand of a portal with `stack.realtime` has real live messages** (the gate and Centrifugo start with it), so e2e tests see pages read again after a
   write of their own, and a read again may answer 204 or a difference. Production builds are unchanged.
 - The gate and Centrifugo go out before the portals that use them.
+- `/voice`: an open card «Что нового» keeps its length when the news are marked as seen elsewhere; it used to move away from under the finger.
 - `firstScreen()` does not wait for ever where `deployGuard` is off or in `nuxt dev`.
 
 ## 3.24.1

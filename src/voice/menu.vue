@@ -77,8 +77,10 @@ const news = computed(() => reachableNews(summary.data.value?.news ?? [], pages)
 const total = computed(() => reachableTotal(summary.data.value?.totals ?? [], pages))
 const seen = computed(() => summary.data.value?.seen ?? null)
 const unseen = computed(() => news.value.filter((entry) => isNewsUnseen(entry, seen.value)).length)
-/* Three at least, up to `CARDS` while there is something unread. */
-const entries = computed(() => news.value.slice(0, Math.min(Math.max(unseen.value, 3), CARDS)))
+/* Three at least, up to `CARDS` while there is something unread. An open card gets no shorter: read elsewhere meanwhile, it would move away
+   from under a finger, and the press beside it would close it. */
+const least = shallowRef(3)
+const entries = computed(() => news.value.slice(0, Math.min(Math.max(unseen.value, least.value), CARDS)))
 const hasAnswer = computed(() => (summary.data.value?.unread ?? 0) > 0)
 
 /* A part that is not in the first screen: asked for when wanted, again if that failed. */
@@ -138,7 +140,9 @@ async function setCard(open: boolean): Promise<void> {
   choosePlace()
   const at = route.path
   await card.want()
-  if (route.path === at) isCardOpen.value = true
+  if (route.path !== at) return
+  least.value = Math.max(unseen.value, 3)
+  isCardOpen.value = true
 }
 onBeforeUnmount(closeCard)
 
