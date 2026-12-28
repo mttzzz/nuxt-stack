@@ -20,6 +20,8 @@ import {
 let sent: { to: readonly Circle[]; push: Push }[]
 let watchers: number | undefined
 let passes: string[]
+/** Circles of each question who listens. */
+let asked: number[]
 let runs: number
 let failure: Error | undefined
 let list: object
@@ -31,6 +33,7 @@ beforeEach(() => {
   jest.useFakeTimers()
   sent = []
   passes = []
+  asked = []
   watchers = 40
   runs = 0
   failure = undefined
@@ -46,6 +49,10 @@ beforeEach(() => {
         return { is: 'done', answer: { token: 'pass', channel: '' } } as never
       }
       if (watchers === undefined) return { is: 'silent', why: 'test' } as never
+      const { length } = (body as { circles: string[] }).circles
+      asked.push(length)
+      /* What the gate takes in one call. */
+      if (length > 1000) return { is: 'refused', why: 'test' } as never
       return { is: 'done', answer: { counts: (body as { circles: string[] }).circles.map(() => watchers) } } as never
     },
   })
@@ -182,6 +189,16 @@ describe('nobody looks any more', () => {
     hear(change())
     await pass(1000)
     expect(runs).toBe(0)
+  })
+
+  test('more queries than one question may name are counted all the same', async () => {
+    const all = Array.from({ length: 1_200 }, () => queryOf(10))
+    for (const query of all) watch(query)
+    watchers = 0
+    await pass(15_100)
+    /* Three times, and nobody twice in a row. */
+    expect(asked).toEqual([1000, 200, 1000, 200, 1000, 200])
+    expect(sent).toHaveLength(1_200)
   })
 
   test('a pod that is told to stop says so to every channel', async () => {

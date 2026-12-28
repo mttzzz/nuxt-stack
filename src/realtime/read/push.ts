@@ -9,7 +9,16 @@ import type { ChangesMessage } from '../changes/merge.ts'
 import { differenceOf, type Print, printOf, type State } from '../difference.ts'
 import type { Reply } from '../gate-client.ts'
 import { isDear, readersOf } from '../pace.ts'
-import { type Circle, type GateCalls, isCircle, MESSAGE_BYTES_MAX, PUSH, type Push, QUERIES } from '../protocol.ts'
+import {
+  type Circle,
+  CIRCLES_MAX,
+  type GateCalls,
+  isCircle,
+  MESSAGE_BYTES_MAX,
+  PUSH,
+  type Push,
+  QUERIES,
+} from '../protocol.ts'
 
 /* Fewer readers in a pod cost by themselves hardly more than the push. */
 const START_READERS = 10
@@ -130,6 +139,13 @@ export async function passFor(
 /** The pod does not see a tab leave, the gate does. */
 async function count(): Promise<void> {
   const all = [...watched.values()]
+  for (let from = 0; from < all.length; from += CIRCLES_MAX) {
+    /* oxlint-disable-next-line no-await-in-loop -- the gate counts once in a second, so the rest cost it nothing */
+    await countSome(all.slice(from, from + CIRCLES_MAX))
+  }
+}
+
+async function countSome(all: readonly Watched[]): Promise<void> {
   const reply = await feed?.call('listeners', { circles: all.map(({ item }) => circleOf(item)) })
   if (reply?.is !== 'done') return
   await Promise.all(

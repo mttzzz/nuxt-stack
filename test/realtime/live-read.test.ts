@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 
 import { eq, inArray, sql } from 'drizzle-orm'
 import { integer, pgTable, text } from 'drizzle-orm/pg-core'
@@ -16,9 +16,10 @@ import {
 import { listRead } from '../../src/lists/index.ts'
 import { createPostgresClient } from '../../src/postgres/client.ts'
 import { type Push, REREAD_HEADER, STATE_HEADER } from '../../src/realtime/protocol.ts'
-import { defineLiveRead, nameIn } from '../../src/realtime/read/index.ts'
+import { defineLiveRead, idIn, nameIn } from '../../src/realtime/read/index.ts'
 import { hear, startPushes, stopPushes } from '../../src/realtime/read/push.ts'
 import { startStats } from '../../src/realtime/stats.ts'
+import { createLogger } from '../../src/sentry/runtime/logger.ts'
 import { openTestDatabase } from '../jobs/database.ts'
 import { startFakeGate } from './server-gate.ts'
 
@@ -474,6 +475,15 @@ describe('parameters', () => {
   })
 })
 
+test('the name in a circle, and the id in a name that is made of more', () => {
+  expect([nameIn('user/17'), nameIn('group/office-7'), idIn('group/office-7', 'group/office-')]).toEqual([
+    '17',
+    'office-7',
+    '7',
+  ])
+  expect(() => idIn('group/staff', 'group/office-')).toThrow('group/staff')
+})
+
 describe('lists of one’s own', () => {
   test('a hundred of them are one statement, and each gets his', async () => {
     const asked: number[] = []
@@ -533,6 +543,120 @@ test('three who wait for a run do not hold the places it waits for itself', asyn
   await Promise.all(line)
 })
 
+describe('the three places', () => {
+  const HELD_MS = 30_000
+  const holds: PromiseWithResolvers<void>[] = []
+  afterEach(() => {
+    for (const one of holds.splice(0)) one.resolve()
+  })
+  const hang = () => {
+    const one = Promise.withResolvers<void>()
+    holds.push(one)
+    return one.promise.then(() => ({}))
+  }
+  const app = new H3({ silent: true })
+    .use(turns)
+    .all('/api/open', hang)
+    .get(
+      '/api/hangs/:id',
+      defineAuthenticatedEventHandler(({ context }) => (context.params!.id === 'well' ? {} : hang())),
+    )
+    .get(
+      '/api/list',
+      defineAuthenticatedEventHandler(() => ({ ok: true })),
+    )
+  const ask = async (path: string, user = 'anna', init: RequestInit = {}) =>
+    app.fetch(
+      new Request(`http://app.example.com${path}`, { ...init, headers: { 'x-user': user, [REREAD_HEADER]: '1' } }),
+    )
+  /** Answered within a moment, or what it still waits for. */
+  const quickly = async (user = 'anna') =>
+    Promise.race([ask('/api/list', user).then(({ status }) => status), Bun.sleep(200).then(() => 'waits')])
+  const three = (path: string, user?: string, init?: RequestInit) => {
+    const from = holds.length
+    for (let index = 0; index < 3; index += 1) void ask(path, user, init)
+    return started(
+      {
+        get length() {
+          return holds.length - from
+        },
+      } as never,
+      3,
+    )
+  }
+
+  test.each([true, false])(
+    'are not for a request that is no read, nor for a guest; sessions read together: %p',
+    async (isTogether) => {
+      setReader(isTogether)
+      await three('/api/open', 'anna', { method: 'POST' })
+      await three('/api/open', 'nobody')
+      expect(await quickly()).toBe(200)
+      /* Whoever is signed in does hold them. */
+      await three('/api/open')
+      expect(await quickly()).toBe('waits')
+    },
+  )
+
+  test('are free as soon as those who had them have gone', async () => {
+    const gone = new AbortController()
+    await three('/api/open', 'anna', { signal: gone.signal })
+    const next = quickly()
+    await Bun.sleep(20)
+    gone.abort()
+    expect(await next).toBe(200)
+  })
+
+  test('are taken back from a handler that hangs, the log says so once, and its route has one of them until it answers', async () => {
+    const real = globalThis.setTimeout
+    const warnings = spyOn(createLogger('realtime'), 'warn').mockImplementation(() => {})
+    const shorter = spyOn(globalThis, 'setTimeout').mockImplementation(((
+      work: () => void,
+      ms?: number,
+      ...rest: unknown[]
+    ) => real(work, ms === HELD_MS ? 100 : ms, ...rest)) as never)
+    await three('/api/hangs/1')
+    expect(await quickly()).toBe(200)
+    expect(warnings.mock.calls).toEqual([[expect.stringContaining('/api/hangs/:id'), { route: '/api/hangs/:id' }]])
+
+    shorter.mockRestore()
+    const from = holds.length
+    for (const id of ['2', '3', '4']) void ask(`/api/hangs/${id}`)
+    await Bun.sleep(30)
+    expect(holds.length - from).toBe(1)
+    expect(await quickly()).toBe(200)
+    expect(warnings).toHaveBeenCalledTimes(1)
+    warnings.mockRestore()
+    /* The three end, one after another, and the route is as good as any. */
+    while (holds.length > 0) {
+      for (const one of holds.splice(0)) one.resolve()
+      await Bun.sleep(20)
+    }
+    await three('/api/hangs/5')
+  })
+
+  test('are waited for with a session known before; after a long wait it is read again', async () => {
+    /* All are asked about in one go, and then the first three have the places. */
+    const all = three('/api/open')
+    const ended = ask('/api/list', 'boris')
+    const lives = ask('/api/list', 'vera')
+    await all
+    expect(together).toBeLessThanOrEqual(2)
+    await Bun.sleep(1_100)
+    people.delete('boris')
+    for (const one of holds.splice(0)) one.resolve()
+    expect((await ended).status).toBe(401)
+    expect((await lives).status).toBe(200)
+    /* Without a wait nobody is asked about twice, and for a shared run once before it and once after. */
+    alone = 0
+    together = 0
+    expect(await quickly()).toBe(200)
+    expect([alone, together]).toEqual([0, 1])
+    await serve(defineLiveRead({ db, access: view, read: async () => ({}) }))('anna')
+    expect([alone, together]).toEqual([0, 3])
+  })
+})
+
 test('the sessions of those who wait take a place in the line as any read of marks does', async () => {
   const gate = Promise.withResolvers<void>()
   const slow = serve(
@@ -544,6 +668,7 @@ test('the sessions of those who wait take a place in the line as any read of mar
   const ask = serve(defineLiveRead({ db, access: view, read: async ({ scope }) => ({ scope }) }))
   const three = Array.from({ length: 3 }, () => slow('anna'))
   await Bun.sleep(20)
+  together = 0
   /* It has come past the line that these three fill, as a run does. */
   const app = new H3({ silent: true }).get('/api/past', defineLiveRead({ db, access: view, read: async () => ({}) }))
   const past = app.fetch(
@@ -684,7 +809,8 @@ describe('what is told of it', () => {
     catchingUpMs = 0
     const [waited = 0, ...counts] = sums['line_wait usual']!
     expect(waited).toBeWithin(0.19, 0.3)
-    expect(counts.reduce((sum, each) => sum + each, 0)).toBe(1)
+    /* Its session, and then itself. */
+    expect(counts.reduce((sum, each) => sum + each, 0)).toBe(2)
   })
 
   test('the same, a difference, the whole and a state nobody knows, with what was sent and what was spared', async () => {

@@ -13,14 +13,7 @@ import {
 
 import type { Ability, SessionUser } from '../../access/index.ts'
 import { authenticate, protect, refuseUnstorable } from '../../access/server/index.ts'
-import {
-  assignSession,
-  canReadTogether,
-  readSessionsTogether,
-  type RequestSession,
-  rereadSession,
-  type SessionState,
-} from '../../access/server/session.ts'
+import { isSessionKnown, type RequestSession } from '../../access/server/session.ts'
 import { badRequestAppError, createAppError } from '../../errors/server.ts'
 import { hasSqlState } from '../../postgres/sql-state.ts'
 import { answerFrom } from '../answer.ts'
@@ -37,6 +30,7 @@ import {
   REREAD_HEADER,
   STAY_SECONDS,
 } from '../protocol.ts'
+import { renewSession } from '../sessions.ts'
 import { givePlaceBack, slotsOf } from '../slots.ts'
 import { observe } from '../stats.ts'
 import { breathe } from './breath.ts'
@@ -116,8 +110,14 @@ const GATHER_MS = 10
 const TRIES = 3
 const READ_ONLY = '25006'
 
-/** The name in a circle: of `user/17` it is `17`. */
+/** All that stands after the kind: of `user/17` it is `17`, of `group/office-7` it is `office-7`, see `idIn`. */
 export const nameIn = (circle: Circle): string => circle.slice(circle.indexOf('/') + 1)
+
+/** The id in a circle whose name is made of more than that: `idIn('group/office-7', 'group/office-')` is `7`. */
+export function idIn(circle: Circle, start: Exclude<Circle, 'all'>): string {
+  if (!circle.startsWith(start)) throw new Error(`[nuxt-stack] idIn: ${circle} — не «${start}…»`)
+  return circle.slice(start.length)
+}
 
 interface Waiting<Query, Scope> {
   user: SessionUser
@@ -126,32 +126,6 @@ interface Waiting<Query, Scope> {
   /** For the metrics: the address as it is declared, and since when it waits; a push waits for nobody. */
   route: string
   since?: number | undefined
-}
-
-const sessionsLine = createLine<Headers, Map<Headers, SessionState>>({
-  async run(headers) {
-    const states = await metered(() => readSessionsTogether(headers), countRun('sessions'))
-    return new Map(headers.map((one, index) => [one, states[index]!]))
-  },
-  /* Marks have caused these too. Nobody waits here who holds a place himself, and no run waits for a session: no circle. */
-  slotsOf: () => slotsOf(false),
-})
-
-/* The session as it is at this moment, for a read that a mark has caused. A portal that cannot read them together reads one by one, among the
-   other reads of marks: dearer, but a click still passes them. */
-async function renewSession(event: H3Event): Promise<void> {
-  const { headers } = event.req
-  if (canReadTogether()) {
-    assignSession(event, (await sessionsLine('', headers)).get(headers)!)
-    return
-  }
-  const slots = slotsOf(false)
-  await slots.take()
-  try {
-    await metered(() => rereadSession(event), countRun('sessions'))
-  } finally {
-    slots.release()
-  }
 }
 
 /* A right refused by the parameters would be refused to the reads and not to the channel. */
@@ -182,7 +156,7 @@ function parsed<Query>(event: H3Event, parser: QueryParser<Query> | undefined): 
  *       access: viewClaims,
  *       query: z.object({ page: z.coerce.number().default(0) }),
  *       scope: ({ user }) => `group/office-${user.office}` as const,
- *       read: ({ db, scope, query }) => claimsOf(db, nameIn(scope), query.page),
+ *       read: ({ db, scope, query }) => claimsOf(db, idIn(scope, 'group/office-'), query.page),
  *     })
  */
 export function defineLiveRead<
@@ -295,9 +269,10 @@ export function defineLiveRead<
     event: H3Event,
     query: Query,
   ): Promise<ReturnType<AnswerOf> & { key: string; asked: Item }> {
+    /* The line of the marks has just asked, or the run before. */
+    if (!isSessionKnown(event)) await renewSession(event)
     for (let left = TRIES; left > 0; left -= 1) {
       /* oxlint-disable no-await-in-loop -- one after another on purpose */
-      await renewSession(event)
       const asked = await letIn(event, query)
       const key = keyFor(asked, event)
       const { answerOf } = await crowd(key, asked)

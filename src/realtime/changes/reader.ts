@@ -15,7 +15,7 @@ import { count, observe } from '../stats.ts'
 import type { LabelsOf } from '../sums.ts'
 import { spareIdOf } from './bulk.ts'
 import { type ChangesMessage, type Fate, idsByTable, type LogRow, mergeChanges, type Reason } from './merge.ts'
-import { LOG, READER, SCHEMA_NAME, SERVER, VALUES_MAX } from './schema.ts'
+import { ASLEEP, LOG, READER, SCHEMA_NAME, SERVER, VALUES_MAX } from './schema.ts'
 import { type Tables, watchedOf } from './tables.ts'
 import { TRIGGERS } from './triggers.ts'
 
@@ -178,6 +178,8 @@ interface Look {
   isNew: boolean
   isDue: boolean
   isTurn: boolean
+  /** The triggers write nothing: nobody has read for too long. */
+  isAsleep: boolean
   /** Milliseconds since the last pass that told something. */
   age: number
   /** Milliseconds until the gate has carried enough of what it was told. */
@@ -286,11 +288,12 @@ export function createChanges<List extends Tables>({
 
   /* After a failover the cursor in the memory may be ahead of the database, and not for long: once the new server has given as many numbers
      as were lost, only its name tells that they are other transactions. */
-  function tellPod({ snapshot, server: name, isAhead: isBeyond, lines }: Look): void {
+  function tellPod({ snapshot, server: name, isAhead: isBeyond, isAsleep, lines }: Look): void {
     const isLost = seen?.server !== name || isBeyond || performance.now() - seen.at > TURN_MS
     const news = isLost ? undefined : parse(lines)
     const changed = news && idsByTable(tables, news)
-    seen = { snapshot, server: name, at: performance.now() }
+    /* Changes made meanwhile are nowhere: the first look at a log that is written again begins anew. */
+    seen = isAsleep ? undefined : { snapshot, server: name, at: performance.now() }
     for (const [table, handlers] of listeners) {
       if (changed?.has(table) === false) continue
       for (const handler of handlers) {
@@ -314,6 +317,7 @@ export function createChanges<List extends Tables>({
         select (select true from ${unseenBy(sql`cursor`)} order by tx limit 1) is not null as "isNew",
           saved_at < now() - ${SAVE}::interval or ${isForeign} or reader.server <> ${server} as "isDue",
           turned_at < now() - ${TURN}::interval as "isTurn",
+          turned_at < now() - ${ASLEEP}::interval as "isAsleep",
           (extract(epoch from now() - saved_at) * 1000)::float8 as age,
           (extract(epoch from free_at - now()) * 1000 - ${sql.raw(String(AHEAD_MS))})::float8 as owed,
           ${isAhead(own)} as "isAhead", ${server} as server,
@@ -338,6 +342,12 @@ export function createChanges<List extends Tables>({
         last = own
         return own
       }))
+
+  /* The log is written again before anybody is told to read everything: a change between the two would be in neither. The turn is due
+     still. */
+  const awaken = () =>
+    db.execute(sql`
+      update ${reader} set turned_at = now() - ${TURN}::interval - interval '1 second' where turned_at < now() - ${ASLEEP}::interval`)
 
   /* What was told by the turn before is deleted. While the gate is silent the cursor stands still and the log would grow without an end: what
      has come by now then goes at the next turn, told or not, everybody will be asked to read again. One pod does it, the rest pass by. The
@@ -467,7 +477,11 @@ export function createChanges<List extends Tables>({
 
   /** One look and what it asks for; answers how long to wait before the next one. */
   async function round(): Promise<Rest> {
-    const found = await lookAnew()
+    let found = await lookAnew()
+    if (found.isAsleep) {
+      await awaken()
+      found = await lookAnew()
+    }
     try {
       return publish === undefined ? { ms: POLL_MS } : await tellNew(found, publish)
     } finally {

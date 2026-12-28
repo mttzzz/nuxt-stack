@@ -141,7 +141,30 @@ test('a move that was not carried out whole ends in a disconnection', async () =
   const done = commands
     .flatMap((command) => Object.keys(command))
     .filter((name) => !['info', 'channels'].includes(name))
-  expect(done).toEqual(['subscribe', 'unsubscribe', 'broadcast', 'disconnect'])
+  expect(done).toEqual(['subscribe', 'unsubscribe', 'broadcast', 'broadcast', 'disconnect'])
+})
+
+test('a disconnection whose word for the tabs that are away was not kept is none: the portal says it again', async () => {
+  using centrifugo = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const { commands } = await request.json()
+      return Response.json({
+        replies: commands.map((command: object) => ('broadcast' in command ? { error: { code: 100 } } : {})),
+      })
+    },
+  })
+  const error = spyOn(console, 'error').mockImplementation(() => {})
+  const gate = createGate(readSettings({ ...env, GATE_CENTRIFUGO_URL: centrifugo.url.href }))
+  const answer = await gate.answer(
+    new Request('http://gate/v1/disconnect', {
+      method: 'POST',
+      headers: { authorization: 'Bearer one' },
+      body: JSON.stringify({ user: '1' }),
+    }),
+  )
+  error.mockRestore()
+  expect(answer.status).toBe(503)
 })
 
 describe('whoever has a record open', () => {
