@@ -265,7 +265,8 @@ screens show, not who hears them. So the code that changes a right or ends a ses
 - The wrappers of `/access` and `defineLiveRead` say the rest; after another handler it is half a second. Who has just written something or just come back does not
   wait. A hidden tab reads when shown. A read in flight is repeated after it. While a mutation with `onMutate` runs, nothing is read over what it shows.
 - A caused read carries `x-realtime-read: 1` and goes past the browser's cache. A pod runs three at once, no more than one of them dearer than 200 ms; the rest
-  wait in order, and an ordinary request never waits behind them. The header goes on what `queryFn` sends at once: a request after an awaited one counts as
+  wait in order, and an ordinary request never waits behind them. Only a `GET` of a signed-in person takes a place, until it is answered or its tab has gone, for
+  30 s at most: after that the log names the route once («чтение для живой страницы не ответило»), and it has one place until it answers. The header goes on what `queryFn` sends at once: a request after an awaited one counts as
   ordinary. Pass `signal`.
 
 **Only what has changed travels.** A read of a live query names the state the tab has (`x-realtime-state`), and the server answers «the same» (204), the difference
@@ -333,7 +334,7 @@ export default defineLiveRead({
 (`inArray(claims.managerId, scopes.map((scope) => nameIn(scope)))`), and every scope asked for is in the map, with an empty answer if need be.
 
 **Once in a portal, the sessions.** `getSession` is two or three statements for each reader, so sharing gains nothing until they are read together (guard
-`liveReads`). Sessions read so are not renewed: a read that a change has caused is no visit; the pass of the connection renews them.
+`liveReads`). Read so they are two statements for all, for every read that a change has caused, and are not renewed: a read that a change has caused is no visit; the pass of the connection renews them.
 
 ```ts
 // server/plugins/session.ts
@@ -533,6 +534,7 @@ Views count, and a killed inspection leaves no change behind. A busy machine mak
 | Ids in a message; rows of a statement by id      | 50 a circle and 4 KB; 200                               | no ids; the circles stay              |
 | Different values or circles of a pass; messages  | 2,000; 200 of one table                                 | to `all`; one without ids             |
 | A run of `defineLiveRead`                        | 30 s; 100 scopes of `readMany`                          | 503; the next run                     |
+| A place of a read that a change has caused       | 30 s; three in a pod                                    | the next one goes; one place a route  |
 | An answer sent by difference; states a pod keeps | 300 to 1,000,000 characters; 5,000 for an hour          | the whole answer                      |
 
 ## Not promised

@@ -13,14 +13,7 @@ import {
 
 import type { Ability, SessionUser } from '../../access/index.ts'
 import { authenticate, protect, refuseUnstorable } from '../../access/server/index.ts'
-import {
-  assignSession,
-  canReadTogether,
-  readSessionsTogether,
-  type RequestSession,
-  rereadSession,
-  type SessionState,
-} from '../../access/server/session.ts'
+import { isSessionKnown, type RequestSession } from '../../access/server/session.ts'
 import { badRequestAppError, createAppError } from '../../errors/server.ts'
 import { hasSqlState } from '../../postgres/sql-state.ts'
 import { answerFrom } from '../answer.ts'
@@ -37,6 +30,7 @@ import {
   REREAD_HEADER,
   STAY_SECONDS,
 } from '../protocol.ts'
+import { renewSession } from '../sessions.ts'
 import { givePlaceBack, slotsOf } from '../slots.ts'
 import { observe } from '../stats.ts'
 import { breathe } from './breath.ts'
@@ -126,32 +120,6 @@ interface Waiting<Query, Scope> {
   /** For the metrics: the address as it is declared, and since when it waits; a push waits for nobody. */
   route: string
   since?: number | undefined
-}
-
-const sessionsLine = createLine<Headers, Map<Headers, SessionState>>({
-  async run(headers) {
-    const states = await metered(() => readSessionsTogether(headers), countRun('sessions'))
-    return new Map(headers.map((one, index) => [one, states[index]!]))
-  },
-  /* Marks have caused these too. Nobody waits here who holds a place himself, and no run waits for a session: no circle. */
-  slotsOf: () => slotsOf(false),
-})
-
-/* The session as it is at this moment, for a read that a mark has caused. A portal that cannot read them together reads one by one, among the
-   other reads of marks: dearer, but a click still passes them. */
-async function renewSession(event: H3Event): Promise<void> {
-  const { headers } = event.req
-  if (canReadTogether()) {
-    assignSession(event, (await sessionsLine('', headers)).get(headers)!)
-    return
-  }
-  const slots = slotsOf(false)
-  await slots.take()
-  try {
-    await metered(() => rereadSession(event), countRun('sessions'))
-  } finally {
-    slots.release()
-  }
 }
 
 /* A right refused by the parameters would be refused to the reads and not to the channel. */
@@ -295,9 +263,10 @@ export function defineLiveRead<
     event: H3Event,
     query: Query,
   ): Promise<ReturnType<AnswerOf> & { key: string; asked: Item }> {
+    /* The line of the marks has just asked, or the run before. */
+    if (!isSessionKnown(event)) await renewSession(event)
     for (let left = TRIES; left > 0; left -= 1) {
       /* oxlint-disable no-await-in-loop -- one after another on purpose */
-      await renewSession(event)
       const asked = await letIn(event, query)
       const key = keyFor(asked, event)
       const { answerOf } = await crowd(key, asked)

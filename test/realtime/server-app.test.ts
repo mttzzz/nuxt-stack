@@ -515,8 +515,9 @@ test('a pod told to stop answers those who wait for a run', async () => {
 })
 
 test('reads caused by marks go three at a time, a click passes them, and who has gone leaves the line', async () => {
+  const { cookie } = await person('north')
   const read = (signal?: AbortSignal) =>
-    fetch(`${first.origin}/api/slow`, { headers: { [REREAD_HEADER]: '1' }, signal })
+    fetch(`${first.origin}/api/slow`, { headers: { [REREAD_HEADER]: '1', cookie }, signal })
   const look = async () =>
     (await (await fetch(`${first.origin}/api/slow?look`)).json()) as { peak: number; asked: number }
   await look()
@@ -558,6 +559,7 @@ test('what a pod has done is at the gate when it leaves: reads, their price, the
   /* Nine at once, three places, 100 ms each: the second three wait 100 ms, the third 200. */
   const read = (path: string) => fetch(pod.origin + path, { headers: { [REREAD_HEADER]: '1', cookie: anna.cookie } })
   await Promise.all(Array.from({ length: 9 }, () => read('/api/slow?of=page')))
+  /* The readings of their sessions wait in the same line, a few for all. */
   await read('/api/statement?ms=200')
   await fetch(`${pod.origin}/api/statement?ms=1`)
   const passes = await Promise.all([
@@ -585,9 +587,9 @@ test('what a pod has done is at the gate when it leaves: reads, their price, the
   expect(await grown('realtime_run_seconds_total', { route: '/api/slow' })).toBeWithin(0.85, 1.5)
   expect(await grown('realtime_run_database_seconds_total', { route: '/api/slow' })).toBeLessThan(0.05)
   expect(await grown('realtime_run_database_seconds_total', { route: '/api/statement' })).toBeWithin(0.19, 0.4)
-  expect(await grown('realtime_line_wait_seconds_count', { line: 'usual' })).toBe(10)
+  expect(await grown('realtime_line_wait_seconds_count', { line: 'usual' })).toBeWithin(12, 17)
   expect(await grown('realtime_line_wait_seconds_sum')).toBeWithin(0.8, 1.3)
-  expect(await grown('realtime_line_wait_seconds_bucket', { le: '0.1' })).toBe(4)
+  expect(await grown('realtime_line_wait_seconds_bucket', { le: '0.1' })).toBeWithin(5, 11)
   const busy = await grown('realtime_line_busy_seconds_total', { line: 'usual' })
   expect(busy).toBeWithin(1.05, 2)
   expect(await grown('realtime_line_place_seconds_total', { line: 'usual' })).toBeGreaterThan(busy)

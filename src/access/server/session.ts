@@ -155,9 +155,14 @@ export function requestSession(event: AccessEvent): Promise<SessionState> {
   return known
 }
 
+export const isSessionKnown = (event: AccessEvent): boolean => states.has(event)
+
+/** The next one who asks reads it anew. */
+export const forgetSession = (event: AccessEvent): void => void states.delete(event)
+
 /** Reads it anew: while the event was waiting the session may have ended. */
 export function rereadSession(event: AccessEvent): Promise<SessionState> {
-  states.delete(event)
+  forgetSession(event)
   return requestSession(event)
 }
 
