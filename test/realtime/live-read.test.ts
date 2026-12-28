@@ -533,6 +533,33 @@ test('three who wait for a run do not hold the places it waits for itself', asyn
   await Promise.all(line)
 })
 
+test('the sessions of those who wait take a place in the line as any read of marks does', async () => {
+  const gate = Promise.withResolvers<void>()
+  const slow = serve(
+    defineAuthenticatedEventHandler(async () => {
+      await gate.promise
+      return {}
+    }),
+  )
+  const ask = serve(defineLiveRead({ db, access: view, read: async ({ scope }) => ({ scope }) }))
+  const three = Array.from({ length: 3 }, () => slow('anna'))
+  await Bun.sleep(20)
+  /* It has come past the line that these three fill, as a run does. */
+  const app = new H3({ silent: true }).get('/api/past', defineLiveRead({ db, access: view, read: async () => ({}) }))
+  const past = app.fetch(
+    new Request('http://app.example.com/api/past', { headers: { 'x-user': 'anna', [REREAD_HEADER]: '1' } }),
+  )
+  await Bun.sleep(50)
+  expect(together).toBe(0)
+  gate.resolve()
+  expect((await past).status).toBe(200)
+  expect(together).toBe(2)
+  await Promise.all(three)
+  /* More of them than places, each with a run of its own. */
+  const all = await Promise.all(['anna', 'boris', 'vera', 'anna', 'boris', 'vera'].map((name) => ask(name)))
+  expect(all.map(({ status }) => status)).toEqual(all.map(() => 200))
+})
+
 test('under a stream of changes the runs rest, and a tab that reads for itself gets a state that the pushes go on from', async () => {
   const names = Array.from({ length: 12 }, (_, id) => `n${String(id)}`)
   for (const id of names) people.set(id, { id, team: 'north', permissions: ['view'] })
