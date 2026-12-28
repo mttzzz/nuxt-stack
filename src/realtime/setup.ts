@@ -1,0 +1,28 @@
+/* `stack.realtime`: the routes over the project's `server/realtime.ts`, and its start with the server. */
+
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import type { Nuxt } from 'nuxt/schema'
+
+import { REALTIME_ROUTE, ROUTES } from './route-table.ts'
+
+export function setupRealtime(nuxt: Nuxt): void {
+  const server = join(nuxt.options.serverDir, 'realtime.ts')
+  if (!existsSync(server)) {
+    throw new Error(
+      `[nuxt-stack] задан \`stack.realtime\`, а файла ${server} нет: в нём \`export default defineRealtime<Topics>({ … })\` из \`@mttzzz/nuxt-stack/realtime\``,
+    )
+  }
+  nuxt.hook('nitro:init', ({ options }) => {
+    options.virtual['#nuxt-stack/realtime/project'] = `export { default } from ${JSON.stringify(server)}`
+    for (const [method, path, name] of ROUTES) {
+      const handler = `#nuxt-stack/realtime/route/${name}`
+      options.virtual[handler] =
+        `import realtime from '#nuxt-stack/realtime/project'\nexport default realtime.routes.${name}\n`
+      options.handlers.push({ route: `${REALTIME_ROUTE}${path}`, method, handler })
+    }
+    options.plugins.push(fileURLToPath(new URL('./runtime/plugin.ts', import.meta.url)))
+  })
+}

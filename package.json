@@ -59,6 +59,7 @@
     "./live": "./src/live/server.ts",
     "./live/client": "./src/live/client.ts",
     "./live/redis": "./src/live/redis.ts",
+    "./realtime": "./src/realtime/index.ts",
     "./operations": "./src/operations/index.ts",
     "./operations/client": "./src/operations/client.ts",
     "./operations/migrate": "./src/operations/migrate.ts",

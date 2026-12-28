@@ -1,4 +1,4 @@
-/* THE PARTS OF THE PACKAGE: the routes of `/avatars`, `/telegram/link` and `/voice` as the walk calls them, so that a project writes nothing about them —
+/* THE PARTS OF THE PACKAGE: the routes of `/avatars`, `/realtime`, `/telegram/link` and `/voice` as the walk calls them, so that a project writes nothing about them —
    whose record stands in an address, a body the route takes, what the part itself leaves open. Every route of a part stands here: the type
    check asks for it, and the walk's test of the parts asks for a valid request to it. */
 import type { SQL } from 'bun'
@@ -6,6 +6,11 @@ import type { SQL } from 'bun'
 import { ROUTES as AVATAR_ROUTES, type RouteName as AvatarRoute } from '../../avatars/route-table.ts'
 import { AVATAR_ROUTE } from '../../avatars/types.ts'
 import { isFields } from '../../errors/fields.ts'
+import {
+  REALTIME_ROUTE,
+  ROUTES as REALTIME_ROUTES,
+  type RouteName as RealtimeRoute,
+} from '../../realtime/route-table.ts'
 import { ROUTES as TELEGRAM_ROUTES, type RouteName as TelegramRoute } from '../../telegram/link/route-table.ts'
 import { TELEGRAM_ROUTE } from '../../telegram/link/types.ts'
 import { ROUTES as VOICE_ROUTES, type RouteName as VoiceRoute } from '../../voice/route-table.ts'
@@ -152,7 +157,22 @@ async function telegram({ sql, ids }: Context): Promise<Record<TelegramRoute, Pa
   }
 }
 
-const PARTS = [
+const realtime = async (): Promise<Record<RealtimeRoute, PartRoute>> => ({
+  token: {},
+  item: {
+    skip: 'whose records may be joined is said by `items` of the project: a body of its own in `bodies`, and a test of the rule',
+  },
+})
+
+const PARTS: readonly {
+  /** None: the part keeps nothing in the database. */
+  schema?: string
+  prefix: string
+  routes: readonly (readonly [method: string, path: string, name: string])[]
+  describe: (context: Context) => Promise<Readonly<Record<string, PartRoute>>>
+  namesAuthors?: boolean
+}[] = [
+  { prefix: REALTIME_ROUTE, routes: REALTIME_ROUTES, describe: realtime },
   { schema: 'nuxt_stack_avatars', prefix: AVATAR_ROUTE, routes: AVATAR_ROUTES, describe: avatars },
   { schema: 'nuxt_stack_telegram', prefix: TELEGRAM_ROUTE, routes: TELEGRAM_ROUTES, describe: telegram },
   /* Its answers name who wrote each message, the seeded ones of the signed-in too. */
@@ -182,9 +202,11 @@ export async function openParts({
     const keys = table.map(([method, path, name]) => [`${method} ${prefix}${path}`, name] as const)
     /* A project may have routes of its own at some of these paths: a part is all of them, and its schema. */
     if (!keys.every(([key]) => built.has(key))) continue
-    const installed: unknown[] = await sql`select from pg_namespace where nspname = ${schema}`
-    if (installed.length === 0) continue
-    const described: Readonly<Record<string, PartRoute>> = await describe({ sql, ids, people, ask, own })
+    if (schema !== undefined) {
+      const installed: unknown[] = await sql`select from pg_namespace where nspname = ${schema}`
+      if (installed.length === 0) continue
+    }
+    const described = await describe({ sql, ids, people, ask, own })
     const authors = namesAuthors ? new Set(Object.values(ids)) : undefined
     for (const [key, name] of keys) known.set(key, { ...described[name], ...(authors && { authors }) })
   }
