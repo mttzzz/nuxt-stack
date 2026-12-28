@@ -38,6 +38,10 @@ export function wordsOf(row: ProfileRow): string | undefined {
 export const isShown = ({ isLoading, failure, summary, rows }: ProfileSection): boolean =>
   Boolean(isLoading || failure || summary) || rows.some((row) => row.kind !== 'chips' || row.items.length > 0)
 
+/** Its data are on their way and there is nothing of them yet: a skeleton over data asked for anew would take away what is being typed. */
+export const isBlank = ({ isLoading, failure, summary, rows }: ProfileSection): boolean =>
+  isLoading === true && !failure && summary === undefined && rows.length === 0
+
 /** Tells whether the head already says these words: a tile does not repeat them. */
 export function saidBy({ name, email, words, facts }: ProfilePerson): (words: string) => boolean {
   const said = new Set([name, email, ...(words ?? []), ...(facts ?? []).map(wordsOf)])

@@ -857,9 +857,17 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     test('says that the conversation did not come, and tries again', async () => {
       await open('/?portal=money', { stand: () => void (stand.api.isChatFailing = true) })
       await chat().getByText('Не получается загрузить переписку').waitFor()
+      const again = chat().getByRole('button', { name: 'Повторить' })
+      const gate = Promise.withResolvers<void>()
+      stand.api.hold = gate.promise
+      await again.focus()
+      await page.keyboard.press('Enter')
+      await until(() => again.getAttribute('aria-busy'), 'true')
+      expect(await focused(again)).toBe(true)
       stand.api.isChatFailing = false
-      await chat().getByRole('button', { name: 'Повторить' }).click()
+      gate.resolve()
       await chat().getByText('Готово: теперь партию можно скачать одним архивом').waitFor()
+      await until(() => focused(chat().getByRole('button', { name: /^Чат с поддержкой: открыть/u })), true)
     })
   })
 
@@ -1200,6 +1208,35 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await tile('notify').getByRole('button', { name: 'Повторить' }).click()
       await tile('notify').getByText('Telegram подключён').waitFor()
       expect((await boxes()).map(({ id, left }) => [id, left])).toEqual(before.map(({ id, left }) => [id, left]))
+    })
+
+    test('«Повторить» stays under the hand while it is tried anew, on the tile and in the opened section', async () => {
+      await open('/?portal=money&broken=notify&again=900')
+      const again = (place: Locator): Locator => place.getByRole('button', { name: 'Повторить' })
+      const words = (place: Locator): Locator => place.getByText('Не получилось прочитать настройки')
+      const own = tile('notify')
+      await again(own).focus()
+      await page.keyboard.press('Enter')
+      await until(() => again(own).getAttribute('aria-busy'), 'true')
+      expect([await words(own).count(), await own.getByRole('status').count()]).toEqual([1, 0])
+      expect(await focused(again(own))).toBe(true)
+      /* It has failed once more: the same button, ready again. */
+      await until(() => again(own).getAttribute('aria-busy'), null)
+      expect(await focused(again(own))).toBe(true)
+      await opener('notify').click()
+      await again(dialog()).click()
+      await until(() => again(dialog()).getAttribute('aria-busy'), 'true')
+      expect(await words(dialog()).count()).toBe(1)
+      await dialog().getByText('@anna_k').first().waitFor()
+      expect(await words(dialog()).count()).toBe(0)
+    })
+
+    test('the focus of a «Повторить» that has helped goes to its tile', async () => {
+      await open('/?portal=money&broken=notify')
+      await tile('notify').getByRole('button', { name: 'Повторить' }).focus()
+      await page.keyboard.press('Enter')
+      await tile('notify').getByText('Telegram подключён').waitFor()
+      await until(() => focused(opener('notify')), true)
     })
 
     test('a change of width keeps what is being typed', async () => {

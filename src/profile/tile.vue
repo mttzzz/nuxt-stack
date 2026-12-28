@@ -5,19 +5,21 @@
 
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 
-import { UBadge, UButton, UIcon, USkeleton } from '#components'
+import { UBadge, UIcon, USkeleton } from '#components'
 
 import AccountSwitch from './account-switch.vue'
 import { ChevronIcon, CheckIcon } from './board-icons.ts'
+import ProfileButton from './button.vue'
 import Connection from './connection.vue'
 import { useProfileContext } from './context.ts'
-import { faceOf, linesIn, moreOf, type Weight, wordsOf } from './face.ts'
+import { faceOf, isBlank, linesIn, moreOf, type Weight, wordsOf } from './face.ts'
 import TileAttention from './tile-attention.vue'
 import TileFigure from './tile-figure.vue'
 import TileMore from './tile-more.vue'
 import TileQuick from './tile-quick.vue'
 import TileThings from './tile-things.vue'
 import type { ProfileAccount, ProfileSection } from './types.ts'
+import { useRetry } from './use-retry.ts'
 import { useWindow } from './use-window.ts'
 
 const {
@@ -51,8 +53,6 @@ const more = computed(() =>
   section.isLoading || section.failure ? [] : moreOf(section, face.value, isSaid).slice(0, linesIn(room)),
 )
 const isOpen = computed(() => opened.value === section.id)
-/* A skeleton only where there is nothing yet: one over data asked for anew would take away what is being typed on the tile. */
-const isBlank = computed(() => section.isLoading === true && section.rows.length === 0 && section.summary === undefined)
 /* A connection that asks to be mended is drawn with its request, not apart from it. */
 const isAsking = computed(() => face.value.main !== undefined && face.value.attention?.row === face.value.main)
 const hasPicture = computed(() =>
@@ -80,6 +80,13 @@ watch(
 
 /* What was pressed on the tile may be gone with the answer: the focus goes to the tile then, not to the top of the page. */
 const opener = useTemplateRef<HTMLButtonElement>('opener')
+const { failure, isRetrying, retry } = useRetry({
+  failure: () => section.failure,
+  isWaiting: () => isBlank(section),
+  onCured() {
+    if (document.activeElement === document.body) opener.value?.focus({ preventScroll: true })
+  },
+})
 watch(
   saved,
   (id) => {
@@ -176,14 +183,14 @@ function connect(row: string): void {
         class="pointer-events-none relative flex min-w-0 flex-col gap-4 px-5 pt-3 pb-5 @max-[283px]:px-3.5 @max-[283px]:pt-2.5 @max-[283px]:pb-3.5"
         :class="
           isSplit &&
-          !isBlank &&
-          !section.failure &&
+          !isBlank(section) &&
+          !failure &&
           '@min-[640px]:grid @min-[640px]:grid-cols-2 @min-[640px]:items-center @min-[640px]:gap-10'
         "
         :style="floor ? { minHeight: `${floor}px` } : undefined"
       >
         <div
-          v-if="isBlank"
+          v-if="isBlank(section) && !failure"
           class="flex flex-col gap-3"
           role="status"
         >
@@ -193,18 +200,18 @@ function connect(row: string): void {
           <span class="sr-only">{{ section.title }}: загружается</span>
         </div>
         <div
-          v-else-if="section.failure"
+          v-else-if="failure"
           class="flex flex-col items-start gap-3"
         >
-          <p class="text-sm text-pretty wrap-anywhere text-toned">{{ section.failure.text }}</p>
-          <UButton
+          <p class="text-sm text-pretty wrap-anywhere text-toned">{{ failure.text }}</p>
+          <ProfileButton
             label="Повторить"
             color="neutral"
             variant="outline"
             size="sm"
-            loading-auto
-            class="pointer-events-auto max-sm:min-h-10 pointer-coarse:min-h-10"
-            @click="() => section.failure?.retry()"
+            :is-busy="isRetrying"
+            class="pointer-events-auto"
+            @click="retry"
           />
         </div>
         <template v-else>

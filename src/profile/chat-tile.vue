@@ -3,9 +3,9 @@
    anywhere opens the panel; what looks like a field to write in is a button too. */
 
 import { useQuery } from '@tanstack/vue-query'
-import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
 
-import { UBadge, UButton } from '#components'
+import { UBadge } from '#components'
 import { title, write } from '#nuxt-stack/voice/chat'
 
 import { quoteWords } from '../voice/chat.ts'
@@ -13,8 +13,10 @@ import { openVoice, request, useVoiceSummary, voiceKeys } from '../voice/client.
 import { dayOf, pillWords, timeWords } from '../voice/dates.ts'
 import type { VoiceMessage } from '../voice/types.ts'
 import { SendArrowIcon } from './board-icons.ts'
+import ProfileButton from './button.vue'
 import ChatFrame from './chat-frame.vue'
 import { nounOf } from './face.ts'
+import { useRetry } from './use-retry.ts'
 
 const { room = 0 } = defineProps<{ /** What its place has above its own height, px. */ room?: number | undefined }>()
 
@@ -46,6 +48,15 @@ watch(
 )
 onBeforeUnmount(() => clearTimeout(slow))
 const isLost = computed(() => !messages.data.value && (messages.isError.value || isSlow.value))
+const opener = useTemplateRef<HTMLButtonElement>('opener')
+const LOST = { text: 'Не получается загрузить переписку', retry: () => messages.refetch() }
+const { failure, isRetrying, retry } = useRetry({
+  failure: () => (isLost.value ? LOST : undefined),
+  isWaiting: () => messages.isPending.value && !isLost.value,
+  onCured() {
+    if (document.activeElement === document.body) opener.value?.focus({ preventScroll: true })
+  },
+})
 
 const lines = computed(() =>
   (messages.data.value ?? [])
@@ -85,6 +96,7 @@ const name = computed(() => (unread.value > 0 ? `${title}: открыть, но�
   <ChatFrame>
     <template #open>
       <button
+        ref="opener"
         type="button"
         class="tile-open absolute inset-x-0 top-0 h-12 cursor-pointer outline-none after:absolute after:inset-x-0 after:top-0 after:h-[999px]"
         :aria-label="name"
@@ -102,27 +114,27 @@ const name = computed(() => (unread.value > 0 ? `${title}: открыть, но�
       />
     </template>
     <template
-      v-if="!messages.isPending.value || isSlow"
+      v-if="!messages.isPending.value || failure"
       #default
     >
       <div
-        v-if="isLost"
+        v-if="failure"
         class="flex flex-col items-start gap-3 self-stretch"
       >
         <p
           class="text-sm text-pretty text-toned"
           role="alert"
         >
-          Не получается загрузить переписку
+          {{ failure.text }}
         </p>
-        <UButton
+        <ProfileButton
           label="Повторить"
           color="neutral"
           variant="outline"
           size="sm"
-          loading-auto
-          class="pointer-events-auto max-sm:min-h-10 pointer-coarse:min-h-10"
-          @click="() => messages.refetch()"
+          :is-busy="isRetrying"
+          class="pointer-events-auto"
+          @click="retry"
         />
       </div>
       <p

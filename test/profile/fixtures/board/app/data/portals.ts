@@ -670,7 +670,8 @@ export function portalOf(query: URLSearchParams): Portal {
   return state
 }
 
-/* `?loading=plan,devices&ms=600`: those sections come later. `?broken=notify`: its data did not come until «Повторить». */
+/* `?loading=plan,devices&ms=600`: those sections come later. `?broken=notify`: its data did not come until «Повторить»;
+   with `&again=600` the first «Повторить» is as a read of vue-query in an outage: it forgets the failure, takes its time and fails anew. */
 function later(state: Portal, query: URLSearchParams): void {
   const sections = (name: string) =>
     (query.get(name)?.split(',') ?? []).flatMap((id) => state.sections.filter((section) => section.id === id))
@@ -681,13 +682,19 @@ function later(state: Portal, query: URLSearchParams): void {
   }
   for (const section of sections('broken')) {
     const { summary, rows } = section
-    Object.assign(section, {
-      summary: undefined,
-      rows: [],
-      failure: {
-        text: 'Не получилось прочитать настройки',
-        retry: () => Object.assign(section, { failure: undefined, summary, rows }),
+    const again = Number(query.get('again') ?? 0)
+    let left = again ? 2 : 1
+    const failure = {
+      text: 'Не получилось прочитать настройки',
+      async retry() {
+        left -= 1
+        if (again) {
+          Object.assign(section, { failure: undefined, isLoading: true })
+          await new Promise((resolve) => setTimeout(resolve, again))
+        }
+        Object.assign(section, { isLoading: false }, left > 0 ? { failure } : { failure: undefined, summary, rows })
       },
-    })
+    }
+    Object.assign(section, { summary: undefined, rows: [], failure })
   }
 }

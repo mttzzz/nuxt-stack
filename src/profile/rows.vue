@@ -9,6 +9,7 @@ import { USkeleton } from '#components'
 
 import ProfileButton from './button.vue'
 import { useProfileContext } from './context.ts'
+import { isBlank } from './face.ts'
 import ActionRow from './rows/action.vue'
 import ChipsRow from './rows/chips.vue'
 import ChoiceRow from './rows/choice.vue'
@@ -20,6 +21,7 @@ import SwitchRow from './rows/switch.vue'
 import TelegramRow from './rows/telegram.vue'
 import type { ProfileSection } from './types.ts'
 import { usePointed } from './use-pointed.ts'
+import { useRetry } from './use-retry.ts'
 import ValueField from './value-field.vue'
 
 const { section } = defineProps<{ section: ProfileSection }>()
@@ -29,6 +31,8 @@ const context = useProfileContext()
 const { icons } = useAppConfig().ui
 /* A memory of nothing is no row at all. */
 const rows = computed(() => section.rows.filter((row) => row.kind !== 'chips' || row.items.length > 0))
+
+const { failure, isRetrying, retry } = useRetry({ failure: () => section.failure, isWaiting: () => isBlank(section) })
 
 const root = useTemplateRef<HTMLElement>('root')
 /* The named row, once its data is here. */
@@ -42,14 +46,14 @@ const pointed = usePointed(root, named)
     class="flex min-w-0 flex-col"
   >
     <div
-      v-if="section.failure"
+      v-if="failure"
       class="flex flex-wrap items-center gap-3 py-3.5"
     >
       <p
         class="min-w-0 flex-1 basis-48 text-sm text-highlighted"
         role="alert"
       >
-        {{ section.failure.text }}
+        {{ failure.text }}
       </p>
       <ProfileButton
         size="sm"
@@ -57,11 +61,12 @@ const pointed = usePointed(root, named)
         variant="outline"
         label="Повторить"
         :icon="icons.reload"
-        @click="section.failure.retry()"
+        :is-busy="isRetrying"
+        @click="retry"
       />
     </div>
     <div
-      v-if="section.isLoading && rows.length === 0"
+      v-if="section.isLoading && rows.length === 0 && !failure"
       class="flex flex-col gap-3 py-3.5"
       aria-busy="true"
     >
