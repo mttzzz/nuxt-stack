@@ -4,8 +4,11 @@
 
 Роботу: можно
 
-- `/profile`: «Повторить» of a tile, of an opened section and of the chat stays under the hand while it is tried anew, with its words; it used
-  to give way to a skeleton at once, and the focus of a keyboard went with it. Once it has helped the focus goes to the tile.
+- `/profile`: the words of a failure and «Повторить» stay until the data come, on a tile, in an opened section and in the chat: at every new
+  attempt, the person's or the strip's own, they used to give way to a skeleton, and the focus of a keyboard went with them. Once cured, the
+  focus goes to the tile.
+- `docs/profile.md`, «Devices»: the function of `readStateOf` as it was shown, `failureText` for every error, silenced the strip in an outage,
+  and nothing read the list again. Whoever calls `failureText` for an outage of a section: see the example.
 - The guard `deployWorkflows` asks about the folder of `stack.voice.news` too: where the filter of paths leaves it out, an entry pushed alone
   goes nowhere, and nothing says so. Red: add the folder to `paths` or take it out of `paths-ignore`.
 - The test stand builds anew when a file in `changelog` changes; it used to serve the former words of the news. `buildInputs: ['changelog']` may go.

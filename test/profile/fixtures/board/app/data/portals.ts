@@ -671,7 +671,7 @@ export function portalOf(query: URLSearchParams): Portal {
 }
 
 /* `?loading=plan,devices&ms=600`: those sections come later. `?broken=notify`: its data did not come until «Повторить»;
-   with `&again=600` the first «Повторить» is as a read of vue-query in an outage: it forgets the failure, takes its time and fails anew. */
+   with `&again=600` the first «Повторить» is as a read of vue-query in an outage: it forgets the failure, takes its time and fails anew; `&itself`: it is tried anew by itself. */
 function later(state: Portal, query: URLSearchParams): void {
   const sections = (name: string) =>
     (query.get(name)?.split(',') ?? []).flatMap((id) => state.sections.filter((section) => section.id === id))
@@ -696,5 +696,7 @@ function later(state: Portal, query: URLSearchParams): void {
       },
     }
     Object.assign(section, { summary: undefined, rows: [], failure })
+    /* As the strip does: nobody has pressed anything. */
+    if (query.has('itself')) setTimeout(() => void failure.retry(), 1500)
   }
 }

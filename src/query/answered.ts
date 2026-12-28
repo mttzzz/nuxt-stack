@@ -42,7 +42,8 @@ export interface ReadState {
  * What a place without its data says: that they are on their way, or what went wrong. One of the two always holds until the data are there, so
  * the place never falls silent: between the attempts of a read there is neither an error nor `failureCount === 0`, and a section of `/profile`
  * that says nothing is taken away, closed under the person's eyes. `text` that answers `undefined` leaves the failure to somebody else
- * (the strip of `/query/notice`), and the place goes on waiting. Call it in a `computed` or a template.
+ * (the strip of `/query/notice`), and the place goes on waiting. No `failureText` in it for an outage: the strip would take the failure for
+ * told, and it is the strip that reads again when the server is back. Call it in a `computed` or a template.
  */
 export function readStateOf(
   { data, error, refetch }: StatedRead,

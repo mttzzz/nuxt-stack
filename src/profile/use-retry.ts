@@ -8,7 +8,7 @@ interface Tried {
   failure: () => Failure | undefined
   /** Nothing to show yet, and no word of a failure: it is read, for the first time or anew. */
   isWaiting: () => boolean
-  /** The pressed button has gone for good. */
+  /** The words and the button have gone for good. */
   onCured?: () => void
 }
 
@@ -19,26 +19,31 @@ export interface Retry {
   retry: () => Promise<void>
 }
 
-/* «ПОВТОРИТЬ» STAYS WHERE IT WAS PRESSED. A read without data forgets its error the moment it is tried anew: the words and the button would
-   give way to a skeleton, with the focus of the keyboard, and come back when it fails again. */
+/* A FAILURE STANDS UNTIL IT IS CURED. A read without data forgets its error the moment it is tried anew, by the person or by the strip over
+   the page: the words and «Повторить» would give way to a skeleton, with the focus of the keyboard, and come back when it fails again. */
 export function useRetry({ failure: found, isWaiting, onCured }: Tried): Retry {
-  const pressed = shallowRef<Failure>()
-  const failure = computed(() => found() ?? (isWaiting() ? pressed.value : undefined))
+  const last = shallowRef<Failure>()
+  const isPressed = shallowRef(false)
+  const failure = computed(() => found() ?? (isWaiting() ? last.value : undefined))
+  /* Before the drawing, not at each change: a portal may take the failure away and say «на пути» one after the other. */
+  watch(
+    [found, isWaiting],
+    ([own, isStill]) => {
+      if (own || !isStill) last.value = own
+    },
+    { immediate: true },
+  )
 
   async function retry(): Promise<void> {
     const own = found()
-    if (!own || pressed.value) return
-    pressed.value = own
+    if (!own || isPressed.value) return
+    isPressed.value = true
     try {
       await own.retry()
     } finally {
-      /* The answer may reach the screen later than it ends the call: then the watch below has the last word. */
-      if (!isWaiting()) pressed.value = undefined
+      isPressed.value = false
     }
   }
-  watch(isWaiting, (isStill) => {
-    if (!isStill) pressed.value = undefined
-  })
   if (onCured) {
     watch(
       failure,
@@ -48,5 +53,5 @@ export function useRetry({ failure: found, isWaiting, onCured }: Tried): Retry {
       { flush: 'post' },
     )
   }
-  return { failure, isRetrying: computed(() => pressed.value !== undefined), retry }
+  return { failure, isRetrying: computed(() => failure.value !== undefined && (isPressed.value || !found())), retry }
 }

@@ -265,8 +265,11 @@ const entrance = computed<ProfileSection>(() => ({
 }))
 ```
 
-- Instead of words `readStateOf` takes a function of the error: `(error) => failureText(error, { fallback: '…' })`. One that answers
-  `undefined` leaves an outage to the strip over the page, and the section goes on waiting.
+- Instead of words `readStateOf` takes a function of the error, to name a refusal in the words of the server and an outage in its own:
+  `(error) => (isOutage(error) ? 'Устройства не загрузились' : failureText(error, { fallback: 'Устройства не загрузились' }))`. **Never
+  `failureText` for an outage here:** it tells the strip over the page that the person knows, the strip falls silent, and nobody reads the
+  list again when the server is back. `undefined` for an outage is no better: an opened section covers the strip, and the person sees
+  placeholders without a word.
 - The time is that of the last prolonging of the session, which Better Auth does once per `session.updateAge` (a day by default).
 - Windows 10 and 11 and the versions of macOS and Android are told apart only with the `platformVersion` column (see sessions.md).
 - The row's `id` is `devices`; spread it to add `quick: true` or another `label`.

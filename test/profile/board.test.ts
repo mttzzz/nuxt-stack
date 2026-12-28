@@ -1231,6 +1231,16 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await words(dialog()).count()).toBe(0)
     })
 
+    test('an attempt nobody pressed for takes neither the words nor the focus', async () => {
+      await open('/?portal=money&broken=notify&again=900&itself')
+      const again = tile('notify').getByRole('button', { name: 'Повторить' })
+      await again.focus()
+      await until(() => again.getAttribute('aria-busy'), 'true')
+      expect(await tile('notify').getByText('Не получилось прочитать настройки').count()).toBe(1)
+      await until(() => again.getAttribute('aria-busy'), null)
+      expect(await focused(again)).toBe(true)
+    })
+
     test('the focus of a «Повторить» that has helped goes to its tile', async () => {
       await open('/?portal=money&broken=notify')
       await tile('notify').getByRole('button', { name: 'Повторить' }).focus()
