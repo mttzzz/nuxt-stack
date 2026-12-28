@@ -2,6 +2,7 @@
 
 import { LINE } from './pack.ts'
 import type {
+  ProfileFact,
   ChipsRow,
   ListItem,
   ListRow,
@@ -227,4 +228,11 @@ export function arrange(person: ProfilePerson, sections: readonly ProfileSection
   const [first] = ranked
   if (first && first.rank >= 2) first.placed.weight = 'hero'
   return ranked.map(({ placed }) => placed)
+}
+
+/** Whether a fact takes the whole line of a narrow head: a half of it holds some 22 letters, or 18 and the sign after them, a pencil, an
+ *  arrow or that of a list. With less room the sign would drop under the words, and an address would break. */
+export function isLong(row: ProfileFact, isVisit: boolean): boolean {
+  const isBareText = row.kind === 'text' && (isVisit || row.locked !== undefined || !(row.save ?? row.confirm))
+  return (wordsOf(row)?.length ?? 0) > (isBareText ? 22 : 18)
 }

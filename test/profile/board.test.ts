@@ -653,25 +653,31 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       })
     })
 
-    test('the pencil of a fact stays on the line of its value while the head has room for both', async () => {
-      for (const width of [320, 344, 360, 375, 390, 414]) {
-        await open('/?portal=shipping', { width, height: 844 })
-        const apart = await head()
-          .locator('[data-row=phone] button')
-          .evaluate((button) => {
-            const range = document.createRange()
-            range.selectNodeContents(button.querySelector('.whitespace-pre-line')!)
-            const [words, icon] = [
-              range.getBoundingClientRect(),
-              button.querySelector('svg, .iconify')!.getBoundingClientRect(),
-            ]
-            return icon.top >= words.bottom
-          })
-        const over = await head().evaluate((element) => element.scrollWidth - element.clientWidth)
-        expect([width, apart, over]).toEqual([width, false, 0])
-        if (width !== 414) await context.close()
-      }
-    })
+    test.each(['shipping', 'certs'])(
+      'in a narrow head of %s the pencil of a fact stays on the line of its value',
+      async (portal) => {
+        for (const width of [320, 344, 360, 375, 390, 414]) {
+          await open(`/?portal=${portal}`, { width, height: 844 })
+          /* A portal's own font may be wider. */
+          await page.addStyleTag({ content: '[data-nuxt-stack-profile] { letter-spacing: 0.4px }' })
+          const dropped = await head().evaluate((element) =>
+            [...element.querySelectorAll<HTMLElement>('[data-row]')]
+              .filter((fact) => {
+                const words = fact.querySelector('button .whitespace-pre-line')
+                if (!words) return false
+                const range = document.createRange()
+                range.selectNodeContents(words)
+                const icon = fact.querySelector('button svg, button .iconify')!
+                return icon.getBoundingClientRect().top >= range.getBoundingClientRect().bottom - 2
+              })
+              .map((fact) => fact.dataset.row),
+          )
+          const over = await head().evaluate((element) => element.scrollWidth - element.clientWidth)
+          expect([width, dropped, over]).toEqual([width, [], 0])
+          if (width !== 414) await context.close()
+        }
+      },
+    )
 
     describe('an address that names a fact of the head', () => {
       const field = (): Locator => head().getByRole('textbox', { name: 'Телефон' })

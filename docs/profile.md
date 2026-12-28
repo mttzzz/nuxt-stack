@@ -14,6 +14,9 @@ where it stands, growing over its neighbours (a drawer on a phone). The tab need
 export default defineNuxtConfig({ stack: { profile: true, avatars: true, voice: { news: 'changelog' } } })
 ```
 
+Tailwind keeps one stylesheet, so the classes of the page weigh on every first screen, the sign-in included: about 1.7 KB (brotli) for
+`profile`, 2.4 KB with `voice`, and some 3.6 KB of script for the lines of `<VoiceMenu>`. A test of the first screen will ask to accept that once.
+
 ## A page
 
 ```vue
@@ -124,6 +127,20 @@ A section has `id`, `title`, `icon`, `rows`, and may have `hint`, `ofAccount`, `
 `progress`, a small chart as `bars`, a `quote`), `isLoading` (a skeleton while there is nothing to show yet; what is there stays, at the same
 height), `failure` (words and «Повторить») and `onOpen` (called at each opening: what is dear is asked for then). A section whose rows are
 all empty chips is absent. Row `id`s are unique in the whole profile: they stand in the address.
+
+A list read by a query of its own may be refused or fail. Draw the board all the same and give the section both sides of it, or a page whose
+only section is the devices stays blank:
+
+```ts
+{
+  id: 'security',
+  title: 'Где вы вошли',
+  icon: 'i-lucide-monitor-smartphone',
+  isLoading: devices.isPending.value,
+  failure: devices.isError.value ? { text: 'Не удалось загрузить устройства', retry: () => devices.refetch() } : undefined,
+  rows: devices.data.value ? [devicesRow({ sessions: devices.data.value, end, endOthers })] : [],
+}
+```
 
 | Row        | In the opened section                                | What the tile may show                                              |
 | ---------- | ---------------------------------------------------- | ------------------------------------------------------------------- |
@@ -308,3 +325,8 @@ confirm: {
 ## An «enter as» visit
 
 As `<AvatarEdit>` learns of it (the session says `impersonatedBy`): a line on top, everything readable, nothing changed.
+
+## Tests of a project
+
+- A `choice` whose options have a `hint` is a radio group in the opened section, without hints it is a list behind «Изменить».
+- One device is signed out at once, «Выйти на других устройствах» asks first.

@@ -315,7 +315,7 @@ export function portalOf(query: URLSearchParams): Portal {
       words: ['Записывает отгрузки', 'Партнёр «Пример»'],
       naming: naming(['last', 'Фамилия', 'Петрова'], ['first', 'Имя', 'Дарья']),
       facts: [
-        text('phone', 'Телефон', '+375 29 000-00-00', {
+        text('phone', 'Телефон', '+375 (29) 000-00-00', {
           type: 'tel',
           empty: 'Не указан',
           hint: 'По нему звонит склад',

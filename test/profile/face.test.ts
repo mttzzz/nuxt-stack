@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 
-import { arrange, faceOf, isShown, linesIn, moreOf, nounOf, roomOf, saidBy } from '../../src/profile/face.ts'
-import type { ProfilePerson, ProfileRow, ProfileSection, TelegramRow, TextRow } from '../../src/profile/types.ts'
+import { isLong, arrange, faceOf, isShown, linesIn, moreOf, nounOf, roomOf, saidBy } from '../../src/profile/face.ts'
+import type {
+  ProfileFact,
+  ProfilePerson,
+  ProfileRow,
+  ProfileSection,
+  TelegramRow,
+  TextRow,
+} from '../../src/profile/types.ts'
 
 const section = (id: string, rows: ProfileRow[], more: Partial<ProfileSection> = {}): ProfileSection => ({
   id,
@@ -189,4 +196,16 @@ describe('the order', () => {
   test('a section that is coming is not quiet', () => {
     expect(arrange(person, [{ ...quiet, isLoading: true }])[0]?.weight).toBe('ordinary')
   })
+})
+
+test('a fact with a sign after its words takes the whole line of a narrow head sooner', () => {
+  const words = 'k'.repeat(20)
+  const link = (value: string): ProfileFact => ({ id: 'site', kind: 'link', label: 'site', to: '/', value })
+  expect(isLong(text('phone', words), false)).toBe(true)
+  expect(isLong(link(words), false)).toBe(true)
+  /* Nothing is changed on a visit, nor where it is locked: no pencil. */
+  expect(isLong(text('phone', words), true)).toBe(false)
+  expect(isLong(text('phone', words, { locked: 'why' }), false)).toBe(false)
+  expect(isLong(text('phone', 'k'.repeat(23), { locked: 'why' }), false)).toBe(true)
+  expect(isLong(link('k'.repeat(18)), false)).toBe(false)
 })
