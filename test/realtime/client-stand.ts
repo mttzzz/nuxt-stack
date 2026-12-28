@@ -72,6 +72,8 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
     itemStatus: undefined as number | undefined,
     /** The request for a pass hangs. */
     isPassSilent: false,
+    /** Reads of the portal fail, and nothing else does. */
+    areReadsDown: false,
     /** Sizes of the frames that went to the tab. */
     frames: [] as number[],
   }
@@ -87,6 +89,7 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
         const status = network.passStatus ?? (url.pathname.endsWith('/item') ? network.itemStatus : undefined)
         if (status !== undefined) return Response.json({ message: 'нет' }, { status })
       }
+      if (network.areReadsDown && url.pathname.startsWith('/api/read/')) return new Response(null, { status: 503 })
       const isLive = url.pathname.startsWith('/connection/')
       if (isLive && network.blocked.has(url.pathname.split('/')[2]!)) return new Response(null, { status: 403 })
       const target = `${isLive ? kit.url : portal}${url.pathname}${url.search}`

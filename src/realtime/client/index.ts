@@ -154,12 +154,19 @@ function attempt(topic: string, work: () => void): void {
 const idsOf = (data: unknown): string[] | undefined =>
   isFields(data) && Array.isArray(data.ids) ? data.ids.map(String) : undefined
 
+export interface RealtimeClientOptions {
+  /** Where the connection is, `https://live.example.com`: for a page that does not stand on the portal's own host. */
+  url?: string
+}
+
 /**
  * Once, in a plugin after those of the session and of vue-query (or in the layout): connects the tab of a signed-in person and keeps every
  * query with `meta.live` fresh.
  */
 export function provideRealtime<Topics extends object = object>(
-  ...[handlers]: [keyof RealtimeHandlers<Topics>] extends [never] ? [] : [handlers: RealtimeHandlers<Topics>]
+  ...[handlers, { url } = {}]: [keyof RealtimeHandlers<Topics>] extends [never]
+    ? [handlers?: Record<string, never>, options?: RealtimeClientOptions]
+    : [handlers: RealtimeHandlers<Topics>, options?: RealtimeClientOptions]
 ): void {
   if (!isBrowser) return
   const { session } = currentAccess()
@@ -283,6 +290,8 @@ export function provideRealtime<Topics extends object = object>(
       })
     }
     await firstScreen()
+    /* A page that cannot read has no use for messages about what to read. */
+    await reading.firstRead()
     const connect = await loadConnection(isWanted)
     if (connect === undefined || !isWanted()) return
     const proving = (proof = createProof(
@@ -321,6 +330,7 @@ export function provideRealtime<Topics extends object = object>(
         },
       },
       CLOCK,
+      url,
     )
     client.value = connection.client
     setItems()

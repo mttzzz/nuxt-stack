@@ -51,6 +51,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     stand.network.passStatus = undefined
     stand.network.itemStatus = undefined
     stand.network.isPassSilent = false
+    stand.network.areReadsDown = false
     await stand.set({ delays: {} })
     await Promise.all(contexts.splice(0).map((context) => context.close()))
     await until(() => stand.links.size === 0, 'все соединения закрыты')
@@ -532,6 +533,32 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await tab.phase()).toBe('live')
       await until(async () => (await states(tab)).at(-1) === 'live', 'экран догнал')
       expect(names(await tab.reads())).toEqual(LIVE.toSorted())
+    })
+  })
+
+  describe('a page that cannot read', () => {
+    test('has no connection before its first answer', async () => {
+      stand.network.areReadsDown = true
+      const tab = await open({ isOn: false })
+      await Bun.sleep(1500)
+      expect(await tab.phase()).toBeUndefined()
+      expect(stand.links.size).toBe(0)
+      stand.network.areReadsDown = false
+      await tab.show(false)
+      await tab.show(true)
+      await tab.turns('live')
+    })
+
+    test('does not say that it is up to date, however well the connection pings', async () => {
+      const tab = await open()
+      stand.network.areReadsDown = true
+      await stand.publish(tab.circle, { t: 'claims' })
+      await until(async () => (await probe(tab.page, ({ state }) => state().is)) === 'behind', 'экран отстал')
+      expect(await tab.phase()).toBe('live')
+      stand.network.areReadsDown = false
+      await tab.show(false)
+      await tab.show(true)
+      await until(async () => (await probe(tab.page, ({ state }) => state().is)) === 'live', 'экран догнал')
     })
   })
 

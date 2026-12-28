@@ -33,6 +33,20 @@ test('where nobody tells of the end of the first screen the connection comes at 
   await context.close()
 })
 
+test('the connection may stand on another host than the page', async () => {
+  const other = stand.origin.replace('127.0.0.1', 'localhost')
+  const addresses: string[] = []
+  const { page, context } = await stand.openTab(browser, {
+    path: `/?at=${encodeURIComponent(other)}`,
+    prepare: async (opened) => {
+      opened.on('websocket', (socket) => addresses.push(socket.url()))
+    },
+  })
+  expect(addresses).toEqual([`${other.replace('http', 'ws')}/connection/websocket`])
+  expect(new URL(page.url()).hostname).toBe('127.0.0.1')
+  await context.close()
+})
+
 test('a node dies under twenty tabs: every message comes to each of them once and in order', async () => {
   const contexts: BrowserContext[] = []
   const tabs: Awaited<ReturnType<Stand['openTab']>>[] = []

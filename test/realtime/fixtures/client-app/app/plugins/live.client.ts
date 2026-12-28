@@ -55,14 +55,17 @@ export default defineNuxtPlugin((nuxtApp) => {
       .build(queryClient, { mutationFn: () => new Promise((resolve) => setTimeout(resolve, ms)), onMutate: () => 1 })
       .execute(undefined)
 
-  provideRealtime<Topics>({
-    notice: {
-      apply(_client, { id }) {
-        if (id === probe.poison) throw new Error('poison')
-        probe.applied.push(id)
+  provideRealtime<Topics>(
+    {
+      notice: {
+        apply(_client, { id }) {
+          if (id === probe.poison) throw new Error('poison')
+          probe.applied.push(id)
+        },
       },
     },
-  })
+    { url: new URLSearchParams(location.search).get('at') ?? undefined },
+  )
   const state = useRealtimeState()
   watch(state, (next) => probe.states.push(next.is), { immediate: true, flush: 'sync' })
 

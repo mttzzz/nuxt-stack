@@ -136,9 +136,12 @@ const guarded =
 /* A code is told once: `renew` may bring the same refusal again and again. */
 const told = new Set<number>()
 
-export function createConnection(events: ConnectionEvents, { now }: Pick<Clock, 'now'>): Connection {
-  const { host, protocol } = globalThis.location
-  const http = `${protocol}//${host}/connection`
+export function createConnection(
+  events: ConnectionEvents,
+  { now }: Pick<Clock, 'now'>,
+  url = globalThis.location.origin,
+): Connection {
+  const http = `${url}/connection`
 
   /* THE PASS. The SDK learns that its pass has expired only from a refusal, and its timer of renewal stands still while the computer
      sleeps, so before EVERY attempt (`getData` is asked then) the pass is looked at by the wall clock. It is never taken from the SDK

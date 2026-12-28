@@ -4,7 +4,8 @@
 
 import type { Query, QueryClient } from '@tanstack/vue-query'
 
-import { pauseOf } from './live.ts'
+import { isOutage } from '../../errors/index.ts'
+import { isLiveQuery, pauseOf } from './live.ts'
 
 /* A change often comes as several messages in a row. */
 const MERGE_MS = 300
@@ -62,7 +63,10 @@ export interface Rereads {
   /** The answers of these queries are out of date for everybody who has heard it, `n` tabs. `isLoss`: it is not known what has changed,
    *  so the screen is behind until they are read. */
   mark: (concerns: (query: Query) => boolean, n?: number, isLoss?: boolean) => void
+  /** Something live on the screen could not be read, or has not been since a loss: an open connection does not prove that a page can read. */
   isBehind: () => boolean
+  /** The page has got its first answer, or asks for nothing. */
+  firstRead: () => Promise<void>
   /** The person looks at the page again. */
   back: () => void
   /** Old from now on, but not read before somebody shows them again. */
@@ -88,12 +92,12 @@ function readAgain(client: QueryClient, due: ReadonlySet<Query>): void {
 const isShownAhead = (client: QueryClient): boolean =>
   client.isMutating({ predicate: ({ options }) => options.onMutate !== undefined }) > 0
 
-export function createRereads(client: QueryClient, { now, random }: Clock = CLOCK, caughtUp = (): void => {}): Rereads {
+export function createRereads(client: QueryClient, { now, random }: Clock = CLOCK, changed = (): void => {}): Rereads {
   const cache = client.getQueryCache()
   const reads = new WeakMap<Query, { startedAt: number; endedAt: number; cost: number }>()
   const waiting = new Map<Query, Waiting>()
   const caused = new Set<Query>()
-  /* On the screen, and not read yet since a loss. */
+  /* On the screen, and what the server says now is not known. */
   const owed = new Set<Query>()
   let leaving: Leaving | undefined
   let isHeld = false
@@ -102,7 +106,7 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function pay(query: Query): void {
-    if (owed.delete(query) && owed.size === 0) caughtUp()
+    if (owed.delete(query) && owed.size === 0) changed()
   }
 
   const stopReads = cache.subscribe((event) => {
@@ -134,6 +138,9 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
       read.endedAt = at
       /* Not the answer that had left before the loss: that one is repeated. */
       if (!waiting.has(query) && !caused.has(query)) pay(query)
+    } else if (action.type === 'error' && isOutage(action.error) && query.isActive() && isLiveQuery(query)) {
+      owed.add(query)
+      changed()
     }
   })
   const stopWrites = client.getMutationCache().subscribe((event) => {
@@ -211,6 +218,19 @@ export function createRereads(client: QueryClient, { now, random }: Clock = CLOC
       arm()
     },
     isBehind: () => owed.size > 0,
+    firstRead: () =>
+      new Promise((resolve) => {
+        const isAnswered = (): boolean => {
+          const queries = cache.getAll()
+          return queries.length === 0 || queries.some(({ state }) => state.data !== undefined)
+        }
+        if (isAnswered()) resolve()
+        const stopWaiting = cache.subscribe(() => {
+          if (!isAnswered()) return
+          stopWaiting()
+          resolve()
+        })
+      }),
     back() {
       backAt = now()
       for (const one of waiting.values()) one.dueAt = Math.min(one.dueAt, backAt + random() * BACK_SPREAD_MS)

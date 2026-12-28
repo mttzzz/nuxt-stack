@@ -38,6 +38,7 @@ export function compiled(take: (text: string) => void): void {
   provideRealtime<Topics>({ notice, shifts: notice })
   provideRealtime()
   provideRealtime<{ shifts: Changed }>()
+  provideRealtime<Topics>({ notice }, { url: 'https://live.example.com' })
 
   const read = { queryKey: ['a'], queryFn: () => 1 }
   queryOptions({ ...read, meta: { live: ['claims', ['users', '7']], every: 5, ownFailure: true } })
