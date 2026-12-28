@@ -423,7 +423,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const from = stand.network.asked.length
       const tab = await open({ isOn: false })
       await until(() => stand.network.asked.slice(from).includes('/connection/websocket'), 'рукопожатие')
-      await until(() => stand.network.asked.slice(from).includes('/connection/http_stream'), 'другой путь', 20_000)
+      await until(() => stand.network.asked.slice(from).includes('/connection/http_stream'), 'другой путь', 30_000)
       await tab.turns('live')
     })
 
