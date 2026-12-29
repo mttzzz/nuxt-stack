@@ -10,10 +10,13 @@ let proof: Proof
 let lost: number
 /** How many times a circle was taken away. */
 let taken: number
+/** What the page is reading. */
+let reads: PromiseWithResolvers<void> | undefined
 
 beforeEach(() => {
   page = startPage()
   lost = taken = 0
+  reads = Promise.withResolvers()
   proof = createProof(
     {
       lost(isLeft) {
@@ -21,6 +24,7 @@ beforeEach(() => {
         else lost += 1
       },
       judged() {},
+      underWay: () => reads?.promise,
     },
     page.clock,
   )
@@ -69,6 +73,36 @@ test('no positions at all: read again once, when the first read of a slow page h
   await page.pass(2900)
   expect(lost).toBe(0)
   expect(proof.provenFrom()).toBeUndefined()
+  await page.pass(10_000)
+  expect(lost).toBe(1)
+})
+
+test('no positions and nothing is being read: nobody will bring them, read again at once', async () => {
+  reads = undefined
+  proof.joined('all', joined(at(5)))
+  proof.joined('user/1', joined(at(0)))
+  await page.settle()
+  expect(lost).toBe(1)
+  await page.pass(10_000)
+  expect(lost).toBe(1)
+})
+
+test('the last read has ended: its positions are given a moment, and without them it is read again', async () => {
+  proof.joined('all', joined(at(5)))
+  await page.pass(500)
+  reads!.resolve()
+  await page.pass(40)
+  expect(lost).toBe(0)
+  await page.pass(20)
+  expect(lost).toBe(1)
+
+  const late = Promise.withResolvers<void>()
+  reads = late
+  proof.joined('group/7', joined(at(3)))
+  await page.settle()
+  late.resolve()
+  await page.pass(10)
+  proof.seed({ 'group/7': at(3) })
   await page.pass(10_000)
   expect(lost).toBe(1)
 })

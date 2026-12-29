@@ -16,7 +16,7 @@ import {
 } from 'vue'
 
 import { currentAccess, isReadFailure, isSignedIn, type SessionStore, userOf } from '../../access/client/store.ts'
-import { firstScreen } from '../../deploy-guard/runtime/first-screen.client.ts'
+import { firstDrawn, firstScreen } from '../../deploy-guard/runtime/first-screen.client.ts'
 import { isFields } from '../../errors/fields.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
 import { type Circle, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
@@ -179,6 +179,26 @@ function ageOf(at: unknown): number | undefined {
   if (typeof at !== 'number' || ahead === undefined) return undefined
   const age = CLOCK.now() + ahead - at
   return age > -WRONG_MS && age < LONG_MS ? Math.max(0, age) : undefined
+}
+
+/* Safari does not tell when a tab is idle. */
+const IDLE_MS = 200
+const idle = (): Promise<unknown> =>
+  new Promise<unknown>((resolve) => {
+    if ('requestIdleCallback' in window) requestIdleCallback(resolve)
+    else setTimeout(resolve, IDLE_MS)
+  })
+
+/** The page has all it has asked for, and the tab has nothing to do: what comes now takes nothing from the first screen. */
+async function isAtRest(reading: Rereads): Promise<void> {
+  await firstDrawn
+  await reading.firstRead()
+  do {
+    /* oxlint-disable-next-line no-await-in-loop -- an answer may lead to the next question */
+    await reading.underWay()
+    /* oxlint-disable-next-line no-await-in-loop */
+    await idle()
+  } while (reading.underWay() !== undefined)
 }
 
 /** The SDK comes with it. `undefined`: not needed any more. */
@@ -439,7 +459,8 @@ export function provideRealtime<Topics extends object = object>(
         document.addEventListener('prerenderingchange', resolve, { once: true })
       })
     }
-    await firstScreen()
+    /* A page whose reads drag on does not keep it longer than any other thing that waits for the first screen. */
+    await Promise.race([firstScreen(), isAtRest(reading)])
     /* A page that cannot read has no use for messages about what to read. */
     await reading.firstRead()
     const connect = await loadConnection(isWanted)
@@ -452,6 +473,7 @@ export function provideRealtime<Topics extends object = object>(
           judgeScreen()
         },
         judged: judgeScreen,
+        underWay: () => reading.underWay(),
       },
       CLOCK,
     ))

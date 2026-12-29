@@ -29,17 +29,22 @@ export interface Proof {
   stop: () => void
 }
 
-/* The first read of a page may still be under way when the connection is up. A page that gives no positions is judged after it. */
+/* The first reads of a page may still be under way when the connection is up, and one of them may bring the positions: it is waited for no
+   longer than this. When nothing is being read nobody will bring them any more. */
 const JUDGE_MS = 3000
+/* From the end of a read to `seedRealtime`, which a component may call when it is drawn anew. */
+const SEED_MS = 50
 
 export interface ProofEvents {
   /** What was published cannot be had any more. `isLeft`: a circle was taken from the person, and what the screen shows of it with it. */
   lost: (isLeft: boolean) => void
   /** It is known where the tab stands. */
   judged: () => void
+  /** Ends with the reads that are under way now; `undefined`: there are none. */
+  underWay: () => Promise<unknown> | undefined
 }
 
-export function createProof({ lost, judged }: ProofEvents, { now }: Clock = CLOCK): Proof {
+export function createProof({ lost, judged, underWay }: ProofEvents, { now }: Clock = CLOCK): Proof {
   const stands = new Map<Circle, { offset: number; epoch: string | undefined }>()
   const unproven = new Set<Circle>()
   let seeds: RealtimePositions | undefined
@@ -67,6 +72,14 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Clock = CLOC
     if (unproven.size === 0) judged()
   }
 
+  function judgeAfter(ms: number): void {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = undefined
+      judge(true)
+    }, ms)
+  }
+
   /* The circles of a connection are joined one after another in one task. */
   let isJudging = false
   function judgeSoon(): void {
@@ -76,10 +89,16 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Clock = CLOC
       isJudging = false
       judge(false)
       if (unproven.size === 0 || timer !== undefined) return
-      timer = setTimeout(() => {
-        timer = undefined
+      const reads = underWay()
+      if (reads === undefined) {
         judge(true)
-      }, JUDGE_MS)
+        return
+      }
+      judgeAfter(JUDGE_MS)
+      const own = timer
+      void reads.finally(() => {
+        if (timer === own) judgeAfter(SEED_MS)
+      })
     })
   }
 
@@ -114,6 +133,7 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Clock = CLOC
     provenFrom: () => (unproven.size === 0 ? provenFrom : undefined),
     stop() {
       clearTimeout(timer)
+      timer = undefined
       unproven.clear()
     },
   }

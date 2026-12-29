@@ -311,7 +311,8 @@ or the whole. `queryFn` gets the whole answer as ever. This saves traffic, not t
 - Sent whole: a `Response`, a file, a stream, a status other than 200, an endpoint that sets `ETag`, `Last-Modified` or `Content-*` itself, an answer of over a
   million characters or one the pod has no hashes of: it keeps them, never rows, for an hour, and another pod has none.
 
-**The first read.** A page read before the connection was there is read once more after it, unless the first read brings the positions of the circles: answer with
+**The first read.** A page read before the connection was there is read once more after it, at once when nothing is being read, unless the first read brings the positions of the
+circles: answer with
 `positions: await realtime.positions(event.context)`, asked **before** the data are read, and give them to `seedRealtime(data.positions)` in the tab.
 
 ## One run for all who wait: `defineLiveRead`
@@ -520,7 +521,8 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
 
 ## The connection
 
-- The SDK (`centrifuge`) comes after the first screen, only for a signed-in person. A WebSocket, or `http_stream` or `sse` where the network lets no socket through.
+- The SDK (`centrifuge`) comes when the page has the answers it has asked for and the tab is idle, three seconds after the first screen at the latest, and only for a
+  signed-in person: usually half a second after the opening, and no weight of the first screen. A WebSocket, or `http_stream` or `sse` where the network lets no socket through.
   It pings every 15 s; 20 s of silence, or a return after a sleep or to another network, is checked, and what was missed comes by itself. A connection closed for
   good goes to Sentry once and is tried again when the person comes back, five minutes later at the earliest. Also: `useRealtimeClient()`, `reviveRealtime()`
   (never `setToken('')`), `realtimeSteps()`, and `provideRealtime(handlers, { url })` for a page of another host.
