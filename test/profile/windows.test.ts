@@ -79,11 +79,13 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(kept).toBe('111111')
       await paste(at, '000000')
       await at.dialog().getByText('Код устарел. Запросите новый').waitFor()
+      /* It stands for some seconds only. */
+      const saved = at.row('email').getByRole('status').filter({ hasText: 'Сохранено' }).waitFor({ state: 'attached' })
       await paste(at, '123456')
       await at.dialog().waitFor({ state: 'detached' })
       expect((await at.calls('confirm')).at(-1)).toEqual(['anna@liniya.example', '123456'])
       await at.row('email').getByText('anna@liniya.example').waitFor()
-      await at.row('email').getByRole('status').filter({ hasText: 'Сохранено' }).waitFor({ state: 'attached' })
+      await saved
       await at.until(() => at.focused(), 'Изменить: Почта')
     })
 
