@@ -578,6 +578,116 @@ export async function notify(userId: string, notice: Topics['notice'], other: ()
   out of sight reads nothing, so where all of them are, the number stands still: `isSeenHidden: true` beside `live` has it read there too, by the tab that keeps
   the connection. For one small number, not for a list.
 
+## The answer of a model: streams
+
+What a model writes goes to whoever watches it frame by frame, over the same connection, and survives a rollout, a lost network and a dead node. The gate gives streams to a
+portal by name ([`GATE_STREAMS`](realtime-gate.md#streams)). A stream is no circle and no live query: `tell`, `watch`, `positions` and `meta.live` do not know it, and nothing is
+read again because of it. The portal keeps a **snapshot** of its own: what of the answer is in its database, with the position of the last frame in it.
+
+```ts
+// server/utils/answer.ts
+import type { Position } from '@mttzzz/nuxt-stack/realtime'
+
+import realtime from '../realtime'
+
+export interface Batch {
+  text: string
+  isLast?: boolean
+}
+
+/** The next frame; when the one before has its answer. The position goes into the snapshot together with what the frame has brought. */
+export async function sendBatch(id: string, attempt: number, n: number, batch: Batch): Promise<Position | undefined> {
+  const seq = attempt * 1_000_000 + n
+  const told = await realtime.stream(`answer-${id}`, batch, { key: `${attempt}/${n}`, seq, patience: 1_000 })
+  return told.is === 'written' ? told.position : undefined
+}
+```
+
+| `is`      | What has happened                                                                                                                                                                                                                 |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `written` | with the `position` of exactly this frame; said again by its key, that of the first                                                                                                                                               |
+| `lost`    | no answer in time (it may have been written after all), no room now, or dropped, because a newer one stands already. Nobody says it again: go on, the snapshot heals the hole. A gate that is down for a while answers so at once |
+| `off`     | there are no streams here: no gate, a gate of a version before them, or one that has not given them to this portal. The tabs live by the snapshot                                                                                 |
+| `refused` | a defect: a name or a key that is none, over 256 KB. In the log once a stream                                                                                                                                                     |
+
+- Any data are a frame, `{}` too: a snapshot can be cut at a frame of its own. 256 KB are the bytes of the data as JSON. Several pieces go in one frame, some ten frames a second.
+- **`seq` grows with every frame**, an empty one too, and over the attempts of the producer. A frame that was given up and comes late, or one of a producer that has been
+  replaced, never stands after a newer one. Without it a frame has a key in Valkey for five minutes, which costs more than its text.
+- **`key` is the name of this very frame**, another one in each attempt: a producer that counts from 1 again hears `lost`, and not the positions of the former attempt. A `seq`
+  without a `key` is taken for the same frame whenever it comes again.
+- `patience` is how long the answer is waited for, 2.5 s by default, over 150 ms. From 1 s on a node that hangs costs no frame: a second attempt goes beside the first.
+
+```ts
+// server/api/answers/[id]/pass.get.ts
+import { defineAuthenticatedEventHandler } from '@mttzzz/nuxt-stack/access/server'
+import { and, eq } from 'drizzle-orm'
+import { createError, getRouterParam } from 'nitro/h3'
+
+import { claims } from '../../../db/schema'
+import realtime from '../../../realtime'
+import { db } from '../../../utils/db'
+
+export default defineAuthenticatedEventHandler(async (event) => {
+  const id = getRouterParam(event, 'id') ?? ''
+  const { user } = event.context
+  // The right is asked here, at each renewal too: nobody else asks for it.
+  if ((await db.$count(claims, and(eq(claims.id, id), eq(claims.managerId, user.id)))) === 0) return {}
+  const pass = await realtime.streamPass(user.id, `answer-${id}`)
+  // The tab asks again.
+  if (pass.is === 'lost') throw createError({ status: 503 })
+  return pass.is === 'given' ? { token: pass.token } : {}
+})
+```
+
+```ts
+// app/utils/follow-answer.ts
+import { joinStream, type Position } from '@mttzzz/nuxt-stack/realtime/client'
+
+interface Snapshot {
+  text: string
+  position: Position
+  isOver: boolean
+}
+
+/** Shows the snapshot and what comes after it; again, when the history does not reach back to it. Returns how to stop. */
+export async function followAnswer(id: string, show: (text: string) => void): Promise<() => void> {
+  const snapshot = await $fetch<Snapshot>(`/api/answers/${id}`)
+  let { text } = snapshot
+  show(text)
+  // It is all there, and the stream forgets its numbers in an hour.
+  if (snapshot.isOver) return () => {}
+  let again: Promise<() => void> | undefined
+  const leave = joinStream<{ text: string }>(`answer-${id}`, {
+    since: snapshot.position,
+    getToken: async () => (await $fetch<{ token?: string }>(`/api/answers/${id}/pass`)).token,
+    joined: ({ recovered }) => {
+      if (!recovered) again = followAnswer(id, show)
+    },
+    frame: (batch) => show((text += batch.text)),
+  })
+  return () => {
+    leave()
+    void again?.then((stop) => stop())
+  }
+}
+```
+
+- **`since` is where the snapshot stands:** the frames after it come, each once and in order, whatever was written between the two. `{ offset: 0, epoch: '' }` is before the first.
+- **An answer that is over is not joined:** the snapshot has all of it. An hour after its last frame, or when Valkey was emptied, no position of it fits any more.
+- **`joined` comes at the start and after each break.** `recovered: false`: the history does not reach back, more than 500 frames or ten minutes ago, or it was
+  [given up for room](realtime-gate.md#streams). The frames go on after `position`, with a hole before them: read the snapshot and join again. A snapshot that stands at the last
+  frame gets `true`. Joined again and again from the same place, the tab waits before each joining, up to half a minute: until the snapshot moves on.
+- `recovered: true` from `{ offset: 0, epoch: '' }` says nothing of frames that Valkey itself has lost: that place fits every history. Only your own numbers show such a hole.
+- A frame that was `lost` leaves no hole in the offsets: number the data themselves, as you need for your own snapshot anyway.
+- `left` says why nothing more comes: `refused` (`getToken` gave nothing, or the server took the tab off), `off` (Centrifugo has no streams yet), `taken` (the same stream was joined again in this tab: one joining of
+  a stream a tab), `closed` (another person). After `leave()` it says nothing. The stream itself has no end: the last frame says so in its data, and the tab leaves.
+- **A tab with a stream stays connected out of sight**, whichever tab has the place of the browser, and does not take the place: a notice rings once. Until it leaves, two hours at
+  most. Frozen by the browser, it comes back by the history.
+- A pass lives for some ten minutes and renews itself without a break; who loses the right hears the rest of that time: `realtime.move` does not
+  take a stream away. `realtime.end(id)` has the tab connect anew, and it asks your endpoint for a pass again. In an «enter as» visit give the id of the person seen
+  (`event.context.user.id`): the visitor reads, and does not count for `isPresent`.
+- Joining opens a connection that was closed for good, at once. For the time without one (`useRealtimeState()` is `behind` or `off`) read the snapshot now and then.
+
 ## Opened records
 
 `useItem(() => `claims/${id}`)` joins the circle of the record while the component lives, if `items.claims` lets the person in. The kind is the table: a query that
@@ -655,6 +765,7 @@ Views count, and a killed inspection leaves no change behind. A busy machine mak
 | A message (`t` and `d` as JSON)                  | 4 KB                                                    | `tell` logs and sends nothing; 413    |
 | A circle after its kind; a topic; a `key`        | 128 characters; 100; 200, once within 5 min             | logged; 422                           |
 | A call of the gate                               | 100 messages, 1,000 circles, 1 MB                       | 413                                   |
+| A frame of a stream; its history                 | 256 KB; 500 frames, 10 minutes, some 0.8 MB             | `refused`; `recovered: false`         |
 | Circles of one person; connections               | 200; 20 a person on a node, 5,000 a node                | no pass: the tab is not live; refused |
 | Waiting for the gate: `tell`; `isPresent`        | 150 ms of the request, 2.5 s in all; 1 s                | owed, sent later; `undefined`         |
 | A portal's calls; history in Valkey (per gate)   | [1,000 units a second; 10 MiB](realtime-gate.md#limits) | 429: `tell` owed, tables to `all`     |
@@ -692,4 +803,5 @@ In the network tab: the token request, the socket (`connect.subs` lists the circ
 | a read, old data                    | the endpoint answers from the memory of the pod (`onRows`), reads a replica, or a table the query does not name                                                                                                                                                |
 | late                                | a crowd and an expensive query (`rest` in `Server-Timing`), or `every`                                                                                                                                                                                         |
 | too often, or everybody at once     | rows of `watchOf` without an owner; a person in many circles: `of`; a page of one month: `days`; the log: `everybody is told of`, `the circles of … are not known`; the primary key not named; a column that should be `noise`; a table named that is not read |
+| a stream is not heard               | `off` from `realtime.stream`: `GATE_STREAMS` lacks the portal, or the gate is of a former version, or, as with `left('off')`, Centrifugo is without the `stream` of `centrifugo.json`; `left('refused')`: the pass endpoint gives no token                     |
 | every read brings the whole         | no `x-realtime-state`: another wrapper or a header the endpoint sets; `whole` each time: a time in the answer, short rows, another pod                                                                                                                         |

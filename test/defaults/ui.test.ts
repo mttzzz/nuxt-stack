@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { type Browser, chromium, type Page } from 'playwright-core'
+import { type Browser, chromium, type Locator, type Page } from 'playwright-core'
 
 import { measureFirstScreen } from '../../src/test/e2e/first-screen.ts'
 import { engines } from '../errors/helpers/browsers.ts'
@@ -173,6 +173,62 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await open()
       const { field, list: box } = await list('короткий список')
       expect(Math.abs(box.width - field)).toBeLessThan(1)
+    })
+  })
+
+  describe('a popover higher than the window', () => {
+    /* A phone held sideways, less the bars of its browser. */
+    const LOW = 340
+
+    async function popover(shape: string, height = LOW): Promise<Locator> {
+      page = await browser.newPage({ viewport: { width: 844, height } })
+      await page.goto(`${origin}/popover?shape=${shape}`)
+      const content = page.getByRole('dialog')
+      await content.waitFor()
+      await content.evaluate((element) => Promise.all(element.getAnimations().map(({ finished }) => finished)))
+      return content
+    }
+    const bottomOf = async (target: Locator): Promise<number> => {
+      const box = (await target.boundingBox())!
+      return box.y + box.height
+    }
+    /* Which boxes of the popover have a scroll bar. */
+    const scrolling = (content: Locator) =>
+      content.evaluate((element) =>
+        [element, ...element.querySelectorAll('*')]
+          .filter(
+            (node) =>
+              node.scrollHeight > node.clientHeight && ['auto', 'scroll'].includes(getComputedStyle(node).overflowY),
+          )
+          .map((node) => node.getAttribute('data-testid') ?? node.getAttribute('data-slot')),
+      )
+
+    test('ends inside the window, its last button is scrolled to, and its arrow is not cut off', async () => {
+      const content = await popover('month')
+      expect(await bottomOf(content)).toBeLessThanOrEqual(LOW)
+      const last = page.getByRole('button', { name: 'Весь месяц' })
+      await last.scrollIntoViewIfNeeded()
+      expect(await bottomOf(last)).toBeLessThanOrEqual(LOW)
+      const isArrowShown = await content.locator('[data-slot=arrow]').evaluate((arrow) => {
+        const box = arrow.getBoundingClientRect()
+        return arrow.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+      })
+      expect(isArrowShown).toBe(true)
+    })
+
+    test.each([
+      ['list', 'list'],
+      ['column', 'list'],
+      ['palette', 'viewport'],
+    ])('a %s that scrolls by itself shrinks to the window and keeps the only scroll bar', async (shape, scroller) => {
+      const content = await popover(shape)
+      expect(await bottomOf(content)).toBeLessThanOrEqual(LOW)
+      expect(await scrolling(content)).toEqual([scroller])
+    })
+
+    test('a min-height of the project on a column with a list is kept', async () => {
+      await popover('min', 768)
+      expect((await page.getByTestId('column').boundingBox())!.height).toBe(256)
     })
   })
 

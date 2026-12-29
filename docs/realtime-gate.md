@@ -78,6 +78,7 @@ printf %s "$KEY" | sha256sum   # the hash for GATE_KEY_<PORTAL>
 | `GATE_CENTRIFUGO_KEY`   | yes          | the same as `CENTRIFUGO_HTTP_API_KEY`, 32 characters or more                                                                                                                                                                                   |
 | `GATE_CENTRIFUGO_NODES` | no           | how many nodes there are, 2 when not given. While fewer answer, `present` refuses instead of saying that nobody is here                                                                                                                        |
 | `GATE_LIMITS`           | no           | limits of a portal other than the common ones: `my-app:rate=2000 my-app:kept=20` (units a second, MiB; 40 MiB at most)                                                                                                                         |
+| `GATE_STREAMS`          | no           | portals that [stream answers of a model](#streams), and MiB of Valkey for their histories: `my-app:16`. The others are refused; a former version of the gate passes the variable over                                                          |
 | `GATE_TOKEN_SECRET`     | yes          | the same as `CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY`, 32 characters or more                                                                                                                                                                   |
 | `PORT`                  | no           | 3000                                                                                                                                                                                                                                           |
 
@@ -107,8 +108,41 @@ one in Centrifugo with the former as the previous one, then the new one in the g
 which counts for the smaller, would let in too much. Each gate keeps count of what its publications of the last 5 minutes take and answers 429 above 10 MiB for a
 portal or 40 MiB for all, so 128 MiB of `maxmemory` is enough for two gates. A portal's 10 MiB is about 6,000 different circles in five minutes.
 
+## Streams
+
+`stream/<name>` carries the answer of a model, frame by frame ([the portal's side](realtime.md#the-answer-of-a-model-streams)). Its settings in `centrifugo.json`: 500 frames for 10 minutes, the numbers of a
+stream for an hour, `recovery_max_publication_limit` 500 (one for the whole server; above it a tab gets nothing of the history at all) and `queue_max_size` 4 MiB.
+
+- **To turn it on:** first Centrifugo with the new `centrifugo.json` (a restart, everybody's connections), then the gate, then `GATE_STREAMS` and the portal. A gate that does not know streams
+  answers 422 to a frame, one that has not given them, or whose Centrifugo has the former settings, 403: the portal hears `off`.
+- `POST /v1/publish` with `{"messages":[{"to":["stream/7"],"frame":{"t":"frame","d":{…}},"seq":12}],"patience":850}`: one stream a message and nothing else in the call. `seq` grows with every
+  frame: one that comes after a greater one is not written, `false`; said again, it is answered with its own position; with another `key` than the first it is another frame, `false`. A `key` alone keeps a frame from being written twice for five minutes. `patience`:
+  after so many ms the gate gives up. Of several frames of one stream those after one that was not written are `false`. `POST /v1/itemToken` takes `stream/7` as its `circle`.
+- **The histories have a share apart** from those of the marks, per gate, and it is counted by what is written: some 0.36 MiB for 500 frames of 0.7 KB. A frame is never refused for it.
+  When the share is full, the stream that has been silent longest gives its history up, and a stream of over 1 MiB its own (`realtime_gate_given_up_total`): tabs that listen notice
+  nothing, one that comes back from a break reads the snapshot of its portal.
+
+  | Answers at once, 500 frames each | Valkey                                                                       |
+  | -------------------------------- | ---------------------------------------------------------------------------- |
+  | 1                                | 0.35 MiB                                                                     |
+  | 20                               | 7 MiB                                                                        |
+  | 100                              | 36 MiB; with `my-app:16` those silent longest have none, and 16 MiB are kept |
+
+  An answer that is over keeps its history for ten minutes more: 16 MiB are some forty of these within ten minutes.
+
+- **Without `seq`** each frame has a key in Valkey, 200 bytes for 5 minutes, and keys cannot be given up. When they fill half of the share the frames without a number get 429.
+- **A name leaves 240 bytes in Valkey for an hour**, its history given up or not. When a quarter of the share is names, new ones get 429, some 17,000 an hour with 16 MiB; the streams that are there go on.
+- **`maxmemory` of Valkey:** 128 MiB hold two gates with 40 MiB of marks and 16 of streams each. More for streams costs twice as much here.
+- Their rate is apart too: 2,000 units a second (twice the portal's `rate`), a frame is one, and one more for each 4 KB and each 10 listeners. That is some 180 answers at once, per gate.
+- Beside 1,000 frames a second a mark of another portal is heard in 1.4 ms at the median, as without them, and in 56 ms instead of 10 at the 99th; beside 100 a second in 13. The gate took a quarter of a core.
+- **What the queue may cost.** A tab gets its history in one message, and one slower than its messages is thrown out when 4 MiB wait for it. With the usual 1 MiB it was thrown
+  out again at each return. So **a hundred tabs that slow at one moment, each with 4 MiB, are 400 MiB, all a node has**; at the usual 0.35 MiB of an answer it takes over a thousand. Measured: 200 tabs
+  behind lines of 100 KB/s that ask for 1.5 MB each in one moment: the process grew to 205 MiB (the rest lies in the sockets, which count for the pod), all had it in 16 s.
+
 ## Limits
 
+- Bodies of over 16 KB under way at one moment: 6 MiB of a portal, 12 of all, above it 429. A frame waits in the memory of the gate while Centrifugo is waited for: without the
+  bound 150 frames of 250 KB at once, with answers after 1.5 s, killed a pod of 128 MiB; with it 400 at once from two portals take 100.
 - 100 messages and 1,000 circles in a call, 4 KB a message, 1 MB a body, 200 circles in a pass: 413.
 - Calls of a portal, per gate process: 1,000 units a second, five times as many at once. A publication costs one for each circle and one for every 10 connections that
   hear it. Passes, positions and presence have a bucket of their own, so a loop that publishes leaves people their passes. Above it 429 with `retry-after`.
@@ -122,7 +156,7 @@ portal or 40 MiB for all, so 128 MiB of `maxmemory` is enough for two gates. A p
 - **Time.** An answer of Centrifugo is waited for up to 2 s; after 0.4 s of silence a second attempt goes beside the first. The portal waits for the gate 2.5 s.
   Longer is a loss, repeated with the same `key`.
 - A publication with a `key` is written once in five minutes, however often it is repeated; without one it may come twice when a node dies.
-- History: `all`, `user`, `session`, `group` keep 100 messages for 5 minutes, `item` none. A person has 20 connections on a node, a node 5,000.
+- History: `all`, `user`, `session`, `group` keep 100 messages for 5 minutes, `item` none, `stream` 500 for 10. A person has 20 connections on a node, a node 5,000.
 
 ## Metrics, `/metrics`
 
@@ -146,7 +180,7 @@ export async function withRealtime(work: (gate: string, url: string, key: string
 }
 ```
 
-`kit.nodes[0].kill()` and `.start()` take a node away and bring it back, `kit.gateProcess` is the gate. The program is fetched from its release once, checked by
+All portals of the kit have streams, `streams: { 'my-app': 16 }` names them. `kit.nodes[0].kill()` and `.start()` take a node away and bring it back, `kit.gateProcess` is the gate. The program is fetched from its release once, checked by
 sha256, into `~/.cache/nuxt-stack`; linux x64 only.
 
 In `nuxt dev` there is no gate. To have one, start it beside the dev server of a portal:

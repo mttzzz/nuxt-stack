@@ -367,14 +367,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     [
       'refuses them to the page',
       () => {
-        navigator.locks.request = () => Promise.reject(new DOMException('no', 'SecurityError'))
+        /* On the prototype: WebKit may forget what was put on `navigator.locks` itself. */
+        LockManager.prototype.request = () => Promise.reject(new DOMException('no', 'SecurityError'))
       },
     ],
   ])('a browser that %s: every tab keeps its connection, and rings', async (_how, prepare) => {
     const own = await person({ prepare })
     const away = await own.open()
-    /* It has to be seen once: a tab opened out of sight asks for no place, and does not learn that it is refused one. */
-    await lives(away)
     const seen = await own.open()
     await own.pass()
     await Promise.all([lives(away), lives(seen)])

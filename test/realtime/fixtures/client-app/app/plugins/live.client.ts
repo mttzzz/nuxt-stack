@@ -1,6 +1,8 @@
 import { provideAccess, type SessionStore, watchSession } from '@mttzzz/nuxt-stack/access/client'
 import { createQueryClient } from '@mttzzz/nuxt-stack/query'
 import {
+  joinStream,
+  type Position,
   provideRealtime,
   reviveRealtime,
   seedRealtime,
@@ -26,6 +28,8 @@ const probe = {
   /** One of the messages the handler of the project cannot stand. */
   poison: 0,
   revive: reviveRealtime,
+  follow: (id: string, isWhole?: boolean) => follow(id, isWhole),
+  turns: {} as Record<string, { shown: number; frames: number; events: string[]; leave: () => void }>,
   readSession: () => session.value.refetch(),
   rights: () => (session.value.data as { user?: { permissions: string[] } } | null)?.user?.permissions,
   client: useRealtimeClient(),
@@ -33,6 +37,29 @@ const probe = {
   queries: undefined as unknown,
 }
 Object.assign(globalThis, { probe })
+
+/* What a portal does with an answer: shows its snapshot, joins the stream from there, and does it again when the history does not reach back. */
+async function follow(id: string, isWhole = false): Promise<void> {
+  const own = (probe.turns[id] ??= { shown: 0, frames: 0, events: [], leave: () => {} })
+  const start = { n: 0, position: { offset: 0, epoch: '' } }
+  const { n, position } = isWhole ? start : await $fetch<{ n: number; position: Position }>(`/api/turn/${id}`)
+  own.shown = n
+  own.events.push(`snapshot ${n > 0 ? 'of a part' : 'empty'}`)
+  own.leave = joinStream<{ n: number }>(id, {
+    since: position,
+    getToken: async () => (await $fetch<{ token?: string }>(`/api/turn/${id}/pass`)).token,
+    joined({ recovered }) {
+      own.events.push(recovered ? 'joined' : 'lost')
+      if (!recovered) void follow(id)
+    },
+    frame({ n: next }) {
+      if (next !== own.shown + 1) own.events.push(`${String(next)} after ${String(own.shown)}`)
+      own.shown = next
+      own.frames += 1
+    },
+    left: (why) => own.events.push(why),
+  })
+}
 
 const session = shallowRef<SessionStore>({
   data: null,

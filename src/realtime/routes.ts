@@ -25,7 +25,7 @@ import { count, takeReport } from './stats.ts'
 import type { LabelsOf } from './sums.ts'
 
 /* Up to ten minutes, each a little different: tabs that have come back together would ask for the next pass together too. */
-const passSeconds = (): number => 540 + Math.floor(Math.random() * 60)
+export const passSeconds = (): number => 540 + Math.floor(Math.random() * 60)
 
 /* `better-auth.session_data`, `__Secure-my-app.session_data.0`: the session as it was minutes ago. */
 const CACHED_SESSION = /^\s*[^=]*session_data(?:\.\d+)?=/u

@@ -15,7 +15,8 @@ interface Failure {
 export interface Reply {
   error?: Failure
   broadcast?: { responses: { error?: Failure; result?: Partial<Position> }[] }
-  history?: Partial<Position> & { publications?: { offset?: number; data: Record<string, unknown> }[] }
+  publish?: Partial<Position>
+  history?: Partial<Position> & { publications?: { data: Record<string, unknown>; offset?: number }[] }
   channels?: { channels: Record<string, { num_clients: number }> }
   info?: { nodes: unknown[] }
 }
@@ -33,6 +34,11 @@ export const PROBE = 'all:-'
 
 export const failureOf = ({ error, broadcast }: Reply): Failure | undefined =>
   error ?? broadcast?.responses.find((response) => response.error !== undefined)?.error
+
+/* `subscribe` for a person one of whose connections is in the circle, a tab that was quick to come back with the new pass, say. His others
+   are taken in all the same. */
+const isInAlready = (command: object | undefined, { error }: Reply): boolean =>
+  error?.code === 107 && command !== undefined && 'subscribe' in command
 
 function reasonOf(error: unknown): string {
   if (!(error instanceof Error)) return 'сбой'
@@ -108,11 +114,10 @@ export function createCentrifugo({ url, apiKey, nodes }: { url: string; apiKey: 
         isRepeat,
         over.signal,
       ).then(
-        ({ replies }) => ({
-          attempt,
-          replies,
-          failure: replies.map(failureOf).find((found) => found !== undefined),
-        }),
+        ({ replies: given }) => {
+          const replies = given.map((reply, at) => (isInAlready(commands[at], reply) ? {} : reply))
+          return { attempt, replies, failure: replies.map(failureOf).find((found) => found !== undefined) }
+        },
         (error: unknown) => ({ attempt, reason: reasonOf(error) }),
       )
       flying.add(attempt)

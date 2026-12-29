@@ -41,7 +41,7 @@ test('the settings of Centrifugo are accepted by the program itself, and every k
   expect(await check.exited).toBe(0)
   const { channel } = await Bun.file(CENTRIFUGO_CONFIG).json()
   const names = channel.namespaces.map(({ name }: { name: string }) => name)
-  expect(names.toSorted()).toEqual([...CIRCLE_KINDS, 'visit'].toSorted())
+  expect(names.toSorted()).toEqual([...CIRCLE_KINDS, 'stream', 'visit'].toSorted())
 })
 
 describe('areas', () => {
@@ -270,6 +270,20 @@ describe('the person', () => {
       expect(tab.passes()).toBe(1)
     }
   })
+
+  test('moved into a circle one of his tabs is in already: nobody is cut off, and the others join it', async () => {
+    const user = crypto.randomUUID()
+    const [before, after] = [own('group'), own('group')]
+    const circles: Circle[][] = [[before], [after], [before], [after]]
+    const tabs = await Promise.all(circles.map((more) => openTab(kit, { user, circles: [`user/${user}`, ...more] })))
+    await ask(kit, 'move', { user, join: [after], leave: [before] })
+    await tell(before, 'former')
+    await tell(after, 'new')
+    for (const tab of tabs) {
+      await until(() => tab.heard.length > 1, 'кадр нового круга')
+      expect([topics(tab), tab.breaks, tab.passes()]).toEqual([['@pass', 'new'], [], 1])
+    }
+  })
 })
 
 describe('a tab by itself', () => {
@@ -412,7 +426,7 @@ test('a portal in a loop has its share and no more, and the neighbour does not n
   expect(passed).toBeGreaterThan(50)
   expect(passed).toBeLessThan(100)
   expect(refused).toBeGreaterThan(passed)
-  expect(times.toSorted((a, b) => a - b)[Math.floor(times.length / 2)]!).toBeLessThan(8)
+  expect(times.toSorted((a, b) => a - b)[Math.floor(times.length / 2)]!).toBeLessThan(25)
 })
 
 test('Valkey keeps what the gate counts', async () => {

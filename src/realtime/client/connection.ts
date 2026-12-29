@@ -20,6 +20,7 @@ import {
   channelOf,
   type Circle,
   circleOf,
+  type Position,
   type RealtimeItemPass,
   type RealtimePass,
   REPORT_HEADER,
@@ -49,6 +50,8 @@ const YOUNG_MS = 250
 const FOLLOWS_MS = 1000
 /* No first frame within 5 s of the handshake: the page was put to sleep in between. A time-out of ours, not a decision of the server. */
 const STALE = 3502
+/* The answer of a Centrifugo whose settings have no such kind of a channel. */
+const UNKNOWN_CHANNEL = 102
 const OURS: number = disconnectedCodes.disconnectCalled
 const NO_SESSION: number = disconnectedCodes.unauthorized
 
@@ -66,10 +69,25 @@ export interface ConnectionEvents {
   message: (circle: Circle, frame: unknown, offset: number | undefined, isMissed: boolean) => void
 }
 
+/** A stream the tab has joined, or will when the connection is there. */
+export interface Stream {
+  /** The frames after this one. */
+  since: Position
+  getToken: () => Promise<string | undefined>
+  joined: (how: { recovered: boolean; position: Position }) => void
+  frame: (data: unknown, offset: number) => void
+  /** `refused`: no pass was given, or the server has taken the tab off. `off`: Centrifugo knows no streams. */
+  ended: (why: 'refused' | 'off') => void
+}
+
 export interface Connection {
   client: Centrifuge
   /** The circles of open records, all of them. */
   setItems: (items: Iterable<string>) => void
+  /** By their names, all of them; another object under the same name is another joining. */
+  setStreams: (streams: ReadonlyMap<string, Stream>) => void
+  /** Joins each of them anew after the last frame it has got: a frame may have reached the history and no socket. */
+  rejoinStreams: () => void
   /** Joins the channel of a query, `~query/…`, with the pass of `passOf`, which is asked again before the time is over. Returns how to leave;
    *  `undefined`: there is no connection. */
   watch: (
@@ -362,6 +380,75 @@ export function createConnection(
     }
   }
 
+  /** `at`: the last frame it has got. */
+  interface Followed {
+    stream: Stream
+    subscription?: Subscription
+    at: Position
+    token: string
+  }
+  const streams = new Map<string, Followed>()
+  let wantedStreams: ReadonlyMap<string, Stream> = new Map()
+
+  function follow(name: string, own: Followed): void {
+    const { stream, at, token } = own
+    const subscription = client.newSubscription(channelOf(portal!, `stream/${name}`), {
+      since: at,
+      token,
+      async getToken() {
+        /* An empty one is the end of the subscription. */
+        own.token = (await stream.getToken()) ?? ''
+        return own.token
+      },
+    })
+    own.subscription = subscription
+    subscription.on(
+      'subscribed',
+      guarded(({ recovered, streamPosition }) => {
+        own.at = streamPosition!
+        stream.joined({ recovered, position: streamPosition! })
+      }),
+    )
+    subscription.on(
+      'publication',
+      guarded(({ data, offset }) => {
+        own.at = { ...own.at, offset: offset! }
+        stream.frame(data.d, offset!)
+      }),
+    )
+    subscription.on(
+      'unsubscribed',
+      guarded(({ code }) => {
+        if (own.subscription === subscription) stream.ended(code === UNKNOWN_CHANNEL ? 'off' : 'refused')
+      }),
+    )
+    subscription.subscribe()
+  }
+
+  function unfollow(own: Followed): void {
+    const { subscription } = own
+    if (subscription === undefined) return
+    /* Its end is ours. */
+    delete own.subscription
+    subscription.unsubscribe()
+    client.removeSubscription(subscription)
+  }
+
+  function arrangeStreams(): void {
+    for (const [name, own] of streams) {
+      if (wantedStreams.get(name) === own.stream) continue
+      streams.delete(name)
+      unfollow(own)
+    }
+    if (portal === undefined) return
+    for (const [name, stream] of wantedStreams) {
+      if (streams.has(name)) continue
+      const own = { stream, at: stream.since, token: '' }
+      streams.set(name, own)
+      follow(name, own)
+    }
+  }
+
   client.on(
     'subscribed',
     guarded((context) => {
@@ -378,6 +465,7 @@ export function createConnection(
       if (circle !== 'all' || portal !== undefined) return
       portal = context.channel.slice('all:'.length)
       arrange()
+      arrangeStreams()
     }),
   )
   client.on(
@@ -446,6 +534,16 @@ export function createConnection(
     setItems(next) {
       wanted = new Set(next)
       arrange()
+    },
+    setStreams(next) {
+      wantedStreams = next
+      arrangeStreams()
+    },
+    rejoinStreams() {
+      for (const [name, own] of streams) {
+        unfollow(own)
+        follow(name, own)
+      }
     },
     watch,
     restart,

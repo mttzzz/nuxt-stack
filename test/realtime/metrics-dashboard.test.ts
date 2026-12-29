@@ -33,12 +33,13 @@ test('every query asks for a metric that is there, by labels and words it has', 
     await openTab(kit, { user: '1', circles: ['all', 'user/1', 'group/a', 'session/1'] })
     for (const circle of ['all', 'user/1', 'group/a', 'session/1', 'item/a/1'] as const)
       await ask(kit, 'publish', { messages: [{ to: [circle], frame: { t: 'claims' } }] })
+    await ask(kit, 'publish', { messages: [{ to: ['stream/1'], frame: { t: 'frame' } }] })
     await ask(kit, 'publish', { messages: 1 })
     const [gate, centrifugo] = [await scrape(kit.gate), await scrape(kit.api)]
     const lines = `${gate.text}\n${centrifugo.text}\n${metrics.text([], true)}`.split('\n')
     /* Seen only when it happens: the words of the gate's own code. */
     const rare =
-      /^realtime_gate_(?:lost|folded)_total$|reason="(?:rate|memory|size|pair|path)"|transport="(?:sse|http_stream)"|kind="item"/u
+      /^realtime_gate_(?:lost|folded)_total$|reason="(?:rate|memory|size|pair|path|streams)"|transport="(?:sse|http_stream)"|kind="(?:item|stream)"/u
     const missing = new Set<string>()
     for (const query of queries) {
       /* A counter appears together with its first value, and `increase` does not count that one. */
