@@ -5,8 +5,10 @@ import type postgres from 'postgres'
 
 import type { MigrationStep } from '../../migrate/index.ts'
 import { isLockTimeout } from '../../postgres/sql-state.ts'
+import { isDeployed } from '../../server/deployed.ts'
 import { tables as telegramTables } from '../../telegram/link/live.ts'
 import { tables as voiceTables } from '../../voice/live.ts'
+import { gateFromEnv } from '../gate-client.ts'
 import { LOG, READER, SCHEMA_NAME, SERVER } from './schema.ts'
 import { type Tables, type Watched, watchedOf } from './tables.ts'
 import { addressOf, bodyOf, createFunction, functionOf, quoted, TRIGGERS } from './triggers.ts'
@@ -92,6 +94,14 @@ async function refuseUnknown(client: postgres.Sql, watched: readonly (readonly [
   if (lost.length > 0) throw new Error(`the watched tables are not what the schema says:\n${lost.join('\n')}`)
 }
 
+/* With the triggers and without the gate everything is green, and no page is live. */
+function refuseWithoutGate(): void {
+  if (!isDeployed(process.env) || gateFromEnv() !== undefined) return
+  throw new Error(
+    'не задан REALTIME_GATE_URL: без шлюза ни одна страница не узнает об изменениях. Мигратору, как и серверу, нужны REALTIME_GATE_URL и REALTIME_GATE_KEY',
+  )
+}
+
 /* Whoever uses a part of the package has its schema: its tables are watched without being named. */
 async function partsOf(client: postgres.Sql): Promise<[string, Watched][]> {
   const own = [...watchedOf(voiceTables), ...watchedOf(telegramTables)]
@@ -106,13 +116,17 @@ async function partsOf(client: postgres.Sql): Promise<[string, Watched][]> {
  * Migrator step: brings the triggers of the watched tables to `tables`, the same list as in `defineRealtime`; without a difference it
  * changes nothing and says nothing. The tables of `/voice` and `/telegram/link` join it by themselves. `appRole` is the role of the pods when
  * it is not the migrator's. Whoever else writes into a watched table needs no rights here: the triggers act for the migrator. A table of
- * another owner is watched with his `grant trigger`, and nothing here takes more than that.
+ * another owner is watched with his `grant trigger`, and nothing here takes more than that. In a deployment it stops before the migrations
+ * when the address of the gate or its key is missing.
  */
 export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appRole?: string } = {}): MigrationStep {
   return {
     name: 'realtime',
     /* The parts it watches are installed by steps of their own. */
     isLast: true,
+    async before() {
+      refuseWithoutGate()
+    },
     async run(client, log) {
       const watched = [...watchedOf(tables), ...(await partsOf(client))]
       await refuseUnknown(client, watched)

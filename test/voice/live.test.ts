@@ -2,9 +2,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, 
 import { cp, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { pgTable, text as words } from 'drizzle-orm/pg-core'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 
 import { migrate } from '../../src/migrate/index.ts'
+import { defineTables, watch } from '../../src/realtime/changes/index.ts'
 import { realtimeSchema } from '../../src/realtime/changes/migrate.ts'
 import { type RealtimeKit, startRealtime } from '../../src/realtime/gate/kit.ts'
 import { telegramSchema } from '../../src/telegram/link/migrate.ts'
@@ -66,7 +68,13 @@ const FILES = {
   'app/layouts/default.vue': LAYOUT,
   'app/plugins/session.client.ts': PLUGIN,
   'app/pages/profile.vue': PROFILE,
-  'server/realtime.ts': `import { defineRealtime } from '@mttzzz/nuxt-stack/realtime'\n\nexport default defineRealtime({})\n`,
+  'server/realtime.ts': `import { defineRealtime } from '@mttzzz/nuxt-stack/realtime'
+import { defineTables, watch } from '@mttzzz/nuxt-stack/realtime/changes'
+
+import { db, people } from './utils/db'
+
+export default defineRealtime({ db, tables: defineTables({ people: watch(people, ['id'], () => ['all']) }) })
+`,
   'server/telegram.ts': `import { defineTelegramLink } from '@mttzzz/nuxt-stack/telegram/link'
 import { sql } from 'drizzle-orm'
 
@@ -79,6 +87,15 @@ export default defineTelegramLink({
 })
 `,
 }
+
+/* The one table of the portal: whom `people` of its `defineVoice` asks. */
+const people = pgTable('people', {
+  id: words().primaryKey(),
+  name: words().notNull(),
+  email: words().notNull(),
+  note: words(),
+})
+const tables = defineTables({ people: watch(people, ['id'], () => ['all']) })
 
 const KEY = 'my-app-key-of-32-characters-long'
 let database: VoiceTestDatabase
@@ -100,9 +117,12 @@ beforeAll(async () => {
   ])
   await cp(join(import.meta.dir, 'fixtures/server-app/server'), join(dir, 'server'), { recursive: true })
   await Promise.all(Object.entries(FILES).map(([name, text]) => Bun.write(join(dir, name), text)))
-  const config = Bun.file(join(dir, 'nuxt.config.ts'))
-  const text = await config.text()
-  await Bun.write(config, text.replace('stack: {', 'stack: { access: true, realtime: true, telegram: true,'))
+  const change = async (name: string, from: string, to: string) => {
+    const file = Bun.file(join(dir, name))
+    await Bun.write(file, (await file.text()).replace(from, to))
+  }
+  await change('nuxt.config.ts', 'stack: {', 'stack: { access: true, realtime: true, telegram: true,')
+  await change('server/voice.ts', 'limit: 10,', "limit: 10,\n  live: ['people'],")
   await mkdir(join(dir, 'drizzle/20260101000000_init'), { recursive: true })
   await Bun.write(join(dir, 'drizzle/20260101000000_init/migration.sql'), 'select 1;\n')
   await buildFixture(dir, {})
@@ -124,7 +144,7 @@ beforeEach(async () => {
   await migrate({
     url: database.url,
     drizzleFolder: join(dir, 'drizzle'),
-    steps: [realtimeSchema(), voiceSchema(), telegramSchema()],
+    steps: [realtimeSchema({ tables }), voiceSchema(), telegramSchema()],
     log: () => {},
   })
   await database.reset()
@@ -264,6 +284,19 @@ test('the message somebody is answering stays in front of them when another one 
   await command('', 'take', '2')
   await page.locator('[data-voice-inbox-item="2"]').waitFor({ state: 'detached' })
   expect(await page.getByPlaceholder(/./u).last().inputValue()).toBe('Полслова')
+})
+
+test('what `people` of the portal asks is named by it: another name of the author reaches the open inbox, and the menu is read too', async () => {
+  const server = await start()
+  await database.client`insert into nuxt_stack_voice.messages (person, text) values ('anna', 'Первое')`
+  const { page, reads } = await open(server, 'boss', '/inbox')
+  await page.locator('[data-voice-inbox-item="1"]').waitFor()
+  await page.waitForTimeout(1500)
+  reads.length = 0
+  await database.client`update people set name = 'Анна Новая' where id = 'anna'`
+  await page.getByText('Анна Новая').first().waitFor({ timeout: 5000 })
+  await page.waitForTimeout(1000)
+  expect(reads.toSorted()).toEqual(['/api/voice', '/api/voice/inbox'])
 })
 
 test('Telegram connected on a phone shows in the open profile', async () => {

@@ -1,5 +1,7 @@
-/* «ЧТО НОВОГО» AND «СКАЗАТЬ, ЧТО НЕУДОБНО»: what the server, the tab and the command in the pod say to each other. No imports: the file goes
-   everywhere. */
+/* «ЧТО НОВОГО» AND «СКАЗАТЬ, ЧТО НЕУДОБНО»: what the server, the tab and the command in the pod say to each other. The file goes
+   everywhere and imports types alone. */
+
+import type { LivePart } from '../realtime/types.ts'
 
 /** A news entry in the card beside the menu. */
 export interface NewsCard {
@@ -155,6 +157,8 @@ export interface VoiceSummary {
   person?: string
   /** The server tells of every change by a live message: a tab whose connection is up does not ask by itself. */
   isTold?: boolean
+  /** What the project's own part of the answers is made of: `live` of the server. */
+  live?: readonly LivePart[]
   /** An «enter as» visit: the tab says why nothing can be sent and marks nothing. */
   isVisit?: boolean
 }

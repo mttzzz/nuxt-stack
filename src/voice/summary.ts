@@ -2,6 +2,7 @@
    what the menu itself asks lives here: the calls of the panel and of the pages are in their own files. Imported through `./client.ts`. */
 
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed, shallowRef, watch } from 'vue'
 
 import { rememberSaid } from '../errors/said.ts'
 import { voiceKeys } from './every-page.ts'
@@ -25,13 +26,21 @@ export const request: Fetch = (url, options) => (Reflect.get(globalThis, '$fetch
 const SUMMARY_STALE_MS = 60_000
 
 export function useVoiceSummary() {
-  return useQuery({
+  /* What the project's own part is made of comes with the first answer. */
+  const own = shallowRef<VoiceSummary['live']>()
+  const summary = useQuery({
     queryKey: voiceKeys.summary,
     queryFn: ({ signal }) => request<VoiceSummary>('/api/voice', { signal }),
     staleTime: SUMMARY_STALE_MS,
     /* A menu without its dots is no reason for the strip over the page. */
-    meta: { ownFailure: true, live: [LIVE.messages, LIVE.seen] },
+    meta: computed(() => ({ ownFailure: true, live: [LIVE.messages, LIVE.seen, ...(own.value ?? [])] })),
   })
+  watch(
+    () => summary.data.value?.live,
+    (live) => (own.value = live),
+    { immediate: true, flush: 'sync' },
+  )
+  return summary
 }
 
 /** A page of the project's menu. */

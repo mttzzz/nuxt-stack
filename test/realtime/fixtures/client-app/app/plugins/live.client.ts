@@ -26,6 +26,7 @@ const probe = {
   poison: 0,
   revive: reviveRealtime,
   readSession: () => session.value.refetch(),
+  rights: () => (session.value.data as { user?: { permissions: string[] } } | null)?.user?.permissions,
   client: useRealtimeClient(),
   mutate: undefined as undefined | ((ms: number) => Promise<unknown>),
   queries: undefined as unknown,
@@ -37,8 +38,9 @@ const session = shallowRef<SessionStore>({
   error: null,
   isPending: true,
   isRefetching: false,
-  async refetch() {
-    const data = await $fetch('/api/auth/get-session').catch(() => undefined)
+  async refetch(options) {
+    const query = options?.query
+    const data = await $fetch('/api/auth/get-session', { query }).catch(() => undefined)
     if (data !== undefined) session.value = { ...session.value, data, isPending: false }
   },
 })
